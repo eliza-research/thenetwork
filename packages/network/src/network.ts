@@ -6378,8 +6378,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       // spec/opportunityLifecycle.md, "A new minor signal closes an opportunity involving that person"
       const involved = new Set([...this.opps.values()].filter(o => o.participants.includes(id) || o.alternates.includes(id) || told(o)).map(o => o.id));
       const queued = this.deferred.filter(d => involved.has(d.meta.proposalId ?? (d.o.hook && "oppId" in d.o.hook ? d.o.hook.oppId : "")));
-      this.deferred = this.deferred.filter(d => !queued.includes(d));
+      const stillOn = (d: Deferred) => d.o.hook?.t === "drop_notice" && d.o.hook.keep === true;
+      this.deferred = this.deferred.filter(d => !queued.includes(d) || stillOn(d));
       for (const d of queued) {
+        if (stillOn(d)) continue;
         const m = this.members.get(d.memberId);
         const valid = m && this.hookFns(m, d.o.hook).valid;
         if (m && d.kind === "cancellation" && (!valid || valid())) this.send(m, d.body, d.meta, d.kind, { ...d.o, minorClose: true });
