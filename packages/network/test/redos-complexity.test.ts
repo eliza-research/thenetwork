@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { parseProbeReply } from "../src/classify.ts";
 import { pendingReportReplyNames } from "../src/network.ts";
 
@@ -39,13 +39,26 @@ describe("probe conditional clause checks on clause-dense repeats", () => {
     { key: "b", start: Date.UTC(2026, 11, 5, 15), end: Date.UTC(2026, 11, 5, 16), label: "Saturday 3pm" },
   ];
 
-  test("many clocks in one long sentence stay fast and read the same", () => {
+  test("many clocks in one long sentence analyse the sentence once, not once per clock", () => {
+    // A wall-clock bound cannot discriminate this fix: the same shape
+    // measured 2,358 ms on develop on a fast host against a 2,500 ms bound.
+    // Counting the clause splits measures the work the fix removes
+    // directly: on develop each time mention re-slices and re-splits the
+    // whole sentence, while the fix analyses it once per text. The count
+    // is exact, so it discriminates on any host. Measured on this machine:
+    // 2 splits with the fix, 2,402 on develop (base 3c233006).
     const clocks = "3pm or 4pm, ".repeat(1200);
     const ctx = { now: Date.UTC(2026, 11, 1), tz: "UTC" };
-    const t0 = performance.now();
-    const r = parseProbeReply(clocks + "blah, ".repeat(6000), options as never, false, ctx);
-    const ms = performance.now() - t0;
-    expect(r).toEqual(parseProbeReply(clocks, options as never, false, ctx));
-    expect(ms).toBeLessThan(2500);
+    const split = vi.spyOn(String.prototype, "split");
+    try {
+      const r = parseProbeReply(clocks, options as never, false, ctx);
+      expect(r).toEqual(parseProbeReply("3pm or 4pm, ", options as never, false, ctx));
+      const clauseSplits = split.mock.calls.filter(
+        ([separator]) => separator instanceof RegExp && separator.source === "[,;]",
+      ).length;
+      expect(clauseSplits).toBeLessThanOrEqual(10);
+    } finally {
+      split.mockRestore();
+    }
   }, 60_000);
 });
