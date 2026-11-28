@@ -1736,7 +1736,12 @@ const DIRECT_SHORT_DAY_REFUSAL = new RegExp(
 const RESTATED_CLOCK_PART = new RegExp(String.raw`^(?:morning|afternoon|evening|night)(?:\s+(?:on\s+)?(?:${DAY_TOKEN}))?$`);
 
 const LEADING_TIME_REFUSAL = /(?:\b(?:i'?m|i am|im|we'?re|we are)\s+(?:not\s+(?:free|available)|busy|unavailable|booked(?:\s+up)?|slammed|swamped|out(?:\s+of\s+town)?|away|working)\s+(?:on\s+)?|\b(?:i'?m|i am|im|we'?re|we are)\s+at\s+work\s+(?:on\s+)?|\b(?:i|we)\s+(?:work|have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)))\s+(?:on\s+)?(?:(?:late|early)\s+)?|\bi\s+have\s+plans\s+(?:on\s+)?)$/;
-const BARE_CLOCK_ACCEPTANCE = /\b(?:(?:0?[1-9]|1[0-2])(?::[0-5]\d)?(?:\s+o(?:'| )?clock)?|(?:[01]\d|2[0-3]):[0-5]\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+o(?:'| )?clock)?)\s+(?:(?:still|definitely|really|just|absolutely)\s+)?(?:works?|sounds\s+(?:good|great)|is\s+(?:ok|okay|fine|good|great|perfect)|ok|okay|fine|great|perfect)\b/;
+// A bare clock: a digit or 24-hour clock, or a number word, with no am/pm and no
+// unit after it ("7", "19:00", "seven", "7 o'clock"). Bare "one" is a pronoun
+// ("the weekend one works"), so it only counts with "o'clock".
+const BARE_CLOCK_WORD = String.raw`(?:(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+o(?:'| )?clock)?|one\s+o(?:'| )?clock)`;
+const BARE_CLOCK = new RegExp(`\\b(?:${BARE_CLOCK_VALUE}|${BARE_CLOCK_WORD})\\b`);
+const BARE_CLOCK_GLOBAL = new RegExp(BARE_CLOCK.source, "g");
 const WORK_COMMITMENT_REFUSAL = /\b(?:i|we)\s+(?:work|have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)))\b|\b(?:i'?m|i am|im|we'?re|we are)\s+at\s+work\b|\bmy work day\b/;
 const LEADING_REFUSAL_PART_LIMIT = /^\s*(?:(?:until|till|before|after)\s+(?:\d{1,2}(?::[0-5]\d)?\s*(?:[ap]m)?|noon|midnight)\b|during the day\b)/;
 
@@ -2392,6 +2397,24 @@ export function parseProbeReply(
     && open.length && !unresolved.length && exceptSpan !== undefined
     && exceptSpanIsOnlyExcludedTimes(exceptSpan)) return explicitYes(open);
   if (c.why === "mixed" || c.why === "conditional" || c.why === "hedged") return unclear;
+  // A work commitment naming a day plus a bare clock acceptance cannot book any
+  // offered time: the clock names no day, so whatever words carry the acceptance
+  // ("7 sounds perfect", "7 also works", "7 totally works", ...) the reply stays
+  // unclear. A clock anchored to a day the member named and did not refuse is not
+  // bare ("I work Thursday, Saturday 7 works" still books Saturday).
+  if (c.answer === "yes" && [...refusedClauses].some(clause => WORK_COMMITMENT_REFUSAL.test(clause))) {
+    const clauseIdx = textBoundaries(t).clause;
+    const unanchored = [...t.matchAll(BARE_CLOCK_GLOBAL)].some(m => {
+      const from = lastBoundaryEnd(clauseIdx, m.index!);
+      const end = firstBoundaryStart(clauseIdx, m.index! + m[0].length);
+      const to = end < 0 ? t.length : end;
+      return !mentions.some(mention => memberChoiceAt(mention.at)
+        && (mention.day !== undefined || mention.group !== undefined)
+        && mention.at >= from && mention.at < to
+        && matchingOffered(mention).some(key => !neg.has(key)));
+    });
+    if (unanchored) return { ...unclear, why: "slot" };
+  }
   if (explicitTimesOnly) {
     if (EXPLICIT_NO_OFFERED_TIMES.test(t)) return { answer: "no", keys: [], why: "refusal" };
     if (t.includes("?") || unresolved.length || [...pos].some(key => !all.includes(key)) || UNBOUND_OFFER_DATE.test(t) || UNBOUND_OFFER_CLOCK.test(t) || UNBOUND_CLOCK_BOUNDARY.test(t)) return { ...unclear, why: "slot" };
@@ -2511,8 +2534,6 @@ export function parseProbeReply(
   if (past || refusedGroup && !/^\s*(?:yes|yep|yeah|sure|ok(?:ay)?)\b/.test(t)) return { ...unclear, why: "slot" };
   if (explicitTimesOnly) return unclear;
   const droppedNamedTime = mentions.some(m => !memberChoiceAt(m.at) && matchingOffered(m).length > 0);
-  if (c.answer === "yes" && BARE_CLOCK_ACCEPTANCE.test(t)
-    && [...refusedClauses].some(clause => WORK_COMMITMENT_REFUSAL.test(clause))) return { ...unclear, why: "slot" };
   if (c.answer === "yes" && authoredYes(t) && !droppedNamedTime
     && (neg.size === 0 || yesBooksRefusedRemainder(remainderRefused(t), remainderAffirmed(t)))) {
     return { answer: "yes", keys: open, why: c.why };

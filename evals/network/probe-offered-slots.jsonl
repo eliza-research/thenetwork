@@ -498,3 +498,15 @@
 {"text":"Thursday I have work, 7 works","answer":"unclear","keys":[]}
 {"text":"I work Thursday morning, 10 works","answer":"unclear","keys":[]}
 {"text":"I work Thursday morning, 12 works","answer":"unclear","keys":[]}
+{"text":"I work Thursday morning, 7 sounds perfect","answer":"unclear","keys":[]}
+{"text":"I work Thursday, 7 also works","answer":"unclear","keys":[]}
+{"text":"I work Thursday, 7 totally works","answer":"unclear","keys":[]}
+{"text":"I have a meeting Saturday, 11 sounds ok","answer":"unclear","keys":[]}
+{"text":"I have class Saturday morning, 11 also works","answer":"unclear","keys":[]}
+{"text":"7 totally works, Thursday we have a shift","answer":"unclear","keys":[]}
+{"text":"I work Thursday, 7 would work","answer":"unclear","keys":[]}
+{"text":"I work Thursday, 7 could work","answer":"unclear","keys":[]}
+{"text":"I work Thursday, 7 is cool","answer":"unclear","keys":[]}
+{"text":"I work Thursday, 7 suits me","answer":"unclear","keys":[]}
+{"text":"I work Thursday 7 sounds perfect","answer":"unclear","keys":[]}
+{"text":"I work Thursday, Saturday 7 works","answer":"yes","keys":["b"]}
