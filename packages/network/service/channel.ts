@@ -1,7 +1,7 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, reviewApproved, storedInterruptionSurveyCurrent, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, reviewApproved, standingRenewalPrefix, storedInterruptionSurveyCurrent, storedStandingRenewalCurrent, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleUpdateKey, rescheduleUpdatePrefix } from "../src/rescheduling.ts";
@@ -48,6 +48,20 @@ async function rescheduleAdmission(tx: SQL, row: QueueRow, runtimeId: string, no
   const roster = [...new Set(booking.participants.filter(id => accepted.has(id)))].sort();
   return rescheduleNoticeCurrent({ ...booking, current: booking.stage === "scheduled" }, roster, row.memberId, row.id, now)
     ? { ok: true } : refused;
+}
+
+/** spec/standingIntent.md, "One renewal question before a searched want lapses" */
+async function standingRenewalAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "standing_renewal_changed" };
+  if (row.kind !== "proactive" || !row.memberId) return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  if (!saved) return refused;
+  const rows = await tx<{ id: string; objective: string; details: string | null; status: "active" | "paused" | "closed"; created_at: Date; horizon_days: number }[]>`
+    select id, objective, details, status, created_at, horizon_days from network.intents
+    where app_id=${row.app} and member_id=${row.memberId}`;
+  const storedIntents = rows.map(r => ({ id: r.id, objective: r.objective, details: r.details ?? undefined,
+    status: r.status, createdAt: new Date(r.created_at).getTime(), horizonDays: r.horizon_days }));
+  return storedStandingRenewalCurrent(saved.state, row.memberId, row.id, now, storedIntents) ? { ok: true } : refused;
 }
 
 async function interruptionSurveyAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
@@ -670,6 +684,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       }
       if ((row.oppId || venueBookingNoticeBase(row.id)) && await originalBookingNoticeStale(tx, row.app, rt.pg.id, [row.id], o.clock, row)) return { ok: false, reason: "booking_changed" };
       if (row.id.startsWith(RESCHEDULE_QUEUE_PREFIX)) return rescheduleAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(standingRenewalPrefix)) return standingRenewalAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(interruptionFeedbackPrefix)) return interruptionSurveyAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(reengagementDeliveryPrefix)) return reengagementAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(replacementProbePrefix)) return replacementProbeAdmission(tx, row, rt, o.clock.now());
