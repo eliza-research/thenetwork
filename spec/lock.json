@@ -238,7 +238,7 @@
       ],
       "Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report": [
         "e3b0c44298fc",
-        "973fb58255a0",
+        "33f61ce70254",
         "41d8deb5780e"
       ]
     },
@@ -347,7 +347,7 @@
       ],
       "Story: Understand a page that stops the connection / Each page and each outcome can occur": [
         "e150b64e8739",
-        "bee5745f4793",
+        "34b5ca2025d6",
         "87535adae1d3"
       ]
     },
@@ -4410,6 +4410,10 @@
       "Story: Recheck a queued message at send time / A cancelled booking can notify a participant who received the booked plan": [
         "cf7c3d59525a",
         "91153e107a17"
+      ],
+      "Story: Recheck a queued message at send time / A still-on drop notice needs a current seat in a continuing group": [
+        "5455230bfb83",
+        "bb79099a862b"
       ],
       "Story: Recheck a queued message at send time / A queued match invitation still needs the member's current settings": [
         "e8014a996b04",
