@@ -233,19 +233,23 @@ async function releaseAdmission(tx: SQL, row: QueueRow, kind: TerminalNotice, ru
 async function bookedReminderAdmission(tx: SQL, row: QueueRow, kind: BookedReminderKind, runtimeId: string, now: number): Promise<ClaimCheck> {
   const refused = { ok: false, reason: "booking_reminder_changed" } as const;
   if (!row.memberId || !row.oppId || row.kind !== "transactional") return refused;
-  const [meeting] = await tx<{ meeting_at: Date | null; revision: number; lane: string | null }[]>`select opp.meeting_at,
-    coalesce(schedule."scheduleRevision",0) as revision,schedule.lane from network.messages msg
+  const [meeting] = await tx<{ meeting_at: Date | null; revision: number; lane: string | null; venue: string | null }[]>`select opp.meeting_at,
+    coalesce(schedule."scheduleRevision",0) as revision,schedule.lane,schedule.venue from network.messages msg
     join network.opportunities opp on opp.app_id=msg.app_id and opp.id=msg.opportunity_id
     join network.participations seat on seat.app_id=msg.app_id and seat.opportunity_id=opp.id and seat.member_id=msg.member_id
     join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
-    join lateral jsonb_to_recordset(saved.state->'opps') as schedule(id text,"scheduleRevision" int,lane text,stage text) on schedule.id=opp.id
+    join lateral jsonb_to_recordset(saved.state->'opps') as schedule(id text,"scheduleRevision" int,lane text,stage text,venue text) on schedule.id=opp.id
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId} and msg.opportunity_id=${row.oppId}
       and msg.direction='outbound' and msg.type='reminder' and msg.body=${row.text} and opp.state='SCHEDULED'
       and seat.role='participant' and seat.status='confirmed' and schedule.stage='scheduled'`;
   if (!meeting?.meeting_at) return refused;
   const start = meeting.meeting_at.getTime();
+  // The reminder names the venue (copy.reminder / copy.dayOfCheckIn); a venue pivot keeps the
+  // schedule revision, so the claim rechecks the named venue against the current booking.
+  const namedVenue = /(?:Reminder: .*? at |Still good for .*? at )(.+)(?:\. Have fun!|\? Tell me)/.exec(row.text)?.[1];
+  const venueCurrent = namedVenue === undefined || namedVenue === meeting.venue;
   const current = row.id === bookedReminderKey(kind, row.oppId, row.memberId, meeting.revision)
-    && bookedReminderWindow(kind, now, start);
+    && bookedReminderWindow(kind, now, start) && venueCurrent;
   const receipt = current ? await currentBookingReceipt(tx, row.app, row.oppId, row.memberId, meeting.revision, meeting.lane) : undefined;
   switch (queuedReminderClaim(current, !!receipt && receivedBookingNotice(receipt, now),
     !!receipt && bookingNoticePending(receipt.status, receipt.gateway_reply))) {
