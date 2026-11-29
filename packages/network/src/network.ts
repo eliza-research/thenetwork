@@ -8229,6 +8229,9 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private crewCheck(m: MemberState, o: Opp, going: MemberId[]): string | undefined {
     if (!this.pcfg.crews.enabled || !o.plan || o.plan.crewId) return undefined;
+    // spec/trustLevel.md, "Trust scores at three trigger watch and scores at six trigger hold": a
+    // member on watch (or under report review) is never put into a new crew offer.
+    if (!this.trust.ok(m.id) || this.reportHeld(m.id)) return undefined;
     const post = o.post ?? {};
     // Already offered after this plan: a later "yes, again" from another attendee joins that one offer.
     const open = this.crewOffers.find(c => c.planId === o.id);
@@ -8245,7 +8248,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const w = this.planWorld(this.now());
     const attended = going.filter(id => post[id]?.came);
-    const positive = this.crewApart(attended.filter(id => post[id]?.again));
+    const positive = this.crewApart(attended.filter(id => post[id]?.again && this.trust.ok(id) && !this.reportHeld(id)));
     const rec: plans.PlanOutcomeRecord = {
       planId: o.id, activityId: o.plan.activityId, ...(o.plan.venueId ? { venueId: o.plan.venueId } : {}), city: o.plan.city, at: o.plan.window.start,
       attended, positive,
