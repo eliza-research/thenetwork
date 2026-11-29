@@ -875,13 +875,22 @@ export class MeetupCoordinator {
     }
   }
 
-  removeMember(memberId: MemberId, meetupId?: string): void {
+  removeMember(memberId: MemberId, meetupId?: string, nowMs: number = Date.now()): void {
     for (const m of this.meetups.values()) {
       if (meetupId !== undefined && m.meetupId !== meetupId && m.oppId !== meetupId) continue;
       m.confirmed = m.confirmed.filter(id => id !== memberId);
       m.arrivedIds = m.arrivedIds.filter(id => id !== memberId);
       m.participants = m.participants.filter(id => id !== memberId);
       m.pendingDigest = m.pendingDigest.filter(u => u.memberId !== memberId);
+      if (m.mode === "group" && m.participants.length < 3 && m.pendingDigest.length > 0) {
+        // The mode switch below would strand the remaining members' queued
+        // digest updates: tick() only flushes pendingDigest while mode is
+        // "group". Flush them through the normal digest path first, at the
+        // same effective time handleInbound uses for the relay decision
+        // (clamped to the start of the active-arrival window, so an
+        // early-late update queued in pre_brief still relays).
+        this.flushGroupDigest(m, Math.max(nowMs, m.startMs - 30 * MINUTE));
+      }
       if (m.participants.length < 3) m.mode = "one_to_one";
       if (m.confirmed.length < 2) m.closed = true;
     }
