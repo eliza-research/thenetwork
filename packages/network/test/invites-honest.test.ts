@@ -78,6 +78,25 @@ test("a join receipt survives the inviter's paused account and rides a reply", a
   expect(w.to("r", from).filter(message => /Maya just joined/.test(message.body))).toHaveLength(1);
 });
 
+// spec/outreachPolicy.md, "An eligible join receipt can ride on a current reply": consent is
+// checked when the notice goes out, so a receipt whose join lands while the inviter is opted
+// out stays pending and rides a reply after START instead of being dropped at queue time.
+test("a join receipt queued while the inviter is opted out still rides a reply after START", async () => {
+  const w = new Mini([{ id: "r", name: "Rae Kim", age: 30, area: "Greenpoint" }], { growth: true });
+  w.net.init({ ...w.ctx(), invite: (_inviter, first) => first.toLowerCase() });
+  await w.onboard("r");
+  await w.net.onInbound({ id: "stop-r", memberId: "r", body: "STOP", channel: "sms", ts: w.clock.now(), keyword: "STOP" });
+  w.add({ id: "maya", name: "Maya Lee", age: 30 });
+  w.members.find(member => member.id === "maya")!.invitedBy = "r";
+  expect(w.net.welcomeJoined("maya", "r")).toBe(true);
+  expect(w.to("r").filter(message => /Maya just joined/.test(message.body))).toEqual([]);
+  await w.net.onInbound({ id: "start-r", memberId: "r", body: "START", channel: "sms", ts: w.clock.now(), keyword: "START" });
+  await w.say("r", "Anything fun near Williamsburg this weekend?");
+  expect(w.to("r").filter(message => /Maya just joined/.test(message.body))).toHaveLength(1);
+  await w.say("r", "Anything fun near Williamsburg tonight?");
+  expect(w.to("r").filter(message => /Maya just joined/.test(message.body))).toHaveLength(1);
+});
+
 // spec/memberInvitation.md, "Forward an invitation for someone I know".
 test("only a direct adult vouch gets an app-owned link and a new verified acceptance can tell its inviter", async () => {
   const token = "A".repeat(43);
