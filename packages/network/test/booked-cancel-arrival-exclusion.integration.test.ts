@@ -111,7 +111,7 @@ test.each(["answers", "silent"] as const)("a booked cancellation held by the con
     expect(offs[0]!.t).toBeLessThan(meetingAt);
   }
   expect(w.net.exportState().deferred.filter(d => d.memberId === "b" && d.meta.proposalId === id)).toEqual([]);
-  expect(w.log("send_deferred").filter(l => l.detail.memberId === "b")).toHaveLength(1);
+  expect(w.log("send_held").filter(l => l.detail.memberId === "b")).toHaveLength(1);
 });
 
 test("a still-on group notice held by the conversation streak reaches members who reply before the start", async () => {
