@@ -9023,7 +9023,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       const hook: EmptyIntentNotice = { t: "empty_intent", intentId: intent.id, statedAt: intent.createdAt, searchDay, reason: result.reason };
       if (!this.emptyIntentNoticeReady(member, hook, now)) continue;
       handled.add(member.id);
-      this.send(member, this.copy.emptyIntentFollowup, { type: "info", proactive: false }, "info", { hook });
+      this.send(member, this.copy.emptyIntentFollowup, { type: "info", proactive: false }, "info",
+        { hook, key: emptyIntentDeliveryKey(member.id, hook.intentId, hook.statedAt, hook.searchDay) });
     }
   }
 
@@ -12484,6 +12485,51 @@ export function storedStandingRenewalCurrent(state: NetworkState, memberId: Memb
   const age = lowestAge(member.age, statedAgeOn(member, earliestDayKeyOf(now)));
   return standingIntentPhaseAt({ status, createdAt: statedAt, horizonDays: learnedIntentDays }, now) === "IntentLive"
     && !member.optedOut && !member.minor && canBeMatched(age);
+}
+
+export const emptyIntentPrefix = "empty-intent:";
+
+export function emptyIntentDeliveryKey(memberId: MemberId, intentId: string, statedAt: number, searchDay: string): string {
+  return `${emptyIntentPrefix}${memberId}:${statedAt}:${searchDay}:${encodeURIComponent(intentId)}`;
+}
+
+export function storedEmptyIntentCurrent(state: NetworkState, memberId: MemberId, id: string, now: number,
+  today: string, storedIntents: readonly Pick<Intent, "id" | "objective" | "category" | "details" | "status" | "createdAt" | "horizonDays">[],
+  prefs: { categoriesOptIn: readonly string[]; onlyWhenAsked: boolean }): boolean {
+  const match = /^empty-intent:([^:]+):(\d+):(\d{4}-\d{2}-\d{2}):(.+)$/.exec(id);
+  if (!match || match[1] !== memberId) return false;
+  const statedAt = Number(match[2]), searchDay = match[3]!;
+  let intentId: string;
+  try { intentId = decodeURIComponent(match[4]!); } catch { return false; }
+  const member = state.members.find(item => item.id === memberId);
+  if (!member || state.declinedIds.includes(memberId)) return false;
+  const stored = storedIntents.filter(i => !i.details?.startsWith(JOB_INTENT)).map(i => {
+    const control = member.intentControls?.[`stored:${i.id}`];
+    return control ? { ...i, status: INTENT_CONTROL_STATUS[effectiveStandingControl(i.status, control)] } : i;
+  });
+  let intent = stored.find(i => i.id === intentId);
+  if (!intent) {
+    const learned = member.learned.desires.find(([desire]) => `${memberId}:li:${desire}` === intentId);
+    const def = learned ? desireById.get(learned[0]) : undefined;
+    if (!learned || !def) return false;
+    if (stored.some(i => i.objective === def.text && standingIntentBlocksLearnedCopy(standingIntentPhaseAt(i, now)))) return false;
+    const control = member.intentControls?.[`learned:${learned[0]}`];
+    intent = { id: intentId, objective: def.text, category: def.category, createdAt: learned[1],
+      horizonDays: learnedIntentDays, status: control ? INTENT_CONTROL_STATUS[control] : "active" };
+  }
+  const hold = state.trust?.some(record => record.id === memberId && record.level !== "ok") || pendingReportHold(state.reports, memberId);
+  const view = relayMemberOf(member, hold, earliestDayKeyOf(now));
+  const eligible = member.stage === "active" && !member.account && !prefs.onlyWhenAsked
+    && canBeMatched(view.age) && !view.optedOut && !view.held && member.state !== "paused";
+  const openOpp = state.opps.some(o => OPEN_STAGES.has(o.stage) && o.participants.includes(memberId)
+    && !["unavailable", "no", "dropped"].includes(new Map(o.status).get(memberId) ?? ""));
+  const lastIn = Math.max(member.lastInbound, member.joinedAt);
+  const solicited = now - lastIn <= REPLY_WINDOW_MS && (member.outbound ?? 0) < REPLY_BURST;
+  const followup = member.askAt !== undefined && now - member.askAt <= ASK_WINDOW_MS && (member.askUsed ?? 0) < ASK_FOLLOWUPS;
+  const quiet = !member.awaiting && !(member.openAskAt !== undefined && now - member.openAskAt < questionHoldMs)
+    && !openOpp && !solicited && !followup;
+  return emptyIntentFollowupReady(intent.createdAt === statedAt && standingIntentLive(intent, now), eligible,
+    prefs.categoriesOptIn.includes(intent.category), quiet, today === searchDay, false);
 }
 
 export function storedInterruptionSurveyCurrent(state: NetworkState, app: string, memberId: MemberId, id: string, now: number): boolean {
