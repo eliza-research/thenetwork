@@ -575,13 +575,14 @@ const DISTANCE_RX = new RegExp("(?<![\\d.$])(\\d{1,3}(?:\\.\\d+)?|\\b(?:(?:one|a
   + "|one|two|three|four|five|six|seven|eight|nine)\\b)\\s*(?:(?:-|to|or)\\s*(\\d{1,3}))?\\s*(?:ish\\s*)?"
   + "(mi\\b|mis\\b|miles?\\b|mile\\b|mls\\b|miels\\b|km\\b|kms\\b|kilomet(?:er|re)s?\\b|k\\b(?=\\s*(?:radius|max|away|tops)))");
 
+const NON_DATING_RADIUS_CTX = /\b(?:run|ran|running|walk|walked|bike|biked|biking|commute|marathon|hike|hiked|drive to work|swim)\b/;
 function readDistance(t: string, asked: OnboardField | undefined): Cand<Distance> | undefined {
   let best: Cand<Distance> | undefined;
   for (const s of sentences(t, true)) {
     for (const m of all(DISTANCE_RX, s.text)) {
       const around = s.text;
       const pos = /\b(?:within|radius|away|max|tops|or less|or closer|up to|no more than|not more than|no further|under|travel|go|is fine|works|ok|okay|of|from|around|near|distance|far|willing|limit|range|date|dating|meet)\b/.test(around);
-      const negCtx = /\b(?:run|ran|running|walk|walked|bike|biked|biking|commute|marathon|hike|hiked|drive to work|swim)\b/.test(around);
+      const negCtx = NON_DATING_RADIUS_CTX.test(around);
       const seg = segmentsOf(s).slice(1).find(x => x.start <= s.start + m.index && s.start + m.index < x.start + x.text.length);
       const short = s.text.trim().split(/\s+/).length <= 5 || (!!seg && seg.text.trim().split(/\s+/).length <= 3);
       const bareDigitRadius = /^\s*(?:like\s+|maybe\s+|about\s+|within\s+)?\d{1,3}\s*(?:mi|miles?)\b\W*$/.test(around);
@@ -1089,9 +1090,12 @@ export function slopReaderPrompt(text: string, ctx: { asked?: OnboardField; miss
       UNTRUSTED_NOTE,
       "Never guess or infer. Leave a field out unless the message states it. Never infer who someone seeks from an orientation word.",
       "Every field you report is {\"value\": ..., \"quote\": \"<exact words from the message that state it>\"}.",
-      "Fields: gender (\"woman\"|\"man\"|\"nonbinary\", the sender's own); seeks (array of those, who the sender wants to date);",
-      "Location means the member's home, never an office or a place where they only visited.",
-      `ageRange ([lo, hi] integers 18-99); distance ({"mode":"city"} or {"mode":"radius","miles":n} or {"mode":"multi","markets":["nyc","sf"],"miles":n}); multi needs at least two distinct markets from ${CITY_IDS.join("/")}; omit optional miles unless explicitly stated, 1-200; location ({"zip":"5 digits"} or {"area":"neighborhood name"});`,
+      "Fields: gender (\"woman\"|\"man\"|\"nonbinary\", the sender's own explicit self-description; never read conversational interjections like \"man, ...\", \"dude, ...\", \"girl, ...\", \"bro, ...\" as gender; never infer gender from who the sender seeks such as \"looking for women\" or \"seeking men\");",
+      "seeks (array of those, who the sender wants to date; never infer seeks from the sender's own gender alone such as \"I'm a woman\"; leave seeks out for ambiguous non-list answers like \"both\", \"either\", \"a mix\", or \"anything\", or if the message specifies a trans-specific subset for one gender such as \"women and trans men\" rather than all men or all women);",
+      "Location means the member's home, never an office or a place where they only visited; ignore malformed/comma-glued numbers like \"1,11211\" and coarse borough-only phrases like \"brooklyn only\".",
+      `ageRange ([lo, hi] integers 18-99, who the sender wants to date; leave out a bare decade like "30s" unless the matchmaker asked for ageRange or the message clearly says it is the partner's age range; never invent a single-number [n, n] range from a lone number like "30" or "F 28" unless the message explicitly asks for one exact age like "exactly 30" or "only 30");`,
+      `distance ({"mode":"city"} ONLY when the sender explicitly means anywhere across the whole city/metro or says distance does not matter — NEVER for a single borough/neighborhood like "brooklyn only" or vague proximity like "walking distance"/"nearby"; {"mode":"radius","miles":n} only when an explicit dating-radius numeric distance is stated — NEVER for a commute, run, bike, or exercise distance like "my commute is 5 miles"; {"mode":"multi","markets":["nyc","sf"],"miles":n} needs at least two distinct markets from ${CITY_IDS.join("/")}; omit optional miles unless explicitly stated, 1-200);`,
+      `location ({"zip":"5 digits"} or {"area":"neighborhood name"});`,
       `goal ("casual"|"long_term"|"unsure"); dealbreakers (array of ${DEALBREAKER_IDS.join(", ")}); interests (array of ${[...INTEREST_TAGS].join(", ")});`,
       `activities (first-date ideas, array of ${DATE_ACTIVITY_IDS.join(", ")}); selfAge (the sender's own age now, integer).`,
       "Reply with only one JSON object holding the fields you found.",
@@ -1145,7 +1149,7 @@ export function llmSlopReader(llm: LLM, o: { maxTokens?: number; attempts?: numb
     chat: (messages, opts) => llm.chat(messages, {
       ...opts,
       reasoningEffort: "low",
-      promptCacheKey: "slop-onboard-reader-v1",
+      promptCacheKey: "slop-onboard-reader-v3",
     }),
   };
   return async (text, ctx) => {
@@ -1212,6 +1216,107 @@ function homeLocationEvidence(t: string, quote: string, asked: OnboardField | un
   return false;
 }
 
+const INTERJECTION_GENDER = /^\s*(?:man|dude|bro|girl|boy)\s*[,!]\s*(?!\d{2}\b|(?:straight|gay|bi|queer|cis|trans|single|seeking|looking|into|lf)\b)/;
+function isGenderInterjection(t: string, quote: string, asked: OnboardField | undefined): boolean {
+  if (asked === "gender") return false;
+  if (!normText(quote).trim()) return true;
+  if (!INTERJECTION_GENDER.test(t)) return false;
+  return !/\b(?:i'?m|im|i am|as a|identify as|male|female|woman|nonbinary|nb|\d{2}\s*\/?\s*[mf]\b|[mf]4[mfa])\b/.test(t);
+}
+
+function hasPartlyTransSeeks(t: string): boolean {
+  for (const s of sentences(t)) {
+    for (const m of all(SEEK_TRIGGER, s.text)) {
+      if (partlyTransNamed(genderList(s.text, m.index + m[0].length))) return true;
+    }
+    for (const seg of segmentsOf(s)) {
+      const lead = /^\s*(?:(?:actually|no|nah|nope|oh|and|also|plus|oops|wait|sorry|ok|okay|hmm|um|well|so|but|i mean)[\s,!]+)*/.exec(seg.text)![0].length;
+      if (partlyTransNamed(genderList(seg.text, lead))) return true;
+    }
+  }
+  return false;
+}
+
+const BARE_DECADE = /^\s*(?:early|mid|late)?\s*(?:20s|30s|40s|50s|60s|70s|80s|90s|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\s*$/;
+const OWN_DECADE_PHRASE = /\b(?:i'?m\s+in\s+my|im\s+in\s+my|in\s+my)\s+(?:early|mid|late)?\s*(?:20'?s|30'?s|40'?s|50'?s|60'?s|70'?s|80'?s|90'?s|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)\b/;
+const AGE_RANGE_PREF_CTX = /\b(?:in their|their|looking for|seeking|prefer|want|date|dating|matches|someone|people|men|women|guys|girls|around|between|age range|ages?|older|younger)\b/;
+function isAmbiguousDecadeAgeRange(t: string, quote: string, asked: OnboardField | undefined): boolean {
+  const q = normText(quote).trim();
+  if (OWN_DECADE_PHRASE.test(q) || (OWN_DECADE_PHRASE.test(t) && !AGE_RANGE_PREF_CTX.test(t))) return true;
+  if (asked === "ageRange") return false;
+  return BARE_DECADE.test(q) && !AGE_RANGE_PREF_CTX.test(t);
+}
+
+function hasStandaloneZip(t: string, zip: string): boolean {
+  return new RegExp(`(?<![\\d$#.\\-\\/])(?<!\\d,)${zip}(?:-\\d{4})?(?![\\d\\/])`).test(t);
+}
+
+const EXPLICIT_CITY_WIDE = /\b(?:anywhere|all over|wherever|whole|entire|city\s*-?\s*wide|all (?:5|five) boroughs|any borough|distance (?:doesn'?t|does not|dont) (?:really )?matter|don'?t care (?:about|how) (?:the )?(?:distance|far)|whole city|entire city|across the city)\b/;
+const SUBCITY_OR_VAGUE_DISTANCE = /\b(?:walking distance|walkable|within walking|nearby|close by|super close|very close|not too far|stay in|only)\b/;
+function isValidCityDistance(t: string, quote: string): boolean {
+  const q = normText(quote);
+  if (EXPLICIT_CITY_WIDE.test(t) || EXPLICIT_CITY_WIDE.test(q)) return true;
+  if (BOROUGH.test(t) || SUBCITY_OR_VAGUE_DISTANCE.test(t) || SUBCITY_OR_VAGUE_DISTANCE.test(q)) return false;
+  return true;
+}
+
+function isValidRadiusDistance(t: string, quote: string): boolean {
+  const q = normText(quote).trim();
+  if (!q) return false;
+  for (const s of sentences(t, true)) {
+    if (!s.text.includes(q)) continue;
+    if (!NON_DATING_RADIUS_CTX.test(s.text)) return true;
+  }
+  return !NON_DATING_RADIUS_CTX.test(t);
+}
+
+const EXACT_SINGLE_AGE_PREF = /\b(?:exactly|only|strictly|must be|specifically)\s+\d{2}\b|\b\d{2}\s+only\b/;
+function isDegenerateAgeRange(t: string, range: [number, number]): boolean {
+  return range[0] === range[1] && !EXACT_SINGLE_AGE_PREF.test(t);
+}
+
+const SEEKING_ONLY_CLAUSE = /\b(?:look(?:ing|in'?|ng)?\s+(?:for|4)|lokking for|loking for|lookign for|lf|seeking|searching for|into|interested in|attracted to|dat(?:e|ing|in)|meet(?:ing)?|want(?:ing)?|wanna (?:date|meet)|prefer|preferably|open to|down for|tryna (?:meet|date|find)|hoping (?:to meet|for))\b/;
+const SELF_DECLARATION_CUE = /\b(?:i'?m|im|i am|as a|identify as|myself)\b|\b(?:woman|man|guy|girl|lady|dude|male|female|nonbinary|enby|nb)\s+here\b|\b\d{2}\s*\/?\s*[mf]\b|\b[mwf]4[mwfanb]\b/;
+const PLURAL_OR_ONLY_GENDER = /\b(?:men|women|guys|girls|dudes|ladies|boys|gals|females|males|enbies|nbs)\b|\bonly\b/;
+const SELF_GENDER_QUOTE = new RegExp(`^\\s*(?:(?:${ME}|as)\\s+(?:a\\s+|an\\s+)?)?(?:(?:${ADJ})[\\s,]+){0,3}(?:${G_WOMAN}|${G_MAN}|${G_NB}|wmn|guyy?)\\s*(?:here)?\\s*$`);
+const SEEKS_EXPRESSION_CUE = /\b(?:look(?:ing|in'?|ng)?\s+(?:for|4)|lokking for|loking for|lookign for|lf|seeking|searching for|into|interested in|attracted to|dat(?:e|ing|in)|meet(?:ing)?|want(?:ing)?|wanna (?:date|meet)|prefer|preferably|open to|down for|tryna (?:meet|date|find)|hoping (?:to meet|for)|only|exclusively|strictly|girlfriend|boyfriend|partner|fellas|anyone|everyone|all genders|any gender|[mwf]4[mwfanb])\b/;
+
+function isGenderInferredFromSeeks(t: string, quote: string, asked: OnboardField | undefined): boolean {
+  if (asked === "gender") return false;
+  const q = normText(quote).trim();
+  if (!q) return true;
+  if (asked === "seeks" && !SELF_DECLARATION_CUE.test(t)) return true;
+  if (PLURAL_OR_ONLY_GENDER.test(q) && !SELF_DECLARATION_CUE.test(q)) return true;
+  if (SEEKING_ONLY_CLAUSE.test(q)) {
+    const beforeSeek = q.slice(0, SEEKING_ONLY_CLAUSE.exec(q)!.index).trim();
+    if (!beforeSeek) return true;
+  }
+  const idx = t.indexOf(q);
+  if (idx > 0) {
+    const before = t.slice(0, idx);
+    const clause = before.split(/[.!?;\n]/).pop() ?? "";
+    if (SEEKING_ONLY_CLAUSE.test(clause) && !/\b(?:i'?m|im|i am|as a|identify as)\b/.test(q)) {
+      const preClause = clause.slice(0, SEEKING_ONLY_CLAUSE.exec(clause)!.index).trim();
+      if (!preClause || /^\s*(?:i'?m|im|i am|hey|hi|hello|tbh|honestly|just|mostly|really)\s*$/.test(preClause)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const AMBIGUOUS_SEEKS_ONLY = /^\s*(?:both|either|a mix(?:\s+i guess)?|mix|depends(?:\s+on the person)?|idk(?:\s+yet)?|anything|whatever)\s*[.!?]*\s*$/;
+
+function isSeeksInferredFromSelf(t: string, quote: string, asked: OnboardField | undefined): boolean {
+  const q = normText(quote).trim();
+  if (!q) return true;
+  if (AMBIGUOUS_SEEKS_ONLY.test(t) || AMBIGUOUS_SEEKS_ONLY.test(q)) return true;
+  if (asked === "seeks") return false;
+  if (SELF_GENDER_QUOTE.test(q) && !SEEKS_EXPRESSION_CUE.test(t)) return true;
+  if (!SEEKS_EXPRESSION_CUE.test(t) && !SEEKS_EXPRESSION_CUE.test(q)) return true;
+  return false;
+}
+
 function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: LlmField[], asked: OnboardField | undefined, market?: City): SlopOnboarding {
   const before = JSON.stringify(stripMeta(p0));
   const p = structuredClone(p0);
@@ -1225,17 +1330,27 @@ function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: 
     const x = r[k];
     if (!x) continue;
     if (k === "selfAge") { const a = x.value as number; if (a < 18 && a >= MIN_MEMBER_AGE && (!p.age || a < p.age.value)) { p.age = mk(a, x.quote); p.minor = true; } continue; }
-    if (k === "gender") {
+    if (k === "gender" && !isGenderInterjection(t, x.quote, asked) && !isGenderInferredFromSeeks(t, x.quote, asked)) {
       if (p.gender && p.gender.value !== x.value && derivedSeeks(p.seeks)) delete p.seeks;
       p.gender = mk(x.value as Gender, x.quote);
     }
-    if (k === "seeks") p.seeks = mk([...new Set(x.value as Gender[])].sort(), x.quote);
-    if (k === "ageRange") p.ageRange = mk(x.value as [number, number], x.quote);
-    if (k === "distance") p.distance = mk(mergeDistance(p.distance?.value, x.value as Distance), x.quote);
+    if (k === "seeks" && !hasPartlyTransSeeks(t) && !isSeeksInferredFromSelf(t, x.quote, asked)) p.seeks = mk([...new Set(x.value as Gender[])].sort(), x.quote);
+    if (k === "ageRange" && !isAmbiguousDecadeAgeRange(t, x.quote, asked) && !isDegenerateAgeRange(t, x.value as [number, number])) p.ageRange = mk(x.value as [number, number], x.quote);
+    if (k === "distance") {
+      const d = x.value as Distance;
+      const valid =
+        d.mode === "city"
+          ? isValidCityDistance(t, x.quote)
+          : d.mode === "radius"
+            ? isValidRadiusDistance(t, x.quote)
+            : true;
+      if (valid) p.distance = mk(mergeDistance(p.distance?.value, d), x.quote);
+    }
     if (k === "location" && homeLocationEvidence(t, x.quote, asked)) {
       const v = x.value as Location;
-      if (v.zip) p.location = mk({ zip: v.zip, known: isKnownZip(v.zip) }, x.quote);
-      else if (v.area) {
+      if (v.zip) {
+        if (hasStandaloneZip(t, v.zip)) p.location = mk({ zip: v.zip, known: isKnownZip(v.zip) }, x.quote);
+      } else if (v.area) {
         const key = areaNorm(v.area);
         const entries = AREA_INDEX.get(ALIAS.get(key) ?? key);
         const pick = market ? entries?.find(e => e.market === market) : entries?.length === 1 ? entries[0] : undefined;

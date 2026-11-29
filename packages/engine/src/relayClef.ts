@@ -16,7 +16,7 @@
 // The HTTP layer is the shared one in packs/slop/clef.ts (`clefRun`). Recorded answers (`answers`)
 // let the sim and the eval CLI score the Clef arm offline from a cache (evals/relay/clef-answers.jsonl);
 // `pnpm run sim` never calls Clef.
-import { fenceUntrusted, UNTRUSTED_NOTE } from "@thenetwork/core";
+import { cloudflareAiToken, fenceUntrusted, UNTRUSTED_NOTE } from "@thenetwork/core";
 import { fileAt } from "../../core/src/runtime/files.ts";
 import { sha256, stableStringify } from "./hash.ts";
 import { maskPii } from "../../core/src/pii.ts";
@@ -211,10 +211,11 @@ export function relayClefQuestionsFor(w: RelayClefWeights): Record<string, ClefQ
 }
 
 const QUESTIONS_CHARS = JSON.stringify(RELAY_CLEF_QUESTIONS).length;
-/** Estimated input tokens for one call (about 4 characters per token; the question bank dominates). */
+const CLEF_INPUT_TOKEN_FACTOR = 2.28;
+/** Estimated input tokens for one call (calibrated to Workers AI Clef template + per-question overhead). */
 export function estimateRelayClefTokens(text: string, context: readonly string[] = [], weights?: RelayClefWeights): number {
   const qChars = weights ? JSON.stringify(relayClefQuestionsFor(weights)).length : QUESTIONS_CHARS;
-  return Math.ceil((qChars + relayClefState(text, context).length) / 4);
+  return Math.ceil(((qChars + relayClefState(text, context).length) / 4) * CLEF_INPUT_TOKEN_FACTOR);
 }
 export function relayClefCost(tokens: number, model: ClefModel): number {
   return (tokens * CLEF_PRICE_PER_M_INPUT[model]) / 1e6;
@@ -290,8 +291,8 @@ export function clefRelayClassifier(opts: ClefRelayOptions = {}): RelayClassifie
   };
 }
 
-/** From env: CLOUDFLARE_AI_TOKEN, CLOUDFLARE_ACCOUNT_ID, optional RELAY_CLEF_MODEL (clef | clef-flash; default clef-flash). */
+/** From env: CLOUDFLARE_AI_TOKEN (or CLOUDFLARE_API_TOKEN), CLOUDFLARE_ACCOUNT_ID, optional RELAY_CLEF_MODEL (clef | clef-flash; default clef-flash). */
 export function clefRelayClassifierFromEnv(env: Record<string, string | undefined> = process.env, o: ClefRelayOptions = {}): RelayClassifierHook {
   const model: ClefModel = env.RELAY_CLEF_MODEL === "clef" ? "clef" : "clef-flash";
-  return clefRelayClassifier({ token: env.CLOUDFLARE_AI_TOKEN, accountId: env.CLOUDFLARE_ACCOUNT_ID, model, ...o });
+  return clefRelayClassifier({ token: cloudflareAiToken(env), accountId: env.CLOUDFLARE_ACCOUNT_ID?.trim() || undefined, model, ...o });
 }

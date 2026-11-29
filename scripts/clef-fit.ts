@@ -22,7 +22,7 @@ import { createHash as hashForNode } from "node:crypto";
 import { fileAt, writePath } from "../packages/core/src/runtime/files.ts";
 import { spawnProcessSync } from "../packages/core/src/runtime/process.ts";
 import { appendFile, mkdir, readdir, stat } from "node:fs/promises";
-import { hash32 } from "../packages/core/src/index.ts";
+import { hash32, cloudflareAiToken } from "../packages/core/src/index.ts";
 import { join, relative, sep } from "node:path";
 import { applyHead, CLEF_MODEL_IDS, WorkersAIClefRater, type ClefModel } from "../packages/engine/src/packs/slop/clef.ts";
 import { loadClefWeights, type ClefWeights } from "../packages/engine/src/packs/slop/clefWeights.ts";
@@ -136,11 +136,12 @@ async function features() {
   console.log(`cost estimate (${est.model}): ${est.tokens[0].toLocaleString()}-${est.tokens[1].toLocaleString()} input tokens, $${est.usd[0].toFixed(4)}-$${est.usd[1].toFixed(4)} (Cloudflare list price; output tokens are not billed)`);
   if (!has("live")) { console.log("dry run: no photo was read or sent. Add --live (with CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID set) to call Workers AI."); return; }
   const env = process.env;
-  if (!env.CLOUDFLARE_AI_TOKEN || !env.CLOUDFLARE_ACCOUNT_ID) die("--live needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment");
+  const token = cloudflareAiToken(env), accountId = env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  if (!token || !accountId) die("--live needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment");
   const budget = num("budget-usd", 5);
   if (est.usd[1] > budget) die(`estimate $${est.usd[1].toFixed(2)} is over --budget-usd ${budget}: raise it explicitly to proceed`);
   if (!plan.todo.length) { console.log("nothing to do"); return; }
-  const rater = new WorkersAIClefRater({ token: env.CLOUDFLARE_AI_TOKEN, accountId: env.CLOUDFLARE_ACCOUNT_ID, model, maxPhotos: 1 });
+  const rater = new WorkersAIClefRater({ token, accountId, model, maxPhotos: 1 });
   const byId = new Map(photos.map(p => [p.id, p.path]));
   const res = await runExtraction(plan, {
     source: rater, model, now: () => new Date().toISOString(), concurrency: num("concurrency", 4),

@@ -325,7 +325,7 @@ export function formatPartialGroupTwoPersonPivot(
   const v = cleanPhrase(venue);
   const act = opts.activity ? ` for ${cleanPhrase(opts.activity)}` : "";
   return clampSms(
-    `Quick update: a couple of people can't make ${w}${act}, so it would just be two of you at ${v}. Want to keep it as a 1:1, or should I find another time for a group?`,
+    `Quick update: someone can't make ${w}${act}, so it would just be two of you at ${v}. Want to keep it as a 1:1, or should I find another time for a group?`,
     `Quick update: it's down to two of you for ${w} at ${v}. Want to keep it as a 1:1, or reschedule for a group?`
   );
 }
@@ -397,6 +397,16 @@ export function formatCrossDomainBridge(
     `Happy to help you expand your friend circle too. Friend intros stay separate and strictly platonic on ${brand}. Want me to look for a low-key friend hangout?`,
     "Friend intros stay separate and platonic. Want me to look for a low-key friend hangout?"
   );
+}
+
+export function isSpanishText(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  return /[¡¿]|\b(?:hola|me\s+llamo|tengo\s+\d+\s+a(?:ñ|n)os|a(?:ñ|n)os|quiero|hacer\s+amigos|soy\s+de|mi\s+nombre|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|por\s+favor|cumplea(?:ñ|n)os|nac[ií])\b/i.test(t);
+}
+
+export function underMinAgeDeclineEs(appName: string, minAge = 13): string {
+  return `Gracias por tu interés en ${appName}. Por ahora solo es para mayores de ${minAge} años, así que no podemos registrarte.`;
 }
 
 const OFFER = "For future plans, reply CALENDAR to allow free/busy from an authorized calendar, or WEEKLY for a short weekly check-in.";

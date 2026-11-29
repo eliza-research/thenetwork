@@ -1156,7 +1156,7 @@ export interface ExternalProspectReplyReading {
 const PROSPECT_UNDERAGE_RE =
   /\b(?:under\s*18|underage|not\s+(?:yet\s+)?18|turning\s*18|almost\s*18|high\s+school|middle\s+school|soy\s+menor|menor\s+de\s+edad|tengo\s+(?:1[0-7]|[1-9])(?:\s*a[nñ]os?)?|(?:\b(?:1[0-7]|[1-9])\s*(?:y\/?o|y(?:ears?|rs?)[\s-]*old)))\b/i;
 const PROSPECT_SKEPTICISM_RE =
-  /\b(?:are\s+you\s+(?:a\s+)?(?:bot|ai|real|human|scam(?:mer)?)|is\s+this\s+(?:a\s+)?(?:bot|ai|scam|fake|spam|real)|you\s+(?:a\s+)?(?:bot|scam(?:mer)?|catfish)|sounds?\s+(?:like\s+a\s+)?(?:scam|fake|sketchy|spam)|selling\s+something|what'?s\s+the\s+catch)\b/i;
+  /\b(?:are\s+you\s+(?:actually\s+)?(?:a\s+)?(?:bot|ai|real|human|person|scam(?:mer)?)|is\s+this\s+(?:(?:a|some(?:\s+kind\s+of)?)\s+)?(?:bot|ai|scam|fake|spam|real)|you\s+(?:a\s+)?(?:bot|scam(?:mer)?|catfish)|sounds?\s+(?:like\s+a\s+)?(?:scam|fake|sketchy|spam)|selling\s+something|what['’]?s\s+the\s+catch)\b/i;
 const PROSPECT_PHOTO_OR_SOCIAL_RE =
   /\b(?:send\s+(?:a\s+)?(?:pic|pics|photo|photos|picture|selfie)|see\s+(?:a\s+)?(?:pic|photo|picture)|what\s+(?:does|do)\s+(?:he|she|they)\s+look\s+like|instagram|insta\b|\big\b|snapchat|linkedin|socials?|last\s+name|full\s+name|their\s+(?:number|phone)|(?:his|her)\s+(?:number|phone))\b/i;
 const PROSPECT_ROMANTIC_REDIRECT_RE =

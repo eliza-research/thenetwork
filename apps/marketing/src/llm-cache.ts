@@ -3,6 +3,7 @@ import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
 import { DEFAULT_MODEL, OPENAI_PRICES, priceFor } from "../../../packages/core/src/llm.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
 import { detectUnderageText, type UnderageDetectionResult } from "./constants.ts";
+import { isGlobalOptOutText } from "./policy.ts";
 import type { PersonaId, SubscriptionProvider } from "./types.ts";
 import { VIP_ARCHETYPE_KEYWORDS } from "./vip-engine.ts";
 
@@ -280,6 +281,9 @@ const SCRIPT_FORBIDDEN_RULES: ReadonlyArray<{ readonly code: string; readonly re
   },
 ];
 
+const OPERATOR_PROMPT_LEAD_RE =
+  /^(?:draft|reply|write|compose|respond|explain|summarize|send|follow\s+up|create)\b/i;
+
 function stripPrefix(prompt: string, prefixRe: RegExp): string {
   return prompt.replace(prefixRe, "").trim();
 }
@@ -421,6 +425,26 @@ export function tryDeterministicRoute(
       costMicros: 0,
       costCents: 0,
     };
+  }
+
+  if (hint === "auto" && trimmed.length <= 160 && !OPERATOR_PROMPT_LEAD_RE.test(trimmed)) {
+    const reading = parseOptOut(trimmed);
+    const globalStop = isGlobalOptOutText(trimmed);
+    if (reading.match !== "none" || globalStop) {
+      const match = reading.match !== "none" ? reading.match : "exact";
+      const data = { optedOut: true, match, bareOptOut: true };
+      return {
+        handled: true,
+        rule: "opt_out_check",
+        outputText:
+          "Understood — I've marked you opted out and suppressed further messages (STOP honored).",
+        data,
+        inputTokens: 0,
+        outputTokens: 0,
+        costMicros: 0,
+        costCents: 0,
+      };
+    }
   }
 
   return null;

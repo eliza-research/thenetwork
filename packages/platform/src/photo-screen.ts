@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { cloudflareAiToken } from "../../core/src/llm.ts";
 import { ratingMaxBytes } from "../../core/src/generated/photoPolicy.ts";
 import { ClefError, clefRun, type ClefFetch, type ClefQuestion } from "../../engine/src/packs/slop/clef.ts";
 import type { AppId } from "./apps.ts";
@@ -104,8 +105,10 @@ class WorkersAiPhotoScreen implements PhotoScreen {
 const UNCONFIGURED_PHOTO_SCREEN: PhotoScreen = { id: "screen:unconfigured", screen: async () => ({ kind: "unanswered" }) };
 
 export function photoScreenFromEnv(env: Record<string, string | undefined>, o: Omit<WorkersAiPhotoScreenOptions, "token" | "accountId"> = {}): PhotoScreen {
-  return env.CLOUDFLARE_AI_TOKEN && env.CLOUDFLARE_ACCOUNT_ID
-    ? new WorkersAiPhotoScreen({ token: env.CLOUDFLARE_AI_TOKEN, accountId: env.CLOUDFLARE_ACCOUNT_ID, ...o })
+  const token = cloudflareAiToken(env);
+  const accountId = env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  return token && accountId
+    ? new WorkersAiPhotoScreen({ token, accountId, ...o })
     : UNCONFIGURED_PHOTO_SCREEN;
 }
 
