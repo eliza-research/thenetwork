@@ -1,5 +1,6 @@
 import { RealClock, type Clock } from "../../../../packages/core/src/clock.ts";
 import {
+  checkLiveSendAllowlist,
   MarketingComplianceRuntime,
   resolveMockBaseUrl,
 } from "../compliance-runtime.ts";
@@ -169,7 +170,17 @@ export class SocialAdapterRegistry {
       case "linkedin":
         return input.isDm
           ? { recipients: [input.recipientId ?? input.recipientHandle ?? "urn:li:person:1"], body: input.text }
-          : { commentary: input.text, visibility: "PUBLIC" };
+          : {
+              author: input.accountId ?? "urn:li:organization:1",
+              commentary: input.text,
+              visibility: "PUBLIC",
+              lifecycleState: "PUBLISHED",
+              distribution: {
+                feedDistribution: "MAIN_FEED",
+                targetEntities: [],
+                thirdPartyDistributionChannels: [],
+              },
+            };
       case "discord":
         return { recipient_id: input.recipientId ?? input.recipientHandle ?? "1001", content: input.text };
     }
@@ -290,20 +301,114 @@ export class SocialAdapterRegistry {
       };
     }
 
+    if (!resolved.mockMode) {
+      const targetHandle = input.recipientHandle ?? input.recipientId ?? input.accountId ?? "";
+      const allow = checkLiveSendAllowlist("handle", targetHandle, this.env);
+      if (!allow.allowed) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: "blocked_policy",
+          status: 403,
+          externalRef: null,
+          reason: allow.reason ?? "live_allowlist_blocked",
+          data: null,
+          executedAt,
+        };
+      }
+    }
+
     const token = this.env[OFFICIAL_ENDPOINTS[input.platform].envKey]?.trim() || "mock-token";
     const startMs = this.clock.now();
     try {
-      const res = await this.fetchFn(resolved.url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${token}`,
+      const authHeader =
+        input.platform === "discord" && !resolved.mockMode
+          ? `Bot ${token}`
+          : `Bearer ${token}`;
+      const extraHeaders: Record<string, string> = {};
+      if (input.platform === "linkedin" && !resolved.mockMode) {
+        extraHeaders["Linkedin-Version"] = "202405";
+        extraHeaders["X-Restli-Protocol-Version"] = "2.0.0";
+      }
+      if (input.platform === "reddit" && !resolved.mockMode) {
+        extraHeaders["user-agent"] = "TheNetworkMarketing/1.0";
+      }
+      const reqPayload = this.buildRequestBody(input);
+      let dispatchUrl = resolved.url;
+      let reqHeaders: Record<string, string> = {
+        "content-type": "application/json",
+        authorization: authHeader,
+        "idempotency-key": input.idempotencyKey,
+        ...extraHeaders,
+      };
+      let reqBody: string = JSON.stringify(reqPayload);
+
+      if (input.platform === "reddit" && !resolved.mockMode) {
+        dispatchUrl = input.isDm
+          ? "https://oauth.reddit.com/api/compose"
+          : "https://oauth.reddit.com/api/submit";
+        reqHeaders = {
+          "content-type": "application/x-www-form-urlencoded",
+          authorization: authHeader,
           "idempotency-key": input.idempotencyKey,
-        },
-        body: JSON.stringify(this.buildRequestBody(input)),
-        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
-      });
-      const json = await parseJsonBody(res);
+          ...extraHeaders,
+        };
+        const params = new URLSearchParams();
+        for (const [k, v] of Object.entries(reqPayload)) {
+          if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+            params.set(k, String(v));
+          }
+        }
+        reqBody = params.toString();
+      }
+
+      let res: Response;
+      if (input.platform === "discord" && !resolved.mockMode) {
+        const dmChannelRes = await this.fetchFn(resolved.url, {
+          method: "POST",
+          headers: reqHeaders,
+          body: JSON.stringify({ recipient_id: input.recipientId ?? input.recipientHandle ?? "1001" }),
+          signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+        });
+        const dmChannelJson = await parseJsonBody(dmChannelRes);
+        if (!dmChannelRes.ok || typeof dmChannelJson.id !== "string") {
+          res = dmChannelRes;
+        } else {
+          res = await this.fetchFn(
+            `https://discord.com/api/v10/channels/${encodeURIComponent(dmChannelJson.id)}/messages`,
+            {
+              method: "POST",
+              headers: reqHeaders,
+              body: JSON.stringify({ content: input.text }),
+              signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+            },
+          );
+        }
+      } else {
+        res = await this.fetchFn(dispatchUrl, {
+          method: "POST",
+          headers: reqHeaders,
+          body: reqBody,
+          signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+        });
+      }
+      let json = await parseJsonBody(res);
+      if (
+        input.platform === "instagram" &&
+        !resolved.mockMode &&
+        !input.isDm &&
+        res.ok &&
+        typeof json.id === "string"
+      ) {
+        const pubRes = await this.fetchFn("https://graph.instagram.com/v20.0/me/media_publish", {
+          method: "POST",
+          headers: reqHeaders,
+          body: JSON.stringify({ creation_id: json.id }),
+          signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+        });
+        res = pubRes;
+        json = await parseJsonBody(pubRes);
+      }
       const latencyMs = Math.max(0, this.clock.now() - startMs);
       const retryAfterHeader = res.headers.get("retry-after");
       const rateLimitRemaining = parseIntHeader(res, "x-rate-limit-remaining");

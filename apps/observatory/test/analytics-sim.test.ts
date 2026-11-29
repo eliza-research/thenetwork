@@ -220,16 +220,72 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     const sqlOk = await fetch(`${server.url}/api/analytics/slice`, {
       method: "POST",
       headers: authHeaders(ANALYST_TOKEN, { "content-type": "application/json", [MODE_HEADER]: "game" }),
-      body: JSON.stringify({ sql: "SELECT day, app_id, stage, event_count FROM analytics.funnel_daily" }),
+      body: JSON.stringify({ sql: "SELECT day, app_id, city, verified_signups FROM analytics.funnel_daily ORDER BY verified_signups DESC LIMIT 10" }),
     });
     expect(sqlOk.status).toBe(200);
-    const sqlData = await sqlOk.json() as { columns: string[]; rows: unknown[]; truncated: boolean };
-    expect(Array.isArray(sqlData.columns)).toBe(true);
+    const sqlData = await sqlOk.json() as { columns: string[]; rows: Record<string, unknown>[]; truncated: boolean };
+    expect(sqlData.columns).toEqual(["day", "app_id", "city", "verified_signups"]);
+    expect(sqlData.rows.length).toBeGreaterThan(0);
+    expect(sqlData.rows[0]!.app_id).toBe("ntwrk");
     expect(sqlData.truncated).toBe(false);
+
+    const sqlAgg = await fetch(`${server.url}/api/analytics/slice`, {
+      method: "POST",
+      headers: authHeaders(ANALYST_TOKEN, { "content-type": "application/json", [MODE_HEADER]: "game" }),
+      body: JSON.stringify({ sql: "SELECT kind, COUNT(*) AS n FROM analytics.trajectory_manifests GROUP BY kind ORDER BY n DESC" }),
+    });
+    expect(sqlAgg.status).toBe(200);
+    const sqlAggData = await sqlAgg.json() as { columns: string[]; rows: Record<string, unknown>[] };
+    expect(sqlAggData.columns).toEqual(["kind", "n"]);
 
     const auditEntries = await server.audit.list({ limit: 50 });
     expect(auditEntries.some(e => e.action === "read_analytics")).toBe(true);
     expect(auditEntries.some(e => e.action === "read_analytics_sql" && e.ok === true)).toBe(true);
+  });
+
+  it("captures global OpenAILLM calls into GameSource trajectories and reports teenIntrosStopped in config", async () => {
+    const server = await startGameServer();
+
+    const mockFetch = async () =>
+      new Response(
+        JSON.stringify({
+          model: "gpt-6-luna",
+          choices: [{ message: { content: "{\"text\":\"Sounds great, see you there\"}" }, finish_reason: "stop" }],
+          usage: {
+            prompt_tokens: 30,
+            completion_tokens: 15,
+            completion_tokens_details: { reasoning_tokens: 7 },
+            buyer_cost_micro: 95,
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+
+    const llm = new OpenAILLM("test-key", "gpt-6-luna", "https://surplus.example/v1", {
+      fetch: mockFetch,
+      clock: new SimClock(1_700_000_000_000),
+      trajectoryMeta: { traceId: "trace-game-global-1", entityType: "member", entityId: "m42" },
+    });
+    await llm.chat([{ role: "user", content: "Say hi to Alice" }]);
+
+    const detailR = await fetch(`${server.url}/api/trajectories/trace-game-global-1?decrypt=1`, { headers: authHeaders(SAFETY_TOKEN) });
+    expect(detailR.status).toBe(200);
+    const detail = await detailR.json() as { spans: { metrics?: { reasoningTokens?: number; model?: string }; payload?: Record<string, unknown> }[] };
+    expect(detail.spans).toHaveLength(1);
+    expect(detail.spans[0]!.metrics?.model).toBe("gpt-6-luna");
+    expect(detail.spans[0]!.metrics?.reasoningTokens).toBe(7);
+    expect(JSON.stringify(detail.spans[0]!.payload)).toContain("Sounds great");
+
+    const stopR = await fetch(`${server.url}/api/control`, {
+      method: "POST",
+      headers: authHeaders(SAFETY_TOKEN, { "content-type": "application/json", [MODE_HEADER]: "game" }),
+      body: JSON.stringify({ type: "teen_stop", stop: true }),
+    });
+    expect(stopR.status).toBe(200);
+    const cfgR = await fetch(`${server.url}/api/config`, { headers: authHeaders(ANALYST_TOKEN) });
+    expect(cfgR.status).toBe(200);
+    const cfg = await cfgR.json() as { teenIntrosStopped?: boolean };
+    expect(cfg.teenIntrosStopped).toBe(true);
   });
 
   it("enforces trajectory RBAC (analyst redacted, safety decrypted) and DEK crypto-shredding", async () => {

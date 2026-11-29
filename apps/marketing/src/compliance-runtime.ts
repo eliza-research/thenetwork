@@ -86,6 +86,55 @@ export function isDeployedEnvironment(
   return runtime === "staging" || runtime === "production";
 }
 
+function normalizeAllowlistTarget(kind: "email" | "phone" | "handle", raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (kind === "email") return trimmed.toLowerCase();
+  if (kind === "phone") {
+    const hasPlus = trimmed.startsWith("+");
+    const digits = trimmed.replace(/\D+/g, "");
+    if (!digits) return "";
+    if (hasPlus) return `+${digits}`;
+    if (digits.length === 10) return `+1${digits}`;
+    return `+${digits}`;
+  }
+  return trimmed.replace(/^@+/, "").toLowerCase();
+}
+
+export function checkLiveSendAllowlist(
+  kind: "email" | "phone" | "handle",
+  target: string | null | undefined,
+  env: Record<string, string | undefined> = process.env,
+): { allowed: boolean; reason?: string } {
+  if (env.LIVE_TEST_CONFIRM_LIVE_SEND !== "ALLOWLIST_ONLY") {
+    return { allowed: true };
+  }
+  const normalizedTarget = normalizeAllowlistTarget(kind, target ?? "");
+  const envKey =
+    kind === "email"
+      ? "LIVE_TEST_ALLOWLIST_EMAILS"
+      : kind === "phone"
+        ? "LIVE_TEST_ALLOWLIST_PHONES"
+        : "LIVE_TEST_ALLOWLIST_HANDLES";
+  if (!normalizedTarget) {
+    return {
+      allowed: false,
+      reason: `live_allowlist_blocked: missing ${kind} target while LIVE_TEST_CONFIRM_LIVE_SEND=ALLOWLIST_ONLY`,
+    };
+  }
+  const allowedEntries = (env[envKey] ?? "")
+    .split(/[,;\n]+/)
+    .map((entry) => normalizeAllowlistTarget(kind, entry))
+    .filter(Boolean);
+  if (!allowedEntries.includes(normalizedTarget)) {
+    return {
+      allowed: false,
+      reason: `live_allowlist_blocked: ${kind} recipient not in ${envKey}`,
+    };
+  }
+  return { allowed: true };
+}
+
 export interface ComplianceStatusSnapshot {
   readonly env: RuntimeEnvironment;
   readonly liveBillingEnabled: boolean;

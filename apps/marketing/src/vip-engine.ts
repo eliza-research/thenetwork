@@ -1006,3 +1006,16 @@ export class VipDiscoveryEngine {
     };
   }
 }
+
+export function buildCanSpamVipHeaders(opts: {
+  readonly unsubscribeUrl: string;
+  readonly contactEmail?: string;
+}): Record<string, string> {
+  const mailto = opts.contactEmail
+    ? `<mailto:ops@ntwrk.party?subject=unsubscribe-${encodeURIComponent(opts.contactEmail)}>, `
+    : "";
+  return {
+    "List-Unsubscribe": `${mailto}<${opts.unsubscribeUrl}>`,
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+  };
+}

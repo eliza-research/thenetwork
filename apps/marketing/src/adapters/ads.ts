@@ -130,7 +130,7 @@ export class AdAdapterRegistry {
     if (platform === "google_ads") {
       return {
         campaignUrl: `https://googleads.googleapis.com/v18/customers/${acct}/campaigns:mutate`,
-        eventUrl: `https://googleads.googleapis.com/v18/customers/${acct}/googleAds:search`,
+        eventUrl: `https://googleads.googleapis.com/v18/customers/${acct}:uploadClickConversions`,
         token: this.env.GOOGLE_ADS_ACCESS_TOKEN?.trim() || null,
         mockMode: false,
       };
@@ -278,13 +278,21 @@ export class AdAdapterRegistry {
 
     const startMs = this.clock.now();
     try {
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+        "idempotency-key": input.idempotencyKey,
+      };
+      if (input.platform === "tiktok_ads" && !resolved.mockMode) {
+        headers["Access-Token"] = resolved.token ?? "";
+      } else {
+        headers["authorization"] = `Bearer ${resolved.token ?? ""}`;
+      }
+      if (input.platform === "google_ads" && !resolved.mockMode && this.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim()) {
+        headers["developer-token"] = this.env.GOOGLE_ADS_DEVELOPER_TOKEN.trim();
+      }
       const res = await this.fetchFn(resolved.campaignUrl, {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${resolved.token ?? ""}`,
-          "idempotency-key": input.idempotencyKey,
-        },
+        headers,
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
       });
@@ -382,12 +390,20 @@ export class AdAdapterRegistry {
             value: Number((input.valueCents / 100).toFixed(2)),
             currency: "USD",
           };
+    const capiHeaders: Record<string, string> = {
+      "content-type": "application/json",
+    };
+    if (input.platform === "tiktok_ads" && !resolved.mockMode) {
+      capiHeaders["Access-Token"] = resolved.token ?? "";
+    } else {
+      capiHeaders["authorization"] = `Bearer ${resolved.token ?? ""}`;
+    }
+    if (input.platform === "google_ads" && !resolved.mockMode && this.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim()) {
+      capiHeaders["developer-token"] = this.env.GOOGLE_ADS_DEVELOPER_TOKEN.trim();
+    }
     const res = await this.fetchFn(resolved.eventUrl, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${resolved.token ?? ""}`,
-      },
+      headers: capiHeaders,
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
     });

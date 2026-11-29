@@ -26,8 +26,10 @@ import {
   buildSocialPlaybookBrief,
   CANONICAL_MARKETING_AGENTS,
   FALLBACK_PROVIDER_ORDER,
+  hasLiveLlmApiKey,
   isSocialPlaybookChannel,
   marketingLeakAllowlist,
+  shouldDefaultToSurplus,
   type CanonicalAgentSpec,
 } from "./constants.ts";
 import {
@@ -174,6 +176,7 @@ export interface AgentLifecycleOptions {
   cliTimeoutMs?: number;
   llmDeadlineMs?: number;
   autopilotConcurrency?: number;
+  onSafetyEvent?: (kind: "canary_leak" | "teen_violation" | "cross_app_leak") => void;
 }
 
 export interface AgentHeartbeatResult {
@@ -596,6 +599,8 @@ export class AgentLifecycleManager {
   private readonly cliTimeoutMs: number;
   private readonly llmDeadlineMs: number;
   private readonly autopilotConcurrency: number;
+  private readonly hasCustomCliRunner: boolean;
+  private readonly onSafetyEvent?: (kind: "canary_leak" | "teen_violation" | "cross_app_leak") => void;
 
   private readonly localDailyUsage = new Map<string, DailyLlmUsage>();
   private readonly lastIdleFingerprint = new Map<string, string>();
@@ -608,6 +613,8 @@ export class AgentLifecycleManager {
     this.clock = opts.clock ?? opts.store.clock ?? new RealClock();
     this.env = opts.env ?? process.env;
     this.trajectoryWriter = opts.trajectoryWriter;
+    this.hasCustomCliRunner = opts.cliRunner !== undefined;
+    this.onSafetyEvent = opts.onSafetyEvent;
     this.dryRunDefault = opts.dryRun ?? this.env.MARKETING_LIVE_AGENTS !== "1";
     this.cliRunner = opts.cliRunner ?? defaultCliRunner;
     this.browserRunner = opts.browserRunner;
@@ -653,22 +660,27 @@ export class AgentLifecycleManager {
   }
 
   async ensureCanonicalRoster(): Promise<MarketingAgent[]> {
+    const useSurplus = !this.hasCustomCliRunner && shouldDefaultToSurplus(this.env);
     const roster: MarketingAgent[] = [];
     for (const spec of CANONICAL_MARKETING_AGENTS) {
       const existing = await this.store.getAgentByPersona(spec.personaId);
       if (existing) {
         roster.push(existing);
       } else {
+        const provider = useSurplus ? "surplus" : spec.provider;
+        const failoverProvider = useSurplus ? "surplus" : spec.failoverProvider;
+        const authMode = useSurplus ? "api" : spec.authMode;
+        const sessionRef = useSurplus ? `api:surplus:${spec.personaId}` : spec.sessionRef;
         roster.push(
           await this.store.upsertAgent({
             id: spec.id,
             personaId: spec.personaId,
             displayName: spec.displayName,
             appId: spec.appId,
-            provider: spec.provider,
-            failoverProvider: spec.failoverProvider,
-            authMode: spec.authMode,
-            sessionRef: spec.sessionRef,
+            provider,
+            failoverProvider,
+            authMode,
+            sessionRef,
             dailyTurnCap: spec.dailyTurnCap,
           }),
         );
@@ -1231,6 +1243,7 @@ export class AgentLifecycleManager {
 
     const leakReasons = this.leakGuard.check(exec.text);
     if (leakReasons.length > 0) {
+      this.onSafetyEvent?.("canary_leak");
       await this.recordTrajectory(utcDay, {
         agentId: agent.id,
         campaignId: opts.campaignId ?? null,
@@ -1941,6 +1954,15 @@ export class AgentLifecycleManager {
           error: `${gate.code}: ${gate.reason}`,
         };
       }
+    }
+
+    if (
+      !this.hasCustomCliRunner &&
+      this.env.MARKETING_LIVE_AGENTS === "1" &&
+      agent.authMode === "cli" &&
+      hasLiveLlmApiKey(this.env)
+    ) {
+      return this.executeSurplusProvider(agent, systemPrompt, prompt, opts);
     }
 
     if (agent.authMode === "cli") {

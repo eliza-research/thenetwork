@@ -16,7 +16,7 @@ import {
 } from "@thenetwork/ui";
 import { ntwrkBrand } from "../../../packages/core/src/generated/brandIdentity.ts";
 import {
-  backShown, canOpenPerson, canTypeQuery, type ConsoleNav, conversationSearchShown, filterApplies, type HitGroups, hitGroups, modeSwitchShown, onAppPage, searchShown, tabNow, viewFor,
+  backShown, canOpenAllApps, canOpenPerson, canTypeQuery, type ConsoleNav, conversationSearchShown, filterApplies, type HitGroups, hitGroups, modeSwitchShown, onAppPage, searchShown, tabNow, viewFor,
 } from "../../../packages/core/src/generated/consoleNavigation.ts";
 import { canReceiveProposalAnswer, canSubmitProposal, groupProposal, initial as initialWorkspace, proposalFormShown, receiveProposalAnswer, submitProposal, trayShown, type TrayPhase } from "../../../packages/core/src/generated/consoleWorkspace.ts";
 import { signInView } from "../../../packages/core/src/generated/staffSignIn.ts";
@@ -134,6 +134,9 @@ function ConsoleTopBar({ nav }: { nav: ConsoleNav }) {
   const showTransport = !simBar && (!canStep || onAppPage(nav));
   const b = s.page.kind === "app" ? banner(s.env) : { text: s.mode === "real" ? "REAL · cross-app" : "SIM", title: "Cross-app safety view" };
   const me = s.me;
+  const apps = s.apps();
+  const showAllApps = canOpenAllApps(nav);
+  const showAppSwitcher = apps.length >= 2 || showAllApps;
   const onApp = searchShown(nav);
   const crossAppOpen = nav.popoverOpen && s.ui.popover === "cross-app";
   const end = (
@@ -168,6 +171,17 @@ function ConsoleTopBar({ nav }: { nav: ConsoleNav }) {
       <TopBar brand={<ConsoleBrand />} end={end}>
         {modeSwitchShown(nav) && (
           <Segments aria-label="Mode" value={s.mode} onValueChange={v => store.setMode(v as Mode)} options={[{ value: "game", label: "Game" }, { value: "real", label: "Real" }]} />
+        )}
+        {showAppSwitcher && (
+          <Segments
+            aria-label="App"
+            value={s.page.kind === "all" ? "all" : s.app}
+            onValueChange={v => store.setApp(v)}
+            options={[
+              ...(showAllApps ? [{ value: "all", label: "all" }] : []),
+              ...apps.map(a => ({ value: a.id, label: a.id })),
+            ]}
+          />
         )}
         <ModeIndicator mode={nav.viewer.mode} label={b.text} details={b.title} connected={s.connected} />
         {showTransport && c && <span className="text-sm font-semibold whitespace-nowrap tabular-nums">{canStep ? `Day ${c.day} · ` : ""}{localDate(c.now)} · {localTime(c.now)}</span>}

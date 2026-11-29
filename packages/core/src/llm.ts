@@ -578,9 +578,9 @@ function canonicalJson(v: unknown): string {
 export class OpenAILLM implements LLM {
   readonly cacheId: string;
   constructor(
-    private apiKey = process.env.OPENAI_API_KEY ?? "",
-    private model = process.env.JUDGE_MODEL ?? "gpt-6-luna",
-    private baseUrl = process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1",
+    private apiKey = process.env.OPENAI_API_KEY?.trim() || "",
+    private model = process.env.JUDGE_MODEL?.trim() || "gpt-6-luna",
+    private baseUrl = process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1",
     private hooks: ClientOptions = {},
     private fallbacks: Endpoint[] = [],
   ) {
@@ -629,8 +629,8 @@ export const DEFAULT_MODEL = "gpt-6-luna";
  */
 export function endpointsFor(providerName: Provider | string, env: Record<string, string | undefined> = process.env): Endpoint[] {
   const provider = parseProvider(providerName);
-  const surplus = { baseUrl: env.SURPLUS_BASE_URL ?? "https://api.surplusintelligence.ai/v1", apiKey: env.SURPLUS_API_KEY ?? "" };
-  const openai = { baseUrl: env.OPENAI_BASE_URL ?? "https://api.openai.com/v1", apiKey: env.OPENAI_API_KEY ?? "" };
+  const surplus = { baseUrl: env.SURPLUS_BASE_URL?.trim() || "https://api.surplusintelligence.ai/v1", apiKey: env.SURPLUS_API_KEY?.trim() || "" };
+  const openai = { baseUrl: env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1", apiKey: env.OPENAI_API_KEY?.trim() || "" };
   const order = provider === "surplus" ? [surplus, openai] : [openai];
   return order.filter(e => e.apiKey);
 }
@@ -660,19 +660,19 @@ export function llmFor(providerName: Provider | string, model: string, hooks: Cl
 
 /** Default LLM for any use per .env (DEFAULT_LLM_PROVIDER / DEFAULT_LLM_MODEL), default Surplus gpt-6-luna. */
 export function defaultLLM(hooks: ClientOptions = {}): LLM {
-  return llmFor(parseProvider(process.env.DEFAULT_LLM_PROVIDER || DEFAULT_PROVIDER), process.env.DEFAULT_LLM_MODEL ?? DEFAULT_MODEL, hooks);
+  return llmFor(parseProvider(process.env.DEFAULT_LLM_PROVIDER?.trim() || DEFAULT_PROVIDER), process.env.DEFAULT_LLM_MODEL?.trim() || DEFAULT_MODEL, hooks);
 }
 
-export const judgeModelOf = (env: Record<string, string | undefined>): string => env.JUDGE_MODEL ?? DEFAULT_MODEL;
+export const judgeModelOf = (env: Record<string, string | undefined>): string => env.JUDGE_MODEL?.trim() || DEFAULT_MODEL;
 
 /** Judge LLM per .env (JUDGE_PROVIDER / JUDGE_MODEL), default Surplus gpt-6-luna. */
 export function judgeLLM(hooks: ClientOptions = {}): LLM {
-  return llmFor(parseProvider(process.env.JUDGE_PROVIDER || DEFAULT_PROVIDER), judgeModelOf(process.env), hooks);
+  return llmFor(parseProvider(process.env.JUDGE_PROVIDER?.trim() || DEFAULT_PROVIDER), judgeModelOf(process.env), hooks);
 }
 
 /** Recommender LLM (engine judge for top-K configurations) per .env (RECOMMENDER_PROVIDER / RECOMMENDER_MODEL), default Surplus gpt-6-luna. */
 export function recommenderLLM(hooks: ClientOptions = {}): LLM {
-  return llmFor(parseProvider(process.env.RECOMMENDER_PROVIDER || DEFAULT_PROVIDER), process.env.RECOMMENDER_MODEL ?? DEFAULT_MODEL, hooks);
+  return llmFor(parseProvider(process.env.RECOMMENDER_PROVIDER?.trim() || DEFAULT_PROVIDER), process.env.RECOMMENDER_MODEL?.trim() || DEFAULT_MODEL, hooks);
 }
 
 export {

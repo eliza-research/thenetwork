@@ -825,14 +825,14 @@ begin
   where c.conrelid = to_regclass('marketing.outreach_messages')
     and c.contype = 'c'
     and pg_get_constraintdef(c.oid) like '%channel%';
-  if v_con is not null and v_def not like '%partiful%' then
+  if v_con is not null and (v_def not like '%partiful%' or v_def not like '%discord%') then
     execute format('alter table marketing.outreach_messages drop constraint %I', v_con);
     alter table marketing.outreach_messages
       add constraint chk_outreach_channel check (
         channel in (
           'email', 'craigslist', 'craigslist_relay', 'rentahuman', 'backstage', 'collabstr',
           'passionfroot', 'youtube', 'tiktok', 'instagram', 'x', 'x_dm', 'ig_dm',
-          'reddit', 'linkedin', 'tinder', 'bumble', 'hinge', 'meetup', 'eventbrite', 'luma', 'partiful',
+          'reddit', 'linkedin', 'discord', 'tinder', 'bumble', 'hinge', 'meetup', 'eventbrite', 'luma', 'partiful',
           'venue', 'sms_opted_in', 'eliza_deliver', 'other'
         )
       );
@@ -958,15 +958,15 @@ begin
       end if;
 
       if v_e164 is not null then
-        select coalesce((
+        v_stopped := v_stopped or coalesce((
           select ce.state = 'opted_out'
           from platform.consent_events ce
           where ce.e164 = v_e164 and ce.app_id is null
           order by ce.at desc, ce.id desc
           limit 1
-        ), false) into v_stopped;
+        ), false);
 
-        v_recycled := exists (
+        v_recycled := v_recycled or exists (
           select 1
           from platform.phone_identities pi
           where pi.e164 = v_e164 and pi.hold is not null
@@ -974,7 +974,7 @@ begin
       end if;
 
       if v_hash is not null then
-        v_minor := exists (
+        v_minor := v_minor or exists (
           select 1 from platform.age_floor af
           where af.phone_hash = v_hash
             and (

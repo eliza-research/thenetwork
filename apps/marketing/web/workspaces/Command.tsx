@@ -289,14 +289,38 @@ export function CommandWorkspace() {
                 void runAction("discover", async () => {
                   const res = await marketingStore.api.discoverCity(s.selectedCity);
                   const leads = Array.isArray(res.leads) ? res.leads : [];
+                  const persisted = res.persistedCount ?? res.summary?.persistedCount ?? 0;
                   marketingStore.recordDiscoveredLeads(leads as typeof s.datasets.discoveredLeads);
-                  marketingStore.pushToast("ok", `Discovered ${leads.length} ${s.selectedCity.toUpperCase()} leads`);
+                  marketingStore.pushToast(
+                    "ok",
+                    `Discovered ${leads.length} ${s.selectedCity.toUpperCase()} leads (${persisted} persisted)`,
+                  );
                 })
               }
             >
               Discover Leads
             </Button>
           </div>
+          {s.datasets.discoveredLeads.length > 0 ? (
+            <div className="flex flex-col gap-1.5 border-t border-border pt-2">
+              <div className="text-xs font-medium text-muted-foreground">
+                {`Latest Discovered Leads (${s.datasets.discoveredLeads.length})`}
+              </div>
+              <div className="flex max-h-40 flex-col gap-1 overflow-y-auto text-xs">
+                {s.datasets.discoveredLeads.slice(0, 8).map((lead) => (
+                  <div
+                    key={`${lead.source}-${lead.title}-${lead.score}`}
+                    className="flex items-center justify-between gap-2 rounded-sm bg-muted/40 px-2 py-1"
+                  >
+                    <span className="truncate font-medium text-foreground">{lead.title}</span>
+                    <span className="shrink-0 font-mono text-muted-foreground">
+                      {`${lead.source} · ${lead.score}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </section>
 
         <section className="flex flex-col gap-3 rounded-md border border-border bg-card p-4">

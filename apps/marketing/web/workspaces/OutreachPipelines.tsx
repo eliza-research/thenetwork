@@ -73,6 +73,7 @@ export function OutreachPipelinesWorkspace() {
   const [qrQty, setQrQty] = useState("250");
 
   const [vipHooks, setVipHooks] = useState<Record<string, string>>({});
+  const [vipEmails, setVipEmails] = useState<Record<string, string>>({});
   const [videoLints, setVideoLints] = useState<Record<string, VideoLintResult>>({});
 
   const [outreachHumanId, setOutreachHumanId] = useState("");
@@ -146,8 +147,23 @@ export function OutreachPipelinesWorkspace() {
   const handleLintVideo = async (asset: VideoAsset) => {
     setBusy(`lint-${asset.id}`);
     try {
+      const matchedAgent = agents.find((a) => a.id === asset.agentId);
+      const idLower = asset.id.toLowerCase();
+      const inferredPersona =
+        matchedAgent?.personaId ??
+        (["chadwick", "sloane", "peon", "venn", "operator"].find((p) => idLower.includes(p)) ?? "sloane");
+      const personaAppMap: Record<string, string> = {
+        chadwick: "slop",
+        sloane: "slop",
+        peon: "peon",
+        venn: "friends",
+        operator: "ntwrk",
+      };
+      const inferredAppId = matchedAgent?.appId ?? personaAppMap[inferredPersona] ?? "slop";
       const res = await marketingStore.api.lintVideo({
         id: asset.id,
+        personaId: inferredPersona,
+        appId: inferredAppId,
         title: asset.title,
         hookText: asset.hook,
         dialogue: asset.script,
@@ -390,6 +406,46 @@ export function OutreachPipelinesWorkspace() {
                 {vip.inviteDraft ? (
                   <p className="rounded-sm bg-muted/50 p-2 text-xs text-foreground">{vip.inviteDraft}</p>
                 ) : null}
+                <div className="flex items-center gap-2">
+                  <Input
+                    aria-label={`Contact email for ${vip.name}`}
+                    placeholder="vip@company.com (optional if already set)"
+                    value={vipEmails[vip.id] ?? vip.contactEmail ?? ""}
+                    onChange={(e) => setVipEmails((prev) => ({ ...prev, [vip.id]: e.target.value }))}
+                    className="h-8 text-xs"
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!vip.inviteDraft && !hook.trim()}
+                    loading={busy === `vip-send-${vip.id}`}
+                    onClick={() => {
+                      void (async () => {
+                        const recipientEmail = (vipEmails[vip.id] ?? vip.contactEmail ?? "").trim();
+                        if (!recipientEmail) {
+                          marketingStore.pushToast("destructive", "Enter a recipient email before sending invite.");
+                          return;
+                        }
+                        setBusy(`vip-send-${vip.id}`);
+                        try {
+                          const res = await marketingStore.api.sendVipInvite(vip.id, {
+                            recipientEmail,
+                            bodyText: vip.inviteDraft ?? undefined,
+                          });
+                          const mode = typeof res.mode === "string" ? res.mode : "sent";
+                          marketingStore.pushToast("ok", `VIP invite dispatched (${mode}) to ${vip.name}`);
+                          await marketingStore.loadWorkspaceData("outreach");
+                        } catch (err) {
+                          marketingStore.pushToast("destructive", err instanceof Error ? err.message : "VIP send blocked");
+                        } finally {
+                          setBusy(null);
+                        }
+                      })();
+                    }}
+                  >
+                    Send Invite
+                  </Button>
+                </div>
               </div>
             );
           })}
@@ -525,7 +581,17 @@ export function OutreachPipelinesWorkspace() {
                           size="sm"
                           onClick={() => {
                             void (async () => {
-                              await marketingStore.sendSimCommand({ type: "reply_as_brand", messageId: msg.id, body: simReplyText }, "Sent simulated brand reply");
+                              const matchedAgent = agents.find((a) => a.id === msg.agentId);
+                              const persona = matchedAgent?.personaId ?? "sloane";
+                              await marketingStore.sendSimCommand(
+                                {
+                                  type: "reply_as_brand",
+                                  persona,
+                                  prospectId: msg.humanId || msg.id,
+                                  text: simReplyText,
+                                },
+                                "Sent simulated brand reply",
+                              );
                               setSimReplyTarget(null);
                               setSimReplyText("");
                             })();
@@ -563,7 +629,7 @@ export function OutreachPipelinesWorkspace() {
               </div>
             ) : null}
             <div className="flex items-center gap-2">
-              <Input aria-label="DTMF PIN" placeholder="Enter spoken 6-digit PIN" value={dtmfPin} onChange={(e) => setDtmfPin(e.target.value)} className="h-9 text-sm" />
+              <Input aria-label="DTMF PIN" placeholder="Enter spoken 4-digit PIN" value={dtmfPin} onChange={(e) => setDtmfPin(e.target.value)} className="h-9 text-sm" />
               <Button variant="primary" size="sm" loading={busy === "dtmf-verify"} onClick={() => void handleVerifyDtmf()}>
                 Verify PIN
               </Button>

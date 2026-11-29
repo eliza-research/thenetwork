@@ -43,7 +43,17 @@ export class DevTurnstileBypass implements TurnstileVerifier {
   async verify() { return true; }
 }
 
+/** True when PLATFORM_DEV_BYPASS_TURNSTILE=1 is requested in declared dev. Refused outside dev. */
+export function devTurnstileBypassFromEnv(env: Env = process.env): boolean {
+  const raw = env.PLATFORM_DEV_BYPASS_TURNSTILE;
+  if (!raw) return false;
+  if (raw !== "1") throw new Error('PLATFORM_DEV_BYPASS_TURNSTILE must be "1" or unset');
+  if (!devShortcutsAllowed(env)) throw new Error("PLATFORM_DEV_BYPASS_TURNSTILE is refused in production and outside PLATFORM_ENV=dev");
+  return true;
+}
+
 /** Cloudflare when TURNSTILE_SECRET_KEY is set; else the dev bypass (dev only: any other environment must set the key). */
 export function turnstileFromEnv(env: Env = process.env): TurnstileVerifier {
+  if (devTurnstileBypassFromEnv(env)) return new DevTurnstileBypass(env);
   return env.TURNSTILE_SECRET_KEY ? new CloudflareTurnstile(env.TURNSTILE_SECRET_KEY) : new DevTurnstileBypass(env);
 }

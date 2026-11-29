@@ -30,6 +30,7 @@ function toWaterfallStatus(status: string): TraceSpanStatus {
 export function FleetOpsWorkspace() {
   const s = useMarketingStore();
   const [busy, setBusy] = useState<string | null>(null);
+  const [liveTickMode, setLiveTickMode] = useState(true);
 
   const agents = Array.isArray(s.datasets.agents) ? s.datasets.agents : [];
   const devices = Array.isArray(s.datasets.devices) ? s.datasets.devices : [];
@@ -75,10 +76,14 @@ export function FleetOpsWorkspace() {
       const res = (await marketingStore.api.tickAgent(agentId, {
         campaignId: activeCampaignId,
         prompt: `Review ${s.selectedCity.toUpperCase()} active funnel pressure and propose next safe growth action.`,
+        dryRun: !liveTickMode,
       })) as unknown as AgentTickResult;
-      marketingStore.recordAgentTick(agentId, res);
-      marketingStore.pushToast(res.ok ? "ok" : "destructive", res.ok ? `Ticked ${displayName}` : res.reason ?? "Tick blocked");
+      const isLeakBlocked = Boolean(res.leakBlocked || (res.leakReasons && res.leakReasons.length > 0));
+      const errReason = res.blockedReason ?? res.reason ?? (isLeakBlocked ? "LeakGuard blocked draft" : "Tick blocked");
+      marketingStore.recordAgentTick(agentId, { ...res, leakBlocked: isLeakBlocked });
+      marketingStore.pushToast(res.ok ? "ok" : "destructive", res.ok ? `Ticked ${displayName} (${res.model ?? res.providerUsed ?? "agent"})` : errReason);
       await marketingStore.loadCore();
+      await marketingStore.loadWorkspaceData("fleet");
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Agent tick failed");
     } finally {
@@ -90,7 +95,11 @@ export function FleetOpsWorkspace() {
     setBusy(`dev-${device.id}-${kind}`);
     try {
       if (kind === "resolve_takeover") {
-        await marketingStore.sendSimCommand({ type: "resolve_device_takeover", deviceId: device.id }, `Cleared takeover on ${device.label}`);
+        await marketingStore.api.resolveDeviceTakeover(device.id);
+        if (s.simState?.active) {
+          await marketingStore.sendSimCommand({ type: "resolve_device_takeover", challengeId: device.id });
+        }
+        marketingStore.pushToast("ok", `Cleared takeover on ${device.label}`);
       } else {
         const action =
           device.platform === "ios"
@@ -118,7 +127,16 @@ export function FleetOpsWorkspace() {
   return (
     <div className="flex flex-col gap-5">
       <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold text-foreground">5-Agent Fleet</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-foreground">5-Agent Fleet</h2>
+          <Button
+            variant={liveTickMode ? "primary" : "outline"}
+            size="sm"
+            onClick={() => setLiveTickMode((v) => !v)}
+          >
+            {liveTickMode ? "Tick Mode: Live LLM" : "Tick Mode: Dry-Run"}
+          </Button>
+        </div>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {agents.map((agent) => {
             const tick = s.lastAgentTick[agent.id];
@@ -191,9 +209,20 @@ export function FleetOpsWorkspace() {
                 {tick ? (
                   <div className="flex flex-col gap-1 rounded-sm border border-border bg-background p-2 text-xs">
                     <div className="flex items-center justify-between gap-2 tabular-nums">
-                      <span className="font-mono text-muted-foreground">{`${tick.providerUsed ?? agent.provider}${tick.cached ? " · cached" : ""}`}</span>
-                      <StatusMark tone={tick.leakBlocked ? "destructive" : tick.ok ? "ok" : "warn"} label={tick.leakBlocked ? "Leak blocked" : tick.ok ? "Clean" : "Blocked"} showLabel />
+                      <span className="font-mono text-muted-foreground">
+                        {`${tick.providerUsed ?? agent.provider}${tick.model ? `/${tick.model}` : ""}${tick.cached ? " · cached" : ""}${tick.dryRun ? " · dry-run" : ""}`}
+                      </span>
+                      <StatusMark
+                        tone={tick.leakBlocked || (tick.leakReasons && tick.leakReasons.length > 0) ? "destructive" : tick.ok ? "ok" : "warn"}
+                        label={tick.leakBlocked || (tick.leakReasons && tick.leakReasons.length > 0) ? "Leak blocked" : tick.ok ? "Clean" : tick.blockedReason ?? "Blocked"}
+                        showLabel
+                      />
                     </div>
+                    {tick.inputTokens !== undefined || tick.outputTokens !== undefined || tick.costMicros !== undefined ? (
+                      <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {`${(tick.inputTokens ?? 0) + (tick.outputTokens ?? 0)} tok · ${formatMicrosUsd(tick.costMicros ?? 0)}${tick.latencyMs !== undefined ? ` · ${tick.latencyMs}ms` : ""}`}
+                      </div>
+                    ) : null}
                     {tick.outputText ? <p className="line-clamp-3 text-foreground">{tick.outputText}</p> : null}
                   </div>
                 ) : null}
@@ -313,19 +342,38 @@ export function FleetOpsWorkspace() {
               ]}
               empty={adapters.length === 0 ? "No adapters reported." : undefined}
             >
-              {adapters.map((adapter) => (
-                <TableRow key={adapter.id}>
-                  <DataCell>{adapter.label ?? humanize(adapter.id)}</DataCell>
-                  <DataCell muted>{adapter.mode ?? (adapter.live ? "live" : "dry-run")}</DataCell>
-                  <DataCell>
-                    <StatusMark
-                      tone={adapter.configured || adapter.live ? "ok" : "neutral"}
-                      label={adapter.readiness ?? adapter.status ?? (adapter.configured ? "Ready" : "Dry-run")}
-                      showLabel
-                    />
-                  </DataCell>
-                </TableRow>
-              ))}
+              {adapters.map((adapter) => {
+                const isLiveReady = adapter.readiness === "live_ready" || Boolean(adapter.live);
+                const isConfigured = isLiveReady || adapter.readiness === "configured_dry_run" || Boolean(adapter.configured);
+                const modeLabel =
+                  adapter.mode ??
+                  (isLiveReady
+                    ? `live (${adapter.activeProvider ?? "ready"})`
+                    : adapter.readiness === "configured_dry_run"
+                      ? `configured (${adapter.activeProvider ?? "dry-run"})`
+                      : "dry-run");
+                const statusLabel =
+                  adapter.readiness === "live_ready"
+                    ? "Live ready"
+                    : adapter.readiness === "configured_dry_run"
+                      ? "Keys ready (dry-run)"
+                      : adapter.readiness
+                        ? humanize(adapter.readiness)
+                        : adapter.status ?? (isConfigured ? "Ready" : "Dry-run");
+                return (
+                  <TableRow key={adapter.id}>
+                    <DataCell>{adapter.label ?? humanize(adapter.id)}</DataCell>
+                    <DataCell muted>{modeLabel}</DataCell>
+                    <DataCell>
+                      <StatusMark
+                        tone={isLiveReady ? "ok" : isConfigured ? "warn" : "neutral"}
+                        label={statusLabel}
+                        showLabel
+                      />
+                    </DataCell>
+                  </TableRow>
+                );
+              })}
             </DataTable>
           </div>
         </section>

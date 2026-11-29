@@ -23,6 +23,7 @@
 import { RealClock } from "../../../../packages/core/src/clock.ts";
 import { canAuthorizeSpend } from "../../../../packages/core/src/generated/marketingPolicy.ts";
 import {
+  checkLiveSendAllowlist,
   isLoopbackHttpUrl,
   resolveMockBaseUrl,
   type MarketingComplianceRuntime,
@@ -795,6 +796,44 @@ function buildAdapter<TInput>(
       return boundedReceipt;
     }
 
+    if (!mockActive) {
+      if (def.id === "email") {
+        const allow = checkLiveSendAllowlist("email", (input as { to?: string }).to, opts.env);
+        if (!allow.allowed) {
+          return {
+            ok: false,
+            adapterId: def.id,
+            provider: active.id,
+            mode: "blocked_policy",
+            authorized: false,
+            amountCents,
+            idempotencyKey: context.idempotencyKey,
+            externalRef: null,
+            reason: allow.reason ?? "live_allowlist_blocked",
+            data: null,
+            executedAt,
+          };
+        }
+      } else if (def.id === "sms_voice") {
+        const allow = checkLiveSendAllowlist("phone", (input as SmsVoiceInput).toE164, opts.env);
+        if (!allow.allowed) {
+          return {
+            ok: false,
+            adapterId: def.id,
+            provider: active.id,
+            mode: "blocked_policy",
+            authorized: false,
+            amountCents,
+            idempotencyKey: context.idempotencyKey,
+            externalRef: null,
+            reason: allow.reason ?? "live_allowlist_blocked",
+            data: null,
+            executedAt,
+          };
+        }
+      }
+    }
+
     const scopeKey = `paid:${def.id}:${active.id}`;
     if (opts.compliance) {
       const breakerCheck = opts.compliance.getBreaker(scopeKey).canDispatch();
@@ -946,7 +985,7 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
     {
       id: "smtp",
       label: "SMTP Relay",
-      requiredEnv: ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"],
+      requiredEnv: ["SMTP_HOST", "SMTP_USER", "SMTP_PASS", "SMTP_RELAY_URL"],
       endpoint: "smtp://configured-host",
     },
   ],
@@ -1004,6 +1043,7 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
           subject: input.subject,
           text: input.text,
           ...(input.html ? { html: input.html } : {}),
+          ...(input.headers ? { headers: input.headers } : {}),
         },
       );
       if (!res.ok) throw new Error(`AgentMail HTTP ${res.status}`);

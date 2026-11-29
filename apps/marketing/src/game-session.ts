@@ -20,6 +20,7 @@ import {
 } from "../../../packages/mock-services/src/index.ts";
 import {
   UNIFIED_SCENARIOS,
+  getUnifiedScenario,
   type SimRiskDial,
   type SimSpeedPreset,
   type UnifiedScenarioId,
@@ -39,7 +40,7 @@ import {
 } from "../../../packages/sim/src/unifiedWorld.ts";
 import type { MarketingBrandPersona } from "../../../packages/sim/src/marketingTemplates.ts";
 import type { ResponseMode } from "../../../packages/sim/src/responseEngine.ts";
-import type { City } from "../../../packages/core/src/types.ts";
+import type { AppId, City } from "../../../packages/core/src/types.ts";
 
 class MockS3TrajectoryBlobStore implements TrajectoryBlobStore {
   readonly kind = "r2" as const;
@@ -102,6 +103,8 @@ export interface MarketingSimStatePayload {
     running: boolean;
     speed: SimSpeedPreset;
     responseMode: ResponseMode;
+    effectiveResponseMode: ResponseMode;
+    llmUnavailableReason: string | null;
     digest: string;
     seed: number;
     score: number;
@@ -182,6 +185,7 @@ export class MarketingGameSession {
   private simTrajectoryWriter: BufferedTrajectoryWriter | null = null;
   private coordinator: UnifiedSimCoordinator | null = null;
   private scenarioId: UnifiedScenarioId;
+  private appId: AppId | null = null;
   private seed: number;
   private responseMode: ResponseMode = "canned";
   private llmBudgetLimitUsd = 0.5;
@@ -282,10 +286,12 @@ export class MarketingGameSession {
       this.externalTrajectoryWriter?.record(trajSpan);
     };
 
+    const preset = getUnifiedScenario(scenarioId);
+    const activeApp: AppId = this.appId ?? preset.app;
     this.coordinator = new UnifiedSimCoordinator({
       scenario: scenarioId,
       seed,
-      app: "ntwrk",
+      app: activeApp,
       mockBaseUrl: this.mockServer.url,
       responseMode,
       llmBudget: new LLMBudget({
@@ -366,7 +372,9 @@ export class MarketingGameSession {
         playing: !raw.paused,
         running: !raw.paused,
         speed: raw.speedPreset,
-        responseMode: raw.responseStats.effectiveMode,
+        responseMode: this.responseMode,
+        effectiveResponseMode: raw.responseStats.effectiveMode,
+        llmUnavailableReason: raw.responseStats.unavailableReason ?? null,
         digest: coord.getDigest(),
         seed: this.seed,
         score: raw.scorecard.totalScore,
@@ -408,6 +416,10 @@ export class MarketingGameSession {
           : typeof raw.scenario === "string" && VALID_SCENARIOS.has(raw.scenario)
             ? (raw.scenario as UnifiedScenarioId)
             : this.scenarioId;
+      const validApps = new Set<AppId>(["ntwrk", "slop", "peon", "friends"]);
+      if (typeof raw.appId === "string" && validApps.has(raw.appId as AppId)) {
+        this.appId = raw.appId as AppId;
+      }
       const nextSeed =
         typeof raw.seed === "number" && Number.isInteger(raw.seed) && raw.seed >= 1
           ? raw.seed
@@ -483,10 +495,20 @@ export class MarketingGameSession {
       ok = res.ok;
       reason = res.reason;
     } else if (type === "trigger_chaos") {
-      const rule = this.buildChaosRule(raw);
-      const res = await coord.dispatchCommand({ type: "trigger_chaos", rule });
-      ok = res.ok;
-      reason = res.reason;
+      const rules = this.buildChaosRules(raw);
+      let anyOk = false;
+      let lastReason: string | undefined;
+      for (const rule of rules) {
+        const res = await coord.dispatchCommand({ type: "trigger_chaos", rule });
+        if (res.ok) anyOk = true;
+        else lastReason = res.reason;
+      }
+      const chaosId = typeof raw.id === "string" ? raw.id : "";
+      if (chaosId === "stop_storm") {
+        await coord.dispatchCommand({ type: "trigger_world_event", event: "opt_out" });
+      }
+      ok = anyOk;
+      reason = anyOk ? undefined : lastReason;
     } else if (type === "clear_chaos") {
       const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : undefined;
       const res = await coord.dispatchCommand({ type: "clear_chaos", id });
@@ -494,8 +516,18 @@ export class MarketingGameSession {
       reason = res.reason;
     } else if (type === "reply_as_brand") {
       const persona = (typeof raw.persona === "string" ? raw.persona : "sloane") as MarketingBrandPersona;
-      const prospectId = typeof raw.prospectId === "string" ? raw.prospectId : "pr_000001";
-      const text = typeof raw.text === "string" ? raw.text : "";
+      const prospectId =
+        typeof raw.prospectId === "string" && raw.prospectId.trim()
+          ? raw.prospectId.trim()
+          : typeof raw.messageId === "string" && raw.messageId.trim()
+            ? raw.messageId.trim()
+            : "pr_000001";
+      const text =
+        typeof raw.text === "string"
+          ? raw.text
+          : typeof raw.body === "string"
+            ? raw.body
+            : "";
       const res = await coord.dispatchCommand({ type: "reply_as_brand", persona, prospectId, text });
       ok = res.ok;
       reason = res.reason;
@@ -563,12 +595,22 @@ export class MarketingGameSession {
     return { ok, ...(reason ? { reason } : {}), state };
   }
 
-  private buildChaosRule(raw: Record<string, unknown>): UnifiedChaosRule {
+  private buildChaosRules(raw: Record<string, unknown>): UnifiedChaosRule[] {
     if (raw.rule && typeof raw.rule === "object" && !Array.isArray(raw.rule)) {
-      return raw.rule as UnifiedChaosRule;
+      return [raw.rule as UnifiedChaosRule];
     }
-    const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `chaos-${this.clock.now()}`;
-    const service = typeof raw.service === "string" && raw.service.trim() ? raw.service.trim() : "all";
+    const baseId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `chaos-${this.clock.now()}`;
+    const rawServices = Array.isArray(raw.services)
+      ? raw.services.map((s) => String(s).trim()).filter(Boolean)
+      : [];
+    const singleService =
+      typeof raw.service === "string" && raw.service.trim() ? raw.service.trim() : "all";
+    const services =
+      rawServices.length > 0
+        ? rawServices
+        : singleService === "social"
+          ? ["x", "instagram", "tiktok"]
+          : [singleService];
     const probability =
       typeof raw.probability === "number" && Number.isFinite(raw.probability)
         ? Math.max(0, Math.min(1, raw.probability))
@@ -585,16 +627,18 @@ export class MarketingGameSession {
       fault = { kind: "email_bounce_storm", hardBounceRate: 0.08, spamComplaintRate: 0.01 };
     } else if (faultKind === "http_error") {
       fault = { kind: "http_error", status: 503, retryAfterSec: 15 };
+    } else if (faultKind === "latency") {
+      fault = { kind: "latency", medianMs: 1200 };
     } else {
       fault = { kind: "rate_limit_spike", multiplier: 4, retryAfterSec: 30 };
     }
-    return {
-      id,
+    return services.map((service, idx) => ({
+      id: services.length > 1 ? `${baseId}-${service}` : baseId || `chaos-${idx}`,
       service,
       probability,
       fault,
       enabled: raw.enabled !== false,
-    };
+    }));
   }
 
   getMockTraffic(filter?: { service?: string; status?: number; limit?: number }): {

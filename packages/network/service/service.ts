@@ -8,9 +8,11 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, checkExternalEventT24Quorum, DAY, defaultLLM, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type Intent, type LLM, type MemberId, type PersonaHealthStatus, type VenueStatus,
 } from "@thenetwork/core";
+import { llmUnderstand } from "../src/extract.ts";
+import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
 import { modelReviewJudge, REVIEW_JUDGE_REVIEWER, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { engineJudgeLimitsFromEnv, llmUsageForDay, ReviewJudgeWorker, reviewJudgeLimitsFromEnv } from "./review-judge.ts";
 import { pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
@@ -101,7 +103,7 @@ import { BoundedHomeHelp } from "../src/bounded-help.ts";
 import { BoundedHomeHelpConsent, type HomeHelpConsentKey } from "../src/bounded-home-help-consent.ts";
 import { BoundedHomeHelpVenue } from "../src/bounded-home-help-venue.ts";
 import { networkRoutePolicy, routeEnvelopeAllowed, sameNetworkAuthority, type NetworkRoutePolicy } from "./route-authority.ts";
-import { TURN_PATH, TURN_RECEIPT_PATH, SET_STATE_PATH, SIGNALS_PATH, UPDATES_PATH, type SetStateRequest, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
+import { TURN_PATH, TURN_RECEIPT_PATH, SET_STATE_PATH, SIGNALS_PATH, UPDATES_PATH, type SetStateRequest, type TurnContext, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { SVC_MIN_SECRET, svcVerify } from "../../core/src/svc/svc-auth.ts";
 import { readCapped, readCappedText } from "../../platform/src/body.ts";
 import { ADULT_AGE, canBeMatched, canJoin } from "../../core/src/policy.ts";
@@ -113,7 +115,7 @@ import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
 import { APPS, defaultDomainsForBrand, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
 import { isPostingCommand } from "../src/jobs.ts";
-import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type HomeInput, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type Who } from "../../platform/src/accounts.ts";
+import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type Who } from "../../platform/src/accounts.ts";
 import {
   consumeMemberInvitation, findApprovedMemberInvitationReview, findMemberInvitation, holdMemberInvitation, InvitationUnavailable,
   memberInvitationHash, memberInvitationReviewId, memberInvitationReviewStatus, newMemberInvitation, purgeExpiredMemberInvitationReviews,
@@ -279,6 +281,7 @@ export interface ServiceOptions {
   network?: Omit<NetworkOptions, "store" | "onEngineRun" | "app" | "engineLLM">;
   reviewJudge?: ReviewJudge | null;
   engineJudge?: LLM | null;
+  trajectoryWriter?: BufferedTrajectoryWriter | null;
   /** Staff tokens: "admin:<t>,reviewer@slop:<t>,..." (NETWORK_SERVICE_TOKENS). A role with no app is for every app. Without them every staff route answers 401. */
   tokens?: string;
   /**
@@ -535,9 +538,14 @@ export class NetworkService implements RuntimeHost {
 
   private readonly routePolicy: NetworkRoutePolicy | undefined;
   private readonly calendarScheduling?: CalendarSchedulingBridge;
+  readonly trajectoryWriter?: BufferedTrajectoryWriter;
+  private readonly devLiveLlm: boolean;
+  private readonly devTurnKeyReady: boolean;
+  private signupAttributionTableExists?: boolean;
 
   constructor(o: ServiceOptions) {
     this.relayClassifier = o.relayClassifier;
+    this.trajectoryWriter = o.trajectoryWriter ?? undefined;
     this.clock = o.clock ?? new RealClock();
     this.instance = o.instance ?? `${process.pid}`;
     this.log = o.log ?? console.log;
@@ -588,35 +596,52 @@ export class NetworkService implements RuntimeHost {
     this.people = o.people ?? new PgPeopleStore(this.sql);
     this.cost = new CostLedger({ sink: new PgCostSink(this.sql), clock: this.clock, rates: costRatesFromEnv(this.env), log: this.log });
     const dev = devShortcutsAllowed(this.env);
+    const devLiveLlm = dev && this.env.PLATFORM_DEV_LIVE_LLM === "1";
+    this.devLiveLlm = devLiveLlm;
     if (!dev && (o.reviewJudge !== undefined || o.engineJudge !== undefined)) throw new Error("reviewJudge and engineJudge injection is for tests in PLATFORM_ENV=dev");
     const reviewLimits = reviewJudgeLimitsFromEnv(this.env);
     const engineLimits = engineJudgeLimitsFromEnv(this.env);
-    const keyReady = (setting: "JUDGE_PROVIDER" | "RECOMMENDER_PROVIDER") =>
+    const keyReady = (setting: "JUDGE_PROVIDER" | "RECOMMENDER_PROVIDER" | "DEFAULT_LLM_PROVIDER") =>
       providerKeyPresent(this.env, this.env[setting]) === "present" && providerKeyPresent(process.env, process.env[setting]) === "present";
+    this.devTurnKeyReady = keyReady("DEFAULT_LLM_PROVIDER");
     const reviewJudges = new Map<AppId, ReviewJudge>();
     const judgeFor = (app: AppId): ReviewJudge | undefined => {
-      if (dev) return o.reviewJudge ?? undefined;
+      if (o.reviewJudge !== undefined) return o.reviewJudge ?? undefined;
+      if (dev && !devLiveLlm) return undefined;
       if (!keyReady("JUDGE_PROVIDER")) return undefined;
       const known = reviewJudges.get(app);
       if (known) return known;
-      const judge = modelReviewJudge(judgeLLM(this.cost.llmHooks(app, "review_judge")), this.judgeModel);
+      const judge = modelReviewJudge(judgeLLM(this.cost.llmHooks(app, "review_judge", { entityType: "opportunity" })), this.judgeModel);
       reviewJudges.set(app, judge);
       return judge;
     };
     const engineLLMs = new Map<AppId, LLM>();
     const engineJudgeFor = (app: AppId): LLM | undefined => {
-      if (dev) return o.engineJudge ?? undefined;
+      if (o.engineJudge !== undefined) return o.engineJudge ?? undefined;
+      if (dev && !devLiveLlm) return undefined;
       if (!keyReady("RECOMMENDER_PROVIDER")) return undefined;
       const known = engineLLMs.get(app);
       if (known) return known;
       const budget = new LLMBudget(engineLimits);
       budget.spentMicro = engineLimits.maxCostMicro;
       this.engineBudgets.set(app, { budget, day: dayOf(this.clock.now()) });
-      const llm = recommenderLLM({ ...this.cost.llmHooks(app, "engine_judge"), budget });
+      const llm = recommenderLLM({ ...this.cost.llmHooks(app, "engine_judge", { entityType: "run" }), budget });
       engineLLMs.set(app, llm);
       return llm;
     };
-    if (dev && !o.engineJudge) this.log("[engine-judge] no engine judge injected: heuristic matching only (dev)");
+    const understandByApp = new Map<AppId, NonNullable<NetworkOptions["understand"]>>();
+    const understandFor = (app: AppId): NetworkOptions["understand"] => {
+      if (o.network?.understand !== undefined) return o.network.understand;
+      if (dev && !devLiveLlm) return undefined;
+      if (!this.devTurnKeyReady) return undefined;
+      const known = understandByApp.get(app);
+      if (known) return known;
+      const fn = llmUnderstand(defaultLLM(this.cost.llmHooks(app, "understand", { entityType: "member" })));
+      understandByApp.set(app, fn);
+      return fn;
+    };
+    if (dev && !devLiveLlm && !o.engineJudge) this.log("[engine-judge] no engine judge injected: heuristic matching only (dev)");
+    if (devLiveLlm) this.log(`[live-llm] dev live LLM active: reviewJudge=${keyReady("JUDGE_PROVIDER")}, engineJudge=${keyReady("RECOMMENDER_PROVIDER")}, understand=${this.devTurnKeyReady}`);
     this.reviewJudgeWorker = new ReviewJudgeWorker({
       clock: this.clock, judgeFor, limits: reviewLimits, log: this.log,
       teenFacts: (rt, memberId) => this.teenAccountFacts(rt, memberId),
@@ -637,9 +662,11 @@ export class NetworkService implements RuntimeHost {
       const devOn = (o.devMatching ?? []).includes(id);
       if (devOn && !devShortcutsAllowed(this.env)) throw new Error("devMatching is for PLATFORM_ENV=dev only: production matching is turned on by an admin in the console");
       const engineLLM = engineJudgeFor(app);
+      const understand = understandFor(app);
       const calendarLinksEnabled = o.calendarLinks === true || this.env.NETWORK_CALENDAR_REVEAL_LINKS === "1";
       const network = { ...o.network,
         ...(engineLLM ? { engineLLM } : {}),
+        ...(understand ? { understand } : {}),
         ...(calendarLinksEnabled && !o.network?.calendarLinkFor
           ? { calendarLinkFor: (opp: Parameters<NonNullable<NetworkOptions["calendarLinkFor"]>>[0], recipient: MemberId) => this.calendarLinkFor(app, opp, recipient) }
           : {}),
@@ -1649,6 +1676,7 @@ export class NetworkService implements RuntimeHost {
     return {
       findInvitation: (app, token, at, verifiedPhone) => this.referralFor(app, token, at, verifiedPhone),
       onJoin: (ctx: JoinHookContext) => this.joined(ctx),
+      onJoinAttribution: (ctx: JoinAttributionContext) => this.recordJoinAttribution(ctx),
       memberExists: async ctx => (await this.runtimeFor(ctx.app.id)?.scoped(tx => tx`select 1 from network.members where app_id=${ctx.app.id} and id=${ctx.memberId} and account_status not in ('invited','removed')`) ?? []).length > 0,
       commitReferredJoin: ctx => this.commitReferredJoin(ctx),
       commitBrowserSignup: (ctx, consent) => this.commitBrowserSignup(ctx, consent),
@@ -1661,6 +1689,9 @@ export class NetworkService implements RuntimeHost {
         if (endsAccess) for (const f of this.forgetListeners) await f(ctx);
       },
       onEraseAccount: async personId => {
+        if (this.trajectoryWriter) {
+          await this.trajectoryWriter.shredPerson(personId).catch(e => this.log(`[trajectory] shred failed: ${(e as Error).message}`));
+        }
         for (const erase of this.accountEraseListeners) await erase(personId);
       },
       onExport: ctx => this.exportMember(ctx),
@@ -1698,11 +1729,86 @@ export class NetworkService implements RuntimeHost {
     if (!memberships.length) return;
     await this.photos.deleteFor(personId);
     await this.dropRatings(personId);
+    if (this.trajectoryWriter) {
+      await this.trajectoryWriter.shredPerson(personId).catch(e => this.log(`[trajectory] shred failed: ${(e as Error).message}`));
+    }
     for (const erase of this.accountEraseListeners) await erase(personId);
     for (const membership of memberships) {
       if (!this.runtimeFor(membership.app)) continue;
       await this.forget(this.apps[membership.app], membership.memberId as MemberId);
       await this.people.forgetMembership(personId, membership.app, at, membership.memberId);
+    }
+  }
+
+  private async recordJoinAttribution(ctx: JoinAttributionContext): Promise<void> {
+    const person = await this.people.getPerson(ctx.personId).catch(() => undefined);
+    if (person?.lowestAge !== undefined && !canJoin(person.lowestAge)) return;
+    if (this.signupAttributionTableExists === undefined) {
+      try {
+        const [row] = await this.sql<{ ok: boolean }[]>`select to_regclass('platform.signup_attribution') is not null as ok`;
+        this.signupAttributionTableExists = row?.ok === true;
+      } catch {
+        this.signupAttributionTableExists = false;
+      }
+    }
+    if (!this.signupAttributionTableExists) return;
+    const appId: AppId = typeof ctx.app === "string" ? ctx.app : ctx.app.id;
+    const validSurfaces = new Set(["web", "agent_skill", "sms", "mcp_oauth", "referral", "unknown"]);
+    const rawSurface = ctx.attribution.entrySurface ?? "web";
+    const entrySurface = validSurfaces.has(rawSurface) ? rawSurface : "unknown";
+    const clip = (v: string | undefined | null, max = 128) => {
+      if (typeof v !== "string") return null;
+      const trimmed = v.trim();
+      return trimmed ? trimmed.slice(0, max) : null;
+    };
+    const qrCode = clip(ctx.attribution.qrCode ?? (ctx.attribution as { qrBatch?: string }).qrBatch);
+    const at = new Date(Number.isFinite(ctx.at) ? ctx.at : this.clock.now());
+    await this.sql`insert into platform.signup_attribution (
+        app_id, member_id, person_id, is_adult_verified,
+        utm_source, utm_medium, utm_campaign, utm_content,
+        qr_code, mc_code, desire_lane, entry_surface, landing_path, attributed_at
+      ) values (
+        ${appId}, ${ctx.memberId}, ${ctx.personId}::uuid, ${ctx.isAdultVerified},
+        ${clip(ctx.attribution.utmSource)}, ${clip(ctx.attribution.utmMedium)}, ${clip(ctx.attribution.utmCampaign)}, ${clip(ctx.attribution.utmContent)},
+        ${qrCode}, ${clip(ctx.attribution.mcCode)}, ${clip(ctx.attribution.desireLane)}, ${entrySurface}, ${clip(ctx.attribution.landingPath, 256)}, ${at}
+      )
+      on conflict (app_id, member_id) do update set
+        is_adult_verified = excluded.is_adult_verified,
+        utm_source = coalesce(excluded.utm_source, platform.signup_attribution.utm_source),
+        utm_medium = coalesce(excluded.utm_medium, platform.signup_attribution.utm_medium),
+        utm_campaign = coalesce(excluded.utm_campaign, platform.signup_attribution.utm_campaign),
+        utm_content = coalesce(excluded.utm_content, platform.signup_attribution.utm_content),
+        qr_code = coalesce(excluded.qr_code, platform.signup_attribution.qr_code),
+        mc_code = coalesce(excluded.mc_code, platform.signup_attribution.mc_code),
+        desire_lane = coalesce(excluded.desire_lane, platform.signup_attribution.desire_lane),
+        entry_surface = excluded.entry_surface,
+        landing_path = coalesce(excluded.landing_path, platform.signup_attribution.landing_path)`
+      .catch(e => this.log(`[attribution] failed to record signup attribution (${appId}): ${(e as Error).message}`));
+
+    const webhookUrl = this.env.MARKETING_ATTRIBUTION_URL?.trim();
+    if (ctx.isAdultVerified && webhookUrl) {
+      void fetch(webhookUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          app: appId,
+          memberId: ctx.memberId,
+          isAdultVerified: true,
+          attribution: {
+            utmSource: clip(ctx.attribution.utmSource),
+            utmMedium: clip(ctx.attribution.utmMedium),
+            utmCampaign: clip(ctx.attribution.utmCampaign),
+            utmContent: clip(ctx.attribution.utmContent),
+            qrCode,
+            mcCode: clip(ctx.attribution.mcCode),
+            desireLane: clip(ctx.attribution.desireLane),
+            entrySurface,
+            landingPath: clip(ctx.attribution.landingPath, 256),
+          },
+          at: at.toISOString(),
+        }),
+        signal: AbortSignal.timeout(3_000),
+      }).catch(e => this.log(`[attribution] marketing webhook skipped: ${(e as Error).message}`));
     }
   }
 
@@ -4506,6 +4612,52 @@ export class NetworkService implements RuntimeHost {
     }
   }
 
+  private async generateDevTurnReply(
+    rt: NetworkRuntime,
+    memberId: MemberId,
+    personId: string | undefined,
+    isMinorMember: boolean,
+    inboundText: string,
+    context: TurnContext,
+  ): Promise<string | undefined> {
+    if (!this.devLiveLlm || !this.devTurnKeyReady) return undefined;
+    try {
+      const llm = defaultLLM(this.cost.llmHooks(rt.app.id, "dev_turn", {
+        city: rt.city,
+        entityType: "member",
+        entityId: memberId,
+        ...(personId ? { personId } : {}),
+        isMinor: isMinorMember,
+      }));
+      const factsLine = context.facets.length ? `Known shareable facts: ${context.facets.join("; ")}.` : "No shareable facts recorded yet.";
+      const itemsLine = context.activeItems?.length
+        ? `Active items: ${context.activeItems.map(i => `${i.kind}: ${i.summary}`).join("; ")}.`
+        : "No pending introductions or bookings right now.";
+      const modeLine = context.singlePlayer
+        ? "Member is in single-player mode (chat, solo activities, or friends.help teen-safe mode only; never promise adult dates or work intros)."
+        : `Member participation state: ${context.state}.`;
+      const raw = await llm.chat([
+        {
+          role: "system",
+          content: [
+            `You are Eliza, the concise SMS concierge for ${rt.app.domain} in ${context.city ?? rt.city}.`,
+            `Reply in 1-3 short plain-text sentences to ${context.firstName ?? "the member"}.`,
+            factsLine,
+            itemsLine,
+            modeLine,
+            "Never include phone numbers, email addresses, URLs, internal IDs, or names of other members.",
+          ].join("\n"),
+        },
+        { role: "user", content: inboundText },
+      ], { maxTokens: 180, temperature: 0.4, deadlineMs: 15_000 });
+      const cleaned = raw.replace(/\s+/g, " ").trim();
+      return cleaned ? cleaned.slice(0, 600) : undefined;
+    } catch (e) {
+      this.log(`[live-llm] dev turn reply fallback (${rt.id}): ${(e as Error).message}`);
+      return undefined;
+    }
+  }
+
   private collectMemberReply(rt: NetworkRuntime, reply: CollectedReply, memberId: string, to: string, store: (tx: SQL) => Promise<boolean>): Promise<boolean> {
     const guard = collectedReplyGuard(rt.adapter);
     const line = {id: reply.id, memberId, to, kind: "reply" as const, text: reply.body};
@@ -4658,6 +4810,34 @@ export class NetworkService implements RuntimeHost {
             const channel = input.transport === "sms" ? "sms" : "imessage";
             await this.notify.threadReply(binding.person.id, channel, this.clock.now())
               .catch(e => this.log(`[notify] thread reply not recorded: ${(e as Error).message}`));
+          }
+          if (this.devLiveLlm && this.devTurnKeyReady && req.headers.get("x-network-turn-mode") !== "context") {
+            const devReplyText = await this.generateDevTurnReply(rt!, turn.memberId as MemberId, binding?.person.id, !canBeMatched(age), input.text, context);
+            if (devReplyText) {
+              const devReply: CollectedReply = { id: `dev-turn:${turn.id}`, body: devReplyText, kind: "reply" };
+              const saved = await this.collectMemberReply(rt!, devReply, turn.memberId, input.from, async tx => {
+                await this.inbox.collect(tx, [devReply]);
+                await tx`select set_config('app.app_id', ${rt!.app.id}, true)`;
+                await tx`insert into network.messages (id, app_id, member_id, direction, channel, body, status, inbound_id, type, proactive, system, ts)
+                  values (${devReply.id}, ${rt!.app.id}, ${turn.memberId}, 'outbound', 'imessage', ${devReply.body}, 'collected', ${turn.id}, 'dev_llm_reply', false, false, ${new Date(this.clock.now())})
+                  on conflict (id) do nothing`;
+                return true;
+              });
+              if (saved) {
+                collected.push(devReply);
+                return {
+                  outcome: "handled",
+                  replies: collected.map(r => r.body),
+                  replyIds: collected.map(r => r.id),
+                  delivery: "collected",
+                  replyKind: "reply",
+                  accountEligible,
+                  app: turn.app,
+                  memberId: turn.memberId,
+                  reason: "dev_llm_reply",
+                } satisfies TurnResponse;
+              }
+            }
           }
           return {outcome: "open", channel: input.channel, app: turn.app, memberId: turn.memberId, context};
         }
@@ -5408,6 +5588,22 @@ export class NetworkService implements RuntimeHost {
         if (typeof b?.on !== "boolean") return json({ ok: false, error: "on_required" }, 400);
         return result(await this.setMatching(user, b.on, rt));
       }
+      if (req.method === "POST" && (path === "/staff/dev/tick" || path === "/dev/tick")) {
+        if (!devShortcutsAllowed(this.env)) return json({ ok: false, error: "not_found" }, 404);
+        const no = need(["admin"]); if (no) return no;
+        const b = await body(req) as Record<string, unknown> | undefined;
+        const forceMatching = b?.forceMatching === true || b?.matchingWindow === true;
+        const forcePlans = b?.forcePlans === true || b?.matchingWindow === true;
+        const networks = Array.isArray(b?.networks)
+          ? b.networks.filter((x): x is string => typeof x === "string")
+          : named !== null ? [app] : undefined;
+        return json(await this.devTick({
+          ...(typeof b?.atMs === "number" && Number.isSafeInteger(b.atMs) ? { atMs: b.atMs } : {}),
+          ...(forceMatching ? { forceMatching: true } : {}),
+          ...(forcePlans ? { forcePlans: true } : {}),
+          ...(networks?.length ? { networks } : {}),
+        }));
+      }
       return json({ ok: false, error: "not_found" }, 404);
     } catch (e) {
       this.log(`[http] ${req.method} ${path} failed: ${(e as Error).message}`);
@@ -5480,9 +5676,44 @@ export class NetworkService implements RuntimeHost {
     }
   }
 
+  async devTick(opts: { atMs?: number; forceMatching?: boolean; forcePlans?: boolean; networks?: readonly string[] } = {}): Promise<{
+    ok: true;
+    at: number;
+    ran: Record<string, boolean>;
+    reviewQueue: Record<string, number>;
+    opps: Record<string, number>;
+  }> {
+    if (!devShortcutsAllowed(this.env)) throw new Error("devTick is for PLATFORM_ENV=dev only");
+    const at = opts.atMs ?? this.clock.now();
+    await this.inboxTick();
+    await this.refreshEngineBudgets();
+    const filter = opts.networks?.length ? new Set(opts.networks) : undefined;
+    const targets = [...this.runtimes.values()].filter(rt => !filter || filter.has(rt.id) || filter.has(rt.app.id));
+    const ran: Record<string, boolean> = {};
+    for (const rt of targets) {
+      ran[rt.id] = await rt.tick({
+        ...(opts.atMs !== undefined ? { now: opts.atMs } : {}),
+        ...(opts.forceMatching ? { forceMatching: true } : {}),
+        ...(opts.forcePlans ? { forcePlans: true } : {}),
+      });
+    }
+    await this.reviewJudgeTick();
+    await this.notifyTick();
+    await this.trajectoryWriter?.flush().catch(e => this.log(`[trajectory] flush failed: ${(e as Error).message}`));
+    const reviewQueue: Record<string, number> = {};
+    const opps: Record<string, number> = {};
+    for (const rt of targets) {
+      const queue = await rt.reviewQueue();
+      reviewQueue[rt.id] = queue.length;
+      opps[rt.id] = await rt.readState(net => net.opps.size);
+    }
+    return { ok: true, at, ran, reviewQueue, opps };
+  }
+
   async close(force = false) {
     this.judgeAbort.abort();
     await Promise.all([
+      this.trajectoryWriter?.flush().catch(() => {}),
       this.audit.close(force).catch(() => {}),
       this.sql.end(force ? { timeout: 0 } : undefined),
     ]);

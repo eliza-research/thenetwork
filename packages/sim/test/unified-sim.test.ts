@@ -293,6 +293,24 @@ describe("DualResponseEngine", () => {
         { surface: "social_comment", actorId: "cap1", threadId: "tcap", currentSpeedRatio: 1 },
       );
       expect(afterCap.source).toBe("canned_fallback");
+
+      const recordedTurns: { source: string; prompt?: string; completion?: string }[] = [];
+      const explicitLlmEngine = new DualResponseEngine({
+        mode: "llm",
+        llm: fakeLlm,
+        clock: new SimClock(Date.UTC(2026, 9, 5, 12)),
+        seed: 11,
+        onTurn: span => recordedTurns.push({ source: span.source, prompt: span.prompt, completion: span.completion }),
+      });
+      explicitLlmEngine.setSpeedRatio(86_400);
+      expect(explicitLlmEngine.effectiveMode).toBe("llm");
+      const turboLlmTurn = await explicitLlmEngine.generateProspectReply(
+        { platform: "email", role: "social_user", sentiment: "warm", city: "nyc", seedKey: "llm-turbo" },
+        { surface: "email_outreach", actorId: "p_turbo", threadId: "t_turbo", currentSpeedRatio: 86_400 },
+      );
+      expect(turboLlmTurn.source).toBe("llm");
+      expect(recordedTurns.at(-1)?.prompt).toContain("Rewrite this reaction");
+      expect(recordedTurns.at(-1)?.completion).toContain("Sounds fun");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -383,6 +401,18 @@ describe("UnifiedSimCoordinator", () => {
     });
     expect(leakBlock.ok).toBe(false);
     expect(leakBlock.reason).toBe("leak_guard_blocked");
+
+    const cleanReply = await simA.dispatchCommand({
+      type: "reply_as_brand",
+      persona: "chadwick",
+      prospectId: "pr_000002",
+      text: "Would love to see you at this week's small-group dinner in NYC.",
+    });
+    expect(cleanReply.ok).toBe(true);
+    expect(simA.getBrandReplies().length).toBeGreaterThanOrEqual(1);
+    expect(simA.getBrandReplies().at(-1)?.brandText).toContain("small-group dinner");
+    expect(snapA.scorecard.acquisition.paidCpaUsd).toBeDefined();
+    expect(snapA.scorecard.acquisition.uniformBaselineCpaUsd).toBeGreaterThan(0);
 
     const teenStopRes = await simA.dispatchCommand({
       type: "teen_stop",

@@ -332,6 +332,7 @@ export interface BackendDeps {
   now?: () => number;
   ops?: { tick(): Promise<unknown>; metrics(): Promise<unknown> };
   publicEvents?: () => Promise<unknown>;
+  devTelemetrySink?: (req: Request) => Promise<Response>;
 }
 
 const MCP_PATH = /^\/(mcp(\/.*)?|oauth\/.*|\.well-known\/oauth-[a-z-]+(\/.*)?)$/;
@@ -394,6 +395,10 @@ export function createBackend(d: BackendDeps) {
         else res = json(200, await track(d.ops.metrics()));
       } else if (!backendAcceptsWork(lifecycle)) {
         res = json(503, { ok: false, error: "shutting_down" });
+      } else if (path === "/api/dev/telemetry-sink") {
+        if (c.deployed || c.env !== "dev" || !d.devTelemetrySink) res = json(404, { ok: false, error: "not_found" });
+        else if (req.method !== "POST") res = json(405, { ok: false, error: "method_not_allowed" });
+        else res = await track(d.devTelemetrySink(req));
       } else if (path === "/api" || path.startsWith("/api/")) {
         const n = await normalizeEdge(req, c.proxySecret, c.hostMap, (d.now ?? Date.now)(), c.proxySecretPrevious);
         app = n.app;

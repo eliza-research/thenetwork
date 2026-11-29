@@ -7,9 +7,12 @@ import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapter
 import { SocialAdapterRegistry } from "../src/adapters/social.ts";
 import { AgentLifecycleManager } from "../src/agent-lifecycle.ts";
 import {
+  checkLiveSendAllowlist,
   MarketingComplianceRuntime,
   resolveMockBaseUrl,
 } from "../src/compliance-runtime.ts";
+import { createCitySeedAgents } from "../src/city-launch-engine.ts";
+import { shouldDefaultToSurplus } from "../src/constants.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { DeviceBridge } from "../src/devices/bridge.ts";
 import { PgNetworkCoreBridge } from "../src/network-bridge.ts";
@@ -583,6 +586,151 @@ describe("Marketing Engine Wave 2 Overhaul", () => {
       expect(visitStep?.count ?? 0).toBe(0);
     } finally {
       await prodServer.stop();
+    }
+  });
+
+  it("enforces Surplus default, live-send allowlists, live social/ad payload fixes, device takeover resolution, and VIP discovery persistence", async () => {
+    expect(shouldDefaultToSurplus({ SURPLUS_API_KEY: "sk-test" })).toBe(true);
+    expect(shouldDefaultToSurplus({ MARKETING_LIVE_AGENTS: "1" })).toBe(true);
+    expect(shouldDefaultToSurplus({})).toBe(false);
+
+    const surplusAgents = createCitySeedAgents(undefined, { env: { MARKETING_LIVE_AGENTS: "1" } });
+    expect(surplusAgents).toHaveLength(5);
+    expect(surplusAgents.every((a) => a.provider === "surplus" && a.authMode === "api")).toBe(true);
+
+    const allowEnv = {
+      LIVE_TEST_CONFIRM_LIVE_SEND: "ALLOWLIST_ONLY",
+      LIVE_TEST_ALLOWLIST_EMAILS: "qa@ntwrk.party",
+      LIVE_TEST_ALLOWLIST_PHONES: "+12125550101",
+      LIVE_TEST_ALLOWLIST_HANDLES: "@qa_handle",
+    };
+    expect(checkLiveSendAllowlist("email", "qa@ntwrk.party", allowEnv).allowed).toBe(true);
+    expect(checkLiveSendAllowlist("email", "stranger@example.com", allowEnv).allowed).toBe(false);
+    expect(checkLiveSendAllowlist("phone", "+12125550101", allowEnv).allowed).toBe(true);
+    expect(checkLiveSendAllowlist("phone", "+19995550199", allowEnv).allowed).toBe(false);
+    expect(checkLiveSendAllowlist("handle", "qa_handle", allowEnv).allowed).toBe(true);
+    expect(checkLiveSendAllowlist("handle", "stranger", allowEnv).allowed).toBe(false);
+
+    const clock = new SimClock(Date.parse("2026-11-28T15:00:00.000Z"));
+    const capturedCalls: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
+    const fakeFetch: typeof fetch = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const headers: Record<string, string> = {};
+      if (init?.headers && !(init.headers instanceof Headers) && !Array.isArray(init.headers)) {
+        for (const [k, v] of Object.entries(init.headers)) {
+          headers[k.toLowerCase()] = String(v);
+        }
+      }
+      capturedCalls.push({ url, headers, body: typeof init?.body === "string" ? init.body : "" });
+      return Promise.resolve(new Response(JSON.stringify({ id: "ok-123" }), { status: 200 }));
+    };
+
+    const ads = new AdAdapterRegistry({
+      clock,
+      fetchFn: fakeFetch,
+      env: {
+        MARKETING_LIVE_BILLING: "1",
+        GOOGLE_ADS_ACCESS_TOKEN: "g-tok",
+        GOOGLE_ADS_DEVELOPER_TOKEN: "g-dev",
+        TIKTOK_ADS_ACCESS_TOKEN: "tt-tok",
+      },
+    });
+    const gCapi = await ads.sendConversionEvent({
+      platform: "google_ads",
+      accountId: "12345",
+      eventName: "signup_verified_adult",
+      eventId: "ev-1",
+      valueCents: 1500,
+    });
+    expect(gCapi.ok).toBe(true);
+    expect(capturedCalls[0]?.url).toContain(":uploadClickConversions");
+    expect(capturedCalls[0]?.headers["developer-token"]).toBe("g-dev");
+
+    const ttCapi = await ads.sendConversionEvent({
+      platform: "tiktok_ads",
+      eventName: "signup_verified_adult",
+      eventId: "ev-2",
+      valueCents: 1500,
+    });
+    expect(ttCapi.ok).toBe(true);
+    expect(capturedCalls[1]?.headers["access-token"]).toBe("tt-tok");
+
+    const social = new SocialAdapterRegistry({
+      clock,
+      fetchFn: fakeFetch,
+      env: {
+        MARKETING_LIVE_SEND: "1",
+        DISCORD_BOT_TOKEN: "disc-tok",
+        REDDIT_ACCESS_TOKEN: "red-tok",
+        ...allowEnv,
+      },
+    });
+    const blockedSocial = await social.dispatch({
+      platform: "discord",
+      text: "Hello from The Network AI assistant! #Ad",
+      recipientHandle: "not_allowed",
+      isDm: true,
+      hasRecordedConsent: true,
+      idempotencyKey: "soc-block-1",
+    });
+    expect(blockedSocial.ok).toBe(false);
+    expect(blockedSocial.reason).toContain("live_allowlist_blocked");
+
+    const okDiscord = await social.dispatch({
+      platform: "discord",
+      text: "Hello from The Network AI assistant! #Ad",
+      recipientHandle: "qa_handle",
+      isDm: true,
+      hasRecordedConsent: true,
+      idempotencyKey: "soc-disc-1",
+    });
+    expect(okDiscord.ok).toBe(true);
+    const discCalls = capturedCalls.filter((c) => c.url.includes("discord.com"));
+    expect(discCalls.length).toBe(2);
+    expect(discCalls[0]?.headers.authorization).toBe("Bot disc-tok");
+    expect(discCalls[1]?.url).toContain("/channels/ok-123/messages");
+
+    const store = new MemoryMarketingStore({ clock });
+    await seedNycLaunch(store);
+    const dev = await store.upsertDevice({
+      id: "dev-takeover-1",
+      label: "pixel-takeover",
+      platform: "android",
+      serialOrUdid: "SER-TAKEOVER-1",
+      status: "needs_takeover",
+    });
+    const srv = await createMarketingServer({
+      store,
+      clock,
+      port: 0,
+      token: "stage2-token-32-chars-minimum-ok",
+      env: { MARKETING_ENV: "dev" },
+    });
+    const auth = {
+      Authorization: `Bearer ${srv.token}`,
+      "Content-Type": "application/json",
+    };
+    try {
+      const resolvedRes = await fetch(`${srv.url}/api/devices/${dev.id}/resolve-takeover`, {
+        method: "POST",
+        headers: auth,
+        body: "{}",
+      });
+      expect(resolvedRes.status).toBe(200);
+      const resolved = (await resolvedRes.json()) as { ok: boolean; device: { status: string } };
+      expect(resolved.ok).toBe(true);
+      expect(resolved.device.status).toBe("online");
+
+      const adaptersRes = await fetch(`${srv.url}/api/adapters`, { headers: auth });
+      expect(adaptersRes.status).toBe(200);
+      const adaptersBody = (await adaptersRes.json()) as {
+        socialAdapters: unknown[];
+        adAdapters: unknown[];
+      };
+      expect(adaptersBody.socialAdapters.length).toBe(6);
+      expect(adaptersBody.adAdapters.length).toBe(3);
+    } finally {
+      await srv.stop();
     }
   });
 });

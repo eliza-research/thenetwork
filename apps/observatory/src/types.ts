@@ -617,6 +617,7 @@ export interface ConfigChange {
 }
 export interface ConfigInfo {
   matchingEnabled: boolean;
+  teenIntrosStopped?: boolean;
   reviewJudge: { awaiting: number; exceptions: number; exceptionsOverdue: number } | null;
   /** Network options in force (read-only display). */
   network: Record<string, number | boolean | string | null>;
@@ -699,7 +700,7 @@ export type ControlCommand =
     scenario?: string | null;
     city?: City | "all";
     timeAware?: boolean;
-    judge?: "stand-in" | "hold-every-item";
+    judge?: "stand-in" | "hold-every-item" | "live-llm";
     responseMode?: ResponseMode;
   }
   | { type: "check_scenario" }

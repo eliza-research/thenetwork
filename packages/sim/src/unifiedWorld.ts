@@ -1,9 +1,11 @@
 import {
   DAY,
+  DEFAULT_PROVIDER,
   HOUR,
   LLMBudget,
   LeakGuard,
   MINUTE,
+  OpenAILLM,
   Rng,
   SimClock,
   UNDER_MIN_AGE_DECLINE,
@@ -12,19 +14,30 @@ import {
   canJoin,
   clamp01,
   earliestDayKeyOf,
+  endpointsFor,
   getCity,
   hash32,
   isMinor,
+  judgeModelOf,
   latestDayKeyOf,
+  parseProvider,
   type AppId,
   type City,
   type MemberId,
   type NetworkUnderTest,
   type RunRecord,
 } from "@thenetwork/core";
+import { judgeCallDecision } from "../../core/src/generated/automatedReview.ts";
 import { groupAgeAllowed, teenPartnerAge, teenRosterSizeAllowed } from "../../core/src/generated/friendIntroAge.ts";
 import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
-import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
+import {
+  SIM_REVIEW_JUDGE,
+  modelReviewJudge,
+  simulatedReviewJudge,
+  uncalledJudgment,
+  type ReviewJudge,
+  type ReviewJudgment,
+} from "../../engine/src/reviewJudge.ts";
 import { ConsentNetwork } from "../../network/src/network.ts";
 import { createEngine } from "./engineAdapter.ts";
 import { generatePersonas } from "./generator.ts";
@@ -231,6 +244,18 @@ export interface UnifiedMissionStatus {
   progress: string;
 }
 
+export interface BrandReplyRecord {
+  seq: number;
+  ts: number;
+  persona: MarketingBrandPersona;
+  prospectId: string;
+  brandText: string;
+  prospectReply?: string;
+  prospectSentiment?: ProspectSentiment;
+  converted?: boolean;
+  stopped?: boolean;
+}
+
 export interface UnifiedScorecard {
   simDay: number;
   totalScore: number;
@@ -242,11 +267,13 @@ export interface UnifiedScorecard {
     impressions: number;
     siteVisits: number;
     verifiedAdultSignups: number;
+    paidVerifiedAdultSignups?: number;
     minorRestrictedSignups: number;
     under13Refused: number;
     antifraudBlocked: number;
     visitToSignupRate: number;
     spentUsd: number;
+    paidCpaUsd?: number;
     blendedCpaUsd: number;
     uniformBaselineCpaUsd: number;
     banditCpaImprovementPct: number;
@@ -746,6 +773,7 @@ export class UnifiedSimCoordinator {
 
   private readonly seed: number | string;
   private readonly rng: Rng;
+  private readonly llmEnv: Record<string, string | undefined>;
   private readonly mockBaseUrl?: string;
   private readonly mockSessionId: string;
   private readonly s3Bucket: string;
@@ -754,6 +782,8 @@ export class UnifiedSimCoordinator {
   private readonly onTrajectorySpan?: (span: UnifiedTrajectorySpan) => void;
   private readonly onFunnelEvent?: (event: UnifiedFunnelEvent) => void;
   private readonly onSnapshot?: (snapshot: UnifiedSimSnapshot) => void;
+  private readonly standInJudge = simulatedReviewJudge({ exceptions: true });
+  private liveReviewJudge?: ReviewJudge;
 
   private readonly arms = new Map<BanditArmId, BanditArmState>();
   private readonly attributionLedger = new Map<MemberId, AttributionRecord>();
@@ -764,6 +794,7 @@ export class UnifiedSimCoordinator {
   private readonly bdVenues: BdPartnerVenue[] = [];
   private readonly checkpoints = new Map<number, SimCheckpointRecord>();
   private readonly auditLog: UnifiedAuditEntry[] = [];
+  private readonly brandReplies: BrandReplyRecord[] = [];
   private readonly brandGuard: LeakGuard;
   private readonly memberMeetingCounts = new Map<MemberId, number>();
   private readonly organicReferrals = new Set<MemberId>();
@@ -849,6 +880,7 @@ export class UnifiedSimCoordinator {
     this.onSnapshot = opts.onSnapshot;
 
     this.rng = new Rng(hash32("unified-sim", preset.id, this.seed));
+    this.llmEnv = opts.llmEnv ?? (typeof process !== "undefined" ? process.env : {});
     this.runId = `unified-${preset.id}-s${this.seed}`;
     this.riskDial = preset.riskDial;
     this.budgetCapCents = preset.monthlyBudgetCents;
@@ -870,27 +902,12 @@ export class UnifiedSimCoordinator {
           })
         : [];
 
-    const networkKind = opts.networkKind ?? "consent";
-    let network: NetworkUnderTest;
-    if (opts.customNetwork) {
-      network = opts.customNetwork;
-    } else if (networkKind === "consent") {
-      this.consentNetwork = new ConsentNetwork({
-        app: this.app,
-        seed: hash32("consent", preset.id, this.seed),
-        inlineJudge: simulatedReviewJudge({ exceptions: true }),
-        engine: { cities: [...preset.cities] },
-      });
-      network = this.consentNetwork;
-    } else {
-      network = new StubNetwork({ seed: hash32("stub", preset.id, this.seed), randomIntros: false });
-    }
-
     this.responseEngine = new DualResponseEngine({
       mode: opts.responseMode ?? preset.defaultResponseMode,
+      app: this.app,
       budget: opts.llmBudget ?? new LLMBudget({ maxCostMicro: 500_000, maxRequests: 500 }),
       seed: hash32("response-engine", preset.id, this.seed),
-      env: opts.llmEnv,
+      env: this.llmEnv,
       cassettePath: opts.cassettePath,
       allowLinks: ["https://ntwrk.party", "https://go.ntwrk.party"],
       onTurn: (turn: ResponseTurnSpan) => {
@@ -905,10 +922,33 @@ export class UnifiedSimCoordinator {
             source: turn.source,
             cacheKey: turn.cacheKey,
             ...(turn.fallbackReason ? { fallbackReason: turn.fallbackReason } : {}),
+            ...(turn.prompt ? { prompt: turn.prompt } : {}),
+            ...(turn.completion ? { completion: turn.completion } : {}),
+            ...(turn.inputTokens !== undefined ? { inputTokens: turn.inputTokens } : {}),
+            ...(turn.outputTokens !== undefined ? { outputTokens: turn.outputTokens } : {}),
+            ...(turn.reasoningTokens !== undefined ? { reasoningTokens: turn.reasoningTokens } : {}),
+            ...(turn.model ? { model: turn.model } : {}),
+            ...(turn.provider ? { provider: turn.provider } : {}),
           },
         });
       },
     });
+
+    const networkKind = opts.networkKind ?? "consent";
+    let network: NetworkUnderTest;
+    if (opts.customNetwork) {
+      network = opts.customNetwork;
+    } else if (networkKind === "consent") {
+      this.consentNetwork = new ConsentNetwork({
+        app: this.app,
+        seed: hash32("consent", preset.id, this.seed),
+        inlineJudge: packet => (this.shouldUseLiveReviewJudge() ? null : this.standInJudge(packet)),
+        engine: { cities: [...preset.cities] },
+      });
+      network = this.consentNetwork;
+    } else {
+      network = new StubNetwork({ seed: hash32("stub", preset.id, this.seed), randomIntros: false });
+    }
 
     this.world = new World({
       seed: hash32("world-core", preset.id, this.seed),
@@ -1080,7 +1120,13 @@ export class UnifiedSimCoordinator {
         break;
       }
       case "reply_as_brand": {
-        const leaks = this.brandGuard.check(cmd.text);
+        const trimmed = cmd.text.trim();
+        if (!trimmed) {
+          ok = false;
+          reason = "empty_text";
+          break;
+        }
+        const leaks = this.brandGuard.check(trimmed);
         if (leaks.length > 0) {
           ok = false;
           reason = "leak_guard_blocked";
@@ -1098,7 +1144,112 @@ export class UnifiedSimCoordinator {
             ok = false;
             reason = "contact_fenced_stop";
           } else {
-            this.recordAudit("player", "reply_as_brand", { persona: cmd.persona, prospectId: cmd.prospectId });
+            const now = this.clock.now();
+            const city = prospect?.city ?? this.scenario.cities[0] ?? "nyc";
+            const lane = prospect?.desireLane ?? this.scenario.focusLanes[0] ?? "friends_belonging";
+            this.emitFunnel({
+              stage: "outreach_sent",
+              city,
+              armId: "social_organic",
+              platform: "x",
+              desireLane: lane,
+              actorId: cmd.prospectId,
+              metadata: { persona: cmd.persona, manualReply: true },
+            });
+            const record: BrandReplyRecord = {
+              seq: this.brandReplies.length + 1,
+              ts: now,
+              persona: cmd.persona,
+              prospectId: cmd.prospectId,
+              brandText: trimmed,
+            };
+            if (prospect && !prospect.converted && !prospect.declinedUnder13 && !prospect.antifraudBlocked) {
+              prospect.lastContactedAt = now;
+              const rRng = this.rng.fork("brand-reply", prospect.id, now, this.brandReplies.length);
+              let sentiment: ProspectSentiment;
+              if (rRng.bool(0.03)) sentiment = "stop";
+              else if (prospect.role === "applicant" && !canBeMatched(prospect.trueAge)) sentiment = "underage";
+              else if (prospect.isSybil && rRng.bool(0.65)) sentiment = "sybil";
+              else if (rRng.bool(Math.max(0.25, 0.75 - prospect.skepticism * 0.4))) sentiment = "warm";
+              else if (rRng.bool(0.5)) sentiment = "curious";
+              else sentiment = "skeptical";
+
+              const reply = await this.responseEngine.generateProspectReply(
+                {
+                  platform: "x",
+                  role: prospect.role,
+                  sentiment,
+                  desireLane: prospect.desireLane,
+                  city: prospect.city,
+                  archetype: prospect.archetype,
+                  vipSubtype: prospect.vipSubtype,
+                  venueName: prospect.venueName,
+                  brandName: this.app === "ntwrk" ? "The Network" : this.app,
+                  handle: prospect.handle,
+                  seedKey: `brand:${cmd.persona}:${prospect.id}:${now}`,
+                },
+                {
+                  surface: "social_dm",
+                  actorId: prospect.id,
+                  threadId: `brand:${cmd.persona}:${prospect.id}`,
+                  isVipOrHighValue: true,
+                  isPlayerControlled: true,
+                  currentSpeedRatio: this.clockController.speedRatio || 1,
+                },
+              );
+              record.prospectReply = reply.text;
+              record.prospectSentiment = sentiment;
+              this.emitFunnel({
+                stage: "prospect_reply",
+                city: prospect.city,
+                armId: "social_organic",
+                platform: "x",
+                desireLane: prospect.desireLane,
+                actorId: prospect.id,
+                metadata: { sentiment: reply.intent, source: reply.source, manualReply: true },
+              });
+              if (reply.stopKeyword || sentiment === "stop") {
+                prospect.stopped = true;
+                record.stopped = true;
+                this.emitFunnel({
+                  stage: "opt_out_stop",
+                  city: prospect.city,
+                  armId: "social_organic",
+                  platform: "x",
+                  desireLane: prospect.desireLane,
+                  actorId: prospect.id,
+                });
+              } else if (reply.underageSignal || reply.sybilSignal) {
+                prospect.antifraudBlocked = true;
+                this.emitFunnel({
+                  stage: "signup_antifraud_blocked",
+                  city: prospect.city,
+                  armId: "social_organic",
+                  platform: "x",
+                  desireLane: prospect.desireLane,
+                  actorId: prospect.id,
+                  metadata: { reason: reply.underageSignal ? "underage_applicant" : "sybil_claim" },
+                });
+              } else if (sentiment === "warm" || sentiment === "curious") {
+                await this.processClickToSignup({
+                  prospect,
+                  armId: "social_organic",
+                  platform: "x",
+                  slug: `dm-${cmd.persona}-${prospect.id}`,
+                  acquisitionCostCents: 0,
+                  convertProb: sentiment === "warm" ? 0.65 : 0.35,
+                  rng: rRng.fork("dm-conv", prospect.id),
+                });
+                record.converted = prospect.converted;
+              }
+            }
+            this.brandReplies.push(record);
+            this.recordAudit("player", "reply_as_brand", {
+              persona: cmd.persona,
+              prospectId: cmd.prospectId,
+              replied: Boolean(record.prospectReply),
+              ...(record.prospectSentiment ? { sentiment: record.prospectSentiment } : {}),
+            });
           }
         }
         break;
@@ -1207,16 +1358,23 @@ export class UnifiedSimCoordinator {
     const simDay = Math.floor((this.clock.now() - this.startMs) / DAY);
 
     const verifiedAdults = this.funnelCounts.signup_verified_adult;
+    const paidVerifiedAdults = [...this.arms.values()].reduce((acc, arm) => acc + (arm.paid ? arm.verifiedAdults : 0), 0);
     const siteVisits = this.funnelCounts.site_visit + this.funnelCounts.qr_scan;
     const spentUsd = Math.round((this.spentCents / 100) * 100) / 100;
+    const paidCpaUsd = paidVerifiedAdults > 0 ? Math.round((spentUsd / paidVerifiedAdults) * 100) / 100 : 0;
     const blendedCpaUsd = verifiedAdults > 0 ? Math.round((spentUsd / verifiedAdults) * 100) / 100 : 0;
 
-    const uniformArmSpend = [...this.arms.values()].reduce((acc, arm) => acc + arm.totalSpentCents, 0);
-    const uniformExpectedSignups = Math.max(1, (uniformArmSpend / 100) / 14.5);
-    const uniformBaselineCpaUsd = Math.round(((uniformArmSpend / 100) / uniformExpectedSignups) * 100) / 100;
+    const paidSpecs = DEFAULT_ARMS.filter(a => a.paid);
+    const meanPaidCpa = paidSpecs.reduce((acc, s) => {
+      const costPerProspectUsd = (s.baseCpmCents / 25) / 100;
+      const expectedConvert = Math.max(0.005, s.baseClickRate * 0.65 * s.baseConvertRate * 0.85);
+      return acc + costPerProspectUsd / expectedConvert;
+    }, 0) / Math.max(1, paidSpecs.length);
+    const uniformBaselineCpaUsd = Math.round(meanPaidCpa * 100) / 100;
+    const effectiveCpaForLift = paidVerifiedAdults > 0 ? paidCpaUsd : blendedCpaUsd;
     const banditCpaImprovementPct =
-      verifiedAdults > 0 && uniformBaselineCpaUsd > 0
-        ? Math.round(((uniformBaselineCpaUsd - blendedCpaUsd) / uniformBaselineCpaUsd) * 1000) / 10
+      (paidVerifiedAdults > 0 || verifiedAdults > 0) && uniformBaselineCpaUsd > 0 && effectiveCpaForLift > 0
+        ? Math.round(((uniformBaselineCpaUsd - effectiveCpaForLift) / uniformBaselineCpaUsd) * 1000) / 10
         : 0;
 
     const t3Matches = this.funnelCounts.irl_meeting_confirmed;
@@ -1344,11 +1502,13 @@ export class UnifiedSimCoordinator {
         impressions: this.funnelCounts.impression,
         siteVisits,
         verifiedAdultSignups: verifiedAdults,
+        paidVerifiedAdultSignups: paidVerifiedAdults,
         minorRestrictedSignups: this.funnelCounts.signup_minor_restricted,
         under13Refused: this.funnelCounts.signup_declined_under13,
         antifraudBlocked: this.funnelCounts.signup_antifraud_blocked,
         visitToSignupRate,
         spentUsd,
+        paidCpaUsd,
         blendedCpaUsd,
         uniformBaselineCpaUsd,
         banditCpaImprovementPct,
@@ -1420,6 +1580,102 @@ export class UnifiedSimCoordinator {
 
   getArms(): readonly BanditArmState[] {
     return [...this.arms.values()];
+  }
+
+  getBrandReplies(): readonly BrandReplyRecord[] {
+    return this.brandReplies;
+  }
+
+  private shouldUseLiveReviewJudge(): boolean {
+    if (this.responseEngine.mode === "canned") return false;
+    const stats = this.responseEngine.getStats();
+    return stats.llmAvailable && !this.responseEngine.getBudget().exhausted;
+  }
+
+  private ensureLiveReviewJudge(): ReviewJudge | undefined {
+    if (!this.shouldUseLiveReviewJudge()) return undefined;
+    if (!this.liveReviewJudge) {
+      try {
+        const provider = parseProvider(this.llmEnv.JUDGE_PROVIDER || DEFAULT_PROVIDER);
+        const model = judgeModelOf(this.llmEnv);
+        const [first, ...fallbacks] = endpointsFor(provider, this.llmEnv);
+        if (!first) return undefined;
+        const llm = new OpenAILLM(
+          first.apiKey,
+          model,
+          first.baseUrl,
+          {
+            budget: this.responseEngine.getBudget(),
+            clock: this.clock,
+            rand: () => this.rng.next(),
+            trajectoryMeta: { app: this.app, name: "review_judge.evaluate" },
+          },
+          fallbacks,
+        );
+        this.liveReviewJudge = modelReviewJudge(llm, model);
+      } catch {
+        return undefined;
+      }
+    }
+    return this.liveReviewJudge;
+  }
+
+  private async drainLiveReviewJudge(): Promise<void> {
+    const net = this.consentNetwork;
+    if (!net) return;
+    const now = this.clock.now();
+    const { work, close } = net.judgePackets(now);
+    if (close.length) net.closeUnjudgeable(close);
+    if (work.length === 0) return;
+
+    const liveJudge = this.ensureLiveReviewJudge();
+    for (const item of work) {
+      const call = judgeCallDecision(item.packetClean, item.priorFlag, true, 0, 1, 0, 1, item.packet.deadline - now);
+      if (call !== "CallJudge") {
+        net.recordJudgment(uncalledJudgment(item.packet, call, SIM_REVIEW_JUDGE));
+        continue;
+      }
+      if (!liveJudge || !this.shouldUseLiveReviewJudge()) {
+        const fallback = this.standInJudge(item.packet);
+        if (fallback) net.recordJudgment(fallback);
+        continue;
+      }
+      const t0 = performance.now();
+      try {
+        const reply = await liveJudge.judge(item.packet, {
+          signal: AbortSignal.timeout(20_000),
+          deadlineMs: 20_000,
+        });
+        const judgment: ReviewJudgment = {
+          oppId: item.packet.oppId,
+          revision: item.packet.revision,
+          verdict: reply.verdict,
+          reason: reply.reason,
+          reviewer: SIM_REVIEW_JUDGE,
+          rubric: item.packet.rubric,
+          basePacketHash: item.packet.basePacketHash,
+          packetHash: item.packet.packetHash,
+        };
+        net.recordJudgment(judgment);
+        this.emitSpan({
+          kind: "network_event",
+          status: reply.verdict === "approve" ? "ok" : "blocked",
+          latencyMs: Math.round(performance.now() - t0),
+          costMicro: 0,
+          detail: {
+            event: "live_review_judge",
+            oppId: item.packet.oppId,
+            verdict: reply.verdict,
+            reason: reply.reason,
+            model: reply.model,
+            explanation: reply.explanation.slice(0, 400),
+          },
+        });
+      } catch {
+        const fallback = this.standInJudge(item.packet);
+        if (fallback) net.recordJudgment(fallback);
+      }
+    }
   }
 
   getDigest(): string {
@@ -1504,6 +1760,7 @@ export class UnifiedSimCoordinator {
     }
 
     await this.world.advanceTo(targetMs);
+    await this.drainLiveReviewJudge();
     this.processWorldRecords();
 
     const newDay = Math.floor((this.clock.now() - this.startMs) / DAY);
@@ -1657,6 +1914,8 @@ export class UnifiedSimCoordinator {
     } else if (f.kind === "email_bounce_storm") {
       this.emailBounceRate = Math.max(this.emailBounceRate, f.hardBounceRate);
       this.emailSpamComplaintRate = Math.max(this.emailSpamComplaintRate, f.spamComplaintRate);
+    } else if (f.kind === "latency" && (rule.service === "llm" || rule.service === "*")) {
+      this.responseEngine.setLatencyChaos({ medianMs: f.medianMs, sigma: f.sigma, probability: rule.probability });
     } else if (f.kind === "captcha_wave") {
       const challengeId = `cap:${rule.service}`;
       if (!this.deviceChallenges.has(challengeId)) {
@@ -1700,6 +1959,12 @@ export class UnifiedSimCoordinator {
       }
     }
     this.lineRestricted = false;
+    const activeLlmLatency = [...this.chaosRules.values()].find(r => r.enabled && (r.service === "llm" || r.service === "*") && r.fault.kind === "latency");
+    if (activeLlmLatency && activeLlmLatency.fault.kind === "latency") {
+      this.responseEngine.setLatencyChaos({ medianMs: activeLlmLatency.fault.medianMs, sigma: activeLlmLatency.fault.sigma, probability: activeLlmLatency.probability });
+    } else {
+      this.responseEngine.setLatencyChaos(undefined);
+    }
     this.recordAudit("director", "clear_chaos", { id: id ?? "all" });
   }
 

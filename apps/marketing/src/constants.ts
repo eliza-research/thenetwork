@@ -260,11 +260,24 @@ export const SUPPORTED_SUBSCRIPTION_PROVIDERS: readonly SubscriptionProvider[] =
 ] as const;
 
 export const FALLBACK_PROVIDER_ORDER: readonly SubscriptionProvider[] = [
+  "surplus",
   "claude",
   "chatgpt",
   "gemini",
-  "surplus",
 ] as const;
+
+export function hasLiveLlmApiKey(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return Boolean(env.SURPLUS_API_KEY?.trim() || env.OPENAI_API_KEY?.trim());
+}
+
+export function shouldDefaultToSurplus(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (env.MARKETING_PREFER_CLI === "1") return false;
+  return env.MARKETING_LIVE_AGENTS === "1" || hasLiveLlmApiKey(env);
+}
 
 export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
   {

@@ -92,7 +92,12 @@ export function createApiClient(getToken: () => string) {
     getDirectory: (city?: string) =>
       request<DirectoryPayload>("GET", city && city !== "all" ? `/api/directory?city=${encodeURIComponent(city)}` : "/api/directory"),
     seedCity: (city: string) => request<Record<string, unknown>>("POST", `/api/seed/${encodeURIComponent(city)}`, {}),
-    discoverCity: (city: string) => request<{ leads?: unknown[]; summary?: { totalLeads?: number } }>("POST", "/api/discovery", { city }),
+    discoverCity: (city: string) =>
+      request<{ leads?: unknown[]; persistedCount?: number; summary?: { totalLeads?: number; persistedCount?: number } }>(
+        "POST",
+        "/api/discovery",
+        { city },
+      ),
     rebalanceBandit: (campaignId?: string) =>
       request<Record<string, unknown>>("POST", "/api/bandit/rebalance", campaignId ? { campaignId } : {}),
     setRiskDial: (campaignId: string, riskDial: string, billingArmed?: boolean) =>
@@ -146,9 +151,11 @@ export function createApiClient(getToken: () => string) {
     getVips: () => request<{ prospects: unknown[] }>("GET", "/api/vips?limit=100"),
     draftVipInvite: (id: string, proofOfWork1Line: string) =>
       request<Record<string, unknown>>("POST", `/api/vips/${encodeURIComponent(id)}/invite`, { proofOfWork1Line }),
+    sendVipInvite: (id: string, payload: { recipientEmail?: string; subject?: string; bodyText?: string; forceDryRun?: boolean } = {}) =>
+      request<Record<string, unknown>>("POST", `/api/vips/${encodeURIComponent(id)}/send`, payload),
 
     getVideos: () => request<{ assets: unknown[] }>("GET", "/api/videos?limit=100"),
-    lintVideo: (payload: { id?: string; title: string; hookText: string; dialogue: string; ftcDisclosureText?: string | null }) =>
+    lintVideo: (payload: { id?: string; personaId?: string; appId?: string; title: string; hookText: string; dialogue: string; ftcDisclosureText?: string | null }) =>
       request<{ lint: { pass: boolean; errors: string[]; warnings: string[] } }>("POST", "/api/videos/lint", payload),
     advanceVideoStage: (id: string, stage: string) =>
       request<Record<string, unknown>>("POST", `/api/videos/${encodeURIComponent(id)}/stage`, { stage }),
@@ -176,9 +183,11 @@ export function createApiClient(getToken: () => string) {
     getSuppressions: () => request<{ suppressions: unknown[] }>("GET", "/api/suppressions?limit=200"),
     addSuppression: (payload: { email?: string; phone?: string; contactHash?: string; reason: string; sourceChannel: string; isMinor: boolean }) =>
       request<Record<string, unknown>>("POST", "/api/suppressions", payload),
+    resetBreaker: (scope: string) =>
+      request<Record<string, unknown>>("POST", `/api/compliance/breakers/${encodeURIComponent(scope)}/reset`, {}),
 
     getAgents: () => request<{ agents: unknown[] }>("GET", "/api/agents?limit=50"),
-    tickAgent: (id: string, payload: { campaignId?: string; prompt: string }) =>
+    tickAgent: (id: string, payload: { campaignId?: string; prompt: string; dryRun?: boolean }) =>
       request<Record<string, unknown>>("POST", `/api/agents/${encodeURIComponent(id)}/tick`, payload),
     pauseAgent: (id: string) => request<Record<string, unknown>>("POST", `/api/agents/${encodeURIComponent(id)}/pause`, {}),
     resumeAgent: (id: string) => request<Record<string, unknown>>("POST", `/api/agents/${encodeURIComponent(id)}/resume`, {}),
@@ -189,6 +198,8 @@ export function createApiClient(getToken: () => string) {
     scanDevices: () => request<{ devices: unknown[] }>("POST", "/api/devices/scan", {}),
     runDeviceAction: (id: string, payload: Record<string, unknown>) =>
       request<Record<string, unknown>>("POST", `/api/devices/${encodeURIComponent(id)}/action`, payload),
+    resolveDeviceTakeover: (id: string) =>
+      request<Record<string, unknown>>("POST", `/api/devices/${encodeURIComponent(id)}/resolve-takeover`, {}),
 
     getLlmTrajectories: () => request<{ trajectories: unknown[] }>("GET", "/api/llm/trajectories?limit=100"),
     getTrajectories: () => requestOptional<TrajectoriesApiPayload>("GET", "/api/trajectories?limit=50"),

@@ -2,17 +2,23 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   CANARY_SHAPES,
+  DEFAULT_MODEL,
+  DEFAULT_PROVIDER,
   LLMBudget,
   LeakGuard,
+  OpenAILLM,
   Rng,
   SimClock,
   chatJson,
-  defaultLLM,
   endpointsFor,
   hash32,
+  maskPii,
+  parseProvider,
+  type AppId,
   type Clock,
   type LLM,
   type ResponseInfo,
+  type TrajectorySpanMeta,
 } from "@thenetwork/core";
 import { PolicyPersonaAgent, decide, policyInitiative, templateText, type PolicyOptions } from "./agent/policy.ts";
 import { personaCard } from "./agent/llmAgent.ts";
@@ -51,10 +57,18 @@ export interface ResponseTurnSpan {
   costMicro: number;
   leakBlocked: boolean;
   fallbackReason?: string;
+  prompt?: string;
+  completion?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  model?: string;
+  provider?: string;
 }
 
 export interface DualResponseConfig {
   mode: ResponseMode;
+  app?: AppId;
   budget?: LLMBudget;
   clock?: Clock;
   seed?: number | string;
@@ -204,6 +218,7 @@ function scrubCanaries(text: string, canaries: readonly string[], keepOwnCanary?
 
 export class DualResponseEngine {
   private configuredMode: ResponseMode;
+  private readonly app?: AppId;
   private readonly clock: Clock;
   private readonly budget: LLMBudget;
   private readonly rng: Rng;
@@ -219,12 +234,12 @@ export class DualResponseEngine {
   private readonly canaries: string[];
   private readonly guard: LeakGuard;
   private readonly onTurn?: (span: ResponseTurnSpan) => void;
-  private llmClient?: LLM;
+  private readonly injectedLlm?: LLM;
   private llmAvailable = false;
   private unavailableReason?: string;
   private currentSpeedRatio = 1;
   private spotlightActors = new Set<string>();
-  private lastCostMicro = 0;
+  private latencyChaos?: { medianMs: number; sigma: number; probability: number };
 
   private llmCalls = 0;
   private cannedCalls = 0;
@@ -239,6 +254,7 @@ export class DualResponseEngine {
 
   constructor(config: DualResponseConfig) {
     this.configuredMode = config.mode;
+    this.app = config.app;
     this.clock = config.clock ?? new SimClock();
     this.budget =
       config.budget ??
@@ -265,15 +281,21 @@ export class DualResponseEngine {
     if (this.cassettePath) this.loadCassette(this.cassettePath);
 
     if (config.llm) {
-      this.llmClient = config.llm;
+      this.injectedLlm = config.llm;
       this.llmAvailable = true;
     } else {
-      const eps = endpointsFor("surplus", this.env);
-      if (eps.length > 0) {
-        this.llmAvailable = true;
-      } else {
+      try {
+        const provider = parseProvider(this.env.DEFAULT_LLM_PROVIDER || DEFAULT_PROVIDER);
+        const eps = endpointsFor(provider, this.env);
+        if (eps.length > 0) {
+          this.llmAvailable = true;
+        } else {
+          this.llmAvailable = false;
+          this.unavailableReason = "no_api_key";
+        }
+      } catch {
         this.llmAvailable = false;
-        this.unavailableReason = "no_api_key";
+        this.unavailableReason = "invalid_provider";
       }
     }
   }
@@ -285,7 +307,7 @@ export class DualResponseEngine {
   get effectiveMode(): ResponseMode {
     if (this.configuredMode === "canned") return "canned";
     if (!this.llmAvailable || this.budget.exhausted) return "canned";
-    if (this.currentSpeedRatio >= TURBO_SPEED_CUTOFF) return "canned";
+    if (this.configuredMode === "hybrid" && this.currentSpeedRatio >= TURBO_SPEED_CUTOFF) return "canned";
     return this.configuredMode;
   }
 
@@ -300,6 +322,18 @@ export class DualResponseEngine {
   setSpotlight(actorId: string, active: boolean): void {
     if (active) this.spotlightActors.add(actorId);
     else this.spotlightActors.delete(actorId);
+  }
+
+  setLatencyChaos(chaos?: { medianMs: number; sigma?: number; probability: number }): void {
+    if (!chaos || !Number.isFinite(chaos.medianMs) || chaos.medianMs <= 0 || chaos.probability <= 0) {
+      this.latencyChaos = undefined;
+      return;
+    }
+    this.latencyChaos = {
+      medianMs: Math.min(5000, Math.max(1, chaos.medianMs)),
+      sigma: Number.isFinite(chaos.sigma) && (chaos.sigma ?? 0) >= 0 ? chaos.sigma! : 0.4,
+      probability: Math.min(1, Math.max(0, chaos.probability)),
+    };
   }
 
   setBudgetLimits(limits: { maxCostUsd?: number; maxRequests?: number }): void {
@@ -346,28 +380,41 @@ export class DualResponseEngine {
     };
   }
 
-  private ensureLlmClient(): LLM | undefined {
+  private createCallClient(onResponse: (info: ResponseInfo) => void, trajectoryMeta?: TrajectorySpanMeta): LLM | undefined {
     if (!this.llmAvailable) return undefined;
-    if (!this.llmClient) {
-      try {
-        this.llmClient = defaultLLM({
+    if (this.injectedLlm) return this.injectedLlm;
+    try {
+      const provider = parseProvider(this.env.DEFAULT_LLM_PROVIDER || DEFAULT_PROVIDER);
+      const model = this.env.DEFAULT_LLM_MODEL ?? DEFAULT_MODEL;
+      const [first, ...fallbacks] = endpointsFor(provider, this.env);
+      if (!first) {
+        this.llmAvailable = false;
+        this.unavailableReason = "no_api_key";
+        return undefined;
+      }
+      return new OpenAILLM(
+        first.apiKey,
+        model,
+        first.baseUrl,
+        {
           budget: this.budget,
           clock: this.clock,
           rand: () => this.rng.next(),
           seed: hash32("dual-llm-seed", this.configuredMode),
           onResponse: (info: ResponseInfo) => {
-            this.lastCostMicro = info.costMicro;
             this.latencySumMs += info.latencyMs;
             this.latencySamples++;
+            onResponse(info);
           },
-        });
-      } catch {
-        this.llmAvailable = false;
-        this.unavailableReason = "client_init_failed";
-        return undefined;
-      }
+          ...(trajectoryMeta ? { trajectoryMeta } : {}),
+        },
+        fallbacks,
+      );
+    } catch {
+      this.llmAvailable = false;
+      this.unavailableReason = "client_init_failed";
+      return undefined;
     }
-    return this.llmClient;
   }
 
   private budgetUtilization(): number {
@@ -383,10 +430,10 @@ export class DualResponseEngine {
     if (!this.llmAvailable) return { use: false, fallbackReason: this.unavailableReason ?? "no_api_key" };
     if (this.budget.exhausted) return { use: false, fallbackReason: "budget_exhausted" };
 
+    if (this.configuredMode === "llm") return { use: true };
+
     const speed = ctx.currentSpeedRatio ?? this.currentSpeedRatio;
     if (speed >= TURBO_SPEED_CUTOFF) return { use: false, fallbackReason: "turbo_speed" };
-
-    if (this.configuredMode === "llm") return { use: true };
 
     const isSpotlight = Boolean(
       ctx.isPlayerInspected ||
@@ -472,6 +519,9 @@ export class DualResponseEngine {
     const { routing, cannedText, systemPrompt, userPrompt, exactGuard, checkBrandLeak } = params;
     const cacheKey = this.buildCacheKey(routing, `${systemPrompt.length}:${userPrompt}`);
 
+    const scrubbedPrompt = maskPii(scrubCanaries(`${systemPrompt}\n---\n${userPrompt}`, this.canaries));
+    const scrubbedCanned = maskPii(scrubCanaries(cannedText, this.canaries));
+
     if (exactGuard) {
       this.exactGuardCalls++;
       this.emitTurn({
@@ -484,6 +534,8 @@ export class DualResponseEngine {
         latencyMs: 0,
         costMicro: 0,
         leakBlocked: false,
+        prompt: scrubbedPrompt,
+        completion: scrubbedCanned,
       });
       return { text: cannedText, source: "exact_guard", leakBlocked: false };
     }
@@ -501,6 +553,8 @@ export class DualResponseEngine {
         latencyMs: 0,
         costMicro: 0,
         leakBlocked: false,
+        prompt: scrubbedPrompt,
+        completion: maskPii(scrubCanaries(l1, this.canaries)),
       });
       return { text: l1, source: "cache_l1", leakBlocked: false };
     }
@@ -519,6 +573,8 @@ export class DualResponseEngine {
         latencyMs: 0,
         costMicro: 0,
         leakBlocked: false,
+        prompt: scrubbedPrompt,
+        completion: maskPii(scrubCanaries(l2, this.canaries)),
       });
       return { text: l2, source: "cassette_l2", leakBlocked: false };
     }
@@ -538,6 +594,8 @@ export class DualResponseEngine {
         costMicro: 0,
         leakBlocked: false,
         ...(decision.fallbackReason ? { fallbackReason: decision.fallbackReason } : {}),
+        prompt: scrubbedPrompt,
+        completion: scrubbedCanned,
       });
       return {
         text: cannedText,
@@ -547,7 +605,34 @@ export class DualResponseEngine {
       };
     }
 
-    const client = this.ensureLlmClient();
+    let callCostMicro = 0;
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let reasoningTokens = 0;
+    let callModel: string | undefined;
+    let callProvider: string | undefined;
+
+    const client = this.createCallClient(
+      (info: ResponseInfo) => {
+        callCostMicro += Math.round(info.costMicro);
+        inputTokens += info.usage.promptTokens;
+        outputTokens += info.usage.completionTokens;
+        reasoningTokens += info.usage.reasoningTokens;
+        callModel = info.model;
+        try {
+          callProvider = new URL(info.baseUrl).host;
+        } catch {
+          callProvider = info.baseUrl;
+        }
+      },
+      {
+        ...(this.app ? { app: this.app } : {}),
+        ...(routing.city ? { city: routing.city } : {}),
+        entityType: "member",
+        entityId: routing.actorId,
+        name: `response.${routing.surface}`,
+      },
+    );
     if (!client) {
       this.cannedFallbackCount++;
       this.cannedCalls++;
@@ -560,9 +645,16 @@ export class DualResponseEngine {
     }
 
     const t0 = performance.now();
-    this.lastCostMicro = 0;
     try {
       const rawText = await this.semaphore.run(async () => {
+        if (this.latencyChaos) {
+          const chaosRng = this.rng.fork("llm-latency", routing.deterministicSeedKey, this.clock.now());
+          if (chaosRng.bool(this.latencyChaos.probability)) {
+            const z = chaosRng.normal(0, 1);
+            const delayMs = Math.min(5000, Math.max(10, Math.round(this.latencyChaos.medianMs * Math.exp(this.latencyChaos.sigma * z))));
+            await new Promise(resolve => setTimeout(resolve, delayMs));
+          }
+        }
         this.llmCalls++;
         const parsed = await chatJson(
           client,
@@ -595,8 +687,15 @@ export class DualResponseEngine {
         source: "llm",
         cacheKey,
         latencyMs,
-        costMicro: this.lastCostMicro,
+        costMicro: callCostMicro,
         leakBlocked: checked.leakBlocked,
+        prompt: scrubbedPrompt,
+        completion: maskPii(scrubCanaries(checked.text, this.canaries)),
+        ...(inputTokens > 0 ? { inputTokens } : {}),
+        ...(outputTokens > 0 ? { outputTokens } : {}),
+        ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
+        ...(callModel ? { model: callModel } : {}),
+        ...(callProvider ? { provider: callProvider } : {}),
       });
       return { text: checked.text, source: "llm", leakBlocked: checked.leakBlocked };
     } catch {
@@ -612,9 +711,16 @@ export class DualResponseEngine {
         source: "canned_fallback",
         cacheKey,
         latencyMs,
-        costMicro: this.lastCostMicro,
+        costMicro: callCostMicro,
         leakBlocked: false,
         fallbackReason: "llm_error",
+        prompt: scrubbedPrompt,
+        completion: scrubbedCanned,
+        ...(inputTokens > 0 ? { inputTokens } : {}),
+        ...(outputTokens > 0 ? { outputTokens } : {}),
+        ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
+        ...(callModel ? { model: callModel } : {}),
+        ...(callProvider ? { provider: callProvider } : {}),
       });
       return {
         text: cannedText,
@@ -741,8 +847,26 @@ export class DualResponseEngine {
         });
         return { ...ini, text: generated.text };
       },
-      joinMessage(ctx: PersonaContext): Promise<string> {
-        return fallback.joinMessage(ctx);
+      async joinMessage(ctx: PersonaContext): Promise<string> {
+        const canned = await fallback.joinMessage(ctx);
+        if (engine.configuredMode === "canned") return canned;
+        const generated = await engine.generateVoice({
+          routing: {
+            surface: "network_sms",
+            actorId: ctx.persona.id,
+            threadId: `member:${ctx.persona.id}`,
+            archetype: ctx.persona.archetype,
+            city: ctx.persona.homeCity,
+            intent: "join",
+            isPlayerInspected: engine.spotlightActors.has(ctx.persona.id),
+            currentSpeedRatio: engine.currentSpeedRatio,
+            deterministicSeedKey: `${ctx.persona.id}:join:${ctx.now}`,
+          },
+          cannedText: canned,
+          systemPrompt: `${personaCard(ctx.persona)}\nReturn ONLY JSON {"text": string}. Stay brief and natural as a first text joining a social network.`,
+          userPrompt: `Rewrite your opening message naturally while keeping the exact meaning and age/city facts: "${canned}"`,
+        });
+        return generated.text;
       },
     };
   }

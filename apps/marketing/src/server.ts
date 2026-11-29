@@ -96,6 +96,7 @@ import {
 } from "./devices/bridge.ts";
 import {
   discoverCityLeads,
+  persistDiscoveredVips,
   type DiscoverySource,
 } from "./discovery.ts";
 import {
@@ -421,7 +422,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   const clock = opts.clock ?? opts.store.clock ?? new RealClock();
   const port = opts.port ?? Number(env.MARKETING_PORT || env.PORT || DEFAULT_MARKETING_PORT);
   const hostname = opts.hostname ?? DEFAULT_MARKETING_HOST;
-  const token = resolveBearerToken(opts.token, env.MARKETING_TOKEN);
+  const token = resolveBearerToken(opts.token, env.MARKETING_TOKEN || env.MARKETING_API_TOKEN);
 
   if (env.LEAK_LABEL_KEY && new TextEncoder().encode(env.LEAK_LABEL_KEY).length >= 32) {
     setLeakLabelKey(env.LEAK_LABEL_KEY);
@@ -454,6 +455,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     trajectoryWriter: analytics.trajectoryWriter,
     cliRunner: opts.cliRunner,
     dryRun: opts.cliRunner ? false : undefined,
+    onSafetyEvent: (kind) => analytics.recordSafetyEvent(kind),
   });
   const crowdsourcing = new CrowdsourcingEngine({
     store: opts.store,
@@ -920,10 +922,19 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               await opts.store.cancelPendingOutreachForContact({ contactHash: emailHash });
             }
 
+            let resolvedAppId = parseBrandAppId(payload.appId ?? payload.app, "ntwrk");
+            let resolvedCity = typeof payload.city === "string" && payload.city.trim() ? payload.city.trim().toLowerCase() : "nyc";
+            let resolvedCampaignId: string | undefined;
             if (messageId) {
               const msgs = await opts.store.listOutreachMessages({ limit: 500 });
               const found = msgs.find((m) => m.externalRef === messageId);
               if (found) {
+                resolvedCampaignId = found.campaignId;
+                const foundCamp = await opts.store.getCampaign(found.campaignId);
+                if (foundCamp) {
+                  if (foundCamp.appId !== "all") resolvedAppId = foundCamp.appId;
+                  resolvedCity = foundCamp.city;
+                }
                 const nextStatus = isBounce
                   ? "bounced"
                   : isReply
@@ -939,9 +950,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
 
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
-              appId: "ntwrk",
-              city: "nyc",
+              appId: resolvedAppId,
+              city: resolvedCity,
               channel: "email",
+              campaignId: resolvedCampaignId,
               localDayOfWeek: d.getUTCDay(),
               localHour: d.getUTCHours(),
               sent: 0,
@@ -995,9 +1007,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             }
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
-              appId: "ntwrk",
-              city: typeof payload.city === "string" ? payload.city : "nyc",
+              appId: parseBrandAppId(payload.appId ?? payload.app, "ntwrk"),
+              city: typeof payload.city === "string" && payload.city.trim() ? payload.city.trim().toLowerCase() : "nyc",
               channel: platform,
+              campaignId: typeof payload.campaignId === "string" ? payload.campaignId : undefined,
               localDayOfWeek: d.getUTCDay(),
               localHour: d.getUTCHours(),
               sent: 0,
@@ -1097,8 +1110,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           }
 
           if (path === "/api/webhooks/beacon") {
-            const sigHeader = request.headers.get("x-webhook-signature");
-            if (!verifyWebhookHmac(rawText, sigHeader, env.MARKETING_WEBHOOK_SECRET, deployedEnv)) {
+            const sigHeader =
+              request.headers.get("x-beacon-signature") ??
+              request.headers.get("x-telemetry-signature") ??
+              request.headers.get("x-webhook-signature");
+            const beaconSecret = env.MARKETING_BEACON_SECRET || env.MARKETING_WEBHOOK_SECRET;
+            if (!verifyWebhookHmac(rawText, sigHeader, beaconSecret, deployedEnv)) {
               return jsonResponse({ error: "Invalid webhook signature" }, 401);
             }
             const eventsList = Array.isArray(payload.events)
@@ -1113,8 +1130,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const defaultCampaignId = (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id;
             let recorded = 0;
             for (const item of eventsList) {
-              const city = typeof item.city === "string" ? item.city.trim().toLowerCase() : "nyc";
-              const appId = parseBrandAppId(item.appId, "ntwrk");
+              const city = typeof item.city === "string" && item.city.trim() ? item.city.trim().toLowerCase() : "nyc";
+              const appId = parseBrandAppId(item.appId ?? item.app, "ntwrk");
               const rawEventName =
                 typeof item.event === "string"
                   ? item.event
@@ -1125,17 +1142,35 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               const eventKind =
                 eventName === "cta_triggered" || eventName === "cta_click"
                   ? "cta_triggered"
-                  : eventName === "signup_started"
+                  : eventName === "signup_started" || eventName === "signup_start" || eventName === "join_started"
                     ? "signup_started"
-                    : "site_visit";
+                    : eventName === "signup_verified" || eventName === "signup_verified_adult" || eventName === "join_completed"
+                      ? "signup_verified_adult"
+                      : eventName === "first_match_accepted"
+                        ? "first_match_accepted"
+                        : eventName === "irl_meeting_confirmed"
+                          ? "irl_meeting_confirmed"
+                          : eventName === "second_meetup_retained"
+                            ? "second_meetup_retained"
+                            : eventName === "qr_scan"
+                              ? "qr_scan"
+                              : eventName === "link_click"
+                                ? "link_click"
+                                : "site_visit";
               const campaignId =
                 typeof item.campaignId === "string" && item.campaignId.trim()
                   ? item.campaignId.trim()
                   : defaultCampaignId;
+              const qrBatchCode =
+                typeof item.qrBatchCode === "string"
+                  ? item.qrBatchCode
+                  : typeof item.qrBatch === "string"
+                    ? item.qrBatch
+                    : null;
               if (campaignId) {
                 await opts.store.recordAttributionEvent({
                   campaignId,
-                  qrBatchCode: typeof item.qrBatchCode === "string" ? item.qrBatchCode : null,
+                  qrBatchCode,
                   eventKind,
                   city,
                   appId,
@@ -1147,10 +1182,29 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   },
                 });
               }
+              const funnelStage =
+                eventKind === "cta_triggered" || eventKind === "signup_started"
+                  ? "cta_triggered"
+                  : eventKind === "signup_verified_adult"
+                    ? "signup_verified"
+                    : eventKind === "first_match_accepted"
+                      ? "first_proposal"
+                      : eventKind === "irl_meeting_confirmed"
+                        ? "first_irl_meeting"
+                        : eventKind === "second_meetup_retained"
+                          ? "retained_d30"
+                          : eventKind === "link_click"
+                            ? "link_click"
+                            : "site_visit";
               analytics.ingestFunnelEvent({
                 eventId: `beacon-${clock.now()}-${recorded}`,
-                actorKey: typeof item.visitorId === "string" ? item.visitorId : `beacon-${clock.now()}-${recorded}`,
-                stage: eventKind === "cta_triggered" || eventKind === "signup_started" ? "cta_triggered" : "site_visit",
+                actorKey:
+                  typeof item.visitorId === "string"
+                    ? item.visitorId
+                    : typeof item.visitHash === "string"
+                      ? item.visitHash
+                      : `beacon-${clock.now()}-${recorded}`,
+                stage: funnelStage,
                 occurredAt: clock.now(),
                 appId,
                 city,
@@ -1411,6 +1465,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             monthlyBudgetCents: parsedBody.monthlyBudgetCents,
             dailyCapCents: parsedBody.dailyCapCents,
             maxTaskCents: parsedBody.maxTaskCents,
+            env,
+            preserveCliDefaults: Boolean(opts.cliRunner),
           });
           if (parsedBody.riskDial !== undefined || parsedBody.billingArmed !== undefined) {
             seeded.campaign = await opts.store.setRiskDial(
@@ -1740,6 +1796,38 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const diagnostics = await deviceBridge.buildSetupDiagnostics();
           eventHub.publish("device", { action: "scanned", count: upserted.length });
           return jsonResponse({ scan, devices: upserted, diagnostics });
+        }
+        const deviceResolveTakeoverMatch = /^\/api\/devices\/([^/]+)\/resolve-takeover$/.exec(path);
+        if (method === "POST" && deviceResolveTakeoverMatch?.[1]) {
+          const id = decodeURIComponent(deviceResolveTakeoverMatch[1]);
+          const existing = await opts.store.getDevice(id);
+          if (!existing) throw new HttpValidationError(404, "NOT_FOUND", `Device not found: ${id}`);
+          const device = await opts.store.upsertDevice({
+            id: existing.id,
+            label: existing.label,
+            platform: existing.platform,
+            hostMachine: existing.hostMachine,
+            serialOrUdid: existing.serialOrUdid,
+            assignedPersona: existing.assignedPersona,
+            simCarrier: existing.simCarrier,
+            batteryPct: existing.batteryPct,
+            tempC: existing.tempC,
+            warmupDay: existing.warmupDay,
+            warmupStage: existing.warmupStage,
+            dailyActionsUsed: existing.dailyActionsUsed,
+            dailyActionCap: existing.dailyActionCap,
+            status: "online",
+            preserveCounters: false,
+          });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "device_takeover_resolved",
+            targetType: "device",
+            targetId: id,
+            detail: { previousStatus: existing.status, newStatus: "online" },
+          });
+          eventHub.publish("device", { action: "takeover_resolved", id: device.id });
+          return jsonResponse({ ok: true, device });
         }
         const deviceActionMatch = /^\/api\/devices\/([^/]+)\/action$/.exec(path);
         if (method === "POST" && deviceActionMatch?.[1]) {
@@ -2389,13 +2477,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             !body.forceDryRun &&
             env.MARKETING_LIVE_SEND === "1" &&
             paidAdapters.isLiveBillingEnabled();
+          const emailEnvelope = compliance.buildCanSpamEmailEnvelope(recipientEmail);
+          const emailSubject = body.subject ?? `Quick intro in ${prospect.city.toUpperCase()}`;
+          const emailText = `${draftText}\n\n${emailEnvelope.footerText}`;
           const receipt = liveAllowed
             ? await paidAdapters.execute(
                 "email",
                 {
                   to: recipientEmail,
-                  subject: body.subject ?? `Quick intro in ${prospect.city.toUpperCase()}`,
-                  text: draftText,
+                  subject: emailSubject,
+                  text: emailText,
+                  headers: emailEnvelope.headers,
                 },
                 {
                   spend: spendAuthFromCampaign(campaign, 1, { tier: 3, useSlopCash: false, env }),
@@ -2406,8 +2498,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 "email",
                 {
                   to: recipientEmail,
-                  subject: body.subject ?? `Quick intro in ${prospect.city.toUpperCase()}`,
-                  text: draftText,
+                  subject: emailSubject,
+                  text: emailText,
+                  headers: emailEnvelope.headers,
                 },
                 `vip:${prospect.id}:${body.isFollowup ? "followup" : "initial"}`,
               );
@@ -2751,18 +2844,48 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             youtubeChannelIds: parsed.youtubeChannelIds,
             includeSources: parsed.includeSources as DiscoverySource[] | undefined,
             includeVipBdSources: Boolean(parsed.includeVipBd),
+            meetupOAuthToken: env.MEETUP_OAUTH_TOKEN,
           });
           const filteredLeads = categories
             ? result.leads.filter((lead) => categories.has(lead.category.toLowerCase()))
             : result.leads;
+          let persistedCount = 0;
+          const activeCampaigns = await opts.store.listCampaigns({ status: "active", limit: 20 });
+          const targetCampaign =
+            activeCampaigns.find((c) => c.city.toLowerCase() === targetCity) ?? activeCampaigns[0];
+          if (targetCampaign && filteredLeads.length > 0 && raw.persist !== false) {
+            const existingVips = await opts.store.listVipProspects({
+              campaignId: targetCampaign.id,
+              limit: 200,
+            });
+            const existingNames = new Set(existingVips.map((v) => v.name.trim().toLowerCase()));
+            const freshLeads = filteredLeads.filter(
+              (l) => !existingNames.has(l.title.slice(0, 180).trim().toLowerCase()),
+            );
+            const persisted = await persistDiscoveredVips(
+              opts.store,
+              targetCampaign.id,
+              { ...result, leads: freshLeads },
+              { minScore: 45, limit: 15 },
+            );
+            persistedCount = persisted.persisted.length;
+            if (persistedCount > 0) {
+              eventHub.publish("vip_prospect", {
+                action: "discovered_persisted",
+                city: targetCity,
+                count: persistedCount,
+              });
+            }
+          }
           return jsonResponse({
             ok: true,
             ...result,
             city: result.city,
             leads: filteredLeads,
-            persistedCount: 0,
+            persistedCount,
             summary: {
               totalLeads: filteredLeads.length,
+              persistedCount,
               errors: result.errors.length,
             },
           });
@@ -2781,15 +2904,19 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         if (method === "POST" && path === "/api/attribution") {
           const body = parseCreateAttribution(await readJsonBody(request));
           const event = await opts.store.recordAttributionEvent(body);
+          analytics.invalidateCache();
           eventHub.publish("attribution", { action: "recorded", id: event.id, eventKind: event.eventKind });
           return jsonResponse({ event }, 201);
         }
 
-        // Paid Adapters
+        // Paid, Social & Ad Adapters
         if (method === "GET" && path === "/api/adapters") {
           return jsonResponse({
             liveBillingEnabled: paidAdapters.isLiveBillingEnabled(),
+            liveSendEnabled: env.MARKETING_LIVE_SEND === "1",
             adapters: paidAdapters.listStatus(),
+            socialAdapters: socialAdapters.getStatus(),
+            adAdapters: adAdapters.getStatus(),
           });
         }
 

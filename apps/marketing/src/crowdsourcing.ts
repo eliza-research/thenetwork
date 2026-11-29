@@ -1230,6 +1230,7 @@ export class CrowdsourcingEngine {
         {
           recipientId: evaluation.task.assigneeHumanId ?? evaluation.task.id,
           recipientName: human?.displayLabel ?? "Verified Contractor",
+          ...(human?.contactEmail ? { recipientEmail: human.contactEmail } : {}),
           amountCents: evaluation.task.amountCents,
           memo: `Verified proof payout for ${evaluation.task.title}`,
           rail: payoutRail,

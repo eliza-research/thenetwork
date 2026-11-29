@@ -2066,6 +2066,15 @@ function wrapFetchForMockDiscovery(
       else if (host.includes("sec.gov")) mapped = `${mockBase}/discovery/sec${parsed.search}`;
       else if (host.includes("propublica.org")) mapped = `${mockBase}/discovery/propublica${parsed.search}`;
       else if (host.includes("clinicaltrials.gov")) mapped = `${mockBase}/discovery/clinicaltrials${parsed.search}`;
+      else if (host.includes("data.cityofnewyork.us")) mapped = `${mockBase}/discovery/nyc_open_data${parsed.search}`;
+      else if (host.includes("data.ny.gov")) mapped = `${mockBase}/discovery/nys_sla${parsed.search}`;
+      else if (host.includes("reddit.com")) mapped = `${mockBase}/discovery/reddit${parsed.pathname}${parsed.search}`;
+      else if (host.includes("lu.ma")) mapped = `${mockBase}/discovery/luma${parsed.pathname}${parsed.search}`;
+      else if (host.includes("eventbrite.com")) mapped = `${mockBase}/discovery/eventbrite${parsed.pathname}${parsed.search}`;
+      else if (host.includes("partiful.com")) mapped = `${mockBase}/discovery/partiful${parsed.pathname}${parsed.search}`;
+      else if (host.includes("meetup.com")) mapped = `${mockBase}/discovery/meetup${parsed.search}`;
+      else if (host.includes("youtube.com")) mapped = `${mockBase}/discovery/youtube${parsed.search}`;
+      else if (host.startsWith("data.") || host.includes("socrata")) mapped = `${mockBase}/discovery/city_open_data${parsed.search}`;
       if (mapped) {
         return baseFetch(mapped, init);
       }

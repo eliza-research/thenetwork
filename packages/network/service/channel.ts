@@ -156,21 +156,35 @@ function receivedBookingNotice(receipt: BookingReceipt, now: number): boolean {
 
 type BookingReceiptRequest = { oppId: string; memberId: MemberId; revision: number; lane: string | null };
 
-export async function currentBookingReceipts(tx: SQL, app: string, bookings: readonly BookingReceiptRequest[]): Promise<Map<number, BookingReceipt | undefined>> {
+export async function currentBookingReceipts(tx: SQL, app: string, bookings: readonly BookingReceiptRequest[], dryRun = false): Promise<Map<number, BookingReceipt | undefined>> {
   const expected = bookings.map(({ oppId, memberId, revision, lane }, idx) => {
     const key = rescheduleUpdateKey(oppId, revision, memberId);
     return { idx, opp_id: oppId, member_id: memberId, kind: revision === 0 ? "proposal" : "scheduling",
       notice_id: revision === 0 ? null : lane === "Cofounder" ? `${cofounderDeliveryIdPrefix}reveal:${key}` : key };
   });
-  const notices = await tx<(BookingReceipt & { idx: number })[]>`select expected.idx, exact.status, exact.sent_at, exact.gateway_reply
-    from jsonb_to_recordset(${expected}::jsonb) as expected(idx int,opp_id text,member_id text,kind text,notice_id text)
-    cross join lateral (
-      select receipt.status,receipt.sent_at,notice.inbound_id is not null as gateway_reply from network.messages notice
-      join platform.outbound receipt on receipt.app_id=notice.app_id and receipt.id=notice.id and receipt.member_id=notice.member_id
-      where notice.app_id=${app} and notice.opportunity_id=expected.opp_id and notice.member_id=expected.member_id
-        and notice.direction='outbound' and notice.type=expected.kind and (expected.notice_id is null or notice.id=expected.notice_id)
-      order by notice.id limit 2 for share of receipt
-    ) as exact`;
+  const notices = dryRun
+    ? await tx<(BookingReceipt & { idx: number })[]>`select expected.idx, exact.status, exact.sent_at, exact.gateway_reply
+      from jsonb_to_recordset(${expected}::jsonb) as expected(idx int,opp_id text,member_id text,kind text,notice_id text)
+      cross join lateral (
+        select coalesce(receipt.status,notice.status) as status,
+          coalesce(receipt.sent_at, case when notice.status='dry_run' then notice.ts else null end) as sent_at,
+          notice.inbound_id is not null as gateway_reply
+        from network.messages notice
+        left join platform.outbound receipt on receipt.app_id=notice.app_id and receipt.id=notice.id and receipt.member_id=notice.member_id
+        where notice.app_id=${app} and notice.opportunity_id=expected.opp_id and notice.member_id=expected.member_id
+          and notice.direction='outbound' and notice.type=expected.kind and (expected.notice_id is null or notice.id=expected.notice_id)
+          and (receipt.id is not null or notice.status='dry_run')
+        order by notice.id limit 2
+      ) as exact`
+    : await tx<(BookingReceipt & { idx: number })[]>`select expected.idx, exact.status, exact.sent_at, exact.gateway_reply
+      from jsonb_to_recordset(${expected}::jsonb) as expected(idx int,opp_id text,member_id text,kind text,notice_id text)
+      cross join lateral (
+        select receipt.status,receipt.sent_at,notice.inbound_id is not null as gateway_reply from network.messages notice
+        join platform.outbound receipt on receipt.app_id=notice.app_id and receipt.id=notice.id and receipt.member_id=notice.member_id
+        where notice.app_id=${app} and notice.opportunity_id=expected.opp_id and notice.member_id=expected.member_id
+          and notice.direction='outbound' and notice.type=expected.kind and (expected.notice_id is null or notice.id=expected.notice_id)
+        order by notice.id limit 2 for share of receipt
+      ) as exact`;
   const receipts = new Map<number, BookingReceipt | undefined>();
   for (const notice of notices) receipts.set(notice.idx, receipts.has(notice.idx) ? undefined : notice);
   return receipts;

@@ -21,10 +21,23 @@ export function FieldTrustWorkspace() {
   const [supReason, setSupReason] = useState("operator_stop");
   const [supMinor, setSupMinor] = useState(false);
 
-  const { proofs, claims, humans, suppressions } = s.datasets;
+  const { tasks, proofs, claims, humans, suppressions } = s.datasets;
   const compliance = s.compliance ?? s.summary?.overview.compliance;
   const gateEntries = Object.entries(compliance?.gates ?? {});
   const breakerEntries = Object.entries(compliance?.breakers ?? {});
+
+  const handleResetBreaker = async (scope: string) => {
+    setBusy(`breaker-${scope}`);
+    try {
+      await marketingStore.api.resetBreaker(scope);
+      marketingStore.pushToast("ok", `Reset circuit breaker ${scope}`);
+      await marketingStore.loadCore();
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Breaker reset failed");
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const handleReviewProof = async (proofId: string, verdict: "verified" | "rejected") => {
     setBusy(`proof-${proofId}-${verdict}`);
@@ -108,8 +121,48 @@ export function FieldTrustWorkspace() {
             <div key={name} className="flex items-center gap-2 rounded-sm border border-border bg-background px-2.5 py-1.5 text-xs">
               <StatusMark tone={breaker.state === "open" ? "destructive" : breaker.state === "half_open" ? "warn" : "ok"} label={breaker.state ?? "closed"} />
               <span className="font-mono text-muted-foreground">{name}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                loading={busy === `breaker-${name}`}
+                onClick={() => void handleResetBreaker(name)}
+              >
+                Reset
+              </Button>
             </div>
           ))}
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h2 className="text-sm font-semibold text-foreground">Crowdsourcing Tasks</h2>
+        <div className="overflow-x-auto rounded-md border border-border bg-card">
+          <DataTable
+            columns={[
+              { key: "title", label: "Task" },
+              { key: "kind", label: "Kind" },
+              { key: "rail", label: "Payout Rail" },
+              { key: "amount", label: "Budget", numeric: true },
+              { key: "status", label: "Status" },
+            ]}
+            empty={tasks.length === 0 ? "No field tasks scheduled." : undefined}
+          >
+            {tasks.map((task) => (
+              <TableRow key={task.id}>
+                <DataCell>{task.title}</DataCell>
+                <DataCell muted>{`${humanize(task.taskKind)} · T${task.tier}`}</DataCell>
+                <DataCell muted>{humanize(task.payoutRail)}</DataCell>
+                <DataCell numeric>{formatUsdCents(task.amountCents)}</DataCell>
+                <DataCell>
+                  <StatusMark
+                    tone={task.status === "paid" || task.status === "proof_verified" ? "ok" : task.status === "disputed" || task.status === "cancelled" ? "destructive" : "neutral"}
+                    label={humanize(task.status)}
+                    showLabel
+                  />
+                </DataCell>
+              </TableRow>
+            ))}
+          </DataTable>
         </div>
       </section>
 

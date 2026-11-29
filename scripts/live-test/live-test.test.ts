@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "./cli.ts";
 import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
 import { runPreflight } from "./preflight.ts";
-import { PROBE_REGISTRY } from "./probes.ts";
+import { PROBE_REGISTRY, resolvePnpmInvocation } from "./probes.ts";
 import { buildReportSummary, renderMarkdownReport, writeMarkdownReport } from "./report.ts";
 import {
   LiveTestSafetyError,
@@ -313,5 +314,74 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     const parsed = JSON.parse(cliOut.join("\n")) as { checkpoint: { status: string; manualNotes: string } };
     expect(parsed.checkpoint.status).toBe("failed");
     expect(parsed.checkpoint.manualNotes).toBe("Found copy issue");
+  });
+});
+
+describe("live-test probes fixes", () => {
+  it("resolves pnpm safely via pnpm or corepack", () => {
+    const resolved = resolvePnpmInvocation();
+    expect(["pnpm", "corepack"]).toContain(resolved.cmd);
+    if (resolved.cmd === "corepack") {
+      expect(resolved.prefixArgs[0]).toMatch(/^pnpm@/);
+    }
+  });
+
+  it("marketing_live_probe reads MARKETING_TOKEN and fails on 401", async () => {
+    const expectedToken = "tok_test_marketing_valid_1234567890abcdef";
+    const srv = createServer((req, res) => {
+      if (req.url === "/healthz") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (req.url === "/api/slop-cash/status") {
+        if (req.headers.authorization === `Bearer ${expectedToken}`) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ ok: true, enabled: false }));
+          return;
+        }
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "unauthorized" }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>(resolve => srv.listen(0, "127.0.0.1", () => resolve()));
+    const addr = srv.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const def = getCaseById("LT-MKT-01")!;
+
+    try {
+      const unauth = await PROBE_REGISTRY.marketing_live_probe({
+        caseDef: def,
+        env: { LIVE_TEST_MARKETING_URL: baseUrl },
+        cwd: process.cwd(),
+        remainingBudgetUsd: 1,
+        remainingRequests: 10,
+      });
+      expect(unauth.status).toBe("failed");
+
+      const okPrimary = await PROBE_REGISTRY.marketing_live_probe({
+        caseDef: def,
+        env: { LIVE_TEST_MARKETING_URL: baseUrl, MARKETING_TOKEN: expectedToken },
+        cwd: process.cwd(),
+        remainingBudgetUsd: 1,
+        remainingRequests: 10,
+      });
+      expect(okPrimary.status).toBe("passed");
+
+      const okFallback = await PROBE_REGISTRY.marketing_live_probe({
+        caseDef: def,
+        env: { LIVE_TEST_MARKETING_URL: baseUrl, MARKETING_API_TOKEN: expectedToken },
+        cwd: process.cwd(),
+        remainingBudgetUsd: 1,
+        remainingRequests: 10,
+      });
+      expect(okFallback.status).toBe("passed");
+    } finally {
+      await new Promise<void>(resolve => srv.close(() => resolve()));
+    }
   });
 });

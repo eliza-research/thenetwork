@@ -688,6 +688,236 @@ export function scrubSqlRows(rows: Record<string, unknown>[], maxRows = 500): Ob
   return { columns, rows: cleanRows, truncated };
 }
 
+export type InMemoryAnalyticsTables = Record<string, Record<string, unknown>[]>;
+
+function splitTopLevelCommas(expr: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let inQuote = false;
+  let start = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i]!;
+    if (ch === "'") {
+      if (inQuote && expr[i + 1] === "'") { i++; continue; }
+      inQuote = !inQuote;
+    } else if (!inQuote) {
+      if (ch === "(") depth++;
+      else if (ch === ")") depth = Math.max(0, depth - 1);
+      else if (ch === "," && depth === 0) {
+        parts.push(expr.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+  }
+  const tail = expr.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function parseSqlLiteral(raw: string): string | number | boolean | null {
+  const t = raw.trim();
+  if (/^null$/i.test(t)) return null;
+  if (/^true$/i.test(t)) return true;
+  if (/^false$/i.test(t)) return false;
+  if (t.startsWith("'") && t.endsWith("'")) return t.slice(1, -1).replaceAll("''", "'");
+  const num = Number(t);
+  return Number.isFinite(num) ? num : t;
+}
+
+function readRowField(row: Record<string, unknown>, colRef: string): unknown {
+  const bare = colRef.includes(".") ? colRef.slice(colRef.lastIndexOf(".") + 1) : colRef;
+  if (bare in row) return row[bare];
+  const lower = bare.toLowerCase();
+  for (const [k, v] of Object.entries(row)) {
+    if (k.toLowerCase() === lower) return v;
+  }
+  return null;
+}
+
+function matchSqlPredicate(row: Record<string, unknown>, clause: string): boolean {
+  const trimmed = clause.trim();
+  if (!trimmed) return true;
+  const orParts = trimmed.split(/\s+or\s+/i);
+  if (orParts.length > 1) return orParts.some(p => matchSqlPredicate(row, p));
+  const andParts = trimmed.split(/\s+and\s+/i);
+  if (andParts.length > 1) return andParts.every(p => matchSqlPredicate(row, p));
+
+  const nullMatch = /^([a-z_][a-z0-9_.]*)\s+is\s+(not\s+)?null$/i.exec(trimmed);
+  if (nullMatch) {
+    const v = readRowField(row, nullMatch[1]!);
+    return nullMatch[2] ? v !== null && v !== undefined : v === null || v === undefined;
+  }
+  const inMatch = /^([a-z_][a-z0-9_.]*)\s+(not\s+)?in\s*\(([^)]+)\)$/i.exec(trimmed);
+  if (inMatch) {
+    const v = readRowField(row, inMatch[1]!);
+    const vals = splitTopLevelCommas(inMatch[3]!).map(parseSqlLiteral);
+    const hit = vals.some(x => String(x) === String(v));
+    return inMatch[2] ? !hit : hit;
+  }
+  const likeMatch = /^([a-z_][a-z0-9_.]*)\s+(not\s+)?(i?like)\s+('(?:''|[^'])*')$/i.exec(trimmed);
+  if (likeMatch) {
+    const v = String(readRowField(row, likeMatch[1]!) ?? "");
+    const pat = String(parseSqlLiteral(likeMatch[4]!))
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      .replaceAll("%", ".*")
+      .replaceAll("_", ".");
+    const re = new RegExp(`^${pat}$`, likeMatch[3]!.toLowerCase() === "ilike" ? "i" : "");
+    const hit = re.test(v);
+    return likeMatch[2] ? !hit : hit;
+  }
+  const cmpMatch = /^([a-z_][a-z0-9_.]*)\s*(=|!=|<>|>=|<=|>|<)\s*(.+)$/i.exec(trimmed);
+  if (cmpMatch) {
+    const left = readRowField(row, cmpMatch[1]!);
+    const op = cmpMatch[2]!;
+    const right = parseSqlLiteral(cmpMatch[3]!);
+    if (left === null || left === undefined) return false;
+    const ln = typeof left === "number" ? left : Number(left);
+    const rn = typeof right === "number" ? right : Number(right);
+    const bothNum = Number.isFinite(ln) && Number.isFinite(rn) && typeof right === "number";
+    switch (op) {
+      case "=": return bothNum ? ln === rn : String(left).toLowerCase() === String(right).toLowerCase();
+      case "!=":
+      case "<>": return bothNum ? ln !== rn : String(left).toLowerCase() !== String(right).toLowerCase();
+      case ">": return bothNum ? ln > rn : String(left) > String(right);
+      case ">=": return bothNum ? ln >= rn : String(left) >= String(right);
+      case "<": return bothNum ? ln < rn : String(left) < String(right);
+      case "<=": return bothNum ? ln <= rn : String(left) <= String(right);
+    }
+  }
+  return true;
+}
+
+interface SelectItemSpec {
+  raw: string;
+  alias: string;
+  agg?: "count" | "sum" | "avg" | "min" | "max";
+  arg?: string;
+}
+
+function parseSelectItems(selectClause: string): SelectItemSpec[] {
+  return splitTopLevelCommas(selectClause).map(part => {
+    const aliasMatch = /^(.+?)\s+as\s+([a-z_][a-z0-9_]*)$/i.exec(part);
+    const expr = (aliasMatch ? aliasMatch[1]! : part).trim();
+    const aggMatch = /^(count|sum|avg|min|max)\s*\(\s*([^)]+)\s*\)$/i.exec(expr);
+    if (aggMatch) {
+      const agg = aggMatch[1]!.toLowerCase() as SelectItemSpec["agg"];
+      const arg = aggMatch[2]!.trim();
+      const defaultAlias = arg === "*" ? agg! : `${agg}_${arg.replace(/[^a-z0-9_]/gi, "_")}`;
+      return { raw: part, alias: aliasMatch ? aliasMatch[2]! : defaultAlias, agg, arg };
+    }
+    const colName = expr.includes(".") ? expr.slice(expr.lastIndexOf(".") + 1) : expr;
+    return { raw: part, alias: aliasMatch ? aliasMatch[2]! : colName, arg: expr };
+  });
+}
+
+function computeAggregate(spec: SelectItemSpec, groupRows: Record<string, unknown>[]): number | string | null {
+  if (spec.agg === "count") {
+    if (spec.arg === "*") return groupRows.length;
+    return groupRows.filter(r => {
+      const v = readRowField(r, spec.arg!);
+      return v !== null && v !== undefined;
+    }).length;
+  }
+  const nums = groupRows
+    .map(r => Number(readRowField(r, spec.arg!)))
+    .filter(n => Number.isFinite(n));
+  if (nums.length === 0) return 0;
+  if (spec.agg === "sum") return Math.round(nums.reduce((a, b) => a + b, 0) * 10000) / 10000;
+  if (spec.agg === "avg") return Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10000) / 10000;
+  if (spec.agg === "min") return Math.min(...nums);
+  if (spec.agg === "max") return Math.max(...nums);
+  return null;
+}
+
+export function evaluateAnalyticsSqlInMemory(
+  rawSql: string,
+  tables: InMemoryAnalyticsTables,
+  maxRows = 500,
+): ObservatorySqlResult {
+  const check = validateReadOnlyAnalyticsSql(rawSql);
+  if (!check.ok) throw new Error(check.error);
+  const normalized = check.sql.replace(/\s+/g, " ").trim();
+  const stmt = /^select\s+(.+?)\s+from\s+(analytics\.[a-z_][a-z0-9_]*)(?:\s+(?:as\s+)?([a-z_][a-z0-9_]*))?(?:\s+where\s+(.+?))?(?:\s+group\s+by\s+(.+?))?(?:\s+order\s+by\s+(.+?))?(?:\s+limit\s+(\d+))?$/i.exec(normalized);
+  if (!stmt) {
+    const fallbackTable = /\b(analytics\.[a-z_][a-z0-9_]*)\b/i.exec(normalized)?.[1]?.toLowerCase();
+    const rows = fallbackTable ? (tables[fallbackTable] ?? []) : [];
+    return scrubSqlRows(rows, maxRows);
+  }
+  const selectClause = stmt[1]!.trim();
+  const tableName = stmt[2]!.toLowerCase();
+  const whereClause = stmt[4]?.trim();
+  const groupByClause = stmt[5]?.trim();
+  const orderByClause = stmt[6]?.trim();
+  const limitNum = stmt[7] ? Math.min(maxRows, Math.max(0, Number(stmt[7]))) : maxRows;
+
+  const sourceRows = tables[tableName] ?? [];
+  const filtered = whereClause ? sourceRows.filter(r => matchSqlPredicate(r, whereClause)) : sourceRows;
+
+  const items = selectClause === "*" ? [] : parseSelectItems(selectClause);
+  const hasAgg = items.some(it => it.agg !== undefined);
+
+  let projected: Record<string, unknown>[];
+  if (selectClause === "*") {
+    projected = filtered.map(r => ({ ...r }));
+  } else if (groupByClause || hasAgg) {
+    const groupCols = groupByClause ? splitTopLevelCommas(groupByClause) : [];
+    const groups = new Map<string, Record<string, unknown>[]>();
+    for (const row of filtered) {
+      const key = groupCols.length
+        ? groupCols.map(c => String(readRowField(row, c) ?? "")).join("\u0000")
+        : "__all__";
+      const list = groups.get(key) ?? [];
+      list.push(row);
+      groups.set(key, list);
+    }
+    if (groups.size === 0 && groupCols.length === 0) {
+      groups.set("__all__", []);
+    }
+    projected = [...groups.values()].map(groupRows => {
+      const out: Record<string, unknown> = {};
+      for (const it of items) {
+        if (it.agg) {
+          out[it.alias] = computeAggregate(it, groupRows);
+        } else {
+          out[it.alias] = groupRows.length ? readRowField(groupRows[0]!, it.arg!) : null;
+        }
+      }
+      return out;
+    });
+  } else {
+    projected = filtered.map(row => {
+      const out: Record<string, unknown> = {};
+      for (const it of items) {
+        out[it.alias] = readRowField(row, it.arg!);
+      }
+      return out;
+    });
+  }
+
+  if (orderByClause) {
+    const orderSpecs = splitTopLevelCommas(orderByClause).map(part => {
+      const m = /^([a-z_][a-z0-9_.]*)(?:\s+(asc|desc))?$/i.exec(part.trim());
+      return { col: m ? m[1]! : part.trim(), desc: m?.[2]?.toLowerCase() === "desc" };
+    });
+    projected.sort((a, b) => {
+      for (const spec of orderSpecs) {
+        const av = readRowField(a, spec.col);
+        const bv = readRowField(b, spec.col);
+        if (av === bv) continue;
+        if (av === null || av === undefined) return spec.desc ? 1 : -1;
+        if (bv === null || bv === undefined) return spec.desc ? -1 : 1;
+        const cmp = typeof av === "number" && typeof bv === "number"
+          ? av - bv
+          : String(av).localeCompare(String(bv));
+        if (cmp !== 0) return spec.desc ? -cmp : cmp;
+      }
+      return 0;
+    });
+  }
+
+  return scrubSqlRows(projected.slice(0, limitNum), maxRows);
+}
+
 export function redactHotTailForRole(spans: readonly TrajectorySpan[], allowPayload: boolean): TrajectorySpan[] {
   return spans.map(span => {
     const { payload, personId: _p, isMinor, ...meta } = span;

@@ -475,7 +475,7 @@ function Game() {
   const [resetNetwork, setResetNetwork] = useState<"consent" | "stub">("consent");
   const [resetResponseMode, setResetResponseMode] = useState<"canned" | "hybrid" | "llm">("canned");
   const [resetTimeAware, setResetTimeAware] = useState(true);
-  const [resetJudge, setResetJudge] = useState(true);
+  const [resetJudge, setResetJudge] = useState<"stand-in" | "hold-every-item" | "live-llm">("stand-in");
   const panels = gamePanelsOf(s);
   const view = gameView(panels.game);
   if (view === "NoGameView" || !g) return <EmptyState title="The game runs in the simulated world only." />;
@@ -567,7 +567,11 @@ function Game() {
                 </div>
                 <div className="flex flex-wrap items-center gap-4">
                   <Label className="font-normal"><Checkbox checked={resetTimeAware} onCheckedChange={v => setResetTimeAware(v === true)} /> Time-aware</Label>
-                  <Label className="font-normal"><Checkbox checked={resetJudge} onCheckedChange={v => setResetJudge(v === true)} /> Review judge</Label>
+                  <Select className="h-8 w-44" aria-label="Reset review judge" value={resetJudge} onValueChange={v => setResetJudge(v as "stand-in" | "hold-every-item" | "live-llm")}>
+                    <SelectItem value="stand-in">Judge: stand-in</SelectItem>
+                    <SelectItem value="live-llm">Judge: live LLM</SelectItem>
+                    <SelectItem value="hold-every-item">Judge: hold every item</SelectItem>
+                  </Select>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button variant="outline" size="sm" onClick={() => resetWith("engine-v1")}>New world vs engine-v1</Button>

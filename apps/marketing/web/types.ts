@@ -156,6 +156,8 @@ export type OverviewPayload = {
     label?: string;
     configured?: boolean;
     live?: boolean;
+    liveBillingEnabled?: boolean;
+    activeProvider?: string | null;
     readiness?: string;
     status?: string;
     mode?: string;
@@ -276,6 +278,8 @@ export type SimSnapshotDto = {
   speedPreset?: "1x" | "10x" | "60x" | "360x" | "1000x" | "turbo";
   speed?: "1x" | "10x" | "60x" | "360x" | "1000x" | "turbo";
   responseMode?: "canned" | "hybrid" | "llm";
+  effectiveResponseMode?: "canned" | "hybrid" | "llm";
+  llmUnavailableReason?: string | null;
   simTimeMs?: number;
   simDay?: number;
   simHour?: number;
@@ -348,10 +352,19 @@ export type AgentTickResult = {
   ok: boolean;
   providerUsed?: string;
   failedOverFrom?: string | null;
-  outputText?: string;
+  model?: string;
+  outputText?: string | null;
   tokensUsed?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  costMicros?: number;
+  costUsd?: number;
+  latencyMs?: number;
   cached?: boolean;
+  dryRun?: boolean;
   leakBlocked?: boolean;
+  leakReasons?: string[];
+  blockedReason?: string;
   reason?: string;
 };
 

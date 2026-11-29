@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CohortMatrix,
   DataCell,
@@ -75,6 +75,12 @@ export function GrowthAnalyticsWorkspace() {
     granularity: "1d",
     chartType: "bar",
   });
+
+  useEffect(() => {
+    if (!s.sliceResult) {
+      void marketingStore.runSlice({ metric: "verified_signups", groupBy: ["channel"], granularity: "day" });
+    }
+  }, [s.sliceResult]);
 
   const tsData = s.timeseries?.series;
   const tsPoints = tsData?.visits ?? tsData?.signups ?? [];

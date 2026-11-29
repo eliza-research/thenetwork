@@ -453,15 +453,17 @@ export class NetworkRuntime {
     if (roster.length === 0) return receipts;
     const revision = opp.scheduleRevision ?? 0;
     const lane = opp.lane ?? null;
+    const dryRun = this.adapter.name === "dry_run";
     const batch = await currentBookingReceipts(
       tx,
       this.app.id,
       roster.map(memberId => ({ oppId: opp.id, memberId, revision, lane })),
+      dryRun,
     );
     for (let i = 0; i < roster.length; i++) {
       const receipt = batch.get(i);
       const sentAt = receipt?.sent_at?.getTime();
-      if (receipt && sentAt !== undefined && bookingNoticeReceived(receipt.status, sentAt, now)) {
+      if (receipt && sentAt !== undefined && (bookingNoticeReceived(receipt.status, sentAt, now) || (dryRun && receipt.status === "dry_run" && sentAt <= now))) {
         receipts.set(roster[i]!, sentAt);
       }
     }
@@ -1020,10 +1022,11 @@ export class NetworkRuntime {
       const originalNotices = introductions.flatMap(opp =>
         opp.participants.map(memberId => ({ oppId: opp.id, memberId, revision: 0, lane: null })));
       if (originalNotices.length) await this.scoped(async tx => {
-        const receipts = await currentBookingReceipts(tx, this.app.id, originalNotices);
+        const dryRun = this.adapter.name === "dry_run";
+        const receipts = await currentBookingReceipts(tx, this.app.id, originalNotices, dryRun);
         for (const [index, receipt] of receipts) {
           const at = receipt?.sent_at?.getTime();
-          if (!receipt || at === undefined || !bookingNoticeReceived(receipt.status, at, now)) continue;
+          if (!receipt || at === undefined || (!bookingNoticeReceived(receipt.status, at, now) && !(dryRun && receipt.status === "dry_run" && at <= now))) continue;
           const { oppId, memberId } = originalNotices[index]!;
           this.initialInviteReceipts.set(bookingNoticeReceiptKey(oppId, memberId), { kind: "accepted", at });
         }
@@ -1090,13 +1093,17 @@ export class NetworkRuntime {
         (m.id=any(${tx.array(ids, "TEXT")}) and m.proactive) or
         (m.id=any(${tx.array(gatheringIds, "TEXT")}) and m.type in ('probe','scheduling')) or
         (m.id=any(${tx.array([...exactReplies.keys()], "TEXT")}) and m.type in ('scheduling','reminder','feedback_request','crew_offer')))`);
+    const dryRun = this.adapter.name === "dry_run";
+    const gatheringIdSet = new Set(gatheringIds);
     for (const row of rows) {
       const exact = exactReplies.get(row.id);
-      if (exact && (row.type !== exact.type || row.member_id !== exact.memberId || row.outbound_member_id !== exact.memberId
+      const dryRunExact = dryRun && row.status === "dry_run" && row.outbound_member_id === null;
+      if (exact && (row.type !== exact.type || row.member_id !== exact.memberId
+        || (!dryRunExact && row.outbound_member_id !== exact.memberId)
         || row.opportunity_id !== exact.oppId)) continue;
-      // Replies to check-ins, feedback prompts, crew offers and reschedule offers require exact acceptance.
-      const acceptedAt = exact ? row.sent_at : row.accepted_at;
-      if (acceptedAt && /^(accepted|sent|delivered|read)$/.test(row.status)) {
+      const acceptedAt = exact ? (dryRunExact ? row.accepted_at : row.sent_at) : row.accepted_at;
+      const dryRunAccepted = dryRun && row.status === "dry_run" && (!!exact || gatheringIdSet.has(row.id));
+      if (acceptedAt && (/^(accepted|sent|delivered|read)$/.test(row.status) || dryRunAccepted)) {
         this.initialInviteReceipts.set(exact?.key ?? row.id, { kind: "accepted", at: acceptedAt.getTime() });
       } else if (!exact && row.status !== "parked_leak_review" && (row.status === "dry_run" || NOT_SENT.test(row.status))) {
         this.initialInviteReceipts.set(row.id, { kind: "not_sent" });
@@ -1888,9 +1895,10 @@ export class NetworkRuntime {
     return this.calendarViews.run(view, operation);
   }
 
-  async tick(): Promise<boolean> {
-    const now = this.clock.now();
-    const ran = await runTick(this.net, this.store, this.clock.now(), unit => this.withSchedulingCalendar({ kind: "tick" }, unit));
+  async tick(opts?: { now?: number; forceMatching?: boolean; forcePlans?: boolean }): Promise<boolean> {
+    const now = opts?.now ?? this.clock.now();
+    const force = opts?.forceMatching || opts?.forcePlans ? { matching: opts.forceMatching, plans: opts.forcePlans } : undefined;
+    const ran = await runTick(this.net, this.store, now, unit => this.withSchedulingCalendar({ kind: "tick" }, unit), force);
     this.lastTick = { at: now, ran };
     if (this.retry.length) this.committed.unshift(...this.retry.splice(0));
     await this.deliver();

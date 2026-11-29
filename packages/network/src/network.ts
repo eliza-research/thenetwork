@@ -7450,11 +7450,11 @@ export class ConsentNetwork implements NetworkUnderTest {
    * an answer. Each plan becomes one review item (planToProposal); nobody hears about it before a
    * reviewer approves it.
    */
-  private runPlanner(now: number) {
+  private runPlanner(now: number, force = false) {
     const city = this.networkCity(), tz = this.cityTz();
     const p = localDateParts(now, tz);
     const jsDay = (localParts(now, tz).weekday + 1) % 7;
-    if (!this.pcfg.runDays.includes(jsDay) || p.hour < this.opts.runHour || p.hour >= ENGINE_RUN_UNTIL || this.lastPlanRunDay === p.day) return;
+    if (!force && (!this.pcfg.runDays.includes(jsDay) || p.hour < this.opts.runHour || p.hour >= ENGINE_RUN_UNTIL || this.lastPlanRunDay === p.day)) return;
     this.lastPlanRunDay = p.day;
     const evidence = new Map<MemberId, plans.PlanEvidence>();
     const exclude = new Set<MemberId>();
@@ -8386,7 +8386,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   // ================================================================== tick
-  async tick(now: number, engine: EngineStep = inlineEngine) {
+  async tick(now: number, engine: EngineStep = inlineEngine, force?: { matching?: boolean; plans?: boolean }) {
     now = Math.floor(now);
     if (this.lastTick && now > this.lastTick) this.tickGap = now - this.lastTick;
     this.lastTick = now;
@@ -8446,20 +8446,18 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.weeklyCheckins(now);
     this.sendInterruptionSurveys(now);
     this.askStandingRenewals(now);
-    if (p.hour >= this.opts.runHour && p.hour < ENGINE_RUN_UNTIL) {
-      if (this.lastRunDay !== p.day) {
+    if (force?.matching || (p.hour >= this.opts.runHour && p.hour < ENGINE_RUN_UNTIL)) {
+      if (force?.matching || this.lastRunDay !== p.day) {
         this.lastRunDay = p.day;
         this.trust.decay(now);
-        // Matching off: no engine run and no new opportunities. Growth asks and re-engagement continue.
         if (this.opts.matchingEnabled) { this.retryRequests(now); await this.dailyRun(now, p.day, engine); }
         this.localEncounters(now);
         this.reengage(now);
         this.queueFraudFlags(now);
       } else if (this.opts.matchingEnabled) await this.recheckStandingIntents(now, p.day, engine);
     }
-    // Plans: the planner (Mondays and Thursdays) and crew sessions, after the daily engine run.
-    if (this.plansOn() && p.hour >= this.opts.runHour && p.hour < ENGINE_RUN_UNTIL && this.lastPlanRunDay !== p.day) {
-      this.runPlanner(now);
+    if (this.plansOn() && (force?.plans || (p.hour >= this.opts.runHour && p.hour < ENGINE_RUN_UNTIL && this.lastPlanRunDay !== p.day))) {
+      this.runPlanner(now, !!force?.plans);
       if (this.lastPlanRunDay !== p.day) this.lastPlanRunDay = p.day;
       this.crewSessions(now);
     }

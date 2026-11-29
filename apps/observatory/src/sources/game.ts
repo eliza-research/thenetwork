@@ -8,11 +8,13 @@ import { setTimeout as waitForMs } from "node:timers/promises";
 // ground truth; the judge scorer checks the run records for invariants, leaks and minor contacts.
 import { fileAt } from "../../../../packages/core/src/runtime/files.ts";
 import {
-  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, getCity, HOUR, listCities, LLMBudget, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, seedVenuesForCity,
-  type AnalyticsFilter, type City, type CohortMatrix, type FunnelEvent, type FunnelResult, type MemberId, type OutreachHeatmap, type OutreachTelemetryRecord,
-  type Proposal, type ScoreComponents, type SliceQuery, type SliceResult, type TrajectoryQuery, type TrajectorySpan,
+  ALL_SEED_VENUES, BufferedTrajectoryWriter, CITIES, CITY_IDS, DAY, getCity, getGlobalTrajectoryRecorder, HOUR, judgeLLM, judgeModelOf, listCities, LLMBudget, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing,
+  MemoryTrajectoryManifestStore, MIN_MEMBER_AGE, MINUTE, recommenderLLM, seedVenuesForCity, setGlobalTrajectoryRecorder,
+  type AnalyticsFilter, type City, type CohortMatrix, type FunnelEvent, type FunnelResult, type LLM, type MemberId, type OutreachHeatmap, type OutreachTelemetryRecord,
+  type Proposal, type ScoreComponents, type SliceQuery, type SliceResult, type TrajectoryQuery, type TrajectorySpan, type TrajectorySpanRecorder,
 } from "@thenetwork/core";
+import { judgeCallDecision } from "../../../../packages/core/src/generated/automatedReview.ts";
+import { modelReviewJudge, SIM_REVIEW_JUDGE, uncalledJudgment, type ReviewJudge, type ReviewJudgment } from "../../../../packages/engine/src/reviewJudge.ts";
 import type { RunRecord } from "@thenetwork/core";
 import { startMockServices, type MockServicesServer } from "@thenetwork/mock-services";
 import {
@@ -20,8 +22,8 @@ import {
   type Persona, type ResponseMode, type SimSpeedPreset, type SimStepPreset, type UnifiedChaosRule, type UnifiedFunnelEvent, type UnifiedScenarioId,
 } from "@thenetwork/sim";
 import {
-  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scrubSqlRows, validateReadOnlyAnalyticsSql,
-  type MockTrafficEntry, type MockTrafficResponse, type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse,
+  buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, evaluateAnalyticsSqlInMemory, redactHotTailForRole, redactTraceDetailForRole,
+  type InMemoryAnalyticsTables, type MockTrafficEntry, type MockTrafficResponse, type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse,
   type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
 import { loadPersonas } from "../../../../scripts/synthetic/load.ts";
@@ -67,7 +69,7 @@ export interface GameOptions {
   personas?: number;
   dataDir?: string;
   sparksPerDay?: number;
-  judge?: "stand-in" | "hold-every-item";
+  judge?: "stand-in" | "hold-every-item" | "live-llm";
   /**
    * Personas answer offered times and booked plans from a hidden week, and attendance depends on the
    * meeting time (sim PolicyOptions.timeAware and WorldOptions.timeAware; runbook-simulation 6.1.2).
@@ -179,6 +181,11 @@ export class GameSource implements DataSource {
   private trajectoryManifest = new MemoryTrajectoryManifestStore();
   private trajectoryKeyRing = new MemoryTrajectoryKeyRing("obs-game-trajectory-master-key-0123456789");
   private trajectoryWriter?: BufferedTrajectoryWriter;
+  private globalTrajectoryHook?: TrajectorySpanRecorder;
+  private liveReviewJudge?: ReviewJudge;
+  private liveEngineLlm?: LLM;
+  private readonly standInJudge = simulatedReviewJudge({ exceptions: true });
+  private unifiedAccumMs = 0;
   private spanSeq = 0;
   private cachedAnalytics?: { version: number; bundle: ReturnType<typeof buildAnalyticsEngineFromState> };
 
@@ -273,6 +280,7 @@ export class GameSource implements DataSource {
     const persona = cast?.joinText ? new ScriptedJoinAgent(this.start, cast.joinText) : new PolicyPersonaAgent(this.start, o.timeAware ? { timeAware: true } : undefined);
     this.responseEngine = new DualResponseEngine({
       mode: o.responseMode,
+      app: this.app,
       budget: new LLMBudget({ maxCostMicro: 500_000, maxRequests: 500 }),
       seed: o.seed,
       allowLinks: ["https://ntwrk.party", "https://go.ntwrk.party"],
@@ -289,29 +297,43 @@ export class GameSource implements DataSource {
           entityType: "member",
           entityId: turn.actorId,
           status: turn.leakBlocked ? "leak_blocked" : turn.source === "canned_fallback" ? "fallback" : "ok",
-          metrics: { costMicros: turn.costMicro },
+          metrics: {
+            costMicros: turn.costMicro,
+            ...(turn.inputTokens !== undefined ? { inputTokens: turn.inputTokens } : {}),
+            ...(turn.outputTokens !== undefined ? { outputTokens: turn.outputTokens } : {}),
+            ...(turn.reasoningTokens !== undefined ? { reasoningTokens: turn.reasoningTokens } : {}),
+            ...(turn.model ? { model: turn.model } : {}),
+            ...(turn.provider ? { provider: turn.provider } : {}),
+          },
           tags: { surface: turn.surface, source: turn.source },
-          payload: { cacheKey: turn.cacheKey, ...(turn.fallbackReason ? { fallbackReason: turn.fallbackReason } : {}) },
+          payload: {
+            cacheKey: turn.cacheKey,
+            ...(turn.prompt ? { prompt: turn.prompt } : {}),
+            ...(turn.completion ? { completion: turn.completion } : {}),
+            ...(turn.fallbackReason ? { fallbackReason: turn.fallbackReason } : {}),
+          },
         });
       },
     });
-    const dualPersona = this.responseEngine.asPersonaAgent(this.start, o.timeAware ? { timeAware: true } : undefined);
+    const engineRef = this.responseEngine;
+    const dualPersona = engineRef.asPersonaAgent(this.start, o.timeAware ? { timeAware: true } : undefined);
     const adaptivePersona = {
       get mode(): "policy" | "llm" {
-        return this.responseMode === "canned" ? persona.mode : dualPersona.mode;
+        return engineRef.mode === "canned" ? persona.mode : dualPersona.mode;
       },
-      responseMode: o.responseMode,
       respond: (ctx: Parameters<typeof persona.respond>[0], msg: Parameters<typeof persona.respond>[1]) =>
-        this.responseEngine.mode === "canned" ? persona.respond(ctx, msg) : dualPersona.respond(ctx, msg),
+        engineRef.mode === "canned" ? persona.respond(ctx, msg) : dualPersona.respond(ctx, msg),
       initiative: (ctx: Parameters<typeof persona.initiative>[0]) =>
-        this.responseEngine.mode === "canned" ? persona.initiative(ctx) : dualPersona.initiative(ctx),
-      joinMessage: (ctx: Parameters<typeof persona.joinMessage>[0]) => persona.joinMessage(ctx),
+        engineRef.mode === "canned" ? persona.initiative(ctx) : dualPersona.initiative(ctx),
+      joinMessage: (ctx: Parameters<typeof persona.joinMessage>[0]) =>
+        engineRef.mode === "canned" ? persona.joinMessage(ctx) : dualPersona.joinMessage(ctx),
     };
     this.takeover = new TakeoverAgent(adaptivePersona, this.start, () => { this.store.clock.waitingForPlayer = true; this.push(); });
     this.records = [];
     this.judgeHour = -1; this.healthHour = -1;
     this.recent = []; this.stopHistory.clear(); this.inviters.clear(); this.guardFallback.clear(); this.configHistory = [];
     this.unifiedFunnelEvents = []; this.unifiedOutreach = []; this.chaosRules.clear(); this.teenStop = false; this.speedPreset = "60x"; this.cachedAnalytics = undefined;
+    this.unifiedAccumMs = 0; this.liveReviewJudge = undefined; this.liveEngineLlm = undefined;
     this.trajectoryBlob = new MemoryTrajectoryBlobStore();
     this.trajectoryManifest = new MemoryTrajectoryManifestStore();
     this.trajectoryKeyRing = new MemoryTrajectoryKeyRing("obs-game-trajectory-master-key-0123456789");
@@ -325,7 +347,15 @@ export class GameSource implements DataSource {
     const runCity: City | undefined = activeCities.length === 1 ? activeCities[0] : undefined;
     const runCityLabel = runCity ? runCity.toUpperCase() : activeCities.map(c => c.toUpperCase()).join("+");
     this.consent = o.network === "consent" ? new ConsentNetwork({
-      seed: o.seed, inlineJudge: o.judge === "hold-every-item" ? holdEveryItem.inline : simulatedReviewJudge({ exceptions: true }), engine: { cities: activeCities }, ...(o.engine === "off" ? { maxNewPerDay: 0 } : {}),
+      seed: o.seed,
+      inlineJudge: packet => {
+        if (this.opts.judge === "hold-every-item") return holdEveryItem.inline(packet);
+        if (this.shouldUseLiveReviewJudge()) return null;
+        return this.standInJudge(packet);
+      },
+      engine: { cities: activeCities },
+      ...(this.shouldUseLiveEngineLlm() ? { engineLLM: this.ensureLiveEngineLlm() } : {}),
+      ...(o.engine === "off" ? { maxNewPerDay: 0 } : {}),
       onEngineRun: (log, proposals, at) => {
         const sum = summarizeRun(log, proposals, { at, ...(runCity ? { city: runCity } : {}), wallMs: Math.round(log.timingsMs.total ?? 0) });
         this.store.addRun(sum);
@@ -384,6 +414,15 @@ export class GameSource implements DataSource {
       workerId: `obs-game-${this.app}`,
       flushIntervalMs: 0,
     });
+    this.globalTrajectoryHook = span => {
+      if (this.draining || !this.trajectoryWriter) return;
+      const normalized: TrajectorySpan = {
+        ...span,
+        app: span.app === "shared" ? this.app : span.app,
+      };
+      this.recordTrajectorySpan(normalized);
+    };
+    setGlobalTrajectoryRecorder(this.globalTrajectoryHook);
     this.store.truth = Object.fromEntries(personas.map(p => [p.id, truthOf(p)]));
     await this.world.begin();
     if (isUnifiedScenarioId(o.scenario)) {
@@ -507,6 +546,12 @@ export class GameSource implements DataSource {
     const advancing = this.advancing;
     await this.takeover?.releaseAll();
     await advancing?.catch(() => {});
+    if (this.globalTrajectoryHook && getGlobalTrajectoryRecorder() === this.globalTrajectoryHook) {
+      setGlobalTrajectoryRecorder(undefined);
+    }
+    this.globalTrajectoryHook = undefined;
+    this.liveReviewJudge = undefined;
+    this.liveEngineLlm = undefined;
     await this.trajectoryWriter?.shutdown().catch(() => {});
     this.trajectoryWriter = undefined;
     if (this.mockStarting) await this.mockStarting.catch(() => {});
@@ -664,6 +709,135 @@ export class GameSource implements DataSource {
     this.advance(c.now + c.speed * (this.opts.tickMs / 1000));
   }
 
+  private shouldUseLiveReviewJudge(): boolean {
+    if (this.opts.judge === "hold-every-item") return false;
+    const stats = this.responseEngine.getStats();
+    if (!stats.llmAvailable || this.responseEngine.getBudget().exhausted) return false;
+    return this.opts.judge === "live-llm" || this.responseEngine.mode !== "canned";
+  }
+
+  private shouldUseLiveEngineLlm(): boolean {
+    const stats = this.responseEngine.getStats();
+    return this.responseEngine.mode !== "canned" && stats.llmAvailable && !this.responseEngine.getBudget().exhausted;
+  }
+
+  private ensureLiveReviewJudge(): ReviewJudge | undefined {
+    if (!this.shouldUseLiveReviewJudge()) return undefined;
+    if (!this.liveReviewJudge) {
+      try {
+        const model = judgeModelOf(process.env);
+        const llm = judgeLLM({
+          budget: this.responseEngine.getBudget(),
+          clock: this.world?.clock,
+          trajectoryMeta: { app: this.app, name: "review_judge.evaluate" },
+        });
+        this.liveReviewJudge = modelReviewJudge(llm, model);
+      } catch {
+        return undefined;
+      }
+    }
+    return this.liveReviewJudge;
+  }
+
+  private ensureLiveEngineLlm(): LLM | undefined {
+    if (!this.shouldUseLiveEngineLlm()) return undefined;
+    if (!this.liveEngineLlm) {
+      try {
+        this.liveEngineLlm = recommenderLLM({
+          budget: this.responseEngine.getBudget(),
+          clock: this.world?.clock,
+          trajectoryMeta: { app: this.app, name: "engine.recommender" },
+        });
+      } catch {
+        return undefined;
+      }
+    }
+    return this.liveEngineLlm;
+  }
+
+  private syncConsentEngineLlm(): void {
+    if (!this.consent) return;
+    const optsRef = (this.consent as unknown as { opts?: { engineLLM?: LLM } }).opts;
+    if (!optsRef) return;
+    optsRef.engineLLM = this.shouldUseLiveEngineLlm() ? this.ensureLiveEngineLlm() : undefined;
+  }
+
+  private syncLlmLatencyChaos(): void {
+    const active = [...this.chaosRules.values()].find(
+      r => r.enabled && (r.service === "llm" || r.service === "*") && r.fault.kind === "latency",
+    );
+    if (active && active.fault.kind === "latency") {
+      this.responseEngine.setLatencyChaos({
+        medianMs: active.fault.medianMs,
+        sigma: active.fault.sigma,
+        probability: active.probability,
+      });
+    } else {
+      this.responseEngine.setLatencyChaos(undefined);
+    }
+  }
+
+  private async drainLiveReviewJudge(): Promise<void> {
+    const net = this.consent;
+    if (!net || this.draining || this.opts.judge === "hold-every-item") return;
+    const now = this.world.clock.now();
+    const { work, close } = net.judgePackets(now);
+    if (close.length) net.closeUnjudgeable(close);
+    if (work.length === 0) return;
+
+    const liveJudge = this.ensureLiveReviewJudge();
+    for (const item of work) {
+      if (this.draining) break;
+      const call = judgeCallDecision(item.packetClean, item.priorFlag, true, 0, 1, 0, 1, item.packet.deadline - now);
+      if (call !== "CallJudge") {
+        net.recordJudgment(uncalledJudgment(item.packet, call, SIM_REVIEW_JUDGE));
+        continue;
+      }
+      if (!liveJudge || !this.shouldUseLiveReviewJudge()) {
+        const fallback = this.standInJudge(item.packet);
+        if (fallback) net.recordJudgment(fallback);
+        continue;
+      }
+      const t0 = performance.now();
+      try {
+        const reply = await liveJudge.judge(item.packet, {
+          signal: AbortSignal.timeout(20_000),
+          deadlineMs: 20_000,
+        });
+        const judgment: ReviewJudgment = {
+          oppId: item.packet.oppId,
+          revision: item.packet.revision,
+          verdict: reply.verdict,
+          reason: reply.reason,
+          reviewer: SIM_REVIEW_JUDGE,
+          rubric: item.packet.rubric,
+          basePacketHash: item.packet.basePacketHash,
+          packetHash: item.packet.packetHash,
+        };
+        net.recordJudgment(judgment);
+        this.recordTrajectorySpan({
+          schemaVersion: 1,
+          traceId: `review-${item.packet.oppId}`,
+          spanId: `rjudge-${++this.spanSeq}`,
+          app: this.app,
+          kind: "review_judge",
+          name: `review_judge.${reply.verdict}`,
+          startedAt: now,
+          durationMs: Math.round(performance.now() - t0),
+          entityType: "opportunity",
+          entityId: item.packet.oppId,
+          status: reply.verdict === "approve" ? "ok" : "flagged",
+          metrics: { model: reply.model },
+          tags: { rubric: item.packet.rubric, reason: reply.reason, promptVersion: reply.promptVersion },
+          payload: { explanation: reply.explanation, verdict: reply.verdict, reason: reply.reason },
+        });
+      } catch {
+        const fallback = this.standInJudge(item.packet);
+        if (fallback) net.recordJudgment(fallback);
+      }
+    }
+  }
+
   private advance(target: number): Promise<void> {
     const before = this.world.clock.now();
     const run = (async () => {
@@ -674,21 +848,36 @@ export class GameSource implements DataSource {
         this.push();
       }
       try {
+        this.syncConsentEngineLlm();
         if (chunked) {
           let cursor = before;
           while (cursor < target && !this.draining) {
             cursor = Math.min(target, cursor + 2 * HOUR);
             await this.world.advanceTo(cursor);
+            await this.drainLiveReviewJudge();
             this.syncClock();
             this.push();
             if (cursor < target) await new Promise<void>(resolve => setImmediate(resolve));
           }
         } else {
           await this.world.advanceTo(target);
+          await this.drainLiveReviewJudge();
         }
-        if (this.unified && !this.draining) {
-          const step: SimStepPreset | undefined = totalDelta >= DAY ? "+1d" : totalDelta >= 6 * HOUR ? "+6h" : totalDelta >= HOUR ? "+1h" : totalDelta >= 15 * MINUTE ? "+15m" : undefined;
-          if (step) await this.unified.step(step).catch(() => {});
+        if (this.unified && !this.draining && totalDelta > 0) {
+          this.unifiedAccumMs += totalDelta;
+          while (this.unifiedAccumMs >= 15 * MINUTE && !this.draining) {
+            const step: SimStepPreset =
+              this.unifiedAccumMs >= DAY
+                ? "+1d"
+                : this.unifiedAccumMs >= 6 * HOUR
+                  ? "+6h"
+                  : this.unifiedAccumMs >= HOUR
+                    ? "+1h"
+                    : "+15m";
+            const consumed = step === "+1d" ? DAY : step === "+6h" ? 6 * HOUR : step === "+1h" ? HOUR : 15 * MINUTE;
+            this.unifiedAccumMs -= consumed;
+            await this.unified.step(step).catch(() => {});
+          }
         }
         this.syncClock();
       } finally {
@@ -807,6 +996,7 @@ export class GameSource implements DataSource {
     const m = this.store.member(id);
     const p = this.personas.get(id);
     if (!m || !p) return undefined;
+    this.responseEngine?.setSpotlight(id, true);
     const snap = this.world.snapshot();
     const prof = this.profiles.get(id);
     const detail: MemberDetail = {
@@ -943,7 +1133,10 @@ export class GameSource implements DataSource {
     const opts = n ? (n as unknown as { opts: Record<string, unknown> }).opts : {};
     const network = Object.fromEntries(Object.entries(opts).filter(([, v]) => v === null || ["number", "boolean", "string"].includes(typeof v))) as ConfigInfo["network"];
     return {
-      matchingEnabled: n?.matchingEnabled() ?? true, reviewJudge: n ? this.reviewJudgeCounts(n) : null, network,
+      matchingEnabled: n?.matchingEnabled() ?? true,
+      teenIntrosStopped: this.teenStop || Boolean(n?.teenIntrosStopped()),
+      reviewJudge: n ? this.reviewJudgeCounts(n) : null,
+      network,
       outreach: JSON.parse(JSON.stringify(OUTREACH)), history: [...this.configHistory], canChange: !!n,
     };
   }
@@ -1031,6 +1224,7 @@ export class GameSource implements DataSource {
             this.takeover.controlled.delete(m.id);
             for (const p of this.takeover.prompts().filter(x => x.memberId === m.id)) await this.takeover.answer(p.id, { auto: true });
           }
+          this.responseEngine.setSpotlight(m.id, cmd.on);
           m.controlled = cmd.on;
           this.store.upsertMember(m);
           this.store.pushFeed({ t: c.now, kind: "game", text: cmd.on ? `You are now playing ${m.name}. The world waits for you whenever the Network texts them.` : `You let go of ${m.name}.`, members: [m.id] });
@@ -1061,6 +1255,15 @@ export class GameSource implements DataSource {
           const scenario = cmd.scenario === undefined ? this.opts.scenario : cmd.scenario;
           const level = scenario ? SCENARIOS.find(x => x.id === scenario) : undefined;
           const unifiedPreset = isUnifiedScenarioId(scenario) ? UNIFIED_SCENARIO_MAP[scenario] : undefined;
+          const rawJudge = cmd.judge as unknown;
+          const normalizedJudge: GameOptions["judge"] =
+            rawJudge === "stand-in" || rawJudge === "hold-every-item" || rawJudge === "live-llm"
+              ? rawJudge
+              : rawJudge === true
+                ? "stand-in"
+                : rawJudge === false
+                  ? "hold-every-item"
+                  : this.opts.judge;
           Object.assign(this.opts, {
             seed: cmd.seed ?? this.opts.seed,
             engine: cmd.engine ?? this.opts.engine,
@@ -1069,7 +1272,7 @@ export class GameSource implements DataSource {
             network: cmd.network ?? this.opts.network,
             city: cmd.city ?? (unifiedPreset ? (unifiedPreset.cities.length > 1 ? "all" : unifiedPreset.cities[0] ?? this.opts.city) : this.opts.city),
             timeAware: cmd.timeAware ?? this.opts.timeAware,
-            judge: cmd.judge ?? this.opts.judge,
+            judge: normalizedJudge,
             responseMode: cmd.responseMode ?? unifiedPreset?.defaultResponseMode ?? this.opts.responseMode,
             scenario,
           });
@@ -1085,7 +1288,9 @@ export class GameSource implements DataSource {
           }
           this.opts.responseMode = cmd.mode;
           this.responseEngine.setMode(cmd.mode);
+          this.syncConsentEngineLlm();
           if (this.unified) await this.unified.dispatchCommand({ type: "set_response_mode", mode: cmd.mode });
+          await this.drainLiveReviewJudge();
           this.store.pushFeed({ t: c.now, kind: "config", text: `Simulation response mode switched to ${cmd.mode}.` });
           break;
         }
@@ -1346,18 +1551,121 @@ export class GameSource implements DataSource {
   }
 
   async analyticsSql(sqlText: string): Promise<ObservatorySqlResult> {
-    const check = validateReadOnlyAnalyticsSql(sqlText);
-    if (!check.ok) throw new Error(check.error);
+    await this.trajectoryWriter?.flush().catch(() => {});
     const s = this.state();
-    const summaryRows: Record<string, unknown>[] = s.members.slice(0, 50).map(m => ({
-      member_id: m.id,
-      city: m.city,
-      state: m.state,
-      joined: m.joined,
-      meetings: m.counters.meetings,
-      proposals: m.counters.proposals,
+    const funnelDailyMap = new Map<string, Record<string, unknown>>();
+    const siteEvents: Record<string, unknown>[] = [];
+    const bumpDaily = (day: string, city: string, channel: string, desireLane: string, col: string, amount = 1) => {
+      const key = `${day}|${city}|${channel}|${desireLane}`;
+      let row = funnelDailyMap.get(key);
+      if (!row) {
+        row = {
+          day,
+          app_id: this.app,
+          city,
+          channel,
+          desire_lane: desireLane,
+          site_visits: 0,
+          verified_signups: 0,
+          proposals: 0,
+          irl_meetings: 0,
+          retained_d30: 0,
+          spend_cents: 0,
+        };
+        funnelDailyMap.set(key, row);
+      }
+      row[col] = Number(row[col] ?? 0) + amount;
+    };
+    for (const m of s.members) {
+      if (m.declined || !m.joined) continue;
+      const ts = m.joinedAt ?? s.clock.start;
+      const day = new Date(ts).toISOString().slice(0, 10);
+      const ch = m.invitedBy ? "referral" : "organic";
+      bumpDaily(day, m.city, ch, "default", "site_visits", 1);
+      bumpDaily(day, m.city, ch, "default", "verified_signups", 1);
+      siteEvents.push({
+        event_id: `join-${m.id}`,
+        occurred_at: new Date(ts).toISOString(),
+        app_id: this.app,
+        city: m.city,
+        event_type: "signup_verified",
+        channel: ch,
+        desire_lane: "default",
+        is_adult_verified: !m.minor && !m.ageUnknown,
+      });
+    }
+    for (const o of s.opportunities) {
+      if (o.source === "shadow") continue;
+      const day = new Date(o.createdAt).toISOString().slice(0, 10);
+      bumpDaily(day, o.city, "organic", o.category ?? "social", "proposals", 1);
+      if (o.state === "COMPLETED" || o.state === "FEEDBACK_COLLECTED") {
+        bumpDaily(day, o.city, "organic", o.category ?? "social", "irl_meetings", 1);
+      }
+    }
+    for (const ev of this.unifiedFunnelEvents) {
+      const day = new Date(ev.occurredAt).toISOString().slice(0, 10);
+      const city = ev.city ?? "nyc";
+      const ch = ev.channel ?? "organic";
+      const lane = ev.desireLane ?? "default";
+      if (ev.stage === "site_visit") bumpDaily(day, city, ch, lane, "site_visits", 1);
+      else if (ev.stage === "signup_verified") bumpDaily(day, city, ch, lane, "verified_signups", 1);
+      else if (ev.stage === "first_proposal") bumpDaily(day, city, ch, lane, "proposals", 1);
+      else if (ev.stage === "first_irl_meeting") bumpDaily(day, city, ch, lane, "irl_meetings", 1);
+      else if (ev.stage === "retained_d30") bumpDaily(day, city, ch, lane, "retained_d30", 1);
+      if (ev.spendCents) bumpDaily(day, city, ch, lane, "spend_cents", ev.spendCents);
+      siteEvents.push({
+        event_id: ev.eventId,
+        occurred_at: new Date(ev.occurredAt).toISOString(),
+        app_id: this.app,
+        city,
+        event_type: ev.stage,
+        channel: ch,
+        desire_lane: lane,
+        is_adult_verified: Boolean(ev.isAdultVerified),
+      });
+    }
+
+    const outreachHourly: Record<string, unknown>[] = this.unifiedOutreach.map(r => ({
+      hour_utc: new Date(r.occurredAt).toISOString().slice(0, 13) + ":00:00Z",
+      app_id: r.appId,
+      city: r.city,
+      channel: r.channel,
+      local_dow: r.localDayOfWeek,
+      local_hour: r.localHour,
+      sent: r.sent,
+      delivered: r.delivered,
+      clicked: r.clicked,
+      replied: r.replied,
+      converted: r.converted,
+      stopped: r.stopped,
+      bounced: r.bounced,
+      rate_limited_429: r.rateLimited429,
     }));
-    return scrubSqlRows(summaryRows, 500);
+
+    const manifests = await this.trajectoryManifest.query({ appId: this.app, limit: 500 });
+    const trajectoryManifests: Record<string, unknown>[] = manifests.map(t => ({
+      trace_id: t.traceId,
+      app_id: t.appId,
+      city: t.city ?? null,
+      kind: t.kind,
+      status: t.status,
+      span_count: t.spanCount,
+      duration_ms: t.durationMs,
+      cost_micros: t.costMicros,
+      input_tokens: t.inputTokens,
+      output_tokens: t.outputTokens,
+      started_at: new Date(t.startedAt).toISOString(),
+      entity_type: t.entityType ?? null,
+      entity_id: t.entityId ?? null,
+    }));
+
+    const tables: InMemoryAnalyticsTables = {
+      "analytics.funnel_daily": [...funnelDailyMap.values()],
+      "analytics.outreach_hourly": outreachHourly,
+      "analytics.site_events": siteEvents,
+      "analytics.trajectory_manifests": trajectoryManifests,
+    };
+    return evaluateAnalyticsSqlInMemory(sqlText, tables, 500);
   }
 
   async trajectories(query: TrajectoryQuery, opts: { allowPayload?: boolean } = {}): Promise<ObservatoryTrajectoriesResponse> {
@@ -1432,6 +1740,7 @@ export class GameSource implements DataSource {
   async addMockChaos(rule: UnifiedChaosRule): Promise<UnifiedChaosRule[]> {
     const normalized: UnifiedChaosRule = { ...rule, enabled: rule.enabled !== false };
     this.chaosRules.set(normalized.id, normalized);
+    this.syncLlmLatencyChaos();
     const mock = await this.ensureMockServer();
     await fetch(`${mock.url}/_mock/chaos`, {
       method: "POST",
@@ -1445,6 +1754,7 @@ export class GameSource implements DataSource {
   async deleteMockChaos(id?: string): Promise<UnifiedChaosRule[]> {
     if (id) this.chaosRules.delete(id);
     else this.chaosRules.clear();
+    this.syncLlmLatencyChaos();
     if (this.mockServer) {
       const target = id ? `${this.mockServer.url}/_mock/chaos/${encodeURIComponent(id)}` : `${this.mockServer.url}/_mock/chaos`;
       await fetch(target, { method: "DELETE" }).catch(() => {});

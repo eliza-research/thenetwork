@@ -44,13 +44,13 @@ const DEFAULT_SCENARIOS = [
   { id: "high_volume_stress", label: "High Volume Stress" },
 ];
 
-const CHAOS_FAULTS: Array<{ id: string; label: string; rule: Record<string, unknown> }> = [
-  { id: "rate_limit_spike", label: "429 Spike", rule: { id: "rate_limit_spike", service: "social", probability: 0.7, fault: { kind: "rate_limit_spike", multiplier: 4, retryAfterSec: 30 }, enabled: true } },
-  { id: "shadowban_wave", label: "Shadowban Wave", rule: { id: "shadowban_wave", service: "social", probability: 1, fault: { kind: "shadowban_wave", reachMultiplier: 0.05 }, enabled: true } },
-  { id: "email_bounce_storm", label: "Email Bounce Storm", rule: { id: "email_bounce_storm", service: "email", probability: 1, fault: { kind: "email_bounce_storm", hardBounceRate: 0.12, spamComplaintRate: 0.005 }, enabled: true } },
-  { id: "stop_storm", label: "STOP Storm", rule: { id: "stop_storm", service: "blooio", probability: 0.5, fault: { kind: "http_error", status: 429, retryAfterSec: 60 }, enabled: true } },
-  { id: "blooio_safety", label: "Blooio Safety", rule: { id: "blooio_safety", service: "blooio", probability: 1, fault: { kind: "blooio_safety", action: "reply_only" }, enabled: true } },
-  { id: "core_backlog", label: "Core Backlog", rule: { id: "core_backlog", service: "all", probability: 0.8, fault: { kind: "latency", medianMs: 1200 }, enabled: true } },
+const CHAOS_FAULTS: Array<{ id: string; label: string; payload: Record<string, unknown> }> = [
+  { id: "rate_limit_spike", label: "429 Spike", payload: { id: "rate_limit_spike", services: ["x", "instagram", "tiktok"], probability: 0.7, faultKind: "rate_limit_spike" } },
+  { id: "shadowban_wave", label: "Shadowban Wave", payload: { id: "shadowban_wave", services: ["x", "instagram", "tiktok"], probability: 1, faultKind: "shadowban_wave" } },
+  { id: "email_bounce_storm", label: "Email Bounce Storm", payload: { id: "email_bounce_storm", service: "resend", probability: 1, faultKind: "email_bounce_storm" } },
+  { id: "stop_storm", label: "STOP Storm", payload: { id: "stop_storm", service: "blooio", probability: 0.8, faultKind: "blooio_safety" } },
+  { id: "blooio_safety", label: "Blooio Safety", payload: { id: "blooio_safety", service: "blooio", probability: 1, faultKind: "blooio_safety" } },
+  { id: "core_backlog", label: "Core Backlog", payload: { id: "core_backlog", service: "meta_ads", probability: 0.8, faultKind: "latency" } },
 ];
 
 export function App() {
@@ -126,10 +126,12 @@ export function App() {
   const activeChaosIds = new Set(
     (snap?.activeChaos ?? []).map((item) => (typeof item === "string" ? item : item.id)),
   );
+  const isChaosActive = (id: string) =>
+    activeChaosIds.has(id) || [...activeChaosIds].some((activeId) => activeId.startsWith(`${id}-`));
   const chaosOptions: SimChaosOption[] = CHAOS_FAULTS.map((fault) => ({
     id: fault.id,
     label: fault.label,
-    active: activeChaosIds.has(fault.id),
+    active: isChaosActive(fault.id),
   }));
 
   const simDay = snap?.simDay ?? snap?.scorecard?.simDay;
@@ -151,12 +153,18 @@ export function App() {
   };
 
   const handleToggleChaos = (chaosId: string) => {
-    const active = activeChaosIds.has(chaosId);
+    const active = isChaosActive(chaosId);
     const fault = CHAOS_FAULTS.find((f) => f.id === chaosId);
     if (active) {
-      void marketingStore.sendSimCommand({ type: "clear_chaos", id: chaosId }, `Cleared ${fault?.label ?? chaosId}`);
+      const matching = [...activeChaosIds].filter((id) => id === chaosId || id.startsWith(`${chaosId}-`));
+      void (async () => {
+        for (const id of matching) {
+          await marketingStore.sendSimCommand({ type: "clear_chaos", id });
+        }
+        marketingStore.pushToast("ok", `Cleared ${fault?.label ?? chaosId}`);
+      })();
     } else if (fault) {
-      void marketingStore.sendSimCommand({ type: "trigger_chaos", rule: fault.rule }, `Injected ${fault.label}`);
+      void marketingStore.sendSimCommand({ type: "trigger_chaos", ...fault.payload }, `Injected ${fault.label}`);
     }
   };
 

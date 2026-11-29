@@ -53,6 +53,19 @@ function emptySafety(): SafetyCounters {
   return { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 };
 }
 
+let cachedPnpmInvocation: { cmd: string; prefixArgs: string[] } | undefined;
+
+export function resolvePnpmInvocation(): { cmd: string; prefixArgs: string[] } {
+  if (cachedPnpmInvocation) return cachedPnpmInvocation;
+  const direct = spawnSync("pnpm", ["--version"], { encoding: "utf8", timeout: 5_000 });
+  if (direct.status === 0) {
+    cachedPnpmInvocation = { cmd: "pnpm", prefixArgs: [] };
+    return cachedPnpmInvocation;
+  }
+  cachedPnpmInvocation = { cmd: "corepack", prefixArgs: ["pnpm@10.24.0"] };
+  return cachedPnpmInvocation;
+}
+
 function runSubprocess(
   cmd: string,
   args: string[],
@@ -60,8 +73,10 @@ function runSubprocess(
   env: EnvMap,
   timeoutMs = 300_000,
 ): { exitCode: number; stdout: string; stderr: string; commandLine: string } {
-  const commandLine = `${cmd} ${args.join(" ")}`;
-  const child = spawnSync(cmd, args, {
+  const resolved = cmd === "pnpm" ? resolvePnpmInvocation() : { cmd, prefixArgs: [] };
+  const finalArgs = [...resolved.prefixArgs, ...args];
+  const commandLine = `${resolved.cmd} ${finalArgs.join(" ")}`;
+  const child = spawnSync(resolved.cmd, finalArgs, {
     cwd,
     env: env as NodeJS.ProcessEnv,
     encoding: "utf8",
@@ -565,8 +580,9 @@ const marketingLiveProbe: ProbeHandler = async ctx => {
     assertNotProductionMutation(mktUrl, ctx.caseDef.mutating);
     const origin = mktUrl.replace(/\/+$/, "");
     const headers: Record<string, string> = {};
-    if (ctx.env.MARKETING_API_TOKEN) {
-      headers.Authorization = `Bearer ${ctx.env.MARKETING_API_TOKEN}`;
+    const token = ctx.env.MARKETING_TOKEN?.trim() || ctx.env.MARKETING_API_TOKEN?.trim();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
     }
 
     const healthRes = await fetch(`${origin}/healthz`, { signal: AbortSignal.timeout(15_000) });
@@ -577,13 +593,14 @@ const marketingLiveProbe: ProbeHandler = async ctx => {
     });
     const slopCashText = await slopCashRes.text();
 
-    const ok = healthRes.status === 200 && (slopCashRes.status === 200 || slopCashRes.status === 401);
+    const ok = healthRes.status === 200 && slopCashRes.status === 200;
     return {
       status: ok ? "passed" : "failed",
       summary: ok
         ? `Marketing staging probe passed (${origin}: healthz=${healthRes.status}, slop-cash=${slopCashRes.status})`
-        : `Marketing staging probe failed (healthz=${healthRes.status}, slop-cash=${slopCashRes.status})`,
+        : `Marketing staging probe failed (healthz=${healthRes.status}, slop-cash=${slopCashRes.status}${slopCashRes.status === 401 ? " — check MARKETING_TOKEN" : ""})`,
       safety: emptySafety(),
+      needsScriptReview: !ok,
       details: {
         healthStatus: healthRes.status,
         healthBody: healthText.slice(0, 200),

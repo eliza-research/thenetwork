@@ -105,12 +105,19 @@ export interface MockChaosRule {
 }
 
 export interface JudgedReviewRow {
-  opportunityId: string;
+  oppId?: string;
+  opportunityId?: string;
   revision: number;
   verdict?: string;
+  reason?: string;
+  rubric?: string;
+  model?: string | null;
+  promptVersion?: string;
   explanation?: string;
   exceptionReason?: string;
-  approver?: string;
+  approver?: string | null;
+  decision?: string | null;
+  stage?: string | null;
   state?: string;
   decidedAt?: number;
   stopped?: boolean;
@@ -121,6 +128,14 @@ export interface JudgedReviewRow {
 export interface CityOpsRow {
   city: string;
   name?: string;
+  tz?: string;
+  launchStatus?: string;
+  activeVenues?: number;
+  allAgesVenues?: number;
+  activeMatchmakers?: number;
+  suspendedMatchmakers?: number;
+  publishedExternalEvents?: number;
+  activeNetworks?: string[];
   activeMembers?: number;
   venuesActive?: number;
   openOpps?: number;
@@ -133,9 +148,14 @@ export interface ExternalEventRow {
   city?: string;
   title: string;
   venueName?: string;
+  venueId?: string;
+  startAt?: number;
+  endAt?: number;
   startsAt?: number;
   status: string;
+  reviewApproved?: boolean;
   allAges?: boolean;
+  isPublic?: boolean;
   source?: string;
 }
 
@@ -918,7 +938,7 @@ class ObsStore {
     return this.fetch<{ ok: true; preview: StaffProbePreview }>(`/api/review/${encodeURIComponent(id)}/probes?revision=${revision}${appQ}`);
   }
   judgedReviews(since?: number) { return this.fetch<{ ok?: boolean; items?: JudgedReviewRow[]; reviews?: JudgedReviewRow[]; error?: string }>(since !== undefined ? `/api/staff/review/judged?since=${since}` : "/api/staff/review/judged"); }
-  stopApprovedReview(id: string, reason: string) { return this.fetch<ControlResult>(`/api/staff/review/${encodeURIComponent(id)}/stop`, { reason }); }
+  stopApprovedReview(id: string, revision: number, reason: string) { return this.fetch<ControlResult>(`/api/staff/review/${encodeURIComponent(id)}/stop`, { revision, reason }); }
   teenIntrosSwitch(on: boolean, reason?: string) { return this.fetch<ControlResult>("/api/staff/teen-intros", { on, ...(reason ? { reason } : {}) }); }
   staffCities(city?: string) { return this.fetch<{ ok?: boolean; cities?: CityOpsRow[]; error?: string }>(city ? `/api/staff/ops/cities?city=${encodeURIComponent(city)}` : "/api/staff/ops/cities"); }
   staffVenues(city?: string, status?: string) {
