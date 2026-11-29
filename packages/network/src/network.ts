@@ -12451,13 +12451,39 @@ export function retryFoundDeliveryKey(oppId: string, memberId: MemberId): string
   return `${retryFoundPrefix}${oppId}:${memberId}`;
 }
 
-/** A queued retry note, read from the newest stored state at the queue claim. */
 export function storedRetryFoundCurrent(state: NetworkState, memberId: MemberId, id: string): boolean {
   const match = /^retry-found:([^:]+):(.+)$/.exec(id);
   if (!match || match[2] !== memberId || state.declinedIds.includes(memberId)) return false;
   const opp = state.opps.find(item => item.id === match[1]);
   if (!opp || !OPEN_STAGES.has(opp.stage) || opp.stage === "review") return false;
   return state.requests.some(r => r.oppId === opp.id && r.memberId === memberId && !r.withdrawn);
+}
+
+export const standingRenewalPrefix = "standing-renewal:";
+
+export function storedStandingRenewalCurrent(state: NetworkState, memberId: MemberId, id: string, now: number,
+  storedIntents: readonly Pick<Intent, "id" | "objective" | "details" | "status" | "createdAt" | "horizonDays">[]): boolean {
+  const match = /^standing-renewal:(.+):learned:([^:]+):(\d+)$/.exec(id);
+  if (!match || match[1] !== memberId) return false;
+  const member = state.members.find(item => item.id === memberId);
+  if (!member) return false;
+  const key = `learned:${match[2]}`, deadline = Number(match[3]);
+  const def = desireById.get(match[2]!);
+  if (!def || member.renewalAsked?.[key] !== deadline) return false;
+  const statedAt = member.learned.desires.find(([desire]) => desire === match[2])?.[1];
+  if (statedAt === undefined || standingIntentDeadline({ createdAt: statedAt, horizonDays: learnedIntentDays }) !== deadline) return false;
+  const blocked = storedIntents.some(intent => {
+    if (intent.objective !== def.text || intent.details?.startsWith(JOB_INTENT)) return false;
+    const control = member.intentControls?.[`stored:${intent.id}`];
+    const status = control ? INTENT_CONTROL_STATUS[effectiveStandingControl(intent.status, control)] : intent.status;
+    return standingIntentBlocksLearnedCopy(standingIntentPhaseAt({ ...intent, status }, now));
+  });
+  if (blocked) return false;
+  const control = member.intentControls?.[key];
+  const status = control ? INTENT_CONTROL_STATUS[control] : "active";
+  const age = lowestAge(member.age, statedAgeOn(member, earliestDayKeyOf(now)));
+  return standingIntentPhaseAt({ status, createdAt: statedAt, horizonDays: learnedIntentDays }, now) === "IntentLive"
+    && !member.optedOut && !member.minor && canBeMatched(age);
 }
 
 export function storedInterruptionSurveyCurrent(state: NetworkState, app: string, memberId: MemberId, id: string, now: number): boolean {
