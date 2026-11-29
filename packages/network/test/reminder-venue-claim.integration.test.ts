@@ -11,7 +11,7 @@ import { Mini, type Spec } from "./mini.ts";
 // spec/meetingSettlement.md, "A day-before reminder has its own send window": recheck the
 // window, current schedule and accepted seat when a queued reminder is claimed. The reminder
 // names the venue, so a venue change after queueing makes the named schedule stale.
-test.skipIf(!pgAvailable).each(["current venue", "venue swapped", "prefixed current venue", "prefixed venue swapped"] as const)(
+test.skipIf(!pgAvailable).each(["current venue", "venue swapped", "prefixed current venue", "prefixed venue swapped", "at-venue current venue", "at-venue venue swapped"] as const)(
   "a queued booked reminder rechecks the named venue (%s)", async scenario => {
     const url = await migratedDb("reminder_venue_claim");
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
@@ -57,7 +57,8 @@ test.skipIf(!pgAvailable).each(["current venue", "venue swapped", "prefixed curr
       const opp = saved.opps.find(o => o.id === oppId)!;
       expect(opp.stage).toBe("scheduled");
       opp.meetingAt = now + 20 * HOUR;
-      opp.venue = "Venue A";
+      const venueName = scenario.startsWith("at-venue") ? "The Shops at Columbus Circle" : "Venue A";
+      opp.venue = venueName;
       opp.venueArea = "Area A";
       opp.venueId = "venue-a";
       opp.bookedTold = [...ids];
@@ -66,14 +67,14 @@ test.skipIf(!pgAvailable).each(["current venue", "venue swapped", "prefixed curr
       await rt.unitOfWork(net => {
         net.importState({ ...net.exportState(), members: saved.members, opps: saved.opps });
         rt.unit.sends.push({ id: "booking-notice-fixture", memberId: peer, to: people[1]!.e164,
-          body: "You're on for tomorrow at Venue A.", kind: "transactional", type: "proposal", oppId, proactive: false, system: false, ts: now });
+          body: `You're on for tomorrow at ${venueName}.`, kind: "transactional", type: "proposal", oppId, proactive: false, system: false, ts: now });
       });
       await rt.deliver();
       expect(await adapter.queue.statusOf("booking-notice-fixture")).toBe("sent");
-      // The day-before reminder naming Venue A waits in the queue.
+      // The day-before reminder naming the venue waits in the queue.
       const reminderId = bookedReminderKey("day-before-reminder", oppId, peer, 0);
       const prefix = scenario.startsWith("prefixed") ? "Got it, thanks. " : "";
-      const body = `${prefix}Reminder: tomorrow at Venue A. Have fun! If something comes up, just tell me.`;
+      const body = `${prefix}Reminder: tomorrow at ${venueName}. Have fun! If something comes up, just tell me.`;
       await adapter.queue.setLineSafety("review");
       await rt.unitOfWork(net => {
         rt.unit.sends.push({ id: reminderId, memberId: peer, to: people[1]!.e164, body, kind: "transactional",
@@ -85,7 +86,7 @@ test.skipIf(!pgAvailable).each(["current venue", "venue swapped", "prefixed curr
         await rt.unitOfWork(net => {
           const current = net.exportState();
           const booked = current.opps.find(o => o.id === oppId)!;
-          booked.venue = "Venue B";
+          booked.venue = scenario.startsWith("at-venue") ? "Columbus Circle" : "Venue B";
           booked.venueArea = "Area B";
           booked.venueId = "venue-b";
           net.importState(current);

@@ -246,7 +246,7 @@ async function bookedReminderAdmission(tx: SQL, row: QueueRow, kind: BookedRemin
   const start = meeting.meeting_at.getTime();
   // The reminder names the venue (copy.reminder / copy.dayOfCheckIn); a venue pivot keeps the
   // schedule revision, so the claim rechecks the named venue against the current booking.
-  const namedVenue = /(?:Reminder: .* at |Still good for .* at )(.+)(?:\. Have fun!|\? Tell me)/.exec(row.text)?.[1];
+  const namedVenue = /(?:Reminder: .*? at |Still good for .*? at )(.+)(?:\. Have fun!|\? Tell me)/.exec(row.text)?.[1];
   const venueCurrent = namedVenue === undefined || namedVenue === meeting.venue;
   const current = row.id === bookedReminderKey(kind, row.oppId, row.memberId, meeting.revision)
     && bookedReminderWindow(kind, now, start) && venueCurrent;
