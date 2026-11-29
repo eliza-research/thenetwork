@@ -2066,7 +2066,7 @@ export class NetworkService implements RuntimeHost {
       && q.every((h: unknown) => typeof h === "number" && Number.isFinite(h) && h >= 0 && h < 24 && Math.round(h * 2) === h * 2)
       ? [q[0], q[1]] : undefined;
     const base = row.participation_state === "paused" ? "paused" : row.participation_state === "quiet" ? "busy" : "open";
-    return { state: w ? w.state : base, from: w?.from ?? null, until: w?.until ?? null, ...(quietHours ? { quietHours } : {}) };
+    return { state: p.active && w ? w.state : base, from: w?.from ?? null, until: w?.until ?? null, ...(quietHours ? { quietHours } : {}) };
   }
 
   /**
