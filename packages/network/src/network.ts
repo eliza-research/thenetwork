@@ -8515,7 +8515,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (valid && !valid()) continue;
       const deferredOpp = d.meta.proposalId ? this.opps.get(d.meta.proposalId) : undefined;
       if (closedOpportunityRowStale(deferredOpp?.stage === "closed", d.kind === "cancellation" || d.o.hook?.t === "feedback")) continue;
-      if (!this.timingOk(m, d.timing ?? "logistics", now)) { this.deferred.push(d); continue; }
+      if (!this.timingOk(m, d.timing ?? "logistics", now) || (d.o.hook?.t === "drop_notice" && !this.streakOpen(m, d.kind, d.timing ?? "logistics"))) { this.deferred.push(d); continue; }
       // spec/meetingReschedule.md, "A named booking notice still needs every recorded seat"
       const booking = d.o.hook?.t === "reveal" ? this.opps.get(d.o.hook.oppId) : undefined;
       const roster = d.meta.participants;
@@ -10045,14 +10045,13 @@ export class ConsentNetwork implements NetworkUnderTest {
     // spec/opportunityLifecycle.md, "A new minor signal closes an opportunity involving that person"
     const timing = o.minorClose ? "now" : this.timingOf(kind, proactive || unsol, reply);
     if (timing !== "now") {
-      const c = { outboundSinceInbound: m.outbound ?? 0 };
-      const interrupt = timing === "slot" && kind !== "reengage";
-      if (!(interrupt ? attention.canInterrupt(c) : attention.canSendLogistics(c))) return this.refuse(m.id, kind, "conversation_streak", fns);
-      if (!this.timingOk(m, timing, now)) {
+      const streak = !this.streakOpen(m, kind, timing);
+      if (streak && (o.hook?.t !== "drop_notice" || o.noDefer)) return this.refuse(m.id, kind, "conversation_streak", fns);
+      if (streak || !this.timingOk(m, timing, now)) {
         if (o.noDefer) return "deferred";
         this.deferred.push({ memberId: m.id, body, meta, kind, o, timing });
         this.counters.deferred++;
-        this.ctx.log("send_deferred", { memberId: m.id, kind, until: this.openAt(m, timing, now), ...(meta.proposalId ? { oppId: meta.proposalId } : {}) });
+        this.ctx.log("send_deferred", { memberId: m.id, kind, ...(streak ? { reason: "conversation_streak" } : { until: this.openAt(m, timing, now) }), ...(meta.proposalId ? { oppId: meta.proposalId } : {}) });
         return "deferred";
       }
     }
@@ -10635,6 +10634,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       t = attention.nextDigestSlot(v, q);
     }
     return t;
+  }
+
+  private streakOpen(m: MemberState, kind: SendKind, timing: Timing): boolean {
+    const c = { outboundSinceInbound: m.outbound ?? 0 };
+    return timing === "slot" && kind !== "reengage" ? attention.canInterrupt(c) : attention.canSendLogistics(c);
   }
 
   private refuse(id: MemberId, kind: SendKind, reason: string, o?: HookFns): "refused" {
