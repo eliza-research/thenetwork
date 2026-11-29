@@ -141,9 +141,10 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
   test("INSTRUCTIONS <= 500 chars and fits cleanly inside OpenAI's 512-char cutoff", () => {
     expect(INSTRUCTIONS.length).toBeLessThanOrEqual(500);
     const apps = defaultApps();
-    for (const id of ["ntwrk", "peon", "friends"] as const) {
+    for (const id of ["ntwrk", "slop", "peon", "friends"] as const) {
       expect(toolInstructions(apps, "openai", apps[id], apps.ntwrk).length).toBeLessThanOrEqual(512);
     }
+    expect(toolInstructions(apps, "full", apps.slop, apps.slop).length).toBeLessThanOrEqual(512);
   });
 
   test("4-server MCP toolDefs byte size stays compact (< 51 KB vs 70,006-byte baseline with Pass 4 + manage_domains)", () => {

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { getCity } from "../../../packages/core/src/cities.ts";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
 import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
@@ -60,6 +60,12 @@ export interface ContactFenceInput {
   todayIso?: string;
 }
 
+export interface PlatformStopForwardInput {
+  phone?: string | null;
+  phoneHash?: string | null;
+  reason: string;
+}
+
 export interface ThrottleIntakeResult {
   paused: boolean;
   reason?: string;
@@ -74,6 +80,7 @@ export interface NetworkBridgePing {
 
 export interface NetworkCoreBridge {
   checkContactFence(input: ContactFenceInput): Promise<ContactFenceVerdict>;
+  forwardPlatformStop?(input: PlatformStopForwardInput): Promise<boolean>;
   getDemandAndPressure(city?: string | null): Promise<CityAppDemandSignal[]>;
   getSupplyDemandK5(city?: string | null): Promise<NetworkSupplyDemandSnapshot>;
   shouldThrottleIntake(city: string, appId: BrandAppId): Promise<ThrottleIntakeResult>;
@@ -198,6 +205,10 @@ export class NullNetworkCoreBridge implements NetworkCoreBridge {
     });
   }
 
+  forwardPlatformStop(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
   getDemandAndPressure(): Promise<CityAppDemandSignal[]> {
     return Promise.resolve([]);
   }
@@ -280,6 +291,7 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
   private readonly reviewBacklogLimit: number;
   private readonly outboundBacklogLimit: number;
   private hasCostLedgerCache: boolean | null = null;
+  private hasPlatformSuppressionCache: boolean | null = null;
 
   constructor(options: PgNetworkCoreBridgeOptions) {
     this.sql = options.sql;
@@ -594,6 +606,48 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
 
   async recordCostLedgerEntry(entry: CostLedgerWriteInput): Promise<boolean> {
     return this.recordOperationalCost(entry);
+  }
+
+  async forwardPlatformStop(input: PlatformStopForwardInput): Promise<boolean> {
+    const explicitHash = input.phoneHash?.trim() || null;
+    let resolvedHash = explicitHash;
+    if (!resolvedHash && input.phone) {
+      const key = this.env.PLATFORM_HASH_KEY?.trim();
+      const e164 = normalizeE164Phone(input.phone);
+      if (key && e164) {
+        resolvedHash = createHmac("sha256", key).update(e164).digest("hex");
+      }
+    }
+    if (!resolvedHash) return false;
+
+    if (this.hasPlatformSuppressionCache === null) {
+      try {
+        const reg = (await this.sql`select to_regclass('platform.suppression') as rel`) as Array<{
+          rel: string | null;
+        }>;
+        this.hasPlatformSuppressionCache = Boolean(reg[0]?.rel);
+      } catch {
+        this.hasPlatformSuppressionCache = false;
+      }
+    }
+    if (!this.hasPlatformSuppressionCache) return false;
+
+    const nowIso = new Date(this.clock.now()).toISOString();
+    const reason = (input.reason.trim() || "marketing_stop").slice(0, 120);
+    try {
+      await this.sql`
+        insert into platform.suppression (phone_hash, reason, at)
+        values (${resolvedHash}, ${reason}, ${nowIso}::timestamptz)
+        on conflict (phone_hash) do nothing
+      `;
+      return true;
+    } catch (err) {
+      if (isPgUndefinedObjectError(err)) {
+        this.hasPlatformSuppressionCache = false;
+        return false;
+      }
+      return false;
+    }
   }
 
   private async hasBridgeFunctions(): Promise<boolean> {

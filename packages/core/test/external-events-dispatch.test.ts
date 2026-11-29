@@ -1,0 +1,235 @@
+import { describe, expect, test } from "vitest";
+import {
+  buildLumaCreateEventRequest,
+  buildLumaUpdateGuestStatusRequest,
+  dispatchLumaCreateEvent,
+  dispatchLumaUpdateGuestStatus,
+  dispatchMeetupCreateEvent,
+  dispatchMeetupPollRsvps,
+  executeExternalEventRequest,
+  LUMA_API_BASE,
+  LUMA_CREATE_EVENT_URL,
+  LUMA_UPDATE_GUEST_STATUS_URL,
+  MEETUP_GRAPHQL_ENDPOINT,
+  meetupOAuthConfigFromEnv,
+  type ExternalEventDraft,
+} from "../src/externalEvents.ts";
+
+const VALID_DRAFT: ExternalEventDraft = {
+  id: "ev_ext_1",
+  city: "nyc",
+  platform: "luma",
+  source: "official_api",
+  title: "East Village Board Games",
+  interest: "board games",
+  description: "Low-key casual tabletop evening for local players.",
+  venueName: "Hex & Co",
+  venueAddress: "801 Broadway, New York, NY",
+  arrivalLandmark: "Back communal table near the window",
+  isPublicVenue: true,
+  venueWalkInCapacity: 14,
+  startIso: "2026-12-05T19:00:00-05:00",
+  endIso: "2026-12-05T21:00:00-05:00",
+  timezone: "America/New_York",
+  anchorFirstName: "Maya",
+  confirmedNetworkAnchors: 1,
+  confirmedNetworkTotal: 3,
+  targetRoomSize: 8,
+  reviewApproved: true,
+  allParticipantsAdult: true,
+  hideGuestList: true,
+  approvalRequired: true,
+  externalCrowdDisclosed: true,
+};
+
+describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
+  test("canonical Luma endpoints use public-api.luma.com/v1/events/*", () => {
+    expect(LUMA_CREATE_EVENT_URL).toBe(`${LUMA_API_BASE}/v1/events/create`);
+    expect(LUMA_UPDATE_GUEST_STATUS_URL).toBe(`${LUMA_API_BASE}/v1/events/guests/update-status`);
+    const built = buildLumaCreateEventRequest(VALID_DRAFT, "luma_key_1");
+    expect(built.ok).toBe(true);
+    if (built.ok) {
+      expect(built.request.url).toBe(LUMA_CREATE_EVENT_URL);
+      expect(built.request.headers["x-luma-api-key"]).toBe("luma_key_1");
+      expect(built.request.body.require_rsvp_approval).toBe(true);
+      expect(built.request.body.show_guest_list).toBe(false);
+    }
+    const statusReq = buildLumaUpdateGuestStatusRequest("evt_1", "gst_1", "approved", "luma_key_1");
+    expect(statusReq.url).toBe(LUMA_UPDATE_GUEST_STATUS_URL);
+  });
+
+  test("executeExternalEventRequest fails closed when live network is not opted in and rejects non-https non-loopback URLs", async () => {
+    const req = buildLumaUpdateGuestStatusRequest("evt_1", "gst_1", "approved", "luma_key_1");
+    const blocked = await executeExternalEventRequest(req);
+    expect(blocked).toEqual({ ok: false, status: 0, reason: "live_network_disabled" });
+
+    let called = 0;
+    const mockFetch: typeof fetch = async () => {
+      called += 1;
+      return new Response("{}", { status: 200 });
+    };
+    const badUrl = await executeExternalEventRequest(
+      { ...req, url: "http://example.com/v1/events/create" },
+      { fetchImpl: mockFetch },
+    );
+    expect(badUrl).toEqual({ ok: false, status: 0, reason: "invalid_request_url" });
+    expect(called).toBe(0);
+  });
+
+  test("dispatchLumaCreateEvent and dispatchLumaUpdateGuestStatus execute cleanly via injectable fetch", async () => {
+    const calls: Array<{ url: string; method: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      calls.push({ url, method: init?.method ?? "GET", headers, body });
+      if (url === LUMA_CREATE_EVENT_URL) {
+        return new Response(
+          JSON.stringify({ api_id: "evt_luma_99", url: "https://lu.ma/evt_luma_99" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const created = await dispatchLumaCreateEvent(VALID_DRAFT, "luma_secret_key", {
+      fetchImpl: mockFetch,
+      idempotencyKey: "idem-luma-1",
+    });
+    expect(created.ok).toBe(true);
+    if (created.ok) {
+      expect(created.eventExternalId).toBe("evt_luma_99");
+      expect(created.eventUrl).toBe("https://lu.ma/evt_luma_99");
+      expect(created.plannedTotal).toBe(13);
+    }
+
+    const updated = await dispatchLumaUpdateGuestStatus("evt_luma_99", "gst_7", "approved", "luma_secret_key", {
+      fetchImpl: mockFetch,
+    });
+    expect(updated.ok).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.url).toBe(LUMA_CREATE_EVENT_URL);
+    expect(calls[0]?.headers["idempotency-key"]).toBe("idem-luma-1");
+    expect(calls[0]?.body.capacity).toBe(13);
+    expect(calls[1]?.url).toBe(LUMA_UPDATE_GUEST_STATUS_URL);
+    expect(calls[1]?.body).toEqual({
+      event_api_id: "evt_luma_99",
+      guest_api_id: "gst_7",
+      approval_status: "approved",
+    });
+  });
+
+  test("dispatchMeetupCreateEvent and dispatchMeetupPollRsvps handle success and GraphQL errors via injectable fetch", async () => {
+    const meetupDraft: ExternalEventDraft = { ...VALID_DRAFT, platform: "meetup" };
+    const calls: string[] = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      const body = JSON.parse(String(init?.body ?? "{}")) as { query?: string };
+      if (body.query?.includes("CreateImpromptuEvent")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              createEvent: {
+                event: {
+                  id: "meetup_ev_42",
+                  title: meetupDraft.title,
+                  eventUrl: "https://www.meetup.com/nyc-games/events/meetup_ev_42/",
+                  status: "PUBLISHED",
+                  maxTickets: 8,
+                },
+                errors: [],
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            event: {
+              id: "meetup_ev_42",
+              status: "PUBLISHED",
+              rsvps: {
+                edges: [
+                  {
+                    node: {
+                      id: "rsvp_1",
+                      status: "YES",
+                      updated: "2026-12-01T15:00:00Z",
+                      member: { id: "mem_1", name: "Alex Rivera" },
+                      rsvpQuestionAnswer: { answer: "Yes I am 28, love Catan and Wingspan" },
+                    },
+                  },
+                  {
+                    node: {
+                      id: "rsvp_2",
+                      status: "YES",
+                      updated: "2026-12-01T15:05:00Z",
+                      member: { id: "mem_2", name: "Sam Junior" },
+                      rsvpQuestionAnswer: { answer: "I'm 16 in high school, love chess" },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        }),
+        { status: 200 },
+      );
+    };
+
+    const created = await dispatchMeetupCreateEvent(meetupDraft, "nyc-games", "oauth_tok_1", {
+      fetchImpl: mockFetch,
+    });
+    expect(created.ok).toBe(true);
+    if (created.ok) {
+      expect(created.eventExternalId).toBe("meetup_ev_42");
+      expect(created.eventUrl).toBe("https://www.meetup.com/nyc-games/events/meetup_ev_42/");
+    }
+
+    const polled = await dispatchMeetupPollRsvps("meetup_ev_42", "oauth_tok_1", {
+      fetchImpl: mockFetch,
+    });
+    expect(polled.ok).toBe(true);
+    if (polled.ok) {
+      expect(polled.poll.eventExternalId).toBe("meetup_ev_42");
+      expect(polled.poll.cancelled).toBe(false);
+      expect(polled.poll.rsvps).toHaveLength(2);
+      expect(polled.poll.rsvps[0]?.confirmedAdult18Plus).toBe(true);
+      expect(polled.poll.rsvps[0]?.answeredScreeningQuestion).toBe(true);
+      expect(polled.poll.rsvps[1]?.confirmedAdult18Plus).toBe(false);
+    }
+    expect(calls).toEqual([MEETUP_GRAPHQL_ENDPOINT, MEETUP_GRAPHQL_ENDPOINT]);
+
+    const gqlErrorFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ errors: [{ message: "unauthorized" }] }), { status: 200 });
+    const failed = await dispatchMeetupCreateEvent(meetupDraft, "nyc-games", "bad_tok", {
+      fetchImpl: gqlErrorFetch,
+    });
+    expect(failed.ok).toBe(false);
+    if (!failed.ok) {
+      expect(failed.reason).toBe("graphql_error");
+    }
+  });
+
+  test("meetupOAuthConfigFromEnv reads optional Meetup OAuth2 env variables cleanly", () => {
+    expect(meetupOAuthConfigFromEnv({}).configured).toBe(false);
+    const cfg = meetupOAuthConfigFromEnv({
+      MEETUP_OAUTH_CLIENT_ID: "cid_1",
+      MEETUP_OAUTH_CLIENT_SECRET: "csec_1",
+      MEETUP_OAUTH_ACCESS_TOKEN: "tok_1",
+      MEETUP_OAUTH_REFRESH_TOKEN: "rtok_1",
+      MEETUP_GROUP_URLNAME: "nyc-hangouts",
+    });
+    expect(cfg).toEqual({
+      clientId: "cid_1",
+      clientSecret: "csec_1",
+      accessToken: "tok_1",
+      refreshToken: "rtok_1",
+      groupUrlname: "nyc-hangouts",
+      configured: true,
+    });
+  });
+});
