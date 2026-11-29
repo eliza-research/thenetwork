@@ -1,7 +1,8 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, weeklyCheckinDeliveryPrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, weeklyCheckinDeliveryPrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { canRecordCrewAnswer, crewOfferWindowMs, type CrewOfferState } from "../../core/src/generated/crewOffer.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
@@ -169,6 +170,25 @@ async function weeklyCheckinAdmission(tx: SQL, row: QueueRow, runtimeId: string,
       and msg.direction='outbound' and msg.type='question' and msg.body=${row.text}`;
   return entry && entry.weekly === true && entry.minor !== true && entry.onlyWhenAsked !== true
     && canBeMatched(entry.age ?? undefined) && effectiveParticipation(entry, now).state !== "paused" ? { ok: true } : refused;
+}
+
+/** spec/crewOffer.md, "An offer resolves after every reply or once more than three days pass" */
+async function crewOfferAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "crew_offer_changed" };
+  if (!row.memberId) return refused;
+  const crewId = row.id.slice(crewOfferDeliveryPrefix.length).split(":")[0];
+  if (!crewId) return refused;
+  const [entry] = await tx<{ offer: { at: number; offered: string[]; yes: string[]; no: string[]; resolved?: boolean } }[]>`select offer.value as offer
+    from network.messages msg
+    join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
+    join lateral jsonb_array_elements(coalesce(saved.state->'plans'->'crewOffers', '[]'::jsonb)) offer(value)
+      on offer.value->'crew'->>'id'=${crewId}
+    where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId}
+      and msg.direction='outbound' and msg.type='crew_offer' and msg.body=${row.text}`;
+  if (!entry) return refused;
+  const state: CrewOfferState = { phase: entry.offer.resolved ? "Resolved" : "Open",
+    offered: entry.offer.offered, yes: entry.offer.yes, no: entry.offer.no };
+  return canRecordCrewAnswer(state, row.memberId) && now - entry.offer.at <= crewOfferWindowMs ? { ok: true } : refused;
 }
 
 async function venueBookingNoticesCurrent(tx: SQL, app: string, runtimeId: string, ids: string[], now: number,
@@ -791,6 +811,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(interruptionFeedbackPrefix)) return interruptionSurveyAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(reengagementDeliveryPrefix)) return reengagementAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(weeklyCheckinDeliveryPrefix)) return weeklyCheckinAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(crewOfferDeliveryPrefix)) return crewOfferAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(replacementProbePrefix)) return replacementProbeAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith("relay:")) return rt.relayAdmission(tx, row);
       if (row.id.startsWith(lateArrivalDeliveryPrefix)) return rt.groupLateArrivalAdmission(tx, row);
