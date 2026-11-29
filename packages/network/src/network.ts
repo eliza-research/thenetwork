@@ -11446,6 +11446,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           : opts.kind === "arrival_ack" ? "reply"
           : opts.kind === "pre_brief" || opts.kind === "no_show_ping" ? "reminder" : "info";
         const msgType = opts.kind === "arrival_relay" ? "relay"
+          : opts.kind === "backup_pivot" ? "venue_pivot"
           : opts.kind === "pre_brief" || opts.kind === "no_show_ping" ? "reminder" : "info";
         const publicVenueAddress = opts.kind === "pre_brief" || opts.kind === "backup_pivot"
           ? this.publicMeetupVenueAddress(opts.meetupId, body)
@@ -12151,7 +12152,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const rec = this.members.get(id);
       if (!rec || rec.optedOut || rec.minor) continue;
       if (id !== m.id && this.blocked(m.id, id)) continue;
-      this.send(rec, msg, { type: "info", proposalId: oppId }, "info", {
+      this.send(rec, msg, { type: "venue_pivot", proposalId: oppId }, "info", {
         about: going.filter(p => p !== id),
         ...(backup.address ? { publicVenueAddress: backup.address } : {}),
       });

@@ -35,6 +35,7 @@ import {
   type MeetupCoordHost,
 } from "../src/index.ts";
 import { cofounderConsentMarker } from "../../core/src/generated/cofounderDispatch.ts";
+import { networkTextCanProduceInboxItem } from "../../core/src/generated/notificationAcknowledgement.ts";
 import { cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
 import { parsePosting, postingFacts, postingFromFacts } from "../src/jobs.ts";
 import { localDateParts, tzForCity } from "../src/outreach.ts";
@@ -597,8 +598,9 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     await w.say("s2", "On my way!");
     w.clock.set(opp.meetingAt! - 10 * MINUTE);
     await w.say("s1", "The cafe is closed today!");
-    const pivots = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "info" && /Quick pivot:/i.test(s.body));
+    const pivots = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "venue_pivot" && /Quick pivot:/i.test(s.body));
     expect(pivots).toHaveLength(2);
+    expect(pivots.every(s => networkTextCanProduceInboxItem(false, s.meta.type ?? ""))).toBe(true);
     expect(w.log("guard_blocked")).toHaveLength(0);
   });
 });
