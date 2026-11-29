@@ -5664,6 +5664,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const o = this.opps.get(oppId);
     if (!o || o.stage !== "probing") return;
     if (isGatheringRepeat(o) && !this.repeatSourceCurrent(o)) return this.close(o, "gathering repeat consent changed");
+    if (o.origin === "second_encounter" && !this.repeatPreferencesAllow(o.category, o.participants)) return this.close(o, "repeat preferences changed");
     // spec/probeDispatch.md, "A reply or an expired deadline settles the probe"
     const current = participantProbe(o, m.id);
     if (!canRecordReply(current)) return;
