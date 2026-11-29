@@ -393,7 +393,20 @@ async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: n
   const reviewedKey = row.id.startsWith(friendPlanProbeDeliveryPrefix);
   const refused = { ok: false, reason: "plan_probe_changed" } as const;
   if (!row.memberId) return reviewedKey ? refused : { ok: true };
-  if (row.kind !== "proactive") return reviewedKey ? refused : queuedProbeRosterAdmission(tx, row, rt.pg.id);
+  if (row.kind !== "proactive") {
+    if (reviewedKey) return refused;
+    const roster = await queuedProbeRosterAdmission(tx, row, rt.pg.id);
+    if (!roster.ok || !row.oppId) return roster;
+    // spec/probeDispatch.md, "Wait for the member's send window and current availability": a
+    // requester's own confirmation is a probe too, so its claim rechecks presence like an invite's.
+    const [probe] = await tx<{ type: string | null }[]>`select type from network.messages
+      where app_id=${row.app} and id=${row.id} and member_id=${row.memberId} and direction='outbound'`;
+    if (probe?.type !== "probe") return roster;
+    const presence = await claimPresence(tx, row.app, [row.memberId]);
+    const city = isCity(rt.city) ? rt.city : "nyc";
+    return probeAvailability(claimPresent(presence, row.memberId, now, now + 6 * DAY, city), false) === "ParticipantAway"
+      ? { ok: false, reason: "participant_away" } : roster;
+  }
   const [probe] = await tx<QueuedProbe[]>`select msg.type,opp.category,member.prefs,member.participation_state,member.participation_window,member.opted_out,
       (msg.opportunity_id=${row.oppId ?? null} and msg.body=${row.text}) as exact_message
     from network.messages msg join network.members member on member.app_id=msg.app_id and member.id=msg.member_id
