@@ -83,7 +83,8 @@ function quietWindowOf(r: Recipient): QuietWindow | undefined {
   const q = r.quietHours;
   if (!q || q.length !== 2) return undefined;
   const [startHour, endHour] = q;
-  return Number.isInteger(startHour) && Number.isInteger(endHour) && controlQuietHoursValid(startHour, endHour) ? { startHour, endHour } : undefined;
+  const halfHour = (h: number) => Number.isFinite(h) && Math.round(h * 2) === h * 2;
+  return halfHour(startHour) && halfHour(endHour) && controlQuietHoursValid(startHour, endHour) ? { startHour, endHour } : undefined;
 }
 
 export interface SendPlan {
