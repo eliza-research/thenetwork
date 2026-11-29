@@ -5068,7 +5068,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // A retried request: now that a reviewer approved it, the requester hears that we are checking.
     // A requester with a partial fit gets the confirm-probe instead (one message, not two).
     const req = o.retry && o.requester ? this.members.get(o.requester) : undefined;
-    if (req && o.primed.has(req.id)) this.send(req, copy.requestRetryFound, { type: "info", proposalId: o.id }, "info", { hook: { t: "retry_found", oppId: o.id } });
+    if (req && o.primed.has(req.id)) this.send(req, copy.requestRetryFound, { type: "info", proposalId: o.id }, "info", { hook: { t: "retry_found", oppId: o.id }, key: retryFoundDeliveryKey(o.id, req.id) });
     this.startProbes(o);
   }
 
@@ -10204,7 +10204,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       case "interview": return { onSent: () => { m.awaiting = { kind: "interview", at: now() }; } };
       case "age": return { onSent: () => { m.awaiting = { kind: "age", at: now() }; } };
       case "suggested": return { onSent: () => this.suggested(m, h.venues) };
-      case "retry_found": return { valid: () => !!o && OPEN_STAGES.has(o.stage) && o.stage !== "review" };
+      case "retry_found": return { valid: () => !!o && OPEN_STAGES.has(o.stage) && o.stage !== "review"
+        && this.requests.some(r => r.oppId === o.id && r.memberId === m.id && !r.withdrawn) };
       case "reschedule_offer": return {
         valid: () => {
           const draft = o?.reschedule;
@@ -12399,6 +12400,21 @@ export function storedGatheringInviteRecipientCurrent(state: NetworkState, id: M
   if (!member || state.declinedIds.includes(id)) return false;
   const hold = !!state.trust?.some(record => record.id === id && record.level !== "ok") || pendingReportHold(state.reports, id);
   return gatheringMemberStateCurrent(member, hold, earliestDayKeyOf(now));
+}
+
+export const retryFoundPrefix = "retry-found:";
+
+export function retryFoundDeliveryKey(oppId: string, memberId: MemberId): string {
+  return `${retryFoundPrefix}${oppId}:${memberId}`;
+}
+
+/** A queued retry note, read from the newest stored state at the queue claim. */
+export function storedRetryFoundCurrent(state: NetworkState, memberId: MemberId, id: string): boolean {
+  const match = /^retry-found:([^:]+):(.+)$/.exec(id);
+  if (!match || match[2] !== memberId || state.declinedIds.includes(memberId)) return false;
+  const opp = state.opps.find(item => item.id === match[1]);
+  if (!opp || !OPEN_STAGES.has(opp.stage) || opp.stage === "review") return false;
+  return state.requests.some(r => r.oppId === opp.id && r.memberId === memberId && !r.withdrawn);
 }
 
 export function storedInterruptionSurveyCurrent(state: NetworkState, app: string, memberId: MemberId, id: string, now: number): boolean {
