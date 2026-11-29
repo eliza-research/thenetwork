@@ -1,7 +1,7 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
+import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, reviewApproved, storedInterruptionSurveyCurrent, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, reviewApproved, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleUpdateKey, rescheduleUpdatePrefix } from "../src/rescheduling.ts";
@@ -31,7 +31,7 @@ import { lockPublicEventContact, publicEventContactAdmission } from "./public-ev
 import { lockPeerOpportunityContact, peerOpportunityContactRestricted } from "./peer-opportunity-admission.ts";
 import { approvedVenueBookingLink, venueBookingNoticeBase, venueBookingNoticeKey } from "../src/venue-booking-link.ts";
 import { friendsPlanOfferedWindows, friendsPlanProbeDeliveryKey, friendsPlanTimeOptions } from "../src/friends-plan-time-choice.ts";
-import { NY } from "../src/outreach.ts";
+import { localDateParts, NY, tzForCity } from "../src/outreach.ts";
 
 /** The apps' own domains: the Network's fixed copy names them ("you're in friends.help and peon.biz"), so the contact check allows them. */
 const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}`, `www.${a.domain}`, a.domain]);
@@ -48,6 +48,32 @@ async function rescheduleAdmission(tx: SQL, row: QueueRow, runtimeId: string, no
   const roster = [...new Set(booking.participants.filter(id => accepted.has(id)))].sort();
   return rescheduleNoticeCurrent({ ...booking, current: booking.stage === "scheduled" }, roster, row.memberId, row.id, now)
     ? { ok: true } : refused;
+}
+
+/** spec/emptyIntentFollowup.md, "A pending follow-up uses current permission and the same live statement" */
+async function emptyIntentAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: number): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "empty_intent_changed" };
+  if (row.kind !== "transactional" || !row.memberId) return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${rt.pg.id}`;
+  if (!saved) return refused;
+  const [member] = await tx<(Parameters<typeof effectiveParticipation>[0] & { prefs: { categoriesOptIn?: unknown; onlyWhenAsked?: unknown } | null })[]>`
+    select prefs, participation_state, participation_window, opted_out from network.members
+    where app_id=${row.app} and id=${row.memberId} and account_status='active' and not opted_out`;
+  if (!member) return refused;
+  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
+    and direction='outbound' and type='info' and body=${row.text}`;
+  if (!msg) return refused;
+  const rows = await tx<{ id: string; objective: string; category: string; details: string | null; status: "active" | "paused" | "closed"; created_at: Date; horizon_days: number }[]>`
+    select id, objective, category, details, status, created_at, horizon_days from network.intents
+    where app_id=${row.app} and member_id=${row.memberId}`;
+  const storedIntents = rows.map(r => ({ id: r.id, objective: r.objective, category: r.category as Category,
+    details: r.details ?? undefined, status: r.status, createdAt: new Date(r.created_at).getTime(), horizonDays: r.horizon_days }));
+  const prefs = { categoriesOptIn: Array.isArray(member.prefs?.categoriesOptIn)
+      ? member.prefs.categoriesOptIn.filter((c): c is string => typeof c === "string") : [],
+    onlyWhenAsked: member.prefs?.onlyWhenAsked === true };
+  const today = localDateParts(now, tzForCity(rt.city)).day;
+  return effectiveParticipation(member, now).state !== "paused"
+    && storedEmptyIntentCurrent(saved.state, row.memberId, row.id, now, today, storedIntents, prefs) ? { ok: true } : refused;
 }
 
 async function interruptionSurveyAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
@@ -670,6 +696,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       }
       if ((row.oppId || venueBookingNoticeBase(row.id)) && await originalBookingNoticeStale(tx, row.app, rt.pg.id, [row.id], o.clock, row)) return { ok: false, reason: "booking_changed" };
       if (row.id.startsWith(RESCHEDULE_QUEUE_PREFIX)) return rescheduleAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(emptyIntentPrefix)) return emptyIntentAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith(interruptionFeedbackPrefix)) return interruptionSurveyAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(reengagementDeliveryPrefix)) return reengagementAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(replacementProbePrefix)) return replacementProbeAdmission(tx, row, rt, o.clock.now());
