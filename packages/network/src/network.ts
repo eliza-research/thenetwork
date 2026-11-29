@@ -8589,7 +8589,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const valid = this.hookFns(m, d.o.hook).valid;
       if (valid && !valid()) continue;
       const deferredOpp = d.meta.proposalId ? this.opps.get(d.meta.proposalId) : undefined;
-      if (closedOpportunityRowStale(deferredOpp?.stage === "closed", d.kind === "cancellation" || d.o.hook?.t === "feedback")) continue;
+      if (closedOpportunityRowStale(deferredOpp?.stage === "closed", d.kind === "cancellation")) continue;
       if (!this.timingOk(m, d.timing ?? "logistics", now) || (d.o.hook?.t === "drop_notice" && !this.streakOpen(m, d.kind, d.timing ?? "logistics"))) { this.deferred.push(d); continue; }
       // spec/meetingReschedule.md, "A named booking notice still needs every recorded seat"
       const booking = d.o.hook?.t === "reveal" ? this.opps.get(d.o.hook.oppId) : undefined;
@@ -10514,7 +10514,15 @@ export class ConsentNetwork implements NetworkUnderTest {
         const still = [...new Set(o.participants)].filter(p => o.status.get(p) === "yes").length;
         return bookedDropNoticeAllowed(o.stage === "scheduled" && bookedGroupCanContinue(still, false), o.status.get(m.id) === "yes", remainingMs);
       } };
-      case "feedback": return { onSent: () => { if (o) this.expect(m, { kind: "feedback", oppId: o.id, at: now() }); } };
+      case "feedback": return {
+        valid: () => {
+          if (!o || o.stage !== "done" || o.finalized || o.status.get(m.id) !== "yes"
+            || o.feedbackFrom.has(m.id) || o.post?.[m.id] !== undefined || o.meetingAt === undefined) return false;
+          const elapsed = now() - (o.workIntro ? (o.workIntro.followupDueAt ?? o.meetingAt) : o.meetingAt);
+          return o.workIntro ? elapsed >= 0 && elapsed < settlementDelayDays * DAY : meetingFeedbackWindow(elapsed);
+        },
+        onSent: () => { if (o) this.expect(m, { kind: "feedback", oppId: o.id, at: now() }); },
+      };
       case "growth": return {
         valid: () => this.growthAskCurrent(m),
         onSent: () => { this.expect(m, { kind: "growth", at: now() }); this.counters.growthAsks++; this.ctx.log("growth_ask", { memberId: m.id, kind: h.kind }); },
