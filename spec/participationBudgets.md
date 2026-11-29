@@ -59,7 +59,7 @@ pure def lawMinorNeverAboveOneInvite(participation: str): bool = minorInviteBudg
 
 ### Each separate lane has its own weekly cap
 
-The plan lane and the opt-in weekly check-in lane each permit one item per seven days, subject to the existing state, eligibility, consent and send checks. The lane allowance never grants permission on its own.
+The plan lane and the opt-in weekly check-in lane each permit one item per seven days, subject to the existing state, eligibility, consent and send checks. The lane allowance never grants permission on its own. Check the member's current check-in consent again when a queued check-in is claimed, so a check-in queued before the member turned weekly check-ins off does not arrive.
 
 ```quint
 pure val planInviteBudget: OutreachBudget = { limit: 1, periodDays: 7 }
