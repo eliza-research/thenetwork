@@ -55,3 +55,17 @@ test.each(["category", "format"] as const)("a repeat time retry stops after the 
   expect(w.probed(first)).toBe(false);
   expect(w.meetings).toHaveLength(1);
 }, T);
+
+test("a repeat time retry stops after the other member stops permitting the category", async () => {
+  const { w, first } = await probedRepeat();
+  const partner = pair.find(member => member !== first)!;
+  const record = w.members.find(member => member.id === partner)!;
+  record.prefs.categoriesOptIn = record.prefs.categoriesOptIn.filter(category => category !== "hobby");
+  await w.run(HOUR);
+  const from = w.mark();
+  await w.say(first, "Yes, but none of those times work for me");
+  await w.run(HOUR);
+  expect(w.to(first, from).filter(s => s.meta.type === "scheduling")).toEqual([]);
+  expect(w.probed(first)).toBe(false);
+  expect(w.meetings).toHaveLength(1);
+}, T);
