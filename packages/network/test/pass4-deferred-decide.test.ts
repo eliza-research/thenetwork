@@ -418,6 +418,24 @@ describe("Pass 4 [DECIDE-3 & DECIDE-4]: NetworkService Postgres integration", ()
         select event_type, delivery_id from notify.inbox_items where person_id=${personA} order by event_type`;
       expect(projected.map(r => r.event_type)).toEqual([...expandedTypes].sort());
       expect(projected.some(r => r.delivery_id === "net:exp-system-ignored")).toBe(false);
+
+      await rt.unitOfWork(net => {
+        net.meetups.registerMeetup({
+          meetupId: oppId, app: "ntwrk", city: "nyc", startMs: meetingAt,
+          participants: [memberA, memberB], confirmed: [memberA, memberB],
+          primaryVenueId: "nyc-devocion-williamsburg", backupVenueId: "nyc-devocion-williamsburg",
+          venueName: "Devoción", venueAddress: "69 Grand St, Brooklyn, NY 11249",
+        });
+      });
+      await service.delivered(rt, [{
+        id: "exp-venue-pivot-address", memberId: memberA, to: phoneA, oppId,
+        body: "Quick pivot: McCarren Park is closed, so let's meet at Devoción (69 Grand St, Brooklyn, NY 11249) instead. Meet under the living plant wall. Reply if your plans change.",
+        kind: "transactional" as const, type: "venue_pivot", proactive: false, system: false, ts: clock.now(),
+      }]);
+      const [pivotItem] = await sql<{ summary: string }[]>`
+        select summary from notify.inbox_items where person_id=${personA} and delivery_id='net:exp-venue-pivot-address'`;
+      expect(pivotItem.summary).toContain("Devoción");
+      expect(pivotItem.summary).not.toContain("69 Grand St");
     } finally {
       await service.close();
       await sql.close();

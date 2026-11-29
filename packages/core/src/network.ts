@@ -30,7 +30,6 @@ export interface SimMeta {
     | "checkin"
     /** "Want to make this a weekly thing?" after a plan (SimMeta.crew). */
     | "crew_offer"
-    /** Backup venue pivot for a booked meetup. */
     | "venue_pivot";
   proposalId?: string;
   /** The delivered prompt for an inbound reply in a simulation log. */
