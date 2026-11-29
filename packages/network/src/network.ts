@@ -9792,6 +9792,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     return learnedIntentMayProject(phase, blockingRecord);
   }
 
+  private growthAskCurrent(m: MemberState): boolean {
+    this.syncRecord(m);
+    return this.invitesWork && this.canInvite(m) && m.stage === "active" && this.canStartMatching(m) && m.state !== "paused"
+      && !m.optedOut && !m.onlyWhenAsked && !m.awaiting;
+  }
+
   /**
    * Growth tasks, plain and simple (at most `maxGrowthAsksPerDay` a day, one per member per 21 days):
    *  - gap asks: where requests went unmet this week, ask nearby members who share that interest;
@@ -9806,8 +9812,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       m.lastGrowthAsk = now; budget--;
       this.growthAsk(m, body, kind);
     };
-    const ready = (m: MemberState) => this.canInvite(m) && now - m.lastGrowthAsk > 21 * DAY && m.stage === "active" && !m.optedOut && !m.awaiting
-      && !m.onlyWhenAsked && attention.canInterrupt({ outboundSinceInbound: m.outbound ?? 0 }) && (m.openAskAt === undefined || now - m.openAskAt >= OUTREACH.askOpenMs);
+    const ready = (m: MemberState) => this.growthAskCurrent(m) && now - m.lastGrowthAsk > 21 * DAY
+      && attention.canInterrupt({ outboundSinceInbound: m.outbound ?? 0 }) && (m.openAskAt === undefined || now - m.openAskAt >= OUTREACH.askOpenMs);
     for (const r of unmet) {
       if (budget <= 0) return;
       const def = r.desireId ? desireById.get(r.desireId) : undefined;
@@ -10493,7 +10499,10 @@ export class ConsentNetwork implements NetworkUnderTest {
         return bookedDropNoticeAllowed(o.stage === "scheduled" && bookedGroupCanContinue(still, false), o.status.get(m.id) === "yes", remainingMs);
       } };
       case "feedback": return { onSent: () => { if (o) this.expect(m, { kind: "feedback", oppId: o.id, at: now() }); } };
-      case "growth": return { onSent: () => { this.expect(m, { kind: "growth", at: now() }); this.counters.growthAsks++; this.ctx.log("growth_ask", { memberId: m.id, kind: h.kind }); } };
+      case "growth": return {
+        valid: () => this.growthAskCurrent(m),
+        onSent: () => { this.expect(m, { kind: "growth", at: now() }); this.counters.growthAsks++; this.ctx.log("growth_ask", { memberId: m.id, kind: h.kind }); },
+      };
       case "reengage": return {
         valid: () => this.reengagementCurrent(m, now()),
         onSent: () => {
