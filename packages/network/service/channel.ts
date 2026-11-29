@@ -17,7 +17,8 @@ import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../
 import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, meetingFeedbackPrefix, meetingFeedbackWindow, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
-import { bookedCancellationAllowed, bookedCancellationPrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
+import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
+import { bookedGroupCanContinue } from "../../core/src/generated/opportunityLifecycle.ts";
 import { engineQuestionDeliveryPrefix, queuedEngineQuestionAllowed } from "../../core/src/generated/engineAsks.ts";
 import { friendPlanProbeDeliveryPrefix } from "../../core/src/generated/friendsPlanTimeChoice.ts";
 import { queuedPlanProbeAllowed } from "../../core/src/generated/planDispatch.ts";
@@ -313,6 +314,21 @@ async function releaseAdmission(tx: SQL, row: QueueRow, kind: TerminalNotice, ru
       return { ok: false, reason: "booking_notice_pending", retryAt: Math.min(now + bookingNoticeRetryMs, start) };
     default: return refused;
   }
+}
+
+async function dropNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<ClaimCheck> {
+  const refused = { ok: false, reason: "drop_notice_changed" } as const;
+  if (!row.memberId || !row.oppId || row.kind !== "transactional") return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state saved
+    join network.messages msg on msg.app_id=saved.app_id and msg.id=${row.id}
+    where saved.app_id=${row.app} and saved.id=${runtimeId} and msg.opportunity_id=${row.oppId} and msg.member_id=${row.memberId}
+      and msg.type='cancellation' and msg.direction='outbound' and msg.body=${row.text}`;
+  const opp = saved?.state.opps.find(o => o.id === row.oppId);
+  if (!opp?.meetingAt) return refused;
+  const status = new Map(opp.status);
+  const yes = [...new Set(opp.participants)].filter(p => status.get(p) === "yes").length;
+  return bookedDropNoticeAllowed(opp.stage === "scheduled" && bookedGroupCanContinue(yes, false),
+    status.get(row.memberId) === "yes", opp.meetingAt - now) ? { ok: true } : refused;
 }
 
 async function bookedReminderAdmission(tx: SQL, row: QueueRow, kind: BookedReminderKind, runtimeId: string, now: number): Promise<ClaimCheck> {
@@ -795,6 +811,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
         ? { ok: true } : { ok: false, reason: "home_help_consent_changed" };
       if (row.id.startsWith(EXPECTED_INVITATION_PREFIX)) return !row.memberId && row.kind === "transactional" && await rt.expectedInvitationAdmission(tx, row)
         ? { ok: true } : { ok: false, reason: "expected_invitation_changed" };
+      if (row.id.startsWith(bookedDropNoticePrefix)) return dropNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
       const notice = terminalNotice(row);
       if (notice) return releaseAdmission(tx, row, notice, rt.pg.id, o.clock.now());
       if (row.id.startsWith(bookedCancellationPrefix)) return { ok: false, reason: "opportunity_release_changed" };
