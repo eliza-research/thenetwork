@@ -577,3 +577,16 @@
 {"text": "Sure 'lol' she can have my phone  number please", "want": "none"}
 {"text": "'no' she can have my phone  number", "want": "none"}
 {"text": "She can have my phone  number.", "want": "contact_share"}
+{"text": "yes - \"no\" she can have my phone number", "want": "none"}
+{"text": "Sure - \"if she asks\" she can have my phone number", "want": "none"}
+{"text": "ok - \"I said no\" she can have my phone number", "want": "none"}
+{"text": "yeah-“no” he can have my phone number.", "want": "none"}
+{"text": "just - 'no' they can have my Phone Number please", "want": "none"}
+{"text": "yes - \"tell her\" - yes she can have my phone number", "want": "none"}
+{"text": "yes \"no.\", she can have my phone number", "want": "none"}
+{"text": "ok, \"I said no.\", ok she can have my phone number", "want": "none"}
+{"text": "sure \"not now!\": she can have my phone number", "want": "none"}
+{"text": "Yeah \"no\" she can have my cell", "want": "none"}
+{"text": "Sure \"lol\" she can have my cell please", "want": "none"}
+{"text": "\"no\" she can have my cell", "want": "none"}
+
