@@ -4,6 +4,7 @@ import { plans } from "@thenetwork/engine";
 import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
+import { cleanPhrase } from "../../core/src/smsCopy.ts";
 import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleUpdateKey, rescheduleUpdatePrefix } from "../src/rescheduling.ts";
 import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "../../blooio/src/outbound-queue.ts";
 import { ChannelSendError, type Clock, type ChannelAdapter as ProviderAdapter, type StatusUpdate } from "../../blooio/src/types.ts";
@@ -96,6 +97,20 @@ async function emptyIntentAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, 
   const today = localDateParts(now, tzForCity(rt.city)).day;
   return effectiveParticipation(member, now).state !== "paused"
     && storedEmptyIntentCurrent(saved.state, row.memberId, row.id, now, today, storedIntents, prefs) ? { ok: true } : refused;
+}
+
+async function venueSwapNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
+  const refused = { ok: false, reason: "venue_swap_changed" } as const;
+  if (row.kind !== "transactional" || !row.memberId || !row.oppId) return { ok: true };
+  const named = /^(?:.*?\s)?Quick tweak for .+: let's do (.+) instead\. Still works for you\?$/.exec(row.text);
+  if (!named) return { ok: true };
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  const opp = saved?.state.opps.find(o => o.id === row.oppId);
+  if (!opp || opp.stage !== "scheduled" || !opp.venue) return refused;
+  if (new Map(opp.status).get(row.memberId) !== "yes") return refused;
+  const name = cleanPhrase(opp.venue);
+  const withArea = opp.venueArea ? `${name} (${cleanPhrase(opp.venueArea)})` : name;
+  return named[1] === name || named[1] === withArea ? { ok: true } : refused;
 }
 
 async function interruptionSurveyAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
@@ -764,6 +779,8 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (reminder) return bookedReminderAdmission(tx, row, reminder, rt.pg.id, o.clock.now());
       if (row.id.startsWith(meetingFeedbackPrefix)) return meetingFeedbackAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(engineQuestionDeliveryPrefix)) return engineQuestionAdmission(tx, row, rt.pg.id, o.clock.now());
+      const venueSwap = await venueSwapNoticeAdmission(tx, row, rt.pg.id);
+      if (!venueSwap.ok) return venueSwap;
       return probeAdmission(tx, row, rt, o.clock.now());
     },
     claimed: async (row, tx) => {
