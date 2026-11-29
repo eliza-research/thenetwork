@@ -5487,7 +5487,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (pm?.learned.redLines?.has("daytime_only")) return true;
         return (this.snapshotRows().facets.get(p) ?? []).some(f => f.tags.includes("daytime_only"));
       });
-    const localHourOf = (ms: number) => Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "2-digit", hour12: false }).format(ms)) % 24;
+    const localHourOf = (ms: number) => localParts(ms, tz).hour;
     const daytimeAllows = (slot: attention.TimeSlot) => !daytimeOnly || (localHourOf(slot.start) >= 8 && localHourOf(slot.start) < 17);
     const fromPack = !fixed && !picks.length ? this.opts.hooks?.timeOptions?.(this.hookOpp(o), now, this.inputOnce()) : undefined;
     if (fromPack?.length) {
@@ -7985,13 +7985,18 @@ export class ConsentNetwork implements NetworkUnderTest {
     const allowance = !o.replacementFor && !o.askedAgain?.includes(id) && this.pcfg.allowance.enabled && plans.planAllowanceEligible(this.planEvidence(m, now), !!m.weekly, now);
     let admitted: boolean, allowanceReason: string;
     if (allowance) {
-      const item = plans.planItem(invitationPlan, id, { now, reviewState: "approved", stage: o.plan.partner && id !== o.plan.invited[0] ? "partner" : "first", pcfg: this.pcfg });
+      const item = {
+        ...plans.planItem(invitationPlan, id, { now, reviewState: "approved", stage: o.plan.partner && id !== o.plan.invited[0] ? "partner" : "first", pcfg: this.pcfg }),
+        ...(o.teenRuleAt !== undefined && this.teenIntrosEnabled() ? { teenFriendAllowed: true } : {}),
+      };
+      const pack = this.appPack();
       const r = attention.composeMessage({
         member: this.view(m, now), items: [item], ledger: planLedger(m.id, m.planInvites ?? [], m.replies ?? []),
         // The plan ledger tracks allowance use. The Network separately tracks delivered unanswered invitations.
         unansweredCount: m.unanswered,
         conversation: { outboundSinceInbound: m.outbound ?? 0, ...(m.lastInbound ? { lastInboundAt: m.lastInbound } : {}) },
         now, mode: "digest", cfg: plans.planAllowanceConfig(DEFAULT_ATTENTION, this.pcfg),
+        ...(pack ? { pack } : {}),
       });
       admitted = r.send;
       allowanceReason = r.send ? "" : r.reason || "compose";
