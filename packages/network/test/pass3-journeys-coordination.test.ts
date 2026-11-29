@@ -488,6 +488,111 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
     expect(after.closed).toBe(false);
     expect(after.confirmed).toEqual(["ben", "cy"]);
   });
+
+  test("removeMember flushes the remaining digest before switching a 3-person meetup to one-to-one", async () => {
+    const venues = new VenueManager();
+    const sfList = venues.listVenues("sf");
+    const primary = sfList[0]!;
+    const backup = sfList[1]!;
+    const startMs = Date.UTC(2026, 9, 10, 20, 0);
+    const sent: Array<{ to: MemberId; body: string; kind: string }> = [];
+    const host: MeetupCoordHost = {
+      venues,
+      ratesPhotos: false,
+      party: (_meetupId, id) => ({
+        id,
+        firstName: id === "ana" ? "Ana" : id === "ben" ? "Ben" : "Cy",
+        age: 30,
+        confirmed: true,
+        optedOut: false,
+      }),
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: (to, body, meta) => void sent.push({ to, body, kind: meta.kind }),
+    };
+
+    const coord = new MeetupCoordinator(host);
+    coord.registerMeetup({
+      meetupId: "m3b",
+      oppId: "opp3b",
+      app: "friends",
+      city: "sf",
+      startMs,
+      participants: ["ana", "ben", "cy"],
+      confirmed: ["ana", "ben", "cy"],
+      primaryVenueId: primary.id,
+      backupVenueId: backup.id,
+      venueName: primary.name,
+      venueAddress: primary.address,
+      arrivalLandmark: primary.arrivalLandmark,
+    });
+    expect(coord.exportState().meetups.find(m => m.meetupId === "m3b")!.mode).toBe("group");
+
+    // Ben's late update queues into the group digest (early-late rule:
+    // pre_brief + "late" at T-50m relays at the clamped T-30m time).
+    const late = coord.handleInbound("ben", "running 10 mins late", startMs - 50 * MINUTE, "m3b");
+    expect(late.handled).toBe(true);
+    expect(late.state).toBe("late");
+    expect(late.queuedDigest).toBe(true);
+    expect(coord.exportState().meetups.find(m => m.meetupId === "m3b")!.pendingDigest).toHaveLength(1);
+
+    // Ana drops at T-10m, inside the active-arrival window: the removal
+    // flushes Ben's queued update to Cy before the mode flips.
+    coord.removeMember("ana", "m3b", startMs - 10 * MINUTE);
+    const after = coord.exportState().meetups.find(m => m.meetupId === "m3b")!;
+    expect(after.participants).toEqual(["ben", "cy"]);
+    expect(after.pendingDigest).toEqual([]);
+    expect(after.mode).toBe("one_to_one");
+    expect(after.closed).toBe(false);
+    expect(after.confirmed).toEqual(["ben", "cy"]);
+    expect(sent.some(m => m.to === "cy" && m.kind === "arrival_relay")).toBe(true);
+  });
+
+  test("removeMember from a 4-person meetup keeps group mode", async () => {
+    const venues = new VenueManager();
+    const sfList = venues.listVenues("sf");
+    const primary = sfList[0]!;
+    const backup = sfList[1]!;
+    const startMs = Date.UTC(2026, 9, 10, 20, 0);
+    const host: MeetupCoordHost = {
+      venues,
+      ratesPhotos: false,
+      party: (_meetupId, id) => ({
+        id,
+        firstName: id === "ana" ? "Ana" : id === "ben" ? "Ben" : id === "cy" ? "Cy" : "Dan",
+        age: 30,
+        confirmed: true,
+        optedOut: false,
+      }),
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: () => undefined,
+    };
+
+    const coord = new MeetupCoordinator(host);
+    coord.registerMeetup({
+      meetupId: "m4",
+      oppId: "opp4",
+      app: "friends",
+      city: "sf",
+      startMs,
+      participants: ["ana", "ben", "cy", "dan"],
+      confirmed: ["ana", "ben", "cy", "dan"],
+      primaryVenueId: primary.id,
+      backupVenueId: backup.id,
+      venueName: primary.name,
+      venueAddress: primary.address,
+      arrivalLandmark: primary.arrivalLandmark,
+    });
+    expect(coord.exportState().meetups.find(m => m.meetupId === "m4")!.mode).toBe("group");
+
+    coord.removeMember("ana", "m4");
+    const after = coord.exportState().meetups.find(m => m.meetupId === "m4")!;
+    expect(after.participants).toEqual(["ben", "cy", "dan"]);
+    expect(after.mode).toBe("group");
+    expect(after.closed).toBe(false);
+    expect(after.confirmed).toEqual(["ben", "cy", "dan"]);
+  });
 });
 
 describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, and SMS commands", () => {
