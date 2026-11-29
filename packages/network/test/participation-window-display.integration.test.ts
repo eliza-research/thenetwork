@@ -7,11 +7,7 @@ import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 
 test.skipIf(!pgAvailable)("site settings show the base state before a scheduled window starts", async () => {
-  // spec/participationWindow.md, "A window starts inclusively and ends exclusively":
-  // windowIsActive requires startAt <= asOf, and participationOverride keeps the base
-  // setting while the window is inactive. spec/sharedContext.md, "Only the canonical
-  // member of the requested app can receive context": an active window supplies its
-  // state, otherwise the base state is mapped.
+  // spec/participationWindow.md, "A window starts inclusively and ends exclusively"
   const url = await migratedDb("participation_window_display");
   const sql = new SQL(url);
   const start = Date.UTC(2026, 10, 16, 16);
@@ -52,12 +48,9 @@ test.skipIf(!pgAvailable)("site settings show the base state before a scheduled 
     await sql`update network.members set participation_state='normal',
       participation_window=${{ state: "paused", from, until, note: null }}::jsonb where app_id=${app.id} and id=${id}`;
 
-    // Before the window starts, Settings shows the base (open) state.
     expect(await siteParticipation()).toMatchObject({ state: "open", from, until });
-    // At the inclusive start, the window state applies.
     clock.set(Date.parse(from));
     expect(await siteParticipation()).toMatchObject({ state: "paused", from, until });
-    // At the exclusive end, the base state applies again.
     clock.set(Date.parse(until));
     expect(await siteParticipation()).toMatchObject({ state: "open" });
   } finally {
