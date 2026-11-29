@@ -875,19 +875,24 @@ export class MeetupCoordinator {
     }
   }
 
-  removeMember(memberId: MemberId, meetupId?: string, nowMs: number = Date.now()): void {
+  removeMember(memberId: MemberId, meetupId?: string, nowMs: number = Date.now(), options?: { flushDigest?: boolean }): void {
     for (const m of this.meetups.values()) {
       if (meetupId !== undefined && m.meetupId !== meetupId && m.oppId !== meetupId) continue;
       m.confirmed = m.confirmed.filter(id => id !== memberId);
       m.arrivedIds = m.arrivedIds.filter(id => id !== memberId);
       m.participants = m.participants.filter(id => id !== memberId);
       m.pendingDigest = m.pendingDigest.filter(u => u.memberId !== memberId);
-      if (m.mode === "group" && m.participants.length < 3 && m.pendingDigest.length > 0) {
+      // The caller may suppress the flush when the drop closes the booking:
+            // the flushed arrival update would consume the send streak and the
+            // cancellation notice to the remaining members would then be refused.
+            // Default keeps the round-1 behaviour (flush before the mode switch).
+            const flushDigest = options?.flushDigest ?? true;
+      if (flushDigest && m.mode === "group" && m.participants.length < 3 && m.pendingDigest.length > 0) {
         // The mode switch below would strand the remaining members' queued
         // digest updates: tick() only flushes pendingDigest while mode is
         // "group". Flush them through the normal digest path first, at the
         // same effective time handleInbound uses for the relay decision
-        // (clamped to the start of the active-arrival window, so an
+      // (clamped to the start of the active-arrival window, so an
         // early-late update queued in pre_brief still relays).
         this.flushGroupDigest(m, Math.max(nowMs, m.startMs - 30 * MINUTE));
       }
