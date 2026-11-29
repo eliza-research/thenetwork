@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR } from "@thenetwork/core";
+import { HOUR } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
 
 class InviteMini extends Mini {
@@ -26,9 +26,7 @@ test("a deferred growth ask is suppressed when the member runs out of invites, p
     await w.say(id, "I mostly climb and hike on weekends.");
   }
 
-  // Advance past the 10-day plain growth-ask threshold and tick during morning quiet hours
-  // so growthTasks() queues deferred growth asks for all four members.
-  const triggerAt = Date.UTC(2026, 9, 17, 13, 30); // 09:30 EDT (runHour = 9); adjust quietHours so 09:30 is quiet.
+  const triggerAt = Date.UTC(2026, 9, 17, 13, 30);
   for (const id of ["a", "b", "c", "d"]) w.members.find(m => m.id === id)!.prefs.quietHours = [8, 12];
   w.clock.set(triggerAt);
   await w.net.tick(w.clock.now());
@@ -37,11 +35,6 @@ test("a deferred growth ask is suppressed when the member runs out of invites, p
   expect(["a", "b", "c", "d"].map(id => growthSent(id).length)).toEqual([0, 0, 0, 0]);
   expect(w.net.exportState().deferred.filter(d => d.kind === "growth").map(d => d.memberId).sort()).toEqual(["a", "b", "c", "d"]);
 
-  // Before the send window opens:
-  // a spends their only monthly invite (canInvite becomes false)
-  // b pauses (state becomes paused)
-  // c has an open non-probe question awaiting a reply (weekly check-in / interview)
-  // d stays eligible and active
   w.clock.advance(HOUR);
   await w.say("a", "Can I invite my friend Sam?");
   await w.say("b", "Thanks!");
@@ -50,7 +43,6 @@ test("a deferred growth ask is suppressed when the member runs out of invites, p
   state.members.find(m => m.id === "c")!.awaiting = { kind: "checkin", at: w.clock.now() };
   w.net.importState(state);
 
-  // Open the send window after a restart and let the deferred queue flush.
   w.restart();
   for (const id of ["a", "b", "c", "d"]) w.members.find(m => m.id === id)!.prefs.quietHours = [21, 9];
   await w.run(12 * HOUR);

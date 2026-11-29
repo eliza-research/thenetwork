@@ -9794,7 +9794,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private growthAskCurrent(m: MemberState): boolean {
     this.syncRecord(m);
-    return this.invitesWork && this.canInvite(m) && m.stage === "active" && this.canStartMatching(m) && m.state !== "paused"
+    return this.invitesWork && this.canInvite(m) && m.stage === "active" && this.canStartMatching(m)
       && !m.optedOut && !m.onlyWhenAsked && !m.awaiting;
   }
 
