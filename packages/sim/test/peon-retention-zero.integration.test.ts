@@ -4,7 +4,7 @@ import { officialGates as peonGates } from "../src/apps/peon/gates";
 import { peonMetrics } from "../src/apps/peon/metrics";
 import { runPeonWorld } from "../src/apps/peon/world";
 
-const noIntros = { name: "no intros", propose: () => [] };
+const noIntros = { name: "no intros", blindReview: true, propose: () => [] };
 
 describe("Retention gate with no hires", () => {
   test("a run where neither arm hires anyone fails the retention gate", async () => {
