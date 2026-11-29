@@ -47,7 +47,7 @@ export interface PostingDraft {
   revision?: string;
   title?: string; family?: string; seniority?: number; openings?: number; payMin?: number; payMax?: number;
   mode?: PeonMode; area?: string; city?: City; must?: { skill: string; level: number }[]; nice?: string[]; sponsors?: boolean;
-  /** Questions asked for the current missing field (a third ask for the same field drops the draft). */
+  /** Questions asked for this draft (at most 2 before it is dropped). */
   asks?: number;
   /** The field the last question asked for; only a reply to "What's the job title?" can be a bare title. */
   asked?: "title" | "pay" | "openings" | "area";
@@ -421,7 +421,6 @@ export function readPostingText(body: string, ctx: {
   const { asked: _asked, ...merged }: PostingDraft = { ...base, ...read };
   const [need] = missing(merged);
   const questions = { title: POSTING_COPY.askTitle, pay: POSTING_COPY.askPay, openings: POSTING_COPY.askOpenings, area: POSTING_COPY.askArea };
-  // The cap counts asks for one missing field: an answer that moves the draft to a new field starts its own count.
   if (need) return { draft: { ...merged, asks: need === pending?.asked ? merged.asks : 0, asked: need }, text: questions[need], ready: false };
   const unchanged = pending?.ready && !newPost && !update && !pending.chooseUpdate && !postingDetailsChanged(t, pending);
   return { draft: unchanged ? { ...merged, asks: (merged.asks ?? 0) + 1 } : merged, text: POSTING_COPY.readBack(merged), ready: true };
