@@ -35,6 +35,8 @@ export interface JourneyLLMTelemetry {
   replayCacheHitRate: number;
   budgetBreaches: number;
   fallbacks: number;
+  errors: number;
+  lastError?: string;
 }
 
 export interface JourneyLLMCacheOptions {
@@ -94,6 +96,8 @@ export class JourneyLLMCache {
   private cacheMisses = 0;
   private budgetBreaches = 0;
   private fallbacks = 0;
+  private errors = 0;
+  private lastError?: string;
 
   constructor(opts: JourneyLLMCacheOptions = {}) {
     const maxBudgetUsd = opts.maxBudgetUsd ?? 1.0;
@@ -152,6 +156,14 @@ export class JourneyLLMCache {
     this.cacheMisses = 0;
     this.budgetBreaches = 0;
     this.fallbacks = 0;
+    this.errors = 0;
+    this.lastError = undefined;
+  }
+
+  recordError(err: unknown): void {
+    this.errors++;
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!this.lastError) this.lastError = msg.slice(0, 200);
   }
 
   readonly fetch: (url: string, init: RequestInit) => Promise<Response> = async (url, init) => {
@@ -187,7 +199,20 @@ export class JourneyLLMCache {
       parsed = text;
     }
 
-    if (response.ok && typeof parsed === "object" && parsed !== null) {
+    const firstChoice =
+      typeof parsed === "object" && parsed !== null
+        ? (parsed as { choices?: Array<{ finish_reason?: string; message?: { content?: unknown } }> }).choices?.[0]
+        : undefined;
+    const choiceText = typeof firstChoice?.message?.content === "string" ? firstChoice.message.content.trim() : "";
+    const cacheable =
+      response.ok &&
+      typeof parsed === "object" &&
+      parsed !== null &&
+      firstChoice !== undefined &&
+      firstChoice.finish_reason !== "length" &&
+      choiceText.length > 0;
+
+    if (cacheable) {
       const entry: JourneyLLMCacheEntry = {
         key,
         url,
@@ -213,7 +238,7 @@ export class JourneyLLMCache {
     this.latencyMs += info.latencyMs;
     const fromCache = info.headers?.get("x-journeys-cache") === "hit";
     this.promptTokens += info.usage.promptTokens;
-    this.cachedPromptTokens += info.usage.cachedPromptTokens ?? 0;
+    this.cachedPromptTokens += info.usage.cachedPromptTokens ?? info.usage.cachedTokens ?? 0;
     this.cacheWriteTokens += info.usage.cacheWriteTokens ?? 0;
     this.completionTokens += info.usage.completionTokens;
     this.reasoningTokens += info.usage.reasoningTokens;
@@ -263,6 +288,8 @@ export class JourneyLLMCache {
       replayCacheHitRate,
       budgetBreaches: this.budgetBreaches,
       fallbacks: this.fallbacks,
+      errors: this.errors,
+      ...(this.lastError ? { lastError: this.lastError } : {}),
     };
   }
 }

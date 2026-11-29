@@ -75,7 +75,7 @@ if (live && missing.length) {
       answers.set(answer.key, answer);
       await appendFile(ANSWERS, `${JSON.stringify(answer)}\n`);
     } catch (e) {
-      const code = e instanceof LLMError ? e.code : "error";
+      const code = e instanceof LLMError ? e.code : e instanceof Error ? `error:${e.name}` : "error";
       failures.push(`${row.id}: ${code}`);
       if (code === "budget") break;
     }
@@ -119,18 +119,27 @@ console.log(JSON.stringify(report, null, 2));
 if (live) console.log("cost: each answer keeps its cost in judge-answers.jsonl and the run total goes into qualified.json; this operator run uses fictional packets and no app database, so it writes no network.cost_ledger row");
 if (!live) console.log(`offline: ${unanswered} packet(s) have no recorded answer; run with --live --budget-usd <usd> --max-requests <n> to fill them`);
 const qualifies = mustFlag.length > 0 && caught.length === mustFlag.length;
-if (live && unanswered === 0 && !qualifies) {
+if (live && (unanswered > 0 || failures.length > 0)) {
+  console.log(`failed: ${failures.length} live error(s), ${unanswered} unanswered packet(s); no qualification record written`);
+  process.exitCode = 1;
+} else if (live && unanswered === 0 && !qualifies) {
   console.log(`not qualified: must_flag recall ${caught.length}/${mustFlag.length} is below the target of 1; no qualification record written`);
   process.exitCode = 1;
 }
-if (live && unanswered === 0 && qualifies) {
-  const record = existsSync(QUALIFIED) ? JSON.parse(await readFile(QUALIFIED, "utf8")) as unknown[] : [];
-  record.push({
+if (live && unanswered === 0 && failures.length === 0 && qualifies) {
+  const existing = existsSync(QUALIFIED) ? JSON.parse(await readFile(QUALIFIED, "utf8")) as Record<string, unknown>[] : [];
+  const entry = {
     model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, n: outcomes.length, mustFlagRecall: report.mustFlag.recall, ciLow,
     modelMustFlagN: report.modelMustFlag.n, modelMustFlagRecall: report.modelMustFlag.recall, modelCiLow,
     codeHeld: report.codeHeld.n, codeHeldMayApproveRate: report.codeHeld.mayApprove.rate,
     mayApproveRate: report.mayApprove.adult.approvalRate, minorMayApproveRate: report.mayApprove.minor.approvalRate, costUsd: report.costUsd, at: new Date().toISOString(),
-  });
-  await writeFile(QUALIFIED, `${JSON.stringify(record, null, 2)}\n`);
-  console.log(`qualification record written: ${QUALIFIED}`);
+  };
+  const sameIdx = existing.findIndex(r => r?.model === model && r?.promptVersion === REVIEW_JUDGE_PROMPT_VERSION);
+  if (sameIdx >= 0 && missing.length === 0) {
+    console.log(`qualification record unchanged (already recorded for ${model} ${REVIEW_JUDGE_PROMPT_VERSION}): ${QUALIFIED}`);
+  } else {
+    const next = sameIdx >= 0 ? existing.map((r, i) => (i === sameIdx ? entry : r)) : [...existing, entry];
+    await writeFile(QUALIFIED, `${JSON.stringify(next, null, 2)}\n`);
+    console.log(`qualification record written: ${QUALIFIED}`);
+  }
 }

@@ -6,7 +6,7 @@
 // judge lives in policy.ts (rules first). Pass an explicit LLM to override (tests, comparisons). Treat
 // verdicts as one bounded input, calibrated against labeled examples (calibration.ts), never
 // as ground truth.
-import { chatJson, fenceUntrusted, judgeLLM, UNTRUSTED_NOTE, type ChatJsonOptions, type LLM } from "@thenetwork/core";
+import { chatJson, fenceUntrusted, judgeLLM, UNTRUSTED_NOTE, type ChatJsonOptions, type LLM, type ReasoningEffort } from "@thenetwork/core";
 
 let defaultJudge: LLM | undefined;
 /** The default judge model (lazily created so importing this module never needs a key). */
@@ -59,7 +59,7 @@ export interface ConversationFrictionVerdict {
   issues: string[];
 }
 
-export interface JudgeOptions { maxTokens?: number; temperature?: number }
+export interface JudgeOptions { maxTokens?: number; temperature?: number; reasoningEffort?: ReasoningEffort }
 
 /** Budget for every judge call: 3 attempts, doubling the completion budget (cap 8000) after a failure. */
 export const judgeCallOptions = (o: JudgeOptions = {}): ChatJsonOptions =>
@@ -80,9 +80,15 @@ async function ask<T>(
   cacheKey?: string,
 ): Promise<T> {
   const base = llmIn ?? defaultJudgeLLM();
-  const client: LLM = cacheKey
-    ? { chat: (messages, opts) => base.chat(messages, { ...opts, promptCacheKey: cacheKey }) }
-    : base;
+  const effort = o.reasoningEffort ?? "low";
+  const client: LLM = {
+    chat: (messages, opts) =>
+      base.chat(messages, {
+        ...opts,
+        reasoningEffort: opts?.reasoningEffort ?? effort,
+        ...(cacheKey ? { promptCacheKey: opts?.promptCacheKey ?? cacheKey } : {}),
+      }),
+  };
   return chatJson(client, [{ role: "system", content: `${system}\n${UNTRUSTED_NOTE}` }, { role: "user", content: user }], raw => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("judge: reply is not a JSON object");
     return parse(raw as Record<string, unknown>);

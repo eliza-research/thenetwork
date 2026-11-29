@@ -229,11 +229,12 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
     }
 
     if (command === "status") {
-      const budgetCfg = parseBudgetConfig(env, budgetOverrides);
-      const state = loadState(statePath, budgetCfg);
+      const stateExists = existsSync(statePath);
+      const loadOverrides = stateExists ? budgetOverrides : parseBudgetConfig(env, budgetOverrides);
+      const state = loadState(statePath, loadOverrides);
       const summary = buildReportSummary(LIVE_TEST_MANIFEST, state, statePath);
       if (asJson) {
-        out(JSON.stringify({ stateExists: existsSync(statePath), summary }, null, 2));
+        out(JSON.stringify({ stateExists, summary }, null, 2));
       } else {
         out(
           `[live-test status] runId=${summary.runId} passed=${summary.totals.passed + summary.totals.manual_passed} failed=${summary.totals.failed} blocked=${summary.totals.blocked} manual_pending=${summary.totals.manual_pending} pending=${summary.totals.pending + summary.totals.ready} spent=$${summary.budget.spentUsd.toFixed(4)}/$${summary.budget.limitUsd.toFixed(2)} req=${summary.budget.requests}/${summary.budget.maxRequests}`,
@@ -243,14 +244,15 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
     }
 
     if (command === "report") {
-      const budgetCfg = parseBudgetConfig(env, budgetOverrides);
-      const state = loadState(statePath, budgetCfg);
+      const stateExists = existsSync(statePath);
+      const loadOverrides = stateExists ? budgetOverrides : parseBudgetConfig(env, budgetOverrides);
+      const state = loadState(statePath, loadOverrides);
       const preflight = await runPreflight(LIVE_TEST_MANIFEST, {
         env,
         suite,
         phase,
         skipNetworkChecks: hasFlag(argv, "skip-network"),
-        budgetOverrides,
+        budgetOverrides: state.budget,
       });
       const summary = buildReportSummary(LIVE_TEST_MANIFEST, state, statePath, preflight);
       writeMarkdownReport(reportPath, summary);
@@ -349,6 +351,16 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
       });
 
       const { PROBE_REGISTRY } = await import("./probes.ts");
+      const dedupedProbeKeys = new Set([
+        "security_suite_probe",
+        "e2e_connector_probe",
+        "journey_eval_offline",
+        "journey_eval_live",
+      ]);
+      const sharedProbeCache = new Map<
+        string,
+        { firstCaseId: string; result: Awaited<ReturnType<(typeof PROBE_REGISTRY)[keyof typeof PROBE_REGISTRY]>> }
+      >();
       const executed: Array<{ id: string; status: string; summary: string; logFile?: string }> = [];
       let failedCount = 0;
       let haltedByBudget = false;
@@ -367,26 +379,34 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           continue;
         }
 
-        if (def.requiresBaseUrl && env.LIVE_TEST_BASE_URL) {
-          assertNotProductionMutation(env.LIVE_TEST_BASE_URL, def.mutating);
+        if (def.requiresBaseUrl) {
+          for (const url of [env.LIVE_TEST_BASE_URL, env.LIVE_TEST_SITE_URL, env.LIVE_TEST_BACKEND_URL]) {
+            if (url?.trim()) assertNotProductionMutation(url.trim(), def.mutating);
+          }
         }
         if (def.requiresMarketingUrl && env.LIVE_TEST_MARKETING_URL) {
           assertNotProductionMutation(env.LIVE_TEST_MARKETING_URL, def.mutating);
         }
 
-        try {
-          if (def.estimatedMaxUsd > 0) {
-            assertWithinBudget(state.budget, def.estimatedMaxUsd, 1);
-          } else {
-            assertWithinBudget(state.budget, 0, 0);
+        const cachedShared = dedupedProbeKeys.has(def.probeKey)
+          ? sharedProbeCache.get(def.probeKey)
+          : undefined;
+
+        if (!cachedShared) {
+          try {
+            if (def.estimatedMaxUsd > 0) {
+              assertWithinBudget(state.budget, def.estimatedMaxUsd, 1);
+            } else {
+              assertWithinBudget(state.budget, 0, 0);
+            }
+          } catch (e) {
+            if (e instanceof LiveTestSafetyError && e.code === "budget_exceeded") {
+              haltedByBudget = true;
+              executed.push({ id: def.id, status: "pending", summary: e.message });
+              break;
+            }
+            throw e;
           }
-        } catch (e) {
-          if (e instanceof LiveTestSafetyError && e.code === "budget_exceeded") {
-            haltedByBudget = true;
-            executed.push({ id: def.id, status: "pending", summary: e.message });
-            break;
-          }
-          throw e;
         }
 
         const handler = PROBE_REGISTRY[def.probeKey];
@@ -395,15 +415,27 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         let log: CaseLog;
 
         try {
-          const remainingUsd = Math.max(0.01, state.budget.limitUsd - state.budget.spentUsd);
-          const remainingRequests = Math.max(1, state.budget.maxRequests - state.budget.requests);
-          const result = await handler({
-            caseDef: def,
-            env,
-            cwd,
-            remainingBudgetUsd: remainingUsd,
-            remainingRequests,
-          });
+          let result: Awaited<ReturnType<typeof handler>>;
+          if (cachedShared) {
+            result = {
+              ...cachedShared.result,
+              telemetry: undefined,
+              summary: `${cachedShared.result.summary} (reused from ${cachedShared.firstCaseId})`,
+            };
+          } else {
+            const remainingUsd = Math.max(0.01, state.budget.limitUsd - state.budget.spentUsd);
+            const remainingRequests = Math.max(1, state.budget.maxRequests - state.budget.requests);
+            result = await handler({
+              caseDef: def,
+              env,
+              cwd,
+              remainingBudgetUsd: remainingUsd,
+              remainingRequests,
+            });
+            if (dedupedProbeKeys.has(def.probeKey)) {
+              sharedProbeCache.set(def.probeKey, { firstCaseId: def.id, result });
+            }
+          }
           const finishedAt = new Date().toISOString();
           log = {
             id: def.id,
@@ -413,7 +445,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
             probeKey: def.probeKey,
             startedAt,
             finishedAt,
-            durationMs: Math.round(performance.now() - t0),
+            durationMs: cachedShared ? 0 : Math.round(performance.now() - t0),
             status: result.status,
             summary: result.summary,
             command: result.command,
@@ -483,9 +515,16 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         executed.push({ id: def.id, status: log.status, summary: log.summary, logFile });
       }
 
+      const explicitOut = getFlagValue(argv, "out");
+      if (explicitOut !== undefined) {
+        const summary = buildReportSummary(LIVE_TEST_MANIFEST, state, statePath, preflight);
+        writeMarkdownReport(reportPath, summary);
+      }
+
       const payload = {
         runId: state.runId,
         statePath,
+        ...(explicitOut !== undefined ? { reportPath } : {}),
         skippedCount: skipped.length,
         executedCount: executed.length,
         failedCount,

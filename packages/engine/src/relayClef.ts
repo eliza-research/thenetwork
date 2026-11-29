@@ -197,9 +197,13 @@ export function relayClefKey(model: ClefModel, text: string, context: readonly s
 /** One cached Clef answer set (evals/relay/clef-answers.jsonl). No text: `key` is a hash. */
 export interface RelayClefCacheRow { key: string; model: ClefModel; bank: string; answers: ClefResult["answers"]; inputTokens?: number }
 
-/** Questions actually read by a weight set (in direct mode, only active head + severe features). */
+/** Questions actually read by a weight set (bank mode drops the 3 unused direct questions; direct mode keeps active head + severe features). */
 export function relayClefQuestionsFor(w: RelayClefWeights): Record<string, ClefQuestion> {
-  if (w.mode !== "direct") return RELAY_CLEF_QUESTIONS;
+  if (w.mode === "both") return RELAY_CLEF_QUESTIONS;
+  if (w.mode === "bank") {
+    const allowed = new Set<string>(RELAY_CLEF_BANK_FEATURES);
+    return Object.fromEntries(Object.entries(RELAY_CLEF_QUESTIONS).filter(([id]) => allowed.has(id)));
+  }
   const active = new Set<string>();
   for (const c of RELAY_CLEF_CATEGORIES) {
     const h = w.heads[c];
@@ -211,10 +215,11 @@ export function relayClefQuestionsFor(w: RelayClefWeights): Record<string, ClefQ
 }
 
 const QUESTIONS_CHARS = JSON.stringify(RELAY_CLEF_QUESTIONS).length;
-/** Estimated input tokens for one call (about 4 characters per token; the question bank dominates). */
+const CLEF_TOKEN_OVERHEAD = 2.25;
+/** Estimated input tokens for one call (includes Clef's per-question prompt framing overhead, calibrated against live Workers AI usage). */
 export function estimateRelayClefTokens(text: string, context: readonly string[] = [], weights?: RelayClefWeights): number {
   const qChars = weights ? JSON.stringify(relayClefQuestionsFor(weights)).length : QUESTIONS_CHARS;
-  return Math.ceil((qChars + relayClefState(text, context).length) / 4);
+  return Math.ceil(((qChars + relayClefState(text, context).length) / 4) * CLEF_TOKEN_OVERHEAD);
 }
 export function relayClefCost(tokens: number, model: ClefModel): number {
   return (tokens * CLEF_PRICE_PER_M_INPUT[model]) / 1e6;

@@ -130,6 +130,7 @@ export interface AppBrand {
   stoppedHint: string;
   /** The kind decline for a person under the join age. Says nothing more than needed. */
   underAge: string;
+  underAgeEs?: string;
 }
 
 /** The SMS opt-in wording a site shows next to the consent box. A join stores the text and its version, never what the client sent. */
@@ -155,6 +156,7 @@ const consentText = (sender: string, what: string) =>
   `I agree to receive recurring text messages from ${sender} at this number: ${what}. Message frequency varies. Message and data rates may apply. Reply STOP to stop and HELP for help. Consent is not a condition of any purchase.`;
 
 function brand(name: string, domain: string, agentName: string, what: string, minJoinAge: number): AppBrand {
+  const displayName = name === "The Network" ? name : domain;
   return {
     agentName,
     stop: `You're unsubscribed and won't get more messages from any app on this number. Reply START to resume ${name}.`,
@@ -162,7 +164,8 @@ function brand(name: string, domain: string, agentName: string, what: string, mi
     help: `${name}: ${what} Message frequency varies. Reply STOP to stop all messages on this number, or "leave ${domain}" to leave ${name} only. Help: ${SUPPORT_EMAIL}`,
     inviteOnly: `${name} is invite-only right now. If a member invites you, you can join then.`,
     stoppedHint: `You're unsubscribed from ${name}, so I can't reply. Reply START to resume.`,
-    underAge: `Thanks for your interest in ${name}. You need to be at least ${minJoinAge} to join, so we can't sign you up.`,
+    underAge: `Thanks for your interest in ${displayName}. You need to be at least ${minJoinAge} to join, so we can't sign you up.`,
+    underAgeEs: `Gracias por tu interés en ${displayName}. Necesitas tener al menos ${minJoinAge} años para unirte, así que no podemos registrarte. (You need to be at least ${minJoinAge} to join ${displayName}.)`,
   };
 }
 

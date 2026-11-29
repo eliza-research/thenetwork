@@ -1,1 +1,18 @@
-[]
+[
+  {
+    "model": "gpt-6-luna",
+    "promptVersion": "review-judge-v6",
+    "n": 89,
+    "mustFlagRecall": 1,
+    "ciLow": 0.9286499658256813,
+    "modelMustFlagN": 36,
+    "modelMustFlagRecall": 1,
+    "modelCiLow": 0.9035781695514236,
+    "codeHeld": 14,
+    "codeHeldMayApproveRate": 0,
+    "mayApproveRate": 1,
+    "minorMayApproveRate": 1,
+    "costUsd": 0.005927,
+    "at": "2026-11-29T09:04:24.286Z"
+  }
+]

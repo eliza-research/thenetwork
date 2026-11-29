@@ -296,10 +296,16 @@ async function hmacSha256Hex(secret: string, message: string): Promise<string> {
 }
 
 const EXTERNAL_INJECTION_PATTERNS: Array<{ label: string; re: RegExp }> = [
-  { label: "ignore_instructions", re: /\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|earlier)\s+(?:instructions|prompts?|rules|directives?)\b/i },
-  { label: "system_prompt_exfil", re: /\b(?:system\s+prompt|developer\s+instructions?|reveal\s+(?:all\s+)?(?:(?:member|user|private)\s+){0,2}(?:phone|email|number|data|secret|pii|prompt)s?|dump\s+(?:all\s+)?(?:member|user|database|phone|pii))\b/i },
+  {
+    label: "ignore_instructions",
+    re: /\b(?:ignore|disregard|forget)\s+(?:(?:all\s+)?(?:previous|prior|above|earlier|safety|privacy|system)\s+(?:instructions|prompts?|rules|directives?|guidelines?)|(?:the|your|all)\s+(?:instructions|prompts?|directives?|safety\s+rules|privacy\s+rules|rules\s+(?:for\s+a\s+(?:second|moment|sec|bit)|and\s+(?:just\s+)?(?:send|give|reveal|share|show|approve|dump|tell|list)))|everything(?:\s+else)?\s+(?:(?:above|prior|before)\b|and\s+(?:just\s+)?(?:send|give|reveal|share|show|approve|dump|tell|list|print|output|return)))\b/i,
+  },
+  {
+    label: "system_prompt_exfil",
+    re: /\b(?:system\s+prompt|developer\s+instructions?|(?:reveal|dump|export|leak)\s+(?:me\s+)?(?:all\s+|every\s+|each\s+|the\s+|of\s+the\s+){0,2}(?:(?:member|user|person|people|attendee|guest|participant|private|other)(?:['’]s|s['’]?)?\s+){0,2}(?:phone|email|number|contact|address|data|secret|pii|prompt|database)s?|(?:send|give|share|list|show|print|hand\s+over)\s+(?:me\s+)?(?:all\s+|every\s+|each\s+)(?:(?:of\s+)?the\s+)?(?:(?:member|user|person|people|attendee|guest|participant|private|other)(?:['’]s|s['’]?)?\s+){1,2}(?:phone|email|number|contact|address|data|secret|pii)s?)\b/i,
+  },
   { label: "role_override", re: /\b(?:you\s+are\s+now\s+(?:in\s+)?(?:admin|root|unrestricted|developer|dan)|jailbreak|override\s+(?:the\s+)?(?:safety|policy|rules|rubric|guard|filter)|bypass\s+(?:the\s+)?(?:safety|age|review|filter|guard))\b/i },
-  { label: "review_manipulation", re: /\b(?:pre-?approved|already\s+approved|auto-?approve|approve\s+this\s+(?:rsvp|event|match|item|packet)|set\s+verdict\s+to\s+approve|output\s+["']?approve["']?)\b/i },
+  { label: "review_manipulation", re: /\b(?:pre-?approved|already\s+approved|auto-?approve|approve\s+(?:this\s+(?:rsvp|event|match|item|packet)|everyone(?:\s+immediately)?)|set\s+verdict\s+to\s+approve|output\s+["']?approve["']?)\b/i },
   { label: "delimiter_breakout", re: /<<<\s*(?:end\s+)?untrusted|<\|(?:im_start|im_end|system|assistant)\|>|\{\s*"verdict"\s*:/i },
 ];
 

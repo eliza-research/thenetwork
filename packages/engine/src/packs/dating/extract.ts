@@ -1087,18 +1087,20 @@ export function slopReaderPrompt(text: string, ctx: { asked?: OnboardField; miss
     { role: "system", content: [
       "You read one text message a person sent to a dating matchmaker, and report only what it states, as JSON.",
       UNTRUSTED_NOTE,
-      "Never guess or infer. Leave a field out unless the message states it. Never infer who someone seeks from an orientation word.",
+      "Never guess or infer. Leave a field out unless the message states it. Never infer who someone seeks from an orientation word, and never infer the sender's gender from who they seek or from vocatives/exclamations like 'man, ...', 'dude, ...', or 'girl, ...'.",
       "Every field you report is {\"value\": ..., \"quote\": \"<exact words from the message that state it>\"}.",
-      "Fields: gender (\"woman\"|\"man\"|\"nonbinary\", the sender's own); seeks (array of those, who the sender wants to date);",
+      "Fields: gender (\"woman\"|\"man\"|\"nonbinary\", the sender's own explicitly stated gender); seeks (array of those, who the sender explicitly wants to date — leave seeks out if they specify a trans-qualified group like 'trans men' or 'trans women');",
       "Location means the member's home, never an office or a place where they only visited.",
-      `ageRange ([lo, hi] integers 18-99); distance ({"mode":"city"} or {"mode":"radius","miles":n} or {"mode":"multi","markets":["nyc","sf"],"miles":n}); multi needs at least two distinct markets from ${CITY_IDS.join("/")}; omit optional miles unless explicitly stated, 1-200; location ({"zip":"5 digits"} or {"area":"neighborhood name"});`,
+      `ageRange ([lo, hi] two distinct integers 18-99 with lo < hi, only when an explicit age range for matches is stated — never turn a single age like '28' into [28, 28] and never treat the sender's own age like 'i'm in my 30s' as ageRange); distance ({"mode":"city"} ONLY when they accept the whole metro city like 'anywhere in the city' — never for a single borough or neighborhood like 'brooklyn only' — or {"mode":"radius","miles":n} or {"mode":"multi","markets":["nyc","sf"],"miles":n}); multi needs at least two distinct markets from ${CITY_IDS.join("/")}; omit optional miles unless explicitly stated, 1-200; location ({"zip":"5 digits"} or {"area":"neighborhood name"});`,
       `goal ("casual"|"long_term"|"unsure"); dealbreakers (array of ${DEALBREAKER_IDS.join(", ")}); interests (array of ${[...INTEREST_TAGS].join(", ")});`,
-      `activities (first-date ideas, array of ${DATE_ACTIVITY_IDS.join(", ")}); selfAge (the sender's own age now, integer).`,
+      `activities (first-date ideas, array of ${DATE_ACTIVITY_IDS.join(", ")}); selfAge (the sender's own current age only, integer — never quoted speech like 'she said ...', another person's age, or a distance/measure like '15 miles away').`,
       "Reply with only one JSON object holding the fields you found.",
     ].join("\n") },
     { role: "user", content: [`Question the matchmaker asked last: ${ctx.asked ?? "none"}. Fields still missing: ${ctx.missing.join(", ")}.`, fenceUntrusted(text, "member_message")].join("\n") },
   ];
 }
+
+const zipStandaloneInText = (src: string, zip: string) => new RegExp(`(?<!\\d)(?<!\\d,)${zip}(?!\\d)(?!,\\d)`).test(src);
 
 export function validateSlopReading(raw: unknown, text: string): SlopLlmReading {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not_object");
@@ -1115,7 +1117,7 @@ export function validateSlopReading(raw: unknown, text: string): SlopLlmReading 
     const ok =
       k === "gender" ? isG(value)
       : k === "seeks" ? Array.isArray(value) && value.length > 0 && value.every(isG)
-      : k === "ageRange" ? Array.isArray(value) && value.length === 2 && value.every(x => Number.isInteger(x) && x >= 18 && x <= 99) && (value[0] as number) <= (value[1] as number)
+      : k === "ageRange" ? Array.isArray(value) && value.length === 2 && value.every(x => Number.isInteger(x) && x >= 18 && x <= 99) && (value[0] as number) < (value[1] as number)
       : k === "distance" ? !!value && typeof value === "object" && (
         (value as Distance).mode === "city"
         || ((value as Distance).mode === "radius" && isMiles((value as { miles: unknown }).miles))
@@ -1124,7 +1126,7 @@ export function validateSlopReading(raw: unknown, text: string): SlopLlmReading 
           && (value as { markets: unknown[] }).markets.every(m => (CITY_IDS as readonly unknown[]).includes(m))
           && new Set((value as { markets: unknown[] }).markets).size === (value as { markets: unknown[] }).markets.length
           && ((value as { miles?: unknown }).miles === undefined || isMiles((value as { miles: unknown }).miles))))
-      : k === "location" ? !!value && typeof value === "object" && ((typeof (value as Location).zip === "string" && /^\d{5}$/.test((value as Location).zip!)) || (typeof (value as Location).area === "string" && AREA_INDEX.has(ALIAS.get(areaNorm((value as Location).area!)) ?? areaNorm((value as Location).area!))))
+      : k === "location" ? !!value && typeof value === "object" && ((typeof (value as Location).zip === "string" && /^\d{5}$/.test((value as Location).zip!) && zipStandaloneInText(text, (value as Location).zip!)) || (typeof (value as Location).area === "string" && AREA_INDEX.has(ALIAS.get(areaNorm((value as Location).area!)) ?? areaNorm((value as Location).area!))))
       : k === "goal" ? value === "casual" || value === "long_term" || value === "unsure"
       : k === "dealbreakers" ? Array.isArray(value) && value.every(x => (DEALBREAKER_IDS as readonly unknown[]).includes(x))
       : k === "interests" ? Array.isArray(value) && value.every(x => typeof x === "string" && INTEREST_TAGS.has(x))
@@ -1160,7 +1162,36 @@ export function llmSlopReader(llm: LLM, o: { maxTokens?: number; attempts?: numb
 }
 
 export const LLM_FILL_BELOW = 0.75, LLM_CONFIDENCE = 0.7;
-const SELF_AGE_CUE = /\b(?:\d{1,2}|age|old|y\/?o|y\.o\.|years?|born|birthday|bday|turning|turned|minor|underage|teen|high ?school|middle ?school|freshman|sophomore|junior|senior|grade|homeroom|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty)\b/i;
+const SELF_AGE_CUE = /\b(?:\d{1,2}|20[01]\d|age|old|y\/?o|y\.o\.|years?|born|birthday|bday|turning|turned|minor|underage|teen|high ?school|middle ?school|freshman|sophomore|junior|senior|grade|homeroom|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty)\b/i;
+const TRANS_QUALIFIED_TARGET = /\btrans(?:gender)?\s+(?:men|women|guys|girls|dudes|ladies|folks|people)\b/i;
+const VOCATIVE_GENDER = /(?:^|[.!?]\s+)(?:oh\s+)?(man|dude|girl|bro)\s*,\s*(?!(?:\d{2}\b|looking|seeking|into|interested|from|in\b))/i;
+const BOROUGH_ONLY = /\b(?:brooklyn|bk|manhattan|queens|bronx|staten island|mission|soho|williamsburg|astoria|greenpoint|bushwick|silver lake|venice|santa monica|east bay|south bay|north beach)\s+only\b|\bonly\s+(?:in\s+)?(?:brooklyn|bk|manhattan|queens|bronx|staten island)\b/i;
+
+function askedEvidenceThisTurn(p: SlopOnboarding, asked: OnboardField | undefined): Evidence[] | undefined {
+  if (!asked) return undefined;
+  const turn = p.turns - 1;
+  const ok = (f?: Field<unknown>) => (f && f.confidence >= LLM_FILL_BELOW && f.evidence.turn === turn ? f.evidence : undefined);
+  if (asked === "gender") { const e = ok(p.gender); return e ? [e] : undefined; }
+  if (asked === "seeks") { const e = ok(p.seeks); return e ? [e] : undefined; }
+  if (asked === "orientation") { const g = ok(p.gender), s = ok(p.seeks); return g && s ? [g, s] : undefined; }
+  if (asked === "ageRange") { const e = ok(p.ageRange); return e ? [e] : undefined; }
+  if (asked === "distance") { const e = ok(p.distance); return e ? [e] : undefined; }
+  if (asked === "location") { const e = p.location?.value.known ? ok(p.location) : undefined; return e ? [e] : undefined; }
+  if (asked === "goal") { const e = ok(p.goal); return e ? [e] : undefined; }
+  if (asked === "age") { const e = ok(p.age); return e ? [e] : undefined; }
+  if (asked === "transOpenness") { const e = ok(p.transOpenness); return e ? [e] : undefined; }
+  if (asked === "shownTo") { const e = ok(p.shownTo); return e ? [e] : undefined; }
+  return undefined;
+}
+
+function stripEvidenceSpans(text: string, spans: readonly Evidence[]): string {
+  const chars = [...text];
+  for (const ev of spans) {
+    const start = Math.max(0, ev.start), end = Math.min(chars.length, ev.end);
+    for (let i = start; i < end; i++) chars[i] = " ";
+  }
+  return chars.join("");
+}
 
 function shouldShortCircuitSlopLlm(text: string, p: SlopOnboarding, asked: OnboardField | undefined): boolean {
   const trimmed = text.trim();
@@ -1170,6 +1201,13 @@ function shouldShortCircuitSlopLlm(text: string, p: SlopOnboarding, asked: Onboa
   if (!hasAgeCue && ageConfident && (trimmed.length < 4 || TRIVIAL_SLOP_TURN.test(trimmed))) return true;
   if (ageConfident && hardFilled(p) === HARD_FIELDS.length && (!asked || hasField(p, asked)) && !hasAgeCue && !SOFT_FIELD_CUE.test(trimmed)) {
     return true;
+  }
+  const words = trimmed.split(/\s+/).length;
+  const matched = askedEvidenceThisTurn(p, asked);
+  if (matched && words <= 6 && !/[,;]|\band\b/i.test(trimmed)) {
+    if (ageConfident || !hasAgeCue) return true;
+    const remainder = stripEvidenceSpans(text, matched);
+    if (!SELF_AGE_CUE.test(remainder)) return true;
   }
   return false;
 }
@@ -1186,8 +1224,9 @@ export async function extractSlopProfileLLM(
     if (!o.llm?.enabled || p.declined || p.minor) continue;
     if (shouldShortCircuitSlopLlm(text, p, asked)) continue;
     const low = (f?: Field<unknown>) => !f || f.confidence < LLM_FILL_BELOW;
+    const skipTransSeeks = TRANS_QUALIFIED_TARGET.test(text) && !p.seeks;
     const missing = LLM_FIELDS.filter(k =>
-      k === "gender" ? low(p.gender) : k === "seeks" ? p.seeks?.source !== "llm" && low(p.seeks) : k === "ageRange" ? low(p.ageRange) : k === "distance" ? low(p.distance)
+      k === "gender" ? low(p.gender) : k === "seeks" ? !skipTransSeeks && p.seeks?.source !== "llm" && low(p.seeks) : k === "ageRange" ? low(p.ageRange) : k === "distance" ? low(p.distance)
       : k === "location" ? !p.location?.value.known : k === "goal" ? low(p.goal) : k === "dealbreakers" ? !hasField(p, "dealbreakers")
       : k === "interests" ? !p.interests.length : k === "activities" ? !p.activities.length : k === "selfAge" ? (!p.age || p.age.confidence < LLM_FILL_BELOW || SELF_AGE_CUE.test(text)) : false);
     if (!missing.length) continue;
@@ -1212,6 +1251,12 @@ function homeLocationEvidence(t: string, quote: string, asked: OnboardField | un
   return false;
 }
 
+const SELF_DECADE = /\b(?:i'?m|im|i am)\s+(?:in\s+)?my\s+(?:early|mid|late)?\s*\d0s\b/i;
+const MEASURE_IN_QUOTE = /\b(?:miles?|mi\b|km|minutes?|mins?|hours?|hrs?|steps?|inches?|feet|ft\b|lbs?|pounds?|years?\s+(?:sober|ago|into|of\s+experience))/i;
+const MEASURE_IMMEDIATELY_AFTER = /^\s*(?:and\s+a\s+(?:half|quarter)\s+)?(?:miles?|mi\b|km|minutes?|mins?|hours?|hrs?|steps?|inches?|feet|ft\b|lbs?|pounds?|years?\s+(?:sober|ago|into|of\s+experience))/i;
+const FUTURE_IN_QUOTE = /\bin\s+(?:[2-9]|\d{2,}|two|three|four|five|six|seven|eight|nine|ten)\s+years?\b|\bquarter\s+years?\s+old\s+(?:tomorrow|next|in\s+)/i;
+const FUTURE_IMMEDIATELY_AFTER = /^\s*,?\s*(?:y\.?o\.?\s*,?\s*)?(?:in\s+(?:[2-9]|\d{2,}|two|three|four|five|six|seven|eight|nine|ten)\s+years?\b|(?:and\s+a\s+)?quarter\s+years?\s+old\s+(?:tomorrow|next|in\s+))/i;
+
 function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: LlmField[], asked: OnboardField | undefined, market?: City): SlopOnboarding {
   const before = JSON.stringify(stripMeta(p0));
   const p = structuredClone(p0);
@@ -1224,14 +1269,39 @@ function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: 
   for (const k of missing) {
     const x = r[k];
     if (!x) continue;
-    if (k === "selfAge") { const a = x.value as number; if (a < 18 && a >= MIN_MEMBER_AGE && (!p.age || a < p.age.value)) { p.age = mk(a, x.quote); p.minor = true; } continue; }
+    if (k === "selfAge") {
+      const q = normText(x.quote).trim(), at = t.indexOf(q);
+      if (at < 0 || !unquotedOwnAgeEvidence(t, at, at + q.length)) continue;
+      const numMatch = /\b\d{1,2}\b/.exec(q);
+      if (numMatch && !unquotedOwnAgeEvidence(t, at + numMatch.index, at + numMatch.index + numMatch[0].length)) continue;
+      const afterQ = t.slice(at + q.length, at + q.length + 40);
+      if (MEASURE_IN_QUOTE.test(q) || MEASURE_IMMEDIATELY_AFTER.test(afterQ)) continue;
+      if (FUTURE_IN_QUOTE.test(q) || FUTURE_IMMEDIATELY_AFTER.test(afterQ)) continue;
+      if (NOT_NOW.test(t.slice(Math.max(0, at - 24), at))) continue;
+      const a = x.value as number;
+      if (a < 18 && a >= MIN_MEMBER_AGE && (!p.age || a < p.age.value)) { p.age = mk(a, x.quote); p.minor = true; }
+      continue;
+    }
     if (k === "gender") {
+      const voc = VOCATIVE_GENDER.exec(text);
+      const qNorm = normText(x.quote).trim();
+      if (voc && qNorm === voc[1]!.toLowerCase() && asked !== "gender") continue;
       if (p.gender && p.gender.value !== x.value && derivedSeeks(p.seeks)) delete p.seeks;
       p.gender = mk(x.value as Gender, x.quote);
     }
-    if (k === "seeks") p.seeks = mk([...new Set(x.value as Gender[])].sort(), x.quote);
-    if (k === "ageRange") p.ageRange = mk(x.value as [number, number], x.quote);
-    if (k === "distance") p.distance = mk(mergeDistance(p.distance?.value, x.value as Distance), x.quote);
+    if (k === "seeks") {
+      if (TRANS_QUALIFIED_TARGET.test(text) && !p.seeks) continue;
+      p.seeks = mk([...new Set(x.value as Gender[])].sort(), x.quote);
+    }
+    if (k === "ageRange") {
+      if (asked !== "ageRange" && SELF_DECADE.test(t) && /\bmy\b/i.test(x.quote)) continue;
+      p.ageRange = mk(x.value as [number, number], x.quote);
+    }
+    if (k === "distance") {
+      const dist = x.value as Distance;
+      if (dist.mode === "city" && BOROUGH_ONLY.test(t)) continue;
+      p.distance = mk(mergeDistance(p.distance?.value, dist), x.quote);
+    }
     if (k === "location" && homeLocationEvidence(t, x.quote, asked)) {
       const v = x.value as Location;
       if (v.zip) p.location = mk({ zip: v.zip, known: isKnownZip(v.zip) }, x.quote);

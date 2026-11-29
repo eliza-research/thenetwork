@@ -1767,7 +1767,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const known = attested ?? statedNow;
     const adultRecord = canBeMatched(attested);
     if ((attested !== undefined && !this.canJoinApp(attested)) || (c.explicitAge !== undefined && !this.canJoinApp(c.explicitAge) && !adultRecord)) {
-      return this.declineUnderMinAge(m, Math.min(...[attested, c.explicitAge].filter((x): x is number => x !== undefined && !this.canJoinApp(x))), currentDanger);
+      return this.declineUnderMinAge(m, Math.min(...[attested, c.explicitAge].filter((x): x is number => x !== undefined && !this.canJoinApp(x))), currentDanger, body);
     }
     const recordedBirth = birthDate !== undefined && birthdayRecorded(birthDate, minDay) ? birthDate : undefined;
     const storedBirth = this.record(m.id);
@@ -2200,7 +2200,18 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (isRequest && m.stage !== "active") { this.activate(m); m.awaiting = undefined; }
     if (c.kind === "people_request" && (!m.minor || this.teenAdmitted(m.id))) return this.openRequest(m, c, {});
     if (c.kind === "plans_request" || c.kind === "people_request") return this.onPlans(m, c);
-    if (m.minor && c.kind === "other" && body.length > 12) return this.concierge(m);
+    if (m.minor && c.kind === "other" && body.length > 12) {
+      const mentionedTags = c.tags ?? [];
+      const prefOnly =
+        availabilityTags(body, this.now(), this.cityTz()).length > 0 ||
+        /\b(?:weekends?|evenings?|mornings?|afternoons?|small\s+groups?|one[- ]on[- ]one|1[- ]on[- ]1|daytime)\b/i.test(body);
+      if (prefOnly && mentionedTags.length === 0) {
+        this.learnFrom(m, body);
+        this.send(m, copy.ackLearned, { type: "info", proactive: false }, "reply");
+        return;
+      }
+      return this.concierge(m, mentionedTags[0]);
+    }
     if (ACK_ONLY.test(body)) return;
     return "open" as const;
   }
@@ -2530,7 +2541,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private canJoinApp(age: number) { return canJoin(age) && age >= this.app.minJoinAge; }
 
   /** Under the app's join age (13 for ntwrk): decline once, kindly, and keep nothing but the fact that we declined. */
-  private declineUnderMinAge(m: MemberState, age?: number, currentDanger = false) {
+  private declineUnderMinAge(m: MemberState, age?: number, currentDanger = false, inboundBody?: string) {
     // The safety record about the adults this member met is written first and survives the delete
     // (network-consent-3); the platform hears the age so other apps stop matching the person (-12).
     this.minorAfterContact(m.id);
@@ -2538,7 +2549,13 @@ export class ConsentNetwork implements NetworkUnderTest {
     // spec/opportunityLifecycle.md, "A new minor signal closes an opportunity involving that person"
     m.minor = true; m.minorSignal = true;
     this.dropMember(m.id, "minors policy");
-    const decline = this.app.id === "ntwrk" ? UNDER_MIN_AGE_DECLINE : this.app.brand.underAge;
+    const isSpanish = Boolean(inboundBody && /\b(?:hola|tengo|a[ñn]os|me\s+llamo|quiero|hacer\s+amigos|soy\s+menor)\b/i.test(inboundBody));
+    const decline =
+      isSpanish && this.app.brand.underAgeEs
+        ? this.app.brand.underAgeEs
+        : this.app.id === "ntwrk"
+          ? UNDER_MIN_AGE_DECLINE
+          : this.app.brand.underAge;
     if (currentDanger) this.safetyReply(m, decline, true);
     else this.send(m, decline, { type: "info" }, "safety");
     this.counters.joinDeclined++;
@@ -2643,8 +2660,21 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (due && sent) m.minorScopeToldAt = this.now();
       return;
     }
+    const inviterName = snapMember?.invitedBy && this.adultMember(snapMember.invitedBy) ? this.members.get(snapMember.invitedBy)?.first : undefined;
+    const learnedSomething = !this.opts.hooks?.onboarding && (m.learned.interests.size > 0 || m.learned.desires.size > 0);
+    if (learnedSomething) {
+      m.stage = "q2";
+      const hintParts = [
+        ...[...m.learned.interests].slice(0, 2).map(interestLabel),
+        ...(m.learned.area ? [`near ${m.learned.area}`] : []),
+      ];
+      this.send(m, this.copy.welcomeWithLearned(m.first, inviterName, Boolean(m.area), hintParts.join(", ") || undefined), { type: "onboarding", proactive: false, firstContact: true }, "interview",
+        { hook: { t: "interview" } });
+      this.inviteeJoined(m);
+      return;
+    }
     m.stage = "q1";
-    this.send(m, this.copy.welcome(m.first, snapMember?.invitedBy && this.adultMember(snapMember.invitedBy) ? this.members.get(snapMember.invitedBy)?.first : undefined), { type: "onboarding", proactive: false, firstContact: true }, "interview",
+    this.send(m, this.copy.welcome(m.first, inviterName), { type: "onboarding", proactive: false, firstContact: true }, "interview",
       { hook: { t: "interview" } });
     this.inviteeJoined(m);
   }
@@ -2791,6 +2821,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (x.area && (NEIGHBORHOOD.has(x.area) || findCityNeighborhood(x.area, city))) { m.learned.area = x.area; m.area = x.area; m.areaUnknown = false; }
     else if (x.areaUnknown && !m.area && !m.areaUnknown) { m.areaUnknown = true; this.ctx.log("area_unknown", { memberId: m.id }); }
     if (x.eveningsOpen !== undefined) m.learned.eveningsOpen = x.eveningsOpen;
+    else if (
+      redLines.includes("daytime_only") ||
+      /\b(?:daytime\s+only|only\s+free\s+(?:during\s+the\s+)?day|night\s+shifts?|weekday\s+mornings?|sunday\s+afternoons?)\b/i.test(body)
+    ) {
+      m.learned.eveningsOpen = false;
+    }
     if (x.groups !== undefined) m.learned.groups = x.groups;
     const tags = availabilityTags(body, now, this.cityTz());
     if (tags.length) m.availability = [...(m.availability ?? []), { tags, at: now }].slice(-8);
@@ -2886,10 +2922,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       m.stage = next;
       if (!silentMcp) this.send(m, text, { type: "question", proactive: false }, "interview", { hook: { t: "interview" } });
     };
-    const hasQ2 = Boolean(m.area) && (m.learned.eveningsOpen !== undefined || (m.availability?.length ?? 0) > 0);
+    const hasArea = Boolean(m.area);
+    const hasAvail = m.learned.eveningsOpen !== undefined || (m.availability?.length ?? 0) > 0;
+    const hasQ2 = hasArea && hasAvail;
     const hasQ3 = m.learned.groups !== undefined;
     if (m.stage === "q1") {
-      if (!hasQ2) return ask("q2", copy.interview.availability);
+      if (!hasQ2) {
+        const q2Text = hasArea ? copy.interview.availabilityOnly : hasAvail ? copy.interview.areaOnly : copy.interview.availability;
+        return ask("q2", q2Text);
+      }
       if (!hasQ3) return ask("q3", copy.interview.format);
       this.activate(m);
       if (!silentMcp) this.ack(m, copy.ackLearned);
@@ -4482,9 +4523,8 @@ export class ConsentNetwork implements NetworkUnderTest {
    * A member aged 13-17 chats: suggest public places for what they are into. Several short messages
    * in a row get different places each time, and nothing once the nearby ideas are used up.
    */
-  private concierge(m: MemberState) {
-    const known = this.knownProfiles().get(m.id);
-    const topic = known ? [...known.interests][0] : undefined;
+  private concierge(m: MemberState, mentionedTopic?: string) {
+    const topic = mentionedTopic ?? [...m.learned.interests][0];
     const exclude = new Set([...this.recentVenues(m), ...this.venues.excludedIdsFor([m.id])]);
     const v = nearbyVenues(m.area, topic ? [topic] : [], 2, exclude, this.networkCity(), m.minor);
     if (!v.length) return;
@@ -5364,12 +5404,25 @@ export class ConsentNetwork implements NetworkUnderTest {
     const declined = new Set(o.declinedTimes ?? []);
     const fixed = !picks.length && this.fixedTimeWindow(o);
     // The app's pack may name the first member's options (slop: the date plan's slots both are usually free).
+    const daytimeOnly =
+      /\bmorning\b/i.test(o.objective) ||
+      o.participants.some(p => {
+        const pm = this.members.get(p);
+        if (pm?.learned.redLines?.has("daytime_only")) return true;
+        return (this.snapshotRows().facets.get(p) ?? []).some(f => f.tags.includes("daytime_only"));
+      });
+    const localHourOf = (ms: number) => Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "2-digit", hour12: false }).format(ms)) % 24;
+    const daytimeAllows = (slot: attention.TimeSlot) => !daytimeOnly || (localHourOf(slot.start) >= 8 && localHourOf(slot.start) < 17);
     const fromPack = !fixed && !picks.length ? this.opts.hooks?.timeOptions?.(this.hookOpp(o), now, this.inputOnce()) : undefined;
     if (fromPack?.length) {
-      const ok = fromPack.filter(x => x.start >= now + PARTNER_LEAD && !declined.has(x.start) && calendarAllows(x)).sort((a, b) => a.start - b.start);
+      const baseOk = fromPack.filter(x => x.start >= now + PARTNER_LEAD && !declined.has(x.start) && calendarAllows(x)).sort((a, b) => a.start - b.start);
+      const dayOk = daytimeOnly ? baseOk.filter(daytimeAllows) : baseOk;
+      const ok = dayOk.length ? dayOk : baseOk;
       if (ok.length) return keyed(ok);
     }
-    const candidates = attention.candidateSlots(tz, now).filter(x => !declined.has(x.start) && this.teenSlotAllowed(o, x));
+    const baseCandidates = attention.candidateSlots(tz, now).filter(x => !declined.has(x.start) && this.teenSlotAllowed(o, x));
+    const dayCandidates = daytimeOnly ? baseCandidates.filter(daytimeAllows) : baseCandidates;
+    const candidates = dayCandidates.length ? dayCandidates : baseCandidates;
     const r = attention.chooseTimeOptions(evidence, now, { tz, ...(fixed ? { fixed: true, window: fixed } : { candidates }) });
     return keyed(r.slots.map(x => x.slot).filter(x => x.start > now && this.teenSlotAllowed(o, x)));
   }
@@ -5512,7 +5565,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     o.sentAt = { ...o.sentAt, [partnerId]: now };
     this.ack(m, "Got it — let me check if that works for them.");
     this.ctx.log("counter_proposal_relayed", { oppId: o.id, from: m.id, to: partnerId, slots: slots.map(s => s.start) });
-    this.send(partner, copy.timesRetry(attention.timeOptionsPhrase(counterOptions, tz)), {
+    this.send(partner, copy.timesRetry(attention.timeOptionsPhrase(counterOptions, tz), counterOptions.length), {
       type: "scheduling", proactive: false, timeOptions: counterOptions,
       ...(isFriendshipDomain(this.app.id) || (isDatingDomain(this.app.id) && o.category === "romance") ? { proposalId: o.id } : {}),
     }, "scheduling", { about: o.participants, hook: { t: "times", oppId: o.id, id: partnerId } });
@@ -6066,6 +6119,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (o.workIntro) return this.workIntroReveal(o, id);
     if (o.meetingAt === undefined) return;
     const m = this.member(id);
+    if (m.pendingAck && /let me check if that works/i.test(m.pendingAck.text)) {
+      m.pendingAck = undefined;
+    }
     const going = o.participants.filter(seat => o.status.get(seat) === "yes");
     const others = going.filter(seat => seat !== id).map(seat => this.member(seat).display);
     const unchangedRoster = going.length === o.participants.length;
