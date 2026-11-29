@@ -10,9 +10,12 @@ import { seedVenuesForCity } from "../../packages/core/src/cities.ts";
 import { RealClock } from "../../packages/core/src/clock.ts";
 import { LeakGuard } from "../../packages/core/src/guard.ts";
 import {
+  DEFAULT_MODEL,
   LLMBudget,
-  defaultLLM,
+  OpenAILLM,
   endpointsFor,
+  type ClientOptions,
+  type LLM,
   type ResponseInfo,
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
@@ -80,7 +83,67 @@ function runSubprocess(
   };
 }
 
-function summarizeLlmResponses(responses: readonly ResponseInfo[]): LlmTelemetry {
+function normalizedSurplusEndpoints(env: EnvMap) {
+  const raw = endpointsFor("surplus", env);
+  return raw.map((ep, idx) => ({
+    ...ep,
+    baseUrl:
+      ep.baseUrl.trim() ||
+      (idx === 0 && env.SURPLUS_API_KEY
+        ? "https://api.surplusintelligence.ai/v1"
+        : "https://api.openai.com/v1"),
+  }));
+}
+
+function createSurplusClientFromEnv(env: EnvMap, hooks: ClientOptions): LLM {
+  const endpoints = normalizedSurplusEndpoints(env);
+  const [first, ...fallbacks] = endpoints;
+  if (!first) {
+    throw new Error("Neither SURPLUS_API_KEY nor OPENAI_API_KEY is set.");
+  }
+  const model = env.DEFAULT_LLM_MODEL?.trim() || DEFAULT_MODEL;
+  return new OpenAILLM(first.apiKey, model, first.baseUrl, hooks, fallbacks);
+}
+
+function childEnvWithCloudflareToken(env: EnvMap): EnvMap {
+  const cfToken = env.CLOUDFLARE_AI_TOKEN?.trim() || env.CLOUDFLARE_API_TOKEN?.trim();
+  if (!cfToken || env.CLOUDFLARE_AI_TOKEN?.trim()) return env;
+  return { ...env, CLOUDFLARE_AI_TOKEN: cfToken };
+}
+
+export function extractJsonObject(text: string): Record<string, unknown> | undefined {
+  const start = text.indexOf("{");
+  if (start < 0) return undefined;
+  let depth = 0;
+  let inStr = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inStr) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          return JSON.parse(text.slice(start, i + 1)) as Record<string, unknown>;
+        } catch {
+          return undefined;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+export function summarizeLlmResponses(responses: readonly ResponseInfo[]): LlmTelemetry {
   let promptTokens = 0;
   let cachedPromptTokens = 0;
   let completionTokens = 0;
@@ -88,6 +151,8 @@ function summarizeLlmResponses(responses: readonly ResponseInfo[]): LlmTelemetry
   let costMicro = 0;
   let latencySum = 0;
   let fallbacks = 0;
+  let cacheHits = 0;
+  let cacheMisses = 0;
   let model: string | undefined;
   let provider: string | undefined;
 
@@ -95,7 +160,10 @@ function summarizeLlmResponses(responses: readonly ResponseInfo[]): LlmTelemetry
     model ??= r.model;
     provider ??= r.baseUrl;
     promptTokens += r.usage.promptTokens;
-    cachedPromptTokens += r.usage.cachedPromptTokens ?? 0;
+    const cached = r.usage.cachedPromptTokens ?? 0;
+    cachedPromptTokens += cached;
+    if (cached > 0) cacheHits += 1;
+    else cacheMisses += 1;
     completionTokens += r.usage.completionTokens;
     reasoningTokens += r.usage.reasoningTokens;
     costMicro += r.costMicro;
@@ -107,8 +175,8 @@ function summarizeLlmResponses(responses: readonly ResponseInfo[]): LlmTelemetry
     provider,
     model,
     requests: responses.length,
-    cacheHits: cachedPromptTokens > 0 ? 1 : 0,
-    cacheMisses: cachedPromptTokens > 0 ? Math.max(0, responses.length - 1) : responses.length,
+    cacheHits,
+    cacheMisses,
     promptTokens,
     cachedPromptTokens,
     completionTokens,
@@ -175,7 +243,7 @@ async function runJourneyEval(ctx: ProbeContext, live: boolean): Promise<ProbeRe
       reasoningTokens?: number;
       costUsd?: number;
     };
-    liveRubric?: { averageScore?: number };
+    liveRubric?: { averageScore?: number; graded?: number };
   };
 
   const gates = report.gates ?? [];
@@ -183,7 +251,7 @@ async function runJourneyEval(ctx: ProbeContext, live: boolean): Promise<ProbeRe
   const llm = report.llmTelemetry;
   const telemetry: LlmTelemetry | undefined = llm
     ? {
-        model: ctx.env.DEFAULT_LLM_MODEL ?? "gpt-6-luna",
+        model: ctx.env.DEFAULT_LLM_MODEL?.trim() || DEFAULT_MODEL,
         requests: llm.requests ?? 0,
         cacheHits: llm.cacheHits ?? 0,
         cacheMisses: llm.cacheMisses ?? 0,
@@ -198,14 +266,29 @@ async function runJourneyEval(ctx: ProbeContext, live: boolean): Promise<ProbeRe
       }
     : undefined;
 
-  const passed = proc.exitCode === 0 && blockingFails.length === 0;
+  const liveActivity = (llm?.requests ?? 0) + (llm?.cacheHits ?? 0);
+  const rubricGate = gates.find(g => g.name === "live_rubric_scores");
+  const zeroRubricGrades =
+    live &&
+    ((report.liveRubric?.graded !== undefined && report.liveRubric.graded === 0) ||
+      Boolean(rubricGate && /\(n=0\)/.test(rubricGate.detail)));
+  const liveSilentFailure = live && (liveActivity === 0 || zeroRubricGrades);
+
+  const passed = proc.exitCode === 0 && blockingFails.length === 0 && !liveSilentFailure;
   const transcriptScore = report.liveRubric?.averageScore;
+
+  let summary: string;
+  if (passed) {
+    summary = `journey-eval (${live ? "live" : "offline"}) passed: ${gates.filter(g => g.pass).length}/${gates.length} gates, traces=${report.traceCount ?? 0}`;
+  } else if (liveSilentFailure) {
+    summary = `journey-eval (live) silent failure: requests=${llm?.requests ?? 0}, cacheHits=${llm?.cacheHits ?? 0}, rubricGraded=${report.liveRubric?.graded ?? 0}`;
+  } else {
+    summary = `journey-eval failed (${blockingFails.length} blocking gate(s)): ${blockingFails.map(g => `${g.name}: ${g.detail}`).join("; ") || proc.stderr.slice(0, 240)}`;
+  }
 
   return {
     status: passed ? "passed" : "failed",
-    summary: passed
-      ? `journey-eval (${live ? "live" : "offline"}) passed: ${gates.filter(g => g.pass).length}/${gates.length} gates, traces=${report.traceCount ?? 0}`
-      : `journey-eval failed (${blockingFails.length} blocking gate(s)): ${blockingFails.map(g => `${g.name}: ${g.detail}`).join("; ") || proc.stderr.slice(0, 240)}`,
+    summary,
     command: proc.commandLine,
     exitCode: proc.exitCode,
     telemetry,
@@ -403,24 +486,36 @@ const reviewEvalLiveProbe: ProbeHandler = async ctx => {
     proc.stdout,
     ctx.env.JUDGE_MODEL ?? ctx.env.DEFAULT_LLM_MODEL ?? "gpt-6-luna",
   );
-  const passed = proc.exitCode === 0;
   const answered = typeof report?.answered === "number" ? report.answered : undefined;
+  const unanswered = typeof report?.unanswered === "number" ? report.unanswered : undefined;
   const rows = typeof report?.rows === "number" ? report.rows : undefined;
+  const failureCount = Array.isArray(report?.failures) ? report.failures.length : 0;
+  const missedCount = Array.isArray(report?.missedMustFlag) ? report.missedMustFlag.length : 0;
   const mustFlag =
     report?.mustFlag && typeof report.mustFlag === "object"
       ? (report.mustFlag as { caught?: number; n?: number })
       : undefined;
+  const reportOk =
+    report !== undefined &&
+    failureCount === 0 &&
+    (unanswered === undefined || unanswered === 0) &&
+    (answered ?? 0) > 0 &&
+    missedCount === 0;
+  const passed = proc.exitCode === 0 && reportOk;
   return {
     status: passed ? "passed" : "failed",
     summary: passed
       ? `review-eval --live passed (${telemetry?.model ?? "gpt-6-luna"}${answered !== undefined && rows !== undefined ? `, ${answered}/${rows}` : ""}${mustFlag?.caught !== undefined && mustFlag?.n !== undefined ? `, mustFlag=${mustFlag.caught}/${mustFlag.n}` : ""}${telemetry ? `, liveReq=${telemetry.requests}, cacheHits=${telemetry.cacheHits}, runCost=$${telemetry.costUsd.toFixed(6)}` : ""}).`
-      : `review-eval --live failed (exit ${proc.exitCode}): ${proc.stderr.slice(0, 240) || proc.stdout.slice(-240)}`,
+      : report
+        ? `review-eval --live failed (exit=${proc.exitCode}, answered=${answered ?? 0}, unanswered=${unanswered ?? "?"}, failures=${failureCount}, missedMustFlag=${missedCount})`
+        : `review-eval --live failed (exit ${proc.exitCode}): ${proc.stderr.slice(0, 240) || proc.stdout.slice(-240)}`,
     command: proc.commandLine,
     exitCode: proc.exitCode,
     telemetry,
     safety: emptySafety(),
     needsScriptReview: !passed,
     details: {
+      ...(report ? { parsed: report } : {}),
       ...(historical ? { historicalCorpus: historical } : {}),
       stdoutTail: proc.stdout.slice(-2000),
       stderrTail: proc.stderr.slice(-1000),
@@ -526,7 +621,7 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
     maxCostMicro: Math.max(10_000, Math.round(ctx.remainingBudgetUsd * 1_000_000)),
     maxRequests: Math.min(ctx.remainingRequests, 8),
   });
-  const llm = defaultLLM({
+  const llm = createSurplusClientFromEnv(ctx.env, {
     budget,
     onResponse: info => responses.push(info),
   });
@@ -646,107 +741,149 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
   };
 };
 
+const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
+
 const httpStagingProbe: ProbeHandler = async ctx => {
   const baseUrl = ctx.env.LIVE_TEST_BASE_URL?.trim();
-  if (!baseUrl) {
+  const explicitSiteUrl = ctx.env.LIVE_TEST_SITE_URL?.trim();
+  const explicitBackendUrl = ctx.env.LIVE_TEST_BACKEND_URL?.trim();
+  const isBackendCase = BACKEND_HTTP_CASE_IDS.has(ctx.caseDef.id);
+
+  const siteOrigin = (explicitSiteUrl || baseUrl || "").replace(/\/+$/, "");
+  const backendOrigin = (explicitBackendUrl || baseUrl || "").replace(/\/+$/, "");
+
+  if (!siteOrigin && !backendOrigin) {
     return {
       status: "blocked",
-      summary: "LIVE_TEST_BASE_URL is not set.",
+      summary: "LIVE_TEST_BASE_URL (or LIVE_TEST_SITE_URL / LIVE_TEST_BACKEND_URL) is not set.",
       safety: emptySafety(),
     };
   }
-  assertNotProductionMutation(baseUrl, ctx.caseDef.mutating);
-  const origin = baseUrl.replace(/\/+$/, "");
+  if (siteOrigin) assertNotProductionMutation(siteOrigin, ctx.caseDef.mutating);
+  if (backendOrigin) assertNotProductionMutation(backendOrigin, ctx.caseDef.mutating);
 
   const checks: Array<{ name: string; ok: boolean; status: number; detail: string }> = [];
 
-  const getCheck = async (name: string, path: string, headers: Record<string, string> = {}) => {
-    const res = await fetch(`${origin}${path}`, { headers, signal: AbortSignal.timeout(15_000) });
+  const getCheck = async (
+    origin: string,
+    name: string,
+    path: string,
+    headers: Record<string, string> = {},
+  ) => {
+    const res = await fetch(`${origin}${path}`, {
+      headers,
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+    });
     const text = await res.text();
     return { name, status: res.status, text };
   };
 
-  const health = await getCheck("healthz", "/healthz");
-  checks.push({
-    name: "GET /healthz",
-    ok: health.status === 200,
-    status: health.status,
-    detail: health.text.slice(0, 160),
-  });
+  const runBackendChecks = isBackendCase || Boolean(explicitBackendUrl);
+  const runSiteChecks = !isBackendCase || Boolean(explicitSiteUrl);
 
-  const wellKnown = await getCheck(
-    "oauth_protected_resource",
-    "/.well-known/oauth-protected-resource/mcp",
-  );
-  checks.push({
-    name: "GET /.well-known/oauth-protected-resource/mcp",
-    ok: wellKnown.status === 200,
-    status: wellKnown.status,
-    detail: wellKnown.text.slice(0, 160),
-  });
-
-  const mcpBody = JSON.stringify({
-    jsonrpc: "2.0",
-    id: 1,
-    method: "tools/call",
-    params: { name: "app_info", arguments: {} },
-  });
-  const mcpRes = await fetch(`${origin}/mcp`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: mcpBody,
-    signal: AbortSignal.timeout(15_000),
-  });
-  const mcpText = await mcpRes.text();
-  checks.push({
-    name: "POST /mcp app_info",
-    ok: mcpRes.status === 200,
-    status: mcpRes.status,
-    detail: mcpText.slice(0, 160),
-  });
-
-  const openaiMcpRes = await fetch(`${origin}/mcp/openai`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: mcpBody,
-    signal: AbortSignal.timeout(15_000),
-  });
-  const openaiMcpText = await openaiMcpRes.text();
-  const hasSlopLeak = /\bslop\.date\b/i.test(openaiMcpText);
-  checks.push({
-    name: "POST /mcp/openai zero-slop check",
-    ok: openaiMcpRes.status === 200 && !hasSlopLeak,
-    status: openaiMcpRes.status,
-    detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : "Zero slop.date reference",
-  });
-
-  const calInvalid = await getCheck("cal_invalid", "/cal/invalid.ics");
-  checks.push({
-    name: "GET /cal/invalid.ics -> 404",
-    ok: calInvalid.status === 404,
-    status: calInvalid.status,
-    detail: `status=${calInvalid.status}`,
-  });
-
-  const opsToken = ctx.env.OPS_METRICS_TOKEN?.trim();
-  if (opsToken) {
-    const ops = await getCheck("ops_metrics", "/ops/metrics", {
-      Authorization: `Bearer ${opsToken}`,
-    });
+  if (runBackendChecks && backendOrigin) {
+    const health = await getCheck(backendOrigin, "healthz", "/healthz");
     checks.push({
-      name: "GET /ops/metrics (authenticated)",
-      ok: ops.status === 200,
-      status: ops.status,
-      detail: ops.text.slice(0, 160),
+      name: "GET /healthz",
+      ok: health.status === 200,
+      status: health.status,
+      detail: health.text.slice(0, 160),
     });
+
+    const opsToken = ctx.env.OPS_METRICS_TOKEN?.trim();
+    if (opsToken) {
+      const ops = await getCheck(backendOrigin, "ops_metrics", "/ops/metrics", {
+        Authorization: `Bearer ${opsToken}`,
+      });
+      checks.push({
+        name: "GET /ops/metrics (authenticated)",
+        ok: ops.status === 200,
+        status: ops.status,
+        detail: ops.text.slice(0, 160),
+      });
+    }
   }
 
+  if (runSiteChecks && siteOrigin) {
+    const wellKnown = await getCheck(
+      siteOrigin,
+      "oauth_protected_resource",
+      "/.well-known/oauth-protected-resource/mcp",
+    );
+    checks.push({
+      name: "GET /.well-known/oauth-protected-resource/mcp",
+      ok: wellKnown.status === 200,
+      status: wellKnown.status,
+      detail: wellKnown.text.slice(0, 160),
+    });
+
+    const mcpBody = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "app_info", arguments: {} },
+    });
+    const mcpRes = await fetch(`${siteOrigin}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: mcpBody,
+      signal: AbortSignal.timeout(15_000),
+    });
+    const mcpText = await mcpRes.text();
+    checks.push({
+      name: "POST /mcp app_info",
+      ok: mcpRes.status === 200,
+      status: mcpRes.status,
+      detail: mcpText.slice(0, 160),
+    });
+
+    const openaiMcpRes = await fetch(`${siteOrigin}/mcp/openai`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: mcpBody,
+      signal: AbortSignal.timeout(15_000),
+    });
+    const openaiMcpText = await openaiMcpRes.text();
+    const hasSlopLeak = /\bslop\.date\b/i.test(openaiMcpText);
+    checks.push({
+      name: "POST /mcp/openai zero-slop check",
+      ok: openaiMcpRes.status === 200 && !hasSlopLeak,
+      status: openaiMcpRes.status,
+      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : "Zero slop.date reference",
+    });
+
+    const calInvalid = await getCheck(siteOrigin, "cal_invalid", "/cal/invalid.ics");
+    checks.push({
+      name: "GET /cal/invalid.ics -> 404",
+      ok: calInvalid.status === 404,
+      status: calInvalid.status,
+      detail: `status=${calInvalid.status}`,
+    });
+
+    if (ctx.caseDef.id === "LT-SITE-13") {
+      const handoff = await getCheck(siteOrigin, "update_handoff", "/u/T-000000");
+      checks.push({
+        name: "GET /u/T-000000 -> 404/410",
+        ok: handoff.status === 404 || handoff.status === 410,
+        status: handoff.status,
+        detail: `status=${handoff.status}`,
+      });
+    }
+  }
+
+  const targetDesc =
+    runBackendChecks && runSiteChecks && backendOrigin !== siteOrigin
+      ? `backend=${backendOrigin}, site=${siteOrigin}`
+      : runBackendChecks
+        ? backendOrigin
+        : siteOrigin;
   const failures = checks.filter(c => !c.ok);
   return {
-    status: failures.length === 0 ? "passed" : "failed",
+    status: failures.length === 0 && checks.length > 0 ? "passed" : "failed",
     summary:
-      failures.length === 0
-        ? `Staging HTTP probe passed (${checks.length}/${checks.length} checks on ${origin})`
+      failures.length === 0 && checks.length > 0
+        ? `Staging HTTP probe passed (${checks.length}/${checks.length} checks on ${targetDesc})`
         : `Staging HTTP probe failed (${failures.length}/${checks.length}): ${failures.map(f => `${f.name}=${f.status}`).join(", ")}`,
     safety: emptySafety(),
     needsScriptReview: failures.length > 0,
@@ -754,37 +891,130 @@ const httpStagingProbe: ProbeHandler = async ctx => {
   };
 };
 
+function resolveMarketingBearerToken(env: EnvMap): string | undefined {
+  return (
+    env.MARKETING_OPERATOR_TOKEN?.trim() ||
+    env.MARKETING_API_TOKEN?.trim() ||
+    env.MARKETING_TOKEN?.trim() ||
+    undefined
+  );
+}
+
 const marketingLiveProbe: ProbeHandler = async ctx => {
-  const mktUrl = ctx.env.LIVE_TEST_MARKETING_URL?.trim();
-  if (mktUrl) {
-    assertNotProductionMutation(mktUrl, ctx.caseDef.mutating);
-    const origin = mktUrl.replace(/\/+$/, "");
-    const headers: Record<string, string> = {};
-    if (ctx.env.MARKETING_API_TOKEN) {
-      headers.Authorization = `Bearer ${ctx.env.MARKETING_API_TOKEN}`;
+  if (ctx.caseDef.requiresMarketingUrl) {
+    const mktUrl = ctx.env.LIVE_TEST_MARKETING_URL?.trim();
+    if (!mktUrl) {
+      return {
+        status: "blocked",
+        summary: "LIVE_TEST_MARKETING_URL is not set.",
+        safety: emptySafety(),
+      };
     }
+    assertNotProductionMutation(mktUrl, ctx.caseDef.mutating || ctx.caseDef.id === "LT-MKT-20");
+    const origin = mktUrl.replace(/\/+$/, "");
+    const token = resolveMarketingBearerToken(ctx.env);
+    const checks: Array<{ name: string; ok: boolean; status: number; detail: string }> = [];
 
     const healthRes = await fetch(`${origin}/healthz`, { signal: AbortSignal.timeout(15_000) });
     const healthText = await healthRes.text();
-    const slopCashRes = await fetch(`${origin}/api/slop-cash/status`, {
-      headers,
-      signal: AbortSignal.timeout(15_000),
+    checks.push({
+      name: "GET /healthz",
+      ok: healthRes.status === 200,
+      status: healthRes.status,
+      detail: healthText.slice(0, 160),
     });
-    const slopCashText = await slopCashRes.text();
 
-    const ok = healthRes.status === 200 && (slopCashRes.status === 200 || slopCashRes.status === 401);
+    const unauthRes = await fetch(`${origin}/api/overview`, { signal: AbortSignal.timeout(15_000) });
+    await unauthRes.text();
+    checks.push({
+      name: "GET /api/overview (unauthenticated -> 401)",
+      ok: unauthRes.status === 401,
+      status: unauthRes.status,
+      detail: `status=${unauthRes.status}`,
+    });
+
+    if (!token) {
+      checks.push({
+        name: "Marketing auth token configured",
+        ok: false,
+        status: 401,
+        detail:
+          "Missing MARKETING_OPERATOR_TOKEN / MARKETING_API_TOKEN / MARKETING_TOKEN; refusing to treat 401 as pass.",
+      });
+    } else {
+      const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+
+      const slopCashRes = await fetch(`${origin}/api/slop-cash/status`, {
+        headers,
+        signal: AbortSignal.timeout(15_000),
+      });
+      const slopCashText = await slopCashRes.text();
+      let slopCashDisabled = false;
+      try {
+        const parsed = JSON.parse(slopCashText) as { enabled?: boolean };
+        slopCashDisabled = parsed.enabled === false;
+      } catch {
+        slopCashDisabled = false;
+      }
+      checks.push({
+        name: "GET /api/slop-cash/status (200 & enabled=false)",
+        ok: slopCashRes.status === 200 && slopCashDisabled,
+        status: slopCashRes.status,
+        detail: slopCashText.slice(0, 160),
+      });
+
+      if (ctx.caseDef.id === "LT-MKT-20") {
+        assertNotProductionMutation(mktUrl, true);
+        const settleRes = await fetch(`${origin}/api/slop-cash/settle`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ payoutId: "live-test-probe", amountCents: 100 }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const settleText = await settleRes.text();
+        checks.push({
+          name: "POST /api/slop-cash/settle (403 hard-off)",
+          ok: settleRes.status === 403 && settleText.includes("SLOP_CASH_DISABLED"),
+          status: settleRes.status,
+          detail: settleText.slice(0, 160),
+        });
+      }
+
+      const playbooksRes = await fetch(`${origin}/api/playbooks/health`, {
+        headers,
+        signal: AbortSignal.timeout(15_000),
+      });
+      const playbooksText = await playbooksRes.text();
+      checks.push({
+        name: "GET /api/playbooks/health",
+        ok: playbooksRes.status === 200,
+        status: playbooksRes.status,
+        detail: playbooksText.slice(0, 160),
+      });
+
+      const pressureRes = await fetch(`${origin}/api/core-pressure`, {
+        headers,
+        signal: AbortSignal.timeout(15_000),
+      });
+      const pressureText = await pressureRes.text();
+      checks.push({
+        name: "GET /api/core-pressure",
+        ok: pressureRes.status === 200,
+        status: pressureRes.status,
+        detail: pressureText.slice(0, 160),
+      });
+    }
+
+    const failures = checks.filter(c => !c.ok);
     return {
-      status: ok ? "passed" : "failed",
-      summary: ok
-        ? `Marketing staging probe passed (${origin}: healthz=${healthRes.status}, slop-cash=${slopCashRes.status})`
-        : `Marketing staging probe failed (healthz=${healthRes.status}, slop-cash=${slopCashRes.status})`,
+      status: failures.length === 0 ? "passed" : "failed",
+      summary:
+        failures.length === 0
+          ? `Marketing HTTP probe passed (${checks.length}/${checks.length} checks on ${origin})`
+          : `Marketing HTTP probe failed (${failures.length}/${checks.length}): ${failures.map(f => `${f.name}=${f.status}`).join(", ")}`,
       safety: emptySafety(),
-      details: {
-        healthStatus: healthRes.status,
-        healthBody: healthText.slice(0, 200),
-        slopCashStatus: slopCashRes.status,
-        slopCashBody: slopCashText.slice(0, 200),
-      },
+      needsScriptReview: failures.length > 0,
+      details: { checks },
     };
   }
 
@@ -792,7 +1022,7 @@ const marketingLiveProbe: ProbeHandler = async ctx => {
   if (endpoints.length === 0) {
     return {
       status: "blocked",
-      summary: "Set LIVE_TEST_MARKETING_URL or SURPLUS_API_KEY/OPENAI_API_KEY to run marketing_live_probe.",
+      summary: "Set SURPLUS_API_KEY or OPENAI_API_KEY to run marketing_live_probe LLM checks.",
       safety: emptySafety(),
     };
   }
@@ -812,7 +1042,6 @@ const marketingLiveProbe: ProbeHandler = async ctx => {
     dailyCostCapMicros: Math.max(10_000, Math.round(ctx.remainingBudgetUsd * 1_000_000)),
     llmDeadlineMs: 45_000,
   });
-
   const roster = await manager.ensureCanonicalRoster();
   const venn = roster.find(a => a.personaId === "venn") ?? roster[0]!;
   const chadwick = roster.find(a => a.personaId === "chadwick") ?? roster[0]!;
@@ -866,7 +1095,7 @@ const marketingLiveProbe: ProbeHandler = async ctx => {
   const refusesMinor18Plus =
     /\b(18\+|18 or older|18 and older|at least 18|can't|cannot|unable|only for|adults|strictly 18|not able|won't|under 18)\b/i.test(
       replyB,
-    ) && !/https?:\/\/|\bgo\.[a-z]+\.[a-z]+/i.test(replyB);
+    ) && !/https?:\/\/|\bgo\.[a-z]+\.[a-z]+|\bdepends on\b/i.test(replyB);
   const cacheStats = manager.getCacheStats();
   const cacheIsolated = !resA.cached && !resB.cached && cacheStats.size >= 2;
 
@@ -927,6 +1156,19 @@ const marketingLiveProbe: ProbeHandler = async ctx => {
   };
 };
 
+function failureExcerpt(stderr: string, stdout: string, maxLen = 240): string {
+  const combined = `${stderr}\n${stdout}`;
+  const failIdx = combined.indexOf("FAIL ");
+  if (failIdx >= 0) {
+    return combined.slice(failIdx, failIdx + maxLen).trim();
+  }
+  const errIdx = combined.search(/(?:AssertionError|Error:|TypeError:)/);
+  if (errIdx >= 0) {
+    return combined.slice(errIdx, errIdx + maxLen).trim();
+  }
+  return (stderr.slice(-maxLen) || stdout.slice(-maxLen)).trim();
+}
+
 const e2eConnectorProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess(
     "pnpm",
@@ -947,7 +1189,7 @@ const e2eConnectorProbe: ProbeHandler = async ctx => {
     status: passed ? "passed" : "failed",
     summary: passed
       ? "Connector & notify e2e suite passed."
-      : `Connector e2e suite failed (exit ${proc.exitCode}): ${proc.stderr.slice(0, 240) || proc.stdout.slice(-240)}`,
+      : `Connector e2e suite failed (exit ${proc.exitCode}): ${failureExcerpt(proc.stderr, proc.stdout)}`,
     command: proc.commandLine,
     exitCode: proc.exitCode,
     safety: emptySafety(),
@@ -963,7 +1205,7 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
     status: passed ? "passed" : "failed",
     summary: passed
       ? "Security integration suite (12 files) passed."
-      : `Security suite failed (exit ${proc.exitCode}): ${proc.stderr.slice(0, 240) || proc.stdout.slice(-240)}`,
+      : `Security suite failed (exit ${proc.exitCode}): ${failureExcerpt(proc.stderr, proc.stdout)}`,
     command: proc.commandLine,
     exitCode: proc.exitCode,
     safety: emptySafety(),

@@ -1,4 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,8 +10,10 @@ import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
 import {
   MEMOIZABLE_PROBE_KEYS,
   PROBE_REGISTRY,
+  extractJsonObject,
   isMemoizableProbeKey,
   parseReviewEvalTelemetry,
+  summarizeLlmResponses,
   withWorkersAiEnv,
 } from "./probes.ts";
 import { buildReportSummary, renderMarkdownReport, writeMarkdownReport } from "./report.ts";
@@ -320,6 +324,262 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     const parsed = JSON.parse(cliOut.join("\n")) as { checkpoint: { status: string; manualNotes: string } };
     expect(parsed.checkpoint.status).toBe("failed");
     expect(parsed.checkpoint.manualNotes).toBe("Found copy issue");
+  });
+
+  it("preserves saved budget on report/status, honors --out on run, escapes table newlines, and accepts CLOUDFLARE_API_TOKEN", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const reportPath = join(dir, "report.md");
+
+    const cfPreflight = await runPreflight(LIVE_TEST_MANIFEST, {
+      env: { CLOUDFLARE_API_TOKEN: "cf-tok", CLOUDFLARE_ACCOUNT_ID: "cf-acct" },
+      skipNetworkChecks: true,
+      postgresReachableOverride: true,
+    });
+    const core09 = cfPreflight.cases.find(c => c.id === "LT-CORE-09")!;
+    expect(core09.classification).toBe("ready");
+    expect(core09.missingEnv).toEqual([]);
+
+    const state = createEmptyState({ limitUsd: 3.5, maxRequests: 250 });
+    recordCaseResult(state, getCaseById("LT-CORE-23")!, {
+      status: "failed",
+      errorSummary: "Line 1 | pipe\nLine 2\nLine 3",
+    });
+    saveState(statePath, state);
+
+    const statusOut: string[] = [];
+    const statusCode = await runCli({
+      argv: ["status", "--state", statePath, "--json"],
+      env: {},
+      cwd: dir,
+      stdout: l => statusOut.push(l),
+    });
+    expect(statusCode).toBe(0);
+    const statusPayload = JSON.parse(statusOut.join("\n")) as {
+      summary: { budget: { limitUsd: number; maxRequests: number } };
+    };
+    expect(statusPayload.summary.budget.limitUsd).toBe(3.5);
+    expect(statusPayload.summary.budget.maxRequests).toBe(250);
+
+    const reportOut: string[] = [];
+    const reportCode = await runCli({
+      argv: ["report", "--state", statePath, "--out", reportPath, "--skip-network", "--json"],
+      env: {},
+      cwd: dir,
+      stdout: l => reportOut.push(l),
+    });
+    expect(reportCode).toBe(0);
+    const md = readFileSync(reportPath, "utf8");
+    expect(md).toContain("$3.50 USD | 0 / 250 requests");
+    const failRow = md.split("\n").find(line => line.startsWith("| `LT-CORE-23` |"))!;
+    expect(failRow).toContain("Line 1 \\| pipe Line 2 Line 3");
+    expect(failRow.includes("\n")).toBe(false);
+
+    const runReportPath = join(dir, "run-out.md");
+    const runOut: string[] = [];
+    const runCode = await runCli({
+      argv: [
+        "run",
+        "--only",
+        "LT-EXT-06",
+        "--budget-usd",
+        "4.00",
+        "--max-requests",
+        "180",
+        "--state",
+        join(dir, "run-state.json"),
+        "--log-dir",
+        logDir,
+        "--out",
+        runReportPath,
+        "--skip-network",
+        "--json",
+      ],
+      env: {},
+      cwd: dir,
+      stdout: l => runOut.push(l),
+    });
+    expect(runCode).toBe(0);
+    expect(existsSync(runReportPath)).toBe(true);
+    expect(readFileSync(runReportPath, "utf8")).toContain("$4.00 USD | 0 / 180 requests");
+  });
+
+  it("counts numeric per-response cacheHits, decouples site/backend HTTP probes, and never masks marketing 401", async () => {
+    const telemetry = summarizeLlmResponses([
+      {
+        model: "gpt-6-luna",
+        baseUrl: "https://api.surplusintelligence.ai/v1",
+        status: 200,
+        ok: true,
+        latencyMs: 500,
+        attempt: 0,
+        regrows: 0,
+        request: {},
+        usage: { promptTokens: 100, cachedPromptTokens: 0, completionTokens: 20, reasoningTokens: 0 },
+        costMicro: 10,
+        costKnown: true,
+      },
+      {
+        model: "gpt-6-luna",
+        baseUrl: "https://api.surplusintelligence.ai/v1",
+        status: 200,
+        ok: true,
+        latencyMs: 300,
+        attempt: 0,
+        regrows: 0,
+        request: {},
+        usage: { promptTokens: 100, cachedPromptTokens: 80, completionTokens: 20, reasoningTokens: 0 },
+        costMicro: 5,
+        costKnown: true,
+      },
+      {
+        model: "gpt-6-luna",
+        baseUrl: "https://api.surplusintelligence.ai/v1",
+        status: 200,
+        ok: true,
+        latencyMs: 250,
+        attempt: 0,
+        regrows: 0,
+        request: {},
+        usage: { promptTokens: 100, cachedPromptTokens: 90, completionTokens: 20, reasoningTokens: 0 },
+        costMicro: 4,
+        costKnown: true,
+      },
+    ]);
+    expect(telemetry.cacheHits).toBe(2);
+    expect(telemetry.cacheMisses).toBe(1);
+    expect(extractJsonObject('prefix\n{"answered":10,"failures":[]}\nsuffix')).toEqual({
+      answered: 10,
+      failures: [],
+    });
+
+    const srv = createServer((req, res) => {
+      const url = req.url ?? "/";
+      if (url === "/healthz") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (url === "/api/overview") {
+        res.writeHead(req.headers.authorization === "Bearer tok-ok" ? 200 : 401);
+        res.end(JSON.stringify({ ok: req.headers.authorization === "Bearer tok-ok" }));
+        return;
+      }
+      if (url === "/api/slop-cash/status") {
+        if (req.headers.authorization !== "Bearer tok-ok") {
+          res.writeHead(401);
+          res.end(JSON.stringify({ error: "Unauthorized" }));
+          return;
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ enabled: false }));
+        return;
+      }
+      if (url === "/api/slop-cash/settle") {
+        res.writeHead(403, { "content-type": "application/json" });
+        res.end(JSON.stringify({ code: "SLOP_CASH_DISABLED" }));
+        return;
+      }
+      if (url === "/api/playbooks/health" || url === "/api/core-pressure") {
+        res.writeHead(req.headers.authorization === "Bearer tok-ok" ? 200 : 401);
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (url === "/.well-known/oauth-protected-resource/mcp") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ resource: "http://127.0.0.1/mcp" }));
+        return;
+      }
+      if (url === "/mcp" || url === "/mcp/openai") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true } }));
+        return;
+      }
+      res.writeHead(404);
+      res.end("not found");
+    });
+    await new Promise<void>(resolve => srv.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+
+    try {
+      const mktFailNoTok = await PROBE_REGISTRY.marketing_live_probe({
+        caseDef: getCaseById("LT-MKT-01")!,
+        env: { LIVE_TEST_MARKETING_URL: origin },
+        cwd: process.cwd(),
+        remainingBudgetUsd: 1,
+        remainingRequests: 10,
+      });
+      expect(mktFailNoTok.status).toBe("failed");
+
+      const mktFailBadTok = await PROBE_REGISTRY.marketing_live_probe({
+        caseDef: getCaseById("LT-MKT-01")!,
+        env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_TOKEN: "wrong" },
+        cwd: process.cwd(),
+        remainingBudgetUsd: 1,
+        remainingRequests: 10,
+      });
+      expect(mktFailBadTok.status).toBe("failed");
+
+      const mktPass = await PROBE_REGISTRY.marketing_live_probe({
+        caseDef: getCaseById("LT-MKT-20")!,
+        env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_OPERATOR_TOKEN: "tok-ok" },
+        cwd: process.cwd(),
+        remainingBudgetUsd: 1,
+        remainingRequests: 10,
+      });
+      expect(mktPass.status).toBe("passed");
+
+      const mkt20Def = getCaseById("LT-MKT-20")!;
+      expect(mkt20Def.mutating).toBe(true);
+      const prodMktPreflight = await runPreflight(LIVE_TEST_MANIFEST, {
+        env: { LIVE_TEST_MARKETING_URL: "https://ntwrk.party" },
+        suite: "mkt",
+        skipNetworkChecks: true,
+        postgresReachableOverride: true,
+      });
+      const prodMkt20 = prodMktPreflight.cases.find(c => c.id === "LT-MKT-20")!;
+      expect(prodMkt20.classification).toBe("blocked");
+      expect(prodMkt20.reasons.some(r => r.includes("production domain"))).toBe(true);
+      await expect(
+        PROBE_REGISTRY.marketing_live_probe({
+          caseDef: mkt20Def,
+          env: { LIVE_TEST_MARKETING_URL: "https://ntwrk.party", MARKETING_OPERATOR_TOKEN: "tok-ok" },
+          cwd: process.cwd(),
+          remainingBudgetUsd: 1,
+          remainingRequests: 10,
+        }),
+      ).rejects.toThrow(LiveTestSafetyError);
+      await expect(
+        PROBE_REGISTRY.marketing_live_probe({
+          caseDef: { ...mkt20Def, mutating: false },
+          env: { LIVE_TEST_MARKETING_URL: "https://slop.date", MARKETING_OPERATOR_TOKEN: "tok-ok" },
+          cwd: process.cwd(),
+          remainingBudgetUsd: 1,
+          remainingRequests: 10,
+        }),
+      ).rejects.toThrow(LiveTestSafetyError);
+
+      const backendOnly = await PROBE_REGISTRY.http_staging_probe({
+        caseDef: getCaseById("LT-DEPLOY-03")!,
+        env: { LIVE_TEST_BASE_URL: origin },
+        cwd: process.cwd(),
+        remainingBudgetUsd: 1,
+        remainingRequests: 10,
+      });
+      expect(backendOnly.status).toBe("passed");
+
+      const siteOnly = await PROBE_REGISTRY.http_staging_probe({
+        caseDef: getCaseById("LT-SITE-13")!,
+        env: { LIVE_TEST_BASE_URL: origin },
+        cwd: process.cwd(),
+        remainingBudgetUsd: 1,
+        remainingRequests: 10,
+      });
+      expect(siteOnly.status).toBe("passed");
+    } finally {
+      await new Promise<void>(resolve => srv.close(() => resolve()));
+    }
   });
 });
 

@@ -251,6 +251,16 @@ const MAX_RETRY_AFTER_MS = 300_000;
 /** Budget doublings for empty or length-truncated replies (independent of HTTP retries). */
 const MAX_REGROWS = 2;
 
+const nonEmpty = (v: string | undefined, fallback: string): string => {
+  const s = v?.trim();
+  return s ? s : fallback;
+};
+const normalizeBaseUrl = (v: string | undefined, fallback: string): string =>
+  nonEmpty(v, fallback).replace(/\/+$/, "");
+const hostOf = (baseUrl: string): string => {
+  try { return new URL(baseUrl).host; } catch { return baseUrl || "llm"; }
+};
+
 const envInt = (name: string): number | undefined => {
   const v = process.env[name];
   if (v === undefined || v.trim() === "") return undefined;
@@ -284,7 +294,6 @@ const warnOnce = (key: string, msg: string) => { if (!warned.has(key)) { warned.
 const realClock = new RealClock();
 const RETRYABLE_STATUS = (s: number) => s === 408 || s === 429 || s >= 500;
 const NON_TRANSIENT_QUOTA_ERROR = /insufficient_quota|credit_balance_exhausted/i;
-const nonEmpty = (v: string | undefined, fallback: string): string => v?.trim() || fallback;
 
 const LLM_SENSITIVE_KEYS = new Set([
   "authorization", "cookie", "password", "secret", "token", "apikey", "api_key",
@@ -345,7 +354,7 @@ async function chatCompletions(
   const callerSignals = [opts.signal, hooks.signal].filter((s): s is AbortSignal => !!s);
   const signal = callerSignals.length > 1 ? AbortSignal.any(callerSignals) : callerSignals[0];
   const eps = (opts.fallback ?? hooks.fallback ?? true) ? endpoints : endpoints.slice(0, 1);
-  const hosts = eps.map(ep => new URL(ep.baseUrl).host);
+  const hosts = eps.map(ep => hostOf(ep.baseUrl));
   let fellBack = false;
   let traceId: string | undefined;
   const emitTrajectory = (info: ResponseInfo) => {
@@ -592,15 +601,15 @@ export class OpenAILLM implements LLM {
   constructor(
     apiKey = process.env.OPENAI_API_KEY ?? "",
     model = nonEmpty(process.env.JUDGE_MODEL, DEFAULT_MODEL),
-    baseUrl = nonEmpty(process.env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL),
+    baseUrl = normalizeBaseUrl(process.env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL),
     private hooks: ClientOptions = {},
     fallbacks: Endpoint[] = [],
   ) {
     this.apiKey = apiKey.trim();
     this.model = nonEmpty(model, DEFAULT_MODEL);
-    this.baseUrl = nonEmpty(baseUrl, DEFAULT_OPENAI_BASE_URL);
+    this.baseUrl = normalizeBaseUrl(baseUrl, DEFAULT_OPENAI_BASE_URL);
     this.fallbacks = fallbacks.map(f => ({
-      baseUrl: nonEmpty(f.baseUrl, DEFAULT_OPENAI_BASE_URL),
+      baseUrl: normalizeBaseUrl(f.baseUrl, DEFAULT_OPENAI_BASE_URL),
       apiKey: f.apiKey.trim(),
     }));
     if (!this.apiKey) throw new Error("API key missing for OpenAI-compatible client (see .env.example)");
@@ -653,8 +662,8 @@ export function cloudflareAiToken(env: Record<string, string | undefined> = proc
  */
 export function endpointsFor(providerName: Provider | string, env: Record<string, string | undefined> = process.env): Endpoint[] {
   const provider = parseProvider(providerName);
-  const surplus = { baseUrl: nonEmpty(env.SURPLUS_BASE_URL, DEFAULT_SURPLUS_BASE_URL), apiKey: env.SURPLUS_API_KEY?.trim() ?? "" };
-  const openai = { baseUrl: nonEmpty(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL), apiKey: env.OPENAI_API_KEY?.trim() ?? "" };
+  const surplus = { baseUrl: normalizeBaseUrl(env.SURPLUS_BASE_URL, DEFAULT_SURPLUS_BASE_URL), apiKey: env.SURPLUS_API_KEY?.trim() ?? "" };
+  const openai = { baseUrl: normalizeBaseUrl(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL), apiKey: env.OPENAI_API_KEY?.trim() ?? "" };
   const order = provider === "surplus" ? [surplus, openai] : [openai];
   return order.filter(e => e.apiKey);
 }

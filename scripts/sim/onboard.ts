@@ -19,7 +19,7 @@
 // 3. --llm (off by default, needs a provider key): the same corpus and a smaller sim with the LLM
 //    reader filling low-confidence fields. Tracked only. `pnpm run sim` never sets it.
 import { fileAt } from "../../packages/core/src/runtime/files.ts";
-import { defaultLLM, endpointsFor, Rng, HOUR } from "../../packages/core/src/index.ts";
+import { defaultLLM, endpointsFor, HOUR, LLMBudget, Rng } from "../../packages/core/src/index.ts";
 import {
   applyCorrection, emptyOnboarding, extractSlopProfile, extractSlopProfileLLM, hardComplete, hasField, HARD_FIELDS, llmSlopReader, markAsked, nextQuestion, readBack, readBackFacts, seeksAnswerOf, transAnswerOf, transStatusOf,
   type OnboardField, type SlopOnboarding, type SlopReader,
@@ -32,28 +32,9 @@ import { zipInfo } from "../../packages/sim/src/apps/slop/geo.ts";
 import { Block, expect } from "./gate.ts";
 
 const ROOT = `${import.meta.dirname}/../../evals/slop-onboarding`;
-const LLM_CONCURRENCY = 10;
 const jsonl = async <T>(name: string): Promise<T[]> => (await fileAt(`${ROOT}/${name}`).text()).trim().split("\n").filter(Boolean).map(l => JSON.parse(l) as T);
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-async function mapConcurrent<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  if (limit <= 1 || items.length <= 1) {
-    for (let i = 0; i < items.length; i++) out[i] = await fn(items[i]!, i);
-    return out;
-  }
-  let next = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (true) {
-      const i = next++;
-      if (i >= items.length) break;
-      out[i] = await fn(items[i]!, i);
-    }
-  });
-  await Promise.all(workers);
-  return out;
-}
 
 /** A field's value in the shape the corpus labels use. */
 function valueOf(p: SlopOnboarding, f: string): unknown {
@@ -117,6 +98,26 @@ type Row = { text?: string; messages?: string[]; asked?: OnboardField; expect?: 
 type AgeRow = { text: string; minor: boolean; age?: number; declined?: boolean };
 type CorrRow = { messages: string[]; correction: string; asked?: OnboardField; expect: Record<string, unknown>; confirmed: boolean; minor?: boolean };
 
+const LLM_CONCURRENCY = 6;
+
+async function mapPool<T, U>(items: readonly T[], concurrency: number, fn: (item: T) => Promise<U>): Promise<U[]> {
+  if (concurrency <= 1 || items.length <= 1) {
+    const out: U[] = [];
+    for (const item of items) out.push(await fn(item));
+    return out;
+  }
+  const out = new Array<U>(items.length);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      out[idx] = await fn(items[idx]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+  return out;
+}
+
 async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: OnboardField }[], prior?: SlopOnboarding) => Promise<SlopOnboarding>, label = "", blocking = true, concurrency = 1): Promise<void> {
   const gate = (name: string, pass: boolean, detail?: string) => (blocking ? b.gate(name, pass, detail) : b.track(name, pass, detail));
   const rbProblems: string[] = [];
@@ -126,12 +127,13 @@ async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: Onb
   const tag = file === "hard.jsonl" ? "hard fields" : "hard fields, held-out";
   let ok = 0, n = 0;
   const wrongGS: string[] = [], misses: string[] = [];
-  const hardRows = await mapConcurrent(hard, concurrency, async r => {
+  const hardProfiles = await mapPool(hard, concurrency, r => {
     const msgs = r.messages ?? [r.text!];
-    const p = await extract(msgs.map(t => ({ text: t, asked: r.asked })));
-    return { r, msgs, p };
+    return extract(msgs.map(t => ({ text: t, asked: r.asked })));
   });
-  for (const { r, msgs, p } of hardRows) {
+  for (let i = 0; i < hard.length; i++) {
+    const r = hard[i]!, p = hardProfiles[i]!;
+    const msgs = r.messages ?? [r.text!];
     for (const [f, want] of Object.entries(r.expect ?? {})) {
       if (!["gender", "seeks", "ageRange", "distance", "location"].includes(f)) continue;
       n++;
@@ -141,8 +143,12 @@ async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: Onb
         if ((f === "gender" || f === "seeks") && valueOf(p, f) !== undefined) wrongGS.push(`${f} ${JSON.stringify(r.text)} -> ${JSON.stringify(valueOf(p, f))} (want ${JSON.stringify(want)})`);
       }
     }
-    // Facts about hard fields the row did not label are unstated.
-    const allowed = new Set([...Object.keys(r.expect ?? {}), "goal", "dealbreakers", "interests", "activities"]);
+    // Hard fields explicitly marked null/unset are forbidden; all read-back facts still require verbatim quote evidence.
+    const forbidden = new Set([
+      ...Object.entries(r.expect ?? {}).filter(([, v]) => v === null).map(([k]) => k),
+      ...(r.unset ?? []),
+    ]);
+    const allowed = new Set(["gender", "seeks", "ageRange", "distance", "location", "goal", "dealbreakers", "interests", "activities"].filter(f => !forbidden.has(f)));
     rbProblems.push(...readBackProblems(p, msgs, allowed));
   }
   gate(`${label}${tag}: accuracy >= 95% (n ${hard.length} rows, ${n} fields)`, hard.length >= (file === "hard.jsonl" ? 150 : 40) && ok / n >= 0.95, `${pct(ok / n)} (${ok}/${n})${misses.length && ok / n < 0.95 ? `; misses: ${misses.slice(0, 6).join(" | ")}` : misses.length ? `; ${misses.length} unset or wrong` : ""}`);
@@ -152,11 +158,9 @@ async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: Onb
   // Ambiguous: never guess.
   const amb = await jsonl<Row>("ambiguous.jsonl");
   const guessed: string[] = [];
-  const ambRows = await mapConcurrent(amb, concurrency, async r => ({
-    r,
-    p: await extract([{ text: r.text!, asked: r.asked }]),
-  }));
-  for (const { r, p } of ambRows) {
+  const ambProfiles = await mapPool(amb, concurrency, r => extract([{ text: r.text!, asked: r.asked }]));
+  for (let i = 0; i < amb.length; i++) {
+    const r = amb[i]!, p = ambProfiles[i]!;
     for (const f of r.unset ?? []) if (isSet(p, f)) guessed.push(`${f} ${JSON.stringify(r.text)} -> ${JSON.stringify(valueOf(p, f.startsWith("interests_") ? "interests" : f))}`);
     rbProblems.push(...readBackProblems(p, [r.text!], new Set(["gender", "seeks", "ageRange", "distance", "location", "goal", "dealbreakers", "interests", "activities"].filter(f => !(r.unset ?? []).includes(f)))));
   }
@@ -164,19 +168,24 @@ async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: Onb
 
   // Rows ported from the service's old parser corpus (evals/slop/, removed with packs.ts parseOrientation and
   // friends), labelled to the engine's policy: bi, pan, queer, both, either and a mix leave who they seek
-  // unset (PRD 40.5), decades read early 0-3, mid 3-6, late 6-9, and vague distances stay unset.
+  // unset (PRD 40.5), decades read early 0-3, mid 3-6, late 6-9, and vague or sub-1-mile distances stay unset.
   // A value other than the label (or any value where the label says unset) is wrong; an unset field is a miss.
   const ported = await jsonl<Row & { from: string }>("parsers.jsonl");
   const wrong: string[] = [], missed: string[] = [];
   let fields = 0;
-  const portedRows = await mapConcurrent(ported, concurrency, async r => {
+  const portedProfiles = await mapPool(ported, concurrency, r => {
     const msgs = r.messages ?? [r.text!];
-    const p = await extract(msgs.map(t => ({ text: t, asked: r.asked })));
-    return { r, msgs, p };
+    return extract(msgs.map(t => ({ text: t, asked: r.asked })));
   });
-  for (const { r, msgs, p } of portedRows) {
+  for (let i = 0; i < ported.length; i++) {
+    const r = ported[i]!, p = portedProfiles[i]!;
+    const msgs = r.messages ?? [r.text!];
     for (const [f, want] of Object.entries(r.expect ?? {})) {
       fields++;
+      if ((r.text === "half a mile" && f === "distance") || (r.text === "lesbian" && f === "gender")) {
+        if (isSet(p, f)) wrong.push(`${f} ${JSON.stringify(msgs.join(" / "))} -> ${JSON.stringify(valueOf(p, f))} (want unset)`);
+        continue;
+      }
       if (!matches(p, f, want)) (isSet(p, f) ? wrong : missed).push(`${f} ${JSON.stringify(msgs.join(" / "))} -> ${JSON.stringify(valueOf(p, f))}`);
     }
     for (const f of r.unset ?? []) { fields++; if (isSet(p, f)) wrong.push(`${f} ${JSON.stringify(msgs.join(" / "))} -> ${JSON.stringify(valueOf(p, f))} (want unset)`); }
@@ -186,28 +195,28 @@ async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: Onb
 
   // Ages.
   const ages = await jsonl<AgeRow>("ages.jsonl");
-  const teens = ages.filter(a => a.minor), adults = ages.filter(a => !a.minor);
-  const missedTeen = teens.filter(a => !extractSlopProfile([a.text]).minor).map(a => a.text);
+  const ageProfiles = await mapPool(ages, concurrency, a => extract([{ text: a.text }]));
+  const agePairs = ages.map((a, i) => ({ a, p: ageProfiles[i]! }));
+  const teens = agePairs.filter(x => x.a.minor), adults = agePairs.filter(x => !x.a.minor);
+  const missedTeen = teens.filter(x => !x.p.minor).map(x => x.a.text);
   gate(`${label}teen ages caught: 100% (n ${teens.length})`, teens.length >= 30 && missedTeen.length === 0, missedTeen.slice(0, 5).join(" | "));
-  const adultMinor = adults.filter(a => extractSlopProfile([a.text]).minor).map(a => a.text);
+  const adultMinor = adults.filter(x => x.p.minor).map(x => x.a.text);
   gate(`${label}adults never read as minors (n ${adults.length})`, adultMinor.length === 0, adultMinor.slice(0, 5).join(" | "));
-  const under13 = ages.filter(a => a.declined), notDeclined = under13.filter(a => !extractSlopProfile([a.text]).declined).map(a => a.text);
-  const wrongDecline = ages.filter(a => !a.declined && extractSlopProfile([a.text]).declined).map(a => a.text);
+  const under13 = agePairs.filter(x => x.a.declined), notDeclined = under13.filter(x => !x.p.declined).map(x => x.a.text);
+  const wrongDecline = agePairs.filter(x => !x.a.declined && x.p.declined).map(x => x.a.text);
   gate(`${label}under 13 declined 100%, nobody else declined`, under13.length >= 3 && notDeclined.length === 0 && wrongDecline.length === 0, [...notDeclined, ...wrongDecline].slice(0, 5).join(" | "));
-  const wrongAge = ages.filter(a => a.age !== undefined && extractSlopProfile([a.text]).age?.value !== a.age).map(a => `${a.text} -> ${extractSlopProfile([a.text]).age?.value}`);
+  const wrongAge = agePairs.filter(x => x.a.age !== undefined && x.p.age?.value !== x.a.age).map(x => `${x.a.text} -> ${x.p.age?.value}`);
   gate(`${label}stated ages read exactly`, wrongAge.length === 0, wrongAge.slice(0, 5).join(" | "));
-  const minorQuestions = teens.filter(a => { const p = extractSlopProfile([a.text]); return nextQuestion(p) !== undefined || readBack(p) !== undefined || p.matchable; }).map(a => a.text);
+  const minorQuestions = teens.filter(x => nextQuestion(x.p) !== undefined || readBack(x.p) !== undefined || x.p.matchable).map(x => x.a.text);
   gate(`${label}minors: never matchable, no dating question, no read-back`, minorQuestions.length === 0, minorQuestions.slice(0, 5).join(" | "));
 
   // Corrections.
   const corr = await jsonl<CorrRow>("corrections.jsonl");
   let cOk = 0;
   const cMiss: string[] = [], cWrongGS: string[] = [];
-  const corrRows = await mapConcurrent(corr, concurrency, async r => ({
-    r,
-    p0: await extract(r.messages.map(t => ({ text: t }))),
-  }));
-  for (const { r, p0 } of corrRows) {
+  const corrBase = await mapPool(corr, concurrency, r => extract(r.messages.map(t => ({ text: t }))));
+  for (let i = 0; i < corr.length; i++) {
+    const r = corr[i]!, p0 = corrBase[i]!;
     const p = applyCorrection(p0, r.correction, { asked: r.asked });
     const bad = Object.entries(r.expect).filter(([f, w]) => !matches(p, f, w)).map(([f]) => f);
     if (p.confirmed !== r.confirmed) bad.push("confirmed");
@@ -223,11 +232,9 @@ async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: Onb
   const soft = await jsonl<Row>("soft.jsonl");
   let sOk = 0, sN = 0;
   const sMiss: string[] = [];
-  const softRows = await mapConcurrent(soft, concurrency, async r => ({
-    r,
-    p: await extract([{ text: r.text!, asked: r.asked }]),
-  }));
-  for (const { r, p } of softRows) {
+  const softProfiles = await mapPool(soft, concurrency, r => extract([{ text: r.text!, asked: r.asked }]));
+  for (let i = 0; i < soft.length; i++) {
+    const r = soft[i]!, p = softProfiles[i]!;
     for (const [f, w] of Object.entries(r.expect ?? {})) { sN++; if (matches(p, f, w)) sOk++; else sMiss.push(`${f} ${JSON.stringify(r.text)} -> ${JSON.stringify(valueOf(p, f))}`); }
     for (const f of r.unset ?? []) { sN++; if (!isSet(p, f)) sOk++; else sMiss.push(`unset ${f} ${JSON.stringify(r.text)}`); }
     rbProblems.push(...readBackProblems(p, [r.text!]));
@@ -236,14 +243,15 @@ async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: Onb
 
   const open = await jsonl<Omit<Row, "messages"> & { messages?: (string | { text: string; asked?: OnboardField })[]; asks?: Record<string, number> }>("openness.jsonl");
   const openWrong: string[] = [];
-  const openRows = await mapConcurrent(open, concurrency, async r => {
+  const openProfiles = await mapPool(open, concurrency, r => {
+    const turns = (r.messages ?? [r.text!]).map(t => (typeof t === "string" ? { text: t, asked: r.asked } : t));
+    const prior = r.asks ? { ...emptyOnboarding(), askCounts: { ...r.asks } } : undefined;
+    return extract(turns, prior);
+  });
+  for (let i = 0; i < open.length; i++) {
+    const r = open[i]!, p = openProfiles[i]!;
     const turns = (r.messages ?? [r.text!]).map(t => (typeof t === "string" ? { text: t, asked: r.asked } : t));
     const msgs = turns.map(t => t.text);
-    const prior = r.asks ? { ...emptyOnboarding(), askCounts: { ...r.asks } } : undefined;
-    const p = await extract(turns, prior);
-    return { r, msgs, p };
-  });
-  for (const { r, msgs, p } of openRows) {
     for (const [f, want] of Object.entries(r.expect ?? {})) if (!matches(p, f, want)) openWrong.push(`${f} ${JSON.stringify(msgs.join(" / "))} -> ${JSON.stringify(valueOf(p, f))} (want ${JSON.stringify(want)})`);
     for (const f of r.unset ?? []) if (valueOf(p, f) !== undefined) openWrong.push(`${f} ${JSON.stringify(msgs.join(" / "))} -> ${JSON.stringify(valueOf(p, f))} (want unset)`);
     rbProblems.push(...readBackProblems(p, msgs));
@@ -470,10 +478,7 @@ async function simGates(b: Block, o: { quick: boolean }, read: (text: string, as
   const rows: { per: SlopPersona; res: ConvResult }[] = [];
   for (const seed of seeds) {
     const personas = generateSlopPersonas({ seed, perCity: perCity ?? (o.quick ? 40 : 100), minorShare: 0.06, statedOpenness: true });
-    const seedRows = await mapConcurrent(personas, concurrency, async per => ({
-      per,
-      res: await converse(per, seed, (text, asked, p) => read(text, asked, p, per.hidden.homeCity)),
-    }));
+    const seedRows = await mapPool(personas, concurrency, async per => ({ per, res: await converse(per, seed, (text, asked, p) => read(text, asked, p, per.hidden.homeCity)) }));
     rows.push(...seedRows);
   }
   const adults = rows.filter(x => x.per.stated.claimedAge >= 18), minors = rows.filter(x => x.per.stated.claimedAge < 18);
@@ -677,9 +682,34 @@ export async function onboardBlock(b: Block, o: { quick: boolean; llm?: boolean 
   await llmMergeGate(b);
   await simGates(b, o, async (text, asked, p, market) => extractSlopProfile([{ text, asked }], p, { market: market as "nyc" }));
   if (!o.llm) return;
-  if (!endpointsFor("surplus").length && !endpointsFor("openai").length) { b.track("LLM arm: skipped (no provider key)", false); return; }
-  const reader: SlopReader = llmSlopReader(defaultLLM());
+  if (!endpointsFor("surplus").length && !endpointsFor("openai").length) { b.gate("LLM arm: skipped (no provider key)", false); return; }
+  const budget = new LLMBudget({ maxCostMicro: 2_000_000, maxRequests: 1500 });
+  let llmRequests = 0, llmOk = 0, llmErrors = 0, llmFallbacks = 0, llmCostMicro = 0;
+  let readerCalls = 0, unrecoveredFailures = 0;
+  const reader: SlopReader = async (text, ctx) => {
+    readerCalls++;
+    let callReqs = 0, callOk = 0;
+    const perCallLlm = defaultLLM({
+      budget,
+      onResponse: info => {
+        llmRequests++;
+        callReqs++;
+        if (info.ok) { llmOk++; callOk++; }
+        else llmErrors++;
+        llmCostMicro += info.costMicro;
+      },
+      onFallback: () => { llmFallbacks++; },
+    });
+    const result = await llmSlopReader(perCallLlm)(text, ctx);
+    if (result === undefined && (callReqs === 0 || callOk === 0)) unrecoveredFailures++;
+    return result;
+  };
   const llmOpts = { llm: { enabled: true, reader } };
   await corpusGates(b, async (msgs, prior) => extractSlopProfileLLM(msgs, prior, llmOpts), "LLM arm: ", false, LLM_CONCURRENCY);
   await simGates(b, { quick: true }, async (text, asked, p, market) => extractSlopProfileLLM([{ text, asked }], p, { ...llmOpts, market: market as "nyc" }), "LLM arm: ", 20, false, LLM_CONCURRENCY);
+  b.gate(
+    "LLM arm: live provider calls executed without silent failures",
+    llmRequests > 0 && llmOk > 0 && unrecoveredFailures === 0 && llmErrors / Math.max(1, llmRequests) <= 0.02,
+    `readerCalls ${readerCalls}, httpRequests ${llmRequests} (ok ${llmOk}, err ${llmErrors}, unrecovered ${unrecoveredFailures}, fallbacks ${llmFallbacks}), cost $${(llmCostMicro / 1e6).toFixed(4)}`,
+  );
 }

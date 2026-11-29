@@ -295,7 +295,8 @@ export class ReviewJudgeWorker {
     } catch (e) {
       if (signal.aborted) return undefined;
       const outcome = e instanceof LLMError ? ERROR_OUTCOME[e.code] : ERROR_OUTCOME.network;
-      this.o.log(`[review-judge] ${packet.app} ${packet.oppId} r${packet.revision}: ${outcome.verdict} (${outcome.reason})`);
+      const detail = e instanceof LLMError ? e.code : e instanceof Error ? e.name : "unknown";
+      this.o.log(`[review-judge] ${packet.app} ${packet.oppId} r${packet.revision}: ${outcome.verdict} (${outcome.reason}, ${detail})`);
       return { verdict: outcome.verdict, reason: outcome.reason, explanation: null, model: null, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewer: judge.reviewer };
     }
   }

@@ -231,10 +231,12 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
     const allCount = (await sql`select count(*)::int as c from platform.venues`) as Array<{ c: number }>;
     expect(allCount[0]!.c).toBe(ALL_SEED_VENUES.length);
     for (const city of LAUNCH_CITIES) {
+      const expectedCityCount = ALL_SEED_VENUES.filter(v => v.city === city).length;
+      expect(expectedCityCount).toBeGreaterThanOrEqual(15);
       const rows = (await sql`
         select id, category from platform.venues where city = ${city} order by id
       `) as Array<{ id: string; category: string }>;
-      expect(rows).toHaveLength(ALL_SEED_VENUES.filter(v => v.city === city).length);
+      expect(rows).toHaveLength(expectedCityCount);
       expect(rows.some(r => r.category === "game_store" || r.category === "board_game_cafe")).toBe(true);
     }
   }, T);

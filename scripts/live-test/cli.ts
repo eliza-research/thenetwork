@@ -232,11 +232,12 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
     }
 
     if (command === "status") {
+      const stateExists = existsSync(statePath);
       const budgetCfg = parseBudgetConfig(env, budgetOverrides);
-      const state = loadState(statePath, existsSync(statePath) ? budgetOverrides : budgetCfg);
+      const state = loadState(statePath, stateExists ? budgetOverrides : budgetCfg);
       const summary = buildReportSummary(LIVE_TEST_MANIFEST, state, statePath);
       if (asJson) {
-        out(JSON.stringify({ stateExists: existsSync(statePath), summary }, null, 2));
+        out(JSON.stringify({ stateExists, summary }, null, 2));
       } else {
         out(
           `[live-test status] runId=${summary.runId} passed=${summary.totals.passed + summary.totals.manual_passed} failed=${summary.totals.failed} blocked=${summary.totals.blocked} manual_pending=${summary.totals.manual_pending} pending=${summary.totals.pending + summary.totals.ready} spent=$${summary.budget.spentUsd.toFixed(4)}/$${summary.budget.limitUsd.toFixed(2)} req=${summary.budget.requests}/${summary.budget.maxRequests}`,
@@ -386,8 +387,10 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           continue;
         }
 
-        if (def.requiresBaseUrl && env.LIVE_TEST_BASE_URL) {
-          assertNotProductionMutation(env.LIVE_TEST_BASE_URL, def.mutating);
+        if (def.requiresBaseUrl) {
+          for (const url of [env.LIVE_TEST_BASE_URL, env.LIVE_TEST_SITE_URL, env.LIVE_TEST_BACKEND_URL]) {
+            if (url?.trim()) assertNotProductionMutation(url.trim(), def.mutating);
+          }
         }
         if (def.requiresMarketingUrl && env.LIVE_TEST_MARKETING_URL) {
           assertNotProductionMutation(env.LIVE_TEST_MARKETING_URL, def.mutating);
@@ -523,9 +526,16 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         });
       }
 
+      const explicitOut = getFlagValue(argv, "out");
+      if (explicitOut !== undefined) {
+        const summary = buildReportSummary(LIVE_TEST_MANIFEST, state, statePath, preflight);
+        writeMarkdownReport(reportPath, summary);
+      }
+
       const payload = {
         runId: state.runId,
         statePath,
+        ...(explicitOut !== undefined ? { reportPath } : {}),
         skippedCount: skipped.length,
         executedCount: executed.length,
         failedCount,

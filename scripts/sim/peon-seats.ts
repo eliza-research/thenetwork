@@ -637,7 +637,7 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
     expect(w.last("hm2")).toBe(POSTING_COPY.adultsOnly);
     await w.say("hm3", "We're hiring a cook, 1 opening, $40k-$50k, onsite in Queens");
     expect(w.last("hm3")).toBe(POSTING_COPY.optIn);
-    const base: JobPosting = { id: "staff-1", managerId: "hm2", title: "cashier", family: "cashier", openings: 1, payMin: 30, payMax: 35, mode: "onsite", must: [], nice: [], status: "active", createdAt: w.clock.now(), updatedAt: w.clock.now() };
+    const base: JobPosting = { id: "staff-1", managerId: "hm2", title: "cashier", family: "cashier", openings: 1, payMin: 30, payMax: 35, mode: "onsite", area: "queens", must: [], nice: [], status: "active", createdAt: w.clock.now(), updatedAt: w.clock.now() };
     expect(w.net.applyPosting(base, "staff")).toEqual({ ok: false, reason: "adults_only" });
     expect(w.net.applyPosting({ ...base, managerId: "hm3" }, "staff")).toEqual({ ok: false, reason: "opt_in" });
     expect(w.net.applyPosting({ ...base, payMax: 20 }, "staff")).toEqual({ ok: false, reason: "pay_range_required" });

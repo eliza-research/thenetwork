@@ -8,6 +8,7 @@ import {
   endpointsFor,
   LLMError,
   llmFor,
+  OpenAILLM,
   type ChatMessage,
   type ClientOptions,
   type FallbackInfo,
@@ -1099,6 +1100,7 @@ export class AgentLifecycleManager {
     const estimatedCostMicros = dryRun
       ? 0
       : estimateLlmCostMicros({
+          provider: activeProvider,
           model: activeModel,
           inputTokens: estimatedInputTokens,
           outputTokens: estimatedOutputTokens,
@@ -1229,6 +1231,7 @@ export class AgentLifecycleManager {
       : (exec.costMicros ??
         (exec.ok
           ? estimateLlmCostMicros({
+              provider: activeProvider,
               model: resolvedModel,
               inputTokens: actualInputTokens,
               outputTokens: actualOutputTokens,
@@ -1761,7 +1764,7 @@ export class AgentLifecycleManager {
       return existing;
     }
 
-    const client = this.surplusClientFactory("surplus", model, {
+    const hooks: ClientOptions = {
       clock: this.clock,
       timeoutMs: Math.min(this.cliTimeoutMs, this.llmDeadlineMs),
       deadlineMs: this.llmDeadlineMs,
@@ -1805,7 +1808,26 @@ export class AgentLifecycleManager {
         if (!acc) return;
         acc.fallbackNotes.push(`${info.from}->${info.to}`);
       },
-    });
+    };
+
+    let client: LLM;
+    if (this.surplusClientFactory === llmFor) {
+      const resolvedEndpoints = endpointsFor("surplus", this.env).map((ep, idx) => ({
+        ...ep,
+        baseUrl:
+          ep.baseUrl.trim() ||
+          (idx === 0 && this.env.SURPLUS_API_KEY
+            ? "https://api.surplusintelligence.ai/v1"
+            : "https://api.openai.com/v1"),
+      }));
+      const [first, ...fallbacks] = resolvedEndpoints;
+      if (!first) {
+        throw new Error("SURPLUS_API_KEY or OPENAI_API_KEY missing (see .env.example)");
+      }
+      client = new OpenAILLM(first.apiKey, model, first.baseUrl, hooks, fallbacks);
+    } else {
+      client = this.surplusClientFactory("surplus", model, hooks);
+    }
 
     setBoundedMapEntry(this.surplusClients, model, client, MAX_SURPLUS_CLIENTS);
     return client;
@@ -1838,7 +1860,7 @@ export class AgentLifecycleManager {
         const text = await this.llmClient.chat(messages, chatOptions);
         const inputTokens = estimateTokens(`${systemPrompt}\n${prompt}`);
         const outputTokens = estimateTokens(text);
-        const costMicros = estimateLlmCostMicros({ model, inputTokens, outputTokens });
+        const costMicros = estimateLlmCostMicros({ provider: "surplus", model, inputTokens, outputTokens });
         return {
           ok: true,
           text,
@@ -1915,6 +1937,7 @@ export class AgentLifecycleManager {
           acc.costMicro > 0
             ? Math.round(acc.costMicro)
             : estimateLlmCostMicros({
+                provider: "surplus",
                 model: resolvedModel,
                 inputTokens,
                 outputTokens,

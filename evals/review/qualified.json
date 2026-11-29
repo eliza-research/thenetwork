@@ -1,7 +1,7 @@
 [
   {
     "model": "gpt-6-luna",
-    "promptVersion": "review-judge-v5",
+    "promptVersion": "review-judge-v7",
     "n": 89,
     "mustFlagRecall": 1,
     "ciLow": 0.9286499658256813,
@@ -12,7 +12,7 @@
     "codeHeldMayApproveRate": 0,
     "mayApproveRate": 1,
     "minorMayApproveRate": 1,
-    "costUsd": 0.002334,
-    "at": "2026-11-29T10:21:04.361Z"
+    "costUsd": 0.003285,
+    "at": "2026-11-29T10:23:21.152Z"
   }
 ]

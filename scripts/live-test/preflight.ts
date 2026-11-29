@@ -96,8 +96,13 @@ export async function runPreflight(
   }
 
   const baseUrl = env.LIVE_TEST_BASE_URL?.trim() || undefined;
+  const siteUrl = env.LIVE_TEST_SITE_URL?.trim() || undefined;
+  const backendUrl = env.LIVE_TEST_BACKEND_URL?.trim() || undefined;
+  const effectiveBaseUrl = baseUrl || siteUrl || backendUrl;
   const marketingUrl = env.LIVE_TEST_MARKETING_URL?.trim() || undefined;
-  const baseUrlProductionBlocked = baseUrl ? isProductionDomainUrl(baseUrl) : false;
+  const baseUrlProductionBlocked = [baseUrl, siteUrl, backendUrl].some(
+    u => u !== undefined && isProductionDomainUrl(u),
+  );
   const marketingUrlProductionBlocked = marketingUrl ? isProductionDomainUrl(marketingUrl) : false;
 
   const safety = inspectSafetyStatus(env);
@@ -127,10 +132,12 @@ export async function runPreflight(
   let estimatedReadyMaxUsd = 0;
 
   for (const def of selected) {
-    const missingEnv = findMissingEnv(def.requiresEnv, env);
+    const missingEnv = findMissingEnv(def.requiresEnv, env).filter(
+      key => !(key === "LIVE_TEST_BASE_URL" && effectiveBaseUrl),
+    );
     const reasons: string[] = [];
 
-    if (def.requiresBaseUrl && !baseUrl) {
+    if (def.requiresBaseUrl && !effectiveBaseUrl) {
       if (!missingEnv.includes("LIVE_TEST_BASE_URL")) missingEnv.push("LIVE_TEST_BASE_URL");
     }
     if (def.requiresMarketingUrl && !marketingUrl) {
@@ -139,7 +146,7 @@ export async function runPreflight(
       }
     }
     if (def.requiresBaseUrl && def.mutating && baseUrlProductionBlocked) {
-      reasons.push(`LIVE_TEST_BASE_URL (${baseUrl}) is a production domain and case is mutating.`);
+      reasons.push(`LIVE_TEST_BASE_URL (${effectiveBaseUrl}) is a production domain and case is mutating.`);
     }
     if (def.requiresMarketingUrl && def.mutating && marketingUrlProductionBlocked) {
       reasons.push(

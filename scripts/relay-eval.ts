@@ -70,12 +70,14 @@ if (missing.length && !live) {
   if (cmd === "fit" || !cache.size) process.exit(0);
 }
 if (cmd === "fit" && !live) { console.log("\nfit runs only with --live; the cache is complete, re-run with --live to fit."); process.exit(0); }
-if (cmd === "fit" && (!cloudflareAiToken(process.env) || !process.env.CLOUDFLARE_ACCOUNT_ID?.trim())) die("fit needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment");
+const cfToken = cloudflareAiToken(process.env);
+const cfAccountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || "";
+if (cmd === "fit" && (!cfToken || !cfAccountId)) die("fit needs CLOUDFLARE_AI_TOKEN (or CLOUDFLARE_API_TOKEN) and CLOUDFLARE_ACCOUNT_ID in the environment");
 
 let spentTokens = 0;
 if (live && missing.length) {
-  const token = cloudflareAiToken(process.env), accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
-  if (!token || !accountId) die("--live needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment");
+  const token = cfToken, accountId = cfAccountId;
+  if (!token || !accountId) die("--live needs CLOUDFLARE_AI_TOKEN (or CLOUDFLARE_API_TOKEN) and CLOUDFLARE_ACCOUNT_ID in the environment");
   const budget = num("budget-usd", 1);
   if (estUsd > budget) die(`estimate ${usd(estUsd)} is over --budget-usd ${budget}; raise it to run`);
   const events: RelayClefEvent[] = [];

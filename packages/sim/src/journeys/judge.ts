@@ -1,4 +1,4 @@
-import { judgeLLM, LLMError } from "@thenetwork/core";
+import { judgeLLM, LLMError, parseJson } from "@thenetwork/core";
 import { SPEAKING_STYLES, type SpeakingStyle } from "./cast.ts";
 import type { JourneyInvariantSignals, JourneyTrace, JourneyTurn } from "./channels.ts";
 import type { JourneyLLMCache, JourneyLLMTelemetry } from "./llmCache.ts";
@@ -26,6 +26,8 @@ export interface LiveTranscriptGrade {
 
 export interface LiveRubricSummary {
   readonly gradedTraces: number;
+  readonly errors?: number;
+  readonly firstError?: string;
   readonly averages: LiveRubricAxisScores;
   readonly grades: readonly LiveTranscriptGrade[];
 }
@@ -197,6 +199,19 @@ export function evaluateJourneySignals(opts: {
     },
   ];
 
+  if (mode === "live") {
+    const liveCalls = opts.llmTelemetry?.requests ?? 0;
+    const liveErrors = (opts.llmTelemetry?.errors ?? 0) + (opts.liveRubric?.errors ?? 0);
+    const graded = opts.liveRubric?.gradedTraces ?? 0;
+    const firstErr = opts.liveRubric?.firstError ?? opts.llmTelemetry?.lastError;
+    gates.push({
+      name: "live_llm_execution_healthy",
+      pass: liveCalls > 0 && liveErrors === 0 && graded > 0,
+      blocking: true,
+      detail: `requests=${liveCalls}, graded=${graded}, errors=${liveErrors}${firstErr ? ` (first: ${firstErr})` : ""}`,
+    });
+  }
+
   if (opts.liveRubric) {
     const a = opts.liveRubric.averages;
     const rubricOk =
@@ -333,6 +348,9 @@ export async function gradeTracesWithLiveJudge(
   const grades: LiveTranscriptGrade[] = [];
 
   const selected = traces.slice(0, maxTraces);
+  let errors = 0;
+  let firstError: string | undefined;
+
   for (const trace of selected) {
     if (llmCache.budget.exhausted) break;
     const turnsToGrade =
@@ -340,9 +358,10 @@ export async function gradeTracesWithLiveJudge(
         ? trace.turns
         : [...trace.turns.slice(0, 32), ...trace.turns.slice(-32)];
     const excerpt = turnsToGrade.map(t => formatTranscriptTurn(t, trace.app)).join("\n");
+    const traceApps = [...new Set(trace.turns.map(t => (typeof t.meta?.app === "string" ? t.meta.app : trace.app)))];
     const user = [
       `Trace ID: ${trace.id}`,
-      `Channel: ${trace.channel} | City: ${trace.city} | App: ${trace.app}`,
+      `Channel: ${trace.channel} | City: ${trace.city} | Apps: ${traceApps.join(", ")}`,
       `Title: ${trace.title}`,
       `Summary: ${trace.summary}`,
       `Transcript (${trace.turns.length} turns):\n${excerpt}`,
@@ -361,10 +380,10 @@ export async function gradeTracesWithLiveJudge(
           promptCacheKey: "journeys_rubric_judge_v2",
         },
       );
-      const parsed = JSON.parse(raw) as {
+      const parsed = parseJson<{
         explanation?: string;
         scores?: Record<string, unknown>;
-      };
+      }>(raw);
       const s = parsed.scores ?? {};
       grades.push({
         traceId: trace.id,
@@ -379,6 +398,11 @@ export async function gradeTracesWithLiveJudge(
       });
     } catch (err) {
       if (err instanceof LLMError && err.code === "budget") break;
+      errors++;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!firstError) firstError = msg.slice(0, 200);
+      llmCache.recordError(err);
+      console.warn(`[journeys:judge] live grade failed for ${trace.id}: ${msg}`);
     }
   }
 
@@ -387,6 +411,8 @@ export async function gradeTracesWithLiveJudge(
 
   return {
     gradedTraces: grades.length,
+    errors,
+    ...(firstError ? { firstError } : {}),
     averages: {
       naturalness_warmth: avg(g => g.scores.naturalness_warmth),
       comprehension_adaptation: avg(g => g.scores.comprehension_adaptation),

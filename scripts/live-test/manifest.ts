@@ -1538,7 +1538,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     mode: "AUTO-LIVE",
     phase: 2,
     requiresEnv: ["LIVE_TEST_MARKETING_URL"],
-    optionalEnv: ["MARKETING_API_TOKEN"],
+    optionalEnv: ["MARKETING_OPERATOR_TOKEN", "MARKETING_API_TOKEN", "MARKETING_TOKEN"],
     requiresMarketingUrl: true,
     estimatedMaxUsd: 0,
     cleanupNote: "Read-only /healthz and auth rejection probe.",
@@ -1803,7 +1803,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     requiresEnv: ["LIVE_TEST_MARKETING_URL"],
     requiresMarketingUrl: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only verification that slop.cash remains disabled.",
+    mutating: true,
+    cleanupNote: "Verifies slop.cash status is disabled and POST /api/slop-cash/settle is rejected (403); staging/local only.",
     probeKey: "marketing_live_probe",
   }),
   def({

@@ -8,19 +8,37 @@ import { INTERESTS, SKILLS } from "./taxonomy.ts";
 
 const label = (t: string) => INTERESTS.find(i => i.tag === t)?.label ?? t;
 
+const ENRICH_SYSTEM_PROMPT = [
+  "Create realistic texture for a synthetic test persona of a social meetup app.",
+  "Keep every detail strictly consistent with the provided facts.",
+  'Return ONLY JSON: {"bio": "2-3 sentence third-person bio with a concrete, specific detail or two (job, a favorite spot)", "voiceSample": "one example text message they would send, in their style", "occupation": "short job title"}',
+  "Do not include phone numbers, emails, addresses, or health/financial/relationship-status details.",
+].join("\n");
+
 export async function enrichPersona(p: Persona, llm: LLM): Promise<Persona> {
   const h = p.hidden;
-  const prompt = `Create realistic texture for a synthetic test persona of a social app in ${p.homeCity === "sf" ? "San Francisco" : "New York City"}.
+  const userPrompt = `City: ${p.homeCity === "sf" ? "San Francisco" : "New York City"}
 Facts (must stay consistent):
 - Name: ${p.name}; age they state: ${p.public.claimedAge}; gender: ${p.gender}; neighborhood: ${p.routine.homeArea}
 - Life situation archetype: ${p.archetype.replace("_", " ")}
 - Interests they talk about: ${p.public.statedInterests.map(label).join(", ")}
 - Skills: ${p.public.statedSkills.map(s => SKILLS.find(x => x.tag === s)?.label ?? s).join(", ") || "none notable"}
 - Wants: ${p.public.statedIntents.map(i => i.text).join("; ") || "nothing specific"}
-- Texting style: ${h.style}; verbosity ${Math.round(h.verbosity * 100)}%
-Return ONLY JSON: {"bio": "2-3 sentence third-person bio with a concrete, specific detail or two (job, a favorite spot)", "voiceSample": "one example text message they'd send, in their style", "occupation": "short job title"}
-Do not include phone numbers, emails, addresses, or health/financial/relationship-status details.`;
-  const j = await chatJson(llm, [{ role: "user", content: prompt }], anyJson<{ bio?: string; voiceSample?: string; occupation?: string }>, { attempts: 3, maxTokens: 4000, temperature: 0.9, grow: SIM_JSON_GROW });
+- Texting style: ${h.style}; verbosity ${Math.round(h.verbosity * 100)}%`;
+  const tuned: LLM = {
+    chat: (messages, opts) =>
+      llm.chat(messages, {
+        ...opts,
+        reasoningEffort: opts?.reasoningEffort ?? "low",
+        promptCacheKey: opts?.promptCacheKey ?? "sim-persona-enrich-v1",
+      }),
+  };
+  const j = await chatJson(
+    tuned,
+    [{ role: "system", content: ENRICH_SYSTEM_PROMPT }, { role: "user", content: userPrompt }],
+    anyJson<{ bio?: string; voiceSample?: string; occupation?: string }>,
+    { attempts: 3, maxTokens: 1200, temperature: 0.9, grow: SIM_JSON_GROW },
+  );
   const scrub = (s: string | undefined) => {
     let t = String(s ?? "").trim();
     if (h.privateDisclosure) t = t.split(h.privateDisclosure.canary).join("");

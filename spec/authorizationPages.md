@@ -696,4 +696,55 @@ pure def sometimesConnectAgain(page: AuthPage): bool = page.view == ConnectAgain
 pure def sometimesPleaseRetry(page: AuthPage): bool = page.view == PleaseRetryView
 pure def sometimesSignInUnavailable(page: AuthPage): bool = page.view == SignInUnavailableView
 pure def sometimesNotAllowed(page: AuthPage): bool = page.view == NotAllowedView
+
+pure val weight_openPage = 20
+pure val weight_returnFromCloud = 10
+pure val weight_retryConnection = 10
+pure val weight_solveCheck = 15
+pure val weight_expireCheck = 15
+pure val weight_submitPhone = 20
+pure val weight_submitCode = 20
+pure val weight_resendCode = 15
+pure val weight_changePhone = 15
+pure val weight_openSignup = 15
+pure val weight_submitSignup = 15
+pure val weight_leaveSignup = 10
+pure val weight_approve = 10
+pure val weight_cancelRequest = 10
+
+pure val eval_witness_sometimesCodeRejected = (
+  ("openPage", ReplyPhone, false),
+  ("submitPhone", ReplyCode),
+  ("submitCode", ReplyCodeRejected)
+)
+pure val eval_witness_sometimesCodeResent = (
+  ("openPage", ReplyPhone, false),
+  ("submitPhone", ReplyCode),
+  ("resendCode", ReplyCodeResent)
+)
+pure val eval_witness_sometimesCodeResendRateLimited = (
+  ("openPage", ReplyPhone, false),
+  ("submitPhone", ReplyCode),
+  ("resendCode", ReplyCodeResendRateLimited)
+)
+pure val eval_witness_sometimesCodeResendFailed = (
+  ("openPage", ReplyPhone, false),
+  ("submitPhone", ReplyCode),
+  ("resendCode", ReplyCodeResendFailed)
+)
+pure val eval_witness_sometimesChangedPhone = (
+  ("openPage", ReplyPhone, false),
+  ("submitPhone", ReplyCode),
+  ("changePhone", ReplyPhone)
+)
+pure val eval_witness_sometimesConsentAfterCode = (
+  ("openPage", ReplyPhone, false),
+  ("submitPhone", ReplyCode),
+  ("submitCode", ReplyConsent)
+)
+pure val eval_witness_sometimesCheckNumber = (
+  ("openPage", ReplyPhone, false),
+  ("submitPhone", ReplyCode),
+  ("submitCode", ReplyCheckNumber)
+)
 ```

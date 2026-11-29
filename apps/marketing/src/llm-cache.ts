@@ -44,6 +44,7 @@ export interface PromptCacheOptions {
 }
 
 export interface LlmCostEstimateInput {
+  readonly provider?: SubscriptionProvider | (string & {});
   readonly model?: string;
   readonly inputTokens: number;
   readonly outputTokens: number;
@@ -120,8 +121,19 @@ export function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(trimmed.length / 4));
 }
 
+const SURPLUS_GPT6_LUNA_PRICE_SCALE = 0.28;
+
 export function estimateLlmCostMicros(input: LlmCostEstimateInput): number {
-  const p = priceFor(input.model ?? DEFAULT_MODEL) ?? FALLBACK_MODEL_PRICE;
+  const basePrice = priceFor(input.model ?? DEFAULT_MODEL) ?? FALLBACK_MODEL_PRICE;
+  const isSurplus =
+    typeof input.provider === "string" && input.provider.trim().toLowerCase() === "surplus";
+  const scale = isSurplus ? SURPLUS_GPT6_LUNA_PRICE_SCALE : 1;
+  const p = {
+    input: basePrice.input * scale,
+    cachedInput: basePrice.cachedInput * scale,
+    cacheWrite: basePrice.cacheWrite * scale,
+    output: basePrice.output * scale,
+  };
   const inputTokens = Math.max(0, Math.floor(input.inputTokens));
   const outputTokens = Math.max(0, Math.floor(input.outputTokens));
   const cachedTokens = Math.max(0, Math.min(inputTokens, Math.floor(input.cachedTokens ?? 0)));

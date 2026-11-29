@@ -61,6 +61,8 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   return {
   welcome: (first: string, inviter?: string) =>
     `Hi ${first}, I'm ${b.agent} (an AI)${inviter ? `; ${inviter} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`,
+  welcomeWithLearned: (first: string, inviter?: string, hasArea = false, learnedHint?: string) =>
+    `Hi ${first}, I'm ${b.agent} (an AI)${inviter ? `; ${inviter} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. Noted${learnedHint ? ` (${learnedHint})` : " what you're looking for"} — ${hasArea ? "when are you usually free?" : "when are you usually free, and which neighborhood are you around most?"}`,
   welcomeMinor: (first: string, notice: MinorNotice) => {
     const scope = minorScope(notice, MINOR_SINGLE_PLAYER_WELCOME);
     if (notice === "MinorSlopNotice" || notice === "MinorPeonNotice") {
@@ -75,6 +77,8 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   welcomeAfterAge: "Thanks. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. To start: what would you like more of in your life right now?",
   interview: {
     availability: "Thanks, that helps. When are you usually free, and which neighborhood are you around most?",
+    availabilityOnly: "Thanks, that helps. When are you usually free?",
+    areaOnly: "Thanks, that helps. Which neighborhood are you around most?",
     format: "Last one for now: do you prefer one-on-one or small groups?",
     want: "Quick one so I can be useful: is there anything you'd like help finding right now, like a person, a group, or a plan?",
   },
@@ -101,7 +105,8 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
    */
   requestTimes: (why: string, times: string) => `Found someone nearby for what you asked: ${why}. Which works for you: ${times}? Then I'll check with them.`,
   /** "Yes, but none of those times": one more try with other times (a direct reply, never on the cap). */
-  timesRetry: (times: string) => `No problem. Would one of these work instead: ${times}?`,
+  timesRetry: (times: string, count?: number) =>
+    count === 1 ? `No problem. Would ${times} work instead?` : `No problem. Would one of these work instead: ${times}?`,
   /** A member's request: the one fact is what they want (`want` reads after "wants to"); never where they live. */
   probeForRequest: (want: string, when: string, times?: string) => times
     ? `Someone nearby wants to ${want}. Would you be up for it?${tail(times)}`
@@ -130,8 +135,10 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   rescheduleDeclined: "Thanks. I closed that time change request.",
   rescheduleRequested: (proposed: string, cityOrTzLabel?: CityId | string) =>
     `Got it — I've asked the others about moving to ${proposed} (${resolveTzLabel(cityOrTzLabel)}). Your original booking stays unless everyone agrees.`,
-  rescheduleOffer: (original: string, proposed: string, ref: string, cityOrTzLabel?: CityId | string) =>
-    `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? The original booking stays until everyone agrees. Reply RESCHEDULE YES ${ref} or RESCHEDULE NO ${ref} (or just YES / NO if this is your only open change).`,
+  rescheduleOffer: (original: string, proposed: string, ref: string, cityOrTzLabel?: CityId | string, multipleOpen = true) =>
+    multipleOpen
+      ? `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees. Just reply yes or no (or if you have more than one open change, Reply RESCHEDULE YES ${ref} / RESCHEDULE NO ${ref}).`
+      : `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees — just reply yes or no.`,
   rescheduleUpdated: (proposed: string, cityOrTzLabel?: CityId | string) =>
     `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}), at the same place.`,
   arrivalRelayed: (summary?: string) => summary ? `Got it — I've updated them (${summary}).` : "Got it — I've passed that along.",
@@ -203,7 +210,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   noInjection: "I can't help with that.",
   giveSpace: "I won't pass that along. If someone hasn't replied, please give them space.",
   blocked: "Done. You won't be matched with them, and they won't be told.",
-  immediateDanger: "If you're in immediate danger, call local emergency services now. In the U.S., call 911.",
+  immediateDanger: "I'm an AI over text and can't call emergency services for you. If you're in immediate danger, call or silently text 911 right now (or local emergency services) and alert staff or someone nearby as soon as it's safe.",
   /** A report about someone the member did not meet through the Network, or a name that matches nobody: no claim about who they are. */
   reportUnmatched: (immediateDanger = false) => `Thanks for telling me. I couldn't match that name to someone you met through me.${immediateDanger ? "" : REPORT_SAFETY_HINT}`,
   reported: (immediateDanger = false) => `Thanks for telling me. I've blocked them for you and flagged this for the safety team.${immediateDanger ? "" : REPORT_SAFETY_HINT}`,
