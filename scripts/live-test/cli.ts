@@ -27,12 +27,14 @@ import {
   selectRunnableCases,
   writeCaseLog,
 } from "./state.ts";
+import type { ProbeHandler, ProbeResult } from "./probes.ts";
 import {
   PHASE_NUMBERS,
   SUITE_NAMES,
   type CaseLog,
   type EnvMap,
   type PhaseNumber,
+  type ProbeKey,
   type SuiteName,
 } from "./types.ts";
 
@@ -42,6 +44,7 @@ export interface CliRunOptions {
   cwd?: string;
   stdout?: (line: string) => void;
   stderr?: (line: string) => void;
+  probeRegistry?: Partial<Record<ProbeKey, ProbeHandler>>;
 }
 
 function getFlagValue(argv: string[], name: string): string | undefined {
@@ -230,8 +233,8 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
 
     if (command === "status") {
       const stateExists = existsSync(statePath);
-      const loadOverrides = stateExists ? budgetOverrides : parseBudgetConfig(env, budgetOverrides);
-      const state = loadState(statePath, loadOverrides);
+      const budgetCfg = parseBudgetConfig(env, budgetOverrides);
+      const state = loadState(statePath, stateExists ? budgetOverrides : budgetCfg);
       const summary = buildReportSummary(LIVE_TEST_MANIFEST, state, statePath);
       if (asJson) {
         out(JSON.stringify({ stateExists, summary }, null, 2));
@@ -244,15 +247,17 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
     }
 
     if (command === "report") {
-      const stateExists = existsSync(statePath);
-      const loadOverrides = stateExists ? budgetOverrides : parseBudgetConfig(env, budgetOverrides);
-      const state = loadState(statePath, loadOverrides);
+      const budgetCfg = parseBudgetConfig(env, budgetOverrides);
+      const state = loadState(statePath, existsSync(statePath) ? budgetOverrides : budgetCfg);
       const preflight = await runPreflight(LIVE_TEST_MANIFEST, {
         env,
         suite,
         phase,
         skipNetworkChecks: hasFlag(argv, "skip-network"),
-        budgetOverrides: state.budget,
+        budgetOverrides: {
+          limitUsd: state.budget.limitUsd,
+          maxRequests: state.budget.maxRequests,
+        },
       });
       const summary = buildReportSummary(LIVE_TEST_MANIFEST, state, statePath, preflight);
       writeMarkdownReport(reportPath, summary);
@@ -272,7 +277,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         return 1;
       }
       const budgetCfg = parseBudgetConfig(env, budgetOverrides);
-      const state = loadState(statePath, budgetCfg);
+      const state = loadState(statePath, existsSync(statePath) ? budgetOverrides : budgetCfg);
       const resetIds = resetStateCases(state, target, logDir);
       saveState(statePath, state);
       if (asJson) {
@@ -302,7 +307,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
       }
       const notes = getFlagValue(argv, "notes") ?? "";
       const budgetCfg = parseBudgetConfig(env, budgetOverrides);
-      const state = loadState(statePath, budgetCfg);
+      const state = loadState(statePath, existsSync(statePath) ? budgetOverrides : budgetCfg);
       const cp = markManualCase(state, def, passFlag ? "pass" : "fail", notes);
       saveState(statePath, state);
       if (asJson) {
@@ -316,13 +321,16 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
     if (command === "run") {
       assertSafeLiveSend(env);
       const budgetCfg = parseBudgetConfig(env, budgetOverrides);
-      const state = loadState(statePath, budgetCfg);
+      const state = loadState(statePath, existsSync(statePath) ? budgetOverrides : budgetCfg);
       const preflight = await runPreflight(LIVE_TEST_MANIFEST, {
         env,
         suite,
         phase,
         skipNetworkChecks: hasFlag(argv, "skip-network"),
-        budgetOverrides: budgetCfg,
+        budgetOverrides: {
+          limitUsd: state.budget.limitUsd,
+          maxRequests: state.budget.maxRequests,
+        },
       });
       const preflightById = new Map(preflight.cases.map(c => [c.id, c]));
 
@@ -350,18 +358,18 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         retryFailed,
       });
 
-      const { PROBE_REGISTRY } = await import("./probes.ts");
-      const dedupedProbeKeys = new Set([
-        "security_suite_probe",
-        "e2e_connector_probe",
-        "journey_eval_offline",
-        "journey_eval_live",
-      ]);
-      const sharedProbeCache = new Map<
-        string,
-        { firstCaseId: string; result: Awaited<ReturnType<(typeof PROBE_REGISTRY)[keyof typeof PROBE_REGISTRY]>> }
-      >();
-      const executed: Array<{ id: string; status: string; summary: string; logFile?: string }> = [];
+      const { PROBE_REGISTRY, isMemoizableProbeKey } = await import("./probes.ts");
+      const registry: Record<ProbeKey, ProbeHandler> = opts.probeRegistry
+        ? { ...PROBE_REGISTRY, ...opts.probeRegistry }
+        : PROBE_REGISTRY;
+      const probeMemo = new Map<ProbeKey, { originCaseId: string; result: ProbeResult }>();
+      const executed: Array<{
+        id: string;
+        status: string;
+        summary: string;
+        logFile?: string;
+        memoizedFromCaseId?: string;
+      }> = [];
       let failedCount = 0;
       let haltedByBudget = false;
 
@@ -388,11 +396,10 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           assertNotProductionMutation(env.LIVE_TEST_MARKETING_URL, def.mutating);
         }
 
-        const cachedShared = dedupedProbeKeys.has(def.probeKey)
-          ? sharedProbeCache.get(def.probeKey)
-          : undefined;
+        const memoizable = isMemoizableProbeKey(def.probeKey);
+        const cached = memoizable ? probeMemo.get(def.probeKey) : undefined;
 
-        if (!cachedShared) {
+        if (!cached) {
           try {
             if (def.estimatedMaxUsd > 0) {
               assertWithinBudget(state.budget, def.estimatedMaxUsd, 1);
@@ -409,20 +416,17 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           }
         }
 
-        const handler = PROBE_REGISTRY[def.probeKey];
+        const handler = registry[def.probeKey];
         const startedAt = new Date().toISOString();
         const t0 = performance.now();
-        let log: CaseLog;
+        let result: ProbeResult;
+        let memoizedFromCaseId: string | undefined;
 
-        try {
-          let result: Awaited<ReturnType<typeof handler>>;
-          if (cachedShared) {
-            result = {
-              ...cachedShared.result,
-              telemetry: undefined,
-              summary: `${cachedShared.result.summary} (reused from ${cachedShared.firstCaseId})`,
-            };
-          } else {
+        if (cached) {
+          result = cached.result;
+          memoizedFromCaseId = cached.originCaseId;
+        } else {
+          try {
             const remainingUsd = Math.max(0.01, state.budget.limitUsd - state.budget.spentUsd);
             const remainingRequests = Math.max(1, state.budget.maxRequests - state.budget.requests);
             result = await handler({
@@ -432,67 +436,67 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
               remainingBudgetUsd: remainingUsd,
               remainingRequests,
             });
-            if (dedupedProbeKeys.has(def.probeKey)) {
-              sharedProbeCache.set(def.probeKey, { firstCaseId: def.id, result });
-            }
+          } catch (probeErr) {
+            const msg = probeErr instanceof Error ? probeErr.message : String(probeErr);
+            const stack = probeErr instanceof Error ? probeErr.stack : undefined;
+            result = {
+              status: "failed",
+              summary: msg,
+              safety: {
+                allowlistChecks: 0,
+                canaryLeaks: 0,
+                minorContacts: 0,
+                liveSendBlocked: 0,
+              },
+              needsScriptReview: true,
+              error: {
+                message: msg,
+                code: probeErr instanceof LiveTestSafetyError ? probeErr.code : undefined,
+                stack,
+              },
+            };
           }
-          const finishedAt = new Date().toISOString();
-          log = {
-            id: def.id,
-            suite: def.suite,
-            phase: def.phase,
-            mode: def.mode,
-            probeKey: def.probeKey,
-            startedAt,
-            finishedAt,
-            durationMs: cachedShared ? 0 : Math.round(performance.now() - t0),
-            status: result.status,
-            summary: result.summary,
-            command: result.command,
-            exitCode: result.exitCode,
-            telemetry: result.telemetry,
-            safety: result.safety ?? {
-              allowlistChecks: 0,
-              canaryLeaks: 0,
-              minorContacts: 0,
-              liveSendBlocked: 0,
-            },
-            transcript: result.transcript,
-            transcriptScore: result.transcriptScore,
-            needsScriptReview: result.needsScriptReview,
-            checklist: result.checklist ?? def.checklist,
-            error: result.error,
-            details: result.details,
-          };
-        } catch (probeErr) {
-          const finishedAt = new Date().toISOString();
-          const msg = probeErr instanceof Error ? probeErr.message : String(probeErr);
-          const stack = probeErr instanceof Error ? probeErr.stack : undefined;
-          log = {
-            id: def.id,
-            suite: def.suite,
-            phase: def.phase,
-            mode: def.mode,
-            probeKey: def.probeKey,
-            startedAt,
-            finishedAt,
-            durationMs: Math.round(performance.now() - t0),
-            status: "failed",
-            summary: msg,
-            safety: {
-              allowlistChecks: 0,
-              canaryLeaks: 0,
-              minorContacts: 0,
-              liveSendBlocked: 0,
-            },
-            needsScriptReview: true,
-            error: {
-              message: msg,
-              code: probeErr instanceof LiveTestSafetyError ? probeErr.code : undefined,
-              stack,
-            },
-          };
+          if (memoizable) {
+            probeMemo.set(def.probeKey, { originCaseId: def.id, result });
+          }
         }
+
+        const finishedAt = new Date().toISOString();
+        const summary = memoizedFromCaseId
+          ? `${result.summary} (memoized from ${memoizedFromCaseId})`
+          : result.summary;
+        const log: CaseLog = {
+          id: def.id,
+          suite: def.suite,
+          phase: def.phase,
+          mode: def.mode,
+          probeKey: def.probeKey,
+          ...(memoizedFromCaseId ? { memoizedFromCaseId } : {}),
+          startedAt,
+          finishedAt,
+          durationMs: Math.round(performance.now() - t0),
+          status: result.status,
+          summary,
+          command: result.command,
+          exitCode: result.exitCode,
+          telemetry: result.telemetry ? { ...result.telemetry } : undefined,
+          safety: result.safety
+            ? { ...result.safety }
+            : {
+                allowlistChecks: 0,
+                canaryLeaks: 0,
+                minorContacts: 0,
+                liveSendBlocked: 0,
+              },
+          transcript: result.transcript,
+          transcriptScore: result.transcriptScore,
+          needsScriptReview: result.needsScriptReview,
+          checklist: result.checklist ?? def.checklist,
+          error: result.error,
+          details: memoizedFromCaseId
+            ? { ...(result.details ?? {}), memoizedFromCaseId }
+            : result.details,
+        };
 
         const logFile = writeCaseLog(logDir, log);
         const tokens =
@@ -500,19 +504,26 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         recordCaseResult(state, def, {
           status: log.status,
           durationMs: log.durationMs,
-          costUsdDelta: log.telemetry?.costUsd ?? 0,
-          requestsDelta: log.telemetry?.requests ?? 0,
-          tokensDelta: tokens,
+          costUsdDelta: memoizedFromCaseId ? 0 : (log.telemetry?.costUsd ?? 0),
+          requestsDelta: memoizedFromCaseId ? 0 : (log.telemetry?.requests ?? 0),
+          tokensDelta: memoizedFromCaseId ? 0 : tokens,
           errorSummary: log.status === "failed" ? log.summary : undefined,
           logFile,
           transcriptScore: log.transcriptScore,
           needsScriptReview: log.needsScriptReview,
+          memoizedFromCaseId,
           incrementAttempt: log.status !== "manual_pending",
         });
         saveState(statePath, state);
 
         if (log.status === "failed") failedCount += 1;
-        executed.push({ id: def.id, status: log.status, summary: log.summary, logFile });
+        executed.push({
+          id: def.id,
+          status: log.status,
+          summary: log.summary,
+          logFile,
+          ...(memoizedFromCaseId ? { memoizedFromCaseId } : {}),
+        });
       }
 
       const explicitOut = getFlagValue(argv, "out");

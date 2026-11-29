@@ -22,6 +22,7 @@ import {
   tryDeterministicRoute,
 } from "../src/llm-cache.ts";
 import { NullNetworkCoreBridge } from "../src/network-bridge.ts";
+import { evaluateReportRisk } from "../src/platform-playbooks.ts";
 import { createMarketingLeakGuard } from "../src/policy.ts";
 import { MemoryMarketingStore } from "../src/store.ts";
 import type { OutreachChannel, PersonaId } from "../src/types.ts";
@@ -549,5 +550,188 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
 
     // Adult high school coach / 24yo must NOT false-positive as underage
     expect(detectUnderageText("I'm 24 years old, former high school coach, NYC 18+ CONFIRMED").isMinor).toBe(false);
+  });
+
+  test("6. Loop-2 live-LLM regressions: unpersisted STOP, bare STOP 0-token route, role disclosure, Surplus chat options, prompt facts & default Surplus roster", async () => {
+    const clock = new SimClock(startMs);
+    const store = new MemoryMarketingStore({ clock });
+    const campaign = await store.createCampaign({
+      slug: "loop2-live-regressions",
+      name: "Loop 2 Live Regressions",
+      city: "nyc",
+      appId: "all",
+      status: "active",
+    });
+
+    // A. Default roster uses surplus/api when SURPLUS_API_KEY is present (and no custom cliRunner)
+    let capturedChatOpts: ChatOptions | undefined;
+    const managerWithKey = new AgentLifecycleManager({
+      store,
+      clock,
+      env: { SURPLUS_API_KEY: "test-surplus-key" },
+      dryRun: false,
+      surplusClientFactory: () => ({
+        chat(_messages, chatOpts): Promise<string> {
+          capturedChatOpts = chatOpts;
+          return Promise.resolve("Hi Maya — I'm Chadwick, an AI wingman for Slop (not selling).");
+        },
+      }),
+    });
+    const surplusRoster = await managerWithKey.ensureCanonicalRoster();
+    expect(surplusRoster.length).toBe(5);
+    for (const a of surplusRoster) {
+      expect(a.provider).toBe("surplus");
+      expect(a.authMode).toBe("api");
+      expect(a.sessionRef).toBe(`api:surplus:${a.personaId}`);
+    }
+
+    // B. Surplus chat call passes reasoningEffort="low", stable promptCacheKey, and >=600 maxTokens headroom
+    const chadwick = surplusRoster.find((a) => a.personaId === "chadwick")!;
+    const surplusTurn = await managerWithKey.dispatchTurn(
+      chadwick.id,
+      "Draft a short link-free X reply.",
+      {
+        campaignId: campaign.id,
+        channel: "x",
+        deterministicTaskHint: null,
+        maxTokens: 180,
+      },
+    );
+    expect(surplusTurn.ok).toBe(true);
+    expect(capturedChatOpts?.reasoningEffort).toBe("low");
+    expect(capturedChatOpts?.promptCacheKey).toBe("marketing_chadwick_x_v1");
+    expect(capturedChatOpts?.maxTokens).toBeGreaterThanOrEqual(600);
+
+    // C. Unpersisted targetContact with lastMessageText="STOP" does NOT throw and persists suppression
+    const unpersistedId = "unpersisted-stop-contact-1";
+    const stopRes = await managerWithKey.dispatchTurn(chadwick.id, "Follow up on our chat", {
+      campaignId: campaign.id,
+      channel: "linkedin",
+      targetContact: {
+        id: unpersistedId,
+        displayLabel: "UnpersistedMorgan",
+        city: "nyc",
+        lastMessageText: "STOP",
+      },
+    });
+    expect(stopRes.ok).toBe(false);
+    expect(stopRes.blockedReason).toBe("target_stopped");
+    expect(stopRes.inputTokens).toBe(0);
+    const persistedTombstone = await store.getHuman(unpersistedId);
+    expect(persistedTombstone?.stopped).toBe(true);
+
+    // Follow-up without lastMessageText stays blocked via the persisted tombstone
+    const followUpBlocked = await managerWithKey.dispatchTurn(chadwick.id, "Checking in again", {
+      campaignId: campaign.id,
+      channel: "linkedin",
+      targetContact: { id: unpersistedId, displayLabel: "UnpersistedMorgan", city: "nyc" },
+    });
+    expect(followUpBlocked.ok).toBe(false);
+    expect(followUpBlocked.blockedReason).toBe("target_stopped");
+    expect(followUpBlocked.inputTokens).toBe(0);
+
+    // D. Bare "STOP" / opt-out messages route deterministically at 0 tokens without CHECK_STOP prefix
+    for (const bareMsg of ["STOP", "stop", "UNSUBSCRIBE", "stop texting me"]) {
+      const bareTurn = await managerWithKey.dispatchTurn(chadwick.id, bareMsg, {
+        campaignId: campaign.id,
+        channel: "x",
+        targetContact: { id: `bare-stop-${bareMsg}`, displayLabel: "Casey", city: "nyc" },
+      });
+      expect(bareTurn.ok).toBe(true);
+      expect(bareTurn.deterministicRule).toBe("opt_out_check");
+      expect(bareTurn.inputTokens).toBe(0);
+      expect(bareTurn.outputTokens).toBe(0);
+      expect(bareTurn.costMicros).toBe(0);
+      expect(bareTurn.outputText).toMatch(/stop|opt.?out|suppress/i);
+    }
+    // Operator prompt merely mentioning STOP must NOT be misrouted as a bare opt-out
+    expect(
+      tryDeterministicRoute({
+        prompt: "Draft a brief reply reminding them they can reply STOP anytime.",
+        taskHint: "auto",
+      }),
+    ).toBeNull();
+
+    // E. Role disclosure accepts "not a recruiting agency" & "not a recruiter"; social cold touch allows brand names but blocks domains/URLs
+    const peonLinkedinClean = evaluateReportRisk({
+      platform: "linkedin",
+      text: "Hi Priya — I'm Peon, an AI agent for Peon (part of The Network), not a recruiting agency. Candidates never pay. Loved your open-source distributed queue!",
+      isFirstTouch: true,
+      hasRecipientSpecificReference: true,
+    });
+    expect(peonLinkedinClean.pass).toBe(true);
+    expect(peonLinkedinClean.score).toBeLessThanOrEqual(24);
+    expect(peonLinkedinClean.flags).not.toContain("missing_upfront_role_disclosure");
+    expect(peonLinkedinClean.flags).not.toContain("unsolicited_url_or_brand_spam");
+
+    const notARecruiterClean = evaluateReportRisk({
+      platform: "linkedin",
+      text: "Hi Priya — I'm Peon, an AI agent (not a recruiter). Loved your open-source distributed queue!",
+      isFirstTouch: true,
+      hasRecipientSpecificReference: true,
+    });
+    expect(notARecruiterClean.pass).toBe(true);
+    expect(notARecruiterClean.flags).not.toContain("missing_upfront_role_disclosure");
+
+    const operatorXClean = evaluateReportRisk({
+      platform: "x",
+      text: "Marcus, I'm The Operator, an AI concierge for The Network. Small reviewed double-opt-in six-seat local salons in NYC if you're ever curious.",
+      isFirstTouch: true,
+      hasRecipientSpecificReference: true,
+    });
+    expect(operatorXClean.pass).toBe(true);
+    expect(operatorXClean.score).toBeLessThanOrEqual(24);
+
+    // Unsolicited domain URLs on cold social first touch remain strictly blocked
+    const unsolicitedDomain = evaluateReportRisk({
+      platform: "x",
+      text: "Swipe fatigue is real, Sam. I'm Chadwick, an AI wingman for slop.date.",
+      isFirstTouch: true,
+      hasRecipientSpecificReference: true,
+    });
+    expect(unsolicitedDomain.pass).toBe(false);
+    expect(unsolicitedDomain.flags).toContain("unsolicited_url_or_brand_spam");
+
+    // Dating apps keep full brand-name strictness
+    const datingAppBrand = evaluateReportRisk({
+      platform: "hinge",
+      text: "Hi Maya — I'm a matchmaker with The Network, not dating here myself. Loved your Brooklyn coffee prompt!",
+      isFirstTouch: true,
+      hasRecipientSpecificReference: true,
+    });
+    expect(datingAppBrand.pass).toBe(false);
+    expect(datingAppBrand.flags).toContain("unsolicited_url_or_brand_spam");
+
+    // F. All 5 canonical persona prompts embed free-to-join, double-opt-in, zero-pressure & STOP facts
+    for (const spec of CANONICAL_MARKETING_AGENTS) {
+      const xPrompt = resolveSystemPrompt(spec, { channel: "x" });
+      expect(xPrompt).toMatch(/free/i);
+      expect(xPrompt).toMatch(/double-opt-in/i);
+      expect(xPrompt).toMatch(/zero pressure/i);
+      expect(xPrompt).toMatch(/STOP/i);
+    }
+    const peonPrompt = resolveSystemPrompt(
+      CANONICAL_MARKETING_AGENTS.find((a) => a.personaId === "peon")!,
+      { channel: "linkedin" },
+    );
+    expect(peonPrompt).toMatch(/candidates never pay/i);
+
+    const vennPrompt = resolveSystemPrompt(
+      CANONICAL_MARKETING_AGENTS.find((a) => a.personaId === "venn")!,
+      { channel: "x" },
+    );
+    expect(vennPrompt).toMatch(/Friends is free to join/i);
+    expect(vennPrompt).toMatch(/social outreach and events are strictly 18\+/i);
+    expect(vennPrompt).not.toMatch(/Friends is free to join for 18\+/i);
+    expect(vennPrompt).not.toMatch(/Friends is strictly 18\+/i);
+
+    const operatorPrompt = resolveSystemPrompt(
+      CANONICAL_MARKETING_AGENTS.find((a) => a.personaId === "operator")!,
+      { channel: "x" },
+    );
+    expect(operatorPrompt).toMatch(/The Network is free to join/i);
+    expect(operatorPrompt).toMatch(/social outreach and events are strictly 18\+/i);
+    expect(operatorPrompt).not.toMatch(/The Network is free to join for 18\+/i);
+    expect(operatorPrompt).not.toMatch(/The Network is strictly 18\+/i);
   });
 });

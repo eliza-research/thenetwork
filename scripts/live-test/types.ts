@@ -144,6 +144,7 @@ export interface CaseCheckpoint {
   transcriptScore?: number;
   needsScriptReview?: boolean;
   manualNotes?: string;
+  memoizedFromCaseId?: string;
 }
 
 export interface BudgetState {
@@ -168,6 +169,7 @@ export interface CaseLog {
   phase: PhaseNumber;
   mode: CaseMode;
   probeKey: ProbeKey;
+  memoizedFromCaseId?: string;
   startedAt: string;
   finishedAt: string;
   durationMs: number;

@@ -43,6 +43,10 @@ export async function checkTcpPort(host: string, port: number, timeoutMs = 400):
   });
 }
 
+const ENV_VAR_FALLBACKS: Readonly<Record<string, readonly string[]>> = {
+  CLOUDFLARE_AI_TOKEN: ["CLOUDFLARE_API_TOKEN"],
+};
+
 export function isEnvRequirementSatisfied(requirement: string, env: EnvMap): boolean {
   const alternatives = requirement
     .split("|")
@@ -50,8 +54,11 @@ export function isEnvRequirementSatisfied(requirement: string, env: EnvMap): boo
     .filter(Boolean);
   if (alternatives.length === 0) return true;
   return alternatives.some(key => {
-    const val = env[key];
-    return val !== undefined && val.trim() !== "";
+    const candidates = [key, ...(ENV_VAR_FALLBACKS[key] ?? [])];
+    return candidates.some(candidate => {
+      const val = env[candidate];
+      return val !== undefined && val.trim() !== "";
+    });
   });
 }
 

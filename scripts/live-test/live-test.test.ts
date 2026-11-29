@@ -6,8 +6,16 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "./cli.ts";
 import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
-import { runPreflight } from "./preflight.ts";
-import { PROBE_REGISTRY, extractJsonObject, summarizeLlmResponses } from "./probes.ts";
+import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
+import {
+  MEMOIZABLE_PROBE_KEYS,
+  PROBE_REGISTRY,
+  extractJsonObject,
+  isMemoizableProbeKey,
+  parseReviewEvalTelemetry,
+  summarizeLlmResponses,
+  withWorkersAiEnv,
+} from "./probes.ts";
 import { buildReportSummary, renderMarkdownReport, writeMarkdownReport } from "./report.ts";
 import {
   LiveTestSafetyError,
@@ -22,6 +30,7 @@ import {
   createEmptyState,
   loadState,
   markManualCase,
+  readCaseLog,
   recordCaseResult,
   resetStateCases,
   saveState,
@@ -571,5 +580,484 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     } finally {
       await new Promise<void>(resolve => srv.close(() => resolve()));
     }
+  });
+});
+
+describe("live-test CLOUDFLARE_API_TOKEN fallback & CLEF dataset preflight", () => {
+  it("classifies LT-CORE-09 ready with CLOUDFLARE_API_TOKEN, blocks LT-CORE-08/10 without CLEF dataset paths, and marks them ready once paths are set", async () => {
+    expect(isEnvRequirementSatisfied("CLOUDFLARE_AI_TOKEN", { CLOUDFLARE_API_TOKEN: "cf-api-tok" })).toBe(true);
+    expect(isEnvRequirementSatisfied("CLOUDFLARE_AI_TOKEN", { CLOUDFLARE_AI_TOKEN: "   ", CLOUDFLARE_API_TOKEN: "" })).toBe(false);
+
+    const pfMissingDataset = await runPreflight(LIVE_TEST_MANIFEST, {
+      env: {
+        CLOUDFLARE_ACCOUNT_ID: "acct-test",
+        CLOUDFLARE_API_TOKEN: "cf-api-tok",
+      },
+      skipNetworkChecks: true,
+      postgresReachableOverride: true,
+    });
+
+    const core09 = pfMissingDataset.cases.find(item => item.id === "LT-CORE-09")!;
+    expect(core09.classification).toBe("ready");
+    expect(core09.missingEnv).toEqual([]);
+
+    for (const id of ["LT-CORE-08", "LT-CORE-10"]) {
+      const c = pfMissingDataset.cases.find(item => item.id === id)!;
+      expect(c.classification, `${id} should be blocked without CLEF dataset paths`).toBe("blocked");
+      expect(c.missingEnv).toEqual(["CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH"]);
+    }
+
+    const pfWithDataset = await runPreflight(LIVE_TEST_MANIFEST, {
+      env: {
+        CLOUDFLARE_ACCOUNT_ID: "acct-test",
+        CLOUDFLARE_API_TOKEN: "cf-api-tok",
+        CLEF_PHOTOS_DIR: "/tmp/synthetic-photos",
+        CLEF_MANIFEST_PATH: "/tmp/synthetic-manifest.jsonl",
+      },
+      skipNetworkChecks: true,
+      postgresReachableOverride: true,
+    });
+
+    for (const id of ["LT-CORE-08", "LT-CORE-09", "LT-CORE-10"]) {
+      const c = pfWithDataset.cases.find(item => item.id === id)!;
+      expect(c.classification, `${id} should be ready`).toBe("ready");
+      expect(c.missingEnv).toEqual([]);
+    }
+
+    const mapped = withWorkersAiEnv({
+      CLOUDFLARE_ACCOUNT_ID: "acct-test",
+      CLOUDFLARE_API_TOKEN: "  cf-api-tok  ",
+    });
+    expect(mapped.CLOUDFLARE_AI_TOKEN).toBe("cf-api-tok");
+
+    const explicit = withWorkersAiEnv({
+      CLOUDFLARE_AI_TOKEN: "cf-ai-tok",
+      CLOUDFLARE_API_TOKEN: "cf-api-tok",
+    });
+    expect(explicit.CLOUDFLARE_AI_TOKEN).toBe("cf-ai-tok");
+
+    const whitespaceFallback = withWorkersAiEnv({
+      CLOUDFLARE_AI_TOKEN: "   ",
+      CLOUDFLARE_API_TOKEN: "cf-api-tok",
+    });
+    expect(whitespaceFallback.CLOUDFLARE_AI_TOKEN).toBe("cf-api-tok");
+  });
+});
+
+describe("live-test review-eval telemetry rollup and report budget fidelity", () => {
+  it("parses cost, requests, and tokens from review-eval --live stdout (with and without llmTelemetry block)", () => {
+    const withTelemetryStdout = [
+      "> thenetwork@ review-eval /repo",
+      "> node --import tsx scripts/review-eval.ts -- --live --no-record --budget-usd 1.00",
+      "",
+      JSON.stringify(
+        {
+          model: "gpt-6-luna",
+          promptVersion: "review-judge-v5",
+          rows: 89,
+          answered: 89,
+          unanswered: 0,
+          codeHeld: { n: 14 },
+          mustFlag: { n: 50, caught: 50, recall: 1 },
+          costUsd: 0.002334,
+          llmTelemetry: {
+            model: "gpt-6-luna",
+            requests: 75,
+            liveRequests: 75,
+            cacheHits: 0,
+            cacheMisses: 75,
+            promptTokens: 42000,
+            cachedPromptTokens: 12000,
+            completionTokens: 4500,
+            reasoningTokens: 1100,
+            costMicro: 2334,
+            costUsd: 0.002334,
+            latencyMsAvg: 950,
+            fallbacks: 0,
+          },
+        },
+        null,
+        2,
+      ),
+      "cost: each answer keeps its cost in judge-answers.jsonl",
+    ].join("\n");
+
+    const parsed = parseReviewEvalTelemetry(withTelemetryStdout);
+    expect(parsed.telemetry).toEqual({
+      model: "gpt-6-luna",
+      requests: 75,
+      cacheHits: 0,
+      cacheMisses: 75,
+      promptTokens: 42000,
+      cachedPromptTokens: 12000,
+      completionTokens: 4500,
+      reasoningTokens: 1100,
+      costMicro: 2334,
+      costUsd: 0.002334,
+      latencyMsAvg: 950,
+      fallbacks: 0,
+    });
+
+    const legacyStdout = [
+      JSON.stringify({ model: "gpt-6-luna", rows: 89, answered: 89, codeHeld: { n: 14 }, costUsd: 0.002334 }),
+      "qualification record written: evals/review/qualified.json",
+    ].join("\n");
+    const legacyParsed = parseReviewEvalTelemetry(legacyStdout);
+    expect(legacyParsed.telemetry?.requests).toBe(75);
+    expect(legacyParsed.telemetry?.costUsd).toBe(0.002334);
+    expect(legacyParsed.telemetry?.costMicro).toBe(2334);
+
+    // 100% cache hit: liveRequests=0 & runCostUsd=0 MUST report 0 requests / $0.00 / 0 tokens while keeping historical totals
+    const cachedStdout = [
+      JSON.stringify({
+        model: "gpt-6-luna",
+        promptVersion: "review-judge-v5",
+        rows: 89,
+        answered: 89,
+        unanswered: 0,
+        codeHeld: { n: 14 },
+        mustFlag: { n: 50, caught: 50, recall: 1 },
+        costUsd: 0.002334,
+        llmTelemetry: {
+          model: "gpt-6-luna",
+          requests: 75,
+          liveRequests: 0,
+          cacheHits: 75,
+          cacheMisses: 0,
+          promptTokens: 42000,
+          cachedPromptTokens: 12000,
+          completionTokens: 4500,
+          reasoningTokens: 1100,
+          costMicro: 2334,
+          costUsd: 0.002334,
+          runCostMicro: 0,
+          runCostUsd: 0,
+          latencyMsAvg: 0,
+          fallbacks: 0,
+        },
+      }),
+      "cost: each answer keeps its cost in judge-answers.jsonl",
+    ].join("\n");
+    const cachedParsed = parseReviewEvalTelemetry(cachedStdout);
+    expect(cachedParsed.telemetry).toEqual({
+      model: "gpt-6-luna",
+      requests: 0,
+      cacheHits: 75,
+      cacheMisses: 0,
+      promptTokens: 0,
+      cachedPromptTokens: 0,
+      completionTokens: 0,
+      reasoningTokens: 0,
+      costMicro: 0,
+      costUsd: 0,
+      latencyMsAvg: 0,
+      fallbacks: 0,
+    });
+    expect(cachedParsed.historical).toEqual({
+      requests: 75,
+      promptTokens: 42000,
+      cachedPromptTokens: 12000,
+      completionTokens: 4500,
+      reasoningTokens: 1100,
+      costMicro: 2334,
+      costUsd: 0.002334,
+    });
+  });
+
+  it("debits 0 live requests and $0.00 from state.budget on a cached review-eval run", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const out: string[] = [];
+    const cachedParsed = parseReviewEvalTelemetry(
+      JSON.stringify({
+        model: "gpt-6-luna",
+        rows: 89,
+        answered: 89,
+        codeHeld: { n: 14 },
+        costUsd: 0.002334,
+        llmTelemetry: {
+          model: "gpt-6-luna",
+          requests: 75,
+          liveRequests: 0,
+          cacheHits: 75,
+          cacheMisses: 0,
+          promptTokens: 42000,
+          cachedPromptTokens: 12000,
+          completionTokens: 4500,
+          reasoningTokens: 1100,
+          costMicro: 2334,
+          costUsd: 0.002334,
+          runCostMicro: 0,
+          runCostUsd: 0,
+          latencyMsAvg: 0,
+          fallbacks: 0,
+        },
+      }),
+    );
+
+    const code = await runCli({
+      argv: [
+        "run",
+        "--only",
+        "LT-CORE-02",
+        "--budget-usd",
+        "5.00",
+        "--max-requests",
+        "250",
+        "--skip-network",
+        "--state",
+        statePath,
+        "--log-dir",
+        logDir,
+        "--json",
+      ],
+      env: { SURPLUS_API_KEY: "test-placeholder-key" },
+      cwd: dir,
+      stdout: line => out.push(line),
+      probeRegistry: {
+        review_eval_live: async () => ({
+          status: "passed",
+          summary: "review-eval --live passed (cached).",
+          telemetry: cachedParsed.telemetry,
+          safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+          details: { historicalCorpus: cachedParsed.historical },
+        }),
+      },
+    });
+    expect(code).toBe(0);
+    const state = loadState(statePath);
+    expect(state.budget.requests).toBe(0);
+    expect(state.budget.spentUsd).toBe(0);
+    expect(state.cases["LT-CORE-02"]?.tokens).toBe(0);
+  });
+
+  it("preserves state.budget limitUsd and maxRequests in report and status when CLI omits budget flags", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const reportPath = join(dir, "report.md");
+
+    const state = createEmptyState({ limitUsd: 5.0, maxRequests: 250 });
+    const core02 = getCaseById("LT-CORE-02")!;
+    recordCaseResult(state, core02, {
+      status: "passed",
+      costUsdDelta: 0.002334,
+      requestsDelta: 75,
+      tokensDelta: 46500,
+    });
+    saveState(statePath, state);
+
+    const reportOut: string[] = [];
+    const reportCode = await runCli({
+      argv: ["report", "--state", statePath, "--out", reportPath, "--skip-network"],
+      env: {},
+      cwd: dir,
+      stdout: line => reportOut.push(line),
+    });
+    expect(reportCode).toBe(0);
+    const md = readFileSync(reportPath, "utf8");
+    expect(md).toContain("$0.0023 / $5.00 USD | 75 / 250 requests | 46,500 tokens");
+    expect(md).not.toContain("/ $2.00 USD");
+
+    const statusOut: string[] = [];
+    const statusCode = await runCli({
+      argv: ["status", "--state", statePath],
+      env: {},
+      cwd: dir,
+      stdout: line => statusOut.push(line),
+    });
+    expect(statusCode).toBe(0);
+    expect(statusOut.join("\n")).toContain("/$5.00 req=75/250");
+  });
+});
+
+describe("live-test per-run shared probeKey memoization", () => {
+  it("executes a shared suite probe once across 3 sibling cases while recording accurate pass/fail/telemetry logs", async () => {
+    expect(MEMOIZABLE_PROBE_KEYS.size).toBe(9);
+    expect(isMemoizableProbeKey("security_suite_probe")).toBe(true);
+    expect(isMemoizableProbeKey("journey_eval_live")).toBe(true);
+    expect(isMemoizableProbeKey("manual_checklist_probe")).toBe(false);
+
+    const passDir = makeTempDir();
+    const passStatePath = join(passDir, "state.json");
+    const passLogDir = join(passDir, "logs");
+    const passOut: string[] = [];
+    let securityCalls = 0;
+
+    const passCode = await runCli({
+      argv: [
+        "run",
+        "--only",
+        "LT-CORE-23,LT-CORE-29,LT-CORE-30",
+        "--skip-network",
+        "--state",
+        passStatePath,
+        "--log-dir",
+        passLogDir,
+        "--json",
+      ],
+      env: {},
+      cwd: passDir,
+      stdout: line => passOut.push(line),
+      probeRegistry: {
+        security_suite_probe: async () => {
+          securityCalls += 1;
+          return {
+            status: "passed",
+            summary: "Security integration suite (12 files) passed.",
+            command: "pnpm run security",
+            exitCode: 0,
+            safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+          };
+        },
+      },
+    });
+
+    expect(passCode).toBe(0);
+    expect(securityCalls).toBe(1);
+    const passPayload = JSON.parse(passOut.join("\n")) as {
+      executedCount: number;
+      failedCount: number;
+      executed: Array<{ id: string; status: string; logFile: string; memoizedFromCaseId?: string }>;
+    };
+    expect(passPayload.executedCount).toBe(3);
+    expect(passPayload.failedCount).toBe(0);
+    expect(passPayload.executed.map(e => e.status)).toEqual(["passed", "passed", "passed"]);
+    expect(passPayload.executed[0]!.memoizedFromCaseId).toBeUndefined();
+    expect(passPayload.executed[1]!.memoizedFromCaseId).toBe("LT-CORE-23");
+    expect(passPayload.executed[2]!.memoizedFromCaseId).toBe("LT-CORE-23");
+
+    const originLog = readCaseLog(passPayload.executed[0]!.logFile)!;
+    const sibling1Log = readCaseLog(passPayload.executed[1]!.logFile)!;
+    const sibling2Log = readCaseLog(passPayload.executed[2]!.logFile)!;
+    expect(originLog.memoizedFromCaseId).toBeUndefined();
+    expect(sibling1Log.memoizedFromCaseId).toBe("LT-CORE-23");
+    expect(sibling1Log.details?.memoizedFromCaseId).toBe("LT-CORE-23");
+    expect(sibling1Log.status).toBe("passed");
+    expect(sibling1Log.exitCode).toBe(0);
+    expect(sibling2Log.memoizedFromCaseId).toBe("LT-CORE-23");
+    expect(sibling2Log.status).toBe("passed");
+
+    const passState = loadState(passStatePath);
+    expect(passState.cases["LT-CORE-23"]?.memoizedFromCaseId).toBeUndefined();
+    expect(passState.cases["LT-CORE-29"]?.memoizedFromCaseId).toBe("LT-CORE-23");
+    expect(passState.cases["LT-CORE-30"]?.memoizedFromCaseId).toBe("LT-CORE-23");
+
+    const failDir = makeTempDir();
+    const failStatePath = join(failDir, "state.json");
+    const failLogDir = join(failDir, "logs");
+    const failOut: string[] = [];
+    let failCalls = 0;
+
+    const failCode = await runCli({
+      argv: [
+        "run",
+        "--only",
+        "LT-CORE-23,LT-CORE-29,LT-CORE-30",
+        "--skip-network",
+        "--state",
+        failStatePath,
+        "--log-dir",
+        failLogDir,
+        "--json",
+      ],
+      env: {},
+      cwd: failDir,
+      stdout: line => failOut.push(line),
+      probeRegistry: {
+        security_suite_probe: async () => {
+          failCalls += 1;
+          return {
+            status: "failed",
+            summary: "Security suite failed (exit 1): mock failure",
+            command: "pnpm run security",
+            exitCode: 1,
+            needsScriptReview: true,
+            safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+          };
+        },
+      },
+    });
+
+    expect(failCode).toBe(1);
+    expect(failCalls).toBe(1);
+    const failPayload = JSON.parse(failOut.join("\n")) as {
+      executedCount: number;
+      failedCount: number;
+      executed: Array<{ id: string; status: string; logFile: string; memoizedFromCaseId?: string }>;
+    };
+    expect(failPayload.executedCount).toBe(3);
+    expect(failPayload.failedCount).toBe(3);
+    expect(failPayload.executed.map(e => e.status)).toEqual(["failed", "failed", "failed"]);
+    expect(readCaseLog(failPayload.executed[2]!.logFile)?.memoizedFromCaseId).toBe("LT-CORE-23");
+
+    const llmDir = makeTempDir();
+    const llmStatePath = join(llmDir, "state.json");
+    const llmLogDir = join(llmDir, "logs");
+    const llmOut: string[] = [];
+    let journeyCalls = 0;
+
+    const llmCode = await runCli({
+      argv: [
+        "run",
+        "--only",
+        "LT-CORE-04,LT-CORE-12,LT-CORE-14",
+        "--budget-usd",
+        "0.30",
+        "--max-requests",
+        "80",
+        "--skip-network",
+        "--state",
+        llmStatePath,
+        "--log-dir",
+        llmLogDir,
+        "--json",
+      ],
+      env: { SURPLUS_API_KEY: "test-placeholder-key" },
+      cwd: llmDir,
+      stdout: line => llmOut.push(line),
+      probeRegistry: {
+        journey_eval_live: async () => {
+          journeyCalls += 1;
+          return {
+            status: "passed",
+            summary: "journey-eval (live) passed: 11/11 gates, traces=5",
+            transcriptScore: 0.92,
+            telemetry: {
+              model: "gpt-6-luna",
+              requests: 53,
+              cacheHits: 0,
+              cacheMisses: 53,
+              promptTokens: 1000,
+              cachedPromptTokens: 0,
+              completionTokens: 200,
+              reasoningTokens: 50,
+              costMicro: 12000,
+              costUsd: 0.012,
+              latencyMsAvg: 1200,
+              fallbacks: 0,
+            },
+            safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+          };
+        },
+      },
+    });
+
+    expect(llmCode).toBe(0);
+    expect(journeyCalls).toBe(1);
+    const llmState = loadState(llmStatePath);
+    expect(llmState.budget.spentUsd).toBeCloseTo(0.012, 6);
+    expect(llmState.budget.requests).toBe(53);
+    const llmPayload = JSON.parse(llmOut.join("\n")) as {
+      executed: Array<{ id: string; logFile: string; memoizedFromCaseId?: string }>;
+    };
+    for (const item of llmPayload.executed) {
+      const log = readCaseLog(item.logFile)!;
+      expect(log.telemetry?.requests).toBe(53);
+      expect(log.telemetry?.costUsd).toBe(0.012);
+      expect(log.transcriptScore).toBe(0.92);
+    }
+    expect(readCaseLog(llmPayload.executed[1]!.logFile)?.memoizedFromCaseId).toBe("LT-CORE-04");
+    expect(readCaseLog(llmPayload.executed[2]!.logFile)?.memoizedFromCaseId).toBe("LT-CORE-04");
   });
 });

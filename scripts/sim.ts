@@ -153,7 +153,7 @@ const opts: Opts = { quick: argv.includes("--quick"), llm: argv.includes("--llm"
 // Simulations never call a model: fail fast if any code path tries. The one exception is --llm
 // arms (onboard / journeys), which keep provider keys and emit tracked gates only.
 if (opts.llm) { if (!workerOut) console.log("--llm: provider keys kept for --llm arms (tracked gates only)"); }
-else for (const k of ["OPENAI_API_KEY", "SURPLUS_API_KEY", "CLOUDFLARE_AI_TOKEN"]) delete process.env[k];
+else for (const k of ["OPENAI_API_KEY", "SURPLUS_API_KEY", "CLOUDFLARE_AI_TOKEN", "CLOUDFLARE_API_TOKEN"]) delete process.env[k];
 
 if (argv.some(arg => arg === "--matching-pack" || arg.startsWith("--matching-pack="))) {
   const { MATCHING_PACKS } = await import("./sim/matching.ts");

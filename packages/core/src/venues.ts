@@ -153,6 +153,8 @@ export interface PivotFilterOptions {
   maxPriceTier?: number;
   requireLowNoise?: boolean;
   requireNoAlcohol?: boolean;
+  preferNeighborhood?: string;
+  city?: CityId;
 }
 
 export interface TopOneCopyOptions {
@@ -718,7 +720,21 @@ export function rejectAndPivot(
     const sameCategory = ordered.filter(c => c.venue.category === rejectedVenue.category);
     ordered = [...orthogonal, ...sameCategory];
   } else if (reason === "too_far") {
-    ordered.sort((a, b) => a.maxTravelMinutes - b.maxTravelMinutes || b.score - a.score);
+    if (opts.preferNeighborhood) {
+      const targetHood = opts.preferNeighborhood.trim().toLowerCase();
+      const travelToPreferred = (v: VenueRecord) => {
+        if (v.neighborhood.trim().toLowerCase() === targetHood) return 0;
+        return opts.city ? estimateTravelMinutes(opts.city, opts.preferNeighborhood!, v.neighborhood) : 999;
+      };
+      ordered.sort(
+        (a, b) =>
+          travelToPreferred(a.venue) - travelToPreferred(b.venue) ||
+          a.maxTravelMinutes - b.maxTravelMinutes ||
+          b.score - a.score
+      );
+    } else {
+      ordered.sort((a, b) => a.maxTravelMinutes - b.maxTravelMinutes || b.score - a.score);
+    }
   } else if (reason === "price") {
     ordered.sort((a, b) => a.venue.priceTier - b.venue.priceTier || b.score - a.score);
   }

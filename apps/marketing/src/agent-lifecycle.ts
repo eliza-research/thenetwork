@@ -53,6 +53,7 @@ import type {
   Clock,
   DailyLlmUsage,
   HumanPartner,
+  HumanRole,
   LlmTrajectory,
   LlmTrajectoryStatus,
   MarketingAgent,
@@ -478,6 +479,19 @@ export function buildFencedAgentPrompt(
   return parts.join("\n\n");
 }
 
+const VALID_HUMAN_ROLES: ReadonlySet<string> = new Set<HumanRole>([
+  "applicant",
+  "street_worker",
+  "creator",
+  "agency",
+  "venue",
+  "vip",
+]);
+
+function coerceHumanRole(role: string | undefined): HumanRole {
+  return role && VALID_HUMAN_ROLES.has(role) ? (role as HumanRole) : "applicant";
+}
+
 function isRateLimitMessage(text: string): boolean {
   return /\b(429|rate[ -]?limit|quota|too many requests|limit reached|try again later|capacity)\b/i.test(
     text,
@@ -580,6 +594,7 @@ export class AgentLifecycleManager {
   private readonly clock: Clock;
   private readonly env: Record<string, string | undefined>;
   private readonly dryRunDefault: boolean;
+  private readonly hasCustomCliRunner: boolean;
   private readonly cliRunner: CliProcessRunner;
   private readonly browserRunner?: BrowserSessionRunner;
   private readonly oauthOrApiRunner?: OAuthOrApiRunner;
@@ -610,6 +625,7 @@ export class AgentLifecycleManager {
     this.env = opts.env ?? process.env;
     this.trajectoryWriter = opts.trajectoryWriter;
     this.dryRunDefault = opts.dryRun ?? this.env.MARKETING_LIVE_AGENTS !== "1";
+    this.hasCustomCliRunner = opts.cliRunner !== undefined;
     this.cliRunner = opts.cliRunner ?? defaultCliRunner;
     this.browserRunner = opts.browserRunner;
     this.oauthOrApiRunner = opts.oauthOrApiRunner;
@@ -653,23 +669,35 @@ export class AgentLifecycleManager {
     return this.promptCache;
   }
 
+  private shouldDefaultRosterToSurplus(): boolean {
+    if (this.hasCustomCliRunner) return false;
+    return Boolean(this.env.SURPLUS_API_KEY?.trim());
+  }
+
   async ensureCanonicalRoster(): Promise<MarketingAgent[]> {
+    const useSurplus = this.shouldDefaultRosterToSurplus();
     const roster: MarketingAgent[] = [];
     for (const spec of CANONICAL_MARKETING_AGENTS) {
       const existing = await this.store.getAgentByPersona(spec.personaId);
       if (existing) {
         roster.push(existing);
       } else {
+        const provider: SubscriptionProvider = useSurplus ? "surplus" : spec.provider;
+        const failoverProvider: SubscriptionProvider = useSurplus
+          ? spec.provider
+          : spec.failoverProvider;
+        const authMode: AgentAuthMode = useSurplus ? "api" : spec.authMode;
+        const sessionRef = useSurplus ? `api:surplus:${spec.personaId}` : spec.sessionRef;
         roster.push(
           await this.store.upsertAgent({
             id: spec.id,
             personaId: spec.personaId,
             displayName: spec.displayName,
             appId: spec.appId,
-            provider: spec.provider,
-            failoverProvider: spec.failoverProvider,
-            authMode: spec.authMode,
-            sessionRef: spec.sessionRef,
+            provider,
+            failoverProvider,
+            authMode,
+            sessionRef,
             dailyTurnCap: spec.dailyTurnCap,
           }),
         );
@@ -783,17 +811,18 @@ export class AgentLifecycleManager {
         if (typeof opts.targetContact.phoneHash === "string" && opts.targetContact.phoneHash.trim()) {
           targetPhoneHash = opts.targetContact.phoneHash.trim();
         }
+        let persistedHuman: HumanPartner | null = null;
         if (targetHumanId) {
-          const persisted = await this.store.getHuman(targetHumanId);
-          if (persisted) {
-            if (persisted.stopped || persisted.banned) {
+          persistedHuman = await this.store.getHuman(targetHumanId);
+          if (persistedHuman) {
+            if (persistedHuman.stopped || persistedHuman.banned) {
               targetStopped = true;
             }
             resolvedTargetContact = {
               ...opts.targetContact,
-              displayLabel: opts.targetContact.displayLabel ?? persisted.displayLabel,
-              role: opts.targetContact.role ?? persisted.role,
-              city: opts.targetContact.city ?? persisted.city,
+              displayLabel: opts.targetContact.displayLabel ?? persistedHuman.displayLabel,
+              role: opts.targetContact.role ?? persistedHuman.role,
+              city: opts.targetContact.city ?? persistedHuman.city,
             };
           }
         }
@@ -805,11 +834,24 @@ export class AgentLifecycleManager {
           const globalStop = isGlobalOptOutText(opts.targetContact.lastMessageText);
           if (reading.match !== "none" || globalStop) {
             targetStopped = true;
+            const stopReason =
+              reading.match !== "none" ? `opt_out_${reading.match}` : "opt_out_global_stop";
             if (targetHumanId) {
-              await this.store.markHumanStopped(
-                targetHumanId,
-                reading.match !== "none" ? `opt_out_${reading.match}` : "opt_out_global_stop",
-              );
+              if (persistedHuman) {
+                await this.store.markHumanStopped(targetHumanId, stopReason);
+              } else {
+                await this.store.upsertHuman({
+                  id: targetHumanId,
+                  handleOrEmailHmac: `unpersisted:${targetHumanId}`,
+                  phoneHash: targetPhoneHash,
+                  displayLabel: opts.targetContact.displayLabel?.trim() || "Stopped contact",
+                  channel: opts.channel ?? "email",
+                  role: coerceHumanRole(opts.targetContact.role),
+                  city: opts.targetContact.city?.trim() || "nyc",
+                  stopped: true,
+                  stopReason,
+                });
+              }
             }
           }
         }
@@ -896,6 +938,29 @@ export class AgentLifecycleManager {
       });
       if (routed && routed.handled) {
         this.deterministicSkips += 1;
+        if (routed.rule === "opt_out_check" && routed.data.bareOptOut === true && targetHumanId) {
+          const matchKind =
+            typeof routed.data.match === "string" && routed.data.match.length > 0
+              ? routed.data.match
+              : "exact";
+          const stopReason = `opt_out_${matchKind}`;
+          const existingHuman = await this.store.getHuman(targetHumanId);
+          if (existingHuman) {
+            await this.store.markHumanStopped(targetHumanId, stopReason);
+          } else {
+            await this.store.upsertHuman({
+              id: targetHumanId,
+              handleOrEmailHmac: `unpersisted:${targetHumanId}`,
+              phoneHash: targetPhoneHash,
+              displayLabel: resolvedTargetContact?.displayLabel?.trim() || "Stopped contact",
+              channel: opts.channel ?? "email",
+              role: coerceHumanRole(resolvedTargetContact?.role),
+              city: resolvedTargetContact?.city?.trim() || "nyc",
+              stopped: true,
+              stopReason,
+            });
+          }
+        }
         const leakReasons = this.leakGuard.check(routed.outputText);
         const leakBlocked = leakReasons.length > 0;
         await this.recordTrajectory(utcDay, {
@@ -1783,19 +1848,20 @@ export class AgentLifecycleManager {
       { role: "system", content: systemPrompt },
       { role: "user", content: prompt },
     ];
-
-    const safeMaxTokens = Math.max(280, opts.maxTokens ?? 700);
-    const promptCacheKey = `mkt:${agent.personaId}:${opts.channel ?? "default"}`;
+    const effectiveMaxTokens = Math.max(opts.maxTokens ?? 700, 600);
+    const channelSegment = opts.channel ? String(opts.channel).trim().toLowerCase() : "default";
+    const promptCacheKey = `marketing_${agent.personaId}_${channelSegment}_v1`;
+    const chatOptions = {
+      maxTokens: effectiveMaxTokens,
+      temperature: opts.temperature ?? 0.4,
+      reasoningEffort: "low" as const,
+      promptCacheKey,
+      deadlineMs: this.llmDeadlineMs,
+    };
 
     if (this.llmClient) {
       try {
-        const text = await this.llmClient.chat(messages, {
-          maxTokens: safeMaxTokens,
-          temperature: opts.temperature ?? 0.4,
-          reasoningEffort: "low",
-          promptCacheKey,
-          deadlineMs: this.llmDeadlineMs,
-        });
+        const text = await this.llmClient.chat(messages, chatOptions);
         const inputTokens = estimateTokens(`${systemPrompt}\n${prompt}`);
         const outputTokens = estimateTokens(text);
         const costMicros = estimateLlmCostMicros({ provider: "surplus", model, inputTokens, outputTokens });
@@ -1865,13 +1931,7 @@ export class AgentLifecycleManager {
 
     return this.surplusCallStore.run(acc, async () => {
       try {
-        const text = await client.chat(messages, {
-          maxTokens: safeMaxTokens,
-          temperature: opts.temperature ?? 0.4,
-          reasoningEffort: "low",
-          promptCacheKey,
-          deadlineMs: this.llmDeadlineMs,
-        });
+        const text = await client.chat(messages, chatOptions);
         const resolvedModel = acc.lastModel ?? model;
         const inputTokens =
           acc.promptTokens > 0 ? acc.promptTokens : estimateTokens(`${systemPrompt}\n${prompt}`);
