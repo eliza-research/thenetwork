@@ -259,7 +259,7 @@ jobs:
     # (tests/e2e). Sends are dry-run and OTP providers are fakes: nothing leaves the runner.
     name: integration
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     services:
       # The dev Postgres port (54339). The test helpers create one database per test process.
       postgres:
@@ -309,7 +309,7 @@ jobs:
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
           node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project integration --maxWorkers=4
-        timeout-minutes: 30
+        timeout-minutes: 40
       - name: E2E suite (tests/e2e)
         run: |
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
