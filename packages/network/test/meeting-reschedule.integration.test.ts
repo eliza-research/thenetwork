@@ -99,20 +99,19 @@ test("decline and expiry keep the original booking and invalidate queued offers"
   expect(w.log("meeting_rescheduled")).toEqual([]);
 });
 
-test.each(["no", "yes"] as const)("a bare day-of check-in %s answers the check-in, not an open reschedule offer", async answer => {
-  // spec/meetingSettlement.md, "The day-of check-in uses one near-meeting message"
-  // spec/meetingReschedule.md, "Only independent answers to the current offer can change the booking"
+test.each(["no", "yes"] as const)("a newer day-of check-in %s answers the check-in, not an older open reschedule offer", async answer => {
   const { w, id, booking, vote } = await bookedFixture();
+  w.clock.set(originalAt - 4 * HOUR);
+  await w.say("a", request);
+  await w.net.tick(w.clock.now());
+  const explicitYes = vote("b");
+  expect(booking().reschedule?.accepted).toEqual([]);
+
   w.clock.set(originalAt - 3 * HOUR);
   await w.net.tick(w.clock.now());
   expect(w.net.memberList().find(m => m.id === "b")?.awaiting).toMatchObject({
     kind: "booked", oppId: id, bookedCheckIn: { meetingAt: originalAt, revision: 0 },
   });
-
-  await w.say("a", request);
-  await w.run(HOUR);
-  const explicitYes = vote("b");
-  expect(booking().reschedule?.accepted).toEqual([]);
 
   await w.say("b", answer);
   if (answer === "no") {
@@ -124,8 +123,30 @@ test.each(["no", "yes"] as const)("a bare day-of check-in %s answers the check-i
   }
 });
 
+test.each(["no", "yes"] as const)("a bare %s to a newer reschedule offer after a day-of check-in answers the offer and keeps the booking on no", async answer => {
+  const { w, id, booking, vote } = await bookedFixture();
+  w.clock.set(originalAt - 3 * HOUR);
+  await w.net.tick(w.clock.now());
+  expect(w.net.memberList().find(m => m.id === "b")?.awaiting).toMatchObject({
+    kind: "booked", oppId: id, bookedCheckIn: { meetingAt: originalAt, revision: 0 },
+  });
+
+  w.clock.set(originalAt - 2 * HOUR);
+  await w.say("a", request);
+  await w.run(HOUR);
+  vote("b");
+  expect(booking().reschedule?.accepted).toEqual([]);
+
+  await w.say("b", answer);
+  if (answer === "no") {
+    expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt });
+    expect(booking().reschedule).toBeUndefined();
+  } else {
+    expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt, reschedule: { accepted: ["b"] } });
+  }
+});
+
 test.each(["no", "yes"] as const)("a bare reschedule %s answers the offer while only the booking notice waits", async answer => {
-  // spec/meetingReschedule.md, "Only independent answers to the current offer can change the booking"
   const { w, id, booking, vote } = await bookedFixture();
   expect(w.net.memberList().find(m => m.id === "b")?.awaiting).toMatchObject({ kind: "booked", oppId: id });
   expect(w.net.memberList().find(m => m.id === "b")?.awaiting?.bookedCheckIn).toBeUndefined();
@@ -144,8 +165,6 @@ test.each(["no", "yes"] as const)("a bare reschedule %s answers the offer while 
 });
 
 test("a bare crew answer does not vote on an open reschedule offer", async () => {
-  // spec/crewOffer.md, "A crew reply follows acceptance of its exact offer"
-  // spec/meetingReschedule.md, "Only independent answers to the current offer can change the booking"
   const { w, id, booking, vote } = await bookedFixture();
   await w.say("a", request);
   await w.run(HOUR);

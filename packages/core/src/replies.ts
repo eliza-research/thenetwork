@@ -705,10 +705,11 @@ interface AppLeaveName {
 
 export function readAppLeaveName(text: string): AppLeaveName | undefined {
   const folded = foldKeywordText(text).toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
-  const m = /^(?:please )?(?:(?:i (?:want|need) to|i d like to|id like to|can you|could you) )?(leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?|remove me from) (.+)$/.exec(folded);
+  const m = /^(?:please )?(?:(?:(?:i (?:want|need) to|i d like to|id like to) )?(leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?|remove me from)|(?:can|could) you (?:please )?(remove me from|unsubscribe me from)) (.+)$/.exec(folded);
   if (!m) return undefined;
-  const app = m[2]!;
-  const ambiguousArticle = app.startsWith("the ") && !m[1]!.startsWith("unsubscribe");
+  const verb = (m[1] ?? m[2])!;
+  const app = m[3]!;
+  const ambiguousArticle = app.startsWith("the ") && !verb.startsWith("unsubscribe");
   let name = app.replace(/^the /, "").trim();
   for (let i = 0; i < 3; i++) {
     const next = name.replace(LEAVE_COURTESY, "").trim();

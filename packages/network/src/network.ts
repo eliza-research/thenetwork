@@ -1954,7 +1954,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     const crewAcceptedAt = this.ctx.initialInviteReceipt ? (crewReceipt?.kind === "accepted" ? crewReceipt.at : undefined) : aw?.at;
     const crewPromptCurrent = crewPrompt !== undefined && crewOfferReplyCurrent(this.memberReply && !msg.reaction, crewAcceptedAt !== undefined, crewPrompt.at,
       aw?.at ?? -1, crewAcceptedAt ?? -1, msg.signedReceivedAt ?? msg.ts, now);
-    const openOfferRef = openRescheduleOffers.length === 1 && !bookedCheckInCurrent && !crewPromptCurrent ? rescheduleMemberRef(openRescheduleOffers[0]!.reschedule!, m.id) : undefined;
+    const openDraft = openRescheduleOffers.length === 1 ? openRescheduleOffers[0]!.reschedule! : undefined;
+    const openOfferReceipt = openDraft ? this.ctx.initialInviteReceipt?.(rescheduleOfferKey(openDraft, m.id)) : undefined;
+    const openOfferAcceptedAt = openDraft
+      ? (this.ctx.initialInviteReceipt ? (openOfferReceipt?.kind === "accepted" ? openOfferReceipt.at : undefined) : openDraft.deliveredAt?.[m.id])
+      : undefined;
+    const bookedCheckInNewer = bookedCheckInCurrent && (openOfferAcceptedAt === undefined || (bookedCheckInAcceptedAt ?? -1) >= openOfferAcceptedAt);
+    const crewPromptNewer = crewPromptCurrent && (openOfferAcceptedAt === undefined || (crewAcceptedAt ?? -1) >= openOfferAcceptedAt);
+    const openOfferRef = openDraft && !bookedCheckInNewer && !crewPromptNewer ? rescheduleMemberRef(openDraft, m.id) : undefined;
     const singleOriginalAt = upcomingBookings.length === 1 ? upcomingBookings[0]!.meetingAt : undefined;
     const reschedule = this.memberReply && !msg.reaction
       ? (strictReschedule

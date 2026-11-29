@@ -27,6 +27,10 @@ describe("a first-person leave request leaves one app only", () => {
       "I don't want to leave slop",
       "I want to leave slop if it gets worse",
       "should I leave slop?",
+      "can you leave slop?",
+      "could you leave friends?",
+      "can you quit peon?",
+      "can you exit friends?",
       "I want to leave early",
       "I want to leave the party",
     ]) {
