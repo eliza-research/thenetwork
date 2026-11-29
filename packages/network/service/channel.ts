@@ -1,7 +1,7 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, weeklyCheckinDeliveryPrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
@@ -147,6 +147,28 @@ async function reengagementAdmission(tx: SQL, row: QueueRow, runtimeId: string, 
     && entry.lastInbound !== null && entry.lastAskAt !== null
     && reengagementMayDispatch(entry.onlyWhenAsked === true, entry.reengaged === true, entry.lastInbound, entry.lastAskAt,
       entry.heldHighAt ?? 0, entry.ts.getTime(), now) ? { ok: true } : refused;
+}
+
+/** Founder decision 4d: "WEEKLY OFF" stops the weekly check-in, including one already queued. */
+async function weeklyCheckinAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "weekly_checkin_changed" };
+  if (!row.memberId) return refused;
+  const [entry] = await tx<(Parameters<typeof effectiveParticipation>[0] & {
+    age: number | null; weekly: boolean | null; minor: boolean | null; onlyWhenAsked: boolean | null;
+  })[]>`select ages.age, current.participation_state, current.participation_window, current.opted_out,
+      member.weekly, member.minor, member."onlyWhenAsked"
+    from network.messages msg
+    join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
+    join lateral jsonb_to_recordset(saved.state->'members') as member(
+      id text, weekly boolean, minor boolean, "onlyWhenAsked" boolean
+    ) on member.id=msg.member_id
+    join network.members current on current.app_id=msg.app_id and current.id=msg.member_id
+    join platform.matching_ages ages on ages.app_id=msg.app_id and ages.member_id=msg.member_id
+    where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId}
+      and current.account_status='active' and not current.opted_out
+      and msg.direction='outbound' and msg.type='question' and msg.body=${row.text}`;
+  return entry && entry.weekly === true && entry.minor !== true && entry.onlyWhenAsked !== true
+    && canBeMatched(entry.age ?? undefined) && effectiveParticipation(entry, now).state !== "paused" ? { ok: true } : refused;
 }
 
 async function venueBookingNoticesCurrent(tx: SQL, app: string, runtimeId: string, ids: string[], now: number,
@@ -757,6 +779,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(emptyIntentPrefix)) return emptyIntentAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith(interruptionFeedbackPrefix)) return interruptionSurveyAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(reengagementDeliveryPrefix)) return reengagementAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(weeklyCheckinDeliveryPrefix)) return weeklyCheckinAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(replacementProbePrefix)) return replacementProbeAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith("relay:")) return rt.relayAdmission(tx, row);
       if (row.id.startsWith(lateArrivalDeliveryPrefix)) return rt.groupLateArrivalAdmission(tx, row);
