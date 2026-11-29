@@ -1794,9 +1794,10 @@ const REFUSAL_ADVERB = String.raw`(?:(?:really|just|simply|still|unfortunately|h
 const OFFERED_TIME_REFUSAL_QUALIFIER = String.raw`${REFUSAL_ADVERB}for\s+(?:me|us)\s+${REFUSAL_ADVERB}`;
 const OFFERED_TIME_REJECTION_STATE = String.raw`good|great|fine|free|available|possible|ideal|an option|a good fit`;
 const OFFERED_TIME_REFUSAL =
-  String.raw`\s*(?:(?:both|all)\s+)?(?:${OFFERED_TIME_REFUSAL_QUALIFIER}|${REFUSAL_ADVERB})(?:(?:(?:is|'s|are|would be|will be|i'?m|i am)\s+)?(?:(?:both|all)\s+)?(?:out(?: of town)?|bad|busy|unavailable|full|packed|booked|taken|no good|not (?:good|great|ideal|possible|free|available)|tough|rough|a no|off|impossible)\b|` +
+  String.raw`\s*(?:(?:both|all)\s+)?(?:${OFFERED_TIME_REFUSAL_QUALIFIER}|${REFUSAL_ADVERB})(?:(?:(?:is|'s|are|would be|will be|i'?m|i am)\s+)?(?:(?:both|all)\s+)?(?:out(?: of town)?|bad|busy|unavailable|full|packed|booked|taken|no good|not (?:good|great|ideal|possible|free|available)|tough|rough|a no|off|impossible|my work day)\b|` +
   String.raw`(?:doesn'?t|does not|don'?t|do not|won'?t|will not|can'?t|cannot|wouldn'?t|would not)\b(?:\s+(?:really\s+)?(?:work(?: out)?|(?:fit|suit)(?: ${SCHEDULING_CONSTRAINT})?|make it|(?:look|seem)\s+(?:${OFFERED_TIME_REJECTION_STATE})))?|` +
-  String.raw`(?:isn'?t|aren'?t|is not|are not)\s+(?:really\s+)?(?:${OFFERED_TIME_REJECTION_STATE}|going to work)\b|` +
+  String.raw`(?:isn'?t|aren'?t|is not|are not)\s+(?:really\s+)?(?:${OFFERED_TIME_REJECTION_STATE}|going to work)\b` +
+  String.raw`|(?:i|we)\s+(?:have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment))|work)\b|` +
   String.raw`(?:,?\s*neither\b(?:(?:\s+(?:really|just|simply|still|unfortunately|honestly|definitely|absolutely))?\s+(?:does|do|is|are|was|were|will|would|can|could|works?|either)\b(?:\s+for\s+(?:me|us)\b)?(?:\s+at\s+all\b)?(?:\s+either\b)?|(?:\s+(?:really|just|simply|still|unfortunately|honestly|definitely|absolutely)\b)?(?:\s+(?:for\s+(?:me|us)\b|at\s+all\b))?(?:\s+either\b)?(?:\s+too\b)?(?=\s*(?:$|[.,;!?]|\b(?:and|but|so|though|however|nor)\b)))))` + OFFERED_TIME_REFUSAL_END;
 const REFUSES_OFFERED_TIME = new RegExp(`^${OFFERED_TIME_REFUSAL}`);
 const DIRECT_PROBE_DAY_LIST = new RegExp(
@@ -1806,9 +1807,10 @@ const DIRECT_PROBE_DAY_LIST = new RegExp(
   "dgu",
 );
 const OFFERED_TIME_REFUSAL_BASE =
-  String.raw`\s*(?:(?:both|all)\s+)?(?:${OFFERED_TIME_REFUSAL_QUALIFIER}|${REFUSAL_ADVERB})(?:(?:(?:is|'s|are|would be|will be|i'?m|i am)\s+)?(?:(?:both|all)\s+)?(?:out(?: of town)?|bad|busy|unavailable|full|packed|booked|taken|no good|not (?:good|great|ideal|possible|free|available)|tough|rough|a no|off|impossible)\b|` +
+  String.raw`\s*(?:(?:both|all)\s+)?(?:${OFFERED_TIME_REFUSAL_QUALIFIER}|${REFUSAL_ADVERB})(?:(?:(?:is|'s|are|would be|will be|i'?m|i am)\s+)?(?:(?:both|all)\s+)?(?:out(?: of town)?|bad|busy|unavailable|full|packed|booked|taken|no good|not (?:good|great|ideal|possible|free|available)|tough|rough|a no|off|impossible|my work day)\b|` +
   String.raw`(?:doesn'?t|does not|don'?t|do not|won'?t|will not|can'?t|cannot|wouldn'?t|would not)\b(?:\s+(?:really\s+)?(?:work(?: out)?|(?:fit|suit)(?: ${SCHEDULING_CONSTRAINT})?|make it|(?:look|seem)\s+(?:${OFFERED_TIME_REJECTION_STATE})))?|` +
-  String.raw`(?:isn'?t|aren'?t|is not|are not)\s+(?:really\s+)?(?:${OFFERED_TIME_REJECTION_STATE}|going to work)\b)` + OFFERED_TIME_REFUSAL_END;
+  String.raw`(?:isn'?t|aren'?t|is not|are not)\s+(?:really\s+)?(?:${OFFERED_TIME_REJECTION_STATE}|going to work)\b` +
+  String.raw`|(?:i|we)\s+(?:have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment))|work)\b)` + OFFERED_TIME_REFUSAL_END;
 const REFUSES_OFFERED_TIME_BASE = new RegExp(`^${OFFERED_TIME_REFUSAL_BASE}`);
 const QUALIFIED_TIME_REFUSAL = new RegExp(String.raw`^\s*(?:(?:both|all)\s+)?${OFFERED_TIME_REFUSAL_QUALIFIER}`);
 const DIRECT_SHORT_DAY_REFUSAL = new RegExp(
@@ -1817,7 +1819,14 @@ const DIRECT_SHORT_DAY_REFUSAL = new RegExp(
 );
 const RESTATED_CLOCK_PART = new RegExp(String.raw`^(?:morning|afternoon|evening|night)(?:\s+(?:on\s+)?(?:${DAY_TOKEN}))?$`);
 
-const LEADING_TIME_REFUSAL = /(?:\b(?:i'?m|i am|im|we'?re|we are)\s+(?:not\s+(?:free|available)|busy|unavailable|booked(?:\s+up)?|slammed|swamped|out(?:\s+of\s+town)?|away|working)\s+(?:on\s+)?|\bi\s+have\s+plans\s+(?:on\s+)?)$/;
+const LEADING_TIME_REFUSAL = /(?:\b(?:i'?m|i am|im|we'?re|we are)\s+(?:not\s+(?:free|available)|busy|unavailable|booked(?:\s+up)?|slammed|swamped|out(?:\s+of\s+town)?|away|working)\s+(?:on\s+)?|\b(?:i'?m|i am|im|we'?re|we are)\s+at\s+work\s+(?:on\s+)?|\b(?:i|we)\s+(?:work|have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)))\s+(?:on\s+)?(?:(?:late|early)\s+)?|\bi\s+have\s+plans\s+(?:on\s+)?)$/;
+// A bare clock: a digit or 24-hour clock, or a number word, with no am/pm and no
+// unit after it ("7", "19:00", "seven", "7 o'clock"). Bare "one" is a pronoun
+// ("the weekend one works"), so it only counts with "o'clock".
+const BARE_CLOCK_WORD = String.raw`(?:(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+o(?:'| )?clock)?|one\s+o(?:'| )?clock)`;
+const BARE_CLOCK = new RegExp(`\\b(?:${BARE_CLOCK_VALUE}|${BARE_CLOCK_WORD})\\b`);
+const BARE_CLOCK_GLOBAL = new RegExp(BARE_CLOCK.source, "g");
+const WORK_COMMITMENT_REFUSAL = /\b(?:i|we)\s+(?:work|have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)))\b|\b(?:i'?m|i am|im|we'?re|we are)\s+at\s+work\b|\bmy work day\b/;
 const LEADING_REFUSAL_PART_LIMIT = /^\s*(?:(?:until|till|before|after)\s+(?:\d{1,2}(?::[0-5]\d)?\s*(?:[ap]m)?|noon|midnight)\b|during the day\b)/;
 
 function leadingTimeRefusalAt(t: string, at: number, end?: number): number {
@@ -2472,6 +2481,24 @@ export function parseProbeReply(
     && open.length && !unresolved.length && exceptSpan !== undefined
     && exceptSpanIsOnlyExcludedTimes(exceptSpan)) return explicitYes(open);
   if (c.why === "mixed" || c.why === "conditional" || c.why === "hedged") return unclear;
+  // A work commitment naming a day plus a bare clock acceptance cannot book any
+  // offered time: the clock names no day, so whatever words carry the acceptance
+  // ("7 sounds perfect", "7 also works", "7 totally works", ...) the reply stays
+  // unclear. A clock anchored to a day the member named and did not refuse is not
+  // bare ("I work Thursday, Saturday 7 works" still books Saturday).
+  if (c.answer === "yes" && [...refusedClauses].some(clause => WORK_COMMITMENT_REFUSAL.test(clause))) {
+    const clauseIdx = textBoundaries(t).clause;
+    const unanchored = [...t.matchAll(BARE_CLOCK_GLOBAL)].some(m => {
+      const from = lastBoundaryEnd(clauseIdx, m.index!);
+      const end = firstBoundaryStart(clauseIdx, m.index! + m[0].length);
+      const to = end < 0 ? t.length : end;
+      return !mentions.some(mention => memberChoiceAt(mention.at)
+        && (mention.day !== undefined || mention.group !== undefined)
+        && mention.at >= from && mention.at < to
+        && matchingOffered(mention).some(key => !neg.has(key)));
+    });
+    if (unanchored) return { ...unclear, why: "slot" };
+  }
   if (explicitTimesOnly) {
     if (EXPLICIT_NO_OFFERED_TIMES.test(t)) return { answer: "no", keys: [], why: "refusal" };
     if (t.includes("?") || unresolved.length || [...pos].some(key => !all.includes(key)) || UNBOUND_OFFER_DATE.test(t) || UNBOUND_OFFER_CLOCK.test(t) || UNBOUND_CLOCK_BOUNDARY.test(t)) return { ...unclear, why: "slot" };
