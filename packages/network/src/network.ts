@@ -1161,6 +1161,7 @@ type SendHook =
   | { t: "drop_notice"; oppId: string; meetingAt?: number; keep?: boolean } | { t: "feedback"; oppId: string }
   | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string }
   | { t: "venue_swap"; oppId: string; venueId: string }
+  | { t: "meetup_pivot"; oppId: string; venueId: string }
   | ({ t: "group_late" } & LateArrivalDelivery)
   | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true } | { t: "checkin" }
   | { t: "plan_probe"; oppId: string; id: MemberId; options?: TimeOption[] } | { t: "crew_offer"; crewId: string }
@@ -10380,6 +10381,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       case "venue_swap": return {
         valid: () => !!o && o.stage === "scheduled" && o.status.get(m.id) === "yes" && o.venueId === h.venueId,
       };
+      case "meetup_pivot": return {
+        // spec/meetupCoordination.md, "Pivot to backup on closed or full venue, but quarantine only on closure"
+        valid: () => this.meetups.backupPivotNoticeCurrent(h.oppId, h.venueId, now()),
+      };
       case "invite_notice": return {
         valid: () => (m.pendingInviteJoins ?? []).some(x => x.inviteeId === h.notice.inviteeId && x.at === h.notice.at)
           && this.inviteJoinCopy(m, h.notice) !== undefined && !m.onlyWhenAsked,
@@ -11576,6 +11581,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         const sent = this.send(m, body, { type: msgType, proposalId: opts.meetupId }, sendKind, {
           about,
           noDefer: opts.kind === "pre_brief" || opts.kind === "no_show_ping",
+          ...(opts.kind === "backup_pivot" ? { hook: { t: "meetup_pivot" as const, oppId: opts.meetupId, venueId: this.meetups.getMeetup(opts.meetupId)?.activeVenueId ?? "" } } : {}),
           ...(publicVenueAddress ? { publicVenueAddress } : {}),
         });
         if (sent === "sent" && opts.kind === "pre_brief" && opp) {

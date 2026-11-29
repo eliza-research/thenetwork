@@ -348,6 +348,13 @@ export class MeetupCoordinator {
     return this.meetups.get(meetupId);
   }
 
+  backupPivotNoticeCurrent(meetupId: string, venueId: string, nowMs: number): boolean {
+    const meetup = this.meetups.get(meetupId);
+    if (!meetup || meetup.closed || meetup.met || meetup.activeVenueId !== venueId) return false;
+    const phase = evaluateMeetupPhase(nowMs, meetup.startMs, meetup.met);
+    return phase === "pre_brief" || phase === "active_arrival";
+  }
+
   addMember(meetupId: string, memberId: MemberId): void {
     const meetup = this.meetups.get(meetupId);
     if (!meetup || meetup.closed || meetup.met) return;
