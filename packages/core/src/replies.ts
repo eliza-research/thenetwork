@@ -500,7 +500,11 @@ const PLAN_REPEAT_ANSWER = /^(?:(?:so )?(?:yes|yeah|yep|definitely|absolutely|fo
 export function explicitRepeatRequest(body: string): boolean {
   const text = body.toLowerCase().replace(/[‘’ʼ]/g, "'");
   return planAgainOf(text) === "yes" &&
-    text.replace(PLAN_REPEAT_COURTESY, "").split(/[.!?;]/).some(clause => EXPLICIT_REPEAT.test(clause.trim()));
+    text.replace(PLAN_REPEAT_COURTESY, "").split(/[.!?;]/).some(clause => {
+      const parts = clause.split(",").map(part => part.trim());
+      return EXPLICIT_REPEAT.test(clause.trim()) ||
+        (parts.length > 1 && PLAN_REPEAT_CONTEXT.test(parts[0]!) && EXPLICIT_REPEAT.test(parts.slice(1).join(", ")));
+    });
 }
 
 /** Idioms with a no-word that do not say no: "yes, no doubt", "no complaints", "wouldn't miss it". */
@@ -701,9 +705,11 @@ interface AppLeaveName {
 
 export function readAppLeaveName(text: string): AppLeaveName | undefined {
   const folded = foldKeywordText(text).toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
-  const app = /^(?:please )?(?:leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?) (.+)$/.exec(folded)?.[1];
-  if (!app) return undefined;
-  const ambiguousArticle = app.startsWith("the ") && !/^(?:please )?unsubscribe\b/.test(folded);
+  const m = /^(?:please )?(?:(?:(?:i (?:want|need) to|i d like to|id like to) )?(leave|quit|exit|stop|cancel|unsubscribe(?: from| me from)?|remove me from)|(?:can|could) you (?:please )?(remove me from|unsubscribe me from)) (.+)$/.exec(folded);
+  if (!m) return undefined;
+  const verb = (m[1] ?? m[2])!;
+  const app = m[3]!;
+  const ambiguousArticle = app.startsWith("the ") && !verb.startsWith("unsubscribe");
   let name = app.replace(/^the /, "").trim();
   for (let i = 0; i < 3; i++) {
     const next = name.replace(LEAVE_COURTESY, "").trim();

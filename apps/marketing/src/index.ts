@@ -495,6 +495,7 @@ export {
   type NetworkBridgePing,
   type NetworkCoreBridge,
   type PgNetworkCoreBridgeOptions,
+  type PlatformStopForwardInput,
   type ThrottleIntakeResult,
   type VenueClosureSignal,
 } from "./network-bridge.ts";

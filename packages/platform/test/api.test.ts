@@ -443,6 +443,18 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect((await call(d, "friends", "POST", "/api/auth/otp/verify", { phone, code: d.otp.codes.get(phone) })).status).toBe(200);
   });
 
+  test("OTP: checks refused by the per-number budget do not spend the per-IP check budget", async () => {
+    const c = make(store), a = newPhone(), b = newPhone();
+    c.clock.t = Date.UTC(2026, 9, 10, 13, 0, 1);
+    const ip = { "x-real-ip": "203.0.113.9" };
+    const verify = (phone: string, code: string) => call(c, "peon", "POST", "/api/auth/otp/verify", { phone, code }, undefined, ip);
+    await call(c, "peon", "POST", "/api/auth/otp/start", { phone: a }, undefined, ip);
+    const wrong = c.otp.codes.get(a) === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 30; i++) expect((await verify(a, wrong)).status).toBe(400);
+    await call(c, "peon", "POST", "/api/auth/otp/start", { phone: b }, undefined, ip);
+    expect((await verify(b, c.otp.codes.get(b)!)).status).toBe(200);
+  });
+
   test("a rotated session keeps working for a short grace time (requests in flight are not logged out)", async () => {
     const c = make(store), phone = newPhone();
     const cookie = await login(c, "slop", phone);

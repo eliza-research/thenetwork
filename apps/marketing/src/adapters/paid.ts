@@ -21,6 +21,7 @@
 //     key(s) are set AND `MARKETING_LIVE_BILLING === "1"`.
 
 import { RealClock } from "../../../../packages/core/src/clock.ts";
+import { LUMA_CREATE_EVENT_URL } from "../../../../packages/core/src/externalEvents.ts";
 import { canAuthorizeSpend } from "../../../../packages/core/src/generated/marketingPolicy.ts";
 import {
   isLoopbackHttpUrl,
@@ -1558,7 +1559,7 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
       id: "luma",
       label: "Luma Plus",
       requiredEnv: ["LUMA_API_KEY"],
-      endpoint: "https://api.lu.ma/public/v1/event/create",
+      endpoint: LUMA_CREATE_EVENT_URL,
     },
   ],
   estimateCostCents: () => 250,
@@ -1588,12 +1589,14 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
         name: input.name,
         start_at: input.startIso,
         end_at: input.endIso,
-        description: input.description,
+        description_md: input.description,
         geo_address_json: {
           city: input.city,
           description: input.venueName,
         },
-        ...(input.capacity !== undefined ? { max_capacity: input.capacity } : {}),
+        require_rsvp_approval: true,
+        show_guest_list: false,
+        ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
       },
     );
     if (!res.ok) throw new Error(`Luma HTTP ${res.status}`);

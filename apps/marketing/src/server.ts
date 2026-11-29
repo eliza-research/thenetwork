@@ -235,6 +235,8 @@ export interface MarketingServerOptions {
   cliRunner?: CliProcessRunner;
   env?: NodeJS.ProcessEnv;
   daemonIntervalMs?: number;
+  apiRateLimitPerMin?: number;
+  apiRateLimitBurst?: number;
 }
 
 export type NycSeedResult = CitySeedResult;
@@ -805,6 +807,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             sourceChannel: channel,
             isMinor: false,
           });
+          if (normalizedPhone) {
+            await bridge.forwardPlatformStop?.({
+              phone: normalizedPhone,
+              reason: "rfc8058_unsubscribe",
+            });
+          }
           const cancelledCount = await opts.store.cancelPendingOutreachForContact({
             contactHashes: [contactHash, contactKey, ...(normalizedPhone ? [normalizedPhone] : [])],
             contactEmail: isEmail ? contactKey : null,
@@ -1172,6 +1180,26 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       if (path.startsWith("/api/")) {
         const unauthorized = requireAuth(request);
         if (unauthorized) return unauthorized;
+        if (path !== "/api/events") {
+          const parsedEnvLimit = Number(env.MARKETING_API_RATE_LIMIT_PER_MIN);
+          const apiLimitPerMin =
+            opts.apiRateLimitPerMin ??
+            (Number.isFinite(parsedEnvLimit) && parsedEnvLimit > 0 ? parsedEnvLimit : 600);
+          const apiBurst = opts.apiRateLimitBurst ?? Math.max(1, Math.min(150, apiLimitPerMin));
+          const apiRl = compliance.checkRouteRateLimit("api_global", apiLimitPerMin, 60_000, apiBurst);
+          if (!apiRl.allowed) {
+            return new Response(
+              JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: apiRl.retryAfterMs }),
+              {
+                status: 429,
+                headers: {
+                  "Content-Type": "application/json; charset=utf-8",
+                  "Retry-After": String(Math.max(1, Math.ceil(apiRl.retryAfterMs / 1000))),
+                },
+              },
+            );
+          }
+        }
       } else {
         return jsonResponse({ error: "Not found" }, 404);
       }
@@ -1500,6 +1528,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             sourceChannel: body.sourceChannel,
             isMinor: body.isMinor,
           });
+          if (body.phone) {
+            await bridge.forwardPlatformStop?.({
+              phone: body.phone,
+              reason: body.isMinor ? "marketing_minor_stop" : body.reason,
+            });
+          }
           await opts.store.cancelPendingOutreachForContact({ contactHash: resolvedHash, reason: body.reason });
           await opts.store.recordOperatorAudit({
             actor: "operator",
@@ -1833,6 +1867,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const raw = await readJsonBody(request);
           const reason = typeof raw.reason === "string" && raw.reason.trim() ? raw.reason.trim() : "operator_stop";
           const human = await opts.store.markHumanStopped(id, reason);
+          const humanPhoneHash = await opts.store.getHumanPhoneHash?.(human.id);
+          if (humanPhoneHash) {
+            await bridge.forwardPlatformStop?.({
+              phoneHash: humanPhoneHash,
+              reason,
+            });
+          }
           await opts.store.cancelPendingOutreachForContact({ humanIds: [human.id], reason });
           await opts.store.recordOperatorAudit({
             actor: "operator",

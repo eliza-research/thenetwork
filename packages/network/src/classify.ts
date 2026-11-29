@@ -1490,9 +1490,57 @@ const RELATIVE_DAY_GROUP = /\b(?:next|last|following)\s+weekends?\b/;
 const DAYPART_MENTION = /\b(mornings?|afternoons?|lunch|evenings?|nights?|after work)\b/g;
 const NAMED_EXCLUSION_RANGE = "(?:any(?: other)? (?:day(?: of the week)?|time)|anytime|(?:any|every)thing(?: else)?|(?:all|every|each) (?:days?|times?)|all|whichever|whatever)";
 const DAYPART_EXCLUSION = /\b(?:any|every|each)\s+(morning|afternoon|evening|night)s?\s+but\s+(?:(?:on|this|that)\s+)*/;
-const NAMED_EXCLUSION = new RegExp(String.raw`\b(?:${NAMED_EXCLUSION_RANGE} but|${NAMED_TIME_EXCLUSION})\s+(?:(?:on|this|that|the)\s+)*$`);
-const NAMED_EXCLUSION_VERB_FIRST = new RegExp(String.raw`\b${NAMED_EXCLUSION_RANGE}\s+(?:works?|will work)\s+(?:but|${NAMED_TIME_EXCLUSION})\s+(?:(?:on|this|that|the)\s+)*$`);
+const NAMED_EXCLUSION_HEAD = new RegExp(String.raw`\b(?:${NAMED_EXCLUSION_RANGE} but|${NAMED_TIME_EXCLUSION})$`);
+const NAMED_EXCLUSION_VERB_HEAD = new RegExp(String.raw`\b${NAMED_EXCLUSION_RANGE}\s+(?:works?|will work)\s+(?:but|${NAMED_TIME_EXCLUSION})$`);
+const EXCLUSION_FILLER: ReadonlySet<string> = new Set(["on", "this", "that", "the"]);
 const INCIDENTAL_CLOCK = /\b(?:after|before|until|till|by|around)\s*$|\b(?:work|shift)\s+(?:at\s+|(?:starts?|ends?)\s+at\s+)$/;
+
+function isSpace(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  if (code <= 32) return code === 32 || (code >= 9 && code <= 13);
+  return code === 160 || code === 65279 || /\s/.test(ch);
+}
+
+function suffixWindowStart(text: string, end: number, nonSpaceLimit: number): number {
+  let count = 0;
+  const floor = Math.max(0, end - 8192);
+  for (let i = end - 1; i >= floor; i--) {
+    if (!isSpace(text[i]!)) {
+      count++;
+      if (count > nonSpaceLimit) return i;
+    }
+  }
+  return 0;
+}
+
+function incidentalClockBefore(text: string, at: number): boolean {
+  return INCIDENTAL_CLOCK.test(text.slice(suffixWindowStart(text, at, 13), at));
+}
+
+function exclusionHeadEnd(text: string, at: number): number {
+  let end = at;
+  while (end > 0 && isSpace(text[end - 1]!)) end--;
+  if (end === at) return -1;
+  let j = end;
+  for (;;) {
+    let w = j;
+    while (w > 0 && !isSpace(text[w - 1]!)) w--;
+    if (w === 0 || !EXCLUSION_FILLER.has(text.slice(w, j))) return j;
+    let r = w;
+    while (r > 0 && isSpace(text[r - 1]!)) r--;
+    j = r;
+  }
+}
+
+function namedExclusionAt(text: string, at: number): boolean {
+  const j = exclusionHeadEnd(text, at);
+  return j > 0 && NAMED_EXCLUSION_HEAD.test(text.slice(suffixWindowStart(text, j, 23), j));
+}
+
+function namedExclusionVerbFirstAt(text: string, at: number): boolean {
+  const j = exclusionHeadEnd(text, at);
+  return j > 0 && NAMED_EXCLUSION_VERB_HEAD.test(text.slice(suffixWindowStart(text, j, 37), j));
+}
 const CONNECTS_TIME = /^\s*(?:(?:at|on|in the)\s+)?$/;
 type ProbeSpan = { at: number; end: number };
 type TimeMention = ProbeSpan & {
@@ -1588,34 +1636,70 @@ const WHEN_CONDITIONAL = String.raw`(?:only\s+when(?:ever)?\b|when(?:ever)?(?=\s
 const CONDITIONAL_OPEN = new RegExp(`^(?:if|unless|provided(?:\\s+that)?|assuming(?:\\s+that)?|as\\s+long\\s+as|so\\s+long\\s+as|on\\s+(?:the\\s+)?condition(?:\\s+that)?|only\\s+if|${WHEN_CONDITIONAL})\\b`);
 const CONDITIONAL_CUE = new RegExp(`\\b(?:if|unless|provided(?:\\s+that)?|assuming(?:\\s+that)?|as\\s+long\\s+as|so\\s+long\\s+as|on\\s+(?:the\\s+)?condition(?:\\s+that)?|only\\s+if|${WHEN_CONDITIONAL}|but\\s+only\\s+(?:if|when))\\b`);
 
+type ConditionalSentence = {
+  clauses: string[];
+  starts: number[];
+  open: boolean[];
+};
+
+let conditionalCache: { text: string; marks: number[]; sentences: Map<number, ConditionalSentence> } | undefined;
+
+function conditionalData(text: string): { marks: number[]; sentences: Map<number, ConditionalSentence> } {
+  if (!conditionalCache || conditionalCache.text !== text) {
+    const marks: number[] = [];
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i]!;
+      if (ch === "." || ch === "!" || ch === "?" || ch === "\n") marks.push(i);
+    }
+    conditionalCache = { text, marks, sentences: new Map() };
+  }
+  return conditionalCache;
+}
+
+function conditionalSentence(text: string, start: number): ConditionalSentence {
+  const cache = conditionalData(text);
+  let sentence = cache.sentences.get(start);
+  if (!sentence) {
+    let lo = 0, hi = cache.marks.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cache.marks[mid]! < start) lo = mid + 1; else hi = mid; }
+    const end = lo < cache.marks.length ? cache.marks[lo]! : text.length;
+    const clauses = text.slice(start, end).split(/[,;]/);
+    const starts: number[] = [];
+    const open: boolean[] = [];
+    let pos = 0;
+    for (const clause of clauses) {
+      starts.push(pos);
+      open.push(CONDITIONAL_OPEN.test(clause.replace(/^\s+/, "")));
+      pos += clause.length + 1;
+    }
+    sentence = { clauses, starts, open };
+    cache.sentences.set(start, sentence);
+  }
+  return sentence;
+}
+
 /** A day named only inside a condition is not a confirmed pick yet. */
 function inConditionalClause(text: string, at: number): boolean {
+  const marks = conditionalData(text).marks;
   let start = 0;
-  for (const mark of [".", "!", "?", "\n"]) start = Math.max(start, text.lastIndexOf(mark, at - 1) + 1);
-  let end = text.length;
-  for (const mark of [".", "!", "?", "\n"]) { const i = text.indexOf(mark, at); if (i >= 0) end = Math.min(end, i); }
-  const clauses = text.slice(start, end).split(/[,;]/);
-  const offset = at - start;
-  let pos = 0;
-  let clauseIndex = -1;
-  let clauseStart = 0;
-  let leadingConditional = false;
-  for (let i = 0; i < clauses.length; i++) {
-    const clause = clauses[i]!;
-    const trimmed = clause.replace(/^\s+/, "");
-    if (i === 0 && CONDITIONAL_OPEN.test(trimmed)) leadingConditional = true;
-    if (offset >= pos && offset < pos + clause.length) { clauseIndex = i; clauseStart = pos; }
-    pos += clause.length + 1;
+  if (at === 0) {
+    if (marks[0] === 0) start = 1;
+  } else {
+    let lo = 0, hi = marks.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (marks[mid]! < at) lo = mid + 1; else hi = mid; }
+    if (lo > 0) start = marks[lo - 1]! + 1;
   }
-  if (clauseIndex < 0) return false;
-  const clause = clauses[clauseIndex]!;
-  const trimmed = clause.replace(/^\s+/, "");
-  if (CONDITIONAL_OPEN.test(trimmed)) return true;
-  if (leadingConditional && clauseIndex > 0) return true;
-  if (CONDITIONAL_CUE.test(clause.slice(offset - clauseStart))) return true;
-  const next = clauses[clauseIndex + 1];
-  if (next !== undefined && CONDITIONAL_OPEN.test(next.replace(/^\s+/, ""))) return true;
-  return false;
+  const sentence = conditionalSentence(text, start);
+  const offset = at - start;
+  let lo = 0, hi = sentence.starts.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (sentence.starts[mid]! <= offset) lo = mid + 1; else hi = mid; }
+  const clauseIndex = lo - 1;
+  if (clauseIndex < 0 || offset >= sentence.starts[clauseIndex]! + sentence.clauses[clauseIndex]!.length) return false;
+  if (sentence.open[clauseIndex]) return true;
+  if (sentence.open[0] && clauseIndex > 0) return true;
+  const clause = sentence.clauses[clauseIndex]!;
+  if (CONDITIONAL_CUE.test(clause.slice(offset - sentence.starts[clauseIndex]!))) return true;
+  return sentence.open[clauseIndex + 1] === true;
 }
 
 const RECURRING_PROBE_TIME = new RegExp(
@@ -1690,7 +1774,7 @@ function timeMentions(text: string, recoverTrailingPair = false): TimeMention[] 
     const tail = /^\s+(?:ones|days|times|slots|options)\b/.exec(text.slice(m.end));
     if (tail) m.end += tail[0].length;
   }
-  return [...days, ...times.filter(t => t.day || t.group || t.minute === undefined || !INCIDENTAL_CLOCK.test(text.slice(0, t.at)))];
+  return [...days, ...times.filter(t => t.day || t.group || t.minute === undefined || !incidentalClockBefore(text, t.at))];
 }
 
 /** Recognize a complete time expression without treating it as acceptance. */
@@ -1710,9 +1794,10 @@ const REFUSAL_ADVERB = String.raw`(?:(?:really|just|simply|still|unfortunately|h
 const OFFERED_TIME_REFUSAL_QUALIFIER = String.raw`${REFUSAL_ADVERB}for\s+(?:me|us)\s+${REFUSAL_ADVERB}`;
 const OFFERED_TIME_REJECTION_STATE = String.raw`good|great|fine|free|available|possible|ideal|an option|a good fit`;
 const OFFERED_TIME_REFUSAL =
-  String.raw`\s*(?:(?:both|all)\s+)?(?:${OFFERED_TIME_REFUSAL_QUALIFIER}|${REFUSAL_ADVERB})(?:(?:(?:is|'s|are|would be|will be|i'?m|i am)\s+)?(?:(?:both|all)\s+)?(?:out(?: of town)?|bad|busy|unavailable|full|packed|booked|taken|no good|not (?:good|great|ideal|possible|free|available)|tough|rough|a no|off|impossible)\b|` +
+  String.raw`\s*(?:(?:both|all)\s+)?(?:${OFFERED_TIME_REFUSAL_QUALIFIER}|${REFUSAL_ADVERB})(?:(?:(?:is|'s|are|would be|will be|i'?m|i am)\s+)?(?:(?:both|all)\s+)?(?:out(?: of town)?|bad|busy|unavailable|full|packed|booked|taken|no good|not (?:good|great|ideal|possible|free|available)|tough|rough|a no|off|impossible|my work day)\b|` +
   String.raw`(?:doesn'?t|does not|don'?t|do not|won'?t|will not|can'?t|cannot|wouldn'?t|would not)\b(?:\s+(?:really\s+)?(?:work(?: out)?|(?:fit|suit)(?: ${SCHEDULING_CONSTRAINT})?|make it|(?:look|seem)\s+(?:${OFFERED_TIME_REJECTION_STATE})))?|` +
-  String.raw`(?:isn'?t|aren'?t|is not|are not)\s+(?:really\s+)?(?:${OFFERED_TIME_REJECTION_STATE}|going to work)\b|` +
+  String.raw`(?:isn'?t|aren'?t|is not|are not)\s+(?:really\s+)?(?:${OFFERED_TIME_REJECTION_STATE}|going to work)\b` +
+  String.raw`|(?:i|we)\s+(?:have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment))|work)\b|` +
   String.raw`(?:,?\s*neither\b(?:(?:\s+(?:really|just|simply|still|unfortunately|honestly|definitely|absolutely))?\s+(?:does|do|is|are|was|were|will|would|can|could|works?|either)\b(?:\s+for\s+(?:me|us)\b)?(?:\s+at\s+all\b)?(?:\s+either\b)?|(?:\s+(?:really|just|simply|still|unfortunately|honestly|definitely|absolutely)\b)?(?:\s+(?:for\s+(?:me|us)\b|at\s+all\b))?(?:\s+either\b)?(?:\s+too\b)?(?=\s*(?:$|[.,;!?]|\b(?:and|but|so|though|however|nor)\b)))))` + OFFERED_TIME_REFUSAL_END;
 const REFUSES_OFFERED_TIME = new RegExp(`^${OFFERED_TIME_REFUSAL}`);
 const DIRECT_PROBE_DAY_LIST = new RegExp(
@@ -1722,9 +1807,10 @@ const DIRECT_PROBE_DAY_LIST = new RegExp(
   "dgu",
 );
 const OFFERED_TIME_REFUSAL_BASE =
-  String.raw`\s*(?:(?:both|all)\s+)?(?:${OFFERED_TIME_REFUSAL_QUALIFIER}|${REFUSAL_ADVERB})(?:(?:(?:is|'s|are|would be|will be|i'?m|i am)\s+)?(?:(?:both|all)\s+)?(?:out(?: of town)?|bad|busy|unavailable|full|packed|booked|taken|no good|not (?:good|great|ideal|possible|free|available)|tough|rough|a no|off|impossible)\b|` +
+  String.raw`\s*(?:(?:both|all)\s+)?(?:${OFFERED_TIME_REFUSAL_QUALIFIER}|${REFUSAL_ADVERB})(?:(?:(?:is|'s|are|would be|will be|i'?m|i am)\s+)?(?:(?:both|all)\s+)?(?:out(?: of town)?|bad|busy|unavailable|full|packed|booked|taken|no good|not (?:good|great|ideal|possible|free|available)|tough|rough|a no|off|impossible|my work day)\b|` +
   String.raw`(?:doesn'?t|does not|don'?t|do not|won'?t|will not|can'?t|cannot|wouldn'?t|would not)\b(?:\s+(?:really\s+)?(?:work(?: out)?|(?:fit|suit)(?: ${SCHEDULING_CONSTRAINT})?|make it|(?:look|seem)\s+(?:${OFFERED_TIME_REJECTION_STATE})))?|` +
-  String.raw`(?:isn'?t|aren'?t|is not|are not)\s+(?:really\s+)?(?:${OFFERED_TIME_REJECTION_STATE}|going to work)\b)` + OFFERED_TIME_REFUSAL_END;
+  String.raw`(?:isn'?t|aren'?t|is not|are not)\s+(?:really\s+)?(?:${OFFERED_TIME_REJECTION_STATE}|going to work)\b` +
+  String.raw`|(?:i|we)\s+(?:have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment))|work)\b)` + OFFERED_TIME_REFUSAL_END;
 const REFUSES_OFFERED_TIME_BASE = new RegExp(`^${OFFERED_TIME_REFUSAL_BASE}`);
 const QUALIFIED_TIME_REFUSAL = new RegExp(String.raw`^\s*(?:(?:both|all)\s+)?${OFFERED_TIME_REFUSAL_QUALIFIER}`);
 const DIRECT_SHORT_DAY_REFUSAL = new RegExp(
@@ -1733,7 +1819,11 @@ const DIRECT_SHORT_DAY_REFUSAL = new RegExp(
 );
 const RESTATED_CLOCK_PART = new RegExp(String.raw`^(?:morning|afternoon|evening|night)(?:\s+(?:on\s+)?(?:${DAY_TOKEN}))?$`);
 
-const LEADING_TIME_REFUSAL = /(?:\b(?:i'?m|i am|im|we'?re|we are)\s+(?:not\s+(?:free|available)|busy|unavailable|booked(?:\s+up)?|slammed|swamped|out(?:\s+of\s+town)?|away|working)\s+(?:on\s+)?|\bi\s+have\s+plans\s+(?:on\s+)?)$/;
+const LEADING_TIME_REFUSAL = /(?:\b(?:i'?m|i am|im|we'?re|we are)\s+(?:not\s+(?:free|available)|busy|unavailable|booked(?:\s+up)?|slammed|swamped|out(?:\s+of\s+town)?|away|working)\s+(?:on\s+)?|\b(?:i'?m|i am|im|we'?re|we are)\s+at\s+work\s+(?:on\s+)?|\b(?:i|we)\s+(?:work|have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)))\s+(?:on\s+)?(?:(?:late|early)\s+)?|\bi\s+have\s+plans\s+(?:on\s+)?)$/;
+const BARE_CLOCK_WORD = String.raw`(?:(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+o(?:'| )?clock)?|one\s+o(?:'| )?clock)`;
+const BARE_CLOCK = new RegExp(`\\b(?:${BARE_CLOCK_VALUE}|${BARE_CLOCK_WORD})\\b`);
+const BARE_CLOCK_GLOBAL = new RegExp(BARE_CLOCK.source, "g");
+const WORK_COMMITMENT_REFUSAL = /\b(?:i|we)\s+(?:work|have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)))\b|\b(?:i'?m|i am|im|we'?re|we are)\s+at\s+work\b|\bmy work day\b/;
 const LEADING_REFUSAL_PART_LIMIT = /^\s*(?:(?:until|till|before|after)\s+(?:\d{1,2}(?::[0-5]\d)?\s*(?:[ap]m)?|noon|midnight)\b|during the day\b)/;
 
 function leadingTimeRefusalAt(t: string, at: number, end?: number): number {
@@ -2279,8 +2369,8 @@ export function parseProbeReply(
     if (unresolvedLists.some(list => spanContains(list, m))) { unresolved.push(m); continue; }
     if (partExclusion && m.at >= partExclusion.index && m.at < partExclusionEnd) continue;
     const prefix = t.slice(0, m.at);
-    const exclusion = m.at === partExclusionEnd || NAMED_EXCLUSION.test(prefix)
-      || NAMED_EXCLUSION_VERB_FIRST.test(prefix) && (!/[a-z0-9]/i.test(t.slice(m.end)) || refusalAfter(t, m.at, m.end));
+    const exclusion = m.at === partExclusionEnd || namedExclusionAt(t, m.at)
+      || namedExclusionVerbFirstAt(t, m.at) && (!/[a-z0-9]/i.test(t.slice(m.end)) || refusalAfter(t, m.at, m.end));
     const currentAlternative = clarifiedTimes && exclusion && CLARIFIED_ALTERNATIVE_RANGE.test(prefix)
       && CURRENT_PROBE_CHOICE.test(t.slice(m.end).replace(/[.!]\s*$/, ""));
     if (clarifiedTimes && !currentAlternative && probeTimeIsRecurring(t, m.at, m.end)) continue;
@@ -2388,6 +2478,19 @@ export function parseProbeReply(
     && open.length && !unresolved.length && exceptSpan !== undefined
     && exceptSpanIsOnlyExcludedTimes(exceptSpan)) return explicitYes(open);
   if (c.why === "mixed" || c.why === "conditional" || c.why === "hedged") return unclear;
+  if (c.answer === "yes" && [...refusedClauses].some(clause => WORK_COMMITMENT_REFUSAL.test(clause))) {
+    const clauseIdx = textBoundaries(t).clause;
+    const unanchored = [...t.matchAll(BARE_CLOCK_GLOBAL)].some(m => {
+      const from = lastBoundaryEnd(clauseIdx, m.index!);
+      const end = firstBoundaryStart(clauseIdx, m.index! + m[0].length);
+      const to = end < 0 ? t.length : end;
+      return !mentions.some(mention => memberChoiceAt(mention.at)
+        && (mention.day !== undefined || mention.group !== undefined)
+        && mention.at >= from && mention.at < to
+        && matchingOffered(mention).some(key => !neg.has(key)));
+    });
+    if (unanchored) return { ...unclear, why: "slot" };
+  }
   if (explicitTimesOnly) {
     if (EXPLICIT_NO_OFFERED_TIMES.test(t)) return { answer: "no", keys: [], why: "refusal" };
     if (t.includes("?") || unresolved.length || [...pos].some(key => !all.includes(key)) || UNBOUND_OFFER_DATE.test(t) || UNBOUND_OFFER_CLOCK.test(t) || UNBOUND_CLOCK_BOUNDARY.test(t)) return { ...unclear, why: "slot" };
