@@ -4,7 +4,6 @@ import { networkTextCanProduceInboxItem } from "../../core/src/generated/notific
 import { Mini } from "./mini.ts";
 
 test("a delivered weekly check-in can produce an inbox item", async () => {
-  // spec/notificationAcknowledgement.md, "A delivered text can appear only once and its opportunity must still be current"
   const tz = "America/New_York";
   const mini = new Mini([{ id: "a", name: "Ana", age: 30 }], { growth: false, matchingEnabled: false });
   mini.clock.set(fromLocal(2026, 10, 25, 13, tz));
