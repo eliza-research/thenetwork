@@ -10673,8 +10673,9 @@ export class ConsentNetwork implements NetworkUnderTest {
   publicMeetupVenueAddress(oppId: string | undefined, text: string): string | undefined {
     if (!oppId) return undefined;
     const meetup = this.meetups.getMeetup(oppId);
-    if (!meetup) return undefined;
-    for (const vid of [meetup.activeVenueId, meetup.primaryVenueId, meetup.backupVenueId]) {
+    const opp = this.opps.get(oppId);
+    const venueIds = [meetup?.activeVenueId, meetup?.primaryVenueId, meetup?.backupVenueId, opp?.venueId, opp?.backupVenueId];
+    for (const vid of venueIds) {
       if (!vid) continue;
       const v = this.venues.getVenue(vid);
       if (v?.public === true && v.address && text.includes(v.address)) return v.address;
