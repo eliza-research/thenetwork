@@ -85,7 +85,7 @@ import { bookedNeedsSyntheticAcceptance, bookedOccupies, bookedRecordOccupies, c
 import { hireAnswerAllowed, hireClosedProbeReply, hireContactAllowed, hireProbeWasDeclined, managerQuestionDeadline, managerQuestionMayOpen } from "../../core/src/generated/peonHireDispatch.ts";
 import { initial as initialPlanDispatch, pendingPlanInviteDecision, planInvitationOpen, planProbeReplyCurrent, planTurnDue, step as stepPlanDispatch } from "../../core/src/generated/planDispatch.ts";
 import { clarifiedProbeTimeReading, lateProbeRoute, probeClarificationMayAsk, probeNeedsExplicitTimeChoice, weakProbeAcknowledgementAllowed } from "../../core/src/generated/probeReply.ts";
-import { engineQuestionDeliveryPrefix } from "../../core/src/generated/engineAsks.ts";
+import { engineQuestionDeliveryPrefix, queuedEngineQuestionAllowed } from "../../core/src/generated/engineAsks.ts";
 import { isPlanAlternate, weeklyCheckinEvidence, weeklyCheckinEvidenceMs } from "../../core/src/generated/planFormation.ts";
 import { poolEligible } from "../../core/src/generated/groupFormation.ts";
 import { noPairValue } from "../../core/src/generated/pairValue.ts";
@@ -1162,7 +1162,7 @@ type SendHook =
   | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string }
   | { t: "venue_swap"; oppId: string; venueId: string }
   | ({ t: "group_late" } & LateArrivalDelivery)
-  | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true } | { t: "checkin" }
+  | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true; queuedAt?: number; inboundCount?: number } | { t: "checkin" }
   | { t: "plan_probe"; oppId: string; id: MemberId; options?: TimeOption[] } | { t: "crew_offer"; crewId: string }
   | { t: "invite_notice"; notice: InviteJoinNotice }
   | { t: "standing_renewal"; key: string; deadline: number }
@@ -9119,18 +9119,26 @@ export class ConsentNetwork implements NetworkUnderTest {
    * the unanswered and one-question rules and passes the leak guard (send()) (judge-evals-M2).
    * Never to members aged 13-17, members still onboarding, or anyone we are waiting on for another answer.
    */
+  private engineQuestionEligible(m: MemberState): boolean {
+    this.syncRecord(m);
+    return m.stage === "active" && this.adultMember(m.id) && !m.minor && !m.ageConflict && !m.account
+      && !m.optedOut && !m.onlyWhenAsked && this.canStartMatching(m) && m.state !== "paused"
+      && this.trust.level(m.id) !== "hold" && !this.reportHeld(m.id);
+  }
+
   private sendAsks(asks: EngineAsk[], now: number) {
     const hooks = this.opts.hooks;
     const done = new Set<MemberId>();
     for (const a of asks) {
       const m = this.members.get(a.memberId);
-      if (!m || done.has(m.id) || m.minor || m.stage !== "active" || m.awaiting || now - this.lastAsk(m.id) < ASK_EVERY_DAYS * DAY) continue;
+      if (!m || done.has(m.id) || !this.engineQuestionEligible(m) || m.awaiting || now - this.lastAsk(m.id) < ASK_EVERY_DAYS * DAY
+        || this.deferred.some(d => d.memberId === m.id && d.o.hook?.t === "ask" && d.o.hook.engineQuestion)) continue;
       done.add(m.id);
       // An app with an onboarding loop asks its own next question (one at a time); the engine's text when the loop has none left.
       const nx = hooks?.onboarding?.next(m.onboarding, { age: this.ageOf(m) });
       const reason = nx?.reason ?? a.reason;
       this.send(m, nx?.text ?? a.question, { type: "question", proactive: false, ask: { id: a.id, reason } }, "interview", {
-        hook: { t: "ask", reason, engineQuestion: true },
+        hook: { t: "ask", reason, engineQuestion: true, queuedAt: now, inboundCount: m.msgsIn },
       });
     }
   }
@@ -10508,7 +10516,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       };
       case "ask": return {
         // `follow`: the next onboarding question in a conversation the member is having now (not on the ask interval).
-        valid: () => !m.minor && !m.awaiting && (!!h.follow || now() - this.lastAsk(m.id) >= ASK_EVERY_DAYS * DAY),
+        valid: () => h.engineQuestion
+          ? queuedEngineQuestionAllowed(!m.awaiting && (h.inboundCount === undefined || m.msgsIn === h.inboundCount),
+            this.engineQuestionEligible(m), h.queuedAt ?? now(), now()) && now() - this.lastAsk(m.id) >= ASK_EVERY_DAYS * DAY
+          : !m.minor && !m.awaiting && (!!h.follow || now() - this.lastAsk(m.id) >= ASK_EVERY_DAYS * DAY),
         onSent: deliveryId => {
           const rec: AskRecord = { memberId: m.id, at: now(), reason: h.reason };
           // One message can carry several asks: one record each, answered together.
