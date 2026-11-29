@@ -408,4 +408,18 @@ pure val eval_witness_sometimesExistingMember = (
   ("observeBrowser", BrowserExisting, true),
   ("checkSiteStatus", true, SiteActive)
 )
+
+pure val eval_witness_sometimesSavedAfterConnectorSetup = (
+  ("checkConnectorSetup", true),
+  "resumeAfterConnector",
+  ("chooseTransport", NativeConnectorSkill, true),
+  ("readAppFacts", true, false),
+  ("draftProfile", Adult),
+  ("decideApproval", H::ApproveExact),
+  ("offerHandoff", true),
+  ("observeBrowser", BrowserNewOpen, true),
+  ("checkSiteStatus", true, SiteActive),
+  ("submitProfile", true),
+  ("confirmProfile", true)
+)
 ```
