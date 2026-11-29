@@ -224,11 +224,15 @@ export class OtpService {
     let challenge = step(initial, { type: "beginVerification", codeWellFormed: /^\d{4,10}$/.test(code) });
     if (challenge.phase !== "CheckAddress") return false;
     const at = this.now(), L = this.limits;
-    const byIp = await this.store.hit(`otp:verify:ip:${keyedHash(this.opts.hashKey, ipBucket(ip))}`, HOUR, at, { limit: L.verifyPerIpPerHour });
-    challenge = step(challenge, { type: "readCheckAddress", allowed: byIp.ok });
-    if (challenge.phase !== "CheckPhone") return false;
-    const byPhone = await this.store.hit(`otp:verify:phone:${keyedHash(this.opts.hashKey, e164)}`, HOUR, at, { limit: L.verifyPerPhonePerHour });
-    challenge = step(challenge, { type: "readCheckPhone", allowed: byPhone.ok });
+    const buckets = [
+      { key: `otp:verify:ip:${keyedHash(this.opts.hashKey, ipBucket(ip))}`, windowMs: HOUR },
+      { key: `otp:verify:phone:${keyedHash(this.opts.hashKey, e164)}`, windowMs: HOUR },
+    ];
+    challenge = await this.store.hitAll(buckets, at, ([address, phone]) => {
+      let flow = step(challenge, { type: "readCheckAddress", allowed: otpBucketAllows(address!.used, L.verifyPerIpPerHour) });
+      if (flow.phase === "CheckPhone") flow = step(flow, { type: "readCheckPhone", allowed: otpBucketAllows(phone!.used, L.verifyPerPhonePerHour) });
+      return { count: flow.phase === "ReadingChallenge", value: flow };
+    });
     if (challenge.phase !== "ReadingChallenge") return false;
     const c = await this.store.latestChallenge(app, e164);
     challenge = step(challenge, { type: "readChallenge", matchingProvider: c?.provider === this.provider.name });
