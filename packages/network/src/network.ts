@@ -12445,8 +12445,7 @@ export function storedEmptyIntentCurrent(state: NetworkState, memberId: MemberId
   const quiet = !member.awaiting && !(member.openAskAt !== undefined && now - member.openAskAt < questionHoldMs)
     && !openOpp && !solicited && !followup;
   return emptyIntentFollowupReady(intent.createdAt === statedAt && standingIntentLive(intent, now), eligible,
-    prefs.categoriesOptIn.includes(intent.category), quiet, today === searchDay,
-    member.emptyIntentNotices?.[intentId] === statedAt);
+    prefs.categoriesOptIn.includes(intent.category), quiet, today === searchDay, false);
 }
 
 export function storedInterruptionSurveyCurrent(state: NetworkState, app: string, memberId: MemberId, id: string, now: number): boolean {

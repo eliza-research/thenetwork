@@ -53,7 +53,7 @@ async function rescheduleAdmission(tx: SQL, row: QueueRow, runtimeId: string, no
 /** spec/emptyIntentFollowup.md, "A pending follow-up uses current permission and the same live statement" */
 async function emptyIntentAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "empty_intent_changed" };
-  if (row.kind !== "transactional" || !row.memberId) return refused;
+  if (row.kind !== "proactive" || !row.memberId) return refused;
   const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${rt.pg.id}`;
   if (!saved) return refused;
   const [member] = await tx<(Parameters<typeof effectiveParticipation>[0] & { prefs: { categoriesOptIn?: unknown; onlyWhenAsked?: unknown } | null })[]>`

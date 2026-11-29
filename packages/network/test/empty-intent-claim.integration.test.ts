@@ -11,7 +11,7 @@ import { Mini, type Spec } from "./mini.ts";
 // spec/emptyIntentFollowup.md, "A pending follow-up uses current permission and the same live
 // statement": pausing, closing or expiring the intent ends the notice. spec/outboundAdmission.md,
 // "Recheck a queued message at send time": a queued empty-intent follow-up goes out only while
-// that same statement is still live and unreported.
+// that same statement is still live.
 test.skipIf(!pgAvailable).each(["current", "want closed", "want paused", "statement replaced", "already reported"] as const)(
   "a queued empty-intent follow-up rechecks the statement (%s)", async scenario => {
     const url = await migratedDb("empty_intent_claim");
@@ -52,6 +52,7 @@ test.skipIf(!pgAvailable).each(["current", "want closed", "want paused", "statem
       const intentId = `${id}:li:climbing_partner`;
       const seeded = saved.members.find(m => m.id === id)!;
       seeded.learned = { ...seeded.learned, desires: [["climbing_partner", statedAt]] };
+      seeded.joinedAt = statedAt;
       seeded.lastInbound = statedAt;
       seeded.outbound = 0;
       seeded.awaiting = undefined;
@@ -59,31 +60,40 @@ test.skipIf(!pgAvailable).each(["current", "want closed", "want paused", "statem
       seeded.askAt = undefined;
       seeded.emptyIntentNotices = undefined;
       const noticeId = `empty-intent:${id}:${statedAt}:2026-11-16:${encodeURIComponent(intentId)}`;
-      const body = "I haven't found a match I can offer yet. Text “Show me public events” for ideas you can try on your own.";
+      const produce = () => rt.unitOfWork(net => {
+        const producer = net as unknown as { sendEmptyIntentNotices(intents: unknown, results: unknown, at: number): void };
+        producer.sendEmptyIntentNotices([{ id: intentId, memberId: id, createdAt: statedAt }],
+          [{ memberId: id, intentId, reason: "no_candidates" }], clock.now());
+      });
       await adapter.queue.setLineSafety("review");
       await rt.unitOfWork(net => {
-        net.importState({ ...net.exportState(), members: saved.members, opps: saved.opps });
-        rt.unit.sends.push({ id: noticeId, memberId: id, to: person.e164, body, kind: "transactional",
-          type: "info", proactive: false, system: false, ts: now });
+        net.importState({ ...net.exportState(), matchingEnabled: true, members: saved.members, opps: saved.opps });
       });
+      await produce();
       expect(await adapter.queue.statusOf(noticeId)).toBe("retry_scheduled");
       clock.advance(HOUR);
       await rt.unitOfWork(net => {
         const current = net.exportState();
         const m = current.members.find(x => x.id === id)!;
+        expect(m.emptyIntentNotices?.[intentId]).toBe(statedAt);
         if (scenario === "want closed") m.intentControls = { "learned:climbing_partner": "CloseControl" };
         if (scenario === "want paused") m.intentControls = { "learned:climbing_partner": "PauseControl" };
         if (scenario === "statement replaced") m.learned = { ...m.learned, desires: [["climbing_partner", now - 2 * DAY]] };
-        if (scenario === "already reported") m.emptyIntentNotices = { [intentId]: statedAt };
         net.importState(current);
       });
       await adapter.queue.setLineSafety(undefined);
       clock.advance(HOUR);
       await rt.deliver();
       await rt.deliver();
-      const sent = scenario === "current";
+      const sent = scenario === "current" || scenario === "already reported";
       expect(await adapter.queue.statusOf(noticeId)).toBe(sent ? "sent" : "suppressed_ineligible");
       expect(calls.filter(call => call.idempotencyKey === `tn:${noticeId}`)).toHaveLength(sent ? 1 : 0);
+      if (scenario === "already reported") {
+        await produce();
+        await rt.deliver();
+        expect(await adapter.queue.statusOf(noticeId)).toBe("sent");
+        expect(calls.filter(call => call.idempotencyKey === `tn:${noticeId}`)).toHaveLength(1);
+      }
     } finally {
       await service.close();
       await dropDb(url);
