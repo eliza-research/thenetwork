@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { isNamedProbeTime, parseProbeReply } from "../src/classify.ts";
 import { pendingReportReplyNames } from "../src/network.ts";
 
@@ -103,5 +103,28 @@ describe("probe time mention prefix tests on clock-dense repeats", () => {
     const ms = performance.now() - t0;
     expect(r).toEqual(parseProbeReply(unit, options as never, false, ctx));
     expect(ms).toBeLessThan(10000);
+  }, 60_000);
+});
+
+describe("probe conditional clause checks on clause-dense repeats", () => {
+  const options = [
+    { key: "a", start: Date.UTC(2026, 11, 4, 15), end: Date.UTC(2026, 11, 4, 16), label: "Friday 3pm" },
+    { key: "b", start: Date.UTC(2026, 11, 5, 15), end: Date.UTC(2026, 11, 5, 16), label: "Saturday 3pm" },
+  ];
+
+  test("many clocks in one long sentence analyse the sentence once, not once per clock", () => {
+    const clocks = "3pm or 4pm, ".repeat(1200);
+    const ctx = { now: Date.UTC(2026, 11, 1), tz: "UTC" };
+    const split = vi.spyOn(String.prototype, "split");
+    try {
+      const r = parseProbeReply(clocks, options as never, false, ctx);
+      expect(r).toEqual(parseProbeReply("3pm or 4pm, ", options as never, false, ctx));
+      const clauseSplits = split.mock.calls.filter(
+        ([separator]) => separator instanceof RegExp && separator.source === "[,;]",
+      ).length;
+      expect(clauseSplits).toBeLessThanOrEqual(10);
+    } finally {
+      split.mockRestore();
+    }
   }, 60_000);
 });
