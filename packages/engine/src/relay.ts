@@ -1134,8 +1134,15 @@ export function parseRelayRequest(text: string): RelayRequest {
   const contacts = [...spoken.matchAll(CONTACT_REQ)];
   const photos = [...spoken.matchAll(PHOTO_REQ)];
   const NEW_CAN_HAVE_GRANT = /\b(?:they|she|he) can have my (?:email|cell|contact(?:\s+info)?|phone(?! number))\b/i;
-  const newCanHaveHasQuotation = (candidate: RegExpMatchArray): boolean =>
-    NEW_CAN_HAVE_GRANT.test(candidate[0]) && t !== own;
+  const NEW_CAN_HAVE_PHONE_NUMBER = /\b(?:they|she|he) can have my phone number\b/i;
+  const newCanHaveHasQuotation = (candidate: RegExpMatchArray): boolean => {
+    if (NEW_CAN_HAVE_GRANT.test(candidate[0])) return t !== own;
+    if (!NEW_CAN_HAVE_PHONE_NUMBER.test(candidate[0])) return false;
+    const grantAt = candidate[0].search(/\b(?:they|she|he)\b/i);
+    if (grantAt <= 0) return false;
+    const prefixEnd = start + candidate.index! + grantAt;
+    return t.slice(0, prefixEnd) !== own.slice(0, prefixEnd);
+  };
   const direct = (candidate: RegExpMatchArray) => directRelayLead(t.slice(0, start + candidate.index!))
     && !reportsPrivateRequest(spoken, candidate)
     && !newCanHaveHasQuotation(candidate);
