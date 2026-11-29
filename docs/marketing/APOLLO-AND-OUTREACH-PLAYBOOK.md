@@ -103,15 +103,15 @@ Implementation: `apps/marketing/src/platform-playbooks.ts`.
 | Platform | Category | Execution Mode | Daily Cap | Cold DM | Link-Free First Touch | Max Words | Special Hard Guard |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | `reddit` | Social | `agent_draft_human_approve` | 5 | No | Yes | 90 | Public value reply first; DM only if invited |
-| `x` | Social | `agent_draft_human_approve` | 6 | No | Yes | 55 | Contextual reply only; zero quote-dunks |
-| `linkedin` | Social | `agent_draft_human_approve` | 5 | No | Yes | 45 | Connection note `<= 280` chars; zero pitch-slap |
-| `tinder` | Dating | `human_assisted` | 8 | No | Yes | 50 | Upfront matchmaker disclosure; reuse `buildDatingOpenerScript` |
-| `bumble` | Dating | `human_assisted` | 8 | No | Yes | 50 | Upfront disclosure; strict platonic rule on BFF mode |
-| `hinge` | Dating | `human_assisted` | 6 | No | Yes | 50 | Specific prompt reference required; upfront disclosure |
-| `meetup` | Events | `official_api` | 6 | No | Yes | 80 | Official GraphQL API (`MEETUP_GRAPHQL_ENDPOINT`) only; zero scraping |
-| `eventbrite` | Events | `agent_draft_human_approve` | 6 | No | Yes | 80 | Public organizer contact or attendee value note |
-| `luma` | Events | `official_api` | 8 | No | Yes | 80 | Host collaboration note or curated RSVP table |
-| `partiful` | Events | `agent_draft_human_approve` | 6 | No | Yes | 70 | Mandatory carrier copy scrub (`scrubPartifulTelecomCopy`) |
+| `x` | Social | `agent_draft_human_approve` | 12 | No | Yes | 55 | Contextual reply only; zero quote-dunks |
+| `linkedin` | Social | `human_assisted` | 2 | Yes | Yes | 60 | Connection note `<= 280` chars; zero pitch-slap |
+| `tinder` | Dating | `human_operated` | 8 | Yes | Yes | 55 | Upfront matchmaker disclosure; reuse `buildDatingOpenerScript` |
+| `bumble` | Dating | `human_operated` | 8 | Yes | Yes | 55 | Upfront disclosure; strict platonic rule on BFF mode |
+| `hinge` | Dating | `human_operated` | 8 | Yes | Yes | 45 | Specific prompt reference required; upfront disclosure |
+| `meetup` | Events | `official_api` | 3 | No | Yes | 75 | Official GraphQL API (`MEETUP_GRAPHQL_ENDPOINT`) only; zero scraping |
+| `eventbrite` | Events | `human_assisted` | 2 | No | Yes | 75 | Public organizer contact or attendee value note |
+| `luma` | Events | `official_api` | 4 | No | Yes | 75 | Host collaboration note or curated RSVP table |
+| `partiful` | Events | `human_assisted` | 2 | No | Yes | 75 | Mandatory carrier copy scrub (`scrubPartifulTelecomCopy`) |
 
 ### Deterministic Report-Risk Gate (`evaluateReportRisk`)
 

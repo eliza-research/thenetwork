@@ -180,6 +180,12 @@ import { serviceStaffStep } from "../../../apps/observatory/src/staffSteps.ts";
 import { staffStepActorAccepted, staffStepAdmitted, staffStepRoles, type StepActor } from "../../core/src/generated/staffPermissions.ts";
 import type { AuditEntry, RoleGrant, StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
 import { PgMeetupStore, type ExternalEventStatus } from "./meetup-store.ts";
+import {
+  CompositeVenueProvider,
+  GooglePlacesProvider,
+  YelpFusionProvider,
+  type VenueExternalProvider,
+} from "../../platform/src/venue-provider.ts";
 
 /** The homes a conversation can have; each belongs to exactly one network of an app (runtimeForHome). */
 export const CONVERSATION_CITIES: readonly City[] = LAUNCH_CITIES;
@@ -326,6 +332,8 @@ export interface ServiceOptions {
   notify?: NotifyStore | false;
   /** Append signed first-party /cal/<token>.ics links to booked reveals (default false unless NETWORK_CALENDAR_REVEAL_LINKS=1). */
   calendarLinks?: boolean;
+  venueProvider?: CompositeVenueProvider | null;
+  venueProviderFetch?: typeof fetch;
   log?: (line: string) => void;
 }
 
@@ -466,9 +474,25 @@ export function smsDomainCommand(text: string): DomainCommand | null {
 
 class RouteAuthorityExpiredError extends Error {}
 
+export function venueProviderFromEnv(
+  pool: SQL,
+  clock: Clock,
+  env: Record<string, string | undefined> = process.env,
+  fetchImpl?: typeof fetch,
+): CompositeVenueProvider | undefined {
+  const providers: VenueExternalProvider[] = [];
+  const google = new GooglePlacesProvider({ env, ...(fetchImpl ? { fetchImpl } : {}) });
+  if (google.isConfigured()) providers.push(google);
+  const yelp = new YelpFusionProvider({ env, ...(fetchImpl ? { fetchImpl } : {}) });
+  if (yelp.isConfigured()) providers.push(yelp);
+  if (providers.length === 0) return undefined;
+  return new CompositeVenueProvider({ pool, providers, clock });
+}
+
 export class NetworkService implements RuntimeHost {
   readonly sql: SQL;
   readonly meetup: PgMeetupStore;
+  readonly venueProvider?: CompositeVenueProvider;
   readonly profileSuggestions: ProfileSuggestions;
   private readonly suggestionIdentity?: SuggestionIdentityResolver;
   private readonly suggestionAuthorization?: SuggestionAuthorization;
@@ -579,6 +603,9 @@ export class NetworkService implements RuntimeHost {
     // Each parallel network tick holds one advisory-lock connection plus a worker connection, so keep at least 2 * specs.length + 4 to prevent pool self-deadlock.
     this.sql = new SQL({ url: o.url, max: Math.max(8, 2 * specs.length + 4), connection: { application_name: `network-service:${this.instance}` } });
     this.meetup = new PgMeetupStore(this.sql);
+    this.venueProvider = o.venueProvider !== undefined
+      ? (o.venueProvider ?? undefined)
+      : venueProviderFromEnv(this.sql, this.clock, this.env, o.venueProviderFetch);
     const profileReview = profileReviewFromEnv(this.env, () => this.clock.now());
     this.suggestionIdentity = o.profileSuggestionIdentity ?? profileReview.profileSuggestionIdentity;
     this.suggestionAuthorization = o.profileSuggestionAuthorization ?? profileReview.profileSuggestionAuthorization;

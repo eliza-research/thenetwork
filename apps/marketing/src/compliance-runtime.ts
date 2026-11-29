@@ -305,7 +305,7 @@ export class MarketingComplianceRuntime {
   }
 
   checkRouteRateLimit(routeKey: string, limit: number, windowMs: number, burst = 4): GcraDecision {
-    return this.limiter.evaluate([
+    return this.limiter.tryReserve([
       {
         level: "platform",
         key: `route:${routeKey}`,
