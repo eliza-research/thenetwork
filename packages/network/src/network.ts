@@ -10382,7 +10382,6 @@ export class ConsentNetwork implements NetworkUnderTest {
         valid: () => !!o && o.stage === "scheduled" && o.status.get(m.id) === "yes" && o.venueId === h.venueId,
       };
       case "meetup_pivot": return {
-        // spec/meetupCoordination.md, "Pivot to backup on closed or full venue, but quarantine only on closure"
         valid: () => this.meetups.backupPivotNoticeCurrent(h.oppId, h.venueId, now()),
       };
       case "invite_notice": return {

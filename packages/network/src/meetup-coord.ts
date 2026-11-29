@@ -28,7 +28,7 @@ import type { VenueManager } from "./venue-manager.ts";
 const PRE_BRIEF_WIDE_START_MIN = -90;
 const LATE_NOTICE_EARLY_START_MIN = -60;
 
-function evaluateMeetupPhase(nowMs: number, startMs: number, allMet = false): MeetupPhase {
+export function evaluateMeetupPhase(nowMs: number, startMs: number, allMet = false): MeetupPhase {
   if (allMet) return "closed";
   const deltaMin = Math.floor((nowMs - startMs) / MINUTE);
   if (deltaMin >= PRE_BRIEF_WIDE_START_MIN && deltaMin < -75) return "pre_brief";
