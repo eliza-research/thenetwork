@@ -150,7 +150,6 @@ async function reengagementAdmission(tx: SQL, row: QueueRow, runtimeId: string, 
       entry.heldHighAt ?? 0, entry.ts.getTime(), now) ? { ok: true } : refused;
 }
 
-/** Founder decision 4d: "WEEKLY OFF" stops the weekly check-in, including one already queued. */
 async function weeklyCheckinAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "weekly_checkin_changed" };
   if (!row.memberId) return refused;
@@ -345,8 +344,6 @@ async function bookedReminderAdmission(tx: SQL, row: QueueRow, kind: BookedRemin
       and seat.role='participant' and seat.status='confirmed' and schedule.stage='scheduled'`;
   if (!meeting?.meeting_at) return refused;
   const start = meeting.meeting_at.getTime();
-  // The reminder names the venue (copy.reminder / copy.dayOfCheckIn); a venue pivot keeps the
-  // schedule revision, so the claim rechecks the named venue against the current booking.
   const namedVenue = /(?:Reminder: .*? at |Still good for .*? at )(.+)(?:\. Have fun!|\? Tell me)/.exec(row.text)?.[1];
   const venueCurrent = namedVenue === undefined || namedVenue === meeting.venue;
   const current = row.id === bookedReminderKey(kind, row.oppId, row.memberId, meeting.revision)
@@ -502,8 +499,6 @@ async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: n
     if (reviewedKey) return refused;
     const roster = await queuedProbeRosterAdmission(tx, row, rt.pg.id);
     if (!roster.ok || !row.oppId) return roster;
-    // spec/probeDispatch.md, "Wait for the member's send window and current availability": a
-    // requester's own confirmation is a probe too, so its claim rechecks presence like an invite's.
     const [probe] = await tx<{ type: string | null }[]>`select type from network.messages
       where app_id=${row.app} and id=${row.id} and member_id=${row.memberId} and direction='outbound'`;
     if (probe?.type !== "probe") return roster;

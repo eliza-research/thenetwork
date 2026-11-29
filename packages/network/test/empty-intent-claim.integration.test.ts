@@ -8,10 +8,6 @@ import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
 
-// spec/emptyIntentFollowup.md, "A pending follow-up uses current permission and the same live
-// statement": pausing, closing or expiring the intent ends the notice. spec/outboundAdmission.md,
-// "Recheck a queued message at send time": a queued empty-intent follow-up goes out only while
-// that same statement is still live.
 test.skipIf(!pgAvailable).each(["current", "want closed", "want paused", "statement replaced", "already reported"] as const)(
   "a queued empty-intent follow-up rechecks the statement (%s)", async scenario => {
     const url = await migratedDb("empty_intent_claim");

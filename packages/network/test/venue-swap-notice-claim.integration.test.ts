@@ -8,8 +8,6 @@ import { NetworkService } from "../service/service.ts";
 import { formatSilentPartnerVenueSwap } from "../src/copy.ts";
 import { Mini, type Spec } from "./mini.ts";
 
-// spec/outboundAdmission.md, "Recheck a queued message at send time": a queued venue-swap
-// notice goes out only while the recipient still holds a seat and the named venue is current.
 test.skipIf(!pgAvailable).each(["current", "peer dropped", "venue swapped again", "prefixed current", "prefixed peer dropped", "prefixed venue swapped again"] as const)(
   "a queued venue-swap notice rechecks the seat and the venue (%s)", async scenario => {
     const url = await migratedDb("venue_swap_notice_claim");
@@ -56,13 +54,11 @@ test.skipIf(!pgAvailable).each(["current", "peer dropped", "venue swapped again"
       const saved = fixture.net.exportState();
       const opp = saved.opps.find(o => o.id === oppId)!;
       expect(opp.stage).toBe("scheduled");
-      // Seed the third member as a booked seat, so the group booking stands when the peer drops.
       opp.kind = "group";
       opp.participants = [...ids];
       opp.status = ids.map((id): [string, "yes"] => [id, "yes"]);
       opp.bookedTold = [...ids];
       opp.contacted = [...ids];
-      // The booking already swapped to Venue B; the peer notice naming it waits in the queue.
       opp.venue = "Venue B";
       opp.venueArea = "Area B";
       opp.venueId = "venue-b";

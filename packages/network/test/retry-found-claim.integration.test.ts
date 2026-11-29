@@ -8,10 +8,6 @@ import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
 
-// spec/memberRequest.md, "Only the member's pending request for a withdrawn desire closes":
-// the member who withdrew the request hears no retry note. spec/outboundAdmission.md,
-// "Recheck a queued message at send time": a queued retry note goes out only while the
-// request it answers is still live.
 test.skipIf(!pgAvailable).each(["current", "request withdrawn"] as const)(
   "a queued retry note rechecks the request (%s)", async scenario => {
     const url = await migratedDb("retry_found_claim");

@@ -252,7 +252,6 @@ async function fourAfterReminder() {
   return booking;
 }
 
-// spec/meetupArrival.md, "A group arrival update refused by the send path stays pending for that recipient"
 test("a group arrival digest refused by the conversation streak cap reaches the recipient after they reply", async () => {
   const { world, meetingAt } = await fourAfterReminder();
   const mark = world.mark();
@@ -271,7 +270,6 @@ test("a group arrival digest refused by the conversation streak cap reaches the 
   expect(digestsTo(world, mark, "a")).toHaveLength(1);
 });
 
-// spec/meetupArrival.md, "A group arrival update refused by the send path stays pending for that recipient"
 test("the sender is not told the group was updated when the streak cap refused the digest", async () => {
   const { world, meetingAt } = await fourAfterReminder();
   await world.say("b", "I'm here");

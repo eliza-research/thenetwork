@@ -151,8 +151,6 @@ test.skipIf(!pgAvailable)("a pause text naming a weekday stores a paused window 
 }, 120_000);
 
 test.skipIf(!pgAvailable)("a texted pause with a duration holds matching until its end and then lifts", async () => {
-  // spec/participationControls.md, "Pause and resume apply immediately to matching"
-  // spec/participationWindow.md, "A window starts inclusively and ends exclusively"
   const url = await migratedDb("participation_timed_pause");
   const sql = new SQL(url);
   const start = Date.UTC(2026, 10, 16, 16);

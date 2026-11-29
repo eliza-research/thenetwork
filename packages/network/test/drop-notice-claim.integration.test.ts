@@ -1,6 +1,3 @@
-// spec/outboundAdmission.md, "A still-on drop notice needs a current seat in a continuing group":
-// a queued still-on notice goes out only while the recipient still holds a seat
-// and the booked group can still continue.
 import { expect, test } from "vitest";
 import { HOUR, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";

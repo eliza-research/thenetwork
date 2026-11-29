@@ -6,8 +6,6 @@ import { Mini } from "./mini.ts";
 const climber = { id: "a", name: "Alice Able", age: 30, interests: ["climbing"], quietHours: [0, 23] as [number, number] };
 const belayer = { id: "b", name: "Boris Bell", age: 32, interests: ["climbing"], skills: ["climbing_belay"], shareable: true, wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }] };
 
-// spec/memberRequest.md, "Only the member's pending request for a withdrawn desire closes":
-// the member who withdrew the request hears no retry note, because the member stopped the search.
 test("a withdrawn request hears no retry note", async () => {
   const x = new Mini([climber], { onboardingRequests: false });
   await x.onboard("a");

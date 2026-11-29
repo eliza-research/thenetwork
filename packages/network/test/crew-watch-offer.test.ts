@@ -24,7 +24,6 @@ test("an attendee on trust watch is not offered a new crew", async () => {
   await w.say("a", "We all came, it was great. I'd do it again.");
   await w.say("b", "We all came, it was great. I'd do it again.");
   const from = w.mark();
-  // A safety signal puts b on watch (score 3) before the crew offer is formed.
   w.net.trust.add("b", w.clock.now(), "contact_extraction", 3);
   expect(w.net.trust.level("b")).toBe("watch");
   for (const id of going.filter(x => x !== "a" && x !== "b")) await w.say(id, "We all came, it was great. I'd do it again.");

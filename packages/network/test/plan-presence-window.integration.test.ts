@@ -28,8 +28,6 @@ async function approvePlan(w: Mini, plan: plans.Plan): Promise<string> {
 }
 
 test("a plan invitation uses presence during the plan interval, not continuous presence before it", async () => {
-  // spec/planDispatch.md, "A missing seat or an absence rules out the invitation";
-  // spec/travelPresence.md, "Use my travel dates for matching"
   const w = new Mini(climbers, { seed: 1, inlineJudge: holdEveryItem.inline });
   await w.onboard(...climbers.map(c => c.id));
   const window = { start: START + 6 * DAY, end: START + 6 * DAY + 2 * HOUR };
@@ -49,8 +47,6 @@ test("a plan invitation uses presence during the plan interval, not continuous p
 }, 120_000);
 
 test("a member away until the probe deadline does not hold the seat from an alternate", async () => {
-  // spec/planDispatch.md, "A missing seat or an absence rules out the invitation";
-  // spec/travelPresence.md, "Use my travel dates for matching"
   const w = new Mini(climbers, { seed: 1, inlineJudge: holdEveryItem.inline });
   await w.onboard("m0", "m1", "m2", "m3", "m4");
   w.presence.push({ memberId: "m0", city: "chicago", type: "temporary", areas: [], from: START - DAY, to: START + 5 * DAY });

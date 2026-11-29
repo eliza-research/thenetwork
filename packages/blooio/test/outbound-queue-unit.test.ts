@@ -389,7 +389,6 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
   test("a saved half-hour quiet window defers a proactive send inside it", async () => {
     const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
     const sql = makeMockSql(state);
-    // 00:45 UTC = 20:45 in New York: inside a saved 20:30-10:30 window, outside the 21:00-09:00 default.
     const clock = new SimClock(Date.UTC(2026, 9, 11, 0, 45));
     const sent: SendRequest[] = [];
     const provider: ChannelAdapter = {

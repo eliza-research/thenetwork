@@ -8,9 +8,6 @@ import { NetworkService } from "../service/service.ts";
 import { bookedReminderKey } from "../src/network.ts";
 import { Mini, type Spec } from "./mini.ts";
 
-// spec/meetingSettlement.md, "A day-before reminder has its own send window": recheck the
-// window, current schedule and accepted seat when a queued reminder is claimed. The reminder
-// names the venue, so a venue change after queueing makes the named schedule stale.
 test.skipIf(!pgAvailable).each(["current venue", "venue swapped", "prefixed current venue", "prefixed venue swapped", "at-venue current venue", "at-venue venue swapped"] as const)(
   "a queued booked reminder rechecks the named venue (%s)", async scenario => {
     const url = await migratedDb("reminder_venue_claim");
@@ -63,7 +60,6 @@ test.skipIf(!pgAvailable).each(["current venue", "venue swapped", "prefixed curr
       opp.venueId = "venue-a";
       opp.bookedTold = [...ids];
       opp.contacted = [...ids];
-      // The booking notice already reached the peer; its receipt gates the reminder claim.
       await rt.unitOfWork(net => {
         net.importState({ ...net.exportState(), members: saved.members, opps: saved.opps });
         rt.unit.sends.push({ id: "booking-notice-fixture", memberId: peer, to: people[1]!.e164,
@@ -71,7 +67,6 @@ test.skipIf(!pgAvailable).each(["current venue", "venue swapped", "prefixed curr
       });
       await rt.deliver();
       expect(await adapter.queue.statusOf("booking-notice-fixture")).toBe("sent");
-      // The day-before reminder naming the venue waits in the queue.
       const reminderId = bookedReminderKey("day-before-reminder", oppId, peer, 0);
       const prefix = scenario.startsWith("prefixed") ? "Got it, thanks. " : "";
       const body = `${prefix}Reminder: tomorrow at ${venueName}. Have fun! If something comes up, just tell me.`;

@@ -1219,7 +1219,6 @@ export const bookingNoticeReceiptKey = (oppId: string, memberId: MemberId, revis
   `booking-notice-receipt:${[oppId, revision, memberId].map(encodeURIComponent).join(":")}`;
 export type BookedReminderKind = typeof BOOKED_REMINDER_KINDS[number];
 export const replacementProbePrefix = "booked-group-replacement-probe:";
-/** The delivery-id prefix of a weekly check-in, so its queued claim can recheck the member's current consent. */
 export const weeklyCheckinDeliveryPrefix = "weekly-checkin:";
 
 export function replacementProbeKey(oppId: string, memberId: MemberId): string {
@@ -8259,8 +8258,6 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private crewCheck(m: MemberState, o: Opp, going: MemberId[]): string | undefined {
     if (!this.pcfg.crews.enabled || !o.plan || o.plan.crewId) return undefined;
-    // spec/trustLevel.md, "Trust scores at three trigger watch and scores at six trigger hold": a
-    // member on watch (or under report review) is never put into a new crew offer.
     if (!this.trust.ok(m.id) || this.reportHeld(m.id)) return undefined;
     const post = o.post ?? {};
     // Already offered after this plan: a later "yes, again" from another attendee joins that one offer.
@@ -10363,9 +10360,8 @@ export class ConsentNetwork implements NetworkUnderTest {
           && lateArrivalDeliveryCurrent(o, h, now(), id => o.status.get(id) === "yes", id => this.lateArrivalBookingReceived(o, id, now()))
           && h.app === this.app.id && m.id === h.to,
       };
-      // The meeting time is in the hook: a cancellation notice still goes when the opportunity was deleted
-      // with the member who dropped (forget, in quiet hours), as the partner must not go to the venue (SD-248).
-      // spec/outboundAdmission.md, "A still-on drop notice needs a current seat in a continuing group"
+      // The meeting time is in the hook: the notice still goes when the opportunity was deleted with the
+      // member who dropped (forget, in quiet hours), as the partner must not go to the venue (SD-248).
       case "drop_notice": return { valid: () => {
         const remainingMs = (o?.meetingAt ?? h.meetingAt ?? Infinity) - now();
         if (h.keep !== true) return remainingMs > 0;

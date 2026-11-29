@@ -10,7 +10,6 @@ import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 
-// spec/probeDispatch.md, "Wait for the member's send window and current availability"
 test.skipIf(!pgAvailable).each(["requester away", "requester present"] as const)(
   "a queued requester confirmation probe rechecks presence at claim (%s)", async scenario => {
     const url = await migratedDb("requester_probe_presence_claim");

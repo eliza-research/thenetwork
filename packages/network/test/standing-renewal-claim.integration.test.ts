@@ -7,9 +7,6 @@ import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
 
-// spec/standingIntent.md, "One renewal question before a searched want lapses": a paused or
-// closed want is not asked about. spec/outboundAdmission.md, "Recheck a queued message at
-// send time": a queued renewal question goes out only while that want is still live.
 test.skipIf(!pgAvailable).each(["current", "want closed", "want paused", "deadline moved"] as const)(
   "a queued standing renewal question rechecks the want (%s)", async scenario => {
     const url = await migratedDb("standing_renewal_claim");

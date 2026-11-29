@@ -10,11 +10,10 @@ import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini } from "./mini.ts";
 
-// docs/network.md, founder decision 4d: "WEEKLY OFF" stops the weekly check-in.
 test.skipIf(!pgAvailable)("a queued weekly check-in does not arrive after the member turns weekly check-ins off", async () => {
   const url = await migratedDb("weekly_checkin_claim");
   const sql = new SQL(url);
-  const clock = new SimClock(Date.UTC(2026, 10, 8, 21)); // Sunday 16:00 New York, inside the send window.
+  const clock = new SimClock(Date.UTC(2026, 10, 8, 21));
   const app = APPS.friends;
   const secret = "synthetic-weekly-checkin-signing-key";
   const calls: SendRequest[] = [];

@@ -1,16 +1,9 @@
-// After a meeting, both members independently ask to meet again in their feedback
-// (spec/repeatEncounter.md: "an explicit request to meet again"; "only when we both
-// independently ask for it after the same meeting"). The comma-joined form
-// "It was great, I would meet again." is that explicit request and must record repeat
-// consent for both, so a second encounter is offered. A conditional request is not an
-// explicit one and records nothing. The real ConsentNetwork on a SimClock (mini.ts).
 import { describe, expect, test } from "vitest";
 import { DAY } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
 
 const climber = (id: string, name: string) => ({ id, name, age: 30, area: "Greenpoint", interests: ["climbing", "hiking"], skills: ["belaying"], wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }] });
 
-/** Drive a+b to a booked meeting, then both answer the check-in with `feedback`. */
 async function meetAndAnswer(w: Mini, feedback: string) {
   await w.onboard("a", "b");
   w.propose(["a", "b"]);

@@ -496,7 +496,7 @@ const PLAN_REPEAT_COURTESY = /^\s*(?:no (?:worr(?:y|ies)|rush|pressure|problem|p
 const PLAN_REPEAT_CONTEXT = /^(?:(?:we (?:all|both)|i) (?:came|made it|showed up)|(?:it|that) was (?:great|fun|nice)|we clicked)$/;
 const PLAN_REPEAT_ANSWER = /^(?:(?:so )?(?:yes|yeah|yep|definitely|absolutely|for sure)(?: again)?|again for sure|count me in(?: for the next one| next time)?|sign me up|i'm down to do it again)$/;
 
-/** Read a first-person follow-up request in its own clause, after a plain attendance or sentiment lead-in. */
+/** Read a first-person follow-up request in its own clause. */
 export function explicitRepeatRequest(body: string): boolean {
   const text = body.toLowerCase().replace(/[‘’ʼ]/g, "'");
   return planAgainOf(text) === "yes" &&
