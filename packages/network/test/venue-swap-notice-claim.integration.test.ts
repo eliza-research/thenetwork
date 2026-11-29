@@ -8,8 +8,8 @@ import { NetworkService } from "../service/service.ts";
 import { formatSilentPartnerVenueSwap } from "../src/copy.ts";
 import { Mini, type Spec } from "./mini.ts";
 
-test.skipIf(!pgAvailable).each(["current", "peer dropped", "venue swapped again", "prefixed current", "prefixed peer dropped", "prefixed venue swapped again"] as const)(
-  "a queued venue-swap notice rechecks the seat and the venue (%s)", async scenario => {
+test.skipIf(!pgAvailable).each(["current", "peer dropped", "venue swapped again", "meeting started", "prefixed current", "prefixed peer dropped", "prefixed venue swapped again"] as const)(
+  "a queued venue-swap notice rechecks the seat, venue, and meeting time (%s)", async scenario => {
     const url = await migratedDb("venue_swap_notice_claim");
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
     const app = APPS.friends;
@@ -83,6 +83,9 @@ test.skipIf(!pgAvailable).each(["current", "peer dropped", "venue swapped again"
           booked.venue = "Venue C";
           booked.venueArea = "Area C";
           booked.venueId = "venue-c";
+        }
+        if (scenario.endsWith("meeting started")) {
+          booked.meetingAt = clock.now();
         }
         net.importState(current);
       });
