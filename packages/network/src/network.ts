@@ -6159,7 +6159,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     const acceptedAndTold = o.bookedAt?.[m.id] !== undefined && o.bookedTold?.includes(m.id) === true;
     if (!minorClose && o.bookedTold?.includes(m.id) && !(o.confirmed ?? []).includes(m.id)) this.counters.revealNo++;
     o.status.set(m.id, "dropped");
-    this.meetups.removeMember(m.id, o.id, now);
+    // A drop that closes the booking must not flush the remaining digest
+        // first: the flushed arrival update consumes the send streak, and the
+        // cancellation notice to the remaining members is then refused — a
+        // member would never learn the meetup is off. The close decision is
+        // made here at Network level (bookedGroupCanContinue), so compute it
+        // before the removal (status is already "dropped" above) and skip the
+        // flush in that case; the close below clears pendingDigest via
+        // meetups.close(). When the booking stays open the flush still runs.
+        const stillBefore = [...new Set(o.participants)].filter(p => o.status.get(p) === "yes");
+        const willClose = !bookedGroupCanContinue(stillBefore.length, minorClose);
+    this.meetups.removeMember(m.id, o.id, now, willClose ? { flushDigest: false } : undefined);
     this.counters.bookedCancelled++;
     // The member called it off (they told us, or opted out): plan_cancelled. Free with notice (NC flake rules).
     if (o.bookedAt?.[m.id] !== undefined && (ack || m.optedOut)) this.emit({ type: "plan_cancelled", member: m.id, planId: o.id }, `${o.id}:${m.id}`);
