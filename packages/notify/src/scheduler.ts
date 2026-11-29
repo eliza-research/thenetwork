@@ -79,12 +79,17 @@ function requireSummary(input: InboxItemInput): void {
   if (!input.summary.trim()) throw new Error("inbox item needs a summary");
 }
 
+export function parseSavedQuietHours(value: unknown): readonly [number, number] | undefined {
+  return Array.isArray(value) && value.length === 2
+    && value.every((h: unknown) => typeof h === "number" && Number.isFinite(h) && h >= 0 && h < 24 && Math.round(h * 2) === h * 2)
+    ? [value[0] as number, value[1] as number] : undefined;
+}
+
 function quietWindowOf(r: Recipient): QuietWindow | undefined {
-  const q = r.quietHours;
-  if (!q || q.length !== 2) return undefined;
+  const q = parseSavedQuietHours(r.quietHours);
+  if (!q) return undefined;
   const [startHour, endHour] = q;
-  const halfHour = (h: number) => Number.isFinite(h) && Math.round(h * 2) === h * 2;
-  return halfHour(startHour) && halfHour(endHour) && controlQuietHoursValid(startHour, endHour) ? { startHour, endHour } : undefined;
+  return controlQuietHoursValid(startHour, endHour) ? { startHour, endHour } : undefined;
 }
 
 export interface SendPlan {

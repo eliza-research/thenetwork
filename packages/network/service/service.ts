@@ -155,7 +155,7 @@ import { parseBlooioWebhook, SIGNATURE_HEADER, verifyBlooioSignature } from "../
 import { normalizeAddress } from "../../blooio/src/phone.ts";
 import { gatewayReceiptMoves, recipientWindowHasher, type QueueRow, type RecipientWindowKey } from "../../blooio/src/outbound-queue.ts";
 import { resolveTimeZone } from "../../blooio/src/quiet-hours.ts";
-import { hasActiveLocalAgent, Notifier, type Channel, type InboxItem, type NotifyStore, type OutboundSink, type Recipient, type Surface, type SurfacePrefs } from "../../notify/src/index.ts";
+import { hasActiveLocalAgent, Notifier, parseSavedQuietHours, type Channel, type InboxItem, type NotifyStore, type OutboundSink, type Recipient, type Surface, type SurfacePrefs } from "../../notify/src/index.ts";
 import { PgNotifyStore } from "../../notify/src/pg-store.ts";
 import { type ConnectorUpdateOutcome, connectorUpdateMarkedSeen, connectorUpdateOutcome } from "../../core/src/generated/connectorTools.ts";
 import { passesOutputGate } from "../../mcp/src/leaks.ts";
@@ -400,11 +400,6 @@ const isJoinNameToken = (word: string, appWords: readonly string[]): boolean => 
 
 const joinMembershipOf = (state: Membership["state"] | undefined): JoinMembership =>
   state === undefined ? "NoMembership" : state === "removed" ? "RemovedMembership" : state === "invited" ? "InvitedMembership" : "LiveMembership";
-
-const savedQuietHours = (value: unknown): readonly [number, number] | undefined =>
-  Array.isArray(value) && value.length === 2
-    && value.every((h: unknown) => typeof h === "number" && Number.isFinite(h) && h >= 0 && h < 24 && Math.round(h * 2) === h * 2)
-    ? [value[0] as number, value[1] as number] : undefined;
 
 const bareJoinAge = (text: string, appWords: readonly string[]): number | undefined => {
   const nums = [...text.matchAll(/(?:^|[\s,.;:(])(\d{1,3})(?=$|[\s,.;:!)])/g)];
@@ -1538,7 +1533,7 @@ export class NetworkService implements RuntimeHost {
           personId,
           to,
           timeZone: resolveTimeZone(r.time_zone ?? undefined, rt.city) ?? "America/New_York",
-          quietHours: savedQuietHours(rawPrefs.quietHours),
+          quietHours: parseSavedQuietHours(rawPrefs.quietHours),
           prefs,
           proactiveAllowed: !paused && !suppressProactiveForLocalAgent,
         };

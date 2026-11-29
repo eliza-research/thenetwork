@@ -1,14 +1,11 @@
 // spec/quietHours.md, "A texted clock bound updates the saved window"; spec/notificationDelivery.md, "Requested updates are due at once"
 import { describe, expect, test } from "vitest";
-import { Notifier, type Recipient } from "../src/scheduler.ts";
+import { Notifier, parseSavedQuietHours, type Recipient } from "../src/scheduler.ts";
 import { MemoryNotifyStore } from "../src/store.ts";
 
 const NY = "America/New_York";
-// 2026-10-09 21:15 in New York (EDT, UTC-4).
 const AT_2115 = Date.UTC(2026, 9, 10, 1, 15);
-// 2026-10-09 21:45 in New York.
 const AT_2145 = Date.UTC(2026, 9, 10, 1, 45);
-// 2026-10-09 20:45 in New York.
 const AT_2045 = Date.UTC(2026, 9, 10, 0, 45);
 
 function setup(quietHours: readonly [number, number]) {
@@ -49,5 +46,20 @@ describe("notification planning reads the saved quiet window", () => {
     const { sends, holds } = await notifier.plan(AT_2045);
     expect(sends).toEqual([]);
     expect(holds).toEqual([{ personId: r.personId, reason: "quiet_hours" }]);
+  });
+
+  test("a saved window that is not a half hour falls back to the default window", async () => {
+    const { notifier, r } = setup([21.25, 9]);
+    await notifier.add(requested(r.personId), AT_2115);
+    const { sends, holds } = await notifier.plan(AT_2115);
+    expect(sends).toEqual([]);
+    expect(holds).toEqual([{ personId: r.personId, reason: "quiet_hours" }]);
+  });
+
+  test("the saved-preferences parser keeps half hours and drops other values", () => {
+    expect(parseSavedQuietHours([21.5, 9])).toEqual([21.5, 9]);
+    expect(parseSavedQuietHours([21.25, 9])).toBeUndefined();
+    expect(parseSavedQuietHours(["21", 9])).toBeUndefined();
+    expect(parseSavedQuietHours([24, 9])).toBeUndefined();
   });
 });
