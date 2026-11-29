@@ -37,6 +37,27 @@ function report(world: Mini, id: string, body = "I’m running late.", source?: 
   return world.net.onInbound({ id, body, memberId: "a", channel: "sms", ts: world.clock.now(), source });
 }
 
+test("a drop that closes the booking still tells every remaining member it is off", async () => {
+    const { world, oppId, meetingAt } = await booked();
+    // Arrival window: 10 minutes before the meeting. Ben and Cy both queue
+    // late updates for the group digest.
+    world.clock.set(meetingAt - 10 * MINUTE);
+    const mark = world.mark();
+    await world.say("b", "stuck in traffic");
+    await world.say("c", "stuck in traffic");
+    // Cy drops out, which closes the 3-person booking.
+    await world.say("c", "I can't make it anymore");
+    const cancelled = "Quick update: this one is off now, sorry about that. I'll look for another time.";
+    const toA = world.to("a", mark);
+    const toB = world.to("b", mark);
+    // Every remaining member gets the cancellation notice...
+    expect(toA.some(m => m.body === cancelled)).toBe(true);
+    expect(toB.some(m => m.body === cancelled)).toBe(true);
+    // ...and Ana's inbox holds no arrival update in its place.
+    expect(toA.some(m => m.meta.type === "relay" && /running.*late/i.test(m.body))).toBe(false);
+    expect(world.net.exportState().opps.find(o => o.id === oppId)?.stage).toBe("closed");
+});
+
 test("one exact signed report reaches only booked group recipients and survives restart", async () => {
   const { world, oppId, meetingAt } = await booked();
   const mark = world.mark();
