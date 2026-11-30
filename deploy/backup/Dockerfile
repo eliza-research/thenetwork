@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.20@sha256:26147acbda4f14c5add9946e2fd2ed543fc402884fd75146bd342a7f6271dc1d
 # The backup job (docs/deploy.md section 8): pg_dump, pg_dumpall and pg_restore of the server's major
 # version, plus Node for deploy/backup/*.ts. Build from the repository root:
-#   docker build -f deploy/backup/Dockerfile --build-arg PG_MAJOR=16 -t network-backup .
+#   docker build -f deploy/backup/Dockerfile --build-arg PG_MAJOR=18 -t network-backup .
 # PG_MAJOR must be the Railway Postgres major version or newer (select version(); pg_dump refuses a newer server).
 # Pin the Postgres tag to the target server version when selecting the backup image.
-ARG PG_MAJOR=16
+ARG PG_MAJOR=18
 ARG NODE_IMAGE=node:26.13.0-bookworm-slim@sha256:add5c17c14752c54d2f3d519ec46a3815684d41c33f198bcb09fb998f7dcbf68
 
 FROM ${NODE_IMAGE} AS dependencies
