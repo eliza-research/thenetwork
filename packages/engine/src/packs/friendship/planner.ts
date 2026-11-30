@@ -409,9 +409,13 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     let venue = p.venueId ? venueById.get(p.venueId) : undefined;
     const everyone = [...p.invited, ...p.alternates];
     const homes = new Map(everyone.map(id => [id, homeOf(id)] as const).filter((x): x is [MemberId, Neighborhood] => !!x[1]));
+    const venueFits = (v: Venue, roster: readonly MemberId[], maxBudget: number | undefined) =>
+      v.city === p.city && v.activities.includes(a.id) && planPlaceOffered(teen, a, v)
+      && roster.every(id => w.get(id)!.m.age >= v.ageMin) && (maxBudget === undefined || v.priceTier <= maxBudget)
+      && !inp.venueExcluded?.(v.id, roster) && venueOpen(v, p.window, a.durationMin, tz, att)
+      && venueFitsRedLines(v, a, roster, p.window.start);
     if (source === "new" || source === "partner") {
       const inv = new Map(p.invited.filter(id => homes.has(id)).map(id => [id, homes.get(id)!]));
-      const minimumAge = Math.min(...p.invited.map(id => w.get(id)!.m.age));
       const maxBudget = inp.maxBudgetTierOf?.(p.invited);
       let strictestBudget: SpendComfortTier | undefined;
       if (!teen) {
@@ -422,10 +426,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
           }
         }
       }
-      const baseOk = (v: Venue) => v.city === p.city && v.activities.includes(a.id) && planPlaceOffered(teen, a, v)
-        && v.ageMin <= minimumAge && (maxBudget === undefined || v.priceTier <= maxBudget)
-        && !inp.venueExcluded?.(v.id, p.invited) && venueOpen(v, p.window, a.durationMin, tz, att)
-        && venueFitsRedLines(v, a, p.invited, p.window.start);
+      const baseOk = (v: Venue) => venueFits(v, p.invited, maxBudget);
       const best = (strictestBudget ? chooseVenueForCity(p.city, inp.venues, inv, v => baseOk(v) && venueCostFitsTier(strictestBudget!, v.priceTier), withinTravelLimit) : undefined)
         ?? chooseVenueForCity(p.city, inp.venues, inv, baseOk, withinTravelLimit);
       if (!best) return null;
@@ -440,7 +441,9 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     for (const id of homes.keys()) minutes[id] = tripMinutes(id, at);
     const fits = (id: MemberId) => tripFits(id, at);
     const invited = p.invited.filter(fits);
-    const alternates = p.alternates.filter(fits);
+    const openTableVenue = source === "new" && pol.openTable && !teen ? venue : undefined;
+    const alternates = p.alternates.filter(id => fits(id)
+      && (!openTableVenue || venueFits(openTableVenue, [id], inp.maxBudgetTierOf?.([id]))));
     // Moving an already compatible alternate into a seat preserves every pair at the table.
     while (!p.partner && invited.length < p.invited.length && alternates.length) invited.push(alternates.shift()!);
     if (invited.length < (p.partner ? 2 : Math.min(p.quorum, 3))) return null;

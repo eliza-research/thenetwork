@@ -203,6 +203,64 @@ describe.skipIf(!pgAvailable)("the single inbox end to end", () => {
     expect((await sql`select 1 from network.messages where app_id = 'peon' and member_id = ${m.id} and type = 'notify'`).length).toBe(1);
   }, T);
 
+  test.each(["imessage", "sms"] as const)("two unused %s handoffs return to the thread until the assistant reads updates", async channel => {
+    const phone = newPhone();
+    const { b, res } = await webJoin(st, "peon", phone, { age: 30 });
+    expect(res.status).toBe(200);
+    const { id, person_id: personId } = await member("peon", phone);
+    const grant = await connectMcp(st, "peon", phone, { browser: b, redirect: CLAUDE });
+    const bearer = grant.token?.access_token;
+    if (!bearer) throw new Error("missing authorized connector");
+    const surfacePrefs = { channel, explicit: "claude" };
+    await sql`update network.members set prefs = prefs || ${{ surfacePrefs }}::jsonb where app_id = 'peon' and id = ${id}`;
+
+    const notify = st.svc.notify!;
+    const add = (subjectId: string, summary: string) => notify.add({ personId, app: "peon", eventType: "reminder",
+      subjectId, summary, urgency: "requested" }, st.clock.now());
+    const send = async (subjectId: string, summary: string) => {
+      await add(subjectId, summary);
+      await st.svc.notifyTick();
+      const [message] = await sql<{ delivery_id: string; body: string }[]>`select d.delivery_id, m.body from notify.deliveries d
+        join notify.inbox_items i on i.id = any(d.item_ids) and i.person_id = d.person_id and i.subject_id = ${subjectId}
+        join network.messages m on m.id = d.delivery_id and m.app_id = 'peon' and m.member_id = ${id}
+        where d.person_id = ${personId}`;
+      if (!message) throw new Error(`missing send for ${subjectId}`);
+      return message;
+    };
+    const assertHandoff = (text: string, summary: string) => {
+      expect(text).not.toContain(summary);
+      expect(text).toMatch(channel === "imessage" ? /\nhttps:\/\/claude\.ai\/new\?q=/ : /\nhttps:\/\/ntwrk\.party\/t\/T-/);
+    };
+    const summaries = ["Your work call is at ten.", "Your interview is at noon.", "Your workshop is tomorrow."];
+    for (const [index, summary] of summaries.slice(0, 2).entries()) {
+      const sent = await send(`unused-handoff-${index}`, summary);
+      assertHandoff(sent.body, summary);
+      await st.svc.notifyTick();
+      expect(await sql`select id from network.messages where app_id = 'peon' and id = ${sent.delivery_id}`).toHaveLength(1);
+      st.clock.advance(notify.cfg.outcomeWindowMs + 1);
+      await st.svc.notifyTick();
+      expect(await notify.store.getDelivery(sent.delivery_id)).toMatchObject({ target: "claude", outcome: "ignored" });
+    }
+
+    expect((await notify.store.signals(personId)).find(signal => signal.surface === "claude")).toMatchObject({ ignored: 2, ignoredStreak: 2 });
+    expect((await send("fallback-handoff", summaries[2]!)).body).toBe(summaries[2]);
+    const refreshed = await st.site("peon", "/oauth/token", { form: {
+      grant_type: "refresh_token", refresh_token: grant.token!.refresh_token, client_id: grant.client.client_id,
+    } });
+    expect(refreshed.status).toBe(200);
+    const { access_token: activeBearer } = await refreshed.json();
+    expect(activeBearer).toBeTypeOf("string");
+    const { item: withheld } = await add("withheld-handoff", "Please call my colleague at 415 555 0102.");
+    expect((await updates(activeBearer)).updates.map((update: { summary: string }) => update.summary)).toEqual(summaries);
+    const [saved] = await notify.store.getItems([withheld.id]);
+    expect(saved?.id).toBe(withheld.id);
+    expect(saved?.seenAt).toBeUndefined();
+    expect((await notify.store.signals(personId)).find(signal => signal.surface === "claude")).toMatchObject({ ignored: 2, ignoredStreak: 0 });
+    expect((await updates(activeBearer)).updates).toEqual([]);
+    const resumed = "Your next interview is tomorrow.";
+    assertHandoff((await send("resumed-handoff", resumed)).body, resumed);
+  }, T);
+
   test("the public SMS handoff fills an assistant prompt without opening or revealing the update", async () => {
     // spec/sitePages.md, "The update handoff accepts only a canonical reference on the hub"
     const phone = newPhone();

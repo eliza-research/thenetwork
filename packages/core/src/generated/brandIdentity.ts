@@ -13,8 +13,8 @@ export type LogoMark = "GraphMark" | "HeartMark" | "NecktieMark" | "TwoCirclesMa
 export interface Brand { app: AppKey; name: string; domain: string; keyword: string; joinMode: JoinMode; accent: Accent; logo: LogoMark; headlineLead: string; headlineMark: string; headlineTail: string; skillName: string }
 /** Story: Know which app I am joining / Each accent has one color for light mode and one for dark mode (spec/brandIdentity.md) */
 export interface AccentTokens { light: string; lightInk: string; dark: string; darkInk: string }
-/** Story: Each site keeps its own brand / An app site never names The Network or another app (spec/brandIdentity.md) */
-export type Surface = "LandingSurface" | "LegalSurface" | "NotFoundSurface" | "JoinSurface" | "SkillSurface" | "CatalogSurface";
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
+export type Surface = "LandingSurface" | "LegalSurface" | "NotFoundSurface" | "JoinSurface" | "LanesSurface" | "SkillSurface" | "CatalogSurface";
 /** Story: One component set for every brand / Every site uses the same parts, and only peon.biz adds the browser join flow (spec/brandIdentity.md) */
 export type SharedPart = "PartMark" | "PartHeadline" | "PartPrompt" | "PartAgentRow" | "PartMessages" | "PartStatus" | "PartFooter" | "PartLegalText" | "PartNotFound" | "PartJoinFlow";
 /** Story: One component set for every brand / The focus ring, the hover fill, the state colors and the inverse surface obey fixed color rules (spec/brandIdentity.md) */
@@ -40,9 +40,9 @@ export const slopBrand: Brand = { app: "Slop", name: "slop.date", domain: "slop.
 export const peonBrand: Brand = { app: "Peon", name: "peon.biz", domain: "peon.biz", keyword: "peon", joinMode: "OpenJoin", accent: "Orange", logo: "NecktieMark", headlineLead: "Let your agent find you the perfect ", headlineMark: "job", headlineTail: ".", skillName: "peon-biz" };
 /** Story: Know which app I am joining / Each site has one brand record with its name, domain, app, keyword, join mode, accent, logo and headline (spec/brandIdentity.md) */
 export const friendsBrand: Brand = { app: "Friends", name: "friends.help", domain: "friends.help", keyword: "friends", joinMode: "OpenJoin", accent: "Green", logo: "TwoCirclesMark", headlineLead: "Let your agent find your best ", headlineMark: "friends", headlineTail: ".", skillName: "friends-help" };
-/** Story: Each site keeps its own brand / An app site never names The Network or another app (spec/brandIdentity.md) */
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
 export const supportEmail: string = "help@ntwrk.party";
-/** Story: Each site keeps its own brand / An app site never names The Network or another app (spec/brandIdentity.md) */
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
 export const agentAccessPage: string = "https://ntwrk.party/oauth/consents";
 /** Story: One component set for every brand / The focus ring, the hover fill, the state colors and the inverse surface obey fixed color rules (spec/brandIdentity.md) */
 export const stateColors: StateColor[] = ["OkColor", "WarnColor", "InfoColor", "DestructiveColor"];
@@ -111,56 +111,69 @@ export function lawAccentInkDiffersFromAccent(accent: Accent): boolean {
   return local_2.light !== local_2.lightInk && local_2.dark !== local_2.darkInk;
 }
 
-/** Story: Each site keeps its own brand / An app site never names The Network or another app (spec/brandIdentity.md) */
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
 //@ pure
 export function connectorEndpoint(app: AppKey): string {
   return app === "Ntwrk" ? "https://ntwrk.party/mcp" : (app === "Slop" ? "https://ntwrk.party/mcp/slop" : (app === "Peon" ? "https://ntwrk.party/mcp/peon" : "https://ntwrk.party/mcp/friends"));
 }
 
-/** Story: Each site keeps its own brand / An app site never names The Network or another app (spec/brandIdentity.md) */
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
 //@ pure
 export function openaiConnectorEndpoint(app: AppKey): string {
   return app === "Ntwrk" ? "https://ntwrk.party/mcp/openai" : (app === "Slop" ? "https://ntwrk.party/mcp/slop/openai" : (app === "Peon" ? "https://ntwrk.party/mcp/peon/openai" : "https://ntwrk.party/mcp/friends/openai"));
 }
 
-/** Story: Each site keeps its own brand / An app site never names The Network or another app (spec/brandIdentity.md) */
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
 //@ pure
 export function hubTextsOnAppSurface(site: AppKey, surface: Surface): string[] {
   return surface === "SkillSurface" ? ([supportEmail, agentAccessPage, openaiConnectorEndpoint(site), connectorEndpoint(site)] as string[]) : ([supportEmail] as string[]);
 }
 
-/** Story: Each site keeps its own brand / An app site never names The Network or another app (spec/brandIdentity.md) */
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
+//@ pure
+export function isUnifiedAccountSurface(surface: Surface): boolean {
+  return surface === "JoinSurface" || surface === "LanesSurface";
+}
+
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
 //@ pure
 export function lawAppEndpointsAreDistinct(a: AppKey, b: AppKey): boolean {
   //@ ensures \result === true
   return !(a !== b) || (connectorEndpoint(a) !== connectorEndpoint(b) && openaiConnectorEndpoint(a) !== openaiConnectorEndpoint(b) && connectorEndpoint(a) !== openaiConnectorEndpoint(b));
 }
 
-/** Story: Each site keeps its own brand / An app site never names The Network or another app (spec/brandIdentity.md) */
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
 //@ pure
 export function lawOnlyTheSkillNamesTheEndpoint(site: AppKey, surface: Surface): boolean {
   //@ ensures \result === true
   return !(surface !== "SkillSurface") || equal_brandIdentity(hubTextsOnAppSurface(site, surface), ([supportEmail] as string[]));
 }
 
-/** Story: Each site keeps its own brand / An app site never names The Network or another app (spec/brandIdentity.md) */
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
 //@ pure
 export function mayName(site: AppKey, named: AppKey, surface: Surface): boolean {
-  return site === named || (site === "Ntwrk" && (surface === "LegalSurface" || surface === "CatalogSurface"));
+  return site === named || (named === "Ntwrk" && isUnifiedAccountSurface(surface)) || (site === "Ntwrk" && (surface === "LegalSurface" || surface === "CatalogSurface"));
 }
 
-/** Story: Each site keeps its own brand / An app site never names The Network or another app (spec/brandIdentity.md) */
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
 //@ pure
-export function lawAppSiteNeverNamesTheNetwork(site: AppKey, surface: Surface): boolean {
+export function lawAppSiteNeverNamesTheNetworkOnBrandSurfaces(site: AppKey, surface: Surface): boolean {
   //@ ensures \result === true
-  return !(site !== "Ntwrk") || !mayName(site, "Ntwrk", surface);
+  return !(site !== "Ntwrk" && !isUnifiedAccountSurface(surface)) || !mayName(site, "Ntwrk", surface);
 }
 
-/** Story: Each site keeps its own brand / An app site never names The Network or another app (spec/brandIdentity.md) */
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
+//@ pure
+export function lawUnifiedAccountSurfaceMayNameTheNetwork(site: AppKey, surface: Surface): boolean {
+  //@ ensures \result === true
+  return !isUnifiedAccountSurface(surface) || mayName(site, "Ntwrk", surface);
+}
+
+/** Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces (spec/brandIdentity.md) */
 //@ pure
 export function lawAppSiteNamesNoOtherApp(site: AppKey, named: AppKey, surface: Surface): boolean {
   //@ ensures \result === true
-  return !(site !== "Ntwrk" && named !== site) || !mayName(site, named, surface);
+  return !(site !== "Ntwrk" && named !== site && named !== "Ntwrk") || !mayName(site, named, surface);
 }
 
 /** Story: Each site keeps its own brand / ntwrk.party names no app on its landing page, its not-found page or its own skill (spec/brandIdentity.md) */

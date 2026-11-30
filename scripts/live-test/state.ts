@@ -114,12 +114,18 @@ export function recordCaseResult(
   now: Date = new Date(),
 ): CaseCheckpoint {
   const existing = state.cases[def.id];
+  if (def.probeKey === "chatgpt_connector_checklist" &&
+    (existing?.status === "manual_passed" || existing?.status === "passed") &&
+    existing.probeKey !== def.probeKey && update.manualNotes === undefined) {
+    return existing;
+  }
   const costDelta = Math.max(0, update.costUsdDelta ?? 0);
   const reqDelta = Math.max(0, update.requestsDelta ?? 0);
   const tokDelta = Math.max(0, update.tokensDelta ?? 0);
 
   const next: CaseCheckpoint = {
     id: def.id,
+    probeKey: def.probeKey,
     suite: def.suite,
     phase: def.phase,
     mode: def.mode,
@@ -209,6 +215,9 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
+    throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -224,9 +233,22 @@ export function markManualCase(
   );
 }
 
+export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint?.id === "LT-MCP-01" && checkpoint.probeKey !== "staged_mcp_protocol_matrix" &&
+    (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
+    return "pending";
+  }
+  if (checkpoint?.id === "LT-MCP-06" &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (checkpoint.probeKey !== "chatgpt_connector_checklist" || !checkpoint.manualNotes?.trim())))) {
+    return "manual_pending";
+  }
+  return checkpoint?.status;
+}
+
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!checkpoint) return false;
-  return checkpoint.status === "passed" || checkpoint.status === "manual_passed";
+  const status = effectiveCheckpointStatus(checkpoint);
+  return status === "passed" || status === "manual_passed";
 }
 
 export function selectRunnableCases(

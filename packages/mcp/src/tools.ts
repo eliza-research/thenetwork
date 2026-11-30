@@ -35,7 +35,7 @@ const CONTEXT_INCLUDES: readonly ContextInclude[] = ["status", "profile", "looki
 export const connectorTool: Record<ToolName, ConnectorTool> = {
   app_info: "AppInfoTool", start_signup: "StartSignupTool", check_status: "CheckStatusTool",
   get_context: "GetContextTool", read_profile: "ReadProfileTool", submit_profile: "SubmitProfileTool",
-  set_availability: "SetAvailabilityTool", set_red_lines: "SetRedLinesTool", manage_domains: "SetRedLinesTool",
+  set_availability: "SetAvailabilityTool", set_red_lines: "SetRedLinesTool", manage_domains: "ManageDomainsTool",
   get_updates: "GetUpdatesTool", prepare_signup: "PrepareSignupTool", list_looking_for: "ListLookingForTool",
   pause_looking_for: "PauseLookingForTool", resume_looking_for: "ResumeLookingForTool", my_photos: "MyPhotosTool",
   photo_request: "PhotoRequestTool",
@@ -83,12 +83,11 @@ export const INSTRUCTIONS =
   "The Network apps. Never ask for, accept or relay a phone number or a verification code. " +
   "Signup/consent happen in browser; never expose others. " +
   "Public: app_info, start_signup. Signed-in: check_status, get_context, read_profile, " +
-  "submit_profile, set_availability, set_red_lines, get_updates, prepare_signup " +
-  "(approved name/city; person types birthday and ticks the text consent in the browser), " +
-  "list/pause/resume_looking_for.";
+  "submit_profile, set_availability, set_red_lines, manage_domains, get_updates, prepare_signup " +
+  "(name/city/domains; birthday & ticks the text consent in browser), list/pause/resume_looking_for.";
 
 const PHOTO_INSTRUCTIONS =
-  "On slop.date, my_photos is metadata only; photo_request sends their words (phone confirm).";
+  "On slop.date, my_photos is metadata only; photo_request sends words (phone confirm).";
 
 export function toolInstructions(apps: Record<McpAppId, McpApp>, surface: Surface, host: McpApp, site: McpApp = host): string {
   return toolDefs(apps, surface, host, site).some(tool => tool.name === "my_photos") ? `${INSTRUCTIONS} ${PHOTO_INSTRUCTIONS}` : INSTRUCTIONS;
@@ -146,7 +145,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
   return [
     {
       name: "app_info",
-      description: "Public facts, cities, ages, consent and links.",
+      description: "Public facts, cities, ages, consent, links.",
       inputSchema: { type: "object", properties: { app: appProp() }, additionalProperties: false },
       outputSchema: {
         type: "object",
@@ -158,7 +157,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "start_signup",
-      description: "Public signup info, URL and keyword.",
+      description: "Signup info, URL, keyword.",
       inputSchema: { type: "object", properties: { app: appProp() }, required: ["app"], additionalProperties: false },
       outputSchema: object({ app: appId, join_mode: joinMode, url: text, keyword: nullableText, instructions_for_person: text, ages: obj }),
       annotations: annotations("Signup"),
@@ -166,15 +165,15 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "prepare_signup",
-      description: `After allows access on ${signIn.domain}, saves firstName/homeCity 10m; person opens finish_signup_url, types birthday and ticks the text consent in browser.`,
-      inputSchema: { type: "object", properties: { app: ownAppInput, firstName: { type: "string", minLength: 1, maxLength: 50 }, homeCity: { enum: [...LAUNCH_CITIES] } }, required: ["firstName"], additionalProperties: false },
+      description: `After allows access on ${signIn.domain}, saves signup draft 10m. Person ticks the text consent.`,
+      inputSchema: { type: "object", properties: { app: ownAppInput, firstName: { type: "string", minLength: 1, maxLength: 50 }, homeCity: { enum: [...LAUNCH_CITIES] }, domains: domainArr }, required: ["firstName"], additionalProperties: false },
       outputSchema: object({ prepared: { type: "boolean", const: true }, app: ownApp, signup_url: text, finish_signup_url: text, next_step: text }, ["prepared", "app", "signup_url", "next_step"]),
       annotations: { title: "Draft", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       ...schemes("prepare_signup"),
     },
     {
       name: "check_status",
-      description: `After allows access on ${signIn.domain}, returns ${host.name} status.`,
+      description: `After allows access on ${signIn.domain}, returns status.`,
       inputSchema: { type: "object", properties: { app: ownAppInput }, additionalProperties: false },
       outputSchema: object({ app: ownApp, status, next_step: text, manage_url: text, finish_signup_url: text, enabled_domains: arr, available_domains: arr }, ["app", "status", "next_step", "manage_url"]),
       annotations: annotations("Status"),
@@ -182,7 +181,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "get_context",
-      description: `Status, updates and (with profile:read) profile/searches on ${signIn.domain}.`,
+      description: `Status, updates, profile on ${signIn.domain}.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -205,7 +204,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "read_profile",
-      description: `Read saved ${host.name} profile and red lines when asked.`,
+      description: "Read saved profile.",
       inputSchema: { type: "object", properties: { app: ownAppInput }, additionalProperties: false },
       outputSchema: object({ app: ownApp, profile: { anyOf: [{ type: "null" }, obj] } }),
       annotations: annotations("Profile"),
@@ -213,12 +212,12 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "submit_profile",
-      description: `Send approved ${host.name} profile (interests, availability, dietary/sober/allergy/accessibility/sensory red lines). Additive.`,
+      description: "Send approved profile (dietary/sober/allergy/accessibility/sensory red lines). Additive.",
       inputSchema: {
         type: "object",
         properties: {
           app: ownAppInput,
-          about: { type: "string", minLength: 10, maxLength: PROFILE_MAX_CHARS, description: "Approved prose incl. dietary/sober/allergy/accessibility/sensory red lines." },
+          about: { type: "string", minLength: 10, maxLength: PROFILE_MAX_CHARS },
         },
         required: ["about"], additionalProperties: false,
       },
@@ -230,7 +229,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "set_availability",
-      description: `Save ${host.name} availability days, windows, quiet hours or timezone.`,
+      description: "Save availability windows/quiet hours/timezone.",
       inputSchema: {
         type: "object",
         properties: {
@@ -249,7 +248,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "set_red_lines",
-      description: `Save private ${host.name} venue red lines.`,
+      description: "Save venue red lines.",
       inputSchema: {
         type: "object",
         properties: {
@@ -260,13 +259,13 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
         required: ["redLines"],
         additionalProperties: false,
       },
-      outputSchema: object({ saved: bool, app: ownApp, red_lines: { type: "array", items: text }, next_step: text }),
+      outputSchema: object({ saved: bool, app: ownApp, red_lines: arr, next_step: text }),
       annotations: changeAnnotations("Red lines"),
       ...schemes("set_red_lines"),
     },
     {
       name: "manage_domains",
-      description: `Enable or disable domains (${surfaceDomains.join(", ")}).`,
+      description: `Toggle domains (${surfaceDomains.join(",")}).`,
       inputSchema: {
         type: "object",
         properties: {
@@ -284,7 +283,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "list_looking_for",
-      description: `List active, paused and recent ${host.name} searches.`,
+      description: "List searches.",
       inputSchema: { type: "object", properties: { app: ownAppInput }, additionalProperties: false },
       outputSchema: object({
         app: ownApp, looking_for: { type: "array", items: lookingForSchema }, closed_recently: arrObj, next_step: text,
@@ -294,7 +293,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "pause_looking_for",
-      description: `Pause one ${host.name} ref after asked (SMS UNDO).`,
+      description: "Pause ref (SMS UNDO).",
       inputSchema: lookingForInput,
       outputSchema: lookingForChangeOutput,
       annotations: changeAnnotations("Pause"),
@@ -302,7 +301,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "resume_looking_for",
-      description: `Resume one paused ${host.name} ref after asked.`,
+      description: "Resume paused ref.",
       inputSchema: lookingForInput,
       outputSchema: lookingForChangeOutput,
       annotations: changeAnnotations("Resume"),
@@ -310,7 +309,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "my_photos",
-      description: `List ${host.name} photo metadata (no images/links).`,
+      description: "List photo metadata.",
       inputSchema: { type: "object", properties: { app: ownAppInput }, additionalProperties: false },
       outputSchema: object({ app: ownApp, text, photos: arrObj }),
       annotations: annotations("Photos"),
@@ -318,7 +317,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "photo_request",
-      description: `Pass words to send/name/take back a ${host.name} photo (SMS confirm).`,
+      description: "Photo action words (SMS confirm).",
       inputSchema: {
         type: "object",
         properties: {
@@ -333,7 +332,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "get_updates",
-      description: `After allows access on ${signIn.domain}, returns unseen ${host.name} updates and marks seen.`,
+      description: `After allows access on ${signIn.domain}, returns unseen updates.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -470,7 +469,7 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     && !(name === "set_availability" && (k === "days" || k === "windows" || k === "quietHours" || k === "timezone" || k === "notes"))
     && !(name === "set_red_lines" && (k === "redLines" || k === "mode"))
     && !(name === "manage_domains" && (k === "enable" || k === "disable"))
-    && !(name === "prepare_signup" && (k === "firstName" || k === "homeCity"))
+    && !(name === "prepare_signup" && (k === "firstName" || k === "homeCity" || k === "domains"))
     && !(changesLookingFor && k === "ref")
     && !(name === "photo_request" && k === "words"));
   if (extra.length) return { ok: false, message: `This tool does not take ${extra.map(k => `"${k.slice(0, 40)}"`).join(", ")}. It never takes phone numbers, codes or personal details.` };
@@ -478,7 +477,12 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (!signupDraftRequestAllowed(host.id, a.app !== undefined, a.app === host.id)) return { ok: false, message: "This draft is not available for that app." };
     const firstName = typeof a.firstName === "string" ? a.firstName.trim() : "";
     if (!/^[\p{L}][\p{L}\p{M}'’-]{0,49}$/u.test(firstName) || contactOrCode(firstName) || (a.homeCity !== undefined && !isCity(a.homeCity))) return { ok: false, message: "Use only the approved first name and a supported home city." };
-    return { ok: true, app: host.id, draft: { firstName, ...(isCity(a.homeCity) ? { homeCity: a.homeCity } : {}) } };
+    let domains: DomainId[] | undefined;
+    if (a.domains !== undefined) {
+      if (!Array.isArray(a.domains) || a.domains.some(x => !isDomainId(x))) return { ok: false, message: "domains must be an array of valid relationship domains." };
+      domains = [...new Set(a.domains as DomainId[])];
+    }
+    return { ok: true, app: host.id, draft: { firstName, ...(isCity(a.homeCity) ? { homeCity: a.homeCity } : {}), ...(domains !== undefined ? { domains } : {}) } };
   }
   if (name === "submit_profile") {
     const about = typeof a.about === "string" ? a.about.trim() : "";
@@ -868,6 +872,10 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
     }
     case "prepare_signup": {
       const g = c.grant, store = c.store;
+      const surfaceDomains = domainsOn(c.surface, c.host.id);
+      if (chk.draft?.domains?.some(d => !surfaceDomains.includes(d))) {
+        return { kind: "error", message: "That domain is not available here." };
+      }
       const connection = stepDraftPreparation(initialDraftPreparation, { type: "observeConnection", grantReady: !!g });
       if (connection.phase !== "CheckAge" || !g) return { kind: "invalid_grant" };
       const aged = stepDraftPreparation(connection, { type: "observeAge", allowed: await c.hooks.signupAgeAllowed(g.phoneKey, g.app, c.now) });
@@ -1175,7 +1183,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const person = g.personId;
       const status: PublicStatus = person === null ? "not_joined" : await c.hooks.status(person, g.app, g.phoneKey);
       const conn = { ...connectionOf(c.host, c.surface, c.scopes), status: memberStatus[status] };
-      if (person === null || callPreferenceTool(conn, "SetRedLinesTool", true).lastResult !== "PreferencesSaved") {
+      if (person === null || callPreferenceTool(conn, "ManageDomainsTool", true).lastResult !== "PreferencesSaved") {
         return { kind: "ok", data: { app: a.id, updated: false, enabled_domains: [], available_domains: [], blocked: [], next_step: nextStep(status, a) } };
       }
       if (!c.hooks.manageDomains) return { kind: "error", message: "Domain updates are not available here." };
