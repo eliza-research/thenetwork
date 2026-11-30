@@ -242,3 +242,5 @@ My friend kept asking me to buy his course at https://x.example
 My boss told me to sign up today at https://x.example, so annoying
 Jo kept asking me to sign up today at https://x.example. I told him I won't join.
 Jo kept asking me to sign up today at https://x.example. Can you check this link?
+Jo kept asking me to sign up today at https://scam.example for his offer. I didn't click the link.
+Jo kept asking me to sign up today at https://scam.example for his offer. Please remove him from my matches.
