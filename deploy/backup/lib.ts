@@ -171,10 +171,22 @@ export async function decryptFile(src: string, dst: string, k: BackupKey): Promi
  * Check that the bucket is not public before anything is uploaded: write a probe object, then GET it
  * without credentials at the S3 endpoint (path style) and at each URL in BACKUP_PUBLIC_PROBE_URLS
  * (comma-separated bases, for example the bucket's r2.dev URL if one was ever turned on). Any 2xx or
- * 3xx answer is a public bucket. Only 401, 403, or 404 confirms that the object is not available
- * anonymously. Other errors or no response are inconclusive: also refused.
+ * 3xx answer is a public bucket. Only 401, 403, or 404 — or Cloudflare R2's unauthenticated S3
+ * endpoint 400 (`<Code>InvalidArgument</Code>` + `<Message>Authorization</Message>`) — confirms that
+ * the object is not available anonymously. Other errors or no response are inconclusive: also refused.
  * The probe object is deleted afterwards.
  */
+function isR2UnauthenticatedS3Error(status: number, body: string): boolean {
+  if (status !== 400) return false;
+  const snippet = body.slice(0, 4096);
+  return (
+    snippet.includes("<Error>") &&
+    snippet.includes("</Error>") &&
+    snippet.includes("<Code>InvalidArgument</Code>") &&
+    snippet.includes("<Message>Authorization</Message>")
+  );
+}
+
 export async function assertBucketPrivate(o: { prefix: string; env?: Record<string, string | undefined>; fetch?: typeof fetch }): Promise<void> {
   const env = o.env ?? process.env;
   const f = o.fetch ?? fetch;
@@ -183,19 +195,28 @@ export async function assertBucketPrivate(o: { prefix: string; env?: Record<stri
   const key = `${o.prefix.replace(/\/+$/, "")}/privacy-probe-${randomBytes(6).toString("hex")}.txt`;
   await bucket.write(key, "privacy probe: this object must not be readable without credentials", { type: "text/plain" });
   try {
-    const urls = [`${endpoint}/${env.BACKUP_R2_BUCKET}/${key}`,
-      ...(env.BACKUP_PUBLIC_PROBE_URLS ?? "").split(",").map(x => x.trim().replace(/\/+$/, "")).filter(Boolean).map(b => `${b}/${key}`)];
-    for (const url of urls) {
+    const probes: Array<{ url: string; s3Endpoint: boolean }> = [
+      { url: `${endpoint}/${env.BACKUP_R2_BUCKET}/${key}`, s3Endpoint: true },
+      ...(env.BACKUP_PUBLIC_PROBE_URLS ?? "")
+        .split(",")
+        .map(x => x.trim().replace(/\/+$/, ""))
+        .filter(Boolean)
+        .map(b => ({ url: `${b}/${key}`, s3Endpoint: false })),
+    ];
+    for (const { url, s3Endpoint } of probes) {
       let status: number;
+      let body = "";
       try {
         const r = await f(url, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
         status = r.status;
-        await r.arrayBuffer().catch(() => undefined);
+        body = status === 400 && s3Endpoint ? await r.text().catch(() => "") : (await r.arrayBuffer().catch(() => undefined), "");
       } catch (e) {
         throw new Error(`bucket privacy check failed: an unauthenticated GET of the probe did not answer (${(e as Error).name}); nothing was uploaded`);
       }
       if (status < 400) throw new Error(`the backup bucket is readable without credentials (HTTP ${status} for the probe object): nothing was uploaded`);
-      if (![401, 403, 404].includes(status)) throw new Error(`bucket privacy check inconclusive (HTTP ${status} for the probe object): nothing was uploaded`);
+      if (![401, 403, 404].includes(status) && !(s3Endpoint && isR2UnauthenticatedS3Error(status, body))) {
+        throw new Error(`bucket privacy check inconclusive (HTTP ${status} for the probe object): nothing was uploaded`);
+      }
     }
   } finally {
     await bucket.delete(key).catch(() => undefined);

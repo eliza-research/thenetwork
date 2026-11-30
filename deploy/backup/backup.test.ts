@@ -11,7 +11,7 @@ import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
 import { backup, upload } from "./backup.ts";
-import { backupKey, backupKeyFromEnv, decryptFile, encryptFile, type Manifest } from "./lib.ts";
+import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, type Manifest } from "./lib.ts";
 import { download, restore } from "./restore.ts";
 
 const T = 180_000;
@@ -23,7 +23,7 @@ const SCRATCH = `restore_test_${process.pid}`;
 /** A local S3-compatible bucket: PUT, GET, HEAD and DELETE by path (bucket/key). Signed requests always pass; an unsigned GET passes only when `public`. */
 async function fakeBucket(bucket: string) {
   const objects = new Map<string, Uint8Array>();
-  const state = { public: false, unsignedStatus: 403 };
+  const state = { public: false, unsignedStatus: 403, unsignedBody: "Unsigned request refused" };
   const signed = (req: Request) => !!req.headers.get("authorization") || new URL(req.url).searchParams.has("X-Amz-Signature");
   const server = await serveHttp({
     port: 0, hostname: "127.0.0.1",
@@ -35,7 +35,7 @@ async function fakeBucket(bucket: string) {
       if (req.method === "PUT") { if (!signed(req)) return new Response("AccessDenied", { status: 403 }); objects.set(key, new Uint8Array(await req.arrayBuffer())); return new Response(null, { status: 200, headers: { etag: '"x"' } }); }
       if (req.method === "DELETE") { if (!signed(req)) return new Response("AccessDenied", { status: 403 }); objects.delete(key); return new Response(null, { status: 204 }); }
       if (req.method === "GET" || req.method === "HEAD") {
-        if (!signed(req) && !state.public) return new Response("Unsigned request refused", { status: state.unsignedStatus });
+        if (!signed(req) && !state.public) return new Response(state.unsignedBody, { status: state.unsignedStatus });
         const o = objects.get(key);
         if (!o) return new Response("NoSuchKey", { status: 404 });
         return new Response(req.method === "HEAD" ? null : Buffer.from(o), { status: 200, headers: { "content-length": String(o.length), etag: '"x"' } });
@@ -133,6 +133,39 @@ describe("backup encryption and the bucket check", () => {
       expect([...b.objects.keys()]).toEqual([]);
     } finally { await b.stop(); }
   }, T);
+
+  test("Cloudflare R2 unauthenticated S3 HTTP 400 (InvalidArgument Authorization) confirms private; other HTTP 400s fail closed", async () => {
+    const r2AuthXml = '<?xml version="1.0" encoding="UTF-8"?><Error><Code>InvalidArgument</Code><Message>Authorization</Message></Error>';
+    const b = await fakeBucket("ntwrk-backups-r2-400");
+    try {
+      // 1. R2 S3 endpoint unauthenticated 400 InvalidArgument Authorization -> accepted as private.
+      b.state.unsignedStatus = 400;
+      b.state.unsignedBody = r2AuthXml;
+      await expect(assertBucketPrivate({ prefix: "postgres/production", env: b.env })).resolves.toBeUndefined();
+      expect([...b.objects.keys()]).toEqual([]);
+
+      // 2. Generic / non-auth HTTP 400 on the S3 endpoint -> refused fail-closed.
+      b.state.unsignedBody = "Bad Request";
+      await expect(assertBucketPrivate({ prefix: "postgres/production", env: b.env })).rejects.toThrow(/privacy check inconclusive \(HTTP 400/);
+      expect([...b.objects.keys()]).toEqual([]);
+
+      // 3. Different S3 XML error code on HTTP 400 -> refused fail-closed.
+      b.state.unsignedBody = '<?xml version="1.0" encoding="UTF-8"?><Error><Code>MalformedXML</Code><Message>Bad request</Message></Error>';
+      await expect(assertBucketPrivate({ prefix: "postgres/production", env: b.env })).rejects.toThrow(/privacy check inconclusive \(HTTP 400/);
+      expect([...b.objects.keys()]).toEqual([]);
+
+      // 4. HTTP 400 on BACKUP_PUBLIC_PROBE_URLS (non-S3 public base) -> refused fail-closed even with R2 XML.
+      b.state.unsignedBody = r2AuthXml;
+      const probeEnv = { ...b.env, BACKUP_PUBLIC_PROBE_URLS: "https://pub.example.r2.dev" };
+      const fakeFetch: typeof fetch = async (input, init) => {
+        const url = String(input);
+        if (url.startsWith("https://pub.example.r2.dev/")) return new Response(r2AuthXml, { status: 400 });
+        return fetch(input, init);
+      };
+      await expect(assertBucketPrivate({ prefix: "postgres/production", env: probeEnv, fetch: fakeFetch })).rejects.toThrow(/privacy check inconclusive \(HTTP 400/);
+      expect([...b.objects.keys()]).toEqual([]);
+    } finally { await b.stop(); }
+  });
 });
 
 describe("backup and restore drill", () => {
