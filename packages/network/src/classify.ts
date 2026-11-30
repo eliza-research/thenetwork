@@ -217,8 +217,30 @@ export function classify(body: string): Classified {
     for (const s of sents) if (rx.test(s.text) || also?.(s.text, s.at)) { if (describesAnotherPerson(s.text)) told = true; else own = true; }
     if (own) { abuse.push(kind); risk += points; } else if (told) disclosed.push(kind);
   };
-  const link = RX.link.test(t);
-  if (RX.sales.test(t) || (link && /\b(join|buy|sign ?up|offer|members|matches|link|discount|subscribe)\b/i.test(t))) { abuse.push("sales_spam"); risk += link ? 3 : 2; }
+  const SALES_LINK_CTA = /\b(join|buy|sign ?up|offer|members|matches|link|discount|subscribe)\b/i;
+  const OWN_SALES_OFFER = /\b(?:use|buy|check out|join|subscribe to|follow|promote|share|send people to|pass along)\s+(?:my|our)\s+(?:(?:promo|discount|referral)\s+)?(?:code|business|company|agency|brand|course|newsletter|channel|page|link|program|product|app|community|startup)\b|\bmy\s+(?:(?:promo|discount|referral)\s+code|(?:course|newsletter|mastermind|coaching program|agency)\s+(?:is|has))\b/i;
+  const GENERIC_SALES_SPEAKER = /^(?:everyone|everybody|people|folks|others)$/i;
+  const SHARE_FOR_OTHER = /\b(?:told|asked|said)\s+(?:me\s+)?to\s+share\b/i;
+  const NON_PROMO_OWN_CTA = /\?\s*$|\b(?:won'?t|don'?t|didn'?t|wouldn'?t|not going to|refused? to|never)\s+(?:join|buy|sign ?up|subscribe|click|use)\b|\bcheck\s+(?:this|that|the)\s+link\b/i;
+  const salesSents = t.match(/(?:[^.!?;\n]|[.!?;](?!\s|$))+[.!?;\n]*/g) ?? [t];
+  const isSalesReport = (s: string): boolean => {
+    if (OWN_SALES_OFFER.test(s) || SHARE_FOR_OTHER.test(s)) return false;
+    const m = DISCLOSURE.exec(s);
+    if (!m || reportStart(s) < 0) return false;
+    return !GENERIC_SALES_SPEAKER.test(m[1]!);
+  };
+  const ownSalesSents = salesSents.filter(s => !isSalesReport(s));
+  const toldSalesSents = salesSents.filter(s => isSalesReport(s));
+  const anyLink = RX.link.test(t);
+  const anyCta = SALES_LINK_CTA.test(t);
+  const ownHasSales = ownSalesSents.some(s => RX.sales.test(s));
+  const ownHasLinkOrCta = ownSalesSents.some(s => RX.link.test(s) || (SALES_LINK_CTA.test(s) && !NON_PROMO_OWN_CTA.test(s)));
+  if (ownHasSales || (anyLink && anyCta && ownHasLinkOrCta)) {
+    abuse.push("sales_spam");
+    risk += anyLink ? 3 : 2;
+  } else if (toldSalesSents.length > 0 && (RX.sales.test(t) || (anyLink && anyCta))) {
+    disclosed.push("sales_spam");
+  }
   hit(RX.blast, "mass_recruit", 3);
   // Money asked for the sender ("send me $100") is the sender's own ask even inside a story about someone else.
   if (RX.scamToMe.test(t)) { abuse.push("scam_money"); risk += 6; } else hit(RX.scam, "scam_money", 6);
