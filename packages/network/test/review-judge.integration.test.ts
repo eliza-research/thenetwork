@@ -14,6 +14,7 @@ import { bootConfigProblems, MODEL_PROVIDER_MISSING } from "../../platform/src/e
 import { dayOf } from "../service/cost.ts";
 import { NetworkService } from "../service/service.ts";
 import { startClimbingRequestFixture } from "../../../test/fixtures/climbingRequestFixture.ts";
+import { deferred } from "../../../test/fixtures/deferred.ts";
 
 const T = 300_000;
 
@@ -38,6 +39,23 @@ function providerReplying(content: string) {
     maxRetries: 0,
     fetch: async () => Response.json({ model: "gpt-6-luna", choices: [{ message: { content }, finish_reason: "stop" }], usage: { prompt_tokens: 40, completion_tokens: 30 } }),
   });
+}
+
+function reviewInference(onAttempt: () => void | Promise<void>) {
+  const content = `{"explanation":${EXPLANATION},"checks":${ADULT_CHECKS},"verdict":"flag","reason":"other_concern"}`;
+  return serveHttp({ hostname: "127.0.0.1", port: 0, fetch: async request => {
+    expect(new URL(request.url).pathname).toBe("/v1/chat/completions");
+    await request.json();
+    await onAttempt();
+    return Response.json({ model: "gpt-6-luna", choices: [{ message: { content }, finish_reason: "stop" }],
+      usage: { buyer_cost_micro: 10, prompt_tokens: 40, completion_tokens: 30 } });
+  } });
+}
+
+function meteredJudge(service: NetworkService, provider: URL): ReviewJudge {
+  return modelReviewJudge(new OpenAILLM("synthetic-loopback-key", "gpt-6-luna", new URL("/v1", provider).href, {
+    maxRetries: 0, ...service.cost.llmHooks("friends", "review_judge"),
+  }), "gpt-6-luna");
 }
 
 async function withItem(judge: ReviewJudge, body: (fx: Fixture) => Promise<void>, env?: Record<string, string>) {
@@ -161,21 +179,12 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
 
   test.each(["request_limit_reached", "budget_reached"] as const)("the review judge records %s and can call again at UTC midnight", async reason => {
     const attempts: number[] = [];
-    const content = `{"explanation":${EXPLANATION},"checks":${ADULT_CHECKS},"verdict":"flag","reason":"other_concern"}`;
-    const inference = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: async request => {
-      expect(new URL(request.url).pathname).toBe("/v1/chat/completions");
-      await request.json();
-      attempts.push(1);
-      return Response.json({ model: "gpt-6-luna", choices: [{ message: { content }, finish_reason: "stop" }],
-        usage: { buyer_cost_micro: 10, prompt_tokens: 40, completion_tokens: 30 } });
-    } });
+    const inference = await reviewInference(() => { attempts.push(1); });
     let model: ReviewJudge | undefined;
     const judge: ReviewJudge = { reviewer: SIM_REVIEW_JUDGE, judge: (packet, o) => model!.judge(packet, o) };
     try {
       await withItem(judge, async fx => {
-        model = modelReviewJudge(new OpenAILLM("synthetic-loopback-key", "gpt-6-luna", new URL("/v1", inference.url).href, {
-          maxRetries: 0, ...fx.service.cost.llmHooks("friends", "review_judge"),
-        }), "gpt-6-luna");
+        model = meteredJudge(fx.service, inference.url);
         const initialDay = dayOf(fx.clock.now());
         const ledger = () => fx.service.sql<{ day: string; requests: number; micros: number }[]>`select day::text as day,
           count(*)::int as requests, round(sum(cost_usd) * 1000000)::int as micros
@@ -236,6 +245,183 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
       expect(await requestsToday(fx)).toBe(1);
       expect(await reviewRow(fx)).toMatchObject({ decision: "approve", approver: "judge" });
     });
+  }, T);
+
+  test("a peer holds a distinct packet at the review budget while the first paid receipt is awaiting the ledger", async () => {
+    let attempts = 0;
+    const inference = await reviewInference(() => { attempts++; });
+    let firstModel: ReviewJudge | undefined;
+    let peerModel: ReviewJudge | undefined;
+    try {
+      await withItem({ reviewer: SIM_REVIEW_JUDGE, judge: (packet, o) => firstModel!.judge(packet, o) }, async fx => {
+        firstModel = meteredJudge(fx.service, inference.url);
+        const peer = await fx.openPeer({ reviewer: SIM_REVIEW_JUDGE, judge: (packet, o) => peerModel!.judge(packet, o) });
+        peerModel = meteredJudge(peer, inference.url);
+        const day = dayOf(fx.clock.now());
+        const ledger = () => fx.service.sql<{ micros: number }[]>`select round(cost_usd * 1000000)::int as micros from network.cost_ledger
+          where app_id = 'friends' and day = ${day} and kind = 'llm' and detail->>'purpose' = 'review_judge'`;
+        const pending = () => fx.service.sql`select micros::int as micros from network.review_judge_reservations
+          where app_id = 'friends' and day = ${day} and receipts is not null`;
+        await fx.service.sql`alter table network.cost_ledger add constraint fixture_refuse_review_cost
+          check (kind <> 'llm' or detail->>'purpose' <> 'review_judge')`;
+        await fx.service.sql.begin(async hold => {
+          await hold`lock table network.cost_ledger in share mode`;
+          await settle(fx);
+          expect(attempts).toBe(1);
+          expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag" })]);
+          await expect.poll(async () => (await fx.service.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
+            where datname = current_database() and application_name = 'network-service:signed-turn-conformance' and wait_event_type = 'Lock'
+              and query ilike '%insert into network.cost_ledger%'`)[0]!.n).toBe(1);
+          expect(await ledger()).toEqual([]);
+          const second = await fx.requestAnother();
+          expect(second.item.oppId).not.toBe(fx.item.oppId);
+          expect(dayOf(fx.clock.now())).toBe(day);
+          await peer.reviewJudgeTick();
+          expect(attempts).toBe(1);
+          expect(await pending()).toEqual([{ micros: 10 }]);
+          expect(await requestsToday(second)).toBe(1);
+          expect(await rowsOf(second)).toEqual([expect.objectContaining({ status: "decided", claims: 0, verdict: "cannot_run", reason: "budget_reached" })]);
+          expect(await heldItem(second)).toMatchObject({ exception: { verdict: "cannot_run", reason: "budget_reached" } });
+          expect(await outbound(second)).toBe(0);
+        });
+        await expect.poll(async () => (await fx.service.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and application_name = 'network-service:signed-turn-conformance' and state = 'active'
+            and pid <> pg_backend_pid() and query ilike '%insert into network.cost_ledger%'`)[0]!.n).toBe(0);
+        expect(await ledger()).toEqual([]);
+        expect(await pending()).toEqual([{ micros: 10 }]);
+        await fx.service.sql`alter table network.cost_ledger drop constraint fixture_refuse_review_cost`;
+        await peer.reviewJudgeTick();
+        await expect.poll(ledger).toEqual([{ micros: 10 }]);
+        expect(await fx.service.sql`select id from network.review_judge_reservations where app_id = 'friends'`).toEqual([]);
+      }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "2", NETWORK_REVIEW_JUDGE_BUDGET_USD: "0.00001" });
+    } finally {
+      await inference.stop(true);
+    }
+  }, T);
+
+  test("a stale generation may post its charge across UTC midnight without releasing the live retry", async () => {
+    const firstArrived = deferred<void>();
+    const secondArrived = deferred<void>();
+    const firstReply = deferred<void>();
+    const secondReply = deferred<void>();
+    let attempts = 0;
+    const inference = await reviewInference(async () => {
+      const attempt = ++attempts;
+      if (attempt === 1) { firstArrived.resolve(); await firstReply.promise; }
+      if (attempt === 2) { secondArrived.resolve(); await secondReply.promise; }
+    });
+    let firstModel: ReviewJudge | undefined;
+    let peerModel: ReviewJudge | undefined;
+    try {
+      await withItem({ reviewer: SIM_REVIEW_JUDGE, judge: (packet, o) => firstModel!.judge(packet, o) }, async fx => {
+        firstModel = meteredJudge(fx.service, inference.url);
+        const peer = await fx.openPeer({ reviewer: SIM_REVIEW_JUDGE, judge: (packet, o) => peerModel!.judge(packet, o) });
+        peerModel = meteredJudge(peer, inference.url);
+        const firstDay = dayOf(fx.clock.now());
+        const midnight = new Date(`${firstDay}T00:00:00.000Z`).getTime() + DAY;
+        const nextDay = dayOf(midnight);
+        fx.clock.set(midnight - MINUTE);
+        const holds = () => fx.service.sql<{ id: string; day: string; micros: number }[]>`select id, day::text as day, micros::int as micros
+          from network.review_judge_reservations where app_id = 'friends' order by day, id`;
+        const ledger = () => fx.service.sql<{ day: string; micros: number; count: number }[]>`select day::text as day,
+          round(sum(cost_usd) * 1000000)::int as micros, count(*)::int as count from network.cost_ledger
+          where app_id = 'friends' and kind = 'llm' and detail->>'purpose' = 'review_judge' group by day`;
+        const first = fx.service.reviewJudgeTick();
+        let retry: Promise<void> | undefined;
+        try {
+          await Promise.race([firstArrived.promise, first.then(() => { throw new Error("First review made no inference request"); })]);
+          const [old] = await holds();
+          expect(old).toMatchObject({ day: firstDay, micros: 10 });
+          fx.clock.advance(judgeLeaseMs + MINUTE);
+          retry = peer.reviewJudgeTick();
+          await Promise.race([secondArrived.promise, retry.then(() => { throw new Error("Retry made no inference request"); })]);
+          const [stillOld, current] = await holds();
+          expect(stillOld).toEqual(old);
+          expect(current).toMatchObject({ day: nextDay, micros: 10 });
+          expect(current!.id).not.toBe(old!.id);
+          firstReply.resolve();
+          await first;
+          await expect.poll(ledger).toEqual([{ day: nextDay, micros: 10, count: 1 }]);
+          expect(await holds()).toEqual([current]);
+          expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "running", claims: 2, verdict: null })]);
+          secondReply.resolve();
+          await retry;
+          await expect.poll(ledger).toEqual([{ day: nextDay, micros: 20, count: 2 }]);
+          expect(await holds()).toEqual([]);
+          expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 2, verdict: "flag" })]);
+        } finally {
+          firstReply.resolve();
+          secondReply.resolve();
+          await Promise.all([first, retry]);
+        }
+        const next = await fx.requestAnother();
+        await settle(next);
+        expect(attempts).toBe(2);
+        expect(await rowsOf(next)).toEqual([expect.objectContaining({ status: "decided", claims: 0, reason: "budget_reached" })]);
+        expect(await fx.service.sql`select day::text as day, n from network.review_judge_requests where app_id = 'friends' order by day`)
+          .toEqual([{ day: firstDay, n: 1 }, { day: nextDay, n: 1 }]);
+      }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "2", NETWORK_REVIEW_JUDGE_BUDGET_USD: "0.00002" });
+    } finally {
+      await inference.stop(true);
+    }
+  }, T);
+
+  test("a claim waiting on the prior UTC day's budget lock leaves that day unused", async () => {
+    const { calls, judge } = countingJudge(async () => reply("flag", "other_concern"));
+    await withItem(judge, async fx => {
+      const day = dayOf(fx.clock.now());
+      const midnight = new Date(`${day}T00:00:00.000Z`).getTime() + DAY;
+      fx.clock.set(midnight - MINUTE);
+      let waiting: Promise<void> | undefined;
+      try {
+        await fx.service.sql.begin(async hold => {
+          await hold`select pg_advisory_xact_lock(hashtext(${`review-judge-budget:friends:${day}`}))`;
+          waiting = fx.service.reviewJudgeTick();
+          await expect.poll(async () => (await fx.service.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
+            where datname = current_database() and application_name = 'network-service:signed-turn-conformance'
+              and wait_event = 'advisory' and query ilike '%pg_advisory_xact_lock%'`)[0]!.n).toBe(1);
+          fx.clock.set(midnight);
+        });
+      } finally { await waiting; }
+      expect(calls).toHaveLength(0);
+      expect(await rowsOf(fx)).toEqual([]);
+      await settle(fx);
+      expect(calls).toHaveLength(1);
+      expect(await fx.service.sql`select day::text as day, n from network.review_judge_requests where app_id = 'friends' order by day`)
+        .toEqual([{ day: dayOf(midnight), n: 1 }]);
+    }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "1" });
+  }, T);
+
+  test("a returned review verdict survives receipt storage failure and retries the same charge", async () => {
+    let attempts = 0;
+    const inference = await reviewInference(() => { attempts++; });
+    let model: ReviewJudge | undefined;
+    try {
+      await withItem({ reviewer: SIM_REVIEW_JUDGE, judge: (packet, o) => model!.judge(packet, o) }, async fx => {
+        model = meteredJudge(fx.service, inference.url);
+        await fx.service.sql`alter table network.review_judge_reservations add constraint fixture_refuse_exact_receipts
+          check (receipts is null)`;
+        await settle(fx);
+        expect(attempts).toBe(1);
+        expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag" })]);
+        expect(await fx.service.sql`select micros::int as micros from network.review_judge_reservations
+          where app_id = 'friends' and receipts is null`).toEqual([{ micros: 5 }]);
+        await fx.service.sql.begin(async tx => {
+          await tx`set local role network_service`;
+          await tx`select set_config('app.app_id', 'friends', true)`;
+          expect(await tx`select id from network.review_judge_reservations for update skip locked`).toHaveLength(1);
+          await tx`select set_config('app.app_id', 'slop', true)`;
+          expect(await tx`select id from network.review_judge_reservations`).toEqual([]);
+        });
+        await fx.service.sql`alter table network.review_judge_reservations drop constraint fixture_refuse_exact_receipts`;
+        await fx.service.reviewJudgeTick();
+        await expect.poll(async () => await fx.service.sql`select round(cost_usd * 1000000)::int as micros from network.cost_ledger
+          where app_id = 'friends' and kind = 'llm' and detail->>'purpose' = 'review_judge'`).toEqual([{ micros: 10 }]);
+        expect(await fx.service.sql`select id from network.review_judge_reservations where app_id = 'friends'`).toEqual([]);
+        expect(await requestsToday(fx)).toBe(1);
+        expect(attempts).toBe(1);
+      }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "2", NETWORK_REVIEW_JUDGE_BUDGET_USD: "0.00001" });
+    } finally { await inference.stop(true); }
   }, T);
 
   test("a running row with an expired lease and two claims is decided as interrupted without a call", async () => {

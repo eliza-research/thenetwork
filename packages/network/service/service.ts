@@ -225,7 +225,7 @@ export function turnSecretProblem(env: Record<string, string | undefined> = proc
 }
 /** The tables the service needs (pnpm run db:migrate). */
 const REQUIRED_TABLES = [
-  ...["members", "channel_identities", "facets", "intents", "presence", "edges", "messages", "events", "matching_runs", "staff_audit", "network_state", "opportunities", "review_items", "requests", "bounded_home_help", "bounded_home_help_consent", "bounded_home_help_venue", "monthly_gatherings", "monthly_gathering_rsvps", "monthly_gathering_invitation_reviews", "monthly_gathering_invitees", "monthly_gathering_grouping_reviews", "monthly_gathering_group_members", "monthly_gathering_attendance", "monthly_gathering_followup_choices", "review_judgments", "review_judge_requests", "venue_visits", "venue_rejections", "meetup_arrivals"].map(t => `network.${t}`),
+  ...["members", "channel_identities", "facets", "intents", "presence", "edges", "messages", "events", "matching_runs", "staff_audit", "network_state", "opportunities", "review_items", "requests", "bounded_home_help", "bounded_home_help_consent", "bounded_home_help_venue", "monthly_gatherings", "monthly_gathering_rsvps", "monthly_gathering_invitation_reviews", "monthly_gathering_invitees", "monthly_gathering_grouping_reviews", "monthly_gathering_group_members", "monthly_gathering_attendance", "monthly_gathering_followup_choices", "review_judgments", "review_judge_requests", "review_judge_reservations", "venue_visits", "venue_rejections", "meetup_arrivals"].map(t => `network.${t}`),
   ...["apps", "cities", "networks", "people", "phone_identities", "memberships", "consent_events", "person_blocks", "staff_safety_holds", "report_safety_carryovers", "app_lines", "share_grants", "eliza_notices", "member_invitations", "member_invitation_reviews", "expected_member_invitations", "expected_invitation_contacts", "outbound_recipient_window", "seed_invitation_batches", "seed_invitations", "seed_invitation_attributions", "profile_fact_edit_drafts", "calendar_invites", "venues", "venue_api_cache", "venue_concurrent_holds", "matchmaker_personas", "external_events", "external_event_rsvps", "external_prospects", "external_prospect_suppressions", "external_sourcing_tickets"].map(t => `platform.${t}`),
 ];
 /** The dev-only key for keyed phone hashes (the platform's own default). Production needs PLATFORM_HASH_KEY. */
@@ -647,7 +647,7 @@ export class NetworkService implements RuntimeHost {
     };
     if (dev && !o.engineJudge) this.log("[engine-judge] no engine judge injected: heuristic matching only (dev)");
     this.reviewJudgeWorker = new ReviewJudgeWorker({
-      clock: this.clock, judgeFor, limits: reviewLimits, log: this.log,
+      clock: this.clock, cost: this.cost, judgeFor, limits: reviewLimits, log: this.log,
       teenFacts: (rt, memberId) => this.teenAccountFacts(rt, memberId),
       activeCitiesFor: app => {
         let count = 0;

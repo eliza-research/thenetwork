@@ -182,6 +182,9 @@ The worker runs under its own backend tick key, `review_judge` (`Service.reviewJ
 - The network tick holds an item that waited 30 minutes for a judgment as `judge_overdue`.
 - Rows are kept 90 days, and longer while a roster member has an open safety case. The erasure of a member deletes them.
 - `network.review_judge_requests` counts the calls per app and UTC day across replicas. A call takes its slot in that counter atomically before it starts (an increment only while the count is below the limit), so the request limit does not overshoot.
+- Each claim reserves estimated spend per app and UTC day in `network.review_judge_reservations`. A retry has a separate reservation, including while the previous call is still in flight. An unobserved charge after a process crash still counts at its estimated price on the day of admission.
+- A returned call replaces its estimate with the observed charges on their ledger UTC days. The budget reads the pending charges and posted ledger in one database snapshot. A separate transaction transfers the same receipts to the ledger and removes the pending rows together. The review verdict can be stored while a ledger transfer waits.
+- Apply migration 0107 before starting this worker. Every review worker must use this reservation path for shared spend enforcement during a rollout.
 
 | Variable | Meaning | Default |
 |---|---|---|
