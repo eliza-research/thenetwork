@@ -1180,7 +1180,13 @@ const calendarEdgeProbe: ProbeHandler = async ctx => {
   try {
     const path = join(dir, "report.json");
     const proc = runSubprocess(process.execPath, [...args, "--reporter=json", `--outputFile=${path}`], ctx.cwd, {
-      ...ctx.env, REQUIRE_PG: "1", NETWORK_CHANNEL: "", SURPLUS_API_KEY: "", OPENAI_API_KEY: "",
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      REQUIRE_PG: "1",
     });
     const report = existsSync(path) ? extractJsonObject(readFileSync(path, "utf8")) : undefined;
     const passedTests = report?.numPassedTests;
