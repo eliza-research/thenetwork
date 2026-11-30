@@ -54,44 +54,46 @@ async function rescheduleAdmission(tx: SQL, row: QueueRow, runtimeId: string, no
     ? { ok: true } : refused;
 }
 
-async function retryFoundAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
-  const refused: RecipientCheck = { ok: false, reason: "retry_found_changed" };
-  if (row.kind !== "transactional" || !row.memberId || !row.oppId) return refused;
+const infoNoticeKinds = ["reply", "transactional", "proactive"] as const;
+
+async function storedInfoNoticeAdmission(
+  tx: SQL,
+  row: QueueRow,
+  runtimeId: string,
+  reason: string,
+  opts: { kinds: readonly QueueRow["kind"][]; requireOpp?: boolean },
+  current: (state: NetworkState, memberId: MemberId) => boolean,
+): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason };
+  if (!opts.kinds.includes(row.kind) || !row.memberId || (opts.requireOpp && !row.oppId)) return refused;
   const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
-  if (!saved || !storedRetryFoundCurrent(saved.state, row.memberId, row.id)) return refused;
-  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
-    and direction='outbound' and type='info' and opportunity_id=${row.oppId} and body=${row.text}`;
+  if (!saved || !current(saved.state, row.memberId)) return refused;
+  const [msg] = opts.requireOpp
+    ? await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
+      and opportunity_id=${row.oppId!} and direction='outbound' and type='info' and body=${row.text}`
+    : await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
+      and direction='outbound' and type='info' and body=${row.text}`;
   return msg ? { ok: true } : refused;
 }
 
-async function workBounceAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
-  const refused: RecipientCheck = { ok: false, reason: "work_bounce_changed" };
-  if ((row.kind !== "reply" && row.kind !== "transactional" && row.kind !== "proactive") || !row.memberId || !row.oppId) return refused;
-  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
-  if (!saved || !storedWorkBounceCurrent(saved.state, row.memberId, row.oppId, row.id, now)) return refused;
-  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
-    and opportunity_id=${row.oppId} and direction='outbound' and type='info' and body=${row.text}`;
-  return msg ? { ok: true } : refused;
+function retryFoundAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
+  return storedInfoNoticeAdmission(tx, row, runtimeId, "retry_found_changed",
+    { kinds: ["transactional"], requireOpp: true }, (state, memberId) => storedRetryFoundCurrent(state, memberId, row.id));
 }
 
-async function crewFormedAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
-  const refused: RecipientCheck = { ok: false, reason: "crew_formed_changed" };
-  if ((row.kind !== "reply" && row.kind !== "transactional" && row.kind !== "proactive") || !row.memberId) return refused;
-  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
-  if (!saved || !storedCrewFormedCurrent(saved.state, row.memberId, row.id)) return refused;
-  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
-    and direction='outbound' and type='info' and body=${row.text}`;
-  return msg ? { ok: true } : refused;
+function workBounceAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  return storedInfoNoticeAdmission(tx, row, runtimeId, "work_bounce_changed",
+    { kinds: infoNoticeKinds, requireOpp: true }, (state, memberId) => storedWorkBounceCurrent(state, memberId, row.oppId!, row.id, now));
 }
 
-async function noneYetAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
-  const refused: RecipientCheck = { ok: false, reason: "none_yet_changed" };
-  if ((row.kind !== "reply" && row.kind !== "transactional" && row.kind !== "proactive") || !row.memberId) return refused;
-  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
-  if (!saved || !storedNoneYetCurrent(saved.state, row.memberId, row.id)) return refused;
-  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
-    and direction='outbound' and type='info' and body=${row.text}`;
-  return msg ? { ok: true } : refused;
+function crewFormedAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
+  return storedInfoNoticeAdmission(tx, row, runtimeId, "crew_formed_changed",
+    { kinds: infoNoticeKinds }, (state, memberId) => storedCrewFormedCurrent(state, memberId, row.id));
+}
+
+function noneYetAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
+  return storedInfoNoticeAdmission(tx, row, runtimeId, "none_yet_changed",
+    { kinds: infoNoticeKinds }, (state, memberId) => storedNoneYetCurrent(state, memberId, row.id));
 }
 
 async function standingRenewalAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {

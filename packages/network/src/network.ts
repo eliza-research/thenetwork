@@ -8847,7 +8847,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       if (o.workIntro) {
         const sentAt = o.workIntro.emailSentAt ?? o.seatAcceptedAt ?? (o.workIntro.followupDueAt !== undefined ? o.workIntro.followupDueAt - 7 * DAY : o.meetingAt);
-        const outcomeDueAt = o.workIntro.followupDueAt ?? (sentAt + 7 * DAY);
+        const outcomeDueAt = workIntroOutcomeDueAt(o)!;
         const job = { title: o.seat ? this.seatTitle(o.seat.id) : o.lane === "Cofounder" ? "the cofounder intro" : "the intro", must: [] };
         // T+72h bounce check: confirm the warm intro connected.
         if (!o.workBounceSent && !o.feedbackSent && now >= sentAt + 72 * HOUR && now < outcomeDueAt) {

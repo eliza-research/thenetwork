@@ -1,77 +1,92 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR } from "@thenetwork/core";
+import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import type { QueueOptions, QueueRow } from "../../blooio/src/outbound-queue.ts";
+import type { SQL } from "../../core/src/runtime/postgres.ts";
+import { BlooioAdapter } from "../service/channel.ts";
+import type { NetworkRuntime } from "../service/runtime.ts";
 import { storedWorkBounceCurrent, workBounceKey, type NetworkState } from "../src/network.ts";
 import { Mini } from "./mini.ts";
+
+function makeStoredBounceState(
+  sentAt: number,
+  dueAt: number,
+  oppOverride: Record<string, unknown> = {},
+  declinedIds: string[] = [],
+): NetworkState {
+  return {
+    declinedIds,
+    opps: [{
+      id: "opp-wb-1",
+      stage: "scheduled",
+      participants: ["peon:p1", "peon:p2"],
+      status: [["peon:p1", "yes"], ["peon:p2", "yes"]],
+      workIntro: { channel: "WarmEmail", emailSentAt: sentAt, followupDueAt: dueAt },
+      feedbackSent: false,
+      finalized: false,
+      ...oppOverride,
+    }],
+  } as unknown as NetworkState;
+}
 
 test("a deferred work-intro bounce check is suppressed once the outcome check-in window opens", async () => {
   const results: Record<string, { bounces: number; deferred: number; stage: string }> = {};
   for (const mode of ["expired", "boundary", "open"] as const) {
-    const emails: Record<string, string> = { a: "ana@example.com", b: "ben@example.com" };
-    const w = new Mini(
+    const addresses: Record<string, string> = { p1: "mira@example.com", p2: "noah@example.com" };
+    const sim = new Mini(
       [
-        { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups", "ai"], skills: ["typescript"], quietHours: [23, 7] },
-        { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups", "ai"], skills: ["product"], quietHours: [23, 7] },
+        { id: "p1", name: "Mira Chen", age: 31, area: "Brooklyn Heights", interests: ["fintech", "systems"], skills: ["rust"], quietHours: [23, 7] },
+        { id: "p2", name: "Noah Patel", age: 34, area: "Tribeca", interests: ["fintech", "systems"], skills: ["design"], quietHours: [23, 7] },
       ],
-      {
-        app: "peon",
-        growth: false,
-        workIntroEmailOf: id => emails[id],
-      },
+      { app: "peon", growth: false, workIntroEmailOf: id => addresses[id] },
     );
-    await w.onboard("a", "b");
+    await sim.onboard("p1", "p2");
 
-    const oppId = w.propose(["a", "b"], { category: "professional", objective: "Engineering role intro" });
-    await w.runUntil(() => w.net.opps.has(oppId), 2 * DAY);
-    const opp = w.net.opps.get(oppId)!;
-    await w.answerProbes(["a", "b"]);
+    const oppId = sim.propose(["p1", "p2"], { category: "professional", objective: "Staff backend intro" });
+    await sim.runUntil(() => sim.net.opps.has(oppId), 2 * DAY);
+    const opp = sim.net.opps.get(oppId)!;
+    await sim.answerProbes(["p1", "p2"]);
     expect(opp.stage).toBe("scheduled");
     expect(opp.workIntro?.channel).toBe("WarmEmail");
 
     const sentAt = opp.workIntro!.emailSentAt ?? opp.seatAcceptedAt ?? opp.meetingAt!;
     const outcomeDueAt = opp.workIntro!.followupDueAt ?? (sentAt + 7 * DAY);
-    const bounceKey = workBounceKey(oppId, "a");
-    const bounces = () => w.sent.filter(s => s.to === "a" && s.meta.proposalId === oppId && s.meta.type === "info" && /come through|connect|intro/i.test(s.body)).length;
-    const deferredBounces = () => w.net.exportState().deferred.filter(d => d.memberId === "a" && d.o.key === bounceKey).length;
+    const bounceKey = workBounceKey(oppId, "p1");
+    const countBounces = () => sim.sent.filter(s => s.to === "p1" && s.meta.proposalId === oppId && s.meta.type === "info" && /come through|connect|intro/i.test(s.body)).length;
+    const countDeferred = () => sim.net.exportState().deferred.filter(d => d.memberId === "p1" && d.o.key === bounceKey).length;
 
-    // Put Ana in quiet hours spanning the T+72h bounce check tick so the notice defers.
-    w.members.find(m => m.id === "a")!.prefs.quietHours = [0, 23];
-    w.clock.set(sentAt + 73 * HOUR);
-    await w.net.tick(w.clock.now());
-    expect(w.net.exportState().opps.find(o => o.id === oppId)?.workBounceSent).toBe(true);
-    expect(bounces()).toBe(0);
-    expect(deferredBounces()).toBe(1);
+    sim.members.find(m => m.id === "p1")!.prefs.quietHours = [0, 23];
+    sim.clock.set(sentAt + 73 * HOUR);
+    await sim.net.tick(sim.clock.now());
+    expect(sim.net.exportState().opps.find(o => o.id === oppId)?.workBounceSent).toBe(true);
+    expect(countBounces()).toBe(0);
+    expect(countDeferred()).toBe(1);
 
     if (mode === "expired") {
-      // Advance past the T+7d outcome check-in while Ana is still in quiet hours.
-      w.clock.set(outcomeDueAt + HOUR);
-      await w.net.tick(w.clock.now());
-      expect(w.net.exportState().opps.find(o => o.id === oppId)?.stage).toBe("done");
-      expect(w.net.exportState().opps.find(o => o.id === oppId)?.feedbackSent).toBe(true);
-
-      // Restart across state persistence and lift quiet hours: the stale T+72h bounce check must be dropped.
-      w.restart();
-      w.members.find(m => m.id === "a")!.prefs.quietHours = [23, 7];
-      await w.until(12);
-      await w.net.tick(w.clock.now());
+      sim.clock.set(outcomeDueAt + HOUR);
+      await sim.net.tick(sim.clock.now());
+      expect(sim.net.exportState().opps.find(o => o.id === oppId)?.stage).toBe("done");
+      expect(sim.net.exportState().opps.find(o => o.id === oppId)?.feedbackSent).toBe(true);
+      sim.restart();
+      sim.members.find(m => m.id === "p1")!.prefs.quietHours = [23, 7];
+      await sim.until(12);
+      await sim.net.tick(sim.clock.now());
     } else if (mode === "boundary") {
-      // Lift quiet hours on the exact tick when outcomeDueAt arrives (before advance() moves stage to done).
-      w.restart();
-      w.members.find(m => m.id === "a")!.prefs.quietHours = [23, 7];
-      w.clock.set(outcomeDueAt);
-      await w.net.tick(w.clock.now());
+      sim.restart();
+      sim.members.find(m => m.id === "p1")!.prefs.quietHours = [23, 7];
+      sim.clock.set(outcomeDueAt);
+      await sim.net.tick(sim.clock.now());
     } else {
-      // Lift quiet hours before the T+7d outcome window: the waiting T+72h bounce check still delivers.
-      w.restart();
-      w.members.find(m => m.id === "a")!.prefs.quietHours = [23, 7];
-      w.clock.set(sentAt + 76 * HOUR);
-      await w.until(12);
-      await w.net.tick(w.clock.now());
+      sim.restart();
+      sim.members.find(m => m.id === "p1")!.prefs.quietHours = [23, 7];
+      sim.clock.set(sentAt + 76 * HOUR);
+      await sim.until(12);
+      await sim.net.tick(sim.clock.now());
     }
 
     results[mode] = {
-      bounces: bounces(),
-      deferred: deferredBounces(),
-      stage: w.net.exportState().opps.find(o => o.id === oppId)?.stage ?? "missing",
+      bounces: countBounces(),
+      deferred: countDeferred(),
+      stage: sim.net.exportState().opps.find(o => o.id === oppId)?.stage ?? "missing",
     };
   }
 
@@ -82,38 +97,92 @@ test("a deferred work-intro bounce check is suppressed once the outcome check-in
   });
 });
 
+test("lineQueue admit refuses a queued work-bounce row once the outcome window opens and admits it while current", async () => {
+  const sentAt = 1_700_000_000_000;
+  const dueAt = sentAt + 7 * DAY;
+  const clock = new SimClock(dueAt - HOUR);
+  const adapter = new BlooioAdapter({
+    app: "peon",
+    from: "+12125550910",
+    clock,
+    log: () => {},
+    provider: { kind: "sim", send: async req => ({ providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }) },
+  });
+  let state = makeStoredBounceState(sentAt, dueAt);
+  let storedBody = "Did the intro to Noah come through?";
+
+  const fakeTx = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    const query = strings.join("?").replace(/\s+/g, " ").trim().toLowerCase();
+    if (query === "select state from network.network_state where app_id=? and id=?") return Promise.resolve([{ state }]);
+    if (query.includes("from network.messages") && query.includes("direction='outbound'") && query.includes("type='info'")) {
+      return Promise.resolve(values.includes(storedBody) ? [{ id: workBounceKey("opp-wb-1", "peon:p1") }] : []);
+    }
+    return Promise.resolve([]);
+  }) as unknown as SQL;
+  (fakeTx as unknown as { array?: unknown }).array = () => [];
+
+  const stubRt = {
+    db: fakeTx,
+    pg: { id: "peon:nyc" },
+    city: "nyc",
+    instance: "test",
+    outboundRecipientKey: (r: QueueRow) => r.to,
+    peonHireAdmission: async () => ({ ok: true as const }),
+    view: { isCurrent: async () => true },
+    capTake: () => true,
+    capRelease: () => {},
+  } as unknown as NetworkRuntime;
+  adapter.attach(stubRt);
+
+  const admit = (adapter.queue as unknown as { o: QueueOptions }).o.checks.admit!;
+  const row = (kind: QueueRow["kind"], text = storedBody): QueueRow => ({
+    id: workBounceKey("opp-wb-1", "peon:p1"),
+    app: "peon",
+    memberId: "peon:p1",
+    oppId: "opp-wb-1",
+    to: "+12125550911",
+    kind,
+    text,
+    city: "nyc",
+  } as unknown as QueueRow);
+
+  for (const kind of ["reply", "transactional", "proactive"] as const) {
+    state = makeStoredBounceState(sentAt, dueAt);
+    expect(await admit(row(kind), fakeTx)).toEqual({ ok: true });
+  }
+
+  state = makeStoredBounceState(sentAt, dueAt, { stage: "done", feedbackSent: true });
+  expect(await admit(row("proactive"), fakeTx)).toEqual({ ok: false, reason: "work_bounce_changed" });
+
+  state = makeStoredBounceState(sentAt, dueAt, { status: [["peon:p1", "yes"], ["peon:p2", "declined"]] });
+  expect(await admit(row("proactive"), fakeTx)).toEqual({ ok: false, reason: "work_bounce_changed" });
+
+  state = makeStoredBounceState(sentAt, dueAt);
+  expect(await admit(row("proactive", "stale body"), fakeTx)).toEqual({ ok: false, reason: "work_bounce_changed" });
+
+  clock.set(dueAt);
+  for (const kind of ["reply", "transactional", "proactive"] as const) {
+    expect(await admit(row(kind), fakeTx)).toEqual({ ok: false, reason: "work_bounce_changed" });
+  }
+});
+
 test("storedWorkBounceCurrent enforces stage, roster, declined state, key, and outcome window", () => {
   const sentAt = 1_700_000_000_000;
   const dueAt = sentAt + 7 * DAY;
-  const baseOpp = () => ({
-    id: "opp-1",
-    stage: "scheduled" as const,
-    participants: ["peon:a", "peon:b"],
-    status: [["peon:a", "yes"], ["peon:b", "yes"]] as [string, string][],
-    workIntro: { channel: "WarmEmail" as const, emailSentAt: sentAt, followupDueAt: dueAt },
-    feedbackSent: false,
-    finalized: false,
-  });
-  const makeState = (oppOverride: Record<string, unknown> = {}, declinedIds: string[] = []) => ({
-    declinedIds,
-    opps: [{ ...baseOpp(), ...oppOverride }],
-  }) as unknown as NetworkState;
+  const key = workBounceKey("opp-wb-1", "peon:p1");
 
-  const key = workBounceKey("opp-1", "peon:a");
-  expect(storedWorkBounceCurrent(makeState(), "peon:a", "opp-1", key, dueAt - 1)).toBe(true);
-  expect(storedWorkBounceCurrent(makeState(), "peon:a", "opp-1", key, dueAt)).toBe(false);
-  expect(storedWorkBounceCurrent(makeState({ stage: "done" }), "peon:a", "opp-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeState({ stage: "closed" }), "peon:a", "opp-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeState({ feedbackSent: true }), "peon:a", "opp-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeState({ finalized: true }), "peon:a", "opp-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeState({ status: [["peon:a", "yes"], ["peon:b", "declined"]] }), "peon:a", "opp-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeState({ status: [["peon:a", "declined"], ["peon:b", "yes"]] }), "peon:a", "opp-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeState(), "peon:a", "opp-1", key, dueAt - HOUR)).toBe(true);
-  expect(storedWorkBounceCurrent(makeState({}, ["peon:a"]), "peon:a", "opp-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeState(), "peon:a", "opp-1", workBounceKey("opp-1", "peon:b"), dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "peon:p1", "opp-wb-1", key, dueAt - 1)).toBe(true);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "peon:p1", "opp-wb-1", key, dueAt)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { stage: "done" }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { stage: "closed" }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { feedbackSent: true }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { finalized: true }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { status: [["peon:p1", "yes"], ["peon:p2", "declined"]] }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { status: [["peon:p1", "declined"], ["peon:p2", "yes"]] }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, {}, ["peon:p1"]), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "peon:p1", "opp-wb-1", workBounceKey("opp-wb-1", "peon:p2"), dueAt - HOUR)).toBe(false);
 
-  // Fallback to emailSentAt + 7d when followupDueAt is omitted.
-  const noFollowup = makeState({ workIntro: { channel: "WarmEmail", emailSentAt: sentAt } });
-  expect(storedWorkBounceCurrent(noFollowup, "peon:a", "opp-1", key, sentAt + 7 * DAY - 1)).toBe(true);
-  expect(storedWorkBounceCurrent(noFollowup, "peon:a", "opp-1", key, sentAt + 7 * DAY)).toBe(false);
+  const noFollowup = makeStoredBounceState(sentAt, dueAt, { workIntro: { channel: "WarmEmail", emailSentAt: sentAt } });
+  expect(storedWorkBounceCurrent(noFollowup, "peon:p1", "opp-wb-1", key, sentAt + 7 * DAY - 1)).toBe(true);
+  expect(storedWorkBounceCurrent(noFollowup, "peon:p1", "opp-wb-1", key, sentAt + 7 * DAY)).toBe(false);
 });
