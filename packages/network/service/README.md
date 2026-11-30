@@ -189,6 +189,9 @@ The worker runs under its own backend tick key, `review_judge` (`Service.reviewJ
 - The network tick holds an item that waited 30 minutes for a judgment as `judge_overdue`.
 - Rows are kept 90 days, and longer while a roster member has an open safety case. The erasure of a member deletes them.
 - `network.review_judge_requests` counts the calls per app and UTC day across replicas. A call takes its slot in that counter atomically before it starts (an increment only while the count is below the limit), so the request limit does not overshoot.
+- Each claim reserves estimated spend per app and UTC day in `network.review_judge_reservations`. A retry has a separate reservation, including while the previous call is still in flight. An unobserved charge after a process crash still counts at its estimated price on the day of admission.
+- A returned call replaces its estimate with the observed charges on their ledger UTC days. The budget reads the pending charges and posted ledger in one database snapshot. A separate transaction transfers the same receipts to the ledger and removes the pending rows together. The review verdict can be stored while a ledger transfer waits.
+- Apply migration 0107 before starting this worker. Every review worker must use this reservation path for shared spend enforcement during a rollout.
 
 | Variable | Meaning | Default |
 |---|---|---|
@@ -197,7 +200,7 @@ The worker runs under its own backend tick key, `review_judge` (`Service.reviewJ
 | `NETWORK_ENGINE_JUDGE_BUDGET_USD` | Engine judge spend per app per UTC day (purpose `engine_judge`) | 2 |
 | `NETWORK_ENGINE_JUDGE_MAX_REQUESTS` | Engine judge HTTP attempts per app per UTC day, per process | 200 |
 
-A value that is not a positive number, or a budget below 0.000001 US dollars, refuses the start in every environment. At a limit the review decision is `cannot_run` (`budget_reached`, `request_limit_reached`: the item is held for staff) and the engine falls back to heuristics. Overshoot bound: for the review judge spend, replicas × 4 × the largest call cost per run (its request limit does not overshoot); for the engine judge, replicas × `NETWORK_ENGINE_JUDGE_MAX_REQUESTS` requests per day and one tick of spend after a refresh. A deployed start needs an API key for `JUDGE_PROVIDER` and `RECOMMENDER_PROVIDER` (`SURPLUS_API_KEY` or `OPENAI_API_KEY`).
+A value that is not a positive number, or a budget below 0.000001 US dollars, refuses the start in every environment. At a limit the review decision is `cannot_run` (`budget_reached`, `request_limit_reached`: the item is held for staff) and the engine falls back to heuristics. The review request counter caps admitted claims across replicas. Review spend can exceed its budget when admitted calls cost more than their estimates or a response arrives after the UTC day changes. Each runtime can start up to four calls per run. Several runtimes and replicas can have calls in flight at the same time. The engine can use up to replicas × `NETWORK_ENGINE_JUDGE_MAX_REQUESTS` attempts per day and spend for one tick after a budget refresh. A deployed start needs an API key for `JUDGE_PROVIDER` and `RECOMMENDER_PROVIDER` (`SURPLUS_API_KEY` or `OPENAI_API_KEY`).
 
 In `PLATFORM_ENV=dev` a test injects the judges (`ServiceOptions.reviewJudge`, `engineJudge`); without them no model is called, every item is held for staff (`no_provider`) and the engine uses heuristics. A deployed Service refuses an injected judge. The simulator uses the deterministic stand-in `simulatedReviewJudge` (no model call; it does not read text).
 
