@@ -336,8 +336,10 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     };
     const proc = spawnProcess([process.execPath, "--import", "tsx", `${import.meta.dirname}/../../../deploy/backend/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
     let output = "";
-    const out = proc.stdout!.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream<string>({
-      write(chunk) { output += chunk; },
+    const decoder = new TextDecoder();
+    const out = proc.stdout!.pipeTo(new WritableStream<Uint8Array>({
+      write(chunk) { output += decoder.decode(chunk, { stream: true }); },
+      close() { output += decoder.decode(); },
     }));
     const err = new Response(proc.stderr).text();
     let exited = false;
