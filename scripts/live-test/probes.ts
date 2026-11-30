@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -743,19 +744,6 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
 
 const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
 
-function parseHttpObject(text: string): Record<string, unknown> {
-  try {
-    const doc: unknown = JSON.parse(text);
-    return doc !== null && typeof doc === "object" && !Array.isArray(doc) ? doc as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
-}
-
-function advertises(values: unknown, required: string): boolean {
-  return Array.isArray(values) && values.includes(required);
-}
-
 const httpStagingProbe: ProbeHandler = async ctx => {
   const baseUrl = ctx.env.LIVE_TEST_BASE_URL?.trim();
   const explicitSiteUrl = ctx.env.LIVE_TEST_SITE_URL?.trim();
@@ -764,16 +752,6 @@ const httpStagingProbe: ProbeHandler = async ctx => {
 
   const siteOrigin = (explicitSiteUrl || baseUrl || "").replace(/\/+$/, "");
   const backendOrigin = (explicitBackendUrl || baseUrl || "").replace(/\/+$/, "");
-  const verifyConnector = ctx.caseDef.id === "LT-MCP-01";
-
-  if (verifyConnector && !siteOrigin) {
-    return {
-      status: "blocked",
-      summary: "Set LIVE_TEST_SITE_URL or LIVE_TEST_BASE_URL to the connector site.",
-      safety: emptySafety(),
-    };
-  }
-
   if (!siteOrigin && !backendOrigin) {
     return {
       status: "blocked",
@@ -833,59 +811,12 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       "oauth_protected_resource",
       "/.well-known/oauth-protected-resource/mcp",
     );
-    const protectedResource = verifyConnector ? parseHttpObject(wellKnown.text) : {};
-    const authorities = protectedResource.authorization_servers;
-    const resourceBound = protectedResource.resource === `${siteOrigin}/mcp` &&
-      Array.isArray(authorities) && authorities.length === 1 && authorities[0] === siteOrigin;
     checks.push({
       name: "GET /.well-known/oauth-protected-resource/mcp",
-      ok: wellKnown.status === 200 && (!verifyConnector || resourceBound),
+      ok: wellKnown.status === 200,
       status: wellKnown.status,
-      detail: verifyConnector ? (resourceBound ? "Resource and issuer match the site" : "Resource or issuer differs from the site")
-        : wellKnown.text.slice(0, 160),
+      detail: wellKnown.text.slice(0, 160),
     });
-
-    if (verifyConnector) {
-      const auth = await getCheck(siteOrigin, "oauth_authorization_server", "/.well-known/oauth-authorization-server");
-      const metadata = parseHttpObject(auth.text);
-      const missing = Object.entries({
-        issuer: metadata.issuer === siteOrigin,
-        authorization_endpoint: metadata.authorization_endpoint === `${siteOrigin}/oauth/authorize`,
-        token_endpoint: metadata.token_endpoint === `${siteOrigin}/oauth/token`,
-        registration_endpoint: metadata.registration_endpoint === `${siteOrigin}/oauth/register`,
-        response_types_supported: advertises(metadata.response_types_supported, "code"),
-        grant_types_supported: advertises(metadata.grant_types_supported, "authorization_code"),
-        code_challenge_methods_supported: advertises(metadata.code_challenge_methods_supported, "S256"),
-        token_endpoint_auth_methods_supported: advertises(metadata.token_endpoint_auth_methods_supported, "none"),
-      }).filter(([, ok]) => !ok).map(([field]) => field);
-      checks.push({
-        name: "GET /.well-known/oauth-authorization-server",
-        ok: auth.status === 200 && missing.length === 0,
-        status: auth.status,
-        detail: missing.length === 0 ? "Public DCR and PKCE are advertised" : `Missing or invalid ${missing.join(", ")}`,
-      });
-    }
-
-    let connectorAppId: string | undefined;
-    if (verifyConnector) {
-      const app = await getCheck(siteOrigin, "connector_app", "/api/app");
-      const declaredApp = parseHttpObject(app.text).id;
-      connectorAppId = ["ntwrk", "slop", "peon", "friends"].find(id => id === declaredApp);
-      checks.push({
-        name: "GET /api/app identifies the connector app",
-        ok: app.status === 200 && connectorAppId !== undefined,
-        status: app.status,
-        detail: connectorAppId ?? "App identity missing or invalid",
-      });
-
-      const mcpGet = await getCheck(siteOrigin, "mcp_get", "/mcp");
-      checks.push({
-        name: "GET /mcp -> 405",
-        ok: mcpGet.status === 405,
-        status: mcpGet.status,
-        detail: `status=${mcpGet.status}`,
-      });
-    }
 
     const mcpBody = JSON.stringify({
       jsonrpc: "2.0",
@@ -907,7 +838,6 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       detail: mcpText.slice(0, 160),
     });
 
-    const slopOpenAiUnavailable = connectorAppId === "slop";
     const openaiMcpRes = await fetch(`${siteOrigin}/mcp/openai`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
@@ -917,8 +847,8 @@ const httpStagingProbe: ProbeHandler = async ctx => {
     const openaiMcpText = await openaiMcpRes.text();
     const hasSlopLeak = /\bslop\.date\b/i.test(openaiMcpText);
     checks.push({
-      name: slopOpenAiUnavailable ? "POST Slop /mcp/openai -> 404" : "POST /mcp/openai zero-slop check",
-      ok: openaiMcpRes.status === (slopOpenAiUnavailable ? 404 : 200) && !hasSlopLeak,
+      name: "POST /mcp/openai zero-slop check",
+      ok: openaiMcpRes.status === 200 && !hasSlopLeak,
       status: openaiMcpRes.status,
       detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : `status=${openaiMcpRes.status}`,
     });
@@ -1326,6 +1256,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
+  mcp_protocol_matrix: mcpProtocolMatrixProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,

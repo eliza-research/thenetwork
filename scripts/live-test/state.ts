@@ -120,6 +120,7 @@ export function recordCaseResult(
 
   const next: CaseCheckpoint = {
     id: def.id,
+    probeKey: def.probeKey,
     suite: def.suite,
     phase: def.phase,
     mode: def.mode,
@@ -224,9 +225,16 @@ export function markManualCase(
   );
 }
 
+export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint?.id === "LT-MCP-01" && checkpoint.status === "passed" && checkpoint.probeKey !== "mcp_protocol_matrix") {
+    return "pending";
+  }
+  return checkpoint?.status;
+}
+
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!checkpoint) return false;
-  return checkpoint.status === "passed" || checkpoint.status === "manual_passed";
+  const status = effectiveCheckpointStatus(checkpoint);
+  return status === "passed" || status === "manual_passed";
 }
 
 export function selectRunnableCases(

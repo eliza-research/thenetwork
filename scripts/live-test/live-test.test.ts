@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
 import { runCli } from "./cli.ts";
 import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
@@ -454,12 +455,8 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       failures: [],
     });
 
-    let metadataFixture = "valid";
-    let fixtureApp = "peon";
-    let slopOpenAiExposed = false;
     const srv = createServer((req, res) => {
       const url = req.url ?? "/";
-      const fixtureOrigin = `http://${req.headers.host}`;
       if (url === "/healthz") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true }));
@@ -492,34 +489,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       }
       if (url === "/.well-known/oauth-protected-resource/mcp" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({
-          resource: metadataFixture === "wrong resource" ? "https://other.example/mcp" : `${fixtureOrigin}/mcp`,
-          authorization_servers: [fixtureOrigin],
-        }));
-        return;
-      }
-      if (url === "/.well-known/oauth-authorization-server" && req.method === "GET") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({
-          issuer: fixtureOrigin,
-          authorization_endpoint: `${fixtureOrigin}/oauth/authorize`,
-          token_endpoint: `${fixtureOrigin}/oauth/token`,
-          registration_endpoint: metadataFixture === "missing DCR" ? undefined : `${fixtureOrigin}/oauth/register`,
-          token_endpoint_auth_methods_supported: ["none"],
-          grant_types_supported: ["authorization_code"],
-          response_types_supported: ["code"],
-          code_challenge_methods_supported: metadataFixture === "missing S256" ? ["plain"] : ["S256"],
-        }));
-        return;
-      }
-      if (url === "/api/app" && req.method === "GET") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ id: fixtureApp }));
-        return;
-      }
-      if (url === "/mcp/openai" && fixtureApp === "slop" && (req.method !== "POST" || !slopOpenAiExposed)) {
-        res.writeHead(404);
-        res.end();
+        res.end(JSON.stringify({ resource: `http://${req.headers.host}/mcp` }));
         return;
       }
       if (url === "/mcp" || url === "/mcp/openai") {
@@ -609,24 +579,14 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       });
       expect(siteOnly.status).toBe("passed");
 
-      const probeConnector = () => PROBE_REGISTRY.http_staging_probe({
+      const singleSite = await PROBE_REGISTRY.mcp_protocol_matrix({
         caseDef: getCaseById("LT-MCP-01")!,
         env: { LIVE_TEST_BASE_URL: origin },
         cwd: process.cwd(),
         remainingBudgetUsd: 0,
         remainingRequests: 10,
       });
-      expect((await probeConnector()).status).toBe("passed");
-      for (const fixture of ["wrong resource", "missing DCR", "missing S256"]) {
-        metadataFixture = fixture;
-        expect((await probeConnector()).status, fixture).toBe("failed");
-      }
-      metadataFixture = "valid";
-      fixtureApp = "slop";
-      expect((await probeConnector()).status).toBe("passed");
-      slopOpenAiExposed = true;
-      expect((await fetch(`${origin}/mcp/openai`)).status).toBe(404);
-      expect((await probeConnector()).status).toBe("failed");
+      expect(singleSite.status).toBe("blocked");
     } finally {
       await new Promise<void>(resolve => srv.close(() => resolve()));
     }
@@ -656,10 +616,10 @@ describe("connector discovery preflight", () => {
       const connector = report.cases.find(item => item.id === "LT-MCP-01");
       expect(connector).toMatchObject({
         classification: "blocked",
-        missingEnv: ["LIVE_TEST_SITE_URL|LIVE_TEST_BASE_URL"],
+        missingEnv: ["STAGING_SITE_ORIGINS"],
       });
 
-      const probe = await PROBE_REGISTRY.http_staging_probe({
+      const probe = await PROBE_REGISTRY.mcp_protocol_matrix({
         caseDef: getCaseById("LT-MCP-01")!,
         env,
         cwd: process.cwd(),
@@ -670,6 +630,147 @@ describe("connector discovery preflight", () => {
       expect(requests).toBe(0);
     } finally {
       await new Promise<void>(resolve => backend.close(() => resolve()));
+    }
+  });
+});
+
+describe("LT-MCP-01 protocol matrix", () => {
+  const origins = {
+    ntwrk: "https://network-preview.example",
+    slop: "https://slop-preview.example",
+    peon: "https://peon-preview.example",
+    friends: "https://friends-preview.example",
+  };
+  const stageEnv = { PLATFORM_ENV: "staging", STAGING_SITE_ORIGINS: JSON.stringify(origins) };
+  const caseDef = getCaseById("LT-MCP-01")!;
+  const probe = (env = stageEnv) => PROBE_REGISTRY[caseDef.probeKey]({
+    caseDef, env, cwd: process.cwd(), remainingBudgetUsd: 0, remainingRequests: 10,
+  });
+
+  it("blocks a partial, duplicate, or production mapping before any request", async () => {
+    const fetchGuard = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("No remote requests expected"));
+    try {
+      for (const sites of [
+        { ntwrk: origins.ntwrk },
+        { ...origins, slop: origins.ntwrk },
+        { ...origins, slop: "https://slop-date.pages.dev" },
+      ]) {
+        const env = { ...stageEnv, STAGING_SITE_ORIGINS: JSON.stringify(sites) };
+        const preflight = await runPreflight([caseDef], { env, skipNetworkChecks: true });
+        expect(preflight.cases[0]?.classification).toBe("blocked");
+        expect((await probe(env)).status).toBe("blocked");
+      }
+      expect(fetchGuard).not.toHaveBeenCalled();
+    } finally {
+      fetchGuard.mockRestore();
+    }
+  });
+
+  it("reruns old single-site passes and reports them as pending", () => {
+    const state = createEmptyState();
+    const legacy = recordCaseResult(state, { ...caseDef, probeKey: "http_staging_probe" }, { status: "passed" });
+    for (const source of ["http_staging_probe", undefined] as const) {
+      legacy.probeKey = source;
+      expect(selectRunnableCases([caseDef], state).run).toEqual([caseDef]);
+      expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0 });
+    }
+    recordCaseResult(state, caseDef, { status: "passed" });
+    expect(selectRunnableCases([caseDef], state).skipped).toEqual([caseDef]);
+    expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({ pending: 0, passed: 1 });
+  });
+
+  it("checks all four actual MCP handlers and rejects incomplete staging replies", async () => {
+    const fixture = setupMcp({
+      hostMap: {
+        [new URL(origins.ntwrk).host]: "ntwrk",
+        [new URL(origins.slop).host]: "slop",
+        [new URL(origins.peon).host]: "peon",
+        [new URL(origins.friends).host]: "friends",
+      },
+      issuer: app => origins[app.id],
+    });
+    const visited = new Set<string>();
+    const problems: Array<{ expected: string; fault: string }> = [
+      { expected: "OAuth issuer, DCR and public PKCE", fault: "missing DCR" },
+      { expected: "OAuth issuer, DCR and public PKCE", fault: "missing S256" },
+      { expected: "Protected resource metadata", fault: "wrong resource" },
+      { expected: "Modern MCP discovery", fault: "generic 200" },
+      { expected: "Current connector tool list", fault: "historical tools" },
+      { expected: "Wrong Mcp-Name rejected", fault: "ignore mismatch" },
+      { expected: "Slop site /mcp/openai rejected", fault: "Slop alternate POST" },
+      { expected: "OpenAI instructions fit within 512 characters", fault: "generic OpenAI instructions" },
+      { expected: "OpenAI app info excludes Slop and dating", fault: "generic OpenAI copy" },
+      { expected: "Foreign app /mcp/peon rejected", fault: "foreign path" },
+    ];
+    let fault = "";
+    const fixtureServer = createServer(async (req, res) => {
+      const origin = String(req.headers["x-fixture-origin"]);
+      const path = req.url ?? "/";
+      visited.add(origin);
+      const chunks: Buffer[] = [];
+      for await (const part of req) chunks.push(Buffer.from(part));
+      const body = Buffer.concat(chunks).toString("utf8");
+      const headers = new Headers();
+      for (const [name, val] of Object.entries(req.headers)) {
+        if (name !== "host" && typeof val === "string") headers.set(name, val);
+      }
+      if (fault === "ignore mismatch" && headers.get("mcp-name") === "read_profile") {
+        headers.set("mcp-name", "app_info");
+      }
+      const exposed = req.method === "POST" && origin === origins.slop &&
+        ((fault === "Slop alternate POST" && path === "/mcp/openai") || (fault === "foreign path" && path === "/mcp/peon"));
+      const served = await fixture.handler.fetch(new Request(`${origin}${exposed ? "/mcp" : path}`, {
+        method: req.method, headers, ...(body ? { body } : {}),
+      }));
+      const status = served?.status ?? 404;
+      let text = await served?.text() ?? "";
+      if (status === 200 && origin === origins.slop) {
+        const payload = JSON.parse(text);
+        if (path === "/.well-known/oauth-authorization-server") {
+          if (fault === "missing DCR") delete payload.registration_endpoint;
+          if (fault === "missing S256") payload.code_challenge_methods_supported = ["plain"];
+        }
+        if (path === "/.well-known/oauth-protected-resource/mcp" && fault === "wrong resource") payload.resource = `${origins.peon}/mcp`;
+        if (headers.get("mcp-method") === "server/discover" && fault === "generic 200") payload.result = { ok: true };
+        if (headers.get("mcp-method") === "tools/list" && fault === "historical tools") payload.result.tools = [{ name: "app_info" }];
+        text = JSON.stringify(payload);
+      }
+      if (status === 200 && origin === origins.ntwrk && path === "/mcp/openai") {
+        const payload = JSON.parse(text);
+        if (fault === "generic OpenAI instructions") payload.result.instructions = "a".repeat(513);
+        if (fault === "generic OpenAI copy" && payload.result.structuredContent?.apps) {
+          payload.result.structuredContent.apps.push({ id: "slop" });
+        }
+        text = JSON.stringify(payload);
+      }
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(text);
+    });
+    await new Promise<void>(resolve => fixtureServer.listen(0, "127.0.0.1", resolve));
+    const listener = `http://127.0.0.1:${(fixtureServer.address() as AddressInfo).port}`;
+    const transport = globalThis.fetch;
+    const fixtureFetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const target = new URL(String(input));
+      if (!Object.values(origins).includes(target.origin)) throw new Error("Unexpected fixture origin");
+      const headers = new Headers(init?.headers);
+      headers.set("x-fixture-origin", target.origin);
+      return transport(`${listener}${target.pathname}`, { ...init, headers });
+    });
+    try {
+      const passed = await probe();
+      expect(passed.status, passed.summary).toBe("passed");
+      expect(visited).toEqual(new Set(Object.values(origins)));
+      for (const item of problems) {
+        fault = item.fault;
+        fixture.clock.t += 60_001;
+        const failed = await probe();
+        expect(failed.status, item.fault).toBe("failed");
+        expect(failed.summary).toContain(item.expected);
+      }
+      expect(fixture.provider.sent).toEqual([]);
+    } finally {
+      fixtureFetch.mockRestore();
+      await new Promise<void>(resolve => fixtureServer.close(() => resolve()));
     }
   });
 });
