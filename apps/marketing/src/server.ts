@@ -496,12 +496,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     clock,
     env,
   });
-  const intakeBridge: IntakeBridge = createIntakeBridge({
-    store: opts.store,
-    bridge,
-    clock,
-    env,
-  });
   const eventHub = new MarketingEventHub({ clock });
   const gameSession = new MarketingGameSession({
     clock,
@@ -539,6 +533,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         ...evt.payload,
       });
     },
+  });
+  const intakeBridge: IntakeBridge = createIntakeBridge({
+    store: opts.store,
+    bridge,
+    clock,
+    env,
+    isQueuePaused: (city, appId) => daemon.isQueuePaused(city, appId).paused,
   });
 
   const buildCompliancePayload = async () => {
@@ -2938,7 +2939,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const campaigns = await opts.store.listCampaigns({ status: "active" });
             campaignId = campaigns[0]?.id ?? NYC_LAUNCH_CAMPAIGN.id;
           }
-          const result = await agentManager.runAutopilotTick(campaignId);
+          const result = await agentManager.runAutopilotTick(campaignId, {
+            isQueuePaused: async ({ city, appId }) => {
+              await daemon.refreshQueueBackpressure();
+              return daemon.isQueuePaused(city, appId).paused;
+            },
+          });
           eventHub.publish("daemon", { action: "autopilot_tick", campaignId });
           return jsonResponse(result);
         }

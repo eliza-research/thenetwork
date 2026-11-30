@@ -3371,6 +3371,157 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   }, TEST_TIMEOUT);
 
   test(
+    "LT-MKT-10 pauses manual ticks, daemon ticks and intake until the review backlog clears hysteresis",
+    async () => {
+      const created = await api<{ campaign: { id: string } }>("POST", "/api/campaigns", {
+        slug: "nyc-queue-pressure-fixture", name: "Queue pressure fixture", appId: "ntwrk",
+        monthlyBudgetCents: 1_000, dailyCapCents: 500, maxTaskCents: 100, billingArmed: false, status: "active",
+      });
+      expect(created.status).toBe(201);
+      const campaignId = created.data.campaign.id;
+      const scored = await api<{ qualified: boolean; candidate: { id: string } }>("POST", "/api/intake/score", {
+        campaignId, city: "nyc", targetAppId: "ntwrk", sourcePlatform: "luma",
+        contactIdentifier: "queue-pressure-fixture@example.com", identifierKind: "email", statedAge: 31,
+        replyOrBioText: "Thanks for the Brooklyn hardware meetup introduction. How do I stay in the loop for future meetups?",
+        verifiedWorkEmail: true, tier1PublicProof: true, attendedIrlEvent: true, confirmedTimeWithin24h: true,
+        memberOrAnchorVouched: true, valueDelivered: true, explicitPositiveSignal: true,
+      });
+      expect(scored.status).toBe(200);
+      expect(scored.data.qualified).toBe(true);
+      const path = `/api/intake/${scored.data.candidate.id}/promote`;
+      const promote = () => api<{
+        allowed: boolean; blockedReason?: string; inviteText: string | null; candidate: { inviteAttempts: number };
+      }>("POST", path, { recipientName: "Sam" });
+      const expectPromotionHeld = async () => {
+        const r = await promote();
+        expect(r.status).toBe(403);
+        expect(r.data).toMatchObject({
+          allowed: false, blockedReason: "platform_queue_pressure_paused", inviteText: null,
+          candidate: { inviteAttempts: 0 },
+        });
+      };
+      const pressure = () => api<{
+        paused: boolean;
+        signals: { appId: string; city: string; openReviewCount: number; overdueReviewCount: number; lineRestricted: boolean; queuePressurePaused: boolean }[];
+      }>("GET", "/api/core-pressure");
+      const tickCampaign = async () => {
+        const tick = await daemon.tickNow();
+        expect(tick.errors).toEqual([]);
+        return tick.campaignsProcessed.find(c => c.campaignId === campaignId);
+      };
+      const manualTick = () => api<{
+        skipped: boolean; skipReason?: string; heartbeats: unknown[]; dispatched: unknown[];
+      }>("POST", "/api/autopilot/tick", { campaignId });
+      const expectManualHeld = async () => {
+        const callsBefore = cliCalls.length;
+        const result = await manualTick();
+        expect(result.status).toBe(200);
+        expect(result.data).toMatchObject({
+          skipped: true, skipReason: "platform_queue_pressure_paused", heartbeats: [], dispatched: [],
+        });
+        expect(cliCalls).toHaveLength(callsBefore);
+      };
+
+      await sql`insert into platform.networks (id, app_id, city) values ('ntwrk:nyc', 'ntwrk', 'nyc')
+        on conflict (app_id, city) do nothing`;
+      const initially = await pressure();
+      expect(initially.status).toBe(200);
+      expect(initially.data.paused).toBe(false);
+
+      const events = await fetch(`${baseUrl}/api/events`, {
+        headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000),
+      });
+      expect(events.status).toBe(200);
+      const reader = events.body?.getReader();
+      if (!reader) throw new Error("Missing daemon event stream");
+      const decoder = new TextDecoder();
+      let observed = "";
+      const expectDaemonEvent = async (eventType: string) => {
+        for (;;) {
+          const frames = observed.split("\n\n");
+          const index = frames.slice(0, -1).findIndex(frame =>
+            frame.includes(`"daemonEvent":"${eventType}"`) && frame.includes('"appId":"ntwrk"') && frame.includes('"city":"nyc"'));
+          if (index >= 0) {
+            observed = frames.slice(index + 1).join("\n\n");
+            return;
+          }
+          const chunk = await reader.read();
+          if (chunk.done) throw new Error(`Missing ${eventType} event`);
+          observed += decoder.decode(chunk.value, { stream: true });
+        }
+      };
+      try {
+        await sql`with inserted as (
+          insert into network.opportunities (id, app_id, kind, state, city, objective)
+          select 'lt-mkt-10-' || n, 'ntwrk', 'intro', 'review', 'nyc', 'Fixture'
+          from generate_series(1, 17) n returning id
+        )
+        insert into network.review_items (opportunity_id, app_id, queued_at, deadline)
+        select id, 'ntwrk', now() - interval '2 hours',
+          case when id = 'lt-mkt-10-1' then now() - interval '1 hour' else now() + interval '1 hour' end
+        from inserted`;
+        const scheduler = daemon.getStatus();
+        expect(scheduler.running).toBe(false);
+        await expectManualHeld();
+        await expectDaemonEvent("queue_pressure_paused");
+        await sql`update network.review_items set decision = 'expired' where opportunity_id = 'lt-mkt-10-1'`;
+        expect((await pressure()).data.signals).toContainEqual(expect.objectContaining({
+          appId: "ntwrk", city: "nyc", openReviewCount: 16, overdueReviewCount: 0, queuePressurePaused: false,
+        }));
+        await expectManualHeld();
+        await expectPromotionHeld();
+        await sql`update network.review_items set decision = 'reject' where opportunity_id = 'lt-mkt-10-2'`;
+        const manualResumed = await manualTick();
+        expect(manualResumed.status).toBe(200);
+        expect(manualResumed.data.skipped).toBe(false);
+        expect(manualResumed.data.heartbeats.length).toBeGreaterThan(0);
+        await expectDaemonEvent("queue_pressure_resumed");
+        expect(daemon.getStatus()).toMatchObject({ running: false, tickCount: scheduler.tickCount });
+
+        await sql`update network.review_items set decision = null
+          where opportunity_id in ('lt-mkt-10-1', 'lt-mkt-10-2')`;
+        const seesOverdue = await pressure();
+        expect(seesOverdue.data.paused).toBe(true);
+        expect(seesOverdue.data.signals).toContainEqual(expect.objectContaining({
+          appId: "ntwrk", city: "nyc", openReviewCount: 17, overdueReviewCount: 1, queuePressurePaused: true,
+        }));
+        await expectPromotionHeld();
+        expect(await tickCampaign()).toMatchObject({
+          queuePressurePaused: true, queuePressureReason: "platform_review_overdue",
+          banditArmsRebalanced: 0, customTickExecuted: false,
+        });
+        await expectDaemonEvent("queue_pressure_paused");
+
+        await sql`update network.review_items set decision = 'expired' where opportunity_id = 'lt-mkt-10-1'`;
+        const rawCleared = await pressure();
+        expect(rawCleared.data.paused).toBe(true);
+        expect(rawCleared.data.signals).toContainEqual(expect.objectContaining({
+          appId: "ntwrk", city: "nyc", openReviewCount: 16, overdueReviewCount: 0, queuePressurePaused: false,
+        }));
+        await expectPromotionHeld();
+        expect(await tickCampaign()).toMatchObject({ queuePressurePaused: true, banditArmsRebalanced: 0, customTickExecuted: false });
+        await expectPromotionHeld();
+
+        await sql`update network.review_items set decision = 'reject' where opportunity_id = 'lt-mkt-10-2'`;
+        expect(await tickCampaign()).toMatchObject({ queuePressurePaused: false, customTickExecuted: true });
+        await expectDaemonEvent("queue_pressure_resumed");
+        expect((await pressure()).data.paused).toBe(false);
+        const promoted = await promote();
+        expect(promoted.status).toBe(200);
+        expect(promoted.data).toMatchObject({ allowed: true, candidate: { inviteAttempts: 1 } });
+        const touches = await sql`select count(*)::int as n from marketing.contact_touchpoints
+          where campaign_id = ${campaignId} and surface = 'intake'`;
+        expect(touches).toEqual([{ n: 1 }]);
+        expect(await store.getCampaign(campaignId)).toMatchObject({ spentCents: 0, reservedCents: 0, billingArmed: false });
+      } finally {
+        await reader.cancel().catch(() => undefined);
+        await sql`delete from network.opportunities where app_id = 'ntwrk' and id like 'lt-mkt-10-%'`;
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "26. Pass-4 Defect Regressions: D1 Local Quiet Hours, D2 Tier-3 Cold Cooldown, D4 >=14d VIP Follow-up, D7 leakCheckPass Accuracy, & Source Authority",
     async () => {
       // D1 + D7: CrowdsourcingEngine at 11pm NYC EST blocks cold outreach with blocked_policy while preserving true leakCheckPass!

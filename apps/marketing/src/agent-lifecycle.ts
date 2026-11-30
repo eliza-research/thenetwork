@@ -49,6 +49,7 @@ import {
 import type { LlmBudgetReservation, MarketingStore, UpsertAgentInput } from "./store.ts";
 import type {
   AgentAuthMode,
+  Campaign,
   Clock,
   HumanPartner,
   HumanRole,
@@ -240,6 +241,7 @@ export interface AgentTurnResult {
 
 export interface AutopilotTickOptions {
   forceIdle?: boolean;
+  isQueuePaused?: (campaign: Pick<Campaign, "city" | "appId">) => Promise<boolean>;
 }
 
 export interface AutopilotTickResult {
@@ -1419,21 +1421,15 @@ export class AgentLifecycleManager {
     const campaign = await this.store.getCampaign(campaignId);
     if (!campaign) throw new Error(`Campaign not found: ${campaignId}`);
 
-    if (campaign.riskDial === "lockdown") {
+    let skipReason: string | undefined;
+    if (campaign.riskDial === "lockdown") skipReason = "campaign_lockdown";
+    else if (campaign.status !== "active") skipReason = `campaign_status_${campaign.status}`;
+    else if (opts.isQueuePaused && await opts.isQueuePaused(campaign)) skipReason = "platform_queue_pressure_paused";
+    if (skipReason) {
       return {
         campaignId,
         skipped: true,
-        skipReason: "campaign_lockdown",
-        checkedAt,
-        heartbeats: [],
-        dispatched: [],
-      };
-    }
-    if (campaign.status !== "active") {
-      return {
-        campaignId,
-        skipped: true,
-        skipReason: `campaign_status_${campaign.status}`,
+        skipReason,
         checkedAt,
         heartbeats: [],
         dispatched: [],
