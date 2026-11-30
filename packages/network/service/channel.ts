@@ -1,7 +1,7 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, weeklyCheckinDeliveryPrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, weeklyCheckinDeliveryPrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { canRecordCrewAnswer, crewOfferWindowMs, type CrewOfferState } from "../../core/src/generated/crewOffer.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
@@ -128,17 +128,32 @@ async function venueSwapNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: strin
 
 async function backupPivotNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused = { ok: false, reason: "backup_pivot_changed" } as const;
-  if (row.kind !== "transactional" || !row.memberId || !row.oppId) return { ok: true };
-  const quickPivot = /^Quick pivot: .+ (?:is closed|is full), so (?:let's meet at|the meetup moved to) .+/.test(row.text);
-  const noBackup = /^Heads up: .+ was reported (?:closed|full) and I don't have a verified backup nearby right now\./.test(row.text);
-  if (!quickPivot && !noBackup) return { ok: true };
+  const keyed = row.id.startsWith(meetupPivotDeliveryPrefix);
+  let keyedVenueId: string | undefined;
+  if (keyed) {
+    if ((row.kind !== "transactional" && row.kind !== "reply") || !row.memberId || !row.oppId) return refused;
+    const rest = row.id.slice(meetupPivotDeliveryPrefix.length);
+    const sep = rest.indexOf(":");
+    if (sep <= 0) return refused;
+    try { keyedVenueId = decodeURIComponent(rest.slice(0, sep)); } catch { return refused; }
+  }
+  const quickPivot = !keyed && /^Quick pivot: .+ (?:is closed|is full), so (?:let's meet at|the meetup moved to) .+/.test(row.text);
+  const noBackup = !keyed ? /^Heads up: (.+?) was reported (?:closed|full) and I don't have a verified backup nearby right now\./.exec(row.text) : null;
+  if (!keyed) {
+    if (row.kind !== "transactional" || !row.memberId || !row.oppId) return { ok: true };
+    if (!quickPivot && !noBackup) return { ok: true };
+  }
   const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
   const meetup = saved?.state.meetups?.meetups.find(m => m.meetupId === row.oppId);
-  if (!meetup || meetup.closed || meetup.met) return refused;
+  if (!meetup || meetup.closed || meetup.met || !meetup.confirmed.includes(row.memberId!)) return refused;
   const phase = evaluateMeetupPhase(now, meetup.startMs, meetup.met);
   if (phase !== "pre_brief" && phase !== "active_arrival") return refused;
+  if (keyed) return meetup.activeVenueId === keyedVenueId ? { ok: true } : refused;
   if (quickPivot) return meetup.pivoted && meetup.activeVenueId === meetup.backupVenueId ? { ok: true } : refused;
-  return meetup.pivoted ? refused : { ok: true };
+  if (!meetup.pivoted) return { ok: true };
+  const opp = saved?.state.opps.find(o => o.id === row.oppId);
+  const activeName = opp?.venueId === meetup.activeVenueId ? opp.venue : meetup.venueName;
+  return activeName !== undefined && noBackup?.[1] === activeName ? { ok: true } : refused;
 }
 
 async function interruptionSurveyAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
@@ -839,6 +854,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(reengagementDeliveryPrefix)) return reengagementAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(weeklyCheckinDeliveryPrefix)) return weeklyCheckinAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(crewOfferDeliveryPrefix)) return crewOfferAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(meetupPivotDeliveryPrefix)) return backupPivotNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(replacementProbePrefix)) return replacementProbeAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith("relay:")) return rt.relayAdmission(tx, row);
       if (row.id.startsWith(lateArrivalDeliveryPrefix)) return rt.groupLateArrivalAdmission(tx, row);
