@@ -21,7 +21,7 @@ import {
 } from "../src/agent-lifecycle.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { DeviceBridge, type ExecFn } from "../src/devices/bridge.ts";
-import { createNetworkCoreBridge } from "../src/network-bridge.ts";
+import { createNetworkCoreBridge, recordHumanOptOut } from "../src/network-bridge.ts";
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
@@ -452,6 +452,58 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     expect(await sql`select phone_hash, reason, at from platform.suppression where phone_hash = ${phoneHash}`)
       .toEqual([{ phone_hash: phoneHash, reason: replayReason, at: requestedAt }]);
     expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+  }, TEST_TIMEOUT);
+
+  test("recycled-number release must outrank an older pending Marketing STOP", async () => {
+    await stopServer?.();
+    stopServer = undefined;
+    const people = new PgPeopleStore(sql);
+    const bridge = createNetworkCoreBridge({ sql, clock });
+    const phone = "+12125550197";
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${phone}`);
+    const previous = await people.createPerson({
+      id: "8f690657-7cbc-4a16-9ea0-0441c16dfd5b", e164: phone, method: "otp_sms",
+      at: clock.now(), lowestAge: 32, phoneHash,
+    });
+    const human = await store.upsertHuman({
+      handleOrEmailHmac: "recycled-stop-fixture", phoneE164: phone, displayLabel: "Recycled STOP fixture",
+      channel: "email", role: "applicant", city: "nyc",
+    });
+    await sql`alter table platform.suppression add constraint fixture_recycled_stop_write
+      check (reason <> 'operator_stop') not valid`;
+    try {
+      const stopped = await recordHumanOptOut(store, bridge, { id: human.id, reason: "operator_stop" });
+      expect(stopped).toMatchObject({ human: { stopped: true }, platformSuppression: "unavailable" });
+      const [pending] = await sql<{ requested_at: Date }[]>`
+        select requested_at from marketing.pending_platform_stops where phone_hash = ${phoneHash}
+      `;
+      expect(pending?.requested_at).toBeInstanceOf(Date);
+
+      await people.suppress(phoneHash, "previous_owner_fixture", clock.now());
+      expect(await people.isSuppressed(phoneHash)).toBe(true);
+      await people.setPhoneHold(phone, "recycled_number", clock.now());
+      const releasedAt = clock.now();
+      expect(releasedAt).toBeGreaterThan(pending!.requested_at.getTime());
+      expect(await people.deleteAll(previous.id, phone, phoneHash, releasedAt, true)).toBe(true);
+      expect(await people.findPhone(phone)).toBeUndefined();
+      expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+      const replacement = await people.createPerson({
+        id: "b8d2dee0-66ff-4760-8c6b-37ce4ba729fc", e164: phone, method: "otp_sms",
+        at: clock.now(), lowestAge: 28, phoneHash,
+      });
+      expect(replacement.id).not.toBe(previous.id);
+      expect((await people.findPhone(phone))?.personId).toBe(replacement.id);
+      expect(await people.isSuppressed(phoneHash)).toBe(false);
+    } finally {
+      await sql`alter table platform.suppression drop constraint fixture_recycled_stop_write`;
+      await startIntegrationServer();
+    }
+
+    await vi.waitFor(async () => {
+      expect(await sql`select phone_hash from marketing.pending_platform_stops where phone_hash = ${phoneHash}`).toEqual([]);
+    }, { timeout: 10_000, interval: 25 });
+    expect(await people.isSuppressed(phoneHash), "an older queued STOP must not suppress the replacement owner").toBe(false);
   }, TEST_TIMEOUT);
 
   test(
