@@ -17,6 +17,7 @@ With a disposable loopback PostgreSQL cluster selected by `OBSERVATORY_PG_PORT` 
 
 ```sh
 REQUIRE_PG=1 node node_modules/vitest/vitest.mjs run --configLoader runner \
+  tests/e2e/mcp-photo-confirm.e2e.test.ts \
   tests/e2e/photo-relay.e2e.test.ts \
   packages/network/test/photo-relay.integration.test.ts \
   packages/network/test/photo-take-back-reading.test.ts
