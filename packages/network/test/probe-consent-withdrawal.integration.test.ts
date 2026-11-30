@@ -86,3 +86,41 @@ test("nvm after a question on a first probe keeps the probe open", async () => {
   await w.say("b", "yes");
   expect(w.meetings).toHaveLength(1);
 });
+
+// spec/opportunityLifecycle.md, "A member can refuse a picked time before the reveal"
+test("a picked time refused after acceptance is not booked", async () => {
+  const { w, oppId } = await acceptedProbe();
+  const offered = w.net.opps.get(oppId)?.offered?.["a"] ?? [];
+  expect(offered.length).toBeGreaterThan(1);
+  const [refused, kept] = [offered[0]!, offered[1]!];
+  await w.say("a", `actually ${refused.label.split(" ")[0]} doesn't work for me`);
+  expect(w.log("probe_time_refused").map(l => l.detail.oppId)).toEqual([oppId]);
+  expect(w.net.opps.get(oppId)?.stage).toBe("probing");
+  await w.say("b", "yes");
+  expect(w.meetings).toHaveLength(1);
+  expect(w.meetings[0]?.at).toBe(kept.start);
+});
+
+test("refusing every picked time after acceptance closes the proposal without a booking", async () => {
+  const { w, oppId } = await acceptedProbe();
+  await w.say("a", "none of those work");
+  expect(w.log("probe_time_refused").map(l => l.detail.oppId)).toEqual([oppId]);
+  expect(w.net.opps.get(oppId)?.stage).toBe("closed");
+  await w.say("b", "yes");
+  expect(w.meetings).toEqual([]);
+});
+
+test.each([
+  "if Saturday doesn't work I will tell you",
+  "Saturday sounds good",
+  "Saturday doesn't work for him",
+])("non-refusal %s after acceptance keeps the picked times", async text => {
+  const { w, oppId } = await acceptedProbe();
+  const offered = w.net.opps.get(oppId)?.offered?.["a"] ?? [];
+  await w.say("a", text);
+  expect(w.log("probe_time_refused")).toEqual([]);
+  expect(w.net.opps.get(oppId)?.stage).toBe("probing");
+  await w.say("b", "yes");
+  expect(w.meetings).toHaveLength(1);
+  expect(w.meetings[0]?.at).toBe(offered[0]?.start);
+});

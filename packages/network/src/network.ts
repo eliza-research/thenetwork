@@ -73,7 +73,7 @@ import {
 } from "./rescheduling.ts";
 import {
   bookedGroupCanContinue, bookedReplyCurrent, closesForBlock, closesForMinor, initial as initialOpportunity, minorCloseTellsAcceptor, recurrenceAllowed, releasesOnRequesterClose, releasesPartialAcceptance, step as stepOpportunity,
-  acceptedProbeCanWithdraw, acceptedProbeWithdrawalAllowed, bookedReplyDeclines, unlinkedCancellation, upcomingCancellationEligible, type OpportunityLifecycle, type OpportunityPhase,
+  acceptedProbeCanWithdraw, acceptedProbeTimeRefusalAllowed, acceptedProbeWithdrawalAllowed, bookedReplyDeclines, unlinkedCancellation, upcomingCancellationEligible, type OpportunityLifecycle, type OpportunityPhase,
 } from "../../core/src/generated/opportunityLifecycle.ts";
 import { queueRepeat, recentRepeatSource, recordsRepeatConsent } from "../../core/src/generated/repeatEncounter.ts";
 import { gatheringRepeatMayAnswer, gatheringRepeatMayBook, gatheringRepeatMayStage, gatheringRepeatOppPrefix, gatheringRepeatSourceMatches } from "../../core/src/generated/gatheringRepeat.ts";
@@ -2160,6 +2160,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     if (!msg.reaction && !c.pastAbsence && (!withdrawsSwap(body) || declinesProbeAlongsideSwap(body)) && !bookedReplyKeepsMeeting(bookingText)
       && this.withdrawAcceptedProbe(m, body, replyOpen || !!aw)) return;
+    if (!msg.reaction && !c.pastAbsence && (!withdrawsSwap(body) || declinesProbeAlongsideSwap(body)) && !bookedReplyKeepsMeeting(bookingText)
+      && this.refuseAcceptedProbeTime(m, body, replyOpen || !!aw)) return;
     if (cancellation && this.handleExplicitCancellation(m, cancellation, now)) return;
     if (aw?.kind === "checkin") {
       const directAnswer = this.memberReply && !msg.reaction;
@@ -2323,6 +2325,44 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.ctx.log("probe_consent_withdrawn", { oppId: opp.id, memberId: member.id });
     this.close(opp, "consent withdrawn", { releasePartial: true });
     this.send(member, "No problem. I won't go ahead with that.", { type: "info" }, "reply");
+    return true;
+  }
+
+  // spec/opportunityLifecycle.md, "A member can refuse a picked time before the reveal"
+  private refuseAcceptedProbeTime(member: MemberState, body: string, otherReplyOpen: boolean): boolean {
+    if (!this.memberReply || otherReplyOpen) return false;
+    const now = this.now();
+    const matches: { opp: Opp; refused: number[] }[] = [];
+    for (const opp of this.opps.values()) {
+      if (opp.participants.length !== 2 || opp.plan || opp.seat || opp.publicEventRevision) continue;
+      const offered = opp.offered?.[member.id] ?? [];
+      const picks = opp.picks?.[member.id] ?? [];
+      if (!offered.length || !picks.length) continue;
+      const accepted = opp.status.get(member.id) === "available" && opp.primed.has(member.id);
+      const sameProbe = latestOutboundMatchesProbe(member.lastSent, opp.id, opp.sentAt?.[member.id]);
+      if (!acceptedProbeCanWithdraw(opportunityLifecycle(opp), accepted, opp.contacted.has(member.id), sameProbe)) continue;
+      const reply = parseProbeReply(body, offered, false, { now, tz: this.cityTz() });
+      const refused = reply.answer === "yes" && !reply.keys.length
+        ? [...picks]
+        : picks.filter(start => offered.some(x => x.start === start && (reply.refusedKeys ?? []).includes(x.key)));
+      if (refused.length) matches.push({ opp, refused });
+    }
+    if (!acceptedProbeTimeRefusalAllowed(this.memberReply, matches.length > 0, otherReplyOpen, matches.length)) return false;
+    const { opp, refused } = matches[0]!;
+    const remaining = (opp.picks?.[member.id] ?? []).filter(start => !refused.includes(start));
+    opp.picks = { ...opp.picks, [member.id]: remaining };
+    opp.declinedTimes = [...new Set([...(opp.declinedTimes ?? []), ...refused])];
+    const hist = member.availHistory ?? [];
+    for (const start of refused) hist.push({ at: start, outcome: "declined_time" });
+    member.availHistory = hist.slice(-availabilityHistoryLimit);
+    this.ctx.log("probe_time_refused", { oppId: opp.id, memberId: member.id, refused });
+    if (!remaining.length) {
+      this.counters.optionsNoneFit++;
+      this.ack(member, "No problem.");
+      this.closeNoCommonTime(opp, member.id);
+      return true;
+    }
+    this.send(member, "Got it, thanks.", { type: "info" }, "reply");
     return true;
   }
 

@@ -2141,6 +2141,8 @@ interface ProbeReply {
   keys: string[];
   why: ConsentWhy;
   explicitTimeSelection?: true;
+  /** Offered keys the reply refuses without picking them (only refusals: the probe stays open). */
+  refusedKeys?: string[];
 }
 
 const OFFERED_TIME_REJECTION_GLOBAL = new RegExp(OFFERED_TIME_REJECTION.source, "g");
@@ -2223,7 +2225,7 @@ export function parseProbeReply(
   if (VAGUE_ORDINAL_TIME.test(t)) return { answer: "unclear", keys: [], why: "slot" };
   const all = options.map(o => o.key);
   // Every mention of an option, as a pick or a refusal. A key both picked and refused counts as picked.
-  const pos = new Set<string>(), neg = new Set<string>(), strong = new Set<string>();
+  const pos = new Set<string>(), neg = new Set<string>(), strong = new Set<string>(), ownRefused = new Set<string>();
   const individual = new Set<string>(), grouped = new Set<string>();
   const pickedClauses = new Set<string>(), refusedClauses = new Set<string>();
   const qualifiedTimeRefusals = new Map<number, [number, readonly string[], boolean]>();
@@ -2238,7 +2240,13 @@ export function parseProbeReply(
   };
   const refuse = (keys: readonly string[], clause?: string) => {
     for (const key of keys) neg.add(key);
-    if (clause !== undefined) refusedClauses.add(clause);
+    if (clause !== undefined) {
+      refusedClauses.add(clause);
+      // A refusal the member makes for themself, without a condition or another person as its subject.
+      const subject = [...clause.matchAll(PROBE_AVAILABILITY_SUBJECT)].at(-1)?.[1];
+      if (!clauseIsConditional(t, clause) && !describesAnotherPerson(clause) && !/\bfor (?:him|her|them)\b/.test(clause)
+        && (subject === undefined || /^(?:i|we|it|this|that)$/.test(subject))) for (const key of keys) ownRefused.add(key);
+    }
   };
   const rememberQualifiedTimeRefusal = (at: number, end: number, keys: readonly string[]) => {
     if (!authoredAt(t, at)) return;
@@ -2471,8 +2479,9 @@ export function parseProbeReply(
   const wholeTimeRejection = /\b(?:none of (?:those|them|these|the times)|none (?:of those )?work|no(?:ne)? of those (?:times )?work|those (?:times )?(?:don'?t|do not|won'?t) work|can'?t do (?:those|either|any of)|not those times)\b/.test(t);
   const subsetNeither = rejectedTimes && !wholeTimeRejection && !bareGroupRejection && neg.size > 0 && open.length > 0;
   const unclear = { answer: "unclear" as const, keys: [], why: c.why === "none" && qualifiedTimeRefusals.size ? "slot" as const : c.why };
+  const refusedKeys = all.filter(key => (ownRefused.has(key) || namedExcluded.has(key)) && !isPicked(key));
   const explicitYes = (keys: string[]): ProbeReply => ({ answer: "yes", keys, why: c.why,
-    ...(explicitTimesOnly ? { explicitTimeSelection: true as const } : {}) });
+    ...(explicitTimesOnly ? { explicitTimeSelection: true as const } : {}), ...(refusedKeys.length ? { refusedKeys } : {}) });
   // Refusal first. A pick after a refusal ("no, Saturday works") is mixed: ask again.
   if (c.why === "refusal") return all.some(k => strong.has(k)) || conditionalUnresolved.size ? { ...unclear, why: "mixed" } : { answer: "no", keys: [], why: c.why };
   const exceptSpan = /^\s*(?:any\s?(?:thing|day|time)|every\s?(?:thing|day)|all|whichever)\s+except\s+(.+?)\s+works?[.!\s]*$/.exec(t)?.[1]
@@ -2579,7 +2588,7 @@ export function parseProbeReply(
       && !mentions.some(m => matchingOffered(m).some(key => neg.has(key)) && inConditionalClause(t, m.at));
     if (separateYes) {
       return yesBooksRefusedRemainder(remainderRefused(t), remainderAffirmed(t))
-        ? { answer: "yes", keys: open, why: c.why } : { ...unclear, why: "slot" };
+        ? { answer: "yes", keys: open, why: c.why, ...(refusedKeys.length ? { refusedKeys } : {}) } : { ...unclear, why: "slot" };
     }
     return { answer: "yes", keys: [], why: c.why };
   }
@@ -2616,10 +2625,10 @@ export function parseProbeReply(
   const droppedNamedTime = mentions.some(m => !memberChoiceAt(m.at) && matchingOffered(m).length > 0);
   if (c.answer === "yes" && authoredYes(t) && !droppedNamedTime
     && (neg.size === 0 || yesBooksRefusedRemainder(remainderRefused(t), remainderAffirmed(t)))) {
-    return { answer: "yes", keys: open, why: c.why };
+    return { answer: "yes", keys: open, why: c.why, ...(refusedKeys.length ? { refusedKeys } : {}) };
   }
   // Only refusals ("Thursday doesn't work") are not a yes: the probe stays open for a clear answer.
-  return neg.size || pos.size ? { ...unclear, why: "slot" } : unclear;
+  return neg.size || pos.size ? { ...unclear, why: "slot", ...(refusedKeys.length ? { refusedKeys } : {}) } : unclear;
 }
 
 const AVAILABILITY_EXCLUSION = new RegExp(String.raw`\b(?:(${NAMED_EXCLUSION_RANGE} )but|${NAMED_EXCLUSION_PHRASES})\s+`, "g");
