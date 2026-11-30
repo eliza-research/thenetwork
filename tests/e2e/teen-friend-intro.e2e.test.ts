@@ -246,6 +246,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect(await relayDeliveries()).toEqual([]);
     expect(await signedTurn("friends", p16, "signed-teen-relay-wrong-target", "Tell Nia I'm looking forward to climbing."))
       .toMatchObject({ outcome: "handled", app: "friends", memberId: t16 });
+    await openRelay("signed-teen-short-relay", `Tell ${peerName} hi`);
     const accepted = await openRelay("signed-teen-relay-before-stop", `Tell ${peerName} I'm looking forward to climbing.`);
     expect(await signedRelay(accepted)).toMatchObject({ decision: "pass", delivered: true, replayed: false });
     const delivered = await relayDeliveries();

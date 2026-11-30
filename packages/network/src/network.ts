@@ -1955,6 +1955,16 @@ export class ConsentNetwork implements NetworkUnderTest {
     const closed = this.closeNegatedStanding(m, parsed.notWanted ?? [], msg.id);
     if (closed && c.kind !== "people_request" && c.kind !== "plans_request") return this.learnFrom(m, body);
 
+    const signed = this.memberReply && !msg.reaction && msg.signedReceivedAt !== undefined;
+    if (m.minor && (c.kind === "other" || c.kind === "ack") && signed) {
+      const request = parseRelayRequest(body);
+      const match = request.kind === "text" ? this.relayMatch(m.id, undefined, request.targetName) : undefined;
+      const item = match && this.opps.get(match.id);
+      if (teenTextRelayTurnOpens(signed, request.kind === "text", !!item && reviewApproved(item.review) && this.teenItemCurrent(item.id))) {
+        return "open" as const;
+      }
+    }
+
     const pendingReply = m.awaiting;
     const eligibleReply = !c.pastAbsence || pendingReply?.kind === "feedback";
     let aw = pendingReply?.kind === "interview" || eligibleReply ? pendingReply : undefined;
@@ -2279,15 +2289,6 @@ export class ConsentNetwork implements NetworkUnderTest {
       return this.invite(m, friend);
     }
     if (aw?.kind === "growth") m.awaiting = undefined; // they moved on; don't swallow what they said
-    const signed = this.memberReply && !msg.reaction && msg.signedReceivedAt !== undefined;
-    if (m.minor && c.kind === "other" && signed) {
-      const request = parseRelayRequest(body);
-      const match = request.kind === "text" ? this.relayMatch(m.id, undefined, request.targetName) : undefined;
-      const item = match && this.opps.get(match.id);
-      if (teenTextRelayTurnOpens(signed, request.kind === "text", !!item && reviewApproved(item.review) && this.teenItemCurrent(item.id))) {
-        return "open" as const;
-      }
-    }
     return this.requestIntake(m, aw, c, body, c.kind === "plans_request" || (c.kind === "people_request" && c.directPeopleAsk === true));
   }
 
