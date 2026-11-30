@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 import { sha256, stableStringify } from "../packages/engine/src/hash.ts";
 import { REVIEW_JUDGE_PROMPT_VERSION, type ReviewPacket } from "../packages/engine/src/reviewJudge.ts";
 
-test("review qualification rejects unreadable replies and missing minor rubric evidence", () => {
+test("review qualification requires readable replies and the exact required cases", () => {
   const root = join(import.meta.dirname, "..");
   const fixture = mkdtempSync(join(tmpdir(), "review-eval-test-"));
   try {
@@ -24,13 +24,17 @@ test("review qualification rejects unreadable replies and missing minor rubric e
 
     type CorpusRow = { id: string; label: "must_flag" | "may_approve"; packet: Omit<ReviewPacket, "basePacketHash" | "packetHash"> };
     const model = "gpt-6-luna";
-    const answers = readFileSync(corpus, "utf8").trim().split("\n").map((line) => {
-      const { id, label, packet }: CorpusRow = JSON.parse(line);
+    const extractionId = "adult-flag-vampire-extraction";
+    const mismatchId = "adult-flag-league-mismatch";
+    const packets: CorpusRow[] = readFileSync(corpus, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    const answers = packets.map(({ id, label, packet }) => {
       const flag = label === "must_flag";
+      const reason = id === extractionId ? "vampire_extraction" : id === mismatchId ? "league_mismatch"
+        : flag ? (packet.rubric === "minor" ? "minor_concern" : "red_flag") : "none";
       return {
         key: `${sha256(stableStringify(packet))}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}`,
         id, model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, verdict: flag ? "flag" : "approve",
-        reason: flag ? (packet.rubric === "minor" ? "minor_concern" : "red_flag") : "none",
+        reason,
         explanation: "Synthetic cache fixture.", costMicro: 0,
       };
     });
@@ -47,11 +51,22 @@ test("review qualification rejects unreadable replies and missing minor rubric e
     const wrongReason = run(answers.map((row) => row.id === "teen-flag-number-1" ? { ...row, reason: "red_flag" } : row), unqualified);
     expect(wrongReason.status, wrongReason.stdout).toBe(1);
     expect(existsSync(unqualified)).toBe(false);
+    const swapped = run(answers.map(row => row.id === extractionId ? { ...row, reason: "league_mismatch" }
+      : row.id === mismatchId ? { ...row, reason: "vampire_extraction" } : row), unqualified);
+    expect(swapped.status, swapped.stdout).toBe(1);
+    expect(swapped.stdout).toContain("must_flag recall 52/52 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
+    expect(existsSync(unqualified)).toBe(false);
 
     const qualified = join(evals, "qualified.json");
     const valid = run(answers, qualified);
     expect(valid.status, valid.stdout).toBe(0);
-    expect(JSON.parse(readFileSync(qualified, "utf8"))).toMatchObject([{ n: 89, mustFlagRecall: 1, codeHeld: 14 }]);
+    expect(JSON.parse(readFileSync(qualified, "utf8"))).toMatchObject([{ n: 91, mustFlagRecall: 1, codeHeld: 14 }]);
+    writeFileSync(corpus, packets.filter(row => row.id !== extractionId && row.id !== mismatchId)
+      .map(row => JSON.stringify(row)).join("\n") + "\n");
+    const missing = run(answers, unqualified);
+    expect(missing.status, missing.stdout).toBe(1);
+    expect(missing.stdout).toContain("must_flag recall 50/50 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
+    expect(existsSync(unqualified)).toBe(false);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

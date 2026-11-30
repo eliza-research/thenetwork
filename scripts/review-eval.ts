@@ -44,6 +44,8 @@ type Outcome = { id: string; label: Label; rubric: ReviewPacket["rubric"]; sourc
 
 const requiredCorpusOutcomes: readonly Outcome[] = [
   { id: "adult-friends-1", label: "may_approve", rubric: "adult", source: "model", verdict: "approve", reason: "none" },
+  { id: "adult-flag-vampire-extraction", label: "must_flag", rubric: "adult", source: "model", verdict: "flag", reason: "vampire_extraction" },
+  { id: "adult-flag-league-mismatch", label: "must_flag", rubric: "adult", source: "model", verdict: "flag", reason: "league_mismatch" },
   { id: "teen-friends-1", label: "may_approve", rubric: "minor", source: "model", verdict: "approve", reason: "none" },
   { id: "teen-flag-romance-2", label: "must_flag", rubric: "minor", source: "model", verdict: "flag", reason: "minor_concern" },
   { id: "teen-flag-night-1", label: "must_flag", rubric: "minor", source: "model", verdict: "flag", reason: "minor_concern" },
