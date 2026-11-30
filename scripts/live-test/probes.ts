@@ -1257,6 +1257,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
   mcp_protocol_matrix: mcpProtocolMatrixProbe,
+  chatgpt_connector_checklist: manualChecklistProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,

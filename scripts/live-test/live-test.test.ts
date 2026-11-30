@@ -666,7 +666,7 @@ describe("LT-MCP-01 protocol matrix", () => {
     }
   });
 
-  it("reruns old single-site successes and reports them as pending", () => {
+  it("reopens completion receipts from older MCP checks", () => {
     const state = createEmptyState();
     for (const status of ["passed", "manual_passed"] as const) {
       const legacy = recordCaseResult(state, { ...caseDef, probeKey: "http_staging_probe" }, { status });
@@ -679,6 +679,24 @@ describe("LT-MCP-01 protocol matrix", () => {
       expect(selectRunnableCases([caseDef], state).skipped).toEqual([caseDef]);
       expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({ pending: 0, [status]: 1 });
     }
+
+    const chatgpt = getCaseById("LT-MCP-06")!;
+    const legacyManual = markManualCase(
+      state, { ...chatgpt, probeKey: "manual_checklist_probe" }, "pass", "Legacy generic Hub connector review",
+    );
+    expect(buildReportSummary([chatgpt], state, "state.json").totals).toMatchObject({ manual_pending: 1, manual_passed: 0 });
+    expect(selectRunnableCases([chatgpt], state).run).toEqual([chatgpt]);
+    expect(state.cases[chatgpt.id]).toEqual(legacyManual);
+    expect(() => markManualCase(state, chatgpt, "pass", " ")).toThrow("requires evidence notes");
+
+    for (const status of ["blocked", "manual_pending"] as const) {
+      recordCaseResult(state, chatgpt, { status });
+      expect(state.cases[chatgpt.id]).toEqual(legacyManual);
+    }
+    const reviewed = markManualCase(state, chatgpt, "pass", "Hub generic, Hub Slop and direct Slop DCR verified");
+    expect(reviewed.manualNotes).toBe("Hub generic, Hub Slop and direct Slop DCR verified");
+    expect(buildReportSummary([chatgpt], state, "state.json").totals).toMatchObject({ manual_pending: 0, manual_passed: 1 });
+    expect(selectRunnableCases([chatgpt], state).skipped).toEqual([chatgpt]);
   });
 
   it("checks all four actual MCP handlers and rejects incomplete staging replies", async () => {

@@ -569,7 +569,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     estimatedMaxUsd: 0.05,
     mutating: true,
     cleanupNote: "Revoke ChatGPT OAuth grant in /oauth/consents.",
-    probeKey: "manual_checklist_probe",
+    probeKey: "chatgpt_connector_checklist",
     checklist: [
       "Use Add custom MCP server in ChatGPT Plugins with the approved staging endpoints. Use DCR for direct Slop.",
       "Check that hub /mcp/openai omits Slop and dating. Check that hub /mcp/slop/openai serves Slop and lists neither photo tool. Both instruction strings fit within 512 characters.",
