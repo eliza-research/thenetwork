@@ -363,6 +363,7 @@ describe("SSO and the production switch", () => {
     auditUrl.username = role;
     const canary = "synthetic private timeline canary";
     let srv: ObservatoryServer | undefined;
+    let auditRoleCreated = false;
     try {
       await game.init();
       await game.control({ type: "step", ms: DAY });
@@ -373,6 +374,7 @@ describe("SSO and the production switch", () => {
       if (!message) throw new Error("A synthetic inbound message is required");
       await sql`update network.messages set body = ${canary} where app_id = 'ntwrk' and id = ${message.id}`;
       await sql.unsafe(`create role ${role} login`);
+      auditRoleCreated = true;
       await sql.unsafe(`grant usage on schema network to ${role}`);
       await sql.unsafe(`grant select, insert on network.staff_audit to ${role}`);
       await sql.unsafe(`grant usage on sequence network.staff_audit_id_seq to ${role}`);
@@ -417,15 +419,16 @@ describe("SSO and the production switch", () => {
         clock.mockRestore();
       }
     } finally {
-      await srv?.stop();
-      await game.dispose();
+      const stopped = await Promise.allSettled([srv?.stop(), game.dispose()]);
       try {
-        await sql.unsafe(`drop owned by ${role}`);
-        await sql.unsafe(`drop role if exists ${role}`);
+        if (auditRoleCreated) {
+          await sql.unsafe(`drop owned by ${role}`);
+          await sql.unsafe(`drop role ${role}`);
+        }
       } finally {
-        await sql.close();
-        await dropTestDb();
+        await sql.close().finally(dropTestDb);
       }
+      for (const result of stopped) if (result.status === "rejected") throw result.reason;
     }
   }, T);
 
