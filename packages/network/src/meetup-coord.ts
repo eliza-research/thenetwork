@@ -355,6 +355,16 @@ export class MeetupCoordinator {
     return phase === "pre_brief" || phase === "active_arrival";
   }
 
+  useBackupVenue(meetupId: string, venueId: string): void {
+    const meetup = this.meetups.get(meetupId);
+    if (!meetup) return;
+    meetup.backupVenueId = venueId;
+    meetup.activeVenueId = venueId;
+    meetup.pivoted = true;
+    meetup.pendingDigest = [];
+    meetup.heldDigest = [];
+  }
+
   addMember(meetupId: string, memberId: MemberId): void {
     const meetup = this.meetups.get(meetupId);
     if (!meetup || meetup.closed || meetup.met) return;
@@ -484,6 +494,10 @@ export class MeetupCoordinator {
     const sender = this.host.party(meetup.meetupId, senderId);
     if (!sender || !sender.confirmed) return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
 
+    if (meetup.pivoted && (parsed.state === "venue_closed" || parsed.state === "venue_full")) {
+      return { handled: true, meetupId: meetup.meetupId, phase, relayedTo: [] };
+    }
+
     const anyMinorInEvent = this.meetupHasMinor(meetup);
     if (anyMinorInEvent) {
       if ((parsed.state === "venue_closed" || parsed.state === "venue_full") && this.teenOnlyFriendMeetup(meetup)) {
@@ -496,10 +510,7 @@ export class MeetupCoordinator {
         const teenSafeBackup = !!backup && backup.status === "active" && backup.ageMin === 0 && !backup.isBarOnly;
         const canPivot = evaluateBackupPivotV2(reportedClosed, reportedFull, teenSafeBackup, nowMs, meetup.startMs, meetup.pivoted);
         if (canPivot && backup) {
-          meetup.activeVenueId = backup.id;
-          meetup.pivoted = true;
-          meetup.pendingDigest = [];
-          meetup.heldDigest = [];
+          this.useBackupVenue(meetup.meetupId, backup.id);
           const relayedTo: MemberId[] = [];
           const primaryName = this.resolveVenue(meetup.primaryVenueId, meetup).name;
           const reasonText = reportedFull ? "is full" : "is closed";
@@ -573,10 +584,7 @@ export class MeetupCoordinator {
       );
       const primaryName = this.resolveVenue(meetup.activeVenueId, meetup).name;
       if (canPivot && backup) {
-        meetup.activeVenueId = backup.id;
-        meetup.pivoted = true;
-        meetup.pendingDigest = [];
-        meetup.heldDigest = [];
+        this.useBackupVenue(meetup.meetupId, backup.id);
         const relayedTo: MemberId[] = [];
         const msg = formatBackupVenuePivot(primaryName, backup.name, reportedFull ? "full" : "closed", {
           address: backup.address,

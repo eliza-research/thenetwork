@@ -1899,7 +1899,7 @@ export class ConsentNetwork implements NetworkUnderTest {
               opp.backupPivoted = true;
             }
           } else if (arrival.state === "venue_closed" || arrival.state === "venue_full") {
-            this.handleMeetupVenueDisruption(m, arrival.meetupId, arrival.state, now);
+            this.handleMeetupVenueDisruption(m, arrival.meetupId, arrival.state);
           }
         }
         return;
@@ -12358,7 +12358,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     m: MemberState,
     oppId: string,
     state: "venue_closed" | "venue_full",
-    now: number,
   ): void {
     const opp = this.opps.get(oppId);
     if (!opp || opp.meetingAt === undefined) return;
@@ -12369,12 +12368,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       { closed: state === "venue_closed", full: state === "venue_full" },
       { venuePool: this.venuePoolForCity(this.networkCity()), apply: true },
     );
-    if (res.shouldQuarantine && oldVenueId) {
-      this.venues.quarantineVenue(oldVenueId, m.id, now);
-    }
     if (!res.shouldPivot || !res.backupVenue) return;
     const backup = res.backupVenue;
     this.venues.upsertVenue(backup);
+    this.meetups.useBackupVenue(oppId, backup.id);
     const going = opp.participants.filter(id => opp.status.get(id) === "yes");
     const reason = state === "venue_full" ? "full" : "closed";
     const msg = this.copy.backupVenuePivot(oldVenueName, backup.name, reason, {
