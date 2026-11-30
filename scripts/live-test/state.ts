@@ -114,6 +114,11 @@ export function recordCaseResult(
   now: Date = new Date(),
 ): CaseCheckpoint {
   const existing = state.cases[def.id];
+  if (def.probeKey === "chatgpt_connector_checklist" &&
+    (existing?.status === "manual_passed" || existing?.status === "passed") &&
+    existing.probeKey !== def.probeKey && update.manualNotes === undefined) {
+    return existing;
+  }
   const costDelta = Math.max(0, update.costUsdDelta ?? 0);
   const reqDelta = Math.max(0, update.requestsDelta ?? 0);
   const tokDelta = Math.max(0, update.tokensDelta ?? 0);
@@ -210,9 +215,8 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
-  const manualNotes = notes.trim();
-  if (def.probeKey === "staged_update_handoff_probe" && outcome === "pass" && !manualNotes) {
-    throw new Error(`${def.id} requires redacted staging evidence notes.`);
+  if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
+    throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
   }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
@@ -220,8 +224,8 @@ export function markManualCase(
     def,
     {
       status,
-      manualNotes,
-      errorSummary: outcome === "fail" ? manualNotes || "Marked failed manually" : undefined,
+      manualNotes: notes.trim(),
+      errorSummary: outcome === "fail" ? notes.trim() || "Marked failed manually" : undefined,
       needsScriptReview: outcome === "fail",
       incrementAttempt: true,
     },
@@ -230,14 +234,14 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  if (checkpoint?.id === "LT-SITE-13") {
-    const { status, probeKey, manualNotes } = checkpoint;
-    if ((status === "passed" || status === "manual_passed") && probeKey !== "staged_update_handoff_probe") {
-      return "pending";
-    }
-    if (status === "manual_passed" && (typeof manualNotes !== "string" || !manualNotes.trim())) {
-      return "pending";
-    }
+  if (checkpoint?.id === "LT-MCP-01" && checkpoint.probeKey !== "staged_mcp_protocol_matrix" &&
+    (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
+    return "pending";
+  }
+  if (checkpoint?.id === "LT-MCP-06" &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (checkpoint.probeKey !== "chatgpt_connector_checklist" || !checkpoint.manualNotes?.trim())))) {
+    return "manual_pending";
   }
   return checkpoint?.status;
 }

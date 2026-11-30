@@ -1,68 +1,110 @@
-// pnpm run check:mirror: compare the wire contract mirror (packages/core/src/svc/{contract,svc-auth}.ts)
-// with elizaos/eliza plugins/plugin-network/src/backend on a branch (default develop). Read-only: it
-// fetches the upstream files with `gh api` and changes nothing. Needs `gh` signed in. It calls GitHub,
-// so it is not part of any test suite; packages/core/test/contract-mirror.test.ts pins the hashes offline.
-//
-//   pnpm run check:mirror               # against develop
-//   pnpm run check:mirror --ref <ref>   # another branch, tag or commit
-import { spawnProcess } from "../packages/core/src/runtime/process.ts";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-
-const FILES = ["contract.ts", "svc-auth.ts"] as const;
-const UPSTREAM = "elizaos/eliza";
-const UPSTREAM_DIR = "plugins/plugin-network/src/backend";
-const UPSTREAM_VIBE_PATH = "packages/plugin-network/src/index.vibe";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { pinProblems, prepared } from "@thenetwork/eliza-harness";
+import { RELAY_PATH, SET_STATE_PATH, UPDATES_PATH } from "../packages/core/src/svc/contract.ts";
+import {
+  SVC_ID_HEADER,
+  SVC_MIN_SECRET,
+  SVC_SIG_HEADER,
+  SVC_TS_HEADER,
+} from "../packages/core/src/svc/svc-auth.ts";
 
 const args = process.argv.slice(2);
-const i = args.indexOf("--ref");
-const ref = i >= 0 ? args[i + 1] : "develop";
-if (!ref || !/^[\w./-]+$/.test(ref)) { console.error("usage: pnpm run check:mirror [--ref <branch|tag|sha>]"); process.exit(2); }
-
-function mirrorHash(file: typeof FILES[number], source: Buffer): string {
-  // The opening paragraph of the signing file describes the local runtime.
-  // Keep the canonical request documentation and all source bytes in the hash.
-  const paragraphEnd = source.indexOf("\n *\n");
-  const commentEnd = source.indexOf("*/");
-  const body = file === "svc-auth.ts" && source.subarray(0, 4).equals(Buffer.from("/**\n"))
-    && paragraphEnd >= 0 && paragraphEnd < commentEnd
-    ? source.subarray(paragraphEnd)
-    : source;
-  return createHash("sha256").update(body).digest("hex");
+const offline = args.includes("--offline");
+const unknown = args.filter((arg) => arg !== "--offline");
+if (unknown.length > 0) {
+  process.stderr.write(`usage: pnpm run check:mirror [--offline]\nunknown arguments: ${unknown.join(" ")}\n`);
+  process.exit(2);
 }
 
-async function fetchUpstreamPath(path: string): Promise<{ ok: true; content: Buffer } | { ok: false; notFound: boolean; error: string }> {
-  const p = spawnProcess(["gh", "api", `repos/${UPSTREAM}/contents/${path}?ref=${ref}`, "-q", ".content"], { stdout: "pipe", stderr: "pipe" });
-  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-  if (code !== 0) {
-    const trimmed = err.trim();
-    return { ok: false, notFound: /404|Not Found/i.test(trimmed), error: trimmed };
+const failures: string[] = [];
+
+const problems = pinProblems({ offline });
+for (const problem of problems) {
+  failures.push(`pin: ${problem}`);
+}
+
+if (failures.length === 0) {
+  const at = prepared();
+  const vibePath = path.join(at.linkPath, "packages", "plugin-network", "src", "index.vibe");
+  const vibeSource = readFileSync(vibePath, "utf8");
+
+  for (const endpoint of [SET_STATE_PATH, RELAY_PATH, UPDATES_PATH]) {
+    if (!vibeSource.includes(`"${endpoint}"`)) {
+      failures.push(`contract path missing in ${vibePath}: ${endpoint}`);
+    }
   }
-  return { ok: true, content: Buffer.from(out.replace(/\s+/g, ""), "base64") };
-}
 
-let ok = true;
-for (const f of FILES) {
-  const local = readFileSync(new URL(`../packages/core/src/svc/${f}`, import.meta.url));
-  const fetched = await fetchUpstreamPath(`${UPSTREAM_DIR}/${f}`);
-  if (!fetched.ok) {
-    if (fetched.notFound) {
-      const vibe = await fetchUpstreamPath(UPSTREAM_VIBE_PATH);
-      if (vibe.ok) {
-        console.error(
-          `${UPSTREAM}@${ref} no longer carries TypeScript files under ${UPSTREAM_DIR} (migrated to VibeLang at ${UPSTREAM_VIBE_PATH}).\n` +
-          `Local mirror pins remain enforced offline by packages/core/test/contract-mirror.test.ts.\n` +
-          `Pass --ref <pre-migration-sha> to compare against the last TypeScript mirror revision.`,
-        );
-        process.exit(2);
+  for (const header of [SVC_TS_HEADER, SVC_ID_HEADER, SVC_SIG_HEADER]) {
+    if (!vibeSource.includes(`"${header}"`)) {
+      failures.push(`signing header missing in ${vibePath}: ${header}`);
+    }
+  }
+
+  const canonicalPattern = /POST\\n\$\{[^}]+\}\\n\$\{[^}]+\}\\n\$\{[^}]+\}\\n\$\{[^}]+\}/;
+  if (!canonicalPattern.test(vibeSource)) {
+    failures.push(`canonical signing string (POST\\npath\\nts\\nid\\ndigest) mismatch in ${vibePath}`);
+  }
+  if (!vibeSource.includes('"sha256"') || !vibeSource.includes("createHmac")) {
+    failures.push(`SHA-256 / HMAC-SHA256 signing primitives missing in ${vibePath}`);
+  }
+
+  const routeMatch = vibeSource.match(/interface\s+NetworkRouteAuthority\s*\{([\s\S]*?)\}/);
+  if (!routeMatch) {
+    failures.push(`interface NetworkRouteAuthority missing in ${vibePath}`);
+  } else {
+    const body = routeMatch[1] ?? "";
+    const expectedFields: ReadonlyArray<[string, RegExp]> = [
+      ["version: 1", /\bversion\s*:\s*1\b/],
+      ["routeId: string", /\brouteId\s*:\s*string\b/],
+      ["generation: string", /\bgeneration\s*:\s*string\b/],
+      ["audience: string", /\baudience\s*:\s*string\b/],
+      ["realmId: string", /\brealmId\s*:\s*string\b/],
+    ];
+    for (const [label, pattern] of expectedFields) {
+      if (!pattern.test(body)) {
+        failures.push(`NetworkRouteAuthority field missing in ${vibePath}: ${label}`);
       }
     }
-    console.error(`gh api failed for ${f}: ${fetched.error}`);
-    process.exit(2);
   }
-  const [l, r] = [mirrorHash(f, local), mirrorHash(f, fetched.content)];
-  console.log(`${l === r ? "same" : "DIFFERENT"}  ${f}  local ${l}  ${UPSTREAM}@${ref} ${r}`);
-  if (l !== r) ok = false;
+
+  const secretLengthPattern = new RegExp(`(?:<|>=)\\s*${SVC_MIN_SECRET}\\b`);
+  if (!secretLengthPattern.test(vibeSource)) {
+    failures.push(`minimum secret length ${SVC_MIN_SECRET} check missing in ${vibePath}`);
+  }
+
+  try {
+    const mod = (await import("@elizaos/plugin-network")) as Record<string, unknown>;
+    for (const name of ["createNetworkEdgePlugin", "postNetwork", "NetworkUnavailable"] as const) {
+      if (typeof mod[name] !== "function") {
+        failures.push(`@elizaos/plugin-network export "${name}" is not a function (got ${typeof mod[name]})`);
+      }
+    }
+    const datesUrl = pathToFileURL(
+      path.join(at.linkPath, "packages", "plugin-network", "dist", "src", "dates.js"),
+    ).href;
+    const datesMod = (await import(datesUrl)) as Record<string, unknown>;
+    for (const name of ["statedNetworkWindow", "isoEpochDay"] as const) {
+      if (typeof datesMod[name] !== "function") {
+        failures.push(`@elizaos/plugin-network dates export "${name}" is not a function (got ${typeof datesMod[name]})`);
+      }
+    }
+  } catch (error) {
+    failures.push(
+      `failed to import compiled @elizaos/plugin-network: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
-if (!ok) console.error(`The mirror differs from ${UPSTREAM}@${ref}. Sync the upstream implementation and update the pins in packages/core/test/contract-mirror.test.ts.`);
-process.exit(ok ? 0 : 1);
+
+if (failures.length > 0) {
+  for (const failure of failures) {
+    process.stderr.write(`FAIL  ${failure}\n`);
+  }
+  process.exit(1);
+}
+
+const at = prepared();
+process.stdout.write(
+  `OK    Eliza v4 (${at.commit.slice(0, 12)}) pin, wire contract parity, and @elizaos/plugin-network exports verified.\n`,
+);

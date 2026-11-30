@@ -49,10 +49,14 @@ accepted merges and pays after maintainer review. There is no escrow.
   app-bound link to verify their phone and authorize profile access. The person
   enters the code on the app's site. Keep the code and browser session outside
   the assistant conversation.
-- The [Eliza wire contract](packages/core/src/svc/contract.ts) mirrors upstream
-  byte for byte. The [signing file](packages/core/src/svc/svc-auth.ts) has a
-  local opening comment and mirrors the upstream implementation. Land wire and
-  signing changes upstream first. Use `pnpm run check:mirror` to compare them.
+- Pin `elizaOS/eliza` `develop` in `eliza.lock.json`. Run `pnpm eliza` to build
+  `@elizaos/core` and `@elizaos/plugin-network` outside the repository and link
+  `.eliza`. Do not edit `.eliza`. Make shared changes upstream on
+  `elizaOS/eliza@develop` first, then advance `eliza.lock.json`. Run
+  `pnpm run eliza:pin` to check the pin. Run `pnpm run check:mirror` to check
+  Eliza v4 wire contract parity and compiled `@elizaos/plugin-network` exports
+  against [contract.ts](packages/core/src/svc/contract.ts) and
+  [svc-auth.ts](packages/core/src/svc/svc-auth.ts).
 
 ## The Network contribution rules
 
@@ -124,6 +128,9 @@ Do not break these. `pnpm run sim` checks them in every simulated run.
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm eliza                     # build the pinned Eliza v4 checkout (eliza.lock.json) and link .eliza
+pnpm run eliza:pin             # verify the Eliza v4 pin, alignment, cleanliness, and upstream ancestry
+pnpm run check:mirror          # verify Eliza v4 pin, wire contract parity, and @elizaos/plugin-network exports
 pnpm run spec:setup
 pnpm run spec:sync             # generate and publish the application rule modules
 pnpm run check                 # check the selected compiler inputs

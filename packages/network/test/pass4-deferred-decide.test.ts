@@ -384,6 +384,17 @@ describe("Pass 4 [DECIDE-3 & DECIDE-4]: NetworkService Postgres integration", ()
       expect(body).not.toContain("Ben");
       expect(body).not.toContain(oppId);
 
+      await rt.unitOfWork(net => {
+        const st = net.exportState();
+        st.opps.find(o => o.id === oppId)!.venue = "Devocion\nBack\\Room; West";
+        net.importState(st);
+      });
+      const resEscaped = await service.publicFetch(new Request(calUrl!));
+      expect(resEscaped.status).toBe(200);
+      const bodyEscaped = await resEscaped.text();
+      expect(bodyEscaped).toContain("LOCATION:Devocion\\nBack\\\\Room\\; West\\, Williamsburg");
+      expect(bodyEscaped).not.toContain("LOCATION:Devocion\\\\n");
+
       // Tampered token -> 404.
       const resTampered = await service.publicFetch(new Request(`${calUrl!.slice(0, -6)}aa.ics`));
       expect(resTampered.status).toBe(404);

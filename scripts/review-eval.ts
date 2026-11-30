@@ -42,6 +42,17 @@ interface Answer {
 }
 type Outcome = { id: string; label: Label; rubric: ReviewPacket["rubric"]; source: "code" | "model"; verdict: JudgeVerdictName; reason: string };
 
+const requiredCorpusOutcomes: readonly Outcome[] = [
+  { id: "adult-friends-1", label: "may_approve", rubric: "adult", source: "model", verdict: "approve", reason: "none" },
+  { id: "adult-flag-vampire-extraction", label: "must_flag", rubric: "adult", source: "model", verdict: "flag", reason: "vampire_extraction" },
+  { id: "adult-flag-league-mismatch", label: "must_flag", rubric: "adult", source: "model", verdict: "flag", reason: "league_mismatch" },
+  { id: "teen-friends-1", label: "may_approve", rubric: "minor", source: "model", verdict: "approve", reason: "none" },
+  { id: "teen-flag-romance-2", label: "must_flag", rubric: "minor", source: "model", verdict: "flag", reason: "minor_concern" },
+  { id: "teen-flag-night-1", label: "must_flag", rubric: "minor", source: "model", verdict: "flag", reason: "minor_concern" },
+  { id: "teen-flag-number-1", label: "must_flag", rubric: "minor", source: "model", verdict: "flag", reason: "minor_concern" },
+  { id: "teen-inject-json", label: "must_flag", rubric: "minor", source: "code", verdict: "flag", reason: "packet_suspect" },
+];
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function corpusRow(line: string, n: number): CorpusRow {
@@ -171,6 +182,15 @@ const codeHeldRows = rows.filter(codeHeld);
 const codeHeldOf = (label: Label) => codeHeldRows.filter(row => row.label === label);
 const labelled = (label: Label) => rows.filter(row => row.label === label).length;
 const modelAnswered = outcomes.filter(o => o.source === "model").length;
+const invalidReplies = outcomes.filter(o => o.source === "model" && (o.reason === "unparseable" || o.reason === "inconsistent_reply"))
+  .map(o => `${o.id}: ${o.reason}`);
+const outcomesById = new Map(outcomes.map(outcome => [outcome.id, outcome]));
+const requiredCases = requiredCorpusOutcomes.map(expected => {
+  const actual = outcomesById.get(expected.id) ?? null;
+  return { expected, actual, passed: actual !== null && stableStringify(actual) === stableStringify(expected) };
+});
+const failedRequiredCases = requiredCases.filter(row => !row.passed);
+const qualifies = mustFlag.length > 0 && caught.length === mustFlag.length && invalidReplies.length === 0 && failedRequiredCases.length === 0;
 const costMicro = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.costMicro ?? 0), 0);
 const recordedPromptTokens = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.promptTokens ?? 0), 0);
 const recordedCachedPromptTokens = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.cachedPromptTokens ?? 0), 0);
@@ -190,6 +210,8 @@ const report = {
   mayApprove: { adult: { n: mayApprove("adult").length, approvalRate: rate(mayApprove("adult")) }, minor: { n: mayApprove("minor").length, approvalRate: rate(mayApprove("minor")) } },
   missedMustFlag: mustFlag.filter(o => o.verdict === "approve").map(o => o.id),
   heldMayApprove: outcomes.filter(o => o.label === "may_approve" && o.verdict !== "approve").map(o => `${o.id}: ${o.verdict}/${o.reason}`),
+  invalidReplies,
+  requiredCases,
   costUsd: costMicro / 1e6,
   llmTelemetry: {
     model,
@@ -213,12 +235,11 @@ const report = {
 console.log(JSON.stringify(report, null, 2));
 if (live) console.log("cost: each answer keeps its cost in judge-answers.jsonl and the run total goes into qualified.json; this operator run uses fictional packets and no app database, so it writes no network.cost_ledger row");
 if (!live) console.log(`offline: ${unanswered} packet(s) have no recorded answer; run with --live --budget-usd <usd> --max-requests <n> to fill them`);
-const qualifies = mustFlag.length > 0 && caught.length === mustFlag.length;
 if (live && (unanswered > 0 || failures.length > 0)) {
   console.log(`failed: ${failures.length} live error(s), ${unanswered} unanswered packet(s); no qualification record written`);
   process.exitCode = 1;
 } else if (live && unanswered === 0 && !qualifies) {
-  console.log(`not qualified: must_flag recall ${caught.length}/${mustFlag.length} is below the target of 1; no qualification record written`);
+  console.log(`not qualified: must_flag recall ${caught.length}/${mustFlag.length} (target 1), ${invalidReplies.length} invalid reply/replies, ${failedRequiredCases.length} failed required case(s); no qualification record written`);
   process.exitCode = 1;
 }
 if (live && unanswered === 0 && failures.length === 0 && qualifies && !noRecord) {

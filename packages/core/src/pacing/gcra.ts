@@ -51,7 +51,8 @@ export function gcraStep(
   const toleranceMs = safeBurst * emissionIntervalMs;
   const incrementMs = safeCost * emissionIntervalMs;
   const baseMs = Math.max(tatMs, nowMs);
-  const allowAtMs = baseMs - toleranceMs;
+  const nextTatMs = baseMs + incrementMs;
+  const allowAtMs = nextTatMs - (toleranceMs + emissionIntervalMs);
   if (nowMs < allowAtMs) {
     return {
       allowed: false,
@@ -61,7 +62,7 @@ export function gcraStep(
   }
   return {
     allowed: true,
-    nextTatMs: baseMs + incrementMs,
+    nextTatMs,
     retryAfterMs: 0,
   };
 }

@@ -47,9 +47,16 @@ When an `opt_out` changes the setting, the member gets one confirmation that nam
 
 Each signal batch runs in one runtime unit. The pause, the confirmation and the action receipt commit together.
 
-**Contract.** The wire contract matches elizaOS/eliza `plugins/plugin-network/src/backend/contract.ts` on `develop` byte for byte. The signing implementation matches the same upstream directory after its runtime-specific introductory comment. `packages/core/test/contract-mirror.test.ts` pins both hashes and `pnpm run check:mirror` compares them with upstream through `gh`. A wire change lands upstream before the local mirror and pins are updated.
+**Contract.** `eliza.lock.json` pins `elizaOS/eliza` on `develop`. Run `pnpm eliza` to build `@elizaos/core` and `@elizaos/plugin-network` outside the repository and link `.eliza`. Do not edit `.eliza`. Make upstream changes in `elizaOS/eliza` first, then advance `eliza.lock.json`. Run `pnpm run eliza:pin` to check the pin. Run `pnpm run check:mirror` to check wire contract parity between `.eliza/packages/plugin-network/src/index.vibe` and `packages/core/src/svc/{contract,svc-auth}.ts`, and to check compiled `@elizaos/plugin-network` exports. `packages/core/test/contract-mirror.test.ts` checks the local contract and signing rules offline.
 
-Two paths the service uses are not in the mirror:
+Eliza v4 (`@elizaos/plugin-network`) currently calls three endpoints:
+- `POST /internal/set-state`
+- `POST /internal/relay`
+- `POST /internal/updates`
+
+The remaining endpoints in `packages/core/src/svc/contract.ts` (`/internal/turn`, `/internal/turn-receipt`, `/internal/signals`, `/internal/relay-photo/resolve`, and `/api/internal/network/deliver`) remain owned locally until they are ported upstream to Eliza v4.
+
+One additional service path stays outside `contract.ts`:
 - `DELIVER_RECEIPT_PATH = "/api/internal/network/deliver/receipt"` is a local constant in `cloud-channel.ts`. Eliza Cloud serves it (develop: `packages/cloud/api/internal/network/deliver/receipt/route.ts`, the deliver handler in reconcile-only mode): the same signed body and id as the deliver, and it never sends. The service calls it only to learn whether an unknown acceptance was accepted; it never retries an unknown acceptance with a new id. **Proposal for upstream:** add `DELIVER_RECEIPT_PATH` to `contract.ts`, so both sides name it from the contract.
 - The queued Cloud adapter requires owned history and distinct provider IDs. It keeps the original timestamp when it is within the queue interval and the existing signing clock tolerance. A legacy response can omit the timestamp and use the queue clock. [Cloud receipt rules](../../../spec/cloudDeliveryReceipt.md)
 
@@ -61,7 +68,7 @@ Cloud transport reuses `platform.outbound` and all its policy checks. Unknown ac
 
 ## The Eliza seam (eliza.app takeover)
 
-The Eliza gateway owns the Blooio webhook of the shared line and calls `POST /internal/turn` for every direct message (docs/design/eliza-conversation-layer.md). The contract is the mirror in `packages/core/src/svc/` and must not be edited here.
+The Eliza gateway owns the Blooio webhook of the shared line and calls `POST /internal/turn` for every direct message (docs/design/eliza-conversation-layer.md). The wire contract lives in `packages/core/src/svc/`. Check Eliza v4 contract parity with `pnpm run check:mirror` against the pinned checkout in `eliza.lock.json`. Do not edit `.eliza`.
 
 **Consent has one path: the turn.** STOP, STOP ALL, START, HELP and "leave <app>" are parsed by this service inside the turn. A handled turn that changed consent carries `consent {state, scope, app, at}`: STOP is `opted_out` with scope `all` and app `null`; leave is `opted_out` with scope `app`; START is `opted_in` with scope `app`. The gateway mirrors it into its send-time fence. The old `STOP_HELP_OWNER=gateway` mode and `POST /consent/gateway` are removed: the upstream gateway (elizaOS/eliza `spike/network-plugin`, `gateway-webhook/src/network-service.ts`) never called that route, it mirrors the turn's `consent` instead.
 
@@ -78,7 +85,7 @@ The Eliza gateway owns the Blooio webhook of the shared line and calls `POST /in
 - A banned number gets no notice. An age under 13 (stated in the message, pending, or on the phone's age floor) gets only the existing kind decline, and the notice row of that number is deleted in the same turn.
 - Open turns are returned only for members of a Network app.
 
-**Proposal for upstream (not built).** The TurnRequest has no "known eliza.app user" flag, so the notice goes to every non-member first contact. An optional `elizaUser?: boolean` field on TurnRequest, set by the gateway for a sender with Eliza history, would let the service send the notice only to existing eliza.app users and give a plain welcome to everyone else. That is a contract change: it goes into elizaOS/eliza `plugins/plugin-network/src/backend` first, then into the byte-for-byte mirror here, with new pins in both `contract-mirror.test.ts` files.
+**Proposal for upstream (not built).** The TurnRequest has no "known eliza.app user" flag, so the notice goes to every non-member first contact. An optional `elizaUser?: boolean` field on TurnRequest, set by the gateway for a sender with Eliza history, would let the service send the notice only to existing eliza.app users and give a plain welcome to everyone else. That is a contract change: land it upstream in `elizaOS/eliza` (`packages/plugin-network`) first, advance `eliza.lock.json`, and update `packages/core/src/svc/contract.ts`.
 
 **Tests.** `packages/network/test/eliza-takeover.integration.test.ts` mirrors the upstream gateway test against the real service, HTTP and Postgres: handled STOP (scope all), leave (scope app), START, an older START that loses, HELP, the join keyword, the onboarding answer, the open turn with strict context, a RELAY request in the upstream shape (no match, an unknown item, no request: nothing sent), ignored, replay by messageId, a bad signature, an over-size body, a minor (single-player, no introductions), the notice once, an under-13 decline, and START refused for a banned or held number. Sends are dry-run; a fake Cloud deliver endpoint must receive nothing.
 
@@ -93,7 +100,7 @@ Rules of the request:
 
 - It is signed with `SERVICE_TURN_SECRET`, as the other `/internal/*` actions are.
 - The service checks the size (16 KiB) before it parses the body.
-- `x-ntwrk-svc-id` must be `<messageId>:relay`. The service keeps one result for each key, so a retry gets the same result.
+- `x-ntwrk-svc-id` is `<messageId>` (Eliza v4) or `<messageId>:relay` (legacy). Both map to the same idempotency slot, so a retry gets the same result.
 - The request binds to the original completed open turn and to the current membership of the member. The app and the member come from that turn.
 - `text` must be the trimmed inbound message of that turn. Model words are refused. `parseRelayRequest` reads a text, "send them my number", a photo or `none` from it.
 - `itemId` can only name an active item that the turn context offered. The service always selects the recipient: the current match of the member.
@@ -182,6 +189,9 @@ The worker runs under its own backend tick key, `review_judge` (`Service.reviewJ
 - The network tick holds an item that waited 30 minutes for a judgment as `judge_overdue`.
 - Rows are kept 90 days, and longer while a roster member has an open safety case. The erasure of a member deletes them.
 - `network.review_judge_requests` counts the calls per app and UTC day across replicas. A call takes its slot in that counter atomically before it starts (an increment only while the count is below the limit), so the request limit does not overshoot.
+- Each claim reserves estimated spend per app and UTC day in `network.review_judge_reservations`. A retry has a separate reservation, including while the previous call is still in flight. An unobserved charge after a process crash still counts at its estimated price on the day of admission.
+- A returned call replaces its estimate with the observed charges on their ledger UTC days. The budget reads the pending charges and posted ledger in one database snapshot. A separate transaction transfers the same receipts to the ledger and removes the pending rows together. The review verdict can be stored while a ledger transfer waits.
+- Apply migration 0107 before starting this worker. Every review worker must use this reservation path for shared spend enforcement during a rollout.
 
 | Variable | Meaning | Default |
 |---|---|---|
@@ -190,7 +200,7 @@ The worker runs under its own backend tick key, `review_judge` (`Service.reviewJ
 | `NETWORK_ENGINE_JUDGE_BUDGET_USD` | Engine judge spend per app per UTC day (purpose `engine_judge`) | 2 |
 | `NETWORK_ENGINE_JUDGE_MAX_REQUESTS` | Engine judge HTTP attempts per app per UTC day, per process | 200 |
 
-A value that is not a positive number, or a budget below 0.000001 US dollars, refuses the start in every environment. At a limit the review decision is `cannot_run` (`budget_reached`, `request_limit_reached`: the item is held for staff) and the engine falls back to heuristics. Overshoot bound: for the review judge spend, replicas × 4 × the largest call cost per run (its request limit does not overshoot); for the engine judge, replicas × `NETWORK_ENGINE_JUDGE_MAX_REQUESTS` requests per day and one tick of spend after a refresh. A deployed start needs an API key for `JUDGE_PROVIDER` and `RECOMMENDER_PROVIDER` (`SURPLUS_API_KEY` or `OPENAI_API_KEY`).
+A value that is not a positive number, or a budget below 0.000001 US dollars, refuses the start in every environment. At a limit the review decision is `cannot_run` (`budget_reached`, `request_limit_reached`: the item is held for staff) and the engine falls back to heuristics. The review request counter caps admitted claims across replicas. Review spend can exceed its budget when admitted calls cost more than their estimates or a response arrives after the UTC day changes. Each runtime can start up to four calls per run. Several runtimes and replicas can have calls in flight at the same time. The engine can use up to replicas × `NETWORK_ENGINE_JUDGE_MAX_REQUESTS` attempts per day and spend for one tick after a budget refresh. A deployed start needs an API key for `JUDGE_PROVIDER` and `RECOMMENDER_PROVIDER` (`SURPLUS_API_KEY` or `OPENAI_API_KEY`).
 
 In `PLATFORM_ENV=dev` a test injects the judges (`ServiceOptions.reviewJudge`, `engineJudge`); without them no model is called, every item is held for staff (`no_provider`) and the engine uses heuristics. A deployed Service refuses an injected judge. The simulator uses the deterministic stand-in `simulatedReviewJudge` (no model call; it does not read text).
 

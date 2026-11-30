@@ -131,9 +131,9 @@ export class PhotoUploadLinks {
       const personId = row.person_id as string;
       await tx`select id from platform.people where id = ${personId}::uuid for update`;
       const { holder, consented } = await this.holder(tx, personId, row.app_id as AppId);
-      if (row.used_at === null && uploadLinkHolderAllowed(holder) && !consented && !consentGiven) return { refused: "consent_required" as const };
       const before = linkOf(row);
       if (before.phase !== "UploadLinkOpen") return { refused: "link_unavailable" as const };
+      if (uploadLinkUsable(before, holder, row.app_id === app, at) && !consented && !consentGiven) return { refused: "consent_required" as const };
       const after = stepLink(before, { type: "redeemUploadLink", holder, sameApp: row.app_id === app, at });
       const spent = after.phase === "UploadLinkSpent" && (consented || await writePhotoConsent(tx, personId, app, at, "link"));
       await tx`update platform.photo_upload_links set used_at = ${new Date(at)}, outcome = ${spent ? "uploaded" : "refused"} where id = ${this.id(token)}`;

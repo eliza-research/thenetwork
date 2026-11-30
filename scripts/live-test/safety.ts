@@ -138,6 +138,12 @@ export function assertSafeLiveSend(env: EnvMap = process.env): void {
   }
 }
 
+export function hasNonLocalHostname(origin: string): boolean {
+  const { hostname } = new URL(origin);
+  return hostname !== "localhost" && !hostname.endsWith(".localhost") &&
+    isIP(hostname.replace(/^\[|\]$/g, "")) === 0;
+}
+
 export function selectStagedUpdateHandoffSite(env: EnvMap):
   | { kind: "ready"; origin: string }
   | { kind: "blocked"; reason: string } {
@@ -157,8 +163,7 @@ export function selectStagedUpdateHandoffSite(env: EnvMap):
   if (!origin || (selected !== origin && selected !== `${origin}/`)) {
     return { kind: "blocked", reason: "The selected update handoff site must match the ntwrk origin in STAGING_SITE_ORIGINS." };
   }
-  const { hostname } = new URL(origin);
-  if (hostname === "localhost" || hostname.endsWith(".localhost") || isIP(hostname.replace(/^\[|\]$/g, "")) !== 0) {
+  if (!hasNonLocalHostname(origin)) {
     return { kind: "blocked", reason: "The staging Network site must use a non-local HTTPS hostname." };
   }
   return { kind: "ready", origin };

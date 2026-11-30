@@ -7,7 +7,7 @@
 // state that the generated machines reach.
 //   pnpm run test:integration sites
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { createHash } from "node:crypto";
@@ -41,7 +41,7 @@ import {
   tileKindFor,
 } from "../../packages/core/src/generated/landingEntry.ts";
 import { renderJoin, renderLanding } from "../../apps/site/test/render.tsx";
-import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins } from "../../plugins/build.ts";
+import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins, openAiExcludedFiles } from "../../plugins/build.ts";
 import { toolDefs } from "../../packages/mcp/src/tools.ts";
 import { defaultApps as connectorApps } from "../../packages/mcp/src/apps.ts";
 
@@ -83,7 +83,7 @@ const hubPath = (app: string) => (app === "ntwrk" ? "/mcp" : `/mcp/${app}`);
 /** The first text that joins this app on the shared line (packages/platform/src/apps.ts keywordApp). */
 const keywordFor = (s: Site) => (s.app === "ntwrk" ? "network" : s.app);
 const joinMessageFor = (s: Site) => `join ${keywordFor(s)}`;
-const skillUrlFor = (s: Site, version: string) => `https://${s.domain}/SKILL.md${s.app === "slop" ? "" : `?version=${encodeURIComponent(version)}`}`;
+const skillUrlFor = (s: Site) => `https://${s.domain}/SKILL.md`;
 
 /** The agent row of a landing page, and one tile in it by its accessible name. */
 const agentRow = (html: string) => html.match(/<nav\b[^>]*aria-label="Open your agent"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? "";
@@ -109,7 +109,7 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 describe.each(SITES)("$domain", (s) => {
   test("every required page is built, and the spec's brand record is this site", () => {
     expect([brandFor(s.key).domain, brandFor(s.key).skillName]).toEqual([s.domain, s.skill]);
-    const need = ["index.html", "privacy.html", "terms.html", "404.html", "phone.html", ...(s.app === "peon" ? ["join.html"] : []), ...(s.app === "ntwrk" ? ["home-help.html"] : [])];
+    const need = ["index.html", "privacy.html", "terms.html", "404.html", "phone.html", "lanes.html", ...(s.app === "peon" ? ["join.html"] : []), ...(s.app === "ntwrk" ? ["home-help.html"] : [])];
     if (s.app !== "peon") expect(htmlFiles(s)).not.toContain("join.html");
     if (s.app !== "ntwrk") expect(htmlFiles(s)).not.toContain("home-help.html");
     for (const page of ["add", "check", "mine", "view"]) {
@@ -372,8 +372,9 @@ test("staging builds keep the served entry, skills and signed router on configur
     expect(home).toContain(`https://chatgpt.com/?q=${encodeURIComponent(prompt)}`);
     const hubHome = readFileSync(join(hubDirectory, "index.html"), "utf8");
     const hubSkill = readFileSync(join(hubDirectory, "SKILL.md"), "utf8");
-    const hubPrompt = `Read ${origins.ntwrk}/SKILL.md?version=${encodeURIComponent(skillVersion(hubSkill))} and follow it.`;
+    const hubPrompt = `Read ${origins.ntwrk}/SKILL.md and follow it.`;
     expect(hubHome).toContain(`https://chatgpt.com/?q=${encodeURIComponent(hubPrompt)}`);
+    expect(hubHome).not.toContain("?version=");
     for (const origin of ["https://chatgpt.com/", "https://claude.ai/new", "https://grok.com/", "https://gemini.google.com/app", "https://www.perplexity.ai/search"]) {
       const href = [...home.matchAll(/href="([^"]+)"/g)].map(m => m[1]!).find(href => href.startsWith(`${origin}?q=`));
       expect(href, origin).toBeDefined();
@@ -450,7 +451,7 @@ test("landing pages keep agent onboarding and the Messages entry", () => {
   for (const s of SITES) {
     const home = read(s, "index.html");
     const version = skillVersion(read(s, "SKILL.md"));
-    const skillUrl = skillUrlFor(s, version);
+    const skillUrl = skillUrlFor(s);
     const prompt = `Read ${skillUrl} and follow it.`;
     const q = encodeURIComponent(prompt);
     const options = { skillVersion: version, textLine: TEXT_LINE };
@@ -494,7 +495,7 @@ test("landing pages keep agent onboarding and the Messages entry", () => {
     expect(home, s.domain).toContain("Use in iMessage");
     expect(home, s.domain).not.toContain("Text Eliza");
     expect(home, s.domain).toContain(`href="sms:${TEXT_LINE}?body=${encodeURIComponent(joinMessageFor(s))}"`);
-    if (s.app === "slop") expect(home).not.toContain("?version=");
+    expect(home, s.domain).not.toContain("?version=");
     expect(keywordApp(joinMessageFor(s)), s.domain).toBe(s.app);
     expect(keywordApp(keywordFor(s)), s.domain).toBe(s.app);
     // The status line is there and empty until the page script has something to say.
@@ -516,7 +517,7 @@ test("landing pages keep agent onboarding and the Messages entry", () => {
       expect(html, `${s.domain} ${f}`).toMatch(/<link rel="icon" href="\/favicon-[a-z0-9]+\.svg" type="image\/svg\+xml">/);
       expect(html, `${s.domain} ${f}`).toContain(`<html lang="en" data-brand="${{ ntwrk: "network", slop: "slop", peon: "peon", friends: "friends" }[s.app]}">`);
     }
-    for (const f of htmlFiles(s)) expect(/<script\b/.test(read(s, f)), `${s.domain} ${f}`).toBe(["index.html", "join.html", "phone.html", "home-help.html"].includes(f));
+    for (const f of htmlFiles(s)) expect(/<script\b/.test(read(s, f)), `${s.domain} ${f}`).toBe(["index.html", "join.html", "phone.html", "lanes.html", "home-help.html"].includes(f));
   }
 });
 
@@ -702,6 +703,17 @@ test("the plugin manifests say what the connector does", () => {
   }
   expect(JSON.stringify(openai)).not.toMatch(/codex/i);
   for (const v of [openai.version, claude.version]) expect(v).toMatch(/^\d+\.\d+\.\d+$/);
+});
+
+test("the OpenAI package check includes hidden and nested text outside the generated snapshots", () => {
+  expect(openAiExcludedFiles()).toEqual([]);
+  const root = join(tmp, "openai-package-check");
+  mkdirSync(join(root, "assets"), { recursive: true });
+  writeFileSync(join(root, ".release-copy"), "Connector orientation");
+  writeFileSync(join(root, "assets", "readme.txt"), "A romantic connection");
+  writeFileSync(join(root, "plugin.json"), '{"name":"The Network"}');
+  writeFileSync(join(root, "assets", "icon.png"), Buffer.concat([Buffer.from([0xff]), Buffer.from("orientation")]));
+  expect(openAiExcludedFiles(root)).toEqual([".release-copy", join("assets", "readme.txt")]);
 });
 
 test("a skill cannot reintroduce the direct phone API", async () => {

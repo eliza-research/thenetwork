@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
 import { runCli } from "./cli.ts";
 import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
@@ -52,6 +53,32 @@ afterEach(() => {
     const dir = tempDirs.pop()!;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe("Partiful live-test operator kit", () => {
+  it("prints a private assisted kit without creating a live-test checkpoint", async () => {
+    const dir = makeTempDir();
+    const state = join(dir, "state.json");
+    const lines: string[] = [];
+    const status = await runCli({
+      argv: ["partiful-kit", "--state", state],
+      env: {},
+      cwd: dir,
+      stdout: line => lines.push(line),
+    });
+    expect(status).toBe(0);
+    const kit = JSON.parse(lines.join("\n"));
+    expect(kit).toMatchObject({
+      eventId: "lt-ext-06-private-partiful",
+      humanAssistedOnly: true,
+      requiredToggles: { hideGuestList: true, approvalRequired: true, publicExplore: false },
+      tracking: { partifulUrl: null, status: "awaiting_url" },
+    });
+    expect(kit.description).toContain("espresso shots");
+    expect(kit.description).toContain("soft drinks");
+    expect(`${kit.title} ${kit.description}`).not.toMatch(/b33r|happy hour|c0cktails/i);
+    expect(existsSync(state)).toBe(false);
+  });
 });
 
 describe("live-test manifest integrity", () => {
@@ -493,13 +520,13 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         res.end(JSON.stringify({ ok: true }));
         return;
       }
-      if (url === "/.well-known/oauth-protected-resource/mcp") {
+      if (url === "/.well-known/oauth-protected-resource/mcp" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ resource: "http://127.0.0.1/mcp" }));
+        res.end(JSON.stringify({ resource: `http://${req.headers.host}/mcp` }));
         return;
       }
       if (url === "/mcp" || url === "/mcp/openai") {
-        res.writeHead(200, { "content-type": "application/json" });
+        res.writeHead(req.method === "POST" ? 200 : 405, { "content-type": "application/json" });
         res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true } }));
         return;
       }
@@ -585,53 +612,24 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         remainingRequests: 10,
       });
       expect(missingHandoff.status).toBe("blocked");
+
+      const singleSite = await PROBE_REGISTRY.staged_mcp_protocol_matrix({
+        caseDef: getCaseById("LT-MCP-01")!,
+        env: { LIVE_TEST_BASE_URL: origin },
+        cwd: process.cwd(),
+        remainingBudgetUsd: 0,
+        remainingRequests: 10,
+      });
+      expect(singleSite.status).toBe("blocked");
     } finally {
       await new Promise<void>(resolve => srv.close(() => resolve()));
     }
   });
 
-  it("qualifies the handoff only on the configured staging Network site and reopens older receipts", async () => {
+  it("qualifies the handoff only on the configured staging Network site", async () => {
     const candidate = getCaseById("LT-SITE-13");
     if (!candidate) throw new Error("Missing handoff case");
     const state = createEmptyState();
-    recordCaseResult(state, { ...candidate, probeKey: "http_staging_probe" }, { status: "passed" });
-    expect(buildReportSummary([candidate], state, "test").totals).toMatchObject({ passed: 0, pending: 1 });
-    expect(selectRunnableCases([candidate], state).run).toEqual([candidate]);
-    markManualCase(state, { ...candidate, probeKey: "http_staging_probe" }, "pass", "Checked the old /u/ path");
-    expect(buildReportSummary([candidate], state, "test").totals).toMatchObject({ manual_passed: 0, pending: 1 });
-    expect(selectRunnableCases([candidate], state).run).toEqual([candidate]);
-    const statePath = join(makeTempDir(), "state.json");
-    const unscoped = recordCaseResult(state, candidate, { status: "passed" });
-    writeFileSync(statePath, JSON.stringify({
-      ...state,
-      cases: { [candidate.id]: { ...unscoped, probeKey: "update_handoff_probe" } },
-    }));
-    const loaded = loadState(statePath);
-    expect(buildReportSummary([candidate], loaded, statePath).totals).toMatchObject({ passed: 0, pending: 1 });
-    expect(selectRunnableCases([candidate], loaded).run).toEqual([candidate]);
-    const blank = recordCaseResult(loaded, candidate, {
-      status: "manual_passed", manualNotes: "  ", logFile: "earlier-handoff.json",
-    });
-    saveState(statePath, loaded);
-    expect(buildReportSummary([candidate], loaded, statePath).totals).toMatchObject({ manual_passed: 0, pending: 1 });
-    expect(selectRunnableCases([candidate], loaded).run).toEqual([candidate]);
-    const changed: string[] = [];
-    const errors: string[] = [];
-    const mark = (notes: string) => runCli({
-      argv: ["mark-manual", candidate.id, "--pass", "--notes", notes, "--state", statePath],
-      env: {}, stdout: line => changed.push(line), stderr: line => errors.push(line),
-    });
-    expect(await mark("  ")).toBe(1);
-    expect(errors).toEqual([expect.stringContaining("requires redacted staging evidence notes")]);
-    expect(changed).toEqual([]);
-    expect(loadState(statePath).cases[candidate.id]).toEqual(blank);
-    expect(await mark("  Checked the staging Network Pages response.  ")).toBe(0);
-    const noted = loadState(statePath);
-    expect(noted.cases[candidate.id]).toMatchObject({
-      status: "manual_passed", manualNotes: "Checked the staging Network Pages response.", logFile: "earlier-handoff.json",
-    });
-    expect(buildReportSummary([candidate], noted, statePath).totals.manual_passed).toBe(1);
-    expect(selectRunnableCases([candidate], noted).skipped).toEqual([candidate]);
 
     const origin = "https://preview.ntwrk-party.pages.dev";
     const stageEnv = {
@@ -720,6 +718,220 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       }
     } finally {
       await new Promise<void>(resolve => srv.close(() => resolve()));
+    }
+  });
+});
+
+describe("connector discovery preflight", () => {
+  it("blocks backend-only input in the CLI and the probe registry", async () => {
+    let requests = 0;
+    const backend = createServer((_req, res) => {
+      requests += 1;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    await new Promise<void>(resolve => backend.listen(0, "127.0.0.1", resolve));
+    const env = { LIVE_TEST_BACKEND_URL: `http://127.0.0.1:${(backend.address() as AddressInfo).port}` };
+
+    try {
+      const stdout: string[] = [];
+      expect(await runCli({
+        argv: ["preflight", "--suite", "mcp", "--phase", "2", "--skip-network", "--json"],
+        env,
+        cwd: process.cwd(),
+        stdout: line => stdout.push(line),
+      })).toBe(0);
+      const report = JSON.parse(stdout.join("\n")) as { cases: { id: string; classification: string; missingEnv: string[] }[] };
+      const connector = report.cases.find(item => item.id === "LT-MCP-01");
+      expect(connector).toMatchObject({
+        classification: "blocked",
+        missingEnv: ["STAGING_SITE_ORIGINS"],
+      });
+
+      const probe = await PROBE_REGISTRY.staged_mcp_protocol_matrix({
+        caseDef: getCaseById("LT-MCP-01")!,
+        env,
+        cwd: process.cwd(),
+        remainingBudgetUsd: 0,
+        remainingRequests: 10,
+      });
+      expect(probe.status).toBe("blocked");
+      expect(requests).toBe(0);
+    } finally {
+      await new Promise<void>(resolve => backend.close(() => resolve()));
+    }
+  });
+});
+
+describe("LT-MCP-01 protocol matrix", () => {
+  const origins = {
+    ntwrk: "https://network-preview.example",
+    slop: "https://slop-preview.example",
+    peon: "https://peon-preview.example",
+    friends: "https://friends-preview.example",
+  };
+  const stageEnv = { PLATFORM_ENV: "staging", STAGING_SITE_ORIGINS: JSON.stringify(origins) };
+  const caseDef = getCaseById("LT-MCP-01")!;
+  const probe = (env = stageEnv) => PROBE_REGISTRY[caseDef.probeKey]({
+    caseDef, env, cwd: process.cwd(), remainingBudgetUsd: 0, remainingRequests: 10,
+  });
+
+  it("blocks partial, duplicate, production, and local mappings before any request", async () => {
+    const fetchGuard = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("No remote requests expected"));
+    try {
+      for (const sites of [
+        { ntwrk: origins.ntwrk },
+        { ...origins, slop: origins.ntwrk },
+        { ...origins, slop: "https://slop-date.pages.dev" },
+        { ...origins, slop: "https://127.0.0.1" },
+        { ...origins, slop: "https://[::1]" },
+        { ...origins, slop: "https://fixture.localhost" },
+      ]) {
+        const env = { ...stageEnv, STAGING_SITE_ORIGINS: JSON.stringify(sites) };
+        const preflight = await runPreflight([caseDef], { env, skipNetworkChecks: true });
+        expect(preflight.cases[0]?.classification).toBe("blocked");
+        expect((await probe(env)).status).toBe("blocked");
+      }
+      expect(fetchGuard).not.toHaveBeenCalled();
+    } finally {
+      fetchGuard.mockRestore();
+    }
+  });
+
+  it("reopens completion receipts from older MCP checks", () => {
+    const state = createEmptyState();
+    const statePath = join(makeTempDir(), "state.json");
+    for (const status of ["passed", "manual_passed"] as const) {
+      const legacy = recordCaseResult(state, { ...caseDef, probeKey: "http_staging_probe" }, { status });
+      for (const source of ["http_staging_probe", undefined] as const) {
+        legacy.probeKey = source;
+        expect(selectRunnableCases([caseDef], state).run).toEqual([caseDef]);
+        expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0, manual_passed: 0 });
+      }
+      writeFileSync(statePath, JSON.stringify({
+        ...state,
+        cases: { [caseDef.id]: { ...legacy, probeKey: "mcp_protocol_matrix", logFile: "earlier-matrix.json" } },
+      }));
+      const loaded = loadState(statePath);
+      expect(selectRunnableCases([caseDef], loaded).run).toEqual([caseDef]);
+      expect(buildReportSummary([caseDef], loaded, statePath).totals).toMatchObject({ pending: 1, [status]: 0 });
+      expect(loaded.cases[caseDef.id]).toMatchObject({ status, logFile: "earlier-matrix.json" });
+      recordCaseResult(state, caseDef, { status });
+      expect(selectRunnableCases([caseDef], state).skipped).toEqual([caseDef]);
+      expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({ pending: 0, [status]: 1 });
+    }
+
+    const chatgpt = getCaseById("LT-MCP-06")!;
+    const legacyManual = markManualCase(
+      state, { ...chatgpt, probeKey: "manual_checklist_probe" }, "pass", "Legacy generic Hub connector review",
+    );
+    expect(buildReportSummary([chatgpt], state, "state.json").totals).toMatchObject({ manual_pending: 1, manual_passed: 0 });
+    expect(selectRunnableCases([chatgpt], state).run).toEqual([chatgpt]);
+    expect(state.cases[chatgpt.id]).toEqual(legacyManual);
+    expect(() => markManualCase(state, chatgpt, "pass", " ")).toThrow("requires evidence notes");
+
+    for (const status of ["blocked", "manual_pending"] as const) {
+      recordCaseResult(state, chatgpt, { status });
+      expect(state.cases[chatgpt.id]).toEqual(legacyManual);
+    }
+    const reviewed = markManualCase(state, chatgpt, "pass", "Hub generic, Hub Slop and direct Slop DCR verified");
+    expect(reviewed.manualNotes).toBe("Hub generic, Hub Slop and direct Slop DCR verified");
+    expect(buildReportSummary([chatgpt], state, "state.json").totals).toMatchObject({ manual_pending: 0, manual_passed: 1 });
+    expect(selectRunnableCases([chatgpt], state).skipped).toEqual([chatgpt]);
+  });
+
+  it("checks all four actual MCP handlers and rejects incomplete staging replies", async () => {
+    const fixture = setupMcp({
+      hostMap: {
+        [new URL(origins.ntwrk).host]: "ntwrk",
+        [new URL(origins.slop).host]: "slop",
+        [new URL(origins.peon).host]: "peon",
+        [new URL(origins.friends).host]: "friends",
+      },
+      issuer: app => origins[app.id],
+    });
+    const visited = new Set<string>();
+    const problems: Array<{ expected: string; fault: string }> = [
+      { expected: "OAuth issuer, DCR and public PKCE", fault: "missing DCR" },
+      { expected: "OAuth issuer, DCR and public PKCE", fault: "missing S256" },
+      { expected: "Protected resource metadata", fault: "wrong resource" },
+      { expected: "Modern MCP discovery", fault: "generic 200" },
+      { expected: "Current connector tool list", fault: "historical tools" },
+      { expected: "Wrong Mcp-Name rejected", fault: "ignore mismatch" },
+      { expected: "Slop site /mcp/openai rejected", fault: "Slop alternate POST" },
+      { expected: "OpenAI instructions fit within 512 characters", fault: "generic OpenAI instructions" },
+      { expected: "OpenAI app info excludes Slop and dating", fault: "generic OpenAI copy" },
+      { expected: "Foreign app /mcp/peon rejected", fault: "foreign path" },
+    ];
+    let fault = "";
+    const fixtureServer = createServer(async (req, res) => {
+      const origin = String(req.headers["x-fixture-origin"]);
+      const path = req.url ?? "/";
+      visited.add(origin);
+      const chunks: Buffer[] = [];
+      for await (const part of req) chunks.push(Buffer.from(part));
+      const body = Buffer.concat(chunks).toString("utf8");
+      const headers = new Headers();
+      for (const [name, val] of Object.entries(req.headers)) {
+        if (name !== "host" && typeof val === "string") headers.set(name, val);
+      }
+      if (fault === "ignore mismatch" && headers.get("mcp-name") === "read_profile") {
+        headers.set("mcp-name", "app_info");
+      }
+      const exposed = req.method === "POST" && origin === origins.slop &&
+        ((fault === "Slop alternate POST" && path === "/mcp/openai") || (fault === "foreign path" && path === "/mcp/peon"));
+      const served = await fixture.handler.fetch(new Request(`${origin}${exposed ? "/mcp" : path}`, {
+        method: req.method, headers, ...(body ? { body } : {}),
+      }));
+      const status = served?.status ?? 404;
+      let text = await served?.text() ?? "";
+      if (status === 200 && origin === origins.slop) {
+        const payload = JSON.parse(text);
+        if (path === "/.well-known/oauth-authorization-server") {
+          if (fault === "missing DCR") delete payload.registration_endpoint;
+          if (fault === "missing S256") payload.code_challenge_methods_supported = ["plain"];
+        }
+        if (path === "/.well-known/oauth-protected-resource/mcp" && fault === "wrong resource") payload.resource = `${origins.peon}/mcp`;
+        if (headers.get("mcp-method") === "server/discover" && fault === "generic 200") payload.result = { ok: true };
+        if (headers.get("mcp-method") === "tools/list" && fault === "historical tools") payload.result.tools = [{ name: "app_info" }];
+        text = JSON.stringify(payload);
+      }
+      if (status === 200 && origin === origins.ntwrk && path === "/mcp/openai") {
+        const payload = JSON.parse(text);
+        if (fault === "generic OpenAI instructions") payload.result.instructions = "a".repeat(513);
+        if (fault === "generic OpenAI copy" && payload.result.structuredContent?.apps) {
+          payload.result.structuredContent.apps.push({ id: "slop" });
+        }
+        text = JSON.stringify(payload);
+      }
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(text);
+    });
+    await new Promise<void>(resolve => fixtureServer.listen(0, "127.0.0.1", resolve));
+    const listener = `http://127.0.0.1:${(fixtureServer.address() as AddressInfo).port}`;
+    const transport = globalThis.fetch;
+    const fixtureFetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const target = new URL(String(input));
+      if (!Object.values(origins).includes(target.origin)) throw new Error("Unexpected fixture origin");
+      const headers = new Headers(init?.headers);
+      headers.set("x-fixture-origin", target.origin);
+      return transport(`${listener}${target.pathname}`, { ...init, headers });
+    });
+    try {
+      const passed = await probe();
+      expect(passed.status, passed.summary).toBe("passed");
+      expect(visited).toEqual(new Set(Object.values(origins)));
+      for (const item of problems) {
+        fault = item.fault;
+        fixture.clock.t += 60_001;
+        const failed = await probe();
+        expect(failed.status, item.fault).toBe("failed");
+        expect(failed.summary).toContain(item.expected);
+      }
+      expect(fixture.provider.sent).toEqual([]);
+    } finally {
+      fixtureFetch.mockRestore();
+      await new Promise<void>(resolve => fixtureServer.close(() => resolve()));
     }
   });
 });
