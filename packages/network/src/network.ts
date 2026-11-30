@@ -5489,8 +5489,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       const h = localParts(slot.start, tz).hour;
       return h >= 7 && h < 19;
     };
+    const present = (slot: attention.TimeSlot) => o.participants.every(memberId => this.inNyc(memberId, slot.start, slot.end));
     const calendarAllows = (slot: attention.TimeSlot) =>
       evidence.every(ev => attention.calendarAvailability(ev.calendar, slot, now) !== "busy")
+      && present(slot)
       && this.teenSlotAllowed(o, slot)
       && daytimeOk(slot);
     if (o.publicEventRevision) {
@@ -5520,14 +5522,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       const ok = dayOk.length ? dayOk : baseOk;
       if (ok.length) return keyed(ok);
     }
-    const baseCandidates = attention.candidateSlots(tz, now).filter(x => !declined.has(x.start) && this.teenSlotAllowed(o, x) && daytimeOk(x));
+    const baseCandidates = attention.candidateSlots(tz, now).filter(x => !declined.has(x.start) && present(x) && this.teenSlotAllowed(o, x) && daytimeOk(x));
     const dayCandidates = daytimeOnly ? baseCandidates.filter(daytimeAllows) : baseCandidates;
     const candidates = dayCandidates.length ? dayCandidates : baseCandidates;
     const r = attention.chooseTimeOptions(evidence, now, { tz, ...(fixed ? { fixed: true, window: fixed } : { candidates }) });
-    const chosen = r.slots.map(x => x.slot).filter(x => x.start > now && this.teenSlotAllowed(o, x) && daytimeOk(x));
+    const chosen = r.slots.map(x => x.slot).filter(x => x.start > now && present(x) && this.teenSlotAllowed(o, x) && daytimeOk(x));
     if (chosen.length) return keyed(chosen);
     if (anyDaytimeOnly && candidates.length) {
-      const daytimeFallback = candidates.filter(x => x.start > now && this.teenSlotAllowed(o, x) && daytimeOk(x)).slice(0, 2);
+      const daytimeFallback = candidates.filter(x => x.start > now && present(x) && this.teenSlotAllowed(o, x) && daytimeOk(x)).slice(0, 2);
       if (daytimeFallback.length) return keyed(daytimeFallback);
     }
     return [];
@@ -5950,6 +5952,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const city = this.networkCity(), tz = this.cityTz();
     let t = published
       ? published.start >= now + MIN_NOTICE && !o.declinedTimes?.includes(published.start) && this.calendarAllows(o.participants, published, now)
+        && o.participants.every(id => this.inNyc(id, published.start, published.end))
         ? { at: published.start, how: "public_event" } : undefined
       : this.meetingTime(o, now);
     const areas = o.participants.map(p => this.member(p).area);
@@ -6287,6 +6290,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const offered = Object.values(o.offered ?? {}).flat();
     const slotFor = (start: number) => offered.find(slot => slot.start === start) ?? { start, end: start + DEFAULT_ATTENTION.availability.slotHours * HOUR };
     const calendarAllows = (slot: attention.TimeSlot) => evidence.every(ev => attention.calendarAvailability(ev.calendar, slot, now) !== "busy")
+      && o.participants.every(id => this.inNyc(id, slot.start, slot.end))
       && this.teenSlotAllowed(o, { start: slot.start, end: slot.start + teenMeetingMs });
     if (named.length) {
       const all = named.reduce((acc, xs) => acc.filter(t => xs.includes(t))).filter(t => t >= now + MIN_NOTICE && !declined.has(t) && calendarAllows(slotFor(t))).sort((a, b) => a - b);
@@ -6308,9 +6312,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       const h = localParts(slot.start, tz).hour;
       return h >= 7 && h < 19;
     };
-    const candidates = attention.candidateSlots(tz, now).filter(x => !declined.has(x.start) && this.teenSlotAllowed(o, { start: x.start, end: x.start + teenMeetingMs }) && daytimeOk(x));
+    const candidates = attention.candidateSlots(tz, now).filter(x => !declined.has(x.start) && o.participants.every(id => this.inNyc(id, x.start, x.end)) && this.teenSlotAllowed(o, { start: x.start, end: x.start + teenMeetingMs }) && daytimeOk(x));
     const r = attention.chooseTimeOptions(evidence, now, { tz, candidates });
-    const best = [...r.slots].filter(x => x.slot.start >= now + MIN_NOTICE && daytimeOk(x.slot)).sort((a, b) => (b.joint - a.joint) || (a.slot.start - b.slot.start))[0];
+    const best = [...r.slots].filter(x => x.slot.start >= now + MIN_NOTICE && o.participants.every(id => this.inNyc(id, x.slot.start, x.slot.end)) && daytimeOk(x.slot)).sort((a, b) => (b.joint - a.joint) || (a.slot.start - b.slot.start))[0];
     if (best) return { at: best.slot.start, how: "estimated" };
     const fallback = this.slot(o, now, anyDaytimeOnly);
     return !skipped.has(fallback) && calendarAllows(slotFor(fallback)) ? { at: fallback, how: "default" } : undefined;
