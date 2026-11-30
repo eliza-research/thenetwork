@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -113,7 +114,9 @@ test.skipIf(!pgAvailable).each([
   { size: 3, finish: "receipt" },
   { size: 2, finish: "sent" },
   { size: 2, finish: "receipt" },
-])("the signed turn needs $size current booking receipts at submission and dispatch ($finish)", async ({ size, finish }) => {
+  { size: 2, finish: "coordination" },
+  { size: 4, finish: "coordination" },
+])("the signed turn coordinates a $size-person booking ($finish)", async ({ size, finish }) => {
   const url = await migratedDb("group_late");
   const sql = new SQL(url);
   const app = APPS.friends;
@@ -131,10 +134,14 @@ test.skipIf(!pgAvailable).each([
   const service = new NetworkService({ url, clock, log: () => {}, adapter: () => adapter, photoStorage: null,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key }, networks: [{ id: "friends:nyc", matchingEnabled: false }],
     tokens: `safety@friends:${staffToken}` });
+  let server: HttpServer | undefined;
   try {
     await service.start();
-    const phones = ["+12125550281", "+12125550282", "+12125550283"].slice(0, size);
-    const names = ["Ana Diaz", "Ben Ito", "Cy Moss"].slice(0, size);
+    server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
+    const origin = server.url;
+    const dayOf = finish === "coordination";
+    const phones = ["+12125550281", "+12125550282", "+12125550283", "+12125550284"].slice(0, size);
+    const names = ["Ana Diaz", "Ben Ito", "Cy Moss", "Dee Park"].slice(0, size);
     const members = [];
     for (const [index, e164] of phones.entries()) {
       const name = names[index]!;
@@ -161,7 +168,7 @@ test.skipIf(!pgAvailable).each([
     const meetingAt = opp.meetingAt!;
     expect(opp).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
     const rt = service.runtimes.get("friends:nyc")!;
-    clock.set(meetingAt - MINUTE);
+    clock.set(meetingAt - (dayOf ? 181 : 1) * MINUTE);
     for (const phone of phones) await adapter.engaged(phone);
     await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id=${app.id}`;
     const bookingNotice = (index: number) => {
@@ -172,18 +179,87 @@ test.skipIf(!pgAvailable).each([
       return id;
     };
     await rt.unitOfWork(net => {
-      net.importState({ ...net.exportState(), members: state.members, opps: state.opps });
-      for (let index = 0; index < size - 1; index++) bookingNotice(index);
+      net.importState({ ...net.exportState(), members: state.members, opps: state.opps,
+        ...(dayOf ? { meetups: state.meetups } : {}) });
+      for (let index = 0; index < (dayOf ? size : size - 1); index++) bookingNotice(index);
     });
-    const reportAt = async (messageId: string, receivedAt = clock.now()) => {
-      const body = JSON.stringify({ messageId, channel: "blooio", from: phones[0], to: null, text: "I'm running late.",
+    const turnAt = async (messageId: string, text: string, phone = phones[0], receivedAt = clock.now()) => {
+      const body = JSON.stringify({ messageId, channel: "blooio", from: phone, to: null, text,
         transport: "imessage", receivedAt, app: app.id } satisfies TurnRequest);
       const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
-      return service.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", headers, body }));
+      return fetch(new URL(TURN_PATH, origin), { method: "POST", headers, body });
     };
+    const reportAt = (messageId: string, receivedAt = clock.now()) => turnAt(messageId, "I'm running late.", phones[0], receivedAt);
     // spec/groupLateArrival.md, "Relay one direct report for one current booked meeting"
     const notice = size === 2 ? pairNotice : lateArrivalNotice;
     const sentNotices = () => calls.filter(call => call.text === notice).map(call => call.to);
+    if (dayOf) {
+      expect(calls.filter(call => call.idempotencyKey.startsWith("tn:fixture-group-booking:"))).toHaveLength(size);
+      const checkIns = () => calls.filter(call => call.idempotencyKey.startsWith("tn:day-of-checkin:"));
+      await rt.tick();
+      expect(checkIns()).toEqual([]);
+      clock.set(meetingAt - 3 * HOUR);
+      await rt.tick();
+      expect(checkIns().map(call => call.to).sort()).toEqual([...phones].sort());
+
+      clock.set(meetingAt - 55 * MINUTE);
+      for (const phone of phones) await adapter.engaged(phone);
+      const late = await turnAt("synthetic-ts-late", "running 10 min late");
+      expect(late.status).toBe(200);
+      expect(await late.json()).toMatchObject({ outcome: "handled", replies: ["I’ll pass along a short update where I can."] });
+      await rt.deliver();
+      expect(sentNotices().sort()).toEqual(phones.slice(1).sort());
+
+      const arrivalAt = meetingAt - 5 * MINUTE;
+      clock.set(arrivalAt);
+      for (const [index, phone] of phones.entries()) {
+        const confirm = await turnAt(`synthetic-arrival-confirm-${index}`, "Thanks!", phone);
+        expect(confirm.status).toBe(200);
+      }
+      const startArrival = calls.length;
+      const arrival = await turnAt("synthetic-arrival-cue", "I'm here wearing a red jacket near the front entrance. 212-555-0199, ana@example.test, @arrivalqa, Diaz.");
+      expect(arrival.status).toBe(200);
+      const arrivalReply: unknown = await arrival.json();
+      const arrivalState = (await rt.pg.load())?.meetups?.meetups.find(meetup => meetup.meetupId === oppId);
+      expect({ arrivalReply, updates: arrivalState?.updates }).toMatchObject({ arrivalReply: { outcome: "handled" },
+        updates: expect.arrayContaining([expect.objectContaining({ safeOutfitCue: "red jacket", spotLandmark: "near the front entrance" })]) });
+      const relays = () => calls.slice(startArrival).filter(call => /^(?:\w+ just arrived|Arrival update:)/.test(call.text));
+      if (size === 4) {
+        expect(relays()).toEqual([]);
+        clock.set(arrivalAt + 30_000);
+        const second = await turnAt("synthetic-second-arrival", "I'm here in a blue jacket by the counter.", phones[1]);
+        expect(second.status).toBe(200);
+        const secondReply: unknown = await second.json();
+        const savedArrival = (await rt.pg.load())?.meetups?.meetups.find(meetup => meetup.meetupId === oppId);
+        expect({ secondReply, pending: savedArrival?.pendingDigest }).toMatchObject({ secondReply: { outcome: "handled" },
+          pending: [expect.objectContaining({ memberId: ids[0] }), expect.objectContaining({ memberId: ids[1] })] });
+        clock.set(arrivalAt + 74_999);
+        await rt.tick();
+        expect(relays()).toEqual([]);
+        clock.set(arrivalAt + 75_000);
+        await rt.tick();
+        const pastDigest = (await rt.pg.load())?.meetups?.meetups.find(meetup => meetup.meetupId === oppId);
+        expect({ calls: relays().filter(call => call.to === phones[2]), pending: pastDigest?.pendingDigest }).toMatchObject({
+          calls: [expect.objectContaining({ text: expect.stringMatching(/Ana.*red jacket.*front entrance.*Ben.*blue jacket.*counter/) })], pending: [] });
+      }
+      expect(relays()).toEqual(expect.arrayContaining([expect.objectContaining({
+        to: phones.at(-1), text: expect.stringMatching(/red jacket.*front entrance/),
+      })]));
+      expect(relays().map(call => call.to).sort()).toEqual((size === 2 ? phones.slice(1) : [...phones]).sort());
+      for (const call of relays()) expect(call.text).not.toMatch(/212-555-0199|ana@example\.test|@arrivalqa|Diaz/);
+
+      const met = await turnAt("synthetic-arrival-met", "found each other");
+      expect(met.status).toBe(200);
+      expect((await rt.pg.load())?.meetups?.meetups.find(meetup => meetup.meetupId === oppId)).toMatchObject({ met: true, closed: true });
+      const count = relays().length;
+      clock.set(meetingAt + 15 * MINUTE);
+      const afterMet = await turnAt("synthetic-arrival-after-met", "I'm here by the counter.", phones[1]);
+      expect(afterMet.status).toBe(200);
+      clock.set(meetingAt + 20 * MINUTE);
+      await rt.tick();
+      expect(relays()).toHaveLength(count);
+      return;
+    }
     expect(calls.filter(call => call.idempotencyKey.startsWith("tn:fixture-group-booking:"))).toHaveLength(size - 1);
     expect((await reportAt("synthetic-late-missing-receipt")).status).toBe(200);
     expect((await rt.pg.load())!.opps[0]?.lateArrivalReported).toBeUndefined();
@@ -228,6 +304,7 @@ test.skipIf(!pgAvailable).each([
     expect(await adapter.queue.statusOf(lastRecipient)).toBe("suppressed_ineligible");
     expect(sentNotices()).toEqual(firstRecipients);
   } finally {
+    await server?.stop(true);
     await service.close();
     await sql.close();
     await dropDb(url);
