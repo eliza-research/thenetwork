@@ -40,7 +40,7 @@ import {
   renderMarketingEmailTemplate,
 } from "./constants.ts";
 import { detectUnderageText } from "./llm-cache.ts";
-import { recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
+import { checkLinkedHumanContactFence, recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import { VETTED_NYC_AGENCIES } from "./nyc-seed.ts";
 import {
   createMarketingLeakGuard,
@@ -702,10 +702,7 @@ export class CrowdsourcingEngine {
     let bridgeMinor = false;
     let bridgeReason: string | undefined;
     if (this.bridge) {
-      const verdict = await this.bridge.checkContactFence({
-        email: human.contactEmail ?? null,
-        phoneHash: contactHash,
-      });
+      const verdict = await checkLinkedHumanContactFence(this.bridge, this.store, human);
       if (!verdict.allowed) {
         bridgeBanned = verdict.banned || verdict.recycledHold || (!verdict.globallyStopped && !verdict.knownMinor);
         bridgeStopped = verdict.globallyStopped;

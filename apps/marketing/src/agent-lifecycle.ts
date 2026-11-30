@@ -28,6 +28,7 @@ import {
   CANONICAL_MARKETING_AGENTS,
   FALLBACK_PROVIDER_ORDER,
   isSocialPlaybookChannel,
+  marketingAdultAge,
   marketingLeakAllowlist,
   type CanonicalAgentSpec,
 } from "./constants.ts";
@@ -40,7 +41,7 @@ import {
   tryDeterministicRoute,
   type DeterministicTaskHint,
 } from "./llm-cache.ts";
-import { recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
+import { checkLinkedHumanContactFence, recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
   createMarketingLeakGuard,
   evaluateAgentTurnPolicy,
@@ -784,17 +785,18 @@ export class AgentLifecycleManager {
     let targetPhoneHash: string | null = null;
     let targetStopped = false;
     let resolvedTargetContact: HumanPartner | TargetContactRef | null = opts.targetContact ?? null;
+    let persistedHuman: HumanPartner | null = null;
 
     if (opts.targetContact) {
       if ("handleOrEmailHmac" in opts.targetContact) {
-        targetHumanId = opts.targetContact.id;
-        targetStopped = opts.targetContact.stopped || opts.targetContact.banned;
+        persistedHuman = opts.targetContact;
+        targetHumanId = persistedHuman.id;
+        targetStopped = persistedHuman.stopped || persistedHuman.banned;
       } else {
         targetHumanId = opts.targetContact.id ?? null;
         if (typeof opts.targetContact.phoneHash === "string" && opts.targetContact.phoneHash.trim()) {
           targetPhoneHash = opts.targetContact.phoneHash.trim();
         }
-        let persistedHuman: HumanPartner | null = null;
         if (targetHumanId) {
           persistedHuman = await this.store.getHuman(targetHumanId);
           if (persistedHuman) {
@@ -838,6 +840,14 @@ export class AgentLifecycleManager {
             }
           }
         }
+      }
+      const lowestAge = persistedHuman?.lowestAge ?? null;
+      if (lowestAge !== null && lowestAge < marketingAdultAge) {
+        targetStopped = true;
+      }
+      if (!targetStopped && persistedHuman && this.bridge) {
+        const verdict = await checkLinkedHumanContactFence(this.bridge, this.store, persistedHuman);
+        targetStopped = !verdict.allowed;
       }
       if (!targetPhoneHash && targetHumanId && this.store.getHumanPhoneHash) {
         targetPhoneHash = await this.store.getHumanPhoneHash(targetHumanId);
