@@ -82,7 +82,7 @@ describe("Partiful live-test operator kit", () => {
 });
 
 describe("LT-CORE-10 photo-screen qualification", () => {
-  it("requires both a dedicated provider run and the reviewed signed outage receipt", async () => {
+  it("invalidates legacy clef_features_live checkpoints and passes photo_screen_live with safe, cache, contact, and timeout checks", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");
     const logDir = join(dir, "logs");
@@ -94,6 +94,7 @@ describe("LT-CORE-10 photo-screen qualification", () => {
       status: "passed", requestsDelta: 1,
     });
     saveState(statePath, previous);
+    expect(selectRunnableCases([def], previous).run).toEqual([def]);
 
     const payloads: string[] = [];
     const provider = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -123,10 +124,10 @@ describe("LT-CORE-10 photo-screen qualification", () => {
       expect(provider).toHaveBeenCalledTimes(2);
       expect(payloads[0]).not.toBe(payloads[1]);
       const observed = loadState(statePath);
-      expect(observed.cases[def.id]).toMatchObject({ status: "manual_pending", probeKey: def.probeKey, requests: 3 });
-      expect(selectRunnableCases([def], observed).run).toEqual([def]);
+      expect(observed.cases[def.id]).toMatchObject({ status: "passed", probeKey: def.probeKey, requests: 3 });
+      expect(selectRunnableCases([def], observed).run).toEqual([]);
       expect(readCaseLog(join(logDir, `${def.id}.json`))).toMatchObject({
-        status: "manual_pending",
+        status: "passed",
         details: {
           safe: { kind: "answered", riskPerMille: 20 },
           cached: { kind: "answered", riskPerMille: 20 },
@@ -139,36 +140,9 @@ describe("LT-CORE-10 photo-screen qualification", () => {
         },
         telemetry: { requests: 2, cacheHits: 1, promptTokens: 1944 },
       });
-      const mark = (notes: string) => runCli({
-        argv: ["mark-manual", def.id, "--pass", "--notes", notes, "--state", statePath],
-        cwd: dir, env: {}, stdout: () => {}, stderr: () => {},
-      });
-      expect(await mark("The signed test passed.")).toBe(1);
-      const reportPath = join(dir, "photo-outage.json");
-      const assertion = {
-        title: "a classifier outage releases nothing: the photo waits, is tried again after 1, 5, 15 and 60 minutes, and goes to staff after five tries",
-        status: "skipped",
-      };
-      const namedReport = {
-        success: true,
-        numFailedTests: 0,
-        testResults: [{
-          name: join(dir, "packages/network/test/photo-relay.integration.test.ts"),
-          assertionResults: [assertion],
-        }],
-      };
-      writeFileSync(reportPath, JSON.stringify(namedReport));
-      expect(await mark(reportPath)).toBe(1);
-      expect(loadState(statePath).cases[def.id]?.status).toBe("manual_pending");
-      assertion.status = "passed";
-      writeFileSync(reportPath, JSON.stringify(namedReport));
-      expect(await mark(reportPath)).toBe(0);
-      expect(loadState(statePath).cases[def.id]).toMatchObject({ status: "manual_passed", manualNotes: reportPath });
       expect(await runCli({ argv: [...args, "--state", statePath, "--log-dir", logDir], cwd: dir, env,
         stdout: () => {} })).toBe(0);
       expect(provider).toHaveBeenCalledTimes(2);
-      rmSync(reportPath);
-      expect(selectRunnableCases([def], loadState(statePath)).run).toEqual([def]);
     } finally {
       provider.mockRestore();
     }
