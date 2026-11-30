@@ -59,7 +59,7 @@ describe.skipIf(!pgAvailable || !playwright)("Peon built browser authentication 
   const posted = (path: string) => (response: BrowserResponse) =>
     response.request().method() === "POST" && new URL(response.url()).pathname === path;
 
-  test("LT-SITE-07 verifies Peon browser consent and blocks an under-13 profile without saving it", async () => {
+  test("LT-SITE-07 verifies Peon lane selection and consent and blocks an under-13 profile", async () => {
     const browser = await openBrowser();
     const adultPhone = newPhone();
     const childPhone = newPhone();
@@ -90,17 +90,25 @@ describe.skipIf(!pgAvailable || !playwright)("Peon built browser authentication 
           expect(await page.getByLabel("Birthday", { exact: true }).inputValue()).toBe("");
           const wording = await page.locator("[data-consent-wording]").getAttribute("data-consent-wording");
           expect(wording).toBe(APPS.peon.consent.text);
-          const checkbox = page.getByRole("checkbox");
-          expect(await checkbox.getAttribute("aria-checked")).toBe("false");
+          const consentCheckbox = page.locator("[data-consent-checkbox]");
+          const friendship = page.locator('[data-lane-checkbox="friendship"]');
+          expect(await page.locator('[data-lane-checkbox="business"]').isChecked()).toBe(true);
+          expect(await friendship.isChecked()).toBe(false);
+          expect(await consentCheckbox.getAttribute("aria-checked")).toBe("false");
           await page.getByLabel("Birthday", { exact: true }).fill(fixture.birthdate);
-          await checkbox.click();
+          if (fixture.screen === "Done") await friendship.check();
+          await consentCheckbox.click();
           const submitted = page.waitForResponse(posted("/api/join"));
           await page.getByRole("button", { name: "Join", exact: true }).click();
           const result = await submitted;
           expect(result.status()).toBe(fixture.status);
-          expect(result.request().postDataJSON()).toMatchObject({
+          const payload = result.request().postDataJSON();
+          const domains = fixture.screen === "Done" ? ["business", "friendship"] : ["business"];
+          expect(payload).toMatchObject({
             firstName: fixture.name, birthdate: fixture.birthdate, consent: { sms: true, wording },
+            domains: expect.arrayContaining(domains),
           });
+          expect(payload.domains).toHaveLength(domains.length);
           await page.locator(`[data-join-step="${fixture.screen}"]`).waitFor();
           if (evidence) await page.screenshot({ path: join(evidence, `peon-join-${fixture.label}.png`) });
 
@@ -110,6 +118,8 @@ describe.skipIf(!pgAvailable || !playwright)("Peon built browser authentication 
             expect(await result.json()).toMatchObject({ ok: true, membership: { firstName: fixture.name } });
             if (!person) throw new Error("Adult browser join did not store a Platform person");
             expect(await stack.svc.people.getMembership(person.id, "peon")).toMatchObject({ firstName: fixture.name, state: "active" });
+            const saved = await stack.svc.accounts.memberDomains(person.id, fixture.phone);
+            expect(saved.enabledDomains).toEqual(["friendship", "business"]);
             expect(consent.app).toMatchObject({ state: "opted_in", wording: APPS.peon.consent.text });
           } else {
             expect(await result.json()).toMatchObject({ ok: false, error: "under_age" });

@@ -113,8 +113,8 @@ Members continue in their agent or text conversation. STOP and leave remain text
 Export and deletion requests use help@ntwrk.party. The authenticated backend APIs remain available
 for service integrations; the sites do not expose a member dashboard.
 
-The peon.biz join form sends the confirmed first name, birthday and text consent. The member
-returns to the same agent conversation to finish their profile.
+The peon.biz join form sends the confirmed first name, birthday, selected lanes and text consent.
+Work is selected by default. The member returns to the same agent conversation to finish their profile.
 
 ## Turnstile
 
