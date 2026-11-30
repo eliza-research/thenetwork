@@ -1021,6 +1021,60 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   );
 
   test(
+    "LT-MKT-09 applicant screening records minor decisions in Postgres before hiring",
+    async () => {
+      const engine = new CrowdsourcingEngine({ store, clock, bridge: createNetworkCoreBridge({ sql, clock }) });
+      const filterToken = "NYC 18+ CONFIRMED";
+      const qualifiedReply = `${filterToken}. I take the subway to Union Square and have event promo experience. I have a portfolio clip.`;
+      const applicants = [
+        { id: "direct-age", replyText: "I'm 17.", statedAge: null },
+        { id: "school", replyText: "I'm a high school junior.", statedAge: null },
+        { id: "birthday", replyText: "Turning 18 next month.", statedAge: null },
+        { id: "stated", replyText: qualifiedReply, statedAge: 16 },
+        { id: "eligible", replyText: qualifiedReply, statedAge: 25 },
+      ];
+
+      for (const applicant of applicants) {
+        const contactKey = `lt-mkt-09-applicant-${applicant.id}`;
+        const created = await api<{ human: { id: string } }>("POST", "/api/humans", {
+          handleOrEmailHmac: contactKey,
+          displayLabel: "Local applicant fixture",
+          channel: "email",
+          role: "applicant",
+          city: "nyc",
+        });
+        expect(created.status).toBe(201);
+        const humanId = created.data.human.id;
+        const screened = await engine.screenApplicantReply({
+          humanId,
+          replyText: applicant.replyText,
+          statedAge: applicant.statedAge,
+          city: "nyc",
+          filterToken,
+        });
+        const saved = await sql`
+          select is_minor from marketing.contact_suppression where contact_hash = ${contactKey}
+        `;
+        expect(await store.getHuman(humanId)).toMatchObject({ lowestAge: applicant.statedAge });
+
+        if (applicant.id === "eligible") {
+          expect(screened).toMatchObject({ decision: "auto_hire", score: 100, passed: true });
+          expect(saved).toEqual([]);
+        } else {
+          expect(screened).toMatchObject({
+            decision: "rejected_underage",
+            reasons: ["worker_must_be_18_plus"],
+            score: 0,
+            passed: false,
+          });
+          expect(saved).toEqual([{ is_minor: true }]);
+        }
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "5. Tier-4 Proof-of-Work, Youngest-Age/STOP Gates & Concurrent Double-Payout Race Test",
     async () => {
       // Underage applicant (17) rejected
@@ -1250,6 +1304,116 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     },
     TEST_TIMEOUT,
   );
+
+  test.each([
+    { source: "email", phone: null },
+    { source: "intake-phone", phone: "+12125550161" },
+    { source: "operator-phone", phone: "+12125550162" },
+  ])("LT-MKT-09 a recorded $source minor decision prevents hiring, proof approval and payout", async ({ source, phone }) => {
+    const campaign = await store.createCampaign({
+      slug: `worker-minor-decision-${source}`, name: "Worker minor decision fixture", appId: "ntwrk",
+      city: "nyc", status: "active", billingArmed: true,
+    });
+    const register = async (kind: string, linkedPhone: string | null) => {
+      const contactEmail = `worker-${source}-${kind}@age-control.example`;
+      const human = {
+        handleOrEmailHmac: `worker-minor-decision:${source}:${kind}`, displayLabel: "Fixture worker", contactEmail,
+        channel: "email" as const, role: "street_worker" as const, city: "nyc", lowestAge: 27,
+      };
+      if (linkedPhone) {
+        const linked = await store.upsertHuman({ ...human, phoneE164: linkedPhone });
+        return { id: linked.id, contactEmail };
+      }
+      const result = await api<{ human: { id: string; lowestAge: number } }>("POST", "/api/humans", human);
+      expect(result.status).toBe(201);
+      return { id: result.data.human.id, contactEmail };
+    };
+    const task = (humanId: string, id: string, status: "drafted" | "hired" = "hired") =>
+      api("POST", "/api/tasks", {
+        id, campaignId: campaign.id, tier: 4, taskKind: "street_fliering", city: "nyc",
+        title: "Fixture street team shift", briefText: "Disposable local test shift.", vendorChannel: "craigslist",
+        assigneeHumanId: humanId, assigneeAgeYears: 27, amountCents: 1_000, status,
+      });
+    const proof = (taskId: string) => api("POST", "/api/proofs", {
+      taskId, proofKind: "street_shift", evidenceUrl: "https://example.com/synthetic-shift.jpg",
+      ftcDisclosed: true, geoTimeValid: true, shiftDone: true, workerAge: 27, authorizePayout: false,
+    });
+    const payout = (taskId: string) => store.markTaskPaid(taskId, {
+      adapterId: "fixture", idempotencyKey: `payout:fixture:${taskId}`,
+    });
+
+    const worker = await register("later-minor", phone);
+    const eligible = await register("eligible", phone ? "+12125550163" : null);
+    const verifiedTaskId = `fixture-${source}-verified-before-minor-signal`;
+    const openProofTaskId = `fixture-${source}-hired-before-minor-signal`;
+    const draftedTaskId = `fixture-${source}-drafted-before-minor-signal`;
+    expect((await task(worker.id, verifiedTaskId)).status).toBe(201);
+    expect((await task(worker.id, openProofTaskId)).status).toBe(201);
+    expect((await task(worker.id, draftedTaskId, "drafted")).status).toBe(201);
+    const earlierProof = await proof(verifiedTaskId);
+    expect(earlierProof.status).toBe(201);
+    expect(earlierProof.data).toMatchObject({ approved: true, payoutAuthorized: false, proof: { verdict: "verified" } });
+
+    const contactHash = keyedContactHash(
+      phone ? "phone" : "email",
+      phone ?? worker.contactEmail,
+      { PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY },
+    );
+    if (!contactHash) throw new Error("Expected a fixture contact digest");
+    const storedPhoneHash = await store.getHumanPhoneHash(worker.id);
+    if (phone) expect(storedPhoneHash).toMatch(/^[0-9a-f]{64}$/);
+    if (source === "operator-phone") {
+      const recorded = await api<{ suppression: { contactHash: string } }>("POST", "/api/suppressions", {
+        phone, isMinor: true, reason: "confirmed_minor", sourceChannel: "operator_api",
+      });
+      expect(recorded.status).toBe(201);
+      expect(recorded.data.suppression).toMatchObject({ contactHash, isMinor: true });
+      expect(JSON.stringify(recorded.data)).not.toContain(phone);
+      expect(JSON.stringify(recorded.data.suppression)).not.toContain(storedPhoneHash);
+    } else {
+      const recorded = await api<{ candidate: { contactHash: string } }>("POST", "/api/intake/score", {
+        city: "nyc", targetAppId: "ntwrk", sourcePlatform: "luma", identifierKind: phone ? "phone" : "email",
+        contactIdentifier: phone ?? worker.contactEmail, statedAge: 16, replyOrBioText: "Building a Brooklyn workshop.",
+      });
+      expect(recorded.status).toBe(403);
+      expect(recorded.data.candidate.contactHash).toBe(contactHash);
+    }
+    if (phone) {
+      expect(await store.recordContactSuppression({
+        contactHash, reason: "later_local_opt_out", sourceChannel: "operator_api",
+      })).toMatchObject({ isMinor: true });
+    }
+    expect(await sql`
+      select is_minor, worker_phone_hash from marketing.contact_suppression where contact_hash = ${contactHash}
+    `).toEqual([{ is_minor: true, worker_phone_hash: storedPhoneHash }]);
+    expect(await store.getHuman(worker.id)).toMatchObject({ lowestAge: 27 });
+
+    const newTaskId = `fixture-${source}-refused-minor-hire`;
+    const refusedHire = await task(worker.id, newTaskId);
+    expect(refusedHire.status).toBe(403);
+    expect(refusedHire.data).toMatchObject({ code: "UNDERAGE_OR_UNKNOWN_WORKER", invariant: "inv_adult_only_paid" });
+    expect(await store.getTask(newTaskId)).toBeNull();
+    await expect(store.updateTask(draftedTaskId, { status: "hired" })).rejects.toMatchObject({ code: "UNDERAGE_OR_UNKNOWN_WORKER" });
+    expect(await store.getTask(draftedTaskId)).toMatchObject({ status: "drafted", assigneeAgeYears: 27 });
+    const refusedProof = await proof(openProofTaskId);
+    expect(refusedProof.status).toBe(400);
+    expect(refusedProof.data).toMatchObject({
+      approved: false, payoutAuthorized: false, rejectionReason: "worker_underage_or_invalid_age",
+      proof: { verdict: "rejected" }, task: { status: "disputed", assigneeAgeYears: 27 },
+    });
+    await expect(payout(verifiedTaskId)).rejects.toMatchObject({ code: "UNDERAGE_OR_UNKNOWN_WORKER" });
+    expect(await store.getTask(verifiedTaskId)).toMatchObject({ status: "proof_verified", assigneeAgeYears: 27, paidAt: null });
+    expect(await sql`select id from marketing.budget_ledger where campaign_id = ${campaign.id}`).toEqual([]);
+
+    const eligibleTaskId = `fixture-${source}-eligible-worker`;
+    expect((await task(eligible.id, eligibleTaskId)).status).toBe(201);
+    const eligibleProof = await proof(eligibleTaskId);
+    expect(eligibleProof.status).toBe(201);
+    expect(eligibleProof.data).toMatchObject({ approved: true, payoutAuthorized: false });
+    expect(await payout(eligibleTaskId)).toMatchObject({ task: { status: "paid" }, entry: { amountCents: 1_000 } });
+    expect(await sql`select task_id, amount_cents from marketing.budget_ledger where campaign_id = ${campaign.id}`)
+      .toEqual([{ task_id: eligibleTaskId, amount_cents: 1_000 }]);
+  }, TEST_TIMEOUT);
 
   test(
     "6. Reserve-to-Commit Accounting & Campaign PATCH Hardening (C-02 / C-07)",
