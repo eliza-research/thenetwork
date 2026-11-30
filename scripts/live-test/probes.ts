@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -21,6 +21,7 @@ import {
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
+import { checkTcpPort, isLocalPostgresPort } from "./preflight.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1198,6 +1199,47 @@ const e2eConnectorProbe: ProbeHandler = async ctx => {
   };
 };
 
+const peonWorkIntroProbe: ProbeHandler = async ctx => {
+  const port = Number(ctx.env.OBSERVATORY_PG_PORT?.trim() || 54339);
+  if (!isLocalPostgresPort(port) || !await checkTcpPort("127.0.0.1", port, 400)) {
+    return { status: "blocked", summary: "The Peon suites need a reachable local PostgreSQL fixture." };
+  }
+  const files = [
+    "packages/network/test/peon-hire-journey.integration.test.ts",
+    "packages/network/test/peon-postings.integration.test.ts",
+    "packages/network/test/peon-candidate-search.integration.test.ts",
+  ];
+  const reportDir = mkdtempSync(join(tmpdir(), "live-test-peon-"));
+  const reportPath = join(reportDir, "vitest.json");
+  try {
+    const proc = runSubprocess(process.execPath,
+      ["node_modules/vitest/vitest.mjs", "run", "--configLoader", "native", "--no-cache", "--project", "integration",
+        "--maxWorkers", "1", "--reporter", "json", "--outputFile", reportPath, ...files],
+      ctx.cwd, {
+        PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+        OBSERVATORY_PG_PORT: String(port), OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+        REQUIRE_PG: "1",
+      }, 600_000);
+    const report = existsSync(reportPath) ? extractJsonObject(readFileSync(reportPath, "utf8")) : undefined;
+    const total = report?.numTotalTests;
+    const passed = report?.numPassedTests;
+    const complete = proc.exitCode === 0 && typeof total === "number" && total >= 8 && total === passed &&
+      Array.isArray(report?.testResults) && report.testResults.length === files.length;
+    return {
+      status: complete ? "manual_pending" : "failed",
+      summary: complete
+        ? "Local Peon posting, review, and candidate tests passed. Work-intro and live Review Judge evidence remain pending."
+        : `Peon work-intro suites did not pass all expected tests (exit ${proc.exitCode}).`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !complete,
+      details: { totalTests: total, passedTests: passed },
+    };
+  } finally {
+    rmSync(reportDir, { recursive: true, force: true });
+  }
+};
+
 const securitySuiteProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess("pnpm", ["run", "security"], ctx.cwd, ctx.env, 600_000);
   const passed = proc.exitCode === 0;
@@ -1260,6 +1302,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   chatgpt_connector_checklist: manualChecklistProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
+  peon_work_intro_probe: peonWorkIntroProbe,
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

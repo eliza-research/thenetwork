@@ -298,8 +298,13 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified through connector and platform e2e suite.",
-    probeKey: "e2e_connector_probe",
+    cleanupNote: "Close the test posting and remove the synthetic fixture rows.",
+    probeKey: "peon_work_intro_probe",
+    checklist: [
+      "Run an approved Peon NYC fixture through signed HTTP and PostgreSQL, locally or in staging. Verify that the unverified manager has no usable seat, then verify the employer and create a posting through the staff API.",
+      "Record the real Review Judge provider and model, an approval and a separate vampire_extraction hold. Verify anonymous probes and reveal only after both agree.",
+      "Close the posting and verify zero open seats and the staff audit. Record redacted evidence in the notes as work_intro=<receipt> and live_review_judge=<receipt>.",
+    ],
   }),
   def({
     id: "LT-CORE-23",

@@ -218,6 +218,9 @@ export function markManualCase(
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
   }
+  if (def.probeKey === "peon_work_intro_probe" && outcome === "pass" && !hasPeonLiveEvidence(notes)) {
+    throw new Error("LT-CORE-22 requires work_intro and live_review_judge receipts in the evidence notes.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -233,6 +236,10 @@ export function markManualCase(
   );
 }
 
+function hasPeonLiveEvidence(notes = ""): boolean {
+  return /\bwork_intro=\S+/.test(notes) && /\blive_review_judge=\S+/.test(notes);
+}
+
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
   if (checkpoint?.id === "LT-MCP-01" && checkpoint.probeKey !== "staged_mcp_protocol_matrix" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
@@ -241,6 +248,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
   if (checkpoint?.id === "LT-MCP-06" &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
       (checkpoint.probeKey !== "chatgpt_connector_checklist" || !checkpoint.manualNotes?.trim())))) {
+    return "manual_pending";
+  }
+  if (checkpoint?.id === "LT-CORE-22" &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (checkpoint.probeKey !== "peon_work_intro_probe" || !hasPeonLiveEvidence(checkpoint.manualNotes))))) {
     return "manual_pending";
   }
   return checkpoint?.status;

@@ -48,6 +48,10 @@ const ENV_VAR_FALLBACKS: Readonly<Record<string, readonly string[]>> = {
   CLOUDFLARE_AI_TOKEN: ["CLOUDFLARE_API_TOKEN"],
 };
 
+export function isLocalPostgresPort(port: number): boolean {
+  return Number.isInteger(port) && port > 0 && port <= 65535 && port !== 54329;
+}
+
 export function isEnvRequirementSatisfied(requirement: string, env: EnvMap): boolean {
   const alternatives = requirement
     .split("|")
@@ -93,7 +97,7 @@ export async function runPreflight(
   } else if (env.NETWORK_DATABASE_URL && env.NETWORK_DATABASE_URL.trim() !== "") {
     postgresReachable = true;
   } else {
-    postgresReachable = await checkTcpPort("127.0.0.1", postgresPort, 400);
+    postgresReachable = isLocalPostgresPort(postgresPort) && await checkTcpPort("127.0.0.1", postgresPort, 400);
   }
 
   const baseUrl = env.LIVE_TEST_BASE_URL?.trim() || undefined;

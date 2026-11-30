@@ -268,6 +268,26 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("keeps LT-CORE-22 pending until the work-intro and live judge receipts are recorded", () => {
+    const def = getCaseById("LT-CORE-22")!;
+    const state = createEmptyState();
+    const legacy = recordCaseResult(state, { ...def, probeKey: "e2e_connector_probe" }, {
+      status: "passed", logFile: "connector-notify.json", memoizedFromCaseId: "LT-MCP-04",
+    });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ passed: 0, manual_pending: 1 });
+    expect(state.cases[def.id]).toEqual(legacy);
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    recordCaseResult(state, def, { status: "manual_pending", logFile: "peon-local.json" });
+    expect(() => markManualCase(state, def, "pass", "Local Peon suites passed")).toThrow("requires work_intro");
+    expect(() => markManualCase(state, def, "pass", "work_intro=peon-run")).toThrow("requires work_intro");
+    expect(() => markManualCase(state, def, "pass", "live_review_judge=review-run")).toThrow("requires work_intro");
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    markManualCase(state, def, "pass", "work_intro=peon-run live_review_judge=review-run");
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_passed: 1, manual_pending: 0 });
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");
