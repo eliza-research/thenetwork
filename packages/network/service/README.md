@@ -477,6 +477,27 @@ uncached. Keep the address out of SMS, agent chat and tool logs.
 [Consent rules](../../../spec/homeHelpConsent.md) ·
 [Private address rules](../../../spec/privateHomeHelpVenue.md)
 
+## Review Luma RSVPs
+
+A signed Luma registration records an RSVP for screening. An approval in a
+webhook cannot grant a seat or contribute to the event quorum.
+
+Use `POST /api/staff/external-events/<event-id>/rsvps?app=friends&city=nyc`
+on the Observatory with the event's app and city. The signed-in reviewer or
+admin submits `{"action":"prepare","guestId":"gst-…","verifiedPhone":"…"}`
+after independently verifying the guest's phone in E.164 format. Network
+reads the guest from Luma with `LUMA_API_KEY`, matches the phone, checks the
+screening answers and Network safety records, and reserves one seat. The
+RSVP stores the reviewer and a keyed hash of the phone.
+
+After Network returns `reserved`, staff can approve the guest in Luma.
+A signed RSVP webhook triggers a current read from Luma. Staff can also
+submit `{"action":"reconcile","guestId":"gst-…"}` to the same route.
+Only a current approved Luma record that passes the checks fills the
+reservation and counts toward quorum. A current decline releases the seat.
+If the read fails, retry reconciliation. External event rollout still
+requires the recorded founder approval in the product specification.
+
 ## Monthly NYC gathering
 
 Network admins use `GET /apps/ntwrk/gatherings` to list gatherings, or `POST`

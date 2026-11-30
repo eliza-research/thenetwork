@@ -6,7 +6,7 @@ When local in-network density is sparse for a niche hobby or activity, an adult 
 
 ### Safety rules and reachability
 
-Check sanctioned ingestion (rejecting scraped sources), confirmed adult anchor presence, recorded review approval ([automated review](../automatedReview.md): review judge or named staff for held items), hidden and gated guest lists, upfront external crowd disclosure, strict 18+ exclusion (consistent with [friend introductions with a minor](../friendIntroAge.md) `lawTeenShapeNeverAnEvent`: minors never enter external or event-anchored items), overbooking math clamped to `min(15, venueWalkInCapacity)`, T-24h quorum cancellation, and post-event quality-gated invites. The model defines the checks in `safety`, the reachable states in `witness_*`, and the replay traces in `run` definitions.
+Check sanctioned ingestion (rejecting scraped sources), confirmed adult anchor presence, recorded review approval ([automated review](../automatedReview.md): review judge or named staff for held items), hidden and gated guest lists, upfront external crowd disclosure, strict 18+ exclusion (consistent with [friend introductions with a minor](../friendIntroAge.md) `lawTeenShapeNeverAnEvent`: minors never enter external or event-anchored items), overbooking math clamped to `min(15, venueWalkInCapacity)`, T-24h quorum cancellation, and post-event quality-gated invites. A staff reservation occupies capacity. Only a current provider approval and an eligible guest with a reservation count toward quorum. The model defines the checks in `safety`, the reachable states in `witness_*`, and the replay traces in `run` definitions.
 
 The [external event bridge spec](../externalEventBridge.md) generates pure source allow-list, publish gate, overbooking cap, T-24h quorum, RSVP approval, and post-event invite decisions. The [public event catalog spec](../publicEventCatalog.md) governs public municipal event ingestion; this model covers syndicated impromptu hosted events and their anchor/RSVP/invite lifecycle.
 
@@ -15,6 +15,8 @@ See [model index](README.md) for scope and commands.
 ```quint
 // -*- mode: Bluespec; -*-
 // quint-check: max-steps=30 max-samples=4000 verify-steps=8
+// quint-witness: witness_qualityGatedInviteSent happyLumaEventAndQualityInviteTest
+// quint-witness: witness_overbookingCapReached overbookingCapClampedTest
 //
 // External event platform bridge (Luma Plus REST + HMAC, Meetup Pro GraphQL + polling,
 // Partiful human-assisted Event Kit), anchor recruitment & failover, automated/staff review
@@ -73,6 +75,8 @@ module external_event_bridge {
   type RsvpEv = {
     guest: str,
     ageAtApprove: int,
+    reviewRecorded: bool,
+    providerConfirmed: bool,
     bannedAtApprove: bool,
     optedOutAtApprove: bool,
     heldAtApprove: bool,
@@ -113,6 +117,7 @@ module external_event_bridge {
   var extGuests: str -> ExtGuest
   var confirmedNetwork: Set[str]
   var confirmedAnchors: Set[str]
+  var reservedExternals: Set[str]
   var approvedExternals: Set[str]
   var networkFeedbackRecorded: bool
   var networkFeedbackPositive: bool
@@ -176,6 +181,7 @@ module external_event_bridge {
     ),
     confirmedNetwork' = Set(),
     confirmedAnchors' = Set(),
+    reservedExternals' = Set(),
     approvedExternals' = Set(),
     networkFeedbackRecorded' = false,
     networkFeedbackPositive' = false,
@@ -216,7 +222,7 @@ module external_event_bridge {
     hoursToStart' = hoursToStart, t24Checked' = t24Checked, t24QuorumMet' = t24QuorumMet,
     approvedExternalCap' = approvedExternalCap,
     netMembers' = netMembers, extGuests' = extGuests, confirmedNetwork' = confirmedNetwork,
-    confirmedAnchors' = confirmedAnchors, approvedExternals' = approvedExternals,
+    confirmedAnchors' = confirmedAnchors, reservedExternals' = reservedExternals, approvedExternals' = approvedExternals,
     networkFeedbackRecorded' = networkFeedbackRecorded, networkFeedbackPositive' = networkFeedbackPositive,
     safetyFlaggedGuests' = safetyFlaggedGuests, invitesSent' = invitesSent,
     safeFollowupWindow' = safeFollowupWindow, publishHistory' = publishHistory,
@@ -235,7 +241,7 @@ module external_event_bridge {
     hoursToStart' = hoursToStart, t24Checked' = t24Checked, t24QuorumMet' = t24QuorumMet,
     approvedExternalCap' = approvedExternalCap,
     netMembers' = netMembers, extGuests' = extGuests, confirmedNetwork' = confirmedNetwork,
-    confirmedAnchors' = confirmedAnchors, approvedExternals' = approvedExternals,
+    confirmedAnchors' = confirmedAnchors, reservedExternals' = reservedExternals, approvedExternals' = approvedExternals,
     networkFeedbackRecorded' = networkFeedbackRecorded, networkFeedbackPositive' = networkFeedbackPositive,
     safetyFlaggedGuests' = safetyFlaggedGuests, invitesSent' = invitesSent,
     safeFollowupWindow' = safeFollowupWindow, publishHistory' = publishHistory,
@@ -263,7 +269,8 @@ module external_event_bridge {
       not(nm.optedOut),
       not(nm.held),
       not(confirmedNetwork.contains(m)),
-      nextNet.size() + approvedExternals.size() <= effCap,
+      nextNet.size() + reservedExternals.size() <= effCap,
+      status == "draft" or reservedExternals.size() <= computeExternalCap(nextNet.size(), venueWalkInCapacity, targetRoomSize),
       confirmedNetwork' = nextNet,
       confirmedAnchors' = nextAnchors,
       approvedExternalCap' = if (status == "published")
@@ -276,7 +283,7 @@ module external_event_bridge {
       externalCrowdDisclosed' = externalCrowdDisclosed, reviewApprover' = reviewApprover,
       reviewApproved' = reviewApproved,
       hoursToStart' = hoursToStart, t24Checked' = t24Checked, t24QuorumMet' = t24QuorumMet,
-      netMembers' = netMembers, extGuests' = extGuests, approvedExternals' = approvedExternals,
+      netMembers' = netMembers, extGuests' = extGuests, reservedExternals' = reservedExternals, approvedExternals' = approvedExternals,
       networkFeedbackRecorded' = networkFeedbackRecorded, networkFeedbackPositive' = networkFeedbackPositive,
       safetyFlaggedGuests' = safetyFlaggedGuests, invitesSent' = invitesSent,
       safeFollowupWindow' = safeFollowupWindow, publishHistory' = publishHistory,
@@ -305,7 +312,7 @@ module external_event_bridge {
     externalCrowdDisclosed' = externalCrowdDisclosed, hoursToStart' = hoursToStart,
     t24Checked' = t24Checked, t24QuorumMet' = t24QuorumMet, approvedExternalCap' = approvedExternalCap,
     netMembers' = netMembers, extGuests' = extGuests, confirmedNetwork' = confirmedNetwork,
-    confirmedAnchors' = confirmedAnchors, approvedExternals' = approvedExternals,
+    confirmedAnchors' = confirmedAnchors, reservedExternals' = reservedExternals, approvedExternals' = approvedExternals,
     networkFeedbackRecorded' = networkFeedbackRecorded, networkFeedbackPositive' = networkFeedbackPositive,
     safetyFlaggedGuests' = safetyFlaggedGuests, invitesSent' = invitesSent,
     safeFollowupWindow' = safeFollowupWindow, publishHistory' = publishHistory,
@@ -352,7 +359,7 @@ module external_event_bridge {
       reviewApproved' = reviewApproved,
       hoursToStart' = hoursToStart, t24Checked' = t24Checked, t24QuorumMet' = t24QuorumMet,
       netMembers' = netMembers, extGuests' = extGuests, confirmedNetwork' = confirmedNetwork,
-      confirmedAnchors' = confirmedAnchors, approvedExternals' = approvedExternals,
+      confirmedAnchors' = confirmedAnchors, reservedExternals' = reservedExternals, approvedExternals' = approvedExternals,
       networkFeedbackRecorded' = networkFeedbackRecorded, networkFeedbackPositive' = networkFeedbackPositive,
       safetyFlaggedGuests' = safetyFlaggedGuests, invitesSent' = invitesSent,
       safeFollowupWindow' = safeFollowupWindow, confirmHistory' = confirmHistory,
@@ -362,33 +369,65 @@ module external_event_bridge {
     }
   }
 
-  action approveExternalRsvp(g: str): bool = {
-    val eg = extGuests.get(g)
-    val effCap = minInt(HARD_OPEN_EVENT_CAP, venueWalkInCapacity)
-    val totalAfter = confirmedNetwork.size() + approvedExternals.size() + 1
-    val ev: RsvpEv = {
+  pure def eligibleExternalGuest(guest: ExtGuest): bool =
+    isAdult(guest.age) and not(guest.banned) and not(guest.optedOut) and not(guest.held) and guest.answeredScreening
+
+  pure def verifiedContact(g: str): str = if (g == "e4") "e1" else g
+
+  action reserveExternalRsvp(g: str, contactVerified: bool): bool = {
+    val guest = extGuests.get(g)
+    all {
+      status == "published" or status == "confirmed_go",
+      EXT_GUESTS.contains(g),
+      reservedExternals.forall(existing => verifiedContact(existing) != verifiedContact(g)),
+      contactVerified,
+      eligibleExternalGuest(guest),
+      reservedExternals.size() < approvedExternalCap,
+      confirmedNetwork.size() + reservedExternals.size() + 1 <= minInt(HARD_OPEN_EVENT_CAP, venueWalkInCapacity),
+      reservedExternals' = reservedExternals.union(Set(g)),
+      approvedExternals' = approvedExternals,
+      status' = status, source' = source, isPublicVenue' = isPublicVenue,
+      venueWalkInCapacity' = venueWalkInCapacity, targetRoomSize' = targetRoomSize,
+      hideGuestList' = hideGuestList, approvalRequired' = approvalRequired,
+      externalCrowdDisclosed' = externalCrowdDisclosed, reviewApprover' = reviewApprover,
+      reviewApproved' = reviewApproved,
+      hoursToStart' = hoursToStart, t24Checked' = t24Checked, t24QuorumMet' = t24QuorumMet,
+      approvedExternalCap' = approvedExternalCap,
+      netMembers' = netMembers, extGuests' = extGuests, confirmedNetwork' = confirmedNetwork,
+      confirmedAnchors' = confirmedAnchors, networkFeedbackRecorded' = networkFeedbackRecorded,
+      networkFeedbackPositive' = networkFeedbackPositive, safetyFlaggedGuests' = safetyFlaggedGuests,
+      invitesSent' = invitesSent, safeFollowupWindow' = safeFollowupWindow,
+      publishHistory' = publishHistory, confirmHistory' = confirmHistory,
+      rsvpHistory' = rsvpHistory, inviteHistory' = inviteHistory,
+      rejectedScrapeCount' = rejectedScrapeCount, anchorDropCount' = anchorDropCount,
+      coAnchorPromoted' = coAnchorPromoted,
+    }
+  }
+
+  action readExternalRsvp(g: str, providerStatus: str, contactCurrent: bool): bool = {
+    val guest = extGuests.get(g)
+    val confirmed = providerStatus == "approved" and contactCurrent and eligibleExternalGuest(guest)
+    val evidence: RsvpEv = {
       guest: g,
-      ageAtApprove: eg.age,
-      bannedAtApprove: eg.banned,
-      optedOutAtApprove: eg.optedOut,
-      heldAtApprove: eg.held,
-      answeredScreening: eg.answeredScreening,
-      totalAfterApprove: totalAfter,
-      effectiveCap: effCap,
+      ageAtApprove: guest.age,
+      reviewRecorded: reservedExternals.contains(g),
+      providerConfirmed: providerStatus == "approved",
+      bannedAtApprove: guest.banned,
+      optedOutAtApprove: guest.optedOut,
+      heldAtApprove: guest.held,
+      answeredScreening: guest.answeredScreening,
+      totalAfterApprove: confirmedNetwork.size() + reservedExternals.size(),
+      effectiveCap: minInt(HARD_OPEN_EVENT_CAP, venueWalkInCapacity),
     }
     all {
       status == "published" or status == "confirmed_go",
       EXT_GUESTS.contains(g),
-      not(approvedExternals.contains(g)),
-      isAdult(eg.age),
-      not(eg.banned),
-      not(eg.optedOut),
-      not(eg.held),
-      eg.answeredScreening,
-      approvedExternals.size() < approvedExternalCap,
-      totalAfter <= effCap,
-      approvedExternals' = approvedExternals.union(Set(g)),
-      rsvpHistory' = rsvpHistory.union(Set(ev)),
+      reservedExternals.contains(g),
+      Set("approved", "pending_approval", "waitlist", "declined", "unavailable").contains(providerStatus),
+      reservedExternals' = if (providerStatus == "declined") reservedExternals.exclude(Set(g)) else reservedExternals,
+      approvedExternals' = if (providerStatus == "unavailable") approvedExternals
+        else if (confirmed) approvedExternals.union(Set(g)) else approvedExternals.exclude(Set(g)),
+      rsvpHistory' = if (confirmed) rsvpHistory.union(Set(evidence)) else rsvpHistory,
       status' = status, source' = source, isPublicVenue' = isPublicVenue,
       venueWalkInCapacity' = venueWalkInCapacity, targetRoomSize' = targetRoomSize,
       hideGuestList' = hideGuestList, approvalRequired' = approvalRequired,
@@ -427,7 +466,7 @@ module external_event_bridge {
       reviewApproved' = reviewApproved,
       hoursToStart' = hoursToStart, t24Checked' = t24Checked, t24QuorumMet' = t24QuorumMet,
       approvedExternalCap' = approvedExternalCap,
-      netMembers' = netMembers, extGuests' = extGuests, approvedExternals' = approvedExternals,
+      netMembers' = netMembers, extGuests' = extGuests, reservedExternals' = reservedExternals, approvedExternals' = approvedExternals,
       networkFeedbackRecorded' = networkFeedbackRecorded, networkFeedbackPositive' = networkFeedbackPositive,
       safetyFlaggedGuests' = safetyFlaggedGuests, invitesSent' = invitesSent,
       safeFollowupWindow' = safeFollowupWindow, publishHistory' = publishHistory,
@@ -456,7 +495,7 @@ module external_event_bridge {
       reviewApproved' = reviewApproved,
       approvedExternalCap' = approvedExternalCap, netMembers' = netMembers, extGuests' = extGuests,
       confirmedNetwork' = confirmedNetwork, confirmedAnchors' = confirmedAnchors,
-      approvedExternals' = approvedExternals, networkFeedbackRecorded' = networkFeedbackRecorded,
+      reservedExternals' = reservedExternals, approvedExternals' = approvedExternals, networkFeedbackRecorded' = networkFeedbackRecorded,
       networkFeedbackPositive' = networkFeedbackPositive, safetyFlaggedGuests' = safetyFlaggedGuests,
       invitesSent' = invitesSent, safeFollowupWindow' = safeFollowupWindow,
       publishHistory' = publishHistory, confirmHistory' = confirmHistory,
@@ -479,7 +518,7 @@ module external_event_bridge {
     reviewApproved' = reviewApproved,
     t24Checked' = t24Checked, t24QuorumMet' = t24QuorumMet, approvedExternalCap' = approvedExternalCap,
     netMembers' = netMembers, extGuests' = extGuests, confirmedNetwork' = confirmedNetwork,
-    confirmedAnchors' = confirmedAnchors, approvedExternals' = approvedExternals,
+    confirmedAnchors' = confirmedAnchors, reservedExternals' = reservedExternals, approvedExternals' = approvedExternals,
     networkFeedbackRecorded' = networkFeedbackRecorded, networkFeedbackPositive' = networkFeedbackPositive,
     safetyFlaggedGuests' = safetyFlaggedGuests, invitesSent' = invitesSent,
     safeFollowupWindow' = safeFollowupWindow, publishHistory' = publishHistory,
@@ -503,7 +542,7 @@ module external_event_bridge {
     hoursToStart' = hoursToStart, t24Checked' = t24Checked, t24QuorumMet' = t24QuorumMet,
     approvedExternalCap' = approvedExternalCap,
     netMembers' = netMembers, extGuests' = extGuests, confirmedNetwork' = confirmedNetwork,
-    confirmedAnchors' = confirmedAnchors, approvedExternals' = approvedExternals,
+    confirmedAnchors' = confirmedAnchors, reservedExternals' = reservedExternals, approvedExternals' = approvedExternals,
     invitesSent' = invitesSent, safeFollowupWindow' = safeFollowupWindow,
     publishHistory' = publishHistory, confirmHistory' = confirmHistory,
     rsvpHistory' = rsvpHistory, inviteHistory' = inviteHistory,
@@ -548,7 +587,7 @@ module external_event_bridge {
       hoursToStart' = hoursToStart, t24Checked' = t24Checked, t24QuorumMet' = t24QuorumMet,
       approvedExternalCap' = approvedExternalCap,
       netMembers' = netMembers, extGuests' = extGuests, confirmedNetwork' = confirmedNetwork,
-      confirmedAnchors' = confirmedAnchors, approvedExternals' = approvedExternals,
+      confirmedAnchors' = confirmedAnchors, reservedExternals' = reservedExternals, approvedExternals' = approvedExternals,
       networkFeedbackRecorded' = networkFeedbackRecorded, networkFeedbackPositive' = networkFeedbackPositive,
       safetyFlaggedGuests' = safetyFlaggedGuests, safeFollowupWindow' = safeFollowupWindow,
       publishHistory' = publishHistory, confirmHistory' = confirmHistory, rsvpHistory' = rsvpHistory,
@@ -566,6 +605,7 @@ module external_event_bridge {
         optedOut: eg.optedOut or isOptOut,
         banned: eg.banned or not(isOptOut),
       }),
+      reservedExternals' = reservedExternals,
       approvedExternals' = if (status == "completed") approvedExternals else approvedExternals.exclude(Set(g)),
       status' = status, source' = source, isPublicVenue' = isPublicVenue,
       venueWalkInCapacity' = venueWalkInCapacity, targetRoomSize' = targetRoomSize,
@@ -598,7 +638,10 @@ module external_event_bridge {
     reviewApproveEvent(ap),
     publishExternalEvent,
     nondet g = EXT_GUESTS.oneOf()
-    approveExternalRsvp(g),
+    reserveExternalRsvp(g, true),
+    nondet g = EXT_GUESTS.oneOf()
+    nondet provider = Set("approved", "declined", "unavailable").oneOf()
+    readExternalRsvp(g, provider, true),
     nondet a = NET_MEMBERS.oneOf()
     anchorDrop(a),
     evaluateT24Quorum,
@@ -629,7 +672,7 @@ module external_event_bridge {
       reviewApproved,
       Set("judge", "staff").contains(reviewApprover),
       isPublicVenue,
-      confirmedNetwork.size() + approvedExternals.size() <= minInt(HARD_OPEN_EVENT_CAP, venueWalkInCapacity),
+      confirmedNetwork.size() + reservedExternals.size() <= minInt(HARD_OPEN_EVENT_CAP, venueWalkInCapacity),
     }) and
     publishHistory.forall(e => and {
       e.confirmedAnchorCount >= 1,
@@ -639,6 +682,12 @@ module external_event_bridge {
       e.plannedTotal <= e.effectiveCap,
       e.effectiveCap <= HARD_OPEN_EVENT_CAP,
     })
+
+  val externalRsvpReservationsRespectCapacity = and {
+    approvedExternals.subseteq(reservedExternals),
+    reservedExternals.size() <= approvedExternalCap,
+    reservedExternals.map(verifiedContact).size() == reservedExternals.size(),
+  }
 
   val externalEventT24QuorumGuard =
     ((status == "confirmed_go" or status == "completed") implies and {
@@ -663,7 +712,7 @@ module external_event_bridge {
     confirmedAnchors.forall(a => isAdult(netMembers.get(a).age)) and
     approvedExternals.forall(g => isAdult(extGuests.get(g).age)) and
     confirmHistory.forall(e => isAdult(e.ageAtConfirm)) and
-    rsvpHistory.forall(e => isAdult(e.ageAtApprove) and e.answeredScreening and not(e.bannedAtApprove) and not(e.optedOutAtApprove) and not(e.heldAtApprove)) and
+    rsvpHistory.forall(e => e.reviewRecorded and e.providerConfirmed and isAdult(e.ageAtApprove) and e.answeredScreening and not(e.bannedAtApprove) and not(e.optedOutAtApprove) and not(e.heldAtApprove)) and
     inviteHistory.forall(e => isAdult(e.attendeeAge))
 
   val externalInviteQualityGated =
@@ -683,6 +732,7 @@ module external_event_bridge {
   val safety = and {
     externalEventIngestSanctionedOnly,
     externalEventHasConfirmedAnchor,
+    externalRsvpReservationsRespectCapacity,
     externalEventT24QuorumGuard,
     hostedEventGuestListHiddenAndGated,
     externalCrowdDisclosedBeforeConfirm,
@@ -715,17 +765,42 @@ module external_event_bridge {
       .then(confirmNetworkMember("n1", true))
       .then(reviewApproveEvent("judge"))
       .then(publishExternalEvent)
-      .then(approveExternalRsvp("e1"))
-      .then(approveExternalRsvp("e2"))
-      .then(approveExternalRsvp("e3"))
+      .then(reserveExternalRsvp("e1", true))
+      .then(readExternalRsvp("e1", "approved", true))
+      .then(reserveExternalRsvp("e2", true))
+      .then(readExternalRsvp("e2", "approved", true))
+      .then(reserveExternalRsvp("e3", true))
+      .then(readExternalRsvp("e3", "approved", true))
       .then(evaluateT24Quorum)
       .expect(status == "confirmed_go" and t24Checked and safety)
       .then(completeEvent)
       .then(recordNetworkFeedback(true, ""))
       .then(sendNetworkInvite("e1"))
       .expect(invitesSent.get("e1") == 1 and externalInviteQualityGated and safety)
+      .expect(not(witness_qualityGatedInviteSent))
       .then(sendNetworkInvite("e1"))
       .fail()
+
+  run externalRsvpWithoutReviewIsRefusedTest =
+    init
+      .then(ingestEventSource("official_api", 10, 8, true))
+      .then(discloseExternalCrowd)
+      .then(confirmNetworkMember("n1", true))
+      .then(reviewApproveEvent("judge"))
+      .then(publishExternalEvent)
+      .then(readExternalRsvp("e1", "approved", true))
+      .fail()
+
+  run externalRsvpWithoutProviderConfirmationIsRefusedTest =
+    init
+      .then(ingestEventSource("official_api", 10, 8, true))
+      .then(discloseExternalCrowd)
+      .then(confirmNetworkMember("n1", true))
+      .then(reviewApproveEvent("judge"))
+      .then(publishExternalEvent)
+      .then(reserveExternalRsvp("e1", true))
+      .then(readExternalRsvp("e1", "unavailable", true))
+      .expect(reservedExternals.contains("e1") and approvedExternals.size() == 0 and safety)
 
   run scrapedSourceRejectedTest =
     init
@@ -741,8 +816,11 @@ module external_event_bridge {
       .then(confirmNetworkMember("n1", true))
       .then(reviewApproveEvent("staff"))
       .then(publishExternalEvent)
-      .then(approveExternalRsvp("e1"))
-      .then(approveExternalRsvp("e2"))
+      .then(reserveExternalRsvp("e1", true))
+      .then(readExternalRsvp("e1", "approved", true))
+      .then(reserveExternalRsvp("e2", true))
+      .then(readExternalRsvp("e2", "approved", true))
+      .then(reserveExternalRsvp("e3", true))
       .then(evaluateT24Quorum)
       .expect(status == "cancelled_low_quorum" and externalEventT24QuorumGuard and safety)
 
@@ -781,7 +859,7 @@ module external_event_bridge {
       .then(confirmNetworkMember("n1", true))
       .then(reviewApproveEvent("judge"))
       .then(publishExternalEvent)
-      .then(approveExternalRsvp("e5"))
+      .then(reserveExternalRsvp("e5", true))
       .fail()
 
   run negativeFeedbackBlocksInviteTest =
@@ -791,13 +869,45 @@ module external_event_bridge {
       .then(confirmNetworkMember("n1", true))
       .then(reviewApproveEvent("judge"))
       .then(publishExternalEvent)
-      .then(approveExternalRsvp("e1"))
-      .then(approveExternalRsvp("e2"))
-      .then(approveExternalRsvp("e3"))
+      .then(reserveExternalRsvp("e1", true))
+      .then(readExternalRsvp("e1", "approved", true))
+      .then(reserveExternalRsvp("e2", true))
+      .then(readExternalRsvp("e2", "approved", true))
+      .then(reserveExternalRsvp("e3", true))
+      .then(readExternalRsvp("e3", "approved", true))
       .then(evaluateT24Quorum)
       .then(completeEvent)
       .then(recordNetworkFeedback(false, ""))
       .then(sendNetworkInvite("e1"))
+      .fail()
+
+  run duplicatePhoneCannotReserveAnotherPlaceTest =
+    init
+      .then(ingestEventSource("official_api", 4, 12, true))
+      .then(discloseExternalCrowd)
+      .then(confirmNetworkMember("n1", true))
+      .then(reviewApproveEvent("staff"))
+      .then(publishExternalEvent)
+      .then(reserveExternalRsvp("e1", true))
+      .then(reserveExternalRsvp("e4", true))
+      .fail()
+
+  run externalReservationsHoldCapacityUntilProviderDeclinesTest =
+    init
+      .then(ingestEventSource("official_api", 4, 12, true))
+      .then(discloseExternalCrowd)
+      .then(confirmNetworkMember("n1", true))
+      .then(reviewApproveEvent("staff"))
+      .then(publishExternalEvent)
+      .then(reserveExternalRsvp("e1", true))
+      .then(reserveExternalRsvp("e2", true))
+      .then(reserveExternalRsvp("e3", true))
+      .expect(reservedExternals.size() == 3 and approvedExternals.size() == 0 and safety)
+      .then(readExternalRsvp("e1", "declined", false))
+      .then(reserveExternalRsvp("e4", true))
+      .then(readExternalRsvp("e4", "approved", true))
+      .expect(reservedExternals == Set("e2", "e3", "e4") and approvedExternals == Set("e4") and safety)
+      .then(reserveExternalRsvp("e1", true))
       .fail()
 
   run overbookingCapClampedTest =
@@ -808,10 +918,15 @@ module external_event_bridge {
       .then(reviewApproveEvent("judge"))
       .then(publishExternalEvent)
       .expect(approvedExternalCap == 3 and safety)
-      .then(approveExternalRsvp("e1"))
-      .then(approveExternalRsvp("e2"))
-      .then(approveExternalRsvp("e3"))
-      .then(approveExternalRsvp("e4"))
+      .then(reserveExternalRsvp("e1", true))
+      .then(readExternalRsvp("e1", "approved", true))
+      .then(reserveExternalRsvp("e2", true))
+      .then(readExternalRsvp("e2", "approved", true))
+      .then(reserveExternalRsvp("e3", true))
+      .then(readExternalRsvp("e3", "approved", true))
+      .expect(not(witness_overbookingCapReached))
+      .expect(safety)
+      .then(reserveExternalRsvp("e4", true))
       .fail()
 }
 ```

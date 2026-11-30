@@ -36,7 +36,6 @@ import {
   type VenueStatus,
 } from "@thenetwork/core";
 import {
-  canApproveExternalEventRsvp,
   canPublishExternalEvent,
   computeApprovedExternalCap,
   evaluateExternalEventT24Quorum,
@@ -53,7 +52,9 @@ import {
   prospectExpirySuppressionDays,
 } from "../../core/src/generated/externalMatchmaker.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { Accounts } from "../../platform/src/accounts.ts";
 import { venueProviderIds } from "../../platform/src/venue-store.ts";
+import { lumaContactEligible } from "./luma-rsvp-review.ts";
 
 export type ExternalEventDbPlatform = "luma" | "meetup" | "partiful" | "internal";
 export type ExternalEventStatus =
@@ -181,35 +182,15 @@ export interface StoredExternalEvent {
 export interface RecordExternalEventRsvpInput {
   id?: string;
   eventId: string;
+  externalEventId: string;
   platform: ExternalEventDbPlatform;
   guestExternalId: string;
   firstName?: string;
   statedAge?: number;
   confirmedAdult18Plus?: boolean;
-  answeredScreeningQuestion?: boolean;
   screeningAnswer?: string;
-  banned?: boolean;
-  optedOut?: boolean;
-  held?: boolean;
-  requestedStatus?: ExternalRsvpStatus;
+  providerStatus: ExternalRsvpStatus;
   nowMs?: number;
-}
-
-export interface StoredExternalEventRsvp {
-  id: string;
-  eventId: string;
-  platform: ExternalEventDbPlatform;
-  guestExternalId: string;
-  firstName: string;
-  statedAge: number;
-  screeningAnswer: string;
-  status: ExternalEventRsvpDbStatus;
-  networkVouched: boolean;
-  safetyFlag: boolean;
-  inviteAttempts: number;
-  invitedAt: number | null;
-  createdAt: number;
-  updatedAt: number;
 }
 
 export interface RecordExternalEventRsvpResult {
@@ -217,7 +198,6 @@ export interface RecordExternalEventRsvpResult {
   approved: boolean;
   status: ExternalEventRsvpDbStatus;
   reason?: string;
-  rsvp?: StoredExternalEventRsvp;
 }
 
 export interface T24QuorumSweepResult {
@@ -422,25 +402,6 @@ function mapExternalEventRow(row: Record<string, any>): StoredExternalEvent {
     reviewApproved: row.review_approved === true,
     reviewItemId: row.review_item_id ? String(row.review_item_id) : null,
     status: row.status as ExternalEventStatus,
-    createdAt: toMs(row.created_at),
-    updatedAt: toMs(row.updated_at),
-  };
-}
-
-function mapExternalEventRsvpRow(row: Record<string, any>): StoredExternalEventRsvp {
-  return {
-    id: String(row.id),
-    eventId: String(row.event_id),
-    platform: row.platform as ExternalEventDbPlatform,
-    guestExternalId: String(row.guest_external_id),
-    firstName: String(row.first_name ?? ""),
-    statedAge: Number(row.stated_age),
-    screeningAnswer: String(row.screening_answer ?? ""),
-    status: row.status as ExternalEventRsvpDbStatus,
-    networkVouched: row.network_vouched === true,
-    safetyFlag: row.safety_flag === true,
-    inviteAttempts: Number(row.invite_attempts ?? 0),
-    invitedAt: row.invited_at ? toMs(row.invited_at) : null,
     createdAt: toMs(row.created_at),
     updatedAt: toMs(row.updated_at),
   };
@@ -863,13 +824,13 @@ export async function findExternalEventByExternalId(
   platform: ExternalEventDbPlatform,
   externalEventId: string
 ): Promise<StoredExternalEvent | null> {
-  const [row] = await sql`
+  const [row, duplicate] = await sql`
     select *
     from platform.external_events
     where platform = ${platform} and external_event_id = ${externalEventId}
-    limit 1
+    limit 2
   `;
-  return row ? mapExternalEventRow(row) : null;
+  return row && !duplicate ? mapExternalEventRow(row) : null;
 }
 
 export async function upsertExternalEvent(
@@ -1040,15 +1001,20 @@ export async function recordExternalEventRsvp(
     !isMinor(statedAge) &&
     statedAge <= 120 &&
     (rsvp.confirmedAdult18Plus ?? parseAdult18PlusAnswer(statedAge));
-  if (!adultVerified) {
-    return { ok: false, approved: false, status: "declined", reason: injection ? "prompt_injection" : "underage_or_unverified" };
+  const refused = rsvp.providerStatus === "declined";
+  const lumaDecline = rsvp.platform === "luma" && refused;
+  const refusedReason = injection ? "prompt_injection" : "underage_or_unverified";
+  const updatedAt = rsvp.nowMs !== undefined ? new Date(rsvp.nowMs) : null;
+  if (!adultVerified && !refused) {
+    return { ok: false, approved: false, status: "declined", reason: refusedReason };
   }
 
   return inTx(sql, async tx => {
     const [event] = await tx<{ id: string; status: string; approved_external_cap: number }[]>`
       select id, status, approved_external_cap
       from platform.external_events
-      where id = ${rsvp.eventId}
+      where id = ${rsvp.eventId} and platform = ${rsvp.platform} and external_event_id = ${rsvp.externalEventId}
+        and (${updatedAt}::timestamptz is null or start_at > ${updatedAt})
       for update
     `;
     if (!event) {
@@ -1057,39 +1023,43 @@ export async function recordExternalEventRsvp(
     if (event.status !== "published" && event.status !== "active") {
       return { ok: false, approved: false, status: "declined", reason: "event_not_open" };
     }
-    const [countRow] = await tx<{ n: number }[]>`
+    const [existing] = await tx<{ status: ExternalEventRsvpDbStatus; reviewed: boolean; confirmed: boolean }[]>`
+      select status, luma_reviewed_at is not null as reviewed, luma_confirmed_at is not null as confirmed
+      from platform.external_event_rsvps
+      where event_id = ${rsvp.eventId} and guest_external_id = ${rsvp.guestExternalId}
+        and (luma_reviewed_at is not null or status in ('approved', 'declined', 'attended', 'no_show', 'cancelled')
+          or (${lumaDecline} and status in ('pending_approval', 'waitlist')))
+    `;
+    if (lumaDecline && existing && !existing.reviewed && (existing.status === "pending_approval" || existing.status === "waitlist")) {
+      return { ok: false, approved: false, status: existing.status, reason: "provider_unavailable" };
+    }
+    if (existing) return { ok: true, approved: existing.confirmed, status: existing.status };
+    if (!adultVerified) {
+      const [saved] = await tx`
+        update platform.external_event_rsvps
+        set status = 'declined', updated_at = coalesce(${updatedAt}::timestamptz, now())
+        where event_id = ${rsvp.eventId} and guest_external_id = ${rsvp.guestExternalId}
+          and status in ('pending_approval', 'waitlist')
+        returning id
+      `;
+      return saved
+        ? { ok: true, approved: false, status: "declined" }
+        : { ok: false, approved: false, status: "declined", reason: refusedReason };
+    }
+
+    const [count] = await tx<{ n: number }[]>`
       select count(*)::int as n
       from platform.external_event_rsvps
       where event_id = ${rsvp.eventId}
-        and status = 'approved'
+        and (status = 'approved' or luma_reviewed_at is not null)
         and guest_external_id <> ${rsvp.guestExternalId}
     `;
-    const currentApprovedExternal = Number(countRow?.n ?? 0);
-    const answeredScreeningQuestion = rsvp.answeredScreeningQuestion ?? screeningAnswer.length >= 2;
-    const canApprove = canApproveExternalEventRsvp({
-      attendeeAge: statedAge,
-      banned: rsvp.banned === true,
-      optedOut: rsvp.optedOut === true,
-      held: rsvp.held === true,
-      currentApprovedExternal,
-      approvedExternalCap: Number(event.approved_external_cap),
-      answeredScreeningQuestion,
-    });
-
-    let finalStatus: ExternalEventRsvpDbStatus;
-    if (rsvp.banned || rsvp.optedOut || rsvp.held || rsvp.requestedStatus === "declined") {
-      finalStatus = "declined";
-    } else if (canApprove) {
-      finalStatus = "approved";
-    } else if (currentApprovedExternal >= Number(event.approved_external_cap)) {
-      finalStatus = "waitlist";
-    } else {
-      finalStatus = "pending_approval";
-    }
+    const finalStatus = refused ? "declined"
+      : rsvp.providerStatus === "waitlist" || Number(count?.n ?? 0) >= Number(event.approved_external_cap)
+        ? "waitlist" : "pending_approval";
 
     const rsvpId = rsvp.id ?? `rsvp_${randomUUID()}`;
-    const updatedAt = rsvp.nowMs !== undefined ? new Date(rsvp.nowMs) : null;
-    const [saved] = await tx`
+    await tx`
       insert into platform.external_event_rsvps (
         id, event_id, platform, guest_external_id, first_name, stated_age,
         screening_answer, status, updated_at
@@ -1104,68 +1074,82 @@ export async function recordExternalEventRsvp(
         screening_answer = excluded.screening_answer,
         status = excluded.status,
         updated_at = coalesce(${updatedAt}::timestamptz, now())
-      returning *
     `;
     return {
       ok: true,
-      approved: finalStatus === "approved",
+      approved: false,
       status: finalStatus,
-      rsvp: mapExternalEventRsvpRow(saved!),
     };
   });
 }
 
 export async function sweepExternalEventT24Quorum(
   sql: SQL,
-  clockMs: number
+  clockMs: number,
+  accountsFor: (tx: SQL) => Accounts,
 ): Promise<T24QuorumSweepResult> {
   const cancelledNoAnchor: string[] = [];
   const cancelledLowQuorum: string[] = [];
   const kept: string[] = [];
 
-  await inTx(sql, async tx => {
-    const events = await tx<{
-      id: string;
-      start_at: Date;
-      confirmed_network_anchors: number;
-      confirmed_network_total: number;
-      approved_external_rsvps: number;
-    }[]>`
-      select e.id, e.start_at, e.confirmed_network_anchors, e.confirmed_network_total,
-             coalesce(count(r.id) filter (where r.status = 'approved'), 0)::int as approved_external_rsvps
-      from platform.external_events e
-      left join platform.external_event_rsvps r on r.event_id = e.id
-      where e.status in ('published', 'active') and e.start_at > ${new Date(clockMs)}
-      group by e.id
-      order by e.start_at asc, e.id asc
-    `;
-    for (const ev of events) {
-      const hoursToStart = Math.floor((ev.start_at.getTime() - clockMs) / 3_600_000);
-      const decision = evaluateExternalEventT24Quorum(
-        Number(ev.confirmed_network_anchors),
-        Number(ev.confirmed_network_total),
-        Number(ev.approved_external_rsvps),
-        hoursToStart
+  const events = await sql<{ id: string }[]>`
+    select id from platform.external_events
+    where status in ('published', 'active') and start_at > ${new Date(clockMs)}
+    order by start_at asc, id asc
+  `;
+  for (const { id } of events) {
+    const decision = await inTx(sql, async tx => {
+      const [event] = await tx<{
+        app_id: AppId;
+        start_at: Date;
+        confirmed_network_anchors: number;
+        confirmed_network_total: number;
+      }[]>`
+        select app_id, start_at, confirmed_network_anchors, confirmed_network_total
+        from platform.external_events
+        where id = ${id} and status in ('published', 'active') and start_at > ${new Date(clockMs)}
+        for update
+      `;
+      if (!event) return undefined;
+      const hoursToStart = Math.ceil((event.start_at.getTime() - clockMs) / 3_600_000);
+      let outcome = evaluateExternalEventT24Quorum(
+        event.confirmed_network_anchors, event.confirmed_network_total, 0, hoursToStart,
       );
-      if (decision === "cancel_no_anchor") {
-        await tx`
-          update platform.external_events
-          set status = 'cancelled_no_anchor', updated_at = ${new Date(clockMs)}
-          where id = ${ev.id}
+      if (outcome === "cancel_low_quorum") {
+        const approved = await tx<{ id: string; platform: string; stated_age: number; luma_review_phone_hash: string | null }[]>`
+          select id, platform, stated_age, luma_review_phone_hash from platform.external_event_rsvps
+          where event_id = ${id} and status = 'approved' and (platform <> 'luma' or luma_confirmed_at is not null)
         `;
-        cancelledNoAnchor.push(ev.id);
-      } else if (decision === "cancel_low_quorum") {
-        await tx`
-          update platform.external_events
-          set status = 'cancelled_low_quorum', updated_at = ${new Date(clockMs)}
-          where id = ${ev.id}
-        `;
-        cancelledLowQuorum.push(ev.id);
-      } else {
-        kept.push(ev.id);
+        const accounts = accountsFor(tx);
+        let currentApproved = 0;
+        for (const guest of approved) {
+          const phoneHash = guest.luma_review_phone_hash;
+          if (guest.platform !== "luma") {
+            currentApproved++;
+          } else if (phoneHash && await lumaContactEligible({
+            tx, accounts, app: event.app_id, phoneHash, statedAge: guest.stated_age, nowMs: clockMs,
+          })) {
+            currentApproved++;
+          } else {
+            await tx`update platform.external_event_rsvps
+              set status = 'pending_approval', luma_confirmed_at = null, updated_at = ${new Date(clockMs)}
+              where id = ${guest.id} and luma_confirmed_at is not null`;
+          }
+        }
+        outcome = evaluateExternalEventT24Quorum(
+          event.confirmed_network_anchors, event.confirmed_network_total, currentApproved, hoursToStart,
+        );
       }
-    }
-  });
+      if (outcome === "cancel_no_anchor" || outcome === "cancel_low_quorum") {
+        const status = outcome === "cancel_no_anchor" ? "cancelled_no_anchor" : "cancelled_low_quorum";
+        await tx`update platform.external_events set status = ${status}, updated_at = ${new Date(clockMs)} where id = ${id}`;
+      }
+      return outcome;
+    });
+    if (decision === "cancel_no_anchor") cancelledNoAnchor.push(id);
+    else if (decision === "cancel_low_quorum") cancelledLowQuorum.push(id);
+    else if (decision !== undefined) kept.push(id);
+  }
 
   return {
     checked: cancelledNoAnchor.length + cancelledLowQuorum.length + kept.length,
@@ -1673,8 +1657,8 @@ export class PgMeetupStore {
   recordExternalEventRsvp(rsvp: RecordExternalEventRsvpInput) {
     return recordExternalEventRsvp(this.sql, rsvp);
   }
-  sweepExternalEventT24Quorum(clockMs: number) {
-    return sweepExternalEventT24Quorum(this.sql, clockMs);
+  sweepExternalEventT24Quorum(clockMs: number, accountsFor: (tx: SQL) => Accounts) {
+    return sweepExternalEventT24Quorum(this.sql, clockMs, accountsFor);
   }
   listMatchmakerPersonas(city?: string, appId?: AppId) {
     return listMatchmakerPersonas(this.sql, city, appId);

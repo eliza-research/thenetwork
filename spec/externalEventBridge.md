@@ -236,6 +236,23 @@ pure def lawExternalRsvpRespectsCapAndScreening(currentApprovedExternal: int, ap
   ok implies (currentApprovedExternal >= 0 and currentApprovedExternal < approvedExternalCap and answeredScreeningQuestion)
 ```
 
+### Count an external RSVP only after recorded approval and provider confirmation
+
+A registration notification opens screening. The RSVP stays pending or waitlisted until both a recorded eligibility approval and a confirmed provider approval exist. A notification alone never changes a guest to approved or contributes to quorum.
+
+A named reviewer first checks a Luma guest in the event's app and city with an independently verified contact. The check reuses the Network age, consent, ban, and hold authority. A successful check records the reviewer and reserves one place under the event lock. The reservation does not count toward quorum. Staff complete approval in Luma after the reservation. Only a current Luma read for that event and guest can confirm the reservation. Recheck the contact binding and eligibility before counting it. A provider decline releases the reservation. A failed provider read preserves the reservation and cannot create an approval.
+
+Each verified phone can reserve one place per event. When external RSVPs determine quorum, the sweep checks the current Network restrictions for each confirmed guest. It clears confirmation for a restricted guest and keeps the reservation until Luma confirms a decline. Account erasure removes the stored phone link, name, and screening answer. The reservation then holds capacity without counting toward quorum until the provider decline.
+
+```quint
+pure def canConfirmExternalEventRsvp(reviewRecorded: bool, providerConfirmed: bool): bool =
+  reviewRecorded and providerConfirmed
+
+pure def lawExternalRsvpRequiresBothApprovals(reviewRecorded: bool, providerConfirmed: bool): bool =
+  canConfirmExternalEventRsvp(reviewRecorded, providerConfirmed) ==
+    (reviewRecorded and providerConfirmed)
+```
+
 ### Invite an external attendee to the Network only after a positive, safe completed event
 
 A post-event Network invite is sent at most once and only when the event completed, Network attendee feedback is positive, no safety flag exists, the attendee is an adult aged 18 to 120, the attendee is not opted out, banned, or already a member, zero prior invites were sent, and the local follow-up window is safe.

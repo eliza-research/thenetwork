@@ -1206,8 +1206,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Cancel/delete unlisted Luma test event immediately after assertion.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Execute buildLumaCreateEventRequest against live Luma Plus API.",
-      "Verify require_rsvp_approval:true, show_guest_list:false, capacity<=15, and 2 questions; cancel event immediately.",
+      "Pass { visibility: 'private' } to buildLumaCreateEventRequest on the Luma Plus test calendar.",
+      "Verify ticket approval, hidden guests, the external seat cap, and two screening questions. Cancel the test event immediately.",
     ],
   }),
   def({
@@ -1225,7 +1225,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     checklist: [
       "Verify bad signature -> 401, stale timestamp -> 401.",
       "Submit adult, ESL, underage, and prompt-injection RSVPs from allowlisted test emails.",
-      "Cancel event on Luma and verify event.cancellation marks DB status cancelled.",
+      "Cancel the test event on Luma. Verify event.canceled marks the staging record cancelled.",
     ],
   }),
   def({
@@ -1856,7 +1856,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Delete unlisted test event immediately after verification.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Create 1 private/unlisted test event on Luma test calendar via marketing adapter and delete immediately.",
+      "Set visibility: 'private' on the Marketing events adapter request for the Luma test calendar. Delete the test event immediately.",
     ],
   }),
   def({

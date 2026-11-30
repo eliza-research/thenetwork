@@ -72,6 +72,7 @@ test.skipIf(!pgAvailable)("console staff steps carry the signed-in person to the
       { token: peonReviewer, path: "/api/staff/review/judged?app=peon&since=0", service: "/review/judged", action: "step_read_review_judged" },
       { token: peonSafety, path: "/api/staff/review/judged/opp-1/0?app=peon", service: "/review/judged/opp-1/0", action: "step_read_review_judged", targetId: "opp-1" },
       { token: peonReviewer, path: "/api/staff/review/opp-1/stop?app=peon", body: { revision: 0 }, service: "/review/opp-1/stop", action: "step_stop_review", targetId: "opp-1" },
+      { token: slopReviewer, path: "/api/staff/external-events/luma-1/rsvps?app=slop&city=nyc", body: { action: "reconcile", guestId: "gst-review" }, service: "/apps/slop/external-events/luma-1/rsvps", action: "step_review_external_rsvp", targetId: "luma-1" },
       { token: ntwrkAdmin, path: "/api/staff/teen-intros?app=ntwrk", body: { on: false, reason }, service: "/teen-intros", action: "step_switch_teen_intros" },
       { token: peonSafety, path: "/api/staff/safety/older-than-stated?app=peon", body: { memberId: "m-1", reason }, service: "/safety/older-than-stated", action: "step_report_older_than_stated" },
     ];
@@ -98,7 +99,7 @@ test.skipIf(!pgAvailable)("console staff steps carry the signed-in person to the
     const replay = audit.filter(row => row.action === "step_replay_privacy");
     expect(replay.map(row => [row.actor, row.detail?.phase, row.ok])).toEqual([[await idOf(globalAdmin), "requested", true], [await idOf(globalAdmin), "result", true]]);
 
-    const people = await Promise.all([peonAdmin, peonSafety, peonReviewer, globalAdmin, ntwrkAdmin].map(idOf));
+    const people = await Promise.all([peonAdmin, peonSafety, peonReviewer, slopReviewer, globalAdmin, ntwrkAdmin].map(idOf));
     const serviceActors = (await sql`select distinct actor from network.staff_audit order by actor`).map((row: any) => row.actor as string);
     expect(serviceActors.length).toBeGreaterThan(0);
     expect(serviceActors.every(actor => people.includes(actor)), serviceActors.join(",")).toBe(true);
@@ -115,6 +116,7 @@ test.skipIf(!pgAvailable)("console staff steps carry the signed-in person to the
     expect((await api("/api/staff/signals?app=peon", slopReviewer)).status).toBe(403);
     expect((await api("/api/staff/review/judged?app=peon", slopReviewer)).status).toBe(403);
     expect((await api("/api/staff/review/opp-1/stop?app=peon", slopReviewer, { revision: 0 })).status).toBe(403);
+    expect((await api("/api/staff/external-events/luma-1/rsvps?app=slop&city=nyc", peonReviewer, { action: "reconcile", guestId: "gst-review" })).status).toBe(403);
     expect((await api("/api/staff/review/judged/opp-1/x?app=peon", peonReviewer)).status).toBe(400);
     expect((await api("/api/staff/employers/m-1/verify?app=slop", globalAdmin, decision)).status).toBe(403);
     expect((await api("/api/staff/privacy/replay", peonAdmin, { reason })).status).toBe(403);
