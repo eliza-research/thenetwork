@@ -376,7 +376,16 @@ pure def lawNoColdReuseWithoutFutureOptInAndCooldown(consentState: int, daysSinc
 
 When any purge trigger fires (stopped, declined, blocked, deletion requested, underage detected, red-flagged, expired, or cache age outside the bounded TTL up to 60 days), retention returns `"purge_with_suppression"`. Otherwise it returns `"keep"`.
 
+The prospect cache has a 14-day limit without consent, a 60-day limit with explicit future-introduction consent, and a 30-day limit for the other active consent states. In the durable store, keep any earlier deadline on a retry with the same consent. Expiry creates a temporary suppression tombstone for 30 days.
+
 ```quint
+pure def prospectCacheTtlDays(consentState: int): int =
+  if (consentState == prospectConsentNone) 14
+  else if (consentState == prospectConsentFutureOptin) 60
+  else 30
+
+pure val prospectExpirySuppressionDays = 30
+
 type ProspectRetentionInput = {
   stopped: bool,
   declined: bool,

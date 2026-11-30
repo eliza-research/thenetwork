@@ -51,11 +51,36 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     if (built.ok) {
       expect(built.request.url).toBe(LUMA_CREATE_EVENT_URL);
       expect(built.request.headers["x-luma-api-key"]).toBe("luma_key_1");
-      expect(built.request.body.require_rsvp_approval).toBe(true);
+      expect(built.request.body.ticket_types).toEqual([{ name: "Standard", type: "free", require_approval: true }]);
       expect(built.request.body.show_guest_list).toBe(false);
+      expect(built.request.body.phone_number_requirement).toBe("required");
+      expect(built.request.body.max_capacity).toBe(10);
+      expect(built.request.body.geo_address_json).toEqual({ type: "manual", address: VALID_DRAFT.venueAddress });
+      expect(built.request.body.location_visibility).toBe("guests-only");
+      expect(built.request.body.description_md).not.toContain(VALID_DRAFT.arrivalLandmark);
+      expect(built.request.body.confirmation_email_md).toContain(VALID_DRAFT.arrivalLandmark);
+      expect(built.request.body.registration_questions).toEqual([
+        expect.objectContaining({ id: "adult_18_plus", question_type: "text", required: true }),
+        expect.objectContaining({ id: "interest_detail", question_type: "text", required: true }),
+      ]);
     }
+    const publicDraft = {
+      ...VALID_DRAFT, description: `Meet us at ${VALID_DRAFT.venueAddress}.`,
+    };
+    expect(buildLumaCreateEventRequest(publicDraft, "luma_key_1")).toEqual({
+      ok: false, reason: "private_location_in_public_copy",
+    });
+    expect(buildLumaCreateEventRequest({
+      ...VALID_DRAFT, title: `Board Games — ${VALID_DRAFT.arrivalLandmark}`,
+    }, "luma_key_1")).toEqual({ ok: false, reason: "private_location_in_public_copy" });
+
     const statusReq = buildLumaUpdateGuestStatusRequest("evt_1", "gst_1", "approved", "luma_key_1");
     expect(statusReq.url).toBe(LUMA_UPDATE_GUEST_STATUS_URL);
+    const atCapacity = buildLumaCreateEventRequest({
+      ...VALID_DRAFT, confirmedNetworkTotal: VALID_DRAFT.venueWalkInCapacity,
+    }, "luma_key_1");
+    expect(atCapacity.ok).toBe(true);
+    if (atCapacity.ok) expect(atCapacity.request.body.registration_open).toBe(false);
   });
 
   test("executeExternalEventRequest fails closed when live network is not opted in and rejects non-https non-loopback URLs", async () => {
@@ -85,7 +110,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       calls.push({ url, method: init?.method ?? "GET", headers, body });
       if (url === LUMA_CREATE_EVENT_URL) {
         return new Response(
-          JSON.stringify({ api_id: "evt_luma_99", url: "https://lu.ma/evt_luma_99" }),
+          JSON.stringify({ id: "evt_luma_99" }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
@@ -95,11 +120,11 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     const created = await dispatchLumaCreateEvent(VALID_DRAFT, "luma_secret_key", {
       fetchImpl: mockFetch,
       idempotencyKey: "idem-luma-1",
+      visibility: "private",
     });
     expect(created.ok).toBe(true);
     if (created.ok) {
       expect(created.eventExternalId).toBe("evt_luma_99");
-      expect(created.eventUrl).toBe("https://lu.ma/evt_luma_99");
       expect(created.plannedTotal).toBe(13);
     }
 
@@ -110,18 +135,32 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]?.url).toBe(LUMA_CREATE_EVENT_URL);
     expect(calls[0]?.headers["idempotency-key"]).toBe("idem-luma-1");
-    expect(calls[0]?.body.capacity).toBe(13);
+    expect(calls[0]?.body.max_capacity).toBe(10);
+    expect(calls[0]?.body.visibility).toBe("private");
     expect(calls[1]?.url).toBe(LUMA_UPDATE_GUEST_STATUS_URL);
     expect(calls[1]?.body).toEqual({
-      event_api_id: "evt_luma_99",
-      guest_api_id: "gst_7",
-      approval_status: "approved",
+      event_id: "evt_luma_99",
+      guest_id: "gst_7",
+      status: "approved",
     });
+  });
+
+  test("Luma create reports an unknown outcome until it receives a valid event ID", async () => {
+    for (const data of [{}, { id: 42 }, { id: " " }]) {
+      const fetchImpl = async () => Response.json(data);
+      const result = await dispatchLumaCreateEvent(VALID_DRAFT, "luma_secret_key", { fetchImpl });
+      expect(result).toMatchObject({ ok: false, status: 200, reason: "luma_create_outcome_unknown" });
+    }
+    const confirmed = await dispatchLumaCreateEvent(VALID_DRAFT, "luma_secret_key", {
+      fetchImpl: async () => Response.json({ event: { api_id: "evt_legacy", url: "https://lu.ma/test" } }),
+    });
+    expect(confirmed).toMatchObject({ ok: true, eventExternalId: "evt_legacy", eventUrl: "https://lu.ma/test" });
   });
 
   test("dispatchMeetupCreateEvent and dispatchMeetupPollRsvps handle success and GraphQL errors via injectable fetch", async () => {
     const meetupDraft: ExternalEventDraft = { ...VALID_DRAFT, platform: "meetup" };
     const calls: string[] = [];
+    const pollQueries: string[] = [];
     const mockFetch: typeof fetch = async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       calls.push(url);
@@ -145,12 +184,13 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
           { status: 200 },
         );
       }
+      pollQueries.push(body.query ?? "");
       return new Response(
         JSON.stringify({
           data: {
             event: {
               id: "meetup_ev_42",
-              status: "PUBLISHED",
+              status: "ACTIVE",
               rsvps: {
                 edges: [
                   {
@@ -159,7 +199,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
                       status: "YES",
                       updated: "2026-12-01T15:00:00Z",
                       member: { id: "mem_1", name: "Alex Rivera" },
-                      rsvpQuestionAnswer: { answer: "Yes I am 28, love Catan and Wingspan" },
+                      answer: { text: "Yes I am 28, love Catan and Wingspan" },
                     },
                   },
                   {
@@ -168,7 +208,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
                       status: "YES",
                       updated: "2026-12-01T15:05:00Z",
                       member: { id: "mem_2", name: "Sam Junior" },
-                      rsvpQuestionAnswer: { answer: "I'm 16 in high school, love chess" },
+                      answer: { text: "I'm 16 in high school, love chess" },
                     },
                   },
                 ],
@@ -201,6 +241,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       expect(polled.poll.rsvps[0]?.answeredScreeningQuestion).toBe(true);
       expect(polled.poll.rsvps[1]?.confirmedAdult18Plus).toBe(false);
     }
+    expect(pollQueries).toEqual([expect.stringMatching(/\banswer\s*\{\s*text\s*\}/)]);
     expect(calls).toEqual([MEETUP_GRAPHQL_ENDPOINT, MEETUP_GRAPHQL_ENDPOINT]);
 
     const gqlErrorFetch: typeof fetch = async () =>
@@ -213,6 +254,27 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       expect(failed.reason).toBe("graphql_error");
     }
   });
+
+  test("dispatchMeetupPollRsvps reports when the official event lookup returns null", async () => {
+    const result = await dispatchMeetupPollRsvps("missing-test-event", "oauth_tok_1", {
+      fetchImpl: async () => Response.json({ data: { event: null } }),
+    });
+
+    expect(result).toMatchObject({ ok: false, reason: "meetup_event_not_found", status: 200 });
+  });
+
+  test.each(["CANCELLED", "AUTOSCHED_CANCELLED", "CANCELLED_PERM"])(
+    "dispatchMeetupPollRsvps recognizes official cancellation status %s",
+    async (status) => {
+      const result = await dispatchMeetupPollRsvps("meetup_ev_42", "oauth_tok_1", {
+        fetchImpl: async () => Response.json({
+          data: { event: { id: "meetup_ev_42", status, rsvps: { edges: [] } } },
+        }),
+      });
+
+      expect(result).toMatchObject({ ok: true, poll: { cancelled: true, rsvps: [] } });
+    },
+  );
 
   test("meetupOAuthConfigFromEnv reads optional Meetup OAuth2 env variables cleanly", () => {
     expect(meetupOAuthConfigFromEnv({}).configured).toBe(false);

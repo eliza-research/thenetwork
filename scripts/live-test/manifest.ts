@@ -918,14 +918,14 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   def({
     id: "LT-SITE-13",
     suite: "site",
-    title: "/u/<T-XXXXXX> Update Handoff Edge Route",
+    title: "/t/<T-XXXXXX> Update Handoff Edge Route",
     mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: ["LIVE_TEST_BASE_URL"],
-    requiresBaseUrl: true,
+    requiresEnv: ["LIVE_TEST_SITE_URL|LIVE_TEST_BASE_URL"],
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only GET request.",
-    probeKey: "http_staging_probe",
+    mutating: true,
+    cleanupNote: "Use the synthetic reference on staging. The POST must be refused. No cleanup.",
+    probeKey: "staged_update_handoff_probe",
   }),
   def({
     id: "LT-SITE-14",
@@ -1206,8 +1206,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Cancel/delete unlisted Luma test event immediately after assertion.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Execute buildLumaCreateEventRequest against live Luma Plus API.",
-      "Verify require_rsvp_approval:true, show_guest_list:false, capacity<=15, and 2 questions; cancel event immediately.",
+      "Pass { visibility: 'private' } to buildLumaCreateEventRequest on the Luma Plus test calendar.",
+      "Verify ticket approval, hidden guests, the external seat cap, and two screening questions. Cancel the test event immediately.",
     ],
   }),
   def({
@@ -1225,7 +1225,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     checklist: [
       "Verify bad signature -> 401, stale timestamp -> 401.",
       "Submit adult, ESL, underage, and prompt-injection RSVPs from allowlisted test emails.",
-      "Cancel event on Luma and verify event.cancellation marks DB status cancelled.",
+      "Cancel the test event on Luma. Verify event.canceled marks the staging record cancelled.",
     ],
   }),
   def({
@@ -1256,16 +1256,17 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     id: "LT-EXT-05",
     suite: "ext",
     title: "Meetup.com OAuth2 & GraphQL Create/Poll/Cancel",
-    mode: "AUTO-LIVE",
+    mode: "SEMI-AUTO",
     phase: 2,
-    requiresEnv: ["MEETUP_ACCESS_TOKEN"],
+    requiresEnv: ["MEETUP_OAUTH_ACCESS_TOKEN"],
     estimatedMaxUsd: 0,
     mutating: true,
-    cleanupNote: "Delete test event on private Meetup Pro group immediately.",
+    cleanupNote: "Cancel and delete any approved test event immediately.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Execute buildMeetupCreateEventRequest + buildMeetupPollRsvpsRequest against api.meetup.com/gql-ext.",
-      "Verify guestLimit:0, adult/interest parsing, and immediate test event cancellation.",
+      "Use an organizer-authorized existing test event to check GraphQL RSVP readback, adult confirmation, interest, and cancellation status.",
+      "Before creating a test event, verify the provider can hide the guest list and require RSVP approval. Meetup currently documents that the full attendee list cannot be hidden. Keep create and cancel pending until an approved path meets both requirements.",
+      "When an approved path is available, verify maxPlusOnes: 0 and the planned RSVP limit, then cancel and delete the test event immediately.",
     ],
   }),
   def({
@@ -1848,14 +1849,14 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     mode: "SEMI-AUTO",
     phase: 3,
     requiresEnv: ["LUMA_API_KEY", "LIVE_TEST_MARKETING_URL"],
-    optionalEnv: ["MEETUP_ACCESS_TOKEN"],
+    optionalEnv: ["MEETUP_OAUTH_ACCESS_TOKEN"],
     requiresMarketingUrl: true,
     estimatedMaxUsd: 0,
     mutating: true,
     cleanupNote: "Delete unlisted test event immediately after verification.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Create 1 private/unlisted test event on Luma test calendar via marketing adapter and delete immediately.",
+      "Set visibility: 'private' on the Marketing events adapter request for the Luma test calendar. Delete the test event immediately.",
     ],
   }),
   def({
@@ -2098,11 +2099,11 @@ export const USER_CREDENTIAL_MANIFEST: readonly UserCredentialEntry[] = [
     secret: true,
   },
   {
-    key: "MEETUP_ACCESS_TOKEN",
+    key: "MEETUP_OAUTH_ACCESS_TOKEN",
     category: "external_events",
     requiredForPhases: [2, 3],
     suites: ["ext", "mkt"],
-    description: "Meetup Pro OAuth2 token for private test group GraphQL create/poll/cancel.",
+    description: "Meetup Pro OAuth2 token for authorized GraphQL test event access.",
     secret: true,
   },
   {

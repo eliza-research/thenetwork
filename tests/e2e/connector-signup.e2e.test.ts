@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { UNDER_MIN_AGE_DECLINE } from "../../packages/core/src/policy.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
+import { TURN_PATH, type TurnRequest } from "../../packages/core/src/svc/contract.ts";
+import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
 import type { DomainId } from "../../packages/core/src/types.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { pkceS256 } from "../../packages/mcp/src/util.ts";
 import { newMemberInvitation, storeMemberInvitation } from "../../packages/platform/src/invite-links.ts";
-import { Browser, connectMcp, newPhone, pgAvailable, rpc, startStack, toolData, VERIFIER, webJoin, type Stack } from "./harness.ts";
+import { Browser, connectMcp, newPhone, pgAvailable, rpc, startStack, toolData, TURN_SECRET, VERIFIER, webJoin, type Stack } from "./harness.ts";
 
 const T = 180_000;
 
@@ -474,6 +477,9 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
       expect(declined.html).toContain("You can’t join this app with the birthday entered.");
       expect(await draftRows(phone, "friends")).toBe(0);
       expect(await personOf(phone)).toBeUndefined();
+      const floor = await st.svc.people.ageFloorRecord(st.svc.accounts.phoneHash(phone));
+      expect(floor).toMatchObject({ age: 12, firstExact: false });
+      expect(Object.values(floor?.readings ?? {})).not.toContain(20140115);
     }, T);
 
     test("a ban after the draft deletes it when Finish signup opens", async () => {
@@ -534,6 +540,49 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
   });
 
   describe("spec/mcpSignupDraft.md, \"A recorded age that the app does not allow deletes the draft at once\"", () => {
+    test("a signed under-13 answer erases drafts and the floor refuses both signed and verified older retries", async () => {
+      const child = newPhone();
+      await saveDraft("friends", child, new Browser());
+      await saveDraft("ntwrk", child, new Browser());
+      const phoneHash = st.svc.accounts.phoneHash(child);
+      const noProfile = async () => {
+        expect(await sql`select 1 from platform.people where phone_hash = ${phoneHash}`).toEqual([]);
+        expect(await memberships(child)).toEqual([]);
+        expect(await sql`select 1 from oauth.signup_drafts where phone_key = ${phoneHash}`).toEqual([]);
+        expect(await sql`select 1 from platform.pending_texts where phone_hash = ${phoneHash}`).toEqual([]);
+        expect(await sql`select lowest_age, birth_first_exact from platform.age_floor where phone_hash = ${phoneHash}`)
+          .toEqual([{ lowest_age: 11, birth_first_exact: false }]);
+        expect(await sql`select 1 from platform.outbound where to_address = ${child}`).toEqual([]);
+      };
+      const turn = async (messageId: string, text: string) => {
+        st.clock.advance(60_000);
+        const input: TurnRequest = { messageId, text, channel: "blooio", transport: "imessage", from: child, to: null, receivedAt: st.clock.now() };
+        const body = JSON.stringify(input);
+        const headers = await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id: messageId, body, nowS: Math.floor(st.clock.now() / 1000) });
+        const response = await fetch(new URL(TURN_PATH, st.backendOrigin), { method: "POST", headers: { ...headers, "content-type": "application/json" }, body });
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+
+      expect(await turn("minimum-age-first-answer", "I'm 11")).toMatchObject({
+        outcome: "handled", reason: "under_age", app: "ntwrk", memberId: null, accountEligible: false,
+        delivery: "collected", replyKind: "compliance", replies: [UNDER_MIN_AGE_DECLINE],
+      });
+      await noProfile();
+      expect(await turn("minimum-age-older-answer", "Actually I'm 25")).toMatchObject({
+        outcome: "handled", reason: "under_age", memberId: null, accountEligible: false,
+      });
+      await noProfile();
+
+      const browser = new Browser();
+      const retry = await authorize("friends", browser);
+      await confirmPhone("friends", browser, retry.rid, child);
+      const declined = await finishSignup("friends", browser, retry.rid, adult);
+      expect(declined.res.status).toBe(400);
+      expect(declined.html).toContain("You can’t join this app with the birthday entered.");
+      await noProfile();
+    }, T);
+
     test("an under-13 age texted to the line after the draft deletes the draft at once; an adult age keeps it", async () => {
       const child = newPhone();
       await saveDraft("friends", child, new Browser());

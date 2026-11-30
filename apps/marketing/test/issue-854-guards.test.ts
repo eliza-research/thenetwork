@@ -25,55 +25,60 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
 
   test("Luma events adapter matches core buildLumaCreateEventRequest canonical URL and payload contract", async () => {
     const captured: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+    const recordedSpend: string[] = [];
+    let providerResponse: unknown = { id: "evt_parity_1" };
     const fetchFn: typeof fetch = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const headers = (init?.headers ?? {}) as Record<string, string>;
       const rawBody = typeof init?.body === "string" ? init.body : "{}";
       const body = JSON.parse(rawBody) as Record<string, unknown>;
       captured.push({ url, headers, body });
-      return Promise.resolve(new Response(JSON.stringify({ api_id: "evt_parity_1" }), { status: 200 }));
+      return Promise.resolve(Response.json(providerResponse));
     };
 
+    const env = { LUMA_API_KEY: "luma_test_key", MARKETING_LIVE_BILLING: "1" };
     const registry = createPaidAdapterRegistry({
-      env: { LUMA_API_KEY: "luma_test_key", MARKETING_LIVE_BILLING: "1" },
+      env,
       fetchFn,
       clock,
+      onSpendAuthorized: ({ idempotencyKey }) => { recordedSpend.push(idempotencyKey); },
     });
 
     const eventsAdapter = registry.get("events");
-    const status = eventsAdapter.getStatus({ LUMA_API_KEY: "luma_test_key", MARKETING_LIVE_BILLING: "1" });
+    const status = eventsAdapter.getStatus(env);
     expect(status.providers[0]?.endpoint).toBe(LUMA_CREATE_EVENT_URL);
 
-    const receipt = await eventsAdapter.execute(
-      {
-        name: "Lower East Side Coffee Salon",
-        startIso: "2026-12-06T10:00:00-05:00",
-        endIso: "2026-12-06T12:00:00-05:00",
-        city: "nyc",
-        venueName: "Abraco",
-        description: "Small weekend coffee table.",
-        capacity: 8,
+    const input: Parameters<typeof eventsAdapter.execute>[0] = {
+      name: "Lower East Side Coffee Salon",
+      startIso: "2026-12-06T10:00:00-05:00",
+      endIso: "2026-12-06T12:00:00-05:00",
+      city: "nyc",
+      venueName: "Abraco",
+      description: "Small weekend coffee table.",
+      capacity: 8,
+      visibility: "private",
+    };
+    const context = {
+      idempotencyKey: "idem-luma-parity",
+      spend: {
+        tier: 3,
+        amountCents: 250,
+        perTaskCapCents: 1000,
+        dailySpentCents: 0,
+        dailyCapCents: 5000,
+        monthlySpentCents: 0,
+        monthlyCapCents: 20000,
+        billingArmed: true,
+        lockdown: false,
+        useSlopCash: false,
+        slopCashEnabled: false,
       },
-      {
-        idempotencyKey: "idem-luma-parity",
-        spend: {
-          tier: 3,
-          amountCents: 250,
-          perTaskCapCents: 1000,
-          dailySpentCents: 0,
-          dailyCapCents: 5000,
-          monthlySpentCents: 0,
-          monthlyCapCents: 20000,
-          billingArmed: true,
-          lockdown: false,
-          useSlopCash: false,
-          slopCashEnabled: false,
-        },
-      },
-    );
+    };
+    const receipt = await eventsAdapter.execute(input, context);
 
     expect(receipt.ok).toBe(true);
     expect(receipt.mode).toBe("live");
+    expect(receipt.externalRef).toBe("evt_parity_1");
     expect(captured).toHaveLength(1);
 
     const coreDraft: ExternalEventDraft = {
@@ -108,11 +113,27 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
       expect(captured[0]?.url).toBe(coreReq.request.url);
       expect(captured[0]?.headers["x-luma-api-key"]).toBe(coreReq.request.headers["x-luma-api-key"]);
       expect(captured[0]?.body.description_md).toBe("Small weekend coffee table.");
-      expect(captured[0]?.body.capacity).toBe(8);
-      expect(captured[0]?.body.max_capacity).toBeUndefined();
-      expect(captured[0]?.body.require_rsvp_approval).toBe(coreReq.request.body.require_rsvp_approval);
+      expect(captured[0]?.body.max_capacity).toBe(8);
+      expect(captured[0]?.body.timezone).toBe("America/New_York");
+      expect(captured[0]?.body.visibility).toBe("private");
+      expect(coreReq.request.body.visibility).toBeUndefined();
+      expect(captured[0]?.body.geo_address_json).toEqual({ type: "lookup", query: "Abraco, New York City" });
+      expect(captured[0]?.body.ticket_types).toEqual([{ name: "Standard", type: "free", require_approval: true }]);
       expect(captured[0]?.body.show_guest_list).toBe(coreReq.request.body.show_guest_list);
     }
+
+    const unknownCity = { ...input, city: "uncatalogued" };
+    expect(await eventsAdapter.dryRun(unknownCity, "idem-luma-city", env)).toMatchObject({ ok: false, mode: "blocked_policy" });
+    expect(await eventsAdapter.execute(unknownCity, { ...context, idempotencyKey: "idem-luma-city" }))
+      .toMatchObject({ ok: false, mode: "blocked_policy" });
+    expect(captured).toHaveLength(1);
+
+    providerResponse = { id: 42 };
+    const unknownOutcome = await eventsAdapter.execute(input, { ...context, idempotencyKey: "idem-luma-unknown" });
+    expect(unknownOutcome).toMatchObject({ ok: false, mode: "live", externalRef: null });
+    expect(unknownOutcome.reason).toContain("luma_create_outcome_unknown");
+    expect(recordedSpend).toEqual(["idem-luma-parity"]);
+    expect(captured).toHaveLength(2);
   });
 
   test("PgNetworkCoreBridge.forwardPlatformStop hashes E.164 with PLATFORM_HASH_KEY and fails gracefully when table is absent", async () => {
@@ -131,7 +152,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
     }) as unknown as SQL;
 
     const bridge = new PgNetworkCoreBridge({
-      sql: mockSql,
+      sql: Object.assign(mockSql, { begin: (run: (tx: SQL) => unknown) => run(mockSql) }),
       clock,
       env: { PLATFORM_HASH_KEY: hashKey },
     });
@@ -141,7 +162,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
       reason: "marketing_stop",
     });
     expect(forwarded).toBe(true);
-    const expectedHash = createHmac("sha256", hashKey).update("+12125550142").digest("hex");
+    const expectedHash = createHmac("sha256", hashKey).update("phone:+12125550142").digest("hex");
     const insertCall = queries.find((q) => q.sqlText.includes("insert into platform.suppression"));
     expect(insertCall).toBeDefined();
     expect(insertCall?.values[0]).toBe(expectedHash);
@@ -152,7 +173,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
       return Promise.reject(err);
     }) as unknown as SQL;
     const standaloneBridge = new PgNetworkCoreBridge({
-      sql: missingSql,
+      sql: Object.assign(missingSql, { begin: (run: (tx: SQL) => unknown) => run(missingSql) }),
       clock,
       env: { PLATFORM_HASH_KEY: hashKey },
     });
@@ -161,7 +182,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
     ).toBe(false);
   });
 
-  test("marketing server forwards STOPs to bridge and enforces /api/* rate limit", async () => {
+  test("marketing server projects explicit phone STOPs, keeps Human STOPs local, and rate-limits /api/*", async () => {
     const hashKey = "test-server-hash-key-reverse-stop-32b";
     const store = new MemoryMarketingStore({ clock, hashKey });
     const forwarded: PlatformStopForwardInput[] = [];
@@ -214,6 +235,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
         body: JSON.stringify({ phone: "+12125550188", reason: "operator_stop", sourceChannel: "manual" }),
       });
       expect(res1.status).toBe(201);
+      expect(await res1.json()).toMatchObject({ platformSuppression: "recorded" });
 
       const res2 = await fetch(`${handle.url}/api/humans/${encodeURIComponent(human.id)}/stop`, {
         method: "POST",
@@ -221,11 +243,10 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
         body: JSON.stringify({ reason: "requested_stop" }),
       });
       expect(res2.status).toBe(200);
+      expect(await res2.json()).toMatchObject({ human: { stopped: true }, platformSuppression: "phone_unavailable" });
+      expect(await store.isContactSuppressed(human.handleOrEmailHmac)).toMatchObject({ reason: "requested_stop" });
 
-      expect(forwarded).toHaveLength(2);
-      expect(forwarded[0]).toEqual({ phone: "+12125550188", reason: "operator_stop" });
-      expect(forwarded[1]?.phoneHash).toBe(createHmac("sha256", hashKey).update("+12125550177").digest("hex"));
-      expect(forwarded[1]?.reason).toBe("requested_stop");
+      expect(forwarded).toEqual([{ phone: "+12125550188", reason: "operator_stop" }]);
 
       const res3 = await fetch(`${handle.url}/api/suppressions`, { headers: authHeaders });
       expect(res3.status).toBe(200);
