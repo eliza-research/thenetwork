@@ -4123,10 +4123,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         return result.data;
       };
 
-      expect(await tick(first.id, true)).toMatchObject({
-        cached: false,
-        outputText: expect.stringMatching(/^\[dry-run:/),
-      });
+      const firstPreview = await tick(first.id, true);
+      expect(firstPreview).toMatchObject({ cached: false });
+      expect(firstPreview.outputText).toMatch(/^\[dry-run:/);
       expect(cliCalls.length - baselineCalls).toBe(0);
       const firstProvider = await tick(first.id, false);
       expect(firstProvider).toMatchObject({
@@ -4150,10 +4149,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(cliCalls.length - baselineCalls).toBe(2);
       expect(await tick(second.id, false)).toMatchObject({ cached: true, ...usage });
       const secondPreview = await tick(second.id, true);
-      expect(secondPreview).toMatchObject({
-        cached: false,
-        outputText: expect.stringMatching(/^\[dry-run:/),
-      });
+      expect(secondPreview).toMatchObject({ cached: false });
+      expect(secondPreview.outputText).toMatch(/^\[dry-run:/);
       expect(await tick(second.id, true)).toMatchObject({
         cached: true,
         outputText: secondPreview.outputText,
