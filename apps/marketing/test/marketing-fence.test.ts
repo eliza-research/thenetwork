@@ -504,4 +504,70 @@ describe.skipIf(!pgAvailable)("Postgres global phone_hash suppression bridge & i
     });
     expect(cleanOutreach.status).toBe("queued");
   }, TEST_TIMEOUT);
+
+  test("6. contact_fence preserves earlier STOP/minor flags via OR-accumulation and outreach_messages accepts discord", async () => {
+    const campaign = await fullStore.createCampaign({
+      slug: "pg-fence-or-discord",
+      name: "PG Fence OR & Discord",
+      city: "nyc",
+      appId: "slop",
+      status: "active",
+    });
+    const agent = await fullStore.upsertAgent({
+      personaId: "chadwick",
+      displayName: "Chadwick",
+      appId: "slop",
+      provider: "chatgpt",
+    });
+
+    const stoppedPhone = "+12125550188";
+    const stoppedHash = computeMarketingPhoneHash(stoppedPhone, hashKey)!;
+    const minorPhone = "+12125550189";
+    const minorHash = computeMarketingPhoneHash(minorPhone, hashKey)!;
+
+    await fullSql.begin(async (tx) => {
+      await tx`select set_config('app.current_app', 'slop', true)`;
+      await tx`select set_config('app.app_id', 'slop', true)`;
+      await tx`
+        insert into platform.external_prospect_suppressions (city, dedupe_hash, phone_hash, reason, permanent)
+        values
+          ('nyc', 'dedupe-pg-fence-stopped', ${stoppedHash}, 'stopped', true),
+          ('nyc', 'dedupe-pg-fence-minor', ${minorHash}, 'underage', true)
+      `;
+    });
+
+    // Passing a non-null e164 with no opted_out consent_events row must NOT clobber v_stopped=true.
+    const [stoppedFence] = await fullSql<{ globally_stopped: boolean; known_minor: boolean }[]>`
+      select globally_stopped, known_minor
+      from marketing.contact_fence(${stoppedHash}, ${stoppedPhone})`;
+    expect(stoppedFence?.globally_stopped).toBe(true);
+
+    // Having no age_floor/people minor row must NOT clobber v_minor=true from external_prospect_suppressions.
+    const [minorFence] = await fullSql<{ globally_stopped: boolean; known_minor: boolean }[]>`
+      select globally_stopped, known_minor
+      from marketing.contact_fence(${minorHash}, ${minorPhone})`;
+    expect(minorFence?.known_minor).toBe(true);
+
+    const cleanDiscordHuman = await fullStore.upsertHuman({
+      handleOrEmailHmac: "pg-fence:discord-ok",
+      phoneE164: "+12125550190",
+      displayLabel: "DiscordAdult",
+      channel: "email",
+      role: "applicant",
+      city: "nyc",
+      lowestAge: 28,
+    });
+    const discordMsg = await fullStore.createOutreachMessage({
+      campaignId: campaign.id,
+      agentId: agent.id,
+      humanId: cleanDiscordHuman.id,
+      channel: "discord",
+      tier: 1,
+      bodySummary: "Discord channel check",
+      leakCheckPass: true,
+      desiredStatus: "queued",
+    });
+    expect(discordMsg.channel).toBe("discord");
+    expect(discordMsg.status).toBe("queued");
+  }, TEST_TIMEOUT);
 });

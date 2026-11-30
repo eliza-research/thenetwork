@@ -29,7 +29,8 @@ export interface SimMeta {
     /** The weekly "What's your week like?" check-in (also recognised by its text on a "question"). */
     | "checkin"
     /** "Want to make this a weekly thing?" after a plan (SimMeta.crew). */
-    | "crew_offer";
+    | "crew_offer"
+    | "venue_pivot";
   proposalId?: string;
   /** The delivered prompt for an inbound reply in a simulation log. */
   inReplyTo?: string;
