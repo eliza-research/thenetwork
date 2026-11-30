@@ -244,6 +244,7 @@ describe("live-test preflight classification", () => {
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
   it.each([
     ["LT-MCP-02", "oauth_lifecycle_probe"],
+    ["LT-MCP-08", "mcp_scope_matrix_probe"],
     ["LT-MCP-09", "mcp_daily_caps_probe"],
   ])("keeps %s staged acceptance pending after an old generic checkpoint and blocks a reserved fixture port", async (id, probeKey) => {
     const dir = makeTempDir();

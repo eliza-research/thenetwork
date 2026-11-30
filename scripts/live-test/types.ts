@@ -28,6 +28,7 @@ export type ProbeKey =
   | "e2e_connector_probe"
   | "security_suite_probe"
   | "oauth_lifecycle_probe"
+  | "mcp_scope_matrix_probe"
   | "mcp_daily_caps_probe"
   | "teen_guardrails_probe"
   | "manual_checklist_probe";
@@ -44,6 +45,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "e2e_connector_probe",
   "security_suite_probe",
   "oauth_lifecycle_probe",
+  "mcp_scope_matrix_probe",
   "mcp_daily_caps_probe",
   "teen_guardrails_probe",
   "manual_checklist_probe",

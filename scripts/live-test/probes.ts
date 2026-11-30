@@ -1283,6 +1283,15 @@ const oauthLifecycleProbe: ProbeHandler = ctx => runLocalEvidenceTests(ctx, {
   details: passed => ({ evidenceScope: "local_oauth_http_postgres", localProtocolPassed: passed }),
 });
 
+const mcpScopeMatrixProbe: ProbeHandler = ctx => runLocalEvidenceTests(ctx, {
+  projects: ["e2e"],
+  files: ["tests/e2e/connector-signup.e2e.test.ts"],
+  titles: ["LT-MCP-08 enforces the scope of every current tool through the full MCP endpoints"],
+  label: "MCP scope matrix",
+  passedSummary: "The local HTTP and Postgres scope matrix passed for all 16 distinct tools. Staged evidence is pending.",
+  details: passed => ({ evidenceScope: "local_mcp_scope_matrix_http_postgres", localScopeMatrixPassed: passed }),
+});
+
 const mcpDailyCapsProbe: ProbeHandler = ctx => runLocalEvidenceTests(ctx, {
   projects: ["e2e"],
   files: ["tests/e2e/connector-updates.e2e.test.ts"],
@@ -1367,6 +1376,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   oauth_lifecycle_probe: oauthLifecycleProbe,
+  mcp_scope_matrix_probe: mcpScopeMatrixProbe,
   mcp_daily_caps_probe: mcpDailyCapsProbe,
   teen_guardrails_probe: teenGuardrailsProbe,
   manual_checklist_probe: manualChecklistProbe,
