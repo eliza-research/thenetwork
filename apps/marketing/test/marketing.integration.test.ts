@@ -1391,15 +1391,30 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         videoUrl: null,
       });
 
-      const newAsset = await api<{ asset: { id: string; stage: string } }>("POST", "/api/videos", {
+      const adultDraft = {
         campaignId: seededCampaignId,
         title: "SoHo Adult Dating Roast",
         hook: "Why every NYC Hinge prompt says tacos",
         script: adultQuote,
-        stage: "trend",
         ftcDisclosed: true,
-      });
+      };
+      for (const stage of ["voice_render", "qa", "published", "measured", "killed"]) {
+        const id = `new-video-${stage}`;
+        const refused = await api<{ code: string }>("POST", "/api/videos", {
+          ...adultDraft,
+          id,
+          stage,
+        });
+        expect(refused.status, stage).toBe(400);
+        expect(refused.data.code).toBe("INVALID_ENUM");
+        expect(await store.getVideoAsset(id)).toBeNull();
+      }
+
+      const newAsset = await api<{ asset: { id: string; stage: string } }>(
+        "POST", "/api/videos", adultDraft,
+      );
       expect(newAsset.status).toBe(201);
+      expect(newAsset.data.asset.stage).toBe("trend");
       const toScript = await api<{ asset: { stage: string } }>(
         "POST",
         `/api/videos/${newAsset.data.asset.id}/stage`,

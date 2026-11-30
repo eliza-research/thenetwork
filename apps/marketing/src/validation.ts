@@ -186,15 +186,8 @@ const VIP_STATUSES = new Set<VipProspectStatus>([
   "onboarded",
   "declined",
 ]);
-const VIDEO_STAGES = new Set<VideoAssetStage>([
-  "trend",
-  "script",
-  "voice_render",
-  "qa",
-  "published",
-  "measured",
-  "killed",
-]);
+type VideoInitialStage = Extract<VideoAssetStage, "trend" | "script">;
+const VIDEO_INITIAL_STAGES = new Set<VideoInitialStage>(["trend", "script"]);
 
 export class HttpValidationError extends Error {
   readonly status: number;
@@ -1111,7 +1104,7 @@ export interface ParsedCreateVideoAsset {
   title: string;
   hook: string;
   script: string;
-  stage?: VideoAssetStage;
+  stage?: VideoInitialStage;
   videoUrl?: string | null;
   platform?: string | null;
   views?: number;
@@ -1133,7 +1126,7 @@ export function parseCreateVideoAsset(raw: unknown): ParsedCreateVideoAsset {
     title: reqString(b.title, "title", 200),
     hook: reqString(b.hook, "hook", 500),
     script: reqString(b.script, "script", 12_000),
-    stage: optEnum(b.stage, "stage", VIDEO_STAGES),
+    stage: optEnum(b.stage, "stage", VIDEO_INITIAL_STAGES),
     videoUrl,
     platform: optNullableString(b.platform, "platform", 64),
     views: optInt(b.views, "views", 0, 1_000_000_000),
