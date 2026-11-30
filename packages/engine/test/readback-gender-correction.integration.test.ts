@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { extractSlopProfile } from "../src/packs/dating/extract.ts";
 import { applyCorrection, readBack } from "../src/packs/dating/onboard.ts";
 
-// spec/slopOnboarding.md, "A correction needs another confirmation"; "Only a plain yes confirms the read-back"
 describe("dating onboarding read-back gender correction", () => {
   const profile = () => extractSlopProfile([
     "I'm a woman, 30, zip 11211, looking for men 25-35, within 10 miles, something casual.",
@@ -39,6 +38,24 @@ describe("dating onboarding read-back gender correction", () => {
     expect(extractSlopProfile([{ text: "yes, a man", asked: "seeks" }], p).gender?.value).toBe("woman");
     expect(extractSlopProfile([{ text: "yes, nonbinary", asked: "distance" }], p).gender?.value).toBe("woman");
     expect(extractSlopProfile([{ text: "yes, a man", asked: "ageRange" }], p).gender?.value).toBe("woman");
+  });
+
+  it("keeps the gender on a vocative affirmation", () => {
+    for (const text of ["yeah man", "yes man", "yep dude", "yeah boy"]) {
+      const answered = applyCorrection(profile(), text);
+      expect(answered.gender?.value).toBe("woman");
+      expect(answered.confirmed).toBe(true);
+      expect(answered.matchable).toBe(true);
+    }
+    const p = extractSlopProfile([
+      "I'm a man, 30, zip 11211, looking for men 25-35, within 10 miles, something casual.",
+    ]);
+    for (const text of ["yes girl", "yes lady"]) {
+      const answered = applyCorrection(p, text);
+      expect(answered.gender?.value).toBe("man");
+      expect(answered.confirmed).toBe(true);
+      expect(answered.matchable).toBe(true);
+    }
   });
 
   it("keeps the gender on a plural seek phrase and an incidental mention", () => {
