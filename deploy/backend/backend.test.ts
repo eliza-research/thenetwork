@@ -898,8 +898,28 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
         ok = await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.status === 200, () => false);
       }
       if (!ok) { proc.kill("SIGKILL"); throw new Error(`the backend did not become healthy:\n${(await out).split("\n").filter(l => !l.includes('"applied ')).slice(-5).join("\n")}\n${(await err).split("\n").slice(-5).join("\n")}`); }
-      const h = await fetch(`http://127.0.0.1:${port}/healthz`);
-      expect(h.headers.get(BUILD_HEADER)).toBe("boot-test");
+      const health = async () => {
+        const response = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(5000) });
+        return { status: response.status, build: response.headers.get(BUILD_HEADER), body: await response.json() };
+      };
+      const ready = { status: 200, build: "boot-test", body: { ok: true, build: "boot-test", env: "staging" } };
+      expect(await health()).toEqual(ready);
+      await monitor.unsafe(`alter role ${role} nologin`);
+      let unavailable: Awaited<ReturnType<typeof health>>;
+      try {
+        const stopped = await monitor<{ stopped: boolean }[]>`
+          select pg_terminate_backend(pid, 5000) as stopped from pg_stat_activity
+          where datname = current_database() and usename = ${role} and application_name = 'network-backend-health'
+        `;
+        expect(stopped).toEqual([{ stopped: true }]);
+        unavailable = await health();
+        expect(unavailable).toEqual({ status: 503, build: "boot-test", body: { ok: false, status: "database", build: "boot-test" } });
+      } finally {
+        await monitor.unsafe(`alter role ${role} login`);
+      }
+      await expect.poll(health, { timeout: 10_000 }).toEqual(ready);
+      expect(exited).toBeUndefined();
+      await annotate(JSON.stringify({ before: ready, fault: unavailable, recovered: ready }), "LT-DEPLOY-03");
       const hosts = Object.entries(DEFAULT_HOST_MAP).filter(([h]) => !h.includes(":") && !h.startsWith("www.") && !h.endsWith(".pages.dev"));
       expect(hosts.length).toBe(4);
       for (const [host, app] of hosts) {
