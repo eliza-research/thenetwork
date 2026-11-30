@@ -5574,7 +5574,7 @@ export class NetworkService implements RuntimeHost {
       confirmedAdult18Plus: normalized.confirmedAdult18Plus,
       answeredScreeningQuestion: normalized.answeredScreeningQuestion,
       screeningAnswer: normalized.screeningAnswerText,
-      requestedStatus: normalized.status,
+      admission: { kind: "notification", providerStatus: normalized.status },
       nowMs,
     });
     return json({ ok: true, kind: "rsvp", eventId: event.id, result: rsvpResult });

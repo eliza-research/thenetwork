@@ -118,6 +118,19 @@ export function lawExternalRsvpRespectsCapAndScreening(currentApprovedExternal: 
   return !local_10 || (currentApprovedExternal >= 0 && currentApprovedExternal < approvedExternalCap && answeredScreeningQuestion);
 }
 
+/** Story: Protect anchors from empty events, screen adult RSVPs, and quality-gate invites / Count an external RSVP only after recorded approval and provider confirmation (spec/externalEventBridge.md) */
+//@ pure
+export function canConfirmExternalEventRsvp(reviewRecorded: boolean, providerConfirmed: boolean): boolean {
+  return reviewRecorded && providerConfirmed;
+}
+
+/** Story: Protect anchors from empty events, screen adult RSVPs, and quality-gate invites / Count an external RSVP only after recorded approval and provider confirmation (spec/externalEventBridge.md) */
+//@ pure
+export function lawExternalRsvpRequiresBothApprovals(reviewRecorded: boolean, providerConfirmed: boolean): boolean {
+  //@ ensures \result === true
+  return canConfirmExternalEventRsvp(reviewRecorded, providerConfirmed) === (reviewRecorded && providerConfirmed);
+}
+
 /** Story: Protect anchors from empty events, screen adult RSVPs, and quality-gate invites / Invite an external attendee to the Network only after a positive, safe completed event (spec/externalEventBridge.md) */
 //@ pure
 export function canInviteExternalEventAttendee(req: InviteExternalEventAttendeeInput): boolean {

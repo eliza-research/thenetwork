@@ -32,6 +32,7 @@ import {
 } from "@thenetwork/core";
 import {
   canApproveExternalEventRsvp,
+  canConfirmExternalEventRsvp,
   canPublishExternalEvent,
   computeApprovedExternalCap,
   evaluateExternalEventT24Quorum,
@@ -183,7 +184,9 @@ export interface RecordExternalEventRsvpInput {
   banned?: boolean;
   optedOut?: boolean;
   held?: boolean;
-  requestedStatus?: ExternalRsvpStatus;
+  admission:
+    | { kind: "notification"; providerStatus: ExternalRsvpStatus }
+    | { kind: "confirmation"; reviewRecorded: boolean; providerConfirmed: boolean };
   nowMs?: number;
 }
 
@@ -997,8 +1000,12 @@ export async function recordExternalEventRsvp(
     !isMinor(statedAge) &&
     statedAge <= 120 &&
     (rsvp.confirmedAdult18Plus ?? parseAdult18PlusAnswer(statedAge));
-  if (!adultVerified) {
-    return { ok: false, approved: false, status: "declined", reason: injection ? "prompt_injection" : "underage_or_unverified" };
+  const providerStatus = rsvp.admission.kind === "notification" ? rsvp.admission.providerStatus : undefined;
+  const refused = rsvp.banned || rsvp.optedOut || rsvp.held || providerStatus === "declined";
+  const refusedReason = injection ? "prompt_injection" : "underage_or_unverified";
+  const updatedAt = rsvp.nowMs !== undefined ? new Date(rsvp.nowMs) : null;
+  if (!adultVerified && !refused) {
+    return { ok: false, approved: false, status: "declined", reason: refusedReason };
   }
 
   return inTx(sql, async tx => {
@@ -1014,6 +1021,31 @@ export async function recordExternalEventRsvp(
     if (event.status !== "published" && event.status !== "active") {
       return { ok: false, approved: false, status: "declined", reason: "event_not_open" };
     }
+    if (!adultVerified) {
+      const [saved] = await tx`
+        update platform.external_event_rsvps
+        set status = 'declined', updated_at = coalesce(${updatedAt}::timestamptz, now())
+        where event_id = ${rsvp.eventId} and guest_external_id = ${rsvp.guestExternalId}
+          and status in ('pending_approval', 'waitlist', 'approved')
+        returning *
+      `;
+      return saved
+        ? { ok: true, approved: false, status: "declined", rsvp: mapExternalEventRsvpRow(saved) }
+        : { ok: false, approved: false, status: "declined", reason: refusedReason };
+    }
+
+    if (rsvp.admission.kind === "notification" && !refused) {
+      const [existing] = await tx`
+        select * from platform.external_event_rsvps
+        where event_id = ${rsvp.eventId} and guest_external_id = ${rsvp.guestExternalId}
+          and status in ('approved', 'declined', 'attended', 'no_show', 'cancelled')
+      `;
+      if (existing) {
+        const saved = mapExternalEventRsvpRow(existing);
+        return { ok: true, approved: saved.status === "approved", status: saved.status, rsvp: saved };
+      }
+    }
+
     const [countRow] = await tx<{ n: number }[]>`
       select count(*)::int as n
       from platform.external_event_rsvps
@@ -1034,18 +1066,21 @@ export async function recordExternalEventRsvp(
     });
 
     let finalStatus: ExternalEventRsvpDbStatus;
-    if (rsvp.banned || rsvp.optedOut || rsvp.held || rsvp.requestedStatus === "declined") {
+    if (refused) {
       finalStatus = "declined";
-    } else if (canApprove) {
+    } else if (
+      canApprove &&
+      rsvp.admission.kind === "confirmation" &&
+      canConfirmExternalEventRsvp(rsvp.admission.reviewRecorded, rsvp.admission.providerConfirmed)
+    ) {
       finalStatus = "approved";
-    } else if (currentApprovedExternal >= Number(event.approved_external_cap)) {
+    } else if (providerStatus === "waitlist" || currentApprovedExternal >= Number(event.approved_external_cap)) {
       finalStatus = "waitlist";
     } else {
       finalStatus = "pending_approval";
     }
 
     const rsvpId = rsvp.id ?? `rsvp_${randomUUID()}`;
-    const updatedAt = rsvp.nowMs !== undefined ? new Date(rsvp.nowMs) : null;
     const [saved] = await tx`
       insert into platform.external_event_rsvps (
         id, event_id, platform, guest_external_id, first_name, stated_age,

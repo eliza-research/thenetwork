@@ -735,7 +735,16 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       result: { ok: boolean; approved: boolean; status: string };
     };
     expect(adultJson.ok).toBe(true);
-    expect(adultJson.result).toMatchObject({ ok: true, approved: true, status: "approved" });
+    expect(adultJson.result).toMatchObject({ ok: true, approved: false, status: "pending_approval" });
+
+    const providerApproved = await postProviderLuma({
+      type: "guest.updated",
+      data: { ...adultPayload.data, approval_status: "approved" },
+    });
+    expect(providerApproved.status).toBe(200);
+    expect(await providerApproved.json()).toMatchObject({
+      result: { ok: true, approved: false, status: "pending_approval" },
+    });
 
     const minorRes = await postLuma({
       type: "guest.registered",
@@ -788,7 +797,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const persistedRsvps = (await sql`
       select guest_external_id, status from platform.external_event_rsvps where event_id = 'ev-http-nyc-1'
     `) as Array<{ guest_external_id: string; status: string }>;
-    expect(persistedRsvps).toEqual([{ guest_external_id: "gst-http-adult-1", status: "approved" }]);
+    expect(persistedRsvps).toEqual([{ guest_external_id: "gst-http-adult-1", status: "pending_approval" }]);
     const cancelled = await postProviderLuma({ type: "event.canceled", data: { id: "evt-luma-http-1" } });
     expect(cancelled.status).toBe(200);
     expect(await cancelled.json()).toMatchObject({ ok: true, kind: "cancellation", eventId: "ev-http-nyc-1" });
@@ -849,7 +858,19 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
         confirmedAdult18Plus: true,
         answeredScreeningQuestion: true,
         screeningAnswer: `Yes ${age}, bringing board games`,
+        admission: { kind: "confirmation", reviewRecorded: true, providerConfirmed: true },
         nowMs: clock.now(),
+      });
+    }
+
+    for (const id of ["gst-pending-1", "gst-pending-2", "gst-pending-3"]) {
+      const pending = await postProviderLuma({
+        ...adultPayload,
+        data: { ...adultPayload.data, id, event: { id: "evt-luma-low-q" } },
+      });
+      expect(pending.status).toBe(200);
+      expect(await pending.json()).toMatchObject({
+        result: { ok: true, approved: false, status: "pending_approval" },
       });
     }
 
@@ -860,6 +881,31 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const [okRow] = (await sql`select status from platform.external_events where id = 'ev-http-quorum-ok'`) as Array<{ status: string }>;
     expect(lowRow!.status).toBe("cancelled_low_quorum");
     expect(okRow!.status).toBe("published");
+
+    const decline = await postProviderLuma({
+      type: "guest.updated",
+      data: { id: "gst-quorum-adult-1", event: { id: "evt-luma-ok-q" }, approval_status: "declined" },
+    });
+    expect(decline.status).toBe(200);
+    expect(await decline.json()).toMatchObject({
+      result: { ok: true, approved: false, status: "declined" },
+    });
+    const delayedApproval = await postProviderLuma({
+      type: "guest.updated",
+      data: {
+        ...adultPayload.data, id: "gst-quorum-adult-1",
+        event: { id: "evt-luma-ok-q" }, approval_status: "approved",
+      },
+    });
+    expect(delayedApproval.status).toBe(200);
+    expect(await delayedApproval.json()).toMatchObject({
+      result: { ok: true, approved: false, status: "declined" },
+    });
+    const [declinedRsvp] = await sql`
+      select status from platform.external_event_rsvps
+      where event_id = 'ev-http-quorum-ok' and guest_external_id = 'gst-quorum-adult-1'
+    `;
+    expect(declinedRsvp?.status).toBe("declined");
   }, T);
 
   test("PgMeetupStore prospect lifecycle + svc.purge() TTL expiry + global suppression bridge with PgMarketingStore + kill-switch preserving off-app SMS + RelayDesk panic halt", async () => {

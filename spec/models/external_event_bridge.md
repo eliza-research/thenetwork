@@ -73,6 +73,8 @@ module external_event_bridge {
   type RsvpEv = {
     guest: str,
     ageAtApprove: int,
+    reviewRecorded: bool,
+    providerConfirmed: bool,
     bannedAtApprove: bool,
     optedOutAtApprove: bool,
     heldAtApprove: bool,
@@ -362,13 +364,15 @@ module external_event_bridge {
     }
   }
 
-  action approveExternalRsvp(g: str): bool = {
+  action approveExternalRsvp(g: str, reviewRecorded: bool, providerConfirmed: bool): bool = {
     val eg = extGuests.get(g)
     val effCap = minInt(HARD_OPEN_EVENT_CAP, venueWalkInCapacity)
     val totalAfter = confirmedNetwork.size() + approvedExternals.size() + 1
     val ev: RsvpEv = {
       guest: g,
       ageAtApprove: eg.age,
+      reviewRecorded: reviewRecorded,
+      providerConfirmed: providerConfirmed,
       bannedAtApprove: eg.banned,
       optedOutAtApprove: eg.optedOut,
       heldAtApprove: eg.held,
@@ -380,6 +384,8 @@ module external_event_bridge {
       status == "published" or status == "confirmed_go",
       EXT_GUESTS.contains(g),
       not(approvedExternals.contains(g)),
+      reviewRecorded,
+      providerConfirmed,
       isAdult(eg.age),
       not(eg.banned),
       not(eg.optedOut),
@@ -598,7 +604,7 @@ module external_event_bridge {
     reviewApproveEvent(ap),
     publishExternalEvent,
     nondet g = EXT_GUESTS.oneOf()
-    approveExternalRsvp(g),
+    approveExternalRsvp(g, true, true),
     nondet a = NET_MEMBERS.oneOf()
     anchorDrop(a),
     evaluateT24Quorum,
@@ -663,7 +669,7 @@ module external_event_bridge {
     confirmedAnchors.forall(a => isAdult(netMembers.get(a).age)) and
     approvedExternals.forall(g => isAdult(extGuests.get(g).age)) and
     confirmHistory.forall(e => isAdult(e.ageAtConfirm)) and
-    rsvpHistory.forall(e => isAdult(e.ageAtApprove) and e.answeredScreening and not(e.bannedAtApprove) and not(e.optedOutAtApprove) and not(e.heldAtApprove)) and
+    rsvpHistory.forall(e => e.reviewRecorded and e.providerConfirmed and isAdult(e.ageAtApprove) and e.answeredScreening and not(e.bannedAtApprove) and not(e.optedOutAtApprove) and not(e.heldAtApprove)) and
     inviteHistory.forall(e => isAdult(e.attendeeAge))
 
   val externalInviteQualityGated =
@@ -715,9 +721,9 @@ module external_event_bridge {
       .then(confirmNetworkMember("n1", true))
       .then(reviewApproveEvent("judge"))
       .then(publishExternalEvent)
-      .then(approveExternalRsvp("e1"))
-      .then(approveExternalRsvp("e2"))
-      .then(approveExternalRsvp("e3"))
+      .then(approveExternalRsvp("e1", true, true))
+      .then(approveExternalRsvp("e2", true, true))
+      .then(approveExternalRsvp("e3", true, true))
       .then(evaluateT24Quorum)
       .expect(status == "confirmed_go" and t24Checked and safety)
       .then(completeEvent)
@@ -725,6 +731,26 @@ module external_event_bridge {
       .then(sendNetworkInvite("e1"))
       .expect(invitesSent.get("e1") == 1 and externalInviteQualityGated and safety)
       .then(sendNetworkInvite("e1"))
+      .fail()
+
+  run externalRsvpWithoutReviewIsRefusedTest =
+    init
+      .then(ingestEventSource("official_api", 10, 8, true))
+      .then(discloseExternalCrowd)
+      .then(confirmNetworkMember("n1", true))
+      .then(reviewApproveEvent("judge"))
+      .then(publishExternalEvent)
+      .then(approveExternalRsvp("e1", false, true))
+      .fail()
+
+  run externalRsvpWithoutProviderConfirmationIsRefusedTest =
+    init
+      .then(ingestEventSource("official_api", 10, 8, true))
+      .then(discloseExternalCrowd)
+      .then(confirmNetworkMember("n1", true))
+      .then(reviewApproveEvent("judge"))
+      .then(publishExternalEvent)
+      .then(approveExternalRsvp("e1", true, false))
       .fail()
 
   run scrapedSourceRejectedTest =
@@ -741,8 +767,8 @@ module external_event_bridge {
       .then(confirmNetworkMember("n1", true))
       .then(reviewApproveEvent("staff"))
       .then(publishExternalEvent)
-      .then(approveExternalRsvp("e1"))
-      .then(approveExternalRsvp("e2"))
+      .then(approveExternalRsvp("e1", true, true))
+      .then(approveExternalRsvp("e2", true, true))
       .then(evaluateT24Quorum)
       .expect(status == "cancelled_low_quorum" and externalEventT24QuorumGuard and safety)
 
@@ -781,7 +807,7 @@ module external_event_bridge {
       .then(confirmNetworkMember("n1", true))
       .then(reviewApproveEvent("judge"))
       .then(publishExternalEvent)
-      .then(approveExternalRsvp("e5"))
+      .then(approveExternalRsvp("e5", true, true))
       .fail()
 
   run negativeFeedbackBlocksInviteTest =
@@ -791,9 +817,9 @@ module external_event_bridge {
       .then(confirmNetworkMember("n1", true))
       .then(reviewApproveEvent("judge"))
       .then(publishExternalEvent)
-      .then(approveExternalRsvp("e1"))
-      .then(approveExternalRsvp("e2"))
-      .then(approveExternalRsvp("e3"))
+      .then(approveExternalRsvp("e1", true, true))
+      .then(approveExternalRsvp("e2", true, true))
+      .then(approveExternalRsvp("e3", true, true))
       .then(evaluateT24Quorum)
       .then(completeEvent)
       .then(recordNetworkFeedback(false, ""))
@@ -808,10 +834,10 @@ module external_event_bridge {
       .then(reviewApproveEvent("judge"))
       .then(publishExternalEvent)
       .expect(approvedExternalCap == 3 and safety)
-      .then(approveExternalRsvp("e1"))
-      .then(approveExternalRsvp("e2"))
-      .then(approveExternalRsvp("e3"))
-      .then(approveExternalRsvp("e4"))
+      .then(approveExternalRsvp("e1", true, true))
+      .then(approveExternalRsvp("e2", true, true))
+      .then(approveExternalRsvp("e3", true, true))
+      .then(approveExternalRsvp("e4", true, true))
       .fail()
 }
 ```

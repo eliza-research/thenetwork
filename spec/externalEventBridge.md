@@ -236,6 +236,19 @@ pure def lawExternalRsvpRespectsCapAndScreening(currentApprovedExternal: int, ap
   ok implies (currentApprovedExternal >= 0 and currentApprovedExternal < approvedExternalCap and answeredScreeningQuestion)
 ```
 
+### Count an external RSVP only after recorded approval and provider confirmation
+
+A registration notification opens screening. The RSVP stays pending or waitlisted until both a recorded eligibility approval and a confirmed provider approval exist. A notification alone never changes a guest to approved or contributes to quorum.
+
+```quint
+pure def canConfirmExternalEventRsvp(reviewRecorded: bool, providerConfirmed: bool): bool =
+  reviewRecorded and providerConfirmed
+
+pure def lawExternalRsvpRequiresBothApprovals(reviewRecorded: bool, providerConfirmed: bool): bool =
+  canConfirmExternalEventRsvp(reviewRecorded, providerConfirmed) ==
+    (reviewRecorded and providerConfirmed)
+```
+
 ### Invite an external attendee to the Network only after a positive, safe completed event
 
 A post-event Network invite is sent at most once and only when the event completed, Network attendee feedback is positive, no safety flag exists, the attendee is an adult aged 18 to 120, the attendee is not opted out, banned, or already a member, zero prior invites were sent, and the local follow-up window is safe.
