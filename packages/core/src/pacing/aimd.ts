@@ -39,16 +39,27 @@ export interface AimdDispatchWindow {
   readonly paceMultiplier: number;
 }
 
+const IMF_FIXDATE_RE =
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+const RFC850_DATE_RE =
+  /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2} GMT$/;
+const ASCTIME_DATE_RE =
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: \d|\d{2}) \d{2}:\d{2}:\d{2} \d{4}$/;
+
 export function parseRetryAfterHeader(
   value: string | null | undefined,
   nowMs: number,
 ): number | undefined {
-  if (!value) return undefined;
+  if (!value || !Number.isFinite(nowMs)) return undefined;
   const trimmed = value.trim();
   if (!trimmed) return undefined;
   if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
     const seconds = Number(trimmed);
-    return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds * 1000) : undefined;
+    const delayMs = seconds * 1000;
+    return Number.isFinite(delayMs) && delayMs >= 0 ? Math.ceil(delayMs) : undefined;
+  }
+  if (!IMF_FIXDATE_RE.test(trimmed) && !RFC850_DATE_RE.test(trimmed) && !ASCTIME_DATE_RE.test(trimmed)) {
+    return undefined;
   }
   const parsedMs = Date.parse(trimmed);
   if (!Number.isFinite(parsedMs)) return undefined;
@@ -94,8 +105,14 @@ export class AimdController {
     this.concurrency = Math.max(this.minConcurrency, Math.min(this.maxConcurrency, Math.floor(startConcurrency)));
     this.paceMultiplier = Math.max(0.1, Math.min(1, opts.initial?.paceMultiplier ?? 1));
     this.healthyStreak = Math.max(0, Math.floor(opts.initial?.healthyStreak ?? 0));
-    this.nextAllowedAtMs = opts.initial?.nextAllowedAtMs ?? 0;
-    this.lastUpdatedAtMs = opts.initial?.lastUpdatedAtMs ?? this.clock.now();
+    this.nextAllowedAtMs =
+      typeof opts.initial?.nextAllowedAtMs === "number" && Number.isFinite(opts.initial.nextAllowedAtMs)
+        ? opts.initial.nextAllowedAtMs
+        : 0;
+    this.lastUpdatedAtMs =
+      typeof opts.initial?.lastUpdatedAtMs === "number" && Number.isFinite(opts.initial.lastUpdatedAtMs)
+        ? opts.initial.lastUpdatedAtMs
+        : this.clock.now();
   }
 
   canDispatch(): AimdDispatchWindow {
@@ -114,8 +131,14 @@ export class AimdController {
     this.lastUpdatedAtMs = nowMs;
 
     const retryFromHeader = parseRetryAfterHeader(feedback.retryAfterHeader, nowMs);
-    const retryMs = Math.max(feedback.retryAfterMs ?? 0, retryFromHeader ?? 0);
-    if (retryMs > 0) {
+    const retryFromFeedback =
+      typeof feedback.retryAfterMs === "number" &&
+      Number.isFinite(feedback.retryAfterMs) &&
+      feedback.retryAfterMs > 0
+        ? feedback.retryAfterMs
+        : 0;
+    const retryMs = Math.max(retryFromFeedback, retryFromHeader ?? 0);
+    if (retryMs > 0 && Number.isFinite(nowMs + retryMs)) {
       this.nextAllowedAtMs = Math.max(this.nextAllowedAtMs, nowMs + retryMs);
     }
     if (
