@@ -2149,13 +2149,13 @@ export class NetworkService implements RuntimeHost {
     if (!row) return null;
     const now = this.clock.now();
     const p = effectiveParticipation({ participation_state: row.participation_state, participation_window: row.participation_window }, now);
-    const w = p.window && (p.window.until === null || Date.parse(p.window.until) > now) ? p.window : null;
+    const w = p.active ? p.window : null;
     const q = row.prefs?.quietHours;
     const quietHours: [number, number] | undefined = Array.isArray(q) && q.length === 2
       && q.every((h: unknown) => typeof h === "number" && Number.isFinite(h) && h >= 0 && h < 24 && Math.round(h * 2) === h * 2)
       ? [q[0], q[1]] : undefined;
     const base = row.participation_state === "paused" ? "paused" : row.participation_state === "quiet" ? "busy" : "open";
-    return { state: p.active && w ? w.state : base, from: w?.from ?? null, until: w?.until ?? null, ...(quietHours ? { quietHours } : {}) };
+    return { state: w ? w.state : base, from: w?.from ?? null, until: w?.until ?? null, ...(quietHours ? { quietHours } : {}) };
   }
 
   /**

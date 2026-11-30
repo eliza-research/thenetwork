@@ -7,7 +7,6 @@ import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 
 test.skipIf(!pgAvailable)("site settings show the base state before a scheduled window starts", async () => {
-  // spec/participationWindow.md, "A window starts inclusively and ends exclusively"
   const url = await migratedDb("participation_window_display");
   const sql = new SQL(url);
   const start = Date.UTC(2026, 10, 16, 16);
@@ -48,11 +47,11 @@ test.skipIf(!pgAvailable)("site settings show the base state before a scheduled 
     await sql`update network.members set participation_state='normal',
       participation_window=${{ state: "paused", from, until, note: null }}::jsonb where app_id=${app.id} and id=${id}`;
 
-    expect(await siteParticipation()).toMatchObject({ state: "open", from, until });
+    expect(await siteParticipation()).toMatchObject({ state: "open", from: null, until: null });
     clock.set(Date.parse(from));
     expect(await siteParticipation()).toMatchObject({ state: "paused", from, until });
     clock.set(Date.parse(until));
-    expect(await siteParticipation()).toMatchObject({ state: "open" });
+    expect(await siteParticipation()).toMatchObject({ state: "open", from: null, until: null });
   } finally {
     await service.close().catch(() => {});
     await sql.close().catch(() => {});
