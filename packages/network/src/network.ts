@@ -12262,7 +12262,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     reason: VenueRejectionReason,
     now: number,
   ): boolean {
-    if (o.meetingAt === undefined) return false;
+    if (o.meetingAt === undefined || now >= o.meetingAt) return false;
     const going = o.participants.filter(id => o.status.get(id) === "yes");
     if (going.length < 2) return false;
     const newRedLines = extractRedLineTags(body);
