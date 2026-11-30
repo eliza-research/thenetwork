@@ -199,7 +199,7 @@ describe("staff roles, audit and PII reveal", () => {
     for (const t of Object.values(TOK)) expect(file.includes(t)).toBe(false);
   }, T);
 
-  test("audit: repeated reads of one member by one staff member within 60 s write one row (the first); a reveal starts a new one", async () => {
+  test("audit: repeated redacted reads within 60 s share a row and each revealed read writes a new row", async () => {
     const s = (await (await as(TOK.analyst, "/api/state")).json()) as ObsState;
     const m = s.members.filter(x => x.joined).at(-1)!;
     for (let i = 0; i < 3; i++) {
@@ -217,7 +217,9 @@ describe("staff roles, audit and PII reveal", () => {
     expect((await as(TOK.safety, `/api/member/${m.id}`)).status).toBe(200);
     expect((await as(TOK.safety, `/api/member/${m.id}`)).status).toBe(200);
     const mine = (await rows()).filter(e => e.actor === safetyId);
-    expect(mine.map(e => [e.action, !!(e.detail as { revealed?: boolean } | undefined)?.revealed])).toEqual([["read_member", true], ["read_timeline", false], ["read_member", false]]);
+    expect(mine.map(e => [e.action, !!(e.detail as { revealed?: boolean } | undefined)?.revealed])).toEqual([
+      ["read_member", true], ["read_member", true], ["read_timeline", false], ["read_member", false],
+    ]);
   }, T);
 
   test("safety console over HTTP and search", async () => {
@@ -350,6 +352,81 @@ describe("SSO and the production switch", () => {
     } finally { await sso.stop(); }
     // Not enabled: the headers mean nothing.
     expect((await fetch(base + "/api/me", { headers: { "cf-access-authenticated-user-email": "ana@example.org", "cf-access-jwt-assertion": await k.sign(claims("ana@example.org")) } })).status).toBe(401);
+  }, T);
+
+  test.skipIf(!pgAvailable)("real revealed reads stop during a PostgreSQL audit outage and expire at the grant deadline", async () => {
+    const url = await testDb();
+    const sql = new SQL(url);
+    const game = new GameSource({ seed: 1, judge: "hold-every-item", tickMs: 3_600_000, pushMs: 3_600_000 });
+    const role = `test_obs_reveal_audit_${process.pid}`;
+    const auditUrl = new URL(url);
+    auditUrl.username = role;
+    const canary = "synthetic private timeline canary";
+    let srv: ObservatoryServer | undefined;
+    try {
+      await game.init();
+      await game.control({ type: "step", ms: DAY });
+      await writeRows(sql, rowsFromGame(game), { truncate: true });
+      const [message] = await sql<{ id: string; member_id: string }[]>`
+        select id, member_id from network.messages where app_id = 'ntwrk' and direction = 'inbound'
+        and not system order by ts, id limit 1`;
+      if (!message) throw new Error("A synthetic inbound message is required");
+      await sql`update network.messages set body = ${canary} where app_id = 'ntwrk' and id = ${message.id}`;
+      await sql.unsafe(`create role ${role} login`);
+      await sql.unsafe(`grant usage on schema network to ${role}`);
+      await sql.unsafe(`grant select, insert on network.staff_audit to ${role}`);
+      await sql.unsafe(`grant usage on sequence network.staff_audit_id_seq to ${role}`);
+      srv = await createServer({
+        port: 0, development: false, mode: "real", platformEnv: "dev", tokens: `safety:${TOK.safety}`,
+        real: { url, pollMs: 3_600_000, service: false }, audit: { url: auditUrl.href },
+      });
+      const request = (route: string, init: RequestInit = {}) => fetch(srv!.url + route, {
+        ...init, headers: { authorization: `Bearer ${TOK.safety}`, "content-type": "application/json" },
+      });
+      const memberPath = `/api/member/${encodeURIComponent(message.member_id)}`;
+      const timelinePath = `${memberPath}/timeline`;
+      const reveal = (reason: string) => request("/api/reveal", {
+        method: "POST", body: JSON.stringify({ memberId: message.member_id, reason, minutes: 15 }),
+      });
+      expect((await reveal("tiny")).status).toBe(400);
+      const grantResponse = await reveal("review the synthetic member report");
+      expect(grantResponse.status).toBe(200);
+      const grant = await grantResponse.json() as { at: number; until: number };
+      expect(grant.until - grant.at).toBe(15 * 60_000);
+
+      const detail = await (await request(memberPath)).json() as MemberDetail;
+      expect(detail.revealed?.until).toBe(grant.until);
+      expect(detail.staffAccess!.map(row => row.action)).toEqual(expect.arrayContaining(["reveal", "read_member"]));
+      expect(await (await request(timelinePath)).text()).toContain(canary);
+      await sql.unsafe(`revoke insert on network.staff_audit from ${role}`);
+      const duringOutage = await Promise.all([reveal("review during audit outage"), request(memberPath), request(timelinePath)]);
+      expect(duringOutage.map(response => response.status)).toEqual([503, 503, 503]);
+      for (const response of duringOutage) expect(await response.json()).toEqual({ error: "audit log unavailable: request refused" });
+
+      await sql.unsafe(`grant insert on network.staff_audit to ${role}`);
+      expect(await (await request(timelinePath)).text()).toContain(canary);
+      const clock = vi.spyOn(Date, "now").mockReturnValue(grant.until);
+      try {
+        const expired = await (await request(timelinePath)).json() as MemberTimeline;
+        expect(expired.revealed).toBeUndefined();
+        const inbound = expired.entries.filter(entry => entry.kind === "message" && entry.message.direction === "inbound");
+        expect(inbound.length).toBeGreaterThan(0);
+        expect(inbound.every(entry => entry.kind === "message" && entry.message.body === HIDDEN_MESSAGE)).toBe(true);
+        expect(await (await request("/api/reveal")).json()).toEqual([]);
+      } finally {
+        clock.mockRestore();
+      }
+    } finally {
+      await srv?.stop();
+      await game.dispose();
+      try {
+        await sql.unsafe(`drop owned by ${role}`);
+        await sql.unsafe(`drop role if exists ${role}`);
+      } finally {
+        await sql.close();
+        await dropTestDb();
+      }
+    }
   }, T);
 
   test.skipIf(!pgAvailable)("an in-flight reveal cannot publish after the current safety grant is removed", async () => {

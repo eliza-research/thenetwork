@@ -90,6 +90,19 @@ export function lawStaffRevealNeedsCurrentSafety(sameView: boolean, signInCurren
   return !staffRevealMayDisclose(sameView, false, signInCurrent, grantTimeLeftMs);
 }
 
+/** Story: Read details for the current subject / Revealed details require a fresh audit write (spec/consoleMemberView.md) */
+//@ pure
+export function staffReadMayDedupe(successfulDetailRead: boolean, revealed: boolean): boolean {
+  return successfulDetailRead && !revealed;
+}
+
+/** Story: Read details for the current subject / Revealed details require a fresh audit write (spec/consoleMemberView.md) */
+//@ pure
+export function lawRevealedReadCannotDedupe(successfulDetailRead: boolean): boolean {
+  //@ ensures \result === true
+  return !staffReadMayDedupe(successfulDetailRead, true);
+}
+
 /** Story: Read details for the current subject / The timeline shows recorded delivery and leak evidence for the exact message (spec/consoleMemberView.md) */
 //@ pure
 export function consoleDeliveryEvidenceAllowed(sameApp: boolean, sameMember: boolean, sameMessage: boolean, memberOutbound: boolean): boolean {
