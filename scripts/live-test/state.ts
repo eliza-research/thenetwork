@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { getCaseById } from "./manifest.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
-import type {
-  CaseCheckpoint,
-  CaseDefinition,
-  CaseLog,
-  CaseStatus,
-  PhaseNumber,
-  StateFile,
-  SuiteName,
+import {
+  LOCAL_ACCEPTANCE_PROBES,
+  type CaseCheckpoint,
+  type CaseDefinition,
+  type CaseLog,
+  type CaseStatus,
+  type PhaseNumber,
+  type StateFile,
+  type SuiteName,
 } from "./types.ts";
 
 export const DEFAULT_STATE_PATH = "runs/live-test-state.json";
@@ -122,6 +124,8 @@ export function recordCaseResult(
   const costDelta = Math.max(0, update.costUsdDelta ?? 0);
   const reqDelta = Math.max(0, update.requestsDelta ?? 0);
   const tokDelta = Math.max(0, update.tokensDelta ?? 0);
+  const previousLog = LOCAL_ACCEPTANCE_PROBES.has(def.probeKey) && existing?.probeKey !== def.probeKey
+    ? undefined : existing?.logFile;
 
   const next: CaseCheckpoint = {
     id: def.id,
@@ -138,7 +142,7 @@ export function recordCaseResult(
     tokens: (existing?.tokens ?? 0) + tokDelta,
     missingEnv: update.missingEnv,
     errorSummary: update.errorSummary,
-    logFile: update.logFile ?? existing?.logFile,
+    logFile: update.logFile ?? previousLog,
     transcriptScore: update.transcriptScore ?? existing?.transcriptScore,
     needsScriptReview: update.needsScriptReview ?? existing?.needsScriptReview,
     manualNotes: update.manualNotes ?? existing?.manualNotes,
@@ -215,6 +219,9 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  if (LOCAL_ACCEPTANCE_PROBES.has(def.probeKey) && outcome === "pass" && !notes.trim()) {
+    throw new Error(`${def.id} requires evidence notes for its acceptance checklist.`);
+  }
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
   }
@@ -234,6 +241,12 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  const localAcceptanceProbe = checkpoint && getCaseById(checkpoint.id)?.probeKey;
+  if (checkpoint && localAcceptanceProbe && LOCAL_ACCEPTANCE_PROBES.has(localAcceptanceProbe) &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (checkpoint.probeKey !== localAcceptanceProbe || !checkpoint.manualNotes?.trim())))) {
+    return "manual_pending";
+  }
   if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";

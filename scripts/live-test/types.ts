@@ -30,6 +30,8 @@ export type ProbeKey =
   | "chatgpt_connector_checklist"
   | "marketing_live_probe"
   | "e2e_connector_probe"
+  | "observatory_rbac_acceptance"
+  | "marketing_stop_acceptance"
   | "security_suite_probe"
   | "manual_checklist_probe";
 
@@ -47,9 +49,16 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "chatgpt_connector_checklist",
   "marketing_live_probe",
   "e2e_connector_probe",
+  "observatory_rbac_acceptance",
+  "marketing_stop_acceptance",
   "security_suite_probe",
   "manual_checklist_probe",
 ] as const;
+
+export const LOCAL_ACCEPTANCE_PROBES: ReadonlySet<ProbeKey> = new Set([
+  "observatory_rbac_acceptance",
+  "marketing_stop_acceptance",
+]);
 
 export type CaseStatus =
   | "pending"

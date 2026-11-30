@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -53,6 +53,73 @@ afterEach(() => {
     const dir = tempDirs.pop()!;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe.each([
+  { id: "LT-OBS-02", phase: 1, oldProbe: "security_suite_probe" },
+  { id: "LT-MKT-08", phase: 3, oldProbe: "marketing_live_probe" },
+] as const)("$id acceptance", ({ id, phase, oldProbe }) => {
+  it("reopens generic results and requires staging evidence for completion", () => {
+    const def = getCaseById(id)!;
+    const state = createEmptyState();
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(state, { ...def, probeKey: oldProbe }, { status, manualNotes: "Generic receipt" });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({
+        manual_pending: 1, passed: 0, manual_passed: 0,
+      });
+    }
+    expect(def.phase).toBe(phase);
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    recordCaseResult(state, { ...def, probeKey: oldProbe }, { status: "passed", logFile: "generic.json" });
+    expect(markManualCase(state, def, "pass", "Independent staging case receipt").logFile).toBeUndefined();
+    recordCaseResult(state, def, { status: "passed" });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(() => markManualCase(state, def, "pass", " ")).toThrow("requires evidence notes");
+    markManualCase(state, def, "pass", "Staging case receipt verified");
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+  });
+});
+
+it("checks local Postgres even when a shared database URL is configured", async () => {
+  const listener = createServer();
+  await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
+  const { port } = listener.address() as AddressInfo;
+  const cases = [getCaseById("LT-OBS-02")!, getCaseById("LT-MKT-08")!];
+  const env = { NETWORK_DATABASE_URL: "postgres://invalid.example.test/db", OBSERVATORY_PG_PORT: String(port) };
+  try {
+    const ready = await runPreflight(cases, { env });
+    expect(ready.counts).toMatchObject({ ready: 2 });
+  } finally {
+    await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+  }
+  const unavailable = await runPreflight(cases, { env });
+  expect(unavailable.counts).toMatchObject({ blocked: 2 });
+  const reserved = await runPreflight(cases, { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
+  expect(reserved.counts).toMatchObject({ blocked: 2 });
+});
+
+it("rejects a successful Vitest exit that lacks the named Marketing STOP passes", async () => {
+  const cwd = makeTempDir();
+  const vitest = join(cwd, "node_modules/vitest");
+  mkdirSync(vitest, { recursive: true });
+  const file = join(cwd, "apps/marketing/test/marketing.integration.test.ts");
+  const required = "phone STOP from Marketing reaches the Platform suppression fence";
+  const report = { testResults: [{ name: file, assertionResults: [
+    { title: required, status: "skipped" },
+    { title: "an unrelated passing check", status: "passed" },
+  ] }] };
+  writeFileSync(join(vitest, "vitest.mjs"), `
+    import { writeFileSync } from "node:fs";
+    const flag = process.argv.find(arg => arg.startsWith("--outputFile="));
+    writeFileSync(flag.slice("--outputFile=".length), ${JSON.stringify(JSON.stringify(report))});
+  `);
+  const caseDef = getCaseById("LT-MKT-08")!;
+  const result = await PROBE_REGISTRY[caseDef.probeKey]({
+    caseDef, cwd, env: {}, remainingBudgetUsd: 2, remainingRequests: 10,
+  });
+  expect(result).toMatchObject({ status: "failed", exitCode: 0, details: { verifiedTests: [] } });
+  expect(result.details?.unverifiedTests).toContain(required);
 });
 
 describe("Partiful live-test operator kit", () => {

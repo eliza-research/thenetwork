@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import * as Schema from "effect/Schema";
+import { configuredPostgresPort, validLocalPostgresPort } from "./preflight.ts";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
 import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
@@ -1254,6 +1256,89 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const observatoryRbacTests = {
+  "apps/observatory/test/staff-apps.test.ts": [
+    "an analyst's state has no name, age, minor flag or trust; feed lines have no names; full roles keep them",
+    "an analyst's opportunity detail has the shape only: no members' names, no messages",
+    "every route and the WebSocket: a role@slop token gets 403 for every other app",
+    "a change sent for the other mode is refused (409 mode_changed); the right mode or none is fine",
+  ],
+  "apps/observatory/test/staff.test.ts": [
+    "per-command and per-route role checks on the server",
+    "OBSERVATORY_REAL_ONLY: no game mode, no game controls, no lab",
+    "OBS-04: after a switch to real mode an engineer's socket is closed (4403) and gets no member; an admin's stays",
+  ],
+  "apps/observatory/test/apps.test.ts": [
+    "cross-app view: cross_app_safety and admin only; each app's panel needs a reason and is audited before it is read",
+  ],
+};
+
+const marketingStopTests = {
+  "apps/marketing/test/marketing.integration.test.ts": [
+    "phone STOP from Marketing reaches the Platform suppression fence",
+    "a signed social STOP blocks queued outreach for an unlinked handle",
+    "a failed Platform STOP persists with local cancellation and recovers after server restart",
+    "recycled-number release must outrank an older pending Marketing STOP",
+    "Platform can clear a pending STOP under the restricted public API role",
+    "Marketing STOP for an old Human preserves a verified replacement number owner",
+  ],
+};
+
+const readVitestResults = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+})));
+
+function runLocalAcceptance(ctx: ProbeContext, testsByFile: Readonly<Record<string, readonly string[]>>): ProbeResult {
+  const postgresPort = configuredPostgresPort(ctx.env);
+  if (!validLocalPostgresPort(postgresPort)) {
+    return { status: "blocked", summary: "Set OBSERVATORY_PG_PORT to a valid local test port other than the reserved port 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-live-acceptance-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const files = Object.entries(testsByFile);
+    const names = files.flatMap(([, tests]) => tests);
+    const titles = names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const pattern = `(?:${titles.join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", `--outputFile=${reportPath}`, "--testNamePattern", pattern, ...Object.keys(testsByFile),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(postgresPort),
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults
+      : [];
+    const unverifiedTests = files.flatMap(([file, tests]) => {
+      const assertions = reports.find(report => report.name === resolve(ctx.cwd, file))?.assertionResults;
+      return tests.filter(title => !assertions?.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = unverifiedTests.length === 0;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `${names.length} local acceptance tests passed. Record the staging evidence to complete ${ctx.caseDef.id}.`
+        : `${unverifiedTests.length} of ${names.length} required local tests lack a passing result. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      checklist: ctx.caseDef.checklist,
+      needsScriptReview: !passed,
+      details: { verifiedTests: names.filter(title => !unverifiedTests.includes(title)), unverifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1302,6 +1387,8 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   chatgpt_connector_checklist: manualChecklistProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
+  observatory_rbac_acceptance: async ctx => runLocalAcceptance(ctx, observatoryRbacTests),
+  marketing_stop_acceptance: async ctx => runLocalAcceptance(ctx, marketingStopTests),
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,
 };
