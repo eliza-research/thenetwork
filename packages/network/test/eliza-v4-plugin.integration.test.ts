@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { Effect, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import {
   createNetworkEdgePlugin,
@@ -19,14 +19,18 @@ import {
   type TurnRequest,
 } from "../../core/src/svc/contract.ts";
 import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
-import { applySchema } from "../../db/dev-pg.ts";
+import { applySchema, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { CloudChannelAdapter } from "../service/cloud-channel.ts";
 import { NetworkService } from "../service/service.ts";
 import type { NetworkState } from "../src/network.ts";
 
+const requireFromPlugin = createRequire(import.meta.resolve("@elizaos/plugin-network"));
+const { Effect, Redacted }: typeof import("effect") = await import(pathToFileURL(requireFromPlugin.resolve("effect")).href);
+const { FetchHttpClient }: typeof import("effect/http") = await import(pathToFileURL(requireFromPlugin.resolve("effect/http")).href);
+
 const dbName = `eliza_v4_plugin_${randomUUID().replaceAll("-", "")}`;
-const adminUrl = `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:54339/postgres`;
-const dbUrl = `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:54339/${dbName}`;
+const adminUrl = `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:${DEV_PG_PORT}/postgres`;
+const dbUrl = `postgres://${process.env.USER ?? "postgres"}@127.0.0.1:${DEV_PG_PORT}/${dbName}`;
 const admin = new SQL({ url: adminUrl, max: 1 });
 const turnSecret = "eliza-v4-plugin-integration-secret-20261130";
 const fixedNow = Date.UTC(2026, 9, 9, 16, 0, 0);
