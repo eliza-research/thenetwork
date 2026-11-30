@@ -1,7 +1,3 @@
-// Real service, HTTP and PostgreSQL. Only provider delivery boundaries are controlled.
-// spec/connectorTools.md, "A withheld update stays unseen": the shared line's update
-// read applies the same gate, so a withheld update is withheld on every surface and
-// the other updates of the same read are shown as usual.
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { randomUUID } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -68,9 +64,13 @@ test.skipIf(!pgAvailable)("a gate-failing summary is withheld unseen while the t
   });
   expect(joined.ok).toBe(true);
   const notify = service.notify!;
+  await sql`insert into network.opportunities (id,app_id,kind,state,source,city,objective)
+    values ('closed-plan','friends','group','SKIPPED','network','nyc','A stopped plan')`;
   await notify.add({ personId: person.id, app: "friends", eventType: "info", subjectId: "walk-tomorrow", urgency: "normal", summary: "Your walk is tomorrow." }, clock.now());
   clock.advance(MINUTE);
   await notify.add({ personId: person.id, app: "friends", eventType: "info", subjectId: "call-details", urgency: "normal", summary: "Call 415-555-0199 for the details." }, clock.now());
+  clock.advance(MINUTE);
+  await notify.add({ personId: person.id, app: "friends", eventType: "info", subjectId: "closed-plan", urgency: "normal", summary: "Your stopped plan update." }, clock.now());
 
   const response = await post(turn("thread-updates-1", phone, "updates"));
   const body = await response.json() as any;
@@ -79,7 +79,9 @@ test.skipIf(!pgAvailable)("a gate-failing summary is withheld unseen while the t
   const bySubject = new Map(rows.map((r: any) => [r.subject_id, r.seen_at]));
   expect(bySubject.get("call-details"), `status=${response.status} body=${JSON.stringify(body)}`).toBeNull();
   expect(bySubject.get("walk-tomorrow")).not.toBeNull();
+  expect(bySubject.get("closed-plan")).not.toBeNull();
   expect(response.status, JSON.stringify(body)).toBe(200);
   expect(body.replies.join("\n")).toContain("Your walk is tomorrow.");
   expect(body.replies.join("\n")).not.toContain("415-555-0199");
+  expect(body.replies.join("\n")).not.toContain("Your stopped plan update.");
 }, 60_000);
