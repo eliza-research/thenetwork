@@ -241,6 +241,39 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it.each([["fresh", false], ["legacy generic", true]] as const)(
+    "records scoped local LT-EXT-04 evidence from a %s state",
+    async (_, legacyPass) => {
+      const dir = makeTempDir();
+      const statePath = join(dir, "state.json");
+      const logDir = join(dir, "logs");
+      const def = getCaseById("LT-EXT-04")!;
+      if (legacyPass) {
+        const legacy = createEmptyState();
+        recordCaseResult(legacy, def, { status: "passed", logFile: "generic-security.json", requestsDelta: 1 });
+        saveState(statePath, legacy);
+      }
+      const argv = ["run", "--only", def.id, "--state", statePath, "--log-dir", logDir, "--skip-network", "--json"];
+      const output: string[] = [];
+      const run = () => runCli({
+        argv, cwd: dir, env: {}, stdout: row => output.push(row),
+        probeRegistry: { security_suite_probe: async () => ({ status: "passed", summary: "Generic security receipt" }) },
+      });
+      expect(await run()).toBe(0);
+      expect(JSON.parse(output.join("\n"))).toMatchObject({ executedCount: 1, skippedCount: 0, failedCount: 0 });
+      const result = readCaseLog(join(logDir, `${def.id}.json`));
+      expect(result).toMatchObject({
+        probeKey: "post_event_invite_probe",
+        status: "passed",
+        details: { evidenceScope: "local_builder", denied: 10, outboundCopy: { questions: 0, stop: true, violations: [] } },
+      });
+      expect(loadState(statePath).cases[def.id]).toMatchObject({ status: "passed", requests: legacyPass ? 1 : 0 });
+      output.length = 0;
+      expect(await run()).toBe(0);
+      expect(JSON.parse(output.join("\n"))).toMatchObject({ executedCount: 0, skippedCount: 1 });
+    },
+  );
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

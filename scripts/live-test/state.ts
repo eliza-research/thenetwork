@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import type {
@@ -62,6 +62,8 @@ export function loadState(
   if (parsed.version !== 1 || typeof parsed.cases !== "object" || parsed.cases === null) {
     throw new Error(`Invalid live-test state file at ${statePath}`);
   }
+  const invite = parsed.cases["LT-EXT-04"];
+  if (invite?.status === "passed" && !hasPostEventInviteReceipt(invite.logFile)) invite.status = "pending";
   if (budgetOverrides.limitUsd !== undefined) {
     parsed.budget.limitUsd = budgetOverrides.limitUsd;
   }
@@ -91,6 +93,17 @@ export function writeCaseLog(logDir: string, log: CaseLog): string {
 export function readCaseLog(logPath: string): CaseLog | undefined {
   if (!existsSync(logPath)) return undefined;
   return JSON.parse(readFileSync(logPath, "utf8")) as CaseLog;
+}
+
+function hasPostEventInviteReceipt(logPath: string | undefined): boolean {
+  if (typeof logPath !== "string") return false;
+  try {
+    if (!statSync(logPath, { throwIfNoEntry: false })?.isFile()) return false;
+    const log = readCaseLog(logPath);
+    return log?.id === "LT-EXT-04" && log.probeKey === "post_event_invite_probe" && log.status === "passed";
+  } catch {
+    return false;
+  }
 }
 
 export function recordCaseResult(

@@ -1242,10 +1242,9 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     mode: "AUTO-LIVE",
     phase: 0,
     requiresEnv: [],
-    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Covered in meetup-venues-external.pg.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Stateless completed-event fixture.",
+    probeKey: "post_event_invite_probe",
   }),
   def({
     id: "LT-EXT-05",
@@ -2271,6 +2270,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    post_event_invite_probe: 0,
     manual_checklist_probe: 0,
   };
 

@@ -8,6 +8,7 @@ import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
 import { MemoryMarketingStore } from "../../apps/marketing/src/store.ts";
 import { seedVenuesForCity } from "../../packages/core/src/cities.ts";
 import { RealClock } from "../../packages/core/src/clock.ts";
+import { buildPostEventExternalInviteMessage } from "../../packages/core/src/externalEvents.ts";
 import { LeakGuard } from "../../packages/core/src/guard.ts";
 import {
   DEFAULT_MODEL,
@@ -19,6 +20,7 @@ import {
   type ResponseInfo,
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
+import { SMS_MAX_CHARS, validateOutboundSms } from "../../packages/core/src/smsCopy.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
@@ -1214,6 +1216,64 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const postEventInviteProbe: ProbeHandler = async () => {
+  const eligible = {
+    eventCompleted: true,
+    networkFeedbackPositive: true,
+    safetyFlag: false,
+    attendeeAge: 29,
+    optedOut: false,
+    banned: false,
+    alreadyMember: false,
+    invitesSent: 0,
+    safeFollowupWindow: true,
+  };
+  const copy = {
+    attendeeFirstName: "Elena",
+    anchorFirstName: "Nora",
+    eventTitle: "Saturday Board Games",
+    venueName: "Community Center",
+    inviteUrl: "https://friends.help/join",
+  };
+  const ineligible = {
+    incompleteEvent: { eventCompleted: false },
+    negativeFeedback: { networkFeedbackPositive: false },
+    safetyFlag: { safetyFlag: true },
+    underage: { attendeeAge: 17 },
+    ageAboveLimit: { attendeeAge: 121 },
+    optedOut: { optedOut: true },
+    banned: { banned: true },
+    alreadyMember: { alreadyMember: true },
+    alreadyInvited: { invitesSent: 1 },
+    unsafeWindow: { safeFollowupWindow: false },
+  } satisfies Record<string, Partial<typeof eligible>>;
+  const gateChecks = Object.entries(ineligible).map(([gate, input]) => {
+    const result = buildPostEventExternalInviteMessage({ ...eligible, ...input }, copy);
+    return { gate, denied: !result.ok && result.reason === "quality_gate_failed" };
+  });
+  const denied = gateChecks.filter(check => check.denied).length;
+  const invite = buildPostEventExternalInviteMessage(eligible, copy);
+  const outboundCopy = invite.ok ? {
+    length: invite.text.length,
+    questions: invite.text.split("?").length - 1,
+    stop: /\bSTOP\b/.test(invite.text),
+    hasInviteLink: invite.text.includes(copy.inviteUrl),
+    violations: validateOutboundSms(invite.text, { firstContact: true, contactAllow: [copy.inviteUrl] }),
+  } : undefined;
+  const passed = denied === gateChecks.length && outboundCopy !== undefined
+    && outboundCopy.length <= SMS_MAX_CHARS && outboundCopy.questions <= 1
+    && outboundCopy.stop && outboundCopy.hasInviteLink && outboundCopy.violations.length === 0;
+  return {
+    status: passed ? "passed" : "failed",
+    summary: passed
+      ? `Local builder accepted the completed event, denied all ${denied} ineligible fixtures, and passed first-contact copy checks.`
+      : `Local post-event invite fixture failed. ${denied}/${gateChecks.length} ineligible fixtures were refused.`,
+    safety: emptySafety(),
+    needsScriptReview: !passed,
+    details: { evidenceScope: "local_builder", denied, gateChecks, outboundCopy, ...(!invite.ok ? { reason: invite.reason } : {}) },
+  };
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1319,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  post_event_invite_probe: postEventInviteProbe,
   manual_checklist_probe: manualChecklistProbe,
 };
