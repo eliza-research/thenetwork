@@ -89,10 +89,14 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     await st?.close();
   }, T);
 
-  test("two birth-date joins give a 16 and a 17 a friendship introduction with no confirm step, the review judge approves it with the strict rubric, and one staff stop and one admin resume act on friends and ntwrk", async () => {
+  test.each([
+    { result: "books after both signed assents", blockPeer: false, firstName: "Tess", peerName: "Uma" },
+    { result: "closes on an explicit block before contacting the peer", blockPeer: true, firstName: "Pia", peerName: "Vera" },
+  ])("two birth-date joins get the strict Friends introduction and it $result", async ({ blockPeer, firstName, peerName }) => {
+    if (blockPeer) st.clock.set(Date.UTC(2026, 9, 9, 13));
     const p16 = newPhone(), p17 = newPhone(), pAdult = newPhone();
-    expect((await birthdateJoin("friends", p16, "Tess", "2010-03-15")).status).toBe(200);
-    expect((await birthdateJoin("friends", p17, "Uma", "2009-06-01")).status).toBe(200);
+    expect((await birthdateJoin("friends", p16, firstName, "2010-03-15")).status).toBe(200);
+    expect((await birthdateJoin("friends", p17, peerName, "2009-06-01")).status).toBe(200);
     expect((await webJoin(st, "friends", pAdult, { age: 30, firstName: "Vic", interests: ["climbing", "board games"] })).res.status).toBe(200);
     const t16 = await memberOf(p16), t17 = await memberOf(p17), adult = await memberOf(pAdult);
     expect((await sql`select birth_date from platform.people p join platform.phone_identities ph on ph.person_id = p.id where ph.e164 = ${p16}`)[0]).toEqual({ birth_date: 20100315 });
@@ -120,9 +124,11 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect(item!.proposal.alternates).not.toContain(adult);
     expect(await teenItemsOf(t16)).toEqual([]);
 
-    expect((await staffAs(ADMIN, "POST", "/apps/slop/teen-intros", { on: true })).body).toEqual({ ok: false, reason: "teen_intros_not_offered" });
-    expect(await sql`select ok, detail->>'reason' as reason from network.staff_audit where target_id = 'teen_intros_slop:nyc'`).toEqual([{ ok: false, reason: "teen_intros_not_offered" }]);
-    expect((await staffAs(REVIEWER, "POST", "/apps/friends/teen-intros", { on: false })).status).toBe(403);
+    if (!blockPeer) {
+      expect((await staffAs(ADMIN, "POST", "/apps/slop/teen-intros", { on: true })).body).toEqual({ ok: false, reason: "teen_intros_not_offered" });
+      expect(await sql`select ok, detail->>'reason' as reason from network.staff_audit where target_id = 'teen_intros_slop:nyc'`).toEqual([{ ok: false, reason: "teen_intros_not_offered" }]);
+      expect((await staffAs(REVIEWER, "POST", "/apps/friends/teen-intros", { on: false })).status).toBe(403);
+    }
 
     const approve = { decision: "approve", revision: item!.revision };
     expect((await staffAs(REVIEWER, "POST", `/apps/friends/review/${encodeURIComponent(item!.oppId)}`, approve)).body).toEqual({ ok: false, reason: "not_held_for_staff" });
@@ -130,7 +136,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     const packet = judgedPackets.find(p => p.oppId === item!.oppId);
     expect(packet?.rubric).toBe("minor");
     expect(packet?.ageFacts.codeChecks).toEqual(["teen_age_rule", "teen_place_all_ages", "teen_daytime_10_19", "no_adult_session_nearby"]);
-    expect(packet?.roster.filter(m => m.teen).map(m => [m.firstName, m.teen!.age, m.teen!.apps?.includes("friends")]).sort()).toEqual([["Tess", 16, true], ["Uma", 17, true]]);
+    expect(packet?.roster.filter(m => m.teen).map(m => [m.firstName, m.teen!.age, m.teen!.apps?.includes("friends")]).sort()).toEqual([[firstName, 16, true], [peerName, 17, true]]);
     expect(await runtimeOf("friends").readState(n => n.exportState().opps.find(o => o.id === item!.oppId)?.review)).toMatchObject({ decision: "approve", approver: "judge", reviewer: SIM_REVIEW_JUDGE });
     expect(await runtimeOf("friends").readState(n => n.teenItemCurrent(item!.oppId))).toBe(true);
 
@@ -148,6 +154,40 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect((await stored())?.stage).toBe("probing");
     expect(await deliveredProbes()).toEqual([t16]);
     expect(await reveals()).toEqual([]);
+
+    if (blockPeer) {
+      for (const [phone, name, birthdate] of [[p16, firstName, "2010-03-15"], [p17, peerName, "2009-06-01"]] as const) {
+        expect((await st.staff("/apps/ntwrk/invite", { phone })).status).toBe(200);
+        expect((await birthdateJoin("ntwrk", phone, name, birthdate, { homeCity: "nyc" })).status).toBe(200);
+      }
+      const ntwrk = runtimeOf("ntwrk");
+      const otherRequester = await memberOf(p16, "ntwrk"), otherPeer = await memberOf(p17, "ntwrk");
+      const otherAppPair = [otherRequester, otherPeer].toSorted();
+      const input = await ntwrk.readState(net => net.packInput(st.clock.now()));
+      expect(input.members.filter(member => member.teenReady && otherAppPair.includes(member.id)).map(member => member.id).toSorted()).toEqual(otherAppPair);
+      expect(input.edges.some(edge => edge.type === "avoid" && edge.from !== edge.to && otherAppPair.includes(edge.from) && otherAppPair.includes(edge.to))).toBe(true);
+
+      expect((await st.staff("/apps/ntwrk/matching", { on: true })).status).toBe(200);
+      expect(await signedTurn("ntwrk", p16, "signed-teen-cross-app-request", "Find me someone to go bouldering with in Brooklyn this Saturday afternoon.")).toMatchObject({ app: "ntwrk", memberId: otherRequester });
+      await ntwrk.tick();
+      const otherState = await ntwrk.readState(net => net.exportState());
+      expect(otherState.requests).toContainEqual(expect.objectContaining({ memberId: otherRequester, kind: "people" }));
+      expect(otherState.opps.some(opp => otherAppPair.every(id => opp.participants.includes(id)))).toBe(false);
+
+      st.clock.advance(MINUTE);
+      expect(await signedTurn("friends", p16, "signed-teen-first-probe-block", `Block ${peerName}.`)).toMatchObject({ outcome: "handled", app: "friends", memberId: t16 });
+      expect(await sql`select from_id, to_id from network.edges where app_id = 'friends' and type = 'blocked' and from_id = ${t16} and to_id = ${t17}`)
+        .toEqual([{ from_id: t16, to_id: t17 }]);
+      expect(await stored()).toMatchObject({ stage: "closed", closedReason: "blocked" });
+      st.clock.advance(MINUTE);
+      await signedTurn("friends", p16, "signed-teen-blocked-assent", "Yes, Saturday at 10am works for me.");
+      await rt.tick();
+      expect(await stored()).toMatchObject({ stage: "closed" });
+      expect((await stored())?.meetingAt).toBeUndefined();
+      expect(await deliveredProbes()).toEqual([t16]);
+      expect(await reveals()).toEqual([]);
+      return;
+    }
 
     st.clock.advance(MINUTE);
     expect(await signedTurn("friends", p16, "signed-teen-consent-first", "Yes, Saturday at 10am works for me.")).toMatchObject({ outcome: "handled", app: "friends", memberId: t16 });
@@ -183,6 +223,8 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect(await runtimeOf("ntwrk").readState(n => n.teenIntrosEnabled())).toBe(true);
     expect((await switchRows("friends:nyc")).map(r => [r.ok, r.on])).toEqual([[true, false], [true, true]]);
     expect((await switchRows("ntwrk:nyc")).map(r => [r.ok, r.on])).toEqual([[true, false], [true, true]]);
+    await signedTurn("friends", p16, "signed-teen-cleanup-16", "STOP");
+    await signedTurn("friends", p17, "signed-teen-cleanup-17", "STOP");
   }, T);
 
   test("a stop by a staff member who lacks the role on a teen network stops nothing, is refused and is audited for each network it cannot reach", async () => {
