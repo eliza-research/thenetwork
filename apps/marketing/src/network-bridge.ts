@@ -159,18 +159,14 @@ async function projectStop(
 
 export async function recordHumanOptOut(
   store: StopStore & Pick<MarketingStore, "markHumanStopped">,
-  bridge: NetworkCoreBridge | undefined,
   input: { id: string; reason: string },
 ) {
-  const requestedAt = new Date(store.clock.now());
   return recordStop(store, async db => {
     const { human, platformPhoneHash } = await store.markHumanStopped(input.id, input.reason, db);
     const contactHashes = platformPhoneHash ? [human.handleOrEmailHmac, platformPhoneHash] : [human.handleOrEmailHmac];
     await store.cancelPendingOutreachForContact({ humanIds: [human.id], contactHashes,
       contactEmail: human.contactEmail, reason: input.reason }, db);
-    const platform = platformPhoneHash ? { platformPhoneHash, reason: input.reason } : null;
-    const platformSuppression = await projectStop(bridge, platform, db, requestedAt);
-    return { human, platformSuppression };
+    return human;
   });
 }
 

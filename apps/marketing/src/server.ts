@@ -1863,7 +1863,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const id = decodeURIComponent(humanStopMatch[1]);
           const raw = await readJsonBody(request);
           const reason = typeof raw.reason === "string" && raw.reason.trim() ? raw.reason.trim() : "operator_stop";
-          const { human, platformSuppression } = await recordHumanOptOut(opts.store, bridge, { id, reason });
+          const human = await recordHumanOptOut(opts.store, { id, reason });
+          const platformSuppression = "phone_unavailable";
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: "human_stopped",
@@ -1873,9 +1874,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           });
           analytics.invalidateCache();
           eventHub.publish("human", { action: "stopped", id: human.id });
-          if (platformSuppression === "unavailable") {
-            return jsonResponse({ human, platformSuppression, error: "Platform suppression is unavailable." }, 503);
-          }
           return jsonResponse({ human, platformSuppression });
         }
         if (method === "POST" && path === "/api/hiring-packet") {

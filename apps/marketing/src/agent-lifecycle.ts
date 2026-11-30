@@ -838,7 +838,7 @@ export class AgentLifecycleManager {
               reading.match !== "none" ? `opt_out_${reading.match}` : "opt_out_global_stop";
             if (targetHumanId) {
               if (persistedHuman) {
-                await recordHumanOptOut(this.store, this.bridge, { id: targetHumanId, reason: stopReason });
+                await recordHumanOptOut(this.store, { id: targetHumanId, reason: stopReason });
               } else {
                 await this.store.upsertHuman({
                   id: targetHumanId,
@@ -946,7 +946,7 @@ export class AgentLifecycleManager {
           const stopReason = `opt_out_${matchKind}`;
           const existingHuman = await this.store.getHuman(targetHumanId);
           if (existingHuman) {
-            await recordHumanOptOut(this.store, this.bridge, { id: targetHumanId, reason: stopReason });
+            await recordHumanOptOut(this.store, { id: targetHumanId, reason: stopReason });
           } else {
             await this.store.upsertHuman({
               id: targetHumanId,

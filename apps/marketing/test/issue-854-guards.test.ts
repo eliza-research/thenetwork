@@ -161,7 +161,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
     ).toBe(false);
   });
 
-  test("marketing server forwards STOPs to bridge and enforces /api/* rate limit", async () => {
+  test("marketing server projects explicit phone STOPs, keeps Human STOPs local, and rate-limits /api/*", async () => {
     const hashKey = "test-server-hash-key-reverse-stop-32b";
     const store = new MemoryMarketingStore({ clock, hashKey });
     const forwarded: PlatformStopForwardInput[] = [];
@@ -214,6 +214,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
         body: JSON.stringify({ phone: "+12125550188", reason: "operator_stop", sourceChannel: "manual" }),
       });
       expect(res1.status).toBe(201);
+      expect(await res1.json()).toMatchObject({ platformSuppression: "recorded" });
 
       const res2 = await fetch(`${handle.url}/api/humans/${encodeURIComponent(human.id)}/stop`, {
         method: "POST",
@@ -221,13 +222,10 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
         body: JSON.stringify({ reason: "requested_stop" }),
       });
       expect(res2.status).toBe(200);
+      expect(await res2.json()).toMatchObject({ human: { stopped: true }, platformSuppression: "phone_unavailable" });
+      expect(await store.isContactSuppressed(human.handleOrEmailHmac)).toMatchObject({ reason: "requested_stop" });
 
-      expect(forwarded).toHaveLength(2);
-      expect(forwarded[0]).toEqual({ phone: "+12125550188", reason: "operator_stop" });
-      expect(forwarded[1]).toEqual({
-        platformPhoneHash: createHmac("sha256", hashKey).update("phone:+12125550177").digest("hex"),
-        reason: "requested_stop",
-      });
+      expect(forwarded).toEqual([{ phone: "+12125550188", reason: "operator_stop" }]);
 
       const res3 = await fetch(`${handle.url}/api/suppressions`, { headers: authHeaders });
       expect(res3.status).toBe(200);

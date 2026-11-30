@@ -21,7 +21,7 @@ import {
 } from "../src/agent-lifecycle.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { DeviceBridge, type ExecFn } from "../src/devices/bridge.ts";
-import { createNetworkCoreBridge, recordHumanOptOut } from "../src/network-bridge.ts";
+import { createNetworkCoreBridge, recordContactOptOut } from "../src/network-bridge.ts";
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
@@ -346,8 +346,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
 
     const stop = await api("POST", `/api/humans/${human.id}/stop`, { reason: "requested_stop" });
     expect(stop.status).toBe(200);
-    expect(await people.isSuppressed(humanPhoneHash)).toBe(true);
-    expect(stop.data.platformSuppression).toBe("recorded");
+    expect(await people.isSuppressed(humanPhoneHash)).toBe(false);
+    expect(stop.data.platformSuppression).toBe("phone_unavailable");
     expect(await store.isContactSuppressed(emailHash)).toMatchObject({ reason: "requested_stop" });
     expect(await store.getEnrichmentCache(enrichmentKey, now)).toBeNull();
     expect(await sql`select status from marketing.outreach_messages where id='stop-fixture-outreach'`)
@@ -360,7 +360,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const crowdsourcing = new CrowdsourcingEngine({ store, clock, env: {}, bridge: createNetworkCoreBridge({ sql, clock }) });
     expect(await crowdsourcing.screenApplicantReply({ humanId: applicant.id, replyText: "STOP", statedAge: null,
       city: "nyc", filterToken: "fixture" })).toMatchObject({ optedOut: true });
-    expect(await people.isSuppressed(inboundHash)).toBe(true);
+    expect(await store.isContactSuppressed(applicant.handleOrEmailHmac)).toMatchObject({
+      reason: expect.stringMatching(/^applicant_opt_out_/),
+    });
+    expect(await people.isSuppressed(inboundHash)).toBe(false);
 
     const legacyStop = await api("POST", `/api/humans/${legacy.id}/stop`, { reason: "requested_stop" });
     expect(legacyStop.status).toBe(200);
@@ -389,10 +392,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     let requestedAt: Date;
     try {
       const before = currentNow;
-      const failed = await api("POST", `/api/humans/${human.id}/stop`, { reason });
+      const failed = await api("POST", "/api/suppressions", { phone, reason, sourceChannel: "manual" });
       expect(failed.status).toBe(503);
-      expect(failed.data).toMatchObject({ human: { id: human.id, stopped: true }, platformSuppression: "unavailable" });
-      expect(await store.isContactSuppressed(human.handleOrEmailHmac)).toMatchObject({ reason });
+      expect(failed.data).toMatchObject({ suppression: { contactHash: phoneHash, reason }, platformSuppression: "unavailable" });
+      expect(await store.isContactSuppressed(phoneHash)).toMatchObject({ reason });
       expect(await sql`select status from marketing.outreach_messages where id = 'retry-stop-fixture-outreach'`)
         .toEqual([{ status: "blocked_stop" }]);
       expect(await people.isSuppressed(phoneHash)).toBe(false);
@@ -465,15 +468,16 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       id: "8f690657-7cbc-4a16-9ea0-0441c16dfd5b", e164: phone, method: "otp_sms",
       at: clock.now(), lowestAge: 32, phoneHash,
     });
-    const human = await store.upsertHuman({
-      handleOrEmailHmac: "recycled-stop-fixture", phoneE164: phone, displayLabel: "Recycled STOP fixture",
-      channel: "email", role: "applicant", city: "nyc",
-    });
     await sql`alter table platform.suppression add constraint fixture_recycled_stop_write
       check (reason <> 'operator_stop') not valid`;
     try {
-      const stopped = await recordHumanOptOut(store, bridge, { id: human.id, reason: "operator_stop" });
-      expect(stopped).toMatchObject({ human: { stopped: true }, platformSuppression: "unavailable" });
+      const reason = "operator_stop";
+      const stopped = await recordContactOptOut(store, bridge, {
+        suppression: { contactHash: phoneHash, reason, sourceChannel: "manual" },
+        cancellation: { contactHash: phoneHash, reason },
+        platform: { platformPhoneHash: phoneHash, reason },
+      });
+      expect(stopped).toMatchObject({ suppression: { contactHash: phoneHash }, platformSuppression: "unavailable" });
       const [pending] = await sql<{ requested_at: Date }[]>`
         select requested_at from marketing.pending_platform_stops where phone_hash = ${phoneHash}
       `;
@@ -541,6 +545,45 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       await tx`reset role`;
       await tx`alter table marketing.fixture_pending_platform_stops rename to pending_platform_stops`;
     });
+  }, TEST_TIMEOUT);
+
+  test("Marketing STOP for an old Human preserves a verified replacement number owner", async () => {
+    const people = new PgPeopleStore(sql);
+    const phone = "+12125550198";
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${phone}`);
+    const previous = await people.createPerson({
+      id: "71c2ae35-7607-4ac2-8918-1a18b0c237f5", e164: phone, method: "otp_sms",
+      at: clock.now(), lowestAge: 32, phoneHash,
+    });
+    const oldHuman = await store.upsertHuman({
+      handleOrEmailHmac: "old-human-recycled-stop-fixture", phoneE164: phone, displayLabel: "Old Human",
+      channel: "email", role: "applicant", city: "nyc",
+    });
+    await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+      values ('old-human-recycled-stop-outreach', ${oldHuman.id}, 'email', 'Fixture outreach', 'queued')`;
+    await people.setPhoneHold(phone, "recycled_number", clock.now());
+    expect(await people.deleteAll(previous.id, phone, phoneHash, clock.now(), true)).toBe(true);
+    const replacement = await people.createPerson({
+      id: "fb47726f-df30-4705-9b06-b06016f93737", e164: phone, method: "otp_sms",
+      at: clock.now(), lowestAge: 28, phoneHash,
+    });
+    expect((await people.findPhone(phone))?.personId).toBe(replacement.id);
+    expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+    const previousOwnerStop = await api("POST", `/api/humans/${oldHuman.id}/stop`, { reason: "operator_stop" });
+    expect(previousOwnerStop.status).toBe(200);
+    expect(previousOwnerStop.data).toMatchObject({
+      human: { id: oldHuman.id, stopped: true }, platformSuppression: "phone_unavailable",
+    });
+    expect(await store.isContactSuppressed(oldHuman.handleOrEmailHmac)).toMatchObject({ reason: "operator_stop" });
+    expect(await sql`select status from marketing.outreach_messages where id = 'old-human-recycled-stop-outreach'`)
+      .toEqual([{ status: "blocked_stop" }]);
+    expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+    const direct = await api("POST", "/api/suppressions", { phone, reason: "explicit_stop", sourceChannel: "manual" });
+    expect(direct.status).toBe(201);
+    expect(direct.data.platformSuppression).toBe("recorded");
+    expect(await people.isSuppressed(phoneHash)).toBe(true);
   }, TEST_TIMEOUT);
 
   test(

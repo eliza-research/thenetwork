@@ -532,7 +532,7 @@ export class CrowdsourcingEngine {
     const globalStop = isGlobalOptOutText(input.replyText);
     if (optOut.match !== "none" || globalStop) {
       if (input.humanId) {
-        const { human: stoppedHuman } = await recordHumanOptOut(this.store, this.bridge, {
+        const stoppedHuman = await recordHumanOptOut(this.store, {
           id: input.humanId,
           reason: `applicant_opt_out_${optOut.match !== "none" ? optOut.match : "global_stop"}`,
         });
