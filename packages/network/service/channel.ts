@@ -17,6 +17,7 @@ import { cofounderDeliveryIdPrefix } from "../../core/src/generated/cofounderDis
 import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../core/src/generated/meetingReschedule.ts";
 import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, meetingFeedbackPrefix, meetingFeedbackWindow, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
+import { evaluateMeetupPhase } from "../src/meetup-coord.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
 import { bookedGroupCanContinue } from "../../core/src/generated/opportunityLifecycle.ts";
@@ -113,6 +114,21 @@ async function venueSwapNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: strin
   const name = cleanPhrase(opp.venue);
   const withArea = opp.venueArea ? `${name} (${cleanPhrase(opp.venueArea)})` : name;
   return named[1] === name || named[1] === withArea ? { ok: true } : refused;
+}
+
+async function backupPivotNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused = { ok: false, reason: "backup_pivot_changed" } as const;
+  if (row.kind !== "transactional" || !row.memberId || !row.oppId) return { ok: true };
+  const quickPivot = /^Quick pivot: .+ (?:is closed|is full), so (?:let's meet at|the meetup moved to) .+/.test(row.text);
+  const noBackup = /^Heads up: .+ was reported (?:closed|full) and I don't have a verified backup nearby right now\./.test(row.text);
+  if (!quickPivot && !noBackup) return { ok: true };
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  const meetup = saved?.state.meetups?.meetups.find(m => m.meetupId === row.oppId);
+  if (!meetup || meetup.closed || meetup.met) return refused;
+  const phase = evaluateMeetupPhase(now, meetup.startMs, meetup.met);
+  if (phase !== "pre_brief" && phase !== "active_arrival") return refused;
+  if (quickPivot) return meetup.pivoted && meetup.activeVenueId === meetup.backupVenueId ? { ok: true } : refused;
+  return meetup.pivoted ? refused : { ok: true };
 }
 
 async function interruptionSurveyAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
@@ -837,6 +853,8 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(engineQuestionDeliveryPrefix)) return engineQuestionAdmission(tx, row, rt.pg.id, o.clock.now());
       const venueSwap = await venueSwapNoticeAdmission(tx, row, rt.pg.id);
       if (!venueSwap.ok) return venueSwap;
+      const backupPivot = await backupPivotNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (!backupPivot.ok) return backupPivot;
       return probeAdmission(tx, row, rt, o.clock.now());
     },
     claimed: async (row, tx) => {
