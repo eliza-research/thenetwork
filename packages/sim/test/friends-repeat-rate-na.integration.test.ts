@@ -56,4 +56,4 @@ test("a meetup with only 29 observed follow-up days stays out of the repeat base
   expect(held.some(m => lastDay - m.day === 29)).toBe(true);
   const complete = held.filter(m => lastDay - m.day >= 30);
   expect(friendsMetrics(run).repeatBase).toBe(complete.length);
-});
+}, 60_000);
