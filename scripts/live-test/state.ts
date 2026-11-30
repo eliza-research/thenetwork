@@ -6,6 +6,8 @@ import {
   MARKETING_CACHE_TEST_NAME,
   MARKETING_QUEUE_PRESSURE_CASE_ID,
   MARKETING_QUEUE_PRESSURE_TEST_NAME,
+  OBSERVATORY_READ_LOGIN_CASE_ID,
+  OBSERVATORY_READ_LOGIN_TESTS,
   getCaseById,
 } from "./manifest.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
@@ -228,9 +230,9 @@ export function markManualCase(
   if (LOCAL_ACCEPTANCE_PROBES.has(def.probeKey) && outcome === "pass" && !notes.trim()) {
     throw new Error(`${def.id} requires evidence notes for its acceptance checklist.`);
   }
-  const marketingEvidence = namedMarketingAcceptance.get(def.id);
-  if (marketingEvidence && outcome === "pass" && !hasNamedMarketingLocalReceipt(state.cases[def.id], marketingEvidence.name)) {
-    throw new Error(`${def.id} requires its named local ${marketingEvidence.label} acceptance receipt before staging sign-off.`);
+  const requiredReceipt = requiredLocalReceipts.get(def.id);
+  if (requiredReceipt && outcome === "pass" && !hasNamedLocalAcceptanceReceipt(state.cases[def.id], requiredReceipt.testNames)) {
+    throw new Error(`${def.id} requires its named local ${requiredReceipt.label} acceptance receipt before staging sign-off.`);
   }
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
@@ -251,9 +253,9 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  const marketingEvidence = checkpoint && namedMarketingAcceptance.get(checkpoint.id);
-  if (checkpoint?.status === "manual_passed" && marketingEvidence &&
-    !hasNamedMarketingLocalReceipt(checkpoint, marketingEvidence.name)) return "manual_pending";
+  const requiredReceipt = checkpoint && requiredLocalReceipts.get(checkpoint.id);
+  if (checkpoint?.status === "manual_passed" && requiredReceipt &&
+    !hasNamedLocalAcceptanceReceipt(checkpoint, requiredReceipt.testNames)) return "manual_pending";
   const localAcceptanceProbe = checkpoint && getCaseById(checkpoint.id)?.probeKey;
   if (checkpoint && localAcceptanceProbe && LOCAL_ACCEPTANCE_PROBES.has(localAcceptanceProbe) &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
@@ -322,21 +324,23 @@ export function selectRunnableCases(
   return { run, skipped };
 }
 
-const namedMarketingAcceptance = new Map<string, { name: string; label: string }>([
-  [MARKETING_QUEUE_PRESSURE_CASE_ID, { name: MARKETING_QUEUE_PRESSURE_TEST_NAME, label: "queue-pressure" }],
-  [MARKETING_CACHE_CASE_ID, { name: MARKETING_CACHE_TEST_NAME, label: "cache-isolation" }],
+const requiredLocalReceipts = new Map<string, { testNames: readonly string[]; label: string }>([
+  [MARKETING_QUEUE_PRESSURE_CASE_ID, { testNames: [MARKETING_QUEUE_PRESSURE_TEST_NAME], label: "queue-pressure" }],
+  [MARKETING_CACHE_CASE_ID, { testNames: [MARKETING_CACHE_TEST_NAME], label: "cache-isolation" }],
+  [OBSERVATORY_READ_LOGIN_CASE_ID, { testNames: Object.values(OBSERVATORY_READ_LOGIN_TESTS).flat(), label: "read-login" }],
 ]);
 
-function hasNamedMarketingLocalReceipt(checkpoint: CaseCheckpoint | undefined, name: string): boolean {
-  if (!checkpoint?.probeKey || !checkpoint.logFile || checkpoint.memoizedFromCaseId ||
-    checkpoint.probeKey !== getCaseById(checkpoint.id)?.probeKey) return false;
+function hasNamedLocalAcceptanceReceipt(checkpoint: CaseCheckpoint | undefined, testNames: readonly string[]): boolean {
+  const expected = checkpoint && getCaseById(checkpoint.id);
+  if (!checkpoint || !expected || checkpoint.probeKey !== expected.probeKey || !checkpoint.logFile ||
+    checkpoint.memoizedFromCaseId) return false;
   try {
     const log = readCaseLog(checkpoint.logFile);
     const verified = log?.details?.verifiedTests;
     const unverified = log?.details?.unverifiedTests;
     return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey &&
-      log.phase === 3 && !log.memoizedFromCaseId && log.status === "manual_pending" && log.exitCode === 0 &&
-      Array.isArray(verified) && verified.length === 1 && verified[0] === name &&
+      log.phase === expected.phase && !log.memoizedFromCaseId && log.status === "manual_pending" && log.exitCode === 0 &&
+      Array.isArray(verified) && verified.length === testNames.length && testNames.every((title, index) => verified[index] === title) &&
       Array.isArray(unverified) && unverified.length === 0;
   } catch {
     return false;

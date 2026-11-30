@@ -33,6 +33,21 @@ const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVIC
 export const MARKETING_CACHE_CASE_ID = "LT-MKT-05";
 export const MARKETING_CACHE_TEST_NAME = "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks";
 
+export const OBSERVATORY_READ_LOGIN_CASE_ID = "LT-OBS-10";
+export const OBSERVATORY_READ_LOGIN_TESTS = {
+  "apps/observatory/test/real-login-check.test.ts": [
+    "an unfit login whose first check fails is refused when the check answers, and serves nothing before",
+    "LT-OBS-10 the four app logins read their own rows through the real Observatory",
+  ],
+  "apps/observatory/test/real-fixes.test.ts": [
+    "a login is refused when it can write, is a superuser away from this machine, or is not in the app's role",
+  ],
+  "packages/platform/test/db.test.ts": [
+    "row-level security: each app's console role reads its own rows only; the service role writes only its app",
+    "platform-7 catalog: a console role selects only row-level-security tables, its own app's views and a fixed list; never network_state_console",
+  ],
+} as const;
+
 export const MARKETING_QUEUE_PRESSURE_CASE_ID = "LT-MKT-10";
 export const MARKETING_QUEUE_PRESSURE_TEST_NAME = "LT-MKT-10 pauses manual ticks, daemon ticks and intake for overdue review and restricted lines";
 
@@ -1074,16 +1089,21 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
   def({
-    id: "LT-OBS-10",
+    id: OBSERVATORY_READ_LOGIN_CASE_ID,
     suite: "obs",
     title: "Read-Only DB Login & RLS Enforcement",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 1,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in packages/platform/test/db.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Use read-only connections and keep credentials out of the receipt.",
+    probeKey: "observatory_read_login_acceptance",
+    checklist: [
+      "In Phase 1, use the deployed staging Observatory app logins for ntwrk, Slop, Friends and Peon. Verify default_transaction_read_only=on, membership in the app's read role, and that neither superuser nor BYPASSRLS is set.",
+      "Verify each deployed login sees only its app rows and has no raw channel identity read access. Record the staging environment, build, and all four redacted readbacks as an operator receipt.",
+      "Repeat the deployed login readback in Phase 5 before go-live, and record the release build and redacted results.",
+    ],
   }),
 
   // ======================== DEPLOY (LT-DEPLOY-01 .. LT-DEPLOY-09) ========================
