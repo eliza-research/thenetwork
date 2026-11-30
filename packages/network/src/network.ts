@@ -5767,7 +5767,10 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (yes || notThen) m.availHistory = [...(m.availHistory ?? []), { at: o.plan!.window.start, outcome: yes ? "accepted" as const : "declined_time" as const }].slice(-availabilityHistoryLimit);
       }
     });
-    if (answeredPlan && !this.sentThisTurn) this.ack(m, yes ? "Great, thanks. I'll tell you once enough people are in." : "No problem.");
+    if (answeredPlan && !this.sentThisTurn) {
+      if (outcome === "full") this.ack(m, copy.planFull, { direct: true });
+      else this.ack(m, yes ? "Great, thanks. I'll tell you once enough people are in." : "No problem.");
+    }
     // A yes that the deadline turned away, here or in an earlier tick, still hears how the plan ended.
     const closedPending = outcome === undefined && o.planRun?.stage === "closed" && o.planRun.answers[m.id] === "pending";
     if (yes && (outcome === "expired" || closedPending)) this.noteFor(m.id, copy.planNotTogether);
@@ -7688,7 +7691,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (probeDeadline <= now) return plan;
       return { ...plan, reviewedOptions, probeDeadline };
     });
-    return [...week.repeats, ...week.plans, ...partners];
+    const tables = week.plans.map(plan => {
+      if (!plan.alternates.length) return plan;
+      const invited = [...new Set([...plan.invited, ...plan.alternates])];
+      if (rosterHasMinor(invited.map(id => this.rosterSideOf(id)))) return plan;
+      return { ...plan, invited, alternates: [] };
+    });
+    return [...week.repeats, ...tables, ...partners];
   }
 
   private friendsPlanSlotCurrent(plan: plans.Plan, roster: readonly MemberId[], slot: attention.TimeSlot, now: number, oppId: string): boolean {
@@ -8086,7 +8095,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       world ??= this.planWorld(now, true);
       return isPlanAlternate(ageOk, this.planFriendSeatFits(world, alternate, peers, "existingPlan"));
     };
-    const { run, action } = plans.recordPlanAnswer(o.planRun, id, yes, now, this.pcfg, { canMatch });
+    const seatAvailable = new Set(o.participants.filter(memberId => o.status.get(memberId) === "yes")).size < o.planRun.plan.size.max;
+    const { run, action } = plans.recordPlanAnswer(o.planRun, id, yes, now, this.pcfg, { canMatch, seatAvailable });
     if (run === o.planRun) return;
     o.planRun = run;
     const recorded = run.answers[id] !== "pending";
@@ -8095,7 +8105,12 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (yes) { this.plansCounters.planYes++; o.status.set(id, "available"); } else { if (!silent) this.plansCounters.planNo++; o.status.set(id, silent ? "unavailable" : "no"); }
       onRecorded?.();
       // A yes after the late-join cutoff was told "I'll tell you once enough people are in": it is out, and hears so in the next message.
-      if (run.answers[id] === "late") { o.status.set(id, "unavailable"); this.noteFor(id, copy.planNotTogether); return "recorded"; }
+      if (run.answers[id] === "late") {
+        o.status.set(id, "unavailable");
+        if (!seatAvailable) return "full";
+        this.noteFor(id, copy.planNotTogether);
+        return "recorded";
+      }
       if (!yes && o.replacementFor && o.stage === "probing") {
         this.planFallback(o);
         return "recorded";
@@ -8189,6 +8204,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     // them (attention-MISSED-2), so one block cannot collapse the quorum.
     const seated: MemberId[] = [];
     for (const id of keep) {
+      if (seated.length >= plan.size.max) {
+        o.status.set(id, "unavailable");
+        left.push(id);
+        continue;
+      }
       const chk = this.checkRecipient(id, "reveal", { about: [...seated, id], reply: false, opp: o });
       const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.member(id).outbound ?? 0 }) ? undefined : "conversation_streak";
       if (why) { this.refuse(id, "reveal", why); o.status.set(id, "unavailable"); left.push(id); continue; }
