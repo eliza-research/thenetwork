@@ -617,6 +617,7 @@ export interface ConfigChange {
 }
 export interface ConfigInfo {
   matchingEnabled: boolean;
+  teenIntrosStopped?: boolean;
   reviewJudge: { awaiting: number; exceptions: number; exceptionsOverdue: number } | null;
   /** Network options in force (read-only display). */
   network: Record<string, number | boolean | string | null>;

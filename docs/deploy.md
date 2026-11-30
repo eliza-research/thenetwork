@@ -507,7 +507,7 @@ Two backups, so that one failure does not lose the data:
 
 - **R2 bucket:** create `ntwrk-backups` in the ntwrk.party Cloudflare account. It must be private: no public access, no r2.dev URL, no custom domain. Add a lifecycle rule that deletes objects after 35 days. Make an R2 API token with **Object Read & Write** on this bucket only. Never use the photo bucket or its token.
 - **Service:** in Railway, **New → GitHub Repo →** this repository, named `backup`. Set Config-as-code to `/deploy/backup/railway.toml`. It builds `deploy/backup/Dockerfile` (Postgres client tools and Node 26) and runs `node --import tsx --env-file-if-exists=.env deploy/backup/backup.ts` every day at 07:15 UTC (cron service).
-- **Postgres version:** the image's `PG_MAJOR` build argument (default 16) must be the Railway server's major version or newer (`select version();`). `pg_dump` refuses a newer server.
+- **Postgres version:** the image's `PG_MAJOR` build argument (default 18) must be the Railway server's major version or newer (`select version();`). `pg_dump` refuses a newer server.
 - **Variables:**
 
   | Variable | Secret? | Value |

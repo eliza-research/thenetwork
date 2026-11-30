@@ -7,6 +7,7 @@ import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapter
 import { SocialAdapterRegistry } from "../src/adapters/social.ts";
 import { AgentLifecycleManager } from "../src/agent-lifecycle.ts";
 import {
+  checkLiveSendAllowlist,
   MarketingComplianceRuntime,
   resolveMockBaseUrl,
 } from "../src/compliance-runtime.ts";
@@ -584,5 +585,76 @@ describe("Marketing Engine Wave 2 Overhaul", () => {
     } finally {
       await prodServer.stop();
     }
+  });
+
+  it("enforces fail-closed live-send allowlists on email and sms_voice adapters", async () => {
+    const allowEnv = {
+      MARKETING_LIVE_BILLING: "1",
+      RESEND_API_KEY: "re_test_key",
+      TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
+      TWILIO_AUTH_TOKEN: "tok",
+      TWILIO_FROM_NUMBER: "+12125550100",
+      LIVE_TEST_CONFIRM_LIVE_SEND: "ALLOWLIST_ONLY",
+      LIVE_TEST_ALLOWLIST_EMAILS: "qa@ntwrk.party",
+      LIVE_TEST_ALLOWLIST_PHONES: "+12125550101",
+      LIVE_TEST_ALLOWLIST_HANDLES: "@qa_handle",
+    };
+    expect(checkLiveSendAllowlist("email", "qa@ntwrk.party", allowEnv).allowed).toBe(true);
+    expect(checkLiveSendAllowlist("email", "stranger@example.com", allowEnv).allowed).toBe(false);
+    expect(checkLiveSendAllowlist("phone", "+12125550101", allowEnv).allowed).toBe(true);
+    expect(checkLiveSendAllowlist("phone", "+19995550199", allowEnv).allowed).toBe(false);
+    expect(checkLiveSendAllowlist("handle", "qa_handle", allowEnv).allowed).toBe(true);
+    expect(checkLiveSendAllowlist("handle", "stranger", allowEnv).allowed).toBe(false);
+
+    const clock = new SimClock(Date.parse("2026-11-29T15:00:00.000Z"));
+    let calls = 0;
+    const fakeFetch: typeof fetch = () => {
+      calls++;
+      return Promise.resolve(new Response(JSON.stringify({ id: "ok-1" }), { status: 200 }));
+    };
+    const store = new MemoryMarketingStore({ clock });
+    const campaign = await store.createCampaign({
+      slug: "allowlist-gate",
+      name: "Allowlist Gate",
+      city: "nyc",
+      appId: "ntwrk",
+      billingArmed: true,
+      riskDial: "balanced",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 20_000,
+      maxTaskCents: 10_000,
+    });
+    const registry = createPaidAdapterRegistry({
+      store,
+      clock,
+      env: allowEnv,
+      fetchFn: fakeFetch,
+    });
+    const blockedEmail = await registry.execute(
+      "email",
+      { to: "stranger@example.com", subject: "Hi", text: "Test body" },
+      { idempotencyKey: "allowlist-email-blocked", spend: spendAuthFromCampaign(campaign, 1) },
+    );
+    expect(blockedEmail.ok).toBe(false);
+    expect(blockedEmail.mode).toBe("blocked_policy");
+    expect(blockedEmail.reason).toContain("live_allowlist_blocked");
+
+    const blockedSms = await registry.execute(
+      "sms_voice",
+      { toE164: "+19995550199", body: "Test SMS", optedIn: true, action: "sms" },
+      { idempotencyKey: "allowlist-sms-blocked", spend: spendAuthFromCampaign(campaign, 5) },
+    );
+    expect(blockedSms.ok).toBe(false);
+    expect(blockedSms.mode).toBe("blocked_policy");
+    expect(blockedSms.reason).toContain("live_allowlist_blocked");
+    expect(calls).toBe(0);
+
+    const allowedEmail = await registry.execute(
+      "email",
+      { to: "qa@ntwrk.party", subject: "Hi", text: "Test body" },
+      { idempotencyKey: "allowlist-email-ok", spend: spendAuthFromCampaign(campaign, 1) },
+    );
+    expect(allowedEmail.ok).toBe(true);
+    expect(calls).toBe(1);
   });
 });

@@ -28,7 +28,7 @@ import {
   llmAttemptIsPriced, meteredPhotoQuantity, otpCostBasis, photoRaterIsMetered, photoResultIsBillable, relayCostBasis,
 } from "../../core/src/generated/costLedger.ts";
 import type { Clock } from "@thenetwork/core";
-import type { ClientOptions, FallbackInfo, ResponseInfo } from "@thenetwork/core";
+import type { ClientOptions, FallbackInfo, ResponseInfo, TrajectorySpanMeta } from "@thenetwork/core";
 import type { AppId, AppInfo } from "../../platform/src/apps.ts";
 import type { OtpProvider } from "../../platform/src/otp.ts";
 import { retryParts, withRetry, type PhotoRater } from "../../platform/src/photos.ts";
@@ -220,11 +220,20 @@ export class CostLedger {
    * Hooks for a core LLM client (defaultLLM(ledger.llmHooks(app, "understand"))): one llm row per
    * HTTP attempt that the provider priced. Attempts with no cost (a timeout, a 5xx) write nothing.
    */
-  llmHooks(app: CostApp, purpose: string): Pick<ClientOptions, "onResponse" | "onFallback"> {
+  llmHooks(
+    app: CostApp,
+    purpose: string,
+    meta?: Omit<TrajectorySpanMeta, "app" | "name">,
+  ): Pick<ClientOptions, "onResponse" | "onFallback" | "trajectoryMeta"> {
     let pendingFallbacks = 0;
     let lastFallbackFrom: string | undefined;
     let lastFallbackTo: string | undefined;
     return {
+      trajectoryMeta: {
+        app,
+        name: purpose,
+        ...meta,
+      },
       onFallback: (fb: FallbackInfo) => {
         pendingFallbacks++;
         lastFallbackFrom = fb.from;

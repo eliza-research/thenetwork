@@ -421,7 +421,7 @@ export function readPostingText(body: string, ctx: {
   const { asked: _asked, ...merged }: PostingDraft = { ...base, ...read };
   const [need] = missing(merged);
   const questions = { title: POSTING_COPY.askTitle, pay: POSTING_COPY.askPay, openings: POSTING_COPY.askOpenings, area: POSTING_COPY.askArea };
-  if (need) return { draft: { ...merged, asked: need }, text: questions[need], ready: false };
+  if (need) return { draft: { ...merged, asks: need === pending?.asked ? merged.asks : 0, asked: need }, text: questions[need], ready: false };
   const unchanged = pending?.ready && !newPost && !update && !pending.chooseUpdate && !postingDetailsChanged(t, pending);
   return { draft: unchanged ? { ...merged, asks: (merged.asks ?? 0) + 1 } : merged, text: POSTING_COPY.readBack(merged), ready: true };
 }

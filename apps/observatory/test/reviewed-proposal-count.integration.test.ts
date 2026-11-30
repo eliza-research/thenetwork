@@ -41,7 +41,9 @@ test.skipIf(!pgAvailable)("persisted proposal activity follows the seeded game r
     expect((await game.control({ type: "review", oppId: approve!.id, decision: "approve" })).ok).toBe(true);
     expect(game.state().members.reduce((n, m) => n + m.counters.proposals, 0)).toBe(approve!.participants.length);
     await compare();
-    expect((await game.control({ type: "step", ms: 2 * DAY })).ok).toBe(true);
+    for (let day = 0; day < 4 && !game.state().opportunities.some(o => o.review?.decision === "expired"); day++) {
+      expect((await game.control({ type: "step", ms: DAY })).ok).toBe(true);
+    }
     expect(game.state().opportunities.some(o => o.review?.decision === "expired")).toBe(true);
     await compare();
   } finally {

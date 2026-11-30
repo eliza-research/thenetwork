@@ -939,7 +939,11 @@ export class AgentLifecycleManager {
       if (routed && routed.handled) {
         this.deterministicSkips += 1;
         if (routed.rule === "opt_out_check" && routed.data.bareOptOut === true && targetHumanId) {
-          const stopReason = `opt_out_${String(routed.data.match ?? "exact")}`;
+          const matchKind =
+            typeof routed.data.match === "string" && routed.data.match.length > 0
+              ? routed.data.match
+              : "exact";
+          const stopReason = `opt_out_${matchKind}`;
           const existingHuman = await this.store.getHuman(targetHumanId);
           if (existingHuman) {
             await this.store.markHumanStopped(targetHumanId, stopReason);

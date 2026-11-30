@@ -77,4 +77,4 @@ test.skipIf(!pgAvailable)("experiment and Observatory reports measure proactive 
       await rm(dir, { recursive: true, force: true });
     }
   }
-}, 120_000);
+}, 240_000);

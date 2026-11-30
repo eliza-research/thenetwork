@@ -817,6 +817,13 @@ export class PgPeopleStore implements PeopleStore {
           phone_hash = case when ${releaseHeldPhone} then null else phone_hash end where id = ${personId}`;
         await tx`select notify.forget_data(${personId}, null)`;
         await tx`delete from platform.phone_changes where person_id = ${personId}::uuid`;
+        const [analyticsTables] = await tx<{ has_deks: boolean; has_manifests: boolean; has_attribution: boolean }[]>`
+          select to_regclass('analytics.trajectory_deks') is not null as has_deks,
+                 to_regclass('analytics.trajectory_manifests') is not null as has_manifests,
+                 to_regclass('platform.signup_attribution') is not null as has_attribution`;
+        if (analyticsTables?.has_deks) await tx`delete from analytics.trajectory_deks where person_id = ${personId}::uuid`;
+        if (analyticsTables?.has_manifests) await tx`update analytics.trajectory_manifests set person_id = null where person_id = ${personId}::uuid`;
+        if (analyticsTables?.has_attribution) await tx`update platform.signup_attribution set person_id = null where person_id = ${personId}::uuid`;
       }
       return true;
     });

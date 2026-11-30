@@ -484,4 +484,41 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     const badMethod = await handle(new Request("https://slop.date/r/COAST-SOHO-001", { method: "POST" }), env, fetch, () => NOW, ctx);
     expect(badMethod.status).toBe(405);
   });
+
+  test("/_t accepts canonical analytics event names (site_visit, signup_started, signup_verified, join_underage_declined)", async () => {
+    const pipelineEvents: Record<string, unknown>[] = [];
+    const pending: Promise<unknown>[] = [];
+    const ctx: ExecutionContextLike = { waitUntil(p) { pending.push(p); } };
+    const { env } = setup({
+      TELEMETRY_PIPELINE: { send(evts) { pipelineEvents.push(...evts); } },
+      TELEMETRY_SALT: "canonical-salt",
+    });
+    for (const event of ["site_visit", "cta_triggered", "signup_started", "signup_verified", "join_underage_declined"]) {
+      const res = await handle(
+        new Request("https://slop.date/_t", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "https://slop.date",
+            "sec-fetch-site": "same-origin",
+            "cf-connecting-ip": "198.51.100.9",
+          },
+          body: JSON.stringify({ event, path: "/join", utmCampaign: "nyc_q4" }),
+        }),
+        env,
+        fetch,
+        () => NOW,
+        ctx,
+      );
+      expect(res.status).toBe(204);
+    }
+    await Promise.all(pending);
+    expect(pipelineEvents.map(e => e.event)).toEqual([
+      "site_visit",
+      "cta_triggered",
+      "signup_started",
+      "signup_verified",
+      "join_underage_declined",
+    ]);
+  });
 });
