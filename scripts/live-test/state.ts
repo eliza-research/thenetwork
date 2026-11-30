@@ -215,6 +215,11 @@ export function resetStateCases(
   return resetIds;
 }
 
+const STAGED_MCP_PROBES = new Map<string, ProbeKey>([
+  ["LT-MCP-02", "oauth_lifecycle_probe"],
+  ["LT-MCP-09", "mcp_daily_caps_probe"],
+]);
+
 export function markManualCase(
   state: StateFile,
   def: CaseDefinition,
@@ -223,7 +228,7 @@ export function markManualCase(
   now: Date = new Date(),
 ): CaseCheckpoint {
   if (outcome === "pass" && !notes.trim()) {
-    if (def.probeKey === "oauth_lifecycle_probe") throw new Error(`${def.id} requires staged evidence notes for a manual pass.`);
+    if (STAGED_MCP_PROBES.get(def.id) === def.probeKey) throw new Error(`${def.id} requires staged evidence notes for a manual pass.`);
     if (def.probeKey === "teen_guardrails_probe") throw new Error(`${def.id} requires live judge and signed-client relay evidence in --notes.`);
   }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
@@ -245,8 +250,9 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
   if (!checkpoint) return undefined;
   const { id, status, probeKey, manualNotes } = checkpoint;
   const hasManualNotes = typeof manualNotes === "string" && Boolean(manualNotes.trim());
-  if (id === "LT-MCP-02" && (status === "passed" ||
-      (status === "manual_passed" && (probeKey !== "oauth_lifecycle_probe" || !hasManualNotes)))) return "pending";
+  const stagedMcpProbe = STAGED_MCP_PROBES.get(id);
+  if (stagedMcpProbe && (status === "passed" ||
+      (status === "manual_passed" && (probeKey !== stagedMcpProbe || !hasManualNotes)))) return "pending";
   if (id === "LT-CORE-12") {
     if (status === "passed") return hasPassedProbeReceipt(checkpoint, "teen_guardrails_probe") ? "manual_pending" : "pending";
     if (status === "manual_passed") {

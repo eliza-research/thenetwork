@@ -242,11 +242,14 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
-  it("keeps OAuth lifecycle acceptance pending after an old generic checkpoint and blocks a reserved fixture port", async () => {
+  it.each([
+    ["LT-MCP-02", "oauth_lifecycle_probe"],
+    ["LT-MCP-09", "mcp_daily_caps_probe"],
+  ])("keeps %s staged acceptance pending after an old generic checkpoint and blocks a reserved fixture port", async (id, probeKey) => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");
     const logDir = join(dir, "logs");
-    const def = getCaseById("LT-MCP-02")!;
+    const def = getCaseById(id)!;
     const state = createEmptyState();
     for (const status of ["passed", "manual_passed"] as const) {
       const old = recordCaseResult(state, { ...def, phase: 0, probeKey: "e2e_connector_probe" }, {
@@ -271,7 +274,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     })).toBe(0);
     expect(JSON.parse(output.join("\n"))).toMatchObject({ executed: [{ id: def.id, status: "blocked" }] });
     expect(loadState(statePath).cases[def.id]).toMatchObject({
-      phase: 1, probeKey: "oauth_lifecycle_probe", status: "blocked",
+      phase: 1, probeKey, status: "blocked",
     });
     expect(readCaseLog(join(logDir, `${def.id}.json`))).toBeUndefined();
   });

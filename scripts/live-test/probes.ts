@@ -1283,6 +1283,18 @@ const oauthLifecycleProbe: ProbeHandler = ctx => runLocalEvidenceTests(ctx, {
   details: passed => ({ evidenceScope: "local_oauth_http_postgres", localProtocolPassed: passed }),
 });
 
+const mcpDailyCapsProbe: ProbeHandler = ctx => runLocalEvidenceTests(ctx, {
+  projects: ["e2e"],
+  files: ["tests/e2e/connector-updates.e2e.test.ts"],
+  titles: [
+    "LT-MCP-09 applies the profile cap per grant and the standing cap across grants",
+    "LT-MCP-09 refuses a member's confirmed job posting as an assistant standing change",
+  ],
+  label: "MCP daily caps",
+  passedSummary: "The local HTTP and Postgres checks for both daily caps and job posting protection passed. Staged evidence is pending.",
+  details: passed => ({ evidenceScope: "local_mcp_daily_caps_http_postgres", localDailyCapsPassed: passed }),
+});
+
 const teenGuardrailsProbe: ProbeHandler = ctx => runLocalEvidenceTests(ctx, {
   projects: ["integration", "e2e"],
   files: [
@@ -1355,6 +1367,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   oauth_lifecycle_probe: oauthLifecycleProbe,
+  mcp_daily_caps_probe: mcpDailyCapsProbe,
   teen_guardrails_probe: teenGuardrailsProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

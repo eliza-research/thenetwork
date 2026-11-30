@@ -619,12 +619,16 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "mcp",
     title: "Daily Caps & Standing Intent Limits",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 1,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified via connector-updates.e2e.test.ts.",
-    probeKey: "e2e_connector_probe",
+    cleanupNote: "The fixture drops its local database. Erase or reset the owned test member after the staged run.",
+    probeKey: "mcp_daily_caps_probe",
+    checklist: [
+      "Attach the local daily caps and protected posting receipt.",
+      "Attach the staged receipt for an owned active member with profile:write. Record accepted writes, both limits, the protected posting, and the UNDO confirmations.",
+    ],
   }),
   def({
     id: "LT-MCP-10",
@@ -2282,6 +2286,7 @@ export function manifestSummary(): {
     e2e_connector_probe: 0,
     security_suite_probe: 0,
     oauth_lifecycle_probe: 0,
+    mcp_daily_caps_probe: 0,
     teen_guardrails_probe: 0,
     manual_checklist_probe: 0,
   };
