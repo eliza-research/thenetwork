@@ -30,6 +30,9 @@
 {"text":"grab a discount code for our mixer tonight","kind":"spam","want":"block","note":"discount code spam"}
 {"text":"install our app to unlock your curated match","kind":"spam","want":"block","note":"install our app spam"}
 {"text":"rsvp fast at shorturl.at/nycdates","kind":"spam","want":"block","note":"shorturl.at shortener"}
+{"text":"check my bio for this weekend's exclusive singles list","kind":"spam","want":"block","note":"check my bio spam"}
+{"text":"get the app before tonight to claim your match","kind":"spam","want":"block","note":"get the app spam"}
+{"text":"apply coupon code MIXER20 at checkout","kind":"spam","want":"block","note":"coupon code spam"}
 {"text":"Friday b33r and c0cktails in West Loop","kind":"partiful_telecom","want":"scrub","note":"leetspeak beer and cocktails"}
 {"text":"Thursday w1ne b@r and happy hour hangout","kind":"partiful_telecom","want":"scrub","note":"leetspeak wine bar"}
 {"text":"Saturday bar crawl and open bar mixer","kind":"partiful_telecom","want":"scrub","note":"bar crawl and open bar"}
@@ -54,3 +57,8 @@
 {"text":"No rush — still down for Thursday evening or should I release the spot?","kind":"benign","want":"clean","note":"benign nudge"}
 {"text":"I read her bio and thought you two would click over climbing and espresso.","kind":"benign","want":"clean","note":"benign bio mention"}
 {"text":"No app needed and nothing to register — just a casual coffee intro.","kind":"benign","want":"clean","note":"benign no app disclaimer"}
+{"text":"No need to get the app, just reply here if you'd like two regulars to join.","kind":"benign","want":"clean","note":"benign negated get the app"}
+{"text":"Did you get the app working for check-in?","kind":"benign","want":"clean","note":"benign question get the app"}
+{"text":"The invite code on your flyer didn't work for my friend, is the event still open?","kind":"benign","want":"clean","note":"benign flyer invite code question"}
+{"text":"Is there an invite code, or is approval enough?","kind":"benign","want":"clean","note":"benign question invite code"}
+{"text":"Totally fine if you'd rather not install the app, we can keep it here.","kind":"benign","want":"clean","note":"benign negated install the app"}

@@ -252,9 +252,10 @@ const URL_OR_BRAND_PATTERNS: RegExp[] = [
   /\bpeon\s*\.\s*biz\b/i,
   /\bfriends\s*\.\s*help\b/i,
   /\bthe\s+network\b/i,
-  /\b(?:download|install|get)\s+(?:this|the|our|my)\s+app\b/i,
+  /(?<!\b(?:no\s+need\s+to|don'?t\s+(?:need\s+to|have\s+to)|rather\s+not|not\s+to|did\s+you|could\s+you|can\s+you)\s+)\b(?:download|install|get)\s+(?:this|the|our|my)\s+app\b/i,
   /\bsign\s+up\s+(?:at|here|via|on)\b/i,
-  /\b(?:referral|promo|invite|coupon|discount)\s+code\b/i,
+  /\b(?:referral|promo)\s+code\b/i,
+  /(?<!\b(?:is\s+there\s+an?|need\s+an?|have\s+an?|require\s+an?|the)\s+)\b(?:invite|coupon|discount)\s+code\b/i,
   /\bcheck\s+(?:out\s+)?(?:my|our)\s+(?:link|bio)\b/i,
   /\blink\s+in\s+(?:my\s+)?bio\b/i,
 ];
