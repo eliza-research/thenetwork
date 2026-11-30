@@ -1248,13 +1248,15 @@ const minimumAgeAdmissionProbe: ProbeHandler = async ctx => {
       TMPDIR: ctx.env.TMPDIR,
       OBSERVATORY_PG_PORT: String(postgresPort),
       OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      LIVE_TEST_DROP_SIGNED_FIXTURE_DB: "1",
       NO_COLOR: "1",
       REQUIRE_PG: "1",
     }, 600_000);
     const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
     const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
+    const signedFixtureDatabase = /^\[owned-db\] (network_signed_turn_[a-f0-9]{32})$/m.exec(proc.stdout)?.[1];
     const passed = proc.exitCode === 0 && report?.success === true && testsPassed === tests.length
-      && Array.isArray(report.testResults) && report.testResults.length === files.length;
+      && Array.isArray(report.testResults) && report.testResults.length === files.length && signedFixtureDatabase !== undefined;
     return {
       status: passed ? "passed" : "failed",
       summary: passed
@@ -1267,7 +1269,7 @@ const minimumAgeAdmissionProbe: ProbeHandler = async ctx => {
       details: {
         evidenceScope: "local_signed_turn_browser_postgres",
         modelScope: "Signed under-age turns are handled deterministically. This receipt contains no live model, client delivery, or provider qualification.",
-        testsPassed, expectedTests: tests.length, stdoutTail: proc.stdout.slice(-6500), stderrTail: proc.stderr.slice(-1000),
+        testsPassed, expectedTests: tests.length, signedFixtureDatabase, stdoutTail: proc.stdout.slice(-6500), stderrTail: proc.stderr.slice(-1000),
       },
     };
   } finally {
