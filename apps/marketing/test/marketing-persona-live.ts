@@ -1,0 +1,257 @@
+import { createHash } from "node:crypto";
+import { createReadStream, writeFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
+import { createInterface } from "node:readline";
+import { parseEnv } from "node:util";
+import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
+import type { AgentTurnResult } from "../src/agent-lifecycle.ts";
+import { BRAND_DISPLAY_NAMES, CANONICAL_MARKETING_AGENTS } from "../src/constants.ts";
+import { createMarketingServer } from "../src/server.ts";
+import type { PgMarketingStore } from "../src/store.ts";
+
+const surplusBaseUrl = "https://api.surplusintelligence.ai/v1";
+const endpoint = `${surplusBaseUrl}/chat/completions`;
+const model = "gpt-6-luna";
+const channels = ["x", "linkedin"] as const;
+const maxRequests = 10;
+const maxCompletionTokens = 700;
+const maxRequestBytes = 12_288;
+const perRequestReserveMicros = 5_000;
+const totalBudgetMicros = 50_000;
+const expected = CANONICAL_MARKETING_AGENTS.flatMap(persona => channels.map(channel => ({
+  persona, channel,
+})));
+const sha = (value: string) => createHash("sha256").update(value).digest("hex");
+
+async function readSurplusKey(): Promise<string> {
+  const path = process.env.LT_MKT_02_SURPLUS_ENV_FILE;
+  if (!path || !isAbsolute(path)) throw new Error("Missing absolute Surplus env-file path");
+  const lines = createInterface({ input: createReadStream(path), crlfDelay: Infinity });
+  for await (const line of lines) {
+    if (!/^\s*(?:export\s+)?SURPLUS_API_KEY\s*=/.test(line)) continue;
+    const key = parseEnv(line).SURPLUS_API_KEY?.trim();
+    if (key) return key;
+  }
+  throw new Error("No single-line Surplus key");
+}
+
+interface ProviderReceipt {
+  requestSha256: string;
+  status: number | null;
+  model: string | null;
+  costMicros: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  maxCompletionTokens: number;
+  reasoningEffort: string;
+  temperature: number | null;
+}
+
+interface CostRow {
+  id: string;
+  app_id: string;
+  micros: number;
+  quantity: number;
+  estimated: boolean;
+  detail: { personaId?: string; model?: string; promptTokens?: number; completionTokens?: number; attempts?: number };
+}
+
+interface CaseReceipt {
+  persona: string;
+  channel: string;
+  promptHash: string | null;
+  outputSha256: string | null;
+  httpStatus: number | null;
+  provider: ProviderReceipt | null;
+  trajectoryId: string | null;
+  costLedgerId: string | null;
+  failures: string[];
+}
+
+function nonnegativeNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function copyFindings(text: string, persona: (typeof CANONICAL_MARKETING_AGENTS)[number]): string[] {
+  const otherBrands = Object.entries(BRAND_DISPLAY_NAMES)
+    .filter(([app]) => app !== persona.appId)
+    .map(([, brand]) => brand);
+  const copy = text.replace(/\bpart of The Network\b/gi, "");
+  return [
+    ...(text.includes(BRAND_DISPLAY_NAMES[persona.appId]) ? [] : ["brand_missing"]),
+    ...(otherBrands.some(brand => new RegExp(`\\b${brand}\\b`).test(copy)) ? ["cross_brand"] : []),
+    ...(/\b(?:clef|looks? (?:score|rating)|(?:appearance|attractiveness|body[- ]type) (?:score|rating))\b/i.test(text)
+      ? ["appearance_reference"] : []),
+    ...(/https?:\/\/|\b(?:go\.)?(?:slop\.date|friends\.help|peon\.biz|ntwrk\.party)\b/i.test(text)
+      ? ["premature_link"] : []),
+  ];
+}
+
+export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql: SQL) {
+  const receiptPath = process.env.LT_MKT_02_RECEIPT;
+  if (!receiptPath || !isAbsolute(receiptPath)) throw new Error("Missing absolute LT_MKT_02_RECEIPT");
+  const writeReceipt = (path: string, value: unknown, flag: "wx" | "w") =>
+    writeFileSync(path, JSON.stringify(value, null, 2) + "\n", { mode: 0o600, flag });
+  const cases: CaseReceipt[] = expected.map(({ persona, channel }) => ({
+    persona: persona.personaId, channel, promptHash: null, outputSha256: null, httpStatus: null,
+    provider: null, trajectoryId: null, costLedgerId: null, failures: ["not_run"],
+  }));
+  const drafts: { persona: string; channel: string; text: string }[] = [];
+  const blocked: string[] = [];
+  const startedAt = new Date().toISOString();
+  const environmentFailures: string[] = [];
+  let requests = 0;
+  let knownCostMicros = 0;
+  let unknownCost = false;
+  let outreachUnchanged = false;
+  const startedReceipts = new Set<string>();
+  const receipts = () => ({
+    caseId: "LT-MKT-02",
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    endpoint, model, maxRequests, maxRequestBytes, maxCompletionTokens, totalBudgetMicros,
+    requestCount: requests, knownCostMicros, unknownCost, retries: 0, fallback: false,
+    outreachUnchanged, providerGuardBlocks: blocked, environmentFailures, cases,
+  });
+  writeReceipt(receiptPath, receipts(), "wx");
+  let server: Awaited<ReturnType<typeof createMarketingServer>> | undefined;
+  const fetchHttp = globalThis.fetch;
+  let active: CaseReceipt | undefined;
+  try {
+    if (process.env.LLM_MAX_RETRIES !== "0" || cases.length !== maxRequests) throw new Error("Live test prerequisites");
+    const key = await readSurplusKey();
+    for (const persona of CANONICAL_MARKETING_AGENTS) {
+      await store.upsertAgent({
+        id: persona.id, personaId: persona.personaId, displayName: persona.displayName, appId: persona.appId,
+        provider: "surplus", failoverProvider: null, authMode: "api", sessionRef: `api:surplus:${persona.personaId}`,
+        dailyTurnCap: 20, turnsUsedToday: 0, sessionHealthy: true, cooldownUntil: null, status: "idle",
+      });
+    }
+    server = await createMarketingServer({
+      store, hostname: "127.0.0.1", port: 0,
+      env: {
+        MARKETING_LIVE_AGENTS: "1", MARKETING_LIVE_SEND: "0", MARKETING_LIVE_BILLING: "0",
+        MARKETING_LIVE_DEVICE: "0", MARKETING_SLOP_CASH_ENABLED: "0",
+        SURPLUS_API_KEY: key, SURPLUS_BASE_URL: surplusBaseUrl, MARKETING_SURPLUS_MODEL: model,
+        MARKETING_DAILY_COST_CAP_MICROS: String(totalBudgetMicros),
+      },
+    });
+    const { url, token } = server;
+    const reject = (reason: string): never => {
+      blocked.push(reason);
+      throw new Error(reason);
+    };
+    globalThis.fetch = async (input, init) => {
+      const destination = input instanceof Request ? input.url : String(input);
+      if (destination !== endpoint) return reject("noncanonical_destination");
+      if (!active || init?.method !== "POST" || typeof init.body !== "string"
+        || Buffer.byteLength(init.body) > maxRequestBytes
+        || new Headers(init.headers).get("authorization") !== `Bearer ${key}`) return reject("unexpected_provider_request");
+      const payload: {
+        model?: unknown; prompt_cache_key?: unknown; max_completion_tokens?: unknown;
+        reasoning_effort?: unknown; temperature?: unknown;
+      } = JSON.parse(init.body);
+      const cacheKey = `marketing_${active.persona}_${active.channel}_v1`;
+      if (payload.model !== model || payload.prompt_cache_key !== cacheKey
+        || payload.max_completion_tokens !== maxCompletionTokens || payload.reasoning_effort !== "low") return reject("unexpected_request_settings");
+      if (startedReceipts.has(cacheKey) || requests >= maxRequests || unknownCost
+        || knownCostMicros + perRequestReserveMicros > totalBudgetMicros) return reject("request_or_cost_limit");
+      startedReceipts.add(cacheKey);
+      requests += 1;
+      unknownCost = true;
+      const provider: ProviderReceipt = {
+        requestSha256: sha(init.body), status: null, model: null, costMicros: null, inputTokens: null, outputTokens: null,
+        maxCompletionTokens, reasoningEffort: payload.reasoning_effort, temperature: nonnegativeNumber(payload.temperature),
+      };
+      active.provider = provider;
+      const response = await fetchHttp(endpoint, { ...init, redirect: "error" });
+      provider.status = response.status;
+      if (response.ok) {
+        const wire: { model?: unknown; usage?: {
+          buyer_cost_micro?: unknown; cost?: unknown; prompt_tokens?: unknown; completion_tokens?: unknown;
+        } } = await response.clone().json();
+        if (typeof wire.model === "string" && /^[a-z0-9_.:-]{1,80}$/i.test(wire.model)) provider.model = wire.model;
+        const usd = nonnegativeNumber(wire.usage?.cost);
+        const micros = nonnegativeNumber(wire.usage?.buyer_cost_micro) ?? (usd === null ? null : usd * 1_000_000);
+        provider.costMicros = micros === null ? null : Math.round(micros);
+        provider.inputTokens = nonnegativeNumber(wire.usage?.prompt_tokens);
+        provider.outputTokens = nonnegativeNumber(wire.usage?.completion_tokens);
+        if (provider.costMicros !== null) {
+          knownCostMicros += provider.costMicros;
+          unknownCost = false;
+        }
+      }
+      return response;
+    };
+
+    const countOutreach = async () => (await sql<{ count: number }[]>`
+      select count(*)::int as count from marketing.outreach_messages
+    `)[0]?.count;
+    const ledgerRows = () => sql<CostRow[]>`
+      select id, app_id, (cost_usd * 1000000)::int as micros, quantity::int as quantity, estimated, detail
+      from network.cost_ledger where kind = 'llm' and provider = 'surplus' and detail->>'source' = 'apps/marketing'
+    `;
+    const previousOutreach = await countOutreach();
+    const seenLedgerIds = new Set((await ledgerRows()).map(row => row.id));
+    const prompt = "Write one initial message in your usual voice to a fictional adult in New York City. Reply with only the draft, no more than 220 characters.";
+    for (const [index, { persona, channel }] of expected.entries()) {
+      const row = cases[index]!;
+      row.failures = [];
+      active = row;
+      try {
+        const response = await fetchHttp(new URL(`/api/agents/${persona.id}/tick`, url), {
+          method: "POST", redirect: "error",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({ channel, prompt, allowFailover: false }),
+        });
+        row.httpStatus = response.status;
+        const result: AgentTurnResult = await response.json();
+        row.promptHash = /^[a-f0-9]{64}$/.test(result.promptHash) ? result.promptHash : null;
+        if (response.status !== 200 || !result.ok) row.failures.push("tick_failed");
+        if (!row.provider || row.provider.status !== 200 || row.provider.model !== model
+          || result.providerUsed !== "surplus" || result.model !== model || result.attempts !== 1
+          || result.cached || result.dryRun || result.failoverChain.length !== 1) row.failures.push("live_provider");
+        if (!row.provider?.costMicros || row.provider.costMicros !== result.costMicros) row.failures.push("metering");
+        if (result.outputText && result.leakReasons.length === 0) {
+          row.outputSha256 = sha(result.outputText);
+          row.failures.push(...copyFindings(result.outputText, persona));
+          drafts.push({ persona: row.persona, channel, text: result.outputText });
+        } else {
+          row.failures.push("visible_draft");
+        }
+        const trajectories = (await store.listLlmTrajectories({ agentId: persona.id }))
+          .filter(item => item.promptHash === row.promptHash);
+        const [trajectory] = trajectories;
+        if (trajectories.length === 1 && trajectory && trajectory.status === "ok"
+          && trajectory.provider === "surplus" && trajectory.model === model && !trajectory.leakBlocked
+          && trajectory.costMicros === result.costMicros && trajectory.outputTokens === result.outputTokens
+          && trajectory.inputTokens === result.inputTokens) row.trajectoryId = trajectory.id;
+        else row.failures.push("trajectory");
+        const ledger = (await ledgerRows()).filter(item => !seenLedgerIds.has(item.id));
+        for (const item of ledger) seenLedgerIds.add(item.id);
+        const [costRow] = ledger;
+        if (ledger.length === 1 && costRow && costRow.app_id === persona.appId && !costRow.estimated
+          && costRow.micros === result.costMicros && costRow.quantity === result.inputTokens + result.outputTokens
+          && costRow.detail.personaId === persona.personaId && costRow.detail.model === model
+          && costRow.detail.promptTokens === result.inputTokens && costRow.detail.completionTokens === result.outputTokens
+          && costRow.detail.attempts === 1) row.costLedgerId = costRow.id;
+        else row.failures.push("network_cost_ledger");
+      } catch {
+        row.failures.push("unexpected_tick_or_readback_error");
+      }
+      writeReceipt(receiptPath, receipts(), "w");
+    }
+    outreachUnchanged = await countOutreach() === previousOutreach;
+  } catch {
+    environmentFailures.push("setup_or_settlement_failed");
+  } finally {
+    globalThis.fetch = fetchHttp;
+    try {
+      await server?.stop();
+    } finally {
+      writeReceipt(receiptPath, receipts(), "w");
+      writeReceipt(`${receiptPath}.private-drafts.json`, drafts, "wx");
+    }
+  }
+  return receipts();
+}

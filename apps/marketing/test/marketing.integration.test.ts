@@ -34,6 +34,7 @@ import { createNetworkCoreBridge, recordContactOptOut } from "../src/network-bri
 import type { PlatformChannelHealth, PlatformDraftResult, ReportRiskEvaluationResult } from "../src/platform-playbooks.ts";
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
+import { runLiveMarketingPersonaTicks } from "./marketing-persona-live.ts";
 import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
 import type { ParsedPlaybookLint } from "../src/validation.ts";
 import { VipDiscoveryEngine } from "../src/vip-engine.ts";
@@ -6685,5 +6686,17 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       await started?.stop();
       await provider.stop(true);
     }
+  }, TEST_TIMEOUT);
+
+  test.runIf(process.env.LT_MKT_02_LIVE === "1")("LT-MKT-02 live Surplus five-persona qualification", async () => {
+    const receipt = await runLiveMarketingPersonaTicks(store, sql);
+    expect(receipt.environmentFailures).toEqual([]);
+    expect(receipt.providerGuardBlocks).toEqual([]);
+    expect(receipt.requestCount).toBe(receipt.maxRequests);
+    expect(receipt.unknownCost).toBe(false);
+    expect(receipt.knownCostMicros).toBeLessThanOrEqual(receipt.totalBudgetMicros);
+    expect(receipt.outreachUnchanged).toBe(true);
+    expect(receipt.cases.flatMap(row => row.failures.map(reason => [row.persona, row.channel, reason]))).toEqual([]);
+    expect(new Set(receipt.cases.map(row => row.promptHash)).size).toBe(receipt.maxRequests);
   }, TEST_TIMEOUT);
 });
