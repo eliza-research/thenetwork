@@ -276,15 +276,30 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
   });
 
   it("blocks LT-CORE-11 on the protected local Postgres port with network preflight skipped", async () => {
+    const preflight = await runPreflight(LIVE_TEST_MANIFEST, {
+      env: { OBSERVATORY_PG_PORT: "54329" },
+      skipNetworkChecks: true,
+      postgresReachableOverride: true,
+    });
+    expect(preflight.infrastructure).toMatchObject({ postgresPort: null, postgresReachable: false });
+    expect(preflight.cases.find(row => row.id === "LT-CORE-11")).toMatchObject({
+      classification: "blocked",
+      reasons: ["Test Postgres needs a valid, non-reserved loopback port."],
+    });
+
     const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
     const exit = await runCli({
-      argv: ["run", "--only", "LT-CORE-11", "--state", join(dir, "state.json"), "--log-dir", dir, "--skip-network", "--json"],
+      argv: ["run", "--only", "LT-CORE-11", "--state", statePath, "--log-dir", dir, "--skip-network", "--json"],
       env: { OBSERVATORY_PG_PORT: "54329" }, cwd: dir, stdout: () => {},
     });
     expect(exit).toBe(0);
-    const log = readCaseLog(join(dir, "LT-CORE-11.json"));
-    expect(log).toMatchObject({ probeKey: "minimum_age_admission_probe", status: "blocked" });
-    expect(log?.command).toBeUndefined();
+    expect(loadState(statePath).cases["LT-CORE-11"]).toMatchObject({
+      status: "blocked",
+      attempts: 0,
+      errorSummary: "Test Postgres needs a valid, non-reserved loopback port.",
+    });
+    expect(readCaseLog(join(dir, "LT-CORE-11.json"))).toBeUndefined();
   });
 
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
