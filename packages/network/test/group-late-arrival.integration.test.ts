@@ -118,8 +118,9 @@ test.skipIf(!pgAvailable).each([
   { size: 2, finish: "receipt" },
   { size: 2, finish: "panic" },
   { size: 2, finish: "onsite-panic" },
+  { size: 2, finish: "onsite-panic-unreceipted" },
   { size: 2, finish: "onsite-stale" },
-])("the signed turn needs $size current booking receipts at submission and dispatch ($finish)", async ({ size, finish }) => {
+])("the signed arrival turn uses current booking authority for $size members ($finish)", async ({ size, finish }) => {
   const url = await migratedDb("group_late");
   const sql = new SQL(url);
   const app = APPS.friends;
@@ -198,19 +199,25 @@ test.skipIf(!pgAvailable).each([
     expect((await reportAt("synthetic-late-missing-receipt")).status).toBe(200);
     expect((await rt.pg.load())!.opps[0]?.lateArrivalReported).toBeUndefined();
     expect(sentNotices()).toEqual([]);
-    const lastBooking = await rt.unitOfWork(() => bookingNotice(size - 1));
-    expect(await adapter.queue.statusOf(lastBooking)).toBe("sent");
-    if (finish === "onsite-panic" || finish === "onsite-stale") {
+    const receiveLastBooking = async () => {
+      const lastBooking = await rt.unitOfWork(() => bookingNotice(size - 1));
+      expect(await adapter.queue.statusOf(lastBooking)).toBe("sent");
+      return lastBooking;
+    };
+    if (finish.startsWith("onsite-")) {
+      if (finish !== "onsite-panic-unreceipted") await receiveLastBooking();
       await rt.unitOfWork(net => {
         net.importState({ ...net.exportState(), meetups: state.meetups });
       });
       const onset = meetingAt + 35 * MINUTE;
       clock.set(finish === "onsite-stale" ? meetingAt + 46 * MINUTE : onset);
-      if (finish === "onsite-panic") {
+      if (finish !== "onsite-stale") {
         expect((await reportAt("synthetic-out-of-late-window")).status).toBe(200);
         expect((await rt.pg.load())?.opps[0]?.lateArrivalReported).toBeUndefined();
+        const beforeArrival = calls.length;
         expect((await turnAt("synthetic-current-arrival", "I'm here.", phones[1]!)).status).toBe(200);
         await rt.deliver();
+        expect(calls.slice(beforeArrival)).toEqual([expect.objectContaining({ to: phones[0] })]);
         expect(await sql`select id from network.messages where app_id=${app.id} and member_id=${from}
           and opportunity_id=${oppId} and direction='outbound' and type='relay'`).toHaveLength(1);
       }
@@ -230,6 +237,7 @@ test.skipIf(!pgAvailable).each([
       expect(calls.slice(beforeDanger)).toEqual([]);
       return;
     }
+    const lastBooking = await receiveLastBooking();
     const otherBookingId = "other-fixture-booking";
     if (finish === "panic") {
       const overdue = await turnAt("synthetic-out-of-window-danger", "I am in immediate danger.", phones[1]!, meetingAt - HOUR - 1);

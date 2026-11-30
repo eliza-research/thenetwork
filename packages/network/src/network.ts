@@ -59,7 +59,7 @@ import {
   settlementDelayDays, silentConfirmationDue, step as stepMeetingSettlement, type AttendanceMark, verifiedMeetingValueAllowed,
 } from "../../core/src/generated/meetingSettlement.ts";
 import { numberAsk, relayThreadOpen } from "../../core/src/generated/relayDecision.ts";
-import { lateArrivalBookingCurrent, lateArrivalBookingReceiptCurrent, lateArrivalMayDispatch, lateArrivalMayReport, lateArrivalReportTimeCurrent, lateArrivalRosterReady, lateArrivalText } from "../../core/src/generated/groupLateArrival.ts";
+import { lateArrivalBookingCurrent, lateArrivalBookingReceiptCurrent, lateArrivalMayDispatch, lateArrivalMayReport, lateArrivalReportTimeCurrent, lateArrivalText } from "../../core/src/generated/groupLateArrival.ts";
 import { isLateArrivalAdmitted, isLateArrivalPairBooking, isLateArrivalReport, lateArrivalDeliveryId, type LateArrivalDelivery } from "./group-late-arrival.ts";
 import { calendarPreferenceCommand, readCalendarFreeBusy, type CalendarFreeBusyAuthority } from "../../core/src/calendar-free-busy.ts";
 import { calendarPreferenceMayApply, calendarSchedulingPurpose } from "../../core/src/generated/calendarFreeBusy.ts";
@@ -1571,17 +1571,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (receivedAt < 0 || receivedAt > now) return undefined;
     const meetings = [...this.opps.values()].flatMap(opp => {
       if (!opp.participants.includes(memberId) || opp.meetingAt === undefined) return [];
-      const lateWindow = lateArrivalReportTimeCurrent(opp.meetingAt - receivedAt, receivedAt, now);
       const meetup = purpose === "panic" ? this.meetups.getMeetup(opp.id) : undefined;
-      const onsiteWindow = meetup && !meetup.closed && !meetup.met && meetup.startMs === opp.meetingAt
-        && meetup.confirmed.includes(memberId) && evaluateMeetupPhase(receivedAt, meetup.startMs) === "active_arrival"
-        && evaluateMeetupPhase(now, meetup.startMs) === "active_arrival";
-      if (!lateWindow && !onsiteWindow) return [];
+      if (meetup && !meetup.closed && !meetup.met && meetup.startMs === opp.meetingAt
+        && opp.stage === "scheduled" && opp.status.get(memberId) === "yes" && meetup.confirmed.includes(memberId)
+        && evaluateMeetupPhase(receivedAt, meetup.startMs) === "active_arrival"
+        && evaluateMeetupPhase(now, meetup.startMs) === "active_arrival") return [{ opp, roster: meetup.confirmed }];
+      if (!lateArrivalReportTimeCurrent(opp.meetingAt - receivedAt, receivedAt, now)) return [];
       const roster = lateArrivalRoster(opp, id => opp.status.get(id) === "yes", id => this.lateArrivalBookingReceived(opp, id, receivedAt));
-      const lateBooking = lateWindow && currentLateArrivalBooking(opp, roster, memberId, now);
-      const onsiteBooking = onsiteWindow && opp.stage === "scheduled" && reviewApproved(opp.review) && !opp.seat
-        && roster.includes(memberId) && lateArrivalRosterReady(isLateArrivalPairBooking(opp), roster.length);
-      return lateBooking || onsiteBooking ? [{ opp, roster }] : [];
+      return currentLateArrivalBooking(opp, roster, memberId, now) ? [{ opp, roster }] : [];
     });
     return meetings.length === 1 ? meetings[0] : undefined;
   }

@@ -50,7 +50,6 @@ import {
 } from "../../core/src/generated/sharedContext.ts";
 import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, pendingSlopIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
 import { interruptionFeedbackKey } from "../src/interruption-feedback.ts";
-import { evaluateMeetupPhase } from "../src/meetup-coord.ts";
 import { planProbeReceiptSlot, probeReplyReceiptKey } from "../src/network.ts";
 import { appTagFacet } from "../src/apphooks.ts";
 import { hireSeatCurrent, readHireEvidence } from "../src/peon-hire-dispatch.ts";
@@ -1030,15 +1029,11 @@ export class NetworkRuntime {
         }
       });
     }
-    const activeArrivalMeetups = new Map((state?.meetups?.meetups ?? [])
-      .filter(m => !m.closed && !m.met && evaluateMeetupPhase(now, m.startMs) === "active_arrival")
-      .map(m => [m.meetupId, m.startMs]));
     const bookingReceiptsNeeded = (state?.opps ?? []).filter(opp => {
       if (opp.seat || opp.meetingAt === undefined) return false;
       const elapsed = now - opp.meetingAt;
-      const arrivalActive = lateArrivalWindow(-elapsed) || activeArrivalMeetups.get(opp.id) === opp.meetingAt;
       if (opp.stage === "scheduled" && opp.review?.decision === "approve" && !opp.review.invalidated
-        && lateArrivalRosterReady(isLateArrivalPairBooking(opp), new Set(opp.participants).size) && arrivalActive) return true;
+        && lateArrivalRosterReady(isLateArrivalPairBooking(opp), new Set(opp.participants).size) && lateArrivalWindow(-elapsed)) return true;
       if (opp.stage !== "done" && !(opp.stage === "scheduled" && elapsed >= feedbackDelayMs)) return false;
       const everyoneResponded = opp.participants.every(id => !opp.status.some(([member, status]) => member === id && status === "yes") || !!opp.post?.[id]);
       return canResolveAttendance(restoreAttendance(!!opp.finalized), elapsed >= settlementDelayMs, everyoneResponded);
