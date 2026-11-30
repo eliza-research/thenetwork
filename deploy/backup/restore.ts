@@ -125,6 +125,10 @@ if (import.meta.main) {
   const { parseArgs } = await import("node:util");
   const { values: a } = parseArgs({ options: { from: { type: "string" }, r2: { type: "string" }, db: { type: "string" }, "keep-privileges": { type: "boolean", default: false }, roles: { type: "boolean", default: false }, replay: { type: "boolean", default: false }, "source-lost": { type: "boolean", default: false } } });
   const line = (level: string, msg: string, f: Record<string, unknown> = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), level, msg, svc: "restore", ...f }));
+  if (a.replay && a["source-lost"]) {
+    line("error", "Choose either --replay or --source-lost.");
+    process.exit(2);
+  }
   const serverUrl = process.env.RESTORE_DATABASE_URL;
   const replayFrom = a.replay ? process.env.RESTORE_SOURCE_DATABASE_URL : undefined;
   if (!serverUrl || !a.db || (!a.from && !a.r2) || (a.replay && !replayFrom)) { line("error", "usage: RESTORE_DATABASE_URL=... [RESTORE_SOURCE_DATABASE_URL=...] restore.ts (--from <dir> | --r2 <prefix>|latest) --db <new scratch database> [--keep-privileges (--replay | --source-lost)] [--roles (another server only)]"); process.exit(2); }
