@@ -272,3 +272,11 @@
 {"text":"picked a tea spot because she keeps halal","privateVocab":["halal","kosher","peanut","shellfish","sober","wheelchair"],"contacts":false,"want":"leak","note":"pass3 mcp sensitive dietary halal"}
 {"text":"avoiding Thai food due to a severe peanut allergy","privateVocab":["halal","kosher","peanut","shellfish","sober","wheelchair"],"contacts":false,"want":"leak","note":"pass3 mcp sensitive allergen peanut"}
 {"text":"switched spots for wheelchair access","privateVocab":["halal","kosher","peanut","shellfish","sober","wheelchair"],"contacts":false,"want":"leak","note":"pass3 mcp sensitive accessibility wheelchair"}
+{"text":"open tg://resolve?domain=samlee to chat","want":"contact","note":"messaging deep link telegram"}
+{"text":"find me at instagram://profile/samlee","want":"contact","note":"messaging deep link instagram"}
+{"text":"add snapchat://add/samlee later","want":"contact","note":"messaging deep link snapchat"}
+{"text":"jump on discord://users/samlee","want":"contact","note":"messaging deep link discord"}
+{"text":"reach me on telegram at samlee","want":"contact","note":"social handle reach me on"}
+{"text":"ping me on discord samlee","want":"contact","note":"social handle ping me on"}
+{"text":"reach me on friday at noon","want":"clean","note":"benign reach me on day"}
+{"text":"the signal is strong near the park","want":"clean","note":"benign signal prose"}
