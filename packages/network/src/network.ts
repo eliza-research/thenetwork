@@ -2123,7 +2123,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       // spec/meetingSettlement.md, "The day-of check-in uses one near-meeting message"
       const checkInCurrent = !checkIn || dayOfReplyAccepted(o?.meetingAt === checkIn.meetingAt && (o.scheduleRevision ?? 0) === checkIn.revision,
         localDateParts(now, tz).day === localDateParts(checkIn.meetingAt, tz).day, checkIn.meetingAt - now);
-      if (!o || !checkInCurrent || !bookedReplyCurrent(opportunityLifecycle(o), o.status.get(m.id) === "yes")) {
+      const beforeStart = o !== undefined && (o.meetingAt === undefined || now < o.meetingAt);
+      if (!o || !beforeStart || !checkInCurrent || !bookedReplyCurrent(opportunityLifecycle(o), o.status.get(m.id) === "yes")) {
         m.awaiting = undefined;
       } else {
         const yn = this.yesNoOf(body);
