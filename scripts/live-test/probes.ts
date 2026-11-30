@@ -1215,19 +1215,31 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
-const oauthLifecycleProbe: ProbeHandler = async ctx => {
+interface LocalEvidenceTests {
+  projects: readonly string[];
+  files: readonly string[];
+  titles: readonly string[];
+  label: string;
+  passedSummary: string;
+  details(passed: boolean): Record<string, unknown>;
+}
+
+async function runLocalEvidenceTests(ctx: ProbeContext, evidence: LocalEvidenceTests): Promise<ProbeResult> {
   const port = parseTestPostgresPort(ctx.env.OBSERVATORY_PG_PORT);
-  if (port === undefined) return { status: "blocked", summary: "The OAuth fixture needs a valid test Postgres port on loopback." };
-  if (!await checkTcpPort("127.0.0.1", port)) {
-    return { status: "blocked", summary: "Start the local test Postgres before running the OAuth fixture." };
+  if (port === undefined) {
+    return { status: "blocked", summary: "Use a local test Postgres port from 1 to 65535. Port 54329 is reserved." };
   }
-  const dir = mkdtempSync(join(tmpdir(), "live-test-oauth-lifecycle-"));
+  if (!await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: `Start the local test Postgres before running ${evidence.label}.` };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "live-test-local-evidence-"));
+  const output = join(dir, "report.json");
   try {
-    const output = join(dir, "report.json");
     const proc = runSubprocess(process.execPath, [
-      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "e2e",
-      "--maxWorkers", "1", "--reporter=json", `--outputFile=${output}`,
-      "tests/e2e/connector-signup.e2e.test.ts", "-t", "LT-MCP-02 enforces the OAuth credential lifecycle through the hub$",
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--reporter=verbose", "--reporter=json", "--outputFile.json", output,
+      ...evidence.projects.flatMap(project => ["--project", project]),
+      "--maxWorkers", "1", ...evidence.files, "-t", `(?:${evidence.titles.join("|")})$`,
     ], ctx.cwd, {
       PATH: ctx.env.PATH,
       HOME: ctx.env.HOME,
@@ -1235,26 +1247,67 @@ const oauthLifecycleProbe: ProbeHandler = async ctx => {
       TMPDIR: ctx.env.TMPDIR,
       OBSERVATORY_PG_PORT: String(port),
       OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      NO_COLOR: "1",
       REQUIRE_PG: "1",
-    });
+    }, 600_000);
     const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
     const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
-    const passed = proc.exitCode === 0 && report?.success === true && testsPassed === 1;
+    const passed = proc.exitCode === 0 && report?.success === true && testsPassed === evidence.titles.length
+      && Array.isArray(report.testResults) && report.testResults.length === evidence.files.length;
     return {
       status: passed ? "manual_pending" : "failed",
       summary: passed
-        ? "The local OAuth HTTP and Postgres fixture passed. Staged MCP evidence is pending."
-        : `The local OAuth HTTP and Postgres fixture did not pass. ${failureExcerpt(proc.stderr, proc.stdout)}`,
+        ? evidence.passedSummary
+        : `${evidence.label} passed ${testsPassed}/${evidence.titles.length} expected tests. ${failureExcerpt(proc.stderr, proc.stdout)}`,
       command: proc.commandLine,
       exitCode: proc.exitCode,
       safety: emptySafety(),
       needsScriptReview: !passed,
-      details: { evidenceScope: "local_oauth_http_postgres", testsPassed, localProtocolPassed: passed },
+      checklist: ctx.caseDef.checklist,
+      details: {
+        ...evidence.details(passed), testsPassed, expectedTests: evidence.titles.length,
+        stdoutTail: proc.stdout.slice(-6500), stderrTail: proc.stderr.slice(-1000),
+      },
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-};
+}
+
+const oauthLifecycleProbe: ProbeHandler = ctx => runLocalEvidenceTests(ctx, {
+  projects: ["e2e"],
+  files: ["tests/e2e/connector-signup.e2e.test.ts"],
+  titles: ["LT-MCP-02 enforces the OAuth credential lifecycle through the hub"],
+  label: "OAuth lifecycle",
+  passedSummary: "The local OAuth HTTP and Postgres fixture passed. Staged MCP evidence is pending.",
+  details: passed => ({ evidenceScope: "local_oauth_http_postgres", localProtocolPassed: passed }),
+});
+
+const teenGuardrailsProbe: ProbeHandler = ctx => runLocalEvidenceTests(ctx, {
+  projects: ["integration", "e2e"],
+  files: [
+    "tests/e2e/teen-friend-intro.e2e.test.ts",
+    "packages/engine/test/teen-friend-age.integration.test.ts",
+    "packages/network/test/teen-friend-intro.integration.test.ts",
+  ],
+  titles: [
+    "two birth-date joins give a 16 and a 17 a friendship introduction with no confirm step, the review judge approves it with the strict rubric, and one staff stop and one admin resume act on friends and ntwrk",
+    "phone-verified teens never match on Slop or Peon even when matching is enabled",
+    "a stop by a staff member who lacks the role on a teen network stops nothing, is refused and is audited for each network it cannot reach",
+    "friends while teen introductions run pairs teen-ready teens born at most 2 years apart and refuses every other pair",
+    "a group with a minor holds only people who pass the pair rule with every other member",
+    "a crew session plan takes a teen crew only for an all-ages activity at an all-ages venue in the daytime, with no host, and within 2 years",
+    "the engine gives a teen roster only intent pairs and Friend circles on ntwrk, and nothing while teen introductions are stopped",
+    "a teen pair's relay blocks text when the classifier cannot run, passes text that the classifier cleared, refuses a number, and refuses the text after a stop",
+  ],
+  label: "Teen guardrails",
+  passedSummary: "Local guardrails, staff stop and restore, and durable relay closure passed. Live judge and signed-client relay evidence remain pending.",
+  details: () => ({
+    evidenceScope: "local_http_postgres_engine",
+    reviewJudge: "simulated",
+    liveEvidence: "LT-CORE-02 covers live judge quality. This receipt covers rubric routing and durable relay refusal. Provider delivery and Cloud teen relay routing need separate evidence.",
+  }),
+});
 
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
@@ -1302,5 +1355,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   oauth_lifecycle_probe: oauthLifecycleProbe,
+  teen_guardrails_probe: teenGuardrailsProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

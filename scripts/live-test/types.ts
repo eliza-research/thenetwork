@@ -28,6 +28,7 @@ export type ProbeKey =
   | "e2e_connector_probe"
   | "security_suite_probe"
   | "oauth_lifecycle_probe"
+  | "teen_guardrails_probe"
   | "manual_checklist_probe";
 
 export const PROBE_KEYS: readonly ProbeKey[] = [
@@ -42,6 +43,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "e2e_connector_probe",
   "security_suite_probe",
   "oauth_lifecycle_probe",
+  "teen_guardrails_probe",
   "manual_checklist_probe",
 ] as const;
 
@@ -228,7 +230,7 @@ export interface PreflightReport {
     phase?: PhaseNumber;
   };
   infrastructure: {
-    postgresPort: number;
+    postgresPort: number | null;
     postgresReachable: boolean | "skipped";
     baseUrl?: string;
     baseUrlProductionBlocked: boolean;

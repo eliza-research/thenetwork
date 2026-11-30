@@ -83,14 +83,12 @@ export async function runPreflight(
 ): Promise<PreflightReport> {
   const env = options.env ?? process.env;
   const now = options.now ?? new Date();
-  const postgresPort =
-    options.postgresPort ??
-    (env.OBSERVATORY_PG_PORT && Number.isFinite(Number(env.OBSERVATORY_PG_PORT))
-      ? Number(env.OBSERVATORY_PG_PORT)
-      : 54339);
+  const postgresPort = parseTestPostgresPort(options.postgresPort === undefined ? env.OBSERVATORY_PG_PORT : String(options.postgresPort));
 
   let postgresReachable: boolean | "skipped";
-  if (options.postgresReachableOverride !== undefined) {
+  if (postgresPort === undefined) {
+    postgresReachable = false;
+  } else if (options.postgresReachableOverride !== undefined) {
     postgresReachable = options.postgresReachableOverride;
   } else if (options.skipNetworkChecks) {
     postgresReachable = "skipped";
@@ -159,7 +157,9 @@ export async function runPreflight(
       );
     }
     if (def.requiresPostgres && postgresReachable === false) {
-      reasons.push(`Postgres not reachable on 127.0.0.1:${postgresPort} and NETWORK_DATABASE_URL is unset.`);
+      reasons.push(postgresPort === undefined
+        ? "Test Postgres needs a valid, non-reserved loopback port."
+        : `Postgres not reachable on 127.0.0.1:${postgresPort} and NETWORK_DATABASE_URL is unset.`);
     }
     if (def.requiresLiveSendLock && !safety.safeToRunLiveSend) {
       reasons.push(
@@ -230,7 +230,7 @@ export async function runPreflight(
       ...(options.phase !== undefined ? { phase: options.phase } : {}),
     },
     infrastructure: {
-      postgresPort,
+      postgresPort: postgresPort ?? null,
       postgresReachable,
       ...(baseUrl ? { baseUrl } : {}),
       baseUrlProductionBlocked,

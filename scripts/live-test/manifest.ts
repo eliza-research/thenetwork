@@ -170,13 +170,18 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     id: "LT-CORE-12",
     suite: "core",
     title: "Teen Policy (13-17) Full Guardrails & POST /teen-intros Kill Switch",
-    mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["NETWORK_DATABASE_URL"],
-    estimatedMaxUsd: 0.2,
-    cleanupNote: "Restore teen-intros switch to ON after test.",
-    probeKey: "journey_eval_live",
+    mode: "SEMI-AUTO",
+    phase: 0,
+    requiresEnv: [],
+    requiresPostgres: true,
+    estimatedMaxUsd: 0,
+    cleanupNote: "Restores the switch and drops the disposable local database. No live model or message delivery.",
+    probeKey: "teen_guardrails_probe",
+    checklist: [
+      "Attach the named local receipt for the app and age guardrails and the audited staff stop and restore.",
+      "Attach the authorized live strict-minor-rubric result from LT-CORE-02 with the provider, model, and case receipt.",
+      "Attach approved signed-client evidence that a moderated teen relay can reach its current peer while on and cannot deliver after the staff stop.",
+    ],
   }),
   def({
     id: "LT-CORE-13",
@@ -505,6 +510,11 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     estimatedMaxUsd: 0,
     cleanupNote: "The local fixture drops its test database. Revoke the owned staging grant after the staged run.",
     probeKey: "oauth_lifecycle_probe",
+    checklist: [
+      "Attach the named local OAuth lifecycle receipt.",
+      "Attach the staged MCP receipt for the approved test number, covering PKCE, redirects, code and refresh replay revocation, and cross-app token refusal.",
+      "Record revocation of the owned staging grant and cleanup of the test records.",
+    ],
   }),
   def({
     id: "LT-MCP-03",
@@ -2272,6 +2282,7 @@ export function manifestSummary(): {
     e2e_connector_probe: 0,
     security_suite_probe: 0,
     oauth_lifecycle_probe: 0,
+    teen_guardrails_probe: 0,
     manual_checklist_probe: 0,
   };
 

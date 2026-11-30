@@ -28,6 +28,7 @@ import {
 } from "./safety.ts";
 import {
   createEmptyState,
+  effectiveCheckpointStatus,
   loadState,
   markManualCase,
   readCaseLog,
@@ -269,9 +270,75 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       stdout: line => output.push(line),
     })).toBe(0);
     expect(JSON.parse(output.join("\n"))).toMatchObject({ executed: [{ id: def.id, status: "blocked" }] });
-    expect(readCaseLog(join(logDir, `${def.id}.json`))).toMatchObject({
+    expect(loadState(statePath).cases[def.id]).toMatchObject({
       phase: 1, probeKey: "oauth_lifecycle_probe", status: "blocked",
     });
+    expect(readCaseLog(join(logDir, `${def.id}.json`))).toBeUndefined();
+  });
+
+  it("reopens a generic LT-CORE-12 pass and keeps the named local receipt pending live evidence", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const teenCase = getCaseById("LT-CORE-12")!;
+    const state = createEmptyState();
+    const oldLog = writeCaseLog(join(dir, "older-logs"), {
+      id: teenCase.id, suite: teenCase.suite, phase: 1, mode: teenCase.mode,
+      probeKey: "journey_eval_live", status: "passed", summary: "Generic journey passed",
+      startedAt: state.createdAt, finishedAt: state.createdAt, durationMs: 0,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+    });
+    recordCaseResult(state, { ...teenCase, phase: 1, probeKey: "journey_eval_live" }, { status: "passed", logFile: oldLog, requestsDelta: 1 });
+    saveState(statePath, state);
+    expect(buildReportSummary(LIVE_TEST_MANIFEST, loadState(statePath), statePath).totals.passed).toBe(0);
+    const legacy = loadState(statePath).cases[teenCase.id];
+    expect(effectiveCheckpointStatus(legacy)).toBe("pending");
+    expect(legacy).toMatchObject({ status: "passed", logFile: oldLog, requests: 1 });
+
+    const out: string[] = [];
+    const run = () => runCli({
+      argv: ["run", "--phase", "0", "--only", teenCase.id, "--state", statePath, "--log-dir", logDir, "--skip-network", "--json"],
+      env: {}, cwd: dir, stdout: value => out.push(value),
+      probeRegistry: {
+        teen_guardrails_probe: async () => ({ status: "manual_pending", summary: "Named local teen guardrails passed" }),
+      },
+    });
+    expect(await run()).toBe(0);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ executedCount: 1, skippedCount: 0 });
+    expect(readCaseLog(join(logDir, `${teenCase.id}.json`))).toMatchObject({ phase: 0, probeKey: "teen_guardrails_probe", status: "manual_pending" });
+    expect(loadState(statePath).cases[teenCase.id]).toMatchObject({ status: "manual_pending", requests: 1 });
+    expect(buildReportSummary(LIVE_TEST_MANIFEST, loadState(statePath), statePath).totals.manual_pending).toBe(1);
+    const mark = (...notes: string[]) => runCli({
+      argv: ["mark-manual", teenCase.id, "--pass", "--state", statePath, "--json", ...notes],
+      env: {}, cwd: dir, stdout: () => {}, stderr: () => {},
+    });
+    expect(await mark("--notes", "   ")).toBe(1);
+    expect(loadState(statePath).cases[teenCase.id]?.status).toBe("manual_pending");
+    const override = loadState(statePath);
+    recordCaseResult(override, teenCase, { status: "manual_passed", manualNotes: "" });
+    saveState(statePath, override);
+    expect(effectiveCheckpointStatus(loadState(statePath).cases[teenCase.id])).toBe("manual_pending");
+    expect(await mark("--notes", "Synthetic operator attestation for both live receipts")).toBe(0);
+    out.length = 0;
+    expect(await run()).toBe(0);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ executedCount: 0, skippedCount: 1 });
+  });
+
+  it("blocks the named teen guardrails probe on the protected local Postgres port", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const preflight = await runPreflight([getCaseById("LT-CORE-12")!], {
+      env: { OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true, postgresReachableOverride: true,
+    });
+    expect(preflight.infrastructure).toMatchObject({ postgresPort: null, postgresReachable: false });
+    expect(preflight.cases[0]?.classification).toBe("blocked");
+    const exit = await runCli({
+      argv: ["run", "--only", "LT-CORE-12", "--state", statePath, "--log-dir", dir, "--skip-network", "--json"],
+      env: { OBSERVATORY_PG_PORT: "54329" }, cwd: dir, stdout: () => {},
+    });
+    expect(exit).toBe(0);
+    expect(loadState(statePath).cases["LT-CORE-12"]).toMatchObject({ probeKey: "teen_guardrails_probe", status: "blocked" });
+    expect(readCaseLog(join(dir, "LT-CORE-12.json"))).toBeUndefined();
   });
 
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
@@ -1034,7 +1101,7 @@ describe("live-test per-run shared probeKey memoization", () => {
       argv: [
         "run",
         "--only",
-        "LT-CORE-04,LT-CORE-12,LT-CORE-14",
+        "LT-CORE-04,LT-CORE-14,LT-CORE-15",
         "--budget-usd",
         "0.30",
         "--max-requests",

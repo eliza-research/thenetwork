@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import type {
@@ -8,6 +8,7 @@ import type {
   CaseLog,
   CaseStatus,
   PhaseNumber,
+  ProbeKey,
   StateFile,
   SuiteName,
 } from "./types.ts";
@@ -91,6 +92,17 @@ export function writeCaseLog(logDir: string, log: CaseLog): string {
 export function readCaseLog(logPath: string): CaseLog | undefined {
   if (!existsSync(logPath)) return undefined;
   return JSON.parse(readFileSync(logPath, "utf8")) as CaseLog;
+}
+
+function hasPassedProbeReceipt(checkpoint: CaseCheckpoint, probeKey: ProbeKey): boolean {
+  if (typeof checkpoint.logFile !== "string") return false;
+  try {
+    if (!statSync(checkpoint.logFile, { throwIfNoEntry: false })?.isFile()) return false;
+    const log = readCaseLog(checkpoint.logFile);
+    return log?.id === checkpoint.id && log.probeKey === probeKey && log.status === "passed";
+  } catch {
+    return false;
+  }
 }
 
 export function recordCaseResult(
@@ -210,8 +222,9 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
-  if (def.probeKey === "oauth_lifecycle_probe" && outcome === "pass" && !notes.trim()) {
-    throw new Error(`${def.id} requires staged evidence notes for a manual pass.`);
+  if (outcome === "pass" && !notes.trim()) {
+    if (def.probeKey === "oauth_lifecycle_probe") throw new Error(`${def.id} requires staged evidence notes for a manual pass.`);
+    if (def.probeKey === "teen_guardrails_probe") throw new Error(`${def.id} requires live judge and signed-client relay evidence in --notes.`);
   }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
@@ -229,12 +242,16 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  if (checkpoint?.id === "LT-MCP-02") {
-    const { status, probeKey, manualNotes } = checkpoint;
-    if (status === "passed" || (status === "manual_passed" &&
-        (probeKey !== "oauth_lifecycle_probe" || typeof manualNotes !== "string" || !manualNotes.trim()))) return "pending";
+  if (!checkpoint) return undefined;
+  const { id, status, probeKey, manualNotes } = checkpoint;
+  const hasManualNotes = typeof manualNotes === "string" && Boolean(manualNotes.trim());
+  if (id === "LT-MCP-02" && (status === "passed" ||
+      (status === "manual_passed" && (probeKey !== "oauth_lifecycle_probe" || !hasManualNotes)))) return "pending";
+  if (id === "LT-CORE-12") {
+    if (status === "passed") return hasPassedProbeReceipt(checkpoint, "teen_guardrails_probe") ? "manual_pending" : "pending";
+    if (status === "manual_passed" && !hasManualNotes) return "manual_pending";
   }
-  return checkpoint?.status;
+  return status;
 }
 
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
