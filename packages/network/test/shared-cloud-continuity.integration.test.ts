@@ -13,12 +13,13 @@ import { pkceS256 } from "../../mcp/src/util.ts";
 import { networkDelegationService, networkDelegationServiceRequest, type NetworkBridgeRow } from "../../mcp/test/fixtures/cloud-authorization-producer.ts";
 import { stagingSiteOrigins, type AppId } from "../../platform/src/apps.ts";
 import { signProxyHeaders } from "../../platform/src/proxy.ts";
+import { tokenHash } from "../../platform/src/sessions.ts";
 import { dropDb, emptyDb, pgAvailable } from "../../platform/test/pg.ts";
 import { migrate } from "../../db/migrate.ts";
 import { NetworkService } from "../service/service.ts";
 import { createServiceMcp } from "../service/serve.ts";
 
-test.skipIf(!pgAvailable)("signed iMessage and verified Cloud OAuth keep the same durable Network membership", async () => {
+test.skipIf(!pgAvailable)("signed iMessage, Cloud web sign-in and MCP keep the same durable Network membership", async () => {
   const app = "friends";
   const url = await emptyDb("shared_cloud_continuity");
   const sql = new SQL({ url, max: 1 });
@@ -132,17 +133,27 @@ test.skipIf(!pgAvailable)("signed iMessage and verified Cloud OAuth keep the sam
       expect((await signed(TURN_RECEIPT_PATH, `${messageId}:receipt`, receipt)).status).toBe(200);
       return receipt;
     };
+    const readThreadReplies = async (receipt: TurnReceiptRequest) => {
+      const inboundId = `msg:blooio:${receipt.messageId}`;
+      const rows = await sql<{ id: string; appId: string; memberId: string; status: string; body: string; ts: Date }[]>`
+        select id, app_id as "appId", member_id as "memberId", status, body, ts
+        from network.messages where inbound_id = ${inboundId} and direction = 'outbound' order by id
+      `;
+      expect(rows.map(row => row.id)).toEqual([...receipt.replyIds].sort());
+      expect(rows.every(row => typeof row.body === "string" && row.body.trim().length > 0)).toBe(true);
+      return rows;
+    };
     const browser = new Browser();
-    const request = async (path: string, input: RequestInit = {}, withCookies = true) => {
+    const request = async (path: string, input: RequestInit = {}, cookies: Browser | null = browser) => {
       const method = input.method ?? "GET";
       const proxy = await signProxyHeaders(proxySecret, { host, method, path, ip: "203.0.113.42", ts: Math.floor(clock.now() / 1000) });
       const headers = new Headers(input.headers);
       for (const [key, value] of Object.entries(proxy)) headers.set(key, value);
       headers.set("host", host);
       if (method === "POST") headers.set("origin", origin);
-      if (withCookies) headers.set("cookie", browser.header());
+      if (cookies) headers.set("cookie", cookies.header());
       const response = await fetchWithHost(new URL(path, serviceAddress), { ...input, method, headers, redirect: "manual" });
-      if (withCookies) browser.take(response);
+      cookies?.take(response);
       return response;
     };
     const postJson = (path: string, value: unknown, extra?: Record<string, string>) => request(path, {
@@ -161,7 +172,10 @@ test.skipIf(!pgAvailable)("signed iMessage and verified Cloud OAuth keep the sam
     if (!person) throw new Error("The signed enrollment did not create its fixture owner");
     const priorMember = await network.people.getMembership(person.id, app);
     expect(priorMember).toMatchObject({ state: "active", personId: person.id, memberId, firstName: "Mira" });
+    if (!priorMember?.joinedAt) throw new Error("The signed enrollment did not store a join time");
     const oldReceipt = await collect("shared-cloud-old-help");
+    const oldThread = await readThreadReplies(oldReceipt);
+    expect(oldThread).toMatchObject(oldReceipt.replyIds.map(() => ({ appId: app, memberId, status: "sent" })));
 
     const redirect = "https://chatgpt.com/connector_platform/oauth_redirect";
     const registration = await postJson("/oauth/register", {
@@ -183,7 +197,7 @@ test.skipIf(!pgAvailable)("signed iMessage and verified Cloud OAuth keep the sam
     const returned = await request(callback.pathname + callback.search);
     expect(returned.status).toBe(303);
     const resume = new URL(returned.headers.get("location")!, origin);
-    expect((await request(resume.pathname + resume.search, {}, false)).status).toBe(400);
+    expect((await request(resume.pathname + resume.search, {}, null)).status).toBe(400);
     const consent = await request(resume.pathname + resume.search);
     expect(consent.status).toBe(200);
     expect(await consent.text()).toContain("Allow this assistant?");
@@ -210,13 +224,47 @@ test.skipIf(!pgAvailable)("signed iMessage and verified Cloud OAuth keep the sam
     expect(profile.status).toBe(200);
     expect(await profile.json()).toMatchObject({ result: { structuredContent: { app, profile: { first_name: "Mira" } }, isError: false } });
     expect(await network.people.getMembership(person.id, app)).toMatchObject({ memberId });
+
+    const web = new Browser();
+    expect((await request("/api/me", {}, web)).status).toBe(401);
+    const webStart = await request("/api/auth/cloud/start", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ returnPath: "/phone" }),
+    }, web);
+    expect(webStart.status).toBe(200);
+    const { url: webLoginUrl } = await webStart.json();
+    const webLogin = new URL(webLoginUrl);
+    expect(webLogin.origin).toBe(env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN);
+    const webHandoff = await cloud.mint("verified-browser-fixture", networkTarget(app, "fresh-person-20261015"),
+      webLogin.searchParams.get("challenge"), webLogin.searchParams.get("state"));
+    if (!webHandoff) throw new Error("The synthetic Cloud owner did not issue a browser delegation");
+    const webCallback = new URL(webHandoff.url);
+    const webReturn = await request(webCallback.pathname + webCallback.search, {}, web);
+    expect(webReturn.status).toBe(303);
+    expect(webReturn.headers.get("location")).toBe("/phone");
+    const webToken = web.jar.get("__Host-sid");
+    if (!webToken) throw new Error("The Friends browser callback did not set a session");
+    const webSession = await network.people.getSession(tokenHash(webToken, env.PLATFORM_SESSION_SECRET));
+    expect(webSession).toMatchObject({ app, personId: person.id, revokedAt: null });
+    const webMe = await request("/api/me", {}, web);
+    expect(webMe.status).toBe(200);
+    expect(await webMe.json()).toMatchObject({
+      app,
+      membership: { state: "active", firstName: "Mira", joinedAt: new Date(priorMember.joinedAt).toISOString() },
+    });
+    expect(await network.people.getMembership(person.id, app)).toEqual(priorMember);
+
+    clock.advance(MINUTE);
     const newReceipt = await collect("shared-cloud-new-help");
+    const newThread = await readThreadReplies(newReceipt);
+    expect(newThread).toMatchObject(newReceipt.replyIds.map(() => ({ appId: app, memberId, status: "sent" })));
+    expect(await readThreadReplies(oldReceipt)).toEqual(oldThread);
     expect(await sql`select receipt from platform.inbound
       where id in ('msg:blooio:shared-cloud-old-help', 'msg:blooio:shared-cloud-new-help') order by id desc`)
       .toEqual([{ receipt: oldReceipt }, { receipt: newReceipt }]);
     liveOwner = { ...owner, agentId: "personal:44444444-4444-4444-8444-444444444444" };
     clock.advance(MINUTE);
     expect((await runTool("read_profile")).status).toBe(401);
+    expect((await request("/api/me", {}, web)).status).toBe(401);
     expect(otpSends).toBe(0);
   } finally {
     await server?.stop(true);
