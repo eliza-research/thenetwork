@@ -3194,12 +3194,24 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   test(
     "25. Pass-4 Quality Intake API (/api/intake/{score,:id/promote}), slop!=peon Air-Gap, Once-Only Invite & external_prospect_suppressions Fence",
     async () => {
+      const campaign = await api<{ campaign: { id: string } }>("POST", "/api/campaigns", {
+        slug: "nyc-intake-invite-test",
+        name: "NYC Quality Intake",
+        appId: "ntwrk",
+        monthlyBudgetCents: 50_000,
+        dailyCapCents: 10_000,
+        maxTaskCents: 5_000,
+        status: "active",
+      });
+      expect(campaign.status).toBe(201);
+      const campaignId = campaign.data.campaign.id;
+
       // 1. Slop rejected (score 0)
       const slopRes = await api<{ qualityScore: number; recommendedStatus: string }>(
         "POST",
         "/api/intake/score",
         {
-          campaignId: seededCampaignId,
+          campaignId,
           city: "nyc",
           targetAppId: "friends",
           sourcePlatform: "reddit",
@@ -3212,12 +3224,33 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(slopRes.data.qualityScore).toBe(0);
       expect(slopRes.data.recommendedStatus).toBe("rejected_slop");
 
+      for (const [contactIdentifier, replyOrBioText] of [
+        ["intake-ai-slop", "Let's delve into the rich tapestry of local coffee gatherings."],
+        ["intake-cold-seller", "Book a demo for our new Brooklyn vendor platform."],
+      ]) {
+        const scored = await api<{ qualityScore: number; recommendedStatus: string }>(
+          "POST",
+          "/api/intake/score",
+          {
+            campaignId,
+            city: "nyc",
+            targetAppId: "friends",
+            sourcePlatform: "reddit",
+            contactIdentifier,
+            statedAge: 25,
+            replyOrBioText,
+          },
+        );
+        expect(scored.status).toBe(200);
+        expect(scored.data).toMatchObject({ qualityScore: 0, recommendedStatus: "rejected_slop" });
+      }
+
       // 2. Minor rejected with 403 + suppressed in Postgres
       const minorRes = await api<{ isMinorSignal: boolean; recommendedStatus: string }>(
         "POST",
         "/api/intake/score",
         {
-          campaignId: seededCampaignId,
+          campaignId,
           city: "nyc",
           targetAppId: "friends",
           sourcePlatform: "luma",
@@ -3234,7 +3267,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         "POST",
         "/api/intake/score",
         {
-          campaignId: seededCampaignId,
+          campaignId,
           city: "nyc",
           targetAppId: "peon",
           sourcePlatform: "tinder",
@@ -3260,62 +3293,90 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(airGapPromote.data.allowed).toBe(false);
       expect(airGapPromote.data.blockedReason).toBe("cross_brand_external_prospect_air_gap");
 
-      // 4. Verified high-signal adult promotes ONCE, writes surface='intake' touchpoint, second promote blocked!
-      const goodScore = await api<{ qualified: boolean; candidate: { id: string } }>(
-        "POST",
-        "/api/intake/score",
-        {
-          campaignId: seededCampaignId,
-          city: "nyc",
-          targetAppId: "ntwrk",
-          sourcePlatform: "luma",
-          contactIdentifier: "highsignal.builder@heliossystems.io",
-          identifierKind: "email",
-          statedAge: 31,
-          replyOrBioText:
-            "Thanks for introducing me to Maya at the SoHo hardware salon — confirmed for Thursday at 7pm. How do I stay in the loop for future Brooklyn intros?",
-          verifiedWorkEmail: true,
-          tier1PublicProof: true,
-          attendedIrlEvent: true,
-          confirmedTimeWithin24h: true,
-          memberOrAnchorVouched: true,
-          valueDelivered: true,
-          explicitPositiveSignal: true,
-        },
-      );
+      const goodInput = {
+        campaignId,
+        city: "nyc",
+        targetAppId: "ntwrk",
+        sourcePlatform: "luma",
+        contactIdentifier: "highsignal.builder@example.com",
+        identifierKind: "email",
+        statedAge: 31,
+        replyOrBioText:
+          "Thanks for introducing me to Maya at the SoHo hardware salon — confirmed for Thursday at 7pm. How do I stay in the loop for future Brooklyn intros?",
+        verifiedWorkEmail: true,
+        tier1PublicProof: true,
+        attendedIrlEvent: true,
+        confirmedTimeWithin24h: true,
+        memberOrAnchorVouched: true,
+      };
+      type ScoredIntake = {
+        qualified: boolean;
+        qualityScore: number;
+        candidate: { id: string; contactHash: string; inviteAttempts: number };
+      };
+      const goodScore = await api<ScoredIntake>("POST", "/api/intake/score", goodInput);
       expect(goodScore.status).toBe(200);
       expect(goodScore.data.qualified).toBe(true);
+      expect(goodScore.data.qualityScore).toBeGreaterThanOrEqual(70);
 
-      const firstPromote = await api<{
+      type Promotion = {
         allowed: boolean;
+        blockedReason?: string;
         inviteText: string | null;
         entryUrl: string | null;
         skillUrl: string | null;
         candidate: { inviteAttempts: number; status: string };
-      }>("POST", `/api/intake/${goodScore.data.candidate.id}/promote`, {
+      };
+      const promotePath = `/api/intake/${goodScore.data.candidate.id}/promote`;
+      const inviteInput = {
         recipientName: "Jordan",
         senderName: "The Operator",
+        valueDelivered: true,
+        explicitPositiveSignal: true,
+      };
+      const noValue = await api<Promotion>("POST", promotePath, {
+        explicitPositiveSignal: true,
       });
-      expect(firstPromote.status).toBe(200);
-      expect(firstPromote.data.allowed).toBe(true);
-      expect(firstPromote.data.entryUrl).toBe("https://ntwrk.party");
-      expect(firstPromote.data.skillUrl).toBe("https://ntwrk.party/SKILL.md");
-      expect(firstPromote.data.candidate.inviteAttempts).toBe(1);
-      expect(firstPromote.data.candidate.status).toBe("invited");
+      expect(noValue.status).toBe(403);
+      expect(noValue.data.blockedReason).toBe("value_not_yet_delivered");
+      const noConsent = await api<Promotion>("POST", promotePath, { valueDelivered: true });
+      expect(noConsent.status).toBe(403);
+      expect(noConsent.data.blockedReason).toBe("missing_explicit_positive_signal");
 
-      const intakeTouchRow = firstRow<{ n: number }>(
-        await sql`select count(*)::int as n from marketing.contact_touchpoints where surface = 'intake'`,
-      );
-      expect(intakeTouchRow.n).toBeGreaterThanOrEqual(1);
+      const [accepted, denied] = (await Promise.all([
+        api<Promotion>("POST", promotePath, inviteInput),
+        api<Promotion>("POST", promotePath, inviteInput),
+      ])).sort((a, b) => a.status - b.status);
+      expect([accepted?.status, denied?.status]).toEqual([200, 403]);
+      expect(accepted?.data).toMatchObject({
+        allowed: true,
+        entryUrl: "https://ntwrk.party",
+        skillUrl: "https://ntwrk.party/SKILL.md",
+        candidate: { inviteAttempts: 1, status: "invited" },
+      });
+      expect(accepted?.data.inviteText).toContain("https://ntwrk.party/SKILL.md");
+      expect(denied?.data).toMatchObject({
+        allowed: false,
+        blockedReason: "candidate_already_invited",
+        inviteText: null,
+        entryUrl: null,
+        skillUrl: null,
+      });
 
-      const secondPromote = await api<{ allowed: boolean; blockedReason?: string }>(
-        "POST",
-        `/api/intake/${goodScore.data.candidate.id}/promote`,
-        { recipientName: "Jordan" },
-      );
-      expect(secondPromote.status).toBe(403);
-      expect(secondPromote.data.allowed).toBe(false);
-      expect(secondPromote.data.blockedReason).toBe("candidate_already_invited");
+      const rescored = await api<ScoredIntake>("POST", "/api/intake/score", goodInput);
+      expect(rescored.status).toBe(200);
+      expect(rescored.data.candidate.inviteAttempts).toBe(1);
+      const retry = await api<Promotion>("POST", promotePath, inviteInput);
+      expect(retry.status).toBe(403);
+      expect(retry.data.blockedReason).toBe("candidate_already_invited");
+
+      const intakeTouchpoints = await sql`
+        select campaign_id, surface, is_cold, replied from marketing.contact_touchpoints
+        where contact_hash = ${goodScore.data.candidate.contactHash}
+      `;
+      expect([...intakeTouchpoints]).toEqual([
+        { campaign_id: campaignId, surface: "intake", is_cold: false, replied: true },
+      ]);
 
       // 5. Verify marketing.contact_fence blocks rows in platform.external_prospect_suppressions
       const extHash = keyedContactHash("handle", "ext_suppressed_tinder_user") ?? "ext-hash-fallback";

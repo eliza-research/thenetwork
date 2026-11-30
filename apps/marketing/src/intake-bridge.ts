@@ -453,20 +453,23 @@ export class IntakeBridge {
       };
     }
 
-    const updated = await this.store.updateIntakeCandidate(candidate.id, {
-      valueDelivered: effectiveValueDelivered,
-      explicitPositiveSignal: effectivePositiveSignal,
-      inviteAttempts: candidate.inviteAttempts + 1,
-      status: "invited",
-    });
-
-    await this.store.recordContactTouchpoint({
-      contactHash: candidate.contactHash,
-      campaignId: candidate.campaignId,
-      surface: "intake",
-      isCold: false,
-      answered: true,
-    });
+    const updated = await this.store.recordIntakeInvite(candidate);
+    if (!updated) {
+      const current = await this.store.getIntakeCandidate(candidate.id);
+      const blockedReason = !current
+        ? "intake_candidate_not_found"
+        : current.inviteAttempts > 0
+          ? "candidate_already_invited"
+          : "intake_candidate_changed";
+      return {
+        allowed: false,
+        blockedReason,
+        candidate: current,
+        inviteText: null,
+        entryUrl: null,
+        skillUrl: null,
+      };
+    }
 
     return {
       allowed: true,

@@ -1014,21 +1014,7 @@ export interface MarketingStore {
     status?: IntakeCandidateStatus;
     limit?: number;
   }): Promise<IntakeCandidateRecord[]>;
-  updateIntakeCandidate(
-    id: string,
-    patch: Partial<
-      Pick<
-        IntakeCandidateRecord,
-        | "qualityScore"
-        | "scoreBreakdown"
-        | "valueDelivered"
-        | "explicitPositiveSignal"
-        | "inviteAttempts"
-        | "status"
-        | "statedAge"
-      >
-    >,
-  ): Promise<IntakeCandidateRecord>;
+  recordIntakeInvite(candidate: IntakeCandidateRecord): Promise<IntakeCandidateRecord | null>;
 
   resetDailyCounters(): Promise<void>;
   getOverview(campaignId?: string): Promise<MarketingOverview>;
@@ -3978,48 +3964,40 @@ export class MemoryMarketingStore implements MarketingStore {
     );
   }
 
-  updateIntakeCandidate(
-    id: string,
-    patch: Partial<
-      Pick<
-        IntakeCandidateRecord,
-        | "qualityScore"
-        | "scoreBreakdown"
-        | "valueDelivered"
-        | "explicitPositiveSignal"
-        | "inviteAttempts"
-        | "status"
-        | "statedAge"
-      >
-    >,
-  ): Promise<IntakeCandidateRecord> {
-    const existing = this.intakeCandidates.get(id);
-    if (!existing) return Promise.reject(new Error(`Intake candidate not found: ${id}`));
+  recordIntakeInvite(candidate: IntakeCandidateRecord): Promise<IntakeCandidateRecord | null> {
+    const existing = this.intakeCandidates.get(candidate.id);
+    if (
+      !existing ||
+      existing.inviteAttempts !== 0 ||
+      existing.contactHash !== candidate.contactHash ||
+      existing.campaignId !== candidate.campaignId ||
+      existing.city !== candidate.city ||
+      existing.targetAppId !== candidate.targetAppId ||
+      existing.sourcePlatform !== candidate.sourcePlatform ||
+      existing.statedAge !== candidate.statedAge ||
+      existing.qualityScore !== candidate.qualityScore ||
+      existing.status !== candidate.status ||
+      this.contactSuppressions.has(candidate.contactHash)
+    ) {
+      return Promise.resolve(null);
+    }
+
     const next: IntakeCandidateRecord = {
       ...existing,
-      qualityScore:
-        patch.qualityScore !== undefined
-          ? Math.max(0, Math.min(100, Math.round(patch.qualityScore)))
-          : existing.qualityScore,
-      scoreBreakdown: patch.scoreBreakdown ? { ...patch.scoreBreakdown } : existing.scoreBreakdown,
-      valueDelivered:
-        patch.valueDelivered !== undefined ? Boolean(patch.valueDelivered) : existing.valueDelivered,
-      explicitPositiveSignal:
-        patch.explicitPositiveSignal !== undefined
-          ? Boolean(patch.explicitPositiveSignal)
-          : existing.explicitPositiveSignal,
-      inviteAttempts:
-        patch.inviteAttempts !== undefined
-          ? Math.max(existing.inviteAttempts, Math.round(patch.inviteAttempts))
-          : existing.inviteAttempts,
-      status: patch.status ?? existing.status,
-      statedAge:
-        patch.statedAge !== undefined
-          ? minAgeReading(existing.statedAge, patch.statedAge)
-          : existing.statedAge,
+      valueDelivered: true,
+      explicitPositiveSignal: true,
+      inviteAttempts: 1,
+      status: "invited",
       updatedAt: isoNow(this.clock),
     };
-    this.intakeCandidates.set(id, next);
+    void this.recordContactTouchpoint({
+      contactHash: next.contactHash,
+      campaignId: next.campaignId,
+      surface: "intake",
+      isCold: false,
+      answered: true,
+    });
+    this.intakeCandidates.set(next.id, next);
     return Promise.resolve({ ...next, scoreBreakdown: { ...next.scoreBreakdown } });
   }
 }
@@ -7883,58 +7861,40 @@ export class PgMarketingStore implements MarketingStore {
     return allRows(rows).map((r) => this.mapIntakeCandidate(r));
   }
 
-  async updateIntakeCandidate(
-    id: string,
-    patch: Partial<
-      Pick<
-        IntakeCandidateRecord,
-        | "qualityScore"
-        | "scoreBreakdown"
-        | "valueDelivered"
-        | "explicitPositiveSignal"
-        | "inviteAttempts"
-        | "status"
-        | "statedAge"
-      >
-    >,
-  ): Promise<IntakeCandidateRecord> {
-    const existing = await this.getIntakeCandidate(id);
-    if (!existing) throw new Error(`Intake candidate not found: ${id}`);
+  async recordIntakeInvite(candidate: IntakeCandidateRecord): Promise<IntakeCandidateRecord | null> {
     const now = new Date(this.clock.now());
-    const nextAge =
-      patch.statedAge !== undefined
-        ? minAgeReading(existing.statedAge, patch.statedAge)
-        : existing.statedAge;
-    const nextScore =
-      patch.qualityScore !== undefined
-        ? Math.max(0, Math.min(100, Math.round(patch.qualityScore)))
-        : existing.qualityScore;
-    const nextBreakdown = patch.scoreBreakdown ?? existing.scoreBreakdown;
-    const nextValueDelivered =
-      patch.valueDelivered !== undefined ? Boolean(patch.valueDelivered) : existing.valueDelivered;
-    const nextPositive =
-      patch.explicitPositiveSignal !== undefined
-        ? Boolean(patch.explicitPositiveSignal)
-        : existing.explicitPositiveSignal;
-    const nextAttempts =
-      patch.inviteAttempts !== undefined
-        ? Math.max(existing.inviteAttempts, Math.round(patch.inviteAttempts))
-        : existing.inviteAttempts;
-    const nextStatus = patch.status ?? existing.status;
-
+    const touchpointId = this.idGen();
     const rows = await this.sql`
-      update marketing.intake_candidates set
-        stated_age = ${nextAge},
-        quality_score = ${nextScore},
-        score_breakdown = ${JSON.stringify(nextBreakdown)}::text::jsonb,
-        value_delivered = ${nextValueDelivered},
-        explicit_positive_signal = ${nextPositive},
-        invite_attempts = ${nextAttempts},
-        status = ${nextStatus},
-        updated_at = ${now}
-      where id = ${id}
-      returning *
+      with invited as (
+        update marketing.intake_candidates as candidate set
+          value_delivered = true,
+          explicit_positive_signal = true,
+          invite_attempts = 1,
+          status = 'invited',
+          updated_at = ${now}
+        where id = ${candidate.id} and invite_attempts = 0
+          and contact_hash = ${candidate.contactHash}
+          and campaign_id is not distinct from ${candidate.campaignId}
+          and city = ${candidate.city}
+          and target_app_id = ${candidate.targetAppId}
+          and source_platform = ${candidate.sourcePlatform}
+          and stated_age is not distinct from ${candidate.statedAge}
+          and quality_score = ${candidate.qualityScore}
+          and status = ${candidate.status}
+          and not exists (
+            select 1 from marketing.contact_suppression where contact_hash = candidate.contact_hash
+          )
+        returning *
+      ), touchpoint as (
+        insert into marketing.contact_touchpoints (
+          id, contact_hash, campaign_id, surface, is_cold, replied, touched_at
+        )
+        select ${touchpointId}, contact_hash, campaign_id, 'intake', false, true, updated_at
+        from invited
+      )
+      select * from invited
     `;
-    return this.mapIntakeCandidate(firstRow(rows)!);
+    const row = firstRow(rows);
+    return row ? this.mapIntakeCandidate(row) : null;
   }
 }
