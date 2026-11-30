@@ -1,5 +1,7 @@
 // The deployable backend (deploy/backend; docs/deploy.md): config, edge headers, routing, logs,
 // shutdown, and one boot of the real process against a database of its own on the dev cluster.
+import { existsSync, readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { spawnProcess } from "../../packages/core/src/runtime/process.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
@@ -7,7 +9,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import { DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { dropDb, emptyDb, pgAvailable } from "../../packages/platform/test/pg.ts";
-import { migrate } from "../../packages/db/migrate.ts";
+import { migrate, migrations } from "../../packages/db/migrate.ts";
 import { SimClock } from "../../packages/core/src/clock.ts";
 import { createPublicEventRefresh } from "./public-events.ts";
 import { PROXY_MAX_SKEW_S, signProxyHeaders } from "../../packages/platform/src/proxy.ts";
@@ -967,5 +969,46 @@ describe("ensureServiceLogin (first deploy)", () => {
     await expect(ensureServiceLogin(q, "postgres://bad-name:" + "x".repeat(30) + "@h/db")).rejects.toThrow();
     exists = false;
     await expect(ensureServiceLogin(q, "postgres://svc:short@h/db")).rejects.toThrow();
+  });
+});
+
+describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
+  test("copies and un-ignores every SQL migration, runtime weights/eval JSON, and build helper", () => {
+    const repoRoot = resolve(import.meta.dirname, "../..");
+    const dockerfile = readFileSync(resolve(import.meta.dirname, "Dockerfile"), "utf8");
+    const dockerignore = readFileSync(resolve(import.meta.dirname, "Dockerfile.dockerignore"), "utf8");
+
+    const copiedSources = [...dockerfile.matchAll(/^COPY\s+(?:--\S+\s+)*([^\s]+)\s+\S+/gm)]
+      .map(m => m[1]!.replace(/^\.\//, "").replace(/\/$/, ""));
+    const unignored = dockerignore
+      .split("\n")
+      .map(l => l.trim())
+      .filter(l => l.startsWith("!"))
+      .map(l => l.slice(1).replace(/\/$/, ""));
+    const pruned = [...dockerfile.matchAll(/^RUN\s+rm\s+-rf\s+(.+)$/gm)]
+      .flatMap(m => m[1]!.trim().split(/\s+/))
+      .map(p => p.replace(/^\.\//, "").replace(/\/$/, ""));
+
+    const coveredBy = (relPath: string, entries: string[]) =>
+      entries.some(e => relPath === e || relPath.startsWith(`${e}/`));
+
+    const requiredRuntimeFiles = [
+      ...migrations().map(m => relative(repoRoot, m.file).replaceAll("\\", "/")),
+      "evals/relay/clef-relay-weights.json",
+      "evals/review/qualified.json",
+    ];
+    for (const rel of requiredRuntimeFiles) {
+      expect(existsSync(resolve(repoRoot, rel)), `${rel} must exist in repo`).toBe(true);
+      expect(coveredBy(rel, copiedSources), `${rel} must be COPY'd in deploy/backend/Dockerfile`).toBe(true);
+      expect(coveredBy(rel, unignored), `${rel} must be un-ignored in deploy/backend/Dockerfile.dockerignore`).toBe(true);
+      expect(coveredBy(rel, pruned), `${rel} must not be removed by RUN rm -rf in deploy/backend/Dockerfile`).toBe(false);
+    }
+
+    // Build-stage helpers required for design-system & connector CSS generation (removed after build).
+    for (const rel of ["tools/vibestack/vibestack/design/project.ts", "tools/vibestack/vibestack/run.ts"]) {
+      expect(existsSync(resolve(repoRoot, rel)), `${rel} must exist in repo`).toBe(true);
+      expect(coveredBy(rel, copiedSources), `${rel} must be COPY'd in deploy/backend/Dockerfile`).toBe(true);
+      expect(coveredBy(rel, unignored), `${rel} must be un-ignored in deploy/backend/Dockerfile.dockerignore`).toBe(true);
+    }
   });
 });
