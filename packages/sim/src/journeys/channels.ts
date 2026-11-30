@@ -2128,7 +2128,7 @@ export async function runExternalEventChannel(
                   status: "YES",
                   updated: "2026-11-26T14:40:00.000Z",
                   member: { id: carlos.id, name: `${carlos.firstName} ${carlos.lastName}` },
-                  rsvpQuestionAnswer: { answer: carlosRsvp },
+                  answer: { text: carlosRsvp },
                 },
               },
             ],
