@@ -1157,6 +1157,7 @@ interface SendOpts {
 }
 type SendHook =
   | { t: "interview" } | { t: "age" } | { t: "suggested"; venues: string[] } | { t: "retry_found"; oppId: string }
+  | { t: "none_yet"; requestId: string }
   | { t: "probe"; oppId: string; id: MemberId; roster?: number } | { t: "reveal"; oppId: string; id: MemberId } | { t: "times"; oppId: string; id: MemberId }
   | { t: "drop_notice"; oppId: string; meetingAt?: number; keep?: boolean } | { t: "feedback"; oppId: string }
   | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string }
@@ -4371,7 +4372,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const city = this.networkCity();
     const exclude = new Set([...this.recentVenues(m), ...this.venues.excludedIdsFor([m.id])]);
     const v = this.inNyc(m.id, now, now + 1) ? nearbyVenues(m.area, def ? def.needsInterests : req.tags, 1, exclude, city, m.minor)[0] : undefined;
-    this.send(m, `${copy.requestNoneYet(what, this.invitesWork)}${v ? ` Meanwhile, ${v.name} is a good public spot for it.` : ""}`, { type: "info" }, "info");
+    this.send(m, `${copy.requestNoneYet(what, this.invitesWork)}${v ? ` Meanwhile, ${v.name} is a good public spot for it.` : ""}`, { type: "info" }, "info",
+      { hook: { t: "none_yet", requestId: req.id }, key: noneYetDeliveryKey(req.id, m.id, now) });
     if (this.invitesWork && this.canInvite(m)) m.awaiting = { kind: "growth", at: now };
   }
 
@@ -6452,7 +6454,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!o.retry) { if (tell) this.tellNoneYet(req!, r); else r.outcome = "none"; }
         else {
           r.outcome = "none";
-          if (tell && !r.toldRetryNone && !told.has(req!.id)) { r.toldRetryNone = true; this.send(req!, copy.declinedQuiet, { type: "info" }, "info"); }
+          if (tell && !r.toldRetryNone && !told.has(req!.id)) { r.toldRetryNone = true; this.send(req!, copy.declinedQuiet, { type: "info" }, "info", { hook: { t: "none_yet", requestId: r.id }, key: noneYetDeliveryKey(r.id, req!.id, this.now()) }); }
         }
       } else if (r && r.outcome === "booked") {
         r.outcome = "none";
@@ -10367,6 +10369,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       case "suggested": return { onSent: () => this.suggested(m, h.venues) };
       case "retry_found": return { valid: () => !!o && OPEN_STAGES.has(o.stage) && o.stage !== "review"
         && this.requests.some(r => r.oppId === o.id && r.memberId === m.id && !r.withdrawn) };
+      case "none_yet": return { valid: () => this.requests.some(r => r.id === h.requestId && r.memberId === m.id && !r.withdrawn && !r.closed) };
       case "reschedule_offer": return {
         valid: () => {
           const draft = o?.reschedule;
@@ -12601,6 +12604,19 @@ export function storedRetryFoundCurrent(state: NetworkState, memberId: MemberId,
   const opp = state.opps.find(item => item.id === match[1]);
   if (!opp || !OPEN_STAGES.has(opp.stage) || opp.stage === "review") return false;
   return state.requests.some(r => r.oppId === opp.id && r.memberId === memberId && !r.withdrawn);
+}
+
+export const noneYetPrefix = "none-yet:";
+
+export function noneYetDeliveryKey(requestId: string, memberId: MemberId, at: number): string {
+  return `${noneYetPrefix}${requestId}:${memberId}:${at}`;
+}
+
+/** A queued none-yet notice, read from the newest stored state at the queue claim. */
+export function storedNoneYetCurrent(state: NetworkState, memberId: MemberId, id: string): boolean {
+  const match = /^none-yet:([^:]+):([^:]+):(\d+)$/.exec(id);
+  if (!match || match[2] !== memberId || state.declinedIds.includes(memberId)) return false;
+  return state.requests.some(r => r.id === match[1] && r.memberId === memberId && !r.withdrawn && !r.closed);
 }
 
 export const standingRenewalPrefix = "standing-renewal:";
