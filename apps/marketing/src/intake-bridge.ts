@@ -384,7 +384,7 @@ export class IntakeBridge {
 
     if (this.bridge) {
       const fence = await this.bridge.checkContactFence({
-        handleHash: candidate.contactHash,
+        contactHash: candidate.contactHash,
       });
       if (!fence.allowed) {
         bridgeBlocked = true;

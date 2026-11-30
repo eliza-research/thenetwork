@@ -30,6 +30,9 @@ import { createMarketingServer } from "../src/server.ts";
 import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
 import { VipDiscoveryEngine } from "../src/vip-engine.ts";
 import type { Clock, MarketingAutopilotDaemon } from "../src/index.ts";
+import { Accounts } from "../../../packages/platform/src/accounts.ts";
+import { APPS } from "../../../packages/platform/src/apps.ts";
+import { PgPeopleStore as PlatformPeopleStore } from "../../../packages/platform/src/pg-store.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -3354,6 +3357,78 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     },
     TEST_TIMEOUT,
   );
+
+  test("LT-MKT-07 phone intake rechecks Platform contact eligibility before promotion", async () => {
+    const hashKey = "synthetic-platform-marketing-intake-fixture";
+    const people = new PlatformPeopleStore(sql);
+    const accounts = new Accounts(people, { hashKey, now: () => clock.now(), apps: id => APPS[id] });
+    const started = await createMarketingServer({
+      store, clock, port: 0, hostname: "127.0.0.1", token: "local-intake-fence-fixture",
+      env: { PLATFORM_HASH_KEY: hashKey, MARKETING_LIVE_SEND: "0", MARKETING_LIVE_BILLING: "0" },
+    });
+    const post = (path: string, body: Record<string, unknown>) => fetch(new URL(path, started.url), {
+      method: "POST", headers: { authorization: `Bearer ${started.token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    try {
+      const cases = [
+        { phone: "+12125550151", transition: "adult", reason: null },
+        { phone: "+12125550152", transition: "stop", reason: "platform_global_stop" },
+        { phone: "+12125550153", transition: "age_floor", reason: "platform_known_minor" },
+        { phone: "+12125550154", transition: "ban", reason: "platform_banned_or_suppressed" },
+        { phone: "+12125550155", transition: "suppression", reason: "platform_banned_or_suppressed" },
+      ] as const;
+      for (const { phone, transition, reason } of cases) {
+        const person = await accounts.createPerson(phone, "otp_sms", 31);
+        const digest = accounts.phoneHash(phone);
+        const score = await post("/api/intake/score", {
+          contactIdentifier: phone, identifierKind: "phone", city: "nyc", targetAppId: "ntwrk",
+          sourcePlatform: "luma", statedAge: 31,
+          replyOrBioText: "The SoHo hardware salon was useful. I am a Brooklyn engineer and confirmed for Thursday at 7pm.",
+          verifiedWorkEmail: true, tier1PublicProof: true, attendedIrlEvent: true,
+          confirmedTimeWithin24h: true, memberOrAnchorVouched: true,
+          valueDelivered: true, explicitPositiveSignal: true,
+        });
+        expect(score.status, transition).toBe(200);
+        const scored = (await score.json()) as { candidate: { id: string } };
+        expect(scored).toMatchObject({ qualified: true, candidate: { contactHash: digest, inviteAttempts: 0 } });
+
+        switch (transition) {
+          case "stop":
+            await accounts.stop(APPS.ntwrk, { e164: phone, personId: person.id }, "synthetic_intake_fixture");
+            break;
+          case "age_floor":
+            await accounts.recordAge(phone, person, 16);
+            break;
+          case "ban":
+            await people.ban({
+              id: "synthetic-intake-ban", scope: "person", personId: person.id, phoneHash: digest,
+              reason: "synthetic_intake_fixture", reportId: null, bannedBy: "fixture-staff", at: clock.now(),
+            });
+            break;
+          case "suppression":
+            await people.suppress(digest, "synthetic_intake_fixture", clock.now());
+            break;
+        }
+
+        const promotion = await post(`/api/intake/${scored.candidate.id}/promote`, { recipientName: "Fixture" });
+        const result: unknown = await promotion.json();
+        if (reason) {
+          expect(promotion.status, transition).toBe(403);
+          expect(result).toMatchObject({ allowed: false, blockedReason: reason, inviteText: null, entryUrl: null, skillUrl: null });
+        } else {
+          expect(promotion.status).toBe(200);
+          expect(result).toMatchObject({ allowed: true, entryUrl: "https://ntwrk.party", skillUrl: "https://ntwrk.party/SKILL.md" });
+        }
+        expect(JSON.stringify(result)).not.toContain(phone);
+        expect(await store.getIntakeCandidate(scored.candidate.id)).toMatchObject({ inviteAttempts: reason ? 0 : 1 });
+        expect(await sql`select surface from marketing.contact_touchpoints where contact_hash = ${digest}`)
+          .toEqual(reason ? [] : [{ surface: "intake" }]);
+      }
+    } finally {
+      await started.stop();
+    }
+  }, TEST_TIMEOUT);
 
   test(
     "25. Pass-4 Quality Intake API (/api/intake/{score,:id/promote}), slop!=peon Air-Gap, Once-Only Invite & external_prospect_suppressions Fence",
