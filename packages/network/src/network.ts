@@ -9120,13 +9120,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     });
   }
 
-  /**
-   * Engine questions for members it cannot match well yet (EngineResult.asks). At most one per
-   * member per ASK_EVERY_DAYS. An ask is not an initial invite, so it does not count on the intro
-   * cap (founder decision 3) and is sent proactive:false; it waits for the sending window, follows
-   * the unanswered and one-question rules and passes the leak guard (send()) (judge-evals-M2).
-   * Never to members aged 13-17, members still onboarding, or anyone we are waiting on for another answer.
-   */
   private engineQuestionEligible(m: MemberState): boolean {
     this.syncRecord(m);
     return m.stage === "active" && this.adultMember(m.id) && !m.minor && !m.ageConflict && !m.account
@@ -9134,6 +9127,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       && this.trust.level(m.id) !== "hold" && !this.reportHeld(m.id);
   }
 
+  /**
+   * Engine questions for members it cannot match well yet (EngineResult.asks). At most one per
+   * member per ASK_EVERY_DAYS. An ask is not an initial invite, so it does not count on the intro
+   * cap (founder decision 3) and is sent proactive:false; it waits for the sending window, follows
+   * the unanswered and one-question rules and passes the leak guard (send()) (judge-evals-M2).
+   * Never to members aged 13-17, members still onboarding, or anyone we are waiting on for another answer.
+   */
   private sendAsks(asks: EngineAsk[], now: number) {
     const hooks = this.opts.hooks;
     const done = new Set<MemberId>();
