@@ -571,8 +571,11 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Revoke ChatGPT OAuth grant in /oauth/consents.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Connect staging /mcp/openai in ChatGPT Web; confirm slop is excluded on generic surface.",
-      "Verify step-up _meta['mcp/www_authenticate'] triggers incremental scope approval.",
+      "Use Add custom MCP server in ChatGPT Plugins with the approved staging endpoints. Use DCR for direct Slop.",
+      "Check that hub /mcp/openai omits Slop and dating. Check that hub /mcp/slop/openai serves Slop and lists neither photo tool. Both instruction strings fit within 512 characters.",
+      "With an authorized grant missing profile:read, check the hub OpenAI tool error carries mcp/www_authenticate. Verify the native scope prompt and same-profile readback after approval.",
+      "Connect the existing Slop test member to the direct /mcp endpoint. Verify same-member status and profile, and check the full-surface tool list includes both photo tools.",
+      "Record client version, endpoints and redacted results. Remove the test connections and revoke their grants.",
     ],
   }),
   def({
