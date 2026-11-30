@@ -120,6 +120,7 @@ export function recordCaseResult(
 
   const next: CaseCheckpoint = {
     id: def.id,
+    probeKey: def.probeKey,
     suite: def.suite,
     phase: def.phase,
     mode: def.mode,
@@ -209,6 +210,9 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  if (def.probeKey === "migration_authority_probe" && outcome === "pass") {
+    throw new Error(`${def.id} requires automated migration and role checks.`);
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -224,9 +228,17 @@ export function markManualCase(
   );
 }
 
+export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint?.id === "LT-CORE-30") {
+    const { status, probeKey } = checkpoint;
+    if (status === "manual_passed" || (status === "passed" && probeKey !== "migration_authority_probe")) return "pending";
+  }
+  return checkpoint?.status;
+}
+
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!checkpoint) return false;
-  return checkpoint.status === "passed" || checkpoint.status === "manual_passed";
+  const status = effectiveCheckpointStatus(checkpoint);
+  return status === "passed" || status === "manual_passed";
 }
 
 export function selectRunnableCases(

@@ -2,6 +2,10 @@
 // apps, row-level security per app, the synthetic-phone guard, and the upgrade of a database that
 // has only the old schema files (as every dev database has today).
 import { fileAt } from "../../core/src/runtime/files.ts";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { migrate, migrations, withDevMigrationLock } from "../../db/migrate.ts";
@@ -9,8 +13,28 @@ import { PgPeopleStore } from "../src/pg-store.ts";
 import { dropDb, emptyDb, migratedDb, pgAvailable } from "./pg.ts";
 
 const T = 120_000;
+const repo = resolve(import.meta.dirname, "../../..");
+const migrationEntry = join(repo, "packages/db/migrate.ts");
 const urls: string[] = [];
 afterAll(async () => { for (const u of urls) await dropDb(u); });
+
+function runMigrationCommand(entry: string, url: string) {
+  return spawnSync(process.execPath, ["--import", "tsx", entry, "--url", url], {
+    cwd: repo,
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, USER: process.env.USER, TMPDIR: process.env.TMPDIR,
+      OBSERVATORY_PG_PORT: process.env.OBSERVATORY_PG_PORT },
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+}
+
+function migrationReport(url: string): unknown {
+  const result = runMigrationCommand(migrationEntry, url);
+  expect(result.status, result.error?.message ?? result.stderr).toBe(0);
+  const summary = result.stdout.trim().split("\n").at(-1);
+  if (!summary) throw new Error("Migration command did not report its results.");
+  return JSON.parse(summary);
+}
 
 const member = (sql: SQL, app: string, id: string) =>
   sql`insert into network.members (id, app_id, name, home_city, account_status) values (${id}, ${app}, ${id}, 'nyc', 'active')`;
@@ -18,14 +42,19 @@ const member = (sql: SQL, app: string, id: string) =>
 describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
   test("apply twice cleanly on a fresh database; the second run applies nothing", async () => {
     const url = await emptyDb("twice"); urls.push(url);
-    const first = await migrate(url);
-    // The list comes from the migrations folder (platform-M4): a new file needs no test change.
-    expect(first.applied).toEqual(migrations().map(m => m.id));
-    expect(first.applied).toContain("0007_friends_platform_safety");
-    const second = await migrate(url);
-    expect(second.applied).toEqual([]);
+    const registered = migrations();
+    const migrationIds = registered.map(m => m.id);
+    expect(migrationIds).toEqual(expect.arrayContaining([
+      "0003_platform", "0007_friends_platform_safety", "0102_pass4_quality_safety_reliability",
+      "9001_oauth_schema", "9002_notify_schema",
+    ]));
+    expect(migrationReport(url)).toEqual({ applied: migrationIds, skipped: [] });
+    expect(migrationReport(url)).toEqual({ applied: [], skipped: migrationIds });
     const sql = new SQL({ url, max: 1 });
     try {
+      expect(await sql`select id, repeatable from public.__migrations order by id`).toEqual(
+        registered.map(({ id, repeatable }) => ({ id, repeatable })),
+      );
       const apps = await sql`select id, join_mode, min_join_age, min_match_age from platform.apps order by id`;
       expect(apps.map((a: any) => `${a.id}:${a.join_mode}:${a.min_join_age}:${a.min_match_age}`)).toEqual(["friends:open:13:18", "ntwrk:invite:13:18", "peon:open:13:18", "slop:open:13:18"]);
       // Migration 0011 + 0098: 4 apps x 5 launch cities; NYC rows keep matching_enabled = true, new city rows start false.
@@ -42,6 +71,34 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       await sql`delete from platform.settings where key = 'legacy_default_app'`;
       expect(await sql`insert into network.members (id, name, home_city) values ('noapp', 'N', 'nyc')`.then(() => "ok", e => String(e.message))).toContain("app.app_id is not set");
     } finally { await sql.close(); }
+  }, T);
+
+  test("migration command refuses duplicate numbered files before applying either", async () => {
+    const url = await emptyDb("duplicate_migrations"); urls.push(url);
+    const fixture = mkdtempSync(join(tmpdir(), "migration-prefix-fixture-"));
+    const dbDir = join(fixture, "packages", "db");
+    const migrationsDir = join(dbDir, "migrations");
+    const entry = join(dbDir, "migrate.ts");
+    try {
+      mkdirSync(migrationsDir, { recursive: true });
+      copyFileSync(migrationEntry, entry);
+      symlinkSync(join(repo, "packages/core"), join(fixture, "packages", "core"), "dir");
+      writeFileSync(join(fixture, "package.json"), '{"type":"module"}');
+      writeFileSync(join(migrationsDir, "0102_first.sql"), "select 1;");
+      writeFileSync(join(migrationsDir, "0102_second.sql"), "select 2;");
+
+      const result = runMigrationCommand(entry, url);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("0102_first and 0102_second share the number 0102");
+      const sql = new SQL({ url, max: 1 });
+      try {
+        expect(await sql`select to_regclass('public.__migrations') as ledger`).toEqual([{ ledger: null }]);
+      } finally {
+        await sql.close();
+      }
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
   }, T);
 
   test("an old database (schema files only, a legacy 'nyc' state) upgrades: rows backfilled to ntwrk, state id renamed", async () => {
@@ -161,6 +218,29 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       expect(ids(await as("network_service", tx => tx`select id from network.members`, "slop"))).toEqual(["s1"]);
       expect(await as("network_service", tx => tx`insert into network.members (id, app_id, name, home_city) values ('x', 'ntwrk', 'X', 'nyc')`, "slop").then(() => "ok", e => String(e.message))).toContain("row-level security");
       expect(await as("network_service", tx => tx`insert into network.members (id, name, home_city) values ('s2', 'S', 'nyc') returning app_id`, "slop")).toEqual([{ app_id: "slop" }]);
+      expect(ids(await as("network_service", tx => tx`select id from network.members`, "ntwrk"))).toEqual(["n1", "n2"]);
+      expect(await as("network_service", tx => tx`update network.members set name = 'hidden' where app_id = 'slop' returning id`, "ntwrk")).toEqual([]);
+      expect(await sql`select id, name from network.members where app_id = 'slop' order by id`).toEqual([
+        { id: "s1", name: "s1" }, { id: "s2", name: "S" },
+      ]);
+    });
+
+    test("network_service records cost and staff audit rows", async () => {
+      await sql.begin(async tx => {
+        await tx`set local role network_service`;
+        await tx`select set_config('app.app_id', 'ntwrk', true)`;
+        expect(await tx`select rolname, rolsuper, rolbypassrls from pg_roles where rolname = current_user`).toEqual([
+          { rolname: "network_service", rolsuper: false, rolbypassrls: false },
+        ]);
+        await tx`insert into network.cost_ledger (id, app_id, day, at, kind, provider, cost_usd)
+          values ('migration-role-fixture', 'ntwrk', '2026-11-30', '2026-11-30T00:00:00Z', 'other', 'fixture', 0)`;
+        await tx`insert into network.staff_audit (app_id, actor, action)
+          values ('ntwrk', 'migration-role-fixture', 'read_city_ops')`;
+      });
+      expect(await sql`select app_id, cost_usd::text from network.cost_ledger where id = 'migration-role-fixture'`)
+        .toEqual([{ app_id: "ntwrk", cost_usd: "0" }]);
+      expect(await sql`select app_id, action from network.staff_audit where actor = 'migration-role-fixture'`)
+        .toEqual([{ app_id: "ntwrk", action: "read_city_ops" }]);
     });
 
     test("platform-7 catalog: a console role selects only row-level-security tables, its own app's views and a fixed list; never network_state_console", async () => {

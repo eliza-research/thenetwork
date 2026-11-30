@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
 import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { checkTcpPort, parseTestPostgresPort } from "./preflight.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1214,6 +1215,69 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const migrationFixture = "packages/platform/test/db.test.ts";
+const requiredMigrationChecks = [
+  "apply twice cleanly on a fresh database; the second run applies nothing",
+  "migration command refuses duplicate numbered files before applying either",
+  "row-level security: each app's console role reads its own rows only; the service role writes only its app",
+  "network_service records cost and staff audit rows",
+];
+
+function passedTestTitles(report: Record<string, unknown> | undefined, file: string): Set<string> {
+  const files: unknown[] = Array.isArray(report?.testResults) ? report.testResults : [];
+  const titles = new Set<string>();
+  for (const result of files) {
+    if (!result || typeof result !== "object" || !("name" in result) || result.name !== file ||
+        !("assertionResults" in result) || !Array.isArray(result.assertionResults)) continue;
+    const assertions: unknown[] = result.assertionResults;
+    for (const assertion of assertions) {
+      if (assertion && typeof assertion === "object" && "status" in assertion && assertion.status === "passed" &&
+          "title" in assertion && typeof assertion.title === "string") titles.add(assertion.title);
+    }
+  }
+  return titles;
+}
+
+const migrationAuthorityProbe: ProbeHandler = async ctx => {
+  const port = parseTestPostgresPort(ctx.env.OBSERVATORY_PG_PORT);
+  if (port === undefined) {
+    return { status: "failed", summary: "Test Postgres needs a valid, non-reserved loopback port." };
+  }
+  if (!await checkTcpPort("127.0.0.1", port)) {
+    return { status: "failed", summary: "Start the local test Postgres before running the migration and role fixtures." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "live-test-migration-authority-"));
+  try {
+    const output = join(dir, "report.json");
+    const pattern = requiredMigrationChecks.map(title => title.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration",
+      "--maxWorkers", "1", "--reporter=json", `--outputFile=${output}`, migrationFixture, "-t", pattern,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), REQUIRE_PG: "1",
+    });
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const passedTitles = passedTestTitles(report, resolve(ctx.cwd, migrationFixture));
+    const missingTests = requiredMigrationChecks.filter(title => !passedTitles.has(title));
+    const expectedTests = requiredMigrationChecks.length;
+    const testsPassed = expectedTests - missingTests.length;
+    const passed = proc.exitCode === 0 && report?.success === true && missingTests.length === 0;
+    return {
+      status: passed ? "passed" : "failed",
+      summary: passed ? "The local migration command, app isolation, and service-role write checks passed."
+        : `The local migration fixture passed ${testsPassed}/${expectedTests} required checks. ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { evidenceScope: "local_migration_and_role_authority", testsPassed, expectedTests, missingTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1323,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  migration_authority_probe: migrationAuthorityProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

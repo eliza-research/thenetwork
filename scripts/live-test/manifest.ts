@@ -423,8 +423,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Uses isolated test databases in security suite.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The migration fixtures drop their test databases and remove the temporary duplicate-prefix tree.",
+    probeKey: "migration_authority_probe",
   }),
   def({
     id: "LT-CORE-31",
@@ -2271,6 +2271,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    migration_authority_probe: 0,
     manual_checklist_probe: 0,
   };
 

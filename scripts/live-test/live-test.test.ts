@@ -241,6 +241,23 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("reopens a generic migration receipt until the named checks pass", () => {
+    const state = createEmptyState();
+    const migration = getCaseById("LT-CORE-30")!;
+    const legacy = recordCaseResult(state, { ...migration, probeKey: "security_suite_probe" }, {
+      status: "passed", logFile: "earlier-security.json",
+    });
+    expect(migration.phase).toBe(0);
+    expect(buildReportSummary([migration], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0 });
+    expect(selectRunnableCases([migration], state, { phase: 0 }).run).toEqual([migration]);
+    expect(state.cases[migration.id]).toEqual(legacy);
+    expect(() => markManualCase(state, migration, "pass", "Earlier security run")).toThrow("requires automated migration and role checks");
+
+    recordCaseResult(state, migration, { status: "passed", logFile: "migration-authority.json" });
+    expect(buildReportSummary([migration], state, "state.json").totals).toMatchObject({ pending: 0, passed: 1 });
+    expect(selectRunnableCases([migration], state, { phase: 0 }).skipped).toEqual([migration]);
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");
@@ -888,7 +905,7 @@ describe("live-test per-run shared probeKey memoization", () => {
       argv: [
         "run",
         "--only",
-        "LT-CORE-23,LT-CORE-29,LT-CORE-30",
+        "LT-CORE-23,LT-CORE-29,LT-CORE-32",
         "--skip-network",
         "--state",
         passStatePath,
@@ -941,7 +958,7 @@ describe("live-test per-run shared probeKey memoization", () => {
     const passState = loadState(passStatePath);
     expect(passState.cases["LT-CORE-23"]?.memoizedFromCaseId).toBeUndefined();
     expect(passState.cases["LT-CORE-29"]?.memoizedFromCaseId).toBe("LT-CORE-23");
-    expect(passState.cases["LT-CORE-30"]?.memoizedFromCaseId).toBe("LT-CORE-23");
+    expect(passState.cases["LT-CORE-32"]?.memoizedFromCaseId).toBe("LT-CORE-23");
 
     const failDir = makeTempDir();
     const failStatePath = join(failDir, "state.json");
@@ -953,7 +970,7 @@ describe("live-test per-run shared probeKey memoization", () => {
       argv: [
         "run",
         "--only",
-        "LT-CORE-23,LT-CORE-29,LT-CORE-30",
+        "LT-CORE-23,LT-CORE-29,LT-CORE-32",
         "--skip-network",
         "--state",
         failStatePath,
