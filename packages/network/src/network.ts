@@ -5487,9 +5487,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       const h = localParts(slot.start, tz).hour;
       return h >= 7 && h < 19;
     };
+    const present = (slot: attention.TimeSlot) => o.participants.every(memberId => this.inNyc(memberId, slot.start, slot.end));
     const calendarAllows = (slot: attention.TimeSlot) =>
       evidence.every(ev => attention.calendarAvailability(ev.calendar, slot, now) !== "busy")
-      && o.participants.every(id => this.inNyc(id, slot.start, slot.end))
+      && present(slot)
       && this.teenSlotAllowed(o, slot)
       && daytimeOk(slot);
     if (o.publicEventRevision) {
@@ -5519,14 +5520,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       const ok = dayOk.length ? dayOk : baseOk;
       if (ok.length) return keyed(ok);
     }
-    const baseCandidates = attention.candidateSlots(tz, now).filter(x => !declined.has(x.start) && this.teenSlotAllowed(o, x) && daytimeOk(x));
+    const baseCandidates = attention.candidateSlots(tz, now).filter(x => !declined.has(x.start) && present(x) && this.teenSlotAllowed(o, x) && daytimeOk(x));
     const dayCandidates = daytimeOnly ? baseCandidates.filter(daytimeAllows) : baseCandidates;
     const candidates = dayCandidates.length ? dayCandidates : baseCandidates;
     const r = attention.chooseTimeOptions(evidence, now, { tz, ...(fixed ? { fixed: true, window: fixed } : { candidates }) });
-    const chosen = r.slots.map(x => x.slot).filter(x => x.start > now && this.teenSlotAllowed(o, x) && daytimeOk(x));
+    const chosen = r.slots.map(x => x.slot).filter(x => x.start > now && present(x) && this.teenSlotAllowed(o, x) && daytimeOk(x));
     if (chosen.length) return keyed(chosen);
     if (anyDaytimeOnly && candidates.length) {
-      const daytimeFallback = candidates.filter(x => x.start > now && this.teenSlotAllowed(o, x) && daytimeOk(x)).slice(0, 2);
+      const daytimeFallback = candidates.filter(x => x.start > now && present(x) && this.teenSlotAllowed(o, x) && daytimeOk(x)).slice(0, 2);
       if (daytimeFallback.length) return keyed(daytimeFallback);
     }
     return [];
