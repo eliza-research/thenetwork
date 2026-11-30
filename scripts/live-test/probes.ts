@@ -588,60 +588,6 @@ export function withWorkersAiEnv(env: EnvMap): EnvMap {
   return { ...env, CLOUDFLARE_AI_TOKEN: token };
 }
 
-const clefFeaturesLiveProbe: ProbeHandler = async ctx => {
-  const photosDir = ctx.env.CLEF_PHOTOS_DIR;
-  const manifestPath = ctx.env.CLEF_MANIFEST_PATH;
-  const outPath = join(tmpdir(), `live-test-clef-${process.pid}.jsonl`);
-  if (!photosDir || !manifestPath) {
-    return {
-      status: "manual_pending",
-      summary:
-        "Set CLEF_PHOTOS_DIR and CLEF_MANIFEST_PATH (consented synthetic test set) to run `pnpm run clef features --live`, or verify manually and mark with --mark-manual.",
-      safety: emptySafety(),
-      checklist: [
-        "Set CLEF_PHOTOS_DIR and CLEF_MANIFEST_PATH to consented synthetic test images.",
-        "Run pnpm run clef features -- --photos $CLEF_PHOTOS_DIR --manifest $CLEF_MANIFEST_PATH --out /tmp/clef.jsonl --live",
-      ],
-    };
-  }
-
-  const budgetUsd = Math.min(ctx.remainingBudgetUsd, 1.0);
-  const proc = runSubprocess(
-    "pnpm",
-    [
-      "run",
-      "clef",
-      "--",
-      "features",
-      "--photos",
-      photosDir,
-      "--manifest",
-      manifestPath,
-      "--out",
-      outPath,
-      "--budget-usd",
-      budgetUsd.toFixed(2),
-      "--live",
-    ],
-    ctx.cwd,
-    withWorkersAiEnv(ctx.env),
-    600_000,
-  );
-  if (existsSync(outPath)) rmSync(outPath, { force: true });
-  const passed = proc.exitCode === 0;
-  return {
-    status: passed ? "passed" : "failed",
-    summary: passed
-      ? "clef features --live completed on Workers AI."
-      : `clef features --live failed (exit ${proc.exitCode}): ${proc.stderr.slice(0, 240)}`,
-    command: proc.commandLine,
-    exitCode: proc.exitCode,
-    safety: emptySafety(),
-    needsScriptReview: !passed,
-    details: { stdoutTail: proc.stdout.slice(-2000), stderrTail: proc.stderr.slice(-1000) },
-  };
-};
-
 const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
   const endpoints = endpointsFor("surplus", ctx.env);
   if (endpoints.length === 0) {
@@ -1439,7 +1385,7 @@ const manualChecklistProbe: ProbeHandler = async ctx => {
     safety: emptySafety(),
     checklist,
     details: {
-      markPassCommand: `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --pass --notes "verified"`,
+      markPassCommand: `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --pass --notes "<evidence>"`,
       markFailCommand: `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --fail --notes "reason"`,
       cleanupNote: ctx.caseDef.cleanupNote,
     },
@@ -1452,7 +1398,6 @@ export const MEMOIZABLE_PROBE_KEYS: ReadonlySet<ProbeKey> = new Set<ProbeKey>([
   "journey_eval_offline",
   "journey_eval_live",
   "review_eval_live",
-  "clef_features_live",
   "marketing_live_probe",
   "llm_live_roundtrip",
 ]);
@@ -1467,7 +1412,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   venue_pivot_acceptance: venuePivotAcceptanceProbe,
   review_eval_live: reviewEvalLiveProbe,
   relay_clef_qualification: relayClefQualification,
-  clef_features_live: clefFeaturesLiveProbe,
+  photo_rating_checklist: manualChecklistProbe,
   photo_screen_live: photoScreenLiveProbe,
   signed_venue_rerank: signedVenueRerankProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,

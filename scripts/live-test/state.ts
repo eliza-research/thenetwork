@@ -232,6 +232,9 @@ export function markManualCase(
   if (def.probeKey === "signed_venue_rerank" && outcome === "pass") {
     throw new Error("LT-CORE-06 requires reconciliation and verification of the venue replacement criterion.");
   }
+  if (def.probeKey === "photo_rating_checklist" && outcome === "pass" && !notes.trim()) {
+    throw new Error("LT-CORE-08 requires evidence notes for the fitted photo-rating, provider, and Postgres checks.");
+  }
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
   }
@@ -284,6 +287,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
   if (checkpoint?.id === MARKETING_CACHE_CASE_ID &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed") &&
     (checkpoint.status !== "manual_passed" || !checkpoint.manualNotes?.trim() || !hasMarketingCacheReceipt(checkpoint))) {
+    return "manual_pending";
+  }
+  if (checkpoint?.id === "LT-CORE-08" &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (checkpoint.probeKey !== "photo_rating_checklist" || !checkpoint.manualNotes?.trim())))) {
     return "manual_pending";
   }
   if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&

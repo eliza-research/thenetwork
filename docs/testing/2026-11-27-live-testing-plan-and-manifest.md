@@ -53,7 +53,7 @@ No phones, no external messaging, no staging deployment needed. Runs locally aga
 - **Surplus Intelligence API key** (`SURPLUS_API_KEY`): Primary provider for `gpt-6-luna` across `defaultLLM()`, `judgeLLM()`, `recommenderLLM()`, `journey-eval --live`, `review-eval --live`, and marketing `agent-lifecycle`.
 - **OpenAI API key** (`OPENAI_API_KEY`): Automatic fallback when Surplus returns `408`/`429`/`5xx`/timeout (`LT-CORE-01`, `LT-MKT-06`).
 - **Cloudflare Workers AI credentials**: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_AI_TOKEN` (note: Workers AI runtime reads `CLOUDFLARE_AI_TOKEN`, whereas Wrangler/Cloudflare admin uses `CLOUDFLARE_API_TOKEN` in Phase 5). Unlocks `relay-eval --live`, `clef features --live`, `WorkersAIClefRater`, `clefRelayClassifierFromEnv`, and `WorkersAiPhotoScreen`.
-- **Optional local test portraits** (3–5 consented adult portraits): For `clef features --live` and `LT-CORE-08`.
+- **Adult test photos and fitted weights**: `LT-CORE-08` needs a consent manifest, a clear adult portrait, a group image, and a provenance-bearing `CLEF_WEIGHTS_PATH`. The runner keeps the case pending for reviewed evidence from the Slop upload route, real Clef rating, and disposable Postgres. Feature extraction alone does not qualify the case.
 - **Photo-screen fixtures**: `LT-CORE-10` uses the two bundled synthetic PNGs (`evals/photo-screen/synthetic-landscape.png` and `synthetic-contact-overlay.png`) directly against `WorkersAiPhotoScreen`.
 - **Local Postgres on port `54339`**: Started automatically via dev-pg (`REQUIRE_PG=1` for Postgres-backed suites; never touch port `54329`).
 
