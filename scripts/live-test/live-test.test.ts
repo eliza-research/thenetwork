@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
 import { runCli } from "./cli.ts";
-import { LIVE_TEST_MANIFEST, MARKETING_QUEUE_PRESSURE_TEST_NAME, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
+import { LIVE_TEST_MANIFEST, MARKETING_QUEUE_PRESSURE_TEST_NAME, OBSERVATORY_READ_LOGIN_CASE_ID, OBSERVATORY_READ_LOGIN_TESTS, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
 import {
   MEMOIZABLE_PROBE_KEYS,
@@ -79,6 +79,41 @@ describe.each([
     markManualCase(state, def, "pass", "Staging case receipt verified");
     expect(selectRunnableCases([def], state).skipped).toEqual([def]);
   });
+});
+
+it("LT-OBS-10 requires every named Phase 1 check and the deployed login receipt", () => {
+  const cwd = makeTempDir();
+  const state = createEmptyState();
+  const def = getCaseById(OBSERVATORY_READ_LOGIN_CASE_ID)!;
+  const notes = "Fixture deployed credentials readback on all four apps at the release build";
+  const required = Object.values(OBSERVATORY_READ_LOGIN_TESTS).flat();
+  expect(def).toMatchObject({ phase: 1, requiresPostgres: true, estimatedMaxUsd: 0 });
+  expect(def.checklist?.at(-1)).toMatch(/Phase 5/);
+  expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+  for (const status of ["passed", "manual_passed"] as const) {
+    recordCaseResult(state, { ...def, phase: 0, probeKey: "security_suite_probe" }, { status, manualNotes: "Generic security suite evidence" });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_pending: 1, passed: 0, manual_passed: 0 });
+    expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local read-login");
+  }
+
+  const log = (verifiedTests: readonly string[], unverifiedTests: readonly string[]) => writeCaseLog(cwd, {
+    id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+    startedAt: "2026-11-30T00:00:00Z", finishedAt: "2026-11-30T00:00:01Z", durationMs: 1_000,
+    status: "manual_pending", summary: "Local read-login fixture", exitCode: 0,
+    safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+    details: { verifiedTests, unverifiedTests },
+  });
+  recordCaseResult(state, def, { status: "manual_pending", logFile: log(required.slice(0, -1), required.slice(-1)) });
+  expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local read-login");
+  const complete = log(required, []);
+  recordCaseResult(state, def, { status: "manual_pending", logFile: complete });
+  expect(() => markManualCase(state, def, "pass", " ")).toThrow("requires evidence notes");
+  expect(markManualCase(state, def, "pass", notes)).toMatchObject({ status: "manual_passed", logFile: complete });
+  expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+  rmSync(complete);
+  expect(selectRunnableCases([def], state).run).toEqual([def]);
+  expect(buildReportSummary([def], state, "state.json").totals.manual_pending).toBe(1);
 });
 
 it("checks local Postgres even when a shared database URL is configured", async () => {

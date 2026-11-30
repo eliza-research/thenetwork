@@ -14,4 +14,10 @@ REQUIRE_PG=1 node node_modules/vitest/vitest.mjs run --configLoader runner --no-
   packages/platform/test/db.test.ts apps/observatory/test/real-fixes.test.ts
 ```
 
-All 26 tests passed. The deployed, signed-in Observatory still needs the same per-app login readback with the actual read credentials held by the operator.
+All 26 tests passed. The canonical Phase 1 runner also passed all five named login and isolation checks on disposable PostgreSQL with zero provider requests.
+
+```sh
+node --import tsx scripts/live-test/cli.ts run --phase 1 --only LT-OBS-10
+```
+
+The checkpoint stays `manual_pending` until the operator records the deployed four-app readback. An older generic receipt cannot complete the case. Repeat the deployed check against the Phase 5 release build before go-live. Keep database credentials out of both receipts.

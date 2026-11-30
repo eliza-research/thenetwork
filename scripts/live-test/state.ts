@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { MARKETING_QUEUE_PRESSURE_CASE_ID, MARKETING_QUEUE_PRESSURE_TEST_NAME, getCaseById } from "./manifest.ts";
+import { MARKETING_QUEUE_PRESSURE_CASE_ID, MARKETING_QUEUE_PRESSURE_TEST_NAME, OBSERVATORY_READ_LOGIN_CASE_ID, OBSERVATORY_READ_LOGIN_TESTS, getCaseById } from "./manifest.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import {
   LOCAL_ACCEPTANCE_PROBES,
@@ -222,6 +222,9 @@ export function markManualCase(
   if (LOCAL_ACCEPTANCE_PROBES.has(def.probeKey) && outcome === "pass" && !notes.trim()) {
     throw new Error(`${def.id} requires evidence notes for its acceptance checklist.`);
   }
+  if (def.id === OBSERVATORY_READ_LOGIN_CASE_ID && outcome === "pass" && !hasObservatoryReadLoginReceipt(state.cases[def.id])) {
+    throw new Error(`${def.id} requires its named local read-login acceptance receipt before deployed sign-off.`);
+  }
   if (def.id === MARKETING_QUEUE_PRESSURE_CASE_ID && outcome === "pass" &&
     !hasQueuePressureReceipt(state.cases[def.id])) {
     throw new Error(`${def.id} requires its named local queue-pressure acceptance receipt before staging sign-off.`);
@@ -245,6 +248,8 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint?.id === OBSERVATORY_READ_LOGIN_CASE_ID && checkpoint.status === "manual_passed" &&
+    !hasObservatoryReadLoginReceipt(checkpoint)) return "manual_pending";
   if (checkpoint?.id === MARKETING_QUEUE_PRESSURE_CASE_ID && checkpoint.status === "manual_passed" &&
     !hasQueuePressureReceipt(checkpoint)) return "manual_pending";
   const localAcceptanceProbe = checkpoint && getCaseById(checkpoint.id)?.probeKey;
@@ -315,16 +320,27 @@ export function selectRunnableCases(
   return { run, skipped };
 }
 
+const observatoryReadLoginTestNames = Object.values(OBSERVATORY_READ_LOGIN_TESTS).flat();
+
+function hasObservatoryReadLoginReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  return hasNamedLocalAcceptanceReceipt(checkpoint, OBSERVATORY_READ_LOGIN_CASE_ID, observatoryReadLoginTestNames);
+}
+
 function hasQueuePressureReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (checkpoint?.probeKey !== "marketing_queue_pressure_acceptance" || !checkpoint.logFile ||
+  return hasNamedLocalAcceptanceReceipt(checkpoint, MARKETING_QUEUE_PRESSURE_CASE_ID, [MARKETING_QUEUE_PRESSURE_TEST_NAME]);
+}
+
+function hasNamedLocalAcceptanceReceipt(checkpoint: CaseCheckpoint | undefined, id: string, testNames: readonly string[]): boolean {
+  const expected = getCaseById(id);
+  if (!checkpoint || checkpoint.id !== id || !expected || checkpoint.probeKey !== expected.probeKey || !checkpoint.logFile ||
     checkpoint.memoizedFromCaseId) return false;
   try {
     const log = readCaseLog(checkpoint.logFile);
     const verified = log?.details?.verifiedTests;
     const unverified = log?.details?.unverifiedTests;
-    return log?.id === MARKETING_QUEUE_PRESSURE_CASE_ID && log.probeKey === checkpoint.probeKey &&
-      log.phase === 3 && !log.memoizedFromCaseId && log.status === "manual_pending" && log.exitCode === 0 &&
-      Array.isArray(verified) && verified.length === 1 && verified[0] === MARKETING_QUEUE_PRESSURE_TEST_NAME &&
+    return log?.id === id && log.probeKey === checkpoint.probeKey &&
+      log.phase === expected.phase && !log.memoizedFromCaseId && log.status === "manual_pending" && log.exitCode === 0 &&
+      Array.isArray(verified) && verified.length === testNames.length && testNames.every((title, index) => verified[index] === title) &&
       Array.isArray(unverified) && unverified.length === 0;
   } catch {
     return false;
