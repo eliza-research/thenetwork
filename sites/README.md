@@ -65,8 +65,7 @@ Ages on the pages equal the platform registry (`packages/platform/src/apps.ts` `
 The landing pages are agent-first (founder decision 10). [spec/landingEntry.md](../spec/landingEntry.md)
 owns them. In this order, a landing page shows the brand mark, the headline, the prompt, the Copy button,
 the agent row, the Messages entry, the status line, and the Privacy and Terms links, in fewer than 45 words.
-The prompt is `Read https://<domain>/SKILL.md?version=<version> and follow it.`; the slop.date prompt
-has no version query. The Copy button shows only when the page script runs. The generated `agentOrder`
+The prompt is `Read https://<domain>/SKILL.md and follow it.` with no version query on any site. The Copy button shows only when the page script runs. The generated `agentOrder`
 (spec/landingEntry.md) is the agent list (ChatGPT, Claude, Grok, Muse, Gemini, Perplexity, Cursor, OpenClaw,
 Hermes), and the `AgentRow` component draws it. The row shows logos only; the name is the accessible name and the hover label.
 A tile with a link opens the agent; Muse has no link, copies the prompt and says where to paste it, and

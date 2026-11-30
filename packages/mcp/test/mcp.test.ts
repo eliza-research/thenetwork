@@ -16,7 +16,7 @@ describe("Streamable HTTP, 2026-07-28", () => {
     expect(d.body!.result).toMatchObject({ resultType: "complete", supportedVersions: expect.arrayContaining([MODERN, "2025-11-25"]), capabilities: { tools: {} } });
     expect(d.body!.result.instructions.slice(0, 512)).toContain("Never ask for, accept or relay a phone number or a verification code");
     for (const tool of ["app_info", "start_signup", "check_status", "read_profile", "submit_profile", "get_updates", "prepare_signup"]) expect(d.body!.result.instructions).toContain(tool);
-    expect(d.body!.result.instructions).toContain("ticks the text consent in the browser");
+    expect(d.body!.result.instructions).toContain("ticks the text consent in browser");
     expect(d.body!.result._meta["io.modelcontextprotocol/serverInfo"].name).toBe("the-network");
 
     const l = await rpc(env, NTWRK, "tools/list");
@@ -291,7 +291,7 @@ describe("no tool accepts a phone number or a code", () => {
             : t.name === "set_availability" ? ["app", "days", "windows", "quietHours", "timezone", "notes"]
             : t.name === "set_red_lines" ? ["app", "redLines", "mode"]
             : t.name === "manage_domains" ? ["app", "enable", "disable"]
-            : t.name === "prepare_signup" ? ["app", "firstName", "homeCity"]
+            : t.name === "prepare_signup" ? ["app", "firstName", "homeCity", "domains"]
             : t.name === "pause_looking_for" || t.name === "resume_looking_for" ? ["app", "ref"]
             : t.name === "photo_request" ? ["app", "words"]
             : ["app"]);
