@@ -12728,7 +12728,10 @@ export function storedInterruptionSurveyCurrent(state: NetworkState, app: string
   const member = state.members.find(item => item.id === memberId);
   const survey = member?.interruptionSurvey;
   if (!survey || survey.sentAt === undefined || id !== interruptionFeedbackKey(app, memberId, survey.opportunityId)) return false;
-  const eligible = member.stage === "active" && !member.account && !member.onlyWhenAsked && member.state !== "paused"
+  const safetyQuestionOpen = !!member.pendingSafety && safetyQuestionIsCurrent(member.pendingSafety.at, now - DAY);
+  const openQuestion = !!member.awaiting || safetyQuestionOpen
+    || (member.openAskAt !== undefined && member.openAskAt > survey.sentAt && now - member.openAskAt < questionHoldMs);
+  const eligible = member.stage === "active" && !member.account && !member.onlyWhenAsked && member.state !== "paused" && !openQuestion
     && !state.trust?.some(record => record.id === memberId && record.level !== "ok")
     && storedInviteNoticePartyCurrent(state, memberId, now) && state.opps.some(opp => opp.id === survey.opportunityId);
   return interruptionFeedbackCurrent(now - survey.sentAt, eligible);
