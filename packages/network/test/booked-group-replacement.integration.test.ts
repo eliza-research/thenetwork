@@ -479,15 +479,22 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       const probes = await delivered(pivot.oppId, "probe");
       expect(probes.map(call => call.to).sort()).toEqual(people.slice(0, 2).map(person => person.e164));
       for (const probe of probes) {
-        expect(probe.text).toContain("keep it as a 1:1");
+        expect(probe.text).not.toMatch(/can't make|down to two|another time|reschedule/i);
+        expect(probe.text).toMatch(/one-on-one|1:1/i);
+        expect(probe.text).toMatch(/a day hike.*Saturday.*2\s*PM.*Inwood Hill Park/i);
+        expect(probe.text).toMatch(/both say yes/i);
         expect(probe.text).not.toMatch(/\b(?:Ari|Blair|Charlie|Drew)\b/i);
       }
       await answer(turn("pivot-ari-accepts", people[0].e164, "yes"));
       expect(await booking(pivot.oppId)).toMatchObject({ stage: "probing" });
       expect(await delivered(pivot.oppId, "proposal")).toEqual([]);
-      await answer(turn("pivot-blair-accepts", people[1].e164, "I'm in"));
+      const finalReply = await answer(turn("pivot-blair-accepts", people[1].e164, "I'm in"));
       expect(await booking(pivot.oppId)).toMatchObject({ stage: "scheduled", meetingAt: window.start });
       expect((await booking(pivot.oppId))?.bookedTold?.toSorted()).toEqual([ari, blair].sort());
+      expect(finalReply).toMatchObject({ replies: expect.arrayContaining([expect.stringMatching(/\bAri\b/)]) });
+      expect(await delivered(pivot.oppId, "proposal")).toEqual([
+        expect.objectContaining({ to: people[0].e164, text: expect.stringMatching(/\bBlair\b/) }),
+      ]);
       expect(await booking(original.oppId)).toMatchObject({ stage: "closed" });
       return;
     }
