@@ -47,11 +47,23 @@ function knownAreas(): Set<string> {
   return out;
 }
 
-function resolveKnownArea(area: string): string | undefined {
-  const areas = knownAreas();
-  if (areas.has(area)) return area;
+function resolveKnownArea(area: string, city?: City): string | undefined {
   const low = area.trim().toLowerCase();
   if (!low) return undefined;
+  const citySpec = city ? getCity(city) : undefined;
+  if (citySpec) {
+    for (const n of citySpec.neighborhoods) {
+      if (n.name === area) return n.name;
+    }
+    for (const n of citySpec.neighborhoods) {
+      if (n.name.toLowerCase() === low) return n.name;
+    }
+    for (const n of citySpec.neighborhoods) {
+      if (n.aliases.some(a => a.trim().toLowerCase() === low)) return n.name;
+    }
+  }
+  const areas = knownAreas();
+  if (areas.has(area)) return area;
   for (const name of areas) {
     if (name.toLowerCase() === low) return name;
   }
@@ -207,7 +219,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   let resolvedArea: string | undefined;
   if (areaRaw !== null && areaRaw !== undefined) {
     if (typeof areaRaw !== "string") throw new Error("bad_area");
-    resolvedArea = resolveKnownArea(areaRaw);
+    resolvedArea = resolveKnownArea(areaRaw, ctx.city);
     if (!resolvedArea) throw new Error("bad_area");
   }
   const age = r.selfAge;
