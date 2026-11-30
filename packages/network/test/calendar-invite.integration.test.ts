@@ -369,6 +369,17 @@ test.skipIf(!pgAvailable).each([
       n.importState({ ...n.exportState(), opps: [opportunity] });
     });
 
+    const venueWing = "Terrasse extérieure à côté de la bibliothèque";
+    const escapedLocation = String.raw`Café \\ Norte\,\n${venueWing}\; Patio\, Greenpoint`;
+    if (scenario === calendarJourney) {
+      await save({ ...booked, venue: `Café \\ Norte,\n${venueWing}; Patio`, venueArea: "Greenpoint" });
+    }
+    const assertLocation = (calendar: string) => {
+      expect(calendar).toMatch(/(?:^|\r\n)LOCATION:[^\r]+\r\n /);
+      const location = calendar.replace(/\r\n /g, "").split("\r\n").find(line => line.startsWith("LOCATION:"));
+      expect(location).toBe(`LOCATION:${escapedLocation}`);
+    };
+
     const proxySecret = "a-synthetic-calendar-edge-fixture-secret";
     const config = loadConfig({ PLATFORM_ENV: "dev", DATABASE_URL: url, PLATFORM_PROXY_SECRET: proxySecret });
     const backend = createBackend({ svc: service, config: { ...config, deployed: true }, now: () => clock.now(),
@@ -400,7 +411,8 @@ test.skipIf(!pgAvailable).each([
     expect(linkedContents).toContain("BEGIN:VCALENDAR");
     expect(linkedContents).toContain("BEGIN:VEVENT");
     expect(linkedContents).toContain(`DTSTART:${iCalTime(booked.meetingAt!)}`);
-    expect(linkedContents).toContain(`LOCATION:${booked.venue}`);
+    if (scenario === calendarJourney) assertLocation(linkedBody);
+    else expect(linkedContents).toContain(`LOCATION:${booked.venue}`);
     expect(linkedContents).not.toMatch(/Blair|Ari|ATTENDEE|\+1212/);
     expect((await download(reveal, "POST")).status).toBe(405);
     expect((await download(`https://${app.domain}/cal/..ics`)).status).toBe(404);
@@ -432,7 +444,7 @@ test.skipIf(!pgAvailable).each([
     expect(body.split("\r\n").every(line => Buffer.byteLength(line) <= 75)).toBe(true);
     const contents = body.replace(/\r\n /g, "");
     expect(contents).toContain(`DTSTART:${iCalTime(booked.meetingAt!)}`);
-    expect(contents).toContain(`LOCATION:${booked.venue}`);
+    assertLocation(body);
     expect(contents).not.toMatch(/Blair|Ari|ATTENDEE|\+1212/);
     expect((await download(link.replace("friends.help", "peon.biz"))).status).toBe(404);
     expect((await download(link + "x")).status).toBe(404);
