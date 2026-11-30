@@ -1,4 +1,5 @@
 import { LeakGuard } from "../../../packages/core/src/guard.ts";
+import { relayMinorAge } from "../../../packages/core/src/policy.ts";
 import { requireCityPack } from "./city-registry.ts";
 import { BRAND_DOMAINS, marketingLeakAllowlist } from "./constants.ts";
 import { defaultDesireLaneForApp, type DesireLaneId } from "./desire-lanes.ts";
@@ -631,7 +632,7 @@ export function lintVideoScript(
     errors.push(`invalid_duration: ${script.durationSec}s must be between 15s and 90s.`);
   }
 
-  const combinedText = [
+  const scriptText = [
     script.title,
     script.hookText,
     ...script.visualBeats,
@@ -639,10 +640,15 @@ export function lintVideoScript(
     script.punchline,
     script.ctaText,
     script.ftcDisclosureText ?? "",
-  ].join("\n");
+  ];
+  const combinedText = scriptText.join("\n");
 
   for (const rule of GLOBAL_FORBIDDEN_SCRIPT_PATTERNS) {
-    if (rule.pattern.test(combinedText)) {
+    if (
+      rule.pattern.test(combinedText) ||
+      (rule.code === "minor_targeting_violation" &&
+        scriptText.some((text) => relayMinorAge(text) !== undefined))
+    ) {
       errors.push(`${rule.code}: ${rule.message}`);
     }
   }
