@@ -210,14 +210,18 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  const manualNotes = notes.trim();
+  if (def.probeKey === "staged_update_handoff_probe" && outcome === "pass" && !manualNotes) {
+    throw new Error(`${def.id} requires redacted staging evidence notes.`);
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
     def,
     {
       status,
-      manualNotes: notes.trim(),
-      errorSummary: outcome === "fail" ? notes.trim() || "Marked failed manually" : undefined,
+      manualNotes,
+      errorSummary: outcome === "fail" ? manualNotes || "Marked failed manually" : undefined,
       needsScriptReview: outcome === "fail",
       incrementAttempt: true,
     },
@@ -226,8 +230,14 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  if (checkpoint?.id === "LT-SITE-13" && (checkpoint.status === "passed" || checkpoint.status === "manual_passed") && checkpoint.probeKey !== "staged_update_handoff_probe") {
-    return "pending";
+  if (checkpoint?.id === "LT-SITE-13") {
+    const { status, probeKey, manualNotes } = checkpoint;
+    if ((status === "passed" || status === "manual_passed") && probeKey !== "staged_update_handoff_probe") {
+      return "pending";
+    }
+    if (status === "manual_passed" && (typeof manualNotes !== "string" || !manualNotes.trim())) {
+      return "pending";
+    }
   }
   return checkpoint?.status;
 }

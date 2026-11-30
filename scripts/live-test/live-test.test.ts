@@ -609,6 +609,29 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     const loaded = loadState(statePath);
     expect(buildReportSummary([candidate], loaded, statePath).totals).toMatchObject({ passed: 0, pending: 1 });
     expect(selectRunnableCases([candidate], loaded).run).toEqual([candidate]);
+    const blank = recordCaseResult(loaded, candidate, {
+      status: "manual_passed", manualNotes: "  ", logFile: "earlier-handoff.json",
+    });
+    saveState(statePath, loaded);
+    expect(buildReportSummary([candidate], loaded, statePath).totals).toMatchObject({ manual_passed: 0, pending: 1 });
+    expect(selectRunnableCases([candidate], loaded).run).toEqual([candidate]);
+    const changed: string[] = [];
+    const errors: string[] = [];
+    const mark = (notes: string) => runCli({
+      argv: ["mark-manual", candidate.id, "--pass", "--notes", notes, "--state", statePath],
+      env: {}, stdout: line => changed.push(line), stderr: line => errors.push(line),
+    });
+    expect(await mark("  ")).toBe(1);
+    expect(errors).toEqual([expect.stringContaining("requires redacted staging evidence notes")]);
+    expect(changed).toEqual([]);
+    expect(loadState(statePath).cases[candidate.id]).toEqual(blank);
+    expect(await mark("  Checked the staging Network Pages response.  ")).toBe(0);
+    const noted = loadState(statePath);
+    expect(noted.cases[candidate.id]).toMatchObject({
+      status: "manual_passed", manualNotes: "Checked the staging Network Pages response.", logFile: "earlier-handoff.json",
+    });
+    expect(buildReportSummary([candidate], noted, statePath).totals.manual_passed).toBe(1);
+    expect(selectRunnableCases([candidate], noted).skipped).toEqual([candidate]);
 
     const origin = "https://preview.ntwrk-party.pages.dev";
     const stageEnv = {
