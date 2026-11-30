@@ -251,6 +251,20 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     const delivered = await relayDeliveries();
     expect(delivered).toEqual([{ status: "sent", history_recorded: true, provider_count: 1 }]);
     expect(carrier.filter(row => row.to === p17 && row.text.includes("looking forward to climbing"))).toHaveLength(1);
+
+    const blocked = await openRelay("signed-teen-relay-after-peer-block", `Tell ${peerName} I can bring water.`);
+    const blocker = await st.svc.accounts.personFor(p17), blockedPerson = await st.svc.accounts.personFor(p16);
+    if (!blocker || !blockedPerson) throw new Error("Both verified teens must retain their platform identities");
+    await st.svc.people.block(blocker.id, blockedPerson.id, "ntwrk", st.clock.now());
+    try {
+      expect(await rt.readState(n => n.relayMatch(t16, oppId)?.id)).toBe(oppId);
+      expect(await signedRelay(blocked)).toMatchObject({ decision: "block", delivered: false, replayed: false });
+      expect(classifications).toBe(1);
+      expect(await relayDeliveries()).toEqual(delivered);
+      expect(carrier.filter(row => row.text.includes("bring water"))).toEqual([]);
+    } finally {
+      await sql`delete from platform.person_blocks where from_person=${blocker.id} and to_person=${blockedPerson.id} and origin_app='ntwrk'`;
+    }
     const pending = await openRelay("signed-teen-relay-after-stop", `Tell ${peerName} I can bring my climbing shoes.`);
 
     expect((await staffAs(SAFETY, "POST", "/apps/friends/teen-intros", { on: false })).body).toEqual({ ok: true });
