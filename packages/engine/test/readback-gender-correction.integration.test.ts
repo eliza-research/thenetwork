@@ -41,7 +41,7 @@ describe("dating onboarding read-back gender correction", () => {
   });
 
   it("keeps the gender on a vocative affirmation", () => {
-    for (const text of ["yeah man", "yes man", "yep dude", "yeah boy"]) {
+    for (const text of ["yeah man", "yes man", "yep dude", "yeah boy", "yeah, man", "yes, man", "yep, dude", "yeah, boy"]) {
       const answered = applyCorrection(profile(), text);
       expect(answered.gender?.value).toBe("woman");
       expect(answered.confirmed).toBe(true);
@@ -50,7 +50,7 @@ describe("dating onboarding read-back gender correction", () => {
     const p = extractSlopProfile([
       "I'm a man, 30, zip 11211, looking for men 25-35, within 10 miles, something casual.",
     ]);
-    for (const text of ["yes girl", "yes lady"]) {
+    for (const text of ["yes girl", "yes lady", "yes, girl", "yes, lady", "yeah, girl"]) {
       const answered = applyCorrection(p, text);
       expect(answered.gender?.value).toBe("man");
       expect(answered.confirmed).toBe(true);

@@ -233,7 +233,7 @@ const AFFIRMED_G = `(female|trans ?woman|trans ?girl|trans ?femme|mtf|male|trans
 const VOCATIVE_WORDS = "woman|girl|gal|lady|chick|mom|mother|mum|man|guy|dude|boy|gentleman|bloke|dad|father";
 const VOCATIVE_G = `(${VOCATIVE_WORDS})`;
 const AFFIRMED_SELF = new RegExp(`^\\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\\s]+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${AFFIRMED_G}(?:\\s+(?:person|human))?\\b(?:\\s+(?:instead|please|thanks|thank you))?\\s*$`);
-const AFFIRMED_VOCATIVE = new RegExp(`^\\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)(?:\\s*[,!][,!\\s]*|\\s+(?=(?:a\\s+|an\\s+|(?:${ADJ})[\\s,]|(?:${VOCATIVE_WORDS})(?:\\s+(?:person|human))?\\s+instead\\b)))(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${VOCATIVE_G}(?:\\s+(?:person|human))?\\b(?:\\s+(?:instead|please|thanks|thank you))?\\s*$`);
+const AFFIRMED_VOCATIVE = new RegExp(`^\\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)\\s*[,!]?\\s*(?=(?:a\\s+|an\\s+|(?:${ADJ})[\\s,]|(?:${VOCATIVE_WORDS})(?:\\s+(?:person|human))?\\s+instead\\b))(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${VOCATIVE_G}(?:\\s+(?:person|human))?\\b(?:\\s+(?:instead|please|thanks|thank you))?\\s*$`);
 const WORD_WOMAN = new RegExp(`^(?:${G_WOMAN}|w|f|women|girls)$`);
 const WORD_MAN = new RegExp(`^(?:${G_MAN}|m|men|guys)$`);
 const WORD_NB = new RegExp(`^(?:${G_NB})$`);
