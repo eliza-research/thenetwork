@@ -2334,7 +2334,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     return true;
   }
 
-  // spec/opportunityLifecycle.md, "A member can refuse a picked time before the reveal"
   private refuseAcceptedProbeTime(member: MemberState, body: string, otherReplyOpen: boolean): boolean {
     if (!this.memberReply || otherReplyOpen) return false;
     const now = this.now();
@@ -2362,8 +2361,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.ctx.log("probe_time_refused", { oppId: opp.id, memberId: member.id, refused });
     if (!remaining.length) {
       this.counters.optionsNoneFit++;
-      this.ack(member, "No problem.");
+      opp.status.set(member.id, "unavailable");
       this.closeNoCommonTime(opp, member.id);
+      this.send(member, "No problem.", { type: "info" }, "reply");
       return true;
     }
     this.send(member, "Got it, thanks.", { type: "info" }, "reply");

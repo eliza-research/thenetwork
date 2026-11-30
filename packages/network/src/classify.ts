@@ -1710,13 +1710,22 @@ const RECURRING_PROBE_TIME = new RegExp(
 const PROBE_AVAILABILITY_SUBJECT = /\b([a-z][a-z'-]*)\s+(?:can|could|would|(?:is|are)\s+(?:free|available)|prefers?)\b/g;
 
 const THIRD_PARTY_FOR_OBJECT = /\bfor (?:him|her|them|(?:my|our|his|her|their) (?:friends?|partner|sister|brother|mom|mum|dad|mother|father|parents?|wife|husband|girlfriend|boyfriend|roommate|coworker|colleague|boss|son|daughter|kids?|children|family|group|team|date))\b/;
-const FOR_OBJECT_WORD = /\bfor ([a-z][a-z'-]*)\b/;
-const NOT_A_PERSON_NAME = /^(?:me|us|you|it|this|that|the|a|an|now|then|sure|work|school|lunch|dinner|coffee|today|tomorrow|tonight|weekend|weekday|morning|evening|afternoon|night|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)$/;
+const REFUSAL_FOR_OBJECT_NAME = /\b(?:work(?:s)?|good|fine|ok(?:ay)?|possible|doable|great|best|available|free)\s+for\s+([a-z]{2,})\b/g;
+const EXCLUSION_FOR_OBJECT_NAME = /\b(?:not|except|besides|minus|without)\s+(?:[a-z0-9:'-]+\s+){1,3}for\s+([a-z]{2,})\b/g;
+const DAY_NAME_WORD = /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)$/;
 
-function refusalForAnotherPerson(clause: string): boolean {
+function refusalForAnotherPerson(clause: string, rawBody: string): boolean {
+  if (/\bfor\s+(?:me|us)\b/.test(clause)) return false;
   if (THIRD_PARTY_FOR_OBJECT.test(clause)) return true;
-  const word = FOR_OBJECT_WORD.exec(clause)?.[1];
-  return !!word && !NOT_A_PERSON_NAME.test(word);
+  for (const pattern of [REFUSAL_FOR_OBJECT_NAME, EXCLUSION_FOR_OBJECT_NAME]) {
+    for (const match of clause.matchAll(pattern)) {
+      const name = match[1]!;
+      if (DAY_NAME_WORD.test(name)) continue;
+      const capitalized = `${name[0]!.toUpperCase()}${name.slice(1)}`;
+      if (new RegExp(String.raw`\b[fF]or\s+${capitalized}\b`).test(rawBody)) return true;
+    }
+  }
+  return false;
 }
 
 function probeTimeIsRecurring(text: string, at: number, end: number): boolean {
@@ -2151,7 +2160,6 @@ interface ProbeReply {
   keys: string[];
   why: ConsentWhy;
   explicitTimeSelection?: true;
-  /** Offered keys the reply refuses without picking them (only refusals: the probe stays open). */
   refusedKeys?: string[];
 }
 
@@ -2248,14 +2256,16 @@ export function parseProbeReply(
     const subject = [...prefix.split(/[.!?\n]/).at(-1)!.matchAll(PROBE_AVAILABILITY_SUBJECT)].at(-1)?.[1];
     return subject === undefined || /^(?:i|we|it|this|that)$/.test(subject);
   };
+  const ownRefusalClause = (clause: string): boolean => {
+    const subject = [...clause.matchAll(PROBE_AVAILABILITY_SUBJECT)].at(-1)?.[1];
+    return !clauseIsConditional(t, clause) && !describesAnotherPerson(clause) && !refusalForAnotherPerson(clause, body)
+      && (subject === undefined || /^(?:i|we|it|this|that)$/.test(subject));
+  };
   const refuse = (keys: readonly string[], clause?: string) => {
     for (const key of keys) neg.add(key);
     if (clause !== undefined) {
       refusedClauses.add(clause);
-      // A refusal the member makes for themself, without a condition or another person as its subject.
-      const subject = [...clause.matchAll(PROBE_AVAILABILITY_SUBJECT)].at(-1)?.[1];
-      if (!clauseIsConditional(t, clause) && !describesAnotherPerson(clause) && !refusalForAnotherPerson(clause)
-        && (subject === undefined || /^(?:i|we|it|this|that)$/.test(subject))) for (const key of keys) ownRefused.add(key);
+      if (ownRefusalClause(clause)) for (const key of keys) ownRefused.add(key);
     }
   };
   const rememberQualifiedTimeRefusal = (at: number, end: number, keys: readonly string[]) => {
@@ -2421,7 +2431,10 @@ export function parseProbeReply(
         const eitherClause = clauseAt(t, eitherAt, "either".length);
         if (!mentions.some(m => clauseAt(t, m.at, m.end - m.at) === eitherClause)) refusedClauses.add(eitherClause);
       }
-      if (exclusion) for (const key of matching) namedExcluded.add(key);
+      if (exclusion) {
+        for (const key of matching) namedExcluded.add(key);
+        if (ownRefusalClause(clauseAt(t, m.at, m.end - m.at))) for (const key of matching) ownRefused.add(key);
+      }
     } else if (inConditionalClause(t, m.at)) {
       unresolved.push(m);
       conditionalUnresolved.add(m);
@@ -2490,13 +2503,11 @@ export function parseProbeReply(
   const wholeTimeRejection = wholeMatch !== null;
   const subsetNeither = rejectedTimes && !wholeTimeRejection && !bareGroupRejection && neg.size > 0 && open.length > 0;
   const unclear = { answer: "unclear" as const, keys: [], why: c.why === "none" && qualifiedTimeRefusals.size ? "slot" as const : c.why };
-  const refusedKeys = all.filter(key => (ownRefused.has(key) || namedExcluded.has(key)) && !isPicked(key));
+  const refusedKeys = all.filter(key => ownRefused.has(key) && !isPicked(key));
   const wholeRefusalMatch = wholeMatch ?? BARE_GROUP_REJECTION.exec(t);
   const wholeClause = wholeRefusalMatch ? clauseAt(t, wholeRefusalMatch.index, wholeRefusalMatch[0].length) : undefined;
-  const wholeSubject = wholeClause === undefined ? undefined : [...wholeClause.matchAll(PROBE_AVAILABILITY_SUBJECT)].at(-1)?.[1];
   const ownWholeRefusal = wholeRefusalMatch !== null && wholeClause !== undefined && authoredAt(t, wholeRefusalMatch.index)
-    && !clauseIsConditional(t, wholeClause) && !describesAnotherPerson(wholeClause) && !refusalForAnotherPerson(wholeClause)
-    && (wholeSubject === undefined || /^(?:i|we|it|this|that)$/.test(wholeSubject));
+    && ownRefusalClause(wholeClause);
   const effectiveRefusedKeys = ownWholeRefusal ? all.filter(key => !isPicked(key)) : refusedKeys;
   const explicitYes = (keys: string[]): ProbeReply => ({ answer: "yes", keys, why: c.why,
     ...(explicitTimesOnly ? { explicitTimeSelection: true as const } : {}), ...(effectiveRefusedKeys.length ? { refusedKeys: effectiveRefusedKeys } : {}) });
