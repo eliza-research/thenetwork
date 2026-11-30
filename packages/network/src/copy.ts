@@ -245,6 +245,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   planFeedbackAsk: (activity: string) => `How was ${activity}, and would you do it again with this group?`,
   /** A plan that did not come together; folded into the member's next message. Never says who declined. */
   planNotTogether: "That plan didn't come together this time.",
+  planFull: "That plan is full now.",
   /** Fallback: a public event for a member who said yes to a plan that did not come together. */
   planEvent: (title: string, when: string, area?: string) => `That plan didn't come together, but ${title} is on ${when}${area ? ` near ${area}` : ""}. Worth a look if you're still free.`,
   /** The crew offer after one great plan (>= 3 would do it again). Each person opts in. */

@@ -260,12 +260,13 @@ export class MultiSignalCircuitBreaker {
       return this.snapshot();
     }
 
-    if (this.consecutive5xx >= this.consecutiveServerErrors) {
+    if (this.state !== "open" && this.consecutive5xx >= this.consecutiveServerErrors) {
       this.trip("http_error", `consecutive_5xx_${this.consecutive5xx}`, false);
       return this.snapshot();
     }
 
     if (
+      this.state !== "open" &&
       this.window.attempts >= this.minErrorSamples &&
       this.window.errors / this.window.attempts >= this.errorRateThreshold
     ) {
@@ -312,7 +313,12 @@ export class MultiSignalCircuitBreaker {
     const tag = `${signal.kind}:${signal.reason}`;
     if (signal.active) {
       this.activeSafetySignals.add(tag);
-      this.trip(signal.kind, signal.reason, signal.kind !== "queue_pressure");
+      const keepActiveNonQueueTrip =
+        signal.kind === "queue_pressure" &&
+        (this.state === "half_open" || (this.state === "open" && this.tripSignal !== "queue_pressure"));
+      if (!keepActiveNonQueueTrip) {
+        this.trip(signal.kind, signal.reason, signal.kind !== "queue_pressure");
+      }
     } else {
       let removed = 0;
       for (const existing of [...this.activeSafetySignals]) {

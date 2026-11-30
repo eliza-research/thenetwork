@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -69,16 +70,18 @@ test("a booked group that continues after a withdrawal records only its active p
   expect(rows()).toEqual([]);
 });
 
-const scenes = ["fresh consent", "expired delivery", "withdrawn identity", "deferred booking roster", "changed queued availability", "expired generic invite"] as const;
+const scenes = ["fresh consent", "expired delivery", "withdrawn identity", "deferred booking roster", "changed queued availability", "expired generic invite",
+  "single offered slot", "group to pair opt-in", "open table seat cap"] as const;
 
 test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current admission (%s)", async scene => {
   // spec/bookedGroupReplacement.md, "An accepted withdrawal can start recovery after the old booking closes"
   // spec/bookedGroupReplacement.md, "A replacement uses a current reviewed alternate and a viable slot"
   // spec/bookedGroupReplacement.md, "The next plan needs fresh review and all three separate acceptances"
-  const url = await migratedDb(`booked_group_${scene.replaceAll(" ", "_")}`);
+  const url = await migratedDb(`booked_group_${scene.replaceAll(/[^a-z]+/g, "_")}`);
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
   const app = APPS.friends;
+  const openTable = scene === "open table seat cap";
   const networkId = "friends:nyc";
   const secret = "synthetic-booked-group-replacement-turn-secret";
   const people = [
@@ -100,34 +103,37 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       url, clock, log: () => {}, photoStorage: null, adapter: () => adapter,
       env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
       networks: [{ id: networkId }], devMatching: [networkId],
-      network: { plans: false, growth: false, maxNewPerDay: 0, plansConfig: { probeWindowHours: 6 } },
+      network: { plans: false, growth: false, maxNewPerDay: 0, plansConfig: { probeWindowHours: 6,
+        ...(openTable ? { size: { min: 3, target: 3, max: 3 } } : {}) } },
       tokens: "reviewer@friends:group-reviewer,safety@friends:group-safety",
     }) };
   };
   let { adapter, service } = makeService();
+  let loopback: HttpServer | undefined;
   const runtime = () => service.runtimes.get(networkId)!;
   const booking = async (id: string) => (await runtime().pg.load())?.opps.find(opportunity => opportunity.id === id);
-  const reviewUrl = "http://127.0.0.1/apps/friends/review";
+  const request = (path: string, init: RequestInit) => fetch(new URL(path, loopback!.url), init);
+  const reviewPath = "/apps/friends/review";
   const staff = { authorization: "Bearer group-reviewer", "content-type": "application/json" };
   const awaitingReview = async () => {
-    const response = await service.fetch(new Request(reviewUrl, { headers: staff }));
+    const response = await request(reviewPath, { headers: staff });
     expect(response.status).toBe(200);
     return ((await response.json()) as { items: ReviewItem[] }).items;
   };
-  const approve = (review: ReviewItem, revision = review.revision) => service.fetch(new Request(`${reviewUrl}/${encodeURIComponent(review.oppId)}`, {
+  const approve = (review: ReviewItem, revision = review.revision) => request(`${reviewPath}/${encodeURIComponent(review.oppId)}`, {
     method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision }),
-  }));
+  });
   const verify = async (memberId: string, check: "age" | "liveness", result: "pass" | "fail") => {
-    const response = await service.fetch(new Request(`http://127.0.0.1/apps/friends/members/${encodeURIComponent(memberId)}/verify`, {
+    const response = await request(`/apps/friends/members/${encodeURIComponent(memberId)}/verify`, {
       method: "POST", headers: { authorization: "Bearer group-safety", "content-type": "application/json" },
       body: JSON.stringify({ check, result, note: "Friends group fixture" }),
-    }));
+    });
     expect(await response.json()).toEqual({ ok: true });
   };
   const post = async (path: string, id: string, value: TurnRequest | TurnReceiptRequest) => {
     const body = JSON.stringify(value);
     const auth = await svcSign(secret, { method: "POST", path, id, body, nowS: Math.floor(clock.now() / 1000) });
-    return service.fetch(new Request(`http://127.0.0.1${path}`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body }));
+    return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
   const turn = (messageId: string, from: string, text: string): TurnRequest => ({
     app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now(),
@@ -155,8 +161,12 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
 
   try {
     await service.start();
+    loopback = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: incoming => service.fetch(incoming) });
+    const partner = scene === "single offered slot";
+    const pivotCase = scene === "group to pair opt-in";
+    const replacementCase = !partner && !pivotCase && !openTable;
     const members = [];
-    for (const person of people) {
+    for (const person of people.slice(0, replacementCase ? 5 : 4)) {
       const joined = await service.accounts.join(app, { e164: person.e164, personId: null }, {
         firstName: person.name, age: 30, homeCity: "nyc", neighborhood: "Inwood", interests: ["hiking"],
         consent: { sms: true, wording: app.consent.text },
@@ -168,12 +178,13 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       await verify(joined.membership.memberId, "liveness", "pass");
     }
     const ids = members.map(member => member.id);
-    const [ari, blair, charlie, drew, elliot] = ids;
-    if (!ari || !blair || !charlie || !drew || !elliot) throw new Error("The five fixture members did not join");
+    const [ari, blair, charlie, drew] = ids;
+    const elliot = ids[4]!;
+    if (!ari || !blair || !charlie || !drew || (replacementCase && !elliot)) throw new Error("The fixture members did not join");
     const checksDisclosure = scene === "withdrawn identity";
     const deferBooking = scene === "deferred booking roster";
     const fourSeats = checksDisclosure || deferBooking;
-    const invited = fourSeats ? [ari, blair, charlie, elliot] : [ari, blair, charlie];
+    const invited = partner ? [ari, blair] : fourSeats ? [ari, blair, charlie, elliot] : [ari, blair, charlie];
     const quietAri = () => sql`update network.members set prefs=prefs || ${{ quietHours: [14, 15] }}::jsonb
       where app_id=${app.id} and id=${ari}`;
     const freshRoster = [ari, blair, elliot];
@@ -181,26 +192,81 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
     const fixture = new Mini(members, { app: app.id, plans: false, growth: false });
     fixture.clock.set(now);
     await fixture.onboard(...ids);
-    const stated = { windows: [{ start: now, end: now + 7 * DAY }], at: now - 1, until: now + 7 * DAY };
+    const window = { start: now + 5 * DAY, end: now + 5 * DAY + 4 * HOUR };
+    const nextWindow = { start: window.start + DAY, end: window.end + DAY };
+    const stated = { windows: partner ? [window] : [{ start: now, end: now + 7 * DAY }], at: now - 1, until: now + 7 * DAY };
     const plan: plans.Plan = {
       id: "booked_group_replacement_original", city: "nyc", activityId: "day_hike", venueId: "inwood-hill",
-      place: { name: "Inwood Hill Park", area: "Inwood" }, window: { start: now + 5 * DAY, end: now + 5 * DAY + 4 * HOUR },
-      invited, alternates: fourSeats ? [] : [drew, elliot], partner: false, size: { min: 3, target: invited.length, max: invited.length }, quorum: 3,
+      place: { name: "Inwood Hill Park", area: "Inwood" }, window, ...(partner ? { reviewedOptions: [window, nextWindow] } : {}),
+      invited, alternates: !replacementCase || fourSeats ? [] : [drew, elliot], partner,
+      size: { min: partner ? 2 : 3, target: invited.length, max: invited.length }, quorum: partner ? 2 : 3,
       probeDeadline: now + (scene === "expired generic invite" ? 2 * HOUR : 3 * DAY),
-      score: 0.6, u: {}, familiar: {}, createdAt: now, category: "social",
+      score: 0.6, u: {}, familiar: {}, createdAt: now, category: partner ? "hobby" : "social",
     };
     await runtime().unitOfWork(net => {
-      net.importState({ ...net.exportState(), members: fixture.net.exportState().members.map(member => ({ ...member, stated })) });
-      net["submitPlan"](plan, now);
+      const state = net.exportState();
+      if (partner) state.interactions.push({ id: "completed-friends-group", kind: "group", category: "social", at: now - DAY, outcome: "completed",
+        participants: [ari, blair, charlie] });
+      net.importState({ ...state, members: fixture.net.exportState().members.map(member => ({ ...member, stated })) });
+      if (openTable) {
+        const evidence = new Map(ids.map(id => [id, { memberId: id, tz: "America/New_York", quietHours: [22, 8] as [number, number], stated }]));
+        const [table] = net["friendsWeekPlans"](now, evidence);
+        if (!table) throw new Error("The production Friends planner did not choose an open table");
+        expect([...table.invited, ...table.alternates].sort()).toEqual(ids.toSorted());
+        expect(table.size.max).toBe(3);
+        net["submitPlan"](table, now);
+      } else net["submitPlan"](plan, now);
     });
     await service.reviewJudgeTick();
     const [original] = await awaitingReview();
     if (!original) throw new Error("The original plan did not reach staff review");
-    expect(original.proposal.participants).toEqual(invited);
+    if (!openTable) expect(original.proposal.participants).toEqual(invited);
     expect(await delivered(original.oppId, "plan_probe")).toEqual([]);
     if (scene === "changed queued availability" || scene === "expired generic invite") await adapter.queue.setLineSafety("review");
     expect((await approve(original)).status).toBe(200);
-    if (!fourSeats) await verify(drew, "liveness", "fail");
+    if (openTable) {
+      // spec/friendsWeek.md, "A standby has no initial invitation and holds one bench place"
+      const probes = await delivered(original.oppId, "plan_probe");
+      expect(probes.map(call => call.to).sort()).toEqual(people.slice(0, 4).map(person => person.e164));
+      expect(original.proposal.participants.toSorted()).toEqual(ids.toSorted());
+      for (const probe of probes) {
+        expect(probe.text).toContain("with 2 others");
+        expect(probe.text).not.toMatch(/\b(?:Ari|Blair|Charlie|Drew)\b/i);
+      }
+      for (const [index, person] of people.slice(0, 2).entries()) await answer(turn(`open-table-yes-${index}`, person.e164, "yes"));
+      const seating = async () => (await runtime().pg.load())?.meetups?.meetups.find(meetup => meetup.meetupId === original.oppId)?.confirmed.toSorted();
+      expect(await seating()).toBeUndefined();
+      const response = await Promise.all(people.slice(2, 4).map((person, index) =>
+        answer(turn(`open-table-last-seat-${index}`, person.e164, "I'm in"))));
+      const confirmed = await seating();
+      expect(confirmed).toHaveLength(3);
+      expect(confirmed).toEqual(expect.arrayContaining([ari, blair]));
+      const refused = confirmed?.includes(charlie) ? 1 : 0;
+      const refusedId = refused === 0 ? charlie : drew;
+      const overflow = response[refused];
+      const stored = await booking(original.oppId);
+      expect(stored?.planRun?.answers[refusedId]).toBe("late");
+      expect(stored?.bookedTold?.toSorted()).toEqual(confirmed);
+      expect((await delivered(original.oppId, "proposal")).map(call => call.to)).not.toContain(people[2 + refused]?.e164);
+      expect(overflow).toMatchObject({ outcome: "handled", replies: ["That plan is full now."] });
+      return;
+    }
+    if (partner) {
+      // spec/friendsPlanTimeChoice.md, "Only explicit picks from the delivered invitation count"
+      expect((await delivered(original.oppId, "plan_probe")).map(call => call.to)).toEqual([people[0].e164]);
+      expect((await booking(original.oppId))?.offered?.[ari]).toHaveLength(1);
+      await answer(turn("single-time-ari-yes", people[0].e164, "yes"));
+      expect(await booking(original.oppId)).toMatchObject({ stage: "probing", picks: { [ari]: [window.start] } });
+      expect((await delivered(original.oppId, "plan_probe")).map(call => call.to)).toEqual(people.slice(0, 2).map(person => person.e164));
+      expect((await booking(original.oppId))?.offered?.[blair]).toHaveLength(1);
+      await answer(turn("single-time-blair-in", people[1].e164, "I'm in"));
+      const pair = [ari, blair].sort();
+      expect(await booking(original.oppId)).toMatchObject({ stage: "scheduled", meetingAt: window.start });
+      expect((await booking(original.oppId))?.bookedTold?.toSorted()).toEqual(pair);
+      expect((await runtime().pg.load())?.meetups?.meetups.find(meetup => meetup.meetupId === original.oppId)?.confirmed.toSorted()).toEqual(pair);
+      return;
+    }
+    if (replacementCase && !fourSeats) await verify(drew, "liveness", "fail");
     if (scene === "expired generic invite") {
       // The queued messages still have delivery time left, but the reviewed probe deadline has arrived.
       const waiting = await messages(original.oppId, "plan_probe");
@@ -341,6 +407,35 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       expect(cancel.text).toContain("off now");
       expect(cancel.text).not.toMatch(/\b(?:Ari|Blair|Charlie|Drew|Elliot)\b/i);
     }
+    if (pivotCase) {
+      // spec/planDecision.md, "A group plan never books two members directly"
+      await service.reviewJudgeTick();
+      const [pivot] = await awaitingReview();
+      if (!pivot) throw new Error("The new pair did not reach review");
+      expect(pivot.proposal.participants).toEqual([ari, blair]);
+      expect(await booking(pivot.oppId)).toMatchObject({ stage: "review", pivotFromGroup: original.oppId });
+      expect(await delivered(pivot.oppId, "probe")).toEqual([]);
+      for (const [index, person] of people.slice(0, 2).entries()) {
+        const ack = turn(`pivot-cancellation-ack-${index}`, person.e164, "Thanks for the update.");
+        expect((await post(TURN_PATH, ack.messageId, ack)).status).toBe(200);
+      }
+      expect((await approve(pivot)).status).toBe(200);
+      await runtime().deliver();
+      const probes = await delivered(pivot.oppId, "probe");
+      expect(probes.map(call => call.to).sort()).toEqual(people.slice(0, 2).map(person => person.e164));
+      for (const probe of probes) {
+        expect(probe.text).toContain("keep it as a 1:1");
+        expect(probe.text).not.toMatch(/\b(?:Ari|Blair|Charlie|Drew)\b/i);
+      }
+      await answer(turn("pivot-ari-accepts", people[0].e164, "yes"));
+      expect(await booking(pivot.oppId)).toMatchObject({ stage: "probing" });
+      expect(await delivered(pivot.oppId, "proposal")).toEqual([]);
+      await answer(turn("pivot-blair-accepts", people[1].e164, "I'm in"));
+      expect(await booking(pivot.oppId)).toMatchObject({ stage: "scheduled", meetingAt: window.start });
+      expect((await booking(pivot.oppId))?.bookedTold?.toSorted()).toEqual([ari, blair].sort());
+      expect(await booking(original.oppId)).toMatchObject({ stage: "closed" });
+      return;
+    }
     await service.reviewJudgeTick();
     const reviews = await awaitingReview();
     expect(reviews).toHaveLength(1);
@@ -418,6 +513,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
     for (const text of [...booked.replies, ...reveals.map(call => call.text)]) expect(text).not.toMatch(/\b(?:Charlie|Drew)\b/i);
     expect(await booking(original.oppId)).toMatchObject({ stage: "closed" });
   } finally {
+    await loopback?.stop(true);
     await service.close();
     await sql.close();
     await dropDb(url);

@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -751,7 +752,6 @@ const httpStagingProbe: ProbeHandler = async ctx => {
 
   const siteOrigin = (explicitSiteUrl || baseUrl || "").replace(/\/+$/, "");
   const backendOrigin = (explicitBackendUrl || baseUrl || "").replace(/\/+$/, "");
-
   if (!siteOrigin && !backendOrigin) {
     return {
       status: "blocked",
@@ -850,7 +850,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       name: "POST /mcp/openai zero-slop check",
       ok: openaiMcpRes.status === 200 && !hasSlopLeak,
       status: openaiMcpRes.status,
-      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : "Zero slop.date reference",
+      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : `status=${openaiMcpRes.status}`,
     });
 
     const calInvalid = await getCheck(siteOrigin, "cal_invalid", "/cal/invalid.ics");
@@ -1256,6 +1256,8 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
+  staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
+  chatgpt_connector_checklist: manualChecklistProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,

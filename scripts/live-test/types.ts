@@ -24,6 +24,8 @@ export type ProbeKey =
   | "clef_features_live"
   | "llm_live_roundtrip"
   | "http_staging_probe"
+  | "staged_mcp_protocol_matrix"
+  | "chatgpt_connector_checklist"
   | "marketing_live_probe"
   | "e2e_connector_probe"
   | "security_suite_probe"
@@ -37,6 +39,8 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "clef_features_live",
   "llm_live_roundtrip",
   "http_staging_probe",
+  "staged_mcp_protocol_matrix",
+  "chatgpt_connector_checklist",
   "marketing_live_probe",
   "e2e_connector_probe",
   "security_suite_probe",
@@ -128,6 +132,7 @@ export interface SafetyCounters {
 
 export interface CaseCheckpoint {
   id: string;
+  probeKey?: ProbeKey;
   status: CaseStatus;
   suite: SuiteName;
   phase: PhaseNumber;

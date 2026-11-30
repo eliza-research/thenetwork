@@ -610,7 +610,7 @@ export function buildPlanProbe(w: World, plan: Plan, recipient: MemberId, tz: st
     if (plan.crewId) return `Your crew for ${a.label} is on again: ${when}, ${plan.place.name}${near}. In? ${cost}`;
     if (plan.partner && menu) return `Up for ${a.label} with someone${i} at ${plan.place.name}${near}? ${cost}\n${menu}\nReply with every time that works. I'll only share who it is if you both pick the same time.`;
     if (plan.partner) return `Up for ${a.label} with someone${i}, ${when} at ${plan.place.name}${near}? ${cost} I'll only share who it is if you both say yes.`;
-    return `${when}: ${a.label} at ${plan.place.name}${near} with ${others.length} others${i}. ${cost} Want in? I'll share who's coming once enough people say yes.`;
+    return `${when}: ${a.label} at ${plan.place.name}${near} with ${Math.min(others.length, plan.size.max - 1)} others${i}. ${cost} Want in? I'll share who's coming once enough people say yes.`;
   };
   // The plan's own public content (taxonomy activity label and tags, the public place) is what the
   // probe is about, not a fact about any member, so its words are not private vocabulary here. Any
@@ -651,7 +651,7 @@ export type PlanAction =
   | { kind: "none" } | { kind: "book"; going: MemberId[] } | { kind: "join"; member: MemberId }
   | { kind: "probe_partner"; member: MemberId } | { kind: "backfill"; member: MemberId } | { kind: "fallback" };
 
-export interface PlanRunOpts { canMatch?: (id: MemberId) => boolean }
+export interface PlanRunOpts { canMatch?: (id: MemberId) => boolean; seatAvailable?: boolean }
 
 export function startPlanRun(plan: Plan, opts: PlanRunOpts = {}): PlanRun {
   // Partner plans follow one-to-one rules: the second member is probed only after the first said yes.
@@ -687,7 +687,7 @@ export function recordPlanAnswer(run: PlanRun, member: MemberId, yes: boolean, n
   const choice = planReplyChoice({
     phase, pendingMember, accepted: yes, yesAfter: going.length,
     needed: p.quorum, partnerPlan: p.partner, firstMember: member === p.invited[0],
-    beforeDeadline: now < p.probeDeadline, lateJoinOpen: now <= p.window.start - pcfg.lateJoinHours * HOUR,
+    beforeDeadline: now < p.probeDeadline, lateJoinOpen: opts.seatAvailable !== false && now <= p.window.start - pcfg.lateJoinHours * HOUR,
   });
   switch (choice) {
     case "ExpireProbe":

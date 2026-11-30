@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type { BudgetState, EnvMap, PreflightSafetyStatus, RecipientKind } from "./types.ts";
 
 export type SafetyErrorCode =
@@ -136,6 +137,12 @@ export function assertSafeLiveSend(env: EnvMap = process.env): void {
   if (status.safetyError) {
     throw new LiveTestSafetyError("live_send_unlocked", status.safetyError);
   }
+}
+
+export function hasNonLocalHostname(origin: string): boolean {
+  const { hostname } = new URL(origin);
+  return hostname !== "localhost" && !hostname.endsWith(".localhost") &&
+    isIP(hostname.replace(/^\[|\]$/g, "")) === 0;
 }
 
 export function isProductionDomainUrl(url: string): boolean {
