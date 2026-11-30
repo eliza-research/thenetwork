@@ -8,7 +8,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type Intent, type LLM, type MemberId, type PersonaHealthStatus, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -26,6 +26,8 @@ import {
   step as stepStaffSafety,
 } from "../../core/src/generated/staffSafetyService.ts";
 import { checkStaffHoldProjection, currentStaffHold, liftStaffHold, recordCarriedTrustHold, recordStaffHold, StaffHoldStateChanged } from "./staff-safety-holds.ts";
+import { readLumaGuest } from "./luma-guest.ts";
+import { parseLumaRsvpCommand, reviewLumaRsvp } from "./luma-rsvp-review.ts";
 import { archivedReportSubject, carryReportRestrictions, dismissReportRestriction, holdFromArchivedReport } from "./report-safety-carryover.ts";
 import { inboxKeepMs, platformKeepMs, stopHintWindowMs } from "../../core/src/generated/platformRetention.ts";
 import { refusedCommandPasses, standingIntentReplayAllowed } from "../../core/src/generated/standingIntentManagement.ts";
@@ -301,6 +303,7 @@ export interface ServiceOptions {
   webhookSecrets?: Partial<Record<AppId, string>>;
   /** Luma external event webhook signing secret (LUMA_WEBHOOK_SECRET). Without it /webhooks/luma answers 503. */
   lumaWebhookSecret?: string;
+  lumaGuestFetch?: typeof fetch;
   /** network.staff_audit sink. Default: PgAudit on `auditUrl` or `url`. */
   audit?: AuditSink;
   auditUrl?: string;
@@ -521,6 +524,7 @@ export class NetworkService implements RuntimeHost {
   private readonly secret?: string;
   private readonly secrets: Partial<Record<AppId, string>>;
   private readonly lumaWebhookSecret?: string;
+  private readonly lumaGuestFetch?: typeof fetch;
   private readonly hashKey: string;
   private readonly expectedInvitations: ExpectedMemberInvitations;
   private readonly seedInvitations: SeedInvitations;
@@ -575,6 +579,7 @@ export class NetworkService implements RuntimeHost {
     this.consoleToken = o.consoleToken || undefined;
     this.secrets = o.webhookSecrets ?? {};
     this.lumaWebhookSecret = o.lumaWebhookSecret ?? this.env.LUMA_WEBHOOK_SECRET;
+    this.lumaGuestFetch = o.lumaGuestFetch;
     this.cap = o.personDailyCap ?? PERSON_DAILY_CAP;
     const turnProblem = turnSecretProblem(this.env);
     if (turnProblem) throw new Error(turnProblem);
@@ -1227,15 +1232,11 @@ export class NetworkService implements RuntimeHost {
     if (!this.externalEventsEnabled()) return { checked: 0, cancelledNoAnchor: [], cancelledLowQuorum: [], kept: [] };
     const preCandidates = await this.sql<{
       id: string; app_id: string; title: string; anchor_member_id: string | null; start_at: Date;
-      confirmed_network_anchors: number; confirmed_network_total: number; approved_external_rsvps: number;
-    }[]>`select e.id, e.app_id, e.title, e.anchor_member_id, e.start_at, e.confirmed_network_anchors, e.confirmed_network_total,
-        coalesce(count(r.id) filter (where r.status = 'approved'), 0)::int as approved_external_rsvps
-      from platform.external_events e
-      left join platform.external_event_rsvps r on r.event_id = e.id
-      where e.status in ('published', 'active') and e.start_at > ${new Date(now)}
-      group by e.id`;
+    }[]>`select id, app_id, title, anchor_member_id, start_at
+      from platform.external_events
+      where status in ('published', 'active') and start_at > ${new Date(now)}`;
     const byId = new Map(preCandidates.map(ev => [ev.id, ev]));
-    const swept = await this.meetup.sweepExternalEventT24Quorum(now);
+    const swept = await this.meetup.sweepExternalEventT24Quorum(now, tx => this.accountsFor(tx));
     const cancelled: Array<{ id: string; reason: "anchor_drop" | "low_quorum" }> = [
       ...swept.cancelledNoAnchor.map(id => ({ id, reason: "anchor_drop" as const })),
       ...swept.cancelledLowQuorum.map(id => ({ id, reason: "low_quorum" as const })),
@@ -1243,14 +1244,7 @@ export class NetworkService implements RuntimeHost {
     for (const item of cancelled) {
       const ev = byId.get(item.id);
       if (!ev) continue;
-      const hoursToStart = Math.floor((ev.start_at.getTime() - now) / 3_600_000);
-      const decision = checkExternalEventT24Quorum(
-        Number(ev.confirmed_network_anchors),
-        Number(ev.confirmed_network_total),
-        Number(ev.approved_external_rsvps),
-        hoursToStart,
-      );
-      this.log(`[external-events] T-24h quorum check ${ev.id} -> ${decision}`);
+      this.log(`[external-events] T-24h quorum check ${ev.id} -> ${item.reason === "anchor_drop" ? "cancel_no_anchor" : "cancel_low_quorum"}`);
       if (!this.notify || !ev.anchor_member_id || !isAppId(ev.app_id)) continue;
       const rt = this.runtimeFor(ev.app_id);
       if (!rt) continue;
@@ -4385,7 +4379,7 @@ export class NetworkService implements RuntimeHost {
     return this.auditedRun({ actor: user.id, roles: user.roles, action: "safety", targetType: target.type, targetId: target.id, mode: "real", app: rt.app.id }, { ...detail, network: rt.id }, fn);
   }
 
-  private async auditedRun(base: Omit<AuditEntry, "at" | "ok" | "detail">, detail: Row, fn: () => Promise<ActionResult>): Promise<ActionResult> {
+  private async auditedRun<T extends ActionResult>(base: Omit<AuditEntry, "at" | "ok" | "detail">, detail: Row, fn: () => Promise<T>): Promise<T> {
     await this.audit.write({ ...base, at: this.clock.now(), ok: true, detail: { ...detail, phase: "requested" } });
     const audited = stepStaffSafety(initialStaffSafety, { type: "recordRequestedSafetyAudit" });
     if (audited.phase !== "PerformingAuditedAction") throw new Error("Safety action requires a request audit");
@@ -5068,7 +5062,7 @@ export class NetworkService implements RuntimeHost {
     try {
       if (path === LUMA_WEBHOOK_PATH) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
-        return this.lumaWebhook(req);
+        return await this.lumaWebhook(req);
       }
       if (path === WEBHOOK_PATH || path.startsWith(`${WEBHOOK_PATH}/`)) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -5329,6 +5323,22 @@ export class NetworkService implements RuntimeHost {
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_external_events", mode: "real", ok: true, app: rt.app.id, detail: { ...(city ? { city } : {}), ...(rawStatus ? { status: rawStatus } : {}) } });
         return json({ ok: true, events: await this.meetup.listExternalEvents(city, rawStatus as ExternalEventStatus | undefined) });
       }
+      const externalRsvpReviewPath = path.match(/^\/external-events\/([^/]+)\/rsvps$/);
+      if (externalRsvpReviewPath) {
+        if (!scoped || url.searchParams.get("city") !== rt.city) return json({ ok: false, reason: "not_found" }, 404);
+        if (req.method !== "POST") return json({ ok: false, reason: "method_not_allowed" }, 405);
+        if (actor !== "NamedReviewer") return json({ ok: false, reason: "named_reviewer_required" }, 403);
+        const command = parseLumaRsvpCommand(await body(req));
+        let eventId: string;
+        try { eventId = decodeURIComponent(externalRsvpReviewPath[1]!); } catch { return json({ ok: false, reason: "invalid_review" }, 400); }
+        if (!command || !eventId || eventId.length > 200) return json({ ok: false, reason: "invalid_review" }, 400);
+        const action = command.action === "prepare"
+          ? { kind: "prepare" as const, reviewer: user.id, verifiedPhone: command.verifiedPhone }
+          : { kind: "reconcile" as const };
+        const review = await this.auditedRun({ actor: user.id, roles: user.roles, action: "review_external_rsvp", targetType: "case", targetId: eventId, mode: "real", app: rt.app.id },
+          { city: rt.city, decision: command.action }, () => this.reviewExternalRsvp(rt, eventId, command.guestId, action));
+        return json(review, review.ok ? 200 : review.reason === "provider_unavailable" ? 503 : review.reason === "not_found" ? 404 : 409);
+      }
       const externalEventReviewPath = path.match(/^\/external-events\/([^/]+)\/review$/);
       if (externalEventReviewPath) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -5534,6 +5544,18 @@ export class NetworkService implements RuntimeHost {
   /** The console's token may name the signed-in staff member (X-Network-Staff-Id); any other token may not. */
   private reviewerOfRecord(req: Request, user: StaffUser): { user: StaffUser; actor: StepActor } { return reviewerOfRecord(req, user, this.consoleToken); }
 
+  private reviewExternalRsvp(rt: NetworkRuntime, eventId: string, guestId: string, action: Parameters<typeof reviewLumaRsvp>[0]["action"]) {
+    return rt.scoped(tx => {
+      const nowMs = this.clock.now();
+      return reviewLumaRsvp({
+        tx, accounts: this.accountsFor(tx), scope: { app: rt.app.id, city: rt.city, eventId }, guestId, now: () => this.clock.now(), action,
+        readGuest: (providerEventId, providerGuestId) => readLumaGuest({
+          eventId: providerEventId, guestId: providerGuestId, nowMs, apiKey: this.env.LUMA_API_KEY ?? "", fetchImpl: this.lumaGuestFetch,
+        }),
+      });
+    });
+  }
+
   /** POST /webhooks/luma: verify HMAC-SHA256 signature on raw body, normalize, and persist adult-screened RSVPs. */
   private async lumaWebhook(req: Request): Promise<Response> {
     if (!this.lumaWebhookSecret) return json({ ok: false, error: "luma_webhook_secret_missing" }, 503);
@@ -5566,15 +5588,24 @@ export class NetworkService implements RuntimeHost {
       await this.sql`update platform.external_events set status = 'cancelled', updated_at = ${new Date(nowMs)} where id = ${event.id}`;
       return json({ ok: true, kind: "cancellation", eventId: event.id });
     }
+    const rt = this.runtimeFor(event.appId, event.city);
+    if (!rt) return json({ ok: false, error: "event_not_found" }, 404);
+    const review = await this.reviewExternalRsvp(rt, event.id, normalized.guestExternalId,
+      { kind: "reconcile", providerEventId: normalized.eventExternalId });
+    if (review.ok || review.reason === "guest_ineligible") {
+      return json({ ok: true, kind: "rsvp", eventId: event.id, result: review });
+    }
+    if (review.reason === "provider_unavailable") return json({ ok: false, error: review.reason }, 503);
+    if (review.reason !== "not_reviewed") return json({ ok: false, error: "event_not_found" }, 404);
     const rsvpResult = await this.meetup.recordExternalEventRsvp({
       eventId: event.id,
+      externalEventId: normalized.eventExternalId,
       platform: "luma",
       guestExternalId: normalized.guestExternalId,
       firstName: normalized.firstName,
       confirmedAdult18Plus: normalized.confirmedAdult18Plus,
-      answeredScreeningQuestion: normalized.answeredScreeningQuestion,
       screeningAnswer: normalized.screeningAnswerText,
-      admission: { kind: "notification", providerStatus: normalized.status },
+      providerStatus: normalized.status,
       nowMs,
     });
     return json({ ok: true, kind: "rsvp", eventId: event.id, result: rsvpResult });

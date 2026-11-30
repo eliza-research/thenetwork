@@ -472,6 +472,7 @@ export function buildLumaEventPayload(input: {
   location: { type: "manual"; address: string } | { type: "lookup"; query: string };
   visibility?: "private";
   privateArrivalDetails?: string;
+  phoneNumberRequired?: true;
   capacity?: number;
   questions?: readonly ScreeningQuestionSpec[];
 }) {
@@ -488,6 +489,7 @@ export function buildLumaEventPayload(input: {
     }),
     can_register_for_multiple_tickets: false,
     show_guest_list: false,
+    ...(input.phoneNumberRequired ? { phone_number_requirement: "required" as const } : {}),
     ticket_types: [{ name: "Standard", type: "free", require_approval: true }],
     ...(input.visibility === "private" ? { visibility: input.visibility } : {}),
     ...(input.capacity === 0
@@ -546,6 +548,7 @@ export function buildLumaCreateEventRequest(
         description: fullDescription,
         location: { type: "manual", address: draft.venueAddress },
         privateArrivalDetails: `Where to find us: ${draft.arrivalLandmark}.`,
+        phoneNumberRequired: true,
         visibility: opts.visibility,
         capacity: gate.approvedExternalCap,
         questions,

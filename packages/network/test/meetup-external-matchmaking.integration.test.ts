@@ -26,6 +26,7 @@ import { serveHttp } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { simulatedRelayClassifier } from "../../engine/src/relay.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
+import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { PgMeetupStore } from "../service/meetup-store.ts";
 import { serveService } from "../service/serve.ts";
@@ -542,6 +543,53 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       networks: [{ id: "ntwrk:nyc" }, { id: "slop:nyc" }, { id: "friends:nyc" }, { id: "peon:nyc" }],
     });
     await svc.start();
+    const consoleToken = "test-luma-console-token";
+    const reviewerId = "luma-reviewer@example.test";
+    const lumaApiKey = "synthetic-luma-key";
+    const providerEmail = "private-luma-guest@example.test";
+    const providerGuests = new Map<string, {
+      eventId: string;
+      phone: string;
+      status: "pending_approval" | "approved" | "declined";
+    }>();
+    const screeningAnswers = [
+      { question_id: "adult_18_plus", label: "18 or older?", value: "Yes, 27", question_type: "text" },
+      { question_id: "interest_detail", label: "What are you into?", value: "Standard Pokemon TCG deck", question_type: "text" },
+    ];
+    const providerReads: Array<{ href: string; method: string | undefined; authenticated: boolean }> = [];
+    const reviewLogs: string[] = [];
+    const reviewSvc = makeService(clock, "meetup-luma-review", {
+      networks: [{ id: "friends:nyc" }],
+      tokens: `${TOKENS},reviewer:${consoleToken}`,
+      consoleToken,
+      env: { PLATFORM_ENV: "dev", LUMA_API_KEY: lumaApiKey },
+      log: line => { reviewLogs.push(line); },
+      lumaGuestFetch: async (input, init) => {
+        const requestUrl = new URL(input instanceof Request ? input.url : input);
+        providerReads.push({
+          href: requestUrl.href,
+          method: init?.method,
+          authenticated: new Headers(init?.headers).get("x-luma-api-key") === lumaApiKey,
+        });
+        const guestId = requestUrl.searchParams.get("id") ?? "";
+        const guest = providerGuests.get(guestId);
+        if (!guest || guest.eventId !== requestUrl.searchParams.get("event_id")) {
+          return new Response(null, { status: 404 });
+        }
+        return Response.json({
+          id: guestId,
+          approval_status: guest.status,
+          phone_number: guest.phone,
+          user_email: providerEmail,
+          user_first_name: "Devon",
+          registration_answers: screeningAnswers,
+        });
+      },
+    });
+    await reviewSvc.start();
+    const reviewHttp = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: reviewSvc.fetch });
+    openServers.push(reviewHttp);
+    const reviewBase = `http://127.0.0.1:${reviewHttp.port}`;
     const http = await serveService(svc, {
       host: "127.0.0.1",
       port: 0,
@@ -552,7 +600,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     openServers.push(http);
     const base = `http://127.0.0.1:${http.server.port}`;
     const backend = createBackend({
-      svc,
+      svc: reviewSvc,
       config: { ...loadConfig({ PLATFORM_ENV: "dev", DATABASE_URL: url }), deployed: true, blooioWebhook: false },
       log: jsonLogger(() => {}),
       ping: async () => true,
@@ -571,6 +619,35 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
+    const reviewPath = (eventId: string) => `/apps/friends/external-events/${eventId}/rsvps?city=nyc`;
+    const reviewReq = (eventId: string, body: unknown, auth = consoleToken, path = reviewPath(eventId)) =>
+      fetch(`${reviewBase}${path}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${auth}`,
+          "content-type": "application/json",
+          "x-network-staff-id": reviewerId,
+        },
+        body: JSON.stringify(body),
+      });
+    const verifyReview = async (response: Response, status: number, expected: { ok: boolean; status?: string; reason?: string }) => {
+      expect(response.status).toBe(status);
+      expect(await response.json()).toEqual(expected);
+    };
+    const rsvpRows = (eventId: string) => sql<{
+      guest_external_id: string;
+      status: string;
+      luma_review_actor: string | null;
+      luma_review_phone_hash: string | null;
+      reserved: boolean;
+      confirmed: boolean;
+    }[]>`
+      select guest_external_id, status, luma_review_actor, luma_review_phone_hash,
+        luma_reviewed_at is not null as reserved, luma_confirmed_at is not null as confirmed
+      from platform.external_event_rsvps
+      where event_id = ${eventId}
+      order by guest_external_id
+    `;
 
     // 1. GET /venues & POST /venues/:id/status (RBAC: analyst 403, reviewer 403 on write, safety 200).
     expect((await staffReq("ana-tok", "GET", "/venues?city=nyc")).status).toBe(403);
@@ -681,12 +758,12 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       }),
     ]);
 
-    // 5. Real signed POST /webhooks/luma: bad signature 401; valid HMAC approves adult, blocks minor 17 & stacked prompt injection.
+    // 5. A signed provider receipt starts screening. A named reviewer reserves a seat, and only current provider readback confirms it.
     const postLuma = async (payload: Record<string, unknown>, sigOverride?: string, tsOverride?: number) => {
       const raw = JSON.stringify(payload);
       const tsSec = tsOverride ?? Math.floor(clock.now() / 1000);
       const sig = sigOverride ?? (await signLumaWebhook(LUMA_SECRET, raw));
-      return fetch(`${base}${LUMA_WEBHOOK_PATH}`, {
+      return fetch(`${reviewBase}${LUMA_WEBHOOK_PATH}`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -712,17 +789,17 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       });
     };
 
+    const adultPhone = "+12025550198";
     const adultPayload = {
       type: "guest.registered",
       data: {
         id: "gst-http-adult-1",
         event: { id: "evt-luma-http-1" },
         user_first_name: "Devon Brooks",
+        user_email: providerEmail,
+        phone_number: adultPhone,
         approval_status: "pending_approval",
-        registration_answers: [
-          { question_id: "adult_18_plus", label: "18 or older?", value: "Yes, 27", question_type: "text" },
-          { question_id: "interest_detail", label: "What are you into?", value: "Standard Pokemon TCG deck", question_type: "text" },
-        ],
+        registration_answers: screeningAnswers,
       },
     };
     expect((await postLuma(adultPayload, "sha256=deadbeef")).status).toBe(401);
@@ -742,9 +819,72 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       data: { ...adultPayload.data, approval_status: "approved" },
     });
     expect(providerApproved.status).toBe(200);
-    expect(await providerApproved.json()).toMatchObject({
+    const unreviewedReceipt = await providerApproved.json();
+    expect(unreviewedReceipt).toMatchObject({
       result: { ok: true, approved: false, status: "pending_approval" },
     });
+    for (const privateValue of [adultPhone, providerEmail, lumaApiKey]) {
+      expect(JSON.stringify([adultJson, unreviewedReceipt])).not.toContain(privateValue);
+    }
+    const adultEventId = "ev-http-nyc-1";
+    const adultGuestId = adultPayload.data.id;
+    const confirmedGuest = { eventId: adultPayload.data.event.id, phone: adultPhone, status: "pending_approval" as const };
+    providerGuests.set(adultGuestId, confirmedGuest);
+    const prepareAdult = { action: "prepare", guestId: adultGuestId, verifiedPhone: adultPhone };
+    const reconcileAdult = { action: "reconcile", guestId: adultGuestId };
+    const beforeDeniedReads = providerReads.length;
+    expect((await reviewReq(adultEventId, prepareAdult, "rev-tok")).status).toBe(403);
+    expect((await reviewReq(adultEventId, prepareAdult, consoleToken, `/apps/friends/external-events/${adultEventId}/rsvps`)).status).toBe(404);
+    await verifyReview(await reviewReq(adultEventId, reconcileAdult), 409, { ok: false, reason: "not_reviewed" });
+    expect(providerReads).toHaveLength(beforeDeniedReads);
+    providerGuests.set(adultGuestId, { ...confirmedGuest, status: "approved" });
+    await verifyReview(await reviewReq(adultEventId, prepareAdult), 409, { ok: false, reason: "provider_already_approved" });
+    providerGuests.set(adultGuestId, confirmedGuest);
+    await verifyReview(await reviewReq(adultEventId, {
+      ...prepareAdult, verifiedPhone: "+12025550197",
+    }), 409, { ok: false, reason: "approval_binding_conflict" });
+    await verifyReview(await reviewReq(adultEventId, prepareAdult), 200, { ok: true, status: "reserved" });
+    const [reservation] = await rsvpRows(adultEventId);
+    expect(reservation).toEqual({
+      guest_external_id: adultGuestId,
+      status: "pending_approval",
+      luma_review_actor: reviewerId,
+      luma_review_phone_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      reserved: true,
+      confirmed: false,
+    });
+    const racedApproval = await postProviderLuma({
+      type: "guest.updated",
+      data: { ...adultPayload.data, approval_status: "approved" },
+    });
+    expect(racedApproval.status).toBe(200);
+    expect(await racedApproval.json()).toMatchObject({ result: { ok: true, status: "pending_approval" } });
+    await verifyReview(await reviewReq(adultEventId, reconcileAdult), 200, { ok: true, status: "pending_approval" });
+    expect(await rsvpRows(adultEventId)).toEqual([reservation]);
+
+    providerGuests.delete(adultGuestId);
+    await verifyReview(await reviewReq(adultEventId, reconcileAdult), 503, { ok: false, reason: "provider_unavailable" });
+    expect(await rsvpRows(adultEventId)).toEqual([reservation]);
+    providerGuests.set(adultGuestId, { ...confirmedGuest, status: "approved" });
+    await verifyReview(await reviewReq(adultEventId, reconcileAdult), 200, { ok: true, status: "approved" });
+    expect(await rsvpRows(adultEventId)).toEqual([{ ...reservation, status: "approved", confirmed: true }]);
+    const staleDecline = await postProviderLuma({
+      type: "guest.updated",
+      data: { ...adultPayload.data, approval_status: "declined" },
+    });
+    expect(staleDecline.status).toBe(200);
+    expect(await staleDecline.json()).toMatchObject({ result: { ok: true, status: "approved" } });
+
+    providerGuests.set(adultGuestId, { ...confirmedGuest, status: "declined" });
+    await verifyReview(await reviewReq(adultEventId, reconcileAdult), 200, { ok: true, status: "declined" });
+    expect(await rsvpRows(adultEventId)).toEqual([{
+      guest_external_id: adultGuestId,
+      status: "declined",
+      luma_review_actor: null,
+      luma_review_phone_hash: null,
+      reserved: false,
+      confirmed: false,
+    }]);
 
     const minorRes = await postLuma({
       type: "guest.registered",
@@ -797,7 +937,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const persistedRsvps = (await sql`
       select guest_external_id, status from platform.external_event_rsvps where event_id = 'ev-http-nyc-1'
     `) as Array<{ guest_external_id: string; status: string }>;
-    expect(persistedRsvps).toEqual([{ guest_external_id: "gst-http-adult-1", status: "pending_approval" }]);
+    expect(persistedRsvps).toEqual([{ guest_external_id: "gst-http-adult-1", status: "declined" }]);
     const cancelled = await postProviderLuma({ type: "event.canceled", data: { id: "evt-luma-http-1" } });
     expect(cancelled.status).toBe(200);
     expect(await cancelled.json()).toMatchObject({ ok: true, kind: "cancellation", eventId: "ev-http-nyc-1" });
@@ -839,29 +979,63 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       endAt: t20Start + 2 * HOUR,
       confirmedNetworkAnchors: 1,
       confirmedNetworkTotal: 2,
-      approvedExternalCap: 6,
+      approvedExternalCap: 3,
       externalCrowdDisclosed: true,
       reviewApproved: true,
       status: "published",
     });
-    for (const [gid, name, age] of [
-      ["gst-quorum-adult-1", "Priya", 29],
-      ["gst-quorum-adult-2", "Sam", 31],
-      ["gst-quorum-adult-3", "Devon", 27],
-    ] as const) {
-      await svc.meetup.recordExternalEventRsvp({
-        eventId: "ev-http-quorum-ok",
-        platform: "luma",
-        guestExternalId: gid,
-        firstName: name,
-        statedAge: age,
-        confirmedAdult18Plus: true,
-        answeredScreeningQuestion: true,
-        screeningAnswer: `Yes ${age}, bringing board games`,
-        admission: { kind: "confirmation", reviewRecorded: true, providerConfirmed: true },
-        nowMs: clock.now(),
+    const quorumEventId = "ev-http-quorum-ok";
+    const quorumProviderId = "evt-luma-ok-q";
+    const quorumGuests = [
+      { id: "gst-quorum-adult-1", phone: "+12025550191" },
+      { id: "gst-quorum-adult-2", phone: "+12025550192" },
+      { id: "gst-quorum-adult-3", phone: "+12025550193" },
+    ] as const;
+    const [firstQuorumGuest, secondQuorumGuest, thirdQuorumGuest] = quorumGuests;
+    const otherQuorumGuests = [secondQuorumGuest, thirdQuorumGuest];
+    const duplicateGuest = { id: "gst-quorum-duplicate", phone: firstQuorumGuest.phone };
+    const overflowGuest = { id: "gst-quorum-overflow", phone: "+12025550194" };
+    const intakeGuest = async (providerId: string, guest: { id: string; phone: string }, status: "pending_approval" | "waitlist" = "pending_approval") => {
+      providerGuests.set(guest.id, { eventId: providerId, phone: guest.phone, status: "pending_approval" });
+      const intake = await postProviderLuma({
+        ...adultPayload,
+        data: { ...adultPayload.data, id: guest.id, event: { id: providerId }, phone_number: guest.phone },
       });
-    }
+      expect(intake.status).toBe(200);
+      expect(await intake.json()).toMatchObject({ result: { ok: true, status } });
+    };
+    const prepareGuest = (eventId: string, guest: { id: string; phone: string }) => reviewReq(eventId, {
+      action: "prepare", guestId: guest.id, verifiedPhone: guest.phone,
+    });
+    const confirmGuest = async (eventId: string, providerId: string, guest: { id: string; phone: string }) => {
+      providerGuests.set(guest.id, { eventId: providerId, phone: guest.phone, status: "approved" });
+      await verifyReview(await reviewReq(eventId, {
+        action: "reconcile", guestId: guest.id,
+      }), 200, { ok: true, status: "approved" });
+    };
+
+    for (const guest of [...quorumGuests, duplicateGuest, overflowGuest]) await intakeGuest(quorumProviderId, guest);
+    await verifyReview(await prepareGuest(quorumEventId, firstQuorumGuest), 200, { ok: true, status: "reserved" });
+    await verifyReview(await prepareGuest(quorumEventId, duplicateGuest), 409, { ok: false, reason: "approval_binding_conflict" });
+    expect((await rsvpRows(quorumEventId)).find(row => row.guest_external_id === duplicateGuest.id))
+      .toMatchObject({ status: "pending_approval", luma_review_phone_hash: null, reserved: false, confirmed: false });
+    await verifyReview(await prepareGuest(quorumEventId, secondQuorumGuest), 200, { ok: true, status: "reserved" });
+    const [thirdResult, overflowResult] = await Promise.all([
+      prepareGuest(quorumEventId, thirdQuorumGuest),
+      prepareGuest(quorumEventId, overflowGuest),
+    ]);
+    expect([thirdResult.status, overflowResult.status].sort()).toEqual([200, 409]);
+    const thirdReserved = thirdResult.status === 200;
+    await verifyReview(thirdReserved ? thirdResult : overflowResult, 200, { ok: true, status: "reserved" });
+    await verifyReview(thirdReserved ? overflowResult : thirdResult, 409, { ok: false, reason: "guest_ineligible" });
+    const admittedGuests = [firstQuorumGuest, secondQuorumGuest, thirdReserved ? thirdQuorumGuest : overflowGuest];
+    const reservedRows = await rsvpRows(quorumEventId);
+    expect(reservedRows.filter(row => row.reserved).map(row => row.guest_external_id)).toEqual(admittedGuests.map(guest => guest.id));
+    expect(reservedRows.some(row => row.confirmed || row.status === "approved")).toBe(false);
+
+    for (const guest of admittedGuests) await confirmGuest(quorumEventId, quorumProviderId, guest);
+    const confirmedRows = await rsvpRows(quorumEventId);
+    expect(confirmedRows.filter(row => row.confirmed).map(row => row.guest_external_id)).toEqual(admittedGuests.map(guest => guest.id));
 
     for (const id of ["gst-pending-1", "gst-pending-2", "gst-pending-3"]) {
       const pending = await postProviderLuma({
@@ -874,38 +1048,107 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       });
     }
 
-    const sweep = await svc.meetup.sweepExternalEventT24Quorum(clock.now());
+    const sweep = await svc.runExternalEventT24QuorumHook(clock.now());
     expect(sweep.cancelledLowQuorum).toContain("ev-http-low-quorum");
     expect(sweep.kept).toContain("ev-http-quorum-ok");
     const [lowRow] = (await sql`select status from platform.external_events where id = 'ev-http-low-quorum'`) as Array<{ status: string }>;
     const [okRow] = (await sql`select status from platform.external_events where id = 'ev-http-quorum-ok'`) as Array<{ status: string }>;
     expect(lowRow!.status).toBe("cancelled_low_quorum");
     expect(okRow!.status).toBe("published");
+    expect(providerReads.length).toBeGreaterThanOrEqual(quorumGuests.length * 2);
+    for (const read of providerReads) {
+      const endpoint = new URL(read.href);
+      expect(`${endpoint.origin}${endpoint.pathname}`).toBe("https://public-api.luma.com/v1/events/guests/get");
+      expect(read).toMatchObject({ method: "GET", authenticated: true });
+    }
+    const persistedAndLogged = JSON.stringify([...reviewLogs, ...confirmedRows]);
+    for (const privateValue of [adultPhone, providerEmail, lumaApiKey, ...quorumGuests.map(guest => guest.phone), overflowGuest.phone]) {
+      expect(persistedAndLogged).not.toContain(privateValue);
+    }
 
+    const decliningGuest = firstQuorumGuest;
+    providerGuests.set(decliningGuest.id, { eventId: quorumProviderId, phone: decliningGuest.phone, status: "declined" });
     const decline = await postProviderLuma({
       type: "guest.updated",
-      data: { id: "gst-quorum-adult-1", event: { id: "evt-luma-ok-q" }, approval_status: "declined" },
+      data: { id: decliningGuest.id, event: { id: quorumProviderId }, approval_status: "declined" },
     });
     expect(decline.status).toBe(200);
     expect(await decline.json()).toMatchObject({
-      result: { ok: true, approved: false, status: "declined" },
+      result: { ok: true, status: "declined" },
     });
     const delayedApproval = await postProviderLuma({
       type: "guest.updated",
       data: {
-        ...adultPayload.data, id: "gst-quorum-adult-1",
-        event: { id: "evt-luma-ok-q" }, approval_status: "approved",
+        ...adultPayload.data, id: decliningGuest.id,
+        event: { id: quorumProviderId }, approval_status: "approved",
       },
     });
     expect(delayedApproval.status).toBe(200);
     expect(await delayedApproval.json()).toMatchObject({
       result: { ok: true, approved: false, status: "declined" },
     });
-    const [declinedRsvp] = await sql`
-      select status from platform.external_event_rsvps
-      where event_id = 'ev-http-quorum-ok' and guest_external_id = 'gst-quorum-adult-1'
-    `;
-    expect(declinedRsvp?.status).toBe("declined");
+    const declinedRsvp = (await rsvpRows(quorumEventId)).find(row => row.guest_external_id === decliningGuest.id);
+    expect(declinedRsvp).toMatchObject({ status: "declined", reserved: false, confirmed: false });
+
+    const prepareFreshQuorum = async (scenario: "leave" | "erase", phone: string) => {
+      const person = await reviewSvc.accounts.createPerson(phone, "otp_sms", 29);
+      await reviewSvc.accounts.recordConsent({
+        app: "friends", e164: phone, state: "opted_in", source: "web_form",
+        wording: APPS.friends.consent.text, wordingVersion: APPS.friends.consent.version, at: clock.now(),
+      }, person.id);
+      expect(await reviewSvc.accounts.optedIn("friends", phone)).toBe(true);
+      const eventId = `ev-http-quorum-${scenario}`;
+      const providerId = `evt-luma-quorum-${scenario}`;
+      await svc.meetup.upsertExternalEvent({
+        id: eventId, city: "nyc", appId: "friends", source: "host_native", platform: "luma",
+        externalEventId: providerId, title: "Adult Board Game Table", interest: "board_games", venueId: lgsVenue.id,
+        startAt: t20Start, endAt: t20Start + 2 * HOUR, confirmedNetworkAnchors: 1, confirmedNetworkTotal: 2,
+        approvedExternalCap: 3, externalCrowdDisclosed: true, reviewApproved: true, status: "published",
+      });
+      const knownGuest = { id: `gst-${scenario}-known`, phone };
+      for (const guest of [
+        knownGuest,
+        ...otherQuorumGuests.map(({ phone: otherPhone }, index) => ({ id: `gst-${scenario}-peer-${index + 1}`, phone: otherPhone })),
+      ]) {
+        await intakeGuest(providerId, guest);
+        await verifyReview(await prepareGuest(eventId, guest), 200, { ok: true, status: "reserved" });
+        await confirmGuest(eventId, providerId, guest);
+      }
+      expect((await rsvpRows(eventId)).filter(row => row.confirmed)).toHaveLength(3);
+      return { eventId, providerId, guestId: knownGuest.id, owner: { e164: phone, personId: person.id } };
+    };
+
+    const revoking = await prepareFreshQuorum("leave", "+12025550181");
+    const erasing = await prepareFreshQuorum("erase", "+12025550182");
+    const beforePrivacyActions = await reviewSvc.runExternalEventT24QuorumHook();
+    expect(beforePrivacyActions.kept).toEqual(expect.arrayContaining([revoking.eventId, erasing.eventId]));
+    clock.advance(1000);
+    expect(await reviewSvc.accounts.leave(APPS.friends, revoking.owner)).toBe(true);
+    expect(await reviewSvc.accounts.optedIn("friends", revoking.owner.e164)).toBe(false);
+
+    const eraseHash = reviewSvc.accounts.phoneHash(erasing.owner.e164);
+    const readScreening = async () => (await sql<{ first_name: string; screening_answer: string }[]>`
+      select first_name, screening_answer from platform.external_event_rsvps
+      where event_id = ${erasing.eventId} and guest_external_id = ${erasing.guestId}
+    `)[0];
+    expect(await readScreening()).toEqual({ first_name: "Devon", screening_answer: screeningAnswers[1]?.value });
+    expect(await reviewSvc.accounts.deleteAll(erasing.owner)).toBe(true);
+    expect(await reviewSvc.accounts.personFor(erasing.owner.e164)).toBeUndefined();
+    expect(await readScreening()).toEqual({ first_name: "", screening_answer: "" });
+    expect(await sql`select 1 from platform.external_event_rsvps where luma_review_phone_hash = ${eraseHash}`).toHaveLength(0);
+    const erasedRows = await rsvpRows(erasing.eventId);
+    expect(erasedRows.find(row => row.guest_external_id === erasing.guestId))
+      .toMatchObject({ status: "pending_approval", luma_review_phone_hash: null, reserved: true, confirmed: false });
+    expect(erasedRows.filter(row => row.confirmed)).toHaveLength(2);
+    const eraseOverflow = { id: "gst-erased-overflow", phone: "+12025550183" };
+    await intakeGuest(erasing.providerId, eraseOverflow, "waitlist");
+    await verifyReview(await prepareGuest(erasing.eventId, eraseOverflow), 409, { ok: false, reason: "guest_ineligible" });
+
+    const afterPrivacyActions = await reviewSvc.runExternalEventT24QuorumHook();
+    expect(afterPrivacyActions.cancelledLowQuorum).toEqual(expect.arrayContaining([revoking.eventId, erasing.eventId]));
+    const revokedRows = await rsvpRows(revoking.eventId);
+    expect(revokedRows.find(row => row.guest_external_id === revoking.guestId))
+      .toMatchObject({ status: "pending_approval", reserved: true, confirmed: false });
   }, T);
 
   test("PgMeetupStore prospect lifecycle + svc.purge() TTL expiry + global suppression bridge with PgMarketingStore + kill-switch preserving off-app SMS + RelayDesk panic halt", async () => {

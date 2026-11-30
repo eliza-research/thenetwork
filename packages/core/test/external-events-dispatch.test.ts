@@ -53,6 +53,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       expect(built.request.headers["x-luma-api-key"]).toBe("luma_key_1");
       expect(built.request.body.ticket_types).toEqual([{ name: "Standard", type: "free", require_approval: true }]);
       expect(built.request.body.show_guest_list).toBe(false);
+      expect(built.request.body.phone_number_requirement).toBe("required");
       expect(built.request.body.max_capacity).toBe(10);
       expect(built.request.body.geo_address_json).toEqual({ type: "manual", address: VALID_DRAFT.venueAddress });
       expect(built.request.body.location_visibility).toBe("guests-only");
