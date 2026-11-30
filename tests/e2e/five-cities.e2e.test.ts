@@ -1,33 +1,38 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { LAUNCH_CITIES, type City } from "../../packages/core/src/index.ts";
+import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { APP_IDS, type AppId } from "../../packages/platform/src/apps.ts";
 import { pkceS256 } from "../../packages/mcp/src/util.ts";
-import { Browser, newPhone, pgAvailable, rpc, startStack, toolData, VERIFIER, webJoin, type Stack } from "./harness.ts";
+import { ADMIN_TOKEN, Browser, newPhone, pgAvailable, rpc, startStack, toolData, VERIFIER, webJoin, type Stack } from "./harness.ts";
 
 const T = 180_000;
 const CLAUDE = "https://claude.ai/api/mcp/auth_callback";
 
 const hidden = (html: string, name: string) => new RegExp(`name="${name}" value="([^"]+)"`).exec(html)?.[1];
 
-const CITY_NEIGHBORHOOD: Record<City, string> = {
-  sf: "Hayes Valley",
-  nyc: "East Village",
-  la: "Silver Lake",
-  chicago: "West Loop",
-  miami: "Wynwood",
-};
+const CITY_FIXTURES = {
+  chicago: { neighborhood: "West Loop", tz: "America/Chicago", launchStatus: "waitlist" },
+  la: { neighborhood: "Silver Lake", tz: "America/Los_Angeles", launchStatus: "waitlist" },
+  miami: { neighborhood: "Wynwood", tz: "America/New_York", launchStatus: "waitlist" },
+  nyc: { neighborhood: "East Village", tz: "America/New_York", launchStatus: "active" },
+  sf: { neighborhood: "Hayes Valley", tz: "America/Los_Angeles", launchStatus: "waitlist" },
+} satisfies Record<City, { neighborhood: string; tz: string; launchStatus: "active" | "waitlist" }>;
 
 describe.skipIf(!pgAvailable)("five cities end to end (HTTP join routing and MCP prepare_signup)", () => {
   let st: Stack;
   let sql: SQL;
+  let staff: HttpServer;
+  const staffHeaders = { authorization: `Bearer ${ADMIN_TOKEN}` };
 
   beforeAll(async () => {
     st = await startStack({ allFiveCities: true });
     sql = new SQL({ url: st.url, max: 2 });
+    staff = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: req => st.svc.fetch(req) });
   }, T);
 
   afterAll(async () => {
+    await staff?.stop(true);
     await sql?.close();
     await st?.close();
   }, T);
@@ -44,33 +49,74 @@ describe.skipIf(!pgAvailable)("five cities end to end (HTTP join routing and MCP
     }
   }, T);
 
-  test("HTTP join routes members into the matching city runtime for all 5 launch cities", async () => {
-    for (const city of LAUNCH_CITIES) {
-      const phone = newPhone();
-      const j = await webJoin(st, "friends", phone, {
-        age: 28,
-        firstName: `Ari${city}`,
-        homeCity: city,
-        neighborhood: CITY_NEIGHBORHOOD[city],
-      });
-      expect(j.res.status, JSON.stringify(j.body)).toBe(200);
-      expect(j.body.membership.state).toBe("active");
+  test("HTTP join routes all four apps into each of the five city runtimes with scoped database reads", async ({ annotate }) => {
+    const joinedIds: string[] = [];
+    for (const app of APP_IDS) {
+      for (const city of LAUNCH_CITIES) {
+        const phone = newPhone();
+        const route = `${app}:${city}`;
+        if (app === "ntwrk") {
+          const invite = await fetch(new URL("/apps/ntwrk/invite", staff.url), {
+            method: "POST",
+            headers: { ...staffHeaders, "content-type": "application/json" },
+            body: JSON.stringify({ phone }),
+          });
+          expect(invite.status, route).toBe(200);
+        }
+        const j = await webJoin(st, app, phone, {
+          age: 28,
+          firstName: `Ari${city}`,
+          homeCity: city,
+          neighborhood: CITY_FIXTURES[city].neighborhood,
+        });
+        expect(j.res.status, `${route} ${JSON.stringify(j.body)}`).toBe(200);
+        expect(j.body.membership.state, route).toBe("active");
 
-      const [member] = await sql`
-        select m.id, m.home_city, m.home_area, ms.profile
-        from network.members m
-        join platform.phone_identities ph on ph.person_id = m.person_id
-        join platform.memberships ms on ms.member_id = m.id and ms.app_id = m.app_id
-        where m.app_id = 'friends' and ph.e164 = ${phone}
-      `;
-      expect(member?.home_city).toBe(city);
-      const profile = typeof member.profile === "string" ? JSON.parse(member.profile) : member.profile;
-      expect(profile.homeCity).toBe(city);
+        const [member, ...otherMemberships] = await sql<{ id: string; app_id: AppId; home_city: City; profile: unknown }[]>`
+          select m.id, m.app_id, m.home_city, ms.profile
+          from network.members m
+          join platform.phone_identities ph on ph.person_id = m.person_id
+          join platform.memberships ms on ms.member_id = m.id and ms.app_id = m.app_id
+          where ph.e164 = ${phone}
+        `;
+        if (!member) throw new Error(`HTTP join created no member for ${route}`);
+        expect(otherMemberships, route).toEqual([]);
+        expect(member, route).toMatchObject({ app_id: app, home_city: city });
+        const profile: unknown = typeof member.profile === "string" ? JSON.parse(member.profile) : member.profile;
+        expect(profile, route).toMatchObject({ homeCity: city });
 
-      const rt = await st.svc.runtimeOfMember("friends", String(member.id));
-      expect(rt?.id).toBe(`friends:${city}`);
-      expect(rt?.city).toBe(city);
+        const rt = await st.svc.runtimeOfMember(app, member.id);
+        expect(rt, route).toMatchObject({ id: route, city });
+        joinedIds.push(member.id);
+      }
     }
+    expect(joinedIds).toHaveLength(20);
+    const visibleByApp: Array<{ app: AppId; members: number }> = [];
+    for (const app of APP_IDS) {
+      const visible = await sql.begin(async tx => {
+        await tx`set local role network_service`;
+        await tx`select set_config('app.app_id', ${app}, true)`;
+        return tx<{ app: AppId; city: City }[]>`
+          select app_id as app, home_city as city from network.members
+          where id = any(${tx.array(joinedIds, "TEXT")})
+          order by home_city
+        `;
+      });
+      expect(visible, app).toEqual([...LAUNCH_CITIES].sort().map(city => ({ app, city })));
+      visibleByApp.push({ app, members: visible.length });
+    }
+    await annotate(JSON.stringify({ joined: joinedIds.length, visibleByApp, otpProvider: st.otp.name }), "LT-CORE-13 routing");
+  }, T);
+
+  test("staff HTTP reports launch waitlists, time zones, and all app networks for the five cities", async ({ annotate }) => {
+    const res = await fetch(new URL("/ops/cities", staff.url), { headers: staffHeaders });
+    expect(res.status).toBe(200);
+    const cities = Object.entries(CITY_FIXTURES).map(([city, { tz, launchStatus }]) => ({
+      city, tz, launchStatus, activeNetworks: [...APP_IDS].sort().map(app => `${app}:${city}`),
+    }));
+    const readiness: unknown = await res.json();
+    expect(readiness).toMatchObject({ ok: true, cities });
+    await annotate(JSON.stringify(cities), "LT-CORE-13 readiness");
   }, T);
 
   async function authorizeAndConfirm(app: AppId, phone: string, b: Browser) {
