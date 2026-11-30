@@ -358,7 +358,8 @@ export class MeetupCoordinator {
   arrivalRelayCurrent(meetupId: string, memberId: MemberId, nowMs: number): boolean {
     const meetup = this.meetups.get(meetupId);
     if (!meetup || meetup.closed || meetup.met || !meetup.confirmed.includes(memberId)) return false;
-    return evaluateMeetupPhase(nowMs, meetup.startMs, meetup.met) === "active_arrival";
+    const phase = evaluateMeetupPhase(nowMs, meetup.startMs, meetup.met);
+    return phase === "pre_brief" || phase === "active_arrival";
   }
 
   addMember(meetupId: string, memberId: MemberId): void {
