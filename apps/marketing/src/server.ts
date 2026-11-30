@@ -2798,18 +2798,14 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             youtubeChannelIds: parsed.youtubeChannelIds,
             includeSources: parsed.includeSources as DiscoverySource[] | undefined,
             includeVipBdSources: Boolean(parsed.includeVipBd),
+            includeLead: categories ? (lead) => categories.has(lead.category) : undefined,
           });
-          const filteredLeads = categories
-            ? result.leads.filter((lead) => categories.has(lead.category.toLowerCase()))
-            : result.leads;
           return jsonResponse({
             ok: true,
             ...result,
-            city: result.city,
-            leads: filteredLeads,
             persistedCount: 0,
             summary: {
-              totalLeads: filteredLeads.length,
+              totalLeads: result.leads.length,
               errors: result.errors.length,
             },
           });

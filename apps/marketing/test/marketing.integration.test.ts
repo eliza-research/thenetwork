@@ -160,8 +160,74 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     return Promise.resolve({ exitCode: 0, stdout: "ok", stderr: "" });
   };
 
-  const mockDiscoveryFetch: typeof fetch = (input: string | URL | Request) => {
+  const sourcePrivateText = "source-operator@example.invalid";
+  const sourceDisplayContact = "source-attendee@example.invalid";
+  const sourceOfficialContact = "source-official@example.invalid";
+  const mockDiscoveryFetch: typeof fetch = (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const { hostname: host, pathname, searchParams } = new URL(url);
+    if (host === "api.github.com") {
+      if (searchParams.get("per_page") === "1") {
+        const items = searchParams.get("q") === "location:NYC followers:>25"
+          ? [{ login: "fixture-builder", html_url: "https://github.com/fixture-builder", type: "User" }]
+          : [];
+        return Promise.resolve(Response.json({ items }));
+      }
+      return Promise.resolve(new Response(sourcePrivateText));
+    }
+    if (host === "data.ny.gov") {
+      if (!searchParams.get("$where")?.includes("premisescounty")) return Promise.resolve(new Response(null, { status: 400 }));
+      return Promise.resolve(Response.json([{
+        licensepermitid: "FIXTURE-LICENSE-A",
+        premisescounty: "NEW YORK",
+        dba: "Fixture Wine Bar",
+        actualaddressofpremises: "123 Fixture Street",
+        city: "New York",
+        zipcode: "10012",
+        description: "ON PREMISES",
+        class: "OP",
+      }]));
+    }
+    if (host === "efts.sec.gov") {
+      return Promise.resolve(Response.json({ hits: { hits: [
+        { _id: "fixture-less-local", _source: { display_names: ["Fixture Holdings"] } },
+        { _id: "fixture-local", _source: { display_names: ["Local Fixture (CIK 0001234567)"], ciks: ["0001234567"], biz_locations: ["New York"] } },
+      ] } }));
+    }
+    if (host === "api.openalex.org") {
+      const results = searchParams.get("filter") === "last_known_institutions.id:I57206974|I78577930|I4405261073"
+        ? [{ id: "https://openalex.org/A1", display_name: "Fixture Researcher", last_known_institutions: [{ display_name: "New York University" }] }]
+        : [];
+      return Promise.resolve(Response.json({ results }));
+    }
+    if (host === "clinicaltrials.gov") {
+      return Promise.resolve(Response.json({ studies: [{ protocolSection: {
+        identificationModule: { nctId: "NCT00000001", briefTitle: "Fixture participation study" },
+        contactsLocationsModule: { overallOfficials: [{ name: `Fixture Official (${sourceOfficialContact})` }] },
+      } }] }));
+    }
+    if (host === "www.reddit.com") {
+      if (pathname.startsWith("/r/fixture_")) {
+        const isEvent = pathname.startsWith("/r/fixture_events/");
+        return Promise.resolve(Response.json({ data: { children: [{ data: {
+          id: isEvent ? "fixture-event" : "fixture-discussion",
+          title: isEvent ? "Fixture community event" : "Fixture park discussion",
+          score: isEvent ? 100 : 4,
+        } }] } }));
+      }
+      return Promise.resolve(new Response(null, { status: 503, statusText: sourcePrivateText }));
+    }
+    if (host === "export.arxiv.org") {
+      const signal = init?.signal;
+      if (!signal) throw new Error("Discovery must set a deadline");
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener(
+          "abort",
+          () => reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "Aborted"))),
+          { once: true },
+        );
+      });
+    }
     if (url.includes("data.cityofnewyork.us")) {
       return Promise.resolve(
         new Response(
@@ -198,7 +264,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
             hits: [
               {
                 objectID: "420001",
-                title: "Show HN: NYC AI Founder Meetup in Flatiron",
+                title: `Show HN: NYC AI Founder Meetup in Flatiron (${sourceDisplayContact})`,
                 url: "https://example.com/nyc-meetup",
                 author: "nycbuilder",
                 points: 185,
@@ -2179,6 +2245,86 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(overview.data.attribution.qrScans).toBe(45);
       expect(overview.data.attribution.verifiedAdultSignups).toBe(14);
       expect(overview.data.attribution.blendedCpaCents).toBeGreaterThan(0);
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "LT-MKT-15 discovery returns ranked results when a public source fails",
+    async () => {
+      const result = await api<{
+        leads: Array<{ dedupeKey: string; score: number }>;
+        sourceCounts: Record<string, number>;
+        errors: Array<{ source: string; message: string }>;
+        summary: { totalLeads: number; errors: number };
+        persistedCount: number;
+      }>("POST", "/api/discovery", {
+        city: "nyc",
+        includeSources: ["nyc_open_data", "hn", "github", "arxiv", "reddit"],
+        redditSubreddits: ["nyc"],
+      });
+      expect(result.status).toBe(200);
+      expect(result.data.sourceCounts).toEqual({ nyc_open_data: 1, hn: 1 });
+      expect(result.data.leads.map(lead => lead.dedupeKey)).toEqual(["nyc_open_data:camis:50012345", "hn:420001"]);
+      expect(result.data.summary).toEqual({ totalLeads: 2, errors: 3 });
+      expect(result.data.persistedCount).toBe(0);
+      expect(JSON.stringify(result.data)).not.toContain(sourcePrivateText);
+      expect(JSON.stringify(result.data)).not.toContain(sourceDisplayContact);
+      expect(result.data.errors.map(({ source, message }) => ({ source, message }))).toEqual([
+        { source: "github", message: "Invalid JSON response" },
+        { source: "arxiv", message: "Source request timed out" },
+        { source: "reddit", message: "HTTP 503" },
+      ]);
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "LT-MKT-15 applies current feed contracts and caps each ranked source",
+    async () => {
+      const result = await api<{
+        leads: Array<{ source: string; title: string; sourceUrl: string; score: number; contactHint?: string | null }>;
+        sourceCounts: Record<string, number>;
+        errors: unknown[];
+      }>("POST", "/api/discovery", {
+        city: "nyc",
+        includeSources: ["nys_sla", "github", "sec_form_d", "openalex", "clinical_trials"],
+        limitPerSource: 1,
+      });
+      expect(result.status).toBe(200);
+      expect(result.data).toMatchObject({
+        sourceCounts: { nys_sla: 1, github: 1, sec_form_d: 1, openalex: 1, clinical_trials: 1 },
+        errors: [],
+      });
+      const license = result.data.leads.find(({ source }) => source === "nys_sla");
+      expect.soft(license).toMatchObject({
+        title: "Fixture Wine Bar",
+        score: 90,
+        sourceUrl: "https://data.ny.gov/resource/9s3h-dpkz.json?licensepermitid=FIXTURE-LICENSE-A",
+      });
+      expect(result.data.leads.find(({ source }) => source === "sec_form_d")).toMatchObject({
+        title: "Local Fixture (SEC Form D)",
+        sourceUrl: "https://www.sec.gov/edgar/browse/?CIK=0001234567",
+      });
+      expect.soft(JSON.stringify(result.data)).not.toContain(sourceOfficialContact);
+      expect.soft(result.data.leads.find(({ source }) => source === "clinical_trials")).toMatchObject({
+        title: "Fixture participation study",
+        contactHint: null,
+      });
+
+      const filtered = await api<{
+        leads: Array<{ dedupeKey: string }>;
+        sourceCounts: Record<string, number>;
+      }>("POST", "/api/discovery", {
+        city: "nyc",
+        includeSources: ["reddit"],
+        redditSubreddits: ["fixture_events", "fixture_forum"],
+        categories: ["community"],
+        limitPerSource: 1,
+      });
+      expect(filtered.status).toBe(200);
+      expect(filtered.data.leads.map(({ dedupeKey }) => dedupeKey)).toEqual(["reddit:fixture-discussion"]);
+      expect(filtered.data.sourceCounts).toEqual({ reddit: 1 });
     },
     TEST_TIMEOUT,
   );
