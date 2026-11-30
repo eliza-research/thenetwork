@@ -732,7 +732,7 @@ test("signed solo concierge verifies linked venues across a minute boundary and 
       googlePlaceId: "fixture-closed", lastVerifiedAt: clock.now() - 2 * DAY });
     await upsertVenue(sql, { ...anchor, id: "fixture-local-open", name: "Fixture Local Cafe", address: "Local venue address",
       hours: [], wheelchairAccessible: false, googlePlaceId: "fixture-open", lastVerifiedAt: clock.now() - 3 * DAY });
-    const phone = "+12125550166";
+    const phone = "+16465550166";
     await service.accounts.invite(APPS.friends, phone);
     const person = (await service.accounts.personFor(phone))!;
     const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: person.id }, {
