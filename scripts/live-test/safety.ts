@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { APP_IDS, siteHosts, stagingSiteOrigins } from "../../packages/platform/src/apps.ts";
 import type { BudgetState, EnvMap, PreflightSafetyStatus, RecipientKind } from "./types.ts";
 
 export type SafetyErrorCode =
@@ -22,11 +23,9 @@ export const DEFAULT_MAX_REQUESTS = 150;
 export const REQUIRED_LIVE_SEND_CONFIRM = "ALLOWLIST_ONLY";
 
 export const PRODUCTION_DOMAINS: readonly string[] = [
-  "ntwrk.party",
-  "slop.date",
-  "peon.biz",
-  "friends.help",
+  ...APP_IDS.flatMap(app => siteHosts(app)),
   "api.ntwrk.party",
+  "www.api.ntwrk.party",
 ] as const;
 
 const ALLOWLIST_ENV_BY_KIND: Record<RecipientKind, string> = {
@@ -145,6 +144,31 @@ export function hasNonLocalHostname(origin: string): boolean {
     isIP(hostname.replace(/^\[|\]$/g, "")) === 0;
 }
 
+export function selectStagedUpdateHandoffSite(env: EnvMap):
+  | { kind: "ready"; origin: string }
+  | { kind: "blocked"; reason: string } {
+  const selected = env.LIVE_TEST_SITE_URL?.trim() || env.LIVE_TEST_BASE_URL?.trim();
+  if (!selected) {
+    return { kind: "blocked", reason: "Set LIVE_TEST_SITE_URL or LIVE_TEST_BASE_URL to the configured staging Network site." };
+  }
+  if (isProductionDomainUrl(selected)) {
+    return { kind: "blocked", reason: "The selected update handoff site is a production domain." };
+  }
+  let origin: string | undefined;
+  try {
+    origin = stagingSiteOrigins(env).ntwrk;
+  } catch (error) {
+    return { kind: "blocked", reason: error instanceof Error ? error.message : "Invalid staging site configuration." };
+  }
+  if (!origin || (selected !== origin && selected !== `${origin}/`)) {
+    return { kind: "blocked", reason: "The selected update handoff site must match the ntwrk origin in STAGING_SITE_ORIGINS." };
+  }
+  if (!hasNonLocalHostname(origin)) {
+    return { kind: "blocked", reason: "The staging Network site must use a non-local HTTPS hostname." };
+  }
+  return { kind: "ready", origin };
+}
+
 export function isProductionDomainUrl(url: string): boolean {
   let host: string;
   try {
@@ -152,13 +176,7 @@ export function isProductionDomainUrl(url: string): boolean {
   } catch {
     host = url.trim().toLowerCase().replace(/^https?:\/\//, "").split(/[/:?#]/)[0] ?? "";
   }
-  if (!host) return false;
-  for (const domain of PRODUCTION_DOMAINS) {
-    if (host === domain || host === `www.${domain}`) {
-      return true;
-    }
-  }
-  return false;
+  return PRODUCTION_DOMAINS.includes(host.replace(/\.$/, ""));
 }
 
 export function assertNotProductionMutation(url: string, mutating: boolean): void {
