@@ -1534,15 +1534,20 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(cpaDec?.bucket).toBe("killed");
       expect(cpaDec?.nextShareBps).toBe(0);
 
-      // Confirm CPA-killed arm persisted as status = 'killed' and weight = 0 in Postgres
-      const killedRow = firstRow<{ arm_key: string; status: string; weight: number }>(
-        await sql`
-          select arm_key, status, weight from marketing.bandit_arms
-          where arm_key = 'test-high-cpa-arm'
-        `,
-      );
-      expect(killedRow.status).toBe("killed");
-      expect(killedRow.weight).toBe(0);
+      expect(await sql`select arm_key, status, weight from marketing.bandit_arms
+        where id in (${highStop.data.arm.id}, ${highCpa.data.arm.id}) order by arm_key`).toEqual([
+        { arm_key: "test-high-cpa-arm", status: "killed", weight: 0 },
+        { arm_key: "test-high-stop-arm", status: "killed", weight: 0 },
+      ]);
+      const repeated = await api<typeof reb1.data>("POST", "/api/bandit/rebalance", {
+        campaignId: seededCampaignId, seed: "deterministic-seed-42",
+      });
+      expect(repeated.status).toBe(200);
+      expect(repeated.data.rebalance.decisions.filter(dec => dec.armKey === "test-high-cpa-arm" || dec.armKey === "test-high-stop-arm"))
+        .toEqual(expect.arrayContaining([
+          expect.objectContaining({ armKey: "test-high-cpa-arm", state: "auto_killed", bucket: "killed", nextShareBps: 0 }),
+          expect.objectContaining({ armKey: "test-high-stop-arm", state: "halted_safety", bucket: "killed", nextShareBps: 0 }),
+        ]));
     },
     TEST_TIMEOUT,
   );
@@ -1750,8 +1755,20 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect((await api<{ running: boolean }>("GET", "/api/daemon/status")).data.running).toBe(true);
       expect((await api("POST", "/api/daemon/stop")).status).toBe(200);
 
-      // Seed 20 outreach messages with 3 STOPped humans (>500 bps STOP rate!) on sseCamp
       const spikeCampId = sseCamp.data.campaign.id;
+      const search = { campaignId: spikeCampId, city: "nyc", keywords: ["lockdown fixture"], forceDryRun: true };
+      const enrich = {
+        campaignId: spikeCampId, city: "nyc", firstName: "Terry", lastName: "Fixture",
+        domain: "lockdown-test.example.com", forceDryRun: true,
+      };
+      expect((await api("POST", "/api/apollo/search", search)).status).toBe(200);
+      expect((await api("POST", "/api/apollo/enrich", enrich)).status).toBe(200);
+      const readCredits = () => sql`select operation, credits, dry_run from marketing.apollo_credit_ledger
+        where campaign_id = ${spikeCampId} order by operation`;
+      const priorCredits = await readCredits();
+      expect(priorCredits).toHaveLength(2);
+
+      const contacted: { humanId: string; messageId: string }[] = [];
       for (let i = 0; i < 20; i += 1) {
         const hum = await store.upsertHuman({
           handleOrEmailHmac: `spike-hum-${i}`,
@@ -1760,10 +1777,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           role: "applicant",
           city: "nyc",
           lowestAge: 25,
-          stopped: i < 3,
-          stopReason: i < 3 ? "STOP" : null,
         });
-        await store.createOutreachMessage({
+        const message = await store.createOutreachMessage({
           campaignId: spikeCampId,
           agentId: sloaneId,
           humanId: hum.id,
@@ -1772,19 +1787,76 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           subject: "Spike test",
           bodySummary: "Testing STOP rate breaker",
           leakCheckPass: true,
+          desiredStatus: "sent",
+          externalRef: `dry-run:stop-spike-fixture-${i}`,
         });
+        expect(message.status).toBe("sent");
+        contacted.push({ humanId: hum.id, messageId: message.id });
       }
 
-      // First tick records initial UTC day; advance clock by +25h to trigger UTC day rollover!
+      const stopContact = async (id: string) => {
+        expect((await api("POST", `/api/humans/${id}/stop`, { reason: "STOP" })).status).toBe(200);
+      };
+      for (let i = 0; i < 40; i += 1) {
+        const pending = await store.upsertHuman({
+          handleOrEmailHmac: `spike-draft-${i}`, displayLabel: "Never contacted fixture",
+          channel: "email", role: "applicant", city: "nyc", lowestAge: 25,
+        });
+        const draft = await store.createOutreachMessage({
+          campaignId: spikeCampId, agentId: sloaneId, humanId: pending.id, channel: "email",
+          tier: 1, bodySummary: "Unsent draft fixture", leakCheckPass: true, desiredStatus: "queued",
+        });
+        expect(draft.status).toBe("queued");
+        if (i === 0) await stopContact(pending.id);
+      }
+      const first = contacted[0];
+      await stopContact(first.humanId);
+      expect((await store.updateOutreachStatus(first.messageId, "delivered")).status).toBe("blocked_stop");
+      expect(await store.getCampaignStopStats(spikeCampId)).toEqual({ contactedHumans: 20, stoppedHumans: 1, stopRateBps: 500 });
       await daemon.tickNow();
-      currentNow += 25 * 3_600_000;
+      expect(await store.getCampaign(spikeCampId)).toMatchObject({ riskDial: "conservative", billingArmed: true });
+      await stopContact(contacted[1].humanId);
+      await stopContact(contacted[2].humanId);
+      currentNow += 10 * 3_600_000;
       const tickReport = await daemon.tickNow();
       expect(tickReport.dailyResetExecuted).toBe(true);
+      expect(tickReport.campaignsProcessed).toContainEqual(expect.objectContaining({
+        campaignId: spikeCampId, stopRateBps: 1500, stopSpikeTriggeredLockdown: true,
+        banditArmsRebalanced: 0, customTickExecuted: false,
+      }));
 
-      // STOP-spike campaign MUST have been automatically locked down & disarmed!
       const lockedCamp = await store.getCampaign(spikeCampId);
       expect(lockedCamp?.riskDial).toBe("lockdown");
       expect(lockedCamp?.billingArmed).toBe(false);
+      for (const tier of [3, 4] as const) {
+        await expect(store.authorizeSpend({
+          campaignId: spikeCampId, adapterId: "payouts", tier, entryType: "reserve",
+          amountCents: 100, idempotencyKey: `stop-spike-tier-${tier}`,
+        })).rejects.toMatchObject({ code: "TIER_BILLING_BLOCKED" });
+      }
+      expect(await sql`select id from marketing.budget_ledger where campaign_id = ${spikeCampId}`).toEqual([]);
+      const manualTick = await api<{ skipped: boolean; skipReason: string }>("POST", "/api/autopilot/tick", { campaignId: spikeCampId });
+      expect(manualTick.status).toBe(200);
+      expect(manualTick.data).toMatchObject({ skipped: true, skipReason: "campaign_lockdown" });
+      const outreach = await api<{ message: { status: string } }>("POST", "/api/outreach", {
+        campaignId: spikeCampId, agentId: sloaneId, humanId: contacted[3].humanId,
+        channel: "email", tier: 1, subject: "Test follow-up", bodyText: "Thanks for the fixture meeting.",
+      });
+      expect(outreach.status).toBe(403);
+      expect(outreach.data.message.status).toBe("blocked_policy");
+
+      for (const input of [search, { ...search, keywords: ["new query after lockdown"] }]) {
+        const blocked = await api("POST", "/api/apollo/search", input);
+        expect(blocked.status).toBe(429);
+        expect(blocked.data).toMatchObject({ ok: false, creditsSpent: 0, blockedReason: "campaign_lockdown", candidates: [] });
+      }
+      for (const input of [enrich, { ...enrich, firstName: "Casey" }]) {
+        const blocked = await api("POST", "/api/apollo/enrich", input);
+        expect(blocked.status).toBe(400);
+        expect(blocked.data).toMatchObject({ ok: false, creditsSpent: 0, blockedReason: "campaign_lockdown", person: null });
+      }
+      expect((await api("GET", "/api/apollo/credits")).status).toBe(200);
+      expect(await readCredits()).toEqual(priorCredits);
     },
     TEST_TIMEOUT,
   );
