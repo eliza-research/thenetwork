@@ -79,7 +79,9 @@ async function saveDraft(app: AppId, phone: string, b: Browser) {
   const saved = toolData(await rpc(st, app, "/mcp", "tools/call", { name: "prepare_signup", arguments: { firstName: "Ari", homeCity: "sf" } }, token));
   expect(saved).toMatchObject({ prepared: true, app, next_step: expect.stringContaining("Finish signup") });
   expect(await draftRows(phone, app)).toBe(1);
-  return token;
+  const finishSignupUrl: unknown = saved.finish_signup_url;
+  if (typeof finishSignupUrl !== "string") throw new Error("prepare_signup did not return a Finish signup link");
+  return { token, finishSignupUrl };
 }
 
 describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
@@ -338,6 +340,40 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
   }, T);
 
   describe("spec/mcpSignupDraft.md, \"The signup result settles the draft\"", () => {
+    test("an app-bound Finish signup link prefills once and keeps the same MCP grant", async () => {
+      const app = "friends";
+      const phone = newPhone(), browser = new Browser();
+      const { token, finishSignupUrl } = await saveDraft(app, phone, browser);
+      expect(await status(app, token)).toMatchObject({ app, status: "not_joined" });
+      const finish = new URL(finishSignupUrl);
+      expect(finish.origin).toBe(st.sites[app].origin);
+      expect(finish.pathname).toBe("/oauth/finish-signup");
+      const path = `${finish.pathname}${finish.search}`;
+      const opened = await st.site(app, path, { browser });
+      expect(opened.status).toBe(200);
+      const form = await opened.text();
+      expect(form).toContain('value="Ari"');
+      expect(form).toContain('value="sf"');
+      expect(await draftRows(phone, app)).toBe(0);
+      const rid = hidden(form, "rid");
+      const signupView = hidden(form, "signupView");
+      const consentVersion = hidden(form, "consentVersion");
+      if (!rid || !signupView || !consentVersion) throw new Error("Finish signup did not render a complete form");
+      const joined = await st.site(app, "/oauth/authorize/signup", {
+        browser,
+        form: { ...adult, homeCity: "sf", rid, signupView, consentVersion, decision: "join", smsConsent: "yes" },
+      });
+      expect(joined.status).toBe(200);
+      expect(await memberships(phone)).toEqual([app]);
+      expect(await status(app, token)).toMatchObject({ app, status: expect.stringMatching(/^(active|onboarding)$/) });
+      const submitted = await rpc(st, app, "/mcp", "tools/call", {
+        name: "submit_profile", arguments: { about: "I like board games and long walks." },
+      }, token);
+      expect(submitted.res.status).toBe(200);
+      expect(toolData(submitted)).toMatchObject({ app, submitted: true });
+      expect((await st.site(app, path, { browser })).status).toBe(400);
+    }, T);
+
     test("an adult's draft stays readable at Finish signup and is deleted when they join with corrected details", async () => {
       const phone = newPhone(), b = new Browser();
       await saveDraft("friends", phone, b);
