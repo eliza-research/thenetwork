@@ -173,4 +173,124 @@ describe.skipIf(!pgAvailable)("connector updates and grant cleanup", () => {
     expect(await confirmations()).toHaveLength(1);
     expect((await tool("list_looking_for")).looking_for).toEqual([]);
   }, T);
+
+  test("LT-MCP-09 applies the profile cap per grant and the standing cap across grants", async () => {
+    const phone = newPhone();
+    const joined = await webJoin(st, "friends", phone, { age: 30 });
+    expect(joined.res.status).toBe(200);
+    const m = await member("friends", phone);
+    const scope = "membership:read profile:write profile:read";
+    const grant = async () => {
+      const connection = await connectMcp(st, "friends", phone, { browser: joined.b, scope });
+      const token: unknown = connection.token?.access_token;
+      if (typeof token !== "string") throw new Error("Missing synthetic Friends grant");
+      return token;
+    };
+    const first = await grant();
+    const second = await grant();
+    expect(first !== second).toBe(true);
+    expect(await sql`select count(*)::int as n from oauth.grants where
+      person_id = ${m.person_id} and app_id = 'friends' and revoked_at is null`).toEqual([{ n: 2 }]);
+    const tool = (token: string, name: string, args: Record<string, unknown> = {}) =>
+      rpc(st, "friends", "/mcp", "tools/call", { name, arguments: args }, token);
+
+    for (const [name, args] of [
+      ["submit_profile", { about: "Short" }],
+      ["set_availability", { quietHours: { start: "25:00", end: "08:00" } }],
+      ["set_red_lines", { redLines: ["unknown_tag"] }],
+    ] as const) {
+      const refused = await tool(first, name, args);
+      expect(refused.res.status).toBe(200);
+      expect(refused.body?.result.isError).toBe(true);
+    }
+
+    const profile = await tool(first, "submit_profile", { about: "Find me a climbing partner." });
+    expect(profile.res.status).toBe(200);
+    expect(toolData(profile)).toMatchObject({ submitted: true });
+    for (const [name, args] of [
+      ["set_availability", { days: ["tue", "thu"], windows: ["after 6pm"] }],
+      ["set_red_lines", { redLines: ["halal"], mode: "replace" }],
+      ["set_availability", { days: ["wed"] }],
+      ["set_red_lines", { redLines: ["low_noise"], mode: "replace" }],
+    ] as const) {
+      const saved = await tool(first, name, args);
+      expect(saved.res.status).toBe(200);
+      expect(toolData(saved)).toMatchObject({ saved: true });
+    }
+    const capped = await tool(first, "set_availability", { days: ["fri"] });
+    expect(capped.res.status).toBe(429);
+    expect(capped.res.headers.get("retry-after")).toBe("3600");
+    expect(capped.body?.error).toMatchObject({ code: -31029 });
+    expect(toolData(await tool(second, "set_availability", { days: ["sat"] }))).toMatchObject({ saved: true });
+
+    const listed = toolData(await tool(first, "list_looking_for"));
+    expect(listed.looking_for).toHaveLength(1);
+    const ref: unknown = listed.looking_for[0].ref;
+    if (typeof ref !== "string") throw new Error("Missing synthetic standing intent");
+    const change = async (token: string, name: "pause_looking_for" | "resume_looking_for") => {
+      st.clock.advance(60_000);
+      const response = await tool(token, name, { ref });
+      expect(response.res.status).toBe(200);
+      return toolData(response);
+    };
+    expect(await change(first, "pause_looking_for")).toMatchObject({ changed: true, item: { ref, status: "paused" } });
+    expect(await change(second, "pause_looking_for")).toMatchObject({ changed: false, reason: null });
+    expect(await change(second, "resume_looking_for")).toMatchObject({ changed: true, item: { ref, status: "active" } });
+    expect(await change(first, "pause_looking_for")).toMatchObject({ changed: true, item: { ref, status: "paused" } });
+    expect(await change(second, "resume_looking_for")).toMatchObject({ changed: false, reason: "daily_limit", item: null });
+    expect(toolData(await tool(second, "list_looking_for")).looking_for).toMatchObject([{ ref, status: "paused" }]);
+    const confirmations = await sql`select body, status from network.messages where
+      app_id = 'friends' and member_id = ${m.id} and type = 'agent_standing_confirmation' order by ts`;
+    expect(confirmations).toHaveLength(3);
+    for (const confirmation of confirmations) {
+      expect(confirmation).toMatchObject({ status: "dry_run", body: expect.stringContaining("Reply UNDO") });
+    }
+  }, T);
+
+  test("LT-MCP-09 refuses a member's confirmed job posting as an assistant standing change", async () => {
+    const phone = newPhone();
+    const joined = await webJoin(st, "peon", phone, { age: 30 });
+    expect(joined.res.status).toBe(200);
+    const m = await member("peon", phone);
+    const turn = async (messageId: string, text: string) => {
+      st.clock.advance(60_000);
+      const body = JSON.stringify({ messageId, channel: "blooio", transport: "sms", from: phone,
+        to: null, text, receivedAt: st.clock.now(), app: "peon" } satisfies TurnRequest);
+      const headers = await svcSign(TURN_SECRET, {
+        method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(st.clock.now() / 1000),
+      });
+      const response = await fetch(new URL(TURN_PATH, st.backendOrigin), {
+        method: "POST", headers: { ...headers, "content-type": "application/json" }, body,
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await turn("cap-posting-draft", "We're hiring a data analyst, level 2, 3 openings, $90k-$125k, remote. Must have SQL level 2"))
+      .toMatchObject({ outcome: "handled", replies: [expect.stringMatching(/Reply yes to post it/)] });
+    expect(await turn("cap-posting-confirmed", "yes"))
+      .toMatchObject({ outcome: "handled", replies: [expect.stringMatching(/^Posted: data analyst/)] });
+    const postings = () => sql`select id, status from network.intents where app_id='peon' and member_id=${m.id} and details='peon:job'`;
+    const before = await postings();
+    expect(before).toMatchObject([{ status: "active" }]);
+
+    const connection = await connectMcp(st, "peon", phone, {
+      browser: joined.b, scope: "membership:read profile:write profile:read",
+    });
+    const token: unknown = connection.token?.access_token;
+    if (typeof token !== "string") throw new Error("Missing synthetic Peon grant");
+    const tool = (name: string, args: Record<string, unknown> = {}) =>
+      rpc(st, "peon", "/mcp", "tools/call", { name, arguments: args }, token);
+    const looking = toolData(await tool("list_looking_for")).looking_for;
+    expect(looking).toMatchObject([{ kind: "posting", status: "open" }]);
+    const ref: unknown = looking[0].ref;
+    if (typeof ref !== "string") throw new Error("Missing synthetic Peon posting reference");
+    for (const name of ["pause_looking_for", "resume_looking_for"]) {
+      const refused = await tool(name, { ref });
+      expect(refused.res.status).toBe(200);
+      expect(toolData(refused)).toMatchObject({ changed: false, reason: "posting", item: null });
+    }
+    expect(await postings()).toEqual(before);
+    expect(await sql`select id from network.messages where app_id='peon' and member_id=${m.id}
+      and type='agent_standing_confirmation'`).toEqual([]);
+  }, T);
 });
