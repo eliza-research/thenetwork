@@ -608,7 +608,6 @@ export async function runMarketingSim(
   const agentList = await store.listAgents();
   const primaryAgentId = agentList[0]?.id ?? "agent-chadwick";
   for (let i = 0; i < 25; i += 1) {
-    const isStopped = i < 4;
     const human = await store.upsertHuman({
       handleOrEmailHmac: `sim-stop-human-${seed}-${i}`,
       displayLabel: `Sim Human ${i}`,
@@ -616,8 +615,6 @@ export async function runMarketingSim(
       role: "applicant",
       city: "nyc",
       lowestAge: 25,
-      stopped: isStopped,
-      stopReason: isStopped ? "user_stop" : null,
     });
     const msg = await store.createOutreachMessage({
       campaignId: stopCampaign.id,
@@ -627,8 +624,12 @@ export async function runMarketingSim(
       tier: 1,
       bodySummary: "18+ local invite",
       leakCheckPass: true,
+      desiredStatus: "sent",
     });
-    await store.updateOutreachStatus(msg.id, isStopped ? "blocked_stop" : "sent");
+    if (i < 4) {
+      await store.markHumanStopped(human.id, "user_stop");
+      await store.updateOutreachStatus(msg.id, "delivered");
+    }
   }
 
   const badHygieneCases = [

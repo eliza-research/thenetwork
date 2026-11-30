@@ -591,6 +591,8 @@ export interface CampaignStopStats {
   stopRateBps: number;
 }
 
+const OUTREACH_CONTACT_STATES: readonly OutreachStatus[] = ["sent", "delivered", "replied"];
+
 export interface BanditArmBatchUpdate {
   id: string;
   alpha: number;
@@ -1365,7 +1367,7 @@ export class MemoryMarketingStore implements MarketingStore {
   private readonly humanPhoneHashes = new Map<string, string>();
   private readonly tasks = new Map<string, MarketingTask>();
   private readonly proofs = new Map<string, ProofSubmission>();
-  private readonly outreach = new Map<string, OutreachMessage>();
+  private readonly outreach = new Map<string, { message: OutreachMessage; hasSendReceipt: boolean }>();
   private readonly attribution = new Map<string, AttributionEvent>();
   private readonly budgetEntries = new Map<string, BudgetEntry>();
   private readonly budgetByKey = new Map<string, string>();
@@ -2405,10 +2407,11 @@ export class MemoryMarketingStore implements MarketingStore {
       externalRef: input.externalRef ?? null,
       createdAt: now,
     };
-    this.outreach.set(msg.id, msg);
+    const hasSendReceipt = status === "sent" || status === "delivered";
+    this.outreach.set(msg.id, { message: msg, hasSendReceipt });
     trimMapFifo(this.outreach, MAX_MEMORY_APPEND_ITEMS);
 
-    if (status === "sent" || status === "delivered") {
+    if (hasSendReceipt) {
       this.humans.set(human.id, {
         ...human,
         dailySendsToday: human.dailySendsToday + 1,
@@ -2431,6 +2434,7 @@ export class MemoryMarketingStore implements MarketingStore {
     } & PaginationFilter,
   ): Promise<OutreachMessage[]> {
     const list = [...this.outreach.values()]
+      .map(record => record.message)
       .filter((m) => !filter?.campaignId || m.campaignId === filter.campaignId)
       .filter((m) => !filter?.humanId || m.humanId === filter.humanId)
       .filter((m) => !filter?.agentId || m.agentId === filter.agentId)
@@ -2446,10 +2450,12 @@ export class MemoryMarketingStore implements MarketingStore {
     externalRef?: string | null,
     dailyOutreachCap?: number,
   ): Promise<OutreachMessage> {
-    const existing = this.outreach.get(id);
-    if (!existing) throw new Error(`Outreach message not found: ${id}`);
+    const record = this.outreach.get(id);
+    if (!record) throw new Error(`Outreach message not found: ${id}`);
+    const existing = record.message;
 
-    if (status === "sent" || status === "delivered") {
+    const hasSendReceipt = status === "sent" || status === "delivered";
+    if (hasSendReceipt) {
       const campaign = this.campaigns.get(existing.campaignId);
       const human = this.humans.get(existing.humanId);
       if (!campaign || !human) {
@@ -2468,7 +2474,7 @@ export class MemoryMarketingStore implements MarketingStore {
           ...existing,
           status: decision.blockedStatus ?? "blocked_policy",
         };
-        this.outreach.set(id, blocked);
+        this.outreach.set(id, { ...record, message: blocked });
         return { ...blocked };
       }
       if (existing.status !== "sent" && existing.status !== "delivered") {
@@ -2485,7 +2491,7 @@ export class MemoryMarketingStore implements MarketingStore {
       status,
       externalRef: externalRef !== undefined ? externalRef : existing.externalRef,
     };
-    this.outreach.set(id, updated);
+    this.outreach.set(id, { message: updated, hasSendReceipt: record.hasSendReceipt || hasSendReceipt });
     return { ...updated };
   }
 
@@ -3187,9 +3193,8 @@ export class MemoryMarketingStore implements MarketingStore {
     const proofs = campaignId
       ? [...this.proofs.values()].filter((p) => taskIds.has(p.taskId))
       : [...this.proofs.values()];
-    const outreach = campaignId
-      ? [...this.outreach.values()].filter((o) => campaignIds.has(o.campaignId))
-      : [...this.outreach.values()];
+    const messages = [...this.outreach.values()].map(record => record.message);
+    const outreach = campaignId ? messages.filter((o) => campaignIds.has(o.campaignId)) : messages;
     const attribution = campaignId
       ? [...this.attribution.values()].filter((a) => campaignIds.has(a.campaignId))
       : [...this.attribution.values()];
@@ -3447,16 +3452,18 @@ export class MemoryMarketingStore implements MarketingStore {
   getCampaignStopStats(campaignId: string): Promise<CampaignStopStats> {
     const contacted = new Set<string>();
     const stopped = new Set<string>();
-    for (const msg of this.outreach.values()) {
+    for (const { message: msg, hasSendReceipt } of this.outreach.values()) {
       if (msg.campaignId !== campaignId) continue;
-      contacted.add(msg.humanId);
+      if (msg.direction !== "inbound" && (hasSendReceipt || OUTREACH_CONTACT_STATES.includes(msg.status))) {
+        contacted.add(msg.humanId);
+      }
       const human = this.humans.get(msg.humanId);
       if (msg.status === "blocked_stop" || human?.stopped) {
         stopped.add(msg.humanId);
       }
     }
     const contactedHumans = contacted.size;
-    const stoppedHumans = stopped.size;
+    const stoppedHumans = [...stopped].filter(id => contacted.has(id)).length;
     const stopRateBps =
       contactedHumans > 0 ? Math.round((stoppedHumans * 10_000) / contactedHumans) : 0;
     return Promise.resolve({ contactedHumans, stoppedHumans, stopRateBps });
@@ -3554,9 +3561,10 @@ export class MemoryMarketingStore implements MarketingStore {
     }
     if (targetIds.size === 0) return Promise.resolve(0);
     let cancelled = 0;
-    for (const [id, msg] of this.outreach.entries()) {
+    for (const [id, record] of this.outreach.entries()) {
+      const msg = record.message;
       if (msg.status === "queued" && targetIds.has(msg.humanId)) {
-        this.outreach.set(id, { ...msg, status: "blocked_stop" });
+        this.outreach.set(id, { ...record, message: { ...msg, status: "blocked_stop" } });
         cancelled += 1;
       }
     }
@@ -7224,13 +7232,20 @@ export class PgMarketingStore implements MarketingStore {
 
   async getCampaignStopStats(campaignId: string): Promise<CampaignStopStats> {
     const rows = await this.sql`
+      with campaign_contacts as (
+        select
+          m.human_id,
+          bool_or(m.direction = 'outbound' and (m.sent_at is not null or m.status = any(${[...OUTREACH_CONTACT_STATES]}::text[]))) as contacted,
+          bool_or(h.stopped or m.status = 'blocked_stop') as stopped
+        from marketing.outreach_messages m
+        left join marketing.humans h on h.id = m.human_id
+        where m.campaign_id = ${campaignId} and m.human_id is not null
+        group by m.human_id
+      )
       select
-        count(distinct m.human_id)::int as contacted_humans,
-        count(distinct m.human_id) filter (where h.stopped or m.status = 'blocked_stop')::int as stopped_humans
-      from marketing.outreach_messages m
-      left join marketing.humans h on h.id = m.human_id
-      where m.campaign_id = ${campaignId}
-        and m.human_id is not null
+        count(*) filter (where contacted)::int as contacted_humans,
+        count(*) filter (where contacted and stopped)::int as stopped_humans
+      from campaign_contacts
     `;
     const r = firstRow(rows);
     const contactedHumans = asNum(r?.contacted_humans);

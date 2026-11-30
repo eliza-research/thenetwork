@@ -1430,7 +1430,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const priorCredits = await readCredits();
       expect(priorCredits).toHaveLength(2);
 
-      const contacted: string[] = [];
+      const contacted: { humanId: string; messageId: string }[] = [];
       for (let i = 0; i < 20; i += 1) {
         const hum = await store.upsertHuman({
           handleOrEmailHmac: `spike-hum-${i}`,
@@ -1440,7 +1440,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           city: "nyc",
           lowestAge: 25,
         });
-        contacted.push(hum.id);
         const message = await store.createOutreachMessage({
           campaignId: spikeCampId,
           agentId: sloaneId,
@@ -1454,17 +1453,32 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           externalRef: `dry-run:stop-spike-fixture-${i}`,
         });
         expect(message.status).toBe("sent");
+        contacted.push({ humanId: hum.id, messageId: message.id });
       }
 
       const stopContact = async (id: string) => {
         expect((await api("POST", `/api/humans/${id}/stop`, { reason: "STOP" })).status).toBe(200);
       };
-      await stopContact(contacted[0]!);
+      for (let i = 0; i < 40; i += 1) {
+        const pending = await store.upsertHuman({
+          handleOrEmailHmac: `spike-draft-${i}`, displayLabel: "Never contacted fixture",
+          channel: "email", role: "applicant", city: "nyc", lowestAge: 25,
+        });
+        const draft = await store.createOutreachMessage({
+          campaignId: spikeCampId, agentId: sloaneId, humanId: pending.id, channel: "email",
+          tier: 1, bodySummary: "Unsent draft fixture", leakCheckPass: true, desiredStatus: "queued",
+        });
+        expect(draft.status).toBe("queued");
+        if (i === 0) await stopContact(pending.id);
+      }
+      const first = contacted[0]!;
+      await stopContact(first.humanId);
+      expect((await store.updateOutreachStatus(first.messageId, "delivered")).status).toBe("blocked_stop");
       expect(await store.getCampaignStopStats(spikeCampId)).toEqual({ contactedHumans: 20, stoppedHumans: 1, stopRateBps: 500 });
       await daemon.tickNow();
       expect(await store.getCampaign(spikeCampId)).toMatchObject({ riskDial: "conservative", billingArmed: true });
-      await stopContact(contacted[1]!);
-      await stopContact(contacted[2]!);
+      await stopContact(contacted[1]!.humanId);
+      await stopContact(contacted[2]!.humanId);
       currentNow += 10 * 3_600_000;
       const tickReport = await daemon.tickNow();
       expect(tickReport.dailyResetExecuted).toBe(true);
@@ -1487,7 +1501,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(manualTick.status).toBe(200);
       expect(manualTick.data).toMatchObject({ skipped: true, skipReason: "campaign_lockdown" });
       const outreach = await api<{ message: { status: string } }>("POST", "/api/outreach", {
-        campaignId: spikeCampId, agentId: sloaneId, humanId: contacted[3],
+        campaignId: spikeCampId, agentId: sloaneId, humanId: contacted[3]!.humanId,
         channel: "email", tier: 1, subject: "Test follow-up", bodyText: "Thanks for the fixture meeting.",
       });
       expect(outreach.status).toBe(403);
