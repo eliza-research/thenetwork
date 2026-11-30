@@ -8697,7 +8697,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const m of this.members.values()) {
       if (!m.weekly || m.minor || m.optedOut || m.onlyWhenAsked || (m.lastCheckinAt !== undefined && now - m.lastCheckinAt < 5 * DAY)) continue;
       if (!this.timingOk(m, "slot", now) || this.deferred.some(d => d.memberId === m.id && d.kind === "checkin")) continue;
-      this.send(m, this.copy.weeklyCheckin, { type: "question", proactive: false, checkIn: true } as SimMeta, "checkin", { hook: { t: "checkin" } });
+      this.send(m, this.copy.weeklyCheckin, { type: "checkin", proactive: false, checkIn: true } as SimMeta, "checkin", { hook: { t: "checkin" } });
     }
   }
 

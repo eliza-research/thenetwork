@@ -166,7 +166,7 @@ async function weeklyCheckinAdmission(tx: SQL, row: QueueRow, runtimeId: string,
     join platform.matching_ages ages on ages.app_id=msg.app_id and ages.member_id=msg.member_id
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId}
       and current.account_status='active' and not current.opted_out
-      and msg.direction='outbound' and msg.type='question' and msg.body=${row.text}`;
+      and msg.direction='outbound' and msg.type in ('question', 'checkin') and msg.body=${row.text}`;
   return entry && entry.weekly === true && entry.minor !== true && entry.onlyWhenAsked !== true
     && canBeMatched(entry.age ?? undefined) && effectiveParticipation(entry, now).state !== "paused" ? { ok: true } : refused;
 }
