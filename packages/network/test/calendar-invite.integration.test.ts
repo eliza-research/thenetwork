@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { bookedCancellationPrefix } from "../../core/src/generated/outboundAdmission.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
+import { simulatedServiceJudge, SIM_REVIEW_JUDGE } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
@@ -28,10 +29,13 @@ const feedbackWaitingForNotice = "post-meeting feedback waits for a pending sign
 const attendanceRequiresBooking = "attendance records require receipt of the participant's booking";
 const independentMeetingValue = "verified meeting value requires a distinct attendee's factual reply";
 const sentimentIsNotMeetingProof = "two positive ratings without attendance confirmation do not establish verified value";
+const noShowTimeline = "CORE-20 local booked no-show timeline after a signed arrival";
+const negativeVenue = "CORE-20 local signed negative venue feedback updates its prior";
+const reviewedRepeat = "CORE-20 local bilateral signed feedback opens a reviewed second encounter";
 
 test.skipIf(!pgAvailable).each([
   calendarJourney, expiredBookingNotice, curatedVenueBooking, staleCuratedVenueBooking, cancelAfterNotice, cancelBeforeNotice, cancelWaitingForNotice, cancelAfterExpiredProviderNotice, feedbackReception, feedbackWaitingForNotice,
-  attendanceRequiresBooking, independentMeetingValue, sentimentIsNotMeetingProof,
+  attendanceRequiresBooking, independentMeetingValue, sentimentIsNotMeetingProof, noShowTimeline, negativeVenue, reviewedRepeat,
 ] as const)("%s", async scenario => {
   // spec/calendarInvite.md, "The member asks for one current booking"
   // spec/calendarInvite.md, "A calendar link follows the booked revision and the current owner"
@@ -42,6 +46,8 @@ test.skipIf(!pgAvailable).each([
   const safetyToken = "calendar-invite-friends-safety-fixture";
   const phones = ["+12125550288", "+12125550289"];
   const app = APPS.friends;
+  const city = scenario === negativeVenue ? "sf" : "nyc";
+  const runtimeId = `friends:${city}`;
   const delivered: SendRequest[] = [];
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null,
@@ -53,7 +59,9 @@ test.skipIf(!pgAvailable).each([
       } },
     }),
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }, { id: "peon:nyc", matchingEnabled: false }],
+    networks: [{ id: runtimeId, matchingEnabled: scenario === reviewedRepeat }, { id: "peon:nyc", matchingEnabled: false }],
+    ...(scenario === reviewedRepeat ? { devMatching: ["friends:nyc"], reviewJudge: simulatedServiceJudge({ exceptions: false }),
+      network: { maxNewPerDay: 0, plans: false, growth: false } } : {}),
   });
   const turn = (id: string, text = "calendar invite", from = phones[0]!): TurnRequest => ({ app: "friends", from, messageId: id,
     text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null });
@@ -79,7 +87,8 @@ test.skipIf(!pgAvailable).each([
     const members = [];
     for (const [i, e164] of phones.entries()) {
       const name = i ? "Blair" : "Ari";
-      const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, consent: { sms: true, wording: app.consent.text } });
+      const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, homeCity: city,
+        consent: { sms: true, wording: app.consent.text } });
       if (!joined.ok) throw new Error(`Fixture join refused for ${name}`);
       const id = joined.membership.memberId;
       for (const check of ["age", "liveness"]) {
@@ -90,10 +99,10 @@ test.skipIf(!pgAvailable).each([
         }));
         expect(await verified.json()).toEqual({ ok: true });
       }
-      members.push({ id, name, age: 30, area: "Greenpoint", interests: ["hiking", "climbing"], skills: ["belaying"] });
+      members.push({ id, name, age: 30, area: city === "sf" ? "Mission District" : "Greenpoint", interests: ["hiking", "climbing"], skills: ["belaying"] });
     }
-    const rt = service.runtimes.get("friends:nyc")!;
-    const world = new Mini(members, { app: "friends", plans: false, growth: false });
+    const rt = service.runtimes.get(runtimeId)!;
+    const world = new Mini(members, { app: "friends", city, plans: false, growth: false });
     world.clock.set(clock.now());
     const ids = members.map(member => member.id);
     world.verify(...ids);
@@ -105,7 +114,8 @@ test.skipIf(!pgAvailable).each([
     clock.set(world.clock.now());
     const awaiting = world.net.exportState();
     const usesCuratedVenue = scenario === curatedVenueBooking || scenario === staleCuratedVenueBooking;
-    if (usesCuratedVenue) awaiting.opps.find(opp => opp.id === id)!.fixedVenue = "brooklyn-museum";
+    if (usesCuratedVenue || scenario === negativeVenue) awaiting.opps.find(opp => opp.id === id)!.fixedVenue =
+      scenario === negativeVenue ? "sf-dogpatch-boulders" : "brooklyn-museum";
     await rt.unitOfWork(n => n.importState({ ...n.exportState(), members: awaiting.members, opps: awaiting.opps }));
     const adapter = rt.adapter as BlooioAdapter;
     if (scenario === expiredBookingNotice || scenario === staleCuratedVenueBooking || scenario === cancelBeforeNotice || scenario === feedbackReception || scenario === attendanceRequiresBooking) {
@@ -144,6 +154,93 @@ test.skipIf(!pgAvailable).each([
         expect(await adapter.queue.statusOf(notice!.id)).toBe("suppressed_ineligible");
         expect(delivered.filter(call => call.text.includes(museumLink))).toEqual([]);
       }
+      return;
+    }
+    if (scenario === noShowTimeline || scenario === negativeVenue || scenario === reviewedRepeat) {
+      expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
+      const at = booked.meetingAt!;
+      if (scenario === noShowTimeline) {
+        clock.set(at);
+        const arrival = await send(turn("scope-arrival-at-start", "I'm here by the entrance."));
+        expect(arrival.status).toBe(200);
+        const state = async () => (await rt.pg.load())!;
+        const arrivalState = async () => (await state()).meetups?.meetups.find(item => item.meetupId === id);
+        const missing = async () => (await state()).members.find(member => member.id === ids[1]);
+        const pings = () => delivered.filter(item => item.text.startsWith("Quick check: are you still able"));
+        const notices = () => delivered.filter(item => item.text.startsWith("Still haven't heard back"));
+        expect(await arrivalState()).toMatchObject({ arrivedIds: [ids[0]], firstArrivedAtMs: at });
+        const results = [];
+        for (const minute of [11, 12, 17, 18, 45, 46, 47]) {
+          clock.set(at + minute * MINUTE);
+          await service.tick();
+          const member = await missing();
+          results.push({ minute, pings: pings().map(item => phones.indexOf(item.to)), notices: notices().map(item => phones.indexOf(item.to)),
+            provisional: member?.provisionalNoShow === true, strikes: member?.strikes ?? 0 });
+        }
+        expect(results).toEqual([
+          { minute: 11, pings: [], notices: [], provisional: false, strikes: 0 },
+          { minute: 12, pings: [1], notices: [], provisional: false, strikes: 0 },
+          { minute: 17, pings: [1], notices: [], provisional: false, strikes: 0 },
+          { minute: 18, pings: [1], notices: [0], provisional: false, strikes: 0 },
+          { minute: 45, pings: [1], notices: [0], provisional: false, strikes: 0 },
+          { minute: 46, pings: [1], notices: [0], provisional: true, strikes: 2 },
+          { minute: 47, pings: [1], notices: [0], provisional: true, strikes: 2 },
+        ]);
+        return;
+      }
+      clock.set(at + 3 * HOUR);
+      await rt.tick();
+      await rt.deliver();
+      expect(await sql`select message.member_id from network.messages message
+        join platform.outbound notice on notice.id = message.id and notice.app_id = message.app_id
+        where message.app_id = 'friends' and message.opportunity_id = ${id} and message.type = 'feedback_request' and notice.status = 'accepted'
+        order by message.member_id`).toEqual([...ids].sort().map(member_id => ({ member_id })));
+      if (scenario === reviewedRepeat) {
+        for (const [index, phone] of phones.entries()) {
+          const response = await send(turn(`scope-repeat-feedback-${index}`, "We both came. It was great. I would definitely meet again.", phone));
+          expect(response.status).toBe(200);
+          if (index === 0) expect((await rt.pg.load())!.opps.filter(item => item.origin === "second_encounter")).toHaveLength(0);
+        }
+        const settled = (await rt.pg.load())!;
+        expect(settled.feedback.filter(record => record.opportunityId === id).map(record => record.repeatConsent)).toEqual([true, true]);
+        const repeat = async () => (await rt.pg.load())!.opps.find(item => item.origin === "second_encounter" && item.repeatFrom === id);
+        clock.set(at + 4 * DAY + MINUTE);
+        for (let i = 0; i < 26 && !(await repeat()); i++) {
+          await rt.tick();
+          clock.advance(HOUR);
+        }
+        const queued = await repeat();
+        expect(queued).toMatchObject({ stage: "review" });
+        const messages = () => sql`select member_id, type from network.messages where app_id = 'friends' and opportunity_id = ${queued!.id} and direction = 'outbound'`;
+        expect(await messages()).toEqual([]);
+        await service.reviewJudgeTick();
+        const judged = await sql`select verdict, reviewer, rubric from network.review_judgments where app_id = 'friends' and opportunity_id = ${queued!.id}`;
+        expect(judged).toEqual([{ verdict: "approve", reviewer: SIM_REVIEW_JUDGE, rubric: "adult" }]);
+        for (let i = 0; i < 132 && (await repeat())?.stage !== "scheduled"; i++) {
+          await rt.tick();
+          const current = (await rt.pg.load())!;
+          for (const [index, memberId] of ids.entries()) {
+            const awaiting = current.members.find(member => member.id === memberId)?.awaiting;
+            if (awaiting?.kind === "probe" && awaiting.oppId === queued!.id) {
+              const reply = await send(turn(`scope-repeat-accept-${index}-${i}`, "yes", phones[index]));
+              expect(reply.status).toBe(200);
+            }
+          }
+          clock.advance(HOUR);
+        }
+        const final = await repeat();
+        expect(final).toMatchObject({ stage: "scheduled", venueId: expect.any(String) });
+        expect(final?.venueId).not.toBe(booked.venueId);
+        return;
+      }
+      const response = await send(turn("scope-negative-venue", "We both came, but the venue was too loud."));
+      expect(response.status).toBe(200);
+      const saved = (await rt.pg.load())!;
+      const updated = saved.venues?.venues.find(venue => venue.id === booked.venueId);
+      const before = ALL_SEED_VENUES.find(venue => venue.id === booked.venueId)?.personaPriors.default;
+      if (!before) throw new Error("The booked fixture must have an initial venue prior");
+      expect(updated?.personaPriors.default).toEqual({ alpha: before.alpha, beta: before.beta + 2 });
+      expect(saved.venues?.rejected.find(([member]) => member === ids[0])?.[1]).toContain(booked.venueId);
       return;
     }
     const testsValueEvidence = scenario === independentMeetingValue || scenario === sentimentIsNotMeetingProof;
