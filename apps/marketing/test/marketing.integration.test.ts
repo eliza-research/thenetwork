@@ -20,6 +20,7 @@ import {
   DEFAULT_DAILY_COST_CAP_MICROS,
   DEFAULT_DAILY_TOKEN_CAP,
   sanitizeCliEnv,
+  type AgentTurnResult,
   type CliProcessRunner,
 } from "../src/agent-lifecycle.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
@@ -4067,6 +4068,123 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(filingVip.data.prospect.prestigeScore).toBeGreaterThan(
         socialVip.data.prospect.prestigeScore,
       );
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks",
+    async () => {
+      const agent = await store.upsertAgent({
+        personaId: "operator",
+        displayName: "The Operator",
+        appId: "ntwrk",
+        provider: "chatgpt",
+        authMode: "cli",
+        sessionRef: "sub:chatgpt:operator",
+        sessionHealthy: true,
+        failoverProvider: null,
+        dailyTurnCap: 80,
+        turnsUsedToday: 0,
+        cooldownUntil: null,
+        status: "idle",
+      });
+      const contact = {
+        displayLabel: "Community Volunteer",
+        channel: "email",
+        role: "applicant",
+        city: "nyc",
+        lowestAge: 28,
+      } as const;
+      const first = await store.upsertHuman({
+        ...contact,
+        handleOrEmailHmac: "prompt-cache:volunteer-a",
+      });
+      const second = await store.upsertHuman({
+        ...contact,
+        handleOrEmailHmac: "prompt-cache:volunteer-b",
+      });
+      expect(first.id).not.toBe(second.id);
+
+      const prompt = "Draft a short note about the neighborhood volunteer orientation.";
+      const lastMessageText = "What time is orientation?";
+      const path = `/api/agents/${agent.id}/tick`;
+      const baselineCalls = cliCalls.length;
+      const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
+      const tick = async (targetHumanId: string, dryRun: boolean) => {
+        const result = await api<AgentTurnResult>("POST", path, {
+          prompt,
+          lastMessageText,
+          targetHumanId,
+          dryRun,
+        });
+        expect(result.status).toBe(200);
+        expect(result.data).toMatchObject({ ok: true, dryRun, deterministicRule: null });
+        return result.data;
+      };
+
+      const firstPreview = await tick(first.id, true);
+      expect(firstPreview).toMatchObject({ cached: false });
+      expect(firstPreview.outputText).toMatch(/^\[dry-run:/);
+      expect(cliCalls.length - baselineCalls).toBe(0);
+      const firstProvider = await tick(first.id, false);
+      expect(firstProvider).toMatchObject({
+        cached: false,
+        outputText: "Executed safe NYC growth turn via codex",
+      });
+      expect(cliCalls.length - baselineCalls).toBe(1);
+      expect(await tick(first.id, false)).toMatchObject({
+        cached: true,
+        outputText: firstProvider.outputText,
+        ...usage,
+      });
+      expect(cliCalls.length - baselineCalls).toBe(1);
+
+      const secondProvider = await tick(second.id, false);
+      expect(secondProvider).toMatchObject({
+        cached: false,
+        outputText: firstProvider.outputText,
+        promptHash: firstProvider.promptHash,
+      });
+      expect(cliCalls.length - baselineCalls).toBe(2);
+      expect(await tick(second.id, false)).toMatchObject({ cached: true, ...usage });
+      const secondPreview = await tick(second.id, true);
+      expect(secondPreview).toMatchObject({ cached: false });
+      expect(secondPreview.outputText).toMatch(/^\[dry-run:/);
+      expect(await tick(second.id, true)).toMatchObject({
+        cached: true,
+        outputText: secondPreview.outputText,
+        ...usage,
+      });
+      expect(cliCalls.length - baselineCalls).toBe(2);
+
+      const tasks = [
+        ["CHECK_STOP: STOP", "opt_out_check", { optedOut: true, match: "exact" }],
+        ["SCREEN_APPLICANT: I am 17 years old.", "applicant_screen", {
+          decision: "rejected_underage",
+          score: 0,
+        }],
+        ["LINT_SCRIPT: An adult volunteer hosts a board game meetup.", "script_lint", {
+          pass: true,
+          errors: [],
+        }],
+        ["CLASSIFY_VIP: A startup founder and CEO.", "vip_classify", {
+          archetype: "startup_founder",
+          matchedKeywords: 2,
+        }],
+      ] as const;
+      for (const [taskPrompt, rule, expectedOutput] of tasks) {
+        const result = await api<AgentTurnResult>("POST", path, { prompt: taskPrompt, dryRun: false });
+        expect(result.status, rule).toBe(200);
+        expect(result.data, rule).toMatchObject({
+          ok: true,
+          cached: false,
+          deterministicRule: rule,
+          ...usage,
+        });
+        expect(JSON.parse(result.data.outputText ?? "null"), rule).toMatchObject(expectedOutput);
+      }
+      expect(cliCalls.length - baselineCalls).toBe(2);
     },
     TEST_TIMEOUT,
   );
