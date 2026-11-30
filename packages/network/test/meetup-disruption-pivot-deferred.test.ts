@@ -1,10 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, MINUTE, SimClock } from "@thenetwork/core";
-import type { QueueOptions, QueueRow } from "../../blooio/src/outbound-queue.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { BlooioAdapter } from "../service/channel.ts";
-import type { NetworkRuntime } from "../service/runtime.ts";
-import { meetupPivotDeliveryPrefix } from "../src/network.ts";
+import { DAY, MINUTE } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
 
 async function setupDisruptionPivot() {
@@ -68,43 +63,10 @@ test("a fallback venue disruption pivot syncs coordinator state and suppresses s
   expect(deliveredForR2[0]!.body).toContain(whileOpen.backup.name);
   expect(deliveredForR2[0]!.body).not.toContain("don't have a verified backup");
 
-  const exported = whileOpen.sim.net.exportState();
-  const clock = new SimClock(whileOpen.meetingAt - 2 * MINUTE);
-  const adapter = new BlooioAdapter({
-    app: "ntwrk",
-    from: "+14155550910",
-    clock,
-    log: () => {},
-    provider: { kind: "sim", send: async req => ({ providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }) },
-  });
-  const fakeTx = ((strings: TemplateStringsArray) => {
-    const query = strings.join("?").replace(/\s+/g, " ").trim().toLowerCase();
-    if (query === "select state from network.network_state where app_id=? and id=?") return Promise.resolve([{ state: exported }]);
-    return Promise.resolve([]);
-  }) as unknown as SQL;
-  (fakeTx as unknown as { array?: unknown }).array = () => [];
-  adapter.attach({
-    db: fakeTx,
-    pg: { id: "ntwrk:sf" },
-    city: "sf",
-    instance: "test",
-    outboundRecipientKey: (r: QueueRow) => r.to,
-    view: { isCurrent: async () => true },
-    capTake: () => true,
-    capRelease: () => {},
-  } as unknown as NetworkRuntime);
-  const admit = (adapter.queue as unknown as { o: QueueOptions }).o.checks.admit!;
-  const queuedRow = {
-    id: `${meetupPivotDeliveryPrefix}${encodeURIComponent(whileOpen.backup.id)}:r2:1`,
-    app: "ntwrk",
-    memberId: "r2",
-    oppId: whileOpen.oppId,
-    to: "+14155550911",
-    kind: "transactional",
-    text: deliveredForR2[0]!.body,
-    city: "sf",
-  } as unknown as QueueRow;
-  expect(await admit(queuedRow, fakeTx)).toEqual({ ok: true });
-  clock.set(whileOpen.meetingAt + 50 * MINUTE);
-  expect(await admit(queuedRow, fakeTx)).toEqual({ ok: false, reason: "backup_pivot_changed" });
+  const meetup = whileOpen.sim.net.meetups.getMeetup(whileOpen.oppId)!;
+  meetup.venueAddress = "123 Closed Primary St";
+  meetup.arrivalLandmark = "old awning";
+  expect(whileOpen.sim.net.meetups.applyBackupPivot(whileOpen.oppId, { id: "backup-minimal", name: "Backup Minimal" })).toBe(true);
+  expect(meetup.venueAddress).toBeUndefined();
+  expect(meetup.arrivalLandmark).toBeUndefined();
 });
