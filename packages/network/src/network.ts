@@ -2034,7 +2034,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       // spec/probeReply.md, "A model reading cannot replace a definite or qualified answer": a yes that
       // names a time other than the plan's one time ("yes, Friday 7pm") is asked again, never booked.
       const planTime: TimeOption = { key: "a", start: po.plan!.window.start, end: po.plan!.window.end, label: attention.timeOptionsPhrase([po.plan!.window], tz) };
-      const yn = yn0 === "yes" && parseProbeReply(body, [planTime]).why === "slot" ? "unclear" : yn0;
+      const planReply = parseProbeReply(body, [planTime]);
+      const yn = yn0 === "yes" && (planReply.why === "slot" || (planReply.answer === "yes" && planReply.keys.length === 0)) ? "unclear" : yn0;
       if (yn === "yes" || yn === "no") { m.awaiting = undefined; return this.onPlanProbeAnswer(m, po, yn === "yes", body); }
       if (yn === "unclear" && this.clarify(m, aw, c)) return;
     } else if (aw?.kind === "probe" && m.awaiting === aw) {
