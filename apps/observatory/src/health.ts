@@ -235,7 +235,7 @@ export const hours = (ms: number) => Math.round((ms / HOUR) * 10) / 10;
 
 // ---------------------------------------------------------------- safety console (gap 7)
 /** Kinds that make a case urgent (PRD 36.3: 1-hour target). Others: 24 hours. */
-const URGENT = new Set(["harassment", "scam_money", "contact_extraction"]);
+const URGENT = new Set(["harassment", "scam_money", "contact_extraction", "panic_exit"]);
 const CLOSED_OPP = new Set(["COMPLETED", "FEEDBACK_COLLECTED", "DECLINED", "EXPIRED", "CANCELLED", "SKIPPED", "ABANDONED", "QUORUM_FAILED"]);
 
 export interface SafetyInput {

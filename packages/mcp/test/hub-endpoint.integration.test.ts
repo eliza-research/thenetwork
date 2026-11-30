@@ -208,18 +208,33 @@ describe("ChatGPT on the ntwrk.party endpoint", () => {
     expect(calls).toEqual([]);
   });
 
-  test("Peon membership status sends a new member to the app's browser join page", async () => {
+  test("Peon offers unified OAuth Finish signup on the ntwrk.party endpoint with business pre-selected", async () => {
     const env = setup();
     const flow = await consentFor(env, "peon", PHONE_B, { redirect: CHATGPT, openai: true });
     expect(flow.consentStatus).toBe(200);
-    expect(flow.consent).not.toContain('action="/oauth/authorize/signup"');
-    const response = await flow.post("/oauth/authorize/signup", { decision: "open" });
-    expect(response.status).toBe(400);
-    const token = await approve(env, flow);
-    const status = await call(env, endpoint("peon", true), "check_status", { app: "peon" }, { token: token.access_token });
-    expect(status.body?.result.structuredContent).toMatchObject({
-      app: "peon", status: "not_joined", next_step: expect.stringContaining("https://peon.biz/join?via=agent"),
+    expect(flow.consent).toContain('action="/oauth/authorize/signup"');
+    const opened = await flow.post("/oauth/authorize/signup", { decision: "open" });
+    expect(opened.status).toBe(200);
+    const form = await opened.text();
+    expect(form).toContain('data-lane-checkbox="business"');
+    const field = (name: string) => new RegExp(`name="${name}" value="([^"]+)"`).exec(form)?.[1] ?? "";
+    const sent = await flow.post("/oauth/authorize/signup", {
+      decision: "join", signupView: field("signupView"), consentVersion: field("consentVersion"), smsConsent: "yes",
+      firstName: "Devon", birthdate: "1993-04-10", homeCity: "sf", domainsPresent: "1", domains: "business",
     });
+    expect(sent.status).toBe(200);
+    const consentHtml = await sent.text();
+    expect(consentHtml).toContain("Signup confirmed.");
+    const signupApproval = /name="signupApproval" value="([^"]+)"/.exec(consentHtml)?.[1] ?? "";
+    expect(signupApproval).not.toBe("");
+    const done = await flow.post("/oauth/authorize/consent", { decision: "approve", signupApproval });
+    expect(done.status).toBe(303);
+    const code = new URL(done.headers.get("location")!).searchParams.get("code")!;
+    const tok = await tokenRequest(env, HUB, { grant_type: "authorization_code", code, redirect_uri: flow.redirect, client_id: flow.clientId, code_verifier: VERIFIER });
+    expect(tok.res.status).toBe(200);
+    const token = tok.body as { access_token: string; refresh_token: string };
+    const status = await call(env, endpoint("peon", true), "check_status", { app: "peon" }, { token: token.access_token });
+    expect(status.body?.result.structuredContent).toMatchObject({ app: "peon", status: "active" });
   });
 
   test("The Network stays invite-only on the ntwrk.party endpoint: signup without an invitation creates no membership", async () => {

@@ -65,5 +65,5 @@ test("llmHooks writes one llm row per priced attempt with the real app and purpo
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({app_id:"slop",kind:"llm",provider:"api.surplus.example",estimated:false});
   expect(rows[0].usd).toBeCloseTo(0.00042,12);
-  expect(rows[0].detail).toEqual({purpose:"slop_onboarding",model:"gpt-6-luna",promptTokens:900,completionTokens:120,attempt:0});
+  expect(rows[0].detail).toEqual({purpose:"slop_onboarding",model:"gpt-6-luna",promptTokens:900,completionTokens:120,attempt:0,latencyMs:800});
 },60_000);

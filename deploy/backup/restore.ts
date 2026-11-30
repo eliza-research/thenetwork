@@ -7,10 +7,19 @@ import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { initial, shouldApplyRoles, step } from "../../packages/core/src/generated/databaseRestore.ts";
 import { pgEnv } from "./backup.ts";
-import { endRestoredTexts, replayPrivacy, type PrivacyReplayResult, type RestoredTextsResult } from "./privacy-replay.ts";
+import { replayPrivacy, settleRestoredWorkWithoutSource, type PrivacyReplayResult, type RestoredTextsResult } from "./privacy-replay.ts";
 import { backupBucketFromEnv, backupKey, compareCounts, decryptFile, pgBin, redactUrls, rowCounts, run, safeDbName, sameServer, withDatabase, type BackupKey, type Manifest } from "./lib.ts";
 
 interface RestoreResult { db: string; url: string; manifest: Manifest; mismatches: ReturnType<typeof compareCounts>; privacy?: PrivacyReplayResult; texts?: RestoredTextsResult; ms: number }
+
+async function checkReplaySource(sourceUrl: string): Promise<void> {
+  const source = new SQL({ url: sourceUrl, max: 1, connection: { application_name: "network-restore-preflight" } });
+  try {
+    await source`select current_database()`;
+  } catch (cause) {
+    throw new Error("cannot open the replay source before creating the scratch database: set RESTORE_SOURCE_DATABASE_URL to the original database", { cause });
+  } finally { await source.close(); }
+}
 
 export async function restore(o: { serverUrl: string; db: string; dir: string; keepPrivileges?: boolean; roles?: boolean; replayFrom?: string; sourceLost?: boolean; log?: (msg: string, f?: Record<string, unknown>) => void }): Promise<RestoreResult> {
   const t0 = performance.now();
@@ -41,6 +50,7 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
     const [exists] = await admin`select 1 as x from pg_database where datname = ${o.db}`;
     state = step(state, { type: "checkTarget", targetExists: Boolean(exists) });
     if (state.phase !== "CreatingTarget") throw new Error(`database ${o.db} already exists: a restore only creates a new one`);
+    if (o.replayFrom) await checkReplaySource(o.replayFrom);
     await admin.unsafe(`create database "${o.db}"`);
     state = step(state, { type: "recordCreation" });
   } finally { await admin.close(); }
@@ -65,7 +75,7 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
       state = step(state, { type: "recordPrivacyReplay" });
     }
     if (state.phase !== "Finished") throw new Error("restore did not complete the row-count check and the privacy replay");
-    const texts = o.sourceLost && !state.replayPrivacy ? await endRestoredTexts({ targetUrl: url, at: new Date() }) : undefined;
+    const texts = o.sourceLost && !state.replayPrivacy ? await settleRestoredWorkWithoutSource({ targetUrl: url, at: new Date() }) : undefined;
     return { db: o.db, url, manifest, mismatches, ...(privacy ? { privacy } : {}), ...(texts ? { texts } : {}), ms: Math.round(performance.now() - t0) };
   } catch (e) {
     // A failed restore drops the scratch database it made: it can hold part of the member data (SD-363).

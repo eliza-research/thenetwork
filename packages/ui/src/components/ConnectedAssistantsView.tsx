@@ -9,6 +9,7 @@ import { AuthShell } from "./AuthShell.tsx";
 import { Button } from "./Button.tsx";
 import { Card } from "./Card.tsx";
 import { EmptyState } from "./EmptyState.tsx";
+import { Link } from "./Link.tsx";
 import { type ScopeId, ScopeList } from "./ScopeList.tsx";
 
 /** One live grant of the person's phone in this app. */
@@ -37,6 +38,8 @@ export type ConnectedAssistantsViewProps = Omit<AuthShellProps, "title" | "chrom
   pageHref?: string;
   /** Where the confirmed removal posts `grant`. */
   revokeAction?: string;
+  /** Link to manage Network lanes when signed in. */
+  lanesUrl?: string;
 };
 
 /**
@@ -51,12 +54,14 @@ export function ConnectedAssistantsView({
   removalProof,
   pageHref = "/oauth/consents",
   revokeAction = "/oauth/consents/revoke",
+  lanesUrl,
   ...props
 }: ConnectedAssistantsViewProps) {
   const nameId = useId();
   if (view === "Loading") return null;
   if (view === "SignInFirstView" || view === "RetryLaterView" || view === "NotAllowedView") return <AuthMessageView view={view} retryHref={pageHref} {...props} />;
   const offers = offersFor(view);
+  const lanesHref = lanesUrl ?? `${props.siteOrigin ?? ""}/lanes`;
   return (
     <AuthShell title="Connected assistants" chrome={chromeFor(view)} {...props}>
       {notice ? <Alert variant="ok">Access removed.</Alert> : null}
@@ -113,6 +118,11 @@ export function ConnectedAssistantsView({
           })}
         </ul>
       )}
+      {view === "ListView" || view === "EmptyView" ? (
+        <p className="text-sm text-muted-foreground">
+          <Link href={lanesHref}>Manage your lanes</Link>
+        </p>
+      ) : null}
     </AuthShell>
   );
 }
