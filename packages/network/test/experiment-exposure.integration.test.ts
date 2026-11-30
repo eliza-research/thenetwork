@@ -59,7 +59,7 @@ test.skipIf(!pgAvailable)("experiment and Observatory reports measure proactive 
     expect((await switched.json()).ok).toBe(true);
     const rs = await state();
     expect(rs.env.error).toBeUndefined();
-    const p = spawnProcess([process.execPath, "--import", "tsx", "--conditions", "eliza-source", "apps/observatory/src/report.ts",
+    const p = spawnProcess([process.execPath, "--import", "tsx", "apps/observatory/src/report.ts",
       "--days", "7", "--seed", "1", "--personas", "80", "--network", "stub"],
       { cwd: fileURLToPath(new URL("../../../", import.meta.url)), stdout: "pipe", stderr: "pipe" });
     const [exit, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);

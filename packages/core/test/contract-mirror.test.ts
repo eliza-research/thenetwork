@@ -1,4 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import {
   NETWORK_APP_IDS,
@@ -146,4 +149,35 @@ test("parseNetworkRouteAuthorityV1 validates exact Eliza v4 route authority tupl
   ]) {
     expect(parseNetworkRouteAuthorityV1(invalid)).toBeUndefined();
   }
+});
+
+test("eliza.lock.json pins Eliza v4 develop and matches linked @elizaos/plugin-network when prepared", async () => {
+  const repoRoot = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+  const lockPath = path.join(repoRoot, "eliza.lock.json");
+  expect(existsSync(lockPath)).toBe(true);
+  const lock = JSON.parse(readFileSync(lockPath, "utf8")) as Record<string, unknown>;
+  expect(lock.branch).toBe("develop");
+  expect(typeof lock.remote).toBe("string");
+  expect(String(lock.remote)).toMatch(/^https:\/\/github\.com\/elizaOS\/eliza\.git$/);
+  expect(typeof lock.commit).toBe("string");
+  expect(String(lock.commit)).toMatch(/^[0-9a-f]{40}$/);
+
+  const vibePath = path.join(repoRoot, ".eliza", "packages", "plugin-network", "src", "index.vibe");
+  const distPath = path.join(repoRoot, ".eliza", "packages", "plugin-network", "dist", "src", "index.js");
+  if (!existsSync(vibePath) || !existsSync(distPath)) return;
+
+  const vibeSource = readFileSync(vibePath, "utf8");
+  for (const endpoint of [SET_STATE_PATH, RELAY_PATH, UPDATES_PATH]) {
+    expect(vibeSource).toContain(`"${endpoint}"`);
+  }
+  for (const header of [SVC_TS_HEADER, SVC_ID_HEADER, SVC_SIG_HEADER]) {
+    expect(vibeSource).toContain(`"${header}"`);
+  }
+  expect(vibeSource).toMatch(/POST\\n\$\{[^}]+\}\\n\$\{[^}]+\}\\n\$\{[^}]+\}\\n\$\{[^}]+\}/);
+  expect(vibeSource).toMatch(new RegExp(`(?:<|>=)\\s*${SVC_MIN_SECRET}\\b`));
+
+  const plugin = await import("@elizaos/plugin-network");
+  expect(typeof plugin.createNetworkEdgePlugin).toBe("function");
+  expect(typeof plugin.postNetwork).toBe("function");
+  expect(typeof plugin.NetworkUnavailable).toBe("function");
 });

@@ -3,7 +3,10 @@ import { configDefaults, defineConfig } from "vitest/config";
 const sourceConditions = ["node", "module", "development|production"];
 
 export default defineConfig({
-  resolve: { conditions: sourceConditions },
+  resolve: {
+    conditions: sourceConditions,
+    dedupe: ["effect", "vibelang-runtime"],
+  },
   ssr: {
     resolve: {
       conditions: sourceConditions,
@@ -14,6 +17,11 @@ export default defineConfig({
     environment: "node",
     pool: "forks",
     execArgv: ["--import", "tsx"],
+    server: {
+      deps: {
+        inline: [/@elizaos\//],
+      },
+    },
     maxWorkers: 2,
     allowOnly: false,
     passWithNoTests: false,
