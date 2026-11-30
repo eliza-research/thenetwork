@@ -241,6 +241,41 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it.each(["fresh", "generic", "authored"] as const)("uses scoped local LT-CORE-13 evidence with a %s checkpoint", async prior => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const def = getCaseById("LT-CORE-13")!;
+    if (prior !== "fresh") {
+      const state = createEmptyState();
+      recordCaseResult(state, def, prior === "generic"
+        ? { status: "passed", logFile: "generic-journey.json", requestsDelta: 1 }
+        : { status: "manual_passed", manualNotes: "Operator receipt for the complete routing case." });
+      saveState(statePath, state);
+    }
+    const argv = ["run", "--only", def.id, "--state", statePath, "--log-dir", logDir, "--skip-network", "--json"];
+    const out: string[] = [];
+    const run = () => runCli({
+      argv, env: {}, cwd: dir, stdout: row => out.push(row),
+      probeRegistry: {
+        journey_eval_offline: async () => ({ status: "passed", summary: "Generic journey fixture" }),
+        app_city_routing_probe: async () => ({ status: "passed", summary: "Local routing, readiness, and transit fixtures" }),
+      },
+    });
+    expect(await run()).toBe(0);
+    const authored = prior === "authored";
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ executedCount: authored ? 0 : 1, skippedCount: authored ? 1 : 0 });
+    if (authored) {
+      expect(loadState(statePath).cases[def.id]?.status).toBe("manual_passed");
+      return;
+    }
+    expect(readCaseLog(join(logDir, `${def.id}.json`))).toMatchObject({ probeKey: "app_city_routing_probe", status: "passed" });
+    expect(loadState(statePath).cases[def.id]).toMatchObject({ status: "passed", requests: prior === "generic" ? 1 : 0 });
+    out.length = 0;
+    expect(await run()).toBe(0);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ executedCount: 0, skippedCount: 1 });
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

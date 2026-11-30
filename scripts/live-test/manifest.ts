@@ -187,8 +187,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Runs offline multi-channel journey suite across all apps and cities.",
-    probeKey: "journey_eval_offline",
+    cleanupNote: "The routing tests drop their local database. The transit test restores the city fixtures.",
+    probeKey: "app_city_routing_probe",
   }),
   def({
     id: "LT-CORE-14",
@@ -2271,6 +2271,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    app_city_routing_probe: 0,
     manual_checklist_probe: 0,
   };
 

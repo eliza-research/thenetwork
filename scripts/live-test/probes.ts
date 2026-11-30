@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -1214,6 +1214,52 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const appCityRoutingProbe: ProbeHandler = async ctx => {
+  const files = ["tests/e2e/five-cities.e2e.test.ts", "packages/core/test/venues-perf-and-seed.test.ts"];
+  const tests = [
+    "HTTP join routes all four apps into each of the five city runtimes",
+    "staff HTTP reports launch waitlists, time zones, and all app networks",
+    "LT-CORE-13 applies the Bay Bridge, 405, and East River travel penalties",
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "live-test-app-city-routing-"));
+  const output = join(dir, "vitest.json");
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--reporter=verbose", "--reporter=json", "--outputFile.json", output,
+      "--project", "integration", "--project", "e2e", "--maxWorkers", "1", ...files, "-t", tests.join("|"),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      NO_COLOR: "1",
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
+    const passed = proc.exitCode === 0 && report?.success === true && testsPassed === tests.length
+      && Array.isArray(report.testResults) && report.testResults.length === files.length;
+    return {
+      status: passed ? "passed" : "failed",
+      summary: passed
+        ? "Local HTTP and Postgres verified four-app routing and five-city readiness. All three transit penalties passed matched controls."
+        : `App and city routing passed ${testsPassed}/${tests.length} expected tests. ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: {
+        evidenceScope: "local_routing_readiness_transit", testsPassed, expectedTests: tests.length,
+        stdoutTail: proc.stdout.slice(-4800), stderrTail: proc.stderr.slice(-1000),
+      },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1305,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  app_city_routing_probe: appCityRoutingProbe,
   manual_checklist_probe: manualChecklistProbe,
 };
