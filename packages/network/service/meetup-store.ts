@@ -470,6 +470,18 @@ export async function listActiveVenues(sql: SQL, city: string): Promise<VenueRec
   return rows.map(mapVenueRow);
 }
 
+export async function venueCatalogSnapshot(sql: SQL, city: string, bookedBackupIds: readonly string[]): Promise<ReadonlyMap<string, VenueRecord | null>> {
+  const normalized = city.trim().toLowerCase();
+  const rows = await sql<{ id: string; usable: Record<string, unknown> | null }[]>`
+    select venue.id, case when venue.city = ${normalized} and venue.status = 'active' and venue.is_public
+      then to_jsonb(venue) else null end as usable
+    from platform.venues venue
+    where venue.city = ${normalized} or venue.id = any(${sql.array([...bookedBackupIds], "TEXT")})
+    order by venue.id
+  `;
+  return new Map(rows.map(row => [row.id, row.usable === null ? null : mapVenueRow(row.usable)]));
+}
+
 export async function listVenues(sql: SQL, city?: string, status?: VenueStatus): Promise<VenueRecord[]> {
   const normalizedCity = city?.trim().toLowerCase();
   const rows = await sql`
@@ -907,25 +919,42 @@ export async function upsertExternalEvent(
   return mapExternalEventRow(row!);
 }
 
+function externalEventAlreadyPublished(status: ExternalEventStatus): boolean {
+  return status === "published" || status === "active";
+}
+
+function externalEventOpenForReview(status: ExternalEventStatus): boolean {
+  return status === "draft" || status === "pending_review" || externalEventAlreadyPublished(status);
+}
+
 export async function reviewExternalEvent(
   sql: SQL,
   eventId: string,
   approved: boolean,
-  reviewer: string
-): Promise<{ event: StoredExternalEvent; reviewer: string } | null> {
-  const [row] = await sql`
-    update platform.external_events
-    set review_approved = ${approved},
-        status = case
-          when ${!approved} and status in ('draft', 'pending_review') then 'cancelled'
-          else status
-        end,
-        updated_at = now()
-    where id = ${eventId}
-    returning *
-  `;
-  if (!row) return null;
-  return { event: mapExternalEventRow(row), reviewer };
+  reviewer: string,
+): Promise<{ ok: true; event: StoredExternalEvent; reviewer: string } | { ok: false; reason: "not_found" | "event_not_open" }> {
+  return inTx(sql, async tx => {
+    const [current] = await tx`
+      select * from platform.external_events where id = ${eventId} for update
+    `;
+    if (!current) return { ok: false, reason: "not_found" };
+    if (!externalEventOpenForReview(current.status)) return { ok: false, reason: "event_not_open" };
+    if (externalEventAlreadyPublished(current.status) && current.review_approved === approved) {
+      return { ok: true, event: mapExternalEventRow(current), reviewer };
+    }
+    const [row] = await tx`
+      update platform.external_events
+      set review_approved = ${approved},
+          status = case
+            when ${!approved} and status in ('draft', 'pending_review') then 'cancelled'
+            else status
+          end,
+          updated_at = now()
+      where id = ${eventId}
+      returning *
+    `;
+    return { ok: true, event: mapExternalEventRow(row!), reviewer };
+  });
 }
 
 export async function publishExternalEvent(
@@ -942,16 +971,18 @@ export async function publishExternalEvent(
       for update of e
     `;
     if (!row) return { ok: false, reason: "not_found" };
+    if (!externalEventOpenForReview(row.status)) return { ok: false, reason: "event_not_open" };
     const sourceSanctioned = isSanctionedExternalEventSource(externalEventSourceCode(row.source as ExternalEventSource));
     const venueWalkInCapacity = Number(row.venue_cap);
     const confirmedNetworkAnchors = Number(row.confirmed_network_anchors);
     const confirmedNetworkTotal = Math.max(Number(row.confirmed_network_total), confirmedNetworkAnchors);
-    const targetRoomSize = Math.min(venueWalkInCapacity, externalEventMaxHeadcount);
-    const computedCap = computeApprovedExternalCap(confirmedNetworkTotal, venueWalkInCapacity, targetRoomSize);
-    const approvedExternalCap =
-      Number(row.approved_external_cap) > 0
-        ? Math.min(Number(row.approved_external_cap), computedCap)
-        : computedCap;
+    const alreadyPublished = externalEventAlreadyPublished(row.status);
+    let approvedExternalCap = Number(row.approved_external_cap);
+    if (!alreadyPublished) {
+      const targetRoomSize = Math.min(venueWalkInCapacity, externalEventMaxHeadcount);
+      const computedCap = computeApprovedExternalCap(confirmedNetworkTotal, venueWalkInCapacity, targetRoomSize);
+      approvedExternalCap = approvedExternalCap > 0 ? Math.min(approvedExternalCap, computedCap) : computedCap;
+    }
     const plannedTotal = Math.max(confirmedNetworkTotal + approvedExternalCap, confirmedNetworkAnchors);
     const allowed = canPublishExternalEvent({
       confirmedNetworkAnchors,
@@ -966,6 +997,7 @@ export async function publishExternalEvent(
       venueWalkInCapacity,
     });
     if (!allowed) return { ok: false, reason: "publish_gate_rejected" };
+    if (alreadyPublished) return { ok: true, event: mapExternalEventRow(row) };
     const [updated] = await tx`
       update platform.external_events
       set status = 'published',
@@ -1503,6 +1535,9 @@ export class PgMeetupStore {
 
   listActiveVenues(city: string) {
     return listActiveVenues(this.sql, city);
+  }
+  venueCatalogSnapshot(city: string, bookedBackupIds: readonly string[]) {
+    return venueCatalogSnapshot(this.sql, city, bookedBackupIds);
   }
   listVenues(city?: string, status?: VenueStatus) {
     return listVenues(this.sql, city, status);

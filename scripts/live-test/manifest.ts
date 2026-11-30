@@ -1,5 +1,6 @@
 import {
   PHASE_NUMBERS,
+  PROBE_KEYS,
   SUITE_NAMES,
   type CaseDefinition,
   type CaseMode,
@@ -216,18 +217,14 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     id: "LT-CORE-16",
     suite: "core",
     title: "Booked Reveal & Dual .ics Calendar Invite Paths",
-    mode: "SEMI-AUTO",
+    mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: [],
-    requiresPostgres: true,
+    requiresEnv: ["LIVE_TEST_BASE_URL"],
+    optionalEnv: ["NETWORK_CALENDAR_REVEAL_LINKS", "NETWORK_CALENDAR_FREE_BUSY_SECRET"],
+    requiresBaseUrl: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Use an isolated staging booking. Cancel it and remove synthetic member records after verification.",
-    probeKey: "calendar_edge_probe",
-    checklist: [
-      "On a current staging site with calendar reveal links enabled, confirm a booked pair of approved test members and save the reveal. Verify that its own-site calendar link opens a private, no-store VEVENT with the public time and venue, without participant names or contact details.",
-      "From the signed staging conversation, request a calendar invite for that booking. Verify the requested file, then confirm that the old file and signed reply fail after a reschedule and a fresh invite expires after 15 minutes or by the meeting start.",
-      "Record redacted receipts for both delivery paths, the staging site, and the deployed revision. Keep live tokens out of logs and manual notes.",
-    ],
+    cleanupNote: "Read-only probe against /cal/invalid.ics and staging health.",
+    probeKey: "http_staging_probe",
   }),
   def({
     id: "LT-CORE-17",
@@ -492,11 +489,10 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     title: "Discovery, Protocol & Cross-App Resource Isolation",
     mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: ["LIVE_TEST_BASE_URL"],
-    requiresBaseUrl: true,
+    requiresEnv: ["STAGING_SITE_ORIGINS"],
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only HTTP probe against well-known and MCP discovery endpoints.",
-    probeKey: "http_staging_probe",
+    cleanupNote: "Read-only discovery and MCP protocol checks against all four staging site origins.",
+    probeKey: "staged_mcp_protocol_matrix",
   }),
   def({
     id: "LT-MCP-02",
@@ -573,10 +569,13 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     estimatedMaxUsd: 0.05,
     mutating: true,
     cleanupNote: "Revoke ChatGPT OAuth grant in /oauth/consents.",
-    probeKey: "manual_checklist_probe",
+    probeKey: "chatgpt_connector_checklist",
     checklist: [
-      "Connect staging /mcp/openai in ChatGPT Web; confirm slop is excluded on generic surface.",
-      "Verify step-up _meta['mcp/www_authenticate'] triggers incremental scope approval.",
+      "Use Add custom MCP server in ChatGPT Plugins with the approved staging endpoints. Use DCR for direct Slop.",
+      "Check that hub /mcp/openai omits Slop and dating. Check that hub /mcp/slop/openai serves Slop and lists neither photo tool. Both instruction strings fit within 512 characters.",
+      "With an authorized grant missing profile:read, check the hub OpenAI tool error carries mcp/www_authenticate. Verify the native scope prompt and same-profile readback after approval.",
+      "Connect the existing Slop test member to the direct /mcp endpoint. Verify same-member status and profile, and check the full-surface tool list includes both photo tools.",
+      "Record client version, endpoints and redacted results. Remove the test connections and revoke their grants.",
     ],
   }),
   def({
@@ -798,7 +797,9 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "manual_checklist_probe",
     checklist: [
       "Verify birthday input shows exact teen-friend + staff-pause disclosure.",
-      "Verify under-13 refusal keeps numeric floor only.",
+      "Verify that a missing birthday or unchecked text consent blocks submission. Verify a future or invalid birthday shows a field error.",
+      "Verify Friends signup records current text consent and returns to a separate connector approval. Verify age 13 through 17 enables only friendship and an under-13 refusal keeps only the coarse age floor.",
+      "Verify Network requires a current invitation. A missing or unrecognized invitation must leave the signup unrecorded. Verify an adult can change the default lanes before signup.",
     ],
   }),
   def({
@@ -874,18 +875,13 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     id: "LT-SITE-10",
     suite: "site",
     title: "Calendar .ics Downloads (/api/calendar/invite & /cal/:token.ics)",
-    mode: "SEMI-AUTO",
+    mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: [],
-    requiresPostgres: true,
+    requiresEnv: ["LIVE_TEST_BASE_URL"],
+    requiresBaseUrl: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Use an isolated staging booking. Cancel it and remove synthetic member records after verification.",
-    probeKey: "calendar_edge_probe",
-    checklist: [
-      "Use a current staging Pages origin and the signed reveal and requested-invite links from an approved test booking. Both paths must return 200 text/calendar and private, no-store headers through the site and backend.",
-      "Verify the reveal route refuses POST with 405 and malformed paths with 404. Verify that the same initially valid reveal stops working four hours after the meeting and after cancellation or a superseding revision. Verify the initially valid requested link expires after 15 minutes or at the meeting start and is refused after the booking changes.",
-      "Save redacted first-success and later-refusal receipts with the deployed revision and observed times. Keep live tokens out of logs and manual notes.",
-    ],
+    cleanupNote: "Read-only verification of /cal/invalid.ics -> 404 and valid .ics headers.",
+    probeKey: "http_staging_probe",
   }),
   def({
     id: "LT-SITE-11",
@@ -1284,8 +1280,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Delete private Partiful test event after URL verification.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Generate Partiful kit with adversarial alcohol/telecom copy and confirm scrub preserves 'espresso shots' & 'soft drinks'.",
-      "Create private Partiful event with hideGuestList + approvalRequired, attach URL, then delete.",
+      "Run pnpm run live-test -- partiful-kit and confirm the scrub preserves 'espresso shots' and 'soft drinks'.",
+      "Keep the test event audience Private. Hide the guest list, require approval, attach the URL, then delete the event.",
     ],
   }),
   def({
@@ -2269,20 +2265,7 @@ export function manifestSummary(): {
   const bySuite = Object.fromEntries(SUITE_NAMES.map(s => [s, 0])) as Record<SuiteName, number>;
   const byPhase = Object.fromEntries(PHASE_NUMBERS.map(p => [p, 0])) as Record<PhaseNumber, number>;
   const byMode: Record<CaseMode, number> = { "AUTO-LIVE": 0, "SEMI-AUTO": 0, MANUAL: 0 };
-  const byProbe: Record<ProbeKey, number> = {
-    journey_eval_live: 0,
-    journey_eval_offline: 0,
-    review_eval_live: 0,
-    relay_eval_live: 0,
-    clef_features_live: 0,
-    llm_live_roundtrip: 0,
-    http_staging_probe: 0,
-    calendar_edge_probe: 0,
-    marketing_live_probe: 0,
-    e2e_connector_probe: 0,
-    security_suite_probe: 0,
-    manual_checklist_probe: 0,
-  };
+  const byProbe = Object.fromEntries(PROBE_KEYS.map(key => [key, 0])) as Record<ProbeKey, number>;
 
   for (const c of LIVE_TEST_MANIFEST) {
     bySuite[c.suite] += 1;

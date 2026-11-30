@@ -8,7 +8,7 @@ import type { Landing } from "../../../packages/core/src/generated/landingEntry.
 const ignore = () => {};
 
 /** The landing view of one site in a given landing state, as the page script shows it after the state changed. */
-export function renderLanding(app: AppKey, state: Landing, options: { skillVersion: string; textLine: string }): string {
+export function renderLanding(app: AppKey, state: Landing, options: { textLine: string }): string {
   const brand = brandFor(app);
   return renderToString(
     <LandingView

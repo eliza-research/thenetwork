@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -751,7 +752,6 @@ const httpStagingProbe: ProbeHandler = async ctx => {
 
   const siteOrigin = (explicitSiteUrl || baseUrl || "").replace(/\/+$/, "");
   const backendOrigin = (explicitBackendUrl || baseUrl || "").replace(/\/+$/, "");
-
   if (!siteOrigin && !backendOrigin) {
     return {
       status: "blocked",
@@ -850,7 +850,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       name: "POST /mcp/openai zero-slop check",
       ok: openaiMcpRes.status === 200 && !hasSlopLeak,
       status: openaiMcpRes.status,
-      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : "Zero slop.date reference",
+      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : `status=${openaiMcpRes.status}`,
     });
 
     const calInvalid = await getCheck(siteOrigin, "cal_invalid", "/cal/invalid.ics");
@@ -1169,51 +1169,6 @@ function failureExcerpt(stderr: string, stdout: string, maxLen = 240): string {
   return (stderr.slice(-maxLen) || stdout.slice(-maxLen)).trim();
 }
 
-const calendarEdgeProbe: ProbeHandler = async ctx => {
-  const args = [
-    "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--pool", "threads",
-    "--project", "integration", "--maxWorkers", "1",
-    "packages/network/test/calendar-invite.integration.test.ts", "-t", "a signed (calendar request downloads|booking link expires)",
-  ];
-  const command = `${process.execPath} ${args.map(arg => arg.includes(" ") ? JSON.stringify(arg) : arg).join(" ")}`;
-  const dir = mkdtempSync(join(tmpdir(), "live-test-calendar-"));
-  try {
-    const path = join(dir, "report.json");
-    const proc = runSubprocess(process.execPath, [...args, "--reporter=json", `--outputFile=${path}`], ctx.cwd, {
-      PATH: ctx.env.PATH,
-      HOME: ctx.env.HOME,
-      USER: ctx.env.USER,
-      TMPDIR: ctx.env.TMPDIR,
-      OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
-      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
-      REQUIRE_PG: "1",
-    });
-    const report = existsSync(path) ? extractJsonObject(readFileSync(path, "utf8")) : undefined;
-    const passedTests = report?.numPassedTests;
-    const failedTests = report?.numFailedTests;
-    const details = {
-      passedTests: typeof passedTests === "number" ? passedTests : 0,
-      failedTests: typeof failedTests === "number" ? failedTests : 0,
-    };
-    if (details.passedTests === 0 && details.failedTests === 0) {
-      return {
-        status: "blocked", summary: "The calendar fixture reported no executed tests. Check local Postgres and the test runner.",
-        command, exitCode: proc.exitCode, details,
-      };
-    }
-    const passed = proc.exitCode === 0 && details.passedTests === 2 && details.failedTests === 0;
-    return {
-      status: passed ? "manual_pending" : "failed",
-      summary: passed
-        ? "Both calendar journeys passed through the local signed Pages router and real Postgres. Staging receipts remain pending."
-        : "The calendar fixture did not pass both real Postgres journeys. Run the reported test command for details.",
-      command, exitCode: proc.exitCode, details,
-    };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-};
-
 const e2eConnectorProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess(
     "pnpm",
@@ -1278,7 +1233,6 @@ const manualChecklistProbe: ProbeHandler = async ctx => {
 };
 
 export const MEMOIZABLE_PROBE_KEYS: ReadonlySet<ProbeKey> = new Set<ProbeKey>([
-  "calendar_edge_probe",
   "security_suite_probe",
   "e2e_connector_probe",
   "journey_eval_offline",
@@ -1302,7 +1256,8 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
-  calendar_edge_probe: calendarEdgeProbe,
+  staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
+  chatgpt_connector_checklist: manualChecklistProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,

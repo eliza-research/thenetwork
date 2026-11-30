@@ -438,7 +438,8 @@ describe("check_status isolation across apps", () => {
     const none = setup();
     const peon2 = await connect(none, PEON, PHONE_B);
     const r2 = await call(none, `${origin(PEON)}/mcp`, "check_status", {}, { token: peon2.token.access_token });
-    expect(JSON.stringify(r2.body!.result.structuredContent)).toBe(JSON.stringify(r.body!.result.structuredContent));
+    const normalize = (x: unknown) => JSON.stringify(x).replace(/\/oauth\/finish-signup\?t=[A-Za-z0-9_-]{22}/g, "/oauth/finish-signup?t=<token>");
+    expect(normalize(r2.body!.result.structuredContent)).toBe(normalize(r.body!.result.structuredContent));
   });
 
   test("a number that changed owner kills the old grant", async () => {

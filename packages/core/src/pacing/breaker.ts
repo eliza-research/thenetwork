@@ -234,6 +234,9 @@ export class MultiSignalCircuitBreaker {
         this.trip("http_error", "half_open_probe_failed", false);
         return this.snapshot();
       }
+      if (!outcome.ok || outcome.stopped) {
+        return this.snapshot();
+      }
       this.halfOpenSuccesses += 1;
       if (this.halfOpenSuccesses >= this.halfOpenProbesRequired) {
         this.state = "closed";
@@ -242,6 +245,7 @@ export class MultiSignalCircuitBreaker {
         this.tripReason = null;
         this.tripSignal = null;
         this.tripCount = 0;
+        this.throttled = false;
         this.halfOpenSuccesses = 0;
         this.consecutive5xx = 0;
         this.window = {
@@ -256,12 +260,13 @@ export class MultiSignalCircuitBreaker {
       return this.snapshot();
     }
 
-    if (this.consecutive5xx >= this.consecutiveServerErrors) {
+    if (this.state !== "open" && this.consecutive5xx >= this.consecutiveServerErrors) {
       this.trip("http_error", `consecutive_5xx_${this.consecutive5xx}`, false);
       return this.snapshot();
     }
 
     if (
+      this.state !== "open" &&
       this.window.attempts >= this.minErrorSamples &&
       this.window.errors / this.window.attempts >= this.errorRateThreshold
     ) {
@@ -308,14 +313,27 @@ export class MultiSignalCircuitBreaker {
     const tag = `${signal.kind}:${signal.reason}`;
     if (signal.active) {
       this.activeSafetySignals.add(tag);
-      this.trip(signal.kind, signal.reason, signal.kind !== "queue_pressure");
+      const keepActiveNonQueueTrip =
+        signal.kind === "queue_pressure" &&
+        (this.state === "half_open" || (this.state === "open" && this.tripSignal !== "queue_pressure"));
+      if (!keepActiveNonQueueTrip) {
+        this.trip(signal.kind, signal.reason, signal.kind !== "queue_pressure");
+      }
     } else {
+      let removed = 0;
       for (const existing of [...this.activeSafetySignals]) {
         if (existing.startsWith(`${signal.kind}:`)) {
           this.activeSafetySignals.delete(existing);
+          removed += 1;
         }
       }
-      if (this.activeSafetySignals.size === 0 && !this.requiresManualReset && this.state === "open") {
+      if (
+        removed > 0 &&
+        this.tripSignal === signal.kind &&
+        this.activeSafetySignals.size === 0 &&
+        !this.requiresManualReset &&
+        this.state === "open"
+      ) {
         this.state = "closed";
         this.openedAtMs = null;
         this.cooldownUntilMs = null;

@@ -121,6 +121,40 @@ test("an update that fails the output gate is withheld from the shared line and 
   expect((await sql`select seen_at from notify.inbox_items where person_id=${personId} and subject_id='leaky-shared'`)[0].seen_at).toBeNull();
 },60_000);
 
+test("Eliza v4 bare messageId updates and state:<memberId>:<messageId> set-state work with single idempotency slots",async()=>{
+  const opened=await post(TURN_PATH,turn("eliza-v4-open","Tell me something about the weather"));
+  expect(opened.status).toBe(200);
+  expect((await opened.json() as any).outcome).toBe("open");
+  await service.notify!.add({personId,app:"friends",eventType:"fixture",subjectId:"eliza-v4-update",urgency:"normal",summary:"Eliza v4 inbox item"},clock.now());
+  const updatesBody=JSON.stringify(action("eliza-v4-open"));
+  const signedUpdates=async(id:string)=>fetch(new URL(UPDATES_PATH,server.url),{
+    method:"POST",
+    headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path:UPDATES_PATH,id,body:updatesBody,nowS:Math.floor(clock.now()/1000)})},
+    body:updatesBody,
+  });
+  expect((await signedUpdates("eliza-v4-open:wrong")).status).toBe(400);
+  const firstUpdates=await signedUpdates("eliza-v4-open");
+  expect(firstUpdates.status).toBe(200);
+  const updatesJson=await firstUpdates.json();
+  expect(updatesJson).toEqual({items:[{summary:"Eliza v4 inbox item"}]});
+  expect(await (await signedUpdates("eliza-v4-open")).json()).toEqual(updatesJson);
+  expect(await (await signedUpdates("eliza-v4-open:updates")).json()).toEqual(updatesJson);
+
+  const beforeState=(await service.runtimeFor("friends")!.sharedContext(memberId))!.state;
+  const day=Math.floor(clock.now()/86_400_000)+1;
+  const from=new Date(day*86_400_000).toISOString();
+  const until=new Date((day+2)*86_400_000).toISOString();
+  const v4Key=`state:${memberId}:eliza-v4-open`;
+  const v4State={...action("eliza-v4-open"),idempotencyKey:v4Key,state:"traveling",from,until,note:null};
+  const firstState=await post(SET_STATE_PATH,v4State);
+  expect(firstState.status).toBe(200);
+  const stateReceipt=await firstState.json() as any;
+  expect(stateReceipt).toMatchObject({previous:beforeState,current:"traveling",from,until,replayed:false,unchanged:false});
+  expect(typeof stateReceipt.committedAt).toBe("string");
+  expect(stateReceipt.eventId).not.toBeNull();
+  expect(await (await post(SET_STATE_PATH,v4State)).json()).toEqual({...stateReceipt,replayed:true});
+},60_000);
+
 test("an effect transaction fault rolls back canonical state and replay never repeats it; STOP revokes cached actions",async()=>{
   await sql.unsafe(`create function network.fail_action_fixture() returns trigger language plpgsql as $$ begin if new.type='member_state_requested' then raise exception 'synthetic action transaction fault'; end if; return new; end $$`);
   await sql.unsafe(`create trigger fail_action_fixture before insert on network.events for each row execute function network.fail_action_fixture()`);

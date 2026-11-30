@@ -1,5 +1,6 @@
 // spec/browserJoin.md, "Join in the browser"
 import type { AuthLookup, BlockReason, JoinOutcome, SessionResult, StartResult, VerifyResult } from "../../../core/src/generated/browserJoin.ts";
+import type { DomainId } from "../../../core/src/types.ts";
 import { type ApiError, call, recordField } from "./client.ts";
 
 /** What the page read about the app: its join mode and minimum join age, or why it could not read them. */
@@ -60,6 +61,7 @@ export interface JoinBody {
   inviteToken?: string;
   firstName: string;
   birthdate: string;
+  domains?: DomainId[];
   consent: { sms: true; wording: string };
   attribution?: JoinAttribution;
 }

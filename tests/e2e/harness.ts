@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SimClock } from "../../packages/core/src/clock.ts";
-import { createBackend, ipOf, loadConfig } from "../../deploy/backend/backend.ts";
+import { createBackend, ipOf, loadConfig, type Logger } from "../../deploy/backend/backend.ts";
 import { pkceS256 } from "../../packages/mcp/src/util.ts";
 import { type McpHandler } from "../../packages/mcp/src/index.ts";
 import { BlooioAdapter, DryRunAdapter } from "../../packages/network/service/channel.ts";
@@ -81,7 +81,7 @@ export interface Stack {
   backendOrigin: string;
   sites: Record<AppId, SiteHandle>;
   /** A request to a site, as the browser at that site sends it (Origin on POST, the jar's cookies). */
-  site(app: AppId, path: string, init?: RequestInit & { browser?: Browser; json?: unknown; form?: Record<string, string> }): Promise<Response>;
+  site(app: AppId, path: string, init?: RequestInit & { browser?: Browser; json?: unknown; form?: Record<string, string> | URLSearchParams }): Promise<Response>;
   /** A text on the shared line, through the backend's webhook (Blooio calls the backend, not a site). */
   text(from: string, body: string): Promise<string>;
   /** A staff call on the service (the staff port is private; the test calls the service directly). */
@@ -101,6 +101,7 @@ export async function startStack(o: {
   reviewJudge?: ReviewJudge;
   staffTokens?: string;
   slopPhotoReviewer?: boolean;
+  log?: Logger;
 } = {}): Promise<Stack> {
   const url = await migratedDb(`e2e_${++stackSequence}`);
   if (!o.allFiveCities || o.slopCity || o.extraNetwork) {
@@ -120,16 +121,18 @@ export async function startStack(o: {
   const clock = new SimClock(START);
   const env = { PLATFORM_ENV: "dev", PLATFORM_PROXY_SECRET: PROXY_SECRET, SERVICE_TURN_SECRET: TURN_SECRET };
   const otp = new FakeOtp();
+  const log = o.log ?? { info() {}, warn() {}, error() {} };
+  const write = (message: string) => log.info(message);
   const outbound = o.simulatedOutbound;
   // The platform's host map plus each local site origin (random ports), so a browser Origin of a site counts as that app's own.
   const hostMap: Record<string, AppId> = { ...DEFAULT_HOST_MAP };
   const svc = await NetworkService.fromDatabase({
     url, clock, env, instance: "e2e", tokens: [`admin:${ADMIN_TOKEN},safety@slop:${SAFETY_TOKEN}`, ...(o.staffTokens ? [o.staffTokens] : [])].join(","), webhookSecret: WEBHOOK_SECRET,
-    network: { seed: 1 }, log: () => {}, reviewJudge: o.reviewJudge ?? holdEveryItem.judge,
+    network: { seed: 1 }, log: write, reviewJudge: o.reviewJudge ?? holdEveryItem.judge,
     // Every test browser is 127.0.0.1: the per-IP OTP limits (unit-tested in packages/platform) would stop the suite.
     publicApi: { otp, minStartMs: 0, minVerifyMs: 0, ipOf, hostMap, otpLimits: { perIpPerHour: 10_000, verifyPerIpPerHour: 10_000 } },
     adapter: (_net, rt) => outbound ? new BlooioAdapter({ clock, provider: outbound.provider, from: outbound.line,
-      app: rt.app.id, city: rt.city, env, log: () => {} }) : new DryRunAdapter(() => {}),
+      app: rt.app.id, city: rt.city, env, log: write }) : new DryRunAdapter(write),
     // Photos on (a local folder): the age gate is tested end to end, with an adult control.
     photoStorage: new LocalDiskPhotoStorage(photoDir),
   });
@@ -137,9 +140,8 @@ export async function startStack(o: {
 
   const config = loadConfig({ ...env, DATABASE_URL: url, PORT: "0", BACKEND_STAFF: "off", MIGRATE_ON_BOOT: "0" });
   let mcp: McpHandler | undefined;
-  const silent = { info() {}, warn() {}, error() {} };
   const backend = createBackend({
-    svc, config, log: silent, ping: async () => true, now: () => clock.now(),
+    svc, config, log, ping: async () => true, now: () => clock.now(),
     mcp: async req => (mcp ? mcp.fetch(req) : undefined),
   });
   const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: (req, s) => backend.publicFetch(req, s) });
@@ -158,7 +160,7 @@ export async function startStack(o: {
     hostMap[`127.0.0.1:${up.port}`] = s.app;
   }
   const devOrigins = Object.fromEntries(Object.values(sites).map(h => [h.site.app, h.origin]));
-  mcp = await createServiceMcp(svc, { env, databaseUrl: url, proxySecret: PROXY_SECRET, devOrigins, privateOpenAiApps: o.privateOpenAiApps, log: () => {} });
+  mcp = await createServiceMcp(svc, { env, databaseUrl: url, proxySecret: PROXY_SECRET, devOrigins, privateOpenAiApps: o.privateOpenAiApps, log: write });
   if (!mcp) throw new Error("the MCP server did not start");
 
   let evt = 0;
@@ -166,7 +168,7 @@ export async function startStack(o: {
     url, clock, svc, get mcp() { return mcp!; }, otp, backendOrigin, sites,
     async setPrivateOpenAiApps(apps) {
       const old = mcp;
-      mcp = await createServiceMcp(svc, { env, databaseUrl: url, proxySecret: PROXY_SECRET, devOrigins, privateOpenAiApps: apps, migrate: false, log: () => {} });
+      mcp = await createServiceMcp(svc, { env, databaseUrl: url, proxySecret: PROXY_SECRET, devOrigins, privateOpenAiApps: apps, migrate: false, log: write });
       if (!mcp) throw new Error("the MCP server did not restart");
       await (old!.store as unknown as { close?(): Promise<void> }).close?.();
     },

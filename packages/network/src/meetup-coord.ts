@@ -28,6 +28,13 @@ import type { VenueManager } from "./venue-manager.ts";
 const PRE_BRIEF_WIDE_START_MIN = -90;
 const LATE_NOTICE_EARLY_START_MIN = -60;
 
+export const noShowPingDeliveryPrefix = "meetup-no-show:";
+export const noShowPingText = "Quick check: are you still able to make it? Let me know so I can update everyone.";
+
+export function noShowPingDeliveryKey(meetupId: string, memberId: MemberId, revision = 0): string {
+  return `${noShowPingDeliveryPrefix}${encodeURIComponent(meetupId)}:${encodeURIComponent(memberId)}:${revision}`;
+}
+
 export function evaluateMeetupPhase(nowMs: number, startMs: number, allMet = false): MeetupPhase {
   if (allMet) return "closed";
   const deltaMin = Math.floor((nowMs - startMs) / MINUTE);
@@ -68,6 +75,7 @@ export interface ProvisionalNoShowEvent {
 
 export interface MeetupCoordHost {
   venues: VenueManager;
+  backupVenueForPivot?(id: string): VenueRecord | undefined;
   party(meetupId: string, id: MemberId): MeetupPartyInfo | undefined;
   blocked(a: MemberId, b: MemberId): boolean;
   panicTriggered?(meetupId: string, senderId: MemberId, recipientId: MemberId): boolean;
@@ -517,6 +525,10 @@ export class MeetupCoordinator {
     const sender = this.host.party(meetup.meetupId, senderId);
     if (!sender || !sender.confirmed) return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
 
+    if (meetup.pivoted && (parsed.state === "venue_closed" || parsed.state === "venue_full")) {
+      return { handled: true, meetupId: meetup.meetupId, phase, relayedTo: [] };
+    }
+
     const anyMinorInEvent = this.meetupHasMinor(meetup);
     if (anyMinorInEvent) {
       if ((parsed.state === "venue_closed" || parsed.state === "venue_full") && this.teenOnlyFriendMeetup(meetup)) {
@@ -529,12 +541,9 @@ export class MeetupCoordinator {
         const teenSafeBackup = !!backup && backup.status === "active" && backup.ageMin === 0 && !backup.isBarOnly;
         const canPivot = evaluateBackupPivotV2(reportedClosed, reportedFull, teenSafeBackup, nowMs, meetup.startMs, meetup.pivoted);
         if (canPivot && backup) {
-          meetup.activeVenueId = backup.id;
-          meetup.pivoted = true;
-          meetup.pendingDigest = [];
-          meetup.heldDigest = [];
-          const relayedTo: MemberId[] = [];
           const primaryName = this.resolveVenue(meetup.primaryVenueId, meetup).name;
+          this.applyBackupPivot(meetup.meetupId, backup);
+          const relayedTo: MemberId[] = [];
           const reasonText = reportedFull ? "is full" : "is closed";
           const msg = `Quick pivot: ${primaryName} ${reasonText}, so the meetup moved to ${backup.name} (${backup.address}). Look for each other ${backup.arrivalLandmark}.`;
           for (const recipientId of meetup.confirmed) {
@@ -595,7 +604,9 @@ export class MeetupCoordinator {
       if (evaluateVenueQuarantine(reportedClosed, reportedFull)) {
         this.host.venues.quarantineVenue(meetup.activeVenueId, senderId, nowMs);
       }
-      const backup = meetup.backupVenueId ? this.host.venues.getVenue(meetup.backupVenueId) : undefined;
+      const backupId = meetup.backupVenueId;
+      const backup = backupId ? (this.host.backupVenueForPivot
+        ? this.host.backupVenueForPivot(backupId) : this.host.venues.getVenue(backupId)) : undefined;
       const canPivot = canPivotBackup(
         reportedClosed,
         reportedFull,
@@ -606,10 +617,8 @@ export class MeetupCoordinator {
       );
       const primaryName = this.resolveVenue(meetup.activeVenueId, meetup).name;
       if (canPivot && backup) {
-        meetup.activeVenueId = backup.id;
-        meetup.pivoted = true;
-        meetup.pendingDigest = [];
-        meetup.heldDigest = [];
+        this.host.venues.upsertVenue(backup);
+        this.applyBackupPivot(meetup.meetupId, backup);
         const relayedTo: MemberId[] = [];
         const msg = formatBackupVenuePivot(primaryName, backup.name, reportedFull ? "full" : "closed", {
           address: backup.address,
@@ -893,7 +902,7 @@ export class MeetupCoordinator {
           for (const id of missingIds) {
             const rec = this.host.party(meetup.meetupId, id);
             if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
-            this.host.send(id, "Quick check: are you still able to make it? Let me know so I can update everyone.", {
+            this.host.send(id, noShowPingText, {
               meetupId: meetup.meetupId,
               kind: "no_show_ping",
             });

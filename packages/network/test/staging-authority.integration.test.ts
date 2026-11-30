@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { fetchWithHost } from "../../core/src/runtime/fetch.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { expect, test } from 'vitest';
@@ -8,6 +9,12 @@ import { pkceS256 } from '../../mcp/src/util.ts';
 import { SQL } from '../../core/src/runtime/postgres.ts';
 import { proxySignature } from '../../platform/src/proxy.ts';
 import { loadConfig, normalizeEdge } from '../../../deploy/backend/backend.ts';
+import { MINUTE, SimClock } from '@thenetwork/core';
+import { applySchema } from '../../db/dev-pg.ts';
+import { RELAY_PATH, SET_STATE_PATH, TURN_PATH, UPDATES_PATH, type NetworkRouteAuthorityV1, type TurnRequest } from '../../core/src/svc/contract.ts';
+import { svcSign } from '../../core/src/svc/svc-auth.ts';
+import { DryRunAdapter } from '../service/channel.ts';
+import { NetworkService } from '../service/service.ts';
 
 const origin='https://slop-qa.example.test', secret='stage-proxy-secret-'.repeat(3);
 test('staging authority keeps signed HTTP API and OAuth on its configured app origin', async()=>{
@@ -85,3 +92,136 @@ test('staging authority keeps signed HTTP API and OAuth on its configured app or
 
  }finally{globalThis.fetch=originalFetch;await server?.stop(true);await (mcp?.store as any)?.close?.();await st.close()}
 },180000);
+
+test('staging route authority enforces Eliza v4 networkAuthority on /internal/relay, /internal/updates, and /internal/set-state', async () => {
+  const dbName = `staging_v4_route_${randomUUID().replaceAll('-', '')}`;
+  const admin = new SQL({ url: `postgres://${process.env.USER ?? 'postgres'}@127.0.0.1:54339/postgres`, max: 1 });
+  const dbUrl = `postgres://${process.env.USER ?? 'postgres'}@127.0.0.1:54339/${dbName}`;
+  const turnSecret = 'staging-v4-route-authority-secret-20261130';
+  const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+  const authority: NetworkRouteAuthorityV1 = {
+    version: 1,
+    routeId: 'staging-v4-route',
+    generation: 'gen-1',
+    audience: 'network-staging-qa',
+    realmId: 'staging-qa',
+  };
+  const policy = {
+    authority,
+    admitUntil: clock.now() + 10 * MINUTE,
+    drainUntil: clock.now() + 20 * MINUTE,
+  };
+  let service: NetworkService | undefined;
+  let http: HttpServer | undefined;
+  let db: SQL | undefined;
+  try {
+    await admin.unsafe(`create database ${dbName}`);
+    await applySchema(dbUrl, { lockTimeout: '5s' });
+    db = new SQL({ url: dbUrl, max: 4 });
+    await db`update platform.settings set value='staging' where key='environment'`;
+    service = new NetworkService({
+      url: dbUrl,
+      clock,
+      photoStorage: null,
+      instance: 'staging-v4-route-authority',
+      env: {
+        PLATFORM_ENV: 'staging',
+        PLATFORM_HASH_KEY: 'staging-v4-route-hash-key-fixture-2026',
+        SERVICE_TURN_SECRET: turnSecret,
+        NETWORK_ROUTE_AUTHORITY_POLICY: JSON.stringify(policy),
+      },
+      networks: [{ id: 'friends:nyc', matchingEnabled: false }],
+      network: { seed: 1 },
+      log: () => {},
+      adapter: () => new DryRunAdapter(() => {}),
+    });
+    await service.start();
+    http = await serveHttp({ hostname: '127.0.0.1', port: 0, fetch: req => service!.fetch(req) });
+
+    const signedPost = async (path: string, id: string, bodyObj: object) => {
+      const body = JSON.stringify(bodyObj);
+      return fetch(new URL(path, http!.url), {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...await svcSign(turnSecret, { method: 'POST', path, id, body, nowS: Math.floor(clock.now() / 1000) }),
+        },
+        body,
+      });
+    };
+    const phone = '+12125550941';
+    const mkTurn = (messageId: string, text: string): TurnRequest => ({
+      messageId,
+      channel: 'blooio',
+      from: phone,
+      to: null,
+      text,
+      transport: 'imessage',
+      receivedAt: clock.now(),
+      app: 'friends',
+      networkAuthority: authority,
+    });
+    for (const [index, text] of [
+      'friends.help',
+      'Nora, 29',
+      'I enjoy hiking and cooking',
+      'Saturday afternoons work for me',
+      'Small groups are good',
+    ].entries()) {
+      if (index >= 2) clock.advance(MINUTE);
+      const res = await signedPost(TURN_PATH, `stage-setup-${index}`, mkTurn(`stage-setup-${index}`, text));
+      expect(res.status).toBe(200);
+    }
+
+    const openId = 'stage-v4-open';
+    const openText = 'What should I wear tonight?';
+    const openedRes = await signedPost(TURN_PATH, openId, mkTurn(openId, openText));
+    expect(openedRes.status).toBe(200);
+    const opened = await openedRes.json() as any;
+    expect(opened.outcome).toBe('open');
+    const memberId = opened.memberId as string;
+
+    const bound = { networkAuthority: authority, memberId, channel: 'blooio' as const, app: 'friends' as const, messageId: openId };
+
+    const relayReq = { ...bound, itemId: null, text: openText };
+    const { networkAuthority: _omitted, ...relayNoAuth } = relayReq;
+    expect((await signedPost(RELAY_PATH, openId, relayNoAuth)).status).toBe(403);
+    for (const badAuth of [
+      { ...authority, generation: 'gen-old' },
+      { ...authority, realmId: 'production' },
+      { ...authority, audience: 'other' },
+      { ...authority, routeId: 'other-route' },
+    ]) {
+      expect((await signedPost(RELAY_PATH, openId, { ...relayReq, networkAuthority: badAuth })).status).toBe(403);
+    }
+    const relayOk = await signedPost(RELAY_PATH, openId, relayReq);
+    expect(relayOk.status).toBe(200);
+    expect(await relayOk.json()).toEqual({ decision: 'none', senderNotice: '', delivered: false, replayed: false });
+    const relayReplay = await signedPost(RELAY_PATH, openId, relayReq);
+    expect(relayReplay.status).toBe(200);
+    expect(await relayReplay.json()).toEqual({ decision: 'none', senderNotice: '', delivered: false, replayed: true });
+
+    const updatesOk = await signedPost(UPDATES_PATH, openId, bound);
+    expect(updatesOk.status).toBe(200);
+    expect(await updatesOk.json()).toEqual({ items: [] });
+    expect((await signedPost(UPDATES_PATH, openId, { ...bound, networkAuthority: { ...authority, generation: 'gen-old' } })).status).toBe(403);
+
+    const stateKey = `state:${memberId}:${openId}`;
+    const stateReq = { ...bound, idempotencyKey: stateKey, state: 'busy' as const, from: null, until: null, note: null };
+    const stateOk = await signedPost(SET_STATE_PATH, stateKey, stateReq);
+    expect(stateOk.status).toBe(200);
+    expect(await stateOk.json()).toMatchObject({ previous: 'open', current: 'busy', replayed: false, unchanged: false });
+    expect((await signedPost(SET_STATE_PATH, stateKey, { ...stateReq, networkAuthority: { ...authority, realmId: 'wrong' } })).status).toBe(403);
+
+    clock.advance(policy.drainUntil - clock.now());
+    expect((await signedPost(RELAY_PATH, openId, relayReq)).status).toBe(403);
+    expect((await signedPost(UPDATES_PATH, openId, bound)).status).toBe(403);
+    expect((await signedPost(SET_STATE_PATH, stateKey, stateReq)).status).toBe(403);
+  } finally {
+    await http?.stop(true);
+    await service?.close();
+    await db?.close();
+    await admin.unsafe(`drop database if exists ${dbName} with (force)`);
+    await admin.close();
+  }
+}, 120_000);
