@@ -2942,7 +2942,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const campaigns = await opts.store.listCampaigns({ status: "active" });
             campaignId = campaigns[0]?.id ?? NYC_LAUNCH_CAMPAIGN.id;
           }
-          const result = await agentManager.runAutopilotTick(campaignId);
+          const result = await agentManager.runAutopilotTick(campaignId, {
+            isQueuePaused: async ({ city, appId }) => {
+              await daemon.refreshQueueBackpressure();
+              return daemon.isQueuePaused(city, appId).paused;
+            },
+          });
           eventHub.publish("daemon", { action: "autopilot_tick", campaignId });
           return jsonResponse(result);
         }

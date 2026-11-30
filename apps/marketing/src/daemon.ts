@@ -139,6 +139,7 @@ export class MarketingAutopilotDaemon {
   private running = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlightTick: Promise<DaemonTickReport> | null = null;
+  private queuePressureRefresh: Promise<void> | null = null;
   private tickCount = 0;
   private lastResetUtcDay: string | null = null;
   private startedAt: string | null = null;
@@ -203,6 +204,18 @@ export class MarketingAutopilotDaemon {
     }
     const reason = this.pausedQueues.get(queueKey(normalizedCity, appId));
     return reason ? { paused: true, reason } : { paused: false, reason: null };
+  }
+
+  async refreshQueueBackpressure(): Promise<void> {
+    if (this.queuePressureRefresh) return this.queuePressureRefresh;
+    if (!this.bridge) return;
+    const refresh = this.bridge.getDemandAndPressure().then(signals => this.updateQueueBackpressure(signals));
+    this.queuePressureRefresh = refresh;
+    try {
+      await refresh;
+    } finally {
+      this.queuePressureRefresh = null;
+    }
   }
 
   start(): void {
@@ -340,13 +353,10 @@ export class MarketingAutopilotDaemon {
       this.lastResetUtcDay = utcDay;
     }
 
-    if (this.bridge) {
-      try {
-        const signals = await this.bridge.getDemandAndPressure();
-        this.updateQueueBackpressure(signals);
-      } catch (err) {
-        errors.push(`queue_pressure: ${err instanceof Error ? err.message : String(err)}`);
-      }
+    try {
+      await this.refreshQueueBackpressure();
+    } catch (err) {
+      errors.push(`queue_pressure: ${err instanceof Error ? err.message : String(err)}`);
     }
 
     try {

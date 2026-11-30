@@ -2822,7 +2822,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   );
 
   test(
-    "LT-MKT-10 pauses campaign ticks and intake until the review backlog clears hysteresis",
+    "LT-MKT-10 pauses manual ticks, daemon ticks and intake until the review backlog clears hysteresis",
     async () => {
       const created = await api<{ campaign: { id: string } }>("POST", "/api/campaigns", {
         slug: "nyc-queue-pressure-fixture", name: "Queue pressure fixture", appId: "ntwrk",
@@ -2860,6 +2860,18 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect(tick.errors).toEqual([]);
         return tick.campaignsProcessed.find(c => c.campaignId === campaignId);
       };
+      const manualTick = () => api<{
+        skipped: boolean; skipReason?: string; heartbeats: unknown[]; dispatched: unknown[];
+      }>("POST", "/api/autopilot/tick", { campaignId });
+      const expectManualHeld = async () => {
+        const callsBefore = cliCalls.length;
+        const result = await manualTick();
+        expect(result.status).toBe(200);
+        expect(result.data).toMatchObject({
+          skipped: true, skipReason: "platform_queue_pressure_paused", heartbeats: [], dispatched: [],
+        });
+        expect(cliCalls).toHaveLength(callsBefore);
+      };
 
       await sql`insert into platform.networks (id, app_id, city) values ('ntwrk:nyc', 'ntwrk', 'nyc')
         on conflict (app_id, city) do nothing`;
@@ -2876,14 +2888,18 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const decoder = new TextDecoder();
       let observed = "";
       const expectDaemonEvent = async (eventType: string) => {
-        const matches = () => observed.split("\n\n").some(frame =>
-          frame.includes(`"daemonEvent":"${eventType}"`) && frame.includes('"appId":"ntwrk"') && frame.includes('"city":"nyc"'));
-        while (!matches()) {
+        for (;;) {
+          const frames = observed.split("\n\n");
+          const index = frames.slice(0, -1).findIndex(frame =>
+            frame.includes(`"daemonEvent":"${eventType}"`) && frame.includes('"appId":"ntwrk"') && frame.includes('"city":"nyc"'));
+          if (index >= 0) {
+            observed = frames.slice(index + 1).join("\n\n");
+            return;
+          }
           const chunk = await reader.read();
-          if (chunk.done) break;
+          if (chunk.done) throw new Error(`Missing ${eventType} event`);
           observed += decoder.decode(chunk.value, { stream: true });
         }
-        expect(matches()).toBe(true);
       };
       try {
         await sql`with inserted as (
@@ -2895,6 +2911,26 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         select id, 'ntwrk', now() - interval '2 hours',
           case when id = 'lt-mkt-10-1' then now() - interval '1 hour' else now() + interval '1 hour' end
         from inserted`;
+        const scheduler = daemon.getStatus();
+        expect(scheduler.running).toBe(false);
+        await expectManualHeld();
+        await expectDaemonEvent("queue_pressure_paused");
+        await sql`update network.review_items set decision = 'expired' where opportunity_id = 'lt-mkt-10-1'`;
+        expect((await pressure()).data.signals).toContainEqual(expect.objectContaining({
+          appId: "ntwrk", city: "nyc", openReviewCount: 16, overdueReviewCount: 0, queuePressurePaused: false,
+        }));
+        await expectManualHeld();
+        await expectPromotionHeld();
+        await sql`update network.review_items set decision = 'reject' where opportunity_id = 'lt-mkt-10-2'`;
+        const manualResumed = await manualTick();
+        expect(manualResumed.status).toBe(200);
+        expect(manualResumed.data.skipped).toBe(false);
+        expect(manualResumed.data.heartbeats.length).toBeGreaterThan(0);
+        await expectDaemonEvent("queue_pressure_resumed");
+        expect(daemon.getStatus()).toMatchObject({ running: false, tickCount: scheduler.tickCount });
+
+        await sql`update network.review_items set decision = null
+          where opportunity_id in ('lt-mkt-10-1', 'lt-mkt-10-2')`;
         const seesOverdue = await pressure();
         expect(seesOverdue.data.paused).toBe(true);
         expect(seesOverdue.data.signals).toContainEqual(expect.objectContaining({
