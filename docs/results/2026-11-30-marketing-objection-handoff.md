@@ -13,4 +13,21 @@ REQUIRE_PG=1 node node_modules/vitest/vitest.mjs run --configLoader runner \
   --project integration --maxWorkers=1 apps/marketing/test/marketing.integration.test.ts -t LT-MKT-03
 ```
 
-Select an owned loopback PostgreSQL cluster with `OBSERVATORY_PG_PORT` and `OBSERVATORY_PG_DIR`. No hosted model or delivery credentials are needed. All 57 selected Marketing integration, social and guard tests passed. Marketing TypeScript and the 284 generated-artifact checks passed. Live Surplus draft quality, the dedicated acceptance runner and deployed staging verification remain open.
+Select an owned loopback PostgreSQL cluster with `OBSERVATORY_PG_PORT` and `OBSERVATORY_PG_DIR`. No hosted model or delivery credentials are needed. All 57 selected Marketing integration, social and guard tests passed. Marketing TypeScript and the 284 generated-artifact checks passed. The serving change still needs hosted validation and merge.
+
+## Live Surplus run
+
+The exact local composition `8fb56e121117961bbfab02182decef3f8a477104` used the same Marketing lifecycle file as this change. From 23:41:06 to 23:41:13 UTC, the authenticated Marketing tick route sent five fenced fictional replies to Surplus `gpt-6-luna`. The run used disposable PostgreSQL 16, a fixed application clock, low reasoning, a 700-token completion limit, and a maximum of five requests and USD 0.025. Retries, provider failover, and outbound delivery were off. The same driver first passed with a loopback response fixture.
+
+| Reply | Verified draft | Input tokens | Output tokens | Cost, USD |
+| --- | --- | ---: | ---: | ---: |
+| AI identity | Identified itself as an AI agent for Peon | 342 | 13 | 0.000012 |
+| Scam concern | Disclosed AI, described opt-in introductions, and included STOP | 349 | 71 | 0.000020 |
+| Cost | Said candidates never pay | 346 | 37 | 0.000015 |
+| How it works | Described reviewed, double-opt-in introductions and offered a next step | 346 | 71 | 0.000020 |
+| Explicit interest | Supplied only `go.peon.biz` | 341 | 41 | 0.000016 |
+| Total | Five inferences | 1724 | 233 | 0.000083 |
+
+The first four drafts contained no URL. No draft asked for a phone number or verification code. All five authenticated responses and all five billable Marketing trajectories matched provider usage. The handoff replay reused the same draft at zero tokens and cost. The outreach table did not change. The run dropped both test databases and verified that none remained.
+
+The local Phase 3 runner composition also passed its dedicated HTTP and Postgres fixture. It refused a generic historical pass and left staged acceptance pending. The runner-only commit is `7b30f47e6cd7f02d27cf77857d39a269138d73d1`. The live receipt SHA-256 is `edf830d600f2a70585f0e93e5937b43797d87bcd066079ca68f04308ef10eab8`.
