@@ -166,6 +166,17 @@ async function backupPivotNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: str
   return activeName !== undefined && noBackup?.[1] === activeName ? { ok: true } : refused;
 }
 
+async function preBriefAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused = { ok: false, reason: "pre_brief_changed" } as const;
+  if (!row.memberId || !row.oppId) return { ok: true };
+  if (!/^Heads up for/.test(row.text)) return { ok: true };
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  const meetup = saved?.state.meetups?.meetups.find(m => m.meetupId === row.oppId);
+  if (!meetup || meetup.closed || meetup.met || !meetup.confirmed.includes(row.memberId) || now >= meetup.startMs) return refused;
+  const phase = evaluateMeetupPhase(now, meetup.startMs, meetup.met);
+  return phase === "pre_brief" || phase === "active_arrival" ? { ok: true } : refused;
+}
+
 async function interruptionSurveyAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "interruption_survey_changed" };
   if (row.kind !== "proactive" || !row.memberId) return refused;
@@ -893,6 +904,8 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (!venueSwap.ok) return venueSwap;
       const backupPivot = await backupPivotNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
       if (!backupPivot.ok) return backupPivot;
+      const preBrief = await preBriefAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (!preBrief.ok) return preBrief;
       return probeAdmission(tx, row, rt, o.clock.now());
     },
     claimed: async (row, tx) => {

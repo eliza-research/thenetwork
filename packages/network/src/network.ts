@@ -1163,6 +1163,7 @@ type SendHook =
   | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string }
   | { t: "venue_swap"; oppId: string; venueId: string }
   | { t: "meetup_pivot"; oppId: string; venueId: string }
+  | { t: "pre_brief"; oppId: string }
   | ({ t: "group_late" } & LateArrivalDelivery)
   | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true; queuedAt?: number; inboundCount?: number } | { t: "checkin" }
   | { t: "plan_probe"; oppId: string; id: MemberId; options?: TimeOption[] } | { t: "crew_offer"; crewId: string } | { t: "crew_formed"; crewId: string }
@@ -10417,6 +10418,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       case "meetup_pivot": return {
         valid: () => this.meetups.backupPivotNoticeCurrent(h.oppId, h.venueId, m.id, now()),
       };
+      case "pre_brief": return {
+        // spec/meetupCoordination.md, "Map relative meetup minutes to lifecycle phases"
+        valid: () => this.meetups.preBriefCurrent(h.oppId, m.id, now()),
+        onSent: () => {
+          if (!o) return;
+          o.reminded.add(m.id);
+          if (!m.awaiting && o.stage === "scheduled") this.expect(m, { kind: "booked", oppId: o.id, at: now() });
+        },
+      };
       case "invite_notice": return {
         valid: () => (m.pendingInviteJoins ?? []).some(x => x.inviteeId === h.notice.inviteeId && x.at === h.notice.at)
           && this.inviteJoinCopy(m, h.notice) !== undefined && !m.onlyWhenAsked,
@@ -11640,14 +11650,11 @@ export class ConsentNetwork implements NetworkUnderTest {
           : undefined;
         const sent = this.send(m, body, { type: msgType, proposalId: opts.meetupId }, sendKind, {
           about,
-          noDefer: opts.kind === "pre_brief" || opts.kind === "no_show_ping",
+          noDefer: opts.kind === "no_show_ping",
           ...(opts.kind === "backup_pivot" ? { hook: { t: "meetup_pivot" as const, oppId: opts.meetupId, venueId: this.meetups.getMeetup(opts.meetupId)?.activeVenueId ?? "" } } : {}),
+          ...(opts.kind === "pre_brief" ? { hook: { t: "pre_brief" as const, oppId: opts.meetupId } } : {}),
           ...(publicVenueAddress ? { publicVenueAddress } : {}),
         });
-        if (sent === "sent" && opts.kind === "pre_brief" && opp) {
-          opp.reminded.add(to);
-          if (!m.awaiting && opp.stage === "scheduled") this.expect(m, { kind: "booked", oppId: opp.id, at: this.now() });
-        }
         return sent;
       },
     };
