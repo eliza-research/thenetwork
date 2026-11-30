@@ -1163,6 +1163,7 @@ type SendHook =
   | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string }
   | { t: "venue_swap"; oppId: string; venueId: string }
   | { t: "meetup_pivot"; oppId: string; venueId: string }
+  | { t: "arrival_relay"; oppId: string }
   | ({ t: "group_late" } & LateArrivalDelivery)
   | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true; queuedAt?: number; inboundCount?: number } | { t: "checkin" }
   | { t: "plan_probe"; oppId: string; id: MemberId; options?: TimeOption[] } | { t: "crew_offer"; crewId: string } | { t: "crew_formed"; crewId: string }
@@ -10417,6 +10418,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       case "meetup_pivot": return {
         valid: () => this.meetups.backupPivotNoticeCurrent(h.oppId, h.venueId, m.id, now()),
       };
+      case "arrival_relay": return {
+        // spec/meetupArrival.md, "Arrival relays require confirmed adults, active arrival phase, and clean safety checks"
+        valid: () => this.meetups.arrivalRelayCurrent(h.oppId, m.id, now()),
+      };
       case "invite_notice": return {
         valid: () => (m.pendingInviteJoins ?? []).some(x => x.inviteeId === h.notice.inviteeId && x.at === h.notice.at)
           && this.inviteJoinCopy(m, h.notice) !== undefined && !m.onlyWhenAsked,
@@ -11642,6 +11647,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           about,
           noDefer: opts.kind === "pre_brief" || opts.kind === "no_show_ping",
           ...(opts.kind === "backup_pivot" ? { hook: { t: "meetup_pivot" as const, oppId: opts.meetupId, venueId: this.meetups.getMeetup(opts.meetupId)?.activeVenueId ?? "" } } : {}),
+          ...(opts.kind === "arrival_relay" ? { hook: { t: "arrival_relay" as const, oppId: opts.meetupId } } : {}),
           ...(publicVenueAddress ? { publicVenueAddress } : {}),
         });
         if (sent === "sent" && opts.kind === "pre_brief" && opp) {
