@@ -289,6 +289,24 @@ pure def lawTeenGroupsGetOnlyAllAges(allAges: bool, adultPlans: bool): bool = te
 pure val ageMinValues = Set(0, 12, 13, 14, 18, 21)
 ```
 
+### Only the reviewed opportunity can continue past its own teen-pair reservation
+
+An approved teen opportunity records each pair with a minor before contact. A different opportunity cannot use a reserved pair. The same reviewed opportunity can continue past its own reservation. A reservation with no recorded origin prevents use of the pair. A reservation gives no permission to pass a block, a report, an age rule, or the teen stop. Approving the roster and reserving every pair commit together. A staff rejection keeps the pair unavailable.
+
+```quint
+pure def teenPairReservationBlocks(origin: str, continuing: str): bool =
+  origin == "" or origin != continuing
+
+pure def lawUnknownTeenPairOriginBlocks(continuing: str): bool =
+  teenPairReservationBlocks("", continuing)
+
+pure def lawKnownTeenPairOriginContinues(origin: str): bool =
+  origin != "" implies not(teenPairReservationBlocks(origin, origin))
+
+pure def lawOnlyExactTeenPairOriginContinues(origin: str, continuing: str): bool =
+  not(teenPairReservationBlocks(origin, continuing)) implies (origin != "" and origin == continuing)
+```
+
 ### A minor gets moderated text relay only
 
 Two adults keep every relay kind. A minor gets a text item only, and only inside a teen pair that passes the pair rule at that moment. A phone number, a photo or any other item that is not text is never relayed from or to a minor. Changed (owner decision D1 of 2026-11-22): this rule is new; before, a minor had no relay of any kind, because a minor had no introductions.

@@ -160,6 +160,7 @@ export type EdgeType =
 export interface Edge {
   from: MemberId; to: MemberId; type: EdgeType; strength: number;
   explicit: boolean; createdAt: number;
+  teenPairClaim?: { readonly opportunityId: string | null };
 }
 export type OpportunityKind =
   | "intro" | "group" | "event_coattend" | "help" | "member_intro"

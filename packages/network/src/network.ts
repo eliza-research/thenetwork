@@ -138,7 +138,7 @@ import {
 } from "../../core/src/generated/safetyCase.ts";
 import {
   friendsVerifyPasses, groupAgeAllowed, minorSignalOpens, rosterHasMinor, teenFriendCandidate, teenFriendRole, teenIntroShape, teenPartnerAge, teenPlaceAllowed, teenReady, teenRosterMaximum,
-  teenRosterSizeAllowed, type AgeSide,
+  teenPairReservationBlocks, teenRosterSizeAllowed, type AgeSide,
 } from "../../core/src/generated/friendIntroAge.ts";
 import { laneOffered, teenFriendApp, teenFriendCategory, teenFriendLane, teenGenerator, teenGroupPlanApp, type MatchLane } from "../../core/src/generated/matchLane.ts";
 import { ageOnDay } from "../../core/src/generated/memberAge.ts";
@@ -573,7 +573,7 @@ export interface NetworkOptions {
   onAgeStated?: (memberId: MemberId, age: number, o: { explicit: boolean; declined: boolean; birthDate?: number }) => void;
   onMinorSignal?: (memberId: MemberId) => void;
   onTeenBar?: (memberId: MemberId, reason: "older_than_stated") => void;
-  onTeenPairAvoid?: (pairs: [MemberId, MemberId][]) => void;
+  onTeenPairAvoid?: (pairs: [MemberId, MemberId][], approval: { opportunityId: string; revision: number } | null) => void;
   /**
    * The engine's judge LLM (pass 2). Without it the judge is off in this Network's engine runs, and
    * effectiveEngineConfig() says so (matching-e2e-M2): no run claims a judge it did not run.
@@ -1435,7 +1435,6 @@ export class ConsentNetwork implements NetworkUnderTest {
   private readonly inlineJudge: InlineReviewJudge | undefined;
   readonly judgeReviewer: string;
   private flagged = new Map<string, { reason: JudgeReasonCode; at: number }>();
-  private snapAvoid?: { snap: WorldSnapshot; set: Set<string> };
   private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onLedger" | "capital" | "plansConfig" | "understand" | "workIntroEmailOf" | "venueProvider" | "onVenueClosureReport" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder">>
     & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onLedger" | "capital" | "understand" | "workIntroEmailOf" | "venueProvider" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "pack" | "hooks" | "onPosting" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder">;
   private venueRuntimeCtx: VenueRuntimeContext = {};
@@ -4925,7 +4924,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       delete o.review.exception;
       this.ctx.log("review_decision", { oppId: o.id, decision: "approve", approver: "judge", reviewer: j.reviewer, revision: j.revision });
       this.counters.reviewApproved++; this.counters.reviewJudgeApproved++;
-      if (o.teenRuleAt !== undefined) this.teenPairsReached(o);
+      if (o.teenRuleAt !== undefined) this.teenPairsReached(o, true);
       this.begin(o);
       return { ok: true };
     }
@@ -4939,6 +4938,19 @@ export class ConsentNetwork implements NetworkUnderTest {
     o.review!.exception = exception;
     this.counters.reviewExceptions++;
     this.ctx.log("review_exception", { oppId: o.id, revision: exception.revision, verdict: exception.verdict, reason: exception.reason, rubric: exception.rubric });
+  }
+
+  refuseTeenPairApproval(oppId: string, revision: number): ActionResult {
+    const o = this.opps.get(oppId);
+    if (!o || o.stage !== "review" || !o.review || o.teenRuleAt === undefined || reviewRevision(o) !== revision) {
+      return { ok: false, reason: "judgment_stale" };
+    }
+    const reason = "teen_pair_unavailable";
+    o.review.invalidated = reason;
+    this.counters.reviewInvalidated++;
+    this.ctx.log("review_invalidated", { oppId, reason });
+    this.close(o, `invalidated: ${reason}`);
+    return { ok: false, reason };
   }
 
   private inlineJudgeStep(now: number) {
@@ -5098,7 +5110,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       Object.assign(o.review, { approver: "staff", judgedRosters });
       delete o.review.exception;
       this.counters.reviewApproved++; this.counters.reviewStaffApproved++;
-      if (o.teenRuleAt !== undefined) this.teenPairsReached(o);
+      if (o.teenRuleAt !== undefined) this.teenPairsReached(o, true);
       this.begin(o);
       return { ok: true };
     }
@@ -5111,7 +5123,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       return { ok: false, reason };
     }
     this.counters.reviewRejected++;
-    if (o.teenRuleAt !== undefined) this.teenPairsReached(o);
+    if (o.teenRuleAt !== undefined) this.teenPairsReached(o, false);
     this.markDeclined(o.participants, now);
     const exception = o.review.exception;
     if (exception?.revision === revision && exception.verdict === "flag") this.flagPairs(o, exception.reason, now);
@@ -7344,18 +7356,21 @@ export class ConsentNetwork implements NetworkUnderTest {
    * lane vectors, so a friends crew is pair-gated on Friend profiles, not on The Network's.
    */
   private planWorldCache?: { day: string; now: number; snap: WorldSnapshot; standing: readonly MemberStandingRow[]; w: EngineWorld };
-  private planWorld(now: number, fresh = false, exceptPlans: readonly string[] = []): EngineWorld {
+  private planWorld(now: number, fresh = false, exceptPlans: readonly string[] = [], ongoing?: Opp): EngineWorld {
     const day = localDateParts(now, this.cityTz()).day;
     const snap = this.snapshotCached();
-    if (!exceptPlans.length && this.planWorldCache) {
+    const continuing = this.continuingTeenPairReservation(ongoing);
+    const unscoped = !exceptPlans.length && !continuing;
+    if (unscoped && this.planWorldCache) {
       const sameTick = this.planWorldCache.now === now && this.planWorldCache.snap === snap && this.planWorldCache.standing === this.memberStanding && !this.dirty;
       if (sameTick || (!fresh && this.planWorldCache.day === day)) return this.planWorldCache.w;
     }
     const pack = this.appPack();
     const input = pack ? this.packInput(now) : this.engineInput(now);
     if (exceptPlans.length) input.recentProposals = input.recentProposals?.filter(p => !exceptPlans.includes(p.id));
+    if (continuing) input.edges = input.edges.filter(e => !e.teenPairClaim || teenPairReservationBlocks(e.teenPairClaim.opportunityId ?? "", continuing));
     const w = new EngineWorld({ ...input, memberStanding: this.memberStanding }, resolveConfig({ ...this.opts.engine }), localEmbed, pack ?? networkPack);
-    if (!exceptPlans.length) this.planWorldCache = { day, now, snap, standing: this.memberStanding, w };
+    if (unscoped) this.planWorldCache = { day, now, snap, standing: this.memberStanding, w };
     return w;
   }
 
@@ -7635,18 +7650,19 @@ export class ConsentNetwork implements NetworkUnderTest {
     return [...this.opps.values()].some(o => o.teenRuleAt !== undefined && this.oppRoster(o).includes(id)) || this.teenPartnerReady(id);
   }
 
-  private teenPairsReached(o: Opp): void {
+  private teenPairsReached(o: Opp, approved: boolean): void {
     const roster = this.oppRoster(o);
     const adult = new Map(roster.map(id => [id, this.rosterSideOf(id).adult]));
     const pairs = pairsOf(roster).filter(([a, b]) => !adult.get(a) || !adult.get(b));
-    if (pairs.length) this.opts.onTeenPairAvoid?.(pairs);
+    if (pairs.length) this.opts.onTeenPairAvoid?.(pairs, approved ? { opportunityId: o.id, revision: reviewRevision(o) } : null);
   }
 
   private teenPairAvoided(ids: readonly MemberId[]): boolean {
-    const snap = this.snapshotCached();
-    if (this.snapAvoid?.snap !== snap) this.snapAvoid = { snap, set: new Set(snap.edges.filter(e => e.type === "avoid").map(e => pairKey(e.from, e.to))) };
-    const avoid = this.snapAvoid.set;
-    return pairsOf(ids).some(([a, b]) => avoid.has(pairKey(a, b)));
+    const { avoid, teenClaims } = this.snapshotPairEdges();
+    return pairsOf(ids).some(([a, b]) => {
+      const key = pairKey(a, b);
+      return avoid.has(key) || teenClaims.has(key);
+    });
   }
 
   private teenHeldHere(id: MemberId): boolean {
@@ -7715,8 +7731,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     return (this.adultMember(m.id) || this.teenPlanSeat(m.id)) && !m.account && !m.optedOut && m.stage === "active" && !m.onlyWhenAsked && this.trust.ok(m.id) && !this.reportHeld(m.id) && (!!o.busyOk || !this.busy(m.id, exceptOpp, false, o.opps));
   }
 
-  private planFriendSeatFits(world: EngineWorld, id: MemberId, peers: readonly MemberId[], mode: "discovery" | "existingPlan"): boolean {
-    if (peers.some(peer => !this.pairAllowed(id, peer))) return false;
+  private planFriendSeatFits(world: EngineWorld, id: MemberId, peers: readonly MemberId[], mode: "discovery" | "existingPlan", ongoing?: Opp): boolean {
+    if (peers.some(peer => !this.pairAllowed(id, peer, ongoing))) return false;
     if (mode === "existingPlan") {
       const values = existingFriendPlanPairValues(world, id, peers);
       return currentFriendPlanSeatFits(values !== undefined, values ?? []);
@@ -7729,14 +7745,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     return currentFriendPlanSeatFits(!!profile, peerValues);
   }
 
-  private planFriendPartnerFits(world: EngineWorld, roster: readonly MemberId[], category: Category): boolean {
+  private planFriendPartnerFits(world: EngineWorld, roster: readonly MemberId[], category: Category, ongoing?: Opp): boolean {
     const [first, second] = roster;
     const currentSeats = roster.map(id => {
       const member = this.members.get(id);
       return !!member && this.planSeatOk(member, undefined, { busyOk: true });
     });
     const pairEligible = first !== undefined && second !== undefined && friendsKit.friendsPartnerEligible(world, first, second, category)
-      && this.planFriendSeatFits(world, first, [second], "existingPlan");
+      && this.planFriendSeatFits(world, first, [second], "existingPlan", ongoing);
     return friendsPartnerPlanFits(currentSeats, pairEligible);
   }
 
@@ -8098,8 +8114,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const friendReplacement = friends && !o.plan.invited.includes(id);
     // spec/planDispatch.md, "A missing seat or an absence rules out the invitation"
     const eligible = this.planSeatOk(m, o.id, { busyOk: true }) && (friendPartner
-      ? this.planFriendPartnerFits(this.planWorld(now, true), about, o.plan.category)
-      : !friendReplacement || this.planFriendSeatFits(this.planWorld(now, true), id, about.filter(peer => peer !== id), "existingPlan"));
+      ? this.planFriendPartnerFits(this.planWorld(now, true, [], o), about, o.plan.category, o)
+      : !friendReplacement || this.planFriendSeatFits(this.planWorld(now, true, [], o), id, about.filter(peer => peer !== id), "existingPlan", o));
     const seat = stepPlanDispatch(initialPlanDispatch, { type: "checkSeat", eligible });
     if (seat.phase !== "CheckingPresence") return this.planAnswer(o, id, false, true);
     const city = this.networkCity(), tz = this.cityTz();
@@ -8218,8 +8234,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (!ageOk || !friends) return isPlanAlternate(ageOk, true);
       if (!this.planSeatOk(this.members.get(alternate)!, o.id, { busyOk: true })) return false;
       const peers = o.participants.filter(peer => peer !== alternate && (peer !== id || yes) && activeOpportunityParticipant(o, peer));
-      world ??= this.planWorld(now, true);
-      return isPlanAlternate(ageOk, this.planFriendSeatFits(world, alternate, peers, "existingPlan"));
+      world ??= this.planWorld(now, true, [], o);
+      return isPlanAlternate(ageOk, this.planFriendSeatFits(world, alternate, peers, "existingPlan", o));
     };
     const seatAvailable = new Set(o.participants.filter(memberId => o.status.get(memberId) === "yes")).size < o.planRun.plan.size.max;
     const { run, action } = plans.recordPlanAnswer(o.planRun, id, yes, now, this.pcfg, { canMatch, seatAvailable });
@@ -8315,8 +8331,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const a = plans.activityById.get(plan.activityId)!;
     if (o.replacementFor && !this.replacementPlanCurrent(o, now)) return this.planFallback(o);
-    const friendWorld = this.appPack() && isFriendshipDomain(this.appPack()!.id) ? this.planWorld(now, true) : undefined;
-    const friendPartnerEligible = !friendWorld || !plan.partner || this.planFriendPartnerFits(friendWorld, going, plan.category);
+    const friendWorld = this.appPack() && isFriendshipDomain(this.appPack()!.id) ? this.planWorld(now, true, [], o) : undefined;
+    const friendPartnerEligible = !friendWorld || !plan.partner || this.planFriendPartnerFits(friendWorld, going, plan.category, o);
     // Yes-sayers left out here were told "I'll tell you once enough people are in": they hear that it did not come together (never why).
     const left: MemberId[] = [];
     let keep = going.filter(id => {
@@ -8338,7 +8354,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const chk = this.checkRecipient(id, "reveal", { about: [...seated, id], reply: false, opp: o });
       const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.member(id).outbound ?? 0 }) ? undefined : "conversation_streak";
       if (why) { this.refuse(id, "reveal", why); o.status.set(id, "unavailable"); left.push(id); continue; }
-      if (!friendPartnerEligible || (friendWorld && !plan.partner && !this.planFriendSeatFits(friendWorld, id, seated, "existingPlan"))) {
+      if (!friendPartnerEligible || (friendWorld && !plan.partner && !this.planFriendSeatFits(friendWorld, id, seated, "existingPlan", o))) {
         o.status.set(id, "unavailable");
         left.push(id);
         continue;
@@ -8444,7 +8460,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const now = this.now();
     if (this.bookedNear(id, plan.window.start, o.id) || !this.calendarAllows([id], plan.window, now)
       || !this.checkRecipient(id, "reveal", { about: [...going, id], reply: false, opp: o }).ok
-      || (!!this.appPack() && isFriendshipDomain(this.appPack()!.id) && !this.planFriendSeatFits(this.planWorld(now, true), id, going, "existingPlan"))) {
+      || (!!this.appPack() && isFriendshipDomain(this.appPack()!.id) && !this.planFriendSeatFits(this.planWorld(now, true, [], o), id, going, "existingPlan", o))) {
       o.status.set(id, "unavailable");
       return;
     }
@@ -11017,7 +11033,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const other = this.members.get(x);
       if (other) this.syncRecord(other);
       return {
-        blocked: this.blocked(id, x), avoided: this.avoided(id, x), present: !!other, verifiedInvitee: !other && !!this.ctx.verifiedJoinedInviteeName?.(id, x),
+        blocked: this.blocked(id, x), avoided: this.avoided(id, x, teen ? o.opp : undefined), present: !!other, verifiedInvitee: !other && !!this.ctx.verifiedJoinedInviteeName?.(id, x),
         notAdult: this.notKnownAdult(other), restricted: !!other?.account, matchingStopped: !!other && matchingStopped(other, x),
         declinedAtJoin: this.declinedIds.has(x),
         reportHeld: this.reportHeld(x), watched: !this.trust.ok(x),
@@ -11271,23 +11287,33 @@ export class ConsentNetwork implements NetworkUnderTest {
     const key = pairKey(a, b);
     return this.blocks.has(key) || this.snapshotPairEdges().blocks.has(key);
   }
-  private avoided(a: MemberId, b: MemberId): boolean {
+  private continuingTeenPairReservation(o: Opp | undefined): string {
+    return o?.teenRuleAt !== undefined && reviewApproved(o.review) && (OPEN_STAGES.has(o.stage) || o.stage === "done") ? o.id : "";
+  }
+  private avoided(a: MemberId, b: MemberId, ongoing?: Opp): boolean {
     const key = pairKey(a, b);
-    return this.avoid.has(key) || this.snapshotPairEdges().avoid.has(key);
+    const { avoid, teenClaims } = this.snapshotPairEdges();
+    const origin = teenClaims.get(key);
+    return this.avoid.has(key) || avoid.has(key)
+      || (origin !== undefined && teenPairReservationBlocks(origin ?? "", this.continuingTeenPairReservation(ongoing)));
   }
-  private pairAllowed(a: MemberId, b: MemberId): boolean {
-    return currentPairAllowed(this.blocked(a, b), this.avoided(a, b));
+  private pairAllowed(a: MemberId, b: MemberId, ongoing?: Opp): boolean {
+    return currentPairAllowed(this.blocked(a, b), this.avoided(a, b, ongoing));
   }
-  private snapPairEdges?: { snap: WorldSnapshot; blocks: Set<string>; avoid: Set<string> };
+  private snapPairEdges?: { snap: WorldSnapshot; blocks: Set<string>; avoid: Set<string>; teenClaims: Map<string, string | null> };
   private snapshotPairEdges() {
     const snap = this.snapshotCached();
     if (this.snapPairEdges?.snap !== snap) {
-      const blocks = new Set<string>(), avoid = new Set<string>();
+      const blocks = new Set<string>(), avoid = new Set<string>(), teenClaims = new Map<string, string | null>();
       for (const edge of snap.edges) {
         if (edge.type === "blocked") blocks.add(pairKey(edge.from, edge.to));
-        else if (edge.type === "avoid") avoid.add(pairKey(edge.from, edge.to));
+        else if (edge.type === "avoid") {
+          const key = pairKey(edge.from, edge.to);
+          if (edge.teenPairClaim) teenClaims.set(key, edge.teenPairClaim.opportunityId);
+          else avoid.add(key);
+        }
       }
-      this.snapPairEdges = { snap, blocks, avoid };
+      this.snapPairEdges = { snap, blocks, avoid, teenClaims };
     }
     return this.snapPairEdges;
   }
