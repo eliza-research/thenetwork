@@ -1,7 +1,7 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { canRecordCrewAnswer, crewOfferWindowMs, type CrewOfferState } from "../../core/src/generated/crewOffer.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
@@ -18,6 +18,7 @@ import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../
 import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, meetingFeedbackPrefix, meetingFeedbackWindow, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
 import { evaluateMeetupPhase } from "../src/meetup-coord.ts";
+import { isPanicHaltedState } from "../src/relay.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
 import { bookedGroupCanContinue } from "../../core/src/generated/opportunityLifecycle.ts";
@@ -201,6 +202,28 @@ async function waitingNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string,
   if (!keyed) return { ok: true };
   const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
     and opportunity_id=${row.oppId} and direction='outbound' and type='info' and body=${row.text}`;
+  return msg ? { ok: true } : refused;
+}
+
+async function arrivalRelayAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused = { ok: false, reason: "arrival_relay_changed" } as const;
+  if ((row.kind !== "reply" && row.kind !== "transactional" && row.kind !== "proactive") || !row.memberId || !row.oppId) return refused;
+  const parts = row.id.slice(arrivalRelayDeliveryPrefix.length).split(":");
+  if (parts.length < 3) return refused;
+  let keyedOppId: string, keyedVenueId: string;
+  try {
+    keyedOppId = decodeURIComponent(parts[0]!);
+    keyedVenueId = decodeURIComponent(parts[1]!);
+  } catch { return refused; }
+  if (!keyedOppId || !keyedVenueId || keyedOppId !== row.oppId) return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  const meetup = saved?.state.meetups?.meetups.find(m => m.meetupId === row.oppId);
+  if (!meetup || meetup.closed || meetup.met || meetup.activeVenueId !== keyedVenueId || !meetup.confirmed.includes(row.memberId)) return refused;
+  if (isPanicHaltedState(saved?.state.relay, meetup.participants, row.oppId)) return refused;
+  const phase = evaluateMeetupPhase(now, meetup.startMs, meetup.met);
+  if (phase !== "pre_brief" && phase !== "active_arrival") return refused;
+  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
+    and opportunity_id=${row.oppId} and direction='outbound' and type='relay' and body=${row.text}`;
   return msg ? { ok: true } : refused;
 }
 
@@ -906,6 +929,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(crewOfferDeliveryPrefix)) return crewOfferAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(meetupPivotDeliveryPrefix)) return backupPivotNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(waitingNoticeDeliveryPrefix)) return waitingNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(arrivalRelayDeliveryPrefix)) return arrivalRelayAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(replacementProbePrefix)) return replacementProbeAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith("relay:")) return rt.relayAdmission(tx, row);
       if (row.id.startsWith(lateArrivalDeliveryPrefix)) return rt.groupLateArrivalAdmission(tx, row);

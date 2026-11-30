@@ -362,6 +362,13 @@ export class MeetupCoordinator {
     return evaluateMeetupPhase(nowMs, meetup.startMs, meetup.met) === "active_arrival";
   }
 
+  arrivalRelayCurrent(meetupId: string, venueId: string, memberId: MemberId, nowMs: number): boolean {
+    const meetup = this.meetups.get(meetupId);
+    if (!meetup || meetup.closed || meetup.met || meetup.activeVenueId !== venueId || !meetup.confirmed.includes(memberId)) return false;
+    const phase = evaluateMeetupPhase(nowMs, meetup.startMs, meetup.met);
+    return phase === "pre_brief" || phase === "active_arrival";
+  }
+
   addMember(meetupId: string, memberId: MemberId): void {
     const meetup = this.meetups.get(meetupId);
     if (!meetup || meetup.closed || meetup.met) return;
