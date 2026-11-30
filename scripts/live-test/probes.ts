@@ -8,6 +8,8 @@ import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
 import { MemoryMarketingStore } from "../../apps/marketing/src/store.ts";
 import { seedVenuesForCity } from "../../packages/core/src/cities.ts";
 import { RealClock } from "../../packages/core/src/clock.ts";
+import { linkedAssistants, updateHandoffPrefix, updateLinkTemplate, updatePromptLead } from "../../packages/core/src/generated/agentEntry.ts";
+import { siteReadOnlyMethods } from "../../packages/core/src/generated/sitePages.ts";
 import { LeakGuard } from "../../packages/core/src/guard.ts";
 import {
   DEFAULT_MODEL,
@@ -22,7 +24,7 @@ import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { photoScreenLiveProbe } from "./photo-screen.ts";
-import { assertNotProductionMutation, redactText } from "./safety.ts";
+import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -745,6 +747,52 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
 
 const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
 
+const updateHandoffProbe: ProbeHandler = async ctx => {
+  const target = selectStagedUpdateHandoffSite(ctx.env);
+  if (target.kind === "blocked") {
+    return { status: "blocked", summary: target.reason };
+  }
+  const { origin } = target;
+  const reference = "T-7F3K9Q";
+  const path = `${updateHandoffPrefix}${reference}`;
+  const malformedPath = `${updateHandoffPrefix}bad`;
+  const request = (path: string, method: "GET" | "POST") => fetch(`${origin}${path}`, {
+    method,
+    redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
+  });
+  const [page, malformed] = await Promise.all([request(path, "GET"), request(malformedPath, "GET")]);
+  const html = await page.text();
+  await malformed.body?.cancel();
+  const encodedPrompt = encodeURIComponent(`${updatePromptLead}${reference}`);
+  const filledLinks = linkedAssistants.every(assistant => {
+    const href = updateLinkTemplate(assistant).replace("{q}", encodedPrompt);
+    return html.includes(`href="${href}"`);
+  });
+  const robots = page.headers.get("x-robots-tag")?.toLowerCase().split(/\s*,\s*/) ?? [];
+  const cache = page.headers.get("cache-control")?.toLowerCase().split(/\s*,\s*/) ?? [];
+  const checks = [
+    { name: "Canonical handoff returns 200 HTML", status: page.status, ok: page.status === 200 && /^text\/html(?:;|$)/i.test(page.headers.get("content-type") ?? "") },
+    { name: "Assistant links carry the reference in a filled prompt", status: page.status, ok: filledLinks },
+    { name: "Handoff page uses no-store", status: page.status, ok: cache.includes("no-store") },
+    { name: "Handoff page uses noindex and nofollow", status: page.status, ok: robots.includes("noindex") && robots.includes("nofollow") },
+    { name: "Malformed reference returns 404", status: malformed.status, ok: malformed.status === 404 },
+  ];
+  if (checks.every(check => check.ok)) {
+    const refused = await request(path, "POST");
+    await refused.body?.cancel();
+    checks.push({ name: "POST returns 405 and allows only reads", status: refused.status, ok: refused.status === 405 && refused.headers.get("allow") === siteReadOnlyMethods });
+  }
+  const failures = checks.filter(check => !check.ok);
+  return {
+    status: failures.length ? "failed" : "passed",
+    summary: failures.length
+      ? `Update handoff failed on ${origin}: ${failures.map(check => `${check.name} (HTTP ${check.status})`).join(", ")}`
+      : `Update handoff passed all ${checks.length} checks on ${origin}`,
+    details: { origin, checks },
+  };
+};
+
 const httpStagingProbe: ProbeHandler = async ctx => {
   const baseUrl = ctx.env.LIVE_TEST_BASE_URL?.trim();
   const explicitSiteUrl = ctx.env.LIVE_TEST_SITE_URL?.trim();
@@ -862,15 +910,6 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       detail: `status=${calInvalid.status}`,
     });
 
-    if (ctx.caseDef.id === "LT-SITE-13") {
-      const handoff = await getCheck(siteOrigin, "update_handoff", "/u/T-000000");
-      checks.push({
-        name: "GET /u/T-000000 -> 404/410",
-        ok: handoff.status === 404 || handoff.status === 410,
-        status: handoff.status,
-        detail: `status=${handoff.status}`,
-      });
-    }
   }
 
   const targetDesc =
@@ -1258,6 +1297,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   photo_screen_live: photoScreenLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
+  staged_update_handoff_probe: updateHandoffProbe,
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
   chatgpt_connector_checklist: manualChecklistProbe,
   marketing_live_probe: marketingLiveProbe,
