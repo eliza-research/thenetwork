@@ -130,7 +130,7 @@ const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmai
 const SENTENCE_DOT_TLDS = "com|net|org|io|xyz|biz|info";
 const SOCIAL_APPS = "ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|tg|whatsapp|signal|discord|venmo|cashapp|cash app|kik|threads|bluesky|bsky|linkedin|fb|facebook|wechat|line id";
 const HANDLE_VALUE = "(?!(?:a|an|the|me|my|same|private|you|it|later|too|now|today|tomorrow|tonight|soon|please|thanks|instead|first|also)\\b)@?[a-z][a-z0-9_.]{2,29}(?![a-z0-9_.@])";
-const SOCIAL_HANDLE_VALUE = "(?!(?:and|or|but|then|again|after|before|afterwards|sometime|whenever|noon|midnight|morning|afternoon|evening|night|down|back|here|there|home|free|great|fine|broken)\\b)" + HANDLE_VALUE;
+const SOCIAL_HANDLE_VALUE = "(?!(?:and|or|but|then|again|after|before|afterwards|sometime|sometimes|whenever|when|while|until|since|during|noon|midnight|morning|afternoon|evening|night|lunch|dinner|breakfast|work|usual|anymore|these|those|every|yesterday|anytime|always|never|often|usually|rarely|just|still|only|really|about|around|because|though|unless|through|without|already|maybe|perhaps|down|back|here|there|home|free|great|fine|broken|monday|tuesday|wednesday|thursday|friday|saturday|sunday|daily|weekly|monthly)\\b)" + HANDLE_VALUE;
 
 /** Contact-detail patterns, run on `plain` text (punctuation kept) and on the contact variants (`contactVariants`). */
 export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
