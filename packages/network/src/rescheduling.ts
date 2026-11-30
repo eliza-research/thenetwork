@@ -266,11 +266,11 @@ function parseClockHourMinute(text: string): { hour: number; minute: number } | 
 }
 
 function addLocalDays(anchorMs: number, deltaDays: number, hour: number, minute: number, tz: string): number | undefined {
-  const probe = localParts(anchorMs + deltaDays * DAY, tz);
-  const candidate = fromLocal(probe.year, probe.month, probe.day, hour, tz) + minute * MINUTE;
-  const check = localParts(candidate, tz);
-  return check.year === probe.year && check.month === probe.month && check.day === probe.day
-    && check.hour === hour && check.minute === minute ? candidate : undefined;
+  const base = localParts(anchorMs, tz);
+  const day = new Date(Date.UTC(base.year, base.month - 1, base.day + deltaDays));
+  const two = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${day.getUTCFullYear()}-${two(day.getUTCMonth() + 1)}-${two(day.getUTCDate())} ${two(hour)}:${two(minute)}`;
+  return exactLocalStart(stamp, tz);
 }
 
 export interface NaturalRescheduleOptions {
@@ -350,8 +350,10 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
       }
     }
   } else if (clock) {
-    proposedAt = fromLocal(origLocal.year, origLocal.month, origLocal.day, hour, tz) + minute * MINUTE;
-    if (proposedAt <= opts.nowMs) proposedAt = addLocalDays(opts.originalAt, 1, hour, minute, tz);
+    const sameDay = addLocalDays(opts.originalAt, 0, hour, minute, tz);
+    proposedAt = sameDay !== undefined && sameDay <= opts.nowMs
+      ? addLocalDays(opts.originalAt, 1, hour, minute, tz)
+      : sameDay;
   }
 
   if (proposedAt !== undefined && proposedAt > opts.nowMs && proposedAt !== opts.originalAt) {
