@@ -12713,7 +12713,7 @@ function workIntroOutcomeDueAt(o: Pick<Opp, "workIntro" | "seatAcceptedAt" | "me
 function workBounceCurrent(o: Pick<Opp, "workIntro" | "stage" | "feedbackSent" | "finalized" | "participants" | "status" | "seatAcceptedAt" | "meetingAt">,
   memberId: MemberId, now: number): boolean {
   if (!o.workIntro || o.stage !== "scheduled" || o.feedbackSent || o.finalized) return false;
-  if (o.status.get(memberId) !== "yes" || !o.participants.some(x => x !== memberId && o.status.get(x) === "yes")) return false;
+  if (!o.participants.includes(memberId) || o.status.get(memberId) !== "yes" || !o.participants.some(x => x !== memberId && o.status.get(x) === "yes")) return false;
   const dueAt = workIntroOutcomeDueAt(o);
   return dueAt !== undefined && now < dueAt;
 }

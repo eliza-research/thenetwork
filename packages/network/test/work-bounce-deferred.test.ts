@@ -179,6 +179,7 @@ test("storedWorkBounceCurrent enforces stage, roster, declined state, key, and o
   expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { finalized: true }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
   expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { status: [["peon:p1", "yes"], ["peon:p2", "declined"]] }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
   expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { status: [["peon:p1", "declined"], ["peon:p2", "yes"]] }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { participants: ["peon:p2", "peon:p3"] }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
   expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, {}, ["peon:p1"]), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
   expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "peon:p1", "opp-wb-1", workBounceKey("opp-wb-1", "peon:p2"), dueAt - HOUR)).toBe(false);
 
