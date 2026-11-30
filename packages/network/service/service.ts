@@ -41,7 +41,8 @@ import { contributionHistoryReply, contributionHistoryRequest } from "./contribu
 import { contributionHistoryReplayAllowed } from "../../core/src/generated/contributionHistory.ts";
 import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, travelOwner, travelPresenceCommand } from "./travel-presence.ts";
 import { soloReplyReplayAllowed } from "../../core/src/generated/soloConcierge.ts";
-import { soloConciergeReply, soloConciergeRequest } from "./solo-concierge.ts";
+import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
+import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
 import { NetworkRuntime, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
 import { isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, type AgeRow } from "./snapshot.ts";
@@ -1213,6 +1214,7 @@ export class NetworkService implements RuntimeHost {
     await this.photos.sweep().catch(e => this.log(`[purge] photos failed: ${(e as Error).message}`));
     await this.meetup.purgeExpiredProspects(this.clock.now()).catch(e => this.log(`[purge] expired prospects failed: ${(e as Error).message}`));
     await this.meetup.releaseExpiredVenueHolds(this.clock.now()).catch(e => this.log(`[purge] venue holds failed: ${(e as Error).message}`));
+    await purgeExpiredVenueCache(this.sql, this.clock.now()).catch(() => this.log("[purge] expired venue cache waits for retry"));
     await this.runExternalEventT24QuorumHook(this.clock.now()).catch(e => this.log(`[purge] external event T-24h sweep failed: ${(e as Error).message}`));
     await this.reconcileAges().catch(e => this.log(`[purge] age reconcile failed: ${(e as Error).message}`));
     if (n) this.log(`[purge] removed ${n} expired platform row(s)`);
@@ -2988,6 +2990,23 @@ export class NetworkService implements RuntimeHost {
 
   /** A member's message (or keyword) as one unit of work on their app's network. */
   private async memberMessage(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string, kw: ReturnType<typeof platformKeyword>, systemReply?: string, fromThread = true, reportReply?: SharedReportChoiceOwner, allowOnboardingReply = false): Promise<InboundOutcome> {
+    const provider = this.venueProvider;
+    const soloRequest = provider && !kw && fromThread && rt.signedMemberTurn(memberId, rowId) && soloConciergeRequest(ev.text);
+    const e164 = soloRequest && normalizePhone(ev.from);
+    if (provider && soloRequest && e164) {
+      try {
+        const now = this.clock.now();
+        const plan = await rt.scoped(tx => readSoloConciergePlan(tx, this.accountsFor(tx), { app: rt.app, memberId, e164 }, soloRequest, now, ev.receivedAt));
+        if (plan?.kind === "venue" && canBeMatched(plan.request.members[0]!.age)) {
+          await provider.pickVerifiedPrimaryAndBackup(plan.request, {
+            appId: rt.app.id, nowMs: now, fallbackVenues: soloVenueFallbacks(plan.request.city),
+            requireFresh: true, signal: AbortSignal.timeout(3_000),
+          });
+        }
+      } catch {
+        this.log(`[venues] solo provider refresh unavailable for ${rt.id}`);
+      }
+    }
     // Not from the thread: a profile from the member's AI assistant, learned but never an answer (InboundMessage.source).
     const out = await this.memberUnit(rt, memberId, ev, rowId, kw, systemReply, !fromThread, reportReply, allowOnboardingReply);
     if (out === "handled") {
@@ -3151,7 +3170,7 @@ export class NetworkService implements RuntimeHost {
             rt.unit.atomicReply = "travel_presence";
             rt.collectedMemberReply(memberId, `sys:${rowId}`, body, "travel_presence");
           } else if (soloEvents) {
-            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now);
+            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt);
             if (!reply) return;
             rt.unit.inbound = inbound;
             rt.collectedMemberReply(memberId, `sys:${rowId}`, reply.body, "solo_events", reply.publicLinks);
@@ -5004,7 +5023,7 @@ export class NetworkService implements RuntimeHost {
         const rt = handled.app && handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : undefined;
         const memberId = handled.memberId;
         const period = soloConciergeRequest(input.text);
-        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, period, this.clock.now())).catch(() => null);
+        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, period, this.clock.now(), input.receivedAt)).catch(() => null);
         if (live === null) return json({error: "concierge_unavailable", retryable: true}, 503);
         const available = typeof live === "object" && live !== null;
         if (!soloReplyReplayAllowed(available, available && handled.replies.length === 1 && handled.replies[0] === live.body)) {

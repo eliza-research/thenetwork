@@ -53,6 +53,7 @@ import {
   prospectExpirySuppressionDays,
 } from "../../core/src/generated/externalMatchmaker.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
+import { venueProviderIds } from "../../platform/src/venue-store.ts";
 
 export type ExternalEventDbPlatform = "luma" | "meetup" | "partiful" | "internal";
 export type ExternalEventStatus =
@@ -336,6 +337,9 @@ async function withAppScope<T>(sql: SQL, appId: AppId, run: (tx: SQL) => Promise
 }
 
 function mapVenueRow(row: Record<string, any>): VenueRecord {
+  const googlePlaceId = typeof row.google_place_id === "string" ? row.google_place_id : undefined;
+  const yelpId = typeof row.yelp_id === "string" ? row.yelp_id : undefined;
+  const externalPlaceId = googlePlaceId ?? yelpId;
   const category = row.category as VenueCategory;
   const isAlcoholCentric = row.is_alcohol_centric === true || ALCOHOL_CENTRIC_CATEGORIES.has(category);
   return {
@@ -380,7 +384,9 @@ function mapVenueRow(row: Record<string, any>): VenueRecord {
     cuisineTags: parseJson<string[]>(row.cuisine_tags, []),
     source: (row.source ?? "curated") as VenueSource,
     ...(row.yelp_rating != null ? { yelpRating: Number(row.yelp_rating) } : {}),
-    ...(row.google_place_id ? { externalPlaceId: String(row.google_place_id) } : {}),
+    ...(googlePlaceId ? { googlePlaceId } : {}),
+    ...(yelpId ? { yelpId } : {}),
+    ...(externalPlaceId ? { externalPlaceId } : {}),
     lastVerifiedAt: toMs(row.verified_open_at ?? row.updated_at),
     ...(row.geo_expires_at ? { geoExpiresAt: toMs(row.geo_expires_at) } : {}),
     ...(row.recheck_after ? { quarantinedUntil: toMs(row.recheck_after) } : {}),
@@ -498,6 +504,7 @@ export async function listVenues(sql: SQL, city?: string, status?: VenueStatus):
 }
 
 export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRecord> {
+  const { googlePlaceId, yelpId } = venueProviderIds(venue);
   const isAlcoholCentric = venue.isAlcoholCentric ?? ALCOHOL_CENTRIC_CATEGORIES.has(venue.category);
   const ageMin = venue.ageMin ?? (venue.allAges ? 0 : venue.isBarOnly || isAlcoholCentric ? 21 : 18);
   const allAges = venue.allAges === true && ageMin <= 13 && !venue.isBarOnly && !isAlcoholCentric && venue.alcoholOptional;
@@ -515,7 +522,7 @@ export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRe
       reservation_required, open_event_eligible, noise_level,
       live_music_at_night, indoor, outdoor, weather_sensitive,
       safety_score, transit_score, arrival_landmark,
-      hours, hobbies, cuisine_tags, source, yelp_rating, google_place_id,
+      hours, hobbies, cuisine_tags, source, yelp_rating, google_place_id, yelp_id,
       status, closure_reports, verified_open_at, geo_expires_at, recheck_after,
       persona_priors, updated_at
     ) values (
@@ -532,7 +539,7 @@ export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRe
       ${JSON.stringify(venue.hours ?? [])}::jsonb,
       ${JSON.stringify(venue.hobbies ?? [])}::jsonb,
       ${JSON.stringify(venue.cuisineTags ?? [])}::jsonb,
-      ${venue.source}, ${venue.yelpRating ?? null}, ${venue.externalPlaceId ?? null},
+      ${venue.source}, ${venue.yelpRating ?? null}, ${googlePlaceId ?? null}, ${yelpId ?? null},
       ${venue.status}, ${venue.closureReports ?? 0}, ${verifiedAt}, ${geoExpiresAt}, ${recheckAfter},
       ${JSON.stringify(venue.personaPriors ?? {})}::jsonb, now()
     )
@@ -575,7 +582,8 @@ export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRe
       cuisine_tags = excluded.cuisine_tags,
       source = excluded.source,
       yelp_rating = excluded.yelp_rating,
-      google_place_id = excluded.google_place_id,
+      google_place_id = coalesce(excluded.google_place_id, platform.venues.google_place_id),
+      yelp_id = coalesce(excluded.yelp_id, platform.venues.yelp_id),
       status = excluded.status,
       closure_reports = excluded.closure_reports,
       verified_open_at = coalesce(excluded.verified_open_at, platform.venues.verified_open_at),

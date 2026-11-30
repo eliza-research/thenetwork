@@ -27,8 +27,12 @@ import {
   listRejectedVenueIds,
   listVenues,
   listVisitedVenueIds,
+  purgeExpiredVenueCache,
+  readVenueOpenChecks,
+  recordVenueOpenCheck,
   recordVenueRejection,
   recordVenueVisit,
+  recordVenueProviderObservation,
   seedCuratedVenues,
   upsertMeetupArrival,
   upsertVenue,
@@ -584,6 +588,66 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     // After 15m cooldown expires: retries verification.
     await cooldownComposite.pickVerifiedPrimaryAndBackup(sfRequest, { appId: "slop", nowMs: nowMs + 20 * MINUTE });
     expect(unknownProvider.verifyCalls).toBe(2);
+  }, T);
+
+  test("a newer provider closure wins over a concurrent open observation and prevents resurrection", async () => {
+    const anchor = ALL_SEED_VENUES.find(venue => venue.id === "sf-sightglass-soma")!;
+    const observed = await upsertVenue(sql, { ...anchor, id: "provider-closure-race", googlePlaceId: "provider-closure-race", lastVerifiedAt: WED_14_SF });
+    const openAt = WED_14_SF + DAY;
+    try {
+      const initial = await recordVenueProviderObservation(sql, observed, { status: "operational" }, "friends", openAt);
+      expect(initial).toMatchObject({ recorded: true, venue: { status: "active", lastVerifiedAt: openAt } });
+      const closure = await recordVenueProviderObservation(sql, observed, { status: "closed_permanent" }, "friends", openAt + 1);
+      expect(closure).toMatchObject({ recorded: true, venue: { status: "closed_permanent" } });
+      const delayed = await recordVenueProviderObservation(sql, observed, { status: "operational" }, "friends", openAt);
+      expect(delayed).toMatchObject({ recorded: false, venue: { status: "closed_permanent" } });
+    } finally {
+      await sql`delete from platform.venues where id='provider-closure-race'`;
+    }
+  }, T);
+
+  test("a venue check stores no provider payload and respects current venue status, slot, and expiry", async () => {
+    const anchor = ALL_SEED_VENUES.find(venue => venue.id === "sf-sightglass-soma")!;
+    const venue = { ...anchor, id: "provider-check-retention", googlePlaceId: "fixture-place", lastVerifiedAt: WED_14_SF };
+    const request: VenueRankRequest = { city: "sf", members: [adultPrefs()], memberAreas: [], startMs: WED_14_SF, mode: "solo" };
+    const expiresAt = WED_14_SF + HOUR;
+    const rows = () => sql`select payload, jsonb_typeof(payload) as kind from platform.venue_api_cache
+      where cache_key like 'venue-open:%provider-check-retention%'`;
+    try {
+      await upsertVenue(sql, venue);
+      await recordVenueOpenCheck(sql, venue, request, WED_14_SF, expiresAt);
+      expect(await rows()).toEqual([{ payload: [], kind: "array" }]);
+      expect(await readVenueOpenChecks(sql, [venue], request, expiresAt - 1)).toEqual(new Set([venue.id]));
+      expect(await readVenueOpenChecks(sql, [{ ...venue, googlePlaceId: "different-place" }], request, WED_14_SF)).toEqual(new Set());
+      expect(await readVenueOpenChecks(sql, [venue], { ...request, startMs: request.startMs + MINUTE }, WED_14_SF)).toEqual(new Set());
+      expect(await readVenueOpenChecks(sql, [venue], { ...request, mode: "group" }, WED_14_SF)).toEqual(new Set());
+      expect(await readVenueOpenChecks(sql, [venue], request, expiresAt)).toEqual(new Set());
+      await sql`update platform.venues set status='closed_temporary' where id=${venue.id}`;
+      expect(await readVenueOpenChecks(sql, [venue], request, WED_14_SF)).toEqual(new Set());
+      await purgeExpiredVenueCache(sql, expiresAt);
+      expect(await rows()).toEqual([]);
+    } finally {
+      await sql`delete from platform.venue_api_cache where cache_key like 'venue-open:%provider-check-retention%'`;
+      await sql`delete from platform.venues where id=${venue.id}`;
+    }
+  }, T);
+
+  test("live venue search stores provider IDs without adding provider text or coordinates to the catalog", async () => {
+    const cacheKey = "venues:miami:solo:0:any";
+    const provider = new GooglePlacesProvider({ env: {}, apiKey: "fixture-places-key", fetchImpl: async () => Response.json({ places: [{
+      id: "search-only-cafe", displayName: { text: "Provider-only cafe" }, formattedAddress: "Provider-only address",
+      businessStatus: "OPERATIONAL", location: { latitude: 25.8001, longitude: -80.1991 }, types: ["cafe"],
+    }] }) });
+    const composite = new CompositeVenueProvider({ pool: sql, providers: [provider], now: () => WED_14_SF });
+    const request: VenueRankRequest = { city: "miami", members: [adultPrefs({ maxBudgetTier: 0, severeAllergen: true })],
+      memberAreas: [], startMs: WED_14_SF, mode: "solo" };
+    try {
+      expect(await composite.findAndRankVenues(request)).toMatchObject({ externalSearchCalls: 1, discoveredCount: 1, candidates: [] });
+      expect(await getCachedSearch(sql, cacheKey, WED_14_SF)).toMatchObject({ payload: ["gplaces-search-only-cafe"] });
+      expect(await getVenue(sql, "gplaces-search-only-cafe")).toBeUndefined();
+    } finally {
+      await sql`delete from platform.venue_api_cache where cache_key=${cacheKey}`;
+    }
   }, T);
 
   test("user closure feedback quarantines immediately (SuspectClosed -> ClosedPermanent) and persona taste learning persists", async () => {

@@ -133,6 +133,8 @@ function venuesEqual(a: VenueRecord, b: VenueRecord): boolean {
     a.weatherSensitive === b.weatherSensitive &&
     a.arrivalLandmark === b.arrivalLandmark &&
     a.yelpRating === b.yelpRating &&
+    a.googlePlaceId === b.googlePlaceId &&
+    a.yelpId === b.yelpId &&
     a.externalPlaceId === b.externalPlaceId &&
     a.source === b.source &&
     a.lastVerifiedAt === b.lastVerifiedAt &&

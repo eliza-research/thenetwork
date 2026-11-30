@@ -1,6 +1,6 @@
 import {
-  DAY, estimateTravelMinutes, findNeighborhood, fromLocal, isCity, isMinor, LAUNCH_CITIES, localParts, proposeTopOne, seedVenuesForCity, temporaryPresenceWindow, timeZoneOf, validAge,
-  type CityId, type MemberVenuePrefs, type NetworkEvent,
+  DAY, MINUTE, estimateTravelMinutes, extractMemberRedLines, findNeighborhood, fromLocal, isCity, isMinor, LAUNCH_CITIES, localParts, rankVenuesForMatch, seedVenuesForCity, temporaryPresenceWindow, timeZoneOf, validAge,
+  type CityId, type FacetKind, type MemberVenuePrefs, type NetworkEvent, type VenueRankRequest,
 } from "@thenetwork/core";
 import {
   soloReplyHasRoom, soloEventAgeAllowed, soloEventCityAllowed, soloEventEligible, soloEventPrecedes,
@@ -10,11 +10,12 @@ import { presenceWindowCovers, presenceWindowsOverlap, type PresenceWindow } fro
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import type { Accounts } from "../../platform/src/accounts.ts";
+import { currentVenueCatalog, hasFirstPartyVenueMetadata, readVenueOpenChecks, venueProviderIds } from "../../platform/src/venue-store.ts";
 import { plansPlaceQuestionForCity, publicPlanLocation } from "../src/classify.ts";
 import { NEIGHBORHOOD, travelMinutes } from "../src/geo.ts";
 import { statedWindows } from "../src/plans.ts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
-import { listActiveVenues } from "./meetup-store.ts";
+import { listVenues } from "./meetup-store.ts";
 import { readPublicEvents } from "./public-events.ts";
 import { automatedFacetPredicate, presenceOf } from "./snapshot.ts";
 
@@ -22,6 +23,7 @@ type Period = "today" | "tonight" | "tomorrow" | "this weekend" | "this week" | 
 interface SoloRequest { period: Period; area?: string; mentioned?: boolean; placeText?: string }
 type Option = { event: NetworkEvent & { listing: NonNullable<NetworkEvent["listing"]> }; fit: number; minutes?: number; scheduled: boolean };
 interface SoloReply { body: string; publicLinks: string[] }
+type SoloConciergePlan = { kind: "reply"; reply: SoloReply } | { kind: "venue"; request: VenueRankRequest; emptyPrefix: string };
 const whenFmtCache = new Map<string, Intl.DateTimeFormat>();
 function formatWhen(ts: number, tz: string): string {
   let f = whenFmtCache.get(tz);
@@ -74,7 +76,7 @@ function requestedWindow(period: Period, now: number, tz: string): PresenceWindo
 
 const precedes = (a: Option, b: Option) => soloEventPrecedes(a.fit, a.minutes ?? Number.MAX_SAFE_INTEGER, a.event.start, b.fit, b.minutes ?? Number.MAX_SAFE_INTEGER, b.event.start);
 
-export async function soloConciergeReply(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">, owner: MemberCommandOwner, request: SoloRequest, now: number): Promise<SoloReply | undefined> {
+export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">, owner: MemberCommandOwner, request: SoloRequest, now: number, receivedAt: number): Promise<SoloConciergePlan | undefined> {
   const binding = await memberCommandOwner(tx, accounts, owner);
   if (!binding?.member) return;
   const age = await accounts.lowestAge(owner.e164, binding.person);
@@ -86,12 +88,12 @@ export async function soloConciergeReply(tx: SQL, accounts: Pick<Accounts, "acti
   const requestedArea = resolvedPlace.area;
   const placeMentioned = resolvedPlace.mentioned || request.mentioned === true;
   if (recommendationLocation(requestedArea !== undefined, placeMentioned) === "AskForArea") {
-    return { body: plansPlaceQuestionForCity(city), publicLinks: [] };
+    return { kind: "reply", reply: { body: plansPlaceQuestionForCity(city), publicLinks: [] } };
   }
   const [rawPresence, facets] = await Promise.all([
     tx`select member_id, city, type, from_at, to_at from network.presence where app_id=${app} and member_id=${id} and type='temporary'`,
-    tx<{ kind: "interest" | "availability_pattern"; tags: string[] }[]>`select kind, tags from network.facets where app_id=${app} and member_id=${id}
-      and kind in ('interest','availability_pattern') and status='confirmed' and privacy_scope in ('matchable','shareable')
+    tx<{ kind: FacetKind; tags: string[]; value: string }[]>`select kind, tags, value from network.facets where app_id=${app} and member_id=${id}
+      and kind in ('interest','availability_pattern','boundary','preference') and status='confirmed' and privacy_scope in ('matchable','shareable')
       and (valid_from is null or valid_from <= ${new Date(now)}) and (valid_to is null or valid_to > ${new Date(now)}) and ${automatedFacetPredicate(tx)}`,
   ]);
   const trips = rawPresence.map(presenceOf).flatMap(p => {
@@ -146,52 +148,67 @@ export async function soloConciergeReply(tx: SQL, accounts: Pick<Accounts, "acti
     picks.push(line);
     publicLinks.push(event.listing.url);
   }
-  if (picks.length) return { body: picks.join("\n"), publicLinks };
+  if (picks.length) return { kind: "reply", reply: { body: picks.join("\n"), publicLinks } };
 
   const homeRequested = requestedByCity.get(city)!;
   const spotCity = trips.find(p => p.window.from <= homeRequested.from && homeRequested.from < p.window.to)?.city ?? city;
   const requested = requestedByCity.get(spotCity) ?? homeRequested;
+  const requestedStart = receivedAt > 0 && receivedAt <= now && now - receivedAt <= MINUTE
+    ? requestedWindow(request.period, receivedAt, timeZoneOf(spotCity)).from : requested.from;
   const emptyPrefix = spotCity === "nyc"
     ? "I couldn't find any current NYC Parks listings that fit your request."
     : "I couldn't find any current public listings that fit your request.";
-  const dbVenues = await listActiveVenues(tx, spotCity).catch(() => []);
-  const venuePool = dbVenues.length ? dbVenues : spotCity === "nyc" ? [] : seedVenuesForCity(spotCity);
-  if (venuePool.length) {
-    const soloPrefs: MemberVenuePrefs = {
-      memberId: id,
-      age,
-      drinksAlcohol: !isMinor(age),
-      vegetarian: false,
-      vegan: false,
-      wheelchairNeeded: false,
-      maxBudgetTier: 2,
-      ...(limit !== undefined ? { maxTravelMinutes: limit } : {}),
-      visitedVenueIds: [],
-      rejectedVenueIds: [],
-      hobbies: [...interest],
-    };
-    const memberAreas = requestedArea ? [requestedArea] : spotCity === city && member.home_area ? [member.home_area] : [];
-    const proposal = proposeTopOne(
-      venuePool,
-      {
-        city: spotCity,
-        memberAreas,
-        members: [soloPrefs],
-        startMs: requested.from,
-        mode: "solo",
-        app,
-        isFirstMeet: false,
-        ...(interest.size ? { targetHobbies: [...interest] } : {}),
-      },
-      now
-    );
-    const spot = proposal.current?.venue;
-    if (spot && (!isMinor(age) || spot.allAges === true)) {
-      return {
-        body: `${emptyPrefix} If you want a public spot to drop into on your own, try ${spot.name} in ${spot.neighborhood}.`,
-        publicLinks,
-      };
-    }
-  }
-  return { body: emptyPrefix, publicLinks };
+  const savedRedLines = binding.membership.profile.redLines;
+  const redLines = extractMemberRedLines(facets.filter(f => f.kind !== "availability_pattern"),
+    Array.isArray(savedRedLines) ? savedRedLines.filter(tag => typeof tag === "string") : []);
+  const soloPrefs: MemberVenuePrefs = {
+    ...redLines,
+    memberId: id,
+    age,
+    drinksAlcohol: !isMinor(age) && !redLines.nonDrinker,
+    maxBudgetTier: 2,
+    ...(limit !== undefined ? { maxTravelMinutes: limit } : {}),
+    visitedVenueIds: [],
+    rejectedVenueIds: [],
+    hobbies: [...interest],
+  };
+  return { kind: "venue", emptyPrefix, request: {
+    city: spotCity,
+    memberAreas: requestedArea ? [requestedArea] : spotCity === city && member.home_area ? [member.home_area] : [],
+    members: [soloPrefs],
+    startMs: requestedStart,
+    mode: "solo",
+    app,
+    isFirstMeet: false,
+    ...(interest.size ? { targetHobbies: [...interest] } : {}),
+  } };
+}
+
+export function soloVenueFallbacks(city: CityId) {
+  return city === "nyc" ? [] : seedVenuesForCity(city);
+}
+
+export async function soloConciergeReply(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">, owner: MemberCommandOwner, request: SoloRequest, now: number, receivedAt: number): Promise<SoloReply | undefined> {
+  const plan = await readSoloConciergePlan(tx, accounts, owner, request, now, receivedAt);
+  if (!plan) return;
+  if (plan.kind === "reply") return plan.reply;
+  const { city } = plan.request;
+  const dbVenues = await listVenues(tx, city);
+  const venuePool = currentVenueCatalog(dbVenues.filter(hasFirstPartyVenueMetadata), soloVenueFallbacks(city), now);
+  const minor = isMinor(plan.request.members[0]!.age);
+  const linked = venuePool.filter(venue => {
+    const ids = venueProviderIds(venue);
+    return ids.googlePlaceId || ids.yelpId;
+  });
+  const linkedIds = new Set(linked.map(venue => venue.id));
+  const openChecks = await readVenueOpenChecks(tx, linked, plan.request, now);
+  const ranked = rankVenuesForMatch(venuePool, plan.request, now, openChecks);
+  const spot = ranked.find(({ venue }) => {
+    if (minor && (!venue.allAges || venue.source === "google_places" || venue.source === "listing")) return false;
+    return !linkedIds.has(venue.id) || openChecks.has(venue.id);
+  })?.venue;
+  return {
+    body: spot ? `${plan.emptyPrefix} If you want a public spot to drop into on your own, try ${spot.name} in ${spot.neighborhood}.` : plan.emptyPrefix,
+    publicLinks: [],
+  };
 }
