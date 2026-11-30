@@ -907,25 +907,35 @@ export async function upsertExternalEvent(
   return mapExternalEventRow(row!);
 }
 
+function externalEventOpenForReview(status: ExternalEventStatus): boolean {
+  return status === "draft" || status === "pending_review" || status === "published" || status === "active";
+}
+
 export async function reviewExternalEvent(
   sql: SQL,
   eventId: string,
   approved: boolean,
-  reviewer: string
-): Promise<{ event: StoredExternalEvent; reviewer: string } | null> {
-  const [row] = await sql`
-    update platform.external_events
-    set review_approved = ${approved},
-        status = case
-          when ${!approved} and status in ('draft', 'pending_review') then 'cancelled'
-          else status
-        end,
-        updated_at = now()
-    where id = ${eventId}
-    returning *
-  `;
-  if (!row) return null;
-  return { event: mapExternalEventRow(row), reviewer };
+  reviewer: string,
+): Promise<{ ok: true; event: StoredExternalEvent; reviewer: string } | { ok: false; reason: "not_found" | "event_not_open" }> {
+  return inTx(sql, async tx => {
+    const [current] = await tx<{ status: ExternalEventStatus }[]>`
+      select status from platform.external_events where id = ${eventId} for update
+    `;
+    if (!current) return { ok: false, reason: "not_found" };
+    if (!externalEventOpenForReview(current.status)) return { ok: false, reason: "event_not_open" };
+    const [row] = await tx`
+      update platform.external_events
+      set review_approved = ${approved},
+          status = case
+            when ${!approved} and status in ('draft', 'pending_review') then 'cancelled'
+            else status
+          end,
+          updated_at = now()
+      where id = ${eventId}
+      returning *
+    `;
+    return { ok: true, event: mapExternalEventRow(row!), reviewer };
+  });
 }
 
 export async function publishExternalEvent(
@@ -942,6 +952,7 @@ export async function publishExternalEvent(
       for update of e
     `;
     if (!row) return { ok: false, reason: "not_found" };
+    if (!externalEventOpenForReview(row.status)) return { ok: false, reason: "event_not_open" };
     const sourceSanctioned = isSanctionedExternalEventSource(externalEventSourceCode(row.source as ExternalEventSource));
     const venueWalkInCapacity = Number(row.venue_cap);
     const confirmedNetworkAnchors = Number(row.confirmed_network_anchors);
