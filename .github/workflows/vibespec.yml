@@ -344,7 +344,13 @@ jobs:
             find .spec-cache/formal -maxdepth 1 -type f \( -name 'action-*.json.zst' -o -name 'action-*.json.gz' \) -printf '%f\n' > "$before"
             baseline=("$before")
           fi
-          node scripts/precompute-formal-shard.ts 2 2
+          timeout --kill-after=15s 15m node scripts/precompute-formal-shard.ts 2 2 || {
+            status=$?
+            if (( status != 124 )); then
+              exit "$status"
+            fi
+            echo '::warning::Generation precompute reached its deadline. Publishing completed formal receipts.'
+          }
           python3 scripts/formal-shard-artifacts.py stage "$RUNNER_TEMP/formal-shard" "${baseline[@]}"
       - name: Upload formal actions for this attempt
         id: peer-upload
