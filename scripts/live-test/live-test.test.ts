@@ -241,6 +241,48 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("qualifies the Wrangler guard and replaces generic security evidence on resume", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const def = getCaseById("LT-DEPLOY-07")!;
+    expect(def.phase).toBe(5);
+    const state = createEmptyState();
+    const legacy = recordCaseResult(state, { ...def, probeKey: "security_suite_probe" }, {
+      status: "passed", logFile: "earlier-security.json",
+    });
+    saveState(statePath, state);
+    const loaded = loadState(statePath);
+    expect(buildReportSummary([def], loaded, statePath).totals).toMatchObject({ pending: 1, passed: 0 });
+    expect(loaded.cases[def.id]).toEqual(legacy);
+    expect(selectRunnableCases([def], loaded).run).toEqual([def]);
+    expect(() => markManualCase(loaded, def, "pass", " ")).toThrow("requires evidence notes");
+
+    let genericCalls = 0;
+    const output: string[] = [];
+    const run = () => runCli({
+      argv: ["run", "--only", def.id, "--phase", "5", "--skip-network", "--state", statePath, "--log-dir", logDir, "--json"],
+      env: { PATH: process.env.PATH, HOME: dir },
+      stdout: line => output.push(line),
+      probeRegistry: {
+        security_suite_probe: async () => {
+          genericCalls += 1;
+          return { status: "passed", summary: "Unrelated generic security receipt" };
+        },
+      },
+    });
+    expect(await run()).toBe(0);
+    expect(JSON.parse(output.join("\n"))).toMatchObject({ executed: [{ id: def.id, status: "passed" }] });
+    expect(genericCalls).toBe(0);
+    expect(readCaseLog(join(logDir, `${def.id}.json`))).toMatchObject({
+      probeKey: "wrangler_guard_probe", status: "passed", exitCode: 0,
+      details: { evidenceScope: "local_wrapper_and_stage_parser", testsPassed: 6, providerRequestPerformed: false },
+    });
+    output.length = 0;
+    expect(await run()).toBe(0);
+    expect(JSON.parse(output.join("\n"))).toMatchObject({ skippedCount: 1, executedCount: 0 });
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

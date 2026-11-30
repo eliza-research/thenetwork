@@ -120,6 +120,7 @@ export function recordCaseResult(
 
   const next: CaseCheckpoint = {
     id: def.id,
+    probeKey: def.probeKey,
     suite: def.suite,
     phase: def.phase,
     mode: def.mode,
@@ -209,6 +210,9 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  if (def.probeKey === "wrangler_guard_probe" && outcome === "pass" && !notes.trim()) {
+    throw new Error(`${def.id} requires evidence notes for a manual pass.`);
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -224,9 +228,18 @@ export function markManualCase(
   );
 }
 
+export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint?.id === "LT-DEPLOY-07") {
+    const { status, probeKey, manualNotes } = checkpoint;
+    if ((status === "passed" || status === "manual_passed") && probeKey !== "wrangler_guard_probe") return "pending";
+    if (status === "manual_passed" && (typeof manualNotes !== "string" || !manualNotes.trim())) return "pending";
+  }
+  return checkpoint?.status;
+}
+
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!checkpoint) return false;
-  return checkpoint.status === "passed" || checkpoint.status === "manual_passed";
+  const status = effectiveCheckpointStatus(checkpoint);
+  return status === "passed" || status === "manual_passed";
 }
 
 export function selectRunnableCases(

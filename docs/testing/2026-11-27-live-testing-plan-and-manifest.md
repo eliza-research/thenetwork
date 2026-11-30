@@ -435,6 +435,8 @@ Compiled directly from the codebase census (210 prod/script keys across 6 runtim
 | `LT-DEPLOY-08` | `AUTO-LIVE` | 5 | **Backup & Privacy-Replay Restore Drill (`deploy/backup/`)** | Staging `BACKUP_*` + `RESTORE_*` + disposable DB | `backup.ts` writes encrypted snapshot to private R2 + pings `BACKUP_HEARTBEAT_URL`; `restore.ts --replay` replays post-backup STOPs, bans, and erasures before opening DB. | Drop disposable restore DB |
 | `LT-DEPLOY-09` | `AUTO-LIVE` | 5 | **Redacted Structured Logging** | Staging backend stdout logs during OTP/OAuth/Blooio/Eliza calls | Confirm zero raw E.164 phone numbers, zero OTP codes, zero Bearer tokens, zero cookies, and zero message bodies in JSON stdout logs (`DROP_KEYS` + `redact`). | Read-only |
 
+For `LT-DEPLOY-07`, the local receipt checks the actual wrapper's argument dispatch and exit codes with recording package commands. It also checks the staging authority parser. A live Pages listing or a real Wrangler bundle has its own receipt.
+
 ---
 
 ### Suite 6 (`ext`) — External Events (Luma/Meetup/Partiful), Venues & Live Meetup Coordination (`LT-EXT-01` .. `LT-EXT-24`)

@@ -1152,12 +1152,11 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "deploy",
     title: "scripts/wrangler.sh Deploy Guard & Staging Isolation",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 5,
     requiresEnv: [],
-    optionalEnv: ["CLOUDFLARE_ACCOUNT_ID"],
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified without setting NTWRK_ALLOW_DEPLOY=1.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The isolated command fixture removes its temporary files.",
+    probeKey: "wrangler_guard_probe",
   }),
   def({
     id: "LT-DEPLOY-08",
@@ -2271,6 +2270,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    wrangler_guard_probe: 0,
     manual_checklist_probe: 0,
   };
 
