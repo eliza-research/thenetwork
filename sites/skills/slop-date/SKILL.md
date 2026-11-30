@@ -129,7 +129,11 @@ it does not mean introductions have started.
     Never enable a lane they did not ask for, and never offer dating or work to
     anyone under 18. They can also manage lanes at https://slop.date/lanes or by
     texting `enable dating`, `enable friends`, `enable work`, or `my domains` to
-    {{TEXT_LINE}}.
+    {{TEXT_LINE}}. Pass optional `tags` or `remove_tags` on `submit_profile` for
+    canonical interest or lifestyle tags (never collect dating preference tags for
+    people under 18). When `get_updates` returns external adult singles event suggestions
+    with an external attribution label, keep that label and pass optional `feedback`
+    (`liked`, `saved`, `went`, `dismissed`, `reported_scam`) only when the person asks.
 
 ## Photos with a match
 

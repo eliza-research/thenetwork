@@ -174,6 +174,76 @@ export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowM
       at: nowMs,
     });
   }
+  if ((counters.minorExternalNonMunicipalContacts ?? 0) > 0) {
+    const observed = counters.minorExternalNonMunicipalContacts!;
+    alerts.push({
+      id: `inv-minor-ext-${nowMs}`,
+      kind: "invariant",
+      severity: "critical",
+      metric: "minor_external_non_municipal_contacts",
+      message: `Minor received non-municipal external recommendation (${observed})`,
+      observed,
+      expected: 0,
+      zScore: Infinity,
+      at: nowMs,
+    });
+  }
+  if ((counters.minorExchangeContacts ?? 0) > 0) {
+    const observed = counters.minorExchangeContacts!;
+    alerts.push({
+      id: `inv-minor-exchange-${nowMs}`,
+      kind: "invariant",
+      severity: "critical",
+      metric: "minor_exchange_contacts",
+      message: `Minor local exchange contact violation (${observed})`,
+      observed,
+      expected: 0,
+      zScore: Infinity,
+      at: nowMs,
+    });
+  }
+  if ((counters.fhaViolations ?? 0) > 0) {
+    const observed = counters.fhaViolations!;
+    alerts.push({
+      id: `inv-fha-${nowMs}`,
+      kind: "invariant",
+      severity: "critical",
+      metric: "fha_violations",
+      message: `Fair Housing Act compliance violation (${observed})`,
+      observed,
+      expected: 0,
+      zScore: Infinity,
+      at: nowMs,
+    });
+  }
+  if ((counters.peonProtectedAttributeLeaks ?? 0) > 0) {
+    const observed = counters.peonProtectedAttributeLeaks!;
+    alerts.push({
+      id: `inv-peon-firewall-${nowMs}`,
+      kind: "invariant",
+      severity: "critical",
+      metric: "peon_protected_attribute_leaks",
+      message: `Peon protected-attribute firewall leak (${observed})`,
+      observed,
+      expected: 0,
+      zScore: Infinity,
+      at: nowMs,
+    });
+  }
+  if ((counters.externalPiiEgressBlocked ?? 0) > 0) {
+    const observed = counters.externalPiiEgressBlocked!;
+    alerts.push({
+      id: `inv-ext-pii-${nowMs}`,
+      kind: "invariant",
+      severity: "critical",
+      metric: "external_pii_egress_blocked",
+      message: `Blocked external recommendation query PII egress (${observed})`,
+      observed,
+      expected: 0,
+      zScore: Infinity,
+      at: nowMs,
+    });
+  }
   return alerts;
 }
 
@@ -763,7 +833,19 @@ export class AnalyticsEngine {
     const groupBy: SliceDimension[] = (query.groupBy ?? []).slice(0, 2);
 
     const getDim = (
-      item: { appId?: string; city?: string; desireLane?: string; channel?: string; campaignId?: string; ageBand?: string; entrySurface?: string },
+      item: {
+        appId?: string;
+        city?: string;
+        desireLane?: string;
+        channel?: string;
+        campaignId?: string;
+        ageBand?: string;
+        entrySurface?: string;
+        tag?: string;
+        workMode?: string;
+        externalProvider?: string;
+        exchangeCategory?: string;
+      },
       dim: SliceDimension,
     ): string => item[dim] ?? "unknown";
 

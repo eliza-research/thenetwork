@@ -8,7 +8,7 @@ import postcss from "postcss";
 const serverOnlyCoreStub: Plugin = {
   name: "server-only-core-stub",
   setup(b) {
-    b.onResolve({ filter: /^\.\/(trajectory|pacing)\/index\.ts$/ }, args => {
+    b.onResolve({ filter: /^\.\/(?:(?:trajectory|pacing)\/index|externalRecs)\.ts$/ }, args => {
       if (args.importer.replace(/\\/g, "/").endsWith("/packages/core/src/index.ts")) {
         return { path: args.path, namespace: "server-only-stub", sideEffects: false };
       }

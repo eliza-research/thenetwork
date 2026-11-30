@@ -7,12 +7,13 @@
 //     agent's safety cues (scam, fake identity, discriminatory request);
 //   - `peon:proxy:*` tags are skipped whatever their scope (zip, graduation year, gaps);
 //   - Member.name and Member.age are never read (age is only the core minors gate).
-import type { City, Facet, MemberId } from "@thenetwork/core";
+import type { City, Facet, MemberId, MemberWorkModes } from "@thenetwork/core";
 import { DAY } from "@thenetwork/core";
 import { peonApplicationAnswered } from "../../../../core/src/generated/peonCapacity.ts";
 import type { World } from "../../world.ts";
+import { seatOwnerOf } from "./seats.ts";
 import {
-  hasBusinessTagPrefix, isBusinessJobDetails, isBusinessProxyTag, isBusinessSearchDetails, isBusinessTagExact, SAFETY, stripBusinessTag, type BusinessMode,
+  hasBusinessTagPrefix, isBusinessFirewallBlockedTag, isBusinessJobDetails, isBusinessSearchDetails, isBusinessTagExact, JOB_TYPES, SAFETY, stripBusinessTag, type BusinessJobType, type BusinessMode,
 } from "./schema.ts";
 
 export type Evidence = "claimed" | "demonstrated" | "interview";
@@ -27,6 +28,8 @@ export interface CandidateProfile {
   seniorityReviewedIn?: string;
   skills: Map<string, SkillClaim>;
   floor?: number; modes: Set<BusinessMode>; areas: Set<string>;
+  jobTypes: Set<BusinessJobType>;
+  timezones: Set<string>;
   auth?: boolean; needsSponsor?: boolean; creds: Set<string>; excluded: Set<string>;
   startWeeks?: number;
   /** A live search intent. */
@@ -39,6 +42,8 @@ export interface JobProfile {
   kind: "job"; id: MemberId; intentId?: string; title: string;
   company?: string; companyName?: string; verified: boolean;
   family?: string; seniority?: number; seniorityFacetId?: string;
+  jobType?: BusinessJobType;
+  timezone?: string;
   payMin?: number; payMax?: number; payFacetId?: string;
   mode?: BusinessMode; market?: City; area?: string;
   must: { skill: string; min: number }[]; nice: string[];
@@ -101,8 +106,8 @@ function readable(f: Facet): boolean {
   return f.tags.some(t => t === SAFETY.scam || t === SAFETY.fakeCandidate || t === SAFETY.discriminatoryRequest);
 }
 
-const isFirewallBlockedTag = (t: string): boolean =>
-  isBusinessProxyTag(t) || t.startsWith("appearance:") || t.startsWith("dating:") || t.startsWith("slop:");
+const isFirewallBlockedTag = (t: string): boolean => isBusinessFirewallBlockedTag(t);
+const isJobType = (v: string): v is BusinessJobType => (JOB_TYPES as readonly string[]).includes(v);
 
 function build(w: World): Cache {
   const now = w.now;
@@ -120,17 +125,20 @@ function build(w: World): Cache {
   for (const id of w.ids) {
     const fs = (facetsBy.get(id) ?? []).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const tags = (f: Facet) => f.tags.filter(t => !isFirewallBlockedTag(t));
-    const entity = fs.flatMap(tags).map(t => stripBusinessTag(t, "entity")).find(v => v !== undefined);
+    const entities = fs.flatMap(tags).map(t => stripBusinessTag(t, "entity")).filter((v): v is string => v !== undefined);
+    const entity = entities.includes("job") ? "job" : entities.includes("candidate") ? "candidate" : undefined;
     const mi = w.get(id)!;
     if (entity === "candidate") {
       const p: CandidateProfile = {
-        kind: "candidate", id, families: [], skills: new Map(), modes: new Set(), areas: new Set(), creds: new Set(), excluded: new Set(),
+        kind: "candidate", id, families: [], skills: new Map(), modes: new Set(), areas: new Set(), jobTypes: new Set(), timezones: new Set(), creds: new Set(), excluded: new Set(),
         searching: false, fakeCue: false, market: mi.m.homeCity,
       };
       const demonstrated = new Map<string, { level: number; facetId: string }>();
       for (const f of fs) for (const t of tags(f)) {
         let v: string | undefined;
         if ((v = stripBusinessTag(t, "family")) !== undefined) { if (!p.families.includes(v)) p.families.push(v); }
+        else if ((v = stripBusinessTag(t, "jobType")) !== undefined) { if (isJobType(v)) p.jobTypes.add(v); }
+        else if ((v = stripBusinessTag(t, "timezone")) !== undefined) { if (v) p.timezones.add(v); }
         else if ((v = stripBusinessTag(t, "seniority")) !== undefined) {
           p.seniority = Number(v);
           p.seniorityFacetId = f.id;
@@ -146,7 +154,7 @@ function build(w: World): Cache {
           const cur = demonstrated.get(skill!);
           if (!cur || f.id > cur.facetId) demonstrated.set(skill!, { level: Number(lvl), facetId: f.id });
         } else if ((v = stripBusinessTag(t, "floor")) !== undefined) p.floor = Number(v);
-        else if ((v = stripBusinessTag(t, "mode")) !== undefined) p.modes.add(v as BusinessMode);
+        else if ((v = stripBusinessTag(t, "mode")) !== undefined) p.modes.add(v === "in_person" ? "onsite" : v as BusinessMode);
         else if ((v = stripBusinessTag(t, "area")) !== undefined) p.areas.add(v);
         else if ((v = stripBusinessTag(t, "auth")) !== undefined) p.auth = v === "yes";
         else if ((v = stripBusinessTag(t, "needsSponsor")) !== undefined) p.needsSponsor = v === "yes";
@@ -176,6 +184,8 @@ function build(w: World): Cache {
           if ((v = stripBusinessTag(t, "company")) !== undefined) { p.company = v; p.companyName = f.value.replace(/^Company:\s*/i, ""); }
           else if (isBusinessTagExact(t, "verified")) p.verified = true;
           else if ((v = stripBusinessTag(t, "family")) !== undefined) p.family = v;
+          else if ((v = stripBusinessTag(t, "jobType")) !== undefined) { if (isJobType(v)) p.jobType = v; }
+          else if ((v = stripBusinessTag(t, "timezone")) !== undefined) { if (v) p.timezone = v; }
           else if ((v = stripBusinessTag(t, "seniority")) !== undefined) {
             p.seniority = Number(v);
             p.seniorityFacetId = f.id;
@@ -184,7 +194,7 @@ function build(w: World): Cache {
             const [lo, hi] = v.split("-").map(Number);
             if (Number.isFinite(lo) && Number.isFinite(hi) && hi! >= lo! && lo! > 0) { p.payMin = lo; p.payMax = hi; p.payFacetId = f.id; }
           }
-          else if ((v = stripBusinessTag(t, "mode")) !== undefined) p.mode = v as BusinessMode;
+          else if ((v = stripBusinessTag(t, "mode")) !== undefined) p.mode = v === "in_person" ? "onsite" : v as BusinessMode;
           else if ((v = stripBusinessTag(t, "market")) !== undefined) p.market = v as City;
           else if ((v = stripBusinessTag(t, "area")) !== undefined) p.area = v;
           else if ((v = stripBusinessTag(t, "must")) !== undefined) { const [skill, min] = v.split(":"); if (!p.must.some(m => m.skill === skill)) p.must.push({ skill: skill!, min: Number(min) }); }
@@ -228,4 +238,13 @@ export function sides(w: World, ids: readonly MemberId[]): { cand: CandidateProf
   if (a?.kind === "candidate" && b?.kind === "job") return { cand: a, job: b };
   if (b?.kind === "candidate" && a?.kind === "job") return { cand: b, job: a };
   return null;
+}
+
+export function workModeAllows(w: World, id: MemberId, mode: keyof MemberWorkModes): boolean {
+  const map = w.input.workModesByMember;
+  if (!map) return true;
+  const member = w.get(id)?.m;
+  const ownerId = (member && seatOwnerOf(member)) ?? id;
+  const record = map[ownerId];
+  return record === undefined ? true : record[mode];
 }

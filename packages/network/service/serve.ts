@@ -98,7 +98,7 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
       app: id => svc.apps[id],
       // The same cookie as the platform API (packages/platform/src/api.ts): sid_<app> in dev, __Host-sid elsewhere.
       cookieName: id => (dev ? `sid_${id}` : "__Host-sid"), secureCookie: !dev,
-      submitProfile: (personId, app, e164, text) => (isAppId(app) ? svc.submitProfile(personId, app, e164, text) : Promise.resolve("not_member" as const)),
+      submitProfile: (personId, app, e164, text, extras) => (isAppId(app) ? (extras ? svc.submitProfile(personId, app, e164, text, { extras }) : svc.submitProfile(personId, app, e164, text)) : Promise.resolve("not_member" as const)),
       setAvailability: (personId, app, phoneKey, input) => (isAppId(app)
         ? svc.setMemberAvailability(app, personId, phoneKey, input)
         : Promise.resolve({ ok: false, error: "not_member" })),
@@ -115,9 +115,16 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
           source: "mcp",
           enable: input.enable,
           disable: input.disable,
+          ...(input.workModes ? { workModes: input.workModes } : {}),
         });
-        const ok = res.blocked.length === 0 || res.applied.enabled.length > 0 || res.applied.disabled.length > 0;
-        return { ok, enabledDomains: res.enabledDomains, availableDomains: res.availableDomains, blocked: res.blocked };
+        const ok = res.blocked.length === 0 || res.applied.enabled.length > 0 || res.applied.disabled.length > 0 || res.workModes !== undefined;
+        return {
+          ok,
+          enabledDomains: res.enabledDomains,
+          availableDomains: res.availableDomains,
+          blocked: res.blocked,
+          ...(res.workModes ? { workModes: res.workModes } : {}),
+        };
       },
       lookingFor: (personId, app, e164) => (isAppId(app) ? svc.lookingFor(personId, app, e164) : Promise.resolve(undefined)),
       minorNotice: (personId, app, e164) => (isAppId(app) ? svc.minorNotice(personId, app, e164) : Promise.resolve(undefined)),
@@ -132,7 +139,7 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
       },
       // get_updates and the inbox's surface signals (packages/notify; entry-flows doc 5).
       ...(svc.notify ? {
-        updates: (personId, app, assistant, token, passesLeakGate) => (isAppId(app) ? svc.updatesFor(personId, app, assistant, token, passesLeakGate) : Promise.resolve([])),
+        updates: (personId, app, assistant, token, passesLeakGate, feedback) => (isAppId(app) ? svc.updatesFor(personId, app, assistant, token, passesLeakGate, feedback) : Promise.resolve([])),
         assistantLinked: (personId, assistant, active) => svc.assistantLinked(personId, assistant, active),
       } : {}),
     }),

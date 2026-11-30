@@ -1,5 +1,5 @@
-import type { City, Facet, MemberId } from "@thenetwork/core";
-import { canBeMatched, CITY_TZ, DAY, DAYTIME_ONLY_TOKENS, DRINKING_VALUE_NON_DRINKER_TOKENS, extractMemberRedLines, localParts, LOW_NOISE_TOKENS, LOW_WALKING_TOKENS, STRICT_SOBER_TOKENS, temporaryPresenceWindow } from "@thenetwork/core";
+import type { City, Facet, MemberId, StructuredTagRecord, TagIdfTable } from "@thenetwork/core";
+import { ALLOW_USER_STATED_CULTURAL_PREF, buildTagIdfTable, canBeMatched, CITY_TZ, DAY, DAYTIME_ONLY_TOKENS, DRINKING_VALUE_NON_DRINKER_TOKENS, extractMemberRedLines, localParts, LOW_NOISE_TOKENS, LOW_WALKING_TOKENS, projectTagsForLane, STRICT_SOBER_TOKENS, temporaryPresenceWindow } from "@thenetwork/core";
 import { slopContextualBlockAllowed, slopRecordedBlockContext } from "../../../../core/src/generated/datingRadius.ts";
 import { completedDateFeedbackMatches, completedDatePacingAt, completedMeetingSlot, slopCompletedDateCounts, slopNoShowCounts } from "../../../../core/src/generated/meetingSettlement.ts";
 import { presenceWindowContains } from "../../../../core/src/generated/travelPresence.ts";
@@ -66,6 +66,8 @@ export interface SlopProfile {
   review?: "cleared" | "confirmed";
   visiting: City[];
   interestFacet: Map<string, string>;
+  structuredTags?: readonly StructuredTagRecord[];
+  tagIdf?: TagIdfTable;
   history: History;
 }
 
@@ -156,6 +158,23 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
   }
   const out = new Map<MemberId, SlopProfile>();
   const sortedMembers = [...input.members].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const rawEntityTags = input.entityTags;
+  const projectedByMember = new Map<MemberId, readonly StructuredTagRecord[]>();
+  let dateTagIdf: TagIdfTable | undefined;
+  if (rawEntityTags) {
+    const idfLists: (readonly StructuredTagRecord[])[] = [];
+    for (const m of sortedMembers) {
+      const raw = rawEntityTags[m.id];
+      if (!raw || raw.length === 0) continue;
+      const adult = canBeMatched(m.age);
+      const projected = projectTagsForLane(raw, "Date", !adult, ALLOW_USER_STATED_CULTURAL_PREF);
+      if (projected.length > 0) {
+        projectedByMember.set(m.id, projected);
+        idfLists.push(projected);
+      }
+    }
+    if (idfLists.length > 0) dateTagIdf = buildTagIdfTable(idfLists, "Date");
+  }
   for (const m of sortedMembers) {
     const fs = (facetsBy.get(m.id) ?? []).slice().sort((a, b) => (a.id < b.id ? -1 : 1));
     const appearanceFacets: Facet[] = [];
@@ -256,6 +275,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       ageVerified,
       appearance, appearanceEvidenceIds: [...new Set(appearanceSources.values())],
       visiting, interestFacet, silentAsks: silent.get(m.id) ?? [], openAsks: open.get(m.id) ?? [], askCounts: counts.get(m.id) ?? {},
+      ...(projectedByMember.has(m.id) ? { structuredTags: projectedByMember.get(m.id), tagIdf: dateTagIdf } : {}),
       review: reviewConfirmed ? "confirmed" : reviewCleared ? "cleared" : undefined,
       history: hist.get(m.id) ?? emptyHistory(),
     });

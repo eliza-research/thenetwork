@@ -72,6 +72,25 @@ export interface ThrottleIntakeResult {
   signal?: CityAppDemandSignal;
 }
 
+export interface SupplyGapPocket {
+  appId: BrandAppId;
+  city: string;
+  domain: string;
+  tag: string;
+  distinctAdultMembers: number;
+  shownCount: number;
+  engagedCount: number;
+  externalCtr: number;
+  inNetworkMatchRate: number;
+}
+
+export interface ReportSupplyGapResult {
+  accepted: boolean;
+  throttled: boolean;
+  reason?: string;
+  pocket?: SupplyGapPocket;
+}
+
 export interface NetworkBridgePing {
   ok: boolean;
   mode: "platform_pg" | "standalone_fallback";
@@ -83,6 +102,8 @@ export interface NetworkCoreBridge {
   forwardPlatformStop?(input: PlatformStopForwardInput): Promise<boolean>;
   getDemandAndPressure(city?: string | null): Promise<CityAppDemandSignal[]>;
   getSupplyDemandK5(city?: string | null): Promise<NetworkSupplyDemandSnapshot>;
+  getSupplyGapK5?(city?: string | null): Promise<SupplyGapPocket[]>;
+  reportSupplyGapPocket?(pocket: SupplyGapPocket): Promise<ReportSupplyGapResult>;
   shouldThrottleIntake(city: string, appId: BrandAppId): Promise<ThrottleIntakeResult>;
   getVenueClosureSignals(city?: string | null): Promise<VenueClosureSignal[]>;
   recordOperationalCost(entry: CostLedgerWriteInput): Promise<boolean>;
@@ -223,6 +244,20 @@ export class NullNetworkCoreBridge implements NetworkCoreBridge {
     });
   }
 
+  getSupplyGapK5(): Promise<SupplyGapPocket[]> {
+    return Promise.resolve([]);
+  }
+
+  reportSupplyGapPocket(pocket: SupplyGapPocket): Promise<ReportSupplyGapResult> {
+    if (pocket.distinctAdultMembers < 5) {
+      return Promise.resolve({ accepted: false, throttled: false, reason: "k_anonymity_below_5" });
+    }
+    if (pocket.externalCtr < 0.15 || pocket.inNetworkMatchRate >= 0.25) {
+      return Promise.resolve({ accepted: false, throttled: false, reason: "supply_gap_threshold_not_met" });
+    }
+    return Promise.resolve({ accepted: true, throttled: false, pocket });
+  }
+
   shouldThrottleIntake(): Promise<ThrottleIntakeResult> {
     return Promise.resolve({ paused: false });
   }
@@ -282,6 +317,18 @@ interface VenueClosureRow {
   name: string;
   status: string;
   closure_reports: number;
+}
+
+interface SupplyGapRow {
+  app_id: string;
+  city: string;
+  domain: string;
+  tag: string;
+  distinct_adult_members: number;
+  shown_count: number;
+  engaged_count: number;
+  external_ctr: number;
+  in_network_match_rate: number;
 }
 
 export class PgNetworkCoreBridge implements NetworkCoreBridge {
@@ -509,6 +556,68 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
       }
       throw err;
     }
+  }
+
+  async getSupplyGapK5(city?: string | null): Promise<SupplyGapPocket[]> {
+    const cityNorm = city?.trim().toLowerCase() || null;
+    try {
+      const rows = (await this.sql`
+        select
+          app_id,
+          city,
+          domain,
+          tag,
+          distinct_adult_members,
+          shown_count,
+          engaged_count,
+          external_ctr,
+          in_network_match_rate
+        from marketing.supply_gap_k5(${cityNorm})
+      `) as SupplyGapRow[];
+      const pockets: SupplyGapPocket[] = [];
+      for (const row of rows) {
+        if (!VALID_BRAND_APPS.has(row.app_id as BrandAppId)) continue;
+        const distinctAdultMembers = Number(row.distinct_adult_members) || 0;
+        if (distinctAdultMembers < 5) continue;
+        pockets.push({
+          appId: row.app_id as BrandAppId,
+          city: row.city,
+          domain: row.domain,
+          tag: row.tag,
+          distinctAdultMembers,
+          shownCount: Number(row.shown_count) || 0,
+          engagedCount: Number(row.engaged_count) || 0,
+          externalCtr: Number(row.external_ctr) || 0,
+          inNetworkMatchRate: Number(row.in_network_match_rate) || 0,
+        });
+      }
+      return pockets;
+    } catch (err) {
+      if (isPgUndefinedObjectError(err)) return [];
+      throw err;
+    }
+  }
+
+  async reportSupplyGapPocket(pocket: SupplyGapPocket): Promise<ReportSupplyGapResult> {
+    if (!VALID_BRAND_APPS.has(pocket.appId)) {
+      return { accepted: false, throttled: false, reason: "invalid_app_id" };
+    }
+    if (pocket.distinctAdultMembers < 5) {
+      return { accepted: false, throttled: false, reason: "k_anonymity_below_5" };
+    }
+    if (pocket.externalCtr < 0.15 || pocket.inNetworkMatchRate >= 0.25) {
+      return { accepted: false, throttled: false, reason: "supply_gap_threshold_not_met" };
+    }
+    const throttle = await this.shouldThrottleIntake(pocket.city, pocket.appId);
+    if (throttle.paused) {
+      return {
+        accepted: false,
+        throttled: true,
+        reason: throttle.reason ?? "queue_pressure_paused",
+        pocket,
+      };
+    }
+    return { accepted: true, throttled: false, pocket };
   }
 
   async shouldThrottleIntake(city: string, appId: BrandAppId): Promise<ThrottleIntakeResult> {

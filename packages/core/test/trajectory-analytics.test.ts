@@ -349,8 +349,8 @@ describe("MemoryHotCache deterministic TTL, LRU, incr, and Pub/Sub", () => {
 });
 
 describe("Intent taxonomy and AnalyticsEngine", () => {
-  it("maps all 12 desire lanes and computes unfulfilled demand ratios", () => {
-    expect(INTENT_TAXONOMY).toHaveLength(12);
+  it("maps all 18 desire lanes and computes unfulfilled demand ratios", () => {
+    expect(INTENT_TAXONOMY).toHaveLength(18);
     expect(resolveDesireLane({ appId: "slop", category: "romance" })).toBe("soulmate_dating");
     expect(resolveDesireLane({ appId: "peon", objective: "looking for a technical cofounder for AI startup" })).toBe("cofounder_venture");
     expect(resolveDesireLane({ appId: "friends", objective: "new in town looking for board game friends" })).toBe("ideal_friends");

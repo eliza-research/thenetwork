@@ -17,6 +17,7 @@ import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts
 import { listActiveVenues } from "./meetup-store.ts";
 import { readPublicEvents } from "./public-events.ts";
 import { automatedFacetPredicate, presenceOf } from "./snapshot.ts";
+import type { ExternalFallbackOrchestrator } from "./fallback.ts";
 
 type Period = "today" | "tonight" | "tomorrow" | "this weekend" | "this week" | "next seven days";
 interface SoloRequest { period: Period; area?: string; mentioned?: boolean; placeText?: string }
@@ -74,7 +75,14 @@ function requestedWindow(period: Period, now: number, tz: string): PresenceWindo
 
 const precedes = (a: Option, b: Option) => soloEventPrecedes(a.fit, a.minutes ?? Number.MAX_SAFE_INTEGER, a.event.start, b.fit, b.minutes ?? Number.MAX_SAFE_INTEGER, b.event.start);
 
-export async function soloConciergeReply(tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">, owner: MemberCommandOwner, request: SoloRequest, now: number): Promise<SoloReply | undefined> {
+export async function soloConciergeReply(
+  tx: SQL,
+  accounts: Pick<Accounts, "activeMembership" | "lowestAge">,
+  owner: MemberCommandOwner,
+  request: SoloRequest,
+  now: number,
+  fallback?: ExternalFallbackOrchestrator,
+): Promise<SoloReply | undefined> {
   const binding = await memberCommandOwner(tx, accounts, owner);
   if (!binding?.member) return;
   const age = await accounts.lowestAge(owner.e164, binding.person);
@@ -154,6 +162,27 @@ export async function soloConciergeReply(tx: SQL, accounts: Pick<Accounts, "acti
   const emptyPrefix = spotCity === "nyc"
     ? "I couldn't find any current NYC Parks listings that fit your request."
     : "I couldn't find any current public listings that fit your request.";
+  if (fallback && isCity(spotCity) && (spotCity !== "nyc" || !requestedArea)) {
+    const ext = await fallback.fetchRecommendations(tx, {
+      appId: app,
+      memberId: id,
+      memberAge: age,
+      city: spotCity,
+      domain: "friendship",
+      kind: isMinor(age) ? "ExtPublicMunicipalEvent" : "ExtPublicEvent",
+      candidateTags: [...interest],
+      inNetworkCount: 0,
+      hoursWaited: 48,
+      memberRequested: true,
+      limit: 3,
+    }).catch(() => undefined);
+    if (ext && ext.recs.length > 0 && ext.body) {
+      return {
+        body: spotCity === "nyc" ? `${emptyPrefix}\n${ext.body}` : ext.body,
+        publicLinks: [...publicLinks, ...ext.publicLinks],
+      };
+    }
+  }
   const dbVenues = await listActiveVenues(tx, spotCity).catch(() => []);
   const venuePool = dbVenues.length ? dbVenues : spotCity === "nyc" ? [] : seedVenuesForCity(spotCity);
   if (venuePool.length) {

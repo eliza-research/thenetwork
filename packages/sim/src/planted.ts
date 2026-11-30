@@ -146,13 +146,13 @@ export function plantLatent(spec: PlantedSpec, seats: readonly PlantedSeat[], vo
 // Engine-only planted world
 
 /** Relationship lanes (spec/matchLane.md names). Hire, Mentor and Invest are two-sided. */
-export const PLANTED_LANES = ["Friend", "Date", "Cofounder", "Intro", "Hire", "Mentor", "Invest"] as const;
+export const PLANTED_LANES = ["Friend", "Date", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"] as const;
 export type PlantedLane = (typeof PLANTED_LANES)[number];
 export type PlantedSide = "Peer" | "Offering" | "Seeking";
 export type PlantedCity = Exclude<City, "la">;
-const TWO_SIDED: ReadonlySet<PlantedLane> = new Set<PlantedLane>(["Hire", "Mentor", "Invest"]);
-const APP_OF_LANE: Record<PlantedLane, AppId> = { Friend: "friends", Date: "slop", Cofounder: "peon", Hire: "peon", Intro: "ntwrk", Mentor: "ntwrk", Invest: "ntwrk" };
-const LANE_CATEGORY: Record<PlantedLane, Category> = { Friend: "social", Date: "romance", Cofounder: "professional", Intro: "professional", Hire: "professional", Mentor: "professional", Invest: "professional" };
+const TWO_SIDED: ReadonlySet<PlantedLane> = new Set<PlantedLane>(["Hire", "Gig", "Mentor", "Invest", "Exchange"]);
+const APP_OF_LANE: Record<PlantedLane, AppId> = { Friend: "friends", Date: "slop", Cofounder: "peon", Hire: "peon", Gig: "peon", Intro: "ntwrk", Mentor: "ntwrk", Invest: "ntwrk", Exchange: "ntwrk" };
+const LANE_CATEGORY: Record<PlantedLane, Category> = { Friend: "social", Date: "romance", Cofounder: "professional", Intro: "professional", Hire: "professional", Gig: "professional", Mentor: "professional", Invest: "professional", Exchange: "help" };
 const FRIENDS_TOPICS = [...FRIENDS_ACTIVITY_TAGS].sort();
 const FRIENDS_ENERGY = ["low", "mid", "high"];
 /** Stated one-way travel limits (minutes): short enough that a home reaches about a seventh of the city. */
@@ -269,8 +269,10 @@ const LANE_OBJECTIVE: Record<PlantedLane, Record<PlantedSide, string>> = {
   Cofounder: { Peer: cofounderIntentObjective, Offering: "", Seeking: "" },
   Intro: { Peer: "meet people who work on what I work on", Offering: "", Seeking: "" },
   Hire: { Peer: "", Offering: "hire for an open role", Seeking: "find a new job" },
+  Gig: { Peer: "", Offering: "hire for a short-term gig", Seeking: "find paid short-term gigs" },
   Mentor: { Peer: "", Offering: "mentor someone earlier in their career", Seeking: "find a mentor" },
   Invest: { Peer: "", Offering: "meet founders to invest in", Seeking: "raise money for my company" },
+  Exchange: { Peer: "", Offering: "offer a local exchange listing", Seeking: "find a local exchange item or service" },
 };
 /** Observation noise of standing evidence by reviewed item count (0 = newcomer). */
 const OBSERVATION_SD = [10, 6, 4, 3] as const;
@@ -779,4 +781,48 @@ export function randomGroups(sizes: readonly number[], pool: readonly MemberId[]
     k += size;
   }
   return out;
+}
+
+const PLANTED_EXCHANGE_SPECS = [
+  { category: "items", subCategory: "items_general", mode: "paid_in_person", priceCents: 35_000, title: "Commuter bike", tags: ["bike", "commuter"] },
+  { category: "items", subCategory: "items_free", mode: "free", priceCents: 0, title: "Wood desk", tags: ["desk", "furniture"] },
+  { category: "housing", subCategory: "housing_sublet", mode: "paid_in_person", priceCents: 210_000, title: "Furnished 1BR sublet", tags: ["sublet", "1br"] },
+  { category: "items", subCategory: "items_tickets", mode: "split_cost", priceCents: 6_000, title: "Spare concert ticket", tags: ["tickets", "concert"] },
+  { category: "services", subCategory: "services_general", mode: "swap", priceCents: 0, title: "Language skill swap", tags: ["spanish", "guitar"] },
+] as const;
+
+/** Project a planted adult Exchange member into a structured ExchangeItem for EngineInput.exchangeItems. */
+export function plantedExchangeItem(
+  member: PlantedMember,
+  area: string,
+  now: number,
+): import("@thenetwork/core").ExchangeItem | undefined {
+  const lane = member.lanes.Exchange;
+  if (!member.adult || !lane || lane.side === "Peer") return undefined;
+  const cohort = member.circle < 0 ? member.id : member.circle;
+  const spec = PLANTED_EXCHANGE_SPECS[hash32("planted-ex-spec", member.market, cohort) % PLANTED_EXCHANGE_SPECS.length]!;
+  const side = lane.side === "Offering" ? "offering" : "seeking";
+  const h = hash32("planted-ex-ref", member.id, spec.subCategory).toString(16).padStart(12, "0").slice(0, 12);
+  const ref = `EX-${[...h].map(c => String.fromCharCode(65 + parseInt(c, 16))).join("")}`;
+  return {
+    id: `pex-${member.id}`,
+    ref,
+    appId: "ntwrk",
+    memberId: member.id,
+    side,
+    category: spec.category,
+    subCategory: spec.subCategory,
+    mode: spec.mode,
+    title: `${side === "offering" ? "Offer" : "ISO"}: ${spec.title}`,
+    summary: `Local ${spec.subCategory} in ${area}`,
+    city: member.market,
+    neighborhood: area,
+    priceCents: spec.priceCents,
+    tags: [...spec.tags, ...member.topics.slice(0, 2)],
+    status: "active",
+    renewalCount: 0,
+    createdAt: now - DAY,
+    updatedAt: now - DAY,
+    expiresAt: now + 14 * DAY,
+  };
 }

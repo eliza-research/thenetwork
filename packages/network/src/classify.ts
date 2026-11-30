@@ -7,7 +7,7 @@
 //
 // The rules were rebuilt against hand-written corpora (test/fixtures), not the simulator's own
 // sentences (audit 2026-10-08, network-consent-1, -2, -8, -9, -10, matching-e2e-1, -M1).
-import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, findNeighborhood, getCity, localParts, normalizeReplyText, quoteOpenByLength, quoteStillOpen, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId } from "@thenetwork/core";
+import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, extractTagsDeterministic, findNeighborhood, getCity, localParts, normalizeReplyText, quoteOpenByLength, quoteStillOpen, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId, type StructuredTagRecord, type TagLaneContext } from "@thenetwork/core";
 import { ageOnDay, birthKeyUsable, precedingBirthdayAge } from "../../core/src/generated/memberAge.ts";
 import { attendanceAbsences, otherAgeStated } from "./reports.ts";
 import { hasOrElseThreat } from "../../core/src/abuse.ts";
@@ -62,6 +62,81 @@ export interface Classified {
   pitchSlap?: boolean;
   /** The original text. */
   text?: string;
+}
+
+export type CofounderRole = "technical" | "product" | "design" | "gtm" | "ops" | "business";
+export type CofounderCommitment = "full_time" | "nights_and_weekends" | "exploring";
+export type CofounderStage = "idea" | "prototype" | "launched" | "revenue";
+
+export interface CofounderDetails {
+  readonly role?: CofounderRole;
+  readonly seekingRole?: CofounderRole;
+  readonly commitment?: CofounderCommitment;
+  readonly stage?: CofounderStage;
+  readonly remoteOk?: boolean;
+}
+
+const ROLE_PATTERNS: ReadonlyArray<readonly [CofounderRole, RegExp]> = [
+  ["technical", /\b(?:technical|eng(?:ineer(?:ing)?)?|cto|full[\s-]?stack|backend|frontend|systems|ml|ai\s+engineer|software|hardware|coder|developer)\b/i],
+  ["product", /\b(?:product|pm|cpo|product\s+manager|product\s+lead)\b/i],
+  ["design", /\b(?:design(?:er)?|ux|ui|creative\s+director|brand)\b/i],
+  ["gtm", /\b(?:gtm|go[\s-]?to[\s-]?market|sales|growth|marketing|biz[\s-]?dev|business\s+dev|commercial|distribution)\b/i],
+  ["ops", /\b(?:ops|operations|coo|finance|legal|supply\s+chain)\b/i],
+  ["business", /\b(?:generalist|non[\s-]?technical|business\s+side|operator)\b/i],
+];
+
+export function extractCofounderDetails(body: string): CofounderDetails {
+  const low = normText(body);
+  let role: CofounderRole | undefined;
+  let seekingRole: CofounderRole | undefined;
+  const seekingClause = /\b(?:looking\s+for|need|seeking|want|find(?:\s+me)?)\s+(?:a|an)?\s*([^.!?,;]{1,80})/i.exec(low)?.[1];
+  if (seekingClause) {
+    for (const [slug, re] of ROLE_PATTERNS) {
+      if (re.test(seekingClause)) { seekingRole = slug; break; }
+    }
+  }
+  const bringClause = /\b(?:i(?:'m|\s+am)|i\s+bring|my\s+background\s+is|as\s+(?:a|an))\s+([^.!?,;]{1,80})/i.exec(low)?.[1];
+  const roleSource = bringClause ?? (!seekingClause ? low : undefined);
+  if (roleSource) {
+    for (const [slug, re] of ROLE_PATTERNS) {
+      if (re.test(roleSource)) { role = slug; break; }
+    }
+  }
+  let commitment: CofounderCommitment | undefined;
+  if (/\b(?:full[\s-]?time|all[\s-]?in|ft|ready\s+to\s+go\s+full|quit\s+my\s+job)\b/i.test(low)) commitment = "full_time";
+  else if (/\b(?:nights?\s*(?:and|&)\s*weekends?|part[\s-]?time|side\s+project|evenings?\s*(?:and|&)\s*weekends?)\b/i.test(low)) commitment = "nights_and_weekends";
+  else if (/\b(?:exploring|ideating|early\s+chats?|casual|still\s+figuring)\b/i.test(low)) commitment = "exploring";
+
+  let stage: CofounderStage | undefined;
+  if (/\b(?:revenue|paying\s+customers?|mrr|arr|profitable|seed[\s-]?funded|raised)\b/i.test(low)) stage = "revenue";
+  else if (/\b(?:launched|live\s+(?:product|users?|in\s+prod)|beta\s+users?|customers?)\b/i.test(low)) stage = "launched";
+  else if (/\b(?:prototype|mvp|demo|working\s+build|built\s+a\s+v1)\b/i.test(low)) stage = "prototype";
+  else if (/\b(?:idea\s+stage|just\s+an\s+idea|pre[\s-]?product|brainstorming|concept)\b/i.test(low)) stage = "idea";
+
+  let remoteOk: boolean | undefined;
+  if (/\b(?:local[\s-]?only|in[\s-]?person\s+only|same\s+city|no\s+remote|must\s+be\s+in)\b/i.test(low)) remoteOk = false;
+  else if (/\b(?:remote[\s-]?ok|open\s+to\s+remote|remote[\s-]?friendly|anywhere|hybrid|remote)\b/i.test(low)) remoteOk = true;
+
+  return {
+    ...(role ? { role } : {}),
+    ...(seekingRole ? { seekingRole } : {}),
+    ...(commitment ? { commitment } : {}),
+    ...(stage ? { stage } : {}),
+    ...(remoteOk !== undefined ? { remoteOk } : {}),
+  };
+}
+
+export function classifyStructuredTags(
+  body: string,
+  opts: { lane?: TagLaneContext; isMinor?: boolean; culturalOptIn?: boolean; maxTags?: number } = {},
+): readonly StructuredTagRecord[] {
+  const lane: TagLaneContext = opts.lane ?? "Friend";
+  return extractTagsDeterministic(body, {
+    lane,
+    isMinor: opts.isMinor ?? false,
+    ...(opts.culturalOptIn !== undefined ? { culturalOptIn: opts.culturalOptIn } : {}),
+    ...(opts.maxTags !== undefined ? { maxTags: opts.maxTags } : {}),
+  }).tags;
 }
 
 /** Lower case, NFKC, straight quotes. */

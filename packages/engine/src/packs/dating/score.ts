@@ -1,11 +1,14 @@
 import {
+  boundedTagDeltaPm,
   DAYTIME_ONLY_TOKENS,
+  directedTagAffinityPm,
   DRINKING_VALUE_NON_DRINKER_TOKENS,
   evaluateDateActivityAllowed,
   LOW_NOISE_TOKENS,
   LOW_WALKING_TOKENS,
   STRICT_SOBER_TOKENS,
   type MemberId,
+  type TagIdfTable,
 } from "@thenetwork/core";
 import {
   type DateGoal, type DateHabit, type DateKids, type DatePackAnswers, type DatePackCheap, type DatePackSeeker, type DatePolitics,
@@ -244,14 +247,20 @@ function cheapOf(a: SlopProfile, b: SlopProfile, t: string | undefined): DatePac
   };
 }
 
+const EMPTY_DATE_IDF: TagIdfTable = { totalProfiles: 0, idfPm: new Map() };
+
 export function datePackValue(a: SlopProfile, b: SlopProfile, o: SlopPackOptions): number {
   const t = ratedBodyType(b, o);
-  return datePackValueOf(datePackSeekerOf(a, o), datePackAnswersOf(b), {
+  const base = datePackValueOf(datePackSeekerOf(a, o), datePackAnswersOf(b), {
     cheap: cheapOf(a, b, t),
     activityMiss: a.activities.length > 0 && !a.activities.includes(dateActivity(a, b)),
     taste: o.learned.enabled ? expPermille(revealedTaste(a, b)) : datePackScale,
     bodyLearned: t && !a.wantsBody.length ? bodyLearnedPermille(a, t, o) : datePackScale,
   });
+  if (!a.structuredTags?.length || !b.structuredTags?.length) return base;
+  const aff = directedTagAffinityPm(a.structuredTags, b.structuredTags, a.tagIdf ?? b.tagIdf ?? EMPTY_DATE_IDF, "Date");
+  const tagBonus = boundedTagDeltaPm(aff, "Date");
+  return tagBonus === 0 ? base : Math.min(datePackScale, base + tagBonus);
 }
 
 export function responsiveness(p: SlopProfile): number {

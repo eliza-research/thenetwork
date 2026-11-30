@@ -105,6 +105,13 @@ const SF_SPEC: CitySpec = {
   groupMaxMinutes: 35,
   kmPerMinute: 0.25,
   baseMinutes: 8,
+  externalSlugs: {
+    craigslist: "sfbay",
+    luma: "sf",
+    meetupLocation: "us--ca--san-francisco",
+    eventbrite: "ca--san-francisco",
+    openDataSocrata: "https://data.sfgov.org/resource/pyih-qa8i.json",
+  },
   zones: [
     { id: "central", name: "Central SF" },
     { id: "east_waterfront", name: "Waterfront & SoMa" },
@@ -386,6 +393,13 @@ const NYC_SPEC: CitySpec = {
   groupMaxMinutes: 35,
   kmPerMinute: 0.28,
   baseMinutes: 8,
+  externalSlugs: {
+    craigslist: "newyork",
+    luma: "nyc",
+    meetupLocation: "us--ny--new-york",
+    eventbrite: "ny--new-york",
+    openDataSocrata: "https://data.cityofnewyork.us/resource/fudw-fenu.json",
+  },
   zones: [
     { id: "manhattan_core", name: "Midtown & Flatiron" },
     { id: "manhattan_lower", name: "Downtown & Villages" },
@@ -656,6 +670,13 @@ const LA_SPEC: CitySpec = {
   groupMaxMinutes: 45,
   kmPerMinute: 0.42,
   baseMinutes: 10,
+  externalSlugs: {
+    craigslist: "losangeles",
+    luma: "la",
+    meetupLocation: "us--ca--los-angeles",
+    eventbrite: "ca--los-angeles",
+    openDataSocrata: "https://data.lacity.org/resource/6rrh-rzua.json",
+  },
   zones: [
     { id: "dtla_east", name: "DTLA & Eastside" },
     { id: "central_la", name: "Central LA & WeHo" },
@@ -867,6 +888,13 @@ const CHICAGO_SPEC: CitySpec = {
   groupMaxMinutes: 40,
   kmPerMinute: 0.30,
   baseMinutes: 8,
+  externalSlugs: {
+    craigslist: "chicago",
+    luma: "chicago",
+    meetupLocation: "us--il--chicago",
+    eventbrite: "il--chicago",
+    openDataSocrata: "https://data.cityofchicago.org/resource/4ijn-s7e5.json",
+  },
   zones: [
     { id: "loop_core", name: "Loop, West Loop & River North" },
     { id: "northwest_blue", name: "Blue Line (Wicker Park / Logan Square)" },
@@ -1090,6 +1118,12 @@ const MIAMI_SPEC: CitySpec = {
   groupMaxMinutes: 45,
   kmPerMinute: 0.40,
   baseMinutes: 10,
+  externalSlugs: {
+    craigslist: "miami",
+    luma: "miami",
+    meetupLocation: "us--fl--miami",
+    eventbrite: "fl--miami",
+  },
   zones: [
     { id: "mainland_core", name: "Brickell & Downtown" },
     { id: "mainland_north", name: "Wynwood & Design District" },

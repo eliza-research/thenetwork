@@ -1149,6 +1149,106 @@ begin
       grant execute on function marketing.contact_fence(text, text, date) to network_service;
       grant execute on function marketing.supply_demand_k5(text) to network_service;
     end if;
+
+    if to_regclass('network.external_rec_feedback') is not null
+       and to_regclass('network.participations') is not null then
+      create or replace function marketing.supply_gap_k5(
+        p_city text default null
+      ) returns table (
+        app_id text,
+        city text,
+        domain text,
+        tag text,
+        distinct_adult_members integer,
+        shown_count integer,
+        engaged_count integer,
+        external_ctr double precision,
+        in_network_match_rate double precision
+      )
+      language plpgsql
+      security definer
+      set search_path = pg_catalog
+      as $fn$
+      declare
+        v_city text := nullif(lower(btrim(p_city)), '');
+      begin
+        return query
+        with adult_feedback as (
+          select
+            f.app_id,
+            lower(f.city) as city,
+            lower(f.domain) as domain,
+            lower(t.tag) as tag,
+            f.member_id,
+            f.action
+          from network.external_rec_feedback f
+          join network.members m
+            on m.app_id = f.app_id and m.id = f.member_id
+          left join platform.people p
+            on p.id = m.person_id
+          cross join lateral unnest(f.tags) as t(tag)
+          where m.account_status = 'active'
+            and m.age is not null
+            and m.age >= 18
+            and (p.lowest_age is null or p.lowest_age >= 18)
+            and f.created_at >= now() - interval '30 days'
+            and (v_city is null or lower(f.city) = v_city)
+            and btrim(t.tag) <> ''
+        ),
+        recent_matches as (
+          select distinct
+            pa.app_id,
+            pa.member_id
+          from network.participations pa
+          where pa.status in ('accepted', 'booked', 'attended', 'completed')
+            and coalesce(pa.responded_at, pa.invited_at, now()) >= now() - interval '30 days'
+        ),
+        agg as (
+          select
+            af.app_id,
+            af.city,
+            af.domain,
+            af.tag,
+            count(distinct af.member_id)::integer as distinct_adult_members,
+            count(*) filter (where af.action = 'shown')::integer as shown_count,
+            count(*) filter (where af.action in ('clicked', 'liked', 'saved', 'went'))::integer as engaged_count,
+            count(distinct af.member_id) filter (where rm.member_id is not null)::double precision
+              / greatest(count(distinct af.member_id), 1)::double precision as in_network_match_rate
+          from adult_feedback af
+          left join recent_matches rm
+            on rm.app_id = af.app_id and rm.member_id = af.member_id
+          group by af.app_id, af.city, af.domain, af.tag
+        )
+        select
+          a.app_id,
+          a.city,
+          a.domain,
+          a.tag,
+          (floor(a.distinct_adult_members / 5.0)::integer * 5) as distinct_adult_members,
+          a.shown_count,
+          a.engaged_count,
+          (a.engaged_count::double precision / greatest(a.shown_count, 1)::double precision) as external_ctr,
+          a.in_network_match_rate
+        from agg a
+        where a.distinct_adult_members >= 5
+          and a.shown_count > 0
+          and (a.engaged_count::double precision / greatest(a.shown_count, 1)::double precision) >= 0.15
+          and a.in_network_match_rate < 0.25
+        order by
+          (a.engaged_count::double precision / greatest(a.shown_count, 1)::double precision) desc,
+          a.distinct_adult_members desc,
+          a.app_id,
+          a.city,
+          a.domain,
+          a.tag;
+      end;
+      $fn$;
+
+      revoke all on function marketing.supply_gap_k5(text) from public;
+      if exists (select 1 from pg_roles where rolname = 'network_service') then
+        grant execute on function marketing.supply_gap_k5(text) to network_service;
+      end if;
+    end if;
     end if;
   end if;
 end $$;

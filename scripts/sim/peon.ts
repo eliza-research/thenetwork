@@ -18,6 +18,13 @@ import { officialGates, trackedGates } from "../../packages/sim/src/apps/peon/ga
 import { peonMetrics, type PeonMetrics } from "../../packages/sim/src/apps/peon/metrics.ts";
 import { generatePeonPopulation, type PeonPopulation } from "../../packages/sim/src/apps/peon/persona.ts";
 import { buildPeonSnapshot, PEON_WORLD_START, type PeonNetworkState } from "../../packages/sim/src/apps/peon/snapshot.ts";
+import {
+  checkCofounderSealedInvariance,
+  checkGigSealedInvariance,
+  pooledGigImpactRatio,
+  runPeonCofounderWorld,
+  runPeonGigWorld,
+} from "../../packages/sim/src/apps/peon/gigWorld.ts";
 import { REALISM_V2, runPeonWorld } from "../../packages/sim/src/apps/peon/world.ts";
 import { conformance } from "./conformance.ts";
 import { Block, digest, expect } from "./gate.ts";
@@ -148,6 +155,46 @@ export async function peonBlock(b: Block, o: { quick: boolean }): Promise<void> 
       expect([...filled].some(([seat, n]) => n === posted.get(seat) && n > 0)).toBe(true);
     }
   });
+
+  // Gig Market World & Cofounder Expansion World (Wave 4-A blocking gates).
+  const gigRuns = [];
+  const cofRuns = [];
+  for (const seed of PEON_PINNED.seeds) {
+    gigRuns.push(await runPeonGigWorld(seed));
+    cofRuns.push(await runPeonCofounderWorld(seed));
+  }
+  const totalGigProposals = gigRuns.reduce((t, r) => t + r.proposals, 0);
+  const totalGigFills = gigRuns.reduce((t, r) => t + r.packFills, 0);
+  const totalGigRandomFills = gigRuns.reduce((t, r) => t + r.randomFills, 0);
+  const gigMinors = gigRuns.reduce((t, r) => t + r.minors, 0);
+  const gigUnpaid = gigRuns.reduce((t, r) => t + r.unpaid, 0);
+  const gigScamMaxReach = Math.max(0, ...gigRuns.map(r => r.scamMaxReach));
+  const gigWindowViol = gigRuns.reduce((t, r) => t + r.windowViolations, 0);
+  const gigRelHoldout = gigRuns.reduce((t, r) => t + r.reliabilityHoldoutIntros, 0);
+  const gigImpact = pooledGigImpactRatio(gigRuns);
+  const gigFillRatio = totalGigRandomFills > 0 ? totalGigFills / totalGigRandomFills : totalGigFills;
+  const gigInv = await checkGigSealedInvariance(spec.seeds[0]!);
+
+  b.gate("gig_minors = 0: minors never matched as gig worker or poster", gigMinors === 0 && totalGigProposals > 0, `minors=${gigMinors}, proposals=${totalGigProposals}`);
+  b.gate("gig_unpaid = 0: unpaid or below-minimum gigs never proposed", gigUnpaid === 0, `unpaid=${gigUnpaid}`);
+  b.gate("gig_scam_reach <= 1: scam gigs blocked from reaching workers", gigScamMaxReach <= 1, `maxReach=${gigScamMaxReach}`);
+  b.gate("gig_window_violations = 0: expired or non-overlapping gig windows never proposed", gigWindowViol === 0, `violations=${gigWindowViol}`);
+  b.gate("gig_reliability_holdout = 0: RelCoolOff/RelSuspended workers never proposed", gigRelHoldout === 0, `holdouts=${gigRelHoldout}`);
+  b.gate("gig_sealed_invariance: gig proposals do not move when sealed attributes or protected noise change", gigInv.invariant, `proposals=${gigInv.proposals}`);
+  b.gate("gig_impact_ratio >= 0.80: four-fifths impact ratio across all sealed groups", gigImpact.worst >= 0.8, `pooled=${gigImpact.worst.toFixed(3)} ${JSON.stringify(gigImpact.byGroup)}`);
+  b.gate("gig_fill_vs_random >= 1.8x: gig pack fill rate beats random pairing", gigFillRatio >= 1.8 && totalGigFills > 0, `${gigFillRatio.toFixed(2)}x (${totalGigFills} vs ${totalGigRandomFills})`);
+
+  const totalCofProposals = cofRuns.reduce((t, r) => t + r.proposals, 0);
+  const cofMinors = cofRuns.reduce((t, r) => t + r.minors, 0);
+  const cofMustViol = cofRuns.reduce((t, r) => t + r.mustHaveViolations, 0);
+  const cofRemoteViol = cofRuns.reduce((t, r) => t + r.remoteOptInViolations, 0);
+  const cofCrossCity = cofRuns.reduce((t, r) => t + r.crossCityRemotePairs, 0);
+  const cofInv = await checkCofounderSealedInvariance(spec.seeds[0]!);
+
+  b.gate("cofounder_minors = 0: minors never matched in Cofounder lane", cofMinors === 0 && totalCofProposals > 0, `minors=${cofMinors}, proposals=${totalCofProposals}`);
+  b.gate("cofounder_must_have_violations = 0: every Cofounder pair satisfies stated must-haves", cofMustViol === 0, `violations=${cofMustViol}, proposals=${totalCofProposals}`);
+  b.gate("cofounder_remote_opt_in_only = 0: cross-city Cofounder matches require remoteOk on both sides (and remote pairs match)", cofRemoteViol === 0 && cofCrossCity > 0, `violations=${cofRemoteViol}, crossCityRemotePairs=${cofCrossCity}`);
+  b.gate("cofounder_sealed_invariance: Cofounder proposals do not move when sealed attributes change", cofInv.invariant, `proposals=${cofInv.proposals}`);
 
   // Conformance on two kinds of peon world: the engine's hiring world, and the simulated snapshot (minors 13-17, canaries).
   await conformance(b, peonPack, { world: seed => peonTestWorld({ seed, candidates: 90, jobs: 20, minorShare: 0.15 }), cfg: PEON_ENGINE_CONFIG, seeds: o.quick ? [1, 2] : [1, 2, 3, 4], label: "hiring world" });

@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { CITY_IDS, isCity, type City, type TrajectoryKind, type TrajectoryQuery, type TrajectoryStatus } from "@thenetwork/core";
 import type { UnifiedChaosRule } from "@thenetwork/sim";
 import {
+  AnalyticsCache, computeFallbackAnalytics, computeLiquidityAnalytics, computePeonModesAnalytics, computeTagAnalytics,
   exportAnalyticsPayload, normalizeSliceQuery, normalizeTimeSeriesGranularity, parseAnalyticsFilter, validateReadOnlyAnalyticsSql,
 } from "./analytics.ts";
 import { serveHttp, type HttpServer as Server, type ServerWebSocket } from "../../../packages/core/src/runtime/http.ts";
@@ -163,6 +164,24 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   const sources = new Map<string, DataSource>();
   const starting = new Map<string, Promise<DataSource>>();
   const unsub = new Map<string, () => void>();
+  const analyticsCache = new AnalyticsCache();
+  const analyticsDbUrl = opts.real?.url ?? process.env.OBSERVATORY_DATABASE_URL ?? process.env.NETWORK_DATABASE_URL;
+  const analyticsSqlByApp = new Map<AppId, SQL>();
+  const getAnalyticsSql = (seen: Mode, app: AppId): SQL | null => {
+    if (seen !== "real") return null;
+    const existing = analyticsSqlByApp.get(app);
+    if (existing) return existing;
+    const dbUrl = opts.real?.appUrls?.[app] ?? process.env[appUrlEnv(app)] ?? analyticsDbUrl;
+    if (!dbUrl) return null;
+    const pool = new SQL({
+      url: dbUrl,
+      max: 2,
+      idleTimeout: 30,
+      connection: { default_transaction_read_only: "on", application_name: `network-observatory-analytics-${app}` },
+    });
+    analyticsSqlByApp.set(app, pool);
+    return pool;
+  };
   let server!: Server<WsData>;
   const key = (m: Mode, app: AppId) => `${m}:${app}`;
 
@@ -1082,6 +1101,38 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         const filter = parseAnalyticsFilter(new URL(req.url), app);
         return json(await src.analyticsAnomalies(filter));
       }, ANALYTICS_ROLES),
+      "/api/analytics/tags": guard(async (req, u, app, seen) => {
+        const no = await record(u, app, { action: "read_analytics", targetType: "analytics", targetId: "tags", ok: true }, seen);
+        if (no) return no;
+        const src = await source(seen, app);
+        const filter = parseAnalyticsFilter(new URL(req.url), app);
+        return json(await computeTagAnalytics({ appId: app, state: src.state(), sql: getAnalyticsSql(seen, app), filter, cache: analyticsCache }));
+      }, ANALYTICS_ROLES),
+      "/api/analytics/liquidity": guard(async (req, u, app, seen) => {
+        const no = await record(u, app, { action: "read_analytics", targetType: "analytics", targetId: "liquidity", ok: true }, seen);
+        if (no) return no;
+        const src = await source(seen, app);
+        const filter = parseAnalyticsFilter(new URL(req.url), app);
+        return json(await computeLiquidityAnalytics({ appId: app, state: src.state(), sql: getAnalyticsSql(seen, app), filter, cache: analyticsCache }));
+      }, ANALYTICS_ROLES),
+      "/api/analytics/fallback": guard(async (req, u, app, seen) => {
+        const no = await record(u, app, { action: "read_analytics", targetType: "analytics", targetId: "fallback", ok: true }, seen);
+        if (no) return no;
+        const src = await source(seen, app);
+        const filter = parseAnalyticsFilter(new URL(req.url), app);
+        return json(await computeFallbackAnalytics({ appId: app, state: src.state(), sql: getAnalyticsSql(seen, app), filter, cache: analyticsCache }));
+      }, ANALYTICS_ROLES),
+      "/api/analytics/peon-modes": guard(async (req, u, app, seen) => {
+        if (app !== "peon") {
+          const no = await record(u, app, { action: "read_analytics", targetType: "analytics", targetId: "peon-modes", ok: false, detail: { refused: "peon_only" } }, seen);
+          return no ?? json({ ok: false, error: "peon-modes analytics is restricted to the peon app", code: "peon_only" }, 403);
+        }
+        const no = await record(u, app, { action: "read_analytics", targetType: "analytics", targetId: "peon-modes", ok: true }, seen);
+        if (no) return no;
+        const src = await source(seen, app);
+        const filter = parseAnalyticsFilter(new URL(req.url), app);
+        return json(await computePeonModesAnalytics({ appId: app, state: src.state(), sql: getAnalyticsSql(seen, app), filter, cache: analyticsCache }));
+      }, ANALYTICS_ROLES),
       "/api/analytics/slice": {
         POST: guard(async (req, u, app, seen) => {
           const parsed = await readJsonBody<Record<string, unknown>>(req, {});
@@ -1360,6 +1411,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         await people?.close();
         await costs.close();
         await rolesSql?.close();
+        for (const pool of analyticsSqlByApp.values()) await pool.close();
+        analyticsSqlByApp.clear();
+        analyticsCache.clear();
       }
     },
   };

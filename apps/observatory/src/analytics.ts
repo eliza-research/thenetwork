@@ -3,6 +3,8 @@ import {
   DAY,
   HOUR,
   K_ANONYMITY_FLOOR,
+  MemoryHotCache,
+  RealClock,
   SimClock,
   detectAnomalies,
   evaluateSafetyInvariants,
@@ -14,6 +16,7 @@ import {
   type AnalyticsFilter,
   type AnomalyAlert,
   type AppId,
+  type Clock,
   type CohortMatrix,
   type DecryptedTrajectorySpan,
   type FunnelEvent,
@@ -33,6 +36,8 @@ import {
   type TrajectorySpan,
   type TrajectoryStorageDriver,
 } from "@thenetwork/core";
+import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
+import { scrubText } from "./scrub.ts";
 import type { ObsState } from "./types.ts";
 
 export interface ObservatoryTimeSeriesResponse {
@@ -110,6 +115,11 @@ const VALID_METRICS = new Set<SliceMetric>([
   "spend_cents",
   "outreach_sent",
   "stop_rate",
+  "external_recs_shown",
+  "external_recs_engaged",
+  "exchange_items_active",
+  "peon_gigs_matched",
+  "tag_graph_matches",
 ]);
 
 const VALID_DIMENSIONS = new Set<SliceDimension>([
@@ -120,6 +130,10 @@ const VALID_DIMENSIONS = new Set<SliceDimension>([
   "campaignId",
   "ageBand",
   "entrySurface",
+  "tag",
+  "workMode",
+  "externalProvider",
+  "exchangeCategory",
 ]);
 
 export function normalizeSliceGranularity(raw: unknown): SliceGranularity {
@@ -716,3 +730,477 @@ export function redactTraceDetailForRole(
 }
 
 export type { CohortMatrix, FunnelResult, OutreachHeatmap, SliceResult };
+
+export interface ObservatoryTagRow {
+  readonly tagId: string;
+  readonly facet: string;
+  readonly memberCount: number;
+  readonly suppressed: boolean;
+}
+
+export interface ObservatoryTagAnalyticsResponse {
+  readonly appId: AppId;
+  readonly city: string | null;
+  readonly source: "postgres" | "state";
+  readonly kFloor: number;
+  readonly totalTaggedMembers: number;
+  readonly suppressed: boolean;
+  readonly topTags: readonly ObservatoryTagRow[];
+}
+
+export interface ObservatoryLiquidityRow {
+  readonly city: string;
+  readonly lane: string;
+  readonly activeMembers: number;
+  readonly openRequests: number;
+  readonly fulfilledProposals: number;
+  readonly activeExchangeItems: number;
+  readonly suppressed: boolean;
+}
+
+export interface ObservatoryLiquidityAnalyticsResponse {
+  readonly appId: AppId;
+  readonly city: string | null;
+  readonly source: "postgres" | "state";
+  readonly kFloor: number;
+  readonly rows: readonly ObservatoryLiquidityRow[];
+}
+
+export interface ObservatoryFallbackRow {
+  readonly city: string;
+  readonly domain: string;
+  readonly provider: string;
+  readonly distinctMembers: number;
+  readonly shown: number;
+  readonly engaged: number;
+  readonly dismissed: number;
+  readonly reportedScam: number;
+  readonly ctr: number;
+  readonly suppressed: boolean;
+}
+
+export interface ObservatoryFallbackAnalyticsResponse {
+  readonly appId: AppId;
+  readonly city: string | null;
+  readonly source: "postgres" | "state";
+  readonly kFloor: number;
+  readonly rows: readonly ObservatoryFallbackRow[];
+}
+
+export interface ObservatoryPeonModeBucket {
+  readonly mode: "jobsSeeking" | "jobsOffering" | "gigsSeeking" | "gigsOffering" | "cofounderOpen";
+  readonly memberCount: number;
+  readonly suppressed: boolean;
+}
+
+export interface ObservatoryPeonModesAnalyticsResponse {
+  readonly appId: "peon";
+  readonly city: string | null;
+  readonly source: "postgres" | "state";
+  readonly kFloor: number;
+  readonly modes: readonly ObservatoryPeonModeBucket[];
+  readonly gigOutcomesTotal: number;
+  readonly gigOutcomesSuppressed: boolean;
+}
+
+export class AnalyticsCache {
+  private readonly cache: MemoryHotCache;
+  private readonly defaultTtlMs: number;
+
+  constructor(opts: { readonly clock?: Clock; readonly ttlMs?: number; readonly maxEntries?: number } = {}) {
+    this.cache = new MemoryHotCache({ clock: opts.clock ?? new RealClock(), maxEntries: opts.maxEntries ?? 512 });
+    this.defaultTtlMs = Math.max(1000, opts.ttlMs ?? 30_000);
+  }
+
+  async getOrCompute<T>(key: string, compute: () => Promise<T>, ttlMs = this.defaultTtlMs): Promise<T> {
+    const hit = await this.cache.get<T>(key);
+    if (hit !== undefined) return hit;
+    const value = await compute();
+    await this.cache.set(key, value, ttlMs);
+    return value;
+  }
+
+  clear(): void {
+    this.cache.clear();
+  }
+}
+
+function applyKFloor(count: number, kFloor = K_ANONYMITY_FLOOR): { count: number; suppressed: boolean } {
+  const safe = Math.max(0, Math.floor(count));
+  const suppressed = safe > 0 && safe < kFloor;
+  return { count: suppressed ? 0 : safe, suppressed };
+}
+
+function cleanLabel(raw: string): string {
+  return scrubText(raw, false).slice(0, 120);
+}
+
+export async function computeTagAnalytics(opts: {
+  readonly appId: AppId;
+  readonly state: ObsState;
+  readonly sql?: SQL | null;
+  readonly filter?: AnalyticsFilter;
+  readonly cache?: AnalyticsCache;
+}): Promise<ObservatoryTagAnalyticsResponse> {
+  const city = opts.filter?.city?.trim().toLowerCase() || null;
+  const kFloor = Math.max(K_ANONYMITY_FLOOR, opts.filter?.kFloor ?? K_ANONYMITY_FLOOR);
+  const cacheKey = `tags:${opts.appId}:${city ?? "all"}:${kFloor}:${opts.sql ? "pg" : `st:${opts.state.version}`}`;
+  const run = async (): Promise<ObservatoryTagAnalyticsResponse> => {
+    if (opts.sql) {
+      try {
+        const rows = (await opts.sql`
+          select
+            et.tag_id,
+            et.facet,
+            count(distinct et.entity_id)::integer as member_count
+          from network.entity_tags et
+          join network.members m
+            on m.app_id = et.app_id and m.id = et.entity_id
+          where et.app_id = ${opts.appId}
+            and et.entity_type = 'member'
+            and et.privacy_scope <> 'agent_private'
+            and (${city}::text is null or lower(m.home_city) = ${city})
+          group by et.tag_id, et.facet
+          order by count(distinct et.entity_id) desc, et.tag_id asc
+          limit 50
+        `) as Array<{ tag_id: string; facet: string; member_count: number }>;
+        const totalRows = (await opts.sql`
+          select count(distinct et.entity_id)::integer as total_members
+          from network.entity_tags et
+          join network.members m
+            on m.app_id = et.app_id and m.id = et.entity_id
+          where et.app_id = ${opts.appId}
+            and et.entity_type = 'member'
+            and et.privacy_scope <> 'agent_private'
+            and (${city}::text is null or lower(m.home_city) = ${city})
+        `) as Array<{ total_members: number }>;
+        const total = applyKFloor(Number(totalRows[0]?.total_members ?? 0), kFloor);
+        return {
+          appId: opts.appId,
+          city,
+          source: "postgres",
+          kFloor,
+          totalTaggedMembers: total.count,
+          suppressed: total.suppressed,
+          topTags: rows.map(r => {
+            const k = applyKFloor(Number(r.member_count ?? 0), kFloor);
+            return {
+              tagId: cleanLabel(r.tag_id),
+              facet: cleanLabel(r.facet),
+              memberCount: k.count,
+              suppressed: k.suppressed,
+            };
+          }),
+        };
+      } catch {
+        // Fall back to in-memory state when table or role is unavailable.
+      }
+    }
+
+    const byTag = new Map<string, { facet: string; members: Set<string> }>();
+    const taggedMembers = new Set<string>();
+    for (const m of opts.state.members) {
+      if (m.declined || !m.joined) continue;
+      if (city && m.city.toLowerCase() !== city) continue;
+      const facets = (m as unknown as { facets?: Array<{ kind?: string; scope?: string; sensitive?: boolean; tags?: string[] }> }).facets ?? [];
+      for (const f of facets) {
+        if (f.scope === "agent_private" || f.sensitive) continue;
+        for (const t of f.tags ?? []) {
+          const clean = cleanLabel(t.toLowerCase());
+          if (!clean) continue;
+          const facet = clean.includes(":") ? clean.split(":")[0]! : cleanLabel(f.kind ?? "interest");
+          const bucket = byTag.get(clean) ?? { facet, members: new Set<string>() };
+          bucket.members.add(m.id);
+          byTag.set(clean, bucket);
+          taggedMembers.add(m.id);
+        }
+      }
+    }
+    const total = applyKFloor(taggedMembers.size, kFloor);
+    const topTags: ObservatoryTagRow[] = [...byTag.entries()]
+      .sort((a, b) => b[1].members.size - a[1].members.size || a[0].localeCompare(b[0]))
+      .slice(0, 50)
+      .map(([tagId, info]) => {
+        const k = applyKFloor(info.members.size, kFloor);
+        return {
+          tagId,
+          facet: info.facet,
+          memberCount: k.count,
+          suppressed: k.suppressed,
+        };
+      });
+    return {
+      appId: opts.appId,
+      city,
+      source: "state",
+      kFloor,
+      totalTaggedMembers: total.count,
+      suppressed: total.suppressed,
+      topTags,
+    };
+  };
+  return opts.cache ? opts.cache.getOrCompute(cacheKey, run) : run();
+}
+
+export async function computeLiquidityAnalytics(opts: {
+  readonly appId: AppId;
+  readonly state: ObsState;
+  readonly sql?: SQL | null;
+  readonly filter?: AnalyticsFilter;
+  readonly cache?: AnalyticsCache;
+}): Promise<ObservatoryLiquidityAnalyticsResponse> {
+  const city = opts.filter?.city?.trim().toLowerCase() || null;
+  const kFloor = Math.max(K_ANONYMITY_FLOOR, opts.filter?.kFloor ?? K_ANONYMITY_FLOOR);
+  const cacheKey = `liquidity:${opts.appId}:${city ?? "all"}:${kFloor}:${opts.sql ? "pg" : `st:${opts.state.version}`}`;
+  const run = async (): Promise<ObservatoryLiquidityAnalyticsResponse> => {
+    const activeByCity = new Map<string, number>();
+    for (const m of opts.state.members) {
+      if (m.declined || !m.joined) continue;
+      const c = m.city.toLowerCase();
+      if (city && c !== city) continue;
+      activeByCity.set(c, (activeByCity.get(c) ?? 0) + 1);
+    }
+
+    const exchangeByCity = new Map<string, number>();
+    let usedPg = false;
+    if (opts.sql && opts.appId === "ntwrk") {
+      try {
+        const exRows = (await opts.sql`
+          select lower(city) as city, count(*)::integer as cnt
+          from network.exchange_items
+          where app_id = 'ntwrk'
+            and status = 'active'
+            and (${city}::text is null or lower(city) = ${city})
+          group by lower(city)
+        `) as Array<{ city: string; cnt: number }>;
+        for (const r of exRows) exchangeByCity.set(r.city, Number(r.cnt ?? 0));
+        usedPg = true;
+      } catch {
+        // Optional table in standalone environments.
+      }
+    }
+
+    const memberCity = new Map(opts.state.members.map(m => [m.id, m.city.toLowerCase()]));
+    const signals = summarizeIntentDemand(
+      (opts.state.requests ?? [])
+        .map(r => ({
+          appId: opts.appId,
+          city: memberCity.get(r.memberId) ?? "nyc",
+          category: r.category,
+          objective: r.label,
+          fulfilled: r.outcome === "fulfilled" || r.outcome === "booked" || r.outcome === "answered",
+        }))
+        .filter(r => !city || r.city === city),
+    );
+
+    const rows: ObservatoryLiquidityRow[] = [];
+    const seenCities = new Set<string>();
+    for (const s of signals) {
+      seenCities.add(s.city);
+      const rawMembers = activeByCity.get(s.city) ?? 0;
+      const k = applyKFloor(rawMembers, kFloor);
+      const exK = applyKFloor(exchangeByCity.get(s.city) ?? 0, kFloor);
+      rows.push({
+        city: cleanLabel(s.city),
+        lane: cleanLabel(s.desireLane),
+        activeMembers: k.count,
+        openRequests: k.suppressed ? 0 : s.openRequests7d,
+        fulfilledProposals: k.suppressed ? 0 : s.fulfilledProposals7d,
+        activeExchangeItems: exK.count,
+        suppressed: k.suppressed,
+      });
+    }
+    for (const [c, cnt] of activeByCity.entries()) {
+      if (seenCities.has(c)) continue;
+      const k = applyKFloor(cnt, kFloor);
+      const exK = applyKFloor(exchangeByCity.get(c) ?? 0, kFloor);
+      rows.push({
+        city: cleanLabel(c),
+        lane: cleanLabel(resolveDesireLane({ appId: opts.appId })),
+        activeMembers: k.count,
+        openRequests: 0,
+        fulfilledProposals: 0,
+        activeExchangeItems: exK.count,
+        suppressed: k.suppressed,
+      });
+    }
+    return {
+      appId: opts.appId,
+      city,
+      source: usedPg ? "postgres" : "state",
+      kFloor,
+      rows: rows.sort((a, b) => a.city.localeCompare(b.city) || a.lane.localeCompare(b.lane)),
+    };
+  };
+  return opts.cache ? opts.cache.getOrCompute(cacheKey, run) : run();
+}
+
+export async function computeFallbackAnalytics(opts: {
+  readonly appId: AppId;
+  readonly state: ObsState;
+  readonly sql?: SQL | null;
+  readonly filter?: AnalyticsFilter;
+  readonly cache?: AnalyticsCache;
+}): Promise<ObservatoryFallbackAnalyticsResponse> {
+  const city = opts.filter?.city?.trim().toLowerCase() || null;
+  const kFloor = Math.max(K_ANONYMITY_FLOOR, opts.filter?.kFloor ?? K_ANONYMITY_FLOOR);
+  const cacheKey = `fallback:${opts.appId}:${city ?? "all"}:${kFloor}:${opts.sql ? "pg" : `st:${opts.state.version}`}`;
+  const run = async (): Promise<ObservatoryFallbackAnalyticsResponse> => {
+    if (opts.sql) {
+      try {
+        const rows = (await opts.sql`
+          select
+            lower(city) as city,
+            lower(domain) as domain,
+            lower(provider) as provider,
+            count(distinct member_id)::integer as distinct_members,
+            count(*) filter (where action = 'shown')::integer as shown,
+            count(*) filter (where action in ('clicked', 'liked', 'saved', 'went'))::integer as engaged,
+            count(*) filter (where action = 'dismissed')::integer as dismissed,
+            count(*) filter (where action = 'reported_scam')::integer as reported_scam
+          from network.external_rec_feedback
+          where app_id = ${opts.appId}
+            and (${city}::text is null or lower(city) = ${city})
+          group by lower(city), lower(domain), lower(provider)
+          order by count(*) filter (where action = 'shown') desc, lower(city), lower(provider)
+          limit 100
+        `) as Array<{
+          city: string;
+          domain: string;
+          provider: string;
+          distinct_members: number;
+          shown: number;
+          engaged: number;
+          dismissed: number;
+          reported_scam: number;
+        }>;
+        return {
+          appId: opts.appId,
+          city,
+          source: "postgres",
+          kFloor,
+          rows: rows.map(r => {
+            const k = applyKFloor(Number(r.distinct_members ?? 0), kFloor);
+            const shown = k.suppressed ? 0 : Number(r.shown ?? 0);
+            const engaged = k.suppressed ? 0 : Number(r.engaged ?? 0);
+            return {
+              city: cleanLabel(r.city),
+              domain: cleanLabel(r.domain),
+              provider: cleanLabel(r.provider),
+              distinctMembers: k.count,
+              shown,
+              engaged,
+              dismissed: k.suppressed ? 0 : Number(r.dismissed ?? 0),
+              reportedScam: k.suppressed ? 0 : Number(r.reported_scam ?? 0),
+              ctr: shown > 0 ? Number((engaged / shown).toFixed(4)) : 0,
+              suppressed: k.suppressed,
+            };
+          }),
+        };
+      } catch {
+        // Graceful fallback when table is not present.
+      }
+    }
+    return {
+      appId: opts.appId,
+      city,
+      source: "state",
+      kFloor,
+      rows: [],
+    };
+  };
+  return opts.cache ? opts.cache.getOrCompute(cacheKey, run) : run();
+}
+
+export async function computePeonModesAnalytics(opts: {
+  readonly appId: AppId;
+  readonly state: ObsState;
+  readonly sql?: SQL | null;
+  readonly filter?: AnalyticsFilter;
+  readonly cache?: AnalyticsCache;
+}): Promise<ObservatoryPeonModesAnalyticsResponse | { readonly ok: false; readonly code: "peon_only"; readonly error: string }> {
+  if (opts.appId !== "peon") {
+    return { ok: false, code: "peon_only", error: "peon-modes analytics is restricted to the peon app" };
+  }
+  const city = opts.filter?.city?.trim().toLowerCase() || null;
+  const kFloor = Math.max(K_ANONYMITY_FLOOR, opts.filter?.kFloor ?? K_ANONYMITY_FLOOR);
+  const cacheKey = `peon-modes:${city ?? "all"}:${kFloor}:${opts.sql ? "pg" : `st:${opts.state.version}`}`;
+  const run = async (): Promise<ObservatoryPeonModesAnalyticsResponse> => {
+    if (opts.sql) {
+      try {
+        const rows = (await opts.sql`
+          select
+            count(*) filter (where wm.jobs_seeking)::integer as jobs_seeking,
+            count(*) filter (where wm.jobs_offering)::integer as jobs_offering,
+            count(*) filter (where wm.gigs_seeking)::integer as gigs_seeking,
+            count(*) filter (where wm.gigs_offering)::integer as gigs_offering,
+            count(*) filter (where wm.cofounder_open)::integer as cofounder_open
+          from platform.member_work_modes wm
+          join network.members m
+            on m.person_id = wm.person_id and m.app_id = 'peon'
+          where m.account_status = 'active'
+            and (${city}::text is null or lower(m.home_city) = ${city})
+        `) as Array<{
+          jobs_seeking: number;
+          jobs_offering: number;
+          gigs_seeking: number;
+          gigs_offering: number;
+          cofounder_open: number;
+        }>;
+        let gigOutcomesCount = 0;
+        try {
+          const gRows = (await opts.sql`
+            select count(*)::integer as cnt
+            from network.peon_gig_outcomes
+            where app_id = 'peon'
+          `) as Array<{ cnt: number }>;
+          gigOutcomesCount = Number(gRows[0]?.cnt ?? 0);
+        } catch {
+          gigOutcomesCount = 0;
+        }
+        const r = rows[0] ?? { jobs_seeking: 0, jobs_offering: 0, gigs_seeking: 0, gigs_offering: 0, cofounder_open: 0 };
+        const pairs: Array<[ObservatoryPeonModeBucket["mode"], number]> = [
+          ["jobsSeeking", Number(r.jobs_seeking ?? 0)],
+          ["jobsOffering", Number(r.jobs_offering ?? 0)],
+          ["gigsSeeking", Number(r.gigs_seeking ?? 0)],
+          ["gigsOffering", Number(r.gigs_offering ?? 0)],
+          ["cofounderOpen", Number(r.cofounder_open ?? 0)],
+        ];
+        const gigK = applyKFloor(gigOutcomesCount, kFloor);
+        return {
+          appId: "peon",
+          city,
+          source: "postgres",
+          kFloor,
+          modes: pairs.map(([mode, count]) => {
+            const k = applyKFloor(count, kFloor);
+            return { mode, memberCount: k.count, suppressed: k.suppressed };
+          }),
+          gigOutcomesTotal: gigK.count,
+          gigOutcomesSuppressed: gigK.suppressed,
+        };
+      } catch {
+        // Fall back to state aggregation.
+      }
+    }
+
+    const activeAdults = opts.state.members.filter(m => !m.declined && m.joined && !m.minor && (!city || m.city.toLowerCase() === city));
+    const countK = applyKFloor(activeAdults.length, kFloor);
+    return {
+      appId: "peon",
+      city,
+      source: "state",
+      kFloor,
+      modes: [
+        { mode: "jobsSeeking", memberCount: countK.count, suppressed: countK.suppressed },
+        { mode: "jobsOffering", memberCount: 0, suppressed: false },
+        { mode: "gigsSeeking", memberCount: 0, suppressed: false },
+        { mode: "gigsOffering", memberCount: 0, suppressed: false },
+        { mode: "cofounderOpen", memberCount: 0, suppressed: false },
+      ],
+      gigOutcomesTotal: 0,
+      gigOutcomesSuppressed: false,
+    };
+  };
+  return opts.cache ? opts.cache.getOrCompute(cacheKey, run) : run();
+}

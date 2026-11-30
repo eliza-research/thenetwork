@@ -110,3 +110,26 @@ pure def lawChangedPostingIsNeverCurrent(readsSavedPosting: bool, storedOpen: bo
 pure def lawNewDraftNeverOverwrites(storedOpen: bool, storedUnchanged: bool, isClose: bool): bool =
   not(postingDraftCurrent(false, true, storedOpen, storedUnchanged, isClose))
 ```
+
+### Optional employment type and timezone must come from supported sets when supplied
+
+A job posting may optionally state an employment job type (`full_time`, `part_time`, `contract`, or `internship`) and a primary work timezone (`America/New_York`, `America/Chicago`, `America/Denver`, `America/Los_Angeles`, or `UTC`). Omitted values are always accepted. Supplied values outside the supported sets are refused.
+
+```quint
+pure val postingJobTypes = Set("full_time", "part_time", "contract", "internship")
+pure val postingTimezones = Set("America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "UTC")
+pure val jobTypeValues = Set("full_time", "part_time", "contract", "internship", "unknown")
+pure val timezoneValues = Set("America/New_York", "America/Chicago", "America/Los_Angeles", "UTC", "Mars/Olympus")
+
+pure def postingJobTypeAllowed(supplied: bool, jobType: str): bool =
+  not(supplied) or postingJobTypes.contains(jobType)
+
+pure def postingTimezoneAllowed(supplied: bool, timezone: str): bool =
+  not(supplied) or postingTimezones.contains(timezone)
+
+pure def lawOmittedJobTypeAllowed(jobType: str): bool =
+  postingJobTypeAllowed(false, jobType)
+
+pure def lawOmittedTimezoneAllowed(timezone: str): bool =
+  postingTimezoneAllowed(false, timezone)
+```

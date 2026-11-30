@@ -22,7 +22,8 @@ import { runEngine } from "../../packages/engine/src/engine.ts";
 import { PEON_ENGINE_CONFIG, peonPack } from "../../packages/engine/src/packs/peon/index.ts";
 import { historyOf, jobOf } from "../../packages/engine/src/packs/peon/profile.ts";
 import { slateCap } from "../../packages/engine/src/packs/peon/selection.ts";
-import { peonSeats, seatIdOf } from "../../packages/engine/src/packs/peon/seats.ts";
+import { peonSeatCapacity, peonSeats, seatIdOf, isGigSeatId, gigSeatIdOf } from "../../packages/engine/src/packs/peon/seats.ts";
+import { gigFacts, parseGigPosting, type GigPosting } from "../../packages/network/src/gigs.ts";
 import { World } from "../../packages/engine/src/world.ts";
 import { ConsentNetwork, type NetworkOptions } from "../../packages/network/src/network.ts";
 import { holdEveryItem } from "../../packages/engine/src/reviewJudge.ts";
@@ -734,5 +735,83 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
   await b.run("exclusions: no minor or held member was in any item or got any seat message", () => {
     for (const o of w.net.exportState().opps) for (const p of o.participants) expect(["c5", "c6", "hm2", "hm3"]).not.toContain(p);
     for (const id of ["c5", "c6"]) expect(w.to(id).some(s => s.meta.probe || s.meta.proposalId)).toBe(false);
+  });
+
+  await b.run("gig seats: confirmed gig postings become gig: seats, match eligible adult workers up to slot cap, and exclude minors", async () => {
+    const now = START;
+    const parsed = parseGigPosting("Need a photographer in Brooklyn for $60/hr, 1 slot");
+    expect(parsed.rateUnit).toBe("hourly");
+    expect(parsed.rateMinCents).toBe(6000);
+    const gigPost: GigPosting = {
+      id: "gp-seat-1",
+      ownerId: "gp-owner-1",
+      title: "Event photography in Brooklyn",
+      category: "photography",
+      rateUnit: "hourly",
+      rateMinCents: 6000,
+      rateMaxCents: 8000,
+      mode: "onsite",
+      area: "brooklyn",
+      city: "nyc",
+      skills: ["event_photo"],
+      slots: 1,
+      windowStart: now + 6 * HOUR,
+      windowEnd: now + 3 * DAY,
+      turnaround: "this_week",
+      status: "active",
+      createdAt: now - HOUR,
+      updatedAt: now - HOUR,
+    };
+    const minorGigPost: GigPosting = { ...gigPost, id: "gp-seat-minor", ownerId: "gp-minor-owner" };
+    const adultFacts = gigFacts(gigPost);
+    const minorFacts = gigFacts(minorGigPost);
+
+    const members: Member[] = [
+      { id: "gp-owner-1", name: "Gig Poster", homeCity: "nyc", state: "normal", joinedAt: now - 10 * DAY, age: 30, unansweredProactive: 0, apps: ["peon"], prefs: prefs(true) },
+      { id: "gp-minor-owner", name: "Minor Poster", homeCity: "nyc", state: "normal", joinedAt: now - 10 * DAY, age: 16, unansweredProactive: 0, apps: ["peon"], prefs: prefs(true) },
+      { id: "gw-adult-1", name: "Adult Worker One", homeCity: "nyc", state: "normal", joinedAt: now - 10 * DAY, age: 27, unansweredProactive: 0, apps: ["peon"], prefs: prefs(true) },
+      { id: "gw-adult-2", name: "Adult Worker Two", homeCity: "nyc", state: "normal", joinedAt: now - 10 * DAY, age: 31, unansweredProactive: 0, apps: ["peon"], prefs: prefs(true) },
+      { id: "gw-minor-1", name: "Minor Worker", homeCity: "nyc", state: "normal", joinedAt: now - 10 * DAY, age: 16, unansweredProactive: 0, apps: ["peon"], prefs: prefs(true) },
+    ];
+    const workerFacets = (id: MemberId): Facet[] => [
+      { id: `${id}-ent`, memberId: id, kind: "fact", value: "Gig worker", tags: ["peon:entity:gig_worker"], scope: "matchable", provenance: "said", confidence: 0.95, app: "peon" },
+      { id: `${id}-pref`, memberId: id, kind: "preference", value: "Photo gigs", tags: ["peon:gig_cat:photography", "peon:mode:onsite", "peon:area:brooklyn", "peon:gig_floor:hourly:5000", `peon:gig_window:${now}-${now + 5 * DAY}`], scope: "matchable", provenance: "said", confidence: 0.95, app: "peon" },
+      { id: `${id}-sk`, memberId: id, kind: "skill", value: "event_photo", tags: ["peon:skill:event_photo:3"], scope: "shareable", provenance: "said", confidence: 0.95, app: "peon" },
+    ];
+    const workerIntent = (id: MemberId): Intent => ({
+      id: `${id}-gi`, memberId: id, app: "peon", objective: "Find gig work", category: "professional", details: "peon:gig_search", horizonDays: 30, status: "active", createdAt: now - DAY,
+    });
+    const baseInput = {
+      now,
+      members,
+      facets: [...adultFacts.facets, ...minorFacts.facets, ...workerFacets("gw-adult-1"), ...workerFacets("gw-adult-2"), ...workerFacets("gw-minor-1")],
+      intents: [adultFacts.intent, minorFacts.intent, workerIntent("gw-adult-1"), workerIntent("gw-adult-2"), workerIntent("gw-minor-1")],
+      presence: members.map(m => ({ memberId: m.id, city: "nyc" as const, type: "home" as const, areas: ["brooklyn"] })),
+      edges: [],
+      recentProposals: [],
+    };
+    const seated = peonSeatCapacity(peonSeats(baseInput));
+    expect(seated.members.some(m => m.id === gigSeatIdOf("gp-seat-1"))).toBe(true);
+    expect(seated.members.some(m => m.id === gigSeatIdOf("gp-seat-minor"))).toBe(false);
+
+    const run1 = await runEngine(seated, { ...PEON_ENGINE_CONFIG, seed: 7, cities: ["nyc"] }, { pack: peonPack });
+    const gigProps = run1.proposals.filter(p => p.lane === "Gig");
+    expect(gigProps.length).toBeGreaterThan(0);
+    for (const p of gigProps) {
+      expect(p.participants.some(isGigSeatId)).toBe(true);
+      expect(p.participants).not.toContain("gw-minor-1");
+      expect(p.participants).not.toContain(gigSeatIdOf("gp-seat-minor"));
+    }
+
+    // After 1 accepted fill (slots=1), seat capacity reaches 0 and no new Gig proposal is emitted.
+    const filled = peonSeatCapacity({
+      ...peonSeats(baseInput),
+      interactions: [{
+        id: "gig-fill-1", kind: "intro", category: "professional",
+        participants: [gigSeatIdOf("gp-seat-1"), "gw-adult-1"], at: now, outcome: "accepted",
+      }],
+    });
+    const run2 = await runEngine(filled, { ...PEON_ENGINE_CONFIG, seed: 8, cities: ["nyc"] }, { pack: peonPack });
+    expect(run2.proposals.filter(p => p.lane === "Gig").length).toBe(0);
   });
 }

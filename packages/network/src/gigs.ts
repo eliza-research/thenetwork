@@ -1,0 +1,309 @@
+import { CITIES, isCity, resolveCity, type Category, type City, type Facet, type Intent, type MemberId } from "@thenetwork/core";
+import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "../../core/src/generated/peonGig.ts";
+import { postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
+import { NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
+import {
+  GIG_CATEGORIES,
+  GIG_INTENT,
+  GIG_RATE_UNIT_SLUGS,
+  GIG_TURNAROUNDS,
+  T,
+  type BusinessMode,
+  type GigCategory,
+  type GigRateUnitSlug,
+  type GigTurnaround,
+} from "../../engine/src/packs/business/schema.ts";
+import { NEIGHBORHOODS } from "./geo.ts";
+
+export interface GigPosting {
+  id: string;
+  ownerId: MemberId;
+  title: string;
+  category: GigCategory;
+  rateUnit: GigRateUnitSlug;
+  rateMinCents: number;
+  rateMaxCents: number;
+  mode: BusinessMode;
+  area?: string;
+  city?: City;
+  skills: string[];
+  slots: number;
+  windowStart?: number;
+  windowEnd?: number;
+  turnaround?: GigTurnaround;
+  privateHome?: boolean;
+  credRequired?: string;
+  status: "active" | "closed";
+  closedReason?: "closed" | "filled";
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface GigPostingDraft {
+  id?: string;
+  close?: boolean;
+  closeReason?: GigPosting["closedReason"];
+  title?: string;
+  category?: GigCategory;
+  rateUnit?: GigRateUnitSlug;
+  rateMinCents?: number;
+  rateMaxCents?: number;
+  mode?: BusinessMode;
+  area?: string;
+  city?: City;
+  skills?: string[];
+  slots?: number;
+  windowStart?: number;
+  windowEnd?: number;
+  turnaround?: GigTurnaround;
+  privateHome?: boolean;
+  credRequired?: string;
+  asks?: number;
+  asked?: "title" | "rate" | "area" | "slots";
+  ready?: boolean;
+}
+
+export const GIG_SCAM_PATTERNS: readonly RegExp[] = [
+  /\b(?:wire\s+transfer|western\s+union|moneygram|cashier'?s?\s+check|check\s+cashing|deposit\s+a?\s*check|send\s+money\s+first|upfront\s+(?:fee|deposit|payment)|buy\s+gift\s+cards?)\b/i,
+  /\b(?:reship(?:ping)?|parcel\s+mule|money\s+mule|receive\s+packages?\s+and\s+forward|crypto\s+wallet|usdt|tether|bitcoin\s+atm)\b/i,
+  /\b(?:mlm|multi[- ]level\s+marketing|pyramid\s+scheme|be\s+your\s+own\s+boss\s+starter\s+kit|starter\s+pack\s+fee)\b/i,
+  /\b(?:escort|adult\s+(?:massage|model|services?|companion)|sugar\s+(?:baby|daddy|mommy)|onlyfans\s+manager|erotic)\b/i,
+  /\b(?:whatsapp|telegram)\s+(?:me|only|for\s+details|to\s+apply)\b/i,
+  /\b(?:babysit(?:ting|ter)?|nanny|child\s*care|watch\s+my\s+(?:kid|kids|child|children|toddler|baby)|pick\s+up\s+my\s+(?:kid|kids|child|children))\b/i,
+  /\b(?:firearms?|guns?|weapons?|explosives?|prescription\s+drugs?|controlled\s+substances?)\b/i,
+];
+
+export function detectGigScam(text: string): boolean {
+  const norm = text.normalize("NFKC");
+  return GIG_SCAM_PATTERNS.some(rx => rx.test(norm));
+}
+
+const RATE_UNIT_MAP: Readonly<Record<GigRateUnitSlug, GigRateUnit>> = {
+  fixed: "GigFixed",
+  hourly: "GigHourly",
+  daily: "GigDaily",
+};
+
+const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48);
+const human = (s: string) => s.replace(/_/g, " ");
+
+const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
+const CORE_AREAS = Object.values(CITIES).flatMap(c => [
+  c.name.toLowerCase(),
+  ...c.neighborhoods.flatMap(n => [n.name.toLowerCase(), ...n.aliases.map(a => a.toLowerCase())]),
+]);
+const GIG_AREAS = [...new Set([...BOROUGHS, ...NEIGHBORHOODS.map(n => n.name.toLowerCase()), ...CORE_AREAS])]
+  .filter(a => a.length >= 3)
+  .sort((a, b) => b.length - a.length);
+const GIG_AREA_IDS = new Set(GIG_AREAS.map(slug));
+
+const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
+  [/\b(?:photo(?:graph(?:er|y)|shoot)?|headshots?|portraits?)\b/i, "photography"],
+  [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech)\b/i, "audio_video"],
+  [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
+  [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
+  [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
+  [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
+  [/\b(?:copywrit(?:er|ing)|editor|editing|proofread|bookkeep|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
+  [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
+];
+
+const START_GIG = /^\s*(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig\b|new\s+gig\b|gig\s+post(?:ing)?\s*:|need\s+(?:a|an|\d+)\s+(?:freelance\s+)?(?:photographer|videographer|mover|movers|bartender|tutor|designer|developer|handyman|dj|event\s+staff|assistant)\b|hiring\s+(?:a\s+)?freelance\b)/i;
+const CLOSE_GIG = /^\s*(?:close|take\s+down|remove|cancel)\s+(?:my|our|the)\s+(.*?)\bgig(?:\s+post(?:ing)?)?\b/i;
+
+export function isGigCommand(body: string): boolean {
+  const t = body.replace(/[‘’]/g, "'");
+  return START_GIG.test(t) || CLOSE_GIG.test(t);
+}
+
+function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number; maxCents: number } | undefined {
+  const range = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:(?:-|–|—|to)\s*\$?\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?))?\s*(?:\/\s*(hr|hour|day)|per\s+(hour|day)|(hourly|daily|fixed|flat|total))?/i.exec(text);
+  if (!range) return undefined;
+  const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * 100);
+  const hi = Math.round(Number((range[2] ?? range[1]!).replaceAll(",", "")) * 100);
+  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return undefined;
+  const unitToken = (range[3] ?? range[4] ?? range[5] ?? "").toLowerCase();
+  const unit: GigRateUnitSlug = unitToken === "hr" || unitToken === "hour" || unitToken === "hourly"
+    ? "hourly"
+    : unitToken === "day" || unitToken === "daily"
+      ? "daily"
+      : "fixed";
+  return { unit, minCents: lo, maxCents: hi };
+}
+
+export function parseGigPosting(body: string): GigPostingDraft {
+  const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  const d: GigPostingDraft = {};
+  const rate = parseRateCents(t);
+  if (rate) {
+    d.rateUnit = rate.unit;
+    d.rateMinCents = rate.minCents;
+    d.rateMaxCents = rate.maxCents;
+  }
+  for (const [rx, cat] of CATEGORY_HINTS) {
+    if (rx.test(t)) { d.category = cat; break; }
+  }
+  if (/\bremote\b/i.test(t)) d.mode = "remote";
+  else if (/\bhybrid\b/i.test(t)) d.mode = "hybrid";
+  else if (/\b(?:on-?site|in[- ]person|at\s+the\s+venue)\b/i.test(t)) d.mode = "onsite";
+
+  const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
+  const area = GIG_AREAS.find(a => lower.includes(` ${a} `));
+  if (area) {
+    d.area = slug(area);
+    const resolved = resolveCity(area);
+    if (resolved && isCity(resolved)) d.city = resolved;
+  } else {
+    const resolved = resolveCity(t);
+    if (resolved && isCity(resolved)) d.city = resolved;
+  }
+
+  const slotsHit = /\b(\d{1,2})\s+(?:spots?|slots?|people|helpers?|movers?|bartenders?|staff)\b/i.exec(t);
+  if (slotsHit) d.slots = Number(slotsHit[1]);
+
+  if (/\b(?:my\s+(?:apartment|apt|home|house|place)|in[- ]home|private\s+home)\b/i.test(t)) {
+    d.privateHome = true;
+  }
+
+  if (/\b(?:today|tonight|same[- ]day)\b/i.test(t)) d.turnaround = "same_day";
+  else if (/\b(?:tomorrow|48\s*h|next\s+2\s+days)\b/i.test(t)) d.turnaround = "48h";
+  else if (/\b(?:this\s+week|this\s+weekend|saturday|sunday)\b/i.test(t)) d.turnaround = "this_week";
+  else if (/\bflexible\b/i.test(t)) d.turnaround = "flexible";
+
+  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|need\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(t);
+  if (titleHit) {
+    const raw = titleHit[1]!.trim();
+    if (raw.length >= 2) d.title = raw.toLowerCase();
+  }
+  return d;
+}
+
+export function gigProblem(p: GigPosting, now: number): string | undefined {
+  if (!/^[A-Za-z0-9_.-]{1,80}$/.test(p.id)) return "invalid_id";
+  if (!p.title.trim() || p.title.length > 80) return "invalid_title";
+  if (!(GIG_CATEGORIES as readonly string[]).includes(p.category)) return "invalid_category";
+  if (!(GIG_RATE_UNIT_SLUGS as readonly string[]).includes(p.rateUnit)) return "invalid_rate_unit";
+  if (detectGigScam(p.title) || p.skills.some(detectGigScam)) return "gig_scam_blocked";
+  const specUnit = RATE_UNIT_MAP[p.rateUnit];
+  if (!Number.isSafeInteger(p.rateMinCents) || !Number.isSafeInteger(p.rateMaxCents)
+    || p.rateMaxCents < p.rateMinCents
+    || !gigRateAllowed(specUnit, p.rateMinCents)
+    || !gigRateAllowed(specUnit, p.rateMaxCents)) return "gig_rate_invalid";
+  if (!Number.isInteger(p.slots) || !gigSlotsAllowed(p.slots)) return "invalid_slots";
+  if (!["onsite", "hybrid", "remote"].includes(p.mode)) return "invalid_mode";
+  if (postingNeedsArea(p.status !== "active", p.mode === "remote", GIG_AREA_IDS.has(p.area ?? ""))) return "missing_area";
+  if (p.windowStart !== undefined || p.windowEnd !== undefined) {
+    if (p.windowStart === undefined || p.windowEnd === undefined || !gigWindowValid(now, p.windowStart, p.windowEnd)) {
+      return "invalid_window";
+    }
+  }
+  if (p.turnaround !== undefined && !(GIG_TURNAROUNDS as readonly string[]).includes(p.turnaround)) return "invalid_turnaround";
+  if (p.skills.length > 12 || p.skills.some(s => !/^[a-z0-9_]{1,40}$/.test(s))) return "invalid_skills";
+  return undefined;
+}
+
+export function gigFacts(p: GigPosting): { intent: Intent; facets: Facet[] } {
+  const tag = `${T.posting}${p.id}`;
+  const f = (suffix: string, kind: Facet["kind"], value: string, tags: string[], scope: Facet["scope"] = "shareable"): Facet => ({
+    id: `${p.id}-${suffix}`,
+    memberId: p.ownerId,
+    kind,
+    value,
+    tags: [...tags, tag],
+    scope,
+    provenance: "said",
+    confidence: 0.9,
+    validFrom: p.createdAt,
+    source: "chat",
+    confirmedByMember: true,
+  });
+  const market: City = p.city ?? "nyc";
+  const rateLabel = p.rateUnit === "hourly" ? "/hr" : p.rateUnit === "daily" ? "/day" : " fixed";
+  const lo = Math.round(p.rateMinCents / 100), hi = Math.round(p.rateMaxCents / 100);
+  const facets: Facet[] = [
+    f("revision", "fact", "Gig revision", [
+      `${T.postingUpdatedAt}${p.updatedAt}`,
+      ...(p.status === "closed" && p.closedReason ? [`${T.postingClosedReason}${p.closedReason}`] : []),
+    ], "agent_private"),
+    f("cat", "fact", `${p.title} gig`, [`${T.gigCategory}${p.category}`]),
+    f("rate", "fact", `Rate $${lo}${hi > lo ? `-$${hi}` : ""}${rateLabel}`, [`${T.gigRate}${p.rateUnit}:${p.rateMinCents}-${p.rateMaxCents}`]),
+    f("mode", "fact", p.mode === "remote" ? "remote" : `${p.mode}${p.area ? ` in ${human(p.area)}` : ""}`, [
+      `${T.mode}${p.mode}`,
+      `${T.market}${market}`,
+      ...(p.area ? [`${T.area}${p.area}`] : []),
+      ...(p.privateHome ? [T.gigPrivateHome] : []),
+      ...(p.turnaround ? [`${T.gigTurnaround}${p.turnaround}`] : []),
+      ...(p.windowStart !== undefined && p.windowEnd !== undefined ? [`${T.gigWindow}${p.windowStart}-${p.windowEnd}`] : []),
+      ...(p.credRequired ? [`${T.credRequired}${p.credRequired}`] : []),
+    ]),
+    ...[...new Set(p.skills)].map(s => f(`skill-${s}`, "skill", `Skill ${human(s)}`, [`${T.must}${s}:2`])),
+    f("open", "fact", "Slots", [`${T.openings}${p.slots}`], "matchable"),
+  ];
+  const intent: Intent = {
+    id: p.id,
+    memberId: p.ownerId,
+    objective: `Gig: ${p.title}`,
+    category: "professional" as Category,
+    details: GIG_INTENT,
+    horizonDays: 14,
+    status: p.status,
+    createdAt: p.createdAt,
+  };
+  return { intent, facets };
+}
+
+export function gigFromFacts(intent: Intent, facets: readonly Facet[]): GigPosting {
+  const tags = facets.filter(f => f.tags.includes(`${T.posting}${intent.id}`)).flatMap(f => f.tags);
+  const one = (prefix: string) => tags.find(t => t.startsWith(prefix))?.slice(prefix.length);
+  const rateRaw = one(T.gigRate) ?? "fixed:0-0";
+  const [unitPart, rangePart] = rateRaw.split(":");
+  const [minStr, maxStr] = (rangePart ?? "0-0").split("-");
+  const rateUnit: GigRateUnitSlug = unitPart === "hourly" || unitPart === "daily" ? unitPart : "fixed";
+  const rateMinCents = Number(minStr ?? 0);
+  const rateMaxCents = Number(maxStr ?? minStr ?? 0);
+  const slots = Number(one(T.openings)?.trim() || "1");
+  const updatedAt = Number(one(T.postingUpdatedAt));
+  const closedReason = one(T.postingClosedReason);
+  const marketRaw = one(T.market);
+  const city = marketRaw && isCity(marketRaw) ? marketRaw : undefined;
+  const winRaw = one(T.gigWindow);
+  const [winStart, winEnd] = winRaw ? winRaw.split("-").map(Number) : [undefined, undefined];
+  const catRaw = one(T.gigCategory) ?? "general_task";
+  const category: GigCategory = (GIG_CATEGORIES as readonly string[]).includes(catRaw) ? catRaw as GigCategory : "general_task";
+  const turnaroundRaw = one(T.gigTurnaround);
+  const turnaround = turnaroundRaw && (GIG_TURNAROUNDS as readonly string[]).includes(turnaroundRaw) ? turnaroundRaw as GigTurnaround : undefined;
+  const skills = tags.filter(t => t.startsWith(T.must)).map(t => t.slice(T.must.length).split(":")[0]!).filter(Boolean);
+  return {
+    id: intent.id,
+    ownerId: intent.memberId,
+    title: intent.objective.replace(/^Gig:\s*/i, ""),
+    category,
+    rateUnit,
+    rateMinCents: Number.isFinite(rateMinCents) ? rateMinCents : 0,
+    rateMaxCents: Number.isFinite(rateMaxCents) ? rateMaxCents : 0,
+    mode: (one(T.mode) ?? "onsite") as BusinessMode,
+    ...(one(T.area) ? { area: one(T.area)! } : {}),
+    ...(city ? { city } : {}),
+    skills,
+    slots: Number.isFinite(slots) ? slots : 1,
+    ...(Number.isSafeInteger(winStart) && Number.isSafeInteger(winEnd) ? { windowStart: winStart, windowEnd: winEnd } : {}),
+    ...(turnaround ? { turnaround } : {}),
+    ...(tags.includes(T.gigPrivateHome) ? { privateHome: true } : {}),
+    ...(one(T.credRequired) ? { credRequired: one(T.credRequired)! } : {}),
+    ...(intent.status !== "active" && (closedReason === "closed" || closedReason === "filled") ? { closedReason } : {}),
+    status: intent.status === "active" ? "active" : "closed",
+    createdAt: intent.createdAt,
+    updatedAt: Number.isFinite(updatedAt) ? updatedAt : intent.createdAt,
+  };
+}
+
+export const GIG_COPY = {
+  adultsOnly: "Gig posts are for adults (18+) only.",
+  scamBlocked: "I can't post that gig because it matches a restricted or high-risk category.",
+  saved: (title: string) => `Posted gig: ${title}. An automatic check approves each intro before anyone hears about it. ${NEVER_ASKS}`,
+  closed: (title: string) => `Closed gig: ${title}. No new people will be contacted for it.`,
+  workerProbe: (title: string, rate: string, where: string) =>
+    `A verified member posted a paid gig: ${title}, ${rate}, ${where}. Want me to put you forward? They see only a short summary, never your name, until they say yes too. ${NEVER_ASKS}`,
+  posterProbe: (title: string, skillsSummary: string) =>
+    `Someone opted in for your ${title} gig. ${skillsSummary} Want an intro? Reply yes or no. You get their name only if you say yes.`,
+};

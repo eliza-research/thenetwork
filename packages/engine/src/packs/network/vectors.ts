@@ -1,4 +1,7 @@
-import { ADULT_AGE, type Category, type Facet, type FacetKind, type Intent, type MemberId } from "@thenetwork/core";
+import {
+  ADULT_AGE, boundedTagDeltaPm, directedTagAffinityPm, projectLegacySlug, TAG_DELTA_CAP_BY_LANE, tagComplementPostings,
+  type Category, type Facet, type FacetKind, type Intent, type MemberId,
+} from "@thenetwork/core";
 import { cofounderIntentEligible } from "../../../../core/src/generated/cofounderDispatch.ts";
 import { cofounderIntentObjective } from "../../../../core/src/generated/cofounderIntent.ts";
 import { laneLimits, laneWeights, type LaneSide, type MatchLane } from "../../../../core/src/generated/matchLane.ts";
@@ -6,6 +9,9 @@ import { standingEvidencePoints, standingFacetReadable, standingFromEvidence, st
 import { networkIntentRoute, type NetworkIntentRoute } from "../../../../core/src/generated/networkIntentLane.ts";
 import { pairValueScale } from "../../../../core/src/generated/pairValue.ts";
 import { standingIntentLive } from "../../../../core/src/standing-intent.ts";
+import {
+  exchangeMemberships, exchangePackBound, exchangePackValue, exchangeStanding, exchangeTags, isExchangeEntityId,
+} from "../../exchange.ts";
 import { isMinor } from "../../filters.ts";
 import {
   discretionGateOk,
@@ -18,7 +24,10 @@ import {
   type HumanVector,
 } from "../../humanVector.ts";
 import { intersectCount } from "../../match/pair.ts";
-import type { EntityStanding, EntityTags, MatchEntity, MatchProfile, Membership, PackVectors } from "../../match/profile.ts";
+import {
+  memberStructuredTags, tagIdfTableFor, tagLaneOf,
+  type EntityStanding, type EntityTags, type MatchEntity, type MatchProfile, type Membership, type PackVectors,
+} from "../../match/profile.ts";
 import type { World } from "../../world.ts";
 import { cofounderFactsOf, cofounderFactTags } from "./cofounderFacts.ts";
 import { parseOntologyTags } from "./ontology.ts";
@@ -31,7 +40,7 @@ import {
   type ConnectionOntologyType,
 } from "./vocabulary.ts";
 
-export const MATCH_LANES: readonly MatchLane[] = ["Friend", "Date", "Cofounder", "Intro", "Hire", "Mentor", "Invest"];
+export const MATCH_LANES: readonly MatchLane[] = ["Friend", "Date", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"];
 const SIDES: readonly LaneSide[] = ["Peer", "Offering", "Seeking"];
 
 interface LaneRole { readonly lane: MatchLane; readonly side: LaneSide }
@@ -66,7 +75,17 @@ const INVESTOR_OFFER = /\b(investor|angel invest\w*|angel_patron|non_dilutive_pa
 const MENTOR_OFFER = /\bmentor\w*\b/i;
 
 const normal = (tag: string): string => tag.trim().toLowerCase();
-const plainTags = (tags: readonly string[]): string[] => tags.map(normal).filter(t => t.length > 0 && !t.includes(":"));
+const plainTags = (tags: readonly string[]): string[] => {
+  const out: string[] = [];
+  for (const raw of tags) {
+    const t = normal(raw);
+    if (!t) continue;
+    if (!t.includes(":")) { out.push(t); continue; }
+    const slug = projectLegacySlug(t);
+    if (slug) out.push(slug);
+  }
+  return out;
+};
 const tagValue = (tags: readonly string[], key: string): string | undefined =>
   tags.map(normal).find(t => t.startsWith(`${key}:`))?.slice(key.length + 1);
 
@@ -272,11 +291,23 @@ function memberships(w: World, memberId: MemberId): Membership[] {
       if (role && role.lane !== "Cofounder") roles.set(membershipId(memberId, role), role);
     }
   }
-  if (networkCofounderIntentOf(w, memberId)) roles.set(membershipId(memberId, COFOUNDER_PEER), COFOUNDER_PEER);
+  const hasCofounder = networkCofounderIntentOf(w, memberId) !== undefined;
+  if (hasCofounder) roles.set(membershipId(memberId, COFOUNDER_PEER), COFOUNDER_PEER);
   if (mi.isHost || mi.match.some(f => INTEREST_KINDS.has(f.kind))) roles.set(membershipId(memberId, FRIEND), FRIEND);
-  return [...roles].map(([id, { lane, side }]) => ({
+  const out: Membership[] = [...roles].map(([id, { lane, side }]) => ({
     id, lane, side, market: mi.m.homeCity, capacity: laneLimits(lane).weeklyCapacity - mi.recentProactive,
   }));
+  if (hasCofounder && !isMinor(w, memberId) && cofounderFactsOf(w, memberId, "ntwrk").remoteOk) {
+    const baseId = membershipId(memberId, COFOUNDER_PEER);
+    const cap = laneLimits("Cofounder").weeklyCapacity - mi.recentProactive;
+    for (const city of w.cfg.cities) {
+      if (city !== mi.m.homeCity) {
+        out.push({ id: `${baseId}@${city}`, lane: "Cofounder", side: "Peer", market: city, capacity: cap });
+      }
+    }
+  }
+  out.push(...exchangeMemberships(w, memberId));
+  return out;
 }
 
 function cofounderTags(w: World, id: MemberId): EntityTags {
@@ -296,9 +327,22 @@ function cofounderTags(w: World, id: MemberId): EntityTags {
 }
 
 function tags(w: World, entity: MatchEntity): EntityTags {
-  if (entity.lane === "Cofounder") return cofounderTags(w, entity.memberId);
-  const { offers, seeks, interests } = memberTags(w, entity.memberId, entity.lane);
-  return { offers: [...offers], seeks: [...seeks], interests: [...interests] };
+  if (entity.lane === "Exchange" && isExchangeEntityId(entity.id)) return exchangeTags(w, entity);
+  const base: EntityTags = entity.lane === "Cofounder"
+    ? cofounderTags(w, entity.memberId)
+    : (() => {
+        const { offers, seeks, interests } = memberTags(w, entity.memberId, entity.lane);
+        return { offers: [...offers], seeks: [...seeks], interests: [...interests] };
+      })();
+  const structured = memberStructuredTags(w, entity.memberId, tagLaneOf(entity.lane));
+  if (structured.length === 0) return base;
+  const comp = tagComplementPostings(structured, tagLaneOf(entity.lane), isMinor(w, entity.memberId));
+  if (comp.offers.length === 0 && comp.seeks.length === 0) return base;
+  return {
+    offers: [...base.offers, ...comp.offers],
+    seeks: [...base.seeks, ...comp.seeks],
+    interests: base.interests,
+  };
 }
 
 const ROLE_POINTS: ReadonlyMap<string, number> = new Map([["junior", 10], ["mid", 25], ["senior", 40], ["lead", 50], ["executive", 65], ["partner", 70]]);
@@ -318,6 +362,7 @@ const STANDING_POINTS: ReadonlyMap<string, (value: string) => number> = new Map<
 const isReviewed = (f: Facet): boolean => f.provenance === "vouched" || f.provenance === "connected_source";
 
 function standing(w: World, entity: MatchEntity): EntityStanding {
+  if (entity.lane === "Exchange" && isExchangeEntityId(entity.id)) return exchangeStanding(w, entity);
   const evidence: StandingEvidence[] = [];
   const evidenceIds = new Set<string>();
   const reviewedFacts = new Set<string>();
@@ -517,14 +562,31 @@ export function pairPassesVectorGuard(w: World, a: MemberId, b: MemberId, intent
   return true;
 }
 
+function networkTagBonus(w: World, a: MatchProfile, b: MatchProfile): number {
+  const lane = tagLaneOf(a.lane);
+  const tagsA = memberStructuredTags(w, a.memberId, lane);
+  if (tagsA.length === 0) return 0;
+  const tagsB = memberStructuredTags(w, b.memberId, lane);
+  if (tagsB.length === 0) return 0;
+  const aff = directedTagAffinityPm(tagsA, tagsB, tagIdfTableFor(w, lane), lane);
+  return boundedTagDeltaPm(aff, lane);
+}
+
 function packValue(w: World, a: MatchProfile, b: MatchProfile): number {
+  if (a.lane === "Exchange") {
+    if (isExchangeEntityId(a.id) && isExchangeEntityId(b.id)) return exchangePackValue(w, a, b);
+    const base = baseDirectedUtility(a, b);
+    const tagBonus = networkTagBonus(w, a, b);
+    return tagBonus === 0 ? base : clampScale(base + tagBonus);
+  }
   const base = baseDirectedUtility(a, b);
+  const tagBonus = networkTagBonus(w, a, b);
   const fa = flatVectorOf(w, a.memberId);
   const fb = flatVectorOf(w, b.memberId);
-  if (!fa || !fb) return base;
+  if (!fa || !fb) return tagBonus === 0 ? base : clampScale(base + tagBonus);
 
   const anyFlags = fa.flags | fb.flags;
-  if (anyFlags === 0) return base;
+  if (anyFlags === 0) return tagBonus === 0 ? base : clampScale(base + tagBonus);
 
   const bothFlags = fa.flags & fb.flags;
   let sharedGuild: boolean | undefined;
@@ -536,7 +598,7 @@ function packValue(w: World, a: MatchProfile, b: MatchProfile): number {
     if (!discretionGateOk(fa.pub100, fa.econ100, fb.disc100, fb.ext100, sg)) return 0;
   }
 
-  let delta = 0;
+  let delta = tagBonus;
 
   if (a.lane === "Mentor" && (anyFlags & HV_DOMAIN_RUNGS) !== 0) {
     const seeker = a.side === "Seeking" ? fa : fb;
@@ -586,14 +648,25 @@ function packValue(w: World, a: MatchProfile, b: MatchProfile): number {
 }
 
 function networkPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
+  if (a.lane === "Exchange") {
+    if (isExchangeEntityId(a.id) && isExchangeEntityId(b.id)) return exchangePackBound(w, a, b);
+    const base = baseDirectedUtility(a, b);
+    const clsA = a.packClass ?? 0;
+    const clsB = b.packClass ?? 0;
+    const tagCap = ((clsA & 2) !== 0 && (clsB & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Exchange : 0;
+    return tagCap === 0 ? base : clampScale(base + tagCap);
+  }
   const base = baseDirectedUtility(a, b);
-  if ((a.packClass ?? 0) === 0 && (b.packClass ?? 0) === 0) return base;
+  const clsA = a.packClass ?? 0;
+  const clsB = b.packClass ?? 0;
+  const tagCap = ((clsA & 2) !== 0 && (clsB & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE[tagLaneOf(a.lane)] : 0;
+  if ((clsA & 1) === 0 && (clsB & 1) === 0) return tagCap === 0 ? base : clampScale(base + tagCap);
   const fa = flatVectorOf(w, a.memberId);
   const fb = flatVectorOf(w, b.memberId);
-  if (!fa || !fb) return base;
+  if (!fa || !fb) return tagCap === 0 ? base : clampScale(base + tagCap);
   const anyFlags = fa.flags | fb.flags;
   const bothFlags = fa.flags & fb.flags;
-  let bonus = 0;
+  let bonus = tagCap;
   if (a.lane === "Mentor" && (anyFlags & HV_DOMAIN_RUNGS) !== 0) bonus += 320;
   if ((anyFlags & HV_SPEND_TIER) !== 0) bonus += 240;
   if ((bothFlags & HV_LIFE_STAGE) !== 0) bonus += 110;
@@ -605,21 +678,30 @@ function networkPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
 }
 
 function networkPackClass(w: World, entity: MatchEntity): number {
-  return memberMayHavePositiveVectorBonus(w, entity.memberId, true) ? 1 : 0;
+  if (entity.lane === "Exchange") {
+    if (isExchangeEntityId(entity.id)) return 4;
+    return memberStructuredTags(w, entity.memberId, "Exchange").length > 0 ? 2 : 0;
+  }
+  let cls = memberMayHavePositiveVectorBonus(w, entity.memberId, true) ? 1 : 0;
+  if (memberStructuredTags(w, entity.memberId, tagLaneOf(entity.lane)).length > 0) cls |= 2;
+  return cls;
 }
 
 function networkPackClassCap(w: World, a: MatchProfile, partnerClass: number, untouched: boolean): number {
   if (!untouched) return pairValueScale;
-  if ((a.packClass ?? 0) === 0 && partnerClass === 0) return 0;
+  if ((a.lane === "Exchange" && isExchangeEntityId(a.id)) || (partnerClass & 4) !== 0) return pairValueScale;
+  const clsA = a.packClass ?? 0;
+  const tagCap = ((clsA & 2) !== 0 && (partnerClass & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE[tagLaneOf(a.lane)] : 0;
+  if ((clsA & 1) === 0 && (partnerClass & 1) === 0) return tagCap;
   const fa = flatVectorOf(w, a.memberId);
-  if (!fa) return 0;
-  if (partnerClass === 0) {
-    let bonus = 0;
+  if (!fa) return tagCap;
+  if ((partnerClass & 1) === 0) {
+    let bonus = tagCap;
     if (a.lane === "Mentor" && (fa.flags & HV_DOMAIN_RUNGS) !== 0) bonus += 320;
     if ((fa.flags & HV_SPEND_TIER) !== 0) bonus += 240;
     return clampScale(bonus);
   }
-  let bonus = 240;
+  let bonus = 240 + tagCap;
   if (a.lane === "Mentor") bonus += 320;
   if ((fa.flags & HV_LIFE_STAGE) !== 0) bonus += 110;
   if ((fa.flags & HV_DEPTH) !== 0) bonus += 120;

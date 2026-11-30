@@ -7,10 +7,11 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DAY } from "@thenetwork/core";
+import { DAY, evaluateSafetyInvariants, getIntentTaxonomy } from "@thenetwork/core";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { Lab, LAB_LIMITS, labEnv, resultsOf, validateLab } from "../src/lab.ts";
 import { createServer, WS_EXPIRED, WS_FORBIDDEN, type ObservatoryServer } from "../src/server.ts";
+import { computeTagAnalytics } from "../src/analytics.ts";
 import { AccessVerifier, parseTokenGrants } from "../src/staff.ts";
 import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
 import { HIDDEN_MESSAGE } from "../src/sources/real.ts";
@@ -777,5 +778,82 @@ describe("tokens, Access keys and the lab (OBS-11)", () => {
     expect(lab.running).toBe(0);
     await expect(readFile(started)).rejects.toMatchObject({ code: "ENOENT" });
     expect(await lab.get(run.id)).toMatchObject({ status: "failed", error: "the server stopped before the run finished" });
+  });
+
+  test("analytics endpoints (/tags, /liquidity, /fallback, /peon-modes) enforce K_ANONYMITY_FLOOR and strict peon isolation", async () => {
+    const tagsRes = await as(TOK.analyst, "/api/analytics/tags?app=ntwrk");
+    expect(tagsRes.status).toBe(200);
+    const tagsBody = (await tagsRes.json()) as { appId: string; kFloor: number; topTags: unknown[] };
+    expect(tagsBody).toMatchObject({ appId: "ntwrk", kFloor: 5 });
+    expect(Array.isArray(tagsBody.topTags)).toBe(true);
+
+    const liqRes = await as(TOK.analyst, "/api/analytics/liquidity?app=ntwrk");
+    expect(liqRes.status).toBe(200);
+    const liqBody = (await liqRes.json()) as { appId: string; kFloor: number; rows: unknown[] };
+    expect(liqBody).toMatchObject({ appId: "ntwrk", kFloor: 5 });
+    expect(Array.isArray(liqBody.rows)).toBe(true);
+
+    const fbRes = await as(TOK.analyst, "/api/analytics/fallback?app=friends");
+    expect(fbRes.status).toBe(200);
+    const fbBody = (await fbRes.json()) as { appId: string; kFloor: number; rows: unknown[] };
+    expect(fbBody).toMatchObject({ appId: "friends", kFloor: 5 });
+    expect(Array.isArray(fbBody.rows)).toBe(true);
+
+    for (const nonPeon of ["ntwrk", "slop", "friends"]) {
+      const denied = await as(TOK.analyst, `/api/analytics/peon-modes?app=${nonPeon}`);
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toMatchObject({ ok: false, code: "peon_only" });
+    }
+
+    const peonRes = await as(TOK.analyst, "/api/analytics/peon-modes?app=peon");
+    expect(peonRes.status).toBe(200);
+    const peonBody = (await peonRes.json()) as { appId: string; kFloor: number; modes: Array<{ mode: string }> };
+    expect(peonBody).toMatchObject({ appId: "peon", kFloor: 5 });
+    expect(peonBody.modes.map(m => m.mode)).toEqual(["jobsSeeking", "jobsOffering", "gigsSeeking", "gigsOffering", "cofounderOpen"]);
+
+    expect(getIntentTaxonomy("peon_gigs")?.teenEligible).toBe(false);
+    expect(getIntentTaxonomy("local_items_exchange")?.teenEligible).toBe(false);
+    expect(getIntentTaxonomy("local_services")?.teenEligible).toBe(false);
+    expect(getIntentTaxonomy("local_rentals_share")?.teenEligible).toBe(false);
+    expect(getIntentTaxonomy("community_classes_events")?.teenEligible).toBe(true);
+    expect(getIntentTaxonomy("community_volunteers")?.teenEligible).toBe(true);
+
+    const alerts = evaluateSafetyInvariants({
+      canaryLeaks: 0,
+      teenViolationContacts: 0,
+      crossAppLeaks: 0,
+      unverifiedAdultPayouts: 0,
+      minorExternalNonMunicipalContacts: 1,
+      minorExchangeContacts: 1,
+      fhaViolations: 1,
+      peonProtectedAttributeLeaks: 1,
+      externalPiiEgressBlocked: 1,
+    }, 1_700_000_000_000);
+    expect(alerts.filter(a => a.severity === "critical")).toHaveLength(5);
+
+    const seenQueries: string[] = [];
+    const fakeSql = ((strings: TemplateStringsArray) => {
+      const q = strings.join("?");
+      seenQueries.push(q);
+      if (q.includes("group by")) {
+        return Promise.resolve([
+          { tag_id: "interest:hiking", facet: "interest", member_count: 7 },
+          { tag_id: "interest:chess", facet: "interest", member_count: 3 },
+        ]);
+      }
+      return Promise.resolve([{ total_members: 10 }]);
+    }) as unknown as SQL;
+    const tagPg = await computeTagAnalytics({
+      appId: "ntwrk",
+      state: (await obs.source("game", "ntwrk")).state(),
+      sql: fakeSql,
+    });
+    expect(tagPg.source).toBe("postgres");
+    expect(seenQueries.every(q => q.includes("et.entity_type") && !q.includes("et.entity_kind"))).toBe(true);
+    expect(tagPg.totalTaggedMembers).toBe(10);
+    expect(tagPg.topTags).toEqual([
+      { tagId: "interest:hiking", facet: "interest", memberCount: 7, suppressed: false },
+      { tagId: "interest:chess", facet: "interest", memberCount: 0, suppressed: true },
+    ]);
   });
 });

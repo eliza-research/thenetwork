@@ -13,7 +13,9 @@ import { recentRepeatSource, repeatEventMayAnchor, sameEncounterConsent } from "
 import type { Category, Facet, Intent, MemberId } from "@thenetwork/core";
 import { DAY } from "@thenetwork/core";
 import type { GeneratorName } from "../../config.ts";
+import { exchangeGenerator } from "../../exchange.ts";
 import { isHomeEntry, isMinor, memberReason, pairReason } from "../../filters.ts";
+import type { GeneratorSpec } from "../../pack.ts";
 import {
   circleCandidate, eventMembers, eventRiskText, label, makeCandidate, pairCandidate, searchFor, warmPathValue, type GenCtx, type MatchedFields,
 } from "../../genkit.ts";
@@ -140,7 +142,7 @@ function anchoredCandidate(w: World, pair: AnchoredPair, rest: Pick<MatchedField
   return pairCandidate(w, profile, partner, value, {
     ...rest, category, roles: { [a]: roleOf(profile), [b]: roleOf(partner) }, format: "one_to_one",
     objective: cofounderIntents ? "Meet a potential cofounder" : `${prefix}: ${label(offer) ?? CATEGORY_LABEL[category]}`,
-    anchor: { type: "intent", id: intent.id }, preferredCity: w.get(a)?.m.homeCity,
+    anchor: { type: "intent", id: intent.id }, preferredCity: cofounderIntents ? profile.market : w.get(a)?.m.homeCity,
     evidence: { [a]: [], [b]: offer ? [offer.id] : [] },
     riskText: cofounderIntents ? "potential cofounder introduction" : `${intentText(intent)} ${offer?.value ?? ""}`,
     ...(cofounderIntents ? { cofounderIntents } : {}),
@@ -542,7 +544,7 @@ export function networkGrowth(ctx: GenCtx): Candidate[] {
   return out;
 }
 
-export const NETWORK_GENERATORS: { name: GeneratorName; run: (ctx: GenCtx) => Candidate[] }[] = [
+export const NETWORK_GENERATORS: readonly GeneratorSpec[] = [
   { name: "intent_to_capability", run: intentToCapability },
   { name: "event_anchor", run: eventAnchor },
   { name: "warm_path", run: warmPath },
@@ -550,6 +552,7 @@ export const NETWORK_GENERATORS: { name: GeneratorName; run: (ctx: GenCtx) => Ca
   { name: "group_composer", run: groupComposer },
   { name: "second_encounter", run: secondEncounter },
   { name: "newcomer_welcome", run: newcomerWelcome },
+  { name: "local_exchange", run: exchangeGenerator },
   // Must run after the intent-driven generators: it consumes unmatched intents.
   { name: "network_growth", run: networkGrowth },
 ];

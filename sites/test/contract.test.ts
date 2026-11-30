@@ -12,6 +12,7 @@ import type { OtpProvider } from "../../packages/platform/src/otp.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
 import { apiMessages, call, platformErrors } from "../../packages/ui/src/api/client.ts";
 import { joinApp, readApp, readSession, startCode, verifyCode } from "../../packages/ui/src/api/join.ts";
+import { readLanes, saveLanes } from "../../packages/ui/src/api/lanes.ts";
 
 const HOST = "slop.date";
 const APP: AppId = "slop";
@@ -217,5 +218,89 @@ describe("the join page client (packages/ui/src/api) against createPublicApi", (
     // The browser join sends no invitation token and uses neither of the private home endpoints.
     const agentOrAccountOnly = new Set(["home_runtime_conflict", "invalid_invitation", "home_help_venue_unavailable"]);
     expect([...codes].filter((c) => !platformErrors[c] && !agentOrAccountOnly.has(c))).toEqual([]);
+  });
+
+  test("lanes client persists adult workModes/exchange/tags and server blocks minors from adult controls", async () => {
+    jar = "";
+    const adultPhone = "+12125550148";
+    expect(await startCode(adultPhone)).toEqual({ result: "CodeSent" });
+    expect(await verifyCode(adultPhone, otp.codes.get(adultPhone)!)).toEqual({ result: "Verified" });
+    expect(await joinApp({ firstName: "Pat", birthdate: "1994-05-12", consent: { sms: true, wording: APPS[APP].consent.text } })).toMatchObject({ result: "JoinedOk" });
+
+    const saved = await saveLanes(["business"], [], {
+      workModes: { jobsSeeking: true, jobsOffering: false, gigsSeeking: true, gigsOffering: false, cofounderOpen: true },
+      exchangeEnabled: true,
+      tags: ["interest:hiking", "interest:startups"],
+    });
+    expect(saved.answer).toBe("SaveOk");
+    expect(saved.workModes).toEqual({ jobsSeeking: true, jobsOffering: false, gigsSeeking: true, gigsOffering: false, cofounderOpen: true });
+    expect(saved.exchangeEnabled).toBe(true);
+    expect(saved.tags).toEqual(["interest:hiking", "interest:startups"]);
+
+    const readBack = await readLanes();
+    expect(readBack.result).toBe("LoadMember");
+    expect(readBack.workModes).toEqual({ jobsSeeking: true, jobsOffering: false, gigsSeeking: true, gigsOffering: false, cofounderOpen: true });
+    expect(readBack.exchangeEnabled).toBe(true);
+    expect(readBack.tags).toEqual(["interest:hiking", "interest:startups"]);
+
+    const friendsStore = new MemoryPeopleStore();
+    const friendsApi = createPublicApi({
+      store: friendsStore,
+      otp,
+      env: { PLATFORM_ENV: "dev" },
+      hostMap: { "friends.help": "friends" },
+      minStartMs: 0,
+      minVerifyMs: 0,
+      log: () => {},
+    });
+    const prevFetch = globalThis.fetch;
+    let teenJar = "";
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+        const path = String(input);
+        const headers = new Headers(init.headers);
+        headers.set("host", "friends.help");
+        if (teenJar) headers.set("cookie", teenJar);
+        if (init.method === "POST") headers.set("origin", "https://friends.help");
+        const res = (await friendsApi.fetch(new Request(`https://friends.help${path}`, { ...init, headers }))) ?? new Response("not found", { status: 404 });
+        for (const c of res.headers.getSetCookie()) {
+          const [pair] = c.split(";");
+          const [name, value] = pair!.split("=");
+          teenJar = value ? `${name}=${value}` : "";
+        }
+        return res;
+      }) as typeof fetch;
+
+      const teenPhone = "+12125550149";
+      expect(await startCode(teenPhone)).toEqual({ result: "CodeSent" });
+      expect(await verifyCode(teenPhone, otp.codes.get(teenPhone)!)).toEqual({ result: "Verified" });
+      const teenBirth = `${new Date().getUTCFullYear() - 16}-04-10`;
+      expect(await joinApp({ firstName: "Kai", birthdate: teenBirth, consent: { sms: true, wording: APPS.friends.consent.text } })).toMatchObject({ result: "JoinedOk" });
+
+      const blockedWork = await saveLanes([], [], {
+        workModes: { jobsSeeking: true, jobsOffering: false, gigsSeeking: false, gigsOffering: false, cofounderOpen: false },
+      });
+      expect(blockedWork.answer).toBe("SaveNotAllowed");
+
+      const blockedExchange = await saveLanes([], [], { exchangeEnabled: true });
+      expect(blockedExchange.answer).toBe("SaveNotAllowed");
+
+      const blockedAdultTag = await saveLanes([], [], { tags: ["interest:startups"] });
+      expect(blockedAdultTag.answer).toBe("SaveNotAllowed");
+
+      const allowedTeenTag = await saveLanes([], [], { tags: ["interest:hiking"] });
+      expect(allowedTeenTag.answer).toBe("SaveOk");
+      expect(allowedTeenTag.workModes).toBeUndefined();
+      expect(allowedTeenTag.exchangeEnabled).toBeUndefined();
+      expect(allowedTeenTag.tags).toEqual(["interest:hiking"]);
+
+      const teenRead = await readLanes();
+      expect(teenRead.result).toBe("LoadMember");
+      expect(teenRead.workModes).toBeUndefined();
+      expect(teenRead.exchangeEnabled).toBeUndefined();
+      expect(teenRead.tags).toEqual(["interest:hiking"]);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   });
 });

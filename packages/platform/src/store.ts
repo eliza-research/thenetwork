@@ -1,7 +1,7 @@
 // People, phones, memberships and the rest of the platform schema (migration 0003), behind one
 // interface with two implementations: MemoryPeopleStore (tests, dev) and PgPeopleStore (pg-store.ts).
 // Times are epoch milliseconds. Phone numbers are E.164.
-import type { City } from "../../core/src/types.ts";
+import { DEFAULT_MEMBER_WORK_MODES, type City, type MemberWorkModes } from "../../core/src/types.ts";
 import { type BirthReadings, confirmedUnderage, keepLaterEligibilityDate, lowerAge } from "../../core/src/generated/memberAge.ts";
 import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
 import { phoneChangePastRetention, rateCounterCutoff, rowBeforeCutoff, sessionPastRetention, stopHintWindowMs } from "../../core/src/generated/platformRetention.ts";
@@ -57,6 +57,14 @@ export interface SetMemberDomainInput {
   originBrand?: AppId;
   source?: string;
   at: number;
+}
+export interface MemberWorkModesRecord extends MemberWorkModes {
+  readonly updatedAt: number;
+}
+export interface SetWorkModesInput {
+  readonly personId: string;
+  readonly modes: Partial<MemberWorkModes>;
+  readonly at: number;
 }
 export interface AppLeaveInput {
   app: AppId; e164: string; personId: string | null; expectedMemberId?: string;
@@ -154,6 +162,8 @@ export interface PeopleStore {
   listMemberDomains(personId: string): Promise<MemberDomainRecord[]>;
   setMemberDomain(input: SetMemberDomainInput): Promise<MemberDomainRecord>;
   disableMemberDomains(personId: string, domains: readonly DomainId[], source: string, at: number): Promise<void>;
+  getWorkModes(personId: string): Promise<MemberWorkModesRecord | undefined>;
+  setWorkModes(input: SetWorkModesInput): Promise<MemberWorkModesRecord>;
 
   /**
    * Append an event. False when an event with the same (e164, ref) is already there (a retried message).
@@ -260,6 +270,7 @@ export class MemoryPeopleStore implements PeopleStore {
   readonly phones = new Map<string, PhoneIdentity>();
   readonly members = new Map<string, Membership>(); // key `${app}:${personId}`
   readonly memberDomains = new Map<string, MemberDomainRecord>(); // key `${personId}:${domain}`
+  readonly memberWorkModes = new Map<string, MemberWorkModesRecord>();
   readonly consent: ConsentEvent[] = [];
   readonly grants = new Map<string, ShareGrant>();
   readonly blocks = new Map<string, { from: string; to: string; originApp: AppId; at: number }>();
@@ -481,6 +492,25 @@ export class MemoryPeopleStore implements PeopleStore {
         });
       }
     }
+  }
+
+  async getWorkModes(personId: string): Promise<MemberWorkModesRecord | undefined> {
+    const existing = this.memberWorkModes.get(personId);
+    return existing ? { ...existing } : undefined;
+  }
+
+  async setWorkModes(input: SetWorkModesInput): Promise<MemberWorkModesRecord> {
+    const prev = this.memberWorkModes.get(input.personId) ?? DEFAULT_MEMBER_WORK_MODES;
+    const record: MemberWorkModesRecord = {
+      jobsSeeking: input.modes.jobsSeeking ?? prev.jobsSeeking,
+      jobsOffering: input.modes.jobsOffering ?? prev.jobsOffering,
+      gigsSeeking: input.modes.gigsSeeking ?? prev.gigsSeeking,
+      gigsOffering: input.modes.gigsOffering ?? prev.gigsOffering,
+      cofounderOpen: input.modes.cofounderOpen ?? prev.cofounderOpen,
+      updatedAt: input.at,
+    };
+    this.memberWorkModes.set(input.personId, record);
+    return { ...record };
   }
 
   async addConsent(e: ConsentEvent, personId?: string) {
@@ -736,6 +766,7 @@ export class MemoryPeopleStore implements PeopleStore {
     if (personId) {
       for (const [k, m] of this.members) if (m.personId === personId) this.members.delete(k);
       for (const domain of DOMAIN_IDS) this.memberDomains.delete(`${personId}:${domain}`);
+      this.memberWorkModes.delete(personId);
       for (const [k, g] of this.grants) if (g.personId === personId) this.grants.delete(k);
       // Blocks stay (a safety fact): the tombstone keeps them, and a new join by this phone revives it.
       for (const [k, ph] of this.phones) if (ph.personId === personId) this.phones.delete(k);

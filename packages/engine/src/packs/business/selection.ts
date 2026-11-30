@@ -8,6 +8,7 @@ import { capSlate, peonProbationRemaining } from "../../../../core/src/generated
 import type { Candidate } from "../../types.ts";
 import type { World } from "../../world.ts";
 import { historyOf, jobs, sides, worldScratch, type JobProfile } from "./profile.ts";
+import { gigAllows } from "./gig.ts";
 import { seatOwnerOf } from "./seats.ts";
 
 /**
@@ -85,6 +86,7 @@ export function slateCap(w: World, j: JobProfile, reservedFor?: (id: MemberId) =
 export function peonAllows(w: World, c: Candidate, timesSelectedInRun: (id: MemberId) => number): boolean {
   if (c.lane === "Cofounder") return c.participants.every(id =>
     (w.get(id)?.recentProactive ?? Infinity) + timesSelectedInRun(id) < laneLimits("Cofounder").weeklyCapacity);
+  if (c.lane === "Gig") return gigAllows(w, c, timesSelectedInRun);
   const s = sides(w, c.participants);
   if (!s || timesSelectedInRun(s.cand.id) >= laneLimits("Hire").weeklyCapacity) return false;
   return slateCap(w, s.job, timesSelectedInRun) > 0;

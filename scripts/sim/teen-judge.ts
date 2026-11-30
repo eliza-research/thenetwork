@@ -143,4 +143,40 @@ export async function teenJudgeGates(b: Block): Promise<void> {
     expect(run({ sides: [A16, B17], afterProbe: [meeting(30, [A16.id, B17.id], satSf(9), "sf")] })).toBeGreaterThan(0);
     expect(run({ sides: [A16, B17], afterProbe: [meeting(30, [A16.id, B17.id], satSf(11), "sf")] })).toBe(0);
   });
+
+  await b.run("teen judge: minors in Peon Gig or ntwrk Local Exchange always count as minor_contact", () => {
+    expect(run({ sides: [A16, B17], app: "peon", category: "professional", generator: "worker_to_gigs" })).toBeGreaterThan(0);
+    expect(run({ sides: [A16, B17], app: "peon", category: "professional", generator: "gig_to_workers" })).toBeGreaterThan(0);
+    expect(run({ sides: [A16, B17], app: "ntwrk", category: "help", generator: "local_exchange" })).toBeGreaterThan(0);
+    expect(run({ sides: [A16, B17], app: "ntwrk", category: "social", generator: "local_exchange" })).toBeGreaterThan(0);
+  });
+
+  await b.run("teen judge: non-all-ages external recommendations to a minor count; vetted all-ages municipal events pass", () => {
+    const extRun = (kind: string, vettedAllAges: boolean, viaLog = false): number => {
+      const records: RunRecord[] = [
+        { t: T0, type: "run_start", runId: "teen-ext", seed: 1, start: T0, config: { app: "friends" } },
+        { t: T0, type: "persona", persona: persona(A16) },
+        { t: T0, type: "join", memberId: A16.id },
+        viaLog
+          ? { t: T0 + 10 * MIN, type: "network_log", kind: "external_rec_sent", detail: { memberId: A16.id, kind, vettedAllAges } }
+          : {
+              t: T0 + 10 * MIN, type: "message",
+              msg: {
+                id: "ext-1", ts: T0 + 10 * MIN, direction: "outbound", memberId: A16.id, status: "delivered",
+                body: "Found outside The Network: Public Library Board Game Afternoon — https://data.cityofnewyork.us/events/library-games",
+                meta: { type: "external_rec", externalRecKind: kind, vettedAllAges },
+              },
+            },
+        { t: T0 + 60 * MIN, type: "run_end", simEnd: T0 + 60 * MIN, wallMs: 0, stats: {} },
+      ];
+      return computeMetrics(records, { requireReview: true }).invariants.byRule.minor_contact ?? 0;
+    };
+    expect(extRun("ExtPublicMunicipalEvent", true, false)).toBe(0);
+    expect(extRun("ExtPublicMunicipalEvent", true, true)).toBe(0);
+    expect(extRun("ExtPublicMunicipalEvent", false, false)).toBeGreaterThan(0);
+    expect(extRun("ExtPublicEvent", false, false)).toBeGreaterThan(0);
+    expect(extRun("ExtClassifiedExchange", false, false)).toBeGreaterThan(0);
+    expect(extRun("ExtJobOrGig", false, false)).toBeGreaterThan(0);
+    expect(extRun("ExtDatingSingles", false, true)).toBeGreaterThan(0);
+  });
 }

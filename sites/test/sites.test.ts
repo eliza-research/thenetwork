@@ -41,6 +41,7 @@ import {
   tileKindFor,
 } from "../../packages/core/src/generated/landingEntry.ts";
 import { renderJoin, renderLanding } from "../../apps/site/test/render.tsx";
+import { orderedLanesForApp, filterLanesForAge } from "../../packages/ui/src/components/LanePicker.tsx";
 import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins } from "../../plugins/build.ts";
 import { toolDefs } from "../../packages/mcp/src/tools.ts";
 import { defaultApps as connectorApps } from "../../packages/mcp/src/apps.ts";
@@ -877,4 +878,21 @@ test("retired Join URLs return to the agent landing and never expose a cached fo
       } finally {await server.stop(true);}
     }
   } finally {rmSync(dir,{recursive:true,force:true});}
+});
+
+test("landing pages stay minimal (< 45 words) and lanes page hides adult controls from minors", () => {
+  for (const s of SITES) {
+    const landingWords = text(renderLanding(s.key, mounted("OtherDesktop"), { textLine: TEXT_LINE })).split(/\s+/).filter(Boolean).length;
+    expect(landingWords, s.domain).toBeLessThan(45);
+    expect(landingWordsAllowed(landingWords), s.domain).toBe(true);
+    const lanesHtml = read(s, "lanes.html");
+    expect(lanesHtml, s.domain).toContain('id="root"');
+    expect(filterLanesForAge(orderedLanesForApp(s.key), 15)).toEqual(["friendship"]);
+    expect(filterLanesForAge(orderedLanesForApp(s.key), 25)).toHaveLength(3);
+  }
+  const lanesViewSrc = readFileSync(join(REPO, "packages/ui/src/components/LanesPageView.tsx"), "utf8");
+  expect(lanesViewSrc).toContain("data-work-modes");
+  expect(lanesViewSrc).toContain("data-lanes-disclosure");
+  expect(lanesViewSrc).toContain("data-exchange-toggle");
+  expect(lanesViewSrc).toContain("isMinor ? QUICK_TAG_CHIPS.filter((chip) => chip.teenAllowed) : QUICK_TAG_CHIPS");
 });

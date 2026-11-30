@@ -1,6 +1,6 @@
 import {
-  fenceUntrusted, getCity, listCities, maskPii, tryChatJson, UNTRUSTED_NOTE, VENUE_RED_LINE_TAGS, withLLMCache,
-  type ChatMessage, type City, type LLM, type LLMCacheOptions,
+  extractTagsHybrid, fenceUntrusted, getCity, listCities, maskPii, tryChatJson, UNTRUSTED_NOTE, VENUE_RED_LINE_TAGS, withLLMCache,
+  type ChatMessage, type City, type LLM, type LLMCacheOptions, type StructuredTagRecord, type TagExtractContext, type TagExtractResult,
 } from "@thenetwork/core";
 import { pickedTimes, probeReplyReading } from "../../core/src/generated/probeReply.ts";
 import {
@@ -13,6 +13,15 @@ import {
 } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import type { ConsentWhy, TimeOption } from "./classify.ts";
 import { allNeighborhoods } from "./geo.ts";
+
+export interface UnderstoodWork {
+  mode?: "jobs" | "gigs" | "cofounder";
+  side?: "seeking" | "offering" | "both";
+  role?: "technical" | "product" | "design" | "gtm" | "ops" | "business";
+  commitment?: "full_time" | "nights_and_weekends" | "exploring";
+  stage?: "idea" | "prototype" | "launched" | "revenue";
+  remoteOk?: boolean;
+}
 
 export interface Understood {
   consent?: "yes" | "no" | "unclear";
@@ -27,6 +36,8 @@ export interface Understood {
   spendTier?: string;
   transitions?: string[];
   guilds?: string[];
+  work?: UnderstoodWork;
+  structuredTags?: readonly StructuredTagRecord[];
 }
 export interface UnderstandContext { awaiting?: string; options?: readonly TimeOption[]; city?: City }
 export type Understand = (body: string, ctx: UnderstandContext) => Promise<Understood | undefined>;
@@ -79,6 +90,8 @@ function cloneUnderstood(value: Understood): Understood {
     ...(value.redLines ? { redLines: [...value.redLines] } : {}),
     ...(value.transitions ? { transitions: [...value.transitions] } : {}),
     ...(value.guilds ? { guilds: [...value.guilds] } : {}),
+    ...(value.work ? { work: { ...value.work } } : {}),
+    ...(value.structuredTags ? { structuredTags: value.structuredTags.map(t => ({ ...t })) } : {}),
   };
 }
 
@@ -185,12 +198,50 @@ export function understandPrompt(body: string, ctx: UnderstandContext): ChatMess
 
 const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === "string");
 
+const WORK_MODES = new Set(["jobs", "gigs", "cofounder"]);
+const WORK_SIDES = new Set(["seeking", "offering", "both"]);
+const WORK_ROLES = new Set(["technical", "product", "design", "gtm", "ops", "business", "generalist"]);
+const WORK_COMMITMENTS = new Set(["full_time", "nights_and_weekends", "nights_weekends", "exploring"]);
+const WORK_STAGES = new Set(["idea", "prototype", "launched", "revenue"]);
+
+function validateWork(raw: unknown): UnderstoodWork | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("bad_work");
+  const w = raw as Record<string, unknown>;
+  const out: UnderstoodWork = {};
+  if (w.mode !== undefined && w.mode !== null) {
+    if (typeof w.mode !== "string" || !WORK_MODES.has(w.mode)) throw new Error("bad_work_mode");
+    out.mode = w.mode as UnderstoodWork["mode"];
+  }
+  if (w.side !== undefined && w.side !== null) {
+    if (typeof w.side !== "string" || !WORK_SIDES.has(w.side)) throw new Error("bad_work_side");
+    out.side = w.side as UnderstoodWork["side"];
+  }
+  if (w.role !== undefined && w.role !== null) {
+    if (typeof w.role !== "string" || !WORK_ROLES.has(w.role)) throw new Error("bad_work_role");
+    out.role = (w.role === "generalist" ? "business" : w.role) as UnderstoodWork["role"];
+  }
+  if (w.commitment !== undefined && w.commitment !== null) {
+    if (typeof w.commitment !== "string" || !WORK_COMMITMENTS.has(w.commitment)) throw new Error("bad_work_commitment");
+    out.commitment = (w.commitment === "nights_weekends" ? "nights_and_weekends" : w.commitment) as UnderstoodWork["commitment"];
+  }
+  if (w.stage !== undefined && w.stage !== null) {
+    if (typeof w.stage !== "string" || !WORK_STAGES.has(w.stage)) throw new Error("bad_work_stage");
+    out.stage = w.stage as UnderstoodWork["stage"];
+  }
+  if (w.remoteOk !== undefined && w.remoteOk !== null) {
+    if (typeof w.remoteOk !== "boolean") throw new Error("bad_work_remote");
+    out.remoteOk = w.remoteOk;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): Understood {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not_object");
   const r = raw as Record<string, unknown>;
   const allowed = new Set([
     "consent", "times", "wants", "notWanted", "interests", "skills", "area", "selfAge",
-    "redLines", "spendTier", "transitions", "guilds",
+    "redLines", "spendTier", "transitions", "guilds", "work",
   ]);
   for (const k of Object.keys(r)) if (!allowed.has(k)) throw new Error(`unknown_key:${k}`);
   const list = (k: string, vocab: Set<string>): string[] => {
@@ -219,6 +270,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const redLines = list("redLines", RED_LINE_SET);
   const transitions = list("transitions", TRANSITION_SET);
   const guilds = list("guilds", GUILD_SET);
+  const work = validateWork(r.work);
   return {
     ...(consent ? { consent: consent as Understood["consent"] } : {}),
     ...(times.length && consent === "yes" ? { times } : {}),
@@ -232,7 +284,16 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     ...(typeof spendTier === "string" ? { spendTier } : {}),
     ...(transitions.length ? { transitions } : {}),
     ...(guilds.length ? { guilds } : {}),
+    ...(work ? { work } : {}),
   };
+}
+
+export async function extractUnderstoodTags(
+  body: string,
+  ctx: TagExtractContext,
+  llm?: LLM,
+): Promise<TagExtractResult> {
+  return extractTagsHybrid(body, ctx, llm);
 }
 
 export function llmUnderstand(

@@ -16,10 +16,13 @@ import { minorNoticeFor, type MinorNotice } from "../../core/src/generated/textE
 import { photoSlotsMax } from "../../core/src/generated/photoRelayItem.ts";
 import { profileSubmissionAccepted } from "../../core/src/generated/mcpProfileSubmission.ts";
 import { appsOn, connectorApp, connectorSurface, DATING_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, WORK_AGE_RULE } from "./apps.ts";
-import type { AssistantKind, LeakContext, LookingForEntry, LookingForResult, LookingForView, ManageDomainsInput, PhotoHoldingsView, PhotoRequestStatus, PlatformHooks, PublicStatus, PublicUpdate, SavedProfileFields, SetAvailabilityInput, SetRedLinesInput } from "./hooks.ts";
+import type { AssistantKind, ExternalFeedbackInput, LeakContext, ListingDraftInput, LookingForEntry, LookingForResult, LookingForView, ManageDomainsInput, PhotoHoldingsView, PhotoRequestStatus, PlatformHooks, PublicStatus, PublicUpdate, SavedProfileFields, SetAvailabilityInput, SetRedLinesInput, SubmitProfileExtras } from "./hooks.ts";
 import type { Grant, Scope, OAuthStore, SignupDraftFields } from "./store.ts";
+import { checkChildcareOrRideshareBoundary, type ExchangeCategory, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory } from "../../core/src/exchange.ts";
+import { validateExternalUrl, type ExternalRecFeedbackAction } from "../../core/src/externalRecs.ts";
+import { detectExternalPromptInjection } from "../../core/src/externalEvents.ts";
 import { CONTACT_PATTERNS, contactVariants } from "../../core/src/guard.ts";
-import { isCity, LAUNCH_CITIES } from "../../core/src/types.ts";
+import { isCity, LAUNCH_CITIES, type MemberWorkModes } from "../../core/src/types.ts";
 import { outputLeaks, passesOutputGate } from "./leaks.ts";
 
 export const TOOL_NAMES = ["app_info", "start_signup", "check_status", "get_context", "read_profile", "submit_profile", "set_availability", "set_red_lines", "manage_domains", "get_updates", "prepare_signup",
@@ -70,8 +73,13 @@ export function canCallTool(c: Connection, tool: ToolName): boolean {
   }
 }
 
-const STANDING_REF = /^INT-[A-P]{12}$/;
-export const STANDING_INPUT_REF = /^(?:INT-[A-P]{12}|I-[A-F0-9]{12})$/;
+const STANDING_REF = /^(?:INT|EX|GIG)-[A-P]{12}$/;
+export const STANDING_INPUT_REF = /^(?:(?:INT|EX|GIG)-[A-P]{12}|I-[A-F0-9]{12})$/;
+const EXCHANGE_CATEGORIES: readonly ExchangeCategory[] = ["housing", "items", "services", "rentals", "community_adult"];
+const EXCHANGE_MODES: readonly ExchangeMode[] = ["free", "swap", "paid_in_person", "split_cost", "iso"];
+const EXCHANGE_SIDES: readonly ExchangeSide[] = ["offering", "seeking"];
+const EXTERNAL_FEEDBACK_ACTIONS: readonly ExternalRecFeedbackAction[] = ["liked", "saved", "went", "dismissed", "reported_scam"];
+const WORK_MODE_KEYS: readonly (keyof MemberWorkModes)[] = ["jobsSeeking", "jobsOffering", "gigsSeeking", "gigsOffering", "cofounderOpen"];
 
 /** An update reference from a Network text (packages/notify task tokens): a pointer, never a credential. */
 export const UPDATE_TOKEN = /^T-[2-9A-HJKMNP-TV-Z]{6}$/;
@@ -87,7 +95,7 @@ export const INSTRUCTIONS =
   "(name/city/domains; birthday & ticks the text consent in browser), list/pause/resume_looking_for.";
 
 const PHOTO_INSTRUCTIONS =
-  "On slop.date, my_photos is metadata only; photo_request sends words (phone confirm).";
+  "slop.date: my_photos lists metadata; photo_request texts phone.";
 
 export function toolInstructions(apps: Record<McpAppId, McpApp>, surface: Surface, host: McpApp, site: McpApp = host): string {
   return toolDefs(apps, surface, host, site).some(tool => tool.name === "my_photos") ? `${INSTRUCTIONS} ${PHOTO_INSTRUCTIONS}` : INSTRUCTIONS;
@@ -112,7 +120,6 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
   const text = { type: "string" };
   const nullableText = { type: ["string", "null"] };
   const obj = { type: "object" };
-  const arrObj = { type: "array", items: obj };
   const arr = { type: "array" };
   const bool = { type: "boolean" };
   const object = (properties: Record<string, unknown>, required = Object.keys(properties)) =>
@@ -142,10 +149,12 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
   });
   const updateItem = { type: "object", properties: { summary: text, at: text, kind: text }, required: ["summary", "at", "kind"] };
   const changeAnnotations = (title: string) => ({ title, readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+  const supportsListing = host.id === "ntwrk";
+  const supportsWorkModes = host.id === "peon" || host.id === "ntwrk";
   return [
     {
       name: "app_info",
-      description: "Public facts, cities, ages, consent, links.",
+      description: "Public app facts.",
       inputSchema: { type: "object", properties: { app: appProp() }, additionalProperties: false },
       outputSchema: {
         type: "object",
@@ -157,7 +166,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "start_signup",
-      description: "Signup info, URL, keyword.",
+      description: "Signup info.",
       inputSchema: { type: "object", properties: { app: appProp() }, required: ["app"], additionalProperties: false },
       outputSchema: object({ app: appId, join_mode: joinMode, url: text, keyword: nullableText, instructions_for_person: text, ages: obj }),
       annotations: annotations("Signup"),
@@ -165,15 +174,15 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "prepare_signup",
-      description: `After allows access on ${signIn.domain}, saves signup draft 10m. Person ticks the text consent.`,
+      description: `Draft 10m; allows access on ${signIn.domain}; ticks the text consent.`,
       inputSchema: { type: "object", properties: { app: ownAppInput, firstName: { type: "string", minLength: 1, maxLength: 50 }, homeCity: { enum: [...LAUNCH_CITIES] }, domains: domainArr }, required: ["firstName"], additionalProperties: false },
-      outputSchema: object({ prepared: { type: "boolean", const: true }, app: ownApp, signup_url: text, finish_signup_url: text, next_step: text }, ["prepared", "app", "signup_url", "next_step"]),
+      outputSchema: object({ prepared: { const: true }, app: ownApp, signup_url: text, finish_signup_url: text, next_step: text }, ["prepared", "app", "signup_url", "next_step"]),
       annotations: { title: "Draft", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       ...schemes("prepare_signup"),
     },
     {
       name: "check_status",
-      description: `After allows access on ${signIn.domain}, returns status.`,
+      description: `Status; allows access on ${signIn.domain}.`,
       inputSchema: { type: "object", properties: { app: ownAppInput }, additionalProperties: false },
       outputSchema: object({ app: ownApp, status, next_step: text, manage_url: text, finish_signup_url: text, enabled_domains: arr, available_domains: arr }, ["app", "status", "next_step", "manage_url"]),
       annotations: annotations("Status"),
@@ -181,7 +190,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "get_context",
-      description: `Status, updates, profile on ${signIn.domain}.`,
+      description: `Context on ${signIn.domain}.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -194,17 +203,19 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
       outputSchema: object({
         app: ownApp, status, next_step: text, finish_signup_url: text, profile_read_granted: bool,
         profile: { anyOf: [{ type: "null" }, obj] },
-        looking_for: { anyOf: [{ type: "null" }, arrObj] },
-        updates: arrObj,
+        looking_for: { anyOf: [{ type: "null" }, arr] },
+        updates: arr,
         enabled_domains: arr,
         available_domains: arr,
+        ...(supportsWorkModes ? { work_modes: obj } : {}),
+        ...(host.id === "ntwrk" ? { exchange_enabled: bool } : {}),
       }, ["app", "status", "next_step", "profile_read_granted", "profile", "looking_for", "updates"]),
       annotations: { title: "Context", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       ...schemes("get_context"),
     },
     {
       name: "read_profile",
-      description: "Read saved profile.",
+      description: "Read profile.",
       inputSchema: { type: "object", properties: { app: ownAppInput }, additionalProperties: false },
       outputSchema: object({ app: ownApp, profile: { anyOf: [{ type: "null" }, obj] } }),
       annotations: annotations("Profile"),
@@ -212,30 +223,33 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "submit_profile",
-      description: "Send approved profile (dietary/sober/allergy/accessibility/sensory red lines). Additive.",
+      description: "Send profile/tags (dietary/sober/allergy). Additive.",
       inputSchema: {
         type: "object",
         properties: {
           app: ownAppInput,
           about: { type: "string", minLength: 10, maxLength: PROFILE_MAX_CHARS },
+          tags: arr,
+          remove_tags: arr,
+          ...(supportsListing ? { listing: obj } : {}),
         },
         required: ["about"], additionalProperties: false,
       },
       outputSchema: object({
-        app: ownApp, submitted: bool, status, looking_for: arrObj, check_with_person: arrObj, next_step: text, next_question: text,
+        app: ownApp, submitted: bool, status, looking_for: arr, check_with_person: arr, next_step: text, next_question: text,
       }, ["app", "submitted", "next_step"]),
       annotations: { title: "Submit", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       ...schemes("submit_profile"),
     },
     {
       name: "set_availability",
-      description: "Save availability windows/quiet hours/timezone.",
+      description: "Save availability.",
       inputSchema: {
         type: "object",
         properties: {
           app: ownAppInput,
-          days: { type: "array", items: text },
-          windows: { type: "array", items: text },
+          days: arr,
+          windows: arr,
           quietHours: object({ start: text, end: text }),
           timezone: text,
           notes: text,
@@ -248,7 +262,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "set_red_lines",
-      description: "Save venue red lines.",
+      description: "Save red lines.",
       inputSchema: {
         type: "object",
         properties: {
@@ -265,35 +279,38 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "manage_domains",
-      description: `Toggle domains (${surfaceDomains.join(",")}).`,
+      description: `Domains (${surfaceDomains.join(",")}).`,
       inputSchema: {
         type: "object",
         properties: {
           app: ownAppInput,
           enable: domainArr,
           disable: domainArr,
+          ...(supportsWorkModes ? { work_modes: obj } : {}),
         },
         additionalProperties: false,
       },
       outputSchema: object({
-        app: ownApp, updated: bool, enabled_domains: arr, available_domains: arr, blocked: arrObj, next_step: text,
-      }),
+        app: ownApp, updated: bool, enabled_domains: arr, available_domains: arr, blocked: arr,
+        ...(supportsWorkModes ? { work_modes: obj } : {}),
+        next_step: text,
+      }, ["app", "updated", "enabled_domains", "available_domains", "blocked", "next_step"]),
       annotations: changeAnnotations("Domains"),
       ...schemes("manage_domains"),
     },
     {
       name: "list_looking_for",
-      description: "List searches.",
+      description: "Searches.",
       inputSchema: { type: "object", properties: { app: ownAppInput }, additionalProperties: false },
       outputSchema: object({
-        app: ownApp, looking_for: { type: "array", items: lookingForSchema }, closed_recently: arrObj, next_step: text,
+        app: ownApp, looking_for: { type: "array", items: lookingForSchema }, closed_recently: arr, next_step: text,
       }),
       annotations: annotations("Searches"),
       ...schemes("list_looking_for"),
     },
     {
       name: "pause_looking_for",
-      description: "Pause ref (SMS UNDO).",
+      description: "Pause ref.",
       inputSchema: lookingForInput,
       outputSchema: lookingForChangeOutput,
       annotations: changeAnnotations("Pause"),
@@ -301,7 +318,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "resume_looking_for",
-      description: "Resume paused ref.",
+      description: "Resume ref.",
       inputSchema: lookingForInput,
       outputSchema: lookingForChangeOutput,
       annotations: changeAnnotations("Resume"),
@@ -309,15 +326,15 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "my_photos",
-      description: "List photo metadata.",
+      description: "Photo list.",
       inputSchema: { type: "object", properties: { app: ownAppInput }, additionalProperties: false },
-      outputSchema: object({ app: ownApp, text, photos: arrObj }),
+      outputSchema: object({ app: ownApp, text, photos: arr }),
       annotations: annotations("Photos"),
       ...schemes("my_photos"),
     },
     {
       name: "photo_request",
-      description: "Photo action words (SMS confirm).",
+      description: "Photo words.",
       inputSchema: {
         type: "object",
         properties: {
@@ -332,12 +349,13 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
     },
     {
       name: "get_updates",
-      description: `After allows access on ${signIn.domain}, returns unseen updates.`,
+      description: `Updates; allows access on ${signIn.domain}.`,
       inputSchema: {
         type: "object",
         properties: {
           app: ownAppInput,
           update_token: { type: "string", pattern: UPDATE_TOKEN.source },
+          feedback: obj,
         },
         additionalProperties: false,
       },
@@ -456,23 +474,37 @@ function formatAvailabilitySummary(input: SetAvailabilityInput): string {
   return parts.join("; ");
 }
 
-export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host: McpApp): { ok: true; app?: string; about?: string; token?: string; ref?: string; words?: string; draft?: SignupDraftFields; include?: ContextInclude[]; availability?: SetAvailabilityInput; redLines?: SetRedLinesInput; domains?: ManageDomainsInput } | { ok: false; message: string } {
+export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host: McpApp): { ok: true; app?: string; about?: string; profileExtras?: SubmitProfileExtras; token?: string; feedback?: ExternalFeedbackInput; ref?: string; words?: string; draft?: SignupDraftFields; include?: ContextInclude[]; availability?: SetAvailabilityInput; redLines?: SetRedLinesInput; domains?: ManageDomainsInput } | { ok: false; message: string } {
   if (args === undefined || args === null) args = {};
   if (typeof args !== "object" || Array.isArray(args)) return { ok: false, message: "Arguments must be an object." };
   const a = args as Record<string, unknown>;
   const changesLookingFor = name === "pause_looking_for" || name === "resume_looking_for";
+  const supportsListing = host.id === "ntwrk";
+  const supportsWorkModes = host.id === "peon" || host.id === "ntwrk";
   const extra = Object.keys(a).filter(k =>
     k !== "app"
-    && !(name === "submit_profile" && k === "about")
-    && !(name === "get_updates" && k === "update_token")
+    && !(name === "submit_profile" && (k === "about" || k === "tags" || k === "remove_tags" || (supportsListing && k === "listing")))
+    && !(name === "get_updates" && (k === "update_token" || k === "feedback"))
     && !(name === "get_context" && (k === "include" || k === "update_token"))
     && !(name === "set_availability" && (k === "days" || k === "windows" || k === "quietHours" || k === "timezone" || k === "notes"))
     && !(name === "set_red_lines" && (k === "redLines" || k === "mode"))
-    && !(name === "manage_domains" && (k === "enable" || k === "disable"))
+    && !(name === "manage_domains" && (k === "enable" || k === "disable" || (supportsWorkModes && k === "work_modes")))
     && !(name === "prepare_signup" && (k === "firstName" || k === "homeCity" || k === "domains"))
     && !(changesLookingFor && k === "ref")
     && !(name === "photo_request" && k === "words"));
   if (extra.length) return { ok: false, message: `This tool does not take ${extra.map(k => `"${k.slice(0, 40)}"`).join(", ")}. It never takes phone numbers, codes or personal details.` };
+  const parseTagList = (raw: unknown, field: string, max: number): { ok: true; list?: string[] } | { ok: false; message: string } => {
+    if (raw === undefined) return { ok: true };
+    if (!Array.isArray(raw) || raw.length > max) return { ok: false, message: `${field} must list at most ${max} short tags.` };
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const item of raw) {
+      const s = typeof item === "string" ? item.trim() : "";
+      if (!s || s.length > 64 || contactOrCode(s)) return { ok: false, message: `${field} must contain short tags with no contact details.` };
+      if (!seen.has(s)) { seen.add(s); list.push(s); }
+    }
+    return { ok: true, list };
+  };
   if (name === "prepare_signup") {
     if (!signupDraftRequestAllowed(host.id, a.app !== undefined, a.app === host.id)) return { ok: false, message: "This draft is not available for that app." };
     const firstName = typeof a.firstName === "string" ? a.firstName.trim() : "";
@@ -489,7 +521,74 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (about.length < 10 || about.length > PROFILE_MAX_CHARS) return { ok: false, message: `about must be 10 to ${PROFILE_MAX_CHARS} characters.` };
     if (contactOrCode(about)) return { ok: false, message: "Leave out phone numbers, codes and email addresses: the app never takes them from an assistant." };
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
-    return { ok: true, app: host.id, about };
+    const tagsParsed = parseTagList(a.tags, "tags", 20);
+    if (!tagsParsed.ok) return tagsParsed;
+    const removeParsed = parseTagList(a.remove_tags, "remove_tags", 20);
+    if (!removeParsed.ok) return removeParsed;
+    let listingDraft: ListingDraftInput | undefined;
+    if (a.listing !== undefined) {
+      if (!a.listing || typeof a.listing !== "object" || Array.isArray(a.listing)) return { ok: false, message: "listing must be an object." };
+      const l = a.listing as Record<string, unknown>;
+      const allowedListingKeys = new Set(["side", "category", "subCategory", "mode", "title", "summary", "neighborhood", "priceCents", "tags"]);
+      const badKeys = Object.keys(l).filter(k => !allowedListingKeys.has(k));
+      if (badKeys.length) return { ok: false, message: `listing does not take ${badKeys.map(k => `"${k.slice(0, 40)}"`).join(", ")}.` };
+      if (typeof l.side !== "string" || !(EXCHANGE_SIDES as readonly string[]).includes(l.side)) return { ok: false, message: "listing.side must be offering or seeking." };
+      if (typeof l.category !== "string" || !(EXCHANGE_CATEGORIES as readonly string[]).includes(l.category)) return { ok: false, message: "listing.category must be housing, items, services, rentals or community_adult." };
+      if (typeof l.mode !== "string" || !(EXCHANGE_MODES as readonly string[]).includes(l.mode)) return { ok: false, message: "listing.mode must be free, swap, paid_in_person, split_cost or iso." };
+      const title = typeof l.title === "string" ? l.title.trim() : "";
+      const summary = typeof l.summary === "string" ? l.summary.trim() : "";
+      if (title.length < 3 || title.length > 100 || contactOrCode(title)) return { ok: false, message: "listing.title must be 3 to 100 characters with no contact details." };
+      if (summary.length < 5 || summary.length > 500 || contactOrCode(summary)) return { ok: false, message: "listing.summary must be 5 to 500 characters with no contact details." };
+      if (checkChildcareOrRideshareBoundary(`${title}\n${summary}`).blocked) {
+        return { ok: false, message: "Childcare and rideshare listings are not supported." };
+      }
+      const allowedSubCategories: ReadonlySet<ExchangeSubCategory> = new Set([
+        "housing_apt", "housing_room_shared", "housing_roommate_search", "housing_sublet", "housing_swap", "housing_parking",
+        "items_general", "items_free", "items_tickets",
+        "services_general",
+        "rentals_gear", "rentals_space",
+        "community_adult",
+      ]);
+      let subCategory: string | undefined;
+      if (l.subCategory !== undefined) {
+        const sc = typeof l.subCategory === "string" ? l.subCategory.trim() : "";
+        if (!sc || !allowedSubCategories.has(sc as ExchangeSubCategory)) return { ok: false, message: "listing.subCategory must be an allowed canonical slug." };
+        subCategory = sc;
+      }
+      let neighborhood: string | undefined;
+      if (l.neighborhood !== undefined) {
+        const nb = typeof l.neighborhood === "string" ? l.neighborhood.trim() : "";
+        if (!nb || nb.length > 80 || contactOrCode(nb)) return { ok: false, message: "listing.neighborhood must be 1 to 80 characters with no contact details." };
+        neighborhood = nb;
+      }
+      let priceCents: number | null | undefined;
+      if (l.priceCents !== undefined) {
+        if (l.priceCents === null) priceCents = null;
+        else if (typeof l.priceCents === "number" && Number.isInteger(l.priceCents) && l.priceCents >= 0 && l.priceCents <= 100_000_000) priceCents = l.priceCents;
+        else return { ok: false, message: "listing.priceCents must be a non-negative integer or null." };
+      }
+      const listingTags = parseTagList(l.tags, "listing.tags", 10);
+      if (!listingTags.ok) return listingTags;
+      listingDraft = {
+        side: l.side as ExchangeSide,
+        category: l.category as ExchangeCategory,
+        mode: l.mode as ExchangeMode,
+        title,
+        summary,
+        ...(subCategory ? { subCategory } : {}),
+        ...(neighborhood ? { neighborhood } : {}),
+        ...(priceCents !== undefined ? { priceCents } : {}),
+        ...(listingTags.list?.length ? { tags: listingTags.list } : {}),
+      };
+    }
+    const profileExtras: SubmitProfileExtras | undefined = (tagsParsed.list?.length || removeParsed.list?.length || listingDraft)
+      ? {
+          ...(tagsParsed.list?.length ? { tags: tagsParsed.list } : {}),
+          ...(removeParsed.list?.length ? { removeTags: removeParsed.list } : {}),
+          ...(listingDraft ? { listingDraft } : {}),
+        }
+      : undefined;
+    return { ok: true, app: host.id, about, ...(profileExtras ? { profileExtras } : {}) };
   }
   if (name === "set_availability") {
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
@@ -572,10 +671,26 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (a.disable !== undefined && !parseList(a.disable)) return { ok: false, message: "disable must list valid domain names." };
     const enable = parseList(a.enable);
     const disable = parseList(a.disable);
-    if ((!enable || !enable.length) && (!disable || !disable.length)) {
-      return { ok: false, message: "Provide at least one domain to enable or disable." };
+    let workModes: Partial<MemberWorkModes> | undefined;
+    if (a.work_modes !== undefined) {
+      if (!a.work_modes || typeof a.work_modes !== "object" || Array.isArray(a.work_modes)) {
+        return { ok: false, message: "work_modes must be an object of boolean flags." };
+      }
+      const wm = a.work_modes as Record<string, unknown>;
+      const keys = Object.keys(wm);
+      if (!keys.length || keys.some(k => !(WORK_MODE_KEYS as readonly string[]).includes(k) || typeof wm[k] !== "boolean")) {
+        return { ok: false, message: `work_modes only accepts boolean keys: ${WORK_MODE_KEYS.join(", ")}.` };
+      }
+      const next: { -readonly [K in keyof MemberWorkModes]?: MemberWorkModes[K] } = {};
+      for (const k of WORK_MODE_KEYS) {
+        if (typeof wm[k] === "boolean") next[k] = wm[k] as boolean;
+      }
+      workModes = next;
     }
-    return { ok: true, app: host.id, domains: { ...(enable ? { enable } : {}), ...(disable ? { disable } : {}) } };
+    if ((!enable || !enable.length) && (!disable || !disable.length) && !workModes) {
+      return { ok: false, message: "Provide at least one domain to enable or disable, or work_modes." };
+    }
+    return { ok: true, app: host.id, domains: { ...(enable ? { enable } : {}), ...(disable ? { disable } : {}), ...(workModes ? { workModes } : {}) } };
   }
   if (name === "get_context") {
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
@@ -621,7 +736,31 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
     if (a.app !== undefined && a.app !== host.id) return { ok: false, message: `This connection covers ${host.name} only.` };
     if (a.update_token !== undefined && (typeof a.update_token !== "string" || !UPDATE_TOKEN.test(a.update_token.trim().toUpperCase())))
       return { ok: false, message: "update_token must look like T-7F3K9Q." };
-    return { ok: true, app: host.id, ...(typeof a.update_token === "string" ? { token: a.update_token.trim().toUpperCase() } : {}) };
+    let feedback: ExternalFeedbackInput | undefined;
+    if (a.feedback !== undefined) {
+      if (!a.feedback || typeof a.feedback !== "object" || Array.isArray(a.feedback)) {
+        return { ok: false, message: "feedback must be an object with recId and action." };
+      }
+      const fb = a.feedback as Record<string, unknown>;
+      const fbKeys = Object.keys(fb);
+      if (fbKeys.length !== 2 || !fbKeys.includes("recId") || !fbKeys.includes("action")) {
+        return { ok: false, message: "feedback requires exactly recId and action." };
+      }
+      const recId = typeof fb.recId === "string" ? fb.recId.trim() : "";
+      const action = typeof fb.action === "string" ? fb.action.trim() : "";
+      if (!recId || recId.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(recId) || contactOrCode(recId)) {
+        return { ok: false, message: "feedback.recId must be a valid recommendation id." };
+      }
+      if (!(EXTERNAL_FEEDBACK_ACTIONS as readonly string[]).includes(action)) {
+        return { ok: false, message: `feedback.action must be one of ${EXTERNAL_FEEDBACK_ACTIONS.join(", ")}.` };
+      }
+      feedback = { recId, action: action as ExternalRecFeedbackAction };
+    }
+    return {
+      ok: true, app: host.id,
+      ...(typeof a.update_token === "string" ? { token: a.update_token.trim().toUpperCase() } : {}),
+      ...(feedback ? { feedback } : {}),
+    };
   }
   if (a.app === undefined) return name === "start_signup" ? { ok: false, message: "Say which app: " + enumIds.join(", ") + "." } : { ok: true };
   if (typeof a.app !== "string") return { ok: false, message: "app must be a string." };
@@ -756,8 +895,32 @@ function savedProfileResult(fields: SavedProfileFields | undefined, forbidden: s
   const red_lines = Array.isArray(fields.redLines)
     ? fields.redLines.slice(0, 20).flatMap(value => { const text = safeText(value, 60); return text ? [text] : []; })
     : [];
-  if (!first_name && !about && !neighborhood && !home_region && !interests.length && !red_lines.length) return null;
-  return { first_name, about, interests, neighborhood, home_region, ...(red_lines.length ? { red_lines } : {}) };
+  const tags = Array.isArray(fields.tags)
+    ? fields.tags.slice(0, 50).flatMap(value => {
+        if (typeof value === "string") {
+          const text = safeText(value, 64);
+          return text ? [text] : [];
+        }
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+          const rec = value as Record<string, unknown>;
+          if (rec.privacyScope === "agent_private") return [];
+          const text = safeText(rec.tagId, 64);
+          return text ? [text] : [];
+        }
+        return [];
+      })
+    : [];
+  const work_modes = fields.workModes && typeof fields.workModes === "object" && !Array.isArray(fields.workModes)
+    ? fields.workModes : undefined;
+  const exchange_enabled = typeof fields.exchangeEnabled === "boolean" ? fields.exchangeEnabled : undefined;
+  if (!first_name && !about && !neighborhood && !home_region && !interests.length && !red_lines.length && !tags.length && !work_modes && exchange_enabled === undefined) return null;
+  return {
+    first_name, about, interests, neighborhood, home_region,
+    ...(red_lines.length ? { red_lines } : {}),
+    ...(tags.length ? { tags } : {}),
+    ...(work_modes ? { work_modes } : {}),
+    ...(exchange_enabled !== undefined ? { exchange_enabled } : {}),
+  };
 }
 
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -820,7 +983,15 @@ async function resolveLeakContext(c: CallContext, g: Grant): Promise<{ forbidden
   };
 }
 
-function formatPublicUpdate(u: PublicUpdate, gate: (text: string) => boolean): Record<string, unknown> {
+function safeExternalUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 500 || /\s/.test(trimmed)) return undefined;
+  if (detectExternalPromptInjection(trimmed)) return undefined;
+  return validateExternalUrl(trimmed) ?? undefined;
+}
+
+function formatPublicUpdate(u: PublicUpdate, gate: (text: string, allow?: readonly string[]) => boolean): Record<string, unknown> {
   const out: Record<string, unknown> = { summary: u.summary, at: u.at, kind: u.kind };
   if (typeof u.actionRequired === "boolean") out.action_required = u.actionRequired;
   if (typeof u.deadlineAt === "string" && u.deadlineAt) out.deadline_at = u.deadlineAt;
@@ -828,6 +999,12 @@ function formatPublicUpdate(u: PublicUpdate, gate: (text: string) => boolean): R
   if (typeof u.venueName === "string" && u.venueName && gate(u.venueName)) out.venue_name = u.venueName;
   if (typeof u.pivotStatus === "string" && u.pivotStatus) out.pivot_status = u.pivotStatus;
   if (typeof u.city === "string" && isCity(u.city)) out.city = u.city;
+  const externalUrl = safeExternalUrl(u.externalUrl);
+  if (externalUrl) out.external_url = externalUrl;
+  if (typeof u.attribution === "string" && u.attribution && gate(u.attribution)) out.attribution = u.attribution;
+  if (typeof u.recId === "string" && u.recId.length > 0 && u.recId.length <= 128 && /^[A-Za-z0-9._:-]+$/.test(u.recId) && !contactOrCode(u.recId) && gate(u.recId)) {
+    out.rec_id = u.recId;
+  }
   return out;
 }
 
@@ -984,18 +1161,28 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       }
       let updates: Record<string, unknown>[] = [];
       if (include.includes("updates") && c.hooks.updates && personId !== null) {
-        const gate = (summary: string) => passesOutputGate(summary, {
-          forbidden: lc.forbidden, facts: lc.facts, allow: lc.allow, contacts: true, canaryShapes: true,
+        const gate = (summary: string, allow?: readonly string[]) => passesOutputGate(summary, {
+          forbidden: lc.forbidden, facts: lc.facts,
+          allow: allow?.length ? [...lc.allow, ...allow] : lc.allow,
+          contacts: true, canaryShapes: true,
         });
         const rawUpdates = await c.hooks.updates(personId, g.app, c.assistant ?? "web", chk.token, gate);
-        updates = rawUpdates.filter(u => gate(u.summary)).map(u => formatPublicUpdate(u, gate));
+        updates = rawUpdates
+          .filter(u => {
+            const url = safeExternalUrl(u.externalUrl);
+            return gate(u.summary, url ? [url] : undefined);
+          })
+          .map(u => formatPublicUpdate(u, gate));
       }
       const surfaceDomains = domainsOn(c.surface, c.host.id);
+      const isMinor = personId !== null ? await c.hooks.minorMember(personId, g.phoneKey) : false;
       const domains = personId !== null && status !== "not_joined" && status !== "on_hold" && c.hooks.memberDomains
         ? await c.hooks.memberDomains(personId, g.app, g.phoneKey).catch(() => undefined)
         : undefined;
       const enabled_domains = domains?.enabledDomains.filter(d => surfaceDomains.includes(d));
       const available_domains = domains?.availableDomains.filter(d => surfaceDomains.includes(d));
+      const showWorkModes = !isMinor && (g.app === "peon" || g.app === "ntwrk") && domains?.workModes !== undefined;
+      const showExchangeEnabled = !isMinor && g.app === "ntwrk" && typeof domains?.exchangeEnabled === "boolean";
       return {
         kind: "ok",
         data: {
@@ -1008,6 +1195,8 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           looking_for: lookingFor,
           updates,
           ...(domains ? { enabled_domains, available_domains } : {}),
+          ...(showWorkModes ? { work_modes: domains!.workModes } : {}),
+          ...(showExchangeEnabled ? { exchange_enabled: domains!.exchangeEnabled } : {}),
         },
       };
     }
@@ -1039,7 +1228,8 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const status: PublicStatus = person === null ? "not_joined" : await c.hooks.status(person, g.app, g.phoneKey);
       // Only a joined, live member: the profile never creates a member and never reaches a stopped or held one.
       if (person === null || !toolAllowedFor("SubmitProfileTool", memberStatus[status])) return { kind: "ok", data: { app: a.id, submitted: false, status, next_step: nextStep(status, a) } };
-      const fingerprint = profileSubmissionFingerprint(g.app, g.id, chk.about!);
+      const fpSource = chk.profileExtras ? `${chk.about!}\n${JSON.stringify(chk.profileExtras)}` : chk.about!;
+      const fingerprint = profileSubmissionFingerprint(g.app, g.id, fpSource);
       const unresolved: ToolOutcome = { kind: "error", message: "The profile delivery is unconfirmed. Check your app status before making changes." };
       let nextQuestion: string | undefined;
       try {
@@ -1047,7 +1237,9 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         if (claim === "ProfileClaimRefused") return { kind: "invalid_grant" };
         if (claim === "ProfileClaimPending") return unresolved;
         if (claim === "ProfileClaimStart") {
-          const delivery = await submitProfile(person, g.app, g.phoneKey, chk.about!);
+          const delivery = chk.profileExtras
+            ? await submitProfile(person, g.app, g.phoneKey, chk.about!, chk.profileExtras)
+            : await submitProfile(person, g.app, g.phoneKey, chk.about!);
           const accepted = delivery === "accepted" || (typeof delivery === "object" && delivery.status === "accepted");
           if (typeof delivery === "object" && delivery.status === "accepted" && delivery.nextQuestion) nextQuestion = delivery.nextQuestion;
           const stored = await store.finishProfileSubmission(g.id, fingerprint, accepted);
@@ -1087,10 +1279,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
           next_step: `${a.name} has it. What is active for the person could not be read now: call list_looking_for later to check. Change nothing unless they ask.` } };
       }
       const shown = shownLookingFor(view, lc.forbidden);
+      const draftNote = chk.profileExtras?.listingDraft ? " Any listing draft is not published yet; the person must confirm it by direct text." : "";
       return { kind: "ok", data: { app: a.id, submitted: true, status, looking_for: reads ? shown.looking_for : [], check_with_person: reads ? shown.check_with_person : [], ...(safeQuestion ? { next_question: safeQuestion } : {}),
-        next_step: !shown.check_with_person.length ? `${a.name} has it. It will only text the person if anything is still missing or when a match is ready.`
+        next_step: (!shown.check_with_person.length ? `${a.name} has it. It will only text the person if anything is still missing or when a match is ready.`
           : reads ? `${a.name} has it. Some of it may not match what is active for the person: see check_with_person. Ask them about each one. Change nothing unless they ask.`
-          : `${a.name} has it. Some of it may not match what is active for the person. Ask them to text “what am I looking for” to ${a.name} to check. Change nothing unless they ask.` } };
+          : `${a.name} has it. Some of it may not match what is active for the person. Ask them to text “what am I looking for” to ${a.name} to check. Change nothing unless they ask.`) + draftNote } };
     }
     case "set_availability": {
       const g = c.grant;
@@ -1188,11 +1381,16 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       }
       if (!c.hooks.manageDomains) return { kind: "error", message: "Domain updates are not available here." };
       const isMinor = await c.hooks.minorMember(person, g.phoneKey);
+      const reqWorkModes = chk.domains?.workModes;
       const minorBlocked = isMinor
-        ? reqEnable.filter(d => d !== "friendship").map(domain => ({ domain, reason: "minor_restricted" as const }))
+        ? [
+            ...reqEnable.filter(d => d !== "friendship").map(domain => ({ domain, reason: "minor_restricted" as const })),
+            ...(reqWorkModes && !reqEnable.includes("business") ? [{ domain: "business" as const, reason: "minor_restricted" as const }] : []),
+          ]
         : [];
       const safeEnable = isMinor ? reqEnable.filter(d => d === "friendship") : reqEnable;
-      if (minorBlocked.length && !safeEnable.length && !reqDisable.length) {
+      const safeWorkModes = isMinor ? undefined : reqWorkModes;
+      if (minorBlocked.length && !safeEnable.length && !reqDisable.length && !safeWorkModes) {
         const current = await c.hooks.memberDomains?.(person, g.app, g.phoneKey).catch(() => undefined);
         return {
           kind: "ok",
@@ -1207,7 +1405,11 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         };
       }
       try {
-        const res = await c.hooks.manageDomains(person, g.app, g.phoneKey, { enable: safeEnable, disable: reqDisable });
+        const res = await c.hooks.manageDomains(person, g.app, g.phoneKey, {
+          enable: safeEnable,
+          disable: reqDisable,
+          ...(safeWorkModes ? { workModes: safeWorkModes } : {}),
+        });
         if (!res.ok && res.error === "stopped") {
           return { kind: "ok", data: { app: a.id, updated: false, enabled_domains: [], available_domains: [], blocked: [], next_step: nextStep("stopped", a) } };
         }
@@ -1217,6 +1419,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         const blocked = [...minorBlocked, ...res.blocked.filter(b => !minorBlocked.some(m => m.domain === b.domain))];
         const enabled_domains = res.enabledDomains.filter(d => surfaceDomains.includes(d));
         const available_domains = res.availableDomains.filter(d => surfaceDomains.includes(d));
+        const showWorkModes = !isMinor && (g.app === "peon" || g.app === "ntwrk") && res.workModes !== undefined;
         return {
           kind: "ok",
           data: {
@@ -1225,6 +1428,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
             enabled_domains,
             available_domains,
             blocked,
+            ...(showWorkModes ? { work_modes: res.workModes } : {}),
             next_step: blocked.length && !res.ok
               ? "Requested domain changes were not allowed for this account."
               : `Updated domains for ${a.name}.`,
@@ -1340,12 +1544,23 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const a = c.apps[g.app];
       if (!c.hooks.updates) return { kind: "error", message: "Updates are not available here yet." };
       const lc = await resolveLeakContext(c, g);
-      const gate = (summary: string) => passesOutputGate(summary, {
-        forbidden: lc.forbidden, facts: lc.facts, allow: lc.allow, contacts: true, canaryShapes: true,
+      const gate = (summary: string, allow?: readonly string[]) => passesOutputGate(summary, {
+        forbidden: lc.forbidden, facts: lc.facts,
+        allow: allow?.length ? [...lc.allow, ...allow] : lc.allow,
+        contacts: true, canaryShapes: true,
       });
       // Someone else's reference, an unknown one or an expired one reads as "nothing new", like an empty inbox.
-      const rawUpdates = g.personId === null ? [] : await c.hooks.updates(g.personId, g.app, c.assistant ?? "web", chk.token, gate);
-      const updates = rawUpdates.filter(u => gate(u.summary)).map(u => formatPublicUpdate(u, gate));
+      const rawUpdates = g.personId === null
+        ? []
+        : chk.feedback
+          ? await c.hooks.updates(g.personId, g.app, c.assistant ?? "web", chk.token, gate, chk.feedback)
+          : await c.hooks.updates(g.personId, g.app, c.assistant ?? "web", chk.token, gate);
+      const updates = rawUpdates
+        .filter(u => {
+          const url = safeExternalUrl(u.externalUrl);
+          return gate(u.summary, url ? [url] : undefined);
+        })
+        .map(u => formatPublicUpdate(u, gate));
       return { kind: "ok", data: { app: a.id, updates, next_step: updates.length ? "Tell the person briefly. They answer by replying to the text." : `Nothing new from ${a.name}.` } };
     }
   }

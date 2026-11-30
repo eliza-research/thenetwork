@@ -4,6 +4,10 @@
 
 /** Story: Publish a job with a clear pay range / A posting has between one and fifty openings (spec/postingPolicy.md) */
 export const maxOpenings: number = 50;
+/** Story: Publish a job with a clear pay range / Optional employment type and timezone must come from supported sets when supplied (spec/postingPolicy.md) */
+export const postingJobTypes: string[] = ["full_time", "part_time", "contract", "internship"];
+/** Story: Publish a job with a clear pay range / Optional employment type and timezone must come from supported sets when supplied (spec/postingPolicy.md) */
+export const postingTimezones: string[] = ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "UTC"];
 
 /** Story: Only the manager's own text controls a job posting / Only the member's own text in the thread issues a command (spec/postingPolicy.md) */
 //@ pure
@@ -121,4 +125,30 @@ export function lawChangedPostingIsNeverCurrent(readsSavedPosting: boolean, stor
 export function lawNewDraftNeverOverwrites(storedOpen: boolean, storedUnchanged: boolean, isClose: boolean): boolean {
   //@ ensures \result === true
   return !postingDraftCurrent(false, true, storedOpen, storedUnchanged, isClose);
+}
+
+/** Story: Publish a job with a clear pay range / Optional employment type and timezone must come from supported sets when supplied (spec/postingPolicy.md) */
+//@ pure
+export function postingJobTypeAllowed(supplied: boolean, jobType: string): boolean {
+  return !supplied || postingJobTypes.includes(jobType);
+}
+
+/** Story: Publish a job with a clear pay range / Optional employment type and timezone must come from supported sets when supplied (spec/postingPolicy.md) */
+//@ pure
+export function postingTimezoneAllowed(supplied: boolean, timezone: string): boolean {
+  return !supplied || postingTimezones.includes(timezone);
+}
+
+/** Story: Publish a job with a clear pay range / Optional employment type and timezone must come from supported sets when supplied (spec/postingPolicy.md) */
+//@ pure
+export function lawOmittedJobTypeAllowed(jobType: string): boolean {
+  //@ ensures \result === true
+  return postingJobTypeAllowed(false, jobType);
+}
+
+/** Story: Publish a job with a clear pay range / Optional employment type and timezone must come from supported sets when supplied (spec/postingPolicy.md) */
+//@ pure
+export function lawOmittedTimezoneAllowed(timezone: string): boolean {
+  //@ ensures \result === true
+  return postingTimezoneAllowed(false, timezone);
 }

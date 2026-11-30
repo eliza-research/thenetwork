@@ -24,7 +24,7 @@ import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "../../cor
 import type { CalendarSchedulingObservation, CalendarSchedulingOwner } from "../../core/src/svc/calendar-scheduling.ts";
 import { schedulingCalendarMembers, type CalendarSchedulingBridge, type CalendarSchedulingTarget } from "./calendar-scheduling.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { City, CityId, Clock, MemberId, VenueRecord, WorldSnapshot } from "@thenetwork/core";
+import type { City, CityId, Clock, MemberId, StructuredTagRecord, VenueRecord, WorldSnapshot } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
 import type { InitialInviteReceipt, NetworkContext, SimMessage } from "@thenetwork/core";
 import { matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup } from "../../core/src/generated/runtimeUnit.ts";
@@ -93,8 +93,9 @@ import { GATEWAY_WAITING, NOT_SENT, WAITING, type QueueRow, type RecipientCheck,
 import { StateView } from "./state-view.ts";
 import { summarizeRun } from "../../../apps/observatory/src/engineCapture.ts";
 import type { JobPosting } from "../src/jobs.ts";
+import type { GigPosting } from "../src/gigs.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
-import { savePosting } from "./postings.ts";
+import { saveGigPosting, savePosting } from "./postings.ts";
 import {
   PgMeetupStore, recordVenueRejection, recordVenueVisit, reserveVenueConcurrentHold, upsertMeetupArrival,
   type MeetupArrivalInput, type MemberVenueHistory,
@@ -150,6 +151,10 @@ export interface Unit {
   completeAction?: (tx: SQL) => Promise<void>;
   /** peon job postings saved in this unit (a manager's confirmed text, or staff): their rows go in the save transaction. */
   postings: JobPosting[];
+  /** peon gig postings saved in this unit: their rows go in the save transaction. */
+  gigPostings: GigPosting[];
+  /** Structured Tag Graph records extracted in this unit for network.entity_tags. */
+  structuredTags: { memberId: MemberId; tags: readonly StructuredTagRecord[] }[];
   ages: StatedAge[];
   minorSignals: { memberId: MemberId; at: number }[];
   teenBars: { memberId: MemberId; reason: "older_than_stated"; at: number }[];
@@ -161,7 +166,7 @@ export interface Unit {
   meetupArrivals: MeetupArrivalInput[];
 }
 type StatedAge = { memberId: MemberId; age: number; birthDate?: number };
-const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], capital: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [] });
+const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], capital: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], gigPostings: [], structuredTags: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [] });
 
 /** What the service gives each runtime: the shared connection and clock, and the checks that span apps. */
 export interface RuntimeHost {
@@ -319,6 +324,8 @@ export class NetworkRuntime {
       onTeenPairAvoid: pairs => { this.unit.teenPairs.push(...pairs); },
       // peon (#9): a posting the manager confirmed (or staff saved) is written with the unit (writeUnit).
       onPosting: p => { this.unit.postings.push(p); },
+      onGigPosting: g => { this.unit.gigPostings.push(g); },
+      onStructuredTags: (memberId, tags) => { this.unit.structuredTags.push({ memberId, tags }); },
       memberInviteTurnAllowed: (memberId, messageId) => this.signedMemberTurn(memberId, messageId),
       lateArrivalTurnAllowed: (memberId, messageId) => this.signedMemberTurn(memberId, messageId),
       onPrivateInviteTurn: (memberId, messageId) => {
@@ -1376,7 +1383,7 @@ export class NetworkRuntime {
 
   /** A directly requested result for this signed member. Source links grant only a per-reply contact exception. */
   collectedMemberReply(memberId: MemberId, id: string, body: string,
-    type: "solo_events" | "contribution_history" | "member_invitation_vouch" | AtomicReplyReason, publicLinks: readonly string[] = []) {
+    type: "solo_events" | "contribution_history" | "member_invitation_vouch" | "exchange" | "external_fallback" | "member_tags" | AtomicReplyReason, publicLinks: readonly string[] = []) {
     const turn = this.host.inboundTurn?.();
     if (turn?.app !== this.app.id || turn.memberId !== memberId
       || normalizeAddress(this.addressOf(memberId) ?? "") !== normalizeAddress(turn.from)) return;
@@ -1616,8 +1623,27 @@ export class NetworkRuntime {
         on conflict do nothing`;
     }
     for (const r of u.runs) await tx`insert into network.matching_runs ${tx(r)} on conflict (id) do nothing`;
-    // Job postings: the intent and its tagged facets on the manager (postings.ts); never for a member this unit forgets.
+    // Job and gig postings: the intent and its tagged facets on the owner (postings.ts); never for a member this unit forgets.
     for (const p of u.postings) if (ok(p.managerId)) await savePosting(tx, app, p);
+    for (const g of u.gigPostings) if (ok(g.ownerId)) await saveGigPosting(tx, app, g);
+    if (u.structuredTags.length) {
+      const nowDate = new Date(this.clock.now());
+      for (const batch of u.structuredTags) {
+        if (!ok(batch.memberId)) continue;
+        for (const t of batch.tags) {
+          await tx`insert into network.entity_tags
+              (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
+            values (${app}, ${batch.memberId}, 'member', ${batch.memberId}, ${t.tagId}, ${t.facet}, ${t.polarity}, ${t.filterMode}, ${t.privacyScope}, ${t.provenance}, ${t.confidencePm}, ${t.confirmedByMember}, ${nowDate}, ${nowDate})
+            on conflict (app_id, entity_type, entity_id, tag_id, polarity) do update set
+              filter_mode = excluded.filter_mode,
+              privacy_scope = excluded.privacy_scope,
+              provenance = excluded.provenance,
+              confidence_pm = greatest(network.entity_tags.confidence_pm, excluded.confidence_pm),
+              confirmed_by_member = network.entity_tags.confirmed_by_member or excluded.confirmed_by_member,
+              updated_at = excluded.updated_at`;
+        }
+      }
+    }
     for (const visit of u.venueVisits) {
       if (ok(visit.memberId)) {
         await recordVenueVisit(tx, app, visit.venueId, visit.memberId, visit.opportunityId, visit.visitedAt, {
@@ -1672,6 +1698,11 @@ export class NetworkRuntime {
           where not coalesce(t->'participants', '[]'::jsonb) @> to_jsonb(${id}::text)), '[]'::jsonb))
         where app_id = ${app} and jsonb_typeof(summary->'top') = 'array' and position(${`"${id}"`} in (summary->'top')::text) > 0`;
       await tx`delete from network.facets where app_id = ${app} and member_id = ${id}`;
+      await tx`delete from network.entity_tags where app_id = ${app} and member_id = ${id}`;
+      await tx`delete from network.peon_gig_drafts where app_id = ${app} and member_id = ${id}`;
+      await tx`delete from network.peon_gig_outcomes where app_id = ${app} and (poster_id = ${id} or worker_id = ${id}) and scam_flagged = false`;
+      await tx`delete from network.exchange_items where app_id = ${app} and member_id = ${id}`;
+      await tx`delete from network.external_rec_feedback where app_id = ${app} and member_id = ${id}`;
       await tx`delete from platform.profile_suggestion_batches where app_id = ${app} and member_id = ${id}`;
       await tx`delete from network.intents where app_id = ${app} and member_id = ${id}`;
       await tx`delete from network.presence where app_id = ${app} and member_id = ${id}`;
