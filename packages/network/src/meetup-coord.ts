@@ -355,6 +355,13 @@ export class MeetupCoordinator {
     return phase === "pre_brief" || phase === "active_arrival";
   }
 
+  waitingNoticeCurrent(meetupId: string, memberId: MemberId, nowMs: number): boolean {
+    const meetup = this.meetups.get(meetupId);
+    if (!meetup || meetup.closed || meetup.met || !meetup.confirmed.includes(memberId) || !meetup.arrivedIds.includes(memberId)) return false;
+    if (!meetup.confirmed.some(id => !meetup.checkedInIds.includes(id))) return false;
+    return evaluateMeetupPhase(nowMs, meetup.startMs, meetup.met) === "active_arrival";
+  }
+
   addMember(meetupId: string, memberId: MemberId): void {
     const meetup = this.meetups.get(meetupId);
     if (!meetup || meetup.closed || meetup.met) return;

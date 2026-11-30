@@ -1163,6 +1163,7 @@ type SendHook =
   | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string }
   | { t: "venue_swap"; oppId: string; venueId: string }
   | { t: "meetup_pivot"; oppId: string; venueId: string }
+  | { t: "waiting_notice"; oppId: string }
   | ({ t: "group_late" } & LateArrivalDelivery)
   | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true; queuedAt?: number; inboundCount?: number } | { t: "checkin" }
   | { t: "plan_probe"; oppId: string; id: MemberId; options?: TimeOption[] } | { t: "crew_offer"; crewId: string } | { t: "crew_formed"; crewId: string }
@@ -10417,6 +10418,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       case "meetup_pivot": return {
         valid: () => this.meetups.backupPivotNoticeCurrent(h.oppId, h.venueId, m.id, now()),
       };
+      case "waiting_notice": return {
+        // spec/meetupArrival.md, "No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes"
+        valid: () => this.meetups.waitingNoticeCurrent(h.oppId, m.id, now()),
+      };
       case "invite_notice": return {
         valid: () => (m.pendingInviteJoins ?? []).some(x => x.inviteeId === h.notice.inviteeId && x.at === h.notice.at)
           && this.inviteJoinCopy(m, h.notice) !== undefined && !m.onlyWhenAsked,
@@ -11642,6 +11647,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           about,
           noDefer: opts.kind === "pre_brief" || opts.kind === "no_show_ping",
           ...(opts.kind === "backup_pivot" ? { hook: { t: "meetup_pivot" as const, oppId: opts.meetupId, venueId: this.meetups.getMeetup(opts.meetupId)?.activeVenueId ?? "" } } : {}),
+          ...(opts.kind === "waiting_notice" ? { hook: { t: "waiting_notice" as const, oppId: opts.meetupId } } : {}),
           ...(publicVenueAddress ? { publicVenueAddress } : {}),
         });
         if (sent === "sent" && opts.kind === "pre_brief" && opp) {

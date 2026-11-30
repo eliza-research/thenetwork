@@ -166,6 +166,17 @@ async function backupPivotNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: str
   return activeName !== undefined && noBackup?.[1] === activeName ? { ok: true } : refused;
 }
 
+async function waitingNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused = { ok: false, reason: "waiting_notice_changed" } as const;
+  if (!row.memberId || !row.oppId) return { ok: true };
+  if (!/^Still haven't heard back from the others\./.test(row.text)) return { ok: true };
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  const meetup = saved?.state.meetups?.meetups.find(m => m.meetupId === row.oppId);
+  if (!meetup || meetup.closed || meetup.met || !meetup.confirmed.includes(row.memberId) || !meetup.arrivedIds.includes(row.memberId)) return refused;
+  if (!meetup.confirmed.some(id => !meetup.checkedInIds.includes(id))) return refused;
+  return evaluateMeetupPhase(now, meetup.startMs, meetup.met) === "active_arrival" ? { ok: true } : refused;
+}
+
 async function interruptionSurveyAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "interruption_survey_changed" };
   if (row.kind !== "proactive" || !row.memberId) return refused;
@@ -893,6 +904,8 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (!venueSwap.ok) return venueSwap;
       const backupPivot = await backupPivotNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
       if (!backupPivot.ok) return backupPivot;
+      const waitingNotice = await waitingNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (!waitingNotice.ok) return waitingNotice;
       return probeAdmission(tx, row, rt, o.clock.now());
     },
     claimed: async (row, tx) => {
