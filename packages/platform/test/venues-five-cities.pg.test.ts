@@ -1,9 +1,11 @@
+import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import {
   ALL_SEED_VENUES,
   DAY,
   HOUR,
+  isVenueOpenAt,
   LAUNCH_CITIES,
   MINUTE,
   fromLocal,
@@ -210,6 +212,31 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
 
     const all = await listVenues(sql);
     expect(all).toHaveLength(expectedTotal);
+    const closedIds = ["la-citizens-public-market", "chi-timeout-market"];
+    for (const id of closedIds) {
+      expect.soft(await getVenue(sql, id)).toMatchObject({ status: "closed_permanent", hours: [], openEventEligible: false });
+    }
+    const frenchMarket = await getVenue(sql, "chi-french-market");
+    expect(frenchMarket).toBeDefined();
+    if (!frenchMarket) throw new Error("Missing Chicago French Market");
+    for (const [day, open] of [[21, true], [22, false]] as const) {
+      expect.soft(isVenueOpenAt(frenchMarket, "America/Chicago", fromLocal(2026, 11, day, 13, "America/Chicago"), 60).open).toBe(open);
+    }
+    const sundaySlot = { weekday: 6, openMin: 540, closeMin: 1020 };
+    const migratedIds = sql.array([...closedIds, frenchMarket.id], "TEXT");
+    await sql`update platform.venues set hours = hours || ${JSON.stringify([sundaySlot])}::jsonb where id = 'chi-french-market'`;
+    await sql`update platform.venues set status = 'active', open_event_eligible = true, hours = ${JSON.stringify([sundaySlot])}::jsonb where id = any(${sql.array(closedIds, "TEXT")})`;
+    const migration = await readFile(new URL("../../db/migrations/0108_curated_venue_availability.sql", import.meta.url), "utf8");
+    const readAvailability = () => sql`select id, status, hours, open_event_eligible, updated_at from platform.venues where id = any(${migratedIds}) order by id`;
+    await sql.begin(tx => tx.unsafe(migration));
+    const persisted = await readAvailability();
+    expect(persisted).toHaveLength(3);
+    for (const row of persisted) {
+      if (row.id === frenchMarket.id) expect(row.hours).toEqual(frenchMarket.hours);
+      else expect(row).toMatchObject({ status: "closed_permanent", hours: [], open_event_eligible: false });
+    }
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await readAvailability()).toEqual(persisted);
     for (const c of LAUNCH_CITIES) {
       const expectedPerCity = ALL_SEED_VENUES.filter(v => v.city === c).length;
       const perCity = await listVenues(sql, { city: c });

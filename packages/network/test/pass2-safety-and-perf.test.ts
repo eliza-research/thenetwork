@@ -5,9 +5,11 @@ import {
   DAY,
   getCity,
   HOUR,
+  isVenueOpenAt,
   LAUNCH_CITIES,
   LLMBudget,
   MINUTE,
+  seedVenuesForCity,
   SimClock,
   type VenueRecord,
 } from "@thenetwork/core";
@@ -280,6 +282,27 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(reExported.venues).toHaveLength(1);
     expect(reExported.venues[0]!.id).toBe(target.id);
     expect(JSON.stringify(reExported).length).toBeLessThan(2048);
+  });
+
+  test("restoring a seeded catalog respects confirmed closures and the French Market's Sunday closure", () => {
+    const closedIds = ["la-citizens-public-market", "chi-timeout-market"];
+    const french = ALL_SEED_VENUES.find(venue => venue.id === "chi-french-market")!;
+    const sundayHours = { weekday: 6, openMin: 540, closeMin: 1020 };
+    const current = new VenueManager();
+    const oldVenues = ALL_SEED_VENUES.filter(venue => closedIds.includes(venue.id)).map(venue => ({
+      ...venue, status: "active" as const, hours: [sundayHours], openEventEligible: true,
+    }));
+    expect(oldVenues).toHaveLength(2);
+    current.importState({
+      ...current.exportState(),
+      venues: [...oldVenues, { ...french, hours: [...french.hours, sundayHours] }],
+    });
+    for (const id of closedIds) {
+      expect(current.getVenue(id)).toMatchObject({ status: "closed_permanent", hours: [], openEventEligible: false });
+    }
+    expect(seedVenuesForCity("la").map(venue => venue.id)).not.toContain(closedIds[0]);
+    expect(seedVenuesForCity("chicago").map(venue => venue.id)).not.toContain(closedIds[1]);
+    expect(isVenueOpenAt(current.getVenue(french.id)!, "America/Chicago", Date.UTC(2026, 10, 22, 19), 60).open).toBe(false);
   });
 
   test("VenueManager handles Postgres jsonb key reordering, custom seedVenues round-trip, and array clone isolation", () => {
