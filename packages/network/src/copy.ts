@@ -139,8 +139,10 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
     multipleOpen
       ? `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees. Just reply yes or no (or if you have more than one open change, Reply RESCHEDULE YES ${ref} / RESCHEDULE NO ${ref}).`
       : `Could your meeting move from ${original} to ${proposed} (${resolveTzLabel(cityOrTzLabel)})? Your original time stays unless everyone agrees — just reply yes or no.`,
-  rescheduleUpdated: (proposed: string, cityOrTzLabel?: CityId | string) =>
-    `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}), at the same place.`,
+  rescheduleUpdated: (proposed: string, cityOrTzLabel?: CityId | string, venue?: string) =>
+    venue
+      ? `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}) at ${venue}.`
+      : `Everyone agreed. Your meeting is now ${proposed} (${resolveTzLabel(cityOrTzLabel)}), at the same place.`,
   arrivalRelayed: (summary?: string) => summary ? `Got it — I've updated them (${summary}).` : "Got it — I've passed that along.",
   arrivalPreBriefNoted: (summary?: string) => summary
     ? `Got it — noted (${summary}). I'll keep everyone posted as meetup time gets closer.`
