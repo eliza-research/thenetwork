@@ -3,6 +3,7 @@ import {
   inspectSafetyStatus,
   isProductionDomainUrl,
   parseBudgetConfig,
+  requireStagingSites,
 } from "./safety.ts";
 import {
   PHASE_NUMBERS,
@@ -136,6 +137,13 @@ export async function runPreflight(
       key => !(key === "LIVE_TEST_BASE_URL" && effectiveBaseUrl),
     );
     const reasons: string[] = [];
+    if (def.probeKey === "site_deployment_probe" && missingEnv.length === 0) {
+      try {
+        requireStagingSites(env);
+      } catch (error) {
+        reasons.push(error instanceof Error ? error.message : String(error));
+      }
+    }
 
     if (def.requiresBaseUrl && !effectiveBaseUrl) {
       if (!missingEnv.includes("LIVE_TEST_BASE_URL")) missingEnv.push("LIVE_TEST_BASE_URL");

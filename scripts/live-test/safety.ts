@@ -1,3 +1,4 @@
+import { APP_IDS, stagingSiteOrigins } from "../../packages/platform/src/apps.ts";
 import type { BudgetState, EnvMap, PreflightSafetyStatus, RecipientKind } from "./types.ts";
 
 export type SafetyErrorCode =
@@ -162,6 +163,16 @@ export function assertNotProductionMutation(url: string, mutating: boolean): voi
       `Refusing mutating live-test operation against production domain URL: ${url}`,
     );
   }
+}
+
+export function requireStagingSites(env: EnvMap) {
+  const origins = stagingSiteOrigins(env);
+  return APP_IDS.map(app => {
+    const origin = origins[app];
+    if (!origin) throw new Error(`Missing staging site origin for ${app}.`);
+    assertNotProductionMutation(origin, true);
+    return { app, origin };
+  });
 }
 
 export function parseBudgetConfig(

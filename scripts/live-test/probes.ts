@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { smoke } from "../../deploy/smoke.ts";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
 import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
@@ -20,7 +21,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
-import { assertNotProductionMutation, redactText } from "./safety.ts";
+import { assertNotProductionMutation, redactText, requireStagingSites } from "./safety.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -743,6 +744,42 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
 
 const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
 
+const siteDeploymentProbe: ProbeHandler = async ctx => {
+  let sites: ReturnType<typeof requireStagingSites>;
+  try {
+    sites = requireStagingSites(ctx.env);
+  } catch (error) {
+    return { status: "blocked", summary: String(error), safety: emptySafety() };
+  }
+
+  const results = await Promise.all(sites.map(async ({ app, origin }) => {
+    const checks = await smoke(origin, app, { api: true, expectedAppDomain: new URL(origin).host });
+    if (app !== "peon" && checks.every(check => check.ok)) {
+      const name = "POST /join is 405 with Allow: GET, HEAD";
+      try {
+        const response = await fetch(`${origin}/join`, {
+          method: "POST",
+          redirect: "manual",
+          signal: AbortSignal.timeout(15_000),
+        });
+        const allow = response.headers.get("allow");
+        await response.body?.cancel();
+        checks.push({ name, ok: response.status === 405 && allow === "GET, HEAD", detail: `${response.status} ${allow}` });
+      } catch (error) {
+        checks.push({ name, ok: false, detail: String(error) });
+      }
+    }
+    return { app, origin, checks };
+  }));
+  const failed = results.flatMap(({ app, checks }) => checks.filter(check => !check.ok).map(check => `${app} ${check.name}`));
+  return {
+    status: failed.length ? "failed" : "passed",
+    summary: failed.length ? failed.join(", ") : "All four configured staging sites passed site smoke.",
+    safety: emptySafety(),
+    details: { sites: results },
+  };
+};
+
 const httpStagingProbe: ProbeHandler = async ctx => {
   const baseUrl = ctx.env.LIVE_TEST_BASE_URL?.trim();
   const explicitSiteUrl = ctx.env.LIVE_TEST_SITE_URL?.trim();
@@ -1256,6 +1293,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
+  site_deployment_probe: siteDeploymentProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,

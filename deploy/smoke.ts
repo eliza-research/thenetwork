@@ -3,21 +3,27 @@
 //   node --import tsx deploy/smoke.ts https://ntwrk.party ntwrk --api                    # plus /api/app
 // Exits 1 with one line per failed check. CI runs it after every deploy (deploy-sites.yml).
 
-const SKILL: Record<string, string> = { ntwrk: "ntwrk-party", slop: "slop-date", peon: "peon-biz", friends: "friends-help" };
+import { createHash } from "node:crypto";
+import { retiredSettingsPaths } from "../packages/core/src/generated/sitePages.ts";
+import { DEFAULT_HOST_MAP, isAppId, type AppId } from "../packages/platform/src/apps.ts";
+
+const SKILL: Record<AppId, string> = { ntwrk: "ntwrk-party", slop: "slop-date", peon: "peon-biz", friends: "friends-help" };
 
 export interface Check { name: string; ok: boolean; detail: string }
 
-export async function smoke(base: string, app: string, opts: { api?: boolean; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
+export async function smoke(base: string, app: string, opts: { api?: boolean; expectedAppDomain?: string; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
   const f = opts.fetchFn ?? fetch;
   const origin = base.replace(/\/+$/, "");
+  if (!isAppId(app)) throw new Error(`unknown app ${app}`);
   const skill = SKILL[app];
-  if (!skill) throw new Error(`unknown app ${app}`);
+  const production = DEFAULT_HOST_MAP[new URL(origin).hostname] === app;
   const checks: Check[] = [];
   const add = (name: string, ok: boolean, detail = "") => checks.push({ name, ok, detail });
   const get = async (path: string) => {
     try {
       const res = await f(origin + path, { redirect: "manual", signal: AbortSignal.timeout(15_000) });
-      return { res, body: await res.text() };
+      const bytes = Buffer.from(await res.arrayBuffer());
+      return { res, bytes, body: bytes.toString("utf8") };
     } catch (e) {
       return { res: undefined, body: String(e) };
     }
@@ -25,26 +31,47 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; fe
 
   const home = await get("/");
   add("GET / is 200 HTML", home.res?.status === 200 && /text\/html/.test(home.res.headers.get("content-type") ?? ""), String(home.res?.status));
-  add("/ has the security headers", !!home.res?.headers.get("content-security-policy")?.includes("frame-ancestors 'none'") && home.res?.headers.get("x-content-type-options") === "nosniff", home.res?.headers.get("content-security-policy") ?? "none");
+  const csp = home.res?.headers.get("content-security-policy");
+  const frameAncestors = csp?.split(/[;,]/)
+    .map(directive => directive.trim()).filter(directive => /^frame-ancestors(?:\s|$)/i.test(directive));
+  const hsts = home.res?.headers.get("strict-transport-security");
+  const frameOptions = home.res?.headers.get("x-frame-options");
+  const contentTypeOptions = home.res?.headers.get("x-content-type-options");
+  add("/ has the security headers",
+    frameAncestors?.length === 1 && frameAncestors[0] === "frame-ancestors 'none'" && hsts === "max-age=31536000; includeSubDomains"
+      && frameOptions === "DENY" && contentTypeOptions === "nosniff",
+    `CSP: ${csp ?? "missing"}, HSTS: ${hsts ?? "missing"}, XFO: ${frameOptions ?? "missing"}, nosniff: ${contentTypeOptions ?? "missing"}`);
 
   const md = await get("/SKILL.md");
   add("GET /SKILL.md is 200 markdown", md.res?.status === 200 && /markdown|text\/plain/.test(md.res.headers.get("content-type") ?? ""), `${md.res?.status} ${md.res?.headers.get("content-type")}`);
   add("/SKILL.md names this site's skill", md.body.includes(`name: ${skill}\n`) && !md.body.includes("{{"), md.body.slice(0, 60));
 
   const idx = await get("/.well-known/agent-skills/index.json");
-  let names: string[] = [];
+  let listing: { name: string; digest?: unknown } | undefined;
   try {
-    names = (JSON.parse(idx.body) as { skills: { name: string }[] }).skills.map((s) => s.name);
+    const index: unknown = JSON.parse(idx.body);
+    if (index && typeof index === "object" && "skills" in index && Array.isArray(index.skills)) {
+      listing = index.skills.find((entry: unknown): entry is { name: string; digest?: unknown } =>
+        !!entry && typeof entry === "object" && "name" in entry && entry.name === skill);
+    }
   } catch {
-    /* reported below */
+    listing = undefined;
   }
-  add("skills index lists this skill", idx.res?.status === 200 && names.includes(skill), `${idx.res?.status} ${names.join(",")}`);
+  add("skills index lists this skill", idx.res?.status === 200 && listing !== undefined, String(idx.res?.status));
+  const digest = md.bytes && `sha256:${createHash("sha256").update(md.bytes).digest("hex")}`;
+  add("skills index digest matches /SKILL.md",
+    idx.res?.status === 200 && md.res?.status === 200 && digest !== undefined && listing?.digest === digest);
   const canonical = await get(`/.well-known/agent-skills/${skill}/SKILL.md`);
-  add("/SKILL.md equals the canonical copy", canonical.res?.status === 200 && canonical.body === md.body, String(canonical.res?.status));
+  add("/SKILL.md equals the canonical copy",
+    canonical.res?.status === 200 && md.bytes !== undefined && canonical.bytes?.equals(md.bytes) === true,
+    String(canonical.res?.status));
 
   for (const p of ["/privacy", "/terms"]) {
     const r = await get(p);
     add(`GET ${p} is 200`, r.res?.status === 200, String(r.res?.status));
+    if (p === "/terms" && production) {
+      add("/terms has no draft markers", r.res?.status === 200 && !/\bDraft\b/.test(r.body) && !/Not yet in effect/i.test(r.body));
+    }
   }
   const join = await get("/join");
   if (["ntwrk", "slop", "friends"].includes(app)) {
@@ -53,18 +80,25 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; fe
   } else {
     add("GET /join is 200", join.res?.status === 200, String(join.res?.status));
   }
+  for (const path of retiredSettingsPaths) {
+    const retired = await get(path);
+    add(`GET ${path} is 404`, retired.res?.status === 404, String(retired.res?.status));
+  }
   const missing = await get("/no-such-page-smoke");
   add("an unknown page is 404", missing.res?.status === 404, String(missing.res?.status));
 
   if (opts.api) {
     const a = await get("/api/app");
-    let id = "";
+    let identity: unknown;
     try {
-      id = (JSON.parse(a.body) as { id?: string }).id ?? "";
+      identity = JSON.parse(a.body);
     } catch {
-      /* reported below */
+      identity = undefined;
     }
-    add("GET /api/app answers JSON for this app", a.res?.status === 200 && id === app, `${a.res?.status} ${a.body.slice(0, 80)}`);
+    const expectedDomain = opts.expectedAppDomain;
+    const matches = !!identity && typeof identity === "object" && "id" in identity && identity.id === app &&
+      (expectedDomain === undefined || ("domain" in identity && identity.domain === expectedDomain));
+    add("GET /api/app answers JSON for this app", a.res?.status === 200 && matches, `${a.res?.status} ${a.body.slice(0, 120)}`);
   }
   return checks;
 }
