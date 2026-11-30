@@ -1163,6 +1163,7 @@ type SendHook =
   | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string }
   | { t: "venue_swap"; oppId: string; venueId: string }
   | { t: "meetup_pivot"; oppId: string; venueId: string }
+  | { t: "waiting_notice"; oppId: string }
   | ({ t: "group_late" } & LateArrivalDelivery)
   | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true; queuedAt?: number; inboundCount?: number } | { t: "checkin" }
   | { t: "plan_probe"; oppId: string; id: MemberId; options?: TimeOption[] } | { t: "crew_offer"; crewId: string } | { t: "crew_formed"; crewId: string }
@@ -1224,6 +1225,7 @@ export const replacementProbePrefix = "booked-group-replacement-probe:";
 export const weeklyCheckinDeliveryPrefix = "weekly-checkin:";
 export const crewOfferDeliveryPrefix = "crew-offer:";
 export const meetupPivotDeliveryPrefix = "meetup-pivot:";
+export const waitingNoticeDeliveryPrefix = "meetup-waiting:";
 
 export function replacementProbeKey(oppId: string, memberId: MemberId): string {
   return `${replacementProbePrefix}${oppId}:${memberId}`;
@@ -10293,6 +10295,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       : o.hook?.t === "crew_formed" ? `${crewFormedPrefix}${o.hook.crewId}:`
       : o.hook?.t === "none_yet" ? `${noneYetPrefix}${o.hook.requestId}:`
       : o.hook?.t === "meetup_pivot" ? `${meetupPivotDeliveryPrefix}${encodeURIComponent(o.hook.venueId)}:`
+      : o.hook?.t === "waiting_notice" ? `${waitingNoticeDeliveryPrefix}${encodeURIComponent(o.hook.oppId)}:`
       : o.hook?.t === "ask" && o.hook.engineQuestion ? engineQuestionDeliveryPrefix : "";
     const delivery = this.ctx.send(m.id, text, { meta, idempotencyKey: o.key ?? `${idPrefix}${m.id}:${++this.seq}`, reply });
     const hook = o.hook;
@@ -10443,6 +10446,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       };
       case "meetup_pivot": return {
         valid: () => this.meetups.backupPivotNoticeCurrent(h.oppId, h.venueId, m.id, now()),
+      };
+      case "waiting_notice": return {
+        valid: () => this.meetups.waitingNoticeCurrent(h.oppId, m.id, now()),
       };
       case "invite_notice": return {
         valid: () => (m.pendingInviteJoins ?? []).some(x => x.inviteeId === h.notice.inviteeId && x.at === h.notice.at)
@@ -11685,6 +11691,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           about,
           noDefer: opts.kind === "pre_brief" || opts.kind === "no_show_ping",
           ...(opts.kind === "backup_pivot" ? { hook: { t: "meetup_pivot" as const, oppId: opts.meetupId, venueId: this.meetups.getMeetup(opts.meetupId)?.activeVenueId ?? "" } } : {}),
+          ...(opts.kind === "waiting_notice" ? { hook: { t: "waiting_notice" as const, oppId: opts.meetupId } } : {}),
           ...(publicVenueAddress ? { publicVenueAddress } : {}),
         });
         if (sent === "sent" && opts.kind === "pre_brief" && opp) {
