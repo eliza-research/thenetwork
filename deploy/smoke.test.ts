@@ -1,23 +1,16 @@
 import { createHash } from "node:crypto";
 import { createServer, type ServerResponse } from "node:http";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { NETWORK_FRESH_PERSON_SITES } from "../packages/core/src/svc/network-delegation.ts";
-import { APP_IDS, APPS, PAGES_PROJECT, type AppId } from "../packages/platform/src/apps.ts";
-import { getCaseById } from "../scripts/live-test/manifest.ts";
-import { runPreflight } from "../scripts/live-test/preflight.ts";
-import { PROBE_REGISTRY } from "../scripts/live-test/probes.ts";
-import { buildReportSummary } from "../scripts/live-test/report.ts";
-import { createEmptyState, markManualCase, recordCaseResult, selectRunnableCases } from "../scripts/live-test/state.ts";
+import { APP_IDS, PAGES_PROJECT, type AppId } from "../packages/platform/src/apps.ts";
 import { smoke } from "./smoke.ts";
-
-const origins = Object.fromEntries(APP_IDS.map(app => [app, `https://${app}.staging.example.test`]));
 
 async function siteServer() {
   const requests: Array<{ app: AppId; method: string; path: string }> = [];
-  const faults = { staleSlop: false, wrongFriendsAuthority: false, acceptedFriendsWrite: false, otpSlop: false, differentAuthBuild: false };
+  const faults = { staleSlop: false, otpSlop: false, differentAuthBuild: false };
   const server = createServer((req, res) => {
     const host = String(req.headers["x-fixture-site"]);
-    const app = APP_IDS.find(id => `https://${host}` === origins[id] || host === `${PAGES_PROJECT[id]}.pages.dev` ||
+    const app = APP_IDS.find(id => host === `${PAGES_PROJECT[id]}.pages.dev` ||
       `https://${host}` === NETWORK_FRESH_PERSON_SITES[id]);
     const path = req.url ?? "/";
     if (!app) {
@@ -55,7 +48,6 @@ async function siteServer() {
       case "/join":
         if (app === "peon") res.writeHead(200).end("Join");
         else if (req.method === "GET") res.writeHead(302, { location: "/" }).end();
-        else if (app === "friends" && faults.acceptedFriendsWrite) res.writeHead(204).end();
         else res.writeHead(405, { allow: "GET, HEAD" }).end();
         break;
       case "/settings/":
@@ -63,7 +55,7 @@ async function siteServer() {
         break;
       case "/api/app":
         res.setHeader("x-network-build", "site-fixture-build");
-        json(res, { id: app, domain: app === "friends" && faults.wrongFriendsAuthority ? APPS[app].domain : host });
+        json(res, { id: app, domain: host });
         break;
       case "/api/auth/mode":
         res.setHeader("x-network-build", faults.differentAuthBuild ? "other-fixture-build" : "site-fixture-build");
@@ -142,68 +134,4 @@ test("opt-in Cloud smoke requires Cloud mode and the same backend build on each 
   } finally {
     await server.close();
   }
-});
-
-test("LT-SITE-01 requires and qualifies all staging authorities before testing retired writes", async () => {
-  const server = await siteServer();
-  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(server.fetchFn);
-  try {
-    const caseDef = getCaseById("LT-SITE-01")!;
-    const probe = PROBE_REGISTRY[caseDef.probeKey];
-    const envFor = (sites: object) => ({ PLATFORM_ENV: "staging", STAGING_SITE_ORIGINS: JSON.stringify(sites) });
-    const run = (sites: object) => probe({
-      caseDef, cwd: process.cwd(), remainingBudgetUsd: 0, remainingRequests: 0, env: envFor(sites),
-    });
-
-    const partial = { slop: origins.slop };
-    const preflight = await runPreflight([caseDef], { env: envFor(partial), skipNetworkChecks: true });
-    expect(preflight.cases[0]).toMatchObject({ classification: "blocked", reasons: [
-      "Set STAGING_SITE_ORIGINS to four distinct, non-production HTTPS site origins with non-local hostnames.",
-    ] });
-    expect((await run(partial)).status).toBe("blocked");
-    expect((await run({ ...origins, slop: "https://slop-date.pages.dev" })).status).toBe("blocked");
-    expect(server.requests).toEqual([]);
-
-    server.faults.wrongFriendsAuthority = true;
-    const misrouted = await run(origins);
-    expect(misrouted).toMatchObject({ status: "failed", summary: "friends GET /api/app answers JSON for this app" });
-    expect(server.requests.filter(request => request.method === "POST").map(request => request.app).sort()).toEqual(["ntwrk", "slop"]);
-
-    server.faults.wrongFriendsAuthority = false;
-    server.faults.acceptedFriendsWrite = true;
-    const accepted = await run(origins);
-    expect(accepted).toMatchObject({ status: "failed", summary: "friends POST /join is 405 with Allow: GET, HEAD" });
-
-    server.faults.acceptedFriendsWrite = false;
-    server.requests.length = 0;
-    expect((await run(origins)).status).toBe("passed");
-    expect(new Set(server.requests.map(request => request.app))).toEqual(new Set(APP_IDS));
-    expect(server.requests.filter(request => request.method === "POST").map(request => request.app).sort()).toEqual(["friends", "ntwrk", "slop"]);
-
-    server.requests.length = 0;
-    server.faults.otpSlop = true;
-    expect(await run(NETWORK_FRESH_PERSON_SITES)).toMatchObject({
-      status: "failed", summary: "slop GET /api/auth/mode answers Cloud",
-    });
-    expect(server.requests.filter(request => request.path === "/api/auth/mode").map(request => request.app).sort())
-      .toEqual(["friends", "ntwrk", "peon", "slop"]);
-    expect(server.requests.some(request => request.app === "slop" && request.method === "POST")).toBe(false);
-  } finally {
-    fetchSpy.mockRestore();
-    await server.close();
-  }
-});
-
-test("an old LT-SITE-01 receipt does not qualify this staging matrix", () => {
-  const caseDef = getCaseById("LT-SITE-01")!;
-  const state = createEmptyState();
-  recordCaseResult(state, { ...caseDef, probeKey: "http_staging_probe" }, { status: "passed" });
-
-  expect(selectRunnableCases([caseDef], state).run).toEqual([caseDef]);
-  expect(buildReportSummary([caseDef], state, "fixture-state.json").bySuite.site.passed).toBe(0);
-
-  expect(() => markManualCase(state, caseDef, "pass", "")).toThrow("Record evidence");
-  recordCaseResult(state, caseDef, { status: "passed" });
-  expect(selectRunnableCases([caseDef], state).skipped).toEqual([caseDef]);
-  expect(buildReportSummary([caseDef], state, "fixture-state.json").bySuite.site.passed).toBe(1);
 });

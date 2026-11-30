@@ -1,5 +1,4 @@
 import { isIP } from "node:net";
-import { APP_IDS, stagingSiteOrigins, type AppId } from "../../packages/platform/src/apps.ts";
 import type { BudgetState, EnvMap, PreflightSafetyStatus, RecipientKind } from "./types.ts";
 
 export type SafetyErrorCode =
@@ -170,24 +169,6 @@ export function assertNotProductionMutation(url: string, mutating: boolean): voi
       `Refusing mutating live-test operation against production domain URL: ${url}`,
     );
   }
-}
-
-type StagingSites =
-  | { kind: "ready"; sites: readonly { app: AppId; origin: string }[] }
-  | { kind: "blocked"; reason: string };
-
-export function readStagingSites(env: EnvMap): StagingSites {
-  try {
-    const origins = stagingSiteOrigins(env);
-    const sites = APP_IDS.flatMap(app => {
-      const origin = origins[app];
-      return origin && !isProductionDomainUrl(origin) && hasNonLocalHostname(origin) ? [{ app, origin }] : [];
-    });
-    if (sites.length === APP_IDS.length) return { kind: "ready", sites };
-  } catch (error) {
-    return { kind: "blocked", reason: error instanceof Error ? error.message : "Invalid STAGING_SITE_ORIGINS" };
-  }
-  return { kind: "blocked", reason: "Set STAGING_SITE_ORIGINS to four distinct, non-production HTTPS site origins with non-local hostnames." };
 }
 
 export function parseBudgetConfig(

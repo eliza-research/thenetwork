@@ -1,9 +1,9 @@
 import { createConnection } from "node:net";
+import { readMcpStagingSites } from "./mcp-protocol.ts";
 import {
   inspectSafetyStatus,
   isProductionDomainUrl,
   parseBudgetConfig,
-  readStagingSites,
 } from "./safety.ts";
 import {
   PHASE_NUMBERS,
@@ -137,8 +137,8 @@ export async function runPreflight(
       key => !(key === "LIVE_TEST_BASE_URL" && effectiveBaseUrl),
     );
     const reasons: string[] = [];
-    if ((def.probeKey === "staged_mcp_protocol_matrix" || def.probeKey === "site_deployment_probe") && missingEnv.length === 0) {
-      const sites = readStagingSites(env);
+    if (def.probeKey === "staged_mcp_protocol_matrix" && missingEnv.length === 0) {
+      const sites = readMcpStagingSites(env);
       if (sites.kind === "blocked") reasons.push(sites.reason);
     }
 

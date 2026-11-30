@@ -215,9 +215,6 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
-  if (def.probeKey === "site_deployment_probe" && outcome === "pass" && !notes.trim()) {
-    throw new Error("Record evidence from all four configured staging sites before marking LT-SITE-01 passed.");
-  }
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
   }
@@ -237,9 +234,8 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  if (checkpoint && (checkpoint.status === "passed" || checkpoint.status === "manual_passed") &&
-    ((checkpoint.id === "LT-MCP-01" && checkpoint.probeKey !== "staged_mcp_protocol_matrix") ||
-      (checkpoint.id === "LT-SITE-01" && checkpoint.probeKey !== "site_deployment_probe"))) {
+  if (checkpoint?.id === "LT-MCP-01" && checkpoint.probeKey !== "staged_mcp_protocol_matrix" &&
+    (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";
   }
   if (checkpoint?.id === "LT-MCP-06" &&
