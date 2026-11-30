@@ -234,7 +234,8 @@ export function markManualCase(
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
   if (!checkpoint) return undefined;
-  if (checkpoint.id === "LT-MKT-01" && (checkpoint.status === "manual_passed" ||
+  const definition = getCaseById(checkpoint.id);
+  if (definition?.probeKey === "marketing_server_integration_probe" && (checkpoint.status === "manual_passed" ||
       (checkpoint.status === "passed" && checkpoint.probeKey !== "marketing_server_integration_probe"))) {
     return "pending";
   }
@@ -245,13 +246,13 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     return "manual_pending";
   }
   if (checkpoint.status !== "manual_passed" && checkpoint.suite === "mkt" && checkpoint.memoizedFromCaseId) {
-    const target = getCaseById(checkpoint.id);
     const source = getCaseById(checkpoint.memoizedFromCaseId);
     const sourceVariant = checkpoint.memoizedFromCaseId === "LT-MKT-01" ? "http"
+      : checkpoint.memoizedFromCaseId === "LT-MKT-20" ? "settlement"
       : source?.probeKey === "marketing_live_probe" ? marketingProbeVariant(source) : undefined;
     if (
-      target?.probeKey === "marketing_live_probe" &&
-      sourceVariant && marketingProbeVariant(target) !== sourceVariant
+      definition?.probeKey === "marketing_live_probe" &&
+      sourceVariant && marketingProbeVariant(definition) !== sourceVariant
     ) {
       return "pending";
     }

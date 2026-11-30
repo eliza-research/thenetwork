@@ -31,9 +31,8 @@ const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVIC
 
 export const MARKETING_STOP_CASE_ID = "LT-MKT-08";
 
-export function marketingProbeVariant(caseDef: CaseDefinition): "llm" | "http" | "settlement" {
-  if (!caseDef.requiresMarketingUrl) return "llm";
-  return caseDef.id === "LT-MKT-20" ? "settlement" : "http";
+export function marketingProbeVariant(caseDef: CaseDefinition): "llm" | "http" {
+  return caseDef.requiresMarketingUrl ? "http" : "llm";
 }
 
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
@@ -1812,13 +1811,12 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "mkt",
     title: "slop.cash Hard-Off & OSS Wall",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
-    requiresMarketingUrl: true,
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    mutating: true,
-    cleanupNote: "Verifies slop.cash status is disabled and POST /api/slop-cash/settle is rejected (403); staging/local only.",
-    probeKey: "marketing_live_probe",
+    cleanupNote: "The local integration fixture removes its database and stops both HTTP servers.",
+    probeKey: "marketing_server_integration_probe",
   }),
   def({
     id: "LT-MKT-21",

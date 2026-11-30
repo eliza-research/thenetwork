@@ -23,6 +23,7 @@ import { DeviceBridge, type ExecFn } from "../src/devices/bridge.ts";
 import { createNetworkCoreBridge } from "../src/network-bridge.ts";
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
+import { SlopCashBridge } from "../src/slop-cash-bridge.ts";
 import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
 import { VipDiscoveryEngine } from "../src/vip-engine.ts";
 import type { Clock, MarketingAutopilotDaemon } from "../src/index.ts";
@@ -225,10 +226,11 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     path: string,
     body?: unknown,
     authToken: string | null = token,
+    origin: string = baseUrl,
   ): Promise<{ status: number; data: T; headers: Headers }> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (authToken !== null) headers.Authorization = `Bearer ${authToken}`;
-    const res = await fetch(`${baseUrl}${path}`, {
+    const res = await fetch(`${origin}${path}`, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -1488,42 +1490,47 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   );
 
   test(
-    "13. slop.cash Disabled-by-Default Guard: status, disabled_stub preview, 403 SLOP_CASH_DISABLED",
+    "13. Marketing settlement stays off and separates consumer tasks from OSS bounties",
     async () => {
-      const statusRes = await api<{ enabled: boolean }>("GET", "/api/slop-cash/status");
+      const statusRes = await api("GET", "/api/slop-cash/status");
       expect(statusRes.status).toBe(200);
-      expect(statusRes.data.enabled).toBe(false);
+      expect(statusRes.data).toMatchObject({ enabled: false, envEnabled: false, configEnabled: false });
+      expect(new SlopCashBridge({ configEnabled: true, env: { MARKETING_SLOP_CASH_ENABLED: "0" } }).isEnabled()).toBe(false);
 
-      const blockedSlopTask = await api<{ code: string; invariant: string }>("POST", "/api/tasks", {
-        campaignId: seededCampaignId,
+      const campaign = await api<{ campaign: { id: string; slopCashEnabled: boolean } }>("POST", "/api/campaigns", {
+        slug: "nyc-settlement-guard",
+        name: "Synthetic settlement guard",
+        appId: "ntwrk",
+        city: "nyc",
+        monthlyBudgetCents: 50_000,
+        dailyCapCents: 10_000,
+        maxTaskCents: 5_000,
+        slopCashEnabled: true,
+      });
+      expect(campaign.status).toBe(201);
+      expect(campaign.data.campaign.slopCashEnabled).toBe(true);
+
+      const task = {
+        campaignId: campaign.data.campaign.id,
         tier: 4,
         taskKind: "oss_dev_bounty",
         city: "nyc",
-        title: "Blocked slop.cash settlement task",
-        briefText: "Must fail closed while slopCashEnabled == false",
+        title: "Synthetic developer bounty",
+        briefText: "Check the local settlement policy",
         vendorChannel: "slop_cash",
-        assigneeHumanId: creatorHumanId,
         assigneeAgeYears: 24,
-        amountCents: 10_000,
+        amountCents: 100,
         payoutRail: "slop_cash",
         status: "drafted",
-      });
+      } as const;
+      const blockedSlopTask = await api<{ code: string }>("POST", "/api/tasks", task);
       expect(blockedSlopTask.status).toBe(403);
       expect(blockedSlopTask.data.code).toBe("SLOP_CASH_DISABLED");
 
       const ossTask = await api<{ task: { id: string } }>("POST", "/api/tasks", {
-        campaignId: seededCampaignId,
-        tier: 4,
-        taskKind: "oss_dev_bounty",
-        city: "nyc",
-        title: "Open-source skill connector PR",
-        briefText: "Preview future slop.cash integration without settling",
+        ...task,
         vendorChannel: "internal",
-        assigneeHumanId: creatorHumanId,
-        assigneeAgeYears: 24,
-        amountCents: 10_000,
         payoutRail: "none",
-        status: "drafted",
       });
       expect(ossTask.status).toBe(201);
 
@@ -1549,6 +1556,34 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(settleRes.status).toBe(403);
       expect(settleRes.data.code).toBe("SLOP_CASH_DISABLED");
       expect(settleRes.data.invariant).toBe("inv_slop_cash_disabled");
+
+      const envOnly = await createMarketingServer({
+        store, clock, port: 0, hostname: "127.0.0.1",
+        env: { MARKETING_TOKEN: token, MARKETING_SLOP_CASH_ENABLED: "1" },
+      });
+      try {
+        const status = await api("GET", "/api/slop-cash/status", undefined, envOnly.token, envOnly.url);
+        expect(status.status).toBe(200);
+        expect(status.data).toMatchObject({ enabled: false, envEnabled: true, configEnabled: false });
+        const consumerTask = { ...task, taskKind: "street_fliering" } as const;
+        const refusal = await api("POST", "/api/tasks", consumerTask, envOnly.token, envOnly.url);
+        expect(refusal.status).toBe(403);
+        expect(refusal.data).toMatchObject({ code: "SLOP_CASH_OSS_ONLY" });
+        await expect(store.createTask({ ...consumerTask, slopCashEnvEnabled: true })).rejects.toMatchObject({
+          code: "SLOP_CASH_OSS_ONLY",
+        });
+        const settlement = await api("POST", "/api/slop-cash/settle", { taskId: ossTask.data.task.id }, envOnly.token, envOnly.url);
+        expect(settlement.status).toBe(403);
+        expect(settlement.data).toMatchObject({ code: "SLOP_CASH_DISABLED" });
+      } finally {
+        await envOnly.stop();
+      }
+
+      const tasks = await store.listTasks({ campaignId: task.campaignId });
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]).toMatchObject({ id: ossTask.data.task.id, status: "drafted", payoutRail: "none" });
+      const hooks = await sql`select enabled, hook_state, external_tx_hash from marketing.slop_cash_hooks where task_id = ${ossTask.data.task.id}`;
+      expect(hooks).toEqual([{ enabled: false, hook_state: "disabled_stub", external_tx_hash: null }]);
     },
     TEST_TIMEOUT,
   );

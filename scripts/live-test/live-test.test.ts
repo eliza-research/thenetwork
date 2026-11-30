@@ -504,11 +504,6 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         res.end(JSON.stringify({ enabled: false }));
         return;
       }
-      if (url === "/api/slop-cash/settle") {
-        res.writeHead(403, { "content-type": "application/json" });
-        res.end(JSON.stringify({ code: "SLOP_CASH_DISABLED" }));
-        return;
-      }
       if (url === "/api/playbooks/health" || url === "/api/core-pressure") {
         res.writeHead(req.headers.authorization === "Bearer tok-ok" ? 200 : 401);
         res.end(JSON.stringify({ ok: true }));
@@ -550,7 +545,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       expect(mktFailBadTok.status).toBe("failed");
 
       const mktPass = await PROBE_REGISTRY.marketing_live_probe({
-        caseDef: getCaseById("LT-MKT-20")!,
+        caseDef: getCaseById("LT-MKT-13")!,
         env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_OPERATOR_TOKEN: "tok-ok" },
         cwd: process.cwd(),
         remainingBudgetUsd: 1,
@@ -558,30 +553,21 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       });
       expect(mktPass.status).toBe("passed");
 
-      const mkt20Def = getCaseById("LT-MKT-20")!;
-      expect(mkt20Def.mutating).toBe(true);
+      const mutatingMarketing = getCaseById("LT-MKT-07")!;
+      expect(mutatingMarketing.mutating).toBe(true);
       const prodMktPreflight = await runPreflight(LIVE_TEST_MANIFEST, {
         env: { LIVE_TEST_MARKETING_URL: "https://ntwrk.party" },
         suite: "mkt",
         skipNetworkChecks: true,
         postgresReachableOverride: true,
       });
-      const prodMkt20 = prodMktPreflight.cases.find(c => c.id === "LT-MKT-20")!;
-      expect(prodMkt20.classification).toBe("blocked");
-      expect(prodMkt20.reasons.some(r => r.includes("production domain"))).toBe(true);
+      const prodMarketing = prodMktPreflight.cases.find(c => c.id === mutatingMarketing.id)!;
+      expect(prodMarketing.classification).toBe("blocked");
+      expect(prodMarketing.reasons.some(r => r.includes("production domain"))).toBe(true);
       await expect(
         PROBE_REGISTRY.marketing_live_probe({
-          caseDef: mkt20Def,
+          caseDef: mutatingMarketing,
           env: { LIVE_TEST_MARKETING_URL: "https://ntwrk.party", MARKETING_OPERATOR_TOKEN: "tok-ok" },
-          cwd: process.cwd(),
-          remainingBudgetUsd: 1,
-          remainingRequests: 10,
-        }),
-      ).rejects.toThrow(LiveTestSafetyError);
-      await expect(
-        PROBE_REGISTRY.marketing_live_probe({
-          caseDef: { ...mkt20Def, mutating: false },
-          env: { LIVE_TEST_MARKETING_URL: "https://slop.date", MARKETING_OPERATOR_TOKEN: "tok-ok" },
           cwd: process.cwd(),
           remainingBudgetUsd: 1,
           remainingRequests: 10,
@@ -901,7 +887,7 @@ describe("live-test review-eval telemetry rollup and report budget fidelity", ()
 
 describe("live-test per-run shared probeKey memoization", () => {
   it.each(["LT-MKT-07", "LT-MKT-08"])(
-    "runs separate Marketing HTTP, model, and settlement probes when HTTP begins with %s",
+    "runs each Marketing integration case separately from HTTP and model probes when HTTP begins with %s",
     async (httpOriginId) => {
       const calls: string[] = [];
       const responses: Record<string, [number, string]> = {
@@ -910,13 +896,11 @@ describe("live-test per-run shared probeKey memoization", () => {
         "GET /api/slop-cash/status": [200, '{"enabled":false}'],
         "GET /api/playbooks/health": [200, "{}"],
         "GET /api/core-pressure": [200, "{}"],
-        "POST /api/slop-cash/settle": [403, '{"code":"SLOP_CASH_DISABLED"}'],
       };
       const server = createServer((req, res) => {
         const path = `${req.method} ${req.url}`;
         calls.push(path);
         const [status, body] = responses[path] ?? [404, ""];
-        if (status === 307) res.setHeader("Location", "/unexpected-settlement-target");
         res.writeHead(status);
         res.end(body);
       });
@@ -926,12 +910,13 @@ describe("live-test per-run shared probeKey memoization", () => {
         const dir = makeTempDir();
         const output: string[] = [];
         const modelCalls: string[] = [];
+        const localCalls: string[] = [];
         const env = {
           LIVE_TEST_MARKETING_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
           MARKETING_OPERATOR_TOKEN: "local-test-token",
           OPENAI_API_KEY: "local-unused-key",
         };
-        const ids = ["LT-MKT-02", "LT-MKT-03", "LT-MKT-08", "LT-MKT-20", "LT-MKT-21"];
+        const ids = ["LT-MKT-01", "LT-MKT-02", "LT-MKT-03", "LT-MKT-08", "LT-MKT-20", "LT-MKT-21"];
         if (httpOriginId !== "LT-MKT-08") ids.unshift(httpOriginId);
         const code = await runCli({
           argv: ["run", "--only", ids.join(","), "--skip-network", "--json"],
@@ -939,6 +924,10 @@ describe("live-test per-run shared probeKey memoization", () => {
           cwd: dir,
           stdout: line => output.push(line),
           probeRegistry: {
+            marketing_server_integration_probe: async ({ caseDef }) => {
+              localCalls.push(caseDef.id);
+              return { status: "passed", summary: "Synthetic local integration receipt" };
+            },
             marketing_live_probe: async ctx => {
               if (ctx.caseDef.requiresMarketingUrl) return PROBE_REGISTRY.marketing_live_probe(ctx);
               modelCalls.push(ctx.caseDef.id);
@@ -962,6 +951,7 @@ describe("live-test per-run shared probeKey memoization", () => {
         const cases = new Map(payload.executed.map(item => [item.id, item]));
         expect(code).toBe(0);
         expect.soft(modelCalls).toEqual(["LT-MKT-02"]);
+        expect.soft(localCalls).toEqual(["LT-MKT-01", "LT-MKT-20"]);
         expect.soft(payload.budget).toMatchObject({ requests: 2, spentUsd: 0.01 });
         expect.soft(cases.get("LT-MKT-03")?.memoizedFromCaseId).toBe("LT-MKT-02");
         expect.soft(cases.get("LT-MKT-08")?.status).toBe("manual_pending");
@@ -970,29 +960,8 @@ describe("live-test per-run shared probeKey memoization", () => {
         expect.soft(stopLog?.checklist?.join(" ") ?? "").toContain("/api/humans/:id/stop");
         expect.soft(cases.get("LT-MKT-21")).toMatchObject({ status: "passed", memoizedFromCaseId: httpOriginId });
         expect.soft(cases.get("LT-MKT-20")?.memoizedFromCaseId).toBeUndefined();
-        expect.soft(calls.filter(path => path === "GET /healthz")).toHaveLength(2);
-        expect.soft(calls.filter(path => path.startsWith("POST "))).toEqual(["POST /api/slop-cash/settle"]);
-
-        const settlementContext = {
-          caseDef: getCaseById("LT-MKT-20")!,
-          env,
-          cwd: dir,
-          remainingBudgetUsd: 1,
-          remainingRequests: 1,
-        };
-        responses["GET /api/slop-cash/status"] = [200, '{"enabled":true}'];
-        const enabled = await PROBE_REGISTRY.marketing_live_probe(settlementContext);
-        expect.soft(enabled.status).toBe("failed");
-        expect.soft(calls.filter(path => path.startsWith("POST "))).toEqual(["POST /api/slop-cash/settle"]);
-
-        responses["GET /api/slop-cash/status"] = [200, '{"enabled":false}'];
-        responses["POST /api/slop-cash/settle"] = [307, ""];
-        const redirected = await PROBE_REGISTRY.marketing_live_probe(settlementContext);
-        expect.soft(redirected.status).toBe("failed");
-        expect.soft(redirected.details?.checks).toEqual(expect.arrayContaining([
-          expect.objectContaining({ name: expect.stringMatching(/^POST .*settle/), ok: false, status: 307 }),
-        ]));
-        expect.soft(calls.filter(path => path.includes("unexpected-settlement-target"))).toEqual([]);
+        expect.soft(calls.filter(path => path === "GET /healthz")).toHaveLength(1);
+        expect.soft(calls.filter(path => path.startsWith("POST "))).toEqual([]);
       } finally {
         await new Promise<void>(resolve => server.close(() => resolve()));
       }
@@ -1012,7 +981,7 @@ describe("live-test per-run shared probeKey memoization", () => {
     recordCaseResult(state, model, { status: "passed", requestsDelta: 2, costUsdDelta: 0.01 });
     recordCaseResult(state, modelSibling, { status: "passed", memoizedFromCaseId: "LT-MKT-02" });
     recordCaseResult(state, stop, { status: "passed", memoizedFromCaseId: "LT-MKT-01" });
-    recordCaseResult(state, settlement, { status: "passed", memoizedFromCaseId: "LT-MKT-01" });
+    recordCaseResult(state, { ...settlement, probeKey: "marketing_live_probe" }, { status: "passed" });
     recordCaseResult(state, httpSibling, { status: "passed", memoizedFromCaseId: "LT-MKT-02" });
     const statePath = join(makeTempDir(), "legacy.json");
     saveState(statePath, state);
@@ -1026,8 +995,10 @@ describe("live-test per-run shared probeKey memoization", () => {
     expect(loaded.budget).toMatchObject({ requests: 2, spentUsd: 0.01 });
 
     expect(() => markManualCase(loaded, health, "pass", "Generic health and auth smoke passed")).toThrow("acceptance test");
+    expect(() => markManualCase(loaded, settlement, "pass", "Generic settlement smoke passed")).toThrow("acceptance test");
     recordCaseResult(loaded, health, { status: "passed" });
-    expect(selectRunnableCases(cases, loaded).skipped.map(def => def.id)).toContain("LT-MKT-01");
+    recordCaseResult(loaded, settlement, { status: "passed" });
+    expect(selectRunnableCases(cases, loaded).skipped.map(def => def.id)).toEqual(expect.arrayContaining(["LT-MKT-01", "LT-MKT-20"]));
 
     recordCaseResult(loaded, stop, { status: "manual_passed", manualNotes: "" });
     expect(buildReportSummary(cases, loaded, statePath).totals.manual_pending).toBe(1);

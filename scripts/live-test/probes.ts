@@ -913,7 +913,7 @@ const marketingLiveProbe: ProbeHandler = async ctx => {
         safety: emptySafety(),
       };
     }
-    assertNotProductionMutation(mktUrl, ctx.caseDef.mutating || variant === "settlement");
+    assertNotProductionMutation(mktUrl, ctx.caseDef.mutating);
     const origin = mktUrl.replace(/\/+$/, "");
     const token = resolveMarketingBearerToken(ctx.env);
     const checks: Array<{ name: string; ok: boolean; status: number; detail: string }> = [];
@@ -965,24 +965,6 @@ const marketingLiveProbe: ProbeHandler = async ctx => {
         status: slopCashRes.status,
         detail: slopCashText.slice(0, 160),
       });
-
-      if (variant === "settlement" && slopCashRes.status === 200 && slopCashDisabled) {
-        assertNotProductionMutation(mktUrl, true);
-        const settleRes = await fetch(`${origin}/api/slop-cash/settle`, {
-          method: "POST",
-          redirect: "manual",
-          headers,
-          body: JSON.stringify({ payoutId: "live-test-probe", amountCents: 100 }),
-          signal: AbortSignal.timeout(15_000),
-        });
-        const settleText = await settleRes.text();
-        checks.push({
-          name: "POST /api/slop-cash/settle (403 hard-off)",
-          ok: settleRes.status === 403 && settleText.includes("SLOP_CASH_DISABLED"),
-          status: settleRes.status,
-          detail: settleText.slice(0, 160),
-        });
-      }
 
       const playbooksRes = await fetch(`${origin}/api/playbooks/health`, {
         headers,
@@ -1176,26 +1158,33 @@ function failureExcerpt(stderr: string, stdout: string, maxLen = 240): string {
 const marketingServerIntegrationProbe: ProbeHandler = async ctx => {
   const postgresPort = parseTestPostgresPort(ctx.env.OBSERVATORY_PG_PORT);
   if (postgresPort === undefined) return { status: "blocked", summary: "Set a valid local Postgres port other than 54329." };
+  const settlementCase = ctx.caseDef.id === "LT-MKT-20";
+  const testName = settlementCase
+    ? "Marketing settlement stays off and separates consumer tasks from OSS bounties"
+    : "Marketing service readiness, auth, events and repeatable NYC seed";
+  const passedSummary = settlementCase
+    ? "The Marketing server kept settlement off, retained a disabled preview, and refused consumer tasks on the OSS rail."
+    : "The Marketing service reported Ready, enforced operator auth, streamed the NYC seed event, and kept the same seeded records on repeat.";
   const directory = mkdtempSync(join(tmpdir(), "live-test-marketing-server-"));
   const reportPath = join(directory, "report.json");
   try {
     const proc = runSubprocess(process.execPath, [
       "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
       "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
-      "--testNamePattern", "Marketing service readiness, auth, events and repeatable NYC seed",
+      "--testNamePattern", testName,
       "apps/marketing/test/marketing.integration.test.ts",
     ], ctx.cwd, {
       PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
       OBSERVATORY_PG_PORT: String(postgresPort), MARKETING_TEST_USE_EXISTING_PG: "1",
       NO_COLOR: "1", REQUIRE_PG: "1", MARKETING_LIVE_BILLING: "0", MARKETING_LIVE_SEND: "0",
-      MARKETING_LIVE_AGENTS: "0", MARKETING_LIVE_DEVICE: "0",
+      MARKETING_LIVE_AGENTS: "0", MARKETING_LIVE_DEVICE: "0", MARKETING_SLOP_CASH_ENABLED: "0",
     }, 180_000);
     const report = existsSync(reportPath) ? extractJsonObject(readFileSync(reportPath, "utf8")) : undefined;
     const passed = proc.exitCode === 0 && report?.success === true && report.numPassedTests === 1;
     return {
       status: passed ? "passed" : "failed",
       summary: passed
-        ? "The Marketing service reported Ready, enforced operator auth, streamed the NYC seed event, and kept the same seeded records on repeat."
+        ? passedSummary
         : `The Marketing Postgres acceptance test did not pass (exit ${proc.exitCode}, ${report?.numPassedTests ?? 0} passed). ${failureExcerpt(proc.stderr, proc.stdout)}`,
       command: proc.commandLine,
       exitCode: proc.exitCode,
