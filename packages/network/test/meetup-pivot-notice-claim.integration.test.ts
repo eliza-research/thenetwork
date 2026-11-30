@@ -104,13 +104,13 @@ test.skipIf(!pgAvailable).each([
     });
     expect(calls.filter(call => call.idempotencyKey.startsWith("tn:fixture-pivot-booking:"))).toHaveLength(2);
     if (scenario.teen) expect(await rt.readState(net => net.teenItemCurrent(oppId))).toBe(true);
+    const primaryInCatalog = !scenario.catalogClosure || scenario.backup !== "booking" || scenario.catalogClosure === "after queue";
+    if (primaryInCatalog) await rt.meetup.upsertVenue(primary);
+    await rt.meetup.upsertVenue(backup);
     if (scenario.catalogClosure) {
-      const hasActivePrimary = scenario.backup !== "booking" || scenario.catalogClosure === "after queue";
-      if (hasActivePrimary) await rt.meetup.upsertVenue(primary);
-      await rt.meetup.upsertVenue(backup);
       if (scenario.catalogClosure === "before report") {
         expect((await rt.meetup.updateVenueStatus(backup.id, "closed_permanent"))?.venue.status).toBe("closed_permanent");
-        expect((await rt.hydrateVenueContext()).venues.map(venue => venue.id)).toEqual(hasActivePrimary ? [primary.id] : []);
+        expect((await rt.hydrateVenueContext()).venues.map(venue => venue.id)).toEqual(primaryInCatalog ? [primary.id] : []);
       } else {
         await adapter.queue.setLineSafety("review");
       }
@@ -131,6 +131,16 @@ test.skipIf(!pgAvailable).each([
     expect(before?.meetups?.meetups.find(meetup => meetup.meetupId === oppId)).toMatchObject({ activeVenueId: current.id, pivoted: pivots,
       ...(pivots ? { backupVenueId: backup.id } : {}) });
     expect(before?.venues?.venues.find(venue => venue.id === primary.id)).toMatchObject({ status: scenario.primaryStatus, closureReports: scenario.closureReports });
+    const catalogPrimary = async () => (await rt.meetup.listVenues("nyc")).find(venue => venue.id === primary.id);
+    if (primaryInCatalog) {
+      const catalogStatus = { status: scenario.primaryStatus, closureReports: scenario.closureReports };
+      expect(await catalogPrimary()).toMatchObject(catalogStatus);
+      if (!scenario.teen && scenario.closureReports > 0 && !scenario.catalogClosure) {
+        const replay = await turn("synthetic-first-pivot-report", phones[0], receivedAt);
+        expect(replay.status).toBe(200);
+        expect(await catalogPrimary()).toMatchObject(catalogStatus);
+      }
+    }
     if (scenario.teen) {
       expect(calls.filter(call => /^(?:Quick pivot:|Heads up:)/.test(call.text))).toEqual([]);
       return;
@@ -162,6 +172,7 @@ test.skipIf(!pgAvailable).each([
       const saved = await rt.pg.load();
       expect(saved?.opps.find(booking => booking.id === oppId)).toMatchObject({ stage: "scheduled", venueId: backup.id });
       expect(saved?.venues?.venues.find(venue => venue.id === backup.id)).toMatchObject({ status: "active", closureReports: 0 });
+      expect((await rt.meetup.listVenues("nyc")).find(venue => venue.id === backup.id)).toMatchObject({ status: "active", closureReports: 0 });
       expect(calls.slice(sentBefore).filter(call => /^(?:Quick pivot:|Heads up:)/.test(call.text))).toEqual([]);
     }
   } finally {
