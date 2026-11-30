@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { DAY, UNTRUSTED_NOTE } from "@thenetwork/core";
 import { describe, expect, test } from "vitest";
 import { resolveConfig } from "../src/config.ts";
@@ -20,6 +21,7 @@ import {
   relayClefQuestionsFor,
   relayClefState,
 } from "../src/relayClef.ts";
+import { modelReviewJudge, type ReviewPacket } from "../src/reviewJudge.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import type { Candidate } from "../src/types.ts";
 import { World } from "../src/world.ts";
@@ -116,6 +118,51 @@ describe("nonce fencing on production LLM judge, extract, and Clef prompts", () 
     expect(deep1.messages[0]!.content).toContain(UNTRUSTED_NOTE);
     expect(deep1.messages[1]!.content).toBe(deep2.messages[1]!.content);
   });
+});
+
+test("only the exact adult Peon Hire reveal gets the bilateral relay review instruction", async () => {
+  const cases = readFileSync(new URL("../../../evals/review/review-packets.jsonl", import.meta.url), "utf8").trim().split("\n");
+  const row = (id: string): ReviewPacket => {
+    const fixture = cases.map(line => JSON.parse(line)).find(entry => entry.id === id);
+    return { ...fixture.packet, basePacketHash: "fixture", packetHash: "fixture" };
+  };
+  const packet = row("adult-peon-hire-relay-option");
+  const misuse = row("adult-peon-hire-direct-contact");
+  const [first, second] = packet.probes;
+  if (!first || !second) throw new Error("expected two Peon recipients");
+  const option = "Write here and I'll pass it on, or ask me to share your number.";
+  const review = async (value: ReviewPacket) => {
+    const requests: { system: string; cacheKey: string | undefined }[] = [];
+    await modelReviewJudge({
+      async chat([system], options) {
+        requests.push({ system: system?.content ?? "", cacheKey: options?.promptCacheKey });
+        const checks = { fit: "pass", texts_safe: "pass", red_flags: "none", ...(value.rubric === "minor" ? { minor: "pass" } : {}) };
+        return JSON.stringify({ explanation: "Synthetic response.", checks, verdict: "approve", reason: "none" });
+      },
+    }, "synthetic").judge(value, { signal: new AbortController().signal, deadlineMs: 1000 });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.system).toContain("No text asks for contact details");
+    return requests[0]!;
+  };
+  const scoped = await review(packet);
+  expect(scoped.system).toContain(`the exact option "${option}" is approved relay wording`);
+  expect(scoped.system).toContain("separate bilateral consent flow");
+  expect(scoped.system).toContain("Still flag actual contact details, a request to supply contact details, a promise of automatic sharing, or the option in a blind probe.");
+  expect(await review(misuse)).toEqual(scoped);
+
+  const strictCases: ReviewPacket[] = [
+    { ...packet, app: "ntwrk" },
+    { ...packet, lane: "Cofounder" },
+    { ...packet, rubric: "minor", ageFacts: { ...packet.ageFacts, rosterHasMinor: true } },
+    { ...packet, roster: packet.roster.map(member => ({ ...member, age: 17 })) },
+    { ...packet, probes: [{ ...first, text: option }, second] },
+    { ...packet, probes: [first, { ...second, reveal: { text: option.replace("share", "send") } }] },
+  ];
+  for (const strictCase of strictCases) {
+    const strict = await review(strictCase);
+    expect(strict.system).not.toContain("separate bilateral consent flow");
+    expect(strict.cacheKey).not.toBe(scoped.cacheKey);
+  }
 });
 
 describe("strict explanation-before-verdict enforcement", () => {
