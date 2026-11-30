@@ -8613,7 +8613,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (valid && !valid()) continue;
       const deferredOpp = d.meta.proposalId ? this.opps.get(d.meta.proposalId) : undefined;
       if (closedOpportunityRowStale(deferredOpp?.stage === "closed", d.kind === "cancellation")) continue;
-      if (!this.timingOk(m, d.timing ?? "logistics", now) || (d.o.hook?.t === "drop_notice" && !this.streakOpen(m, d.kind, d.timing ?? "logistics")) || (d.o.hook?.t === "crew_offer" && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked"))) { this.deferred.push(d); continue; }
+      if (!this.timingOk(m, d.timing ?? "logistics", now) || (d.o.hook?.t === "drop_notice" && !this.streakOpen(m, d.kind, d.timing ?? "logistics")) || (d.o.hook?.t === "crew_offer" && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked")) || (this.noneYetGrowthAsk(m, d.o.hook) && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked"))) { this.deferred.push(d); continue; }
       // spec/meetingReschedule.md, "A named booking notice still needs every recorded seat"
       const booking = d.o.hook?.t === "reveal" ? this.opps.get(d.o.hook.oppId) : undefined;
       const roster = d.meta.participants;
@@ -10161,6 +10161,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.ctx.log("send_deferred", { memberId: m.id, kind, until: this.openAt(m, "logistics", now) });
       return "deferred";
     }
+    if (!reply && this.noneYetGrowthAsk(m, o.hook) && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked")) {
+      if (o.noDefer) return "deferred";
+      this.deferred.push({ memberId: m.id, body, meta, kind, o, timing: "logistics" });
+      this.counters.deferred++;
+      this.ctx.log("send_deferred", { memberId: m.id, kind, until: this.openAt(m, "logistics", now) });
+      return "deferred";
+    }
     const byTiming = o.gatheringRsvpLogistics || o.answersMemberAction ? "solicited" : this.classifyOutreach(m, meta, now);
     const survey = kind === "worthwhile" && !o.gatheringRsvpLogistics;
     const outreach = survey ? "unsolicited" : byTiming;
@@ -10407,6 +10414,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     return undefined;
   }
 
+  private noneYetGrowthAsk(m: MemberState, h: SendHook | undefined): boolean {
+    return h?.t === "none_yet" && !!h.growth && this.invitesWork && this.canInvite(m);
+  }
+
   /**
    * What a send hook does (SendOpts.hook). Every hook that names an opportunity does nothing, and is
    * not valid, once that opportunity is gone.
@@ -10423,7 +10434,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         && this.requests.some(r => r.oppId === o.id && r.memberId === m.id && !r.withdrawn) };
       case "none_yet": return {
         valid: () => this.requests.some(r => r.id === h.requestId && r.memberId === m.id && !r.withdrawn && !r.closed && r.outcome === "none"),
-        ...(h.growth ? { onSent: () => { if (this.invitesWork && this.canInvite(m)) m.awaiting = { kind: "growth", at: now() }; } } : {}),
+        ...(h.growth ? { onSent: () => { if (this.invitesWork && this.canInvite(m)) this.expect(m, { kind: "growth", at: now() }); } } : {}),
       };
       case "reschedule_offer": return {
         valid: () => {
