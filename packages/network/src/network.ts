@@ -1160,8 +1160,8 @@ type SendHook =
   | { t: "none_yet"; requestId: string; growth?: boolean }
   | { t: "probe"; oppId: string; id: MemberId; roster?: number } | { t: "reveal"; oppId: string; id: MemberId } | { t: "times"; oppId: string; id: MemberId }
   | { t: "drop_notice"; oppId: string; meetingAt?: number; keep?: boolean } | { t: "feedback"; oppId: string } | { t: "work_bounce"; oppId: string }
-  | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string }
-  | { t: "venue_swap"; oppId: string; venueId: string }
+  | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string; venueId?: string }
+  | { t: "venue_swap"; oppId: string; venueId: string; meetingAt?: number }
   | { t: "meetup_pivot"; oppId: string; venueId: string }
   | { t: "waiting_notice"; oppId: string }
   | { t: "arrival_relay"; oppId: string; venueId: string }
@@ -2528,12 +2528,18 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.ctx.recordMeeting({ proposalId: o.id, participants: draft.roster, at: draft.proposedAt, previousAt: draft.originalAt, city, kind: o.kind });
     this.ctx.log("meeting_rescheduled", { oppId: o.id, revision: o.scheduleRevision, previousAt: draft.originalAt, at: draft.proposedAt, changedAt: now });
     const tzLabel = timezoneLabel(city);
+    const currentVenue = o.venue ?? (o.venueId ? this.venues.getVenue(o.venueId)?.name : undefined);
     for (const id of draft.roster) {
       const key = rescheduleUpdateKey(o.id, o.scheduleRevision, id);
-      this.send(this.member(id), this.copy.rescheduleUpdated(describeBookingStart(draft.proposedAt, tz), tzLabel), {
+      const carriesVenueSwap = o.venueId !== undefined && currentVenue !== undefined && this.deferred.some(d =>
+        d.memberId === id && (
+          (d.o.hook?.t === "venue_swap" && d.o.hook.oppId === o.id && d.o.hook.venueId === o.venueId)
+          || (d.o.hook?.t === "reschedule_updated" && d.o.hook.oppId === o.id && d.o.hook.venueId === o.venueId)
+        ));
+      this.send(this.member(id), this.copy.rescheduleUpdated(describeBookingStart(draft.proposedAt, tz), tzLabel, carriesVenueSwap ? currentVenue : undefined), {
         type: "scheduling", proposalId: o.id, bookingUpdate: { at: draft.proposedAt, revision: o.scheduleRevision },
       },
-        "scheduling", { about: draft.roster, key, hook: { t: "reschedule_updated", oppId: o.id, key } });
+        "scheduling", { about: draft.roster, key, hook: { t: "reschedule_updated", oppId: o.id, key, ...(carriesVenueSwap ? { venueId: o.venueId } : {}) } });
     }
   }
 
@@ -10445,7 +10451,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         valid: () => !!o && rescheduleNoticeCurrent({ ...o, current: o.stage === "scheduled" }, this.rescheduleRoster(o), m.id, h.key, now()),
       };
       case "venue_swap": return {
-        valid: () => !!o && o.stage === "scheduled" && o.status.get(m.id) === "yes" && o.venueId === h.venueId,
+        valid: () => !!o && o.stage === "scheduled" && o.status.get(m.id) === "yes" && o.venueId === h.venueId
+          && (h.meetingAt === undefined || o.meetingAt === h.meetingAt),
       };
       case "meetup_pivot": return {
         valid: () => this.meetups.backupPivotNoticeCurrent(h.oppId, h.venueId, m.id, now()),
@@ -12364,7 +12371,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (peerId === m.id) continue;
         const peer = this.members.get(peerId);
         if (!peer) continue;
-        this.send(peer, this.copy.silentPartnerVenueSwap(when, next.name, { area: next.neighborhood }), { type: "scheduling", proposalId: o.id }, "scheduling", { about: going, hook: { t: "venue_swap", oppId: o.id, venueId: next.id } });
+        this.send(peer, this.copy.silentPartnerVenueSwap(when, next.name, { area: next.neighborhood }), { type: "scheduling", proposalId: o.id }, "scheduling", { about: going, hook: { t: "venue_swap", oppId: o.id, venueId: next.id, meetingAt: o.meetingAt } });
       }
       return true;
     }
