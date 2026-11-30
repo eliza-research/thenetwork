@@ -31,7 +31,7 @@ import { adultAge, verifiedBrowserBirthMayBeKept } from "../../core/src/generate
 import { canEnableDomain } from "../../core/src/generated/memberDomains.ts";
 import { canJoin, MIN_MEMBER_AGE, validAge } from "../../core/src/policy.ts";
 import { type AgeReading, type AgeRecord, ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, joinBirthDateUsable, lowestAge, readingAge, signupEligibilityAt, type TeenBarReason } from "./age.ts";
-import { availableDomainsForAge, defaultDomainsForBrand, DOMAIN_IDS, DOMAIN_TO_APP, toMemberDomain, type AppId, type AppInfo, type DomainId } from "./apps.ts";
+import { APP_TO_DOMAIN, availableDomainsForAge, defaultDomainsForBrand, DOMAIN_IDS, DOMAIN_TO_APP, isDomainId, resolveJoinDomains, toMemberDomain, type AppId, type AppInfo, type DomainId } from "./apps.ts";
 import { type ConsentEvent, resolveConsent } from "./consent.ts";
 import { InvitationUnavailable, type ReferralJoin } from "./invite-links.ts";
 import type { SeedInvitationReferral } from "./seed-invitations.ts";
@@ -203,6 +203,7 @@ interface JoinProfile {
   zip?: string;
   interests?: string[];
   about?: string;
+  domains?: DomainId[];
   attribution?: SignupAttribution;
   phoneLineType?: string;
   /** The person ticked the box next to the app's opt-in text: the client sends that text, or its version. */
@@ -303,6 +304,10 @@ export function parseJoin(body: unknown): JoinInput | undefined {
     out.interests = list as string[];
   }
   if (b.about !== undefined) { const v = str(b.about, 1000); if (!v) return undefined; out.about = v; }
+  if (b.domains !== undefined) {
+    if (!Array.isArray(b.domains) || b.domains.some(d => !isDomainId(d))) return undefined;
+    out.domains = [...new Set(b.domains as DomainId[])];
+  }
   if (b.attribution !== undefined) {
     const parsedAttr = parseAttribution(b.attribution);
     if (parsedAttr === "invalid") return undefined;
@@ -338,12 +343,27 @@ export interface JoinHookContext { app: AppInfo; person: Person; membership: Mem
 export interface MemberHookContext { app: AppInfo; personId: string; memberId: string; e164: string }
 type MemberForgetReason = "leave" | "account_erasure" | "phone_reassignment" | "join_failed";
 
+export interface ExtraDomainProvisionContext {
+  app: AppInfo;
+  membership: Membership;
+  originApp: AppInfo;
+  person: Person;
+  e164: string;
+  age: number;
+  recordedAge: number | null;
+  firstName: string;
+  homeCity?: City;
+  at: number;
+}
+
 export interface AccountHooks {
   findInvitation?(app: AppId, token: string, at: number, verifiedPhone: string): Promise<EnrollmentReferral | undefined>;
   commitReferredJoin?(ctx: JoinHookContext & { referral: EnrollmentReferral }): Promise<void>;
   commitBrowserSignup?(ctx: JoinHookContext & { signupBirth: SignupBirth }, consent: ConsentEvent): Promise<void>;
   commitExistingBrowserBirth?(ctx: JoinHookContext & { signupBirth: SignupBirth }, at: number): Promise<boolean>;
   onJoin?(ctx: JoinHookContext): Promise<void> | void;
+  onProvisionExtraMembership?(ctx: ExtraDomainProvisionContext): Promise<void> | void;
+  onPausePrimaryMembership?(ctx: { membership: Membership; at: number }): Promise<void> | void;
   onJoinAttribution?(ctx: JoinAttributionContext): Promise<void> | void;
   memberExists?(ctx: MemberHookContext): Promise<boolean>;
   onStop?(ctx: Omit<MemberHookContext, "memberId"> & { memberId?: string }): Promise<void> | void;
@@ -377,10 +397,13 @@ export interface UpdateMemberDomainsInput {
   disable?: readonly DomainId[];
   originBrand?: AppId;
   source?: string;
-  now?: number;
+  now: number;
+  age?: number;
   banned?: boolean;
   held?: boolean;
+  suppressed?: boolean;
   onProvisionMembership?: (membership: Membership) => Promise<void> | void;
+  onDisableMembership?: (membership: Membership) => Promise<void> | void;
 }
 
 export interface UpdateMemberDomainsResult {
@@ -392,7 +415,7 @@ export interface UpdateMemberDomainsResult {
 
 export async function updateMemberDomains(input: UpdateMemberDomainsInput): Promise<UpdateMemberDomainsResult> {
   const { store, personId } = input;
-  const at = input.now ?? Date.now();
+  const at = input.now;
   const source = input.source ?? "member_update";
   const person = await store.getPerson(personId);
   const phoneHashes = await store.phoneHashesOf(personId);
@@ -400,10 +423,13 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
     (await Promise.all(phoneHashes.map(h => store.isBanned(h, personId)))).some(Boolean)
     || await store.isBanned("", personId)
   );
-  const held = input.held ?? (
-    !person || person.deletedAt !== null || (await store.heldPhones()).some(p => p.personId === personId)
+  const personUnavailable = !person || person.deletedAt !== null;
+  const phoneHeld = (await store.heldPhones()).some(p => p.personId === personId);
+  const suppressed = input.suppressed ?? (
+    phoneHashes.length > 0 && (await Promise.all(phoneHashes.map(h => store.isSuppressed(h)))).some(Boolean)
   );
-  const age = effectiveAgeAt(await store.ageStanding(personId, phoneHashes[0] ?? null), at);
+  const held = personUnavailable || phoneHeld || suppressed || Boolean(input.held);
+  const age = input.age ?? effectiveAgeAt(await store.ageStanding(personId, phoneHashes[0] ?? null), at);
   const availableDomains = banned || held ? [] : availableDomainsForAge(age);
   const enableList = [...new Set(input.enable ?? [])];
   const disableList = [...new Set(input.disable ?? [])];
@@ -414,16 +440,18 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
   const existingFirstName = existingMemberships.find(m => m.state !== "removed" && m.firstName)?.firstName ?? null;
 
   // Materialize any fallback-derived enabled domains before inserting new rows so fallback domains are preserved.
-  const currentDomains = await store.listMemberDomains(personId);
-  for (const row of currentDomains) {
-    if (row.source === "membership_fallback" && row.enabled && !disableList.includes(row.domain)) {
+  if (!banned && !held) {
+    const currentDomains = await store.listMemberDomains(personId);
+    for (const row of currentDomains) {
+      if (row.source !== "membership_fallback" || !row.enabled || disableList.includes(row.domain)) continue;
+      const eligible = availableDomains.includes(row.domain);
       await store.setMemberDomain({
         personId,
         domain: row.domain,
-        enabled: true,
+        enabled: eligible,
         originBrand: row.originBrand,
-        source: "membership_backfill",
-        at: row.enabledAt || at,
+        source: eligible ? "membership_backfill" : "age_lowered",
+        at: eligible ? (row.enabledAt || at) : at,
       });
     }
   }
@@ -460,6 +488,8 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
       const resumed: Membership = { ...current, state: "active" };
       await store.putMembership(resumed);
       await input.onProvisionMembership?.(resumed);
+    } else {
+      await input.onProvisionMembership?.(current);
     }
     applied.enabled.push(domain);
   }
@@ -473,12 +503,36 @@ export async function updateMemberDomains(input: UpdateMemberDomainsInput): Prom
     const backingApp = DOMAIN_TO_APP[domain];
     const current = await store.getMembership(personId, backingApp);
     if (current && (current.state === "active" || current.state === "onboarding")) {
-      await store.putMembership({ ...current, state: "paused" });
+      const paused: Membership = { ...current, state: "paused" };
+      await store.putMembership(paused);
+      await input.onDisableMembership?.(paused);
     }
     applied.disabled.push(domain);
   }
 
   const rows = await store.listMemberDomains(personId);
+  if (!banned && !held && (blocked.length === 0 || applied.enabled.length > 0 || applied.disabled.length > 0)) {
+    for (const row of rows) {
+      if (!row.enabled || !availableDomains.includes(row.domain) || enableList.includes(row.domain)) continue;
+      const backingApp = DOMAIN_TO_APP[row.domain];
+      const current = await store.getMembership(personId, backingApp);
+      if (!current || current.state === "removed" || current.state === "invited") {
+        const provisioned: Membership = {
+          app: backingApp,
+          personId,
+          memberId: current?.state === "invited" ? current.memberId : `${backingApp}_${randomUUID()}`,
+          state: "active",
+          review: null,
+          firstName: existingFirstName,
+          profile: {},
+          joinedAt: at,
+          leftAt: null,
+        };
+        await store.putMembership(provisioned);
+        await input.onProvisionMembership?.(provisioned);
+      }
+    }
+  }
   const enabledDomains = rows.filter(r => r.enabled && availableDomains.includes(r.domain)).map(r => r.domain);
   return { enabledDomains, availableDomains, blocked, applied };
 }
@@ -962,14 +1016,20 @@ export class Accounts {
 
   async updateDomains(input: Omit<UpdateMemberDomainsInput, "store" | "now"> & { e164?: string }): Promise<UpdateMemberDomainsResult> {
     const person = await this.store.getPerson(input.personId);
-    const banned = input.banned ?? (input.e164 ? await this.banned(input.e164, person) : undefined);
-    const held = input.held ?? (input.e164 ? await this.held(input.e164) : undefined);
+    const banned = Boolean(input.banned) || (input.e164 ? await this.banned(input.e164, person) : await this.store.isBanned("", input.personId));
+    const phoneHeld = input.e164 ? await this.held(input.e164) : false;
+    const safetyHeld = await this.hasActiveSafetyHoldOrQuarantine(input.personId);
+    const suppressed = Boolean(input.suppressed) || (input.e164 ? await this.store.isSuppressed(this.phoneHash(input.e164)) : false);
+    const held = Boolean(input.held) || phoneHeld || safetyHeld || suppressed || !person || person.deletedAt !== null;
+    const age = input.age ?? (input.e164 ? await this.lowestAge(input.e164, person) : undefined);
     return updateMemberDomains({
       ...input,
       store: this.store,
       now: this.now(),
-      ...(banned !== undefined ? { banned } : {}),
-      ...(held !== undefined ? { held } : {}),
+      banned,
+      held,
+      suppressed,
+      ...(age !== undefined ? { age } : {}),
     });
   }
 
@@ -1171,9 +1231,69 @@ export class Accounts {
     if (result.phase !== "Created") return { ok: false, error: "invalid" };
     const joinAge = age.effective ?? statedAge;
     if (joinAge < adultAge) await this.revokeRestrictedDomainsForAge(person.id, joinAge, at);
-    const defaults = defaultDomainsForBrand(app.id, joinAge);
-    for (const domain of defaults) {
+    const hasChoice = input.domains !== undefined;
+    const selected = resolveJoinDomains(app.id, input.domains, joinAge);
+    for (const domain of selected) {
       await this.store.setMemberDomain({ personId: person.id, domain, enabled: true, originBrand: app.id, source: "onboarding", at });
+    }
+    if (hasChoice) {
+      const primaryDomain = APP_TO_DOMAIN[app.id];
+      if (selected.length === 0) {
+        const disabledDomains = primaryDomain ? [primaryDomain] : DOMAIN_IDS;
+        for (const domain of disabledDomains) {
+          await this.store.setMemberDomain({ personId: person.id, domain, enabled: false, originBrand: app.id, source: "onboarding", at });
+        }
+        await this.hooks.onPausePrimaryMembership?.({ membership, at });
+      } else if (primaryDomain && !selected.includes(primaryDomain)) {
+        await this.store.setMemberDomain({ personId: person.id, domain: primaryDomain, enabled: false, originBrand: app.id, source: "onboarding", at });
+        await this.hooks.onPausePrimaryMembership?.({ membership, at });
+      }
+      for (const domain of selected) {
+        const backingApp = DOMAIN_TO_APP[domain];
+        if (backingApp === app.id) continue;
+        const existingBacking = await this.store.getMembership(person.id, backingApp);
+        if (!existingBacking || existingBacking.state === "removed" || existingBacking.state === "invited") {
+          const extra: Membership = {
+            app: backingApp,
+            personId: person.id,
+            memberId: existingBacking?.state === "invited" ? existingBacking.memberId : `${backingApp}_${randomUUID()}`,
+            state: "active",
+            review: null,
+            firstName: input.firstName,
+            profile: input.homeCity ? { homeCity: input.homeCity } : {},
+            joinedAt: at,
+            leftAt: null,
+          };
+          await this.store.putMembership(extra);
+          await this.hooks.onProvisionExtraMembership?.({
+            app: this.opts.apps(backingApp),
+            membership: extra,
+            originApp: app,
+            person,
+            e164: who.e164,
+            age: joinAge,
+            recordedAge: lowestAge(recordedAge, known.independent) ?? null,
+            firstName: input.firstName,
+            homeCity: input.homeCity,
+            at,
+          });
+        } else if (existingBacking.state === "paused") {
+          const resumed: Membership = { ...existingBacking, state: "active" };
+          await this.store.putMembership(resumed);
+          await this.hooks.onProvisionExtraMembership?.({
+            app: this.opts.apps(backingApp),
+            membership: resumed,
+            originApp: app,
+            person,
+            e164: who.e164,
+            age: joinAge,
+            recordedAge: lowestAge(recordedAge, known.independent) ?? null,
+            firstName: input.firstName,
+            homeCity: input.homeCity,
+            at,
+          });
+        }
+      }
     }
     if (input.attribution && this.hooks.onJoinAttribution) {
       await Promise.resolve().then(() =>
@@ -1269,6 +1389,8 @@ export class Accounts {
     if (optedOut.phase === "AwaitingAppForget" && who.personId && m) {
       await this.hooks.onForget?.({ app, personId: who.personId, memberId: m.memberId, e164: who.e164 }, "leave");
       await this.store.forgetMembership(who.personId, app.id, at, m.memberId);
+      const domain = APP_TO_DOMAIN[app.id];
+      if (domain) await this.store.disableMemberDomains(who.personId, [domain], "leave", at);
       return stepPrivacy(optedOut, { type: "recordAppForget" }).phase === "CompletePrivacyRequest";
     }
     return optedOut.phase === "CompletePrivacyRequest";

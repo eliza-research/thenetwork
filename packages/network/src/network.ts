@@ -181,7 +181,7 @@ import { lowestAge } from "../../platform/src/age.ts";
 import { allNeighborhoods, findCityNeighborhood, meetingSpot, nearbyVenues, NEIGHBORHOOD, NEIGHBORHOODS, neighborhood, travelMinutes, travelMinutesInCity, VENUES, venuesForCity, type Venue } from "./geo.ts";
 import { isPanicHaltedState, RelayDesk, withdrawsSwap, type RelayAsk, type RelayCallOptions, type RelayHost, type RelayMatch, type RelayMember, type RelayOutcome, type RelayState } from "./relay.ts";
 import { VenueManager, type ExternalVenueProvider, type VenueManagerState } from "./venue-manager.ts";
-import { MeetupCoordinator, noShowPingDeliveryKey, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
+import { evaluateMeetupPhase, MeetupCoordinator, noShowPingDeliveryKey, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
 import type { RelayRecord } from "../../engine/src/relay.ts";
 import { APPEARANCE_PREFIX, appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
 import { datingFactsOf, datingStatementOf, type DatingFacts } from "../../engine/src/packs/slop/profile.ts";
@@ -1084,6 +1084,7 @@ interface Opp {
   finalized?: boolean;
   /** Members whose no-show `finalize` counted: a late feedback answer does not count it again (SD-328). */
   noShowCounted?: MemberId[];
+  provisionalStrikeMembers?: MemberId[];
   /** Members whose probe reached them and expired without an answer (peon history: an employer who did not answer). */
   noAnswer?: MemberId[];
   /** Findings from receipt-backed attendance settlement. Older states may lack these marks. */
@@ -1474,6 +1475,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.venues = new VenueManager({ provider: opts.venueProvider });
     this.meetups = new MeetupCoordinator(this.meetupHost(), {
       onProvisionalNoShow: ev => {
+        const booking = this.opps.get(ev.oppId);
         for (const missingId of ev.missingMemberIds) {
           const mm = this.members.get(missingId);
           if (!mm) continue;
@@ -1481,6 +1483,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           mm.provisionalNoShow = true;
           mm.strikes = (mm.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
           mm.completedSinceNoShow = 0;
+          if (booking) (booking.provisionalStrikeMembers ??= []).push(missingId);
           this.dirty = true;
           this.ctx?.log("provisional_no_show", { oppId: ev.oppId, memberId: missingId, at: ev.at });
         }
@@ -1571,18 +1574,30 @@ export class ConsentNetwork implements NetworkUnderTest {
   private sentThisTurn = false;
   private invitesBeforeReply = new Set<string>();
 
+  private currentArrivalBooking(memberId: MemberId, now: number, receivedAt: number, purpose: "late" | "panic") {
+    if (receivedAt < 0 || receivedAt > now) return undefined;
+    const meetings = [...this.opps.values()].flatMap(opp => {
+      if (!opp.participants.includes(memberId) || opp.meetingAt === undefined) return [];
+      const meetup = purpose === "panic" ? this.meetups.getMeetup(opp.id) : undefined;
+      if (meetup && !meetup.closed && !meetup.met && meetup.startMs === opp.meetingAt
+        && opp.stage === "scheduled" && opp.status.get(memberId) === "yes" && meetup.confirmed.includes(memberId)
+        && evaluateMeetupPhase(receivedAt, meetup.startMs) === "active_arrival"
+        && evaluateMeetupPhase(now, meetup.startMs) === "active_arrival") return [{ opp, roster: meetup.confirmed }];
+      if (!lateArrivalReportTimeCurrent(opp.meetingAt - receivedAt, receivedAt, now)) return [];
+      const roster = lateArrivalRoster(opp, id => opp.status.get(id) === "yes", id => this.lateArrivalBookingReceived(opp, id, receivedAt));
+      return currentLateArrivalBooking(opp, roster, memberId, now) ? [{ opp, roster }] : [];
+    });
+    return meetings.length === 1 ? meetings[0] : undefined;
+  }
+
   private handleLateArrival(member: MemberState, now: number, receivedAt: number): boolean {
     if (!this.lateArrivalPartyCurrent(member.id)) return false;
-    const meetings = [...this.opps.values()].flatMap(opp => {
-      if (opp.meetingAt === undefined || !lateArrivalReportTimeCurrent(opp.meetingAt - receivedAt, receivedAt, now)) return [];
-      const roster = lateArrivalRoster(opp, id => opp.status.get(id) === "yes", id => this.lateArrivalBookingReceived(opp, id, receivedAt));
-      return currentLateArrivalBooking(opp, roster, member.id, now) ? [{ opp, roster }] : [];
-    });
-    if (meetings.length !== 1) return false;
-    const { opp, roster } = meetings[0]!;
+    const booking = this.currentArrivalBooking(member.id, now, receivedAt, "late");
+    if (!booking) return false;
+    const { opp, roster } = booking;
     if (!isLateArrivalAdmitted({ panicTriggered: this.isOppPanicHalted(opp.id, [member.id, ...roster]) })) return false;
     const revision = opp.scheduleRevision ?? 0;
-    if (!lateArrivalMayReport(true, true, true, meetings.length, opp.lateArrivalReported?.[member.id] === revision)) return true;
+    if (!lateArrivalMayReport(true, true, true, 1, opp.lateArrivalReported?.[member.id] === revision)) return true;
     opp.lateArrivalReported = { ...opp.lateArrivalReported, [member.id]: revision };
     const notice = lateArrivalText(isLateArrivalPairBooking(opp));
     let queued = false;
@@ -1818,7 +1833,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     if (!currentDanger && !m.optedOut && m.stage !== "new" && m.stage !== "age"
       && minorScopeNoticeDue(m.minor, soloTeenApp(this.app.id), m.minorScopeToldAt !== undefined)) this.sendMinorNotice(m, "safety");
-    if (currentDanger) return this.handleImmediateDanger(m, msg, c);
+    if (currentDanger) {
+      const booking = this.currentArrivalBooking(m.id, now, msg.signedReceivedAt ?? msg.ts, "panic");
+      const response = this.handleImmediateDanger(m, msg, c);
+      if (booking) this.relayPanicExit(m.id, booking.opp.id);
+      return response;
+    }
     if (m.stage === "new") {
       if (body.trim() && !msg.keyword) this.learnFrom(m, body);
       return this.welcome(m);
@@ -2006,10 +2026,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     let probeExpiredNow = false;
     if (aw?.kind === "probe") {
       const o = this.opps.get(aw.oppId!);
+      const asOf = Math.min(msg.signedReceivedAt ?? msg.ts, now);
       if (o && !o.plan && !o.seat && o.stage === "probing") {
-        probeExpiredNow = this.expireProbeTurn(o, m.id, now, Math.min(msg.signedReceivedAt ?? msg.ts, now));
+        probeExpiredNow = this.expireProbeTurn(o, m.id, now, asOf);
         if (probeExpiredNow) {
           this.advanceProbes(o);
+          aw = m.awaiting;
+        }
+      } else if (o?.plan && o.planRun && (o.stage === "probing" || o.stage === "scheduled")) {
+        const decision = this.expirePlanProbeTurn(o, m.id, now, asOf, false);
+        if (decision !== "WaitForPlanAnswer") {
+          probeExpiredNow = decision === "PlanAnswerExpired";
           aw = m.awaiting;
         }
       }
@@ -2112,7 +2139,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (aw?.kind === "crew" && aw.crewId) {
       const yn = this.yesNoOf(body);
       if (yn === "yes" || yn === "no") {
-        const offer = this.crewOffers.find(c => c.crew.id === aw.crewId && !c.resolved);
+        const crewId = aw.crewId;
+        const offer = this.crewOffers.find(c => c.crew.id === crewId && !c.resolved);
         const receipt = aw.crewOfferReceiptId ? this.ctx.initialInviteReceipt?.(aw.crewOfferReceiptId) : undefined;
         const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : aw.at;
         // spec/crewOffer.md, "A crew reply follows acceptance of its exact offer"
@@ -2129,8 +2157,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       // spec/meetingSettlement.md, "The day-of check-in uses one near-meeting message"
       const checkInCurrent = !checkIn || dayOfReplyAccepted(o?.meetingAt === checkIn.meetingAt && (o.scheduleRevision ?? 0) === checkIn.revision,
         localDateParts(now, tz).day === localDateParts(checkIn.meetingAt, tz).day, checkIn.meetingAt - now);
-      if (!o || !checkInCurrent || !bookedReplyCurrent(opportunityLifecycle(o), o.status.get(m.id) === "yes")) {
+      if (!o || releaseBookingReply(now - aw.at, o.meetingAt !== undefined, o.meetingAt !== undefined && now >= o.meetingAt)
+        || !checkInCurrent || !bookedReplyCurrent(opportunityLifecycle(o), o.status.get(m.id) === "yes")) {
         m.awaiting = undefined;
+        aw = undefined;
       } else {
         const yn = this.yesNoOf(body);
         const venueObj = !msg.reaction && !cancellation && !o.workIntro && !o.seat && !o.publicEventRevision && !o.plan?.eventId
@@ -2169,6 +2199,27 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!msg.reaction && !c.pastAbsence && (!withdrawsSwap(body) || declinesProbeAlongsideSwap(body)) && !bookedReplyKeepsMeeting(bookingText)
       && this.refuseAcceptedProbeTime(m, body, replyOpen || !!aw)) return;
     if (cancellation && this.handleExplicitCancellation(m, cancellation, now)) return;
+    if (!aw && !replyOpen && this.memberReply && !msg.reaction && !cancellation
+      && c.kind !== "people_request" && c.kind !== "plans_request" && c.kind !== "invite_friend" && c.kind !== "feedback_like"
+      && !CANCEL_INTENT_OVERRIDE_RX.test(bookingText)) {
+      const yn = this.yesNoOf(body);
+      const explicitSwap = VENUE_SWAP_INTENT_RX.test(bookingText);
+      const placeRef = /\b(?:that|this|the)\s+(?:place|spot|venue|cafe|bar|restaurant|location)\b/i.test(body);
+      const venueObj = (explicitSwap || placeRef) ? bookedVenueObjection(body, yn) : undefined;
+      if (venueObj || explicitSwap) {
+        const matches: Opp[] = [];
+        for (const o of this.opps.values()) {
+          const startAt = o.meetingAt;
+          if (!upcomingCancellationEligible(opportunityLifecycle(o), o.participants.includes(m.id),
+            o.status.get(m.id) === "yes", startAt !== undefined && Number.isFinite(startAt), startAt ?? 0, now)) continue;
+          if (o.workIntro || o.seat || o.publicEventRevision || o.plan?.eventId) continue;
+          if (!venueObj && o.plan) continue;
+          matches.push(o);
+          if (matches.length === 2) break;
+        }
+        if (matches.length === 1 && this.handleBookedVenueObjection(m, matches[0]!, body, venueObj ?? classifyVenueRejection(body), now)) return;
+      }
+    }
     if (aw?.kind === "checkin") {
       const directAnswer = this.memberReply && !msg.reaction;
       if (directAnswer) m.awaiting = undefined;
@@ -2719,7 +2770,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       o.status.delete(id); delete o.explanations[id];
       // Every per-member map and list too (network-consent-16): only declinedIds may keep the id.
       for (const k of ["offered", "picks", "turnAt", "sentAt", "bookedAt", "post", "feedbackPromptedAt", "lateArrivalReported", "settledAttendance", "seatProbeReplies"] as const) if (o[k]) delete (o[k] as Record<string, unknown>)[id];
-      for (const k of ["explicit", "confirmed", "bookedTold", "dayBeforeReminded", "deferLogged", "timeRetry", "noShowCounted", "noAnswer"] as const) if (o[k]) o[k] = o[k]!.filter(x => x !== id);
+      for (const k of ["explicit", "confirmed", "bookedTold", "dayBeforeReminded", "deferLogged", "timeRetry", "noShowCounted", "provisionalStrikeMembers", "noAnswer"] as const) if (o[k]) o[k] = o[k]!.filter(x => x !== id);
       if (o.post) for (const v of Object.values(o.post)) {
         v.named = v.named.filter(x => x !== id);
         if (v.missing) v.missing = v.missing.filter(x => x !== id);
@@ -6745,7 +6796,9 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!o.noShowCounted?.includes(m.id)) {
           const hadNoShow = m.noShows > 0 || (m.strikes ?? 0) > 0;
           m.noShows++;
-          m.strikes = (m.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
+          if (!o.provisionalStrikeMembers?.includes(m.id)) {
+            m.strikes = (m.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
+          }
         }
         m.completedSinceNoShow = 0;
       } else {
@@ -8832,6 +8885,35 @@ export class ConsentNetwork implements NetworkUnderTest {
     return true;
   }
 
+  private expirePlanProbeTurn(o: Opp, p: MemberId, now: number, asOf: number, expireUnsent = true) {
+    const sent = o.sentAt?.[p];
+    if (!o.planRun || o.planRun.answers[p] !== "pending" || sent === undefined) return "WaitForPlanAnswer" as const;
+    const m = this.members.get(p);
+    const receiptKey = o.replacementFor ? replacementProbeKey(o.id, p)
+      : probeReplyReceiptKey(o.id, p, planProbeReceiptSlot(o.id, sent, m));
+    const receipt = this.ctx.initialInviteReceipt?.(receiptKey);
+    const deadline = sent + this.probeWindow(false);
+    const expired = probeExpired(asOf, deadline);
+    if (!expireUnsent && !expired) return "WaitForPlanAnswer" as const;
+    const decision = pendingPlanInviteDecision(true, receipt?.kind === "not_sent", expired);
+    if (decision === "WaitForPlanAnswer") return decision;
+    if (decision === "PlanInviteUnsent") {
+      if (m) this.refreshUnanswered(m, now);
+      this.ctx.log("plan_probe_unavailable", { oppId: o.id, memberId: p, reason: "not_delivered" });
+    } else {
+      this.expireInitialInvitation(o, p, deadline, now);
+      this.counters.probeExpired++;
+      this.ctx.log("probe_answer", { oppId: o.id, memberId: p, yes: false, expired: true, plan: true });
+      if (m?.awaiting?.kind === "probe" && m.awaiting.oppId === o.id) {
+        m.endedProbe = { oppId: o.id, sentAt: m.awaiting.at, endedAt: deadline, told: false, receiptKey, plan: true,
+          receiptId: o.replacementFor ? replacementProbeKey(o.id, p) : planProbeReceiptSlot(o.id, sent, m).probeReceiptId };
+      }
+    }
+    if (m?.awaiting?.kind === "probe" && m.awaiting.oppId === o.id) m.awaiting = undefined;
+    this.planAnswer(o, p, false, true);
+    return decision;
+  }
+
   /** spec/outreachPolicy.md, "Re-engagement requires current evidence of silence" */
   private reengagementCurrent(m: MemberState, now: number): boolean {
     return !m.optedOut && !m.minor && reengagementMayStage(m.onlyWhenAsked, m.lastInbound, m.lastAskAt, m.heldHighAt ?? 0, now);
@@ -8870,29 +8952,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (o.stage === "probing" && now >= deadline) this.expirePlanInvitations(o, deadline, now);
       if (o.stage === "scheduled" && now > lateJoinAt) this.expirePlanInvitations(o, lateJoinAt, now);
       for (const p of Object.keys(o.planRun.answers)) {
-        const sent = o.sentAt?.[p];
-        if (o.planRun.answers[p] !== "pending" || sent === undefined) continue;
-        const m = this.members.get(p);
-        const receiptKey = o.replacementFor ? replacementProbeKey(o.id, p)
-          : probeReplyReceiptKey(o.id, p, planProbeReceiptSlot(o.id, sent, m));
-        const receipt = this.ctx.initialInviteReceipt?.(receiptKey);
-        const decision = pendingPlanInviteDecision(true, receipt?.kind === "not_sent", probeExpired(now, sent + this.probeWindow(false)));
-        if (decision === "WaitForPlanAnswer") continue;
-        if (decision === "PlanInviteUnsent") {
-          if (m) this.refreshUnanswered(m, now);
-          this.ctx.log("plan_probe_unavailable", { oppId: o.id, memberId: p, reason: "not_delivered" });
-        } else {
-          this.expireInitialInvitation(o, p, sent + this.probeWindow(false), now);
-          this.counters.probeExpired++;
-          this.ctx.log("probe_answer", { oppId: o.id, memberId: p, yes: false, expired: true, plan: true });
-          // spec/probeReply.md, "A late answer to an expired probe hears once that the invitation ended"
-          if (m?.awaiting?.kind === "probe" && m.awaiting.oppId === o.id) {
-            m.endedProbe = { oppId: o.id, sentAt: m.awaiting.at, endedAt: now, told: false, receiptKey, plan: true,
-              receiptId: o.replacementFor ? replacementProbeKey(o.id, p) : planProbeReceiptSlot(o.id, sent, m).probeReceiptId };
-          }
-        }
-        if (m?.awaiting?.kind === "probe" && m.awaiting.oppId === o.id) m.awaiting = undefined;
-        this.planAnswer(o, p, false, true);
+        this.expirePlanProbeTurn(o, p, now, now);
       }
       if (o.stage === "probing" && o.planRun.stage === "probing") {
         const r = plans.checkPlanDeadline(o.planRun, now);
@@ -12388,10 +12448,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     };
     const pivoted = this.pivotVenueSuggestion(state, body, derivedOpts);
     o.venueSuggestion = pivoted.state;
+    if (oldVenueId) this.venues.recordRejection(m.id, oldVenueId);
     const when = whenPhrase(o.meetingAt, tz);
     if (pivoted.state.action === "propose_next" && pivoted.state.current) {
       const next = pivoted.state.current.venue;
-      if (oldVenueId) this.venues.recordRejection(m.id, oldVenueId);
       o.venueId = next.id;
       o.venue = next.name;
       o.venueArea = next.neighborhood;

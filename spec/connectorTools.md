@@ -17,7 +17,7 @@ The MCP server (`packages/mcp/src/tools.ts` and `packages/mcp/src/handler.ts`) c
 
 There are two surfaces. The full surface, at the app endpoint (`/mcp` or `/mcp/<app>`), offers every app. The OpenAI surface, at the same endpoint with `/openai` added (for example `/mcp/openai` or `/mcp/slop/openai`), serves ChatGPT and Codex clients. It serves the endpoint of every app, slop.date included, so that a person can sign up for each app in ChatGPT. The ntwrk.party host serves the OpenAI surface of each app. The slop.date site keeps no OpenAI surface of its own (see the next rule).
 
-The OpenAI plugin is for people aged 13 to 17 too, and its one MCP server is the OpenAI endpoint of The Network ([agent entry](agentEntry.md)). So on the OpenAI surface, a connection to the endpoint of another app never lists slop.date as an app choice: the app list, the app argument of each tool, the public facts and their text do not name slop.date or dating. A public tool that names slop.date there answers that the app is not available. Only a connection to the slop.date endpoint of the OpenAI surface, `/mcp/slop/openai`, lists slop.date. The person adds that endpoint as a connector from the slop.date skill. Every host that a surface serves lists the public tools and the member tools. Only the friends.help and ntwrk.party hosts list the Join draft tool. Only the slop.date app endpoints (`slop.date/mcp` and `ntwrk.party/mcp/slop`) list the two photo tools, `my_photos` and `photo_request`, and both are only on the full surface. Initialization and discovery name the photo tools only when this host and surface list them. Changed (owner decision 2026-11-22): the photo tools are new, and only slop.date keeps photos. Changed (owner decision 2026-11-23): `ntwrk.party/mcp/slop/openai` serves slop.date signup in ChatGPT, while photo tools stay on the full surface only.
+The OpenAI plugin is for people aged 13 to 17 too, and its one MCP server is the OpenAI endpoint of The Network ([agent entry](agentEntry.md)). So on the OpenAI surface, a connection to the endpoint of another app never lists slop.date as an app choice: the app list, the app argument of each tool, the public facts and their text do not name slop.date or dating. A public tool that names slop.date there answers that the app is not available. Only a connection to the slop.date endpoint of the OpenAI surface, `/mcp/slop/openai`, lists slop.date. The person adds that endpoint as a connector from the slop.date skill. Every host that a surface serves lists the public tools, the Join draft tool and the member tools, including `manage_domains` (whose available domains are surface-gated on OpenAI endpoints so non-slop.date OpenAI connections never expose dating). Only the slop.date app endpoints (`slop.date/mcp` and `ntwrk.party/mcp/slop`) list the two photo tools, `my_photos` and `photo_request`, and both are only on the full surface. Initialization and discovery name the photo tools only when this host and surface list them. Changed (owner decision 2026-11-22): the photo tools are new, and only slop.date keeps photos. Changed (owner decision 2026-11-23): `ntwrk.party/mcp/slop/openai` serves slop.date signup in ChatGPT, while photo tools stay on the full surface only.
 
 The app registry can disable an otherwise available OpenAI host. Check this setting on every request bound to the OpenAI surface, including when that surface is served at `/mcp`. A connection to a disabled OpenAI host is not available. The full surface applies the ordinary host rule. The shell refuses a request to a host that is not available before it lists or calls a tool, so the tool list of an available host uses the ordinary host rule. A ChatGPT connector that a person adds at `https://slop.date/mcp` (a registered client whose redirects all go to chatgpt.com or chat.openai.com) is a full-surface connection of the slop.date host, for every person, with the same tools and checks as every other full-surface connection, with one exception: its connection page does not offer browser signup, so a person who is not yet a slop.date member joins slop.date first and then connects. The slop.date site still has no OpenAI surface, and an OpenAI client of another kind stays unavailable on slop.date. Changed (owner decision 2026-11-22, "the connector opens to everyone"): before, only allowlisted adults (`MCP_CUSTOM_CHATGPT_SLOP`) could use this connector, with onboarding tools only; the allowlist and its extra checks are removed.
 
@@ -25,7 +25,7 @@ The app registry can disable an otherwise available OpenAI host. Check this sett
 type AppId = Ntwrk | Slop | Peon | Friends
 type Surface = FullSurface | OpenAiSurface
 type ToolName = AppInfoTool | StartSignupTool | PrepareSignupTool | CheckStatusTool | ReadProfileTool | SubmitProfileTool | GetUpdatesTool |
-  GetContextTool | SetAvailabilityTool | SetRedLinesTool |
+  GetContextTool | SetAvailabilityTool | SetRedLinesTool | ManageDomainsTool |
   ListLookingForTool | PauseLookingForTool | ResumeLookingForTool | MyPhotosTool | PhotoRequestTool
 
 pure def appOffered(surface: Surface, app: AppId): bool =
@@ -41,17 +41,20 @@ pure def lawConfiguredOptOutBlocksOpenAiHost(host: AppId): bool =
 
 pure def photoTool(tool: ToolName): bool = tool == MyPhotosTool or tool == PhotoRequestTool
 
-pure def preferenceTool(tool: ToolName): bool = tool == SetAvailabilityTool or tool == SetRedLinesTool
+pure def preferenceTool(tool: ToolName): bool =
+  tool == SetAvailabilityTool or tool == SetRedLinesTool or tool == ManageDomainsTool
 
 pure def toolListed(host: AppId, surface: Surface, tool: ToolName): bool =
-  hostServes(surface, host) and (tool != PrepareSignupTool or host == Friends or host == Ntwrk) and
-  (not(photoTool(tool)) or (host == Slop and surface == FullSurface))
+  hostServes(surface, host) and (not(photoTool(tool)) or (host == Slop and surface == FullSurface))
 
 pure def lawPhotoToolsOnlyOnSlop(host: AppId, surface: Surface, tool: ToolName): bool =
   (photoTool(tool) and toolListed(host, surface, tool)) implies (host == Slop and surface == FullSurface)
 
-pure def lawDraftOnlyOnFriendsAndNtwrk(host: AppId, surface: Surface): bool =
-  toolListed(host, surface, PrepareSignupTool) implies (host == Friends or host == Ntwrk)
+pure def lawDraftOnEveryServedHost(host: AppId, surface: Surface): bool =
+  toolListed(host, surface, PrepareSignupTool) iff hostServes(surface, host)
+
+pure def lawManageDomainsOnEveryServedHost(host: AppId, surface: Surface): bool =
+  toolListed(host, surface, ManageDomainsTool) iff hostServes(surface, host)
 
 pure def lawOpenAiOffersEveryApp(app: AppId): bool =
   appOffered(OpenAiSurface, app) and hostServes(OpenAiSurface, app) and toolListed(app, OpenAiSurface, AppInfoTool)
@@ -111,7 +114,7 @@ pure def lawSignInSiteServesTheApp(site: AppId, app: AppId): bool =
 
 ### Public tools need no sign-in, and member tools need the person's own grant
 
-`app_info` and `start_signup` return public facts only: what the app is, who can join, how to join, the ages and the legal links. They need no sign-in and take no personal details. `check_status`, `get_updates` and `get_context` need the membership read scope. `read_profile` and `list_looking_for` need the explicitly authorized profile read scope. `submit_profile`, `prepare_signup`, `set_availability`, `set_red_lines`, `pause_looking_for` and `resume_looking_for` need the profile write scope. `my_photos` and `photo_request` need the explicitly authorized photos scope (`photos:use`), which no other scope includes and no other tool needs. A grant covers a tool when the tool needs no scope, or when the grant holds the scope that the tool needs. Each grant covers the public tools, with or without scopes. A member tool without the right grant answers that the person must confirm the phone and allow access on the sign-in site of the endpoint. Changed (owner decision 2026-11-22): the three looking-for tools are new; the list reads saved profile state, so it needs the profile read scope, and a pause or a resume changes it, so it needs the profile write scope. Changed (owner decision 2026-11-22): the photo tools are new and need their own scope, so that a person can give an agent the profile scopes without the photo list. Changed (2026-11-27): `get_context` needs the membership read scope (and reveals saved profile fields only when the grant also holds the profile read scope); `set_availability` and `set_red_lines` need the profile write scope.
+`app_info` and `start_signup` return public facts only: what the app is, who can join, how to join, the ages and the legal links. They need no sign-in and take no personal details. `check_status`, `get_updates` and `get_context` need the membership read scope. `read_profile` and `list_looking_for` need the explicitly authorized profile read scope. `submit_profile`, `prepare_signup`, `set_availability`, `set_red_lines`, `manage_domains`, `pause_looking_for` and `resume_looking_for` need the profile write scope. `my_photos` and `photo_request` need the explicitly authorized photos scope (`photos:use`), which no other scope includes and no other tool needs. A grant covers a tool when the tool needs no scope, or when the grant holds the scope that the tool needs. Each grant covers the public tools, with or without scopes. A member tool without the right grant answers that the person must confirm the phone and allow access on the sign-in site of the endpoint. Changed (owner decision 2026-11-22): the three looking-for tools are new; the list reads saved profile state, so it needs the profile read scope, and a pause or a resume changes it, so it needs the profile write scope. Changed (owner decision 2026-11-22): the photo tools are new and need their own scope, so that a person can give an agent the profile scopes without the photo list. Changed (2026-11-27): `get_context` needs the membership read scope (and reveals saved profile fields only when the grant also holds the profile read scope); `set_availability` and `set_red_lines` need the profile write scope. Changed (2026-11-30): `manage_domains` is its own preference tool under the profile write scope across all four apps, surface-gated on OpenAI endpoints.
 
 ```quint
 type Scope = NoScope | MembershipRead | ProfileWrite | ProfileRead | PhotosUse
@@ -481,9 +484,9 @@ pure def stepNothingSentAtTheLimit(before: Connection, via: str, after: Connecti
      after.draftPrepared == before.draftPrepared and after.sentToday == before.sentToday)
 ```
 
-### Structured availability and red-line tools save preferences for a live member within the daily limit
+### Structured availability, red-line and domain tools save preferences for a live member within the daily limit
 
-`set_availability` and `set_red_lines` save structured scheduling windows and venue red-line constraints that the person approved for the host app. Both tools need the profile write scope, act only for an onboarding or active member, and share the grant's daily profile write limit. At the daily limit, nothing is saved and the call answers that the limit is reached. For a status that is not a live member, or when the platform refuses the write, nothing is saved and the call still counts against the daily limit.
+`set_availability`, `set_red_lines` and `manage_domains` save structured scheduling windows, venue red-line constraints and enabled relationship domains that the person approved for their account. All three tools need the profile write scope, act only for an onboarding or active member, and share the grant's daily profile write limit. At the daily limit, nothing is saved and the call answers that the limit is reached. For a status that is not a live member, or when the platform refuses the write, nothing is saved and the call still counts against the daily limit. On OpenAI endpoints other than slop.date, `manage_domains` filters available domains through the surface gate and never exposes dating.
 
 ```quint
 pure def canCallPreferenceTool(c: Connection, tool: ToolName): bool =
@@ -500,13 +503,13 @@ pure def stepPreferencesSavedNeedsWriteAndLiveMember(before: Connection, via: st
     (via == "callPreferenceTool" and before.phase == Connected and before.hasWrite and liveMember(before.status))
 ```
 
-### A Join draft holds only an approved first name and home city, once per grant
+### A Join draft holds only an approved first name, optional home city and optional domains, once per grant
 
-On friends.help and ntwrk.party, `prepare_signup` saves only the first name and the optional home city that the person approved. It never creates a person, a membership or text consent. It needs a join age that the app allows and a person who is not joined or invited. A grant saves at most one draft. The call counts toward the daily limit. Both sites have retired their browser Join page. The reply provides a short-lived, single-use, app-bound `finish_signup_url` step-up link on the sign-in site that opens the verified browser Finish signup flow directly (checking the browser session, phone and matching grant owner, prefilling the draft once and deleting it on use, and linking the new membership without requiring disconnect and reconnect), and keeps disconnect and reconnect as a fallback. The reply keeps the draft fields in storage until use or cleanup. A person who connects for the first time types their name and city. A verified browser authorization form can use a draft from an existing grant once, when it passes the [one-use signup form checks](authorizationPages.md#the-signup-form-shows-the-draft-that-the-person-approved-in-the-agent) and the [Finish signup keep or delete decision](mcpSignupDraft.md). Changed (audit MCP16 and SIG46): the reply and the tool description said that a Join page shows the draft; that page does not exist. Changed (merge with develop, 2026-11-24): develop added the one-use prefill of the Finish signup form from the draft. Changed (2026-11-27): `prepare_signup` now provides the direct `finish_signup_url` step-up link instead of requiring disconnect and reconnect.
+On all four apps (ntwrk.party, slop.date, peon.biz and friends.help), `prepare_signup` saves only the first name, the optional home city and the optional relationship domains that the person approved. It never accepts or saves a birthday or an age, and it never creates a person, a membership or text consent. It needs a join age that the app allows and a person who is not joined or invited. A grant saves at most one draft. The call counts toward the daily limit. The reply provides a short-lived, single-use, app-bound `finish_signup_url` step-up link on the sign-in site that opens the verified browser Finish signup flow directly (checking the browser session, phone and matching grant owner, prefilling the draft once and deleting it on use, and linking the new membership without requiring disconnect and reconnect), and keeps disconnect and reconnect as a fallback. The reply keeps the draft fields in storage until use or cleanup. A person who connects for the first time types their name and city. A verified browser authorization form can use a draft from an existing grant once, when it passes the [one-use signup form checks](authorizationPages.md#the-signup-form-shows-the-draft-that-the-person-approved-in-the-agent) and the [Finish signup keep or delete decision](mcpSignupDraft.md). Changed (audit MCP16 and SIG46): the reply and the tool description said that a Join page shows the draft; that page does not exist. Changed (merge with develop, 2026-11-24): develop added the one-use prefill of the Finish signup form from the draft. Changed (2026-11-27): `prepare_signup` now provides the direct `finish_signup_url` step-up link instead of requiring disconnect and reconnect. Changed (2026-11-30): `prepare_signup` is available on all four apps and accepts optional approved relationship domains.
 
 ```quint
 pure def canCallPrepareSignup(c: Connection): bool =
-  c.phase == Connected and c.hasWrite and (c.host == Friends or c.host == Ntwrk)
+  c.phase == Connected and c.hasWrite
 
 pure def callPrepareSignup(c: Connection, joinAgeAllowed: bool): Connection =
   if (profileLimitReached(c.sentToday)) { ...c, lastResult: TooManyToday }
@@ -514,8 +517,8 @@ pure def callPrepareSignup(c: Connection, joinAgeAllowed: bool): Connection =
     { ...c, sentToday: c.sentToday + 1, draftPrepared: true, lastResult: DraftSaved }
   else { ...c, sentToday: c.sentToday + 1, lastResult: DraftRefused }
 
-pure def alwaysDraftOnlyOnFriendsOrNtwrk(c: Connection): bool =
-  c.draftPrepared implies (c.host == Friends or c.host == Ntwrk)
+pure def alwaysDraftNeedsServedHost(c: Connection): bool =
+  c.draftPrepared implies hostServes(c.surface, c.host)
 ```
 
 ### Reading updates shows the person's own new updates and marks them seen

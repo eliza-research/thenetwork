@@ -65,7 +65,9 @@ it does not mean introductions have started.
    (dietary, alcohol-free/sober, severe allergies, wheelchair accessibility, or
    low-noise/daytime preferences), the relationship they
    want and preferences they explicitly choose to share. Adult age ranges and travel
-   distance are optional. For ages 13–17, draft only a basic personal profile.
+   distance are optional. Signup creates one account starting with dating; in the
+   browser form, adults can also opt into friends or work lanes, or turn them on
+   later. For ages 13–17, draft only a basic personal profile.
    Collect no dating preferences and no photos.
 4. Show the exact draft and the app's current text consent wording. Explain <!-- agentSignup: decideApproval -->
    recurring texts, variable frequency, possible message and data rates, STOP
@@ -121,6 +123,13 @@ it does not mean introductions have started.
     `pause_looking_for` with its ref; to turn a paused thing back on, call
     `resume_looking_for` with its ref; to close it for good they reply CLOSE to
     the text they get. Never pause or resume anything the person did not ask about.
+    To check or update enabled lanes (`dating`, `friendship`, `business`), read
+    `enabled_domains` and `available_domains` from `check_status` or `get_context`
+    and call `manage_domains` with `enable` or `disable` when the person asks.
+    Never enable a lane they did not ask for, and never offer dating or work to
+    anyone under 18. They can also manage lanes at https://slop.date/lanes or by
+    texting `enable dating`, `enable friends`, `enable work`, or `my domains` to
+    {{TEXT_LINE}}.
 
 ## Photos with a match
 

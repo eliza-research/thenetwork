@@ -7,7 +7,7 @@ import type { AgentTileProps } from "./AgentTile.tsx";
 
 type Context = { args: AgentTileProps; canvasElement: HTMLElement };
 
-const links = landingLinks(ntwrkBrand.app, { skillVersion: "1.0.0", textLine: "+15555550100" });
+const links = landingLinks(ntwrkBrand.app, { textLine: "+15555550100" });
 
 const opens = (agent: AgentId) => async ({ args, canvasElement }: Context) => {
   clearAllMocks();

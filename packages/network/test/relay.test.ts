@@ -71,7 +71,7 @@ test("a relayed text is signed, size-checked, bound to the open turn, idempotent
   expect(logs.filter(l=>l.startsWith("relay classifier:"))).toEqual([]);
   const ok=await ask("ari","relay-1","tell Bo running 10 min late, see you at the trailhead");
   expect((await post({...ok,memberId:bo})).status).toBe(403);
-  expect((await signed(RELAY_PATH,"relay-1",JSON.stringify(ok))).status).toBe(400);
+  expect((await signed(RELAY_PATH,"relay-1:updates",JSON.stringify(ok))).status).toBe(400);
   expect((await signed(RELAY_PATH,"other-key",JSON.stringify(ok))).status).toBe(400);
   expect((await post({...ok,messageId:"ari-setup-0"})).status).toBe(403);
   expect((await post({...ok,text:"tell Bo something the model invented"})).status).toBe(403);

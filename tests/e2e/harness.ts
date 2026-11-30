@@ -81,7 +81,7 @@ export interface Stack {
   backendOrigin: string;
   sites: Record<AppId, SiteHandle>;
   /** A request to a site, as the browser at that site sends it (Origin on POST, the jar's cookies). */
-  site(app: AppId, path: string, init?: RequestInit & { browser?: Browser; json?: unknown; form?: Record<string, string> }): Promise<Response>;
+  site(app: AppId, path: string, init?: RequestInit & { browser?: Browser; json?: unknown; form?: Record<string, string> | URLSearchParams }): Promise<Response>;
   /** A text on the shared line, through the backend's webhook (Blooio calls the backend, not a site). */
   text(from: string, body: string): Promise<string>;
   /** A staff call on the service (the staff port is private; the test calls the service directly). */
