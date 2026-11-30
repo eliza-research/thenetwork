@@ -6,10 +6,12 @@
 !tsconfig.json
 !packages/
 !apps/observatory/
+!apps/marketing/db/schema.sql
 !deploy/
 !evals/relay/clef-relay-weights.json
 !evals/review/qualified.json
 !tools/vibestack/vibestack/design/
+!tools/vibestack/vibestack/run.ts
 **/node_modules
 **/.env
 **/.env.*

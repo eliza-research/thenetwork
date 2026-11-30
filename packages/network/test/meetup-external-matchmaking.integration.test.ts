@@ -663,7 +663,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       expect.objectContaining({
         city: "nyc",
         launchStatus: "active",
-        activeVenues: 15,
+        activeVenues: seedVenuesForCity("nyc").length,
         activeMatchmakers: 2,
         publishedExternalEvents: 1,
       }),

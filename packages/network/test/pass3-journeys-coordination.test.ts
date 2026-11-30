@@ -191,7 +191,8 @@ describe("Pass 3 Wave 2: Safety, multilingual consent, and under-13 refusal", ()
     const state = w.net.exportState().members.find(m => m.id === "kid");
     expect(state).toBeUndefined();
     const allReplies = w.to("kid").map(m => m.body).join(" ");
-    expect(allReplies).toMatch(/mayores de 13 años/i);
+    expect(allReplies).toMatch(/(?:al menos|mayores de) 13 años/i);
+    expect(allReplies).toMatch(/no podemos registrarte/i);
   });
 });
 

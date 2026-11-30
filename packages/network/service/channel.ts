@@ -1,7 +1,8 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, weeklyCheckinDeliveryPrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, weeklyCheckinDeliveryPrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { canRecordCrewAnswer, crewOfferWindowMs, type CrewOfferState } from "../../core/src/generated/crewOffer.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
@@ -16,6 +17,7 @@ import { cofounderDeliveryIdPrefix } from "../../core/src/generated/cofounderDis
 import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../core/src/generated/meetingReschedule.ts";
 import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, meetingFeedbackPrefix, meetingFeedbackWindow, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
+import { evaluateMeetupPhase } from "../src/meetup-coord.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
 import { bookedGroupCanContinue } from "../../core/src/generated/opportunityLifecycle.ts";
@@ -114,6 +116,21 @@ async function venueSwapNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: strin
   return named[1] === name || named[1] === withArea ? { ok: true } : refused;
 }
 
+async function backupPivotNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused = { ok: false, reason: "backup_pivot_changed" } as const;
+  if (row.kind !== "transactional" || !row.memberId || !row.oppId) return { ok: true };
+  const quickPivot = /^Quick pivot: .+ (?:is closed|is full), so (?:let's meet at|the meetup moved to) .+/.test(row.text);
+  const noBackup = /^Heads up: .+ was reported (?:closed|full) and I don't have a verified backup nearby right now\./.test(row.text);
+  if (!quickPivot && !noBackup) return { ok: true };
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  const meetup = saved?.state.meetups?.meetups.find(m => m.meetupId === row.oppId);
+  if (!meetup || meetup.closed || meetup.met) return refused;
+  const phase = evaluateMeetupPhase(now, meetup.startMs, meetup.met);
+  if (phase !== "pre_brief" && phase !== "active_arrival") return refused;
+  if (quickPivot) return meetup.pivoted && meetup.activeVenueId === meetup.backupVenueId ? { ok: true } : refused;
+  return meetup.pivoted ? refused : { ok: true };
+}
+
 async function interruptionSurveyAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "interruption_survey_changed" };
   if (row.kind !== "proactive" || !row.memberId) return refused;
@@ -166,9 +183,28 @@ async function weeklyCheckinAdmission(tx: SQL, row: QueueRow, runtimeId: string,
     join platform.matching_ages ages on ages.app_id=msg.app_id and ages.member_id=msg.member_id
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId}
       and current.account_status='active' and not current.opted_out
-      and msg.direction='outbound' and msg.type='question' and msg.body=${row.text}`;
+      and msg.direction='outbound' and msg.type in ('question', 'checkin') and msg.body=${row.text}`;
   return entry && entry.weekly === true && entry.minor !== true && entry.onlyWhenAsked !== true
     && canBeMatched(entry.age ?? undefined) && effectiveParticipation(entry, now).state !== "paused" ? { ok: true } : refused;
+}
+
+/** spec/crewOffer.md, "An offer resolves after every reply or once more than three days pass" */
+async function crewOfferAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "crew_offer_changed" };
+  if (!row.memberId) return refused;
+  const crewId = row.id.slice(crewOfferDeliveryPrefix.length).split(":")[0];
+  if (!crewId) return refused;
+  const [entry] = await tx<{ offer: { at: number; offered: string[]; yes: string[]; no: string[]; resolved?: boolean } }[]>`select offer.value as offer
+    from network.messages msg
+    join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
+    join lateral jsonb_array_elements(coalesce(saved.state->'plans'->'crewOffers', '[]'::jsonb)) offer(value)
+      on offer.value->'crew'->>'id'=${crewId}
+    where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId}
+      and msg.direction='outbound' and msg.type='crew_offer' and msg.body=${row.text}`;
+  if (!entry) return refused;
+  const state: CrewOfferState = { phase: entry.offer.resolved ? "Resolved" : "Open",
+    offered: entry.offer.offered, yes: entry.offer.yes, no: entry.offer.no };
+  return canRecordCrewAnswer(state, row.memberId) && now - entry.offer.at <= crewOfferWindowMs ? { ok: true } : refused;
 }
 
 async function venueBookingNoticesCurrent(tx: SQL, app: string, runtimeId: string, ids: string[], now: number,
@@ -791,6 +827,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(interruptionFeedbackPrefix)) return interruptionSurveyAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(reengagementDeliveryPrefix)) return reengagementAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(weeklyCheckinDeliveryPrefix)) return weeklyCheckinAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(crewOfferDeliveryPrefix)) return crewOfferAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(replacementProbePrefix)) return replacementProbeAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith("relay:")) return rt.relayAdmission(tx, row);
       if (row.id.startsWith(lateArrivalDeliveryPrefix)) return rt.groupLateArrivalAdmission(tx, row);
@@ -816,6 +853,8 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(engineQuestionDeliveryPrefix)) return engineQuestionAdmission(tx, row, rt.pg.id, o.clock.now());
       const venueSwap = await venueSwapNoticeAdmission(tx, row, rt.pg.id);
       if (!venueSwap.ok) return venueSwap;
+      const backupPivot = await backupPivotNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (!backupPivot.ok) return backupPivot;
       return probeAdmission(tx, row, rt, o.clock.now());
     },
     claimed: async (row, tx) => {
