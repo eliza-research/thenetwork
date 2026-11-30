@@ -2553,8 +2553,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const k = /^\W*(?:yes,?\s+)?weekly(\s+(?:check-?in\s+)?off)?\W*$/i.exec(body);
     if (!k) return false;
     const off = !!k[1];
-    // Members aged 13-17 never get the weekly check-in (it exists to find times to meet people).
-    if (m.minor) return false;
+    if (!off && !this.adultMember(m.id)) return false;
     m.weekly = !off;
     if (!off) this.counters.weeklyOptIns++;
     this.ctx.log("weekly_checkin_consent", { memberId: m.id, on: !off });
@@ -8694,6 +8693,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.send(m, "Thanks for the feedback.", { type: "info" }, "reply");
   }
 
+  private weeklyCheckinEligible(m: MemberState): boolean {
+    this.syncRecord(m);
+    return !!m.weekly && m.stage === "active" && !m.account && !m.minor && this.adultMember(m.id)
+      && !m.optedOut && !m.onlyWhenAsked && m.state !== "paused";
+  }
+
   /**
    * The opt-in weekly "what's your week like?" (founder decision 4d): on the configured weekday
    * (attention availability.weeklyCheckIn.day), in the member's send window. A profiling ask: never
@@ -8703,7 +8708,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const day = (localParts(now, this.cityTz()).weekday + 1) % 7; // JS weekday (Sunday = 0)
     if (day !== DEFAULT_ATTENTION.availability.weeklyCheckIn.day) return;
     for (const m of this.members.values()) {
-      if (!m.weekly || m.minor || m.optedOut || m.onlyWhenAsked || (m.lastCheckinAt !== undefined && now - m.lastCheckinAt < 5 * DAY)) continue;
+      if (!this.weeklyCheckinEligible(m) || (m.lastCheckinAt !== undefined && now - m.lastCheckinAt < 5 * DAY)) continue;
       if (!this.timingOk(m, "slot", now) || this.deferred.some(d => d.memberId === m.id && d.kind === "checkin")) continue;
       this.send(m, this.copy.weeklyCheckin, { type: "checkin", proactive: false, checkIn: true } as SimMeta, "checkin", { hook: { t: "checkin" } });
     }
@@ -10558,7 +10563,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         },
       };
       case "checkin": return {
-        valid: () => !!m.weekly && !m.minor,
+        valid: () => this.weeklyCheckinEligible(m),
         onSent: () => { m.lastCheckinAt = now(); this.counters.checkinsSent++; this.expect(m, { kind: "checkin", at: now() }); this.ctx.log("checkin_sent", { memberId: m.id }); },
       };
       case "ask": return {
