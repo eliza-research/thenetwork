@@ -466,6 +466,33 @@ Do this once before the first real member joins, then on the first working day o
 5. Point `NETWORK_DATABASE_URL`, `MIGRATION_DATABASE_URL` and the console's URLs at the restored database. Start the backend (replicas 1). The boot log must show `applied: 0` (or only the migrations newer than the backup).
 6. Write down what was lost: everything after the backup time. Members who wrote in that window may need a reply by hand.
 
+### 8.3.1 Managed Railway point-in-time recovery **[FOUNDER]**
+
+Use this procedure in place of step 2 when the original database can still supply privacy changes. Keep the restored service private and leave application connection settings as they are until the normal cutover step.
+
+1. Check the archive coverage for the exact Postgres service. Select a time within that coverage, before the incident, and record it in UTC. Railway restores that point into a new service alongside the original. [Railway point-in-time recovery](https://docs.railway.com/volumes/point-in-time-recovery)
+
+   ```bash
+   railway postgres pitr status --project "$RAILWAY_PROJECT_ID" --environment "$RAILWAY_ENVIRONMENT" --service "$SOURCE_POSTGRES_SERVICE"
+   railway postgres pitr restore --project "$RAILWAY_PROJECT_ID" --environment "$RAILWAY_ENVIRONMENT" \
+     --service "$SOURCE_POSTGRES_SERVICE" --at "$RECOVERY_TIME_UTC" --new-service-name "$PITR_FORK_SERVICE"
+   ```
+
+2. Wait for the new service to finish recovery and verify that its data matches the chosen time. Before running either command below, check the host and port in both owner URLs against the new service's connection settings. Check that the dump URL selects the recovered application database. Use the Postgres client tools for the server's major version. In the private encrypted work area, take a local logical dump. Read the dump directory from the `backup kept locally` log line. Record the chosen recovery time separately from the later logical dump time.
+
+   ```bash
+   BACKUP_DATABASE_URL="$PITR_FORK_DATABASE_URL" node --import tsx deploy/backup/backup.ts --local --out "$PITR_PRIVATE_DIR"
+   ```
+
+3. Restore that dump into a new database on the restored service. Use its owner connection for `RESTORE_DATABASE_URL`. For `RESTORE_SOURCE_DATABASE_URL`, use a login that can read the original application database's privacy records in section 3 of the privacy runbook. The restored service already has its database roles.
+
+   ```bash
+   RESTORE_DATABASE_URL="$PITR_FORK_ADMIN_URL" RESTORE_SOURCE_DATABASE_URL="$ORIGINAL_DATABASE_READ_URL" \
+     node --import tsx deploy/backup/restore.ts --from "$PITR_DUMP_DIR" --db "network_restored_$(date -u +%Y%m%d)" --keep-privileges --replay
+   ```
+
+4. Check `restore checked` for zero count mismatches, record the `privacyReplay` counts, and run the spot checks in section 8.2. Follow steps 4 to 6 above using the new database that received replay. Start the lost window in step 6 at the chosen recovery time. Confirm the backend startup replay result, then remove the local dump. If the original database cannot be read, use the existing source-lost procedure in [the privacy runbook](runbook-privacy.md#3-a-restore-for-real-replay-the-privacy-changes) and use the chosen recovery time in its records. The restore log's `backupAt` is the later logical dump time.
+
 ### 8.4 When an alert arrives
 
 | Alert | First step |
