@@ -6,22 +6,29 @@
 // The home-help page against the real service: the link from the conversation, the page's own parse, address check,
 // request body and answer map, and the generated page machine, on one NetworkService with PostgreSQL.
 import { expect, test } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createBackend, loadConfig } from "../../deploy/backend/backend.ts";
+import { serveSite } from "../../scripts/sites-dev.ts";
+import { buildSite, site } from "../../sites/sites.ts";
 import type { SendRequest } from "../../packages/blooio/src/types.ts";
 import { MINUTE, SimClock } from "../../packages/core/src/clock.ts";
 import { enabled, type Event, type HomeHelpPage, initial, parseEvent, step } from "../../packages/core/src/generated/homeHelpPage.ts";
 import type { StepSession } from "../../packages/core/src/generated/oneStepPage.ts";
+import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../packages/core/src/svc/contract.ts";
 import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
 import { homeHelpPlanId } from "../../packages/network/service/bounded-home-help-consent-command.ts";
 import { BlooioAdapter } from "../../packages/network/service/channel.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
-import { APPS } from "../../packages/platform/src/apps.ts";
+import { APPS, DEV_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import type { OtpProvider } from "../../packages/platform/src/otp.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
 import { addressCheckOf, helpStatusOf, type HomeHelpLink, parseHomeHelpLink, type VenueAction, venueAnswerOf, venueBody } from "../../packages/ui/src/api/homeHelp.ts";
 import type { StepAnswer } from "../../packages/ui/src/api/stepPages.ts";
-import { startStack } from "./harness.ts";
+import { PROXY_SECRET, startStack } from "./harness.ts";
 
 class FakeOtp implements OtpProvider {
   readonly name = "fake";
@@ -45,12 +52,13 @@ async function homeHelpWorld(database: string) {
   const secret = "a-synthetic-home-help-page-flow-secret";
   const sent: SendRequest[] = [];
   const otp = new FakeOtp();
+  const hostMap = { ...DEV_HOST_MAP };
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null, notify: false, instance: "home-help-page",
     env: { PLATFORM_ENV: "dev", CLEF_RATINGS: "off", SERVICE_TURN_SECRET: secret },
     tokens: "safety@ntwrk:ntwrk-safety,reviewer@ntwrk:ntwrk-reviewer",
     networks: [{ id: "ntwrk:nyc", matchingEnabled: true }], devMatching: ["ntwrk:nyc"],
-    network: { growth: false }, publicApi: { otp, minStartMs: 0, minVerifyMs: 0 },
+    network: { growth: false }, publicApi: { otp, hostMap, minStartMs: 0, minVerifyMs: 0 },
     adapter: (_net, rt) => new BlooioAdapter({ app: rt.app.id, from: "+12125550100", clock, log: () => {},
       provider: { kind: "sim", async send(request) {
         sent.push(request);
@@ -130,7 +138,7 @@ async function homeHelpWorld(database: string) {
     for (const helper of [ari, bea]) await say(helper, `YES HOME HELP ${code} 2`);
     return { rae, ari, bea, code, addressCommand: `HOME HELP ADDRESS ${code} 2` };
   };
-  return { say, api, login, session, close, ready };
+  return { url, sql, clock, otp, hostMap, service, say, api, login, session, close, ready };
 }
 
 const linkIn = (reply: string): string => {
@@ -266,3 +274,78 @@ test.skipIf(!pgAvailable)("the requester saves and removes the address and the h
     await world.close();
   }
 }, 120_000);
+
+test.skipIf(!pgAvailable || !process.env.PLAYWRIGHT_MODULE)("LT-SITE-12 the built Home Help page saves, reveals, and revokes the private address", async ({ onTestFinished }) => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE!);
+  const world = await homeHelpWorld("home_help_browser_flow");
+  onTestFinished(() => world.close());
+  const { rae, ari, code, addressCommand } = await world.ready();
+  const planId = homeHelpPlanId(code);
+  if (!planId) throw new Error("Missing Home Help plan ID");
+  const linkFor = async (phone: string) => linkIn((await world.say(phone, addressCommand))[0] ?? "");
+  const requesterFragment = await linkFor(rae);
+  const config = loadConfig({ PLATFORM_ENV: "dev", DATABASE_URL: world.url, PLATFORM_PROXY_SECRET: PROXY_SECRET });
+  const backend = createBackend({ svc: world.service, config, now: () => world.clock.now(), ping: async () => true,
+    log: { info() {}, warn() {}, error() {} } });
+  const backendListener = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: (req, server) => backend.publicFetch(req, server) });
+  onTestFinished(() => backendListener.stop(true));
+  const outdir = mkdtempSync(join(tmpdir(), "home-help-browser-site-"));
+  onTestFinished(() => rmSync(outdir, { recursive: true, force: true }));
+  const ntwrk = site("ntwrk");
+  expect(await buildSite(ntwrk, outdir, { PLATFORM_ENV: "dev", BACKEND_ORIGIN: "", TURNSTILE_SITE_KEY: "" })).toMatchObject({ ok: true });
+  const edge = await serveSite(ntwrk, { apiOrigin: backendListener.url.origin, outdir, port: 0, proxySecret: PROXY_SECRET, now: () => world.clock.now() });
+  onTestFinished(() => edge.stop(true));
+  world.hostMap[edge.url.host] = "ntwrk";
+  const browser = await chromium.launch({ headless: true });
+  onTestFinished(() => browser.close());
+  const pageUrl = (fragment: string) => `${edge.url.origin}/home-help#${fragment}`;
+  const evidence = process.env.HOME_HELP_BROWSER_EVIDENCE_DIR;
+  const signedIn = async (phone: string, fragment: string) => {
+    const context = await browser.newContext(evidence ? { viewport: { width: 1000, height: 740 }, recordVideo: { dir: evidence } } : {});
+    onTestFinished(() => context.close());
+    await context.route("https://**/*", (route: { abort(): Promise<void> }) => route.abort());
+    const page = await context.newPage();
+    world.clock.advance(31_000);
+    await page.goto(pageUrl(fragment));
+    await page.getByLabel("Mobile number").fill(phone);
+    await page.getByRole("button", { name: "Text me a code" }).click();
+    await page.getByRole("heading", { name: "Enter the code" }).waitFor();
+    const otp = world.otp.codes.get(phone);
+    if (!otp) throw new Error("Missing local OTP for the browser fixture");
+    await page.getByLabel("Code", { exact: true }).fill(otp);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    return page;
+  };
+  const encryptedVenue = async () => {
+    const [row] = await world.sql<{ stored: boolean }[]>`select ciphertext is not null as stored from network.bounded_home_help_venue
+      where app_id = 'ntwrk' and plan_id = ${planId}`;
+    return row?.stored;
+  };
+  const requester = await signedIn(rae, requesterFragment);
+  await requester.getByRole("heading", { name: "Your address", exact: true }).waitFor();
+  expect(new URL(requester.url()).hash).toBe("");
+  await requester.getByLabel("Address", { exact: true }).fill(ADDRESS);
+  await requester.getByRole("button", { name: "Save address" }).click();
+  await requester.getByRole("heading", { name: "Your address is saved" }).waitFor();
+  expect(await encryptedVenue()).toBe(true);
+  if (evidence) await requester.screenshot({ path: join(evidence, "requester-saved.png") });
+
+  const helperFragment = await linkFor(ari);
+  const helper = await signedIn(ari, helperFragment);
+  const showAddress = helper.getByRole("button", { name: "Show the address" });
+  await showAddress.waitFor();
+  expect(new URL(helper.url()).hash).toBe("");
+  expect(await helper.getByText(ADDRESS, { exact: true }).count()).toBe(0);
+  await showAddress.click();
+  await helper.getByText(ADDRESS, { exact: true }).waitFor();
+  if (evidence) await helper.screenshot({ path: join(evidence, "helper-revealed.png") });
+
+  await requester.getByRole("button", { name: "Remove my address" }).click();
+  await requester.getByRole("heading", { name: "Your address is removed" }).waitFor();
+  expect(await encryptedVenue()).toBe(false);
+  await helper.goto("about:blank");
+  await helper.goto(pageUrl(helperFragment));
+  await helper.getByRole("heading", { name: "This step is closed" }).waitFor();
+  expect(await helper.getByText(ADDRESS, { exact: true }).count()).toBe(0);
+  if (evidence) await helper.screenshot({ path: join(evidence, "helper-after-revocation.png") });
+}, 180_000);
