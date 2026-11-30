@@ -1857,6 +1857,7 @@ export class AgentLifecycleManager {
       reasoningEffort: "low" as const,
       promptCacheKey,
       deadlineMs: this.llmDeadlineMs,
+      fallback: opts.allowFailover,
     };
 
     if (this.llmClient) {
