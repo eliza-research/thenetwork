@@ -122,6 +122,10 @@ test("a subset neither refusal refuses only the named times", () => {
   expect(parseProbeReply("neither Saturday nor Sunday works", options, false, ctx).refusedKeys).toEqual(["sat", "sun"]);
   expect(parseProbeReply("none of those work", options, false, ctx).refusedKeys).toEqual(["sat", "sun", "mon"]);
   expect(parseProbeReply("none of those work for him", options, false, ctx).refusedKeys).toBeUndefined();
+  expect(parseProbeReply("Saturday doesn't work for my friend", options, false, ctx).refusedKeys).toBeUndefined();
+  expect(parseProbeReply("Saturday doesn't work for Ben", options, false, ctx).refusedKeys).toBeUndefined();
+  expect(parseProbeReply("none of those work for my friend", options, false, ctx).refusedKeys).toBeUndefined();
+  expect(parseProbeReply("yes, but not Sunday", options, false, ctx).refusedKeys).toEqual(["sun"]);
   expect(parseProbeReply("other times please", options, false, ctx).refusedKeys).toBeUndefined();
 });
 
@@ -129,7 +133,10 @@ test.each([
   "if Saturday doesn't work I will tell you",
   "Saturday sounds good",
   "Saturday doesn't work for him",
+  "Saturday doesn't work for my friend",
+  "Saturday doesn't work for Ben",
   "none of those work for him",
+  "none of those work for my friend",
   "other times please",
 ])("non-refusal %s after acceptance keeps the picked times", async text => {
   const { w, oppId } = await acceptedProbe();
