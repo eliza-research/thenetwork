@@ -101,11 +101,13 @@ jobs:
         shell: bash
         env:
           TOOLS: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml') }}
-          ACTION_TOOLS: ${{ hashFiles('tools/vibestack/vibestack/action.ts', 'tools/vibestack/vibestack/cache.ts', 'tools/vibestack/vibestack/installed.ts', 'tools/vibestack/vibestack/run.ts', 'tools/vibestack/vibestack/simulator.ts') }}
+          PROFILE: ${{ github.event_name == 'schedule' && 'nightly' || 'normal' }}
+          FORMAL_INPUTS: ${{ hashFiles('spec/**', 'scripts/vibestack.ts', 'scripts/precompute-formal-shard.ts', 'scripts/formal-shard-weights.json', 'tools/vibestack/vibestack/**', '.github/actions/setup-quint/action.yml') }}
           RESTORE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.cold_formal_cache) || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
         run: |
-          printf '%s\n' "restore=$RESTORE" "complete=formal-full-complete-v4-$TOOLS-$ACTION_TOOLS-" \
-            "previous=formal-full-complete-v4-$TOOLS-" "complete_v3=formal-full-complete-v3-$TOOLS-" "complete_v2=formal-full-complete-v2-$TOOLS-" \
+          printf '%s\n' "restore=$RESTORE" "profile=$PROFILE" "complete=formal-full-complete-v5-$TOOLS-$PROFILE-$FORMAL_INPUTS-" \
+            "previous=formal-full-complete-v5-$TOOLS-$PROFILE-" "complete_v5=formal-full-complete-v5-$TOOLS-" \
+            "complete_v4=formal-full-complete-v4-$TOOLS-" "complete_v3=formal-full-complete-v3-$TOOLS-" "complete_v2=formal-full-complete-v2-$TOOLS-" \
             "checkpoint=formal-full-checkpoint-v2-$TOOLS-" "legacy=formal-full-actions-v1-$TOOLS-" >> "$GITHUB_OUTPUT"
       - &formal-retry
         name: Restore a previous attempt of this full check
@@ -140,6 +142,8 @@ jobs:
           key: ${{ steps.formal-keys.outputs.complete }}${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ steps.formal-keys.outputs.previous }}
+            ${{ steps.formal-keys.outputs.complete_v5 }}
+            ${{ steps.formal-keys.outputs.complete_v4 }}
             ${{ steps.formal-keys.outputs.complete_v3 }}
             ${{ steps.formal-keys.outputs.complete_v2 }}
       - &formal-checkpoint
@@ -169,8 +173,9 @@ jobs:
           ENABLED: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
           COLD: ${{ github.event_name == 'workflow_dispatch' && inputs.cold_formal_cache }}
           MATCHED: ${{ steps.formal-retry.outputs.cache-matched-key || steps.formal-complete.outputs.cache-matched-key }}
+          COMPLETE: ${{ steps.formal-keys.outputs.complete }}
         run: |
-          if [[ "$ENABLED" == true && ( "$COLD" == true || -z "$MATCHED" ) ]]; then
+          if [[ "$ENABLED" == true && ( "$COLD" == true || "$MATCHED" != "$COMPLETE"* ) ]]; then
             echo 'enabled=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Start the full verification deadline
@@ -234,12 +239,16 @@ jobs:
         id: check
         shell: bash
         env:
-          PROFILE: ${{ github.event_name == 'schedule' && '--nightly' || '' }}
+          PROFILE: ${{ steps.formal-keys.outputs.profile }}
         run: |
           # Leave time to upload completed receipts before the job deadline.
           remaining=$(( FORMAL_DEADLINE - $(date +%s) ))
           (( remaining > 0 ))
-          timeout --kill-after=15s "${remaining}s" pnpm run check $PROFILE
+          profile_args=()
+          if [[ "$PROFILE" == nightly ]]; then
+            profile_args=(--nightly)
+          fi
+          timeout --kill-after=15s "${remaining}s" pnpm run check "${profile_args[@]}"
       - name: Prepare completed actions for upload
         if: ${{ !cancelled() && (steps.check.outcome == 'success' || steps.check.outcome == 'failure') }}
         id: ready
@@ -335,7 +344,13 @@ jobs:
             find .spec-cache/formal -maxdepth 1 -type f \( -name 'action-*.json.zst' -o -name 'action-*.json.gz' \) -printf '%f\n' > "$before"
             baseline=("$before")
           fi
-          node scripts/precompute-formal-shard.ts 2 2
+          timeout --kill-after=15s 15m node scripts/precompute-formal-shard.ts 2 2 || {
+            status=$?
+            if (( status != 124 )); then
+              exit "$status"
+            fi
+            echo '::warning::Generation precompute reached its deadline. Publishing completed formal receipts.'
+          }
           python3 scripts/formal-shard-artifacts.py stage "$RUNNER_TEMP/formal-shard" "${baseline[@]}"
       - name: Upload formal actions for this attempt
         id: peer-upload
