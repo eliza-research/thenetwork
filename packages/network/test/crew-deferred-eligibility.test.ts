@@ -24,7 +24,6 @@ async function setupDeferredCrewOffer() {
   await w.run(plan.plan!.window.start + HOUR - w.clock.now());
   for (const id of going) await w.say(id, "Thanks for arranging this.");
   await w.run(3 * HOUR);
-  // Advance to 22:00 local NYC time (inside default 21:00-09:00 quiet hours) before triggering crew offer.
   const hourNow = localDateParts(w.clock.now(), NY).hour;
   const hoursUntil22 = (22 - hourNow + 24) % 24 || 24;
   await w.run(hoursUntil22 * HOUR);
@@ -36,7 +35,6 @@ async function setupDeferredCrewOffer() {
   for (const id of going.filter(x => x !== "a" && x !== "b")) {
     await w.say(id, "We all came, it was great. I'd do it again.");
   }
-  // Because it is 22:00 local time, the standalone crew offers for a and b are deferred until quiet hours end.
   expect(w.to("a", from).map(s => s.body).join(" ")).not.toMatch(offerText);
   expect(w.to("b", from).map(s => s.body).join(" ")).not.toMatch(offerText);
   expect(w.net.exportState().deferred.some(d => d.memberId === "a" && d.o.hook?.t === "crew_offer")).toBe(true);
@@ -49,11 +47,9 @@ test("a deferred crew offer is not sent after the recipient is placed on trust w
   w.net.trust.add("b", w.clock.now(), "contact_extraction", 3);
   expect(w.net.trust.level("b")).toBe("watch");
 
-  // Advance 24h so quiet hours and the member's send slot both pass.
   await w.run(24 * HOUR);
 
   expect(w.to("b", from).map(s => s.body).join(" ")).not.toMatch(offerText);
-  // Eligible control peer still receives their deferred crew offer once quiet hours end.
   expect(w.to("a", from).map(s => s.body).join(" ")).toMatch(offerText);
 });
 
@@ -62,7 +58,6 @@ test("a deferred crew offer is not sent after another crew member blocks the rec
   await w.say("c", "block Bnton");
   expect(w.net.exportState().blocks).toContain("b|c");
 
-  // Advance 24h so quiet hours and the member's send slot both pass.
   await w.run(24 * HOUR);
 
   expect(w.to("b", from).map(s => s.body).join(" ")).not.toMatch(offerText);
