@@ -13,7 +13,7 @@ test("Slop CLI fairness summaries include groups observed after the first seed",
   try {
     for (const perCity of [3, 10]) {
       const file = join(dir, `${perCity}.json`);
-      const p = spawnSync(process.execPath, ["--conditions=eliza-source", "--import", "tsx", join(root, "packages/sim/src/apps/slop/cli.ts"),
+      const p = spawnSync(process.execPath, ["--import", "tsx", join(root, "packages/sim/src/apps/slop/cli.ts"),
         "--seeds", "1-4", "--per-city", String(perCity), "--weeks", "4", "--only", "random,greedy,oracle", "--json", file], { cwd: root, encoding: "utf8" });
       expect(p.status, p.stderr).toBe(0);
       const data = JSON.parse(readFileSync(file, "utf8")) as Record<string, SlopMetrics[]>;

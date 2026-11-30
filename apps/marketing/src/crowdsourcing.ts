@@ -40,7 +40,7 @@ import {
   renderMarketingEmailTemplate,
 } from "./constants.ts";
 import { detectUnderageText } from "./llm-cache.ts";
-import type { NetworkCoreBridge } from "./network-bridge.ts";
+import { recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import { VETTED_NYC_AGENCIES } from "./nyc-seed.ts";
 import {
   createMarketingLeakGuard,
@@ -532,15 +532,9 @@ export class CrowdsourcingEngine {
     const globalStop = isGlobalOptOutText(input.replyText);
     if (optOut.match !== "none" || globalStop) {
       if (input.humanId) {
-        const stoppedHuman = await this.store.markHumanStopped(
-          input.humanId,
-          `applicant_opt_out_${optOut.match !== "none" ? optOut.match : "global_stop"}`,
-        );
-        await this.store.recordContactSuppression({
-          contactHash: stoppedHuman.handleOrEmailHmac,
-          reason: "applicant_opt_out",
-          sourceChannel: stoppedHuman.channel,
-          isMinor: false,
+        const stoppedHuman = await recordHumanOptOut(this.store, {
+          id: input.humanId,
+          reason: `applicant_opt_out_${optOut.match !== "none" ? optOut.match : "global_stop"}`,
         });
         if (stoppedHuman.contactEmail) {
           const emailHash = keyedContactHash("email", stoppedHuman.contactEmail, this.env);

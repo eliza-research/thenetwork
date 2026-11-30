@@ -1,5 +1,6 @@
 import {
   PHASE_NUMBERS,
+  PROBE_KEYS,
   SUITE_NAMES,
   type CaseDefinition,
   type CaseMode,
@@ -488,11 +489,10 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     title: "Discovery, Protocol & Cross-App Resource Isolation",
     mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: ["LIVE_TEST_BASE_URL"],
-    requiresBaseUrl: true,
+    requiresEnv: ["STAGING_SITE_ORIGINS"],
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only HTTP probe against well-known and MCP discovery endpoints.",
-    probeKey: "http_staging_probe",
+    cleanupNote: "Read-only discovery and MCP protocol checks against all four staging site origins.",
+    probeKey: "staged_mcp_protocol_matrix",
   }),
   def({
     id: "LT-MCP-02",
@@ -569,10 +569,13 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     estimatedMaxUsd: 0.05,
     mutating: true,
     cleanupNote: "Revoke ChatGPT OAuth grant in /oauth/consents.",
-    probeKey: "manual_checklist_probe",
+    probeKey: "chatgpt_connector_checklist",
     checklist: [
-      "Connect staging /mcp/openai in ChatGPT Web; confirm slop is excluded on generic surface.",
-      "Verify step-up _meta['mcp/www_authenticate'] triggers incremental scope approval.",
+      "Use Add custom MCP server in ChatGPT Plugins with the approved staging endpoints. Use DCR for direct Slop.",
+      "Check that hub /mcp/openai omits Slop and dating. Check that hub /mcp/slop/openai serves Slop and lists neither photo tool. Both instruction strings fit within 512 characters.",
+      "With an authorized grant missing profile:read, check the hub OpenAI tool error carries mcp/www_authenticate. Verify the native scope prompt and same-profile readback after approval.",
+      "Connect the existing Slop test member to the direct /mcp endpoint. Verify same-member status and profile, and check the full-surface tool list includes both photo tools.",
+      "Record client version, endpoints and redacted results. Remove the test connections and revoke their grants.",
     ],
   }),
   def({
@@ -794,7 +797,9 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "manual_checklist_probe",
     checklist: [
       "Verify birthday input shows exact teen-friend + staff-pause disclosure.",
-      "Verify under-13 refusal keeps numeric floor only.",
+      "Verify that a missing birthday or unchecked text consent blocks submission. Verify a future or invalid birthday shows a field error.",
+      "Verify Friends signup records current text consent and returns to a separate connector approval. Verify age 13 through 17 enables only friendship and an under-13 refusal keeps only the coarse age floor.",
+      "Verify Network requires a current invitation. A missing or unrecognized invitation must leave the signup unrecorded. Verify an adult can change the default lanes before signup.",
     ],
   }),
   def({
@@ -913,14 +918,14 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   def({
     id: "LT-SITE-13",
     suite: "site",
-    title: "/u/<T-XXXXXX> Update Handoff Edge Route",
+    title: "/t/<T-XXXXXX> Update Handoff Edge Route",
     mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: ["LIVE_TEST_BASE_URL"],
-    requiresBaseUrl: true,
+    requiresEnv: ["LIVE_TEST_SITE_URL|LIVE_TEST_BASE_URL"],
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only GET request.",
-    probeKey: "http_staging_probe",
+    mutating: true,
+    cleanupNote: "Use the synthetic reference on staging. The POST must be refused. No cleanup.",
+    probeKey: "staged_update_handoff_probe",
   }),
   def({
     id: "LT-SITE-14",
@@ -1275,8 +1280,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Delete private Partiful test event after URL verification.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Generate Partiful kit with adversarial alcohol/telecom copy and confirm scrub preserves 'espresso shots' & 'soft drinks'.",
-      "Create private Partiful event with hideGuestList + approvalRequired, attach URL, then delete.",
+      "Run pnpm run live-test -- partiful-kit and confirm the scrub preserves 'espresso shots' and 'soft drinks'.",
+      "Keep the test event audience Private. Hide the guest list, require approval, attach the URL, then delete the event.",
     ],
   }),
   def({
@@ -1370,18 +1375,13 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     id: "LT-EXT-13",
     suite: "ext",
     title: "Staff Kill-Switch & Failover Preservation",
-    mode: "SEMI-AUTO",
+    mode: "AUTO-LIVE",
     phase: 0,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "The local test restores the persona and drops its database. Restore the staging test persona in a finally block.",
-    probeKey: "matchmaker_suspension_probe",
-    checklist: [
-      "On approved staging, verify that the Slop staff status route suspends a test persona at effective cap zero, closes pre-SMS tickets, and preserves opted-in tickets.",
-      "After approval for member-facing failover, verify that a test member who already received a probe sees the neutral failover notice. Confirm no notice goes to an unprobed member.",
-      "Record redacted staging staff and member-visible receipts with mark-manual LT-EXT-13 --pass --notes.",
-    ],
+    cleanupNote: "Covered in meetup-venues-external.pg.test.ts.",
+    probeKey: "security_suite_probe",
   }),
   def({
     id: "LT-EXT-14",
@@ -2265,20 +2265,7 @@ export function manifestSummary(): {
   const bySuite = Object.fromEntries(SUITE_NAMES.map(s => [s, 0])) as Record<SuiteName, number>;
   const byPhase = Object.fromEntries(PHASE_NUMBERS.map(p => [p, 0])) as Record<PhaseNumber, number>;
   const byMode: Record<CaseMode, number> = { "AUTO-LIVE": 0, "SEMI-AUTO": 0, MANUAL: 0 };
-  const byProbe: Record<ProbeKey, number> = {
-    journey_eval_live: 0,
-    journey_eval_offline: 0,
-    review_eval_live: 0,
-    relay_eval_live: 0,
-    clef_features_live: 0,
-    llm_live_roundtrip: 0,
-    http_staging_probe: 0,
-    marketing_live_probe: 0,
-    e2e_connector_probe: 0,
-    security_suite_probe: 0,
-    matchmaker_suspension_probe: 0,
-    manual_checklist_probe: 0,
-  };
+  const byProbe = Object.fromEntries(PROBE_KEYS.map(key => [key, 0])) as Record<ProbeKey, number>;
 
   for (const c of LIVE_TEST_MANIFEST) {
     bySuite[c.suite] += 1;

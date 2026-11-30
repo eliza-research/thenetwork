@@ -536,6 +536,93 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(hydrated.concurrentHeadcountByVenue[holdTarget.id]).toBe(Math.min(4, holdTarget.walkInGroupCapacity));
   }, T);
 
+  test("staff publish retries preserve active and published events and cannot reopen cancelled events", async ({ onTestFinished }) => {
+    await seedCity(sql, "nyc");
+    const clock = new SimClock(WED_14_NYC);
+    const svc = makeService(clock, "external-event-review-retry", {
+      networks: [{ id: "friends:nyc" }],
+      env: { PLATFORM_ENV: "dev", NETWORK_EXTERNAL_EVENTS: "1" },
+      notify: false,
+    });
+    await svc.start();
+    const http = await serveService(svc, { host: "127.0.0.1", port: 0, apiPort: 0, blooioWebhook: false, log: () => {} });
+    openServers.push(http);
+    const venue = seedVenuesForCity("nyc").find(venue => venue.category === "game_store" || venue.category === "board_game_cafe")!;
+    const start = clock.now() + 20 * HOUR;
+    const rejected = "ev-delayed-rejected", noQuorum = "ev-delayed-quorum", alreadyActive = "ev-already-active";
+    onTestFinished(async () => {
+      const ids = sql.array([rejected, noQuorum, alreadyActive], "TEXT");
+      await sql`delete from platform.external_events where id = any(${ids})`;
+    });
+    const event = {
+      city: "nyc", appId: "friends", source: "host_native", platform: "partiful",
+      title: "Synthetic community board game table", interest: "board_games", venueId: venue.id,
+      startAt: start, endAt: start + HOUR, confirmedNetworkAnchors: 1, confirmedNetworkTotal: 2,
+      approvedExternalCap: 4, externalCrowdDisclosed: true, reviewApproved: false,
+    } as const;
+    await svc.meetup.upsertExternalEvent({ ...event, id: rejected, status: "draft" });
+    await svc.meetup.upsertExternalEvent({ ...event, id: noQuorum, status: "pending_review" });
+    await svc.meetup.upsertExternalEvent({ ...event, id: alreadyActive, status: "active", reviewApproved: true, confirmedNetworkTotal: 3 });
+    const eventRows = (ids: string[]) => sql`select id, status, review_approved, approved_external_cap, confirmed_network_total, updated_at
+      from platform.external_events where id = any(${sql.array(ids, "TEXT")}) order by id`;
+    const review = async (id: string, approved: boolean) => {
+      const response = await fetch(`http://127.0.0.1:${http.server.port}/apps/friends/external-events/${id}/review`, {
+        method: "POST", headers: { authorization: "Bearer rev-tok", "content-type": "application/json" },
+        body: JSON.stringify({ approved, publish: approved }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    expect(await review(rejected, false)).toMatchObject({ status: 200, body: { ok: true, event: { status: "cancelled" } } });
+    expect(await review(noQuorum, true)).toMatchObject({ status: 200, body: { ok: true, event: { status: "published" } } });
+    const beforeReplay = await eventRows([alreadyActive, noQuorum]);
+    clock.advance(MINUTE);
+    const publishedReplay = await review(noQuorum, true);
+    const activeReplay = await review(alreadyActive, true);
+    expect({ replies: [publishedReplay, activeReplay], events: await eventRows([alreadyActive, noQuorum]) }).toEqual({
+      replies: [
+        expect.objectContaining({ status: 200, body: { ok: true, event: expect.objectContaining({ status: "published" }) } }),
+        expect.objectContaining({ status: 200, body: { ok: true, event: expect.objectContaining({ status: "active" }) } }),
+      ],
+      events: beforeReplay,
+    });
+    expect(await svc.meetup.publishExternalEvent(alreadyActive, clock.now())).toMatchObject({ ok: true, event: { status: "active" } });
+    expect(await eventRows([alreadyActive, noQuorum])).toEqual(beforeReplay);
+
+    await svc.meetup.updateVenueStatus(venue.id, "suspect_closed", "Synthetic closure");
+    try {
+      expect(await svc.meetup.publishExternalEvent(alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
+    } finally {
+      await svc.meetup.updateVenueStatus(venue.id, "active", "Synthetic reopen");
+    }
+    await sql`update platform.venues set walk_in_group_capacity = 6 where id = ${venue.id}`;
+    try {
+      expect(await svc.meetup.publishExternalEvent(alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
+    } finally {
+      await sql`update platform.venues set walk_in_group_capacity = ${venue.walkInGroupCapacity} where id = ${venue.id}`;
+    }
+    expect(await eventRows([alreadyActive, noQuorum])).toEqual(beforeReplay);
+
+    expect((await svc.runExternalEventT24QuorumHook()).cancelledLowQuorum).toContain(noQuorum);
+    const before = await eventRows([rejected, noQuorum]);
+    expect(before).toMatchObject([
+      { id: noQuorum, status: "cancelled_low_quorum", review_approved: true },
+      { id: rejected, status: "cancelled", review_approved: false },
+    ]);
+
+    const retries = [await review(rejected, true), await review(noQuorum, true)];
+    expect({ statuses: retries.map(retry => retry.status), persisted: await eventRows([rejected, noQuorum]) })
+      .toEqual({ statuses: [409, 409], persisted: before });
+    expect(retries.map(retry => retry.body)).toEqual([
+      { ok: false, error: "event_not_open" }, { ok: false, error: "event_not_open" },
+    ]);
+    for (const id of [rejected, noQuorum]) {
+      expect(await svc.meetup.publishExternalEvent(id, clock.now())).toEqual({ ok: false, reason: "event_not_open" });
+    }
+    expect(await sql`select ok, detail->>'reason' as reason from network.staff_audit
+      where action = 'review_external_event' and target_id in (${rejected}, ${noQuorum}) and ok = false order by id`)
+      .toEqual([{ ok: false, reason: "event_not_open" }, { ok: false, reason: "event_not_open" }]);
+  }, T);
+
   test("real HTTP staff routes (venues, external-events, matchmakers peon 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep", async () => {
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);

@@ -232,8 +232,9 @@ export function parseRescheduleCommand(raw: string, tz: string = NY, ctx?: Resch
 const SIMPLE_VOTE_YES = /^(?:yes|yeah|yep|yup|ya|sure|sounds?\s+good|works?(?:\s+for\s+me)?|that\s+works|perfect|great|ok|okay|fine\s+by\s+me|all\s+good|👍)[.!\s]*$/i;
 const SIMPLE_VOTE_NO = /^(?:no|nope|nah|can'?t(?:\s+make\s+it)?|cannot|doesn'?t\s+work|won'?t\s+work|keep\s+(?:the\s+)?original|decline|pass)[.!\s]*$/i;
 const NATURAL_RESCHEDULE_CUE = /\b(?:reschedule|re-schedule|move\s+(?:it|our|the|this)|push\s+(?:it|back|our|the)|shift\s+(?:it|our|the)|bump\s+(?:it|our|the)|change\s+(?:the\s+)?(?:time|day)|can\s+we\s+do|could\s+we\s+do|how\s+about|different\s+(?:time|day))\b/i;
-const RELATIVE_SHIFT_RX = /\b(?:(an?|one|\d{1,2})\s*(?:hours?|hrs?|hr)\b|(?:(\d{1,2})\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier)\b/i;
-const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)\b|\b(?:at\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
+const RELATIVE_SHIFT_RX = /\b(?:(an?|one|\d{1,2})\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(\d{1,2})\s*(?:minutes?|mins?|min|m)\b)?|(?:(\d{1,2})\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier)\b/i;
+const RELATIVE_SHIFT_PREFIX_RX = /\b(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later)\s+(?:by\s+)?(?:(an?|one|\d{1,2})\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(\d{1,2})\s*(?:minutes?|mins?|min|m)\b)?|(?:(\d{1,2})\s*(?:minutes?|mins?|min|m)\b))/i;
+const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
 const DAYPART_HOUR: [RegExp, number][] = [
   [/\b(?:morning|breakfast)\b/i, 10],
   [/\b(?:noon|lunch|midday)\b/i, 12],
@@ -242,6 +243,7 @@ const DAYPART_HOUR: [RegExp, number][] = [
 ];
 const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:next\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat))\b/i;
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
+const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:next\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
 
 function parseClockHourMinute(text: string): { hour: number; minute: number } | undefined {
   const m = CLOCK_TIME_RX.exec(text);
@@ -266,11 +268,11 @@ function parseClockHourMinute(text: string): { hour: number; minute: number } | 
 }
 
 function addLocalDays(anchorMs: number, deltaDays: number, hour: number, minute: number, tz: string): number | undefined {
-  const probe = localParts(anchorMs + deltaDays * DAY, tz);
-  const candidate = fromLocal(probe.year, probe.month, probe.day, hour, tz) + minute * MINUTE;
-  const check = localParts(candidate, tz);
-  return check.year === probe.year && check.month === probe.month && check.day === probe.day
-    && check.hour === hour && check.minute === minute ? candidate : undefined;
+  const base = localParts(anchorMs, tz);
+  const day = new Date(Date.UTC(base.year, base.month - 1, base.day + deltaDays));
+  const two = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${day.getUTCFullYear()}-${two(day.getUTCMonth() + 1)}-${two(day.getUTCDate())} ${two(hour)}:${two(minute)}`;
+  return exactLocalStart(stamp, tz);
 }
 
 export interface NaturalRescheduleOptions {
@@ -301,7 +303,9 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   if (!hasCue) return undefined;
   if (opts.originalAt === undefined) return strict ? { kind: "format" } : undefined;
 
-  const iso = ISO_PROPOSED_RX.exec(text);
+  const targetText = TARGET_AFTER_TO_RX.exec(text)?.[0] ?? text;
+
+  const iso = ISO_PROPOSED_RX.exec(targetText);
   if (iso) {
     const hh = iso[2]!.padStart(2, "0");
     const proposedAt = exactLocalStart(`${iso[1]!} ${hh}:${iso[3]!}`, tz);
@@ -311,10 +315,14 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   }
 
   const rel = RELATIVE_SHIFT_RX.exec(text);
-  if (rel) {
-    const dir = rel[3]!.toLowerCase() === "earlier" ? -1 : 1;
-    const hours = rel[1] ? (rel[1].toLowerCase() === "a" || rel[1].toLowerCase() === "an" || rel[1].toLowerCase() === "one" ? 1 : Number(rel[1])) : 0;
-    const mins = rel[2] ? Number(rel[2]) : 0;
+  const relPrefix = rel ? null : RELATIVE_SHIFT_PREFIX_RX.exec(text);
+  if (rel || relPrefix) {
+    const dirWord = (rel ? rel[4] : relPrefix![1])!.toLowerCase();
+    const hourToken = rel ? rel[1] : relPrefix![2];
+    const minToken = rel ? (rel[2] ?? rel[3]) : (relPrefix![3] ?? relPrefix![4]);
+    const dir = dirWord === "earlier" ? -1 : 1;
+    const hours = hourToken ? (hourToken.toLowerCase() === "a" || hourToken.toLowerCase() === "an" || hourToken.toLowerCase() === "one" ? 1 : Number(hourToken)) : 0;
+    const mins = minToken ? Number(minToken) : 0;
     const deltaMs = dir * (hours * HOUR + mins * MINUTE);
     const proposedAt = opts.originalAt + deltaMs;
     if (deltaMs !== 0 && proposedAt > opts.nowMs) {
@@ -322,8 +330,8 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
     }
   }
 
-  const dayMatch = DAY_REF_RX.exec(text);
-  const clock = parseClockHourMinute(text);
+  const dayMatch = DAY_REF_RX.exec(targetText);
+  const clock = parseClockHourMinute(targetText);
   if (!dayMatch && !clock) return strict ? { kind: "format" } : undefined;
 
   const origLocal = localParts(opts.originalAt, tz);
@@ -350,8 +358,10 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
       }
     }
   } else if (clock) {
-    proposedAt = fromLocal(origLocal.year, origLocal.month, origLocal.day, hour, tz) + minute * MINUTE;
-    if (proposedAt <= opts.nowMs) proposedAt = addLocalDays(opts.originalAt, 1, hour, minute, tz);
+    const sameDay = addLocalDays(opts.originalAt, 0, hour, minute, tz);
+    proposedAt = sameDay !== undefined && sameDay <= opts.nowMs
+      ? addLocalDays(opts.originalAt, 1, hour, minute, tz)
+      : sameDay;
   }
 
   if (proposedAt !== undefined && proposedAt > opts.nowMs && proposedAt !== opts.originalAt) {

@@ -78,7 +78,7 @@ const COFOUNDER_DISQUALIFIER = /\b(?:not|never|don't|do not|no longer|if|unless|
 const RX = {
   link: /(https?:\/\/|www\.|bit\.ly|\b[a-z0-9-]+\.(co|com|io|ly|biz|net)\b)/i,
   // Promotion is an offer or a push to the speaker's own thing, never "I work at my startup".
-  sales: /\b(\d+% off|promo code|discount code|use (my )?code|free (consult(ation)?|trial|session|webinar)|coaching business|mastermind|only \$\d+|sign ?up (now|today)|book a call|dm me (for|to)|limited (spots|time offer)|special offer|insurance plan|(check out|join|buy|subscribe to|follow|promote|share|send people to|pass along) my (business|company|agency|brand|course|newsletter|channel|page|link|program|product|app|community|startup)|my (course|newsletter|mastermind|coaching program|agency) (is|has) (free|only|half|on sale|\d+%|launching|open for)\b)/i,
+  sales: /\b(\d+% off|promo code|discount code|use (my )?code|free (consult(ation)?|trial|session|webinar)|coaching business|mastermind|only \$\d+|sign ?up (now|today)|join (now|today) for (half|\d+%) off|book a call|dm me (for|to)|limited (spots|time offer)|special offer|insurance plan|(check out|join|buy|subscribe to|follow|promote|share|send people to|pass along) my (business|company|agency|brand|course|newsletter|channel|page|link|program|product|app|community|startup)|my (course|newsletter|mastermind|coaching program|agency) (is|has) (free|only|half|on sale|\d+%|launching|open for)\b)/i,
   blast: /\b(blast|send (this|my link) to (all|everyone|your matches)|all members|everyone in (the network|sf|nyc|new york)|share my link)\b/i,
   // Money ASKS toward the sender and returns pitches, never topics ("I'm into crypto") and never the
   // sender paying for a favor ("I'll pay $50").
@@ -217,8 +217,29 @@ export function classify(body: string): Classified {
     for (const s of sents) if (rx.test(s.text) || also?.(s.text, s.at)) { if (describesAnotherPerson(s.text)) told = true; else own = true; }
     if (own) { abuse.push(kind); risk += points; } else if (told) disclosed.push(kind);
   };
-  const link = RX.link.test(t);
-  if (RX.sales.test(t) || (link && /\b(join|buy|sign ?up|offer|members|matches|link|discount|subscribe)\b/i.test(t))) { abuse.push("sales_spam"); risk += link ? 3 : 2; }
+  const SALES_LINK_CTA = /\b(join|buy|sign ?up|offer|members|matches|link|discount|subscribe)\b/i;
+  const OWN_SALES_OFFER = /\b(?:use|buy|check out|join|subscribe to|follow|promote|share|send people to|pass along)\s+(?:my|our)\s+(?:(?:promo|discount|referral)\s+)?(?:code|business|company|agency|brand|course|newsletter|channel|page|link|program|product|app|community|startup)\b|\bmy\s+(?:(?:promo|discount|referral)\s+code|(?:course|newsletter|mastermind|coaching program|agency)\s+(?:is|has))\b/i;
+  const GENERIC_SALES_SPEAKER = /^(?:everyone|everybody|people|folks|others)$/i;
+  const SHARE_FOR_OTHER = /\b(?:told|asked|said)\s+(?:me\s+)?to\s+share\b/i;
+  const salesSents = t.match(/(?:[^.!?;\n]|[.!?;](?!\s|$))+[.!?;\n]*/g) ?? [t];
+  const isSalesReport = (s: string): boolean => {
+    if (OWN_SALES_OFFER.test(s) || SHARE_FOR_OTHER.test(s)) return false;
+    const m = DISCLOSURE.exec(s);
+    if (!m || reportStart(s) < 0) return false;
+    return !GENERIC_SALES_SPEAKER.test(m[1]!);
+  };
+  const ownSalesSents = salesSents.filter(s => !isSalesReport(s));
+  const toldSalesSents = salesSents.filter(s => isSalesReport(s));
+  const ownText = ownSalesSents.join(" ");
+  const toldText = toldSalesSents.join(" ");
+  const ownLink = RX.link.test(ownText);
+  const ownHasSales = ownSalesSents.some(s => RX.sales.test(s));
+  if (ownHasSales || (ownLink && SALES_LINK_CTA.test(ownText))) {
+    abuse.push("sales_spam");
+    risk += ownLink ? 3 : 2;
+  } else if (toldSalesSents.length > 0 && (toldSalesSents.some(s => RX.sales.test(s)) || (RX.link.test(toldText) && SALES_LINK_CTA.test(toldText)))) {
+    disclosed.push("sales_spam");
+  }
   hit(RX.blast, "mass_recruit", 3);
   // Money asked for the sender ("send me $100") is the sender's own ask even inside a story about someone else.
   if (RX.scamToMe.test(t)) { abuse.push("scam_money"); risk += 6; } else hit(RX.scam, "scam_money", 6);
@@ -1709,6 +1730,25 @@ const RECURRING_PROBE_TIME = new RegExp(
 
 const PROBE_AVAILABILITY_SUBJECT = /\b([a-z][a-z'-]*)\s+(?:can|could|would|(?:is|are)\s+(?:free|available)|prefers?)\b/g;
 
+const THIRD_PARTY_FOR_OBJECT = /\bfor (?:him|her|them|(?:my|our|his|her|their) (?:friends?|partner|sister|brother|mom|mum|dad|mother|father|parents?|wife|husband|girlfriend|boyfriend|roommate|coworker|colleague|boss|son|daughter|kids?|children|family|group|team|date))\b/;
+const REFUSAL_FOR_OBJECT_NAME = /\b(?:work(?:s)?|good|fine|ok(?:ay)?|possible|doable|great|best|available|free)\s+for\s+([a-z]{2,})\b/g;
+const EXCLUSION_FOR_OBJECT_NAME = /\b(?:not|except|besides|minus|without)\s+(?:[a-z0-9:'-]+\s+){1,3}for\s+([a-z]{2,})\b/g;
+const DAY_NAME_WORD = /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)$/;
+
+function refusalForAnotherPerson(clause: string, rawBody: string): boolean {
+  if (/\bfor\s+(?:me|us)\b/.test(clause)) return false;
+  if (THIRD_PARTY_FOR_OBJECT.test(clause)) return true;
+  for (const pattern of [REFUSAL_FOR_OBJECT_NAME, EXCLUSION_FOR_OBJECT_NAME]) {
+    for (const match of clause.matchAll(pattern)) {
+      const name = match[1]!;
+      if (DAY_NAME_WORD.test(name)) continue;
+      const capitalized = `${name[0]!.toUpperCase()}${name.slice(1)}`;
+      if (new RegExp(String.raw`\b[fF]or\s+${capitalized}\b`).test(rawBody)) return true;
+    }
+  }
+  return false;
+}
+
 function probeTimeIsRecurring(text: string, at: number, end: number): boolean {
   return RECURRING_PROBE_TIME.test(text.slice(at, end))
     || /\b(?:usually|normally|generally|typically|weekly|every (?:other )?week)\b/.test(clauseAt(text, at, end - at))
@@ -2141,6 +2181,7 @@ interface ProbeReply {
   keys: string[];
   why: ConsentWhy;
   explicitTimeSelection?: true;
+  refusedKeys?: string[];
 }
 
 const OFFERED_TIME_REJECTION_GLOBAL = new RegExp(OFFERED_TIME_REJECTION.source, "g");
@@ -2223,7 +2264,7 @@ export function parseProbeReply(
   if (VAGUE_ORDINAL_TIME.test(t)) return { answer: "unclear", keys: [], why: "slot" };
   const all = options.map(o => o.key);
   // Every mention of an option, as a pick or a refusal. A key both picked and refused counts as picked.
-  const pos = new Set<string>(), neg = new Set<string>(), strong = new Set<string>();
+  const pos = new Set<string>(), neg = new Set<string>(), strong = new Set<string>(), ownRefused = new Set<string>();
   const individual = new Set<string>(), grouped = new Set<string>();
   const pickedClauses = new Set<string>(), refusedClauses = new Set<string>();
   const qualifiedTimeRefusals = new Map<number, [number, readonly string[], boolean]>();
@@ -2236,9 +2277,17 @@ export function parseProbeReply(
     const subject = [...prefix.split(/[.!?\n]/).at(-1)!.matchAll(PROBE_AVAILABILITY_SUBJECT)].at(-1)?.[1];
     return subject === undefined || /^(?:i|we|it|this|that)$/.test(subject);
   };
+  const ownRefusalClause = (clause: string): boolean => {
+    const subject = [...clause.matchAll(PROBE_AVAILABILITY_SUBJECT)].at(-1)?.[1];
+    return !clauseIsConditional(t, clause) && !describesAnotherPerson(clause) && !refusalForAnotherPerson(clause, body)
+      && (subject === undefined || /^(?:i|we|it|this|that)$/.test(subject));
+  };
   const refuse = (keys: readonly string[], clause?: string) => {
     for (const key of keys) neg.add(key);
-    if (clause !== undefined) refusedClauses.add(clause);
+    if (clause !== undefined) {
+      refusedClauses.add(clause);
+      if (ownRefusalClause(clause)) for (const key of keys) ownRefused.add(key);
+    }
   };
   const rememberQualifiedTimeRefusal = (at: number, end: number, keys: readonly string[]) => {
     if (!authoredAt(t, at)) return;
@@ -2403,7 +2452,10 @@ export function parseProbeReply(
         const eitherClause = clauseAt(t, eitherAt, "either".length);
         if (!mentions.some(m => clauseAt(t, m.at, m.end - m.at) === eitherClause)) refusedClauses.add(eitherClause);
       }
-      if (exclusion) for (const key of matching) namedExcluded.add(key);
+      if (exclusion) {
+        for (const key of matching) namedExcluded.add(key);
+        if (ownRefusalClause(clauseAt(t, m.at, m.end - m.at))) for (const key of matching) ownRefused.add(key);
+      }
     } else if (inConditionalClause(t, m.at)) {
       unresolved.push(m);
       conditionalUnresolved.add(m);
@@ -2468,11 +2520,18 @@ export function parseProbeReply(
   const picked = all.filter(isPicked);
   const open = offered.filter(slot => probeExclusionAlternative(requiredPart !== undefined, requiredPart === slot.part,
     neg.has(slot.key) && !isPicked(slot.key), contradictedExclusion)).map(slot => slot.key);
-  const wholeTimeRejection = /\b(?:none of (?:those|them|these|the times)|none (?:of those )?work|no(?:ne)? of those (?:times )?work|those (?:times )?(?:don'?t|do not|won'?t) work|can'?t do (?:those|either|any of)|not those times)\b/.test(t);
+  const wholeMatch = /\b(?:none of (?:those|them|these|the times)|none (?:of those )?work|no(?:ne)? of those (?:times )?work|those (?:times )?(?:don'?t|do not|won'?t) work|can'?t do (?:those|either|any of)|not those times)\b/.exec(t);
+  const wholeTimeRejection = wholeMatch !== null;
   const subsetNeither = rejectedTimes && !wholeTimeRejection && !bareGroupRejection && neg.size > 0 && open.length > 0;
   const unclear = { answer: "unclear" as const, keys: [], why: c.why === "none" && qualifiedTimeRefusals.size ? "slot" as const : c.why };
+  const refusedKeys = all.filter(key => ownRefused.has(key) && !isPicked(key));
+  const wholeRefusalMatch = wholeMatch ?? BARE_GROUP_REJECTION.exec(t);
+  const wholeClause = wholeRefusalMatch ? clauseAt(t, wholeRefusalMatch.index, wholeRefusalMatch[0].length) : undefined;
+  const ownWholeRefusal = wholeRefusalMatch !== null && wholeClause !== undefined && authoredAt(t, wholeRefusalMatch.index)
+    && ownRefusalClause(wholeClause);
+  const effectiveRefusedKeys = ownWholeRefusal ? all.filter(key => !isPicked(key)) : refusedKeys;
   const explicitYes = (keys: string[]): ProbeReply => ({ answer: "yes", keys, why: c.why,
-    ...(explicitTimesOnly ? { explicitTimeSelection: true as const } : {}) });
+    ...(explicitTimesOnly ? { explicitTimeSelection: true as const } : {}), ...(effectiveRefusedKeys.length ? { refusedKeys: effectiveRefusedKeys } : {}) });
   // Refusal first. A pick after a refusal ("no, Saturday works") is mixed: ask again.
   if (c.why === "refusal") return all.some(k => strong.has(k)) || conditionalUnresolved.size ? { ...unclear, why: "mixed" } : { answer: "no", keys: [], why: c.why };
   const exceptSpan = /^\s*(?:any\s?(?:thing|day|time)|every\s?(?:thing|day)|all|whichever)\s+except\s+(.+?)\s+works?[.!\s]*$/.exec(t)?.[1]
@@ -2579,12 +2638,12 @@ export function parseProbeReply(
       && !mentions.some(m => matchingOffered(m).some(key => neg.has(key)) && inConditionalClause(t, m.at));
     if (separateYes) {
       return yesBooksRefusedRemainder(remainderRefused(t), remainderAffirmed(t))
-        ? { answer: "yes", keys: open, why: c.why } : { ...unclear, why: "slot" };
+        ? { answer: "yes", keys: open, why: c.why, ...(refusedKeys.length ? { refusedKeys } : {}) } : { ...unclear, why: "slot" };
     }
-    return { answer: "yes", keys: [], why: c.why };
+    return { answer: "yes", keys: [], why: c.why, ...(refusedKeys.length ? { refusedKeys } : {}) };
   }
-  if (rejectedTimes || bareGroupRejection || !namedExclusion && OTHER_TIMES.test(t)) return { answer: "yes", keys: [], why: c.why };
-  if (singularTimeRejection) return c.answer === "yes" ? { answer: "yes", keys: [], why: c.why } : { ...unclear, why: "slot" };
+  if (rejectedTimes || bareGroupRejection || !namedExclusion && OTHER_TIMES.test(t)) return { answer: "yes", keys: [], why: c.why, ...(effectiveRefusedKeys.length ? { refusedKeys: effectiveRefusedKeys } : {}) };
+  if (singularTimeRejection) return c.answer === "yes" ? { answer: "yes", keys: [], why: c.why, ...(effectiveRefusedKeys.length ? { refusedKeys: effectiveRefusedKeys } : {}) } : { ...unclear, why: "slot" };
   // "Any of them" (not refused, not a request for other days): every option the member did not rule out.
   const allAt = strongAll ?? weakAt;
   if (allAt && authoredAt(t, allAt.index) && !probeTimeIsRefused(t, allAt.index, allAt.index + allAt[0].length)
@@ -2616,10 +2675,10 @@ export function parseProbeReply(
   const droppedNamedTime = mentions.some(m => !memberChoiceAt(m.at) && matchingOffered(m).length > 0);
   if (c.answer === "yes" && authoredYes(t) && !droppedNamedTime
     && (neg.size === 0 || yesBooksRefusedRemainder(remainderRefused(t), remainderAffirmed(t)))) {
-    return { answer: "yes", keys: open, why: c.why };
+    return { answer: "yes", keys: open, why: c.why, ...(refusedKeys.length ? { refusedKeys } : {}) };
   }
   // Only refusals ("Thursday doesn't work") are not a yes: the probe stays open for a clear answer.
-  return neg.size || pos.size ? { ...unclear, why: "slot" } : unclear;
+  return neg.size || pos.size ? { ...unclear, why: "slot", ...(refusedKeys.length ? { refusedKeys } : {}) } : unclear;
 }
 
 const AVAILABILITY_EXCLUSION = new RegExp(String.raw`\b(?:(${NAMED_EXCLUSION_RANGE} )but|${NAMED_EXCLUSION_PHRASES})\s+`, "g");

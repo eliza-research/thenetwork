@@ -12,12 +12,10 @@ import {
   joinMessagePrefix,
   landingAgentOffered,
   messagesFallbackTemplate,
-  promptCarriesVersion,
   promptHost,
   promptLead,
   promptSkillPath,
   promptTail,
-  promptVersionQuery,
 } from "../../../core/src/generated/landingEntry.ts";
 import type { SitePage } from "../../../core/src/generated/sitePages.ts";
 
@@ -46,8 +44,6 @@ export interface LandingLinks {
 
 /** What the build gives the landing links beside the app. */
 export interface LandingInput {
-  /** The version in the front matter of the site's skill. */
-  skillVersion: string;
   /** The number of the shared text line. */
   textLine: string;
   /** The host of a staging build; "" on a production build, where the prompt names the brand domain. */
@@ -55,13 +51,12 @@ export interface LandingInput {
 }
 
 /**
- * The prompt, skill URL and Messages link of one app. The skill version, the text line number and the site host are inputs, never constants.
+ * The prompt, skill URL and Messages link of one app. The text line number and the site host are inputs, never constants.
  * Only the prerender calls it: the page script reads the links that the prerender wrote, so that both show the same prompt.
  */
-export function landingLinks(app: AppKey, { skillVersion, textLine, siteHost = "" }: LandingInput): LandingLinks {
+export function landingLinks(app: AppKey, { textLine, siteHost = "" }: LandingInput): LandingLinks {
   // spec/landingEntry.md, "The prompt names the host of the site that serves it"
-  const query = promptCarriesVersion(app) ? `${promptVersionQuery}${encodeURIComponent(skillVersion)}` : "";
-  const location = `${promptHost(app, siteHost)}${promptSkillPath}${query}`;
+  const location = `${promptHost(app, siteHost)}${promptSkillPath}`;
   const joinMessage = `${joinMessagePrefix}${joinKeyword(app)}`;
   return {
     prompt: `${promptLead}${location}${promptTail}`,
