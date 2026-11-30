@@ -1141,11 +1141,12 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "deploy",
     title: "Boot Policy & Service Role Hardening",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 5,
     requiresEnv: [],
+    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in deploy/backend/backend.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The local fixture removes its test databases and synthetic roles.",
+    probeKey: "boot_policy_probe",
   }),
   def({
     id: "LT-DEPLOY-07",
@@ -2271,6 +2272,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    boot_policy_probe: 0,
     manual_checklist_probe: 0,
   };
 

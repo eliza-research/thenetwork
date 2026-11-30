@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
 import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { checkTcpPort, parseTestPostgresPort } from "./preflight.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1214,6 +1215,87 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const bootProcessFile = "deploy/backend/boot-config-w4.integration.test.ts";
+const bootConfigFile = "deploy/backend/backend.test.ts";
+const requiredBootProcessTests = [
+  "Q-boot_config-W4-1: server.ts refuses PLATFORM_ENV=dev with NODE_ENV=production",
+  "Q-boot_config-W4-3: main.ts refuses production with a superuser service login",
+  "refuses a superuser service login before listening",
+  "refuses a BYPASSRLS service login before listening",
+  "refuses a member of the table owner service login before listening",
+  "refuses a dev-only MCP private pilot with a restricted staging login",
+  "W3-458: main.ts takes DATABASE_URL when NETWORK_DATABASE_URL is empty, as the gate does",
+];
+const requiredBootConfigTests = [
+  "every refused boot fact stops loadConfig with its own message, in staging and production",
+  "a deployed backend needs private photo storage",
+  "the staff API never shares the public port",
+];
+
+function passedTestTitles(report: Record<string, unknown> | undefined, file: string): Set<string> {
+  const files: unknown[] = Array.isArray(report?.testResults) ? report.testResults : [];
+  const titles = new Set<string>();
+  for (const result of files) {
+    if (!result || typeof result !== "object" || !("name" in result) || result.name !== file ||
+        !("assertionResults" in result) || !Array.isArray(result.assertionResults)) continue;
+    const assertions: unknown[] = result.assertionResults;
+    for (const assertion of assertions) {
+      if (assertion && typeof assertion === "object" && "status" in assertion && assertion.status === "passed" &&
+          "title" in assertion && typeof assertion.title === "string") titles.add(assertion.title);
+    }
+  }
+  return titles;
+}
+
+const bootPolicyProbe: ProbeHandler = async ctx => {
+  const postgresPort = parseTestPostgresPort(ctx.env.OBSERVATORY_PG_PORT);
+  if (postgresPort === undefined) {
+    return { status: "failed", summary: "Test Postgres needs a valid, non-reserved loopback port." };
+  }
+  if (!await checkTcpPort("127.0.0.1", postgresPort)) {
+    return { status: "failed", summary: "Start the local test Postgres before running the boot policy fixture." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "live-test-boot-policy-"));
+  try {
+    const output = join(dir, "report.json");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration",
+      "--maxWorkers", "1", "--reporter=json", `--outputFile=${output}`,
+      bootProcessFile, bootConfigFile, "-t", ["boot gates of the process entries", ...requiredBootConfigTests].join("|"),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(postgresPort),
+      REQUIRE_PG: "1",
+    });
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const processTitles = passedTestTitles(report, resolve(ctx.cwd, bootProcessFile));
+    const configTitles = passedTestTitles(report, resolve(ctx.cwd, bootConfigFile));
+    const missing = [
+      ...requiredBootProcessTests.filter(title => !processTitles.has(title)),
+      ...requiredBootConfigTests.filter(title => !configTitles.has(title)),
+    ];
+    const expectedTests = requiredBootProcessTests.length + requiredBootConfigTests.length;
+    const testsPassed = expectedTests - missing.length;
+    const passed = proc.exitCode === 0 && report?.success === true && missing.length === 0;
+    return {
+      status: passed ? "passed" : "failed",
+      summary: passed
+        ? "The local backend boot and config fixtures passed all required checks."
+        : `The local boot fixture passed ${testsPassed}/${expectedTests} required checks. ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { evidenceScope: "local_boot_policy", testsPassed, expectedTests, missingTests: missing },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1341,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  boot_policy_probe: bootPolicyProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

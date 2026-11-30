@@ -8,6 +8,8 @@ import { spawnProcess } from "../../packages/core/src/runtime/process.ts";
 import { migrate } from "../../packages/db/migrate.ts";
 import { dropDb, emptyDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
 
+if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("Postgres required");
+
 const REPO = resolve(import.meta.dirname, "../..");
 const OTP = { OTP_PROVIDER: "twilio", TWILIO_ACCOUNT_SID: "ACfake", TWILIO_AUTH_TOKEN: "fake", TWILIO_VERIFY_SERVICE_SID: "VAfake" };
 const urls: string[] = [];

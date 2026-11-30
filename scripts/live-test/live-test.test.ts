@@ -203,6 +203,17 @@ describe("live-test fail-closed safety locks", () => {
 });
 
 describe("live-test preflight classification", () => {
+  it.each(["54329", "-1", "65536", "invalid"])("blocks the boot probe for test Postgres port %s", async port => {
+    const def = getCaseById("LT-DEPLOY-06")!;
+    const result = await runPreflight([def], {
+      env: { OBSERVATORY_PG_PORT: port },
+      postgresReachableOverride: true,
+    });
+    expect(result.cases[0]).toMatchObject({
+      classification: "blocked", reasons: ["Test Postgres needs a valid, non-reserved loopback port."],
+    });
+  });
+
   it("classifies ready vs blocked with exact missingEnv without network calls", async () => {
     const emptyPreflight = await runPreflight(LIVE_TEST_MANIFEST, {
       env: {},
@@ -241,6 +252,24 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it.each(["passed", "manual_passed"] as const)("reopens an old %s boot receipt without changing it", status => {
+    const state = createEmptyState();
+    const boot = getCaseById("LT-DEPLOY-06")!;
+    const legacy = recordCaseResult(state, { ...boot, probeKey: "security_suite_probe", phase: 0 }, {
+      status, logFile: "generic-security.json", manualNotes: "Earlier security run",
+    });
+
+    expect(boot.phase).toBe(5);
+    expect(buildReportSummary([boot], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0, manual_passed: 0 });
+    expect(selectRunnableCases([boot], state, { phase: 5 }).run).toEqual([boot]);
+    expect(state.cases[boot.id]).toEqual(legacy);
+    expect(() => markManualCase(state, boot, "pass", "Security suite passed")).toThrow("requires an automated boot policy pass");
+
+    recordCaseResult(state, boot, { status: "passed", logFile: "boot-policy.json" });
+    expect(buildReportSummary([boot], state, "state.json").totals).toMatchObject({ pending: 0, passed: 1 });
+    expect(selectRunnableCases([boot], state, { phase: 5 }).skipped).toEqual([boot]);
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");
