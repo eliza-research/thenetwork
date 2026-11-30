@@ -20,3 +20,7 @@ REQUIRE_PG=1 node node_modules/vitest/vitest.mjs run --configLoader runner \
 ```
 
 The local run passed 92 tests across seven files, including adjacent take-back, upload expiry, photo preference and rating checks. The combined case used separate cookie jars. The Phase 1 staging walkthrough still needs two browsers, rendered photo views, deployed private R2, the real Workers AI receipt and the remaining photo preference and take-back actions.
+
+## Public staging pages
+
+On November 30 at 23:05 UTC, credential-free GETs of `/photos/add`, `/photos/check`, `/photos/mine` and `/photos/view` all returned `200` on ordinary Slop staging. All four responses included `blob:` in `img-src`. The same four paths returned `404` on the fresh-person Slop preview. The separate auth-mode endpoint returned `otp` on both origins. It reported backend builds `dc4c08df` and `3d7a2f7c` respectively. [Ordinary photo view](https://slop-date-staging.pages.dev/photos/view) · [Fresh-person photo view](https://fresh-person.slop-date-eliza-stage.pages.dev/photos/view)
