@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
+import type { DomainId } from "../../packages/core/src/types.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { pkceS256 } from "../../packages/mcp/src/util.ts";
 import { newMemberInvitation, storeMemberInvitation } from "../../packages/platform/src/invite-links.ts";
@@ -36,15 +37,19 @@ async function confirmPhone(app: AppId, b: Browser, rid: string, phone: string) 
   return { res, html: await res.text() };
 }
 
-async function finishSignup(app: AppId, b: Browser, rid: string, fields: Record<string, string>) {
+async function finishSignup(app: AppId, b: Browser, rid: string, fields: Record<string, string>, domains?: readonly DomainId[]) {
   const opened = await st.site(app, "/oauth/authorize/signup", { browser: b, form: { rid, decision: "open" } });
-  const form = await opened.text();
-  expect(opened.status, form.slice(0, 300)).toBe(200);
-  const res = await st.site(app, "/oauth/authorize/signup", {
-    browser: b,
-    form: { rid, decision: "join", signupView: hidden(form, "signupView")!, consentVersion: hidden(form, "consentVersion")!, smsConsent: "yes", ...fields },
+  const html = await opened.text();
+  expect(opened.status, html.slice(0, 300)).toBe(200);
+  const form = new URLSearchParams({
+    rid, decision: "join", signupView: hidden(html, "signupView")!, consentVersion: hidden(html, "consentVersion")!, smsConsent: "yes", ...fields,
   });
-  return { res, html: await res.text(), form };
+  if (domains) {
+    form.set("domainsPresent", "1");
+    for (const domain of domains) form.append("domains", domain);
+  }
+  const res = await st.site(app, "/oauth/authorize/signup", { browser: b, form });
+  return { res, html: await res.text(), form: html };
 }
 
 async function allow(app: AppId, b: Browser, c: { client: string; resource: string; rid: string }, html: string) {
@@ -124,8 +129,11 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
     expect(invited.html).toContain('action="/oauth/authorize/phone"');
     const reverified = await confirmPhone("ntwrk", b, invited.rid, phone);
     expect(reverified.html).toContain('action="/oauth/authorize/signup"');
-    const joined = await finishSignup("ntwrk", b, invited.rid, adult);
+    const joined = await finishSignup("ntwrk", b, invited.rid, adult, ["friendship", "business"]);
     expect(joined.res.status, joined.html.slice(0, 300)).toBe(200);
+    const owner = await personOf(phone);
+    expect(owner).toEqual(expect.any(String));
+    expect((await st.svc.accounts.memberDomains(owner!, phone)).enabledDomains.sort()).toEqual(["business", "friendship"]);
     const token = await allow("ntwrk", b, invited, joined.html);
     expect(await status("ntwrk", token)).toMatchObject({ app: "ntwrk", status: expect.stringMatching(/^(active|onboarding)$/) });
   }, T);

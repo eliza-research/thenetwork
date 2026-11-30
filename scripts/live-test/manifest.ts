@@ -794,7 +794,9 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "manual_checklist_probe",
     checklist: [
       "Verify birthday input shows exact teen-friend + staff-pause disclosure.",
-      "Verify under-13 refusal keeps numeric floor only.",
+      "Verify that a missing birthday or unchecked text consent blocks submission. Verify a future or invalid birthday shows a field error.",
+      "Verify Friends signup records current text consent and returns to a separate connector approval. Verify age 13 through 17 enables only friendship and an under-13 refusal keeps only the coarse age floor.",
+      "Verify Network requires a current invitation. A missing or unrecognized invitation must leave the signup unrecorded. Verify an adult can change the default lanes before signup.",
     ],
   }),
   def({
