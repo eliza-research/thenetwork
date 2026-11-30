@@ -171,12 +171,12 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "core",
     title: "Teen Policy (13-17) Full Guardrails & POST /teen-intros Kill Switch",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["NETWORK_DATABASE_URL"],
-    estimatedMaxUsd: 0.2,
-    cleanupNote: "Restore teen-intros switch to ON after test.",
-    probeKey: "journey_eval_live",
+    phase: 0,
+    requiresEnv: [],
+    requiresPostgres: true,
+    estimatedMaxUsd: 0,
+    cleanupNote: "Restores the switch and drops the disposable local database. No live model or message delivery.",
+    probeKey: "teen_guardrails_probe",
   }),
   def({
     id: "LT-CORE-13",
@@ -2271,6 +2271,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    teen_guardrails_probe: 0,
     manual_checklist_probe: 0,
   };
 

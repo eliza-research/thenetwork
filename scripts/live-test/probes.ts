@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { parseTestPostgresPort } from "./preflight.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1214,6 +1215,71 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const teenGuardrailsProbe: ProbeHandler = async ctx => {
+  const postgresPort = parseTestPostgresPort(ctx.env.OBSERVATORY_PG_PORT);
+  if (postgresPort === undefined) {
+    return {
+      status: "blocked",
+      summary: "Set OBSERVATORY_PG_PORT to a local test port from 1 to 65535. Port 54329 is reserved.",
+      safety: emptySafety(),
+    };
+  }
+  const files = [
+    "tests/e2e/teen-friend-intro.e2e.test.ts",
+    "packages/engine/test/teen-friend-age.integration.test.ts",
+    "packages/network/test/teen-friend-intro.integration.test.ts",
+  ];
+  const tests = [
+    "two birth-date joins give a 16 and a 17 a friendship introduction with no confirm step, the review judge approves it with the strict rubric, and one staff stop and one admin resume act on friends and ntwrk",
+    "phone-verified teens never match on Slop or Peon even when matching is enabled",
+    "a stop by a staff member who lacks the role on a teen network stops nothing, is refused and is audited for each network it cannot reach",
+    "friends while teen introductions run pairs teen-ready teens born at most 2 years apart and refuses every other pair",
+    "a group with a minor holds only people who pass the pair rule with every other member",
+    "a crew session plan takes a teen crew only for an all-ages activity at an all-ages venue in the daytime, with no host, and within 2 years",
+    "the engine gives a teen roster only intent pairs and Friend circles on ntwrk, and nothing while teen introductions are stopped",
+    "a teen pair's relay blocks text when the classifier cannot run, passes text that the classifier cleared, refuses a number, and refuses the text after a stop",
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "live-test-teen-guardrails-"));
+  const output = join(dir, "vitest.json");
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--reporter=verbose", "--reporter=json", "--outputFile.json", output,
+      "--project", "integration", "--project", "e2e", "--maxWorkers", "1", ...files, "-t", `(?:${tests.join("|")})$`,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(postgresPort),
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      NO_COLOR: "1",
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
+    const passed = proc.exitCode === 0 && report?.success === true && testsPassed === tests.length
+      && Array.isArray(report.testResults) && report.testResults.length === files.length;
+    return {
+      status: passed ? "passed" : "failed",
+      summary: passed
+        ? "Local HTTP, Postgres and engine tests confirmed teen guardrails across the four apps, audited staff stop and restore, and durable relay closure."
+        : `Teen guardrails passed ${testsPassed}/${tests.length} expected tests. ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: {
+        evidenceScope: "local_http_postgres_engine",
+        reviewJudge: "simulated",
+        liveEvidence: "LT-CORE-02 covers live judge quality. This receipt covers rubric routing and durable relay refusal. Provider delivery and Cloud teen relay routing need separate evidence.",
+        testsPassed, expectedTests: tests.length, stdoutTail: proc.stdout.slice(-6500), stderrTail: proc.stderr.slice(-1000),
+      },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1325,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  teen_guardrails_probe: teenGuardrailsProbe,
   manual_checklist_probe: manualChecklistProbe,
 };
