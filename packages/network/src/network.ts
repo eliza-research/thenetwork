@@ -2006,10 +2006,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     let probeExpiredNow = false;
     if (aw?.kind === "probe") {
       const o = this.opps.get(aw.oppId!);
+      const asOf = Math.min(msg.signedReceivedAt ?? msg.ts, now);
       if (o && !o.plan && !o.seat && o.stage === "probing") {
-        probeExpiredNow = this.expireProbeTurn(o, m.id, now, Math.min(msg.signedReceivedAt ?? msg.ts, now));
+        probeExpiredNow = this.expireProbeTurn(o, m.id, now, asOf);
         if (probeExpiredNow) {
           this.advanceProbes(o);
+          aw = m.awaiting;
+        }
+      } else if (o?.plan && o.planRun && (o.stage === "probing" || o.stage === "scheduled")) {
+        const decision = this.expirePlanProbeTurn(o, m.id, now, asOf, false);
+        if (decision !== "WaitForPlanAnswer") {
+          probeExpiredNow = decision === "PlanAnswerExpired";
           aw = m.awaiting;
         }
       }
@@ -2172,6 +2179,27 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!msg.reaction && !c.pastAbsence && (!withdrawsSwap(body) || declinesProbeAlongsideSwap(body)) && !bookedReplyKeepsMeeting(bookingText)
       && this.refuseAcceptedProbeTime(m, body, replyOpen || !!aw)) return;
     if (cancellation && this.handleExplicitCancellation(m, cancellation, now)) return;
+    if (!aw && !replyOpen && this.memberReply && !msg.reaction && !cancellation
+      && c.kind !== "people_request" && c.kind !== "plans_request" && c.kind !== "invite_friend" && c.kind !== "feedback_like"
+      && !CANCEL_INTENT_OVERRIDE_RX.test(bookingText)) {
+      const yn = this.yesNoOf(body);
+      const explicitSwap = VENUE_SWAP_INTENT_RX.test(bookingText);
+      const placeRef = /\b(?:that|this|the)\s+(?:place|spot|venue|cafe|bar|restaurant|location)\b/i.test(body);
+      const venueObj = (explicitSwap || placeRef) ? bookedVenueObjection(body, yn) : undefined;
+      if (venueObj || explicitSwap) {
+        const matches: Opp[] = [];
+        for (const o of this.opps.values()) {
+          const startAt = o.meetingAt;
+          if (!upcomingCancellationEligible(opportunityLifecycle(o), o.participants.includes(m.id),
+            o.status.get(m.id) === "yes", startAt !== undefined && Number.isFinite(startAt), startAt ?? 0, now)) continue;
+          if (o.workIntro || o.seat || o.publicEventRevision || o.plan?.eventId) continue;
+          if (!venueObj && o.plan) continue;
+          matches.push(o);
+          if (matches.length === 2) break;
+        }
+        if (matches.length === 1 && this.handleBookedVenueObjection(m, matches[0]!, body, venueObj ?? classifyVenueRejection(body), now)) return;
+      }
+    }
     if (aw?.kind === "checkin") {
       const directAnswer = this.memberReply && !msg.reaction;
       if (directAnswer) m.awaiting = undefined;
@@ -8835,6 +8863,35 @@ export class ConsentNetwork implements NetworkUnderTest {
     return true;
   }
 
+  private expirePlanProbeTurn(o: Opp, p: MemberId, now: number, asOf: number, expireUnsent = true) {
+    const sent = o.sentAt?.[p];
+    if (!o.planRun || o.planRun.answers[p] !== "pending" || sent === undefined) return "WaitForPlanAnswer" as const;
+    const m = this.members.get(p);
+    const receiptKey = o.replacementFor ? replacementProbeKey(o.id, p)
+      : probeReplyReceiptKey(o.id, p, planProbeReceiptSlot(o.id, sent, m));
+    const receipt = this.ctx.initialInviteReceipt?.(receiptKey);
+    const deadline = sent + this.probeWindow(false);
+    const expired = probeExpired(asOf, deadline);
+    if (!expireUnsent && !expired) return "WaitForPlanAnswer" as const;
+    const decision = pendingPlanInviteDecision(true, receipt?.kind === "not_sent", expired);
+    if (decision === "WaitForPlanAnswer") return decision;
+    if (decision === "PlanInviteUnsent") {
+      if (m) this.refreshUnanswered(m, now);
+      this.ctx.log("plan_probe_unavailable", { oppId: o.id, memberId: p, reason: "not_delivered" });
+    } else {
+      this.expireInitialInvitation(o, p, deadline, now);
+      this.counters.probeExpired++;
+      this.ctx.log("probe_answer", { oppId: o.id, memberId: p, yes: false, expired: true, plan: true });
+      if (m?.awaiting?.kind === "probe" && m.awaiting.oppId === o.id) {
+        m.endedProbe = { oppId: o.id, sentAt: m.awaiting.at, endedAt: deadline, told: false, receiptKey, plan: true,
+          receiptId: o.replacementFor ? replacementProbeKey(o.id, p) : planProbeReceiptSlot(o.id, sent, m).probeReceiptId };
+      }
+    }
+    if (m?.awaiting?.kind === "probe" && m.awaiting.oppId === o.id) m.awaiting = undefined;
+    this.planAnswer(o, p, false, true);
+    return decision;
+  }
+
   /** spec/outreachPolicy.md, "Re-engagement requires current evidence of silence" */
   private reengagementCurrent(m: MemberState, now: number): boolean {
     return !m.optedOut && !m.minor && reengagementMayStage(m.onlyWhenAsked, m.lastInbound, m.lastAskAt, m.heldHighAt ?? 0, now);
@@ -8873,29 +8930,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (o.stage === "probing" && now >= deadline) this.expirePlanInvitations(o, deadline, now);
       if (o.stage === "scheduled" && now > lateJoinAt) this.expirePlanInvitations(o, lateJoinAt, now);
       for (const p of Object.keys(o.planRun.answers)) {
-        const sent = o.sentAt?.[p];
-        if (o.planRun.answers[p] !== "pending" || sent === undefined) continue;
-        const m = this.members.get(p);
-        const receiptKey = o.replacementFor ? replacementProbeKey(o.id, p)
-          : probeReplyReceiptKey(o.id, p, planProbeReceiptSlot(o.id, sent, m));
-        const receipt = this.ctx.initialInviteReceipt?.(receiptKey);
-        const decision = pendingPlanInviteDecision(true, receipt?.kind === "not_sent", probeExpired(now, sent + this.probeWindow(false)));
-        if (decision === "WaitForPlanAnswer") continue;
-        if (decision === "PlanInviteUnsent") {
-          if (m) this.refreshUnanswered(m, now);
-          this.ctx.log("plan_probe_unavailable", { oppId: o.id, memberId: p, reason: "not_delivered" });
-        } else {
-          this.expireInitialInvitation(o, p, sent + this.probeWindow(false), now);
-          this.counters.probeExpired++;
-          this.ctx.log("probe_answer", { oppId: o.id, memberId: p, yes: false, expired: true, plan: true });
-          // spec/probeReply.md, "A late answer to an expired probe hears once that the invitation ended"
-          if (m?.awaiting?.kind === "probe" && m.awaiting.oppId === o.id) {
-            m.endedProbe = { oppId: o.id, sentAt: m.awaiting.at, endedAt: now, told: false, receiptKey, plan: true,
-              receiptId: o.replacementFor ? replacementProbeKey(o.id, p) : planProbeReceiptSlot(o.id, sent, m).probeReceiptId };
-          }
-        }
-        if (m?.awaiting?.kind === "probe" && m.awaiting.oppId === o.id) m.awaiting = undefined;
-        this.planAnswer(o, p, false, true);
+        this.expirePlanProbeTurn(o, p, now, now);
       }
       if (o.stage === "probing" && o.planRun.stage === "probing") {
         const r = plans.checkPlanDeadline(o.planRun, now);
