@@ -743,7 +743,7 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
 
 const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
 
-function oauthMetadata(text: string): Record<string, unknown> {
+function parseHttpObject(text: string): Record<string, unknown> {
   try {
     const doc: unknown = JSON.parse(text);
     return doc !== null && typeof doc === "object" && !Array.isArray(doc) ? doc as Record<string, unknown> : {};
@@ -764,6 +764,15 @@ const httpStagingProbe: ProbeHandler = async ctx => {
 
   const siteOrigin = (explicitSiteUrl || baseUrl || "").replace(/\/+$/, "");
   const backendOrigin = (explicitBackendUrl || baseUrl || "").replace(/\/+$/, "");
+  const verifyConnector = ctx.caseDef.id === "LT-MCP-01";
+
+  if (verifyConnector && !siteOrigin) {
+    return {
+      status: "blocked",
+      summary: "Set LIVE_TEST_SITE_URL or LIVE_TEST_BASE_URL to the connector site.",
+      safety: emptySafety(),
+    };
+  }
 
   if (!siteOrigin && !backendOrigin) {
     return {
@@ -824,8 +833,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       "oauth_protected_resource",
       "/.well-known/oauth-protected-resource/mcp",
     );
-    const verifyConnector = ctx.caseDef.id === "LT-MCP-01";
-    const protectedResource = verifyConnector ? oauthMetadata(wellKnown.text) : {};
+    const protectedResource = verifyConnector ? parseHttpObject(wellKnown.text) : {};
     const authorities = protectedResource.authorization_servers;
     const resourceBound = protectedResource.resource === `${siteOrigin}/mcp` &&
       Array.isArray(authorities) && authorities.length === 1 && authorities[0] === siteOrigin;
@@ -839,7 +847,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
 
     if (verifyConnector) {
       const auth = await getCheck(siteOrigin, "oauth_authorization_server", "/.well-known/oauth-authorization-server");
-      const metadata = oauthMetadata(auth.text);
+      const metadata = parseHttpObject(auth.text);
       const missing = Object.entries({
         issuer: metadata.issuer === siteOrigin,
         authorization_endpoint: metadata.authorization_endpoint === `${siteOrigin}/oauth/authorize`,
@@ -855,6 +863,27 @@ const httpStagingProbe: ProbeHandler = async ctx => {
         ok: auth.status === 200 && missing.length === 0,
         status: auth.status,
         detail: missing.length === 0 ? "Public DCR and PKCE are advertised" : `Missing or invalid ${missing.join(", ")}`,
+      });
+    }
+
+    let connectorAppId: string | undefined;
+    if (verifyConnector) {
+      const app = await getCheck(siteOrigin, "connector_app", "/api/app");
+      const declaredApp = parseHttpObject(app.text).id;
+      connectorAppId = ["ntwrk", "slop", "peon", "friends"].find(id => id === declaredApp);
+      checks.push({
+        name: "GET /api/app identifies the connector app",
+        ok: app.status === 200 && connectorAppId !== undefined,
+        status: app.status,
+        detail: connectorAppId ?? "App identity missing or invalid",
+      });
+
+      const mcpGet = await getCheck(siteOrigin, "mcp_get", "/mcp");
+      checks.push({
+        name: "GET /mcp -> 405",
+        ok: mcpGet.status === 405,
+        status: mcpGet.status,
+        detail: `status=${mcpGet.status}`,
       });
     }
 
@@ -878,20 +907,30 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       detail: mcpText.slice(0, 160),
     });
 
-    const openaiMcpRes = await fetch(`${siteOrigin}/mcp/openai`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-      body: mcpBody,
-      signal: AbortSignal.timeout(15_000),
-    });
-    const openaiMcpText = await openaiMcpRes.text();
-    const hasSlopLeak = /\bslop\.date\b/i.test(openaiMcpText);
-    checks.push({
-      name: "POST /mcp/openai zero-slop check",
-      ok: openaiMcpRes.status === 200 && !hasSlopLeak,
-      status: openaiMcpRes.status,
-      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : "Zero slop.date reference",
-    });
+    if (connectorAppId === "slop") {
+      const slopOpenAi = await getCheck(siteOrigin, "slop_openai", "/mcp/openai");
+      checks.push({
+        name: "GET Slop /mcp/openai -> 404",
+        ok: slopOpenAi.status === 404,
+        status: slopOpenAi.status,
+        detail: `status=${slopOpenAi.status}`,
+      });
+    } else {
+      const openaiMcpRes = await fetch(`${siteOrigin}/mcp/openai`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: mcpBody,
+        signal: AbortSignal.timeout(15_000),
+      });
+      const openaiMcpText = await openaiMcpRes.text();
+      const hasSlopLeak = /\bslop\.date\b/i.test(openaiMcpText);
+      checks.push({
+        name: "POST /mcp/openai zero-slop check",
+        ok: openaiMcpRes.status === 200 && !hasSlopLeak,
+        status: openaiMcpRes.status,
+        detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : "Zero slop.date reference",
+      });
+    }
 
     const calInvalid = await getCheck(siteOrigin, "cal_invalid", "/cal/invalid.ics");
     checks.push({

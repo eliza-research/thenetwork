@@ -488,7 +488,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     title: "Discovery, Protocol & Cross-App Resource Isolation",
     mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: ["LIVE_TEST_BASE_URL"],
+    requiresEnv: ["LIVE_TEST_SITE_URL|LIVE_TEST_BASE_URL"],
     requiresBaseUrl: true,
     estimatedMaxUsd: 0,
     cleanupNote: "Read-only HTTP probe against well-known and MCP discovery endpoints.",

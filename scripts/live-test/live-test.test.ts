@@ -455,6 +455,8 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     });
 
     let metadataFixture = "valid";
+    let fixtureApp = "peon";
+    let slopOpenAiExposed = false;
     const srv = createServer((req, res) => {
       const url = req.url ?? "/";
       const fixtureOrigin = `http://${req.headers.host}`;
@@ -510,8 +512,18 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         }));
         return;
       }
-      if (url === "/mcp" || url === "/mcp/openai") {
+      if (url === "/api/app" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: fixtureApp }));
+        return;
+      }
+      if (url === "/mcp/openai" && fixtureApp === "slop" && !slopOpenAiExposed) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      if (url === "/mcp" || url === "/mcp/openai") {
+        res.writeHead(req.method === "POST" ? 200 : 405, { "content-type": "application/json" });
         res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true } }));
         return;
       }
@@ -609,8 +621,54 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         metadataFixture = fixture;
         expect((await probeConnector()).status, fixture).toBe("failed");
       }
+      metadataFixture = "valid";
+      fixtureApp = "slop";
+      expect((await probeConnector()).status).toBe("passed");
+      slopOpenAiExposed = true;
+      expect((await probeConnector()).status).toBe("failed");
     } finally {
       await new Promise<void>(resolve => srv.close(() => resolve()));
+    }
+  });
+});
+
+describe("connector discovery preflight", () => {
+  it("blocks backend-only input in the CLI and the probe registry", async () => {
+    let requests = 0;
+    const backend = createServer((_req, res) => {
+      requests += 1;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    await new Promise<void>(resolve => backend.listen(0, "127.0.0.1", resolve));
+    const env = { LIVE_TEST_BACKEND_URL: `http://127.0.0.1:${(backend.address() as AddressInfo).port}` };
+
+    try {
+      const stdout: string[] = [];
+      expect(await runCli({
+        argv: ["preflight", "--suite", "mcp", "--phase", "2", "--skip-network", "--json"],
+        env,
+        cwd: process.cwd(),
+        stdout: line => stdout.push(line),
+      })).toBe(0);
+      const report = JSON.parse(stdout.join("\n")) as { cases: { id: string; classification: string; missingEnv: string[] }[] };
+      const connector = report.cases.find(item => item.id === "LT-MCP-01");
+      expect(connector).toMatchObject({
+        classification: "blocked",
+        missingEnv: ["LIVE_TEST_SITE_URL|LIVE_TEST_BASE_URL"],
+      });
+
+      const probe = await PROBE_REGISTRY.http_staging_probe({
+        caseDef: getCaseById("LT-MCP-01")!,
+        env,
+        cwd: process.cwd(),
+        remainingBudgetUsd: 0,
+        remainingRequests: 10,
+      });
+      expect(probe.status).toBe("blocked");
+      expect(requests).toBe(0);
+    } finally {
+      await new Promise<void>(resolve => backend.close(() => resolve()));
     }
   });
 });
