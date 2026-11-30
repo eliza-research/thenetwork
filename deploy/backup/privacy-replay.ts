@@ -1,4 +1,5 @@
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
+import { hasPendingPlatformStopQueue, installPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
 import { replaysErasure, replaysLeave, replaysSourceRow, replaysStop, restoredText, type RestoredTextStatus } from "../../packages/core/src/generated/databaseRestore.ts";
 import { GATEWAY_WAITING, WAITING } from "../../packages/blooio/src/outbound-queue.ts";
 import { resolveConsent, type ConsentState } from "../../packages/platform/src/consent.ts";
@@ -48,9 +49,32 @@ async function settleRestoredTexts(tx: SQL, src: SQL | undefined, at: Date): Pro
   return { textsTaken, textsEnded: ended.length };
 }
 
-export async function endRestoredTexts(o: { targetUrl: string; at: Date }): Promise<RestoredTextsResult> {
+async function reconcilePendingPlatformStops(target: SQL, source?: SQL): Promise<void> {
+  const pending = source && await hasPendingPlatformStopQueue(source)
+    ? await source`select phone_hash, reason, requested_at, retry_at from marketing.pending_platform_stops`
+    : [];
+  if (!(await hasPendingPlatformStopQueue(target))) {
+    if (pending.length === 0) return;
+    await installPendingPlatformStopQueue(target);
+  }
+  await target`delete from marketing.pending_platform_stops`;
+  if (pending.length > 0) {
+    await target`
+      insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+      select phone_hash, reason, requested_at, retry_at
+      from jsonb_populate_recordset(null::marketing.pending_platform_stops, ${JSON.stringify(pending)}::text::jsonb)
+    `;
+  }
+}
+
+export async function settleRestoredWorkWithoutSource(o: { targetUrl: string; at: Date }): Promise<RestoredTextsResult> {
   const target = new SQL({ url: o.targetUrl, max: 1, connection: { application_name: "network-restore-texts" } });
-  try { return await target.begin(tx => settleRestoredTexts(tx, undefined, o.at)); }
+  try {
+    return await target.begin(async tx => {
+      await reconcilePendingPlatformStops(tx);
+      return settleRestoredTexts(tx, undefined, o.at);
+    });
+  }
   finally { await target.close(); }
 }
 
@@ -74,6 +98,7 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
     return await source.begin(async src => {
       await src`set transaction isolation level repeatable read, read only`;
       return target.begin(async tx => {
+        await reconcilePendingPlatformStops(tx, src);
         const consent = await copyMissing(src, tx, "consent_events", "id");
         if (consent.length) await tx`select setval(pg_get_serial_sequence('platform.consent_events', 'id'), (select max(id) from platform.consent_events))`;
         const banPeople = (await src`select distinct b.person_id::text as id, p.phone_hash from platform.bans b

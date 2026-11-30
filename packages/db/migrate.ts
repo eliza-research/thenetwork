@@ -60,11 +60,12 @@ export function migrations(): Migration[] {
     { id: "9002_notify_schema", file: join(REPO, "packages", "notify", "db", "schema.sql"), repeatable: true },
     { id: "9003_notify_retention", file: join(REPO, "packages", "notify", "db", "retention.sql"), repeatable: false },
     { id: "9004_marketing_schema", file: join(REPO, "apps", "marketing", "db", "schema.sql"), repeatable: true },
+    { id: "9005_platform_stop_queue", file: join(REPO, "packages", "core", "src", "runtime", "platform-stop-queue.sql"), repeatable: true },
   ];
 }
 
 /** Reserved numbers: the baselines and the repeatable schemas outside migrations/. */
-const RESERVED = new Set(["0001", "0002", "9001", "9002", "9003", "9004"]);
+const RESERVED = new Set(["0001", "0002", "9001", "9002", "9003", "9004", "9005"]);
 
 /**
  * Refuse two numbered migrations with the same NNNN prefix (two branches that each took the next
