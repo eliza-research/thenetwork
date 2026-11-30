@@ -38,6 +38,7 @@ The latest per-topic reports stay in `docs/results/`:
 - [2026-11-27-pass4-deferred-decide.md](2026-11-27-pass4-deferred-decide.md)
 - [2026-11-29-live-testing-results.md](2026-11-29-live-testing-results.md)
 - [2026-11-30-relay-severe-cutoff.md](2026-11-30-relay-severe-cutoff.md)
+- [2026-11-30-relay-contact-classification.md](2026-11-30-relay-contact-classification.md)
 - [2026-11-30-peon-live-review.md](2026-11-30-peon-live-review.md)
 
 **How to validate today.** Validation is now `pnpm run sim` (`scripts/sim.ts`). The commands quoted in the old documents (`node --import tsx --env-file-if-exists=.env packages/evals/src/cli.ts ...`, `the former runtime packages/engine/experiments/*.ts`, `pnpm run prototypes/...`, the old sim CLI flags) ran code that has since been deleted (`packages/evals`, `packages/engine/experiments`, `prototypes`). They do not run on this tree. The numbers below are historical: they describe the code at the time, not the current tree.
