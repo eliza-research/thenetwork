@@ -828,8 +828,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Delete test peon staging account after verification.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Complete OTP + Turnstile + profile on staging peon.biz/join.",
-      "Verify 'Looking for work' vs 'Hiring for a team' maps to expected interests.",
+      "Complete OTP and Turnstile on the staged Peon join page. Verify the confirmed first name, birthday and exact text consent reach the join endpoint.",
+      "Verify an under-13 submission ends the session and shows the blocked step. Check that only the coarse age floor remains.",
     ],
   }),
   def({
