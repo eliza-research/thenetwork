@@ -635,6 +635,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
 
     expect((await staffReq("saf-tok", "GET", "/matchmakers?city=nyc&app=peon")).status).toBe(403);
     expect((await staffReq("adm-tok", "GET", "/apps/peon/matchmakers?city=nyc")).status).toBe(403);
+    expect((await staffReq("adm-tok", "POST", "/apps/peon/matchmakers/nyc-f/status?city=nyc", { status: "degraded" })).status).toBe(403);
     expect((await staffReq("saf-tok", "POST", "/matchmakers/nyc-f/status?app=peon", { status: "degraded" })).status).toBe(403);
 
     const mmDegradeRes = await staffReq("saf-tok", "POST", "/matchmakers/nyc-f/status?app=slop", {

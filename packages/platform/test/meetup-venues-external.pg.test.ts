@@ -638,6 +638,13 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       }).then(() => "ok", e => String(e.message));
       expect([rolname, err]).toEqual([rolname, expect.stringContaining("permission denied")]);
     }
+
+    for (const table of ["external_prospects", "external_sourcing_tickets", "external_prospect_suppressions"]) {
+      await expect(sql.begin(async tx => {
+        await tx`set local role network_observatory_peon`;
+        await tx`select 1 from ${tx(`platform.${table}`)} limit 1`;
+      })).rejects.toMatchObject({ code: "42501", message: `permission denied for table ${table}` });
+    }
   }, T);
 
   test("strict fail-closed slop-only RLS on external_prospects, external_sourcing_tickets, and external_prospect_suppressions", async () => {
