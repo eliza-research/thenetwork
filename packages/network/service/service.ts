@@ -112,7 +112,7 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APPS, defaultDomainsForBrand, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
+import { APP_IDS, APPS, defaultDomainsForBrand, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
 import { isPostingCommand } from "../src/jobs.ts";
 import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type Who } from "../../platform/src/accounts.ts";
 import {
@@ -175,7 +175,7 @@ import type { RelayClassifierHook } from "../../engine/src/relay.ts";
 import { qualifiedJudge, readJudgeQualifications, type JudgeQualification } from "./review-qualified.ts";
 import type { ChannelEvent } from "../../blooio/src/types.ts";
 // The Observatory's staff auth (per-app role grants) and audit sink, so the console and the service agree.
-import { allowed, authenticate, globalRolesFor, hasEverywhere, PgAudit, rolesFor, type AuditSink } from "../../../apps/observatory/src/staff.ts";
+import { allowed, authenticate, globalRolesFor, hasEverywhere, parseGrant, PgAudit, rolesFor, staffUser, type AuditSink } from "../../../apps/observatory/src/staff.ts";
 import { serviceTokenGrants } from "./line-staff-boot.ts";
 import { serviceStaffStep } from "../../../apps/observatory/src/staffSteps.ts";
 import { staffStepActorAccepted, staffStepAdmitted, staffStepRoles, type StepActor } from "../../core/src/generated/staffPermissions.ts";
@@ -5512,9 +5512,11 @@ export class NetworkService implements RuntimeHost {
         return result(await this.invite(user, rt, e164));
       }
       if (path === "/teen-intros") {
-        const b = await body(req) as Record<string, any> | undefined;
+        const b = await body(req) as Record<string, unknown> | undefined;
         if (typeof b?.on !== "boolean") return json({ ok: false, error: "on_required" }, 400);
-        const r = await this.setTeenIntros(user, b.on, rt);
+        const staff = actor === "NamedReviewer" ? teenSwitchStaff(user, b.staffGrants) : user;
+        if (!staff) return json({ ok: false, code: "forbidden", reason: "staff_grants_required" }, 403);
+        const r = await this.setTeenIntros(staff, b.on, rt);
         return r.ok || r.reason !== "forbidden" ? result(r) : json({ ...r, code: "forbidden" }, 403);
       }
       if (path === "/safety/older-than-stated") {
@@ -5621,6 +5623,31 @@ export function reviewerOfRecord(req: Request, user: StaffUser, consoleToken: st
   if (a.length !== b.length || !timingSafeEqual(a, b)) return token;
   if (named.length > 200 || !/^([^\s@]+@[^\s@]+\.[^\s@]+|token:[a-z_+]+#[0-9a-f]{8})$/i.test(named)) return token;
   return { user: { ...user, id: named }, actor: "NamedReviewer" };
+}
+
+function teenSwitchStaff(serviceUser: StaffUser, rawGrants: unknown): StaffUser | undefined {
+  if (!Array.isArray(rawGrants) || rawGrants.length > (APP_IDS.length + 1) * 2) return;
+  const delegated: RoleGrant[] = [];
+  for (const raw of rawGrants) {
+    if (typeof raw !== "string" || raw.length > 20) return;
+    try {
+      const grant = parseGrant(raw, "teen introduction grants");
+      if ((grant.role !== "admin" && grant.role !== "safety") || raw !== `${grant.role}@${grant.app}`) return;
+      delegated.push(grant);
+    } catch {
+      return;
+    }
+  }
+  const operator = staffUser(serviceUser.id, delegated, serviceUser.via);
+  const grants: RoleGrant[] = [];
+  for (const app of APP_IDS) {
+    if (allowed(operator, ["admin"], app, "real") && allowed(serviceUser, ["admin"], app, "real")) {
+      grants.push({ role: "admin", app });
+    } else if (allowed(operator, ["safety"], app, "real") && allowed(serviceUser, ["safety"], app, "real")) {
+      grants.push({ role: "safety", app });
+    }
+  }
+  return staffUser(operator.id, grants, operator.via);
 }
 
 /**
