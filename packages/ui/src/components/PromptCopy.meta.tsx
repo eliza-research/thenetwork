@@ -5,7 +5,7 @@ import type { ComponentMeta } from "../lib/meta.ts";
 import type { PromptCopyProps } from "./PromptCopy.tsx";
 
 export const meta: ComponentMeta<PromptCopyProps> = {
-  args: { prompt: landingLinks(ntwrkBrand.app, { skillVersion: "1.0.0", textLine: "+15555550100" }).prompt, copy: "CopyReady", canCopy: true, onCopy: fn() },
+  args: { prompt: landingLinks(ntwrkBrand.app, { textLine: "+15555550100" }).prompt, copy: "CopyReady", canCopy: true, onCopy: fn() },
   examples: { "Without script": { copy: "CopyHidden", canCopy: false } },
   play: {
     Default: async ({ args, canvasElement }: { args: PromptCopyProps; canvasElement: HTMLElement }) => {

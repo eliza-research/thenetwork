@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 
 const run = (weeks: number) => {
   const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
-  const p = spawnSync(process.execPath, ["--conditions=eliza-source", "--import", "tsx", join(root, "packages/sim/src/apps/friends/cli.ts"),
+  const p = spawnSync(process.execPath, ["--import", "tsx", join(root, "packages/sim/src/apps/friends/cli.ts"),
     "--seeds", "1", "--n", "400", "--weeks", String(weeks), "--only", "pack"], { cwd: root, encoding: "utf8" });
   expect(p.status, p.stderr).toBe(0);
   return p.stdout;

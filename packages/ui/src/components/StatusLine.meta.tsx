@@ -20,7 +20,7 @@ const filled = async ({ args, canvasElement }: Context) => {
 };
 
 export const meta: ComponentMeta<StatusLineProps> = {
-  args: { status: "AgentOpening", agent: "Claude", links: landingLinks(ntwrkBrand.app, { skillVersion: "1.0.0", textLine: "+15555550100" }) },
+  args: { status: "AgentOpening", agent: "Claude", links: landingLinks(ntwrkBrand.app, { textLine: "+15555550100" }) },
   examples: {
     "status StatusEmpty": { status: "StatusEmpty" },
     "status PasteInAgent": { status: "PasteInAgent", agent: "Gemini" },

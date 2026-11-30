@@ -229,6 +229,11 @@ const SELF_RULES: RegExp[] = [
   new RegExp(`\\b((?:${ADJ}\\s+){0,2})${SELF_G}(?:\\s+(?:person|human))?\\s+here\\b`),
 ];
 const SELF_ANSWER = new RegExp(`^\\s*(?:(?:i'?d say|just|probably|um|well)[\\s,]+)?(?:a|an)\\s+((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?=\\s*(?:$|[,.!\\/(-]|lookin|looking|seeking|into\\b|who\\s+likes?|for\\b|and\\b))`);
+const AFFIRMED_G = `(female|trans ?woman|trans ?girl|trans ?femme|mtf|male|trans ?man|trans ?guy|ftm|${G_NB})`;
+const VOCATIVE_WORDS = "woman|girl|gal|lady|chick|mom|mother|mum|man|guy|dude|boy|gentleman|bloke|dad|father";
+const VOCATIVE_G = `(${VOCATIVE_WORDS})`;
+const AFFIRMED_SELF = new RegExp(`^\\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\\s]+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${AFFIRMED_G}(?:\\s+(?:person|human))?\\b(?:\\s+(?:instead|please|thanks|thank you))?\\s*$`);
+const AFFIRMED_VOCATIVE = new RegExp(`^\\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\\s]+(?=(?:a\\s+|an\\s+|(?:${ADJ})[\\s,]|(?:${VOCATIVE_WORDS})(?:\\s+(?:person|human))?\\s+instead\\b))(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${VOCATIVE_G}(?:\\s+(?:person|human))?\\b(?:\\s+(?:instead|please|thanks|thank you))?\\s*$`);
 const WORD_WOMAN = new RegExp(`^(?:${G_WOMAN}|w|f|women|girls)$`);
 const WORD_MAN = new RegExp(`^(?:${G_MAN}|m|men|guys)$`);
 const WORD_NB = new RegExp(`^(?:${G_NB})$`);
@@ -258,7 +263,7 @@ const ORIENT_WORDS: Record<string, string> = { straight: "straight", gay: "gay",
 interface GenderReading { gender?: Cand<Gender>; identity?: Cand<string>; orientation?: Cand<string>; hasKids?: Cand<"yes"> }
 function readGender(t: string, asked?: OnboardField): GenderReading {
   const out: GenderReading = {};
-  const rules = asked === "gender" || asked === "orientation" ? [...SELF_RULES, SELF_ANSWER] : SELF_RULES;
+  const rules = asked === "gender" || asked === "orientation" ? [...SELF_RULES, SELF_ANSWER] : asked === undefined ? [...SELF_RULES, AFFIRMED_SELF, AFFIRMED_VOCATIVE] : SELF_RULES;
   for (const s of sentences(t)) {
     if (THIRD_PARTY.test(s.text)) continue;
     for (const rx of rules) for (const m of all(rx, s.text)) {
@@ -459,12 +464,16 @@ const DECADE_PAIR_RX = new RegExp(`\\b(early|mid|late)\\s*(?:-|to|through|thru|�
 const DECADE_RANGE_RX = new RegExp(`\\b${DECADE}(?:\\s*(?:-|to|or|and|through|thru|–)\\s*${DECADE})?(?![a-z])`);
 const NUM_DECADE_RX = new RegExp(`(?<![\\d.$])(\\d{2})\\s*(?:-|to|through|thru|–)\\s*${DECADE}(?![a-z])|\\b${DECADE}\\s*(?:-|to|through|thru|–)\\s*(\\d{2})(?![\\d']|\\s*s\\b)`);
 const RANGE_CTX = /\b(?:their|his|her|range|ages?|aged|looking|lookin|into|date|dating|seeking|prefer|want|anyone|someone|somebody|people|folks|guys|girls|women|men|ladies|dudes|between|from|around|older|younger|nb|enbies|partner|ideally|preferably)\b/;
+const AFFIRMED_DECADE_PREFIX = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:in\s+their\s+|around\s+)?$/;
+const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you|only)\b)/;
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
+  const affirmedDecade = (text: string, start: number, end: number): boolean =>
+    asked === undefined && AFFIRMED_DECADE_PREFIX.test(text.slice(0, start)) && AFFIRMED_DECADE_TAIL.test(text.slice(end));
   for (const s of sentences(t)) {
     const isBare = asked === "ageRange" || /^\s*(?:like\s+|maybe\s+|prob(?:ably)?\s+|around\s+|between\s+|ideally\s+|anyone\s+|anybody\s+)?\d{2}\s*(?:-|to|–)\s*\d{2}\s*(?:ish)?\s*[?!.]*\s*$/.test(whole);
     for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|til|till|~|–|and)\s*(\d{2})(?![\d:\/])/, s.text)) {
@@ -491,7 +500,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       }
       const before = s.text.slice(Math.max(0, m.index - 12), m.index);
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
-      if (!isBare && !RANGE_CTX.test(s.text)) continue;
+      if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
@@ -500,7 +509,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (m.index < skipDecadeUntil) continue;
       const before = s.text.slice(Math.max(0, m.index - 12), m.index);
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
-      if (!isBare && !RANGE_CTX.test(s.text)) continue;
+      if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
       const a = decadeBounds(m[1], decadeOf(m[2]!));
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
@@ -510,7 +519,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
     for (const m of all(NUM_DECADE_RX, s.text)) {
-      if (!isBare && !RANGE_CTX.test(s.text)) continue;
+      if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       const v = m[1] ? [Number(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], Number(m[6])];
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
@@ -689,11 +698,24 @@ function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | unde
     for (const m of all(/\b(?:long[- ]?term|ltr|something serious|someone serious|serious relationship|a relationship|relationship|real relationship|a partner|life partner|my person|marriage|to get married|wife|husband|settle down|settling down|something real|something lasting|commitment|committed|monogam(?:y|ous)|forever person)\b/, x)) {
       if (negated(x, m.index, 4)) continue;
       if (/\b(?:out of|ended|ending|left|leaving|after|my last|ex)\b/.test(x.slice(Math.max(0, m.index - 20), m.index))) continue;
-      if (!(WANT_CTX.test(x.slice(0, m.index)) || bare || /^\s*(?:something\s+|a\s+|an?\s+)?(?:long[- ]?term|ltr|serious|relationship|marriage)/.test(x))) continue;
+      const prefix = x.slice(0, m.index);
+      const tail = x.slice(m.index + m[0].length);
+      const startsGoal = /^(?:something\s+|a\s+|an?\s+)?(?:long[- ]?term|ltr|serious|relationship|marriage)/.test(m[0]);
+      const bareStart = startsGoal && /^\s*(?:something\s+|a\s+|an?\s+)?$/.test(prefix);
+      const affirmedStart = startsGoal
+        && /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:something\s+|a\s+|an?\s+)?$/.test(prefix)
+        && /^\s*(?:$|[,!.?;]|(?:dating|relationship|partner|commitment|instead|please|thanks|thank you|only|with|and|but)\b)/.test(tail);
+      if (!(WANT_CTX.test(prefix) || bare || bareStart || affirmedStart)) continue;
       best = cand<Goal>("long_term", s, m, 0.95);
     }
-    for (const m of all(/\b(?:not sure(?: yet)?|unsure|idk(?: yet)?|don'?t know yet|dunno|open to (?:either|both|anything|whatever|whatever happens)|see where (?:it|things) go(?:es)?|go with the flow|undecided|either is fine|either way)\b/, x)) {
-      if (!(bare || /\b(?:casual|serious|relationship|long term|looking for|lookin for)\b/.test(s.text))) continue;
+    for (const m of all(/\b(?:not sure(?: yet)?|unsure|idk(?: yet)?|don'?t know yet|dunno|open to (?:either|both|anything|whatever|whatever happens)|see(?:ing)? where (?:it|things) go(?:es)?|go with the flow|undecided|either is fine|either way)\b/, x)) {
+      const prefix = x.slice(0, m.index);
+      const tail = x.slice(m.index + m[0].length);
+      const affirmedUnsure = asked === undefined
+        && /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+$/.test(prefix)
+        && /^(?:see(?:ing)? where (?:it|things) go(?:es)?|go with the flow)$/.test(m[0])
+        && !/\b(?:distance|miles?|far|near|city|location|zip|neighborhood|area|men|women|man|woman|gender|age|older|younger|activities?|coffee|drinks|dinner|walk|smoking|smokers?|kids?|dealbreakers?|time|evenings?|weekends?|trans)\b/.test(tail);
+      if (!(bare || affirmedUnsure || /\b(?:casual|serious|relationship|long term|looking for|lookin for)\b/.test(s.text))) continue;
       if (best && best.start >= s.start) continue;
       best = cand<Goal>("unsure", s, m, 0.85);
     }
@@ -797,13 +819,14 @@ const ACT_LEX: [DateActivity, RegExp, boolean][] = [
   ["hike", /\bhikes?\b|\bhiking\b/, false], ["cooking_class", /\bcooking class\b|\bpasta making\b|\bpottery class\b/, true],
 ];
 const DATE_CTX = /\b(?:first dates?|date ideas?|ideal date|good date|fun date|perfect date|for a date|on a date|dates? like|date night|meet (?:up )?for|grab(?:bing)?|get (?:a )?|go for|down for|up for)\b|\bdate\s*[:=-]/;
+const AFFIRMED_COFFEE_WALK = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:a\s+|an\s+)?(?:coffee|cafe|walks?|stroll)(?:\s+(?:please|thanks|thank you|instead))?\s*$/;
 const LIKE_CTX = /\b(?:into|love|loves|like|likes|enjoy|enjoys|big on|fan of|obsessed with|addicted to|passionate about|hobbies|hobby|i do|i play|i'?m a|my thing|spend (?:my )?(?:time|weekends)|always)\b/;
 
 function readInterests(t: string, asked: OnboardField | undefined): { interests: Cand<string>[]; activities: Cand<DateActivity>[] } {
   const interests: Cand<string>[] = [], activities: Cand<DateActivity>[] = [];
   for (const s of sentences(t)) {
     if (PARTNER_CTX.test(s.text) || /\bdeal ?breakers?\b/.test(s.text)) continue;
-    const date = asked === "activities" || DATE_CTX.test(s.text);
+    const date = asked === "activities" || DATE_CTX.test(s.text) || (asked === undefined && AFFIRMED_COFFEE_WALK.test(s.text));
     const like = asked === "interests" || LIKE_CTX.test(s.text) || /^\s*[a-z ,&+\/']+$/.test(s.text) && s.text.split(/\s+/).length <= 8;
     for (const [tag, rx] of INTEREST_LEX) for (const m of all(rx, s.text)) {
       if (!INTEREST_TAGS.has(tag) || negated(s.text, m.index, 4)) continue;

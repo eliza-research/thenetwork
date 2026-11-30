@@ -190,7 +190,7 @@ export function recordBrowserIdentity(flow: BrowserFlow, identity: IdentityStatu
 /** Story: Approve access in the browser after proving my phone / Optional signup stays inside the verified authorization request (spec/oauthBrowserAuthorization.md) */
 //@ pure
 export function browserSignupAppAllowed(app: string, surfaceOffered: boolean, canReadMembership: boolean, canWriteProfile: boolean): boolean {
-  return (app === "ntwrk" || app === "slop" || app === "friends") && surfaceOffered && canReadMembership && canWriteProfile;
+  return (app === "ntwrk" || app === "slop" || app === "peon" || app === "friends") && surfaceOffered && canReadMembership && canWriteProfile;
 }
 
 /** Story: Approve access in the browser after proving my phone / Optional signup stays inside the verified authorization request (spec/oauthBrowserAuthorization.md) */

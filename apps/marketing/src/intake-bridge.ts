@@ -110,6 +110,7 @@ export interface IntakePromoteResult {
 export interface IntakeBridgeOptions {
   readonly store: MarketingStore;
   readonly bridge?: NetworkCoreBridge;
+  readonly isQueuePaused?: (city: string, appId: BrandAppId) => boolean;
   readonly clock?: Clock;
   readonly env?: Record<string, string | undefined>;
   readonly leakGuard?: LeakGuard;
@@ -250,6 +251,7 @@ export function scoreIntakeCandidate(
 export class IntakeBridge {
   private readonly store: MarketingStore;
   private readonly bridge?: NetworkCoreBridge;
+  private readonly isQueuePaused?: IntakeBridgeOptions["isQueuePaused"];
   private readonly clock: Clock;
   private readonly env: Record<string, string | undefined>;
   private readonly leakGuard: LeakGuard;
@@ -257,6 +259,7 @@ export class IntakeBridge {
   constructor(opts: IntakeBridgeOptions) {
     this.store = opts.store;
     this.bridge = opts.bridge;
+    this.isQueuePaused = opts.isQueuePaused;
     this.clock = opts.clock ?? opts.store.clock ?? new RealClock();
     this.env = opts.env ?? process.env;
     this.leakGuard =
@@ -390,14 +393,9 @@ export class IntakeBridge {
       ? await this.store.getCampaign(candidate.campaignId)
       : null;
 
-    let queuePressurePaused = false;
-    if (this.bridge) {
-      const throttle = await this.bridge.shouldThrottleIntake(
-        candidate.city,
-        candidate.targetAppId,
-      );
-      queuePressurePaused = throttle.paused;
-    }
+    const throttle = await this.bridge?.shouldThrottleIntake(candidate.city, candidate.targetAppId);
+    const queuePressurePaused = throttle?.paused === true ||
+      this.isQueuePaused?.(candidate.city, candidate.targetAppId) === true;
 
     const effectiveValueDelivered = Boolean(candidate.valueDelivered || input.valueDelivered);
     const effectivePositiveSignal = Boolean(
