@@ -79,6 +79,7 @@ export interface Stack {
   mcp: McpHandler;
   otp: FakeOtp;
   backendOrigin: string;
+  staffOrigin?: string;
   sites: Record<AppId, SiteHandle>;
   /** A request to a site, as the browser at that site sends it (Origin on POST, the jar's cookies). */
   site(app: AppId, path: string, init?: RequestInit & { browser?: Browser; json?: unknown; form?: Record<string, string> }): Promise<Response>;
@@ -100,6 +101,7 @@ export async function startStack(o: {
   simulatedOutbound?: { provider: ChannelAdapter & { kind: "sim" }; line: string };
   reviewJudge?: ReviewJudge;
   staffTokens?: string;
+  staffHttp?: boolean;
   slopPhotoReviewer?: boolean;
 } = {}): Promise<Stack> {
   const url = await migratedDb(`e2e_${++stackSequence}`);
@@ -160,10 +162,12 @@ export async function startStack(o: {
   const devOrigins = Object.fromEntries(Object.values(sites).map(h => [h.site.app, h.origin]));
   mcp = await createServiceMcp(svc, { env, databaseUrl: url, proxySecret: PROXY_SECRET, devOrigins, privateOpenAiApps: o.privateOpenAiApps, log: () => {} });
   if (!mcp) throw new Error("the MCP server did not start");
+  const staffServer = o.staffHttp ? await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: backend.staffFetch }) : undefined;
+  const staffOrigin = staffServer && `http://127.0.0.1:${staffServer.port}`;
 
   let evt = 0;
   return {
-    url, clock, svc, get mcp() { return mcp!; }, otp, backendOrigin, sites,
+    url, clock, svc, get mcp() { return mcp!; }, otp, backendOrigin, staffOrigin, sites,
     async setPrivateOpenAiApps(apps) {
       const old = mcp;
       mcp = await createServiceMcp(svc, { env, databaseUrl: url, proxySecret: PROXY_SECRET, devOrigins, privateOpenAiApps: apps, migrate: false, log: () => {} });
@@ -205,7 +209,7 @@ export async function startStack(o: {
     },
     async close() {
       for (const s of siteServers) await s.stop(true);
-      await backend.shutdown([server]);
+      await backend.shutdown(staffServer ? [server, staffServer] : [server]);
       await (mcp as unknown as { store: { close?(): Promise<void> } }).store.close?.().catch(() => {});
       rmSync(dist, { recursive: true, force: true });
       rmSync(photoDir, { recursive: true, force: true });

@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { DAY, HOUR } from "../../packages/core/src/clock.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
+import { relayDispatchCheck } from "../../packages/network/src/network.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE, type ReviewPacket } from "../../packages/engine/src/reviewJudge.ts";
 import { Browser, newPhone, pgAvailable, signIn, startStack, webJoin, type Stack } from "./harness.ts";
@@ -17,10 +19,11 @@ let sql: SQL;
 const judgedPackets: ReviewPacket[] = [];
 
 async function staffAs(token: string, method: "GET" | "POST", path: string, body?: unknown) {
-  const res = await st.svc.fetch(new Request(`http://127.0.0.1${path}`, {
+  if (!st.staffOrigin) throw new Error("The private staff listener did not start");
+  const res = await fetch(new URL(path, st.staffOrigin), {
     method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  }));
+  });
   return { status: res.status, body: (await res.json()) as Record<string, any> };
 }
 
@@ -45,20 +48,46 @@ const runtimeOf = (app: AppId) => [...st.svc.runtimes.values()].find(r => r.app.
 const teenItemsOf = async (memberId: string) =>
   ((await staffAs(REVIEWER, "GET", "/apps/friends/review")).body.items as { oppId: string; revision: number; proposal: { participants: string[]; alternates: string[] }; teen?: { members: Record<string, unknown>[] } }[])
     .filter(i => i.proposal.participants.includes(memberId));
-const pendingTeenItemsOf = (memberId: string) => runtimeOf("friends").readState(n => n.exportState().opps
+const pendingTeenItemsOf = (memberId: string, app: AppId = "friends") => runtimeOf(app).readState(n => n.exportState().opps
   .filter(o => o.stage === "review" && o.participants.includes(memberId))
-  .map(o => ({ oppId: o.id, revision: o.review?.rerolls?.length ?? 0, proposal: { participants: [...o.participants], alternates: [...o.alternates] } })));
+  .map(o => ({ oppId: o.id, revision: o.review?.rerolls?.length ?? 0, proposal: { category: o.category, participants: [...o.participants], alternates: [...o.alternates] } })));
 const switchRows = (network: string) => sql<{ ok: boolean; on: boolean }[]>`select ok, (detail->>'teenIntros')::boolean as on from network.staff_audit
   where target_id = ${`teen_intros_${network}`} and detail->>'phase' = 'result' order by at, id`;
+const stoppedNetworks = () => sql<{ id: string }[]>`select id from network.network_state where state ? 'teenStop' order by id`;
+const storedItem = (app: AppId, id: string) => sql<{ stage: string; reason: string | null }[]>`select item->>'stage' as stage, item->>'closedReason' as reason
+  from network.network_state s, jsonb_array_elements(s.state->'opps') item where s.id = ${`${app}:nyc`} and item->>'id' = ${id}`;
+
+async function requestNtwrkFriendship() {
+  const p16 = newPhone(), p17 = newPhone();
+  for (const [phone, name, birthdate] of [[p16, "Ada", "2010-03-15"], [p17, "Bea", "2009-06-01"]] as const) {
+    expect((await staffAs(ADMIN, "POST", "/apps/ntwrk/invite", { phone })).status).toBe(200);
+    expect((await birthdateJoin("ntwrk", phone, name, birthdate, { homeCity: "nyc" })).status).toBe(200);
+    for (const line of ["I want to make some new friends in NYC", "I enjoy hiking and board games.", "Weekend afternoons work.", "One-on-one is good."]) {
+      await st.text(phone, line);
+    }
+  }
+  const t16 = await memberOf(p16, "ntwrk"), t17 = await memberOf(p17, "ntwrk");
+  expect((await staffAs(ADMIN, "POST", "/apps/ntwrk/matching", { on: true })).body).toEqual({ ok: true });
+  await st.text(p17, "Can you help me make a few new friends in the city?");
+  await runtimeOf("ntwrk").tick();
+  const items = await pendingTeenItemsOf(t17, "ntwrk");
+  expect(items).toHaveLength(1);
+  const [item] = items;
+  if (!item) throw new Error("Expected a stored ntwrk teen friendship proposal");
+  expect(item.proposal.category).toBe("social");
+  expect([...item.proposal.participants].sort()).toEqual([t16, t17].sort());
+  return item.oppId;
+}
 
 describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.md through HTTP (owner decision 2026-11-22, answers A2 to A5)", () => {
   beforeAll(async () => {
     st = await startStack({
+      staffHttp: true,
       reviewJudge: { reviewer: SIM_REVIEW_JUDGE, judge: async packet => {
         judgedPackets.push(packet);
         return { verdict: "approve", reason: "none", explanation: "e2e judgment", model: "simulated", promptVersion: REVIEW_JUDGE_PROMPT_VERSION };
       } },
-      staffTokens: `admin@friends:${ADMIN},admin@ntwrk:${ADMIN},admin@slop:${ADMIN},safety@friends:${SAFETY},safety@ntwrk:${SAFETY},reviewer@friends:${REVIEWER},safety@slop:${SLOP_SAFETY},safety@friends:${FRIENDS_SAFETY}`,
+      staffTokens: `admin@friends:${ADMIN},admin@ntwrk:${ADMIN},admin@slop:${ADMIN},admin@peon:${ADMIN},safety@friends:${SAFETY},safety@ntwrk:${SAFETY},reviewer@friends:${REVIEWER},safety@slop:${SLOP_SAFETY},safety@friends:${FRIENDS_SAFETY}`,
     });
     sql = new SQL({ url: st.url, max: 2 });
   }, T);
@@ -68,37 +97,44 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
   }, T);
 
   test("two birth-date joins give a 16 and a 17 a friendship introduction with no confirm step, the review judge approves it with the strict rubric, and one staff stop and one admin resume act on friends and ntwrk", async () => {
-    const p16 = newPhone(), p17 = newPhone(), pAdult = newPhone();
+    const p16 = newPhone(), p17 = newPhone(), p14 = newPhone(), p19 = newPhone(), pAdult = newPhone(), pUnready = newPhone();
     expect((await birthdateJoin("friends", p16, "Tess", "2010-03-15")).status).toBe(200);
     expect((await birthdateJoin("friends", p17, "Uma", "2009-06-01")).status).toBe(200);
-    expect((await webJoin(st, "friends", pAdult, { age: 30, firstName: "Vic", interests: ["climbing", "board games"] })).res.status).toBe(200);
-    const t16 = await memberOf(p16), t17 = await memberOf(p17), adult = await memberOf(pAdult);
+    expect((await birthdateJoin("friends", p14, "Ivy", "2012-04-01")).status).toBe(200);
+    expect((await birthdateJoin("friends", p19, "Vic", "2007-06-01")).status).toBe(200);
+    expect((await webJoin(st, "friends", pAdult, { age: 25, firstName: "Lee", interests: ["climbing", "board games"] })).res.status).toBe(200);
+    expect((await webJoin(st, "friends", pUnready, { age: 17, firstName: "Noa", interests: ["climbing", "board games"] })).res.status).toBe(200);
+    const t16 = await memberOf(p16), t17 = await memberOf(p17);
+    const excluded = await Promise.all([p14, p19, pAdult, pUnready].map(phone => memberOf(phone)));
     expect((await sql`select birth_date from platform.people p join platform.phone_identities ph on ph.person_id = p.id where ph.e164 = ${p16}`)[0]).toEqual({ birth_date: 20100315 });
 
-    for (const p of [p16, p17, pAdult]) {
+    for (const p of [p16, p17, p14, p19, pAdult, pUnready]) {
       await st.text(p, "I want to find people to go climbing with this weekend, and to play board games.");
       await st.text(p, "Weekends mostly, I'm around Williamsburg.");
       await st.text(p, "One-on-one is good.");
     }
-    for (const check of ["age", "liveness"]) {
-      expect((await st.staff(`/apps/friends/members/${adult}/verify`, { check, result: "pass", note: "e2e staff check" })).status).toBe(200);
+    for (const memberId of excluded.slice(1, 3)) for (const check of ["age", "liveness"]) {
+      expect((await staffAs(ADMIN, "POST", `/apps/friends/members/${memberId}/verify`, { check, result: "pass", note: "e2e staff check" })).status).toBe(200);
     }
-    expect((await st.staff("/apps/friends/matching", { on: true })).status).toBe(200);
+    expect((await staffAs(ADMIN, "POST", "/apps/friends/matching", { on: true })).status).toBe(200);
     expect(await runtimeOf("friends").readState(n => n.teenIntrosEnabled())).toBe(true);
     expect(await runtimeOf("ntwrk").readState(n => n.teenIntrosEnabled())).toBe(true);
     expect(await runtimeOf("slop").readState(n => n.teenIntrosEnabled())).toBe(false);
     expect((await staffAs(SAFETY, "GET", `/apps/friends/safety/teen-age?memberId=${encodeURIComponent(t16)}`)).status).toBe(404);
 
-    await st.text(p16, "Find me someone to go bouldering with in Brooklyn this Saturday afternoon");
+    await st.text(p17, "Find me someone to go bouldering with in Brooklyn this Saturday afternoon");
     for (const r of st.svc.runtimes.values()) await r.tick();
     const [item] = await pendingTeenItemsOf(t16);
     expect(item).toBeDefined();
     expect([...item!.proposal.participants].sort()).toEqual([t16, t17].sort());
-    expect(item!.proposal.alternates).not.toContain(adult);
+    expect(item!.proposal.alternates.filter(id => excluded.includes(id))).toEqual([]);
     expect(await teenItemsOf(t16)).toEqual([]);
 
-    expect((await staffAs(ADMIN, "POST", "/apps/slop/teen-intros", { on: true })).body).toEqual({ ok: false, reason: "teen_intros_not_offered" });
-    expect(await sql`select ok, detail->>'reason' as reason from network.staff_audit where target_id = 'teen_intros_slop:nyc'`).toEqual([{ ok: false, reason: "teen_intros_not_offered" }]);
+    for (const app of ["slop", "peon"]) {
+      expect((await staffAs(ADMIN, "POST", `/apps/${app}/teen-intros`, { on: true })).body).toEqual({ ok: false, reason: "teen_intros_not_offered" });
+      expect(await sql`select ok, detail->>'reason' as reason from network.staff_audit where target_id = ${`teen_intros_${app}:nyc`}`)
+        .toEqual([{ ok: false, reason: "teen_intros_not_offered" }]);
+    }
     expect((await staffAs(REVIEWER, "POST", "/apps/friends/teen-intros", { on: false })).status).toBe(403);
 
     const approve = { decision: "approve", revision: item!.revision };
@@ -110,20 +146,89 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect(packet?.roster.filter(m => m.teen).map(m => [m.firstName, m.teen!.age, m.teen!.apps?.includes("friends")]).sort()).toEqual([["Tess", 16, true], ["Uma", 17, true]]);
     expect(await runtimeOf("friends").readState(n => n.exportState().opps.find(o => o.id === item!.oppId)?.review)).toMatchObject({ decision: "approve", approver: "judge", reviewer: SIM_REVIEW_JUDGE });
     expect(await runtimeOf("friends").readState(n => n.teenItemCurrent(item!.oppId))).toBe(true);
+    expect(await storedItem("friends", item!.oppId)).toEqual([{ stage: expect.not.stringMatching(/^closed$/), reason: null }]);
+    expect(await stoppedNetworks()).toEqual([]);
+    const ntwrkItemId = await requestNtwrkFriendship();
+    expect(await storedItem("ntwrk", ntwrkItemId)).toEqual([{ stage: "review", reason: null }]);
 
+    const rt = runtimeOf("friends");
+    st.clock.advance(HOUR);
+    await rt.tick();
+    const introRecipients = await sql<{ member_id: string }[]>`select distinct member_id from network.messages
+      where app_id='friends' and opportunity_id=${item!.oppId} and direction='outbound'`;
+    expect(introRecipients.length).toBeGreaterThan(0);
+    expect(introRecipients.every(r => [t16, t17].includes(r.member_id))).toBe(true);
+
+    await rt.unitOfWork(n => {
+      const state = n.exportState();
+      const booked = state.opps.find(o => o.id === item!.oppId);
+      if (!booked) throw new Error("Expected the reviewed pair as a scheduled relay fixture");
+      booked.stage = "scheduled";
+      booked.status = [[t16, "yes"], [t17, "yes"]];
+      booked.meetingAt = st.clock.now() + DAY + 2 * HOUR;
+      n.importState(state);
+    });
+    const relay = (itemId: string, text: string) => rt.unitOfWork(async n =>
+      n.relayRequest({ itemId, from: t17, kind: "text", matchId: item!.oppId, text }, {
+        hook: async () => ({ flags: [], block: [] }), canonical: await rt.relayParties([t16, t17]),
+      }));
+    const relayRows = () => sql`select id, member_id, status from network.messages where app_id='friends'
+      and id in ('relay:teen-relay-control', 'relay:teen-relay-after-stop') order by id`;
+    const dryRunRelay = [{ id: "relay:teen-relay-control", member_id: t16, status: "dry_run" }];
+    const dispatchReason = async () => {
+      const state = await rt.pg.load();
+      if (!state) throw new Error("Expected a durable Friends snapshot");
+      return relayDispatchCheck(state, { matchId: item!.oppId, from: t17, to: t16, now: st.clock.now(), teenText: true });
+    };
+    expect(await dispatchReason()).toBeNull();
+    expect(await relay("teen-relay-control", "see you at the park at noon")).toMatchObject({ decision: "sent" });
+    expect(await relayRows()).toEqual(dryRunRelay);
+
+    expect((await fetch(new URL("/apps/friends/teen-intros", st.backendOrigin), { method: "POST" })).status).toBe(404);
     expect((await staffAs(SAFETY, "POST", "/apps/friends/teen-intros", { on: false })).body).toEqual({ ok: true });
     expect(await runtimeOf("friends").readState(n => n.teenIntrosEnabled())).toBe(false);
     expect(await runtimeOf("ntwrk").readState(n => n.teenIntrosEnabled())).toBe(false);
     expect(await runtimeOf("friends").readState(n => n.teenItemCurrent(item!.oppId))).toBe(false);
+    expect(await stoppedNetworks()).toEqual([{ id: "friends:nyc" }, { id: "ntwrk:nyc" }]);
+    expect(await storedItem("friends", item!.oppId)).toEqual([{ stage: "closed", reason: "teen_intros_off" }]);
+    expect(await storedItem("ntwrk", ntwrkItemId)).toEqual([{ stage: "closed", reason: "teen_intros_off" }]);
+    expect(await dispatchReason()).toBe("state:closed");
+    expect(await relay("teen-relay-after-stop", "see you at the park at noon")).toMatchObject({ decision: "refused" });
+    expect(await relayRows()).toEqual(dryRunRelay);
     expect((await switchRows("friends:nyc")).map(r => [r.ok, r.on])).toEqual([[true, false]]);
     expect((await switchRows("ntwrk:nyc")).map(r => [r.ok, r.on])).toEqual([[true, false]]);
 
     expect((await staffAs(SAFETY, "POST", "/apps/friends/teen-intros", { on: true })).status).toBe(403);
+    expect(await stoppedNetworks()).toEqual([{ id: "friends:nyc" }, { id: "ntwrk:nyc" }]);
     expect((await staffAs(ADMIN, "POST", "/apps/friends/teen-intros", { on: true })).body).toEqual({ ok: true });
     expect(await runtimeOf("friends").readState(n => n.teenIntrosEnabled())).toBe(true);
     expect(await runtimeOf("ntwrk").readState(n => n.teenIntrosEnabled())).toBe(true);
+    expect(await stoppedNetworks()).toEqual([]);
+    expect(await storedItem("friends", item!.oppId)).toEqual([{ stage: "closed", reason: "teen_intros_off" }]);
+    expect(await storedItem("ntwrk", ntwrkItemId)).toEqual([{ stage: "closed", reason: "teen_intros_off" }]);
     expect((await switchRows("friends:nyc")).map(r => [r.ok, r.on])).toEqual([[true, false], [true, true]]);
     expect((await switchRows("ntwrk:nyc")).map(r => [r.ok, r.on])).toEqual([[true, false], [true, true]]);
+  }, T);
+
+  test("phone-verified teens never match on Slop or Peon even when matching is enabled", async () => {
+    for (const [app, asks] of [
+      ["slop", ["I want a date", "Find me a date in New York this Saturday."]],
+      ["peon", ["I am looking for a job", "Find me work in New York this Saturday."]],
+    ] as const) {
+      const people = [[newPhone(), "Dee", "2010-03-15"], [newPhone(), "Eve", "2009-06-01"]] as const;
+      for (const [phone, name, birthdate] of people) {
+        expect((await birthdateJoin(app, phone, name, birthdate, { homeCity: "nyc" })).status).toBe(200);
+        for (const line of asks) await st.text(phone, line);
+      }
+      const memberIds = await Promise.all(people.map(([phone]) => memberOf(phone, app)));
+      expect((await staffAs(ADMIN, "POST", `/apps/${app}/matching`, { on: true })).body).toEqual({ ok: true });
+      for (const [phone] of people) await st.text(phone, asks[1]);
+      await runtimeOf(app).tick();
+      expect(await runtimeOf(app).readState(n => n.teenIntrosEnabled())).toBe(false);
+      expect(await runtimeOf(app).readState(n => n.exportState().opps.filter(o => [...o.participants, ...o.alternates].some(id => memberIds.includes(id))))).toEqual([]);
+      expect(await sql`select id from network.messages where app_id=${app} and member_id in ${sql(memberIds)}
+        and direction='outbound' and opportunity_id is not null`).toEqual([]);
+    }
   }, T);
 
   test("a stop by a staff member who lacks the role on a teen network stops nothing, is refused and is audited for each network it cannot reach", async () => {
