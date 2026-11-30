@@ -426,7 +426,7 @@ The jobs and their variables are in [deploy.md](deploy.md) sections 7 and 8. Thi
 | Backup | Where | How often | Kept |
 |---|---|---|---|
 | Railway volume backup | Railway → Postgres → Backups | Daily (Railway's schedule) | Railway's retention |
-| Logical dump (`deploy/backup/backup.ts`) | The private R2 bucket `ntwrk-backups`, `postgres/<env>/<UTC time>/` | Daily at 07:15 UTC (cron service `backup`) | 35 days (bucket lifecycle rule) |
+| Logical dump (`deploy/backup/backup.ts`) | The private R2 bucket `ntwrk-backups`, `<BACKUP_PREFIX>/<UTC time>/` | Daily at 07:15 UTC (cron service `backup`) | 35 days (bucket lifecycle rule) |
 
 Each dump has `manifest.json`: the exact row count of every table, taken in the same snapshot as the dump.
 
@@ -437,12 +437,13 @@ Do this once before the first real member joins, then on the first working day o
 **Caution:** the dump holds member data. Restore it only into a new scratch database on the Railway Postgres service (or a local cluster that only you can reach). Never into the live database. Never on a laptop that is not encrypted.
 
 1. Pick the newest backup. Railway → service `backup` → the last run's log shows `"msg":"backup uploaded"` with its `prefix`.
+   - For `--r2 latest`, copy `BACKUP_PREFIX` from the `backup` service variables. The production service currently uses `prod`. If the variable is unset, use `postgres/<PLATFORM_ENV>` for the backup service's environment. To choose a specific dump, pass the full prefix from its upload log to `--r2`.
    - The restore needs to reach the Postgres server. Either run it inside Railway (`railway ssh` into the `backup` service, which has the client tools), or turn on the Postgres TCP proxy for the drill and turn it off again after step 6 ([deploy.md](deploy.md) 2.1). Locally you need the Postgres client of the server's major version.
-2. Restore it into a new database with a dated name, and check the row counts:
+2. Restore it into a new database with a dated name. Set `RESTORE_DATABASE_URL` to the owner login on the target server. Check the row counts.
 
    ```bash
-   RESTORE_DATABASE_URL=<the owner URL, from Railway> BACKUP_R2_ACCOUNT_ID=... BACKUP_R2_BUCKET=ntwrk-backups \
-   BACKUP_R2_ACCESS_KEY_ID=... BACKUP_R2_SECRET_ACCESS_KEY=... BACKUP_PREFIX=postgres/production BACKUP_ENCRYPTION_KEY=... \
+   RESTORE_DATABASE_URL=... BACKUP_R2_ACCOUNT_ID=... BACKUP_R2_BUCKET=ntwrk-backups \
+   BACKUP_R2_ACCESS_KEY_ID=... BACKUP_R2_SECRET_ACCESS_KEY=... BACKUP_PREFIX=... BACKUP_ENCRYPTION_KEY=... \
      node --import tsx --env-file-if-exists=.env deploy/backup/restore.ts --r2 latest --db restore_drill_$(date -u +%Y%m%d)
    ```
 
@@ -459,7 +460,7 @@ Do this once before the first real member joins, then on the first working day o
 ### 8.3 Restore for real (data loss or corruption) **[FOUNDER]**
 
 1. Stop the backend's ticks: set the `backend` service's replicas to 0. Nothing is sent while it is stopped.
-2. Restore into a new database, as in 8.2 step 2, with `--db network_restored_<date> --keep-privileges --replay` (the service and console logins need their grants; `--replay` carries the erasures, STOPs, leaves and bans made after the backup from `RESTORE_SOURCE_DATABASE_URL`, or use `--source-lost`: runbook-privacy.md section 3). The backend runs the queued replay when it starts in step 5 (runbook-privacy.md section 3); `POST /privacy/replay` is only for items that stay open. Pick the backup from before the problem (`--r2 postgres/production/<UTC time>`). Add `--roles` only when the target is a new, empty server: the script refuses it on the source server.
+2. Restore into a new database, as in 8.2 step 2, with `--db network_restored_<date> --keep-privileges --replay` (the service and console logins need their grants; `--replay` carries the erasures, STOPs, leaves and bans made after the backup from `RESTORE_SOURCE_DATABASE_URL`, or use `--source-lost`: runbook-privacy.md section 3). The backend runs the queued replay when it starts in step 5 (runbook-privacy.md section 3); `POST /privacy/replay` is only for items that stay open. Pick an upload from before the problem. Pass its full prefix from the backup log to `--r2`. Add `--roles` only when the target is a new, empty server: the script refuses it on the source server.
 3. Check: `"mismatches":0`, and the spot checks of 8.2 step 4.
 4. In the restored database, create the service and console logins again only if they do not exist on that server (the dump keeps the roles without passwords). Set new passwords and update the variables.
 5. Point `NETWORK_DATABASE_URL`, `MIGRATION_DATABASE_URL` and the console's URLs at the restored database. Start the backend (replicas 1). The boot log must show `applied: 0` (or only the migrations newer than the backup).
