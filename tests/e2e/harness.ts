@@ -22,7 +22,7 @@ import { NetworkService, WEBHOOK_PATH } from "../../packages/network/service/ser
 import { holdEveryItem, type ReviewJudge } from "../../packages/engine/src/reviewJudge.ts";
 import { type AppId, type AppInfo, DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import type { OtpProvider } from "../../packages/platform/src/otp.ts";
-import { LocalDiskPhotoStorage } from "../../packages/platform/src/photos.ts";
+import { LocalDiskPhotoStorage, type PhotoStorage } from "../../packages/platform/src/photos.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
 import { signBlooioPayload } from "../../packages/blooio/src/blooio/webhook.ts";
 import { serveSite } from "../../scripts/sites-dev.ts";
@@ -101,6 +101,7 @@ export async function startStack(o: {
   reviewJudge?: ReviewJudge;
   staffTokens?: string;
   slopPhotoReviewer?: boolean;
+  photoStorage?: PhotoStorage;
 } = {}): Promise<Stack> {
   const url = await migratedDb(`e2e_${++stackSequence}`);
   if (!o.allFiveCities || o.slopCity || o.extraNetwork) {
@@ -116,7 +117,7 @@ export async function startStack(o: {
     }
     await setup.close();
   }
-  const photoDir = mkdtempSync(join(tmpdir(), "e2e-photos-"));
+  const photoDir = o.photoStorage ? undefined : mkdtempSync(join(tmpdir(), "e2e-photos-"));
   const clock = new SimClock(START);
   const env = { PLATFORM_ENV: "dev", PLATFORM_PROXY_SECRET: PROXY_SECRET, SERVICE_TURN_SECRET: TURN_SECRET };
   const otp = new FakeOtp();
@@ -131,7 +132,7 @@ export async function startStack(o: {
     adapter: (_net, rt) => outbound ? new BlooioAdapter({ clock, provider: outbound.provider, from: outbound.line,
       app: rt.app.id, city: rt.city, env, log: () => {} }) : new DryRunAdapter(() => {}),
     // Photos on (a local folder): the age gate is tested end to end, with an adult control.
-    photoStorage: new LocalDiskPhotoStorage(photoDir),
+    photoStorage: photoDir ? new LocalDiskPhotoStorage(photoDir) : o.photoStorage,
   });
   await svc.start();
 
@@ -208,7 +209,7 @@ export async function startStack(o: {
       await backend.shutdown([server]);
       await (mcp as unknown as { store: { close?(): Promise<void> } }).store.close?.().catch(() => {});
       rmSync(dist, { recursive: true, force: true });
-      rmSync(photoDir, { recursive: true, force: true });
+      if (photoDir) rmSync(photoDir, { recursive: true, force: true });
       await dropDb(url);
     },
   };
