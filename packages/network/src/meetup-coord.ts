@@ -28,6 +28,13 @@ import type { VenueManager } from "./venue-manager.ts";
 const PRE_BRIEF_WIDE_START_MIN = -90;
 const LATE_NOTICE_EARLY_START_MIN = -60;
 
+export const noShowPingDeliveryPrefix = "meetup-no-show:";
+export const noShowPingText = "Quick check: are you still able to make it? Let me know so I can update everyone.";
+
+export function noShowPingDeliveryKey(meetupId: string, memberId: MemberId, revision = 0): string {
+  return `${noShowPingDeliveryPrefix}${encodeURIComponent(meetupId)}:${encodeURIComponent(memberId)}:${revision}`;
+}
+
 export function evaluateMeetupPhase(nowMs: number, startMs: number, allMet = false): MeetupPhase {
   if (allMet) return "closed";
   const deltaMin = Math.floor((nowMs - startMs) / MINUTE);
@@ -893,7 +900,7 @@ export class MeetupCoordinator {
           for (const id of missingIds) {
             const rec = this.host.party(meetup.meetupId, id);
             if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
-            this.host.send(id, "Quick check: are you still able to make it? Let me know so I can update everyone.", {
+            this.host.send(id, noShowPingText, {
               meetupId: meetup.meetupId,
               kind: "no_show_ping",
             });
