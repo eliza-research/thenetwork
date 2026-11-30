@@ -12375,6 +12375,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!res.shouldPivot || !res.backupVenue) return;
     const backup = res.backupVenue;
     this.venues.upsertVenue(backup);
+    this.meetups.applyBackupPivot(oppId, backup);
     const going = opp.participants.filter(id => opp.status.get(id) === "yes");
     const reason = state === "venue_full" ? "full" : "closed";
     const msg = this.copy.backupVenuePivot(oldVenueName, backup.name, reason, {
@@ -12388,6 +12389,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (id !== m.id && this.blocked(m.id, id)) continue;
       this.send(rec, msg, { type: "venue_pivot", proposalId: oppId }, "info", {
         about: going.filter(p => p !== id),
+        hook: { t: "meetup_pivot", oppId, venueId: backup.id },
         ...(backup.address ? { publicVenueAddress: backup.address } : {}),
       });
     }

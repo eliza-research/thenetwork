@@ -355,6 +355,23 @@ export class MeetupCoordinator {
     return phase === "pre_brief" || phase === "active_arrival";
   }
 
+  applyBackupPivot(
+    meetupId: string,
+    venue: { id: string; name: string; address?: string; arrivalLandmark?: string },
+  ): boolean {
+    const meetup = this.meetups.get(meetupId);
+    if (!meetup || meetup.closed || meetup.met) return false;
+    meetup.activeVenueId = venue.id;
+    meetup.backupVenueId = venue.id;
+    meetup.pivoted = true;
+    meetup.venueName = venue.name;
+    if (venue.address !== undefined) meetup.venueAddress = venue.address;
+    if (venue.arrivalLandmark !== undefined) meetup.arrivalLandmark = venue.arrivalLandmark;
+    meetup.pendingDigest = [];
+    meetup.heldDigest = [];
+    return true;
+  }
+
   addMember(meetupId: string, memberId: MemberId): void {
     const meetup = this.meetups.get(meetupId);
     if (!meetup || meetup.closed || meetup.met) return;
