@@ -1215,6 +1215,15 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
 };
 
 const appCityRoutingProbe: ProbeHandler = async ctx => {
+  const configuredPort = ctx.env.OBSERVATORY_PG_PORT?.trim() || "54339";
+  const pgPort = Number(configuredPort);
+  if (!/^\d+$/.test(configuredPort) || pgPort < 1 || pgPort > 65535 || pgPort === 54329) {
+    return {
+      status: "blocked",
+      summary: "Set OBSERVATORY_PG_PORT to a local test port from 1 to 65535. Port 54329 is reserved.",
+      safety: emptySafety(),
+    };
+  }
   const files = ["tests/e2e/five-cities.e2e.test.ts", "packages/core/test/venues-perf-and-seed.test.ts"];
   const tests = [
     "HTTP join routes all four apps into each of the five city runtimes",
@@ -1232,7 +1241,7 @@ const appCityRoutingProbe: ProbeHandler = async ctx => {
       HOME: ctx.env.HOME,
       USER: ctx.env.USER,
       TMPDIR: ctx.env.TMPDIR,
-      OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+      OBSERVATORY_PG_PORT: String(pgPort),
       OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
       NO_COLOR: "1",
       REQUIRE_PG: "1",

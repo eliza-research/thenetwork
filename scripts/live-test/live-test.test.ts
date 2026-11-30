@@ -241,6 +241,18 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it.each(["54329", "65536", "not-a-port"])("blocks LT-CORE-13 Postgres port %s before running a child", async port => {
+    const dir = makeTempDir();
+    const out: string[] = [];
+    const exit = await runCli({
+      argv: ["run", "--only", "LT-CORE-13", "--skip-network", "--state", join(dir, "state.json"), "--log-dir", dir, "--json"],
+      env: { OBSERVATORY_PG_PORT: port }, cwd: dir, stdout: row => out.push(row),
+    });
+    expect(exit).toBe(0);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ executed: [{ id: "LT-CORE-13", status: "blocked" }] });
+    expect(readCaseLog(join(dir, "LT-CORE-13.json"))?.command).toBeUndefined();
+  });
+
   it.each(["fresh", "generic", "authored"] as const)("uses scoped local LT-CORE-13 evidence with a %s checkpoint", async prior => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");
