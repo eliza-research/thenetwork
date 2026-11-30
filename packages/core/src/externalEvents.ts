@@ -607,6 +607,21 @@ export async function verifyLumaWebhookSignature(
   return constantTimeEqual(expected, cleaned);
 }
 
+export async function verifyLumaProviderWebhookSignature(
+  webhookSecret: string,
+  rawBody: string,
+  signatureHeader: string,
+  nowMs: number,
+): Promise<boolean> {
+  if (!webhookSecret || !Number.isFinite(nowMs)) return false;
+  const match = /^t=(\d{1,12}),\s*v1=([0-9a-fA-F]{64})$/.exec(signatureHeader.trim());
+  const timestamp = match?.[1];
+  const signature = match?.[2];
+  if (!timestamp || !signature || Math.abs(nowMs - Number(timestamp) * 1000) > 5 * 60_000) return false;
+  const expected = await hmacSha256Hex(webhookSecret, `${timestamp}.${rawBody}`);
+  return constantTimeEqual(expected, signature.toLowerCase());
+}
+
 function mapLumaApprovalStatus(raw: unknown): ExternalRsvpStatus {
   if (raw === "approved") return "approved";
   if (raw === "waitlist") return "waitlist";
@@ -627,8 +642,8 @@ export function normalizeLumaWebhookEvent(
         ? data.updated_at
         : fallbackIso;
 
-  if (type === "event.cancellation") {
-    const eventExternalId = String(data.event_api_id ?? data.api_id ?? "");
+  if (type === "event.canceled" || type === "event.cancellation") {
+    const eventExternalId = String(data.id ?? data.event_api_id ?? data.api_id ?? "");
     return {
       kind: "cancellation",
       platform: "luma",
@@ -639,8 +654,11 @@ export function normalizeLumaWebhookEvent(
   }
 
   if (type === "guest.registered" || type === "guest.updated") {
-    const eventExternalId = String(data.event_api_id ?? "");
-    const guestExternalId = String(data.api_id ?? data.guest_api_id ?? "");
+    const event = data.event;
+    const eventExternalId = event && typeof event === "object" && "id" in event && typeof event.id === "string"
+      ? event.id
+      : String(data.event_api_id ?? "");
+    const guestExternalId = String(data.id ?? data.api_id ?? data.guest_api_id ?? "");
     const answers = Array.isArray(data.registration_answers)
       ? (data.registration_answers as Array<Record<string, unknown>>)
       : [];
@@ -668,7 +686,7 @@ export function normalizeLumaWebhookEvent(
       source: "official_api",
       eventExternalId,
       guestExternalId,
-      firstName: extractFirstName(data.user_first_name ?? data.name),
+      firstName: extractFirstName(data.user_first_name ?? data.user_name ?? data.name),
       status: mapLumaApprovalStatus(data.approval_status),
       confirmedAdult18Plus: !injectionDetected && confirmedAdult18Plus,
       answeredScreeningQuestion: !injectionDetected && confirmedAdult18Plus && interestAnswer.length >= 2,
@@ -1157,24 +1175,6 @@ export async function executeExternalEventRequest(
   }
 }
 
-export async function dispatchLumaCreateEvent(
-  draft: ExternalEventDraft,
-  apiKey: string,
-  opts: ExecuteExternalEventRequestOptions = {}
-): Promise<
-  | {
-      ok: true;
-      status: number;
-      eventExternalId: string;
-      eventUrl?: string;
-      approvedExternalCap: number;
-      plannedTotal: number;
-      data: Record<string, unknown>;
-    }
-  | { ok: false; status: number; reason: string; data?: Record<string, unknown> }
-> {
-  const built = buildLumaCreateEventRequest(draft, apiKey, opts);
-  if (!built.ok) return { ok: false, status: 0, reason: built.reason };
 export function parseLumaCreatedEvent(data: Record<string, unknown>): { id: string; url?: string } | undefined {
   const event = data.event;
   const nested = event !== null && typeof event === "object" ? event : {};
@@ -1189,6 +1189,24 @@ export function parseLumaCreatedEvent(data: Record<string, unknown>): { id: stri
   return { id: id.trim(), ...(url === undefined ? {} : { url }) };
 }
 
+export async function dispatchLumaCreateEvent(
+  draft: ExternalEventDraft,
+  apiKey: string,
+  opts: ExecuteExternalEventRequestOptions & { visibility?: "private" } = {}
+): Promise<
+  | {
+      ok: true;
+      status: number;
+      eventExternalId: string;
+      eventUrl?: string;
+      approvedExternalCap: number;
+      plannedTotal: number;
+      data: Record<string, unknown>;
+    }
+  | { ok: false; status: number; reason: string; data?: Record<string, unknown> }
+> {
+  const built = buildLumaCreateEventRequest(draft, apiKey, opts);
+  if (!built.ok) return { ok: false, status: 0, reason: built.reason };
   const executed = await executeExternalEventRequest(built.request, opts);
   if (!executed.ok) return executed;
   const event = parseLumaCreatedEvent(executed.data);
@@ -1209,7 +1227,7 @@ export async function dispatchLumaUpdateGuestStatus(
   guestApiId: string,
   status: ExternalRsvpStatus,
   apiKey: string,
-  opts: ExecuteExternalEventRequestOptions & { visibility?: "private" } = {}
+  opts: ExecuteExternalEventRequestOptions = {}
 ): Promise<ExecuteExternalEventRequestResult> {
   if (!apiKey.trim()) return { ok: false, status: 0, reason: "missing_luma_api_key" };
   if (!eventApiId.trim() || !guestApiId.trim()) {

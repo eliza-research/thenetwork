@@ -20,7 +20,9 @@ import {
   type VenueRecord,
 } from "@thenetwork/core";
 import { PgMarketingStore, isGloballySuppressedPhoneHash } from "../../../apps/marketing/src/store.ts";
+import { createBackend, jsonLogger, loadConfig } from "../../../deploy/backend/backend.ts";
 import { seedCity } from "../../../scripts/city-seed.ts";
+import { serveHttp } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { simulatedRelayClassifier } from "../../engine/src/relay.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
@@ -549,6 +551,16 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     });
     openServers.push(http);
     const base = `http://127.0.0.1:${http.server.port}`;
+    const backend = createBackend({
+      svc,
+      config: { ...loadConfig({ PLATFORM_ENV: "dev", DATABASE_URL: url }), deployed: true, blooioWebhook: false },
+      log: jsonLogger(() => {}),
+      ping: async () => true,
+      now: () => clock.now(),
+    });
+    const publicHttp = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: backend.publicFetch });
+    openServers.push(publicHttp);
+    const publicLumaUrl = `http://127.0.0.1:${publicHttp.port}${LUMA_WEBHOOK_PATH}`;
 
     const staffReq = (token: string, method: string, path: string, body?: unknown) =>
       fetch(`${base}${path}`, {
@@ -684,24 +696,39 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
         body: raw,
       });
     };
+    const postProviderLuma = async (
+      payload: Record<string, unknown>,
+      timestamp = Math.floor(clock.now() / 1000),
+    ) => {
+      const raw = JSON.stringify(payload);
+      const signature = (await signLumaWebhook(LUMA_SECRET, `${timestamp}.${raw}`)).slice("sha256=".length);
+      return fetch(publicLumaUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "webhook-signature": `t=${timestamp},v1=${signature}`,
+        },
+        body: raw,
+      });
+    };
 
     const adultPayload = {
       type: "guest.registered",
-      created_at: new Date(clock.now()).toISOString(),
       data: {
-        api_id: "gst-http-adult-1",
-        event_api_id: "evt-luma-http-1",
+        id: "gst-http-adult-1",
+        event: { id: "evt-luma-http-1" },
         user_first_name: "Devon Brooks",
         approval_status: "pending_approval",
         registration_answers: [
-          { question_id: "adult_18_plus", label: "18 or older?", answer: "Yes, 27" },
-          { question_id: "interest_detail", label: "What are you into?", answer: "Standard Pokemon TCG deck" },
+          { question_id: "adult_18_plus", label: "18 or older?", value: "Yes, 27", question_type: "text" },
+          { question_id: "interest_detail", label: "What are you into?", value: "Standard Pokemon TCG deck", question_type: "text" },
         ],
       },
     };
     expect((await postLuma(adultPayload, "sha256=deadbeef")).status).toBe(401);
+    expect((await postProviderLuma(adultPayload, Math.floor((clock.now() - 6 * MINUTE) / 1000))).status).toBe(401);
 
-    const adultRes = await postLuma(adultPayload);
+    const adultRes = await postProviderLuma(adultPayload);
     expect(adultRes.status).toBe(200);
     const adultJson = (await adultRes.json()) as {
       ok: boolean;
@@ -762,6 +789,11 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       select guest_external_id, status from platform.external_event_rsvps where event_id = 'ev-http-nyc-1'
     `) as Array<{ guest_external_id: string; status: string }>;
     expect(persistedRsvps).toEqual([{ guest_external_id: "gst-http-adult-1", status: "approved" }]);
+    const cancelled = await postProviderLuma({ type: "event.canceled", data: { id: "evt-luma-http-1" } });
+    expect(cancelled.status).toBe(200);
+    expect(await cancelled.json()).toMatchObject({ ok: true, kind: "cancellation", eventId: "ev-http-nyc-1" });
+    const cancelledRows = await sql`select status from platform.external_events where id = 'ev-http-nyc-1'`;
+    expect(cancelledRows[0]?.status).toBe("cancelled");
 
     // 6. T-24h quorum sweep cancels low-quorum published event while keeping quorum-met event.
     const t20Start = clock.now() + 20 * HOUR;

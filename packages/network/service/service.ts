@@ -8,7 +8,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type Intent, type LLM, type MemberId, type PersonaHealthStatus, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -5540,11 +5540,15 @@ export class NetworkService implements RuntimeHost {
     const bytes = await readCapped(req, MAX_BODY_BYTES);
     if (bytes === "too_large") return json({ ok: false, error: "payload_too_large" }, 413);
     const raw = new TextDecoder().decode(bytes);
+    const providerSignature = req.headers.get("webhook-signature");
     const sigHeader = req.headers.get("x-luma-signature") ?? req.headers.get("luma-signature");
     const tsHeader = req.headers.get("x-luma-timestamp");
-    const valid = await verifyLumaWebhookSignature(this.lumaWebhookSecret, raw, sigHeader, {
-      ...(tsHeader !== null ? { timestampHeader: tsHeader, nowMs: this.clock.now() } : {}),
-    });
+    const nowMs = this.clock.now();
+    const valid = providerSignature !== null
+      ? await verifyLumaProviderWebhookSignature(this.lumaWebhookSecret, raw, providerSignature, nowMs)
+      : await verifyLumaWebhookSignature(this.lumaWebhookSecret, raw, sigHeader, {
+          ...(tsHeader !== null ? { timestampHeader: tsHeader, nowMs } : {}),
+        });
     if (!valid) return json({ ok: false, error: "invalid_signature" }, 401);
     let payload: Record<string, unknown>;
     try {
@@ -5554,12 +5558,12 @@ export class NetworkService implements RuntimeHost {
     } catch {
       return json({ ok: false, error: "invalid_json" }, 400);
     }
-    const normalized = normalizeLumaWebhookEvent(payload, new Date(this.clock.now()).toISOString());
+    const normalized = normalizeLumaWebhookEvent(payload, new Date(nowMs).toISOString());
     if (normalized.kind === "ignored") return json({ ok: true, kind: "ignored", rawType: normalized.rawType });
     const event = await this.meetup.findExternalEventByExternalId("luma", normalized.eventExternalId);
     if (!event) return json({ ok: false, error: "event_not_found" }, 404);
     if (normalized.kind === "cancellation") {
-      await this.sql`update platform.external_events set status = 'cancelled', updated_at = ${new Date(this.clock.now())} where id = ${event.id}`;
+      await this.sql`update platform.external_events set status = 'cancelled', updated_at = ${new Date(nowMs)} where id = ${event.id}`;
       return json({ ok: true, kind: "cancellation", eventId: event.id });
     }
     const rsvpResult = await this.meetup.recordExternalEventRsvp({
@@ -5571,7 +5575,7 @@ export class NetworkService implements RuntimeHost {
       answeredScreeningQuestion: normalized.answeredScreeningQuestion,
       screeningAnswer: normalized.screeningAnswerText,
       requestedStatus: normalized.status,
-      nowMs: this.clock.now(),
+      nowMs,
     });
     return json({ ok: true, kind: "rsvp", eventId: event.id, result: rsvpResult });
   }
