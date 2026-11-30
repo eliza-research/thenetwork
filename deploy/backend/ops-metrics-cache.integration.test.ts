@@ -14,10 +14,18 @@ test.skipIf(!pgAvailable)("ops metrics publishes completed alerts into the curre
   const g = new GameSource({ seed: 1, scenario: "spam_wave", judge: "hold-every-item", pushMs: HOUR, tickMs: HOUR });
   let sql: SQL | undefined, service: NetworkService | undefined, pending: Promise<unknown> | undefined;
   let holdNext = false, release = () => {}, arrived = () => {}, stopHttp = async () => {};
+  const webhookBodies: unknown[] = [];
+  let heartbeats = 0;
   const blocked = new Promise<void>(resolve => { release = resolve; });
   const receiving = new Promise<void>(resolve => { arrived = resolve; });
   const webhook = await serveHttp({ hostname: "127.0.0.1", port: 0, async fetch(req) {
-    await req.json();
+    if (new URL(req.url).pathname === "/heartbeat") {
+      expect(req.method).toBe("GET");
+      heartbeats += 1;
+      return new Response("ok");
+    }
+    expect(req.method).toBe("POST");
+    webhookBodies.push(await req.json());
     if (holdNext) { holdNext = false; arrived(); await blocked; }
     return new Response("ok");
   } });
@@ -33,7 +41,15 @@ test.skipIf(!pgAvailable)("ops metrics publishes completed alerts into the curre
     await writeRows(sql, rowsFromGame(g), { truncate: true });
     const clock = new SimClock(g.state().clock.now), token = "synthetic-ops-cache-token".padEnd(40, "x");
     service = new NetworkService({ url, clock, networks: [{ id: "ntwrk:nyc" }], env: { PLATFORM_ENV: "dev" }, notify: false, log: () => {} });
-    const config = loadConfig({ PLATFORM_ENV: "dev", DATABASE_URL: url, OPS_METRICS_TOKEN: token, ALERT_REVIEW_BACKLOG: "1", ALERT_WEBHOOK_URL: webhook.url.href });
+    const config = loadConfig({
+      PLATFORM_ENV: "dev",
+      DATABASE_URL: url,
+      OPS_METRICS_TOKEN: token,
+      ALERT_REVIEW_BACKLOG: "1",
+      ALERT_MAX_PER_HOUR: "1",
+      ALERT_WEBHOOK_URL: webhook.url.href,
+      OPS_HEARTBEAT_URL: new URL("/heartbeat", webhook.url).href,
+    });
     const log = jsonLogger(() => {});
     const ops = createOps({ config: config.ops, probes: () => [...service!.runtimes.values()].map(runtimeProbe),
       store: new PgAlertStore(sql), now: () => clock.now(), log });
@@ -51,7 +67,11 @@ test.skipIf(!pgAvailable)("ops metrics publishes completed alerts into the curre
       return { open: [...open], postsLastHour: posts.n as number };
     };
     const canonical = (alerts: OpsMetrics["alerts"]) => alerts && { ...alerts, open: [...alerts.open].sort((a, b) => a.key.localeCompare(b.key)) };
+    expect((await fetch(new URL("/ops/metrics", http.url))).status).toBe(401);
     await ops.tick();
+    expect(webhookBodies).toHaveLength(1);
+    expect(webhookBodies[0]).toMatchObject({ alerts: expect.arrayContaining([expect.objectContaining({ key: "queue_review:ntwrk:nyc", state: "firing" })]) });
+    expect(heartbeats).toBe(1);
     const first = await read();
     expect(canonical(first.alerts)).toEqual(await persisted());
     expect(first.alerts!.open.some(a => a.key === "queue_review:ntwrk:nyc")).toBe(true);
@@ -62,7 +82,15 @@ test.skipIf(!pgAvailable)("ops metrics publishes completed alerts into the curre
     }
     await writeRows(sql, rowsFromGame(g), { truncate: true });
     clock.set(clock.now() + 60_000);
+    expect((await ops.tick())?.held).toBeGreaterThan(0);
+    expect(webhookBodies).toHaveLength(1);
+    expect(heartbeats).toBe(2);
+
+    clock.set(clock.now() + HOUR);
     await ops.tick();
+    expect(webhookBodies).toHaveLength(2);
+    expect(webhookBodies[1]).toMatchObject({ alerts: expect.arrayContaining([expect.objectContaining({ key: "queue_review:ntwrk:nyc", state: "resolved" })]) });
+    expect(heartbeats).toBe(3);
     const cleared = await read();
     expect(canonical(cleared.alerts)).toEqual(await persisted());
     expect(cleared.alerts!.open.some(a => a.key === "queue_review:ntwrk:nyc")).toBe(false);
@@ -79,8 +107,10 @@ test.skipIf(!pgAvailable)("ops metrics publishes completed alerts into the curre
     const during = await read();
     expect(during.at).toBe(clock.now());
     expect(during.alerts).toEqual(cleared.alerts);
+    expect(heartbeats).toBe(3);
     release();
     expect((await dispatch)?.ok).toBe(true);
+    expect(heartbeats).toBe(4);
     pending = undefined;
     const after = await read();
     expect(canonical(after.alerts)).toEqual(await persisted());

@@ -164,6 +164,27 @@ export function assertNotProductionMutation(url: string, mutating: boolean): voi
   }
 }
 
+export function selectDeploymentBackend(env: EnvMap):
+  | { kind: "ready"; origin: string }
+  | { kind: "blocked"; reason: string } {
+  const configured = env.LIVE_TEST_BACKEND_URL?.trim() || env.LIVE_TEST_BASE_URL?.trim();
+  if (!configured) return { kind: "blocked", reason: "Set LIVE_TEST_BACKEND_URL or LIVE_TEST_BASE_URL to the staging backend." };
+  try {
+    const url = new URL(configured);
+    const loopback = url.hostname === "127.0.0.1" || url.hostname === "[::1]" || url.hostname === "localhost";
+    if ((url.protocol !== "https:" && !(loopback && url.protocol === "http:")) ||
+        url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+      return { kind: "blocked", reason: "Use an HTTPS backend origin or a loopback HTTP fixture." };
+    }
+    if (isProductionDomainUrl(url.origin)) {
+      return { kind: "blocked", reason: "Deployment evidence requires a non-production backend." };
+    }
+    return { kind: "ready", origin: url.origin };
+  } catch {
+    return { kind: "blocked", reason: "The configured backend URL is not a valid origin." };
+  }
+}
+
 export function parseBudgetConfig(
   env: EnvMap = process.env,
   overrides: { limitUsd?: number; maxRequests?: number } = {},

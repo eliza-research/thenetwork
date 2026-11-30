@@ -560,15 +560,6 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         }),
       ).rejects.toThrow(LiveTestSafetyError);
 
-      const backendOnly = await PROBE_REGISTRY.http_staging_probe({
-        caseDef: getCaseById("LT-DEPLOY-03")!,
-        env: { LIVE_TEST_BASE_URL: origin },
-        cwd: process.cwd(),
-        remainingBudgetUsd: 1,
-        remainingRequests: 10,
-      });
-      expect(backendOnly.status).toBe("passed");
-
       const siteOnly = await PROBE_REGISTRY.http_staging_probe({
         caseDef: getCaseById("LT-SITE-13")!,
         env: { LIVE_TEST_BASE_URL: origin },
@@ -581,6 +572,101 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       await new Promise<void>(resolve => srv.close(() => resolve()));
     }
   });
+});
+
+it("checks backend metadata, authorization and metric groups before leaving release cases pending", async () => {
+  const health = getCaseById("LT-DEPLOY-03")!;
+  const metrics = getCaseById("LT-DEPLOY-05")!;
+  const cases = [health, metrics];
+  const dir = makeTempDir();
+  const statePath = join(dir, "state.json");
+  const logDir = join(dir, "logs");
+  const old = createEmptyState();
+  const stage = { ok: true, env: "staging", build: "fixture-build" };
+  for (const def of cases) recordCaseResult(old, { ...def, probeKey: "http_staging_probe" }, { status: "passed" });
+  saveState(statePath, old);
+  expect(buildReportSummary(cases, old, statePath).totals).toMatchObject({ pending: 2, passed: 0 });
+  expect(() => markManualCase(old, health, "pass", " ")).toThrow("requires staged release evidence notes");
+
+  const token = "synthetic-ops-metrics-fixture";
+  const calls: Array<{ path: string | undefined; authorized: boolean }> = [];
+  let stageMetadata = false;
+  let allowAnonymous = true;
+  let omitAlerts = true;
+  const server = createServer((req, res) => {
+    const authorized = req.headers.authorization === `Bearer ${token}`;
+    calls.push({ path: req.url, authorized });
+    if (req.url === "/healthz") {
+      res.writeHead(200, { "content-type": "application/json", ...(stageMetadata && { "x-network-build": stage.build }) })
+        .end(JSON.stringify(stageMetadata ? stage : { ok: true }));
+      return;
+    }
+    if (req.url === "/ops/metrics") {
+      const payload = { ...stage, networks: [], line: {}, turns: {}, catalog: {}, cost: {},
+        ...(!omitAlerts && { alerts: { open: [], postsLastHour: 0 } }) };
+      res.writeHead(authorized || allowAnonymous ? 200 : 401, {
+        "content-type": "application/json", "x-network-build": stage.build,
+      }).end(JSON.stringify(authorized || allowAnonymous ? payload : { ok: false }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const origin = `http://127.0.0.1:${port}`;
+    const run = () => runCli({
+      argv: ["run", "--only", cases.map(def => def.id).join(","), "--skip-network", "--state", statePath, "--log-dir", logDir, "--json"],
+      env: { LIVE_TEST_BACKEND_URL: origin, OPS_METRICS_TOKEN: token },
+      cwd: dir, stdout() {}, stderr() {},
+    });
+
+    expect(await run()).toBe(1);
+    expect(cases.map(def => loadState(statePath).cases[def.id]?.status)).toEqual(["failed", "failed"]);
+    expect(calls.splice(0)).toEqual([{ path: "/healthz", authorized: false }, { path: "/healthz", authorized: false }]);
+
+    stageMetadata = true;
+    expect(await run()).toBe(1);
+    expect(loadState(statePath).cases[metrics.id]?.status).toBe("failed");
+    const unprotected = calls.splice(0);
+    expect(unprotected).toContainEqual({ path: "/ops/metrics", authorized: false });
+    expect(unprotected.every(call => !call.authorized)).toBe(true);
+
+    allowAnonymous = false;
+    expect(await run()).toBe(1);
+    expect(loadState(statePath).cases[metrics.id]?.status).toBe("failed");
+
+    omitAlerts = false;
+    expect(await run()).toBe(0);
+    expect(cases.map(def => loadState(statePath).cases[def.id]?.status)).toEqual(["manual_pending", "manual_pending"]);
+    expect(calls.slice(-2)).toEqual([{ path: "/ops/metrics", authorized: false }, { path: "/ops/metrics", authorized: true }]);
+    const report = buildReportSummary(cases, loadState(statePath), statePath);
+    expect(report.totals).toMatchObject({ passed: 0, manual_pending: 2 });
+    expect(readCaseLog(loadState(statePath).cases[health.id]!.logFile!)).toMatchObject({
+      status: "manual_pending", details: { build: stage.build },
+    });
+
+    const wrongTarget = await runPreflight(cases, {
+      env: { LIVE_TEST_BACKEND_URL: "https://api.ntwrk.party", OPS_METRICS_TOKEN: token },
+      skipNetworkChecks: true,
+    });
+    expect(wrongTarget.cases.map(def => def.classification)).toEqual(["blocked", "blocked"]);
+    const siteAlone = await runPreflight(cases, {
+      env: { LIVE_TEST_SITE_URL: origin, OPS_METRICS_TOKEN: token },
+      skipNetworkChecks: true,
+    });
+    expect(siteAlone.cases.map(def => def.classification)).toEqual(["blocked", "blocked"]);
+
+    calls.length = 0;
+    await PROBE_REGISTRY.http_staging_probe({
+      caseDef: getCaseById("LT-SITE-13")!,
+      env: { LIVE_TEST_BACKEND_URL: origin, OPS_METRICS_TOKEN: token },
+      cwd: dir, remainingBudgetUsd: 0, remainingRequests: 0,
+    });
+    expect(calls).toEqual([{ path: "/healthz", authorized: false }]);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });
 
 describe("live-test CLOUDFLARE_API_TOKEN fallback & CLEF dataset preflight", () => {

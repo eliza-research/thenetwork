@@ -20,7 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
-import { assertNotProductionMutation, redactText } from "./safety.ts";
+import { assertNotProductionMutation, redactText, selectDeploymentBackend } from "./safety.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -741,13 +741,10 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
   };
 };
 
-const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
-
 const httpStagingProbe: ProbeHandler = async ctx => {
   const baseUrl = ctx.env.LIVE_TEST_BASE_URL?.trim();
   const explicitSiteUrl = ctx.env.LIVE_TEST_SITE_URL?.trim();
   const explicitBackendUrl = ctx.env.LIVE_TEST_BACKEND_URL?.trim();
-  const isBackendCase = BACKEND_HTTP_CASE_IDS.has(ctx.caseDef.id);
 
   const siteOrigin = (explicitSiteUrl || baseUrl || "").replace(/\/+$/, "");
   const backendOrigin = (explicitBackendUrl || baseUrl || "").replace(/\/+$/, "");
@@ -768,10 +765,8 @@ const httpStagingProbe: ProbeHandler = async ctx => {
     origin: string,
     name: string,
     path: string,
-    headers: Record<string, string> = {},
   ) => {
     const res = await fetch(`${origin}${path}`, {
-      headers,
       redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     });
@@ -779,8 +774,8 @@ const httpStagingProbe: ProbeHandler = async ctx => {
     return { name, status: res.status, text };
   };
 
-  const runBackendChecks = isBackendCase || Boolean(explicitBackendUrl);
-  const runSiteChecks = !isBackendCase || Boolean(explicitSiteUrl);
+  const runBackendChecks = Boolean(explicitBackendUrl);
+  const runSiteChecks = Boolean(siteOrigin);
 
   if (runBackendChecks && backendOrigin) {
     const health = await getCheck(backendOrigin, "healthz", "/healthz");
@@ -791,18 +786,6 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       detail: health.text.slice(0, 160),
     });
 
-    const opsToken = ctx.env.OPS_METRICS_TOKEN?.trim();
-    if (opsToken) {
-      const ops = await getCheck(backendOrigin, "ops_metrics", "/ops/metrics", {
-        Authorization: `Bearer ${opsToken}`,
-      });
-      checks.push({
-        name: "GET /ops/metrics (authenticated)",
-        ok: ops.status === 200,
-        status: ops.status,
-        detail: ops.text.slice(0, 160),
-      });
-    }
   }
 
   if (runSiteChecks && siteOrigin) {
@@ -888,6 +871,69 @@ const httpStagingProbe: ProbeHandler = async ctx => {
     safety: emptySafety(),
     needsScriptReview: failures.length > 0,
     details: { checks },
+  };
+};
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const deploymentBackendProbe: ProbeHandler = async ctx => {
+  const target = selectDeploymentBackend(ctx.env);
+  if (target.kind === "blocked") return { status: "blocked", summary: target.reason, safety: emptySafety() };
+  const checks: Array<{ name: string; ok: boolean; status: number }> = [];
+  const add = (name: string, ok: boolean, status: number) => checks.push({ name, ok, status });
+  const read = async (path: string, token?: string): Promise<{ status: number; build: string | null; body: Record<string, unknown> }> => {
+    let response: Response;
+    try {
+      response = await fetch(new URL(path, target.origin), {
+        headers: token ? { authorization: `Bearer ${token}` } : undefined,
+        redirect: "manual",
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      return { status: 0, build: null, body: {} };
+    }
+    const data: unknown = await response.json().catch(() => undefined);
+    return { status: response.status, build: response.headers.get("x-network-build"), body: isJsonObject(data) ? data : {} };
+  };
+
+  const metricsCase = ctx.caseDef.id === "LT-DEPLOY-05";
+  const token = ctx.env.OPS_METRICS_TOKEN?.trim();
+  if (metricsCase && !token) return { status: "blocked", summary: "Set OPS_METRICS_TOKEN for this staging backend.", safety: emptySafety() };
+
+  const health = await read("/healthz");
+  const stagingBuild = health.status === 200 && health.body.ok === true && health.body.env === "staging" &&
+    typeof health.body.build === "string" && health.body.build.trim() !== "" && health.build === health.body.build;
+  add("GET /healthz has matching staging build metadata", stagingBuild, health.status);
+
+  if (metricsCase && stagingBuild) {
+    const anonymous = await read("/ops/metrics");
+    add("Anonymous GET /ops/metrics is refused", anonymous.status === 401, anonymous.status);
+    if (anonymous.status === 401) {
+      const metrics = await read("/ops/metrics", token);
+      const groups = ["line", "turns", "catalog", "cost", "alerts"];
+      const fullMetrics = Array.isArray(metrics.body.networks) && groups.every(key => {
+        const group = metrics.body[key];
+        return isJsonObject(group) && !("error" in group);
+      });
+      add("Authenticated GET /ops/metrics returns all staging metric groups",
+        metrics.status === 200 && metrics.body.ok === true && metrics.body.env === "staging" &&
+          metrics.build === health.build && metrics.body.build === health.build && fullMetrics, metrics.status);
+    }
+  }
+
+  const failed = checks.filter(check => !check.ok);
+  return {
+    status: failed.length ? "failed" : "manual_pending",
+    summary: failed.length
+      ? failed.map(check => `${check.name} (HTTP ${check.status})`).join(", ")
+      : metricsCase
+        ? "Read-only staging metrics checks passed. Alert firing, resolution, rate limit, and heartbeat evidence remain pending."
+        : "The staging health read passed. Database and late-tick fault and recovery evidence remain pending.",
+    safety: emptySafety(),
+    checklist: ctx.caseDef.checklist,
+    details: { origin: target.origin, checks, ...(stagingBuild ? { build: health.build } : {}) },
   };
 };
 
@@ -1256,6 +1302,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
+  deployment_backend_probe: deploymentBackendProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,

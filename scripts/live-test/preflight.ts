@@ -3,6 +3,7 @@ import {
   inspectSafetyStatus,
   isProductionDomainUrl,
   parseBudgetConfig,
+  selectDeploymentBackend,
 } from "./safety.ts";
 import {
   PHASE_NUMBERS,
@@ -136,6 +137,10 @@ export async function runPreflight(
       key => !(key === "LIVE_TEST_BASE_URL" && effectiveBaseUrl),
     );
     const reasons: string[] = [];
+    if (def.probeKey === "deployment_backend_probe" && missingEnv.length === 0) {
+      const target = selectDeploymentBackend(env);
+      if (target.kind === "blocked") reasons.push(target.reason);
+    }
 
     if (def.requiresBaseUrl && !effectiveBaseUrl) {
       if (!missingEnv.includes("LIVE_TEST_BASE_URL")) missingEnv.push("LIVE_TEST_BASE_URL");

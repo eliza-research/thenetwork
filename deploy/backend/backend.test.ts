@@ -413,7 +413,9 @@ describe("routing", () => {
     expect(await r.json()).toEqual({ ok: true, build: "test-build", env: "staging" });
     expect(r.headers.get(BUILD_HEADER)).toBe("test-build");
     const down = createBackend({ svc, config: cfg(), log: silent, ping: async () => { throw new Error("connection refused"); } });
-    expect((await down.publicFetch(new Request("http://x/healthz"))).status).toBe(503);
+    const unavailable = await down.publicFetch(new Request("http://x/healthz"));
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toEqual({ ok: false, status: "database", build: "test-build" });
   });
 
   test("/api goes to the public API with the edge applied; webhooks to the service", async () => {
