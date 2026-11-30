@@ -458,7 +458,20 @@ describe("Pass 2 Core Meetup Hardening", () => {
       expect(kit.kit.venueName).toBe("Barcelona Wine Bar");
       expect(kit.kit.description).toContain("Barcelona Wine Bar");
       expect(kit.kit.description.toLowerCase()).not.toContain("b33r");
+      expect(kit.kit.requiredToggles.publicExplore).toBe(true);
     }
+    const privateKit = buildPartifulEventKit({
+      ...partifulDraft,
+      title: "B33r and board games",
+      description: "Join happy hour for c0cktails, espresso shots, and soft drinks.",
+    }, { visibility: "private" });
+    expect(privateKit.ok).toBe(true);
+    if (!privateKit.ok) throw new Error(privateKit.reason);
+    expect(privateKit.kit.requiredToggles).toEqual({ hideGuestList: true, approvalRequired: true, publicExplore: false });
+    const privateCopy = `${privateKit.kit.title} ${privateKit.kit.description}`;
+    expect(privateCopy).not.toMatch(/b33r|happy hour|c0cktails/i);
+    expect(privateCopy).toContain("espresso shots");
+    expect(privateCopy).toContain("soft drinks");
 
     // Long invite title compacts gracefully with clampSms and whitelisted URL
     const invite = buildPostEventExternalInviteMessage(

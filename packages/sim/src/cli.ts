@@ -53,7 +53,7 @@ const { values: a } = parseArgs({
 });
 
 if (a.help) {
-  console.log(`Usage: node --import tsx --env-file-if-exists=.env --conditions=eliza-source packages/sim/src/cli.ts [options]
+  console.log(`Usage: node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts [options]
   --personas N        number of personas (default 40)
   --days N            simulated days (default 14)
   --mode M            discrete | accelerated | realtime (default discrete)

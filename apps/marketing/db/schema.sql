@@ -158,9 +158,12 @@ create index if not exists marketing_humans_stopped_idx
 create index if not exists marketing_humans_banned_idx
   on marketing.humans (banned) where banned = true;
 alter table marketing.humans
-  add column if not exists phone_hash text;
+  add column if not exists phone_hash text,
+  add column if not exists platform_phone_hash text;
 create index if not exists marketing_humans_phone_hash_idx
   on marketing.humans (phone_hash) where phone_hash is not null;
+create index if not exists marketing_humans_platform_phone_hash_idx
+  on marketing.humans (platform_phone_hash) where platform_phone_hash is not null;
 
 -- 6. Tasks (street fliering shifts, event activations, creator videos, agency bookings, print orders, OSS dev bounties)
 create table if not exists marketing.tasks (
@@ -541,6 +544,14 @@ create index if not exists idx_llm_trajectories_agent_created
 create index if not exists idx_llm_trajectories_prompt_hash
   on marketing.llm_trajectories (prompt_hash);
 
+create table if not exists marketing.llm_budget_reservations (
+  id                    text primary key,
+  day                   date not null,
+  estimated_tokens      bigint not null check (estimated_tokens >= 0),
+  estimated_cost_micros bigint not null check (estimated_cost_micros >= 0)
+);
+create index if not exists idx_llm_budget_reservations_day on marketing.llm_budget_reservations (day);
+
 -- 19. Cross-Surface Contact Suppression Ledger (Pass 3)
 create table if not exists marketing.contact_suppression (
   contact_hash         text primary key check (length(btrim(contact_hash)) > 0),
@@ -549,8 +560,13 @@ create table if not exists marketing.contact_suppression (
   is_minor             boolean not null default false,
   suppressed_at        timestamptz not null default now()
 );
+alter table marketing.contact_suppression
+  add column if not exists worker_phone_hash text;
 create index if not exists idx_contact_suppression_minor
   on marketing.contact_suppression (is_minor) where is_minor = true;
+create index if not exists idx_contact_suppression_minor_worker_phone
+  on marketing.contact_suppression (worker_phone_hash)
+  where is_minor and worker_phone_hash is not null;
 
 -- 20. Cross-Surface Contact Touchpoint Cooldown Ledger (Pass 3)
 create table if not exists marketing.contact_touchpoints (

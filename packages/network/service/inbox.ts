@@ -41,6 +41,10 @@ export function isComplianceText(text: unknown): boolean {
 }
 export const isStopText = (text: unknown) => typeof text === "string" && ((k => k === "stop" || k === "stop_all")(detectKeyword(text)));
 
+export function signedTurnAwaitingResolution(sql: SQL) {
+  return sql`request_hash is not null and sender_hash is not null and handled_at is null and status in ('processing', 'unresolved')`;
+}
+
 export interface InboxOptions {
   sql: SQL;
   clock: Clock;
@@ -307,8 +311,9 @@ export class Inbox {
    * longer holds back the sender's later messages. Returns false when the row is not a stuck signed turn.
    */
   async resolve(id: string): Promise<boolean> {
-    const rows = await this.o.sql`update platform.inbound set status='unresolved',sender_hash=null,event=null,sender=null,replies='[]'::jsonb
-      where id=${id} and request_hash is not null and status in ('processing','unresolved') returning id`;
+    const sql = this.o.sql;
+    const rows = await sql`update platform.inbound set status='unresolved',sender_hash=null,event=null,sender=null,replies='[]'::jsonb
+      where id=${id} and ${signedTurnAwaitingResolution(sql)} returning id`;
     return rows.length > 0;
   }
 
