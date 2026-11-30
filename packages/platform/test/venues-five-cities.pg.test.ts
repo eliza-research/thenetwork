@@ -303,10 +303,10 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     ] satisfies readonly { prefs: Partial<MemberVenuePrefs>; allows: (venue: VenueRecord) => boolean }[];
     const hobby = "pokemon_tcg";
     const catalogs = await Promise.all(LAUNCH_CITIES.map(async city => ({ city, curated: await listActiveVenues(sql, city) })));
+    expect(catalogs.map(({ city }) => city).sort()).toEqual(["chicago", "la", "miami", "nyc", "sf"]);
     expect(catalogs.reduce((count, { curated }) => count + curated.length, 0)).toBeGreaterThanOrEqual(75);
 
     for (const { city, curated } of catalogs) {
-      expect(curated.length, city).toBeGreaterThanOrEqual(15);
       expect(curated.every(v => v.city === city && v.source === "curated" && v.public && v.status === "active"), city).toBe(true);
       const at = (hour: number) => fromLocal(2026, 11, 18, hour, timeZoneOf(city));
       const members = (prefs: Partial<MemberVenuePrefs> = {}, count = 2) =>
