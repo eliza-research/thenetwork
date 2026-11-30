@@ -26,9 +26,11 @@ import {
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { DeviceBridge, type ExecFn } from "../src/devices/bridge.ts";
 import { createNetworkCoreBridge, recordContactOptOut } from "../src/network-bridge.ts";
+import type { PlatformChannelHealth, PlatformDraftResult, ReportRiskEvaluationResult } from "../src/platform-playbooks.ts";
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
+import type { ParsedPlaybookLint } from "../src/validation.ts";
 import { VipDiscoveryEngine } from "../src/vip-engine.ts";
 import type { Clock, MarketingAutopilotDaemon } from "../src/index.ts";
 import { Accounts } from "../../../packages/platform/src/accounts.ts";
@@ -3494,59 +3496,107 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   test(
     "24. Pass-4 10-Platform Playbooks API (/api/playbooks/{:platform/draft,lint,health}) & Rolling-20 Circuit Breaker",
     async () => {
-      for (const platform of ["reddit", "tinder", "partiful", "luma"] as const) {
-        const draftRes = await api<{
-          ok: boolean;
-          draft: { text: string; risk: { pass: boolean; score: number } };
-        }>("POST", `/api/playbooks/${platform}/draft`, {
+      const lint = (body: ParsedPlaybookLint) =>
+        api<{ ok: boolean; risk: ReportRiskEvaluationResult }>("POST", "/api/playbooks/lint", body);
+      const platforms = ["reddit", "x", "linkedin", "tinder", "bumble", "hinge", "meetup", "eventbrite", "luma", "partiful"] as const;
+      for (const platform of platforms) {
+        const isBff = platform === "bumble";
+        const draftRes = await api<{ ok: boolean; draft: PlatformDraftResult }>("POST", `/api/playbooks/${platform}/draft`, {
           city: "nyc",
           recipientName: "Sam",
           specificContext: "your neighborhood ceramics studio in Williamsburg",
           peerSummary: "another local potter and coffee roaster",
           senderName: "Alex",
+          isBff,
         });
-        expect(draftRes.status).toBe(200);
-        expect(draftRes.data.ok).toBe(true);
-        expect(draftRes.data.draft.risk.pass).toBe(true);
-        expect(draftRes.data.draft.risk.score).toBeLessThanOrEqual(24);
+        expect.soft(draftRes.status, platform).toBe(200);
+        expect.soft(draftRes.data.ok, platform).toBe(true);
+        const draft = draftRes.data.draft;
+        expect.soft(draft, platform).toMatchObject({ platform, risk: { pass: true, maxAllowed: 24 } });
+        expect.soft(draft.body, platform).toContain("ceramics studio");
+        expect.soft(draft.risk.score, platform).toBeLessThanOrEqual(24);
+        const lintRes = await lint({
+          platform, text: draft.body, subject: draft.subject, isBff, isFirstTouch: true, hasRecipientSpecificReference: true,
+        });
+        expect.soft(lintRes.status, platform).toBe(200);
+        expect.soft(lintRes.data, platform).toMatchObject({ ok: true, risk: { pass: true, score: draft.risk.score, maxAllowed: 24 } });
       }
 
-      // High-risk pitch-slap + URL + Clef leak must fail /api/playbooks/lint with 400
-      const badLint = await api<{ ok: boolean; risk: { pass: boolean; score: number } }>(
-        "POST",
-        "/api/playbooks/lint",
-        {
-          platform: "hinge",
-          text: "Check out our app! Limited spots at https://evil.example.com — your Clef score is 9.1/10!",
-          isFirstTouch: true,
-          hasRecipientSpecificReference: false,
-        },
-      );
-      expect(badLint.status).toBe(400);
-      expect(badLint.data.ok).toBe(false);
-      expect(badLint.data.risk.score).toBeGreaterThan(24);
+      const firstTouch = { isFirstTouch: true, hasRecipientSpecificReference: true };
+      const linked = { platform: "reddit", text: "Your ceramics note was helpful. The page is https://friends.help", ...firstTouch } as const;
+      const blockedLink = await lint(linked);
+      expect.soft(blockedLink.status).toBe(400);
+      expect.soft(blockedLink.data).toMatchObject({
+        ok: false, risk: { pass: false, score: 40, maxAllowed: 24, flags: ["unsolicited_url_or_brand_spam"] },
+      });
+      const requestedLink = await lint({ ...linked, explicitUrlRequested: true });
+      expect.soft(requestedLink.status).toBe(200);
+      expect.soft(requestedLink.data).toMatchObject({ ok: true, risk: { score: 0, flags: [] } });
 
-      // Seed 20 rolling interactions in Postgres with 2 reports -> health circuit breaker trips to 'suspended'
-      for (let i = 0; i < 20; i += 1) {
-        await store.recordPlatformInteraction({
-          campaignId: seededCampaignId,
+      const romance = { platform: "bumble", text: "I organize small groups. Your ceramics note made me think of a romantic match.", ...firstTouch } as const;
+      const blockedBff = await lint({ ...romance, isBff: true });
+      expect.soft(blockedBff.status).toBe(400);
+      expect.soft(blockedBff.data).toMatchObject({
+        ok: false, risk: { pass: false, score: 35, maxAllowed: 24, flags: ["platonic_bff_romance_bleed"] },
+      });
+      const dating = await lint({ ...romance, isBff: false });
+      expect.soft(dating.status).toBe(200);
+      expect.soft(dating.data).toMatchObject({ ok: true, risk: { score: 0, flags: [] } });
+
+      const partifulText = "B33r and happy hour before board games, espresso shots and soft drinks at 7pm.";
+      const rawPartiful = await lint({ platform: "partiful", text: partifulText, ...firstTouch });
+      expect.soft(rawPartiful.status).toBe(400);
+      expect.soft(rawPartiful.data.risk).toMatchObject({ pass: false, score: 25, maxAllowed: 24 });
+      const scrubbed = rawPartiful.data.risk.scrubbedText;
+      if (!scrubbed) throw new Error("Partiful lint did not return scrubbed text");
+      expect.soft(scrubbed).not.toMatch(/b33r|beer|happy hour/i);
+      expect.soft(scrubbed).toContain("espresso shots and soft drinks at 7pm");
+      const safePartiful = await lint({ platform: "partiful", subject: "Board games and espresso shots", text: scrubbed, ...firstTouch });
+      expect.soft(safePartiful.status).toBe(200);
+      const subjectPartiful = await lint({ platform: "partiful", subject: "B33r and board games", text: scrubbed, ...firstTouch });
+      expect.soft(subjectPartiful.status).toBe(400);
+      expect.soft(subjectPartiful.data).toMatchObject({ ok: false, risk: { pass: false, score: 25, scrubbedText: scrubbed } });
+
+      const partifulDraft = await api<{ ok: boolean; draft: PlatformDraftResult }>("POST", "/api/playbooks/partiful/draft", {
+        city: "nyc", recipientName: "Sam", mode: "event_listing", specificContext: partifulText,
+      });
+      expect.soft(partifulDraft.status).toBe(200);
+      expect.soft(partifulDraft.data).toMatchObject({ ok: true, draft: { risk: { pass: true } } });
+      expect.soft(partifulDraft.data.draft.body).not.toMatch(/b33r|beer|happy hour/i);
+      expect.soft(partifulDraft.data.draft.body).toContain("espresso shots and soft drinks at 7pm");
+
+      const badLint = await lint({
+        platform: "hinge", text: "Check out our app! Limited spots at https://evil.example.com — your Clef score is 9.1/10!",
+        isFirstTouch: true, hasRecipientSpecificReference: false,
+      });
+      expect.soft(badLint.status).toBe(400);
+      expect.soft(badLint.data.ok).toBe(false);
+      expect.soft(badLint.data.risk.score).toBeGreaterThan(24);
+
+      const recordInteraction = (i: number, outcome: "reported" | "sent") =>
+        store.recordPlatformInteraction({
+          campaignId: null,
           platform: "reddit",
           channelAccountId: null,
           contactHash: `pg-reddit-cb-${i}`,
           direction: "outbound",
           interactionKind: "public_reply",
           reportRiskScore: 4,
-          outcome: i < 2 ? "reported" : "sent",
+          outcome,
         });
-      }
-      const healthRes = await api<{
-        ok: boolean;
-        platforms: Array<{ platform: string; status: string; reportedCount: number }>;
-      }>("GET", "/api/playbooks/health?platform=reddit");
-      expect(healthRes.status).toBe(200);
-      expect(healthRes.data.platforms[0]?.platform).toBe("reddit");
-      expect(healthRes.data.platforms[0]?.status).toBe("suspended");
-      expect(healthRes.data.platforms[0]?.reportedCount).toBeGreaterThanOrEqual(2);
+      const health = async () => {
+        const result = await api<{ ok: boolean; platforms: PlatformChannelHealth[] }>("GET", "/api/playbooks/health?platform=reddit");
+        expect(result.status).toBe(200);
+        expect(result.data.ok).toBe(true);
+        expect(result.data.platforms).toHaveLength(1);
+        return result.data.platforms[0];
+      };
+      for (let i = 0; i < 19; i += 1) await recordInteraction(i, "sent");
+      expect(await health()).toMatchObject({ platform: "reddit", status: "active", reportedCount: 0, effectiveDailyCap: 5 });
+      await recordInteraction(19, "reported");
+      expect(await health()).toMatchObject({ platform: "reddit", status: "degraded", reportedCount: 1, rollingWindowCount: 20, effectiveDailyCap: 2 });
+      await recordInteraction(20, "reported");
+      expect(await health()).toMatchObject({ platform: "reddit", status: "suspended", reportedCount: 2, rollingWindowCount: 20, effectiveDailyCap: 0 });
     },
     TEST_TIMEOUT,
   );
