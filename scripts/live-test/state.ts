@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { MARKETING_QUEUE_PRESSURE_CASE_ID, MARKETING_QUEUE_PRESSURE_TEST_NAME, getCaseById } from "./manifest.ts";
+import {
+  MARKETING_CACHE_CASE_ID,
+  MARKETING_CACHE_TEST_NAME,
+  MARKETING_QUEUE_PRESSURE_CASE_ID,
+  MARKETING_QUEUE_PRESSURE_TEST_NAME,
+  getCaseById,
+} from "./manifest.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import {
   LOCAL_ACCEPTANCE_PROBES,
@@ -222,9 +228,9 @@ export function markManualCase(
   if (LOCAL_ACCEPTANCE_PROBES.has(def.probeKey) && outcome === "pass" && !notes.trim()) {
     throw new Error(`${def.id} requires evidence notes for its acceptance checklist.`);
   }
-  if (def.id === MARKETING_QUEUE_PRESSURE_CASE_ID && outcome === "pass" &&
-    !hasQueuePressureReceipt(state.cases[def.id])) {
-    throw new Error(`${def.id} requires its named local queue-pressure acceptance receipt before staging sign-off.`);
+  const marketingEvidence = namedMarketingAcceptance.get(def.id);
+  if (marketingEvidence && outcome === "pass" && !hasNamedMarketingLocalReceipt(state.cases[def.id], marketingEvidence.name)) {
+    throw new Error(`${def.id} requires its named local ${marketingEvidence.label} acceptance receipt before staging sign-off.`);
   }
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
@@ -245,8 +251,9 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  if (checkpoint?.id === MARKETING_QUEUE_PRESSURE_CASE_ID && checkpoint.status === "manual_passed" &&
-    !hasQueuePressureReceipt(checkpoint)) return "manual_pending";
+  const marketingEvidence = checkpoint && namedMarketingAcceptance.get(checkpoint.id);
+  if (checkpoint?.status === "manual_passed" && marketingEvidence &&
+    !hasNamedMarketingLocalReceipt(checkpoint, marketingEvidence.name)) return "manual_pending";
   const localAcceptanceProbe = checkpoint && getCaseById(checkpoint.id)?.probeKey;
   if (checkpoint && localAcceptanceProbe && LOCAL_ACCEPTANCE_PROBES.has(localAcceptanceProbe) &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
@@ -315,16 +322,21 @@ export function selectRunnableCases(
   return { run, skipped };
 }
 
-function hasQueuePressureReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (checkpoint?.probeKey !== "marketing_queue_pressure_acceptance" || !checkpoint.logFile ||
-    checkpoint.memoizedFromCaseId) return false;
+const namedMarketingAcceptance = new Map<string, { name: string; label: string }>([
+  [MARKETING_QUEUE_PRESSURE_CASE_ID, { name: MARKETING_QUEUE_PRESSURE_TEST_NAME, label: "queue-pressure" }],
+  [MARKETING_CACHE_CASE_ID, { name: MARKETING_CACHE_TEST_NAME, label: "cache-isolation" }],
+]);
+
+function hasNamedMarketingLocalReceipt(checkpoint: CaseCheckpoint | undefined, name: string): boolean {
+  if (!checkpoint?.probeKey || !checkpoint.logFile || checkpoint.memoizedFromCaseId ||
+    checkpoint.probeKey !== getCaseById(checkpoint.id)?.probeKey) return false;
   try {
     const log = readCaseLog(checkpoint.logFile);
     const verified = log?.details?.verifiedTests;
     const unverified = log?.details?.unverifiedTests;
-    return log?.id === MARKETING_QUEUE_PRESSURE_CASE_ID && log.probeKey === checkpoint.probeKey &&
+    return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey &&
       log.phase === 3 && !log.memoizedFromCaseId && log.status === "manual_pending" && log.exitCode === 0 &&
-      Array.isArray(verified) && verified.length === 1 && verified[0] === MARKETING_QUEUE_PRESSURE_TEST_NAME &&
+      Array.isArray(verified) && verified.length === 1 && verified[0] === name &&
       Array.isArray(unverified) && unverified.length === 0;
   } catch {
     return false;

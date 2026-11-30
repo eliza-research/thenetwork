@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as Schema from "effect/Schema";
 import { configuredPostgresPort, validLocalPostgresPort } from "./preflight.ts";
-import { MARKETING_QUEUE_PRESSURE_TEST_NAME } from "./manifest.ts";
+import { MARKETING_CACHE_TEST_NAME, MARKETING_QUEUE_PRESSURE_TEST_NAME } from "./manifest.ts";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
 import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
@@ -1289,6 +1289,10 @@ const marketingQueuePressureTests = {
   "apps/marketing/test/marketing.integration.test.ts": [MARKETING_QUEUE_PRESSURE_TEST_NAME],
 };
 
+const marketingCacheTests = {
+  "apps/marketing/test/marketing.integration.test.ts": [MARKETING_CACHE_TEST_NAME],
+};
+
 const readVitestResults = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
   testResults: Schema.Array(Schema.Struct({
     name: Schema.String,
@@ -1395,6 +1399,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   observatory_rbac_acceptance: async ctx => runLocalAcceptance(ctx, observatoryRbacTests),
   marketing_stop_acceptance: async ctx => runLocalAcceptance(ctx, marketingStopTests),
   marketing_queue_pressure_acceptance: async ctx => runLocalAcceptance(ctx, marketingQueuePressureTests),
+  marketing_cache_acceptance: async ctx => runLocalAcceptance(ctx, marketingCacheTests),
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

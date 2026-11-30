@@ -30,6 +30,9 @@ const CF_AI_TOKEN = "CLOUDFLARE_AI_TOKEN|CLOUDFLARE_API_TOKEN";
 const CF_AI = [CF_AI_TOKEN, "CLOUDFLARE_ACCOUNT_ID"] as const;
 const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"] as const;
 
+export const MARKETING_CACHE_CASE_ID = "LT-MKT-05";
+export const MARKETING_CACHE_TEST_NAME = "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks";
+
 export const MARKETING_QUEUE_PRESSURE_CASE_ID = "LT-MKT-10";
 export const MARKETING_QUEUE_PRESSURE_TEST_NAME = "LT-MKT-10 pauses manual ticks, daemon ticks and intake for overdue review and restricted lines";
 
@@ -1595,16 +1598,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "marketing_live_probe",
   }),
   def({
-    id: "LT-MKT-05",
+    id: MARKETING_CACHE_CASE_ID,
     suite: "mkt",
     title: "Cross-Contact Cache Isolation & Deterministic Router",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["LIVE_TEST_MARKETING_URL"],
-    estimatedMaxUsd: 0.05,
-    cleanupNote: "Verifies distinct promptCacheKey isolation between Contact A and Contact B.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The local fixture drops its test database. Remove synthetic live test contacts and trajectories after verification.",
+    probeKey: "marketing_cache_acceptance",
+    checklist: [
+      "On the revision under review, use authenticated Marketing HTTP, isolated Postgres, real Surplus gpt-6-luna, and synthetic adult contacts. Keep delivery and billing adapters off.",
+      "Use the same prompt and channel for two contacts. Record one cold model response per contact and same-contact replays with zero tokens and cost. Verify the corresponding trajectory and cost ledger rows.",
+      "Verify CHECK_STOP, SCREEN_APPLICANT, LINT_SCRIPT and CLASSIFY_VIP return the expected decisions with zero provider requests. Record the staging revision and redacted live receipts.",
+    ],
   }),
   def({
     id: "LT-MKT-06",
