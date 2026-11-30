@@ -114,7 +114,7 @@ import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
 import { APPS, defaultDomainsForBrand, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
 import { isPostingCommand } from "../src/jobs.ts";
-import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type Who } from "../../platform/src/accounts.ts";
+import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "../../platform/src/accounts.ts";
 import {
   consumeMemberInvitation, findApprovedMemberInvitationReview, findMemberInvitation, holdMemberInvitation, InvitationUnavailable,
   memberInvitationHash, memberInvitationReviewId, memberInvitationReviewStatus, newMemberInvitation, purgeExpiredMemberInvitationReviews,
@@ -1690,7 +1690,20 @@ export class NetworkService implements RuntimeHost {
     return {
       findInvitation: (app, token, at, verifiedPhone) => this.referralFor(app, token, at, verifiedPhone),
       onJoin: (ctx: JoinHookContext) => this.joined(ctx),
+      onProvisionExtraMembership: (ctx: ExtraDomainProvisionContext) => this.provisionBackingMembership({
+        membership: ctx.membership,
+        personId: ctx.person.id,
+        e164: ctx.e164,
+        consentSource: "web_form_extra_domain",
+        consentAt: ctx.at,
+        age: ctx.age,
+        recordedAge: ctx.recordedAge,
+        firstName: ctx.firstName,
+        homeCity: ctx.homeCity,
+      }),
+      onPausePrimaryMembership: ctx => this.pauseBackingMembership(ctx.membership, ctx.at),
       onJoinAttribution: (ctx: JoinAttributionContext) => this.recordJoinAttribution(ctx),
+      hasActiveSafetyHold: personId => this.personHasRuntimeHold(personId),
       memberExists: async ctx => (await this.runtimeFor(ctx.app.id)?.scoped(tx => tx`select 1 from network.members where app_id=${ctx.app.id} and id=${ctx.memberId} and account_status not in ('invited','removed')`) ?? []).length > 0,
       commitReferredJoin: ctx => this.commitReferredJoin(ctx),
       commitBrowserSignup: (ctx, consent) => this.commitBrowserSignup(ctx, consent),
@@ -2233,6 +2246,7 @@ export class NetworkService implements RuntimeHost {
       now: () => this.clock.now(), log: this.log, ...this.apiOptions, ...this.hooks(), photos: this.photos, photoLinks: this.photoLinks, photoPages: this.photoPages,
       participation: ctx => this.memberParticipation(ctx.app, ctx.memberId),
       onResume: ctx => this.resumeMember(ctx.app, ctx.memberId),
+      onManageDomains: ctx => this.manageMemberDomains(ctx),
       home: ctx => this.memberHome(ctx),
       onHome: (ctx, input) => this.correctHome(ctx, input),
       homeHelpVenue: (app, who, input) => this.privateHomeHelpVenue(app, who, input),
@@ -3741,6 +3755,138 @@ export class NetworkService implements RuntimeHost {
     });
   }
 
+  private async personHasRuntimeHold(personId: string): Promise<boolean> {
+    const memberships = await this.people.memberships(personId);
+    for (const m of memberships) {
+      if (m.state === "removed") continue;
+      const rt = await this.runtimeOfMember(m.app, m.memberId);
+      if (rt && await rt.readState(n => n.trust.level(m.memberId as MemberId) === "hold")) return true;
+    }
+    return false;
+  }
+
+  private async provisionBackingMembership(params: {
+    membership: Membership;
+    personId: string;
+    e164: string;
+    consentSource: string;
+    consentAt: number;
+    consentRef?: string;
+    age: number;
+    recordedAge: number | null;
+    firstName: string;
+    homeCity?: City;
+  }): Promise<void> {
+    const { membership, personId, e164, consentSource, consentAt, consentRef, age, recordedAge, firstName, homeCity } = params;
+    await this.accounts.recordConsent({
+      e164,
+      app: membership.app,
+      state: "opted_in",
+      source: consentSource,
+      wording: this.apps[membership.app].consent.text,
+      wordingVersion: this.apps[membership.app].consent.version,
+      ...(consentRef ? { ref: `${consentRef}:${membership.app}` } : {}),
+      at: consentAt,
+    }, personId);
+    const targetRt = this.runtimeForHome(membership.app, homeCity ?? this.runtimeFor(membership.app)?.city ?? "")
+      ?? this.runtimeFor(membership.app);
+    if (!targetRt) return;
+    const existingRows = await targetRt.scoped(tx => tx`select id from network.members where app_id = ${membership.app} and id = ${membership.memberId}`);
+    if (existingRows.length === 0) {
+      await this.createMember(targetRt, membership, {
+        age,
+        recordedAge,
+        firstName,
+        homeCity,
+      });
+    } else {
+      await targetRt.scoped(async tx => {
+        await tx`update network.members set account_status = 'active', opted_out = false,
+          participation_state = case when participation_state = 'paused' then 'normal' else participation_state end,
+          participation_window = case when participation_window->>'state' = 'paused' then null else participation_window end
+          where app_id = ${membership.app} and id = ${membership.memberId}`;
+      });
+    }
+    await targetRt.unitOfWork(n => { n.registerJoined(membership.memberId as MemberId); });
+  }
+
+  private async pauseBackingMembership(membership: Membership, at: number): Promise<void> {
+    const targetRt = (await this.runtimeOfMember(membership.app, membership.memberId)) ?? this.runtimeFor(membership.app);
+    if (!targetRt) return;
+    await targetRt.scoped(async tx => {
+      const paused = await tx`update network.members set participation_state = 'paused'
+        where app_id = ${membership.app} and id = ${membership.memberId} and participation_state is distinct from 'paused' returning id`;
+      if (!paused.length) return;
+      await tx`insert into network.events(app_id, at, actor_type, actor_id, type, object_type, object_id, payload)
+        values (${membership.app}, ${new Date(at)}, 'member', ${membership.memberId}, 'member_state_requested', 'member', ${membership.memberId}, ${{ state: "paused", from: null, until: null, source: "domain_disable" }}::jsonb)`;
+    });
+  }
+
+  async memberDomains(personId: string, e164: string): Promise<{ enabledDomains: DomainId[]; availableDomains: DomainId[] }> {
+    return this.accounts.memberDomains(personId, e164);
+  }
+
+  async manageMemberDomains(params: {
+    personId: string;
+    e164: string;
+    originBrand: AppId;
+    source: "api" | "mcp" | "sms_command" | "onboarding";
+    enable?: readonly DomainId[];
+    disable?: readonly DomainId[];
+    consentAt?: number;
+    consentRef?: string;
+  }): Promise<UpdateMemberDomainsResult> {
+    const { personId, e164, originBrand, source, enable, disable } = params;
+    return this.people.withLock(`join:${e164}`, async () => {
+      const t = this.clock.now();
+      const person = await this.people.getPerson(personId);
+      const banned = await this.accounts.banned(e164, person);
+      const phoneHeld = await this.accounts.held(e164);
+      const safetyHeld = await this.accounts.hasActiveSafetyHoldOrQuarantine(personId);
+      const suppressed = await this.people.isSuppressed(this.phoneKey(e164));
+      const held = !person || person.deletedAt !== null || phoneHeld || safetyHeld || suppressed;
+      const { effective: lowest, independent } = await this.accounts.knownAges(e164, person);
+      // Firewall: copy only firstName and homeCity when provisioning a new backing lane; never dating photos/ratings/bio.
+      const existingMemberships = await this.people.memberships(personId);
+      const firstName = existingMemberships.find(m => m.state !== "removed" && m.firstName)?.firstName ?? "there";
+      const homeCity = existingMemberships.map(m => homeCityOf(m.profile.homeCity)).find(Boolean);
+      const turn = this.inboundTurn(), own = turn && { app: turn.app, memberId: turn.memberId };
+      try {
+        return await this.accounts.updateDomains({
+          personId,
+          e164,
+          enable,
+          disable,
+          originBrand,
+          source,
+          age: lowest,
+          banned,
+          held,
+          suppressed,
+          onProvisionMembership: async membership => {
+            await this.provisionBackingMembership({
+              membership,
+              personId,
+              e164,
+              consentSource: source === "sms_command" ? "sms_domain_enable" : `${source}_domain_enable`,
+              consentAt: params.consentAt ?? t,
+              consentRef: params.consentRef,
+              age: lowest ?? ADULT_AGE,
+              recordedAge: independent ?? null,
+              firstName,
+              homeCity,
+            });
+          },
+          onDisableMembership: async membership => {
+            await this.pauseBackingMembership(membership, t);
+          },
+        });
+      } finally {
+        if (turn && own) { turn.app = own.app; turn.memberId = own.memberId; }
+      }
+    });
+  }
+
   private async handleDomainCommand(
     rt: NetworkRuntime,
     app: AppInfo,
@@ -3753,71 +3899,32 @@ export class NetworkService implements RuntimeHost {
     const person = await this.accounts.personFor(e164);
     if (!person) return undefined;
     if (await this.people.isSuppressed(this.phoneKey(e164)) || !(await this.accounts.optedIn(app.id, e164))) return undefined;
-    const t = this.clock.now();
-    const banned = await this.accounts.banned(e164, person);
-    const held = (await this.accounts.held(e164)) || person.deletedAt !== null || (await this.accounts.hasActiveSafetyHoldOrQuarantine(person.id));
-    const { effective: lowest, independent } = await this.accounts.knownAges(e164, person);
+    const { effective: lowest } = await this.accounts.knownAges(e164, person);
     const formatList = (domains: readonly DomainId[]) => (domains.length ? domains.map(d => DOMAIN_LABELS[d]).join(", ") : "none");
     let body: string;
 
     if (cmd.action === "list") {
-      const { enabledDomains, availableDomains } = await this.accounts.memberDomains(person.id, e164);
+      const { enabledDomains, availableDomains } = await this.memberDomains(person.id, e164);
       const addable = availableDomains.filter(d => !enabledDomains.includes(d));
       const enabledText = formatList(enabledDomains);
       if (addable.length) {
-        body = `Active domains: ${enabledText}. You can also add: ${formatList(addable)} (reply "enable ${addable[0]}").`;
+        const example = addable[0] === "business" ? "work" : addable[0] === "friendship" ? "friends" : "dating";
+        body = `Active domains: ${enabledText}. You can also add: ${formatList(addable)} (reply "enable ${example}").`;
       } else if (!canBeMatched(lowest)) {
         body = `Active domains: ${enabledText}. Friendship is the only domain available while you're under 18.`;
       } else {
         body = `Active domains: ${enabledText}. All available domains are active.`;
       }
     } else if (cmd.action === "enable") {
-      const existingMemberships = await this.people.memberships(person.id);
-      const firstName = existingMemberships.find(m => m.state !== "removed" && m.firstName)?.firstName ?? "there";
-      const homeCity = existingMemberships.map(m => homeCityOf(m.profile.homeCity)).find(Boolean);
-      const turn = this.inboundTurn(), own = turn && { app: turn.app, memberId: turn.memberId };
-      const res = await this.accounts.updateDomains({
+      const res = await this.manageMemberDomains({
         personId: person.id,
         e164,
-        enable: cmd.domains,
         originBrand: app.id,
         source: "sms_command",
-        banned,
-        held,
-        onProvisionMembership: async membership => {
-          await this.accounts.recordConsent({
-            e164,
-            app: membership.app,
-            state: "opted_in",
-            source: "sms_domain_enable",
-            wording: this.apps[membership.app].consent.text,
-            wordingVersion: this.apps[membership.app].consent.version,
-            ref: `${rowId}:${membership.app}`,
-            at: this.consentAt(ev),
-          }, person.id);
-          const targetRt = this.runtimeForHome(membership.app, homeCity ?? this.runtimeFor(membership.app)?.city ?? "")
-            ?? this.runtimeFor(membership.app);
-          if (!targetRt) return;
-          const existingRows = await targetRt.scoped(tx => tx`select id from network.members where app_id = ${membership.app} and id = ${membership.memberId}`);
-          if (existingRows.length === 0) {
-            await this.createMember(targetRt, membership, {
-              age: lowest ?? ADULT_AGE,
-              recordedAge: independent ?? null,
-              firstName,
-              homeCity,
-            });
-          } else {
-            await targetRt.scoped(async tx => {
-              await tx`update network.members set account_status = 'active', opted_out = false,
-                participation_state = case when participation_state = 'paused' then 'normal' else participation_state end,
-                participation_window = case when participation_window->>'state' = 'paused' then null else participation_window end
-                where app_id = ${membership.app} and id = ${membership.memberId}`;
-            });
-          }
-          await targetRt.unitOfWork(n => { n.registerJoined(membership.memberId as MemberId); });
-        },
+        enable: cmd.domains,
+        consentAt: this.consentAt(ev),
+        consentRef: rowId,
       });
-      if (turn && own) { turn.app = own.app; turn.memberId = own.memberId; }
       const minorBlocked = res.blocked.filter(b => b.reason === "minor_restricted" || b.reason === "under_13");
       const holdBlocked = res.blocked.filter(b => b.reason === "banned" || b.reason === "held");
       const activeText = formatList(res.enabledDomains);
@@ -3833,29 +3940,13 @@ export class NetworkService implements RuntimeHost {
         body = `Active domains: ${activeText}.`;
       }
     } else {
-      const res = await this.accounts.updateDomains({
+      const res = await this.manageMemberDomains({
         personId: person.id,
         e164,
-        disable: cmd.domains,
         originBrand: app.id,
         source: "sms_command",
-        banned,
-        held,
+        disable: cmd.domains,
       });
-      for (const domain of res.applied.disabled) {
-        const backingApp = DOMAIN_TO_APP[domain];
-        const m = await this.people.getMembership(person.id, backingApp);
-        if (!m) continue;
-        const targetRt = (await this.runtimeOfMember(backingApp, m.memberId)) ?? this.runtimeFor(backingApp);
-        if (!targetRt) continue;
-        await targetRt.scoped(async tx => {
-          const paused = await tx`update network.members set participation_state = 'paused'
-            where app_id = ${backingApp} and id = ${m.memberId} and participation_state is distinct from 'paused' returning id`;
-          if (!paused.length) return;
-          await tx`insert into network.events(app_id, at, actor_type, actor_id, type, object_type, object_id, payload)
-            values (${backingApp}, ${new Date(t)}, 'member', ${m.memberId}, 'member_state_requested', 'member', ${m.memberId}, ${{ state: "paused", from: null, until: null, source: "domain_disable" }}::jsonb)`;
-        });
-      }
       if (res.blocked.length) {
         body = "Your account is under review, so I can't update your matching domains right now.";
       } else {

@@ -64,6 +64,42 @@ pure def lawBannedOrHeldCannotEnable(domain: Domain, age: int, banned: bool, hel
   (banned or held) implies not(canEnableDomain(domain, age, banned, held))
 ```
 
+### Signup lane choice respects age eligibility and falls back to brand defaults
+
+A person who joins through any brand door can choose which domains to enable during signup, with the entry brand's default pre-selected. When the person supplies a domain choice, only age-eligible domains from that choice are enabled. When no choice is supplied, the brand's age-filtered defaults apply. A person under 13 gets an empty domain set regardless of choice, and a minor aged 13 through 17 can get Friendship only.
+
+```quint
+pure val chosenValues: Set[Set[Domain]] = Set(
+  Set(),
+  Set(Dating),
+  Set(Friendship),
+  Set(Business),
+  Set(Dating, Friendship),
+  Set(Friendship, Business),
+  Set(Dating, Business),
+  Set(Dating, Friendship, Business)
+)
+
+pure def selectedDomainsForJoin(brand: Brand, chosen: Set[Domain], hasChoice: bool, age: int): Set[Domain] =
+  if (age < 13) Set()
+  else if (hasChoice) chosen.filter(d => domainAllowedForAge(d, age))
+  else defaultDomainsForJoin(brand, age)
+
+pure def lawSelectedUnder13AlwaysEmpty(brand: Brand, chosen: Set[Domain], hasChoice: bool, domain: Domain, age: int): bool =
+  age < 13 implies not(selectedDomainsForJoin(brand, chosen, hasChoice, age).contains(domain))
+
+pure def lawSelectedMinorOnlyFriendship(brand: Brand, chosen: Set[Domain], hasChoice: bool, domain: Domain, age: int): bool =
+  (age >= 13 and age < 18 and selectedDomainsForJoin(brand, chosen, hasChoice, age).contains(domain)) implies domain == Friendship
+
+pure def lawSelectedMatchesAgeFilter(brand: Brand, chosen: Set[Domain], hasChoice: bool, domain: Domain, age: int): bool =
+  selectedDomainsForJoin(brand, chosen, hasChoice, age).contains(domain) implies domainAllowedForAge(domain, age)
+
+pure def lawSelectedNoChoiceMatchesDefault(brand: Brand, chosen: Set[Domain], age: int): bool =
+  val selected = selectedDomainsForJoin(brand, chosen, false, age)
+  val defaults = defaultDomainsForJoin(brand, age)
+  selected.subseteq(defaults) and defaults.subseteq(selected)
+```
+
 ### Photos apply only to adult dating and the business firewall applies only to business
 
 Photos and looks ratings are allowed only in the Dating domain for adults aged 18 or older. Minors never get photos in any domain. The business data firewall applies strictly to the Business domain.

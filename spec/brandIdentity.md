@@ -124,12 +124,12 @@ pure def lawAccentInkDiffersFromAccent(accent: Accent): bool =
 
 > As a person who uses one app, I want its site to show only that app, so that no site tells anyone which other apps my number uses.
 
-### An app site never names The Network or another app
+### An app site keeps its own brand and names The Network only on unified signup and lanes surfaces
 
-slop.date, peon.biz and friends.help name only themselves on every page, in the agent skill and in the skill catalog. There are three exceptions. The support address help@ntwrk.party can show on every surface, because it is the only inbox that receives mail. The agent skill of an app can also name the connector endpoint of that app, because ntwrk.party serves the connector of every app ([agent entry](./agentEntry.md)). This endpoint is `https://ntwrk.party/mcp/<app>`, and `https://ntwrk.party/mcp/<app>/openai` in ChatGPT. The agent skill of an app can also name the page where the person sees and removes the access of an agent, `https://ntwrk.party/oauth/consents`, because the person gives that access on ntwrk.party. The skill names only the endpoint of its own app, and it does not name The Network in other words. The skill of The Network names its own endpoint, `https://ntwrk.party/mcp`.
+slop.date, peon.biz and friends.help name only themselves on their landing page, legal pages, not-found page, agent skill and skill catalog, and never name another sibling app on any surface. There are four exceptions. The support address help@ntwrk.party can show on every surface, because it is the only inbox that receives mail. The agent skill of an app can also name the connector endpoint of that app, because ntwrk.party serves the connector of every app ([agent entry](./agentEntry.md)). This endpoint is `https://ntwrk.party/mcp/<app>`, and `https://ntwrk.party/mcp/<app>/openai` in ChatGPT. The agent skill of an app can also name the page where the person sees and removes the access of an agent, `https://ntwrk.party/oauth/consents`, because the person gives that access on ntwrk.party. The unified signup surface (`JoinSurface`) and the one-step lanes surface (`LanesSurface`) may name "The Network" and the generic relationship lanes (`Dating`, `Friends`, `Work`), while never naming sibling app domains (`slop.date`, `peon.biz`, `friends.help`). The skill names only the endpoint of its own app, and it does not name The Network in other words. The skill of The Network names its own endpoint, `https://ntwrk.party/mcp`.
 
 ```quint
-type Surface = LandingSurface | LegalSurface | NotFoundSurface | JoinSurface | SkillSurface | CatalogSurface
+type Surface = LandingSurface | LegalSurface | NotFoundSurface | JoinSurface | LanesSurface | SkillSurface | CatalogSurface
 
 pure val supportEmail = "help@ntwrk.party"
 
@@ -151,6 +151,9 @@ pure def hubTextsOnAppSurface(site: AppKey, surface: Surface): List[str] =
   if (surface == SkillSurface) List(supportEmail, agentAccessPage, openaiConnectorEndpoint(site), connectorEndpoint(site))
   else List(supportEmail)
 
+pure def isUnifiedAccountSurface(surface: Surface): bool =
+  surface == JoinSurface or surface == LanesSurface
+
 pure def lawAppEndpointsAreDistinct(a: AppKey, b: AppKey): bool =
   a != b implies (connectorEndpoint(a) != connectorEndpoint(b) and openaiConnectorEndpoint(a) != openaiConnectorEndpoint(b)
     and connectorEndpoint(a) != openaiConnectorEndpoint(b))
@@ -159,13 +162,18 @@ pure def lawOnlyTheSkillNamesTheEndpoint(site: AppKey, surface: Surface): bool =
   surface != SkillSurface implies hubTextsOnAppSurface(site, surface) == List(supportEmail)
 
 pure def mayName(site: AppKey, named: AppKey, surface: Surface): bool =
-  site == named or (site == Ntwrk and (surface == LegalSurface or surface == CatalogSurface))
+  site == named
+    or (named == Ntwrk and isUnifiedAccountSurface(surface))
+    or (site == Ntwrk and (surface == LegalSurface or surface == CatalogSurface))
 
-pure def lawAppSiteNeverNamesTheNetwork(site: AppKey, surface: Surface): bool =
-  site != Ntwrk implies not(mayName(site, Ntwrk, surface))
+pure def lawAppSiteNeverNamesTheNetworkOnBrandSurfaces(site: AppKey, surface: Surface): bool =
+  (site != Ntwrk and not(isUnifiedAccountSurface(surface))) implies not(mayName(site, Ntwrk, surface))
+
+pure def lawUnifiedAccountSurfaceMayNameTheNetwork(site: AppKey, surface: Surface): bool =
+  isUnifiedAccountSurface(surface) implies mayName(site, Ntwrk, surface)
 
 pure def lawAppSiteNamesNoOtherApp(site: AppKey, named: AppKey, surface: Surface): bool =
-  (site != Ntwrk and named != site) implies not(mayName(site, named, surface))
+  (site != Ntwrk and named != site and named != Ntwrk) implies not(mayName(site, named, surface))
 ```
 
 ### ntwrk.party names no app on its landing page, its not-found page or its own skill
