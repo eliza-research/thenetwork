@@ -540,7 +540,15 @@ export class VenueManager {
       }
     }
     for (const v of state.venues ?? []) {
-      if (v.public === true) this.putCatalog(cloneVenue(v));
+      if (v.public !== true) continue;
+      const seed = SEED_BY_ID.get(v.id);
+      if (seed?.status === "closed_permanent") {
+        this.putCatalog(cloneVenue({ ...v, status: seed.status, hours: seed.hours, openEventEligible: false }));
+      } else if (this.defaultSeedMode && seed && v.source === seed.source && v.lastVerifiedAt <= seed.lastVerifiedAt) {
+        this.putCatalog(cloneVenue({ ...v, hours: seed.hours }));
+      } else {
+        this.putCatalog(cloneVenue(v));
+      }
     }
     this.visited.clear();
     for (const [id, list] of state.visited ?? []) this.visited.set(id, new Set(list));

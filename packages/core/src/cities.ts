@@ -37,6 +37,7 @@ function defaultPriors(rating: number, overrides: Record<string, VenuePersonaPri
 }
 
 type SeedInput = Omit<VenueRecord, "public" | "status" | "source" | "lastVerifiedAt" | "closureReports" | "personaPriors"> & {
+  status?: "closed_permanent";
   personaPriors?: Record<string, VenuePersonaPrior>;
 };
 
@@ -64,18 +65,18 @@ const OPEN_EVENT_CATEGORIES = new Set<VenueRecord["category"]>([
 ]);
 
 function seedVenue(v: SeedInput): VenueRecord {
-  const { personaPriors, ...rest } = v;
+  const { personaPriors, status = "active", ...rest } = v;
   const isAlcoholCentric = v.isAlcoholCentric ?? (v.isBarOnly || ALCOHOL_CENTRIC_CATEGORIES.has(v.category));
-  const openEventEligible =
-    v.openEventEligible ??
-    (v.walkInGroupCapacity >= 10 && !v.reservationRequired && OPEN_EVENT_CATEGORIES.has(v.category));
+  const openEventEligible = status === "active" &&
+    (v.openEventEligible ??
+      (v.walkInGroupCapacity >= 10 && !v.reservationRequired && OPEN_EVENT_CATEGORIES.has(v.category)));
   const ageMin = v.ageMin ?? (v.isBarOnly || isAlcoholCentric ? 21 : 0);
   const allAges = !v.isBarOnly && !isAlcoholCentric && ageMin <= 13 ? (v.allAges ?? true) : false;
   return {
     ...rest,
     ageMin,
     public: true,
-    status: "active",
+    status,
     source: "curated",
     lastVerifiedAt: SEED_VERIFIED_AT,
     closureReports: 0,
@@ -693,13 +694,13 @@ const LA_SPEC: CitySpec = {
       personaPriors: { foodie: { alpha: 10, beta: 1 }, budget: { alpha: 9, beta: 2 } },
     }),
     seedVenue({
-      id: "la-citizens-public-market", name: "Citizens Public Market", city: "la", neighborhood: "Culver City",
+      id: "la-citizens-public-market", name: "Citizen Public Market", city: "la", neighborhood: "Culver City",
       address: "9355 Culver Blvd, Culver City, CA 90232", lat: 34.0235, lng: -118.3935, category: "food_hall",
       priceTier: 2, isBarOnly: false, alcoholOptional: true, servesVegetarian: true, servesVegan: true,
       wheelchairAccessible: true, separateChecks: true, walkInGroupCapacity: 12, reservationRequired: false,
       noiseLevel: "lively", liveMusicAtNight: false, indoor: true, outdoor: true, weatherSensitive: false,
       arrivalLandmark: "At the main courtyard plaza fountain off Culver Blvd",
-      hours: dailyHours(11 * 60, 22 * 60), yelpRating: 4.5, safetyScore: 10, transitScore: 4,
+      status: "closed_permanent", hours: [], yelpRating: 4.5, safetyScore: 10, transitScore: 4,
     }),
     seedVenue({
       id: "la-verve-arts-district", name: "Verve Coffee Roasters (Mateo St)", city: "la", neighborhood: "Arts District / DTLA",
@@ -846,6 +847,27 @@ const LA_SPEC: CitySpec = {
       hobbies: ["tea", "reading", "quiet_chat"], cuisineTags: ["japanese", "matcha", "tea", "dessert"],
       personaPriors: { romantic: { alpha: 9, beta: 2 }, foodie: { alpha: 9, beta: 2 } },
     }),
+    seedVenue({
+      id: "la-original-farmers-market", name: "The Original Farmers Market", city: "la", neighborhood: "West Hollywood / Fairfax",
+      address: "6333 W 3rd St, Los Angeles, CA 90036", lat: 34.0721, lng: -118.3602, category: "food_hall",
+      priceTier: 1, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, servesVegetarian: true, servesVegan: true,
+      halalFriendly: true, glutenFreeFriendly: true, severeAllergenSafe: true, isSmokeFree: true,
+      wheelchairAccessible: true, separateChecks: true, walkInGroupCapacity: 15, openEventEligible: true, reservationRequired: false,
+      noiseLevel: "lively", liveMusicAtNight: false, indoor: true, outdoor: true, weatherSensitive: false,
+      arrivalLandmark: "Under the green Clock Tower at the West 3rd St & Fairfax Ave entrance",
+      hours: [
+        { weekday: 0, openMin: 9 * 60, closeMin: 21 * 60 },
+        { weekday: 1, openMin: 9 * 60, closeMin: 21 * 60 },
+        { weekday: 2, openMin: 9 * 60, closeMin: 21 * 60 },
+        { weekday: 3, openMin: 9 * 60, closeMin: 21 * 60 },
+        { weekday: 4, openMin: 9 * 60, closeMin: 21 * 60 },
+        { weekday: 5, openMin: 10 * 60, closeMin: 21 * 60 },
+        { weekday: 6, openMin: 10 * 60, closeMin: 19 * 60 },
+      ],
+      yelpRating: 4.5, safetyScore: 10, transitScore: 4,
+      cuisineTags: ["food_hall", "american", "tacos", "bakery", "coffee"],
+      personaPriors: { foodie: { alpha: 10, beta: 1 }, social: { alpha: 9, beta: 2 } },
+    }),
   ],
 };
 
@@ -897,7 +919,7 @@ const CHICAGO_SPEC: CitySpec = {
       wheelchairAccessible: true, separateChecks: true, walkInGroupCapacity: 14, reservationRequired: false,
       noiseLevel: "lively", liveMusicAtNight: false, indoor: true, outdoor: true, weatherSensitive: false,
       arrivalLandmark: "Inside the Fulton Market main entrance beside the central ground-floor bar",
-      hours: dailyHours(11 * 60, 22 * 60), yelpRating: 4.4, safetyScore: 10, transitScore: 5,
+      status: "closed_permanent", hours: [], yelpRating: 4.4, safetyScore: 10, transitScore: 5,
       halalFriendly: true, glutenFreeFriendly: true, severeAllergenSafe: true, openEventEligible: true,
       cuisineTags: ["food_hall", "american", "ramen", "mediterranean", "dessert"],
       personaPriors: { foodie: { alpha: 9, beta: 2 }, social: { alpha: 9, beta: 2 } },
@@ -909,7 +931,7 @@ const CHICAGO_SPEC: CitySpec = {
       wheelchairAccessible: true, separateChecks: true, walkInGroupCapacity: 12, reservationRequired: false,
       noiseLevel: "conversational", liveMusicAtNight: false, indoor: true, outdoor: false, weatherSensitive: false,
       arrivalLandmark: "By the main seating tables inside the Clinton St entrance",
-      hours: splitHours(8 * 60, 19 * 60, 9 * 60, 17 * 60), yelpRating: 4.5, safetyScore: 10, transitScore: 5,
+      hours: splitHours(7 * 60, 19 * 60, 9 * 60, 16 * 60).filter(slot => slot.weekday !== 6), yelpRating: 4.5, safetyScore: 10, transitScore: 5,
     }),
     seedVenue({
       id: "chi-starbucks-reserve", name: "Starbucks Reserve Roastery", city: "chicago", neighborhood: "River North",
@@ -1463,7 +1485,7 @@ export function getCityIds(): CityId[] {
 }
 
 export function seedVenuesForCity(city: CityId): VenueRecord[] {
-  return [...(getCity(city)?.seedVenues ?? [])];
+  return (getCity(city)?.seedVenues ?? []).filter(venue => venue.status === "active");
 }
 
 function findNeighborhoodInIndex(idx: CityIndex, area: string): CityNeighborhood | undefined {
