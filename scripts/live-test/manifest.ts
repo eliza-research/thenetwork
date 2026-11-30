@@ -917,7 +917,6 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     mode: "AUTO-LIVE",
     phase: 2,
     requiresEnv: ["LIVE_TEST_SITE_URL|LIVE_TEST_BASE_URL"],
-    requiresBaseUrl: true,
     estimatedMaxUsd: 0,
     mutating: true,
     cleanupNote: "Use the synthetic reference on staging. The POST must be refused. No cleanup.",

@@ -3,6 +3,7 @@ import {
   inspectSafetyStatus,
   isProductionDomainUrl,
   parseBudgetConfig,
+  selectLiveTestSiteUrl,
 } from "./safety.ts";
 import {
   PHASE_NUMBERS,
@@ -136,6 +137,10 @@ export async function runPreflight(
       key => !(key === "LIVE_TEST_BASE_URL" && effectiveBaseUrl),
     );
     const reasons: string[] = [];
+    if (def.probeKey === "update_handoff_probe") {
+      const target = selectLiveTestSiteUrl(env);
+      if (target && isProductionDomainUrl(target)) reasons.push(`The update handoff site (${target}) is a production domain.`);
+    }
 
     if (def.requiresBaseUrl && !effectiveBaseUrl) {
       if (!missingEnv.includes("LIVE_TEST_BASE_URL")) missingEnv.push("LIVE_TEST_BASE_URL");

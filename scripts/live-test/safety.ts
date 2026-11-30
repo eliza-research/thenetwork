@@ -137,6 +137,10 @@ export function assertSafeLiveSend(env: EnvMap = process.env): void {
   }
 }
 
+export function selectLiveTestSiteUrl(env: EnvMap): string | undefined {
+  return env.LIVE_TEST_SITE_URL?.trim() || env.LIVE_TEST_BASE_URL?.trim() || undefined;
+}
+
 export function isProductionDomainUrl(url: string): boolean {
   let host: string;
   try {

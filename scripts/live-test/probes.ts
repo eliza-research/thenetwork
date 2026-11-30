@@ -22,7 +22,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
-import { assertNotProductionMutation, redactText } from "./safety.ts";
+import { assertNotProductionMutation, redactText, selectLiveTestSiteUrl } from "./safety.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -746,7 +746,7 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
 const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
 
 const updateHandoffProbe: ProbeHandler = async ctx => {
-  const siteUrl = ctx.env.LIVE_TEST_SITE_URL?.trim() || ctx.env.LIVE_TEST_BASE_URL?.trim();
+  const siteUrl = selectLiveTestSiteUrl(ctx.env);
   if (!siteUrl) {
     return { status: "blocked", summary: "Set LIVE_TEST_SITE_URL or LIVE_TEST_BASE_URL to the staging Network site." };
   }

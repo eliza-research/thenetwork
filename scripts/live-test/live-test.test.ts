@@ -597,12 +597,25 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     recordCaseResult(state, { ...candidate, probeKey: "http_staging_probe" }, { status: "passed" });
     expect(buildReportSummary([candidate], state, "test").totals).toMatchObject({ passed: 0, pending: 1 });
     expect(selectRunnableCases([candidate], state).run).toEqual([candidate]);
+    markManualCase(state, { ...candidate, probeKey: "http_staging_probe" }, "pass", "Checked the old /u/ path");
+    expect(buildReportSummary([candidate], state, "test").totals).toMatchObject({ manual_passed: 0, pending: 1 });
+    expect(selectRunnableCases([candidate], state).run).toEqual([candidate]);
 
     const backendOnly = await runPreflight([candidate], {
       skipNetworkChecks: true,
       env: { LIVE_TEST_BACKEND_URL: "http://127.0.0.1:8790" },
     });
     expect(backendOnly.cases[0]?.classification).toBe("blocked");
+    const mixedOrigins = await runPreflight([candidate], {
+      skipNetworkChecks: true,
+      env: { LIVE_TEST_SITE_URL: "https://preview.ntwrk-party.pages.dev", LIVE_TEST_BACKEND_URL: "https://api.ntwrk.party" },
+    });
+    expect(mixedOrigins.cases[0]?.classification).toBe("ready");
+    const productionSite = await runPreflight([candidate], {
+      skipNetworkChecks: true,
+      env: { LIVE_TEST_SITE_URL: "https://ntwrk-party.pages.dev", LIVE_TEST_BASE_URL: "https://preview.ntwrk-party.pages.dev" },
+    });
+    expect(productionSite.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("production domain")] });
 
     const calls: string[] = [];
     let cache = "no-store";
