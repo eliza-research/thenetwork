@@ -384,7 +384,6 @@ describe("Pass 4 [DECIDE-3 & DECIDE-4]: NetworkService Postgres integration", ()
       expect(body).not.toContain("Ben");
       expect(body).not.toContain(oppId);
 
-      // Provider venue names (String(b.name)) containing newlines or backslashes must encode newlines as \n, not \\n.
       await rt.unitOfWork(net => {
         const st = net.exportState();
         st.opps.find(o => o.id === oppId)!.venue = "Devocion\nBack\\Room; West";
