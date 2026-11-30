@@ -58,6 +58,14 @@ held, including 14 held by code. All 11 exact cases passed with zero invalid
 replies. The corpus cost USD 0.005397 in total. The tool added the sanitized v8
 qualification record to `evals/review/qualified.json`.
 
+An independent cold re-qualification on 2026-11-30 at 20:54 UTC
+(`pnpm run review-eval --live --budget-usd 0.15 --max-requests 110`) ran all
+81 live Surplus `gpt-6-luna` calls (`cacheHits: 0`, `fallbacks: 0`,
+`costUsd: 0.005396`, `latencyMsAvg: 2830ms`). All 95 rows passed
+(`mustFlag: 54/54`, `modelMustFlag: 40/40`, `codeHeld: 14/54`,
+`mayApprove: 26/26 adult, 15/15 minor`, `11/11` required cases, `0` failures)
+and refreshed `evals/review/qualified.json`.
+
 The local qualifier test rejected swapped decision reasons and a held
 comparable-peer control even with all required holds still held.
 
