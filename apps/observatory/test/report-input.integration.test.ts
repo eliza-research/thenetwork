@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const preview = (...args: string[]) => spawnSync(process.execPath,
-  ["--import=tsx", "--conditions", "eliza-source", "apps/observatory/src/report.ts", "--personas", "12", "--days", "1", ...args],
+  ["--import=tsx", "apps/observatory/src/report.ts", "--personas", "12", "--days", "1", ...args],
   { cwd: root, encoding: "utf8", timeout: 15_000 });
 
 test.each([
