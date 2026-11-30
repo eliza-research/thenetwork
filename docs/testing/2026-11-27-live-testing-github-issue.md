@@ -1,6 +1,6 @@
 # Master Live Testing Plan & User Manifest (All Systems)
 
-This issue tracks end-to-end live testing across **all 7 systems** of The Network (**133 concrete live test cases**: 84 `AUTO-LIVE`, 38 `SEMI-AUTO`, 11 `MANUAL`) using real LLMs (`gpt-6-luna` on Surplus + OpenAI fallback), Workers AI (Clef), real Postgres, R2, Blooio/Twilio, Turnstile, real AI clients (Claude, ChatGPT, Codex, Cursor, OpenClaw), Luma/Meetup/Partiful, Google Places/Yelp, External Matchmakers, Observatory, Cloudflare deploy, and the Marketing Engine.
+This issue tracks end-to-end live testing across **all 7 systems** of The Network (**133 concrete live test cases**: 82 `AUTO-LIVE`, 40 `SEMI-AUTO`, 11 `MANUAL`) using real LLMs (`gpt-6-luna` on Surplus + OpenAI fallback), Workers AI (Clef), real Postgres, R2, Blooio/Twilio, Turnstile, real AI clients (Claude, ChatGPT, Codex, Cursor, OpenClaw), Luma/Meetup/Partiful, Google Places/Yelp, External Matchmakers, Observatory, Cloudflare deploy, and the Marketing Engine.
 
 - **Full Master Plan & Complete Env Var Reference**: [`docs/testing/2026-11-27-live-testing-plan-and-manifest.md`](docs/testing/2026-11-27-live-testing-plan-and-manifest.md)
 - **Idempotent Live-Test Runner**: `scripts/live-test/` (`pnpm run live-test`)
@@ -98,7 +98,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-CORE-13` `[AUTO-LIVE]` `[P0]` All 4 apps & 5 cities routing, waitlist vs `nyc` active, TZ, transit barriers & RLS isolation
 - [ ] `LT-CORE-14` `[AUTO-LIVE]` `[P0]` 1:1 matching: `parallel` vs `wanter_first` probe order + LeakGuard counter-proposal relay
 - [ ] `LT-CORE-15` `[AUTO-LIVE]` `[P0]` `silentPartnerVenueSwap` pre-reveal & scheduling swap (zero private red-line leak)
-- [ ] `LT-CORE-16` `[AUTO-LIVE]` `[P1]` Booked reveal & dual `.ics` calendar invite paths (`/cal/:token.ics` + `/api/calendar/invite`)
+- [ ] `LT-CORE-16` `[SEMI-AUTO]` `[P1]` Booked reveal & dual `.ics` calendar invite paths (`/cal/:token.ics` + `/api/calendar/invite`)
 - [ ] `LT-CORE-17` `[AUTO-LIVE]` `[P0]` Group plans: `openTable: true`, 3→2 opt-in pivot & `friends` 1-slot bare-`"yes"` acceptance
 - [ ] `LT-CORE-18` `[AUTO-LIVE]` `[P0]` Day-of coordination: `pre_brief`, arrival relay, 75s group digest & `sanitizeArrivalCue` PII scrub
 - [ ] `LT-CORE-19` `[AUTO-LIVE]` `[P0]` Day-of `venue_full` / `venue_closed` backup pivot & quarantine (adult + teen all-ages check)
@@ -146,7 +146,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-SITE-07` `[SEMI-AUTO]` `[P1]` `peon.biz/join` full browser join flow + `<13` `BlockedStep`
 - [ ] `LT-SITE-08` `[SEMI-AUTO]` `[P1]` `/phone` number change web flow (`reauth`, `PhoneSameNumber`, `409`, OTP swap)
 - [ ] `LT-SITE-09` `[SEMI-AUTO]` `[P1]` Cloud OAuth handoff (`/api/auth/cloud/{start,callback}`, `svcSign`) + `pnpm run check:mirror`
-- [ ] `LT-SITE-10` `[AUTO-LIVE]` `[P1/P5]` Calendar `.ics` downloads via `/api/calendar/invite` AND `/cal/:token.ics` behind Pages + `deploy/backend`
+- [ ] `LT-SITE-10` `[SEMI-AUTO]` `[P1/P5]` Calendar `.ics` downloads via `/api/calendar/invite` AND `/cal/:token.ics` behind Pages + `deploy/backend`
 - [ ] `LT-SITE-11` `[SEMI-AUTO]` `[P1]` `slop.date` photo pages (`/photos/{add,check,mine,view}`), EXIF strip, private R2 & device-bound cookie
 - [ ] `LT-SITE-12` `[SEMI-AUTO]` `[P1]` `/home-help` private address submit, reveal & revoke flow
 - [ ] `LT-SITE-13` `[AUTO-LIVE]` `[P1/P5]` `/u/<T-XXXXXX>` update handoff edge route (`no-store`, `noindex`, `404` bad token, `405` POST)

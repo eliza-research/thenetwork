@@ -8,7 +8,6 @@ import { runCli } from "./cli.ts";
 import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
 import {
-  MEMOIZABLE_PROBE_KEYS,
   PROBE_REGISTRY,
   extractJsonObject,
   isMemoizableProbeKey,
@@ -583,6 +582,24 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
   });
 });
 
+it("keeps calendar cases pending until staged receipts are recorded", () => {
+  const core = getCaseById("LT-CORE-16");
+  const site = getCaseById("LT-SITE-10");
+  if (!core || !site) throw new Error("Missing calendar cases");
+  const state = createEmptyState();
+  recordCaseResult(state, { ...core, probeKey: "http_staging_probe" }, { status: "passed" });
+  markManualCase(state, { ...site, probeKey: "http_staging_probe" }, "pass", "Only the old invalid URL was checked");
+  expect(buildReportSummary([core, site], state, "test").totals).toMatchObject({ passed: 0, manual_passed: 0, pending: 2 });
+  expect(selectRunnableCases([core, site], state).run).toEqual([core, site]);
+
+  recordCaseResult(state, core, { status: "manual_pending" });
+  expect(buildReportSummary([core, site], state, "test").totals).toMatchObject({ passed: 0, manual_pending: 1, pending: 1 });
+  expect(() => markManualCase(state, core, "pass", " ")).toThrow("requires redacted staging evidence notes");
+  markManualCase(state, core, "pass", "Staging fixture receipt confirms both downloads and lifecycle checks.");
+  expect(selectRunnableCases([core, site], state).skipped).toEqual([core]);
+  expect(selectRunnableCases([core, site], state).run).toEqual([site]);
+});
+
 describe("live-test CLOUDFLARE_API_TOKEN fallback & CLEF dataset preflight", () => {
   it("classifies LT-CORE-09 ready with CLOUDFLARE_API_TOKEN, blocks LT-CORE-08/10 without CLEF dataset paths, and marks them ready once paths are set", async () => {
     expect(isEnvRequirementSatisfied("CLOUDFLARE_AI_TOKEN", { CLOUDFLARE_API_TOKEN: "cf-api-tok" })).toBe(true);
@@ -873,7 +890,7 @@ describe("live-test review-eval telemetry rollup and report budget fidelity", ()
 
 describe("live-test per-run shared probeKey memoization", () => {
   it("executes a shared suite probe once across 3 sibling cases while recording accurate pass/fail/telemetry logs", async () => {
-    expect(MEMOIZABLE_PROBE_KEYS.size).toBe(9);
+    expect(isMemoizableProbeKey("calendar_edge_probe")).toBe(true);
     expect(isMemoizableProbeKey("security_suite_probe")).toBe(true);
     expect(isMemoizableProbeKey("journey_eval_live")).toBe(true);
     expect(isMemoizableProbeKey("manual_checklist_probe")).toBe(false);

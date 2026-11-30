@@ -1169,6 +1169,35 @@ function failureExcerpt(stderr: string, stdout: string, maxLen = 240): string {
   return (stderr.slice(-maxLen) || stdout.slice(-maxLen)).trim();
 }
 
+const calendarEdgeProbe: ProbeHandler = async ctx => {
+  const proc = runSubprocess(process.execPath, [
+    "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--pool", "threads",
+    "--project", "integration", "--maxWorkers", "1", "--reporter=json",
+    "packages/network/test/calendar-invite.integration.test.ts", "-t", "a signed (calendar request downloads|booking link expires)",
+  ], ctx.cwd, {
+    ...ctx.env, REQUIRE_PG: "1", NETWORK_CHANNEL: "", SURPLUS_API_KEY: "", OPENAI_API_KEY: "",
+  });
+  const report = extractJsonObject(proc.stdout);
+  const passedTests = report?.numPassedTests;
+  const failedTests = report?.numFailedTests;
+  const details = { passedTests: typeof passedTests === "number" ? passedTests : 0,
+    failedTests: typeof failedTests === "number" ? failedTests : 0 };
+  if (details.passedTests === 0 && details.failedTests === 0) {
+    return { status: "blocked", summary: "The calendar fixture reported no executed tests. Check local Postgres and the test runner.",
+      command: proc.commandLine, exitCode: proc.exitCode, details };
+  }
+  const passed = proc.exitCode === 0 && details.passedTests === 2 && details.failedTests === 0;
+  return {
+    status: passed ? "manual_pending" : "failed",
+    summary: passed
+      ? "Both calendar journeys passed through the local signed Pages router and real Postgres. Staging receipts remain pending."
+      : "The calendar fixture did not pass both real Postgres journeys. Run the reported test command for details.",
+    command: proc.commandLine,
+    exitCode: proc.exitCode,
+    details,
+  };
+};
+
 const e2eConnectorProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess(
     "pnpm",
@@ -1233,6 +1262,7 @@ const manualChecklistProbe: ProbeHandler = async ctx => {
 };
 
 export const MEMOIZABLE_PROBE_KEYS: ReadonlySet<ProbeKey> = new Set<ProbeKey>([
+  "calendar_edge_probe",
   "security_suite_probe",
   "e2e_connector_probe",
   "journey_eval_offline",
@@ -1256,6 +1286,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
+  calendar_edge_probe: calendarEdgeProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
