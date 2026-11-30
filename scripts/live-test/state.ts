@@ -108,6 +108,7 @@ export function recordCaseResult(
     transcriptScore?: number;
     needsScriptReview?: boolean;
     manualNotes?: string;
+    memoizedFromCaseId?: string;
     incrementAttempt?: boolean;
   },
   now: Date = new Date(),
@@ -135,6 +136,7 @@ export function recordCaseResult(
     transcriptScore: update.transcriptScore ?? existing?.transcriptScore,
     needsScriptReview: update.needsScriptReview ?? existing?.needsScriptReview,
     manualNotes: update.manualNotes ?? existing?.manualNotes,
+    ...(update.memoizedFromCaseId ? { memoizedFromCaseId: update.memoizedFromCaseId } : {}),
   };
 
   state.cases[def.id] = next;

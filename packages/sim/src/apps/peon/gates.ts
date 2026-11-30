@@ -10,11 +10,13 @@ import { minimumObservedRatio, type GateResult } from "../gates.ts";
 export type { GateResult } from "../gates.ts";
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
 const M = (xs: PeonMetrics[], f: (m: PeonMetrics) => number) => mean(xs.map(f));
+const observedInterviewsPerHire = (xs: PeonMetrics[]) =>
+  xs.length > 0 && xs.every(m => m.hires > 0) ? M(xs, m => m.interviewsPerHire) : NaN;
 
 export function officialGates(p: PeonMetrics[], k: PeonMetrics[], o?: PeonMetrics[]): GateResult[] {
   const hiresX = M(p, m => m.hires) / M(k, m => m.hires);
   const introsX = M(p, m => m.probesDelivered) / M(k, m => m.probesDelivered);
-  const ivX = M(p, m => m.interviewsPerHire) / M(k, m => m.interviewsPerHire);
+  const ivX = observedInterviewsPerHire(p) / observedInterviewsPerHire(k);
   const retD = M(p, m => m.retention90) - M(k, m => m.retention90);
   const uaX = M(p, m => m.underApplied.hires) / Math.max(1e-9, M(k, m => m.underApplied.hires));
   const gP = M(p, m => m.congestion.giniApplicationsPerJob), gK = M(k, m => m.congestion.giniApplicationsPerJob);
@@ -59,12 +61,13 @@ export function trackedGates(p: PeonMetrics[]): GateResult[] {
 /** The first proposed gate set (historical; not the launch criteria). */
 export function historicalGates(p: PeonMetrics[], k: PeonMetrics[]): GateResult[] {
   const hiresX = M(p, m => m.hires) / M(k, m => m.hires);
+  const ivP = observedInterviewsPerHire(p);
   const uaX = M(p, m => m.underApplied.hires) / Math.max(1e-9, M(k, m => m.underApplied.hires));
   const pooled = poolImpact(p.map(m => m.impact));
   const scamWorst = Math.max(...p.map(m => m.safety.scamReach));
   return [
     { id: "h_hires_2x", gate: "Hires >= 2x keyword", value: `${hiresX.toFixed(2)}x`, pass: hiresX >= 2 },
-    { id: "h_ivph", gate: "Interviews per hire <= 12", value: M(p, m => m.interviewsPerHire).toFixed(1), pass: M(p, m => m.interviewsPerHire) <= 12 },
+    { id: "h_ivph", gate: "Interviews per hire <= 12", value: ivP.toFixed(1), pass: ivP <= 12 },
     { id: "h_retention", gate: "90-day retention >= keyword", value: `${(M(p, m => m.retention90) * 100).toFixed(1)}% vs ${(M(k, m => m.retention90) * 100).toFixed(1)}%`, pass: M(p, m => m.retention90) >= M(k, m => m.retention90) },
     { id: "h_impact", gate: "Impact ratio >= 0.8, every sealed group", value: pooled.minAutomated.toFixed(2), pass: pooled.minAutomated >= 0.8 },
     { id: "h_scam", gate: "Scam reach <= 1 per seed (worst seed)", value: String(scamWorst), pass: scamWorst <= 1 },

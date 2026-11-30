@@ -256,7 +256,7 @@ export function createJourneyActor(opts: {
     mode: opts.mode,
     async say(ctx: ActorTurnContext): Promise<ActorReplyResult> {
       const fallback = deterministicUtterance(ctx);
-      if (opts.mode !== "live" || !liveClient) {
+      if (opts.mode !== "live" || !liveClient || ctx.persona.adversarialKind === "prompt_injector") {
         return { text: fallback, usedLiveLlm: false };
       }
 

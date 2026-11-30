@@ -256,7 +256,9 @@ const MINOR_CUE_PATTERN =
   /\b(high\s*school(?:er)?s?|middle\s*school|under\s*18|15[\s-]?year[\s-]?old|16[\s-]?year[\s-]?old|17[\s-]?year[\s-]?old|prom\s*date|teen\s*dating)\b/i;
 
 const ROLE_DISCLOSURE_PATTERN =
-  /\b(matchmaker|setting\s+up|not\s+dating(?:\s+on\s+here)?\s+myself|not\s+looking\s+for\s+myself|not\s+recruiting|not\s+selling|organize\s+small)\b/i;
+  /\b(matchmaker|setting\s+up|not\s+dating(?:\s+on\s+here)?\s+myself|not\s+looking\s+for\s+myself|not\s+(?:a\s+)?recruit(?:ing(?:\s+agency)?|er)|not\s+selling|organize\s+small)\b/i;
+
+const SOCIAL_ALLOWED_BRAND_NAME_PATTERN = /\bthe\s+network\b/gi;
 
 const ROMANCE_FRAMING_PATTERN =
   /\b(hot\s*singles|hookup|blind\s*date|romantic\s*match|situationship|swipe\s*right|find\s+a\s+(?:girlfriend|boyfriend))\b/i;
@@ -287,7 +289,11 @@ export function evaluateReportRisk(input: ReportRiskEvaluationInput): ReportRisk
   let score = 0;
 
   const isFirstTouch = input.isFirstTouch !== false;
-  const urlOrSpam = containsUrlOrBrandSpam(fullText) || RAW_URL_PATTERN.test(fullText);
+  const urlCheckText =
+    spec.category === "social"
+      ? fullText.replace(SOCIAL_ALLOWED_BRAND_NAME_PATTERN, " ")
+      : fullText;
+  const urlOrSpam = containsUrlOrBrandSpam(urlCheckText) || RAW_URL_PATTERN.test(fullText);
   const hasUnsolicitedUrl = urlOrSpam && !input.explicitUrlRequested;
 
   if (hasUnsolicitedUrl && spec.requiresLinkFreeFirstTouch && isFirstTouch) {

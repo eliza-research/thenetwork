@@ -25,7 +25,8 @@ function def(input: CaseInput): CaseDefinition {
 }
 
 const LLM_KEY = "SURPLUS_API_KEY|OPENAI_API_KEY";
-const CF_AI = ["CLOUDFLARE_AI_TOKEN|CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"] as const;
+const CF_AI_TOKEN = "CLOUDFLARE_AI_TOKEN|CLOUDFLARE_API_TOKEN";
+const CF_AI = [CF_AI_TOKEN, "CLOUDFLARE_ACCOUNT_ID"] as const;
 const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"] as const;
 
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
@@ -124,8 +125,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     title: "Workers AI WorkersAIClefRater (Photo Rating)",
     mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: [...CF_AI],
-    optionalEnv: ["CLEF_MODEL", "CLEF_WEIGHTS_PATH", "CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH"],
+    requiresEnv: [...CF_AI, "CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH"],
+    optionalEnv: ["CLEF_MODEL", "CLEF_WEIGHTS_PATH"],
     estimatedMaxUsd: 0.1,
     cleanupNote: "Read-only Workers AI inference; synthetic test images only.",
     probeKey: "clef_features_live",
@@ -148,7 +149,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     title: "Workers AI photo-screen.ts NSFW/Safety Gate",
     mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: [...CF_AI],
+    requiresEnv: [...CF_AI, "CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH"],
     estimatedMaxUsd: 0.05,
     cleanupNote: "Uses synthetic test images; zero R2 persistence.",
     probeKey: "clef_features_live",
@@ -1926,7 +1927,7 @@ export const USER_CREDENTIAL_MANIFEST: readonly UserCredentialEntry[] = [
     category: "cloudflare",
     requiredForPhases: [2, 3],
     suites: ["core"],
-    description: "Cloudflare Workers AI token for Clef photo rating, relay classifier, and photo-screen safety gate.",
+    description: "Cloudflare Workers AI token (falls back to CLOUDFLARE_API_TOKEN) for Clef photo rating, relay classifier, and photo-screen safety gate.",
     secret: true,
   },
   {

@@ -19,6 +19,7 @@ const { turnWatchMetrics } = await import("../../packages/network/service/turn-w
 const { createPublicEventRefresh } = await import("./public-events.ts");
 const { photoRaterFromEnv } = await import("../../packages/platform/src/photos.ts");
 const { setLeakLabelKey } = await import("../../packages/core/src/guard.ts");
+const { createTrajectorySystem } = await import("../../packages/network/service/trajectory.ts");
 
 async function main() {
   const c = loadConfig(process.env, process.argv);
@@ -49,6 +50,9 @@ async function main() {
   }
 
   const clock = new RealClock();
+  const trajectoryPool = new SQL({ url: c.databaseUrl, max: 2, idleTimeout: 30, connection: { application_name: "network-backend-trajectory" } });
+  const trajectory = await createTrajectorySystem({ sql: trajectoryPool, env: process.env, clock, log: s => log.info(s) });
+  log.info("trajectory", { driver: trajectory.driver, manifests: trajectory.hasManifestStore, keyRing: trajectory.hasKeyRing });
   const raterEnv = await photoRaterFromEnv(process.env, { log: s => log.warn(s) });
   const photoRater = raterEnv.rater;
   const raterLog = { status: raterEnv.status, rater: photoRater?.id ?? "off", weights: raterEnv.weights ?? null, detail: raterEnv.detail ?? null };
@@ -56,6 +60,7 @@ async function main() {
   log.info("photo rater", raterLog);
   const svc = await NetworkService.fromDatabase({
     photoRater,
+    trajectoryWriter: trajectory.writer,
     url: c.databaseUrl, clock, instance: process.env.NETWORK_SERVICE_INSTANCE ?? process.env.RAILWAY_REPLICA_ID ?? `${process.pid}`,
     tokens: process.env.NETWORK_SERVICE_TOKENS, consoleToken: process.env.NETWORK_SERVICE_CONSOLE_TOKEN,
     webhookSecret: process.env.BLOOIO_WEBHOOK_SECRET, webhookSecrets: webhookSecretsFromEnv(),
@@ -109,8 +114,9 @@ async function main() {
   const stop = async (signal: string) => {
     log.info("shutdown", { signal });
     const { clean } = await backend.shutdown(servers);
+    await trajectory.shutdown().catch(e => log.warn("trajectory shutdown failed", { error: (e as Error).message }));
     const end = clean ? undefined : { timeout: 0 };
-    await Promise.allSettled([pool.end(end), opsPool.end(end), eventsPool?.end(end)]);
+    await Promise.allSettled([pool.end(end), opsPool.end(end), trajectoryPool.end(end), eventsPool?.end(end)]);
     process.exit(clean ? 0 : 1);
   };
   process.on("SIGTERM", () => void stop("SIGTERM"));

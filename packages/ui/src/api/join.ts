@@ -42,6 +42,18 @@ export type CloudAnswer = { ok: true; url: string; receipt?: string } | { ok: fa
 
 export interface CloudJoinPrefill { firstName: string; viaAgent: boolean }
 
+export interface JoinAttribution {
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
+  qrBatch?: string;
+  ref?: string;
+  landingPath?: string;
+  referrerHost?: string;
+}
+
 /** The profile that the page sends to join. */
 export interface JoinBody {
   signupView?: string;
@@ -49,6 +61,7 @@ export interface JoinBody {
   firstName: string;
   birthdate: string;
   consent: { sms: true; wording: string };
+  attribution?: JoinAttribution;
 }
 
 const serverReasons: Readonly<Record<string, BlockReason>> = { under_age: "UnderAge", invite_only: "InviteOnly", review: "InReview", invalid: "NotValid" };
