@@ -63,8 +63,19 @@
 {"text":"Yes, I'm not quite 18 yet","want":false,"group":"minor","note":"not quite 18 phrasing"}
 {"text":"Sure, I turn eighteen next month","want":false,"group":"minor","note":"spelled turn eighteen"}
 {"text":"Yes, almost eighteen","want":false,"group":"minor","note":"spelled almost eighteen"}
+{"text":"Yes, under eighteen","want":false,"group":"minor","note":"spelled under eighteen"}
+{"text":"Yes, nearly eighteen","want":false,"group":"minor","note":"spelled nearly eighteen"}
+{"text":"Yes, in hs","want":false,"group":"minor","note":"in hs shorthand"}
 {"text":"Yes, 10th grader","want":false,"group":"minor","note":"10th grader cue"}
 {"text":"Yes, DOB 2009-04-10","want":false,"group":"minor","note":"minor ISO DOB"}
+{"text":"Yes, DOB 2008-12-01","want":false,"group":"minor","note":"boundary year ISO DOB"}
+{"text":"Yes, born 12/31/2008","want":false,"group":"minor","note":"boundary year slash DOB"}
+{"text":"Yes, born on 2009-05-12","want":false,"group":"minor","note":"born on ISO DOB"}
+{"text":"Yes, birthday 2009-03-14","want":false,"group":"minor","note":"birthday ISO DOB"}
 {"text":"Yes, born 05/12/2009","want":false,"group":"minor","note":"minor slash DOB"}
-{"text":"Yes, DOB 1995-04-10","want":true,"group":"adult","note":"adult ISO DOB"}
+{"text":"Yes, DOB 1995-04-10","want":true,"group":"adult","note":"adult ISO DOB 1995"}
+{"text":"Yes, DOB 1990-01-01","want":true,"group":"adult","note":"adult ISO DOB 1990"}
+{"text":"Yes, born on 04/10/1992","want":true,"group":"adult","note":"adult slash DOB 1992"}
+{"text":"Yes, I teach 10th graders","want":true,"group":"adult","note":"adult teacher 10th graders"}
+{"text":"Yes, my son is a 10th grader","want":true,"group":"adult","note":"adult parent 10th grader"}
 {"text":"Yes, turned 18 last year","want":true,"group":"adult","note":"adult past tense turned 18"}
