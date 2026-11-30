@@ -34,6 +34,9 @@ test("a crew offer waits for the member's pending yes-or-no question", async () 
   await w.say(going[2]!, "We all came, it was great. I'd do it again.");
   expect(w.log("crew_offered")).toHaveLength(1);
   expect(w.net.memberList().find(m => m.id === target)?.awaiting?.kind).toBe("probe");
+  await w.run(12 * HOUR);
+  expect(w.net.memberList().find(m => m.id === target)?.awaiting?.kind).toBe("probe");
+  expect(w.log("send_deferred").filter(row => row.detail.memberId === target && row.detail.kind === "info")).toHaveLength(1);
 
   await w.say(target, "no");
   const crewPrompt = () => w.net.memberList().find(m => m.id === target)?.awaiting?.kind === "crew";
