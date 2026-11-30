@@ -24,7 +24,7 @@ import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "../../cor
 import type { CalendarSchedulingObservation, CalendarSchedulingOwner } from "../../core/src/svc/calendar-scheduling.ts";
 import { schedulingCalendarMembers, type CalendarSchedulingBridge, type CalendarSchedulingTarget } from "./calendar-scheduling.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { City, CityId, Clock, MemberId, VenueRecord, WorldSnapshot } from "@thenetwork/core";
+import type { City, CityId, Clock, MemberId, VenueFeedbackReport, VenueRecord, WorldSnapshot } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
 import type { InitialInviteReceipt, NetworkContext, SimMessage } from "@thenetwork/core";
 import { matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup } from "../../core/src/generated/runtimeUnit.ts";
@@ -59,6 +59,7 @@ import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/r
 import { loadRelayRows, PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
 import { capitalWiring, type CapitalEvent } from "../src/capital.ts";
 import type { AppId, AppInfo } from "../../platform/src/apps.ts";
+import { applyVenueFeedbackPg } from "../../platform/src/venue-store.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, facetOf, intentOf, loadSnapshot, presenceOf, type AgeRow } from "./snapshot.ts";
 import { reconcileLegacyIntentRows } from "./standing-intent-reconciliation.ts";
 import { appWiring, type AppWiring } from "./packs.ts";
@@ -156,6 +157,7 @@ export interface Unit {
   teenPairs: [MemberId, MemberId][];
   recordedAges?: (RecordedMemberAge & { memberId: MemberId })[];
   venueVisits: { venueId: string; memberId: MemberId; opportunityId: string | null; visitedAt: number; sentiment?: string; issues?: string[]; closedReport?: boolean }[];
+  venueClosureReport?: VenueFeedbackReport;
   venueRejections: { venueId: string; memberId: MemberId; reason: string; rejectedAt: number }[];
   venueHolds: { venueId: string; opportunityId: string; headcount: number; windowStart: number; windowEnd: number }[];
   meetupArrivals: MeetupArrivalInput[];
@@ -317,6 +319,7 @@ export class NetworkRuntime {
       onMinorSignal: memberId => { this.unit.minorSignals.push({ memberId, at: this.clock.now() }); },
       onTeenBar: (memberId, reason) => { this.unit.teenBars.push({ memberId, reason, at: this.clock.now() }); },
       onTeenPairAvoid: pairs => { this.unit.teenPairs.push(...pairs); },
+      onVenueClosureReport: report => { this.unit.venueClosureReport = report; },
       // peon (#9): a posting the manager confirmed (or staff saved) is written with the unit (writeUnit).
       onPosting: p => { this.unit.postings.push(p); },
       memberInviteTurnAllowed: (memberId, messageId) => this.signedMemberTurn(memberId, messageId),
@@ -1525,7 +1528,12 @@ export class NetworkRuntime {
       const privateFields = u.privateHomeHelpTurn ? { body: "Private home-help request.", type: "bounded_home_help" }
         : u.privateInviteTurn ? { body: "Private invitation request.", type: "member_invitation_vouch" }
           : privateRequest ? { body: privateRequest, type: u.atomicReply } : {};
-      await tx`insert into network.messages ${tx({ ...u.inbound, ...privateFields, app_id: app })} on conflict (id) do nothing`;
+      const inserted = await tx`insert into network.messages ${tx({ ...u.inbound, ...privateFields, app_id: app })}
+        on conflict (id) do nothing returning id`;
+      const closure = u.venueClosureReport;
+      if (closure && inserted.length === 1 && closure.memberId === u.inbound.member_id) {
+        await applyVenueFeedbackPg(tx, app, closure.venueId, [], closure, closure.at);
+      }
     }
     const turn = this.host.inboundTurn?.();
     const queue = u.collected.size ? collectedReplyGuard(this.adapter) : undefined;

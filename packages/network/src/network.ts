@@ -510,6 +510,7 @@ export interface NetworkOptions {
   invitesPerMonth?: number;
   /** Stage a member's shareable invite with the current service transaction. Never contacts the invitee. */
   issueMemberInvite?: (input: MemberInviteRequest) => MemberInviteResult | undefined;
+  onVenueClosureReport?: (report: VenueFeedbackReport) => void;
   /** Confirm this is the inviter's exact signed turn before opening, changing or confirming a draft. */
   memberInviteTurnAllowed?: (memberId: MemberId, messageId: string) => boolean;
   /** Only the exact signed member turn can request a group logistics relay. */
@@ -1472,7 +1473,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(opts.memberVenueHistory !== undefined ? { memberVenueHistory: opts.memberVenueHistory } : {}),
       ...(opts.concurrentHeadcountByVenue !== undefined ? { concurrentHeadcountByVenue: opts.concurrentHeadcountByVenue } : {}),
     };
-    this.venues = new VenueManager({ provider: opts.venueProvider });
+    this.venues = new VenueManager({ provider: opts.venueProvider, onClosureReport: opts.onVenueClosureReport });
     this.meetups = new MeetupCoordinator(this.meetupHost(), {
       onProvisionalNoShow: ev => {
         for (const missingId of ev.missingMemberIds) {
