@@ -241,6 +241,48 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("qualifies the MCP input and output gates in Phase 1 and reopens generic passes", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const def = getCaseById("LT-MCP-10")!;
+    expect(def.phase).toBe(1);
+    const state = createEmptyState();
+    for (const status of ["passed", "manual_passed"] as const) {
+      const legacy = recordCaseResult(state, { ...def, phase: 0, probeKey: "security_suite_probe" }, {
+        status, logFile: "earlier-security.json",
+      });
+      expect(buildReportSummary([def], state, statePath).totals).toMatchObject({ pending: 1, [status]: 0 });
+      expect(selectRunnableCases([def], state, { phase: 1 }).run).toEqual([def]);
+      expect(state.cases[def.id]).toEqual(legacy);
+    }
+    saveState(statePath, state);
+
+    let genericCalls = 0;
+    const output: string[] = [];
+    const run = () => runCli({
+      argv: ["run", "--only", def.id, "--phase", "1", "--skip-network", "--state", statePath, "--log-dir", logDir, "--json"],
+      env: { PATH: process.env.PATH, HOME: dir },
+      stdout: line => output.push(line),
+      probeRegistry: {
+        security_suite_probe: async () => {
+          genericCalls += 1;
+          return { status: "passed", summary: "Unrelated generic security receipt" };
+        },
+      },
+    });
+    expect(await run()).toBe(0);
+    expect(JSON.parse(output.join("\n"))).toMatchObject({ executed: [{ id: def.id, status: "passed" }] });
+    expect(genericCalls).toBe(0);
+    expect(readCaseLog(join(logDir, `${def.id}.json`))).toMatchObject({
+      phase: 1, probeKey: "mcp_input_output_probe", status: "passed",
+      details: { evidenceScope: "local_authenticated_http", testsPassed: 1 },
+    });
+    output.length = 0;
+    expect(await run()).toBe(0);
+    expect(JSON.parse(output.join("\n"))).toMatchObject({ skippedCount: 1, executedCount: 0 });
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

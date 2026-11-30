@@ -621,12 +621,11 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "mcp",
     title: "Prompt-Injection & Contact/OTP Input/Output Gate (passesOutputGate + contactOrCode)",
     mode: "SEMI-AUTO",
-    phase: 0,
+    phase: 1,
     requiresEnv: [],
-    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified via security suite and connector e2e tests.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The local HTTP fixture discards the synthetic member and grant.",
+    probeKey: "mcp_input_output_probe",
   }),
   def({
     id: "LT-MCP-11",
@@ -2271,6 +2270,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    mcp_input_output_probe: 0,
     manual_checklist_probe: 0,
   };
 
