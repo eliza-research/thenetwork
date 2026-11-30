@@ -471,6 +471,7 @@ export function buildLumaEventPayload(input: {
   description: string;
   location: { type: "manual"; address: string } | { type: "lookup"; query: string };
   visibility?: "private";
+  privateArrivalDetails?: string;
   capacity?: number;
   questions?: readonly ScreeningQuestionSpec[];
 }) {
@@ -481,6 +482,10 @@ export function buildLumaEventPayload(input: {
     timezone: input.timezone,
     description_md: input.description,
     geo_address_json: input.location,
+    ...(input.privateArrivalDetails === undefined ? {} : {
+      location_visibility: "guests-only",
+      confirmation_email_md: input.privateArrivalDetails,
+    }),
     can_register_for_multiple_tickets: false,
     show_guest_list: false,
     ticket_types: [{ name: "Standard", type: "free", require_approval: true }],
@@ -515,7 +520,7 @@ export function buildLumaCreateEventRequest(
     draft.description.trim(),
     "",
     `Hosted by ${draft.anchorFirstName} via Friends / The Network.`,
-    `Where to find us: ${draft.arrivalLandmark}. Everyone orders and pays their own tab at the counter.`,
+    "Everyone orders and pays their own tab at the counter.",
   ].join("\n");
 
   return {
@@ -536,6 +541,7 @@ export function buildLumaCreateEventRequest(
         timezone: draft.timezone,
         description: fullDescription,
         location: { type: "manual", address: draft.venueAddress },
+        privateArrivalDetails: `Where to find us: ${draft.arrivalLandmark}.`,
         visibility: opts.visibility,
         capacity: gate.approvedExternalCap,
         questions,

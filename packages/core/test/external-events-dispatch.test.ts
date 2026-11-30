@@ -55,6 +55,9 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       expect(built.request.body.show_guest_list).toBe(false);
       expect(built.request.body.max_capacity).toBe(10);
       expect(built.request.body.geo_address_json).toEqual({ type: "manual", address: VALID_DRAFT.venueAddress });
+      expect(built.request.body.location_visibility).toBe("guests-only");
+      expect(built.request.body.description_md).not.toContain(VALID_DRAFT.arrivalLandmark);
+      expect(built.request.body.confirmation_email_md).toContain(VALID_DRAFT.arrivalLandmark);
       expect(built.request.body.registration_questions).toEqual([
         expect.objectContaining({ id: "adult_18_plus", question_type: "text", required: true }),
         expect.objectContaining({ id: "interest_detail", question_type: "text", required: true }),
