@@ -1809,14 +1809,14 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect(draft.status).toBe("queued");
         if (i === 0) await stopContact(pending.id);
       }
-      const first = contacted[0]!;
+      const first = contacted[0];
       await stopContact(first.humanId);
       expect((await store.updateOutreachStatus(first.messageId, "delivered")).status).toBe("blocked_stop");
       expect(await store.getCampaignStopStats(spikeCampId)).toEqual({ contactedHumans: 20, stoppedHumans: 1, stopRateBps: 500 });
       await daemon.tickNow();
       expect(await store.getCampaign(spikeCampId)).toMatchObject({ riskDial: "conservative", billingArmed: true });
-      await stopContact(contacted[1]!.humanId);
-      await stopContact(contacted[2]!.humanId);
+      await stopContact(contacted[1].humanId);
+      await stopContact(contacted[2].humanId);
       currentNow += 10 * 3_600_000;
       const tickReport = await daemon.tickNow();
       expect(tickReport.dailyResetExecuted).toBe(true);
@@ -1839,7 +1839,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(manualTick.status).toBe(200);
       expect(manualTick.data).toMatchObject({ skipped: true, skipReason: "campaign_lockdown" });
       const outreach = await api<{ message: { status: string } }>("POST", "/api/outreach", {
-        campaignId: spikeCampId, agentId: sloaneId, humanId: contacted[3]!.humanId,
+        campaignId: spikeCampId, agentId: sloaneId, humanId: contacted[3].humanId,
         channel: "email", tier: 1, subject: "Test follow-up", bodyText: "Thanks for the fixture meeting.",
       });
       expect(outreach.status).toBe(403);
