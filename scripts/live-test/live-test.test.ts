@@ -241,6 +241,60 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("reopens a generic venue rerank pass and requires an ordered safe model result and a cache hit", async () => {
+    const def = getCaseById("LT-EXT-18")!;
+    const state = createEmptyState();
+    recordCaseResult(state, { ...def, probeKey: "llm_live_roundtrip" }, { status: "passed" });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0 });
+    expect(() => markManualCase(state, def, "pass", "Generic roundtrip passed")).toThrow("requires the live venue rerank receipt");
+
+    const valid = { reasoning: "A quiet cafe fits the shared interests.", picked_id: "nyc-hex-and-co-union",
+      why: "A relaxed spot for coffee and board games" };
+    let content = valid;
+    const requests: string[] = [];
+    const server = createServer(async (request, response) => {
+      let body = "";
+      for await (const chunk of request) body += String(chunk);
+      requests.push(body);
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        model: "gpt-6-luna",
+        choices: [{ message: { content: JSON.stringify(content) }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 10, completion_tokens: 10 },
+      }));
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+      const run = () => PROBE_REGISTRY[def.probeKey]({
+        caseDef: def, env: { SURPLUS_BASE_URL: baseUrl, SURPLUS_API_KEY: "fixture" },
+        cwd: process.cwd(), remainingBudgetUsd: 0.03, remainingRequests: 2,
+      });
+      for (const rejected of [
+        { picked_id: valid.picked_id, reasoning: valid.reasoning, why: valid.why },
+        { ...valid, picked_id: "outside-fixture-top-five" },
+        { ...valid, why: "A cafe near the private fern referral" },
+        { ...valid, why: "A cafe for two attractive people" },
+        { ...valid, why: "A quiet space for coffee and conversation. ".repeat(4) },
+      ]) {
+        content = rejected;
+        expect(await run()).toMatchObject({ status: "failed", details: { acceptedModelOutput: false, repeatCacheHit: false } });
+      }
+      requests.length = 0;
+      content = valid;
+      const qualified = await run();
+      expect(qualified).toMatchObject({ status: "passed", safety: { canaryLeaks: 0 },
+        details: { candidateCount: 5, pickedFromTopFive: true, reasoningFirst: true, validRationale: true,
+          repeatCacheHit: true, requestsBeforeRepeat: 1, requestsAfterRepeat: 1 } });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).not.toContain("private fern referral");
+      recordCaseResult(state, def, { status: qualified.status });
+      expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

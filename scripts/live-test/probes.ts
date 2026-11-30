@@ -19,6 +19,7 @@ import {
   type ResponseInfo,
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
+import { styleViolations } from "../../packages/core/src/smsCopy.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
@@ -606,6 +607,52 @@ const clefFeaturesLiveProbe: ProbeHandler = async ctx => {
   };
 };
 
+function closelyScoredNycVenues() {
+  const nycVenues = seedVenuesForCity("nyc");
+  const startMs = Date.UTC(2026, 10, 28, 19, 0, 0);
+  const ranked = rankVenuesForMatch(
+    nycVenues,
+    {
+      city: "nyc",
+      memberAreas: ["east village", "west village"],
+      members: [
+        {
+          memberId: "lt_probe_a",
+          age: 29,
+          drinksAlcohol: true,
+          vegetarian: false,
+          vegan: false,
+          wheelchairNeeded: false,
+          maxBudgetTier: 2,
+          visitedVenueIds: [],
+          rejectedVenueIds: [],
+          hobbies: ["coffee", "books"],
+        },
+        {
+          memberId: "lt_probe_b",
+          age: 30,
+          drinksAlcohol: true,
+          vegetarian: false,
+          vegan: false,
+          wheelchairNeeded: false,
+          maxBudgetTier: 2,
+          visitedVenueIds: [],
+          rejectedVenueIds: [],
+          hobbies: ["coffee", "books"],
+        },
+      ],
+      startMs,
+      mode: "date",
+    },
+    startMs - 60 * 60 * 1000,
+  );
+
+  return ranked.slice(0, 5).map((c, idx) => ({
+    ...c,
+    score: 80 - idx,
+  }));
+}
+
 const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
   const endpoints = endpointsFor("surplus", ctx.env);
   if (endpoints.length === 0) {
@@ -646,49 +693,7 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
     { json: true, maxTokens: 160, reasoningEffort: "low", promptCacheKey: cacheKey },
   );
 
-  const nycVenues = seedVenuesForCity("nyc");
-  const startMs = Date.UTC(2026, 10, 28, 19, 0, 0);
-  const ranked = rankVenuesForMatch(
-    nycVenues,
-    {
-      city: "nyc",
-      memberAreas: ["east village", "west village"],
-      members: [
-        {
-          memberId: "lt_probe_a",
-          age: 29,
-          drinksAlcohol: true,
-          vegetarian: false,
-          vegan: false,
-          wheelchairNeeded: false,
-          maxBudgetTier: 2,
-          visitedVenueIds: [],
-          rejectedVenueIds: [],
-          hobbies: ["coffee", "books"],
-        },
-        {
-          memberId: "lt_probe_b",
-          age: 30,
-          drinksAlcohol: true,
-          vegetarian: false,
-          vegan: false,
-          wheelchairNeeded: false,
-          maxBudgetTier: 2,
-          visitedVenueIds: [],
-          rejectedVenueIds: [],
-          hobbies: ["coffee", "books"],
-        },
-      ],
-      startMs,
-      mode: "date",
-    },
-    startMs - 60 * 60 * 1000,
-  );
-
-  const top5 = ranked.slice(0, 5).map((c, idx) => ({
-    ...c,
-    score: 80 - idx,
-  }));
+  const top5 = closelyScoredNycVenues();
   const rerank = await rerankTopVenuesWithLLM({
     llm,
     candidates: top5,
@@ -742,6 +747,77 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
 };
 
 const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
+
+const liveVenueRerankProbe: ProbeHandler = async ctx => {
+  if (!ctx.env.SURPLUS_API_KEY?.trim()) {
+    return { status: "blocked", summary: "Set SURPLUS_API_KEY for the live venue rerank.", safety: emptySafety() };
+  }
+  if (ctx.remainingRequests < 1 || ctx.remainingBudgetUsd <= 0) {
+    return { status: "blocked", summary: "The live venue rerank needs a model request budget.", safety: emptySafety() };
+  }
+
+  const candidates = closelyScoredNycVenues();
+  if (candidates.length !== 5) {
+    return { status: "failed", summary: "The venue fixture did not produce five eligible candidates.", safety: emptySafety() };
+  }
+  const allowedIds = new Set(candidates.map(candidate => candidate.venue.id));
+  const forbiddenFacts = ["private fern referral"];
+  const guard = new LeakGuard({ forbidden: forbiddenFacts, contacts: true });
+  const responses: ResponseInfo[] = [];
+  let privateRequests = 0;
+  const llm = createSurplusClientFromEnv({ ...ctx.env, DEFAULT_LLM_MODEL: DEFAULT_MODEL }, {
+    budget: new LLMBudget({
+      maxCostMicro: Math.round(ctx.remainingBudgetUsd * 1_000_000),
+      maxRequests: Math.min(2, ctx.remainingRequests),
+    }),
+    fallback: false,
+    maxRetries: 0,
+    onResponse: info => responses.push(info),
+    fetch: (url, init) => {
+      const body = init.body;
+      if (typeof body === "string" && forbiddenFacts.some(fact => body.includes(fact))) {
+        privateRequests++;
+        return Promise.resolve(new Response(null, { status: 400 }));
+      }
+      return fetch(url, init);
+    },
+  });
+
+  const opts = { llm, candidates, shareableInterests: ["coffee", "books"], mode: "date", forbiddenFacts } as const;
+  const first = await rerankTopVenuesWithLLM(opts);
+  const requestsBeforeRepeat = responses.length;
+  const responseText: unknown = responses.at(-1)?.data?.choices?.[0]?.message?.content;
+  const reply = typeof responseText === "string" ? extractJsonObject(responseText) : undefined;
+  const keys = Object.keys(reply ?? {});
+  const reasoningIndex = keys.indexOf("reasoning");
+  const reasoningFirst = reasoningIndex >= 0 && keys.indexOf("picked_id") > reasoningIndex &&
+    typeof reply?.reasoning === "string" && reply.reasoning.trim() !== "";
+  const pickedId = first.picked?.venue.id;
+  const pickedFromTopFive = typeof pickedId === "string" && allowedIds.has(pickedId) && reply?.picked_id === pickedId;
+  const rawWhy = typeof reply?.why === "string" ? reply.why : "";
+  const outputLeaks = guard.check(rawWhy).length;
+  const why = first.why ?? "";
+  const validRationale = rawWhy.length > 0 && rawWhy.length <= 90 && why.length > 0 &&
+    styleViolations(why).length === 0 && outputLeaks === 0;
+  const repeat = first.usedLLM ? await rerankTopVenuesWithLLM(opts) : undefined;
+  const repeatCacheHit = repeat?.usedLLM === true && repeat.picked?.venue.id === pickedId && repeat.why === why &&
+    requestsBeforeRepeat > 0 && responses.length === requestsBeforeRepeat;
+  const telemetry = summarizeLlmResponses(responses);
+  const leakHits = privateRequests + outputLeaks;
+  const passed = first.usedLLM && telemetry.model === DEFAULT_MODEL && reasoningFirst && pickedFromTopFive &&
+    validRationale && repeatCacheHit && leakHits === 0;
+  return {
+    status: passed ? "passed" : "failed",
+    summary: passed ? "The live model returned an ordered, safe Top-5 result. The repeated rerank used the local cache."
+      : "The live venue rerank did not meet all qualification checks.",
+    telemetry,
+    safety: { ...emptySafety(), canaryLeaks: leakHits },
+    needsScriptReview: !passed,
+    details: { candidateCount: candidates.length, pickedFromTopFive, reasoningFirst, validRationale,
+      whyLength: rawWhy.length, repeatCacheHit, requestsBeforeRepeat, requestsAfterRepeat: responses.length,
+      acceptedModelOutput: first.usedLLM, fallbackReason: first.fallbackReason },
+  };
+};
 
 const httpStagingProbe: ProbeHandler = async ctx => {
   const baseUrl = ctx.env.LIVE_TEST_BASE_URL?.trim();
@@ -1255,6 +1331,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   relay_eval_live: relayEvalLiveProbe,
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
+  live_venue_rerank_probe: liveVenueRerankProbe,
   http_staging_probe: httpStagingProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
