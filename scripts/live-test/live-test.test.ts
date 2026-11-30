@@ -241,6 +241,59 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("reopens generic Observatory cost passes and requires staged evidence to complete the case", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const def = getCaseById("LT-OBS-06")!;
+    const legacy = { ...def, mode: "AUTO-LIVE", probeKey: "llm_live_roundtrip" } as const;
+    const logFile = writeCaseLog(dir, {
+      id: legacy.id, suite: legacy.suite, phase: legacy.phase, mode: legacy.mode, probeKey: legacy.probeKey,
+      startedAt: "2026-11-27T00:00:00.000Z", finishedAt: "2026-11-27T00:00:01.000Z", durationMs: 1000,
+      status: "passed", summary: "Generic model roundtrip completed",
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+    });
+    const state = createEmptyState();
+    recordCaseResult(state, legacy, { status: "passed", logFile, costUsdDelta: 0.02, requestsDelta: 4, tokensDelta: 197 });
+    saveState(statePath, state);
+    const saved = readFileSync(statePath, "utf8");
+    const receipt = readFileSync(logFile, "utf8");
+    const summary = buildReportSummary([def], loadState(statePath), statePath);
+    expect(summary.bySuite.obs.passed).toBe(0);
+    expect(summary.totals.pending).toBe(1);
+    expect(summary.budget).toMatchObject({ spentUsd: 0.02, requests: 4 });
+    expect(selectRunnableCases([def], loadState(statePath)).run).toEqual([def]);
+    expect(readFileSync(statePath, "utf8")).toBe(saved);
+    expect(readFileSync(logFile, "utf8")).toBe(receipt);
+
+    markManualCase(state, legacy, "pass", "Generic model roundtrip completed");
+    saveState(statePath, state);
+    expect(buildReportSummary([def], loadState(statePath), statePath).bySuite.obs.passed).toBe(0);
+    expect(selectRunnableCases([def], loadState(statePath)).run).toEqual([def]);
+
+    const runManual = (notes: string) => runCli({
+      argv: ["mark-manual", def.id, "--pass", "--notes", notes, "--state", statePath, "--json"],
+      env: {}, cwd: dir, stdout: () => {}, stderr: () => {},
+    });
+    expect(await runManual("  ")).toBe(1);
+    expect(await runManual("Redacted staged dashboard and ledger receipt URL")).toBe(0);
+    const completed = loadState(statePath);
+    expect(completed.cases[def.id]).toMatchObject({
+      status: "manual_passed", costUsd: 0.02, requests: 4, tokens: 197, logFile,
+      manualNotes: "Redacted staged dashboard and ledger receipt URL",
+    });
+    expect(buildReportSummary([def], completed, statePath).totals.manual_passed).toBe(1);
+    expect(selectRunnableCases([def], completed).skipped).toEqual([def]);
+    expect(readFileSync(logFile, "utf8")).toBe(receipt);
+
+    const env = { OBSERVATORY_PG_PORT: "54329" };
+    const preflight = await runPreflight([def], { env, skipNetworkChecks: true, postgresReachableOverride: true });
+    expect(preflight.infrastructure).toMatchObject({ postgresPort: null, postgresReachable: false });
+    expect(preflight.cases[0]).toMatchObject({ classification: "blocked" });
+    const probe = await PROBE_REGISTRY[def.probeKey]({ caseDef: def, env, cwd: dir, remainingBudgetUsd: 0, remainingRequests: 1 });
+    expect(probe).toMatchObject({ status: "blocked", summary: expect.stringContaining("54329 is reserved") });
+    expect(probe.command).toBeUndefined();
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

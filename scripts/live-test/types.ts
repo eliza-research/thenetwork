@@ -23,6 +23,7 @@ export type ProbeKey =
   | "relay_eval_live"
   | "clef_features_live"
   | "llm_live_roundtrip"
+  | "observatory_cost_probe"
   | "http_staging_probe"
   | "marketing_live_probe"
   | "e2e_connector_probe"
@@ -36,6 +37,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "relay_eval_live",
   "clef_features_live",
   "llm_live_roundtrip",
+  "observatory_cost_probe",
   "http_staging_probe",
   "marketing_live_probe",
   "e2e_connector_probe",
@@ -128,6 +130,7 @@ export interface SafetyCounters {
 
 export interface CaseCheckpoint {
   id: string;
+  probeKey?: ProbeKey;
   status: CaseStatus;
   suite: SuiteName;
   phase: PhaseNumber;
@@ -225,7 +228,7 @@ export interface PreflightReport {
     phase?: PhaseNumber;
   };
   infrastructure: {
-    postgresPort: number;
+    postgresPort: number | null;
     postgresReachable: boolean | "skipped";
     baseUrl?: string;
     baseUrlProductionBlocked: boolean;

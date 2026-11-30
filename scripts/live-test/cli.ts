@@ -215,8 +215,9 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         out(
           `[live-test preflight] total=${report.counts.total} ready=${report.counts.ready} blocked=${report.counts.blocked} manual_pending=${report.counts.manual_pending} estReadyMax=$${report.budget.estimatedReadyMaxUsd.toFixed(2)} (budget=$${report.budget.limitUsd.toFixed(2)}, maxReq=${report.budget.maxRequests})`,
         );
+        const pgPort = report.infrastructure.postgresPort;
         out(
-          `  postgres(:${report.infrastructure.postgresPort})=${String(report.infrastructure.postgresReachable)} baseUrl=${report.infrastructure.baseUrl ?? "unset"} marketingUrl=${report.infrastructure.marketingUrl ?? "unset"}`,
+          `  postgres(${pgPort === null ? "invalid port" : `:${pgPort}`})=${String(report.infrastructure.postgresReachable)} baseUrl=${report.infrastructure.baseUrl ?? "unset"} marketingUrl=${report.infrastructure.marketingUrl ?? "unset"}`,
         );
         if (report.safety.safetyError) {
           out(`  SAFETY LOCK: ${report.safety.safetyError}`);

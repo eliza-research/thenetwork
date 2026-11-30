@@ -27,6 +27,11 @@ export interface PreflightOptions {
   now?: Date;
 }
 
+export function parseTestPostgresPort(value: string | undefined): number | undefined {
+  const port = Number(value?.trim() || 54339);
+  return Number.isInteger(port) && port > 0 && port <= 65535 && port !== 54329 ? port : undefined;
+}
+
 export async function checkTcpPort(host: string, port: number, timeoutMs = 400): Promise<boolean> {
   return await new Promise<boolean>(resolve => {
     const socket = createConnection({ host, port });
@@ -78,14 +83,12 @@ export async function runPreflight(
 ): Promise<PreflightReport> {
   const env = options.env ?? process.env;
   const now = options.now ?? new Date();
-  const postgresPort =
-    options.postgresPort ??
-    (env.OBSERVATORY_PG_PORT && Number.isFinite(Number(env.OBSERVATORY_PG_PORT))
-      ? Number(env.OBSERVATORY_PG_PORT)
-      : 54339);
+  const postgresPort = parseTestPostgresPort(options.postgresPort?.toString() ?? env.OBSERVATORY_PG_PORT);
 
   let postgresReachable: boolean | "skipped";
-  if (options.postgresReachableOverride !== undefined) {
+  if (postgresPort === undefined) {
+    postgresReachable = false;
+  } else if (options.postgresReachableOverride !== undefined) {
     postgresReachable = options.postgresReachableOverride;
   } else if (options.skipNetworkChecks) {
     postgresReachable = "skipped";
@@ -154,7 +157,9 @@ export async function runPreflight(
       );
     }
     if (def.requiresPostgres && postgresReachable === false) {
-      reasons.push(`Postgres not reachable on 127.0.0.1:${postgresPort} and NETWORK_DATABASE_URL is unset.`);
+      reasons.push(postgresPort === undefined
+        ? "Use a local test Postgres port from 1 to 65535. Port 54329 is reserved."
+        : `Postgres not reachable on 127.0.0.1:${postgresPort} and NETWORK_DATABASE_URL is unset.`);
     }
     if (def.requiresLiveSendLock && !safety.safeToRunLiveSend) {
       reasons.push(
@@ -225,7 +230,7 @@ export async function runPreflight(
       ...(options.phase !== undefined ? { phase: options.phase } : {}),
     },
     infrastructure: {
-      postgresPort,
+      postgresPort: postgresPort ?? null,
       postgresReachable,
       ...(baseUrl ? { baseUrl } : {}),
       baseUrlProductionBlocked,

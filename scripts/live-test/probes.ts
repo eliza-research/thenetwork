@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { checkTcpPort, parseTestPostgresPort } from "./preflight.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1214,6 +1215,46 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const observatoryCostProbe: ProbeHandler = async ctx => {
+  const port = parseTestPostgresPort(ctx.env.OBSERVATORY_PG_PORT);
+  if (port === undefined) {
+    return { status: "blocked", summary: "Use a local test Postgres port from 1 to 65535. Port 54329 is reserved." };
+  }
+  if (!await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Start local test Postgres for Observatory cost evidence." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "live-test-observatory-cost-"));
+  const output = join(dir, "report.json");
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--reporter=verbose", "--reporter=json", "--outputFile.json", output, "--project", "integration", "--maxWorkers", "1",
+      "apps/observatory/test/cost-total.test.ts", "apps/observatory/test/observatory-redesign.test.tsx",
+      "-t", "(?:the cost API reports priced attempt latency, OTP, and budget thresholds from the app ledger|Real Mode Review Judged [+] Stop-before-reveal, CityOpsConsole, TeenIntrosSwitch, and CostPanel LLM telemetry use exact API contracts)$",
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      NO_COLOR: "1", REQUIRE_PG: "1",
+    });
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
+    const passed = proc.exitCode === 0 && report?.success === true && testsPassed === 2
+      && Array.isArray(report.testResults) && report.testResults.length === 2;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "Local cost HTTP, Postgres and panel tests passed. Evidence from the staged ledger and dashboard remains pending."
+        : `Observatory cost qualification passed ${testsPassed}/2 tests. ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { evidenceScope: "local_observatory_cost_http_postgres_panel", testsPassed, expectedTests: 2 },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1255,6 +1296,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   relay_eval_live: relayEvalLiveProbe,
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
+  observatory_cost_probe: observatoryCostProbe,
   http_staging_probe: httpStagingProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
