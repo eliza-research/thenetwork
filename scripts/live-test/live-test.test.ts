@@ -900,7 +900,7 @@ describe("LT-MCP-01 protocol matrix", () => {
 });
 
 describe("live-test CLOUDFLARE_API_TOKEN fallback & CLEF dataset preflight", () => {
-  it("classifies LT-CORE-09 ready with CLOUDFLARE_API_TOKEN, blocks LT-CORE-08/10 without CLEF dataset paths, and marks them ready once paths are set", async () => {
+  it("keeps the portrait dataset requirement on LT-CORE-08 and uses the bundled fixtures for LT-CORE-10", async () => {
     expect(isEnvRequirementSatisfied("CLOUDFLARE_AI_TOKEN", { CLOUDFLARE_API_TOKEN: "cf-api-tok" })).toBe(true);
     expect(isEnvRequirementSatisfied("CLOUDFLARE_AI_TOKEN", { CLOUDFLARE_AI_TOKEN: "   ", CLOUDFLARE_API_TOKEN: "" })).toBe(false);
 
@@ -913,15 +913,15 @@ describe("live-test CLOUDFLARE_API_TOKEN fallback & CLEF dataset preflight", () 
       postgresReachableOverride: true,
     });
 
-    const core09 = pfMissingDataset.cases.find(item => item.id === "LT-CORE-09")!;
-    expect(core09.classification).toBe("ready");
-    expect(core09.missingEnv).toEqual([]);
-
-    for (const id of ["LT-CORE-08", "LT-CORE-10"]) {
+    for (const id of ["LT-CORE-09", "LT-CORE-10"]) {
       const c = pfMissingDataset.cases.find(item => item.id === id)!;
-      expect(c.classification, `${id} should be blocked without CLEF dataset paths`).toBe("blocked");
-      expect(c.missingEnv).toEqual(["CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH"]);
+      expect(c.classification).toBe("ready");
+      expect(c.missingEnv).toEqual([]);
     }
+
+    const core08 = pfMissingDataset.cases.find(item => item.id === "LT-CORE-08")!;
+    expect(core08.classification).toBe("blocked");
+    expect(core08.missingEnv).toEqual(["CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH"]);
 
     const pfWithDataset = await runPreflight(LIVE_TEST_MANIFEST, {
       env: {
