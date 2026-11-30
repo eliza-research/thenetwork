@@ -423,6 +423,8 @@ Compiled directly from the codebase census (210 prod/script keys across 6 runtim
 
 ### Suite 5 (`deploy`) — Cloudflare Router, Backend Deploy, Backups & Logging (`LT-DEPLOY-01` .. `LT-DEPLOY-09`)
 
+Set `LIVE_TEST_BACKEND_URL` and `LIVE_TEST_SITE_URL` to distinct staging origins for the edge and rotation cases. The runner records the staging build, direct-origin refusal, and Pages bootstrap, then leaves the cases pending for staged header checks or the approved rotation. For the logging case, record the staging build before attaching redacted stdout evidence from that release.
+
 | ID | Mode | Ph | Area & Scenario | Preconditions / Env | Verification Criteria & Edge Cases | Idempotent Cleanup |
 |---|---|---|---|---|---|---|
 | `LT-DEPLOY-01` | `AUTO-LIVE` | 5 | **Edge Proxy Signing (`verifyProxyHeaders`) & Direct-Origin Rejection** | Staging API origin + staging Pages site | Direct hit to `https://api-stage.../api/app` or `/mcp` (bypassing Pages Worker) -> `421 edge_required`; forged `x-network-proxy-*`/`x-ntwrk-proxy-*`/`x-forwarded-host` to Pages site stripped and re-signed with real `CF-Connecting-IP` + `SITE_HOST`; >60s stale timestamp rejected. | Read-only |

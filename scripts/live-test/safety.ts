@@ -185,6 +185,18 @@ export function selectDeploymentBackend(env: EnvMap):
   }
 }
 
+export function edgeDeploymentCase(id: string): boolean {
+  return id === "LT-DEPLOY-01" || id === "LT-DEPLOY-02";
+}
+
+export function selectDeploymentEdgeSite(env: EnvMap, backendOrigin: string): ReturnType<typeof selectDeploymentBackend> {
+  const target = selectDeploymentBackend({ LIVE_TEST_BACKEND_URL: env.LIVE_TEST_SITE_URL });
+  if (target.kind === "blocked" || target.origin === backendOrigin) {
+    return { kind: "blocked", reason: "Set LIVE_TEST_SITE_URL to a distinct non-production HTTPS Pages origin or loopback HTTP fixture." };
+  }
+  return target;
+}
+
 export function parseBudgetConfig(
   env: EnvMap = process.env,
   overrides: { limitUsd?: number; maxRequests?: number } = {},

@@ -229,7 +229,7 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  if (checkpoint?.id === "LT-DEPLOY-03" || checkpoint?.id === "LT-DEPLOY-05") {
+  if (checkpoint && ["LT-DEPLOY-01", "LT-DEPLOY-02", "LT-DEPLOY-03", "LT-DEPLOY-05", "LT-DEPLOY-09"].includes(checkpoint.id)) {
     if (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
         (checkpoint.probeKey !== "deployment_backend_probe" ||
           typeof checkpoint.manualNotes !== "string" || !checkpoint.manualNotes.trim()))) {

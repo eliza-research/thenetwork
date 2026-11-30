@@ -4,6 +4,8 @@ import {
   isProductionDomainUrl,
   parseBudgetConfig,
   selectDeploymentBackend,
+  edgeDeploymentCase,
+  selectDeploymentEdgeSite,
 } from "./safety.ts";
 import {
   PHASE_NUMBERS,
@@ -140,6 +142,10 @@ export async function runPreflight(
     if (def.probeKey === "deployment_backend_probe" && missingEnv.length === 0) {
       const target = selectDeploymentBackend(env);
       if (target.kind === "blocked") reasons.push(target.reason);
+      else if (edgeDeploymentCase(def.id)) {
+        const site = selectDeploymentEdgeSite(env, target.origin);
+        if (site.kind === "blocked") reasons.push(site.reason);
+      }
     }
 
     if (def.requiresBaseUrl && !effectiveBaseUrl) {

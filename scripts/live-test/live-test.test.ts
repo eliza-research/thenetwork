@@ -669,6 +669,76 @@ it("checks backend metadata, authorization and metric groups before leaving rele
   }
 });
 
+it("keeps edge, rotation, and logging cases pending after read-only staging checks", async () => {
+  const cases = ["LT-DEPLOY-01", "LT-DEPLOY-02", "LT-DEPLOY-09"].map(id => getCaseById(id)!);
+  const dir = makeTempDir();
+  const statePath = join(dir, "state.json");
+  const logDir = join(dir, "logs");
+  const prior = createEmptyState();
+  for (const def of cases) {
+    expect(def.phase).toBe(5);
+    recordCaseResult(prior, { ...def, probeKey: "security_suite_probe" }, { status: "passed" });
+  }
+  markManualCase(prior, { ...cases[2]!, probeKey: "security_suite_probe" }, "pass", "Local logger suite passed");
+  saveState(statePath, prior);
+  expect(buildReportSummary(cases, loadState(statePath), statePath).totals.passed).toBe(0);
+  expect(selectRunnableCases(cases, loadState(statePath)).run.map(def => def.id)).toEqual(cases.map(def => def.id));
+
+  const calls: { origin: string; path: string; authorized: boolean }[] = [];
+  const record = (origin: string, path: string | undefined, authorized: boolean) => calls.push({ origin, path: path ?? "", authorized });
+  const stage = { ok: true, env: "staging", build: "stage-edge" };
+  let guarded = false;
+  const backend = createServer((request, response) => {
+    record("backend", request.url, Boolean(request.headers.authorization));
+    if (request.url === "/healthz") {
+      response.writeHead(200, { "x-network-build": stage.build }).end(JSON.stringify(stage));
+    } else {
+      response.writeHead(guarded ? 421 : 200).end(JSON.stringify(guarded ? { error: "edge_required" } : { ok: true }));
+    }
+  });
+  let siteResponse: "redirect" | "wrong domain" | "valid" = "redirect";
+  const site = createServer((request, response) => {
+    record("pages", request.url, Boolean(request.headers.authorization));
+    if (siteResponse === "redirect") response.writeHead(302, { location: "/unexpected" }).end();
+    else response.writeHead(200).end(JSON.stringify({ id: "slop", domain: siteResponse === "valid" ? "127.0.0.1" : "slop.date" }));
+  });
+  const servers = [backend, site];
+  try {
+    await Promise.all(servers.map(server => new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve))));
+    const originOf = (server: typeof backend) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const env = { LIVE_TEST_BACKEND_URL: originOf(backend), LIVE_TEST_SITE_URL: originOf(site), OPS_METRICS_TOKEN: "unused-test-token" };
+    const run = () => runCli({ argv: ["run", "--only", cases.map(def => def.id).join(","), "--state", statePath, "--log-dir", logDir, "--skip-network", "--json"],
+      cwd: dir, env, stdout() {}, stderr() {} });
+
+    expect(await run()).toBe(1);
+    expect(cases.map(def => loadState(statePath).cases[def.id]?.status)).toEqual(["failed", "failed", "manual_pending"]);
+    expect(calls.some(call => call.path === "/unexpected")).toBe(false);
+    guarded = true;
+    siteResponse = "wrong domain";
+    expect(await run()).toBe(1);
+    expect(loadState(statePath).cases[cases[0]!.id]?.status).toBe("failed");
+    siteResponse = "valid";
+    expect(await run()).toBe(0);
+    const pending = loadState(statePath);
+    expect(buildReportSummary(cases, pending, statePath).totals).toMatchObject({ passed: 0, manual_pending: 3 });
+    expect(readCaseLog(pending.cases[cases[0]!.id]!.logFile!)).toMatchObject({
+      status: "manual_pending", details: { build: stage.build, site: env.LIVE_TEST_SITE_URL, checks: expect.arrayContaining([
+        expect.objectContaining({ status: 421, ok: true }), expect.objectContaining({ status: 200, ok: true }),
+      ]) },
+    });
+    expect(calls.every(call => !call.authorized)).toBe(true);
+    const repeated = await runPreflight(cases.slice(0, 2), {
+      env: { ...env, LIVE_TEST_SITE_URL: env.LIVE_TEST_BACKEND_URL }, skipNetworkChecks: true,
+    });
+    expect(repeated.cases.map(def => def.classification)).toEqual(["blocked", "blocked"]);
+    expect(() => markManualCase(pending, cases[0]!, "pass", "")).toThrow(/requires staged release evidence/);
+    markManualCase(pending, cases[0]!, "pass", "Recorded the staged strip and stale-metadata results on stage-edge.");
+    expect(buildReportSummary(cases, pending, statePath).totals).toMatchObject({ manual_passed: 1, manual_pending: 2 });
+  } finally {
+    await Promise.all(servers.map(server => new Promise<void>(resolve => server.close(() => resolve()))));
+  }
+});
+
 describe("live-test CLOUDFLARE_API_TOKEN fallback & CLEF dataset preflight", () => {
   it("classifies LT-CORE-09 ready with CLOUDFLARE_API_TOKEN, blocks LT-CORE-08/10 without CLEF dataset paths, and marks them ready once paths are set", async () => {
     expect(isEnvRequirementSatisfied("CLOUDFLARE_AI_TOKEN", { CLOUDFLARE_API_TOKEN: "cf-api-tok" })).toBe(true);

@@ -20,7 +20,8 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
-import { assertNotProductionMutation, redactText, selectDeploymentBackend } from "./safety.ts";
+import { NETWORK_APP_IDS } from "../../packages/core/src/svc/contract.ts";
+import { assertNotProductionMutation, edgeDeploymentCase, redactText, selectDeploymentBackend, selectDeploymentEdgeSite } from "./safety.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -878,15 +879,25 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const deploymentEvidencePending: Readonly<Record<string, string>> = {
+  "LT-DEPLOY-01": "Staging origin and Pages checks passed. Staged header-strip and freshness receipts remain pending.",
+  "LT-DEPLOY-02": "Staging origin and Pages controls passed. The approved secret rotation and continuity receipt remain pending.",
+  "LT-DEPLOY-03": "The staging health read passed. Database and late-tick fault and recovery evidence remain pending.",
+  "LT-DEPLOY-05": "Read-only staging metrics checks passed. Alert firing, resolution, rate limit, and heartbeat evidence remain pending.",
+  "LT-DEPLOY-09": "The staging build is identified. Redacted staging stdout evidence remains pending.",
+};
+
 const deploymentBackendProbe: ProbeHandler = async ctx => {
   const target = selectDeploymentBackend(ctx.env);
   if (target.kind === "blocked") return { status: "blocked", summary: target.reason, safety: emptySafety() };
+  const site = edgeDeploymentCase(ctx.caseDef.id) ? selectDeploymentEdgeSite(ctx.env, target.origin) : undefined;
+  if (site?.kind === "blocked") return { status: "blocked", summary: site.reason, safety: emptySafety() };
   const checks: Array<{ name: string; ok: boolean; status: number }> = [];
   const add = (name: string, ok: boolean, status: number) => checks.push({ name, ok, status });
-  const read = async (path: string, token?: string): Promise<{ status: number; build: string | null; body: Record<string, unknown> }> => {
+  const read = async (path: string, token?: string, origin = target.origin): Promise<{ status: number; build: string | null; body: Record<string, unknown> }> => {
     let response: Response;
     try {
-      response = await fetch(new URL(path, target.origin), {
+      response = await fetch(new URL(path, origin), {
         headers: token ? { authorization: `Bearer ${token}` } : undefined,
         redirect: "manual",
         signal: AbortSignal.timeout(15_000),
@@ -906,6 +917,17 @@ const deploymentBackendProbe: ProbeHandler = async ctx => {
   const stagingBuild = health.status === 200 && health.body.ok === true && health.body.env === "staging" &&
     typeof health.body.build === "string" && health.body.build.trim() !== "" && health.build === health.body.build;
   add("GET /healthz has matching staging build metadata", stagingBuild, health.status);
+
+  if (site && stagingBuild) {
+    for (const path of ["/api/app", "/mcp"]) {
+      const direct = await read(path);
+      add(`Direct GET ${path} requires the edge`, direct.status === 421 && direct.body.error === "edge_required", direct.status);
+    }
+    const bootstrap = await read("/api/app", undefined, site.origin);
+    add("Pages GET /api/app returns a Network app on the configured host", bootstrap.status === 200
+      && NETWORK_APP_IDS.some(app => app === bootstrap.body.id)
+      && bootstrap.body.domain === new URL(site.origin).hostname, bootstrap.status);
+  }
 
   if (metricsCase && stagingBuild) {
     const anonymous = await read("/ops/metrics");
@@ -928,12 +950,10 @@ const deploymentBackendProbe: ProbeHandler = async ctx => {
     status: failed.length ? "failed" : "manual_pending",
     summary: failed.length
       ? failed.map(check => `${check.name} (HTTP ${check.status})`).join(", ")
-      : metricsCase
-        ? "Read-only staging metrics checks passed. Alert firing, resolution, rate limit, and heartbeat evidence remain pending."
-        : "The staging health read passed. Database and late-tick fault and recovery evidence remain pending.",
+      : deploymentEvidencePending[ctx.caseDef.id] ?? "The staging build is identified. Operator evidence remains pending.",
     safety: emptySafety(),
     checklist: ctx.caseDef.checklist,
-    details: { origin: target.origin, checks, ...(stagingBuild ? { build: health.build } : {}) },
+    details: { origin: target.origin, ...(site ? { site: site.origin } : {}), checks, ...(stagingBuild ? { build: health.build } : {}) },
   };
 };
 
