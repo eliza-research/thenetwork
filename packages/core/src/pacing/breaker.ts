@@ -315,9 +315,7 @@ export class MultiSignalCircuitBreaker {
       this.activeSafetySignals.add(tag);
       const keepActiveNonQueueTrip =
         signal.kind === "queue_pressure" &&
-        this.state === "open" &&
-        this.tripSignal !== "queue_pressure" &&
-        (this.requiresManualReset || (this.cooldownUntilMs !== null && this.clock.now() < this.cooldownUntilMs));
+        (this.state === "half_open" || (this.state === "open" && this.tripSignal !== "queue_pressure"));
       if (!keepActiveNonQueueTrip) {
         this.trip(signal.kind, signal.reason, signal.kind !== "queue_pressure");
       }

@@ -49,4 +49,59 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     expect(afterLateErrors.tripCount).toBe(1);
     expect(afterLateErrors.cooldownUntilMs).toBe(firstOpen.cooldownUntilMs);
   });
+
+  test("queue_pressure toggling true then false during half_open does not bypass halfOpenProbesRequired", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "resend:half-open-isolation",
+      thresholds: { consecutiveServerErrors: 2, baseCooldownMs: 60_000, halfOpenProbesRequired: 3 },
+    });
+
+    breaker.recordDelivery({ ok: false, status: 503 });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    clock.advance(60_000);
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+    breaker.recordDelivery({ ok: true, status: 200 });
+    expect(breaker.snapshot().state).toBe("half_open");
+    expect(breaker.snapshot().halfOpenSuccesses).toBe(1);
+
+    breaker.recordSafetySignal({ kind: "queue_pressure", active: true, reason: "backlog_high" });
+    expect(breaker.canDispatch().allowed).toBe(false);
+    const afterClear = breaker.recordSafetySignal({ kind: "queue_pressure", active: false, reason: "backlog_normal" });
+
+    expect(afterClear.state).toBe("half_open");
+    expect(afterClear.tripSignal).toBe("http_error");
+    expect(afterClear.halfOpenSuccesses).toBe(1);
+
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("half_open");
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("closed");
+  });
+
+  test("queue_pressure toggling true then false after cooldown elapsed before canDispatch does not bypass half_open", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "resend:post-cooldown-isolation",
+      thresholds: { consecutiveServerErrors: 2, baseCooldownMs: 60_000, halfOpenProbesRequired: 2 },
+    });
+
+    breaker.recordDelivery({ ok: false, status: 503 });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    clock.advance(65_000);
+    expect(breaker.snapshot().state).toBe("open");
+
+    breaker.recordSafetySignal({ kind: "queue_pressure", active: true, reason: "backlog_high" });
+    expect(breaker.canDispatch().allowed).toBe(false);
+    const afterClear = breaker.recordSafetySignal({ kind: "queue_pressure", active: false, reason: "backlog_normal" });
+
+    expect(afterClear.state).toBe("open");
+    expect(afterClear.tripSignal).toBe("http_error");
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("half_open");
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("closed");
+  });
 });
