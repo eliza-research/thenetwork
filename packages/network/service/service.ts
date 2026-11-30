@@ -11,6 +11,7 @@ import {
   APP_TO_DOMAIN, buildMeetupIcs, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type Intent, type LLM, type MemberId, type PersonaHealthStatus, type VenueStatus,
 } from "@thenetwork/core";
+import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
 import { modelReviewJudge, REVIEW_JUDGE_REVIEWER, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { engineJudgeLimitsFromEnv, llmUsageForDay, ReviewJudgeWorker, reviewJudgeLimitsFromEnv } from "./review-judge.ts";
 import { pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
@@ -113,7 +114,7 @@ import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
 import { APPS, defaultDomainsForBrand, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
 import { isPostingCommand } from "../src/jobs.ts";
-import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type HomeInput, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type Who } from "../../platform/src/accounts.ts";
+import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type Who } from "../../platform/src/accounts.ts";
 import {
   consumeMemberInvitation, findApprovedMemberInvitationReview, findMemberInvitation, holdMemberInvitation, InvitationUnavailable,
   memberInvitationHash, memberInvitationReviewId, memberInvitationReviewStatus, newMemberInvitation, purgeExpiredMemberInvitationReviews,
@@ -285,6 +286,7 @@ export interface ServiceOptions {
   network?: Omit<NetworkOptions, "store" | "onEngineRun" | "app" | "engineLLM">;
   reviewJudge?: ReviewJudge | null;
   engineJudge?: LLM | null;
+  trajectoryWriter?: BufferedTrajectoryWriter | null;
   /** Staff tokens: "admin:<t>,reviewer@slop:<t>,..." (NETWORK_SERVICE_TOKENS). A role with no app is for every app. Without them every staff route answers 401. */
   tokens?: string;
   /**
@@ -556,9 +558,12 @@ export class NetworkService implements RuntimeHost {
 
   private readonly routePolicy: NetworkRoutePolicy | undefined;
   private readonly calendarScheduling?: CalendarSchedulingBridge;
+  readonly trajectoryWriter?: BufferedTrajectoryWriter;
+  private signupAttributionTableExists?: boolean;
 
   constructor(o: ServiceOptions) {
     this.relayClassifier = o.relayClassifier;
+    this.trajectoryWriter = o.trajectoryWriter ?? undefined;
     this.clock = o.clock ?? new RealClock();
     this.instance = o.instance ?? `${process.pid}`;
     this.log = o.log ?? console.log;
@@ -623,7 +628,7 @@ export class NetworkService implements RuntimeHost {
       if (!keyReady("JUDGE_PROVIDER")) return undefined;
       const known = reviewJudges.get(app);
       if (known) return known;
-      const judge = modelReviewJudge(judgeLLM(this.cost.llmHooks(app, "review_judge")), this.judgeModel);
+      const judge = modelReviewJudge(judgeLLM(this.cost.llmHooks(app, "review_judge", { entityType: "opportunity" })), this.judgeModel);
       reviewJudges.set(app, judge);
       return judge;
     };
@@ -636,7 +641,7 @@ export class NetworkService implements RuntimeHost {
       const budget = new LLMBudget(engineLimits);
       budget.spentMicro = engineLimits.maxCostMicro;
       this.engineBudgets.set(app, { budget, day: dayOf(this.clock.now()) });
-      const llm = recommenderLLM({ ...this.cost.llmHooks(app, "engine_judge"), budget });
+      const llm = recommenderLLM({ ...this.cost.llmHooks(app, "engine_judge", { entityType: "run" }), budget });
       engineLLMs.set(app, llm);
       return llm;
     };
@@ -1681,6 +1686,7 @@ export class NetworkService implements RuntimeHost {
     return {
       findInvitation: (app, token, at, verifiedPhone) => this.referralFor(app, token, at, verifiedPhone),
       onJoin: (ctx: JoinHookContext) => this.joined(ctx),
+      onJoinAttribution: (ctx: JoinAttributionContext) => this.recordJoinAttribution(ctx),
       memberExists: async ctx => (await this.runtimeFor(ctx.app.id)?.scoped(tx => tx`select 1 from network.members where app_id=${ctx.app.id} and id=${ctx.memberId} and account_status not in ('invited','removed')`) ?? []).length > 0,
       commitReferredJoin: ctx => this.commitReferredJoin(ctx),
       commitBrowserSignup: (ctx, consent) => this.commitBrowserSignup(ctx, consent),
@@ -1693,6 +1699,9 @@ export class NetworkService implements RuntimeHost {
         if (endsAccess) for (const f of this.forgetListeners) await f(ctx);
       },
       onEraseAccount: async personId => {
+        if (this.trajectoryWriter) {
+          await this.trajectoryWriter.shredPerson(personId).catch(e => this.log(`[trajectory] shred failed: ${(e as Error).message}`));
+        }
         for (const erase of this.accountEraseListeners) await erase(personId);
       },
       onExport: ctx => this.exportMember(ctx),
@@ -1730,11 +1739,86 @@ export class NetworkService implements RuntimeHost {
     if (!memberships.length) return;
     await this.photos.deleteFor(personId);
     await this.dropRatings(personId);
+    if (this.trajectoryWriter) {
+      await this.trajectoryWriter.shredPerson(personId).catch(e => this.log(`[trajectory] shred failed: ${(e as Error).message}`));
+    }
     for (const erase of this.accountEraseListeners) await erase(personId);
     for (const membership of memberships) {
       if (!this.runtimeFor(membership.app)) continue;
       await this.forget(this.apps[membership.app], membership.memberId as MemberId);
       await this.people.forgetMembership(personId, membership.app, at, membership.memberId);
+    }
+  }
+
+  private async recordJoinAttribution(ctx: JoinAttributionContext): Promise<void> {
+    const person = await this.people.getPerson(ctx.personId).catch(() => undefined);
+    if (person?.lowestAge !== undefined && !canJoin(person.lowestAge)) return;
+    if (this.signupAttributionTableExists === undefined) {
+      try {
+        const [row] = await this.sql<{ ok: boolean }[]>`select to_regclass('platform.signup_attribution') is not null as ok`;
+        this.signupAttributionTableExists = row?.ok === true;
+      } catch {
+        this.signupAttributionTableExists = false;
+      }
+    }
+    if (!this.signupAttributionTableExists) return;
+    const appId: AppId = typeof ctx.app === "string" ? ctx.app : ctx.app.id;
+    const validSurfaces = new Set(["web", "agent_skill", "sms", "mcp_oauth", "referral", "unknown"]);
+    const rawSurface = ctx.attribution.entrySurface ?? "web";
+    const entrySurface = validSurfaces.has(rawSurface) ? rawSurface : "unknown";
+    const clip = (v: string | undefined | null, max = 128) => {
+      if (typeof v !== "string") return null;
+      const trimmed = v.trim();
+      return trimmed ? trimmed.slice(0, max) : null;
+    };
+    const qrCode = clip(ctx.attribution.qrCode ?? (ctx.attribution as { qrBatch?: string }).qrBatch);
+    const at = new Date(Number.isFinite(ctx.at) ? ctx.at : this.clock.now());
+    await this.sql`insert into platform.signup_attribution (
+        app_id, member_id, person_id, is_adult_verified,
+        utm_source, utm_medium, utm_campaign, utm_content,
+        qr_code, mc_code, desire_lane, entry_surface, landing_path, attributed_at
+      ) values (
+        ${appId}, ${ctx.memberId}, ${ctx.personId}::uuid, ${ctx.isAdultVerified},
+        ${clip(ctx.attribution.utmSource)}, ${clip(ctx.attribution.utmMedium)}, ${clip(ctx.attribution.utmCampaign)}, ${clip(ctx.attribution.utmContent)},
+        ${qrCode}, ${clip(ctx.attribution.mcCode)}, ${clip(ctx.attribution.desireLane)}, ${entrySurface}, ${clip(ctx.attribution.landingPath, 256)}, ${at}
+      )
+      on conflict (app_id, member_id) do update set
+        is_adult_verified = excluded.is_adult_verified,
+        utm_source = coalesce(excluded.utm_source, platform.signup_attribution.utm_source),
+        utm_medium = coalesce(excluded.utm_medium, platform.signup_attribution.utm_medium),
+        utm_campaign = coalesce(excluded.utm_campaign, platform.signup_attribution.utm_campaign),
+        utm_content = coalesce(excluded.utm_content, platform.signup_attribution.utm_content),
+        qr_code = coalesce(excluded.qr_code, platform.signup_attribution.qr_code),
+        mc_code = coalesce(excluded.mc_code, platform.signup_attribution.mc_code),
+        desire_lane = coalesce(excluded.desire_lane, platform.signup_attribution.desire_lane),
+        entry_surface = excluded.entry_surface,
+        landing_path = coalesce(excluded.landing_path, platform.signup_attribution.landing_path)`
+      .catch(e => this.log(`[attribution] failed to record signup attribution (${appId}): ${(e as Error).message}`));
+
+    const webhookUrl = this.env.MARKETING_ATTRIBUTION_URL?.trim();
+    if (ctx.isAdultVerified && webhookUrl) {
+      void fetch(webhookUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          app: appId,
+          memberId: ctx.memberId,
+          isAdultVerified: true,
+          attribution: {
+            utmSource: clip(ctx.attribution.utmSource),
+            utmMedium: clip(ctx.attribution.utmMedium),
+            utmCampaign: clip(ctx.attribution.utmCampaign),
+            utmContent: clip(ctx.attribution.utmContent),
+            qrCode,
+            mcCode: clip(ctx.attribution.mcCode),
+            desireLane: clip(ctx.attribution.desireLane),
+            entrySurface,
+            landingPath: clip(ctx.attribution.landingPath, 256),
+          },
+          at: at.toISOString(),
+        }),
+        signal: AbortSignal.timeout(3_000),
+      }).catch(e => this.log(`[attribution] marketing webhook skipped: ${(e as Error).message}`));
     }
   }
 
@@ -5515,6 +5599,7 @@ export class NetworkService implements RuntimeHost {
   async close(force = false) {
     this.judgeAbort.abort();
     await Promise.all([
+      this.trajectoryWriter?.flush().catch(() => {}),
       this.audit.close(force).catch(() => {}),
       this.sql.end(force ? { timeout: 0 } : undefined),
     ]);

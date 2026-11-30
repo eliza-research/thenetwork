@@ -23,7 +23,7 @@ import {
 } from "../../../core/src/generated/browserJoin.ts";
 import { type CalendarDate, calendarDateOfDay, signupClockDay } from "../../../core/src/generated/authorizationPages.ts";
 import type { ApiError } from "../api/client.ts";
-import { joinApp, maskPhone, readApp, readAuthLookup, readSession, type SessionAnswer, startCloud, startCode, toE164, verifyCode } from "../api/join.ts";
+import { type JoinAttribution, joinApp, maskPhone, readApp, readAuthLookup, readSession, type SessionAnswer, startCloud, startCode, toE164, verifyCode } from "../api/join.ts";
 import type { ProfileValues } from "../components/ProfileStep.tsx";
 
 /** What the page knows before it reads the app. The hook reads these once. */
@@ -69,6 +69,45 @@ type JoinData = Omit<JoinController, `on${string}` | "siteKey">;
 const emptyValues: ProfileValues = { firstName: "", birthdate: "", consent: false };
 
 const cloudReceiptKey = "peon-cloud-join-receipt";
+const attributionStorageKey = "tn_attr_v1";
+const attributionKeys: readonly (keyof JoinAttribution)[] = [
+  "utmSource",
+  "utmMedium",
+  "utmCampaign",
+  "utmContent",
+  "utmTerm",
+  "qrBatch",
+  "ref",
+  "landingPath",
+  "referrerHost",
+];
+
+function readJoinAttribution(): JoinAttribution | undefined {
+  try {
+    const raw = window.sessionStorage.getItem(attributionStorageKey);
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const record = parsed as Record<string, unknown>;
+    const out: JoinAttribution = {};
+    for (const key of attributionKeys) {
+      const value = record[key];
+      if (typeof value !== "string") continue;
+      const trimmed = value.trim();
+      if (!trimmed || trimmed.length > 128 || /[\r\n\0]/.test(trimmed)) continue;
+      out[key] = trimmed;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function clearJoinAttribution(): void {
+  try {
+    window.sessionStorage.removeItem(attributionStorageKey);
+  } catch { /* Private browser storage can be unavailable. */ }
+}
 
 function takeCloudReceipt(): string | undefined {
   try {
@@ -264,13 +303,16 @@ export function useJoin({ siteKey, pageMinAge, pageInviteOnly = false, returnPat
           send({ type: "answerJoin", joinAnswer: "JoinInvalidInvitation" });
           return;
         }
+        const attribution = readJoinAttribution();
         const answer = await joinApp({
           ...(view ? { signupView: view } : {}),
           ...(pending?.token ? { inviteToken: pending.token } : {}),
+          ...(attribution ? { attribution } : {}),
           firstName,
           birthdate,
           consent: { sms: true, wording: consentWording },
         });
+        if (answer.result === "JoinUnderAge") clearJoinAttribution();
         if (!browserInvitationMayRetry(answer.result)) invitation.current = undefined;
         const after = send({ type: "answerJoin", joinAnswer: answer.result }, { failure: answer.error, firstName: answer.firstName ?? firstName });
         if (after?.screen === "Checking") await recheck();

@@ -180,6 +180,15 @@ const ALLOWED_TELEMETRY_EVENTS = new Set([
   "qr_scan",
   "link_click",
   "agent_handoff",
+  "site_visit",
+  "cta_triggered",
+  "signup_started",
+  "signup_verified",
+  "cta_copy_prompt",
+  "cta_open_sms",
+  "cta_open_join",
+  "oauth_start",
+  "join_underage_declined",
 ]);
 
 const ALLOWED_TELEMETRY_KEYS = new Set([

@@ -51,6 +51,26 @@ export function CostPanel() {
           <Kpi key={b.scope} label={`budget · ${b.scope === "total" ? "every app" : b.scope}`} value={`${pct(b.share)} of ${usd(b.budgetUsd)}`} tone={BUDGET_TONE[budgetMark(Math.floor(b.share * 100))]} title={`${usd(b.usedUsd)} used today (UTC day)`} />
         ))}
       </KpiGrid>
+      {c.llm && (
+        <KpiGrid compact>
+          <Kpi label="LLM calls" value={num(c.llm.calls)} />
+          <Kpi
+            label="LLM tokens"
+            value={`${num(Math.round(c.llm.promptTokens))} in · ${num(Math.round(c.llm.completionTokens))} out`}
+            title={c.llm.reasoningTokens > 0 ? `${num(Math.round(c.llm.reasoningTokens))} reasoning tokens` : undefined}
+          />
+          {c.llm.reasoningTokens > 0 && <Kpi label="reasoning tokens" value={num(Math.round(c.llm.reasoningTokens))} />}
+          <Kpi label="prompt cache hit" value={pct(c.llm.cacheHitRate)} />
+          <Kpi
+            label="LLM latency"
+            value={c.llm.latencyMs ? `p50 ${c.llm.latencyMs.p50}ms · p95 ${c.llm.latencyMs.p95}ms` : "–"}
+            title={c.llm.latencyMs ? `avg ${c.llm.latencyMs.avg}ms · max ${c.llm.latencyMs.max}ms` : undefined}
+          />
+          {(c.llm.fallbacks > 0 || c.llm.regrows > 0) && (
+            <Kpi label="fallbacks / regrows" value={`${num(c.llm.fallbacks)} / ${num(c.llm.regrows)}`} tone={c.llm.fallbacks > 0 ? "warn" : undefined} />
+          )}
+        </KpiGrid>
+      )}
       <p className="text-muted-foreground">Estimates: {pct(c.estimatedShare)} of the period comes from fixed rates, not a provider's own price. Days are UTC.</p>
       <DataTable columns={columns} empty={c.days.length ? undefined : "No costs recorded yet."}>
         {c.days.map(d => (
