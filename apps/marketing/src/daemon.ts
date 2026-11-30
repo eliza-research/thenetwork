@@ -1,6 +1,6 @@
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { computeBanditAllocations, toAllocatorBanditArm } from "./bandit.ts";
-import { banditMaxStopRateBps } from "./constants.ts";
+import { banditMaxStopRateBps, DEFAULT_OUTBOUND_BACKLOG_LIMIT, DEFAULT_REVIEW_BACKLOG_LIMIT } from "./constants.ts";
 import type { NetworkCoreBridge } from "./network-bridge.ts";
 import { evaluateQueuePressure, isDeviceLeaseHeldByOther } from "./policy.ts";
 import type {
@@ -112,8 +112,6 @@ export interface MarketingAutopilotDaemonOptions {
 
 const DEFAULT_INTERVAL_MS = 60_000;
 const DEFAULT_MIN_STOP_SAMPLES = 20;
-const DEFAULT_REVIEW_BACKLOG_LIMIT = 50;
-const DEFAULT_OUTBOUND_BACKLOG_LIMIT = 250;
 const DEFAULT_HYSTERESIS_RESUME_RATIO = 0.8;
 const ALL_BRAND_APPS: readonly BrandAppId[] = ["slop", "peon", "friends", "ntwrk"];
 

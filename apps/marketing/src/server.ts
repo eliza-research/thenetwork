@@ -482,12 +482,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     clock,
     env,
   });
-  const intakeBridge: IntakeBridge = createIntakeBridge({
-    store: opts.store,
-    bridge,
-    clock,
-    env,
-  });
   const eventHub = new MarketingEventHub({ clock });
   const gameSession = new MarketingGameSession({
     clock,
@@ -525,6 +519,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         ...evt.payload,
       });
     },
+  });
+  const intakeBridge: IntakeBridge = createIntakeBridge({
+    store: opts.store,
+    bridge,
+    clock,
+    env,
+    isQueuePaused: (city, appId) => daemon.isQueuePaused(city, appId).paused,
   });
 
   const dailyTokenCap = Number(env.MARKETING_DAILY_TOKEN_CAP) || DEFAULT_DAILY_TOKEN_CAP;

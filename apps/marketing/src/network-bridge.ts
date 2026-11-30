@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { getCity } from "../../../packages/core/src/cities.ts";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
 import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
+import { DEFAULT_OUTBOUND_BACKLOG_LIMIT, DEFAULT_REVIEW_BACKLOG_LIMIT } from "./constants.ts";
 import {
   evaluateQueuePressure,
   keyedContactHash,
@@ -90,8 +91,6 @@ export interface NetworkCoreBridge {
   ping(): Promise<NetworkBridgePing>;
 }
 
-const DEFAULT_REVIEW_BACKLOG_LIMIT = 20;
-const DEFAULT_OUTBOUND_BACKLOG_LIMIT = 200;
 const VALID_BRAND_APPS = new Set<BrandAppId>(["slop", "peon", "friends", "ntwrk"]);
 const SIGNED_DEAL_STAGES = new Set<BdDeal["stage"]>([
   "contracted",
