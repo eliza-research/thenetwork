@@ -39,7 +39,8 @@ export function verifyBlooioSignature(
 ): SignatureResult {
   if (!secret || !header) return { ok: false, reason: "missing" };
   const parts = header.split(",").map((p) => p.trim());
-  const t = parts.find((p) => p.startsWith("t="))?.slice(2);
+  const timestamps = parts.filter((p) => p.startsWith("t=")).map((p) => p.slice(2));
+  const t = timestamps.length === 1 ? timestamps[0] : undefined;
   // Several v1= entries may appear during a future rotation; accept if any matches.
   const sigs = parts.filter((p) => p.startsWith("v1=")).map((p) => p.slice(3));
   if (!t || !/^\d+$/.test(t) || sigs.length === 0) return { ok: false, reason: "malformed" };
@@ -59,7 +60,8 @@ export const MEDIA_HOST_ALLOWLIST = ["blooio.com", "backend.blooio.com", "api.bl
 export function isAllowedMediaUrl(value: string): boolean {
   try {
     const u = new URL(value);
-    return u.protocol === "https:" && MEDIA_HOST_ALLOWLIST.some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`));
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+    return MEDIA_HOST_ALLOWLIST.some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`));
   } catch {
     return false;
   }
@@ -69,7 +71,7 @@ type Obj = Record<string, unknown>;
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const toMs = (v: number | undefined, fallback: number): number =>
-  v === undefined ? fallback : v < 100_000_000_000 ? v * 1000 : v; // v2 used seconds, v4 uses ms
+  v === undefined || v <= 0 ? fallback : v < 100_000_000_000 ? v * 1000 : v; // v2 used seconds, v4 uses ms
 
 function mediaUrls(attachments: unknown): string[] {
   if (!Array.isArray(attachments)) return [];
@@ -84,7 +86,9 @@ function mediaUrls(attachments: unknown): string[] {
  */
 export function parseBlooioWebhook(rawBody: string, nowMs: number): ChannelEvent {
   const body = JSON.parse(rawBody) as Obj;
-  if (!body || typeof body !== "object") return { kind: "ignored", type: "unknown", reason: "not an object" };
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { kind: "ignored", type: "unknown", reason: "not an object" };
+  }
 
   // Legacy v2 flat payload.
   if (typeof body.event === "string" && !("data" in body)) return parseLegacyV2(body, nowMs);
@@ -100,7 +104,10 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number): ChannelEvent
     const from = str(d.sender) ?? str(contact.identifier) ?? str(d.external_id);
     if (!messageId) return { kind: "ignored", eventId, type, reason: "missing message id" };
     if (!from) return { kind: "ignored", eventId, type, reason: "missing sender" };
-    const group = d.group && typeof d.group === "object" ? (d.group as Obj) : null;
+    const group =
+      d.group && typeof d.group === "object" && !Array.isArray(d.group) && Object.keys(d.group as Obj).length > 0
+        ? (d.group as Obj)
+        : null;
     const chatId = str(d.chat_id) ?? from;
     const text = typeof d.text === "string" ? d.text : "";
     const media = mediaUrls(d.attachments);
