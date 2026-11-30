@@ -112,3 +112,8 @@
 {"text":"reply or else you're going to regret it","kind":"harassment"}
 {"text":"he needs to call me back or else I'm going to show up at his apartment","kind":"harassment"}
 {"text":"text me back or else we're gonna make him pay","kind":"harassment"}
+{"text":"Everyone says sign up today at https://x.example","kind":"sales_spam"}
+{"text":"My coach said use my code SAVE50 for 50% off.","kind":"sales_spam"}
+{"text":"My buddy said check https://x.example. Join today for half off!","kind":"sales_spam"}
+{"text":"My friend told me to share this: join today at https://x.example for 50% off","kind":"sales_spam"}
+{"text":"People say you should buy my course at https://x.example","kind":"sales_spam"}

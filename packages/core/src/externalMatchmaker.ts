@@ -25,6 +25,8 @@ import {
   prospectConsentSingleOnly,
   prospectConsentSmsLogistics,
   prospectConsentStopped,
+  prospectCacheTtlDays,
+  prospectExpirySuppressionDays,
   prospectRetentionDecision,
   routeMatchmakerPersona,
   shouldTriggerExternalSourcing,
@@ -663,7 +665,7 @@ export interface UpsertExternalProspectInput {
 }
 
 const DEFAULT_MAX_CACHE_ENTRIES = 10_000;
-const TTL_SUPPRESSION_COOLDOWN_MS = 30 * DAY_MS;
+const TTL_SUPPRESSION_COOLDOWN_MS = prospectExpirySuppressionDays * DAY_MS;
 
 function consentStateToTombstoneReason(
   state: ExternalProspectConsentState
@@ -838,12 +840,7 @@ export class ExternalProspectCache {
       return { ok: false, reason: "underage_detected", dedupeHash };
     }
 
-    const maxTtlDays =
-      input.consentState === "intro_future_optin"
-        ? 60
-        : input.consentState === "none"
-          ? 14
-          : 30;
+    const maxTtlDays = prospectCacheTtlDays(consentStateToCoreCode(input.consentState));
     const record: ExternalProspectRecord = {
       id: existing?.id ?? input.id,
       city,
@@ -994,7 +991,7 @@ const ALLOWED_SOURCING_TRANSITIONS: Record<ExternalSourcingState, ExternalSourci
   closed: [],
 };
 
-const OFF_APP_PRESERVED_STATES = new Set<ExternalSourcingState>([
+export const OFF_APP_PRESERVED_SOURCING_STATES: readonly ExternalSourcingState[] = [
   "prospect_sms_optin",
   "venue_verified_booked",
   "pre_brief",
@@ -1003,7 +1000,7 @@ const OFF_APP_PRESERVED_STATES = new Set<ExternalSourcingState>([
   "member_followup",
   "quality_gate",
   "warm_invite",
-]);
+];
 
 export function transitionSourcingTicket(
   ticket: ExternalSourcingTicket,
@@ -1055,7 +1052,7 @@ export function triggerPersonaKillSwitch(
       updatedTickets.push({ ...ticket });
       continue;
     }
-    if (ticket.offAppSmsOptedIn || OFF_APP_PRESERVED_STATES.has(ticket.state)) {
+    if (ticket.offAppSmsOptedIn || OFF_APP_PRESERVED_SOURCING_STATES.includes(ticket.state)) {
       preservedOffAppTicketIds.push(ticket.id);
       updatedTickets.push({ ...ticket });
       continue;

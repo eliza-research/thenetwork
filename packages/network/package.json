@@ -17,5 +17,9 @@
     "@thenetwork/core": "workspace:*",
     "@thenetwork/engine": "workspace:*",
     "@thenetwork/sim": "workspace:*"
+  },
+  "devDependencies": {
+    "@elizaos/core": "link:../../.eliza/packages/core",
+    "@elizaos/plugin-network": "link:../../.eliza/packages/plugin-network"
   }
 }

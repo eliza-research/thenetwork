@@ -253,6 +253,70 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
     const exp = await c.call("friends", "GET", "/api/me/export", undefined, { cookie });
     expect([exp.status, exp.body.error]).toEqual([401, "unauthorized"]);
   });
+
+  test("ten parallel multi-lane joins produce one person with no duplicate memberships or domains", async () => {
+    const c = make(store), phone = newPhone();
+    const cookie = await c.login("slop", phone);
+    const body = { firstName: "Kai", age: 29, consent: { sms: true, wording: APPS.slop.consent.text }, domains: ["dating", "friendship"] };
+    const rs = await Promise.all(Array.from({ length: 10 }, () => c.call("slop", "POST", "/api/join", body, { cookie })));
+    expect(rs.every(r => r.status === 200)).toBe(true);
+    const person = (await c.api.accounts.personFor(phone))!;
+    const memberships = await store.memberships(person.id);
+    expect(memberships.map(m => m.app).sort()).toEqual(["friends", "slop"]);
+    const domains = await store.listMemberDomains(person.id);
+    expect(domains.filter(d => d.enabled).map(d => d.domain).sort()).toEqual(["dating", "friendship"]);
+  });
+
+  test("POST /api/me/domains refuses cross-origin CSRF and active safety quarantine", async () => {
+    const c = make(store), phone = newPhone();
+    const cookie = await c.login("friends", phone);
+    expect((await c.call("friends", "POST", "/api/join", {
+      firstName: "Noel", age: 28, consent: { sms: true, wording: APPS.friends.consent.text },
+    }, { cookie })).status).toBe(200);
+    const person = (await c.api.accounts.personFor(phone))!;
+
+    const badOrigin = await c.call("friends", "POST", "/api/me/domains", { enable: ["business"] }, { cookie, origin: "https://evil.example" });
+    expect(badOrigin.status).toBe(403);
+    const crossSite = await c.call("friends", "POST", "/api/me/domains", { enable: ["business"] }, { cookie, "sec-fetch-site": "cross-site" });
+    expect(crossSite.status).toBe(403);
+    expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
+
+    await c.api.accounts.recordSafetyQuarantine(person.id, "safety_review", "friends");
+    const quarantinedGet = await c.call("friends", "GET", "/api/me/domains", undefined, { cookie });
+    expect(quarantinedGet.status).toBe(200);
+    expect(quarantinedGet.body).toEqual({ ok: true, hasAccount: true, held: true, enabledDomains: [], availableDomains: [] });
+
+    const quarantinedPost = await c.call("friends", "POST", "/api/me/domains", { enable: ["business"] }, { cookie });
+    expect(quarantinedPost.status).toBe(403);
+    expect(quarantinedPost.body.blocked).toEqual([{ domain: "business", reason: "held" }]);
+    expect(await store.getMembership(person.id, "peon")).toBeUndefined();
+  });
+
+  test("monotone lowest age across multi-lane join revokes dating and business and blocks adult retry", async () => {
+    const c = make(store), phone = newPhone();
+    const peonCookie = await c.login("peon", phone);
+    expect((await c.call("peon", "POST", "/api/join", {
+      firstName: "Quinn", age: 26, consent: { sms: true, wording: APPS.peon.consent.text }, domains: ["business", "dating", "friendship"],
+    }, { cookie: peonCookie })).status).toBe(200);
+    const person = (await c.api.accounts.personFor(phone))!;
+    expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["dating", "friendship", "business"]);
+
+    const friendsCookie = await c.login("friends", phone);
+    expect((await c.call("friends", "POST", "/api/join", {
+      firstName: "Quinn", age: 16, consent: { sms: true, wording: APPS.friends.consent.text },
+    }, { cookie: friendsCookie })).status).toBe(200);
+    expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
+
+    c.clock.t += 3_600_000;
+    const retryCookie = await c.login("slop", phone);
+    await c.call("slop", "POST", "/api/join", {
+      firstName: "Quinn", age: 25, consent: { sms: true, wording: APPS.slop.consent.text }, domains: ["dating", "business"],
+    }, { cookie: retryCookie });
+    const reEnable = await c.call("friends", "POST", "/api/me/domains", { enable: ["dating", "business"] }, { cookie: friendsCookie });
+    expect(reEnable.status).toBe(403);
+    expect(reEnable.body.error).toBe("domain_not_allowed");
+    expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
+  });
 });
 
 describe("production host map", () => {

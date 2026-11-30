@@ -1,5 +1,6 @@
 // spec/browserJoin.md, "The page shows the step that the current session allows"
 import { type ComponentProps, type ReactNode, useCallback, useRef } from "react";
+import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
 import {
   agentReturnShown,
   birthdateErrorShown,
@@ -26,6 +27,8 @@ import { Spinner } from "./Spinner.tsx";
 
 export type JoinViewProps = Omit<ComponentProps<"div">, "children"> &
   JoinController & {
+    /** The entry brand for lane ordering and defaults. */
+    app?: AppKey;
     /** The site's text-message consent; the page sends this exact text with the profile. */
     consentText: string;
     /** The text of the link back to the home page on the blocked step, such as "Back to peon.biz". */
@@ -59,6 +62,7 @@ const errorText = (page: JoinPage, failure: JoinController["failure"]): string |
  * @model spec/browserJoin.md
  */
 export function JoinView({
+  app = "Peon",
   page,
   values,
   phone,
@@ -147,6 +151,7 @@ export function JoinView({
           waiting: false,
           view: (
             <ProfileStep
+              app={app}
               values={values}
               onValuesChange={onValuesChange}
               minJoinAge={minJoinAge}

@@ -498,6 +498,7 @@ export async function seedCuratedVenues(pool: SQL): Promise<{ seeded: number }> 
           transit_score = excluded.transit_score,
           arrival_landmark = excluded.arrival_landmark,
           hours = excluded.hours,
+          status = case when excluded.status = 'closed_permanent' then excluded.status else platform.venues.status end,
           hobbies = excluded.hobbies,
           cuisine_tags = excluded.cuisine_tags,
           group_score = excluded.group_score,

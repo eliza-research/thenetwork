@@ -260,7 +260,8 @@ export async function opsBlock(b: Block): Promise<void> {
     const svc: ServiceLike = {
       fetch: async () => Response.json({ ok: true }), publicFetch: async () => Response.json({ ok: true }), close: async () => {},
       inboxTick: async () => {}, purge: async () => {},
-      runtimes: new Map([["slop:nyc", { id: "slop:nyc", tick: async () => { if (hang) await new Promise<void>(r => { release = r; }); return true; } }]]),
+      runtimes: new Map([["slop:nyc", { id: "slop:nyc", lastStoredTickAt: async () => undefined,
+        tick: async () => { if (hang) await new Promise<void>(r => { release = r; }); return true; } }]]),
     };
     let now = T0;
     const fakeOps = { tick: async () => undefined, metrics: async () => ({ ok: true, networks: [] }) };

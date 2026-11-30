@@ -130,7 +130,7 @@ export interface PartifulEventKit {
   requiredToggles: {
     hideGuestList: true;
     approvalRequired: true;
-    publicExplore: true;
+    publicExplore: boolean;
   };
   tracking: {
     partifulUrl: string | null;
@@ -684,8 +684,8 @@ const MEETUP_POLL_RSVPS_QUERY = `query PollEventRsvps($eventId: ID!) {
             id
             name
           }
-          rsvpQuestionAnswer {
-            answer
+          answer {
+            text
           }
         }
       }
@@ -791,8 +791,9 @@ export function normalizeMeetupRsvpPoll(
     ? responseData.data
     : responseData) as Record<string, unknown>;
   const event = (data.event && typeof data.event === "object" ? data.event : {}) as Record<string, unknown>;
-  const eventExternalId = String(event.id ?? "");
-  const cancelled = String(event.status ?? "").toUpperCase() === "CANCELLED";
+  const eventExternalId = typeof event.id === "string" ? event.id.trim() : "";
+  const eventStatus = String(event.status ?? "").toUpperCase();
+  const cancelled = ["CANCELLED", "AUTOSCHED_CANCELLED", "CANCELLED_PERM"].includes(eventStatus);
   const rsvpsObj = (event.rsvps && typeof event.rsvps === "object" ? event.rsvps : {}) as Record<string, unknown>;
   const edges = Array.isArray(rsvpsObj.edges) ? (rsvpsObj.edges as Array<Record<string, unknown>>) : [];
 
@@ -800,10 +801,11 @@ export function normalizeMeetupRsvpPoll(
   for (const edge of edges) {
     const node = (edge.node && typeof edge.node === "object" ? edge.node : {}) as Record<string, unknown>;
     const member = (node.member && typeof node.member === "object" ? node.member : {}) as Record<string, unknown>;
-    const qObj = (node.rsvpQuestionAnswer && typeof node.rsvpQuestionAnswer === "object"
-      ? node.rsvpQuestionAnswer
-      : {}) as Record<string, unknown>;
-    const rawAnswer = typeof qObj.answer === "string" ? qObj.answer.trim() : "";
+    const answer = node.answer;
+    const rawAnswer =
+      answer && typeof answer === "object" && "text" in answer && typeof answer.text === "string"
+        ? answer.text.trim()
+        : "";
     const injectionDetected = detectExternalPromptInjection(rawAnswer) !== null;
     const occurredAtIso = typeof node.updated === "string" ? node.updated : fallbackIso;
     const confirmedAdult18Plus = !injectionDetected && parseAdult18PlusAnswer(rawAnswer, { nowYear: isoYearOf(occurredAtIso) });
@@ -910,7 +912,8 @@ export function scrubPartifulTelecomCopy(text: string): { text: string; scrubbed
 }
 
 export function buildPartifulEventKit(
-  draft: ExternalEventDraft
+  draft: ExternalEventDraft,
+  options: { visibility?: "public" | "private" } = {}
 ): { ok: true; kit: PartifulEventKit } | { ok: false; reason: string } {
   if (detectExternalPromptInjection(draft.title) || detectExternalPromptInjection(draft.description)) {
     return { ok: false, reason: "prompt_injection_detected" };
@@ -956,7 +959,7 @@ export function buildPartifulEventKit(
       requiredToggles: {
         hideGuestList: true,
         approvalRequired: true,
-        publicExplore: true,
+        publicExplore: options.visibility !== "private",
       },
       tracking: {
         partifulUrl: null,
@@ -1254,10 +1257,14 @@ export async function dispatchMeetupPollRsvps(
   if (Array.isArray(executed.data.errors) && executed.data.errors.length > 0) {
     return { ok: false, status: executed.status, reason: "graphql_error", data: executed.data };
   }
+  const poll = normalizeMeetupRsvpPoll(executed.data, opts.fallbackIso ?? "");
+  if (!poll.eventExternalId) {
+    return { ok: false, status: executed.status, reason: "meetup_event_not_found", data: executed.data };
+  }
   return {
     ok: true,
     status: executed.status,
-    poll: normalizeMeetupRsvpPoll(executed.data, opts.fallbackIso ?? ""),
+    poll,
     data: executed.data,
   };
 }

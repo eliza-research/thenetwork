@@ -24,7 +24,7 @@ import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "../../cor
 import type { CalendarSchedulingObservation, CalendarSchedulingOwner } from "../../core/src/svc/calendar-scheduling.ts";
 import { schedulingCalendarMembers, type CalendarSchedulingBridge, type CalendarSchedulingTarget } from "./calendar-scheduling.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { City, CityId, Clock, MemberId, VenueRecord, WorldSnapshot } from "@thenetwork/core";
+import type { City, CityId, Clock, MemberId, VenueFeedbackReport, VenueRecord, WorldSnapshot } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
 import type { InitialInviteReceipt, NetworkContext, SimMessage } from "@thenetwork/core";
 import { matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup } from "../../core/src/generated/runtimeUnit.ts";
@@ -59,6 +59,7 @@ import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/r
 import { loadRelayRows, PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
 import { capitalWiring, type CapitalEvent } from "../src/capital.ts";
 import type { AppId, AppInfo } from "../../platform/src/apps.ts";
+import { applyVenueFeedbackPg } from "../../platform/src/venue-store.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, facetOf, intentOf, loadSnapshot, presenceOf, type AgeRow } from "./snapshot.ts";
 import { reconcileLegacyIntentRows } from "./standing-intent-reconciliation.ts";
 import { appWiring, type AppWiring } from "./packs.ts";
@@ -156,6 +157,7 @@ export interface Unit {
   teenPairs: [MemberId, MemberId][];
   recordedAges?: (RecordedMemberAge & { memberId: MemberId })[];
   venueVisits: { venueId: string; memberId: MemberId; opportunityId: string | null; visitedAt: number; sentiment?: string; issues?: string[]; closedReport?: boolean }[];
+  venueClosureReport?: VenueFeedbackReport;
   venueRejections: { venueId: string; memberId: MemberId; reason: string; rejectedAt: number }[];
   venueHolds: { venueId: string; opportunityId: string; headcount: number; windowStart: number; windowEnd: number }[];
   meetupArrivals: MeetupArrivalInput[];
@@ -287,7 +289,7 @@ export class NetworkRuntime {
   constructor(private readonly host: RuntimeHost, o: RuntimeOptions) {
     this.id = o.id; this.app = o.app; this.city = o.city; this.cities = o.cities; this.matchingAllowed = o.matchingAllowed;
     this.pg = new PgStore(host.sql, o.id);
-    this.meetup = host.meetup ?? new PgMeetupStore(host.sql);
+    this.meetup = host.meetup ?? new PgMeetupStore(host.sql, host.clock);
     this.view = new StateView(o.id);
     this.store = this.serviceStore();
     this.wiring = appWiring(o.app.id, isCity(o.city) ? o.city : "nyc", { venues: () => this.activeVenues });
@@ -317,6 +319,7 @@ export class NetworkRuntime {
       onMinorSignal: memberId => { this.unit.minorSignals.push({ memberId, at: this.clock.now() }); },
       onTeenBar: (memberId, reason) => { this.unit.teenBars.push({ memberId, reason, at: this.clock.now() }); },
       onTeenPairAvoid: pairs => { this.unit.teenPairs.push(...pairs); },
+      onVenueClosureReport: report => { this.unit.venueClosureReport = report; },
       // peon (#9): a posting the manager confirmed (or staff saved) is written with the unit (writeUnit).
       onPosting: p => { this.unit.postings.push(p); },
       memberInviteTurnAllowed: (memberId, messageId) => this.signedMemberTurn(memberId, messageId),
@@ -911,8 +914,15 @@ export class NetworkRuntime {
       load: async () => {
         this.unit = newUnit();
         await this.refresh();
-        await this.hydrateVenueContext().catch(e => this.host.log(`[meetup] venue context hydration skipped (${this.id}): ${(e as Error).message}`));
         const state = await this.loadState(true);
+        const backupIds = [...new Set([
+          ...(state?.opps ?? []).flatMap(opp => opp.stage === "scheduled" && opp.backupVenueId ? [opp.backupVenueId] : []),
+          ...(state?.meetups?.meetups ?? []).flatMap(meetup => !meetup.closed && meetup.backupVenueId ? [meetup.backupVenueId] : []),
+        ])];
+        await this.hydrateVenueContext(undefined, undefined, backupIds).catch(e => {
+          this.net.setVenueRuntimeContext({ venueCatalog: null });
+          this.host.log(`[meetup] venue context hydration skipped (${this.id}): ${(e as Error).message}`);
+        });
         await this.scoped(tx => this.view.load(tx));
         this.net.setGatheringRepeatSources([]);
         if (state?.matchingEnabled && this.matchingAllowed && this.id === "ntwrk:nyc" && this.host.accountsFor) {
@@ -1104,7 +1114,7 @@ export class NetworkRuntime {
     }
   }
 
-  async hydrateVenueContext(windowStart?: number, windowEnd?: number): Promise<{
+  async hydrateVenueContext(windowStart?: number, windowEnd?: number, bookedBackupIds: readonly string[] = []): Promise<{
     venues: readonly VenueRecord[];
     memberVenueHistory: ReadonlyMap<MemberId, MemberVenueHistory>;
     concurrentHeadcountByVenue: Record<string, number>;
@@ -1113,10 +1123,11 @@ export class NetworkRuntime {
     const start = windowStart ?? now;
     const end = windowEnd ?? now + 4 * 3_600_000;
     const memberIds = this.snap?.members.map(m => m.id) ?? [];
-    const [venues, history] = await Promise.all([
-      this.meetup.listActiveVenues(this.city),
+    const [venueCatalog, history] = await Promise.all([
+      this.meetup.venueCatalogSnapshot(this.city, bookedBackupIds),
       memberIds.length ? this.meetup.listMemberVenueHistory(this.app.id, memberIds) : Promise.resolve(new Map<string, MemberVenueHistory>()),
     ]);
+    const venues = [...venueCatalog.values()].filter((venue): venue is VenueRecord => venue !== null);
     const headcounts = venues.length
       ? await this.meetup.activeVenueConcurrentHeadcounts(venues.map(v => v.id), start, end)
       : {};
@@ -1127,6 +1138,7 @@ export class NetworkRuntime {
     for (const [id, h] of history) mapped.set(id, { visited: h.visitedVenueIds, rejected: h.rejectedVenueIds });
     this.net.setVenueRuntimeContext({
       venues,
+      venueCatalog,
       memberVenueHistory: mapped,
       concurrentHeadcountByVenue: headcounts,
     });
@@ -1516,7 +1528,12 @@ export class NetworkRuntime {
       const privateFields = u.privateHomeHelpTurn ? { body: "Private home-help request.", type: "bounded_home_help" }
         : u.privateInviteTurn ? { body: "Private invitation request.", type: "member_invitation_vouch" }
           : privateRequest ? { body: privateRequest, type: u.atomicReply } : {};
-      await tx`insert into network.messages ${tx({ ...u.inbound, ...privateFields, app_id: app })} on conflict (id) do nothing`;
+      const inserted = await tx`insert into network.messages ${tx({ ...u.inbound, ...privateFields, app_id: app })}
+        on conflict (id) do nothing returning id`;
+      const closure = u.venueClosureReport;
+      if (closure && inserted.length === 1 && closure.memberId === u.inbound.member_id) {
+        await applyVenueFeedbackPg(tx, app, closure.venueId, [], closure, closure.at);
+      }
     }
     const turn = this.host.inboundTurn?.();
     const queue = u.collected.size ? collectedReplyGuard(this.adapter) : undefined;
@@ -1901,6 +1918,14 @@ export class NetworkRuntime {
     if (tickRepairsProjection(ran, !!this.adapter.enqueue)) await this.projectNotifications();
     if (tickRunsFollowup(ran, !!this.host.afterTick)) await this.host.afterTick?.(this).catch(e => this.host.log(`[tick] after-tick work failed (${this.id}): ${(e as Error).message}`));
     return ran;
+  }
+
+  lastStoredTickAt(): Promise<number | undefined> {
+    return this.scoped(async tx => {
+      const [row] = await tx<{ at: string | null }[]>`select state->>'lastTick' as at from network.network_state where id = ${this.pg.id}`;
+      const tickAt = Number(row?.at);
+      return Number.isSafeInteger(tickAt) && tickAt > 0 ? tickAt : undefined;
+    });
   }
 
   /** A unit that waits for the lock (an inbound message or a staff action), then delivery. */
