@@ -93,7 +93,10 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     { result: "books after both signed assents", blockPeer: false, firstName: "Tess", peerName: "Uma" },
     { result: "closes on an explicit block before contacting the peer", blockPeer: true, firstName: "Pia", peerName: "Vera" },
   ])("two birth-date joins get the strict Friends introduction and it $result", async ({ blockPeer, firstName, peerName }) => {
-    if (blockPeer) st.clock.set(Date.UTC(2026, 9, 9, 13));
+    if (blockPeer) {
+      st.clock.set(Date.UTC(2026, 9, 9, 13));
+      expect((await st.staff("/apps/friends/matching", { on: false })).status).toBe(200);
+    }
     const p16 = newPhone(), p17 = newPhone(), pAdult = newPhone();
     expect((await birthdateJoin("friends", p16, firstName, "2010-03-15")).status).toBe(200);
     expect((await birthdateJoin("friends", p17, peerName, "2009-06-01")).status).toBe(200);
