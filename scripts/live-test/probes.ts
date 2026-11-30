@@ -743,6 +743,19 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
 
 const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
 
+function oauthMetadata(text: string): Record<string, unknown> {
+  try {
+    const doc: unknown = JSON.parse(text);
+    return doc !== null && typeof doc === "object" && !Array.isArray(doc) ? doc as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+function advertises(values: unknown, required: string): boolean {
+  return Array.isArray(values) && values.includes(required);
+}
+
 const httpStagingProbe: ProbeHandler = async ctx => {
   const baseUrl = ctx.env.LIVE_TEST_BASE_URL?.trim();
   const explicitSiteUrl = ctx.env.LIVE_TEST_SITE_URL?.trim();
@@ -811,12 +824,39 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       "oauth_protected_resource",
       "/.well-known/oauth-protected-resource/mcp",
     );
+    const verifyConnector = ctx.caseDef.id === "LT-MCP-01";
+    const protectedResource = verifyConnector ? oauthMetadata(wellKnown.text) : {};
+    const authorities = protectedResource.authorization_servers;
+    const resourceBound = protectedResource.resource === `${siteOrigin}/mcp` &&
+      Array.isArray(authorities) && authorities.length === 1 && authorities[0] === siteOrigin;
     checks.push({
       name: "GET /.well-known/oauth-protected-resource/mcp",
-      ok: wellKnown.status === 200,
+      ok: wellKnown.status === 200 && (!verifyConnector || resourceBound),
       status: wellKnown.status,
-      detail: wellKnown.text.slice(0, 160),
+      detail: verifyConnector ? (resourceBound ? "Resource and issuer match the site" : "Resource or issuer differs from the site")
+        : wellKnown.text.slice(0, 160),
     });
+
+    if (verifyConnector) {
+      const auth = await getCheck(siteOrigin, "oauth_authorization_server", "/.well-known/oauth-authorization-server");
+      const metadata = oauthMetadata(auth.text);
+      const missing = Object.entries({
+        issuer: metadata.issuer === siteOrigin,
+        authorization_endpoint: metadata.authorization_endpoint === `${siteOrigin}/oauth/authorize`,
+        token_endpoint: metadata.token_endpoint === `${siteOrigin}/oauth/token`,
+        registration_endpoint: metadata.registration_endpoint === `${siteOrigin}/oauth/register`,
+        response_types_supported: advertises(metadata.response_types_supported, "code"),
+        grant_types_supported: advertises(metadata.grant_types_supported, "authorization_code"),
+        code_challenge_methods_supported: advertises(metadata.code_challenge_methods_supported, "S256"),
+        token_endpoint_auth_methods_supported: advertises(metadata.token_endpoint_auth_methods_supported, "none"),
+      }).filter(([, ok]) => !ok).map(([field]) => field);
+      checks.push({
+        name: "GET /.well-known/oauth-authorization-server",
+        ok: auth.status === 200 && missing.length === 0,
+        status: auth.status,
+        detail: missing.length === 0 ? "Public DCR and PKCE are advertised" : `Missing or invalid ${missing.join(", ")}`,
+      });
+    }
 
     const mcpBody = JSON.stringify({
       jsonrpc: "2.0",

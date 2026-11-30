@@ -454,8 +454,10 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       failures: [],
     });
 
+    let metadataFixture = "valid";
     const srv = createServer((req, res) => {
       const url = req.url ?? "/";
+      const fixtureOrigin = `http://${req.headers.host}`;
       if (url === "/healthz") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true }));
@@ -486,9 +488,26 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         res.end(JSON.stringify({ ok: true }));
         return;
       }
-      if (url === "/.well-known/oauth-protected-resource/mcp") {
+      if (url === "/.well-known/oauth-protected-resource/mcp" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ resource: "http://127.0.0.1/mcp" }));
+        res.end(JSON.stringify({
+          resource: metadataFixture === "wrong resource" ? "https://other.example/mcp" : `${fixtureOrigin}/mcp`,
+          authorization_servers: [fixtureOrigin],
+        }));
+        return;
+      }
+      if (url === "/.well-known/oauth-authorization-server" && req.method === "GET") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({
+          issuer: fixtureOrigin,
+          authorization_endpoint: `${fixtureOrigin}/oauth/authorize`,
+          token_endpoint: `${fixtureOrigin}/oauth/token`,
+          registration_endpoint: metadataFixture === "missing DCR" ? undefined : `${fixtureOrigin}/oauth/register`,
+          token_endpoint_auth_methods_supported: ["none"],
+          grant_types_supported: ["authorization_code"],
+          response_types_supported: ["code"],
+          code_challenge_methods_supported: metadataFixture === "missing S256" ? ["plain"] : ["S256"],
+        }));
         return;
       }
       if (url === "/mcp" || url === "/mcp/openai") {
@@ -577,6 +596,19 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         remainingRequests: 10,
       });
       expect(siteOnly.status).toBe("passed");
+
+      const probeConnector = () => PROBE_REGISTRY.http_staging_probe({
+        caseDef: getCaseById("LT-MCP-01")!,
+        env: { LIVE_TEST_BASE_URL: origin },
+        cwd: process.cwd(),
+        remainingBudgetUsd: 0,
+        remainingRequests: 10,
+      });
+      expect((await probeConnector()).status).toBe("passed");
+      for (const fixture of ["wrong resource", "missing DCR", "missing S256"]) {
+        metadataFixture = fixture;
+        expect((await probeConnector()).status, fixture).toBe("failed");
+      }
     } finally {
       await new Promise<void>(resolve => srv.close(() => resolve()));
     }
