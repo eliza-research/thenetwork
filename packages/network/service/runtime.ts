@@ -1464,26 +1464,31 @@ export class NetworkRuntime {
       where app_id=${app} and id in ${tx(members)} and person_id is not null`;
     const people = [...new Set(before.map(row => row.person_id))].sort();
     for (const id of people) await lockPersonPhone(tx, id);
-    const current = people.length ? await tx<{ id: MemberId; person_id: string; phone_hash: string; address: string }[]>`
-      select m.id, m.person_id, p.phone_hash, ph.e164 as address from network.members m
+    const current = people.length ? await tx<{ id: MemberId; person_id: string; phone_hash: string; addresses: string[] }[]>`
+      select m.id, m.person_id, p.phone_hash, array_agg(ph.e164 order by ph.e164) as addresses from network.members m
       join platform.people p on p.id=m.person_id and p.deleted_at is null and p.phone_hash is not null
       join platform.phone_identities ph on ph.person_id=p.id and ph.hold is null
       where m.app_id=${app} and m.id in ${tx(members)} and m.account_status not in ('invited', 'removed')
-        and m.person_id in ${tx(people)}` : [];
+        and m.person_id in ${tx(people)} group by m.id, m.person_id, p.phone_hash` : [];
     const prior = new Map(before.map(row => [row.id, row.person_id]));
-    const byMember = new Map(current.filter(row => row.person_id === prior.get(row.id)).map(row => [row.id, row]));
+    const accounts = this.host.accounts;
+    const byMember = new Map<MemberId, { hash: string; address: string }>();
+    if (accounts) for (const row of current) {
+      if (row.person_id !== prior.get(row.id)) continue;
+      const addresses = row.addresses.filter(address => accounts.phoneHash(address) === row.phone_hash);
+      if (addresses.length === 1 && addresses[0]) byMember.set(row.id, { hash: row.phone_hash, address: addresses[0] });
+    }
     const at = new Date(this.clock.now());
     for (const [pairs, approval] of changes) for (const [a, b] of pairs) {
       const first = byMember.get(a), second = byMember.get(b);
-      if (!first || !second || first.phone_hash === second.phone_hash) {
+      if (!first || !second || first.hash === second.hash) {
         if (approval) throw new TeenPairApprovalConflict(approval);
         continue;
       }
       if (approval && (this.addressOf(a) !== first.address || this.addressOf(b) !== second.address)) {
         throw new TeenPairApprovalConflict(approval);
       }
-      const [low, high] = first.phone_hash < second.phone_hash
-        ? [first.phone_hash, second.phone_hash] : [second.phone_hash, first.phone_hash];
+      const [low, high] = first.hash < second.hash ? [first.hash, second.hash] : [second.hash, first.hash];
       const [inserted] = await tx`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at, origin_opportunity_id)
         values (${low}, ${high}, ${at}, ${approval?.opportunityId ?? null})
         on conflict (phone_hash_a, phone_hash_b) do nothing returning 1`;
