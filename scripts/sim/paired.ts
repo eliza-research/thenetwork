@@ -73,7 +73,7 @@ function checkTree(tree: string): void {
 
 function runChild(tree: string, block: Block, seeds: number[], salt: number, opts: string): SeedResult[] {
   checkTree(tree);
-  const r = spawnSync(process.execPath, ["--import", "tsx", "--conditions", "eliza-source", import.meta.filename, "--child", block, "--seeds", seeds.join(","), "--salt", String(salt), "--opts", opts],
+  const r = spawnSync(process.execPath, ["--import", "tsx", import.meta.filename, "--child", block, "--seeds", seeds.join(","), "--salt", String(salt), "--opts", opts],
     { cwd: tree, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1 << 28 });
   const line = r.stdout.split("\n").find(l => l.startsWith("RESULT "));
   if (r.status !== 0 || !line) throw new Error(`paired: the arm in ${tree} failed (exit ${r.status})\n${r.stdout.slice(-2000)}`);

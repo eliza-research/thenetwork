@@ -42,6 +42,21 @@ test("Wrangler OS-session opt-in preserves context and account/deploy guards", (
       expect(approved.exitCode).toBe(0);
       expect(approved.stdout.toString()).toContain("arg=pages\narg=deploy\narg=synthetic-dist");
       expect(invoke(choice, ["pages", "project", "list"]).exitCode).toBe(0);
+      for (const [kind, read, ...writes] of [
+        ["lifecycle", "list", "add", "remove", "set"],
+        ["domain", "list", "add", "remove"],
+        ["dev-url", "get", "enable", "disable"],
+      ] as const) {
+        const args = ["r2", "bucket", kind, read, "synthetic-backups"];
+        const inspection = invoke(choice, args);
+        expect(inspection.exitCode).toBe(0);
+        expect(inspection.stdout.toString()).toContain(args.map(arg => `arg=${arg}`).join("\n"));
+        for (const write of writes) {
+          const mutation = invoke(choice, ["r2", "bucket", kind, write, "synthetic-backups"]);
+          expect(mutation.exitCode).toBe(3);
+          expect(mutation.stdout.toString()).toBe("");
+        }
+      }
       expect(invoke(choice, ["deploy", "--dry-run", "--no-dry-run"]).exitCode).toBe(3);
       expect(invoke(choice, ["deploy", "--dry-run", "--dryRun=false"]).exitCode).toBe(3);
       expect(invoke(choice, ["deploy", "--dry-run", "--no-dryRun"]).exitCode).toBe(3);

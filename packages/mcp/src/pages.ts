@@ -1,4 +1,5 @@
 // spec/authorizationPages.md, "The server reply selects the page view"
+import { createHash } from "node:crypto";
 import { createElement as h, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type AuthPage, type Reply, alwaysFieldErrorStaysOnItsPage, initial, isPhoneFieldReply, showReply } from "../../core/src/generated/authorizationPages.ts";
@@ -12,11 +13,21 @@ import { AuthShell } from "../../ui/src/components/AuthShell.tsx";
 import { AuthSignupView, type AuthSignupViewProps } from "../../ui/src/components/AuthSignupView.tsx";
 import { ConnectedAssistantsView } from "../../ui/src/components/ConnectedAssistantsView.tsx";
 import { ConsentView } from "../../ui/src/components/ConsentView.tsx";
+import { Link } from "../../ui/src/components/Link.tsx";
 import { connectorApp, type McpApp } from "./apps.ts";
 import { connectorCss, styleSource } from "./pages/styles.ts";
 import type { Grant, Scope } from "./store.ts";
 
 const TURNSTILE = "https://challenges.cloudflare.com";
+
+/**
+ * Progressive-enhancement script for AuthSignupView: disables adult-only lanes (dating, business)
+ * when the entered birthday indicates age 13-17 (UTC-12), while leaving < 13 submittable to the server.
+ */
+const SIGNUP_LANE_AGE_SCRIPT =
+  '(function(){var b=document.querySelector(\'input[name="birthdate"]\');if(!b)return;var u=function(){var m=/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(b.value.trim());var minor=false;if(m){var y=+m[1],mo=+m[2],da=+m[3],dt=new Date(Date.UTC(y,mo-1,da));if(dt.getUTCFullYear()===y&&dt.getUTCMonth()+1===mo&&dt.getUTCDate()===da){var t=new Date(Date.now()-43200000),ty=t.getUTCFullYear(),tm=t.getUTCMonth()+1,td=t.getUTCDate();var age=ty-y-(tm<mo||(tm===mo&&td<da)?1:0);minor=age>=13&&age<18;}}document.querySelectorAll(\'input[data-lane-checkbox]\').forEach(function(cb){if(cb.value==="friendship")return;cb.disabled=minor;if(minor)cb.checked=false;var row=cb.closest(\'[data-lane-row]\');if(row){row.classList.toggle("opacity-50",minor);row.classList.toggle("cursor-not-allowed",minor);row.classList.toggle("cursor-pointer",!minor);}var tag=document.querySelector(\'[data-lane-adult-only="\'+cb.value+\'"]\');if(tag)tag.hidden=!minor;});var note=document.querySelector(\'[data-minor-lane-note]\');if(note)note.hidden=!minor;};b.addEventListener("input",u);b.addEventListener("change",u);u();})();';
+
+const SIGNUP_LANE_AGE_SCRIPT_HASH = `'sha256-${createHash("sha256").update(SIGNUP_LANE_AGE_SCRIPT, "utf8").digest("base64")}'`;
 
 /** The brand record of the app that serves the page. */
 export function appKeyOf(app: McpApp): AppKey {
@@ -30,14 +41,24 @@ export function pageAppOf(p: PageApp): { app: McpApp; siteOrigin: string } {
   return { app: p.app, siteOrigin: p.host.id === p.app.id ? "" : new URL(p.app.links.site).origin };
 }
 
-interface Respond { turnstileSiteKey?: string; formTargets?: string[]; status?: number }
+interface Respond {
+  turnstileSiteKey?: string;
+  inlineScript?: { code: string; hash: string };
+  formTargets?: string[];
+  status?: number;
+}
 
 /** One server-rendered page: the shared React view in a document with the brand on <html>, the design-system CSS and a strict CSP. */
 function respond(app: McpApp, title: string, view: ReactElement, o: Respond = {}): Response {
   const ts = o.turnstileSiteKey ? ` ${TURNSTILE}` : "";
+  const scriptTokens = [
+    ...(o.turnstileSiteKey ? [TURNSTILE] : []),
+    ...(o.inlineScript ? [o.inlineScript.hash] : []),
+  ];
+  const scriptSrc = scriptTokens.length > 0 ? ` ${scriptTokens.join(" ")}` : " 'none'";
   const targets = (o.formTargets ?? []).filter(t => t.length > 0 && !/[;,\s\u0000-\u001f\u007f]/.test(t));
   const csp = [
-    "default-src 'none'", `style-src ${styleSource}`, "font-src 'self'", "img-src 'self' data:", `script-src${ts || " 'none'"}`, `frame-src${ts || " 'none'"}`,
+    "default-src 'none'", `style-src ${styleSource}`, "font-src 'self'", "img-src 'self' data:", `script-src${scriptSrc}`, `frame-src${ts || " 'none'"}`,
     `connect-src 'self'${ts}`, `form-action 'self'${targets.map(t => ` ${t}`).join("")}`, "base-uri 'none'", "frame-ancestors 'none'",
   ].join("; ");
   const doc = h("html", { lang: "en", "data-brand": brandIdFor[appKeyOf(app)] },
@@ -48,7 +69,9 @@ function respond(app: McpApp, title: string, view: ReactElement, o: Respond = {}
       h("title", null, `${title} · ${app.name}`),
       connectorCss ? h("style", { dangerouslySetInnerHTML: { __html: connectorCss } }) : null,
       o.turnstileSiteKey ? h("script", { src: `${TURNSTILE}/turnstile/v0/api.js`, async: true, defer: true }) : null),
-    h("body", null, view));
+    h("body", null,
+      view,
+      o.inlineScript ? h("script", { dangerouslySetInnerHTML: { __html: o.inlineScript.code } }) : null));
   return new Response(`<!doctype html>${renderToStaticMarkup(doc)}`, {
     status: o.status ?? 200,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp, "x-frame-options": "DENY", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" },
@@ -108,18 +131,44 @@ export function consentPage(at: PageApp, rid: string, clientName: string | null,
   return respond(app, "Allow access", view, { formTargets: [redirectOrigin], status: o.unavailable ? 503 : 200 });
 }
 
-export type SignupPageOptions = Pick<AuthSignupViewProps, "consent" | "requiresInvitation" | "signupView" | "error" | "birthdateError" | "prefill">;
+export type SignupPageOptions = Pick<
+  AuthSignupViewProps,
+  "consent" | "requiresInvitation" | "signupView" | "error" | "birthdateError" | "prefill" | "availableLanes" | "selectedLanes" | "minorOnly"
+>;
 export type SignupPrefill = NonNullable<AuthSignupViewProps["prefill"]>;
 
-/** The verified browser's transient form for confirming the app's signup. */
+/** The verified browser's transient form for confirming unified Network signup. */
 export function signupPage(at: PageApp, rid: string, options: SignupPageOptions) {
   const { app, siteOrigin } = pageAppOf(at);
-  return respond(app, "Confirm your signup", h(AuthSignupView, { app: appKeyOf(app), siteOrigin, rid, ...options }), { status: options.error || options.birthdateError ? 400 : 200 });
+  return respond(app, "Join The Network", h(AuthSignupView, { app: appKeyOf(app), siteOrigin, rid, ...options }), {
+    inlineScript: { code: SIGNUP_LANE_AGE_SCRIPT, hash: SIGNUP_LANE_AGE_SCRIPT_HASH },
+    status: options.error || options.birthdateError ? 400 : 200,
+  });
 }
 
-export function signupCompletePage(at: PageApp, text = "Go back to your assistant and continue. You don't need to reconnect.") {
+const DEFAULT_SIGNUP_COMPLETE_TEXT = "Go back to your assistant and continue. You don't need to reconnect.";
+
+export function signupCompletePage(
+  at: PageApp,
+  textOrOptions?: string | { text?: string; lanesUrl?: string },
+  options?: { lanesUrl?: string },
+) {
   const { app, siteOrigin } = pageAppOf(at);
-  return respond(app, "You're signed up", h(AuthShell, { app: appKeyOf(app), siteOrigin, title: "You're signed up" }, h("p", null, text)), { status: 200 });
+  const text = typeof textOrOptions === "string"
+    ? textOrOptions
+    : textOrOptions?.text ?? DEFAULT_SIGNUP_COMPLETE_TEXT;
+  const lanesHref = (typeof textOrOptions === "object" ? textOrOptions?.lanesUrl : undefined) ?? options?.lanesUrl ?? `${siteOrigin}/lanes`;
+  return respond(
+    app,
+    "You're signed up",
+    h(
+      AuthShell,
+      { app: appKeyOf(app), siteOrigin, title: "You're signed up" },
+      h("p", null, text),
+      h("p", { className: "text-sm text-muted-foreground" }, h(Link, { href: lanesHref }, "Manage your lanes")),
+    ),
+    { status: 200 },
+  );
 }
 
 const messageReplies = {
@@ -156,7 +205,12 @@ export function messagePage(at: PageApp, title: MessageTitle, text: string, stat
  * the page then asks the person to confirm the removal of that grant. `removal` is the result of a confirmed removal,
  * and `grants` are the grants that stay after it.
  */
-export function consentsPage(at: PageApp, grants: Array<Grant & { clientName: string | null }>, fmt: (ms: number) => string, o: { confirmation?: { grantId: string; proof: string }; removal?: Extract<RemoveReply, "Removed" | "NothingRemoved"> } = {}) {
+export function consentsPage(
+  at: PageApp,
+  grants: Array<Grant & { clientName: string | null }>,
+  fmt: (ms: number) => string,
+  o: { confirmation?: { grantId: string; proof: string }; removal?: Extract<RemoveReply, "Removed" | "NothingRemoved">; lanesUrl?: string } = {},
+) {
   const { app, siteOrigin } = pageAppOf(at);
   // spec/connectedAssistants.md, "A confirmed removal shows its result"
   const before = load(consentsInitial, "LoadedList", grants.length + (o.removal === "Removed" ? 1 : 0));
@@ -172,6 +226,7 @@ export function consentsPage(at: PageApp, grants: Array<Grant & { clientName: st
     notice: shown.notice,
     confirmingGrantId: shown.view === "ConfirmingRemoval" ? o.confirmation?.grantId : undefined,
     removalProof: shown.view === "ConfirmingRemoval" ? o.confirmation?.proof : undefined,
+    lanesUrl: o.lanesUrl,
   });
   return respond(app, "Connected assistants", view);
 }

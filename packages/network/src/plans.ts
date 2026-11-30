@@ -55,7 +55,9 @@ export function planVenuesForCity(city: City): PlanVenue[] {
         city,
         area: v.neighborhood,
         name: v.name,
-        activities: [...new Set(v.tags.flatMap(t => TAG_ACTIVITIES[t] ?? []))].filter(a => plans.activityById.has(a)),
+        activities: [...new Set(v.tags.flatMap(t => TAG_ACTIVITIES[t] ?? []))].filter(
+          a => plans.activityById.has(a) && (ACTIVITY_KIND[a] ?? v.kind) === v.kind,
+        ),
         priceTier: Math.min(3, raw.priceTier) as 0 | 1 | 2 | 3,
         ageMin: (raw.ageMin ?? 0) > 0 ? (raw.ageMin ?? 0) : venueAgeMin(v),
         hours: HOURS[v.kind],

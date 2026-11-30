@@ -380,7 +380,7 @@ The profile form has a "Birthday" date field (`yyyy-mm-dd`), not an age field. O
 
 The page refuses a profile with no first name or with the consent box not ticked, and shows "profile incomplete". With a name and the consent ticked, the page refuses a birthday that does not exist, a birthday after today or an age on today's date (`Auth::ageOnDate`) of more than 120 (`Auth::birthdateAccepted`). Then it shows "invalid birthday" on the birthday field. The page does not decide the minimum join age: the server does. The page sends a birthday of a person under 13 and of a person from 13 to 17. The server counts the age on its own date. Under the app's minimum join age, the server refuses with "under age" and stores nothing, and the page shows the blocked step. A person from 13 to 17 joins, and the server never matches that person.
 
-The page sends only the birthday as text (`birthdate`), never an age.
+The page sends only the birthday as text (`birthdate`), never an age. The form can also offer optional relationship domain checkboxes, starting with the entry brand's default pre-selected. When the account changes or the session ends, the page resets the selected domains to the brand default together with the rest of the form. The server filters any selected domains by the member's effective age ([member domains](memberDomains.md)): under 13 is refused, and 13 through 17 gets friendship only.
 
 ```quint
 type ProfileForm = { nameGiven: bool, birthday: Auth::CalendarDate, today: Auth::CalendarDate, consentTicked: bool }
