@@ -689,13 +689,23 @@ function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | unde
     for (const m of all(/\b(?:long[- ]?term|ltr|something serious|someone serious|serious relationship|a relationship|relationship|real relationship|a partner|life partner|my person|marriage|to get married|wife|husband|settle down|settling down|something real|something lasting|commitment|committed|monogam(?:y|ous)|forever person)\b/, x)) {
       if (negated(x, m.index, 4)) continue;
       if (/\b(?:out of|ended|ending|left|leaving|after|my last|ex)\b/.test(x.slice(Math.max(0, m.index - 20), m.index))) continue;
-      const startPath = /^\s*(?:(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+)?(?:something\s+|a\s+|an?\s+)?(?:long[- ]?term|ltr|serious|relationship|marriage)/.test(x);
-      if (!(WANT_CTX.test(x.slice(0, m.index)) || bare || startPath)) continue;
-      if (startPath && !WANT_CTX.test(x.slice(0, m.index)) && !bare && !/^\s*(?:[,!.]\s*)?(?:instead|please|thanks|thank you)?\s*[.!]*$/.test(x.slice(m.index + m[0].length))) continue;
+      const prefix = x.slice(0, m.index);
+      const tail = x.slice(m.index + m[0].length);
+      const startsGoal = /^(?:something\s+|a\s+|an?\s+)?(?:long[- ]?term|ltr|serious|relationship|marriage)/.test(m[0]);
+      const bareStart = startsGoal && /^\s*(?:something\s+|a\s+|an?\s+)?$/.test(prefix);
+      const affirmedStart = startsGoal
+        && /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:something\s+|a\s+|an?\s+)?$/.test(prefix)
+        && /^\s*(?:$|[,!.?;]|(?:dating|relationship|partner|commitment|instead|please|thanks|thank you|only|with|and|but)\b)/.test(tail);
+      if (!(WANT_CTX.test(prefix) || bare || bareStart || affirmedStart)) continue;
       best = cand<Goal>("long_term", s, m, 0.95);
     }
-    for (const m of all(/\b(?:not sure(?: yet)?|unsure|idk(?: yet)?|don'?t know yet|dunno|open to (?:either|both|anything|whatever|whatever happens)|see where (?:it|things) go(?:es)?|go with the flow|undecided|either is fine|either way)\b/, x)) {
-      const affirmedUnsure = asked === undefined && /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+$/.test(x.slice(0, m.index)) && /^(?:open to (?:either|both|anything|whatever|whatever happens)|see where (?:it|things) go(?:es)?|go with the flow|undecided|either is fine|either way)$/.test(m[0]) && !/\b(?:distance|miles?|far|near|city|location|zip|men|women|man|woman|gender|age|older|younger)\b/.test(x.slice(m.index + m[0].length));
+    for (const m of all(/\b(?:not sure(?: yet)?|unsure|idk(?: yet)?|don'?t know yet|dunno|open to (?:either|both|anything|whatever|whatever happens)|see(?:ing)? where (?:it|things) go(?:es)?|go with the flow|undecided|either is fine|either way)\b/, x)) {
+      const prefix = x.slice(0, m.index);
+      const tail = x.slice(m.index + m[0].length);
+      const affirmedUnsure = asked === undefined
+        && /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+$/.test(prefix)
+        && /^(?:see(?:ing)? where (?:it|things) go(?:es)?|go with the flow)$/.test(m[0])
+        && !/\b(?:distance|miles?|far|near|city|location|zip|neighborhood|area|men|women|man|woman|gender|age|older|younger|activities?|coffee|drinks|dinner|walk|smoking|smokers?|kids?|dealbreakers?|time|evenings?|weekends?|trans)\b/.test(tail);
       if (!(bare || affirmedUnsure || /\b(?:casual|serious|relationship|long term|looking for|lookin for)\b/.test(s.text))) continue;
       if (best && best.start >= s.start) continue;
       best = cand<Goal>("unsure", s, m, 0.85);
