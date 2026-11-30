@@ -930,8 +930,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     phase: 0,
     requiresEnv: [],
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only verification via security & connector probes.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The build check reads the checked-in snapshots and the OpenAI package.",
+    probeKey: "plugin_parity_probe",
   }),
 
   // ======================== OBS (LT-OBS-01 .. LT-OBS-10) ========================
@@ -2271,6 +2271,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    plugin_parity_probe: 0,
     manual_checklist_probe: 0,
   };
 

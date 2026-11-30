@@ -241,6 +241,21 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("reopens generic plugin receipts and verifies the actual package", async () => {
+    const plugin = getCaseById("LT-SITE-14")!;
+    const state = createEmptyState();
+    recordCaseResult(state, { ...plugin, probeKey: "security_suite_probe" }, { status: "passed" });
+    expect(selectRunnableCases([plugin], state).run).toEqual([plugin]);
+    expect(buildReportSummary([plugin], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0 });
+    expect(() => markManualCase(state, plugin, "pass", "Generic security suite passed")).toThrow("requires the plugin build check");
+    const result = await PROBE_REGISTRY[plugin.probeKey]({
+      caseDef: plugin, env: process.env, cwd: process.cwd(), remainingBudgetUsd: 0, remainingRequests: 0,
+    });
+    expect(result).toMatchObject({ status: "passed", exitCode: 0 });
+    recordCaseResult(state, plugin, { status: result.status });
+    expect(selectRunnableCases([plugin], state).skipped).toEqual([plugin]);
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

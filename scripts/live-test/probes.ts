@@ -1214,6 +1214,23 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const pluginParityProbe: ProbeHandler = async ctx => {
+  const proc = runSubprocess(process.execPath, ["--import", "tsx", "plugins/build.ts", "--check"], ctx.cwd, {
+    HOME: ctx.env.HOME,
+    PATH: ctx.env.PATH,
+  });
+  const passed = proc.exitCode === 0;
+  return {
+    status: passed ? "passed" : "failed",
+    summary: passed ? "Plugin snapshots match and OpenAI package text has no excluded terms."
+      : failureExcerpt(proc.stderr, proc.stdout),
+    command: proc.commandLine,
+    exitCode: proc.exitCode,
+    safety: emptySafety(),
+    needsScriptReview: !passed,
+  };
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1276,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  plugin_parity_probe: pluginParityProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

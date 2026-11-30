@@ -27,6 +27,7 @@ export type ProbeKey =
   | "marketing_live_probe"
   | "e2e_connector_probe"
   | "security_suite_probe"
+  | "plugin_parity_probe"
   | "manual_checklist_probe";
 
 export const PROBE_KEYS: readonly ProbeKey[] = [
@@ -40,6 +41,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "marketing_live_probe",
   "e2e_connector_probe",
   "security_suite_probe",
+  "plugin_parity_probe",
   "manual_checklist_probe",
 ] as const;
 
@@ -128,6 +130,7 @@ export interface SafetyCounters {
 
 export interface CaseCheckpoint {
   id: string;
+  probeKey?: ProbeKey;
   status: CaseStatus;
   suite: SuiteName;
   phase: PhaseNumber;
