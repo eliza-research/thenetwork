@@ -484,7 +484,7 @@ Do this once before the first real member joins, then on the first working day o
 | `bias_report:<network>` | An admin or analyst opens the bias panel (Metrics) and records what to do in the incident log. |
 | `precision:<network>` | Shadow precision (person decisions approved without edits, 7 days, at least 20 decisions) is under the 80% gate (PRD 32.8). Do not switch matching on for that app. The reviewers and an analyst read the rejected items' reason codes in the Review tab; the console scorecard row "Shadow precision" shows the same number over the whole period. |
 | `queue_outbound` or `queue_review` | Check the review staffing, and Blooio for held or deferred messages. |
-| Backup heartbeat missing (`BACKUP_HEARTBEAT_URL`) | Railway → `backup` → the last run's log: `"msg":"backup failed"` gives the step. Run the job again by hand (Railway → `backup` → Deploy). Two days without a backup: tell the founder. |
+| Backup heartbeat missing (`BACKUP_HEARTBEAT_URL`) | Open the scheduled `backup` run for that environment. Use the [backup log checks](deploy.md#81-the-backup-job) to find whether the job, upload, or monitor needs attention. Tell the founder after two days without a backup. |
 | `budget:*` | The console's Metrics → Cost panel shows which kind grew. Tell the founder at 100%. |
 
 ## 9. Membership rules staff must know
