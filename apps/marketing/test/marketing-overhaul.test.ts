@@ -486,6 +486,7 @@ describe("Marketing Engine Wave 2 Overhaul", () => {
         body: JSON.stringify({ token: phoneToken }),
       });
       expect(phoneUnsub.status).toBe(200);
+      expect(await phoneUnsub.json()).toMatchObject({ suppressed: true, platformSuppression: "local_only" });
       expect(
         serverHandle.compliance.suppression.check({ kind: "phone", value: "+12125550188" }).suppressed,
       ).toBe(true);

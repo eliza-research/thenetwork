@@ -506,6 +506,43 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     expect(await people.isSuppressed(phoneHash), "an older queued STOP must not suppress the replacement owner").toBe(false);
   }, TEST_TIMEOUT);
 
+  test("Platform can clear a pending STOP under the restricted public API role", async () => {
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, "phone:+12125550198");
+    const requestedAt = new Date(currentNow);
+    const retryAt = new Date(currentNow + 60_000);
+    await sql`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+      values (${phoneHash}, 'operator_stop', ${requestedAt}, ${retryAt})`;
+    const people = new PgPeopleStore(sql);
+    await people.suppress(phoneHash, "fixture", clock.now());
+    await sql.begin(async tx => {
+      await tx`set local role platform_service`;
+      const restricted = new PgPeopleStore(tx);
+      await restricted.unsuppress(phoneHash);
+      expect(await restricted.isSuppressed(phoneHash)).toBe(false);
+    });
+    expect(await sql`select phone_hash from marketing.pending_platform_stops where phone_hash = ${phoneHash}`).toEqual([]);
+
+    await sql.begin(async tx => {
+      await tx`set local role network_service`;
+      await tx`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+        values (${phoneHash}, 'operator_stop', ${requestedAt}, ${requestedAt})`;
+      const restricted = createNetworkCoreBridge({ sql: tx, clock });
+      await restricted.retryPendingPlatformStops?.();
+    });
+    expect(await people.isSuppressed(phoneHash)).toBe(true);
+    expect(await sql`select phone_hash from marketing.pending_platform_stops where phone_hash = ${phoneHash}`).toEqual([]);
+
+    await sql.begin(async tx => {
+      await tx`alter table marketing.pending_platform_stops rename to fixture_pending_platform_stops`;
+      await tx`set local role platform_service`;
+      const restricted = new PgPeopleStore(tx);
+      await restricted.unsuppress(phoneHash);
+      expect(await restricted.isSuppressed(phoneHash)).toBe(false);
+      await tx`reset role`;
+      await tx`alter table marketing.fixture_pending_platform_stops rename to pending_platform_stops`;
+    });
+  }, TEST_TIMEOUT);
+
   test(
     "1. Auth, Security Headers, CSP, UI Assets, and Empty-Token Hex Fallback Guard",
     async () => {

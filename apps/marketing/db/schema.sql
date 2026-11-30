@@ -1175,4 +1175,8 @@ begin
     grant select, insert, update, delete on all tables in schema marketing to network_service;
     grant usage, select on all sequences in schema marketing to network_service;
   end if;
+  if exists (select 1 from pg_roles where rolname = 'platform_service') then
+    grant usage on schema marketing to platform_service;
+    grant select (phone_hash), delete on marketing.pending_platform_stops to platform_service;
+  end if;
 end $$;
