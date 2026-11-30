@@ -151,7 +151,7 @@ export async function clefBlock(b: Block): Promise<void> {
       await writePath(join(dir, "labels.jsonl"), labels.map(l => JSON.stringify(l)).join("\n"));
       const env = { ...process.env };
       for (const k of ["CLOUDFLARE_AI_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "OPENAI_API_KEY", "SURPLUS_API_KEY"]) delete env[k];
-      const cli = (...args: string[]) => spawnProcessSync([process.execPath, "--import", "tsx", "--conditions", "eliza-source", join(ROOT, "scripts/clef-fit.ts"), ...args], { cwd: ROOT, env });
+      const cli = (...args: string[]) => spawnProcessSync([process.execPath, "--import", "tsx", join(ROOT, "scripts/clef-fit.ts"), ...args], { cwd: ROOT, env });
       const r = cli("fit", "--features", join(dir, "features.jsonl"), "--pairs", join(dir, "labels.jsonl"), "--out", join(dir, "w.json"), "--version", "sim-cli");
       expect(r.exitCode).toBe(0);
       const w = await loadClefWeights(join(dir, "w.json"));

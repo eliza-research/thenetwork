@@ -994,7 +994,7 @@ const ALLOWED_SOURCING_TRANSITIONS: Record<ExternalSourcingState, ExternalSourci
   closed: [],
 };
 
-const OFF_APP_PRESERVED_STATES = new Set<ExternalSourcingState>([
+export const OFF_APP_PRESERVED_SOURCING_STATES: readonly ExternalSourcingState[] = [
   "prospect_sms_optin",
   "venue_verified_booked",
   "pre_brief",
@@ -1003,7 +1003,7 @@ const OFF_APP_PRESERVED_STATES = new Set<ExternalSourcingState>([
   "member_followup",
   "quality_gate",
   "warm_invite",
-]);
+];
 
 export function transitionSourcingTicket(
   ticket: ExternalSourcingTicket,
@@ -1055,7 +1055,7 @@ export function triggerPersonaKillSwitch(
       updatedTickets.push({ ...ticket });
       continue;
     }
-    if (ticket.offAppSmsOptedIn || OFF_APP_PRESERVED_STATES.has(ticket.state)) {
+    if (ticket.offAppSmsOptedIn || OFF_APP_PRESERVED_SOURCING_STATES.includes(ticket.state)) {
       preservedOffAppTicketIds.push(ticket.id);
       updatedTickets.push({ ...ticket });
       continue;

@@ -1,6 +1,9 @@
 import { expect, test } from "vitest";
-import { SimClock } from "@thenetwork/core";
+import { SimClock, seedVenuesForCity } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
+import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
+import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
@@ -11,6 +14,173 @@ import { Mini, type Spec } from "./mini.ts";
 
 const START_MS = Date.UTC(2026, 10, 17, 20);
 const MINUTE = 60000;
+
+test.skipIf(!pgAvailable).each([
+  { name: "closed", report: "The cafe is closed today.", backup: "coordinator", primaryStatus: "suspect_closed", closureReports: 1 },
+  { name: "full", report: "The cafe is full.", backup: "coordinator", primaryStatus: "active", closureReports: 0 },
+  { name: "closed without a backup", report: "The cafe is closed today.", backup: "none", primaryStatus: "suspect_closed", closureReports: 1 },
+  { name: "closed with a backup on the booking only", report: "The cafe is closed today.", backup: "booking", primaryStatus: "suspect_closed", closureReports: 1 },
+  { name: "closed on an exact-age teen booking", report: "The cafe is closed today.", backup: "coordinator", primaryStatus: "active", closureReports: 0, teen: true },
+  { name: "backup closed in the catalog before a coordinator pivot", report: "The cafe is closed today.", backup: "coordinator", primaryStatus: "suspect_closed", closureReports: 1, catalogClosure: "before report" },
+  { name: "backup closed in the catalog before a booking fallback", report: "The cafe is closed today.", backup: "booking", primaryStatus: "suspect_closed", closureReports: 1, catalogClosure: "before report" },
+  { name: "backup closed in the catalog before a queued move is claimed", report: "The cafe is closed today.", backup: "coordinator", primaryStatus: "suspect_closed", closureReports: 1, catalogClosure: "after queue" },
+  { name: "backup closed in the catalog before a legacy queued move is claimed", report: "The cafe is closed today.", backup: "booking", primaryStatus: "suspect_closed", closureReports: 1, catalogClosure: "after queue" },
+])("a signed venue report only affects the reported booking venue ($name)", async scenario => {
+  const url = await migratedDb("meetup_pivot_authority");
+  const clock = new SimClock(START_MS - 10 * MINUTE);
+  const app = APPS.friends;
+  const birthDates = [20100315, 20090601];
+  const key = "synthetic-backup-pivot-signed-turn-key";
+  const phones = ["+12125550885", "+12125550886"] as const;
+  const calls: SendRequest[] = [];
+  const adapter = new BlooioAdapter({ app: app.id, from: "+12125550884", clock, log: () => {}, provider: {
+    kind: "sim", send: async request => {
+      calls.push(request);
+      return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
+    },
+  } });
+  const service = new NetworkService({ url, clock, log: () => {}, photoStorage: null, adapter,
+    networks: [{ id: "friends:nyc", matchingEnabled: false }], env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key },
+    network: { plans: false, growth: false } });
+  let http: HttpServer | undefined;
+  try {
+    await service.start();
+    http = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
+    const origin = http.url;
+    const rt = service.runtimes.get("friends:nyc")!;
+    const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
+    const members: Spec[] = [];
+    for (const [index, e164] of phones.entries()) {
+      const name = index === 0 ? "Ari" : "Bren";
+      const age = scenario.teen ? 16 + index : 30;
+      const intakeAge = scenario.teen ? { birthDate: birthDates[index]! } : { age };
+      const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, ...intakeAge, consent: { sms: true, wording: app.consent.text } });
+      if (!joined.ok) throw new Error("Fixture join was refused");
+      const id = joined.membership.memberId;
+      for (const check of ["age", "liveness"] as const) {
+        expect(await service.verify(staff, rt, id, check, "pass", "fixture verification")).toEqual({ ok: true });
+      }
+      members.push({ id, name, age, area: "Williamsburg", interests: ["coffee", "climbing"], skills: ["belaying"],
+        wants: [{ objective: "find a regular climbing partner", category: "hobby" }] });
+      await adapter.engaged(e164);
+    }
+    const ids = members.map(member => member.id);
+    const fixture = new Mini(members, { app: app.id, plans: false, growth: false });
+    if (scenario.teen) for (const [index, member] of fixture.members.entries()) {
+      Object.assign(member, { birthKey: birthDates[index], birthExact: true, ageConflict: false, teenBarred: false });
+    }
+    fixture.verify(...ids);
+    await fixture.onboard(...ids);
+    let oppId: string;
+    if (scenario.teen) {
+      await fixture.say(ids[0]!, "Can you find me a regular climbing partner?");
+      const item = fixture.net.exportState().opps.find(booking => booking.participants.includes(ids[0]!) && booking.participants.includes(ids[1]!));
+      if (!item) throw new Error("Fixture teen pair did not reach review");
+      oppId = item.id;
+    } else {
+      oppId = fixture.propose(ids);
+    }
+    await fixture.answerProbes(ids);
+    const state = fixture.net.exportState();
+    const opp = state.opps.find(booking => booking.id === oppId)!;
+    expect(opp.stage).toBe("scheduled");
+    const template = { ...seedVenuesForCity("nyc")[0]!, allAges: true, ageMin: 0, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true };
+    const primary = { ...template, id: "fixture-primary-cafe", name: "Front Cafe", address: "101 Fixture Street", lastVerifiedAt: clock.now(), closureReports: 0 };
+    const backup = { ...template, id: "fixture-backup-cafe", name: "Garden Cafe", address: "102 Fixture Street", lastVerifiedAt: clock.now(), closureReports: 0 };
+    const pivots = scenario.backup !== "none" && !scenario.teen && scenario.catalogClosure !== "before report";
+    const current = pivots ? backup : primary;
+    Object.assign(opp, { meetingAt: START_MS, venueId: primary.id, venue: primary.name, venueArea: primary.neighborhood,
+      backupVenueId: scenario.backup === "none" ? undefined : backup.id });
+    await rt.unitOfWork(net => {
+      net.importState({ ...net.exportState(), members: state.members, opps: state.opps });
+      net.venues.upsertVenue(primary);
+      net.venues.upsertVenue(backup);
+      net.meetups.registerMeetup({ meetupId: oppId, app: app.id, city: "nyc", startMs: START_MS, participants: ids,
+        primaryVenueId: primary.id, ...(scenario.backup === "coordinator" ? { backupVenueId: backup.id } : {}) });
+      for (const [index, memberId] of ids.entries()) {
+        rt.unit.sends.push({ id: `fixture-pivot-booking:${oppId}:${memberId}`, memberId, to: phones[index], kind: "transactional", type: "proposal", oppId,
+          body: "Your meeting is booked at Front Cafe.", bookingRoster: ids, proactive: false, system: false, ts: clock.now() });
+      }
+    });
+    expect(calls.filter(call => call.idempotencyKey.startsWith("tn:fixture-pivot-booking:"))).toHaveLength(2);
+    if (scenario.teen) expect(await rt.readState(net => net.teenItemCurrent(oppId))).toBe(true);
+    const primaryInCatalog = !scenario.catalogClosure || scenario.backup !== "booking" || scenario.catalogClosure === "after queue";
+    if (primaryInCatalog) await rt.meetup.upsertVenue(primary);
+    await rt.meetup.upsertVenue(backup);
+    if (scenario.catalogClosure) {
+      if (scenario.catalogClosure === "before report") {
+        expect((await rt.meetup.updateVenueStatus(backup.id, "closed_permanent"))?.venue.status).toBe("closed_permanent");
+        expect((await rt.hydrateVenueContext()).venues.map(venue => venue.id)).toEqual(primaryInCatalog ? [primary.id] : []);
+      } else {
+        await adapter.queue.setLineSafety("review");
+      }
+    }
+    const turn = async (messageId: string, from: string, receivedAt: number) => {
+      const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, transport: "imessage", receivedAt, app: app.id, text: scenario.report } satisfies TurnRequest);
+      const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
+      return fetch(new URL(TURN_PATH, origin), { method: "POST", headers, body });
+    };
+    const receivedAt = clock.now();
+    const response = await turn("synthetic-first-pivot-report", phones[0], receivedAt);
+    expect(response.status).toBe(200);
+    const signedReply: unknown = await response.json();
+    if (!scenario.teen) expect(signedReply).toMatchObject({ outcome: "handled" });
+    if (pivots) expect(signedReply).not.toMatchObject({ replies: expect.arrayContaining([expect.stringMatching(/no verified backup/)]) });
+    const before = await rt.pg.load();
+    expect(before?.opps.find(booking => booking.id === oppId)).toMatchObject({ stage: "scheduled", venueId: current.id });
+    expect(before?.meetups?.meetups.find(meetup => meetup.meetupId === oppId)).toMatchObject({ activeVenueId: current.id, pivoted: pivots,
+      ...(pivots ? { backupVenueId: backup.id } : {}) });
+    expect(before?.venues?.venues.find(venue => venue.id === primary.id)).toMatchObject({ status: scenario.primaryStatus, closureReports: scenario.closureReports });
+    const catalogPrimary = async () => (await rt.meetup.listVenues("nyc")).find(venue => venue.id === primary.id);
+    if (primaryInCatalog) {
+      const catalogStatus = { status: scenario.primaryStatus, closureReports: scenario.closureReports };
+      expect(await catalogPrimary()).toMatchObject(catalogStatus);
+      if (!scenario.teen && scenario.closureReports > 0 && !scenario.catalogClosure) {
+        const replay = await turn("synthetic-first-pivot-report", phones[0], receivedAt);
+        expect(replay.status).toBe(200);
+        expect(await catalogPrimary()).toMatchObject(catalogStatus);
+      }
+    }
+    if (scenario.teen) {
+      expect(calls.filter(call => /^(?:Quick pivot:|Heads up:)/.test(call.text))).toEqual([]);
+      return;
+    }
+    if (scenario.catalogClosure === "after queue") {
+      const [queued] = await rt.scoped(tx => tx<{ id: string; status: string }[]>`select id, status from platform.outbound
+        where app_id = ${app.id} and member_id = ${ids[1]} and opportunity_id = ${oppId} and body like 'Quick pivot:%'`);
+      expect(queued?.status).toBe("retry_scheduled");
+      expect((await rt.meetup.updateVenueStatus(backup.id, "closed_permanent"))?.venue.status).toBe("closed_permanent");
+      const beforeClaim = calls.length;
+      await adapter.queue.setLineSafety(undefined);
+      clock.advance(4 * MINUTE);
+      await rt.scoped(tx => tx`update platform.outbound set next_attempt_at = ${new Date(clock.now())} where id = ${queued!.id}`);
+      await rt.deliver();
+      expect(await adapter.queue.statusOf(queued!.id)).toBe("suppressed_ineligible");
+      expect(calls.slice(beforeClaim).filter(call => call.text.startsWith("Quick pivot:"))).toEqual([]);
+      return;
+    }
+    expect(calls.filter(call => call.to === phones[1] && /^(?:Quick pivot:|Heads up:)/.test(call.text)).map(call => call.text)).toEqual([
+      expect.stringMatching(pivots ? /^Quick pivot: Front Cafe .*Garden Cafe/ : /^Heads up: Front Cafe was reported closed/),
+    ]);
+
+    if (pivots) {
+      clock.advance(MINUTE);
+      const sentBefore = calls.length;
+      const repeat = await turn("synthetic-repeat-pivot-report", phones[1], receivedAt);
+      expect(repeat.status).toBe(200);
+      expect(await repeat.json()).toMatchObject({ outcome: "handled" });
+      const saved = await rt.pg.load();
+      expect(saved?.opps.find(booking => booking.id === oppId)).toMatchObject({ stage: "scheduled", venueId: backup.id });
+      expect(saved?.venues?.venues.find(venue => venue.id === backup.id)).toMatchObject({ status: "active", closureReports: 0 });
+      expect((await rt.meetup.listVenues("nyc")).find(venue => venue.id === backup.id)).toMatchObject({ status: "active", closureReports: 0 });
+      expect(calls.slice(sentBefore).filter(call => /^(?:Quick pivot:|Heads up:)/.test(call.text))).toEqual([]);
+    }
+  } finally {
+    await http?.stop(true);
+    await service.close();
+    await dropDb(url);
+  }
+});
 
 test.skipIf(!pgAvailable).each([
   { name: "wide pre-brief", claimAt: START_MS - 85 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: true },

@@ -73,6 +73,42 @@ export function lawBannedOrHeldCannotEnable(domain: Domain, age: number, banned:
   return !(banned || held) || !canEnableDomain(domain, age, banned, held);
 }
 
+/** Story: Enable domains safely by brand and age / Signup lane choice respects age eligibility and falls back to brand defaults (spec/memberDomains.md) */
+//@ pure
+export function selectedDomainsForJoin(brand: Brand, chosen: Domain[], hasChoice: boolean, age: number): Domain[] {
+  return age < 13 ? ([] as Domain[]) : (hasChoice ? chosen.filter((d: Domain) => domainAllowedForAge(d, age)) : defaultDomainsForJoin(brand, age));
+}
+
+/** Story: Enable domains safely by brand and age / Signup lane choice respects age eligibility and falls back to brand defaults (spec/memberDomains.md) */
+//@ pure
+export function lawSelectedUnder13AlwaysEmpty(brand: Brand, chosen: Domain[], hasChoice: boolean, domain: Domain, age: number): boolean {
+  //@ ensures \result === true
+  return !(age < 13) || !selectedDomainsForJoin(brand, chosen, hasChoice, age).includes(domain);
+}
+
+/** Story: Enable domains safely by brand and age / Signup lane choice respects age eligibility and falls back to brand defaults (spec/memberDomains.md) */
+//@ pure
+export function lawSelectedMinorOnlyFriendship(brand: Brand, chosen: Domain[], hasChoice: boolean, domain: Domain, age: number): boolean {
+  //@ ensures \result === true
+  return !(age >= 13 && age < 18 && selectedDomainsForJoin(brand, chosen, hasChoice, age).includes(domain)) || domain === "Friendship";
+}
+
+/** Story: Enable domains safely by brand and age / Signup lane choice respects age eligibility and falls back to brand defaults (spec/memberDomains.md) */
+//@ pure
+export function lawSelectedMatchesAgeFilter(brand: Brand, chosen: Domain[], hasChoice: boolean, domain: Domain, age: number): boolean {
+  //@ ensures \result === true
+  return !selectedDomainsForJoin(brand, chosen, hasChoice, age).includes(domain) || domainAllowedForAge(domain, age);
+}
+
+/** Story: Enable domains safely by brand and age / Signup lane choice respects age eligibility and falls back to brand defaults (spec/memberDomains.md) */
+//@ pure
+export function lawSelectedNoChoiceMatchesDefault(brand: Brand, chosen: Domain[], age: number): boolean {
+  //@ ensures \result === true
+  const local_0 = selectedDomainsForJoin(brand, chosen, false, age);
+  const local_1 = defaultDomainsForJoin(brand, age);
+  return !local_0.some((set_x: Domain) => !local_1.includes(set_x)) && !local_1.some((set_x: Domain) => !local_0.includes(set_x));
+}
+
 /** Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business (spec/memberDomains.md) */
 //@ pure
 export function domainAllowsPhotos(domain: Domain, age: number): boolean {

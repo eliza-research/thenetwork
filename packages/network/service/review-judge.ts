@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { LLMError, type Clock, type LLMErrorCode, type MemberId } from "@thenetwork/core";
 import {
@@ -11,7 +12,7 @@ import {
 import type { JudgeWork } from "../src/network.ts";
 import type { AppId } from "../../platform/src/apps.ts";
 import type { TeenAgeFacts } from "../../platform/src/accounts.ts";
-import { dayOf } from "./cost.ts";
+import { dayOf, type CostLedger, type CostRow } from "./cost.ts";
 import type { NetworkRuntime } from "./runtime.ts";
 
 type Env = Record<string, string | undefined>;
@@ -93,8 +94,20 @@ export async function llmUsageForDay(sql: SQL, app: AppId, day: string, purpose:
   return { spentMicros: Math.round(Number(row?.usd ?? 0) * 1e6), requests: Number(row?.requests ?? 0) };
 }
 
-export async function llmSpentMicros(sql: SQL, app: AppId, day: string, purpose: JudgeCostPurpose): Promise<number> {
-  return (await llmUsageForDay(sql, app, day, purpose)).spentMicros;
+function lockReviewSpend(tx: SQL, app: AppId, day: string) {
+  return tx`select pg_advisory_xact_lock(hashtext(${`review-judge-budget:${app}:${day}`}))`;
+}
+
+function boundReceiptTransaction(tx: SQL) {
+  return tx`select set_config('lock_timeout', '5s', true), set_config('statement_timeout', '15s', true)`;
+}
+
+async function reviewSpentMicros(tx: SQL, app: AppId, day: string): Promise<number> {
+  const [usage] = await tx<{ micros: string }[]>`select round(
+    coalesce((select sum(cost_usd) * 1000000 from network.cost_ledger
+      where app_id = ${app} and day = ${day} and kind = 'llm' and detail->>'purpose' = 'review_judge'), 0)
+    + coalesce((select sum(micros) from network.review_judge_reservations where app_id = ${app} and day = ${day}), 0)) as micros`;
+  return Number(usage?.micros ?? 0);
 }
 
 const KNOWN_REASONS: ReadonlySet<string> = new Set<JudgeReasonCode>(["none", ...FLAG_REASONS, ...CODE_FLAG_REASONS, ...UNDECIDED_REASONS, ...CANNOT_RUN_REASONS, ...SIMULATED_REASONS]);
@@ -116,11 +129,13 @@ const ERROR_OUTCOME = {
 
 interface Decided { verdict: JudgeVerdictName; reason: JudgeReasonCode; explanation: string | null; model: string | null; promptVersion: string; reviewer: string }
 interface Item { work: JudgeWork; packet: ReviewPacket }
-interface Claimed extends Item { claims: number; reserveKey: string; reservedMicros: number }
+interface Reservation { id: string; day: string }
+interface Claimed extends Item { claims: number; reservation: Reservation }
 interface StoredRow { opportunity_id: string; revision: number; packet_hash: string; base_packet_hash: string; rubric: string; verdict: string; reason: string; reviewer: string }
 
 interface ReviewJudgeWorkerOptions {
   clock: Clock;
+  cost: CostLedger;
   judgeFor: (app: AppId) => ReviewJudge | undefined;
   teenFacts: (rt: NetworkRuntime, memberId: MemberId) => Promise<TeenAgeFacts>;
   limits: ReviewJudgeLimits;
@@ -129,18 +144,18 @@ interface ReviewJudgeWorkerOptions {
 }
 
 export class ReviewJudgeWorker {
-  private readonly reservedMicros = new Map<string, number>();
+  private readonly transferring = new Set<AppId>();
+  private readonly waitingReceipts = new Map<string, { app: AppId; reservation: Reservation; receipts: readonly CostRow[] }>();
 
   constructor(private readonly o: ReviewJudgeWorkerOptions) {}
 
-  private releaseReservation(key: string, amount: number): void {
-    const next = (this.reservedMicros.get(key) ?? 0) - amount;
-    if (next <= 0) this.reservedMicros.delete(key);
-    else this.reservedMicros.set(key, next);
-  }
-
   async run(rt: NetworkRuntime, signal: AbortSignal): Promise<void> {
     if (signal.aborted) return;
+    for (const [id, waiting] of this.waitingReceipts) {
+      if (waiting.app !== rt.app.id) continue;
+      await this.recordReceipts(rt, waiting.reservation, waiting.receipts);
+      this.waitingReceipts.delete(id);
+    }
     const now = this.o.clock.now();
     const { work, close, openCaseMembers } = await rt.readState(n => ({
       ...n.judgePackets(now),
@@ -158,41 +173,16 @@ export class ReviewJudgeWorker {
       const calls: Claimed[] = [];
       for (const item of items) {
         if (calls.length >= judgeCallsPerRun) break;
-        const claimed = await this.claimWithReservation(rt, item, judge !== undefined, limits, activeCities, reservePerCall, reviewer, now);
+        const claimed = await rt.scoped(tx => this.claim(tx, rt, item, judge !== undefined, limits, activeCities, reservePerCall, reviewer));
         if (claimed) calls.push(claimed);
       }
       if (judge) {
         await Promise.all(calls.map(c => this.callAndStore(rt, judge, c, signal)));
-      } else {
-        for (const c of calls) this.releaseReservation(c.reserveKey, c.reservedMicros);
       }
       if (!signal.aborted) await this.apply(rt, items);
     }
+    this.transferReceipts(rt);
     await this.purge(rt, now, new Set(openCaseMembers));
-  }
-
-  private async claimWithReservation(
-    rt: NetworkRuntime,
-    item: Item,
-    providerReady: boolean,
-    limits: { budgetMicros: number; requestLimit: number; cityRequestLimit: number },
-    activeCities: number,
-    reservePerCall: number,
-    reviewer: string,
-    now: number,
-  ): Promise<Claimed | undefined> {
-    let reserved: { key: string; amount: number } | undefined;
-    try {
-      const claimed = await rt.scoped(async tx => {
-        const result = await this.claim(tx, rt, item, providerReady, limits, activeCities, reservePerCall, reviewer, now);
-        if (result) reserved = { key: result.reserveKey, amount: result.reservedMicros };
-        return result;
-      });
-      return claimed;
-    } catch (error) {
-      if (reserved) this.releaseReservation(reserved.key, reserved.amount);
-      throw error;
-    }
   }
 
   private async enrich(rt: NetworkRuntime, work: JudgeWork): Promise<Item> {
@@ -214,24 +204,24 @@ export class ReviewJudgeWorker {
     activeCities: number,
     reservePerCall: number,
     reviewer: string,
-    now: number,
   ): Promise<Claimed | undefined> {
     const { packet } = item;
     const [row] = await tx<{ status: string; claims: number; lease_until: Date }[]>`select status, claims, lease_until from network.review_judgments
       where app_id = ${rt.app.id} and network_id = ${rt.id} and opportunity_id = ${packet.oppId} and revision = ${packet.revision} and packet_hash = ${packet.packetHash}
       for update`;
     const claims = row?.claims ?? 0;
-    const claim = judgeClaimDecision(row !== undefined, row?.status === "decided", claims, row !== undefined && new Date(row.lease_until).getTime() <= now);
+    const readAt = this.o.clock.now();
+    const claim = judgeClaimDecision(row !== undefined, row?.status === "decided", claims, row !== undefined && new Date(row.lease_until).getTime() <= readAt);
     if (claim === "UseStored" || claim === "WaitForLease") return undefined;
     if (claim === "ClaimsSpent") {
-      await this.writeDecided(tx, rt, packet, claims, { verdict: "cannot_run", reason: "interrupted", explanation: null, model: null, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewer }, now);
+      await this.writeDecided(tx, rt, packet, claims, { verdict: "cannot_run", reason: "interrupted", explanation: null, model: null, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, reviewer }, readAt);
       return undefined;
     }
-    const day = dayOf(now);
-    const reserveKey = `${rt.app.id}:${day}`;
-    await tx`select pg_advisory_xact_lock(hashtext(${`review-judge-budget:${reserveKey}`}))`;
-    const dbSpentMicros = await llmSpentMicros(tx, rt.app.id, day, "review_judge");
-    const spentMicros = dbSpentMicros + (this.reservedMicros.get(reserveKey) ?? 0);
+    const day = dayOf(readAt);
+    await lockReviewSpend(tx, rt.app.id, day);
+    const now = this.o.clock.now();
+    if (dayOf(now) !== day) return undefined;
+    const spentMicros = await reviewSpentMicros(tx, rt.app.id, day);
     const [counter] = await tx<{ n: number }[]>`select n from network.review_judge_requests where app_id = ${rt.app.id} and day = ${day}`;
     const cityUsed = activeCities > 1
       ? ((await tx<{ n: number }[]>`select count(*)::int as n from network.review_judgments
@@ -270,22 +260,80 @@ export class ReviewJudgeWorker {
       if (full !== "CallJudge") await this.writeDecided(tx, rt, packet, claims + 1, uncalled(full), now);
       return undefined;
     }
-    this.reservedMicros.set(reserveKey, (this.reservedMicros.get(reserveKey) ?? 0) + reservePerCall);
-    return { ...item, claims: claims + 1, reserveKey, reservedMicros: reservePerCall };
+    const reservation = { id: randomUUID(), day };
+    await tx`insert into network.review_judge_reservations (app_id, day, id, micros)
+      values (${rt.app.id}, ${day}, ${reservation.id}, ${reservePerCall})`;
+    return { ...item, claims: claims + 1, reservation };
   }
 
   private async callAndStore(rt: NetworkRuntime, judge: ReviewJudge, c: Claimed, signal: AbortSignal): Promise<void> {
-    try {
-      const decided = await this.call(judge, c.packet, signal);
-      if (!decided) return;
-      try {
-        await rt.scoped(tx => this.writeDecided(tx, rt, c.packet, c.claims, decided, this.o.clock.now()));
-      } catch (e) {
-        this.o.log(`[review-judge] ${c.packet.app} ${c.packet.oppId} r${c.packet.revision}: the judgment was not stored (${e instanceof Error ? e.message : String(e)}); the lease stays`);
+    const { result: decided, receipts } = await this.o.cost.captureReviewCharges(() => this.call(judge, c.packet, signal));
+    if (decided || receipts.length) {
+      try { await this.recordReceipts(rt, c.reservation, receipts); }
+      catch (e) {
+        this.waitingReceipts.set(c.reservation.id, { app: rt.app.id, reservation: c.reservation, receipts });
+        this.o.log(`[review-judge] recording charges waits for the next tick (${rt.app.id}): ${(e as Error).message}`);
       }
-    } finally {
-      this.releaseReservation(c.reserveKey, c.reservedMicros);
     }
+    if (!decided) return;
+    try {
+      await rt.scoped(tx => this.writeDecided(tx, rt, c.packet, c.claims, decided, this.o.clock.now()));
+    } catch (e) {
+      this.o.log(`[review-judge] ${c.packet.app} ${c.packet.oppId} r${c.packet.revision}: the judgment was not stored (${e instanceof Error ? e.message : String(e)}); the lease stays`);
+    }
+  }
+
+  private async recordReceipts(rt: NetworkRuntime, reservation: Reservation, receipts: readonly CostRow[]): Promise<void> {
+    const byDay = new Map<string, CostRow[]>();
+    for (const receipt of receipts) {
+      if (receipt.app !== rt.app.id) throw new Error("Review charge belongs to a different app");
+      const group = byDay.get(receipt.day) ?? [];
+      group.push(receipt);
+      byDay.set(receipt.day, group);
+    }
+    const days = [...new Set([reservation.day, ...byDay.keys()])].sort();
+    await rt.scoped(async tx => {
+      await boundReceiptTransaction(tx);
+      for (const day of days) await lockReviewSpend(tx, rt.app.id, day);
+      const estimate = await tx`delete from network.review_judge_reservations where app_id = ${rt.app.id}
+        and id = ${reservation.id} and day = ${reservation.day} and receipts is null returning id`;
+      if (!estimate.length) return;
+      for (const [day, rows] of byDay) {
+        await tx`insert into network.review_judge_reservations (app_id, day, id, micros, receipts)
+          select ${rt.app.id}, ${day}, ${reservation.id}, sum((receipt->>'costUsd')::numeric) * 1000000, ${rows}::jsonb
+          from jsonb_array_elements(${rows}::jsonb) as receipt`;
+      }
+    });
+  }
+
+  private transferReceipts(rt: NetworkRuntime): void {
+    const app = rt.app.id;
+    if (this.transferring.has(app)) return;
+    this.transferring.add(app);
+    void rt.scoped(async tx => {
+      await boundReceiptTransaction(tx);
+      const batch = await tx<{ id: string; day: string }[]>`select id, day::text as day from network.review_judge_reservations
+        where app_id = ${app} and receipts is not null order by day, id
+        limit ${judgeCallsPerRun * MAX_CITY_BUDGET_SCALE} for update skip locked`;
+      if (!batch.length) return;
+      await tx`with ready as materialized (
+          select r.app_id, r.day, r.id, r.receipts from network.review_judge_reservations r
+          join jsonb_to_recordset(${batch}::jsonb) as selected(id uuid, day date) using(id, day)
+          where r.app_id = ${app}
+        ), posted as (
+          insert into network.cost_ledger (id, app_id, day, at, kind, provider, quantity, unit_cost_usd, cost_usd, estimated, detail)
+          select receipt.id, ready.app_id, ready.day, to_timestamp(receipt.at / 1000.0), receipt.kind, receipt.provider,
+            receipt.quantity, receipt."unitCostUsd", receipt."costUsd", receipt.estimated, receipt.detail
+          from ready cross join lateral jsonb_to_recordset(ready.receipts) as receipt(
+            id text, at bigint, kind text, provider text, quantity numeric,
+            "unitCostUsd" numeric, "costUsd" numeric, estimated boolean, detail jsonb)
+          on conflict (id) do nothing
+        )
+        delete from network.review_judge_reservations as r using ready
+        where r.app_id = ready.app_id and r.day = ready.day and r.id = ready.id`;
+    })
+      .catch(e => this.o.log(`[review-judge] the charge transfer waits for the next tick (${app}): ${(e as Error).message}`))
+      .finally(() => this.transferring.delete(app));
   }
 
   private async call(judge: ReviewJudge, packet: ReviewPacket, signal: AbortSignal): Promise<Decided | undefined> {
@@ -354,6 +402,8 @@ export class ReviewJudgeWorker {
 
   private async purge(rt: NetworkRuntime, now: number, openCaseMembers: ReadonlySet<string>): Promise<void> {
     await rt.scoped(async tx => {
+      await tx`delete from network.review_judge_reservations where app_id = ${rt.app.id} and receipts is null
+        and day < ${dayOf(now - reviewJudgmentRetentionMs)}`;
       const rows = await tx<{ opportunity_id: string; revision: number; packet_hash: string; claimed_at: Date; member_ids: string[] }[]>`
         select opportunity_id, revision, packet_hash, claimed_at, member_ids from network.review_judgments
         where app_id = ${rt.app.id} and network_id = ${rt.id} and claimed_at <= ${new Date(now - reviewJudgmentRetentionMs)}

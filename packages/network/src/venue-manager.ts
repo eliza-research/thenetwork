@@ -192,6 +192,7 @@ export class VenueManager {
   private externalFetchCount = 0;
   private openCheckCount = 0;
   private readonly provider?: ExternalVenueProvider;
+  private readonly onClosureReport?: (report: VenueFeedbackReport) => void;
   private readonly sufficiencyThreshold: number;
   private apiBudgetRemaining: number;
 
@@ -199,11 +200,13 @@ export class VenueManager {
     opts: {
       seedVenues?: readonly VenueRecord[];
       provider?: ExternalVenueProvider;
+      onClosureReport?: (report: VenueFeedbackReport) => void;
       sufficiencyThreshold?: number;
       apiBudgetRemaining?: number;
     } = {},
   ) {
     this.provider = opts.provider;
+    this.onClosureReport = opts.onClosureReport;
     this.sufficiencyThreshold = opts.sufficiencyThreshold ?? defaultLocalSufficiencyThreshold;
     this.apiBudgetRemaining = opts.apiBudgetRemaining ?? 100;
     this.defaultSeedMode = opts.seedVenues === undefined;
@@ -425,21 +428,18 @@ export class VenueManager {
     const existing = this.catalog.get(venueId);
     if (!existing) return undefined;
     const providerCode = normalizeProviderCode(providerStatus);
-    const updated = applyVenueFeedback(
-      existing,
-      [],
-      {
-        venueId,
-        memberId,
-        at: nowMs,
-        outcome: "closed",
-        reportedClosed: true,
-        ...(providerCode ? { providerCode } : {}),
-      },
-      nowMs,
-    );
+    const report: VenueFeedbackReport = {
+      venueId,
+      memberId,
+      at: nowMs,
+      outcome: "closed",
+      reportedClosed: true,
+      ...(providerCode ? { providerCode } : {}),
+    };
+    const updated = applyVenueFeedback(existing, [], report, nowMs);
     this.putCatalog(updated);
     this.recordRejection(memberId, venueId);
+    this.onClosureReport?.(report);
     return cloneVenue(updated);
   }
 
@@ -540,7 +540,15 @@ export class VenueManager {
       }
     }
     for (const v of state.venues ?? []) {
-      if (v.public === true) this.putCatalog(cloneVenue(v));
+      if (v.public !== true) continue;
+      const seed = SEED_BY_ID.get(v.id);
+      if (seed?.status === "closed_permanent") {
+        this.putCatalog(cloneVenue({ ...v, status: seed.status, hours: seed.hours, openEventEligible: false }));
+      } else if (this.defaultSeedMode && seed && v.source === seed.source && v.lastVerifiedAt <= seed.lastVerifiedAt) {
+        this.putCatalog(cloneVenue({ ...v, hours: seed.hours }));
+      } else {
+        this.putCatalog(cloneVenue(v));
+      }
     }
     this.visited.clear();
     for (const [id, list] of state.visited ?? []) this.visited.set(id, new Set(list));
