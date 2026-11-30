@@ -1489,6 +1489,7 @@ export interface ParsedApolloEnrich {
   email?: string;
   title?: string;
   headline?: string;
+  statedAge?: number | null;
   enrichOrg?: boolean;
   prestigeScore?: number;
   forceDryRun?: boolean;
@@ -1525,6 +1526,7 @@ export function parseApolloEnrich(raw: unknown): ParsedApolloEnrich {
     email,
     title: optString(b.title, "title", 160),
     headline: optString(b.headline, "headline", 280),
+    statedAge: optNullableInt(b.statedAge, "statedAge", 0, 120),
     enrichOrg: optBool(b.enrichOrg, "enrichOrg"),
     prestigeScore: optInt(b.prestigeScore, "prestigeScore", 0, 100),
     forceDryRun: optBool(b.forceDryRun, "forceDryRun"),

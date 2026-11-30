@@ -3298,6 +3298,52 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-09 Apollo HTTP rejects minor disclosures and purges the contact cache", async () => {
+    const cases = [
+      { kind: "stated-age", disclosure: { statedAge: 16 } },
+      { kind: "own-age-headline", disclosure: { headline: "I'm 17" } },
+      { kind: "upcoming-birthday", disclosure: { headline: "Turning 18 next month" } },
+      { kind: "school-cue", disclosure: { headline: "High school junior" } },
+    ] as const;
+    for (const { kind, disclosure } of cases) {
+      const campaign = await store.createCampaign({
+        slug: `apollo-minor-fixture-${kind}`, name: `Apollo minor fixture ${kind}`, appId: "ntwrk", city: "nyc", status: "active",
+      });
+      const fixture = {
+        campaignId: campaign.id,
+        city: "nyc",
+        email: `fixture-${kind}@age-control.example`,
+        forceDryRun: true,
+      };
+      const allowed = await api<{ contactHash: string }>("POST", "/api/apollo/enrich", {
+        ...fixture, statedAge: 18, headline: `I interviewed a writer who said, "I'm 17".`,
+      });
+      expect(allowed.status, kind).toBe(200);
+      expect(allowed.data).toMatchObject({ ok: true, dryRun: true, creditsSpent: 0, costCents: 0 });
+      const hash = allowed.data.contactHash;
+      expect(await sql`select contact_hash from marketing.enrichment_cache where contact_hash = ${hash}`)
+        .toEqual([{ contact_hash: hash }]);
+      const ledger = () => sql`
+        select idempotency_key, operation, credits, cost_cents, dry_run
+        from marketing.apollo_credit_ledger where campaign_id = ${campaign.id} order by id
+      `;
+      const priorCharges = await ledger();
+      expect(priorCharges).toMatchObject([{ operation: "people_match", credits: 0, cost_cents: 0, dry_run: true }]);
+
+      const refused = await api("POST", "/api/apollo/enrich", { ...fixture, ...disclosure });
+      expect(refused.status, kind).toBe(403);
+      expect(refused.data).toMatchObject({
+        ok: false, blockedReason: "apollo_minor_blocked", person: null, contactHash: hash, creditsSpent: 0, costCents: 0,
+      });
+      expect(await store.isContactSuppressed(hash)).toMatchObject({ isMinor: true, reason: "apollo_minor_cue_blocked" });
+      expect(await sql`select contact_hash from marketing.enrichment_cache where contact_hash = ${hash}`).toEqual([]);
+      const retry = await api("POST", "/api/apollo/enrich", fixture);
+      expect(retry.status).toBe(403);
+      expect(retry.data).toMatchObject({ ok: false, blockedReason: "apollo_minor_suppressed", person: null, creditsSpent: 0 });
+      expect(await ledger()).toEqual(priorCharges);
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "24. Pass-4 10-Platform Playbooks API (/api/playbooks/{:platform/draft,lint,health}) & Rolling-20 Circuit Breaker",
     async () => {
