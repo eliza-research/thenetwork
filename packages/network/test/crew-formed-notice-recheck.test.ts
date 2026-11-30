@@ -7,8 +7,6 @@ import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 const ids = ["a", "b", "c", "d", "e", "f"];
 const members = ids.map(id => ({ id, name: `${id.toUpperCase()}nton Q`, age: 30, area: "Prospect Heights", interests: ["coffee", "climbing"] }));
 
-// spec/opportunityLifecycle.md, "A minor signal ends the recurring plans that the minor knows":
-// once the crew has ended, a crew-formed notice still waiting for the send window must not go out.
 async function crewOfferAtNight() {
   const w = new Mini(members, { inlineJudge: holdEveryItem.inline, plans: true, matchingEnabled: true });
   await w.onboard(...ids);
@@ -54,11 +52,15 @@ test("a waiting crew-formed notice still arrives while the crew stands", async (
 test("the stored crew-formed check follows the crew roster", () => {
   const state = {
     declinedIds: [],
-    plans: { crews: [{ id: "crew1", members: ["a", "b"] }] },
+    plans: { crews: [{ id: "crew1", members: ["friends:a", "friends:b"] }] },
   } as unknown as NetworkState;
-  const key = crewFormedDeliveryKey("crew1", "a");
-  expect(storedCrewFormedCurrent(state, "a", key)).toBe(true);
-  expect(storedCrewFormedCurrent(state, "c", key)).toBe(false);
+  const key = crewFormedDeliveryKey("crew1", "friends:a");
+  const sequencedKey = `${key}:7`;
+  expect(storedCrewFormedCurrent(state, "friends:a", key)).toBe(true);
+  expect(storedCrewFormedCurrent(state, "friends:a", sequencedKey)).toBe(true);
+  expect(storedCrewFormedCurrent(state, "friends:c", key)).toBe(false);
+  expect(storedCrewFormedCurrent(state, "friends:a", `${key}:bad`)).toBe(false);
   state.plans!.crews = [];
-  expect(storedCrewFormedCurrent(state, "a", key)).toBe(false);
+  expect(storedCrewFormedCurrent(state, "friends:a", key)).toBe(false);
+  expect(storedCrewFormedCurrent(state, "friends:a", sequencedKey)).toBe(false);
 });

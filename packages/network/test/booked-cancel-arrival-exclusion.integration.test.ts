@@ -73,3 +73,61 @@ test("a deferred arrival relay does not go out after the one-to-one booking is c
     ["b", "Quick update: this one is off now, sorry about that. I'll look for another time."],
   ]);
 });
+
+const OFF = "Quick update: this one is off now, sorry about that. I'll look for another time.";
+const STILL_ON = "Quick update: one person can't make it now, sorry. The rest of you are still on.";
+
+async function bookedAfterCheckIn(ids: string[]) {
+  const w = new Mini(ids.map((id, i) => ({
+    id, name: ["Ana Diaz", "Ben Ito", "Cal Ng", "Dee Ru"][i]!, age: 30, area: "Greenpoint",
+    interests: ["climbing", "hiking"], skills: ["belaying"],
+  })), { plans: false, growth: false });
+  await w.onboard(...ids);
+  const id = w.propose(ids);
+  await w.answerProbes(ids);
+  const meetingAt = w.net.exportState().opps.find(item => item.id === id)!.meetingAt!;
+  const lastIn = w.mark();
+  expect(await w.runUntil(() => w.to("b", lastIn).some(s => s.body.startsWith("Still good for")), meetingAt - w.clock.now())).toBe(true);
+  await w.run(15 * MINUTE);
+  expect(w.net.memberList().find(m => m.id === "b")?.outbound).toBe(3);
+  const minutes = async (n: number) => { for (let i = 0; i < n; i++) { w.clock.advance(MINUTE); await w.net.tick(w.clock.now()); } };
+  return { w, id, meetingAt, minutes };
+}
+
+test.each(["answers", "silent"] as const)("a booked cancellation held by the conversation streak goes out only after the partner replies, before the start (%s)", async mode => {
+  const { w, id, meetingAt, minutes } = await bookedAfterCheckIn(["a", "b"]);
+  const before = w.mark();
+  await w.say("a", "Sorry, I can't make it today");
+  expect(w.net.exportState().opps.find(item => item.id === id)?.stage).toBe("closed");
+  expect(w.to("b", before)).toEqual([]);
+  await minutes(10);
+  if (mode === "answers") await w.say("b", "Yes, see you there");
+  await minutes(Math.ceil((meetingAt - w.clock.now()) / MINUTE) + 30);
+  const offs = w.to("b", before).filter(s => s.body === OFF);
+  if (mode === "silent") {
+    expect(w.to("b", before)).toEqual([]);
+  } else {
+    expect(offs).toHaveLength(1);
+    expect(offs[0]!.t).toBeLessThan(meetingAt);
+  }
+  expect(w.net.exportState().deferred.filter(d => d.memberId === "b" && d.meta.proposalId === id)).toEqual([]);
+  expect(w.log("send_held").filter(l => l.detail.memberId === "b")).toHaveLength(1);
+});
+
+test("a still-on group notice held by the conversation streak reaches members who reply before the start", async () => {
+  const { w, meetingAt, minutes } = await bookedAfterCheckIn(["a", "b", "c", "d"]);
+  const before = w.mark();
+  await w.say("a", "Sorry, I can't make it today");
+  expect(["b", "c", "d"].map(x => w.to(x, before).length)).toEqual([0, 0, 0]);
+  await minutes(10);
+  await w.say("b", "Yes, see you there");
+  await w.say("c", "Yes, see you there");
+  await minutes(Math.ceil((meetingAt - w.clock.now()) / MINUTE) + 30);
+  for (const x of ["b", "c"]) {
+    const notices = w.to(x, before).filter(s => s.body.endsWith(STILL_ON));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.t).toBeLessThan(meetingAt);
+  }
+  expect(w.to("d", before)).toEqual([]);
+  expect(w.net.exportState().deferred.filter(d => d.memberId === "d")).toEqual([]);
+});

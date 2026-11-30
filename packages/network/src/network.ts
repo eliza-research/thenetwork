@@ -85,7 +85,7 @@ import { bookedNeedsSyntheticAcceptance, bookedOccupies, bookedRecordOccupies, c
 import { hireAnswerAllowed, hireClosedProbeReply, hireContactAllowed, hireProbeWasDeclined, managerQuestionDeadline, managerQuestionMayOpen } from "../../core/src/generated/peonHireDispatch.ts";
 import { initial as initialPlanDispatch, pendingPlanInviteDecision, planInvitationOpen, planProbeReplyCurrent, planTurnDue, step as stepPlanDispatch } from "../../core/src/generated/planDispatch.ts";
 import { clarifiedProbeTimeReading, lateProbeRoute, probeClarificationMayAsk, probeNeedsExplicitTimeChoice, weakProbeAcknowledgementAllowed } from "../../core/src/generated/probeReply.ts";
-import { engineQuestionDeliveryPrefix } from "../../core/src/generated/engineAsks.ts";
+import { engineQuestionDeliveryPrefix, queuedEngineQuestionAllowed } from "../../core/src/generated/engineAsks.ts";
 import { isPlanAlternate, weeklyCheckinEvidence, weeklyCheckinEvidenceMs } from "../../core/src/generated/planFormation.ts";
 import { poolEligible } from "../../core/src/generated/groupFormation.ts";
 import { noPairValue } from "../../core/src/generated/pairValue.ts";
@@ -1157,12 +1157,14 @@ interface SendOpts {
 }
 type SendHook =
   | { t: "interview" } | { t: "age" } | { t: "suggested"; venues: string[] } | { t: "retry_found"; oppId: string }
+  | { t: "none_yet"; requestId: string; growth?: boolean }
   | { t: "probe"; oppId: string; id: MemberId; roster?: number } | { t: "reveal"; oppId: string; id: MemberId } | { t: "times"; oppId: string; id: MemberId }
   | { t: "drop_notice"; oppId: string; meetingAt?: number; keep?: boolean } | { t: "feedback"; oppId: string }
   | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string }
   | { t: "venue_swap"; oppId: string; venueId: string }
+  | { t: "meetup_pivot"; oppId: string; venueId: string }
   | ({ t: "group_late" } & LateArrivalDelivery)
-  | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true } | { t: "checkin" }
+  | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true; queuedAt?: number; inboundCount?: number } | { t: "checkin" }
   | { t: "plan_probe"; oppId: string; id: MemberId; options?: TimeOption[] } | { t: "crew_offer"; crewId: string } | { t: "crew_formed"; crewId: string }
   | { t: "invite_notice"; notice: InviteJoinNotice }
   | { t: "standing_renewal"; key: string; deadline: number }
@@ -1220,6 +1222,7 @@ export const bookingNoticeReceiptKey = (oppId: string, memberId: MemberId, revis
 export type BookedReminderKind = typeof BOOKED_REMINDER_KINDS[number];
 export const replacementProbePrefix = "booked-group-replacement-probe:";
 export const weeklyCheckinDeliveryPrefix = "weekly-checkin:";
+export const crewOfferDeliveryPrefix = "crew-offer:";
 
 export function replacementProbeKey(oppId: string, memberId: MemberId): string {
   return `${replacementProbePrefix}${oppId}:${memberId}`;
@@ -2749,7 +2752,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   /** The inviter hears when the person they invited joins. */
   private inviteeJoined(m: MemberState) {
     const inv = m.invitedBy ? this.members.get(m.invitedBy) : undefined;
-    if (!inv || inv.optedOut || !this.invitedIds.has(m.id)) return;
+    if (!inv || !this.invitedIds.has(m.id)) return;
     this.counters.inviteesJoined++;
     this.queueInviteJoin(inv, { inviteeId: m.id, at: this.now() });
   }
@@ -2761,7 +2764,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!this.record(inviterId) || !this.ctx.verifiedJoinedInviteeName?.(inviterId, inviteeId)) return;
     const inv = this.member(inviterId);
     this.invitedIds.add(inviteeId);
-    if (inv.optedOut) return;
     this.counters.inviteesJoined++;
     this.queueInviteJoin(inv, { inviteeId, at: Math.floor(at) });
   }
@@ -4201,7 +4203,9 @@ export class ConsentNetwork implements NetworkUnderTest {
   private standingRenewalCurrent(m: MemberState, key: string, deadline: number): boolean {
     const now = this.now();
     const own = this.ownStandingIntents(m.id, now).find(x => x.key === key);
-    return m.renewalAsked?.[key] === deadline && !!own && standingIntentDeadline(own.intent) === deadline
+    const desire = key.startsWith("learned:") ? key.slice("learned:".length) : undefined;
+    const searching = desire !== undefined && this.requests.some(r => r.memberId === m.id && r.kind === "people" && r.desireId === desire && !r.withdrawn && !r.closed);
+    return searching && m.renewalAsked?.[key] === deadline && !!own && standingIntentDeadline(own.intent) === deadline
       && standingIntentPhaseAt(own.intent, now) === "IntentLive" && !m.optedOut && !m.minor && canBeMatched(this.ageOf(m));
   }
 
@@ -4371,8 +4375,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const city = this.networkCity();
     const exclude = new Set([...this.recentVenues(m), ...this.venues.excludedIdsFor([m.id])]);
     const v = this.inNyc(m.id, now, now + 1) ? nearbyVenues(m.area, def ? def.needsInterests : req.tags, 1, exclude, city, m.minor)[0] : undefined;
-    this.send(m, `${copy.requestNoneYet(what, this.invitesWork)}${v ? ` Meanwhile, ${v.name} is a good public spot for it.` : ""}`, { type: "info" }, "info");
-    if (this.invitesWork && this.canInvite(m)) m.awaiting = { kind: "growth", at: now };
+    this.send(m, `${copy.requestNoneYet(what, this.invitesWork)}${v ? ` Meanwhile, ${v.name} is a good public spot for it.` : ""}`, { type: "info" }, "info",
+      { hook: { t: "none_yet", requestId: req.id, growth: true } });
   }
 
   /**
@@ -5664,6 +5668,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const o = this.opps.get(oppId);
     if (!o || o.stage !== "probing") return;
     if (isGatheringRepeat(o) && !this.repeatSourceCurrent(o)) return this.close(o, "gathering repeat consent changed");
+    if (o.origin === "second_encounter" && !this.repeatPreferencesAllow(o.category, o.participants)) return this.close(o, "repeat preferences changed");
     // spec/probeDispatch.md, "A reply or an expired deadline settles the probe"
     const current = participantProbe(o, m.id);
     if (!canRecordReply(current)) return;
@@ -6452,7 +6457,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!o.retry) { if (tell) this.tellNoneYet(req!, r); else r.outcome = "none"; }
         else {
           r.outcome = "none";
-          if (tell && !r.toldRetryNone && !told.has(req!.id)) { r.toldRetryNone = true; this.send(req!, copy.declinedQuiet, { type: "info" }, "info"); }
+          if (tell && !r.toldRetryNone && !told.has(req!.id)) { r.toldRetryNone = true; this.send(req!, copy.declinedQuiet, { type: "info" }, "info", { hook: { t: "none_yet", requestId: r.id } }); }
         }
       } else if (r && r.outcome === "booked") {
         r.outcome = "none";
@@ -8457,7 +8462,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const id of yes) {
       const m = this.members.get(id);
       if (!m || this.knownMinor(id)) continue;
-      if (formed) this.send(m, copy.crewFormed(a.label), { type: "info" }, "info", { hook: { t: "crew_formed", crewId: formed.id }, key: crewFormedDeliveryKey(formed.id, id) });
+      if (formed) this.send(m, copy.crewFormed(a.label), { type: "info" }, "info", { hook: { t: "crew_formed", crewId: formed.id } });
       else this.send(m, copy.crewNotFormed, { type: "info" }, "info");
     }
   }
@@ -8588,8 +8593,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       const valid = this.hookFns(m, d.o.hook).valid;
       if (valid && !valid()) continue;
       const deferredOpp = d.meta.proposalId ? this.opps.get(d.meta.proposalId) : undefined;
-      if (closedOpportunityRowStale(deferredOpp?.stage === "closed", d.kind === "cancellation" || d.o.hook?.t === "feedback")) continue;
-      if (!this.timingOk(m, d.timing ?? "logistics", now)) { this.deferred.push(d); continue; }
+      if (closedOpportunityRowStale(deferredOpp?.stage === "closed", d.kind === "cancellation")) continue;
+      if (!this.timingOk(m, d.timing ?? "logistics", now) || (d.o.hook?.t === "drop_notice" && !this.streakOpen(m, d.kind, d.timing ?? "logistics"))) { this.deferred.push(d); continue; }
       // spec/meetingReschedule.md, "A named booking notice still needs every recorded seat"
       const booking = d.o.hook?.t === "reveal" ? this.opps.get(d.o.hook.oppId) : undefined;
       const roster = d.meta.participants;
@@ -8699,7 +8704,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const m of this.members.values()) {
       if (!m.weekly || m.minor || m.optedOut || m.onlyWhenAsked || (m.lastCheckinAt !== undefined && now - m.lastCheckinAt < 5 * DAY)) continue;
       if (!this.timingOk(m, "slot", now) || this.deferred.some(d => d.memberId === m.id && d.kind === "checkin")) continue;
-      this.send(m, this.copy.weeklyCheckin, { type: "question", proactive: false, checkIn: true } as SimMeta, "checkin", { hook: { t: "checkin" } });
+      this.send(m, this.copy.weeklyCheckin, { type: "checkin", proactive: false, checkIn: true } as SimMeta, "checkin", { hook: { t: "checkin" } });
     }
   }
 
@@ -9119,6 +9124,13 @@ export class ConsentNetwork implements NetworkUnderTest {
     });
   }
 
+  private engineQuestionEligible(m: MemberState): boolean {
+    this.syncRecord(m);
+    return m.stage === "active" && this.adultMember(m.id) && !m.minor && !m.ageConflict && !m.account
+      && !m.optedOut && !m.onlyWhenAsked && this.canStartMatching(m) && m.state !== "paused"
+      && this.trust.level(m.id) !== "hold" && !this.reportHeld(m.id);
+  }
+
   /**
    * Engine questions for members it cannot match well yet (EngineResult.asks). At most one per
    * member per ASK_EVERY_DAYS. An ask is not an initial invite, so it does not count on the intro
@@ -9131,13 +9143,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     const done = new Set<MemberId>();
     for (const a of asks) {
       const m = this.members.get(a.memberId);
-      if (!m || done.has(m.id) || m.minor || m.stage !== "active" || m.awaiting || now - this.lastAsk(m.id) < ASK_EVERY_DAYS * DAY) continue;
+      if (!m || done.has(m.id) || !this.engineQuestionEligible(m) || m.awaiting || now - this.lastAsk(m.id) < ASK_EVERY_DAYS * DAY
+        || this.deferred.some(d => d.memberId === m.id && d.o.hook?.t === "ask" && d.o.hook.engineQuestion)) continue;
       done.add(m.id);
       // An app with an onboarding loop asks its own next question (one at a time); the engine's text when the loop has none left.
       const nx = hooks?.onboarding?.next(m.onboarding, { age: this.ageOf(m) });
       const reason = nx?.reason ?? a.reason;
       this.send(m, nx?.text ?? a.question, { type: "question", proactive: false, ask: { id: a.id, reason } }, "interview", {
-        hook: { t: "ask", reason, engineQuestion: true },
+        hook: { t: "ask", reason, engineQuestion: true, queuedAt: now, inboundCount: m.msgsIn },
       });
     }
   }
@@ -9799,6 +9812,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     return learnedIntentMayProject(phase, blockingRecord);
   }
 
+  private growthAskCurrent(m: MemberState): boolean {
+    this.syncRecord(m);
+    return this.invitesWork && this.canInvite(m) && m.stage === "active" && this.canStartMatching(m)
+      && !m.optedOut && !m.onlyWhenAsked && !m.awaiting;
+  }
+
   /**
    * Growth tasks, plain and simple (at most `maxGrowthAsksPerDay` a day, one per member per 21 days):
    *  - gap asks: where requests went unmet this week, ask nearby members who share that interest;
@@ -9813,8 +9832,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       m.lastGrowthAsk = now; budget--;
       this.growthAsk(m, body, kind);
     };
-    const ready = (m: MemberState) => this.canInvite(m) && now - m.lastGrowthAsk > 21 * DAY && m.stage === "active" && !m.optedOut && !m.awaiting
-      && !m.onlyWhenAsked && attention.canInterrupt({ outboundSinceInbound: m.outbound ?? 0 }) && (m.openAskAt === undefined || now - m.openAskAt >= OUTREACH.askOpenMs);
+    const ready = (m: MemberState) => this.growthAskCurrent(m) && now - m.lastGrowthAsk > 21 * DAY
+      && attention.canInterrupt({ outboundSinceInbound: m.outbound ?? 0 }) && (m.openAskAt === undefined || now - m.openAskAt >= OUTREACH.askOpenMs);
     for (const r of unmet) {
       if (budget <= 0) return;
       const def = r.desireId ? desireById.get(r.desireId) : undefined;
@@ -10119,14 +10138,13 @@ export class ConsentNetwork implements NetworkUnderTest {
     // spec/opportunityLifecycle.md, "A new minor signal closes an opportunity involving that person"
     const timing = o.minorClose ? "now" : this.timingOf(kind, proactive || unsol, reply);
     if (timing !== "now") {
-      const c = { outboundSinceInbound: m.outbound ?? 0 };
-      const interrupt = timing === "slot" && kind !== "reengage";
-      if (!(interrupt ? attention.canInterrupt(c) : attention.canSendLogistics(c))) return this.refuse(m.id, kind, "conversation_streak", fns);
-      if (!this.timingOk(m, timing, now)) {
+      const streak = !this.streakOpen(m, kind, timing);
+      if (streak && (o.hook?.t !== "drop_notice" || o.noDefer)) return this.refuse(m.id, kind, "conversation_streak", fns);
+      if (streak || !this.timingOk(m, timing, now)) {
         if (o.noDefer) return "deferred";
         this.deferred.push({ memberId: m.id, body, meta, kind, o, timing });
         this.counters.deferred++;
-        this.ctx.log("send_deferred", { memberId: m.id, kind, until: this.openAt(m, timing, now), ...(meta.proposalId ? { oppId: meta.proposalId } : {}) });
+        this.ctx.log(streak ? "send_held" : "send_deferred", { memberId: m.id, kind, ...(streak ? { reason: "conversation_streak" } : { until: this.openAt(m, timing, now) }), ...(meta.proposalId ? { oppId: meta.proposalId } : {}) });
         return "deferred";
       }
     }
@@ -10243,6 +10261,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     const idPrefix = invitationJoins.length ? "invite-notice:"
       : kind === "reengage" ? reengagementDeliveryPrefix
       : kind === "checkin" ? weeklyCheckinDeliveryPrefix
+      : o.hook?.t === "crew_offer" ? `${crewOfferDeliveryPrefix}${o.hook.crewId}:`
+      : o.hook?.t === "crew_formed" ? `${crewFormedPrefix}${o.hook.crewId}:`
+      : o.hook?.t === "none_yet" ? `${noneYetPrefix}${o.hook.requestId}:`
       : o.hook?.t === "ask" && o.hook.engineQuestion ? engineQuestionDeliveryPrefix : "";
     const delivery = this.ctx.send(m.id, text, { meta, idempotencyKey: o.key ?? `${idPrefix}${m.id}:${++this.seq}`, reply });
     const hook = o.hook;
@@ -10369,6 +10390,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       case "suggested": return { onSent: () => this.suggested(m, h.venues) };
       case "retry_found": return { valid: () => !!o && OPEN_STAGES.has(o.stage) && o.stage !== "review"
         && this.requests.some(r => r.oppId === o.id && r.memberId === m.id && !r.withdrawn) };
+      case "none_yet": return {
+        valid: () => this.requests.some(r => r.id === h.requestId && r.memberId === m.id && !r.withdrawn && !r.closed && r.outcome === "none"),
+        ...(h.growth ? { onSent: () => { if (this.invitesWork && this.canInvite(m)) m.awaiting = { kind: "growth", at: now() }; } } : {}),
+      };
       case "reschedule_offer": return {
         valid: () => {
           const draft = o?.reschedule;
@@ -10386,6 +10411,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       };
       case "venue_swap": return {
         valid: () => !!o && o.stage === "scheduled" && o.status.get(m.id) === "yes" && o.venueId === h.venueId,
+      };
+      case "meetup_pivot": return {
+        valid: () => this.meetups.backupPivotNoticeCurrent(h.oppId, h.venueId, now()),
       };
       case "invite_notice": return {
         valid: () => (m.pendingInviteJoins ?? []).some(x => x.inviteeId === h.notice.inviteeId && x.at === h.notice.at)
@@ -10485,7 +10513,12 @@ export class ConsentNetwork implements NetworkUnderTest {
         valid: () => this.crews.some(c => c.id === h.crewId && c.members.includes(m.id)),
       };
       case "crew_offer": return {
-        valid: () => this.crewOffers.some(c => c.crew.id === h.crewId && !c.resolved),
+        valid: () => {
+          const offer = this.crewOffers.find(c => c.crew.id === h.crewId && !c.resolved);
+          return !!offer && offer.offered.includes(m.id) && this.trust.ok(m.id) && !this.reportHeld(m.id)
+            && !offer.crew.members.some(id => id !== m.id && !this.pairAllowed(m.id, id))
+            && this.recurrenceOk(this.opps.get(offer.planId), offer.crew.members);
+        },
         onSent: messageId => this.expect(m, { kind: "crew", crewId: h.crewId, at: now(), crewOfferReceiptId: messageId }),
       };
       case "group_late": return {
@@ -10502,8 +10535,19 @@ export class ConsentNetwork implements NetworkUnderTest {
         const still = [...new Set(o.participants)].filter(p => o.status.get(p) === "yes").length;
         return bookedDropNoticeAllowed(o.stage === "scheduled" && bookedGroupCanContinue(still, false), o.status.get(m.id) === "yes", remainingMs);
       } };
-      case "feedback": return { onSent: () => { if (o) this.expect(m, { kind: "feedback", oppId: o.id, at: now() }); } };
-      case "growth": return { onSent: () => { this.expect(m, { kind: "growth", at: now() }); this.counters.growthAsks++; this.ctx.log("growth_ask", { memberId: m.id, kind: h.kind }); } };
+      case "feedback": return {
+        valid: () => {
+          if (!o || o.stage !== "done" || o.finalized || o.status.get(m.id) !== "yes"
+            || o.feedbackFrom.has(m.id) || o.post?.[m.id] !== undefined || o.meetingAt === undefined) return false;
+          const elapsed = now() - (o.workIntro ? (o.workIntro.followupDueAt ?? o.meetingAt) : o.meetingAt);
+          return o.workIntro ? elapsed >= 0 && elapsed < settlementDelayDays * DAY : meetingFeedbackWindow(elapsed);
+        },
+        onSent: () => { if (o) this.expect(m, { kind: "feedback", oppId: o.id, at: now() }); },
+      };
+      case "growth": return {
+        valid: () => this.growthAskCurrent(m),
+        onSent: () => { this.expect(m, { kind: "growth", at: now() }); this.counters.growthAsks++; this.ctx.log("growth_ask", { memberId: m.id, kind: h.kind }); },
+      };
       case "reengage": return {
         valid: () => this.reengagementCurrent(m, now()),
         onSent: () => {
@@ -10518,7 +10562,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       };
       case "ask": return {
         // `follow`: the next onboarding question in a conversation the member is having now (not on the ask interval).
-        valid: () => !m.minor && !m.awaiting && (!!h.follow || now() - this.lastAsk(m.id) >= ASK_EVERY_DAYS * DAY),
+        valid: () => h.engineQuestion
+          ? queuedEngineQuestionAllowed(!m.awaiting && (h.inboundCount === undefined || m.msgsIn === h.inboundCount),
+            this.engineQuestionEligible(m), h.queuedAt ?? now(), now()) && now() - this.lastAsk(m.id) >= ASK_EVERY_DAYS * DAY
+          : !m.minor && !m.awaiting && (!!h.follow || now() - this.lastAsk(m.id) >= ASK_EVERY_DAYS * DAY),
         onSent: deliveryId => {
           const rec: AskRecord = { memberId: m.id, at: now(), reason: h.reason };
           // One message can carry several asks: one record each, answered together.
@@ -10714,6 +10761,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     return t;
   }
 
+  private streakOpen(m: MemberState, kind: SendKind, timing: Timing): boolean {
+    const c = { outboundSinceInbound: m.outbound ?? 0 };
+    return timing === "slot" && kind !== "reengage" ? attention.canInterrupt(c) : attention.canSendLogistics(c);
+  }
+
   private refuse(id: MemberId, kind: SendKind, reason: string, o?: HookFns): "refused" {
     this.counters.sendRefused++;
     // Someone declined at join is never named in a log.
@@ -10806,8 +10858,9 @@ export class ConsentNetwork implements NetworkUnderTest {
   publicMeetupVenueAddress(oppId: string | undefined, text: string): string | undefined {
     if (!oppId) return undefined;
     const meetup = this.meetups.getMeetup(oppId);
-    if (!meetup) return undefined;
-    for (const vid of [meetup.activeVenueId, meetup.primaryVenueId, meetup.backupVenueId]) {
+    const opp = this.opps.get(oppId);
+    const venueIds = [meetup?.activeVenueId, meetup?.primaryVenueId, meetup?.backupVenueId, opp?.venueId, opp?.backupVenueId];
+    for (const vid of venueIds) {
       if (!vid) continue;
       const v = this.venues.getVenue(vid);
       if (v?.public === true && v.address && text.includes(v.address)) return v.address;
@@ -11579,6 +11632,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           : opts.kind === "arrival_ack" ? "reply"
           : opts.kind === "pre_brief" || opts.kind === "no_show_ping" ? "reminder" : "info";
         const msgType = opts.kind === "arrival_relay" ? "relay"
+          : opts.kind === "backup_pivot" ? "venue_pivot"
           : opts.kind === "pre_brief" || opts.kind === "no_show_ping" ? "reminder" : "info";
         const publicVenueAddress = opts.kind === "pre_brief" || opts.kind === "backup_pivot"
           ? this.publicMeetupVenueAddress(opts.meetupId, body)
@@ -11586,6 +11640,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         const sent = this.send(m, body, { type: msgType, proposalId: opts.meetupId }, sendKind, {
           about,
           noDefer: opts.kind === "pre_brief" || opts.kind === "no_show_ping",
+          ...(opts.kind === "backup_pivot" ? { hook: { t: "meetup_pivot" as const, oppId: opts.meetupId, venueId: this.meetups.getMeetup(opts.meetupId)?.activeVenueId ?? "" } } : {}),
           ...(publicVenueAddress ? { publicVenueAddress } : {}),
         });
         if (sent === "sent" && opts.kind === "pre_brief" && opp) {
@@ -12287,7 +12342,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const rec = this.members.get(id);
       if (!rec || rec.optedOut || rec.minor) continue;
       if (id !== m.id && this.blocked(m.id, id)) continue;
-      this.send(rec, msg, { type: "info", proposalId: oppId }, "info", {
+      this.send(rec, msg, { type: "venue_pivot", proposalId: oppId }, "info", {
         about: going.filter(p => p !== id),
         ...(backup.address ? { publicVenueAddress: backup.address } : {}),
       });
@@ -12444,7 +12499,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     // The inviter's receipt belongs to the join, even if the invitee wrote before its projection recovered.
     if (m.stage !== "new") {
-      if (freshAttribution && !m.minor && !m.optedOut) this.inviteeJoined(m);
+      if (freshAttribution && !m.minor) this.inviteeJoined(m);
       return false;
     }
     // The answer to the person's own action (the join), so it goes now, not at a picked send time.
@@ -12615,9 +12670,27 @@ export function crewFormedDeliveryKey(crewId: string, memberId: MemberId): strin
 }
 
 export function storedCrewFormedCurrent(state: NetworkState, memberId: MemberId, id: string): boolean {
-  const match = /^crew-formed:([^:]+):(.+)$/.exec(id);
+  if (!id.startsWith(crewFormedPrefix) || state.declinedIds.includes(memberId)) return false;
+  const rest = id.slice(crewFormedPrefix.length);
+  const sep = rest.indexOf(":");
+  if (sep <= 0) return false;
+  const crewId = rest.slice(0, sep);
+  const tail = rest.slice(sep + 1);
+  const matchesMember = tail === memberId || (tail.startsWith(`${memberId}:`) && /^\d+$/.test(tail.slice(memberId.length + 1)));
+  if (!matchesMember) return false;
+  return (state.plans?.crews ?? []).some(c => c.id === crewId && c.members.includes(memberId));
+}
+
+export const noneYetPrefix = "none-yet:";
+
+export function noneYetDeliveryKey(requestId: string, memberId: MemberId, at: number): string {
+  return `${noneYetPrefix}${requestId}:${memberId}:${at}`;
+}
+
+export function storedNoneYetCurrent(state: NetworkState, memberId: MemberId, id: string): boolean {
+  const match = /^none-yet:([^:]+):(.+):(\d+)$/.exec(id);
   if (!match || match[2] !== memberId || state.declinedIds.includes(memberId)) return false;
-  return (state.plans?.crews ?? []).some(c => c.id === match[1] && c.members.includes(memberId));
+  return state.requests.some(r => r.id === match[1] && r.memberId === memberId && !r.withdrawn && !r.closed && r.outcome === "none");
 }
 
 export const standingRenewalPrefix = "standing-renewal:";
@@ -12643,7 +12716,8 @@ export function storedStandingRenewalCurrent(state: NetworkState, memberId: Memb
   const control = member.intentControls?.[key];
   const status = control ? INTENT_CONTROL_STATUS[control] : "active";
   const age = lowestAge(member.age, statedAgeOn(member, earliestDayKeyOf(now)));
-  return standingIntentPhaseAt({ status, createdAt: statedAt, horizonDays: learnedIntentDays }, now) === "IntentLive"
+  const searching = state.requests.some(r => r.memberId === memberId && r.kind === "people" && r.desireId === match[2] && !r.withdrawn && !r.closed);
+  return searching && standingIntentPhaseAt({ status, createdAt: statedAt, horizonDays: learnedIntentDays }, now) === "IntentLive"
     && !member.optedOut && !member.minor && canBeMatched(age);
 }
 

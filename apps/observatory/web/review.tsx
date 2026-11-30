@@ -418,11 +418,11 @@ function JudgedReviewsList() {
     });
   };
   useEffect(() => { load(); }, [s.app, s.mode]);
-  const stop = async (id: string) => {
+  const stop = async (id: string, revision: number) => {
     const trimmed = stopReason.trim();
-    if (trimmed.length < 5 || busy) return;
+    if (!id || trimmed.length < 5 || busy) return;
     setBusy(true);
-    const r = await store.stopApprovedReview(id, trimmed);
+    const r = await store.stopApprovedReview(id, revision, trimmed);
     setBusy(false);
     if (r.data?.ok !== false && r.status === 200) {
       store.toast("Stopped approved introduction before reveal", "good");
@@ -439,29 +439,37 @@ function JudgedReviewsList() {
   return (
     <div className="flex flex-col gap-2">
       {rows.slice(0, 80).map(item => {
-        const opp = s.opps.get(item.opportunityId);
-        const canStop = s.canAct() && !item.stopped;
-        const tone: StatusTone = item.stopped ? "destructive" : item.verdict === "approve" ? "ok" : "warn";
+        const oppId = item.oppId ?? item.opportunityId ?? "";
+        const opp = oppId ? s.opps.get(oppId) : undefined;
+        const stage = item.stage ?? item.state ?? undefined;
+        const stopped = item.stopped === true || stage === "CLOSED" || stage === "ABANDONED" || stage === "closed";
+        const reasonText = item.exceptionReason ?? (item.reason && item.reason !== "none" ? item.reason : undefined);
+        const canStop = s.canAct() && !!oppId && !stopped && item.verdict === "approve";
+        const tone: StatusTone = stopped ? "destructive" : item.verdict === "approve" ? "ok" : "warn";
+        const rowKey = `${oppId}:${item.revision}`;
         return (
-          <div key={`${item.opportunityId}:${item.revision}`} className="flex flex-col gap-2 rounded-md border border-border bg-card p-3 text-sm">
+          <div key={rowKey} className="flex flex-col gap-2 rounded-md border border-border bg-card p-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <StatusMark tone={tone} label={item.stopped ? "stopped" : humanize(item.verdict ?? "judged")} showLabel />
-              {opp ? <OppLink o={opp} /> : <span className="font-medium">{item.opportunityId}</span>}
-              {item.exceptionReason && <span className="text-warn">· {humanize(item.exceptionReason)}</span>}
+              <StatusMark tone={tone} label={stopped ? "stopped" : humanize(item.verdict ?? "judged")} showLabel />
+              {opp ? <OppLink o={opp} /> : <span className="font-medium">{oppId}</span>}
+              {item.rubric && <span className="text-xs text-muted-foreground">· {item.rubric}</span>}
+              {item.model && <span className="font-mono text-xs text-muted-foreground">· {item.model}</span>}
+              {stage && <span className="text-xs text-muted-foreground">· {humanize(stage)}</span>}
+              {reasonText && <span className="text-warn">· {humanize(reasonText)}</span>}
               {item.decidedAt && <span className="ml-auto text-muted-foreground tabular-nums">{stamp(item.decidedAt)}</span>}
             </div>
-            {item.objective && <p className="text-foreground">{item.objective}</p>}
+            {(item.objective ?? opp?.objective) && <p className="text-foreground">{item.objective ?? opp?.objective}</p>}
             {item.explanation && <p className="text-muted-foreground">{item.explanation}</p>}
             {canStop && (
-              stopId === item.opportunityId ? (
-                <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); void stop(item.opportunityId); }}>
+              stopId === rowKey ? (
+                <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); void stop(oppId, item.revision); }}>
                   <Input className="min-w-48 flex-1" aria-label="Reason to stop before reveal" placeholder="Reason (5+ chars, audited)…" value={stopReason} onChange={e => setStopReason(e.target.value)} />
                   <Button variant="destructive" size="sm" type="submit" disabled={stopReason.trim().length < 5 || busy}>Confirm stop</Button>
                   <Button variant="ghost" size="sm" type="button" onClick={() => { setStopId(null); setStopReason(""); }}>Cancel</Button>
                 </form>
               ) : (
                 <div>
-                  <Button variant="outline" size="sm" onClick={() => setStopId(item.opportunityId)}>Stop before reveal</Button>
+                  <Button variant="outline" size="sm" onClick={() => setStopId(rowKey)}>Stop before reveal</Button>
                 </div>
               )
             )}

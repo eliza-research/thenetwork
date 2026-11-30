@@ -448,13 +448,29 @@ function TrajectoriesView() {
     if (!raw.length) return [];
     const base = Math.min(...raw.map(x => x.startedAt));
     return raw.map(sp => {
-      const payloadSummary = sp.payloadState === "shredded"
-        ? "[crypto-shredded]"
-        : sp.payloadState === "redacted"
-          ? "[redacted for role]"
-          : sp.payload
-            ? JSON.stringify(sp.payload, null, 2)
-            : undefined;
+      let input: unknown;
+      let output: unknown;
+      if (sp.payloadState === "shredded") {
+        input = "[crypto-shredded]";
+        output = "[crypto-shredded]";
+      } else if (sp.payloadState === "redacted") {
+        input = "[redacted for role]";
+        output = "[redacted for role]";
+      } else if (sp.payload) {
+        const p = sp.payload as Record<string, unknown>;
+        if ("prompt" in p || "request" in p) {
+          input = p.prompt ?? p.request;
+          const rest = Object.fromEntries(Object.entries(p).filter(([k]) => k !== "prompt" && k !== "request"));
+          output = "completion" in p ? p.completion : "response" in p ? p.response : Object.keys(rest).length ? rest : undefined;
+        } else {
+          output = p;
+        }
+      }
+      const attrs: Record<string, string | number | boolean | null> = { ...(sp.tags ?? {}) };
+      if (sp.metrics?.provider) attrs.provider = sp.metrics.provider;
+      if (sp.metrics?.inputTokens !== undefined) attrs.inputTokens = sp.metrics.inputTokens;
+      if (sp.metrics?.outputTokens !== undefined) attrs.outputTokens = sp.metrics.outputTokens;
+      if (sp.metrics?.reasoningTokens !== undefined) attrs.reasoningTokens = sp.metrics.reasoningTokens;
       return {
         id: sp.spanId,
         parentId: sp.parentSpanId,
@@ -466,8 +482,9 @@ function TrajectoriesView() {
         tokens: sp.metrics ? (sp.metrics.inputTokens ?? 0) + (sp.metrics.outputTokens ?? 0) : undefined,
         costUsd: sp.metrics?.costMicros ? sp.metrics.costMicros / 1_000_000 : undefined,
         model: sp.metrics?.model,
-        output: payloadSummary,
-        attributes: sp.tags,
+        ...(input !== undefined ? { input } : {}),
+        ...(output !== undefined ? { output } : {}),
+        attributes: attrs,
       };
     });
   }, [detail]);
