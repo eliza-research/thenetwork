@@ -234,6 +234,9 @@ export class MultiSignalCircuitBreaker {
         this.trip("http_error", "half_open_probe_failed", false);
         return this.snapshot();
       }
+      if (!outcome.ok || outcome.stopped) {
+        return this.snapshot();
+      }
       this.halfOpenSuccesses += 1;
       if (this.halfOpenSuccesses >= this.halfOpenProbesRequired) {
         this.state = "closed";
@@ -242,6 +245,7 @@ export class MultiSignalCircuitBreaker {
         this.tripReason = null;
         this.tripSignal = null;
         this.tripCount = 0;
+        this.throttled = false;
         this.halfOpenSuccesses = 0;
         this.consecutive5xx = 0;
         this.window = {
@@ -310,12 +314,20 @@ export class MultiSignalCircuitBreaker {
       this.activeSafetySignals.add(tag);
       this.trip(signal.kind, signal.reason, signal.kind !== "queue_pressure");
     } else {
+      let removed = 0;
       for (const existing of [...this.activeSafetySignals]) {
         if (existing.startsWith(`${signal.kind}:`)) {
           this.activeSafetySignals.delete(existing);
+          removed += 1;
         }
       }
-      if (this.activeSafetySignals.size === 0 && !this.requiresManualReset && this.state === "open") {
+      if (
+        removed > 0 &&
+        this.tripSignal === signal.kind &&
+        this.activeSafetySignals.size === 0 &&
+        !this.requiresManualReset &&
+        this.state === "open"
+      ) {
         this.state = "closed";
         this.openedAtMs = null;
         this.cooldownUntilMs = null;
