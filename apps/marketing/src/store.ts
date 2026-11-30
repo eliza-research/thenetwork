@@ -364,7 +364,7 @@ export interface CreateOutreachInput {
   gmailRecipient?: string | null;
   bodySummary: string;
   leakCheckPass: boolean;
-  desiredStatus?: "queued" | "gmail_pending" | "sent" | "delivered" | "blocked_stop" | "blocked_policy";
+  desiredStatus?: "drafted" | "queued" | "gmail_pending" | "sent" | "delivered" | "blocked_stop" | "blocked_policy";
   externalRef?: string | null;
   dailyOutreachCap?: number;
 }
@@ -847,7 +847,12 @@ export interface MarketingStore {
     to: GmailDraftStatus | "blocked_stop" | "blocked_policy",
     openingBefore?: Date,
   ): Promise<OutreachMessage | null>;
-  finishGmailDraft(id: string, outcome: "sent" | "discarded", expectedStatus?: GmailDiscardStatus): Promise<OutreachMessage | null>;
+  finishGmailDraft(
+    id: string,
+    outcome: "sent" | "discarded",
+    expectedStatus?: GmailDiscardStatus,
+    externalRef?: string | null,
+  ): Promise<OutreachMessage | null>;
   listOutreachMessages(filter?: OutreachMessageFilter): Promise<OutreachMessage[]>;
   updateOutreachStatus(
     id: string,
@@ -969,6 +974,7 @@ export interface MarketingStore {
     sourceChannel: string;
     isMinor?: boolean;
   }): Promise<ContactSuppressionRecord>;
+  deleteContactSuppression(contactHash: string): Promise<{ deleted: boolean; refusedMinor?: boolean }>;
   getContactTouchpointStats(contactHash: string, nowMs: number): Promise<ContactTouchpointStats>;
   recordContactTouchpoint(input: {
     contactHash: string;
@@ -2488,9 +2494,16 @@ export class MemoryMarketingStore implements MarketingStore {
   getOutreachMessageByExternalRef(externalRef: string): Promise<OutreachMessage | null> {
     const trimmed = externalRef.trim();
     if (!trimmed) return Promise.resolve(null);
+    const candidates = new Set<string>([trimmed]);
+    if (trimmed.startsWith("gmail:thread:")) {
+      const bare = trimmed.slice("gmail:thread:".length).trim();
+      if (bare) candidates.add(bare);
+    } else {
+      candidates.add(`gmail:thread:${trimmed}`);
+    }
     let latest: OutreachMessage | null = null;
     for (const m of this.outreach.values()) {
-      if (m.externalRef !== trimmed) continue;
+      if (!m.externalRef || !candidates.has(m.externalRef)) continue;
       if (!latest || m.createdAt.localeCompare(latest.createdAt) > 0) {
         latest = m;
       }
@@ -2522,6 +2535,7 @@ export class MemoryMarketingStore implements MarketingStore {
     id: string,
     outcome: "sent" | "discarded",
     expectedStatus: GmailDiscardStatus = "gmail_review",
+    externalRef?: string | null,
   ): Promise<OutreachMessage | null> {
     const msg = this.outreach.get(id);
     if (!msg || msg.status !== expectedStatus) return null;
@@ -2562,10 +2576,11 @@ export class MemoryMarketingStore implements MarketingStore {
       dailySendsToday: human.dailySendsToday + 1,
       lastContactedAt: now,
     });
+    const resolvedRef = externalRef?.trim() || `gmail:operator-confirmed:${id}`;
     const sent = {
       ...msg,
       status: "sent",
-      externalRef: `gmail:operator-confirmed:${id}`,
+      externalRef: resolvedRef,
       sentAt: now,
     } satisfies OutreachMessage;
     this.outreach.set(id, sent);
@@ -3566,6 +3581,16 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve({ ...record });
   }
 
+  deleteContactSuppression(contactHash: string): Promise<{ deleted: boolean; refusedMinor?: boolean }> {
+    const trimmed = contactHash.trim();
+    if (!trimmed) return Promise.resolve({ deleted: false });
+    const existing = this.contactSuppressions.get(trimmed);
+    if (!existing) return Promise.resolve({ deleted: false });
+    if (existing.isMinor) return Promise.resolve({ deleted: false, refusedMinor: true });
+    this.contactSuppressions.delete(trimmed);
+    return Promise.resolve({ deleted: true });
+  }
+
   getContactTouchpointStats(contactHash: string, nowMs: number): Promise<ContactTouchpointStats> {
     const matching = this.contactTouchpoints
       .filter((tp) => tp.contactHash === contactHash)
@@ -3744,7 +3769,10 @@ export class MemoryMarketingStore implements MarketingStore {
     }
     let cancelled = 0;
     for (const [id, msg] of this.outreach.entries()) {
-      const pending = msg.status === "queued" || GMAIL_DRAFT_STATUSES.some((status) => status === msg.status);
+      const pending =
+        msg.status === "queued" ||
+        msg.status === "drafted" ||
+        GMAIL_DRAFT_STATUSES.some((status) => status === msg.status);
       const matched = targetIds.has(msg.humanId) || (normEmail && msg.gmailRecipient?.trim().toLowerCase() === normEmail);
       if (pending && matched) {
         this.outreach.set(id, { ...msg, status: "blocked_stop", gmailOpeningAt: null });
@@ -4187,8 +4215,8 @@ export class MemoryMarketingStore implements MarketingStore {
 type Row = Record<string, unknown>;
 
 function reportableOutreach(sql: SQL) {
-  return sql`m.status <> all(${[...GMAIL_DRAFT_STATUSES, "gmail_discarded"]}::text[])
-             and (m.gmail_recipient is null or m.status = 'sent')`;
+  return sql`m.status <> all(${[...GMAIL_DRAFT_STATUSES, "gmail_discarded", "drafted"]}::text[])
+             and (m.gmail_recipient is null or m.status in ('sent', 'delivered', 'replied', 'bounced'))`;
 }
 
 function asStr(v: unknown, fallback = ""): string {
@@ -4556,7 +4584,7 @@ export class PgMarketingStore implements MarketingStore {
   private mapOutreach(r: Row): OutreachMessage {
     const rawStatus = asStr(r.status, "queued");
     const status = (
-      rawStatus === "drafted" || rawStatus === "dry_run"
+      rawStatus === "dry_run"
         ? "queued"
         : rawStatus
     ) as OutreachStatus;
@@ -6173,9 +6201,16 @@ export class PgMarketingStore implements MarketingStore {
   async getOutreachMessageByExternalRef(externalRef: string): Promise<OutreachMessage | null> {
     const trimmed = externalRef.trim();
     if (!trimmed) return null;
+    const candidates = [trimmed];
+    if (trimmed.startsWith("gmail:thread:")) {
+      const bare = trimmed.slice("gmail:thread:".length).trim();
+      if (bare) candidates.push(bare);
+    } else {
+      candidates.push(`gmail:thread:${trimmed}`);
+    }
     const row = firstRow(await this.sql`
       select * from marketing.outreach_messages
-      where external_message_id = ${trimmed}
+      where external_message_id = any(${candidates}::text[])
       order by created_at desc
       limit 1
     `);
@@ -6203,6 +6238,7 @@ export class PgMarketingStore implements MarketingStore {
     id: string,
     outcome: "sent" | "discarded",
     expectedStatus: GmailDiscardStatus = "gmail_review",
+    externalRef?: string | null,
   ): Promise<OutreachMessage | null> {
     return this.sql.begin(async (tx) => {
       if (outcome === "discarded") {
@@ -6248,9 +6284,10 @@ export class PgMarketingStore implements MarketingStore {
         `;
         return null;
       }
+      const resolvedRef = externalRef?.trim() || `gmail:operator-confirmed:${id}`;
       const row = firstRow(await tx`
         update marketing.outreach_messages
-        set status = 'sent', external_message_id = ${`gmail:operator-confirmed:${id}`}, sent_at = ${now}
+        set status = 'sent', external_message_id = ${resolvedRef}, sent_at = ${now}
         where id = ${id} returning *
       `);
       if (!row) return null;
@@ -7552,6 +7589,29 @@ export class PgMarketingStore implements MarketingStore {
       where contact_hash = ${input.contactHash}
     `;
     return this.mapContactSuppression(firstRow(rows)!);
+  }
+
+  async deleteContactSuppression(
+    contactHash: string,
+  ): Promise<{ deleted: boolean; refusedMinor?: boolean }> {
+    const trimmed = contactHash.trim();
+    if (!trimmed) return { deleted: false };
+    return this.sql.begin(async (tx) => {
+      const existing = firstRow(await tx`
+        select is_minor from marketing.contact_suppression
+        where contact_hash = ${trimmed}
+        for update
+      `);
+      if (!existing) return { deleted: false };
+      if (asBool(existing.is_minor)) {
+        return { deleted: false, refusedMinor: true };
+      }
+      await tx`
+        delete from marketing.contact_suppression
+        where contact_hash = ${trimmed}
+      `;
+      return { deleted: true };
+    });
   }
 
   async getContactTouchpointStats(

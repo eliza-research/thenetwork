@@ -7,7 +7,18 @@ import time
 from urllib.parse import quote, urlparse
 
 from browser_harness import admin
-from browser_harness.helpers import activate_tab, cdp, click_at_xy as click, goto_url, js, new_tab, press_key
+from browser_harness.helpers import (
+    activate_tab,
+    cdp,
+    click_at_xy as click,
+    close_tab,
+    current_tab,
+    goto_url,
+    js,
+    list_tabs,
+    new_tab,
+    press_key,
+)
 from browser_use.browser.local import require_debug_port
 
 DEFAULT_ORIGIN = "https://mail.google.com"
@@ -125,7 +136,7 @@ def build_dom_prelude(target_account, expected_origin, status_only=False):
                 const attr = a.getAttribute('data-ntwrk-gmail-account');
                 if (attr) return [attr.trim().toLowerCase()];
                 const label = a.getAttribute('aria-label') || '';
-                const m = label.match(/\(([^()\s]+@[^()\s]+)\)\s*$/);
+                const m = label.match(/\(([^()\s]+@[^()\s]+)\)(?:\s*,.*)?\s*$/);
                 return m ? [m[1].toLowerCase()] : [];
             }),
     ].filter((v, i, arr) => arr.indexOf(v) === i);
@@ -160,12 +171,14 @@ def build_dom_prelude(target_account, expected_origin, status_only=False):
     const field = name => editor?.querySelector({
         subject: 'input[name="subjectbox"]',
         text: 'div[aria-label="Message Body"][contenteditable="true"], div[aria-label="Message Body"], div[role="textbox"][contenteditable="true"], div[role="textbox"]',
-        to: 'input[aria-label="To recipients"], [aria-label="To recipients"] input, [aria-label="To recipients"]',
+        to: 'input[peoplekit-id], input[aria-label="To recipients"], input[aria-label^="To"], div[name="to"] input, [aria-label="To recipients"] input, [aria-label="To recipients"]',
         send: '[role="button"][aria-label^="Send"], button[aria-label^="Send"]',
     }[name]);
-    const recipients = editor ? [...editor.querySelectorAll('[data-hovercard-id]')]
-        .map(el => (el.getAttribute('data-hovercard-id') || '').trim().toLowerCase())
-        .filter(Boolean) : [];
+    const recipients = editor ? [...new Set(
+        [...editor.querySelectorAll('[data-hovercard-id]')]
+            .map(el => (el.getAttribute('data-hovercard-id') || '').trim().toLowerCase())
+            .filter(Boolean)
+    )] : [];
     const clean = value => (value || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
     """
 
@@ -212,16 +225,17 @@ def navigate_and_match_account(req, dom):
     slots = [int(pinned_slot)] if pinned_slot is not None else list(range(10))
     if pinned_slot is None and req["action"] == "status" and target_account:
         slots.insert(0, None)
-    if req["action"] != "status":
-        activate_tab(new_tab())
     saw_other = False
     saw_signin = False
+    seen_accounts = []
+    redirected_back_streak = 0
     for idx, slot in enumerate(slots):
         view = "settings/general" if req["action"] == "status" else "inbox"
         account_path = f"/mail/?authuser={quote(target_account, safe='')}" if slot is None else f"/mail/u/{slot}/"
         goto_url(f"{origin}{account_path}#{view}")
         wait_sec = 14 if idx == 0 else 5
         deadline = time.monotonic() + wait_sec
+        redirected_back = False
         while time.monotonic() < deadline:
             state = evaluate(
                 dom,
@@ -229,11 +243,12 @@ def navigate_and_match_account(req, dom):
                 const tk = takeoverCheck();
                 if (tk) return { kind: 'takeover', ...tk };
                 if (sameOrigin && accounts.length > 1) return { kind: 'ambiguous' };
+                const pathSlot = /^\\/mail\\/u\\/(\\d+)\\//.exec(location.pathname)?.[1];
+                const resolvedSlot = pathSlot === undefined ? null : Number(pathSlot);
                 if (matched) {
-                    const slot = /^\\/mail\\/u\\/(\\d+)\\//.exec(location.pathname)?.[1];
-                    return { kind: 'matched', activeAccount: accounts[0], slot: slot === undefined ? null : Number(slot) };
+                    return { kind: 'matched', activeAccount: accounts[0], slot: resolvedSlot };
                 }
-                if (sameOrigin && accounts.length > 0) return { kind: 'other' };
+                if (sameOrigin && accounts.length > 0) return { kind: 'other', slot: resolvedSlot, accounts };
                 return null;
                 """,
             )
@@ -249,12 +264,24 @@ def navigate_and_match_account(req, dom):
                     return ("matched", {"slot": state["slot"] if state.get("slot") is not None else slot, "activeAccount": state.get("activeAccount")})
                 if state["kind"] == "other":
                     saw_other = True
+                    for acc in (state.get("accounts") or []):
+                        if isinstance(acc, str) and acc and acc not in seen_accounts:
+                            seen_accounts.append(acc)
+                    resolved_slot = state.get("slot")
+                    if slot is not None and slot > 0 and resolved_slot is not None and resolved_slot < slot:
+                        redirected_back = True
                     break
             time.sleep(0.2)
         if pinned_slot is not None:
             break
+        if redirected_back:
+            redirected_back_streak += 1
+            if redirected_back_streak >= 2:
+                break
+        elif slot is not None:
+            redirected_back_streak = 0
     if saw_other:
-        return ("account_mismatch", {"slot": pinned_slot})
+        return ("account_mismatch", {"slot": pinned_slot, "accounts": seen_accounts, "detectedAccounts": seen_accounts})
     return ("session_expired" if saw_signin else "account_unverified", {"slot": pinned_slot})
 
 
@@ -286,6 +313,7 @@ def fill_body_preserving_signature(dom, text):
     if not coords:
         return False
     click(coords["x"], coords["y"])
+    time.sleep(0.08)
     prepared = evaluate(
         dom,
         """
@@ -369,6 +397,7 @@ def run_compose(req, dom):
     if status != "matched":
         return (status, meta)
 
+    wait_for(dom, 'return document.readyState === "complete" && !!composeButton();', 10)
     evaluate(
         dom,
         """
@@ -377,38 +406,39 @@ def run_compose(req, dom):
         """,
     )
 
-    btn = wait_for(dom, "const b = composeButton(); return b ? true : false;", 8)
-    if btn:
-        coords = center_of(dom, "composeButton()")
-        if coords:
-            click(coords["x"], coords["y"])
-        else:
-            evaluate(dom, "const b = composeButton(); if (b) b.click(); return !!b;")
-    else:
-        press_key("c")
-
-    opened = wait_for(
-        dom,
-        """
+    dialog_ready_expr = """
         const ds = visibleDialogs().filter(d => d.getAttribute('data-ntwrk-preexisting') !== '1');
         if (ds.length === 0) return false;
         const d = ds[ds.length - 1];
         return !!d.querySelector('input[name="subjectbox"]') &&
-            !!d.querySelector('input[aria-label="To recipients"], [aria-label="To recipients"]') &&
+            !!d.querySelector('input[peoplekit-id], input[aria-label="To recipients"], input[aria-label^="To"], div[name="to"] input, [aria-label="To recipients"]') &&
             !!d.querySelector('div[aria-label="Message Body"], div[role="textbox"]');
-        """,
-        8,
-    )
+    """
+
+    opened = False
+    for attempt in range(3):
+        btn = wait_for(dom, "const b = composeButton(); return b ? true : false;", 5)
+        if btn:
+            coords = center_of(dom, "composeButton()")
+            if coords:
+                click(coords["x"], coords["y"])
+            else:
+                evaluate(dom, "const b = composeButton(); if (b) b.click(); return !!b;")
+        else:
+            press_key("c")
+        if wait_for(dom, dialog_ready_expr, 3.5 if attempt < 2 else 5):
+            opened = True
+            break
+        if attempt == 1:
+            slot_num = meta.get("slot")
+            if slot_num is not None:
+                goto_url(f'{req["baseUrl"]}/mail/u/{slot_num}/#inbox?compose=new')
+                if wait_for(dom, dialog_ready_expr, 5):
+                    opened = True
+                    break
     if not opened:
         press_key("c")
-        opened = wait_for(
-            dom,
-            """
-            const ds = visibleDialogs().filter(d => d.getAttribute('data-ntwrk-preexisting') !== '1');
-            return ds.length > 0 && !!ds[ds.length - 1].querySelector('input[name="subjectbox"]');
-            """,
-            4,
-        )
+        opened = bool(wait_for(dom, dialog_ready_expr, 3))
     if not opened:
         return ("compose_unavailable", meta)
 
@@ -421,21 +451,43 @@ def run_compose(req, dom):
     if not fill_body_preserving_signature(dom, text):
         return ("check_open_draft", {**meta, "reason": "body_fill_failed"})
 
-    body_ok = evaluate(
-        dom,
-        f"""
+    body_check_expr = f"""
         const subOk = field("subject")?.value === {json.dumps(subject)};
         const actualBody = clean(field("text")?.innerText || "");
         const expectedBody = clean({json.dumps(text)});
         return matched && subOk && actualBody.includes(expectedBody);
-        """,
-    )
+    """
+    body_ok = wait_for(dom, body_check_expr, 2)
+    if not body_ok:
+        if fill_body_preserving_signature(dom, text):
+            body_ok = wait_for(dom, body_check_expr, 2)
     if not body_ok:
         return ("check_open_draft", {**meta, "reason": "body_verification_failed"})
+
+    if not center_of(dom, 'field("to")'):
+        rec_coords = evaluate(
+            dom,
+            """
+            if (!editor) return null;
+            const direct = [...editor.querySelectorAll('[aria-label="Recipients"], .aoD.hl, .aH9, [data-tooltip="Add recipients"]')]
+                .find(visible);
+            const fallback = direct || [...editor.querySelectorAll('div, span')]
+                .find(el => visible(el) && (el.textContent || '').trim() === 'Recipients');
+            if (!fallback) return null;
+            fallback.scrollIntoView({ block: 'center', inline: 'center' });
+            const r = fallback.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+            """,
+        )
+        if rec_coords:
+            click(rec_coords["x"], rec_coords["y"])
+            wait_for(dom, 'return visible(field("to"));', 3)
 
     if not fill_input_field(dom, "to", to_addr):
         return ("check_open_draft", {**meta, "reason": "to_fill_failed"})
 
+    press_key("Enter")
+    time.sleep(0.15)
     sub_coords = center_of(dom, 'field("subject")')
     if sub_coords:
         click(sub_coords["x"], sub_coords["y"])
@@ -464,6 +516,16 @@ def run_compose(req, dom):
     if req["mode"] != "send":
         return ("open_for_review", {**meta, "mode": "draft"})
 
+    pre_thread_id = evaluate(
+        dom,
+        """
+        if (!editor) return null;
+        const rt = editor.querySelector('input[name="rt"], input[name="draft"]')?.value || '';
+        const m = /^#?(?:msg-a:|thread-[af]:)?([A-Za-z0-9_-]{8,})$/.exec(rt.trim());
+        return m ? m[1] : null;
+        """,
+    )
+
     send_coords = center_of(dom, 'field("send")')
     if not send_coords:
         return ("check_open_draft", {**meta, "reason": "send_button_missing"})
@@ -481,7 +543,8 @@ def run_compose(req, dom):
         const href = link?.getAttribute('href') || '';
         const attrId = link?.getAttribute('data-ntwrk-thread-id') || toast?.getAttribute('data-ntwrk-thread-id') || '';
         const match = /#(?:sent|all|inbox)\\/([A-Za-z0-9_-]+)/.exec(href);
-        const threadId = attrId || (match ? match[1] : null);
+        const rawTid = attrId || (match ? match[1] : null);
+        const threadId = rawTid ? rawTid.replace(/^#/, '') : null;
         if (toast || openFresh.length === 0) {
             return { ok: true, toast: !!toast, collapsed: openFresh.length === 0, threadId };
         }
@@ -495,12 +558,41 @@ def run_compose(req, dom):
         tk = sent_result["takeover"]
         return (tk.get("status", "needs_takeover"), {**meta, "reason": tk.get("reason")})
 
+    thread_id = sent_result.get("threadId")
+    if not thread_id and urlparse(req["baseUrl"]).hostname not in LOOPBACK_HOSTS:
+        slot = meta.get("slot") if meta.get("slot") is not None else 0
+        goto_url(f"{req['baseUrl']}/mail/u/{slot}/#sent")
+        found_sent = wait_for(
+            dom,
+            f"""
+            const expectedSub = clean({json.dumps(subject)}).toLowerCase();
+            const rows = [...document.querySelectorAll('tr.zA, [role="row"][data-thread-id], [role="row"][data-legacy-thread-id]')].filter(visible);
+            for (const row of rows.slice(0, 8)) {{
+                const sub = clean(row.querySelector('.bog, [data-ntwrk-subject]')?.textContent || '').toLowerCase();
+                if (!expectedSub || sub === expectedSub || sub.includes(expectedSub)) {{
+                    const tid = row.getAttribute('data-legacy-thread-id') ||
+                        row.getAttribute('data-thread-id') ||
+                        row.querySelector('[data-legacy-thread-id]')?.getAttribute('data-legacy-thread-id') ||
+                        row.querySelector('[data-thread-id]')?.getAttribute('data-thread-id') ||
+                        '';
+                    if (tid) return tid;
+                }}
+            }}
+            return null;
+            """,
+            6,
+        )
+        if isinstance(found_sent, str) and found_sent.strip():
+            thread_id = found_sent.strip()
+    if not thread_id:
+        thread_id = pre_thread_id
+
     return (
         "sent",
         {
             **meta,
             "mode": "send",
-            "threadId": sent_result.get("threadId"),
+            "threadId": thread_id,
             "toastConfirmed": bool(sent_result.get("toast")),
         },
     )
@@ -510,11 +602,17 @@ def scrape_search_rows(dom, limit):
     return evaluate(
         dom,
         f"""
-        const rows = [...document.querySelectorAll('tr.zA, [role="row"][data-thread-id], [role="row"][data-legacy-thread-id]')];
+        const allRows = [...document.querySelectorAll('tr.zA, [role="row"][data-thread-id], [role="row"][data-legacy-thread-id]')];
+        const visRows = allRows.filter(visible);
+        const rows = visRows.length > 0 ? visRows : allRows;
         const out = [];
         for (const row of rows.slice(0, {int(limit)})) {{
-            const senderEl = row.querySelector('[email], [data-hovercard-id]');
-            const fromEmail = (senderEl?.getAttribute('email') || senderEl?.getAttribute('data-hovercard-id') || '').trim().toLowerCase();
+            const senderEls = [...row.querySelectorAll('[email], [data-hovercard-id]')];
+            const emails = senderEls
+                .map(el => (el.getAttribute('email') || el.getAttribute('data-hovercard-id') || '').trim().toLowerCase())
+                .filter(Boolean);
+            const nonSelf = emails.filter(addr => !expectedAccount || addr !== expectedAccount);
+            const fromEmail = nonSelf.length > 0 ? nonSelf[nonSelf.length - 1] : (emails[emails.length - 1] || '');
             const threadId = row.getAttribute('data-legacy-thread-id') ||
                 row.getAttribute('data-thread-id') ||
                 row.querySelector('[data-legacy-thread-id]')?.getAttribute('data-legacy-thread-id') ||
@@ -546,13 +644,36 @@ def run_poll(req, dom):
     bounce_query = "(from:mailer-daemon OR from:postmaster) newer_than:7d"
 
     seen = {}
+    is_loopback = urlparse(origin).hostname in LOOPBACK_HOSTS
+    if not is_loopback:
+        wait_for(dom, 'return document.readyState === "complete" && !!document.querySelector(\'[role="main"]\');', 8)
     for q in (inbox_query, bounce_query):
-        goto_url(f"{origin}/mail/u/{slot}/#search/{quote(q, safe='')}")
+        prev_sig = evaluate(
+            dom,
+            "return [...document.querySelectorAll('tr.zA')].filter(visible).slice(0, 3).map(r => r.getAttribute('data-legacy-thread-id') || r.id).join(',');",
+        )
+        if not is_loopback:
+            evaluate(dom, f"location.hash = {json.dumps('#search/' + quote(q, safe=''))}; return true;")
+        else:
+            goto_url(f"{origin}/mail/u/{slot}/#search/{quote(q, safe='')}")
         wait_for(
             dom,
             'return !!takeoverCheck() || !!document.querySelector(\'table[role="grid"], [role="main"], tr.zA\');',
             6,
         )
+        if not is_loopback:
+            wait_for(
+                dom,
+                f"""
+                if (takeoverCheck()) return true;
+                if (!location.hash.startsWith('#search/')) return false;
+                const vis = [...document.querySelectorAll('tr.zA')].filter(visible);
+                const sig = vis.slice(0, 3).map(r => r.getAttribute('data-legacy-thread-id') || r.id).join(',');
+                const noRes = /no messages matched your search/i.test(document.body?.innerText || '');
+                return noRes || (vis.length > 0 && sig !== {json.dumps(prev_sig or '')});
+                """,
+                5,
+            )
         tk = evaluate(dom, "return takeoverCheck();")
         if tk:
             return (tk.get("status", "needs_takeover"), {**meta, "reason": tk.get("reason")})
@@ -575,42 +696,84 @@ def run_status(req, dom):
 def run_request(req):
     dom = build_dom_prelude(req.get("account"), req["baseUrl"], req["action"] == "status")
     is_loopback = urlparse(req["baseUrl"]).hostname in LOOPBACK_HOSTS
-    pending_approval = False
+    expected_kind = "cdp" if os.environ.get("BU_CDP_URL") else "local"
+    created_tab_id = None
+    reused_daemon_tab = False
+    keep_tab_open = False
+    fatal_error = False
     try:
         if not is_loopback:
             require_debug_port()
         try:
-            admin.ensure_daemon(wait=6 if req["action"] == "status" else 35)
+            admin.ensure_daemon(wait=20 if req["action"] == "status" else 35)
         except RuntimeError as err:
             diagnostic = str(err)
             if diagnostic.startswith("permission-blocked:"):
-                pending_approval = req["action"] == "status" and "left running" in diagnostic
                 report("chrome_permission_required", {"cdpConnected": False})
             else:
                 unavailable = diagnostic.startswith(("remote-debugging-setup:", "chrome-not-running:"))
                 report("local_chrome_required" if unavailable or req["action"] != "status" else "browser_check_failed", {"cdpConnected": False})
             return
-        expected_kind = "cdp" if os.environ.get("BU_CDP_URL") else "local"
         if not is_loopback and admin.daemon_browser_kind() != expected_kind:
+            fatal_error = True
             report("local_chrome_required", {"cdpConnected": False})
             return
         action = req["action"]
+        if action in ("status", "poll") or (action == "send" and req.get("mode") == "send"):
+            try:
+                all_tabs = list_tabs(include_chrome=False)
+                cur = current_tab()
+                cur_url = (cur.get("url") or "") if isinstance(cur, dict) else ""
+                if len(all_tabs) > 1 and cur_url in ("", "about:blank"):
+                    created_tab_id = cur.get("targetId") or cur.get("target_id")
+                    reused_daemon_tab = True
+            except Exception:
+                created_tab_id = None
+        if not created_tab_id:
+            created_tab_id = new_tab()
+        if action in ("draft", "send"):
+            activate_tab(created_tab_id)
         if action == "status":
             status, payload = run_status(req, dom)
         elif action == "poll":
             status, payload = run_poll(req, dom)
         else:
             status, payload = run_compose(req, dom)
+            if status == "open_for_review" and (action == "draft" or req.get("mode") == "draft"):
+                keep_tab_open = True
         report(status, payload)
     except Exception as err:
         if str(err).startswith("remote-debugging-setup:"):
             report("local_chrome_required", {"cdpConnected": False})
         else:
+            fatal_error = True
             fallback = {"send": "send_unconfirmed", "status": "account_unverified"}.get(req["action"], "check_open_draft")
-            report(fallback, {"reason": "driver_exception"})
+            report(fallback, {"reason": f"driver_exception:{type(err).__name__}"})
     finally:
-        if not pending_approval:
-            admin.restart_daemon()
+        if created_tab_id and not keep_tab_open:
+            try:
+                if reused_daemon_tab and expected_kind == "local":
+                    try:
+                        evaluate(dom, "window.onbeforeunload = null; return true;")
+                    except Exception:
+                        pass
+                    try:
+                        goto_url("about:blank")
+                    except Exception:
+                        try:
+                            cdp("Page.handleJavaScriptDialog", accept=True)
+                        except Exception:
+                            pass
+                        goto_url("about:blank")
+                else:
+                    close_tab(created_tab_id)
+            except Exception:
+                pass
+        if expected_kind == "cdp":
+            try:
+                admin.restart_daemon()
+            except Exception:
+                pass
 
 
 def main():

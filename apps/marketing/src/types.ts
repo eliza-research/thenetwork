@@ -187,6 +187,7 @@ export type GmailDraftStatus = (typeof GMAIL_DRAFT_STATUSES)[number];
 export type OutreachStatus =
   | GmailDraftStatus
   | "gmail_discarded"
+  | "drafted"
   | "queued"
   | "sent"
   | "delivered"
@@ -399,7 +400,16 @@ export interface OutreachMessage {
 }
 
 export function isUnsentGmailDraft(message: OutreachMessage): boolean {
-  return message.status.startsWith("gmail_") || (message.gmailRecipient != null && message.status !== "sent");
+  if (message.status === "drafted" || message.status.startsWith("gmail_")) return true;
+  if (message.gmailRecipient != null) {
+    return (
+      message.status !== "sent" &&
+      message.status !== "delivered" &&
+      message.status !== "replied" &&
+      message.status !== "bounced"
+    );
+  }
+  return false;
 }
 
 export function outreachTelemetryTime(message: OutreachMessage): string {

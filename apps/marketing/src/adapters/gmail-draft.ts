@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, readlink, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, readFile, readlink, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
@@ -102,6 +102,7 @@ export interface GmailDriverResponse {
   readonly status: GmailDriverStatus;
   readonly activeAccount?: string | null;
   readonly accounts?: readonly string[];
+  readonly detectedAccounts?: readonly string[];
   readonly slot?: number;
   readonly cdpConnected?: boolean;
   readonly threadId?: string | null;
@@ -122,6 +123,7 @@ export interface GmailLocalStatus {
   readonly configured: boolean;
   readonly account: string | null;
   readonly accountIndex: number | null;
+  readonly detectedAccounts: readonly string[];
   readonly driver: GmailDriverKind;
   readonly status: GmailDriverStatus | "unconfigured" | "unchecked" | "uvx_missing";
   readonly checkedAt: string | null;
@@ -161,6 +163,8 @@ export interface GmailLocalSendInput {
   readonly isAiGenerated?: boolean;
   readonly autoAppendCanSpamFooter?: boolean;
   readonly campaignId?: string;
+  readonly appId?: string;
+  readonly brandName?: string;
   readonly humanId?: string;
   readonly city?: string;
   readonly idempotencyKey?: string;
@@ -192,7 +196,7 @@ export interface GmailLocalSendResult {
 
 export interface GmailPolledMessage {
   readonly threadId: string;
-  readonly kind: "reply" | "bounce" | "stop" | "underage";
+  readonly kind: "reply" | "bounce" | "stop" | "underage" | "self" | "ignored";
   readonly fromEmail: string;
   readonly bouncedRecipient?: string | null;
   readonly subject: string;
@@ -200,6 +204,13 @@ export interface GmailPolledMessage {
   readonly receivedLabel: string;
   readonly isOptOut: boolean;
   readonly isMinorSignal: boolean;
+  readonly isTracked?: boolean;
+  readonly matchedOutreachId?: string | null;
+}
+
+export interface GmailLocalRuntimeStateStore {
+  getRuntimeState<T = Record<string, unknown>>(stateKey: string): Promise<T | null>;
+  setRuntimeState(stateKey: string, state: unknown): Promise<void>;
 }
 
 export interface GmailLocalPollResult {
@@ -237,6 +248,7 @@ export interface GmailLocalAdapterOptions {
   readonly cdpUrl?: string;
   readonly attachmentRoot?: string;
   readonly requireAttachmentRoot?: boolean;
+  readonly runtimeState?: GmailLocalRuntimeStateStore;
 }
 
 export function isGmailMailbox(value: unknown): value is string {
@@ -518,10 +530,17 @@ function parseDriverStdout(output: string): GmailDriverResponse | null {
       parsed = null;
     }
     if (parsed && typeof parsed.status === "string") {
+      const sanitizedAccounts = Array.isArray(parsed.accounts)
+        ? parsed.accounts.filter((a): a is string => isGmailMailbox(a)).map((a) => a.trim().toLowerCase())
+        : undefined;
+      const sanitizedDetected = Array.isArray(parsed.detectedAccounts)
+        ? parsed.detectedAccounts.filter((a): a is string => isGmailMailbox(a)).map((a) => a.trim().toLowerCase())
+        : sanitizedAccounts;
       return {
         status: parsed.status,
         activeAccount: isGmailMailbox(parsed.activeAccount) ? parsed.activeAccount : null,
-        accounts: Array.isArray(parsed.accounts) ? parsed.accounts : undefined,
+        accounts: sanitizedAccounts,
+        detectedAccounts: sanitizedDetected,
         slot: typeof parsed.slot === "number" ? parsed.slot : undefined,
         cdpConnected: typeof parsed.cdpConnected === "boolean" ? parsed.cdpConnected : undefined,
         threadId: typeof parsed.threadId === "string" ? parsed.threadId : null,
@@ -559,17 +578,16 @@ async function runBrowserUsePython(
   );
   const cdpUrl = opts.cdpUrl?.trim() || sourceEnv["MARKETING_GMAIL_CDP_URL"]?.trim();
   if (cdpUrl && !isLoopbackHttpUrl(cdpUrl)) throw new GmailComposeNotStarted("Use a loopback Chrome debug URL.");
-  let browserHome: string;
-  if (opts.statusCheck) {
-    const session = createHash("sha256").update(JSON.stringify([sourceEnv.HOME ?? homedir(), cdpUrl])).digest("hex").slice(0, 12);
-    browserHome = join(tmpdir(), `ntwrk-gm-check-${session}`);
-    await mkdir(browserHome, { mode: 0o700, recursive: true });
-    const dir = await lstat(browserHome);
-    if (!dir.isDirectory() || (process.getuid && (dir.uid !== process.getuid() || (dir.mode & 0o077) !== 0))) {
-      throw new Error("The local Chrome check needs a private runtime directory.");
-    }
-  } else {
-    browserHome = await mkdtemp(join(tmpdir(), "ntwrk-gm-"));
+  const uid = typeof process.getuid === "function" ? String(process.getuid()) : "local";
+  const session = createHash("sha256")
+    .update(JSON.stringify([sourceEnv.HOME ?? homedir(), cdpUrl ?? "default"]))
+    .digest("hex")
+    .slice(0, 12);
+  const browserHome = join(tmpdir(), `ntwrk-gmail-bh-${uid}-${session}`);
+  await mkdir(browserHome, { mode: 0o700, recursive: true });
+  const dir = await lstat(browserHome);
+  if (!dir.isDirectory() || (process.getuid && (dir.uid !== process.getuid() || (dir.mode & 0o077) !== 0))) {
+    throw new Error("The local Chrome driver needs a private runtime directory.");
   }
   const env: Record<string, string | undefined> = {
     ...browserEnv,
@@ -602,23 +620,19 @@ async function runBrowserUsePython(
       clearTimeout(timeout);
     }
   } finally {
-    try {
-      if (timedOut) {
-        const cleanup = spawnProcess([...tool, "browser-harness", "--reload"], {
-          cwd: browserHome,
-          env,
-          stdout: "ignore",
-          stderr: "ignore",
-        });
-        const deadline = setTimeout(() => cleanup.kill("SIGKILL"), 30_000);
-        try {
-          await cleanup.exited;
-        } finally {
-          clearTimeout(deadline);
-        }
+    if (timedOut) {
+      const cleanup = spawnProcess([...tool, "browser-harness", "--reload"], {
+        cwd: browserHome,
+        env,
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      const deadline = setTimeout(() => cleanup.kill("SIGKILL"), 30_000);
+      try {
+        await cleanup.exited;
+      } finally {
+        clearTimeout(deadline);
       }
-    } finally {
-      if (!opts.statusCheck) await rm(browserHome, { recursive: true, force: true });
     }
   }
 }
@@ -686,7 +700,7 @@ export function createBrowserUseGmailDriver(opts: {
 
 interface PlaywrightModuleLike {
   chromium: {
-    connectOverCDP(endpointUrl: string): Promise<PlaywrightBrowserLike>;
+    connectOverCDP(endpointUrl: string, options?: { timeout?: number }): Promise<PlaywrightBrowserLike>;
     launch(options?: { headless?: boolean }): Promise<PlaywrightBrowserLike>;
   };
 }
@@ -758,9 +772,14 @@ export function createPlaywrightGmailDriver(opts: {
   readonly headless?: boolean;
   readonly stepTimeoutMs?: number;
 } = {}): GmailLocalDriver {
+  const driverEnv = opts.env ?? process.env;
+  const resolveExplicitOrDetectedEndpoint = async (): Promise<string | null> => {
+    const explicit = opts.cdpUrl?.trim() || driverEnv["MARKETING_GMAIL_CDP_URL"]?.trim();
+    return detectDebugEndpoint(driverEnv, explicit || undefined);
+  };
   return {
     kind: "playwright_cdp",
-    ...(opts.cdpUrl ? { detectDebugEndpoint: () => detectDebugEndpoint(opts.env ?? process.env, opts.cdpUrl) } : {}),
+    detectDebugEndpoint: resolveExplicitOrDetectedEndpoint,
     async run(request: GmailDriverRequest): Promise<GmailDriverResponse> {
       const pw = await loadPlaywrightModule();
       if (!pw) {
@@ -771,29 +790,35 @@ export function createPlaywrightGmailDriver(opts: {
         };
       }
       const isLoopback = isLoopbackHttpUrl(request.baseUrl);
+      const explicitCdp = opts.cdpUrl?.trim() || driverEnv["MARKETING_GMAIL_CDP_URL"]?.trim();
       let browser: PlaywrightBrowserLike | null = null;
       let launchedOwnBrowser = false;
       let page: PlaywrightPageLike | null = null;
       const stepTimeout = opts.stepTimeoutMs ?? 8_000;
 
       try {
-        if (opts.cdpUrl && !isLoopbackHttpUrl(opts.cdpUrl)) {
+        if (explicitCdp && !isLoopbackHttpUrl(explicitCdp)) {
           return { status: "local_chrome_required", cdpConnected: false, reason: "loopback_cdp_url_required" };
-        } else if (opts.cdpUrl) {
-          browser = await pw.chromium.connectOverCDP(opts.cdpUrl);
+        }
+        if (explicitCdp || !isLoopback) {
+          const detected = await detectDebugEndpoint(driverEnv, explicitCdp || undefined);
+          if (!detected) {
+            return {
+              status: "local_chrome_required",
+              cdpConnected: false,
+              reason: "chrome_debug_endpoint_not_found",
+            };
+          }
+          const wsEndpoint = detected.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:");
+          const connectTimeout = request.action === "status" ? 20_000 : 35_000;
+          browser = await pw.chromium.connectOverCDP(wsEndpoint, { timeout: connectTimeout });
           const ctx = browser.contexts()[0] ?? (await browser.newContext());
           page = await ctx.newPage();
-        } else if (isLoopback) {
+        } else {
           browser = await pw.chromium.launch({ headless: opts.headless !== false });
           launchedOwnBrowser = true;
           const ctx = await browser.newContext();
           page = await ctx.newPage();
-        } else {
-          return {
-            status: "local_chrome_required",
-            cdpConnected: false,
-            reason: "cdp_url_required_for_live_gmail",
-          };
         }
 
         const expectedOrigin = new URL(request.baseUrl).origin;
@@ -870,7 +895,7 @@ export function createPlaywrightGmailDriver(opts: {
                   const attr = el.getAttribute("data-ntwrk-gmail-account");
                   if (attr) return [attr.trim().toLowerCase()];
                   const label = el.getAttribute("aria-label") || "";
-                  const m = /\(([^()\s]+@[^()\s]+)\)\s*$/.exec(label);
+                  const m = /\(([^()\s]+@[^()\s]+)\)(?:\s*,.*)?\s*$/.exec(label);
                   return m?.[1] ? [m[1].toLowerCase()] : [];
                 })
                 .filter((v, i, arr) => arr.indexOf(v) === i);
@@ -878,14 +903,14 @@ export function createPlaywrightGmailDriver(opts: {
               if (sameOrigin && accounts.length > 1) {
                 return { kind: "ambiguous" as const, status: "account_unverified" as const, reason: "ambiguous_active_account", accounts: [] };
               }
-              const matched = sameOrigin && (!account || accounts[0] === account);
+              const pathSlot = /^\/mail\/u\/(\d+)\//.exec(location.pathname)?.[1];
+              const resolvedSlot = pathSlot === undefined ? undefined : Number(pathSlot);
+              const matched = sameOrigin && accounts.length === 1 && (!account || accounts[0] === account);
               if (matched) {
-                const slot = /^\/mail\/u\/(\d+)\//.exec(location.pathname)?.[1];
-                return { kind: "matched" as const, status: "ready" as const, reason: undefined, accounts,
-                  slot: slot === undefined ? undefined : Number(slot) };
+                return { kind: "matched" as const, status: "ready" as const, reason: undefined, accounts, slot: resolvedSlot };
               }
               if (sameOrigin && accounts.length > 0) {
-                return { kind: "other" as const, status: "account_mismatch" as const, reason: undefined, accounts };
+                return { kind: "other" as const, status: "account_mismatch" as const, reason: undefined, accounts, slot: resolvedSlot };
               }
               return null;
             },
@@ -896,6 +921,7 @@ export function createPlaywrightGmailDriver(opts: {
         let activeAccount: string | null = null;
         let seenAccounts: string[] = [];
         let sawSignIn = false;
+        let redirectedBackStreak = 0;
 
         for (const slot of slots) {
           const view = request.action === "status" ? "settings/general" : "inbox";
@@ -906,6 +932,7 @@ export function createPlaywrightGmailDriver(opts: {
           });
           const deadline = performance.now() + Math.min(stepTimeout, 5_000);
           let resolved = false;
+          let redirectedBack = false;
           while (performance.now() < deadline) {
             const state = await probeState();
             if (state) {
@@ -935,13 +962,24 @@ export function createPlaywrightGmailDriver(opts: {
                 break;
               }
               if (state.kind === "other") {
-                seenAccounts = state.accounts;
+                for (const acc of state.accounts) {
+                  if (!seenAccounts.includes(acc)) seenAccounts.push(acc);
+                }
+                if (slot !== undefined && slot > 0 && state.slot !== undefined && state.slot < slot) {
+                  redirectedBack = true;
+                }
                 break;
               }
             }
             await page.waitForTimeout(100);
           }
           if (resolved || request.accountIndex !== undefined) break;
+          if (redirectedBack) {
+            redirectedBackStreak += 1;
+            if (redirectedBackStreak >= 2) break;
+          } else if (slot !== undefined) {
+            redirectedBackStreak = 0;
+          }
         }
 
         if (matchedSlot === null) {
@@ -949,6 +987,7 @@ export function createPlaywrightGmailDriver(opts: {
             status: seenAccounts.length ? "account_mismatch" : sawSignIn ? "session_expired" : "account_unverified",
             cdpConnected: true,
             accounts: seenAccounts,
+            detectedAccounts: seenAccounts,
             slot: request.accountIndex,
             reason: "requested_account_not_signed_in",
           };
@@ -966,47 +1005,66 @@ export function createPlaywrightGmailDriver(opts: {
               `${request.baseUrl}/mail/u/${matchedSlot}/#search/${encodeURIComponent(q)}`,
               { waitUntil: "domcontentloaded", timeout: stepTimeout },
             );
-            await page.waitForTimeout(150);
+            const searchDeadline = performance.now() + Math.min(stepTimeout, 4_000);
+            while (performance.now() < searchDeadline) {
+              const ready = await page.evaluate(() => {
+                if (document.querySelector('tr.zA, [role="row"][data-thread-id], [role="row"][data-legacy-thread-id]')) {
+                  return true;
+                }
+                if (document.querySelector("td.TC")) return true;
+                return false;
+              });
+              if (ready) break;
+              await page.waitForTimeout(120);
+            }
+            if (!isLoopback) await page.waitForTimeout(250);
             const state = await probeState();
             if (state?.kind === "takeover") {
               return { status: state.status, cdpConnected: true, slot: matchedSlot, reason: state.reason };
             }
-            const rows = await page.evaluate((maxRows: number) => {
-              const els = [
-                ...document.querySelectorAll(
-                  'tr.zA, [role="row"][data-thread-id], [role="row"][data-legacy-thread-id]',
-                ),
-              ];
-              return els.slice(0, maxRows).map((row) => {
-                const senderEl = row.querySelector("[email], [data-hovercard-id]");
-                const fromEmail = (
-                  senderEl?.getAttribute("email") ||
-                  senderEl?.getAttribute("data-hovercard-id") ||
-                  ""
-                )
-                  .trim()
-                  .toLowerCase();
-                const threadId =
-                  row.getAttribute("data-legacy-thread-id") ||
-                  row.getAttribute("data-thread-id") ||
-                  row.querySelector("[data-legacy-thread-id]")?.getAttribute("data-legacy-thread-id") ||
-                  row.querySelector("[data-thread-id]")?.getAttribute("data-thread-id") ||
-                  row.id ||
-                  "";
-                const subject = (row.querySelector(".bog, [data-ntwrk-subject]")?.textContent || "").trim();
-                const snippet = (row.querySelector(".y2, [data-ntwrk-snippet]")?.textContent || "")
-                  .replace(/^\s*-\s*/, "")
-                  .trim();
-                const receivedLabel = (
-                  row.querySelector("td.xW span[title], [data-ntwrk-received]")?.getAttribute("title") ||
-                  row.querySelector("td.xW, [data-ntwrk-received]")?.textContent ||
-                  ""
-                ).trim();
-                const bouncedRecipient =
-                  (row.getAttribute("data-ntwrk-bounce-to") || "").trim().toLowerCase() || null;
-                return { threadId, fromEmail, bouncedRecipient, subject, snippet, receivedLabel };
-              });
-            }, limit);
+            const rows = await page.evaluate(
+              ({ maxRows, selfAccount }: { maxRows: number; selfAccount: string }) => {
+                const isVis = (el: Element): boolean => {
+                  const r = el.getBoundingClientRect();
+                  return el.getClientRects().length > 0 && r.height > 0 && r.width > 0 && getComputedStyle(el).visibility === "visible";
+                };
+                const allEls = [
+                  ...document.querySelectorAll(
+                    'tr.zA, [role="row"][data-thread-id], [role="row"][data-legacy-thread-id]',
+                  ),
+                ];
+                const visEls = allEls.filter(isVis);
+                const els = visEls.length > 0 ? visEls : allEls;
+                return els.slice(0, maxRows).map((row) => {
+                  const senderEls = [...row.querySelectorAll("[email], [data-hovercard-id]")];
+                  const emails = senderEls
+                    .map((el) => (el.getAttribute("email") || el.getAttribute("data-hovercard-id") || "").trim().toLowerCase())
+                    .filter(Boolean);
+                  const nonSelf = emails.filter((addr) => !selfAccount || addr !== selfAccount);
+                  const fromEmail = nonSelf.length > 0 ? (nonSelf[nonSelf.length - 1] ?? "") : (emails[emails.length - 1] ?? "");
+                  const threadId =
+                    row.getAttribute("data-legacy-thread-id") ||
+                    row.getAttribute("data-thread-id") ||
+                    row.querySelector("[data-legacy-thread-id]")?.getAttribute("data-legacy-thread-id") ||
+                    row.querySelector("[data-thread-id]")?.getAttribute("data-thread-id") ||
+                    row.id ||
+                    "";
+                  const subject = (row.querySelector(".bog, [data-ntwrk-subject]")?.textContent || "").trim();
+                  const snippet = (row.querySelector(".y2, [data-ntwrk-snippet]")?.textContent || "")
+                    .replace(/^\s*-\s*/, "")
+                    .trim();
+                  const receivedLabel = (
+                    row.querySelector("td.xW span[title], [data-ntwrk-received]")?.getAttribute("title") ||
+                    row.querySelector("td.xW, [data-ntwrk-received]")?.textContent ||
+                    ""
+                  ).trim();
+                  const bouncedRecipient =
+                    (row.getAttribute("data-ntwrk-bounce-to") || "").trim().toLowerCase() || null;
+                  return { threadId, fromEmail, bouncedRecipient, subject, snippet, receivedLabel };
+                });
+              },
+              { maxRows: limit, selfAccount: (activeAccount ?? targetAccount).toLowerCase() },
+            );
             for (const row of rows) {
               if (!row.fromEmail && !row.subject && !row.snippet) continue;
               const key = row.threadId || `${row.fromEmail}:${row.subject}`;
@@ -1022,6 +1080,13 @@ export function createPlaywrightGmailDriver(opts: {
           };
         }
 
+        const readyDeadline = performance.now() + 8_000;
+        while (performance.now() < readyDeadline) {
+          const isReady = await page.evaluate(() => document.readyState === "complete");
+          if (isReady) break;
+          await page.waitForTimeout(100);
+        }
+
         await page.evaluate(() => {
           const dialogs = [...document.querySelectorAll('div[role="dialog"], [role="dialog"]')].filter(
             (el) => el.getBoundingClientRect().height > 200 && el.querySelector('input[name="subjectbox"]'),
@@ -1029,30 +1094,25 @@ export function createPlaywrightGmailDriver(opts: {
           for (const d of dialogs) d.setAttribute("data-ntwrk-preexisting", "1");
         });
 
-        const composeCoords = await page.evaluate(() => {
-          const visible = (el: Element | null): boolean => {
-            if (!el) return false;
-            const r = el.getBoundingClientRect();
-            return el.getClientRects().length > 0 && r.height > 0 && r.width > 0 && getComputedStyle(el).visibility === "visible";
-          };
-          const btn =
-            [...document.querySelectorAll('div[gh="cm"], [gh="cm"][role="button"]')].find(visible) ||
-            [...document.querySelectorAll('button, [role="button"]')].find((el) => {
-              if (!visible(el)) return false;
-              const t = (el.textContent || "").trim().toLowerCase();
-              const a = (el.getAttribute("aria-label") || "").trim().toLowerCase();
-              return t === "compose" || a === "compose" || a.startsWith("compose ");
-            });
-          if (!btn) return null;
-          const r = btn.getBoundingClientRect();
-          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-        });
-
-        if (composeCoords) {
-          await page.mouse.click(composeCoords.x, composeCoords.y);
-        } else {
-          await page.keyboard.press("c");
-        }
+        const getComposeCoords = () =>
+          page!.evaluate(() => {
+            const visible = (el: Element | null): boolean => {
+              if (!el) return false;
+              const r = el.getBoundingClientRect();
+              return el.getClientRects().length > 0 && r.height > 0 && r.width > 0 && getComputedStyle(el).visibility === "visible";
+            };
+            const btn =
+              [...document.querySelectorAll('div[gh="cm"], [gh="cm"][role="button"]')].find(visible) ||
+              [...document.querySelectorAll('button, [role="button"]')].find((el) => {
+                if (!visible(el)) return false;
+                const t = (el.textContent || "").trim().toLowerCase();
+                const a = (el.getAttribute("aria-label") || "").trim().toLowerCase();
+                return t === "compose" || a === "compose" || a.startsWith("compose ");
+              });
+            if (!btn) return null;
+            const r = btn.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+          });
 
         const waitForFreshDialog = async (timeoutMs: number): Promise<boolean> => {
           const deadline = performance.now() + timeoutMs;
@@ -1068,7 +1128,9 @@ export function createPlaywrightGmailDriver(opts: {
               const d = dialogs[dialogs.length - 1];
               if (!d) return false;
               return (
-                !!d.querySelector('input[aria-label="To recipients"], [aria-label="To recipients"]') &&
+                !!d.querySelector(
+                  'input[peoplekit-id], input[aria-label="To recipients"], input[aria-label^="To"], div[name="to"] input, [aria-label="To recipients"]',
+                ) &&
                 !!d.querySelector('div[aria-label="Message Body"], div[role="textbox"]')
               );
             });
@@ -1078,7 +1140,29 @@ export function createPlaywrightGmailDriver(opts: {
           return false;
         };
 
-        let dialogReady = await waitForFreshDialog(3_000);
+        let dialogReady = false;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const composeCoords = await getComposeCoords();
+          if (composeCoords) {
+            await page.mouse.click(composeCoords.x, composeCoords.y);
+          } else {
+            await page.keyboard.press("c");
+          }
+          if (await waitForFreshDialog(attempt < 2 ? 3_000 : 4_000)) {
+            dialogReady = true;
+            break;
+          }
+          if (attempt === 1) {
+            await page.goto(`${request.baseUrl}/mail/u/${matchedSlot}/#inbox?compose=new`, {
+              waitUntil: "domcontentloaded",
+              timeout: stepTimeout,
+            });
+            if (await waitForFreshDialog(4_000)) {
+              dialogReady = true;
+              break;
+            }
+          }
+        }
         if (!dialogReady) {
           await page.keyboard.press("c");
           dialogReady = await waitForFreshDialog(2_000);
@@ -1100,7 +1184,7 @@ export function createPlaywrightGmailDriver(opts: {
             const map: Record<string, string> = {
               subject: 'input[name="subjectbox"]',
               text: 'div[aria-label="Message Body"][contenteditable="true"], div[aria-label="Message Body"], div[role="textbox"]',
-              to: 'input[aria-label="To recipients"], [aria-label="To recipients"] input, [aria-label="To recipients"]',
+              to: 'input[peoplekit-id], input[aria-label="To recipients"], input[aria-label^="To"], div[name="to"] input, [aria-label="To recipients"] input, [aria-label="To recipients"]',
               send: '[role="button"][aria-label^="Send"], button[aria-label^="Send"]',
             };
             const el = d.querySelector(map[fieldKind] ?? "");
@@ -1174,12 +1258,40 @@ export function createPlaywrightGmailDriver(opts: {
           if (i < lines.length - 1) await page.keyboard.press("Enter");
         }
 
-        const toCoords = await getFieldCoords("to");
+        let toCoords = await getFieldCoords("to");
+        if (!toCoords) {
+          const recCoords = await page.evaluate(() => {
+            const visible = (el: Element | null): boolean => {
+              if (!el) return false;
+              const r = el.getBoundingClientRect();
+              return el.getClientRects().length > 0 && r.height > 0 && r.width > 0 && getComputedStyle(el).visibility === "visible";
+            };
+            const ds = [...document.querySelectorAll('div[role="dialog"], [role="dialog"]')].filter(
+              (el) => el.getBoundingClientRect().height > 200 && el.getAttribute("data-ntwrk-preexisting") !== "1",
+            );
+            const d = ds[ds.length - 1];
+            if (!d) return null;
+            const target =
+              [...d.querySelectorAll('[aria-label="Recipients"], .aoD.hl, .aH9, [data-tooltip="Add recipients"]')].find(visible) ||
+              [...d.querySelectorAll("div, span")].find((el) => visible(el) && (el.textContent || "").trim() === "Recipients");
+            if (!target) return null;
+            target.scrollIntoView({ block: "center", inline: "center" });
+            const r = target.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+          });
+          if (recCoords) {
+            await page.mouse.click(recCoords.x, recCoords.y);
+            await page.waitForTimeout(250);
+            toCoords = await getFieldCoords("to");
+          }
+        }
         if (!toCoords) {
           return { status: "check_open_draft", cdpConnected: true, slot: matchedSlot, reason: "to_missing" };
         }
         await page.mouse.click(toCoords.x, toCoords.y);
         await page.keyboard.insertText(toAddr);
+        await page.keyboard.press("Enter");
+        await page.waitForTimeout(120);
         const blurSubCoords = await getFieldCoords("subject");
         if (blurSubCoords) {
           await page.mouse.click(blurSubCoords.x, blurSubCoords.y);
@@ -1200,11 +1312,17 @@ export function createPlaywrightGmailDriver(opts: {
               const bodyEl = d.querySelector<HTMLElement>(
                 'div[aria-label="Message Body"], div[role="textbox"]',
               );
-              const toEl = d.querySelector<HTMLInputElement>('input[aria-label="To recipients"]');
+              const toEl = d.querySelector<HTMLInputElement>(
+                'input[peoplekit-id], input[aria-label="To recipients"], input[aria-label^="To"]',
+              );
               if (toEl?.value.includes("\t")) return false;
-              const chips = [...d.querySelectorAll("[data-hovercard-id]")]
-                .map((c) => (c.getAttribute("data-hovercard-id") || "").trim().toLowerCase())
-                .filter(Boolean);
+              const chips = [
+                ...new Set(
+                  [...d.querySelectorAll("[data-hovercard-id]")]
+                    .map((c) => (c.getAttribute("data-hovercard-id") || "").trim().toLowerCase())
+                    .filter(Boolean),
+                ),
+              ];
               return (
                 subEl?.value === expSub &&
                 clean(bodyEl?.innerText || "").includes(clean(expBody)) &&
@@ -1269,6 +1387,16 @@ export function createPlaywrightGmailDriver(opts: {
           };
         }
 
+        const preThreadId = await page.evaluate(() => {
+          const ds = [...document.querySelectorAll('div[role="dialog"], [role="dialog"]')].filter(
+            (el) => el.getBoundingClientRect().height > 200 && el.getAttribute("data-ntwrk-preexisting") !== "1",
+          );
+          const d = ds[ds.length - 1];
+          const rt = d?.querySelector<HTMLInputElement>('input[name="rt"], input[name="draft"]')?.value || "";
+          const m = /^#?(?:msg-a:|thread-[af]:)?([A-Za-z0-9_-]{8,})$/.exec(rt.trim());
+          return m?.[1] ?? null;
+        });
+
         const sendCoords = await getFieldCoords("send");
         if (!sendCoords) {
           return { status: "check_open_draft", cdpConnected: true, slot: matchedSlot, reason: "send_button_missing" };
@@ -1308,12 +1436,47 @@ export function createPlaywrightGmailDriver(opts: {
             return null;
           });
           if (sent?.ok) {
+            let resolvedThreadId = sent.threadId ?? preThreadId;
+            if (!resolvedThreadId && !isLoopback) {
+              await page.goto(`${request.baseUrl}/mail/u/${matchedSlot}/#sent`, {
+                waitUntil: "domcontentloaded",
+                timeout: stepTimeout,
+              }).catch(() => undefined);
+              const sentLookupDeadline = performance.now() + 4_000;
+              while (performance.now() < sentLookupDeadline) {
+                const foundTid = await page.evaluate((expSub: string) => {
+                  const clean = (v: string) => v.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+                  const target = clean(expSub);
+                  const rows = [
+                    ...document.querySelectorAll('tr.zA, [role="row"][data-thread-id], [role="row"][data-legacy-thread-id]'),
+                  ];
+                  for (const row of rows.slice(0, 8)) {
+                    const sub = clean(row.querySelector(".bog, [data-ntwrk-subject]")?.textContent || "");
+                    if (!target || sub === target || sub.includes(target)) {
+                      const tid =
+                        row.getAttribute("data-legacy-thread-id") ||
+                        row.getAttribute("data-thread-id") ||
+                        row.querySelector("[data-legacy-thread-id]")?.getAttribute("data-legacy-thread-id") ||
+                        row.querySelector("[data-thread-id]")?.getAttribute("data-thread-id") ||
+                        "";
+                      if (tid) return tid;
+                    }
+                  }
+                  return null;
+                }, subject);
+                if (foundTid) {
+                  resolvedThreadId = foundTid;
+                  break;
+                }
+                await page.waitForTimeout(150);
+              }
+            }
             return {
               status: "sent",
               cdpConnected: true,
               slot: matchedSlot,
               activeAccount,
-              threadId: sent.threadId,
+              threadId: resolvedThreadId,
               toastConfirmed: sent.toast,
             };
           }
@@ -1329,6 +1492,13 @@ export function createPlaywrightGmailDriver(opts: {
         };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
+        if (/Timeout\s+\d+ms\s+exceeded/i.test(message) && /connectOverCDP|<ws connecting>/i.test(message)) {
+          return {
+            status: "chrome_permission_required",
+            cdpConnected: false,
+            reason: failures.get("chrome_permission_required"),
+          };
+        }
         if (/ECONNREFUSED|connectOverCDP|Target closed/i.test(message)) {
           return { status: "local_chrome_required", cdpConnected: false, reason: message };
         }
@@ -1352,6 +1522,33 @@ export function createPlaywrightGmailDriver(opts: {
 const BOUNCE_SENDER_RE = /\b(mailer-daemon|postmaster|mail delivery subsystem)\b/i;
 const BOUNCE_TEXT_RE = /\b(address not found|delivery incomplete|undeliverable|550\s+5\.1\.1|user unknown|recipient rejected|message not delivered)\b/i;
 const EMAIL_IN_TEXT_RE = /\b([A-Z0-9_+.'%-]+@(?:[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?\.)+[A-Z0-9]{2,})\b/gi;
+const BULK_NEWSLETTER_SENDER_RE =
+  /^(?:no[-_.]?reply|donotreply|do[-_.]?not[-_.]?reply|newsletter|news|digest|notifications?|updates?|marketing|promo|promotions|mailer|bounce|automated)@|@(?:[\w.-]+\.)?(?:substack\.com|beehiiv\.com|mailchimp\.com|list-manage\.com|sendgrid\.net|constantcontact\.com|klaviyo\.com|convertkit\.com)$/i;
+const MAX_PERSISTED_IDEMPOTENCY_RECEIPTS = 500;
+
+export function stripQuotedEmailText(rawText: string): string {
+  let cleaned = rawText.replace(/\r\n?/g, "\n");
+  cleaned = cleaned.replace(/\bOn\s+[\s\S]{3,160}?\bwrote:[\s\S]*$/i, "");
+  cleaned = cleaned.replace(/(?:^|\n|\s)-{3,}\s*(?:Sent\s+by\b|Unsubscribe\b|Reply\s+STOP\b|Powered\s+by\b)[\s\S]*$/i, "");
+  cleaned = cleaned.replace(/(?:^|\n)--\s*\n[\s\S]*$/, "");
+  cleaned = cleaned
+    .split("\n")
+    .filter((line) => !/^\s*>/.test(line))
+    .join("\n");
+  cleaned = cleaned.replace(
+    /Sent\s+by\s+[^\n.]{1,80}?\bAI\s+assistant\b[^\n.]*\.?/gi,
+    "",
+  );
+  cleaned = cleaned.replace(
+    /Unsubscribe\s+instantly:\s*\S+(?:\s+or\s+reply\s+stop\.?)?/gi,
+    "",
+  );
+  cleaned = cleaned.replace(
+    /Reply\s+STOP\s+at\s+any\s+time(?:\s+or\s+unsubscribe:\s*\S+)?\.?/gi,
+    "",
+  );
+  return cleaned.replace(/\s+/g, " ").trim();
+}
 
 function extractBouncedRecipient(raw: GmailDriverRawMessage, senderAccount: string | null): string | null {
   if (raw.bouncedRecipient && isGmailMailbox(raw.bouncedRecipient)) {
@@ -1371,16 +1568,18 @@ export function classifyPolledGmailMessage(
   raw: GmailDriverRawMessage,
   senderAccount: string | null,
 ): GmailPolledMessage {
-  const combined = `${raw.subject}\n${raw.snippet}`;
+  const fromLower = raw.fromEmail.trim().toLowerCase();
+  const selfLower = senderAccount?.trim().toLowerCase() ?? "";
+  const combinedRaw = `${raw.subject}\n${raw.snippet}`;
   const isBounce =
     Boolean(raw.bouncedRecipient) ||
-    BOUNCE_SENDER_RE.test(raw.fromEmail) ||
-    BOUNCE_TEXT_RE.test(combined);
+    BOUNCE_SENDER_RE.test(fromLower) ||
+    BOUNCE_TEXT_RE.test(combinedRaw);
   if (isBounce) {
     return {
       threadId: raw.threadId,
       kind: "bounce",
-      fromEmail: raw.fromEmail,
+      fromEmail: fromLower,
       bouncedRecipient: extractBouncedRecipient(raw, senderAccount),
       subject: raw.subject,
       snippet: raw.snippet,
@@ -1389,13 +1588,39 @@ export function classifyPolledGmailMessage(
       isMinorSignal: false,
     };
   }
-  const optOut = parseOptOut(raw.snippet);
-  const isStop = optOut.match !== "none" || isGlobalOptOutText(combined);
+  if (selfLower && fromLower === selfLower) {
+    return {
+      threadId: raw.threadId,
+      kind: "self",
+      fromEmail: fromLower,
+      subject: raw.subject,
+      snippet: raw.snippet,
+      receivedLabel: raw.receivedLabel,
+      isOptOut: false,
+      isMinorSignal: false,
+    };
+  }
+  if (fromLower && BULK_NEWSLETTER_SENDER_RE.test(fromLower)) {
+    return {
+      threadId: raw.threadId,
+      kind: "ignored",
+      fromEmail: fromLower,
+      subject: raw.subject,
+      snippet: raw.snippet,
+      receivedLabel: raw.receivedLabel,
+      isOptOut: false,
+      isMinorSignal: false,
+    };
+  }
+  const cleanedSnippet = stripQuotedEmailText(raw.snippet);
+  const optOut = parseOptOut(cleanedSnippet);
+  const subjectOptOut = isGlobalOptOutText(raw.subject);
+  const isStop = optOut.match !== "none" || isGlobalOptOutText(cleanedSnippet) || subjectOptOut;
   if (isStop) {
     return {
       threadId: raw.threadId,
       kind: "stop",
-      fromEmail: raw.fromEmail,
+      fromEmail: fromLower,
       subject: raw.subject,
       snippet: raw.snippet,
       receivedLabel: raw.receivedLabel,
@@ -1403,12 +1628,12 @@ export function classifyPolledGmailMessage(
       isMinorSignal: false,
     };
   }
-  const minor = detectUnderageText(combined);
+  const minor = detectUnderageText(`${raw.subject}\n${cleanedSnippet}`);
   if (minor.isMinor) {
     return {
       threadId: raw.threadId,
       kind: "underage",
-      fromEmail: raw.fromEmail,
+      fromEmail: fromLower,
       subject: raw.subject,
       snippet: raw.snippet,
       receivedLabel: raw.receivedLabel,
@@ -1419,7 +1644,7 @@ export function classifyPolledGmailMessage(
   return {
     threadId: raw.threadId,
     kind: "reply",
-    fromEmail: raw.fromEmail,
+    fromEmail: fromLower,
     subject: raw.subject,
     snippet: raw.snippet,
     receivedLabel: raw.receivedLabel,
@@ -1428,22 +1653,41 @@ export function classifyPolledGmailMessage(
   };
 }
 
+interface PersistedGmailLocalState {
+  sentDayKey: string;
+  sentTodayCount: number;
+  warmupStartedDayKey: string;
+  needsTakeover: boolean;
+  takeoverReason: string | null;
+  lastPollAt: string | null;
+  idempotencyReceipts: Array<[string, GmailLocalSendResult]>;
+}
+
+function daysBetweenUtcKeys(startDayKey: string, currentDayKey: string): number {
+  const startMs = Date.parse(`${startDayKey}T00:00:00.000Z`);
+  const curMs = Date.parse(`${currentDayKey}T00:00:00.000Z`);
+  if (!Number.isFinite(startMs) || !Number.isFinite(curMs) || curMs < startMs) return 1;
+  return Math.floor((curMs - startMs) / 86_400_000) + 1;
+}
+
 export class GmailLocalAdapter {
   private readonly env: Record<string, string | undefined>;
   private readonly clock: Clock;
   private readonly compliance: MarketingComplianceRuntime;
   private readonly bridge?: NetworkCoreBridge;
   private readonly store?: MarketingStore;
+  private readonly runtimeState?: GmailLocalRuntimeStateStore;
   private readonly leakGuard: LeakGuard;
   private readonly driver: GmailLocalDriver;
   private readonly account: string | null;
   private readonly accountIndex?: number;
   private readonly baseUrl: string;
-  private readonly warmupDay: number;
+  private readonly explicitWarmupDay?: number;
   private readonly dailyCapOverride?: number;
   private readonly attachmentRoot?: string;
   private readonly requireAttachmentRoot: boolean;
   private readonly idempotencyReceipts = new Map<string, GmailLocalSendResult>();
+  private warmupStartedDayKey = "";
   private sentDayKey = "";
   private sentTodayCount = 0;
   private inFlight = false;
@@ -1462,6 +1706,7 @@ export class GmailLocalAdapter {
     this.compliance = opts.compliance ?? new MarketingComplianceRuntime({ env: this.env, clock: this.clock });
     this.bridge = opts.bridge;
     this.store = opts.store;
+    this.runtimeState = opts.runtimeState ?? opts.store;
     const rawAccount = opts.account?.trim() || this.env["MARKETING_GMAIL_ACCOUNT"]?.trim() || "";
     this.account = isGmailMailbox(rawAccount) ? rawAccount.toLowerCase() : null;
     const parsedSlot = Number.parseInt(
@@ -1470,8 +1715,11 @@ export class GmailLocalAdapter {
     );
     this.accountIndex = Number.isInteger(parsedSlot) && parsedSlot >= 0 && parsedSlot <= 9 ? parsedSlot : undefined;
     this.baseUrl = resolveGmailOrigin(opts.baseUrl, this.env);
-    const envWarmup = Number.parseInt(this.env["MARKETING_GMAIL_WARMUP_DAY"] ?? "1", 10);
-    this.warmupDay = opts.warmupDay ?? (Number.isInteger(envWarmup) && envWarmup >= 1 ? envWarmup : 1);
+    const rawEnvWarmup = this.env["MARKETING_GMAIL_WARMUP_DAY"]?.trim();
+    const envWarmup = rawEnvWarmup ? Number.parseInt(rawEnvWarmup, 10) : Number.NaN;
+    this.explicitWarmupDay =
+      opts.warmupDay ?? (Number.isInteger(envWarmup) && envWarmup >= 1 ? envWarmup : undefined);
+    this.warmupStartedDayKey = this.currentUtcDay();
     const envCap = Number.parseInt(this.env["MARKETING_GMAIL_DAILY_CAP"] ?? "", 10);
     this.dailyCapOverride = opts.dailyCap ?? (Number.isInteger(envCap) && envCap > 0 ? envCap : undefined);
     this.attachmentRoot = opts.attachmentRoot;
@@ -1497,12 +1745,86 @@ export class GmailLocalAdapter {
     }
   }
 
+  private stateKey(): string {
+    return `gmail_local:state:${this.account ?? "default"}`;
+  }
+
+  private effectiveWarmupDay(): number {
+    if (this.explicitWarmupDay !== undefined) return this.explicitWarmupDay;
+    const start = this.warmupStartedDayKey || this.currentUtcDay();
+    return daysBetweenUtcKeys(start, this.currentUtcDay());
+  }
+
+  private recordIdempotencyReceipt(key: string, receipt: GmailLocalSendResult): void {
+    this.idempotencyReceipts.delete(key);
+    this.idempotencyReceipts.set(key, receipt);
+    while (this.idempotencyReceipts.size > MAX_PERSISTED_IDEMPOTENCY_RECEIPTS) {
+      const oldest = this.idempotencyReceipts.keys().next().value;
+      if (oldest === undefined) break;
+      this.idempotencyReceipts.delete(oldest);
+    }
+  }
+
+  async hydrateFromStore(storeOverride?: GmailLocalRuntimeStateStore): Promise<boolean> {
+    const target = storeOverride ?? this.runtimeState;
+    if (!target) return false;
+    const saved = await target
+      .getRuntimeState<Partial<PersistedGmailLocalState>>(this.stateKey())
+      .catch(() => null);
+    if (!saved || typeof saved !== "object") return false;
+    const today = this.currentUtcDay();
+    if (typeof saved.warmupStartedDayKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(saved.warmupStartedDayKey)) {
+      this.warmupStartedDayKey = saved.warmupStartedDayKey;
+    }
+    if (saved.sentDayKey === today && typeof saved.sentTodayCount === "number" && Number.isFinite(saved.sentTodayCount)) {
+      this.sentDayKey = today;
+      this.sentTodayCount = Math.max(0, Math.floor(saved.sentTodayCount));
+    } else {
+      this.sentDayKey = today;
+      this.sentTodayCount = 0;
+    }
+    if (typeof saved.needsTakeover === "boolean") {
+      this.needsTakeover = saved.needsTakeover;
+      this.takeoverReason = typeof saved.takeoverReason === "string" ? saved.takeoverReason : null;
+    }
+    if (typeof saved.lastPollAt === "string") {
+      this.lastPollAt = saved.lastPollAt;
+    }
+    if (Array.isArray(saved.idempotencyReceipts)) {
+      this.idempotencyReceipts.clear();
+      for (const entry of saved.idempotencyReceipts.slice(-MAX_PERSISTED_IDEMPOTENCY_RECEIPTS)) {
+        if (Array.isArray(entry) && typeof entry[0] === "string" && entry[1] && typeof entry[1] === "object") {
+          this.idempotencyReceipts.set(entry[0], entry[1]);
+        }
+      }
+    }
+    return true;
+  }
+
+  private async persistState(): Promise<void> {
+    if (!this.runtimeState) return;
+    this.refreshDayCounter();
+    const payload: PersistedGmailLocalState = {
+      sentDayKey: this.sentDayKey,
+      sentTodayCount: this.sentTodayCount,
+      warmupStartedDayKey: this.warmupStartedDayKey || this.currentUtcDay(),
+      needsTakeover: this.needsTakeover,
+      takeoverReason: this.takeoverReason,
+      lastPollAt: this.lastPollAt,
+      idempotencyReceipts: [...this.idempotencyReceipts.entries()].slice(-MAX_PERSISTED_IDEMPOTENCY_RECEIPTS),
+    };
+    await this.runtimeState.setRuntimeState(this.stateKey(), payload).catch(() => undefined);
+  }
+
   private currentUtcDay(): string {
     return new Date(this.clock.now()).toISOString().slice(0, 10);
   }
 
   private refreshDayCounter(): void {
     const today = this.currentUtcDay();
+    if (!this.warmupStartedDayKey) {
+      this.warmupStartedDayKey = today;
+    }
     if (this.sentDayKey !== today) {
       this.sentDayKey = today;
       this.sentTodayCount = 0;
@@ -1528,6 +1850,7 @@ export class GmailLocalAdapter {
     this.needsTakeover = false;
     this.takeoverReason = null;
     this.lastCheck = null;
+    void this.persistState();
   }
 
   private async refreshDebugEndpoint(): Promise<void> {
@@ -1551,12 +1874,17 @@ export class GmailLocalAdapter {
     if (result.status === "ready" && result.cdpConnected === false) {
       result = { status: "browser_check_failed", cdpConnected: false };
     } else if (result.status === "ready" && result.activeAccount?.toLowerCase() !== account) {
-      result = { status: result.activeAccount ? "account_mismatch" : "account_unverified", cdpConnected: true };
+      result = {
+        status: result.activeAccount ? "account_mismatch" : "account_unverified",
+        cdpConnected: true,
+        detectedAccounts: result.activeAccount ? [result.activeAccount.toLowerCase()] : [],
+      };
     }
     if (result.status === "ready") this.resolveTakeover();
     if (result.status === "needs_takeover" || result.status === "session_expired") {
       this.needsTakeover = true;
       this.takeoverReason = failures.get(result.status) ?? null;
+      await this.persistState();
     }
     this.lastCdpConnected = result.cdpConnected ?? result.status === "ready";
     this.lastCheck = { result, at: new Date(this.clock.now()).toISOString() };
@@ -1564,7 +1892,8 @@ export class GmailLocalAdapter {
 
   async getStatus(opts: { readonly probeBrowser?: boolean } = {}): Promise<GmailLocalStatus> {
     this.refreshDayCounter();
-    const dailyCap = gmailWarmupDailyCap(this.warmupDay, this.dailyCapOverride);
+    const warmupDay = this.effectiveWarmupDay();
+    const dailyCap = gmailWarmupDailyCap(warmupDay, this.dailyCapOverride);
     const uvxAvailable = Boolean(localUvx(this.env));
     const playwrightAvailable = isPlaywrightAvailable();
     const allowlistMode = this.env["LIVE_TEST_CONFIRM_LIVE_SEND"] === "ALLOWLIST_ONLY";
@@ -1580,7 +1909,17 @@ export class GmailLocalAdapter {
     else if (this.driver.kind === "browser_use" && !uvxAvailable) status = "uvx_missing";
     else if (this.debugEndpoint === null) status = "local_chrome_required";
     else status = this.lastCheck?.result.status ?? (this.needsTakeover ? "needs_takeover" : "unchecked");
-    const setupHint = status === "ready" ? null : failures.get(status) ?? CHROME_DEBUG_HINT;
+    const detectedAccounts = [
+      ...new Set(
+        (this.lastCheck?.result.detectedAccounts ?? this.lastCheck?.result.accounts ?? [])
+          .filter((a): a is string => isGmailMailbox(a))
+          .map((a) => a.trim().toLowerCase()),
+      ),
+    ];
+    let setupHint = status === "ready" ? null : failures.get(status) ?? CHROME_DEBUG_HINT;
+    if (status === "account_mismatch" && detectedAccounts.length > 0 && this.account) {
+      setupHint = `Open Gmail in Chrome for ${this.account}, or set MARKETING_GMAIL_ACCOUNT to a signed-in Chrome account: ${detectedAccounts.join(", ")}.`;
+    }
 
     const ok = this.account !== null && !this.needsTakeover && status === "ready";
     return {
@@ -1589,14 +1928,15 @@ export class GmailLocalAdapter {
       configured: this.account !== null,
       account: this.account,
       accountIndex: this.lastCheck?.result.slot ?? this.accountIndex ?? null,
+      detectedAccounts,
       driver: this.driver.kind,
       status,
       checkedAt: this.lastCheck?.at ?? null,
       sendEnabled: this.isSendEnabled(),
       needsTakeover: this.needsTakeover,
       takeoverReason: this.takeoverReason,
-      warmupDay: this.warmupDay,
-      warmupStage: warmupStageLabel(this.warmupDay),
+      warmupDay,
+      warmupStage: warmupStageLabel(warmupDay),
       warmupUsedToday: this.sentTodayCount,
       warmupCapToday: dailyCap,
       dailyCap,
@@ -1745,8 +2085,11 @@ export class GmailLocalAdapter {
         preLint.violations.includes("missing_unsubscribe_copy") ||
         preLint.violations.includes("missing_ai_disclosure")
       ) {
-        const envelope = this.compliance.buildCanSpamEmailEnvelope(draft.to, "email");
-        finalText = `${draft.text}\n\n${envelope.footerText}`;
+        const footerText = this.compliance.buildGmailLocalCanSpamFooter(draft.to, {
+          appId: input.appId,
+          brandName: input.brandName,
+        });
+        finalText = `${draft.text}\n\n${footerText}`;
       }
     }
     if (isCommercial) {
@@ -1794,11 +2137,12 @@ export class GmailLocalAdapter {
     if (!aimdCheck.allowed) {
       return fail("blocked_policy", "blocked", `AIMD backoff active for ${scopeKey} (${aimdCheck.waitMs}ms).`);
     }
+    const isSelfSend = draft.to.toLowerCase() === draft.account.toLowerCase();
     const gcra = this.compliance.checkRateBudget({
       provider: scopeKey,
       accountId: draft.account,
       campaignId: input.campaignId,
-      recipientKey: emailHash ?? undefined,
+      recipientKey: mode === "send" && !isSelfSend ? (emailHash ?? undefined) : undefined,
       accountLimit: 20,
       accountWindowMs: 3_600_000,
     });
@@ -1807,12 +2151,13 @@ export class GmailLocalAdapter {
     }
 
     this.refreshDayCounter();
-    const dailyCap = gmailWarmupDailyCap(this.warmupDay, this.dailyCapOverride);
+    const warmupDay = this.effectiveWarmupDay();
+    const dailyCap = gmailWarmupDailyCap(warmupDay, this.dailyCapOverride);
     if (mode === "send" && this.sentTodayCount >= dailyCap) {
       return fail(
         "blocked_policy",
         "blocked",
-        `Gmail daily warmup cap reached (${this.sentTodayCount}/${dailyCap} on warmup day ${this.warmupDay}).`,
+        `Gmail daily warmup cap reached (${this.sentTodayCount}/${dailyCap} on warmup day ${warmupDay}).`,
       );
     }
 
@@ -1828,7 +2173,10 @@ export class GmailLocalAdapter {
         reason: "Dry-run receipt requested (all compliance gates passed; no browser opened).",
         executedAt,
       };
-      if (input.idempotencyKey) this.idempotencyReceipts.set(`${mode}:${input.idempotencyKey}`, dryReceipt);
+      if (input.idempotencyKey) {
+        this.recordIdempotencyReceipt(`${mode}:${input.idempotencyKey}`, dryReceipt);
+        await this.persistState();
+      }
       return dryReceipt;
     }
 
@@ -1867,6 +2215,7 @@ export class GmailLocalAdapter {
         this.needsTakeover = true;
         this.takeoverReason = response.reason ?? failures.get(response.status) ?? "gmail_takeover_required";
         this.compliance.recordHttpOutcome(scopeKey, { ok: false, status: 403, latencyMs });
+        await this.persistState();
         return fail("needs_takeover", response.status, this.takeoverReason);
       }
 
@@ -1883,7 +2232,10 @@ export class GmailLocalAdapter {
           reason: "Gmail compose draft is open for review in local Chrome.",
           executedAt,
         };
-        if (input.idempotencyKey) this.idempotencyReceipts.set(`${mode}:${input.idempotencyKey}`, receipt);
+        if (input.idempotencyKey) {
+          this.recordIdempotencyReceipt(`${mode}:${input.idempotencyKey}`, receipt);
+          await this.persistState();
+        }
         return receipt;
       }
 
@@ -1905,7 +2257,10 @@ export class GmailLocalAdapter {
           reason: "Email sent locally via Gmail Chrome session.",
           executedAt,
         };
-        if (input.idempotencyKey) this.idempotencyReceipts.set(`${mode}:${input.idempotencyKey}`, receipt);
+        if (input.idempotencyKey) {
+          this.recordIdempotencyReceipt(`${mode}:${input.idempotencyKey}`, receipt);
+        }
+        await this.persistState();
         return receipt;
       }
 
@@ -2009,6 +2364,7 @@ export class GmailLocalAdapter {
         this.lastCheck = null;
         this.needsTakeover = true;
         this.takeoverReason = response.reason ?? failures.get(response.status) ?? "gmail_takeover_required";
+        await this.persistState();
         return {
           ok: false,
           status: response.status,
@@ -2050,15 +2406,68 @@ export class GmailLocalAdapter {
         };
       }
 
-      const classified = (response.messages ?? []).map((raw) =>
+      const knownContactEmails = new Set<string>();
+      let hasStoreTrackingData = false;
+      if (this.store) {
+        const [humans, vips, deals, recentOutreach] = await Promise.all([
+          this.store.listHumans({ limit: 500 }).catch(() => []),
+          this.store.listVipProspects({ limit: 500 }).catch(() => []),
+          this.store.listBdDeals({ limit: 500 }).catch(() => []),
+          this.store.listOutreachMessages({ limit: 1 }).catch(() => []),
+        ]);
+        for (const h of humans) {
+          if (h.contactEmail) knownContactEmails.add(h.contactEmail.trim().toLowerCase());
+        }
+        for (const v of vips) {
+          if (v.contactEmail) knownContactEmails.add(v.contactEmail.trim().toLowerCase());
+        }
+        for (const d of deals) {
+          if (d.contactEmail) knownContactEmails.add(d.contactEmail.trim().toLowerCase());
+        }
+        hasStoreTrackingData = knownContactEmails.size > 0 || recentOutreach.length > 0;
+      }
+
+      const rawClassified = (response.messages ?? []).map((raw) =>
         classifyPolledGmailMessage(raw, this.account),
       );
+      const classified: GmailPolledMessage[] = [];
       let repliesCount = 0;
       let bouncesCount = 0;
       let stopsCount = 0;
       let minorsCount = 0;
 
-      for (const msg of classified) {
+      for (const baseMsg of rawClassified) {
+        let matchedOutreachId: string | null = null;
+        if (this.store && baseMsg.threadId) {
+          const byRaw = await this.store.getOutreachMessageByExternalRef(baseMsg.threadId).catch(() => null);
+          const byPrefixed = byRaw
+            ? byRaw
+            : await this.store
+                .getOutreachMessageByExternalRef(`gmail:thread:${baseMsg.threadId}`)
+                .catch(() => null);
+          matchedOutreachId = byPrefixed?.id ?? null;
+        }
+        const contactToCheck =
+          baseMsg.kind === "bounce"
+            ? (baseMsg.bouncedRecipient ?? "").trim().toLowerCase()
+            : baseMsg.fromEmail.trim().toLowerCase();
+        const isKnownContact = Boolean(contactToCheck && knownContactEmails.has(contactToCheck));
+        const isTracked = Boolean(matchedOutreachId || isKnownContact);
+        const msg: GmailPolledMessage = {
+          ...baseMsg,
+          isTracked,
+          matchedOutreachId,
+        };
+        classified.push(msg);
+
+        if (msg.kind === "self" || msg.kind === "ignored") {
+          continue;
+        }
+        const enforceTracked = hasStoreTrackingData && msg.kind !== "bounce";
+        if (enforceTracked && !isTracked) {
+          continue;
+        }
+
         if (msg.kind === "bounce") bouncesCount += 1;
         else if (msg.kind === "stop") stopsCount += 1;
         else if (msg.kind === "underage") minorsCount += 1;
@@ -2067,6 +2476,9 @@ export class GmailLocalAdapter {
         if (opts.reconcile === false) continue;
 
         if (msg.kind === "bounce" && msg.bouncedRecipient) {
+          if (hasStoreTrackingData && !isTracked && msg.bouncedRecipient === this.account) {
+            continue;
+          }
           this.compliance.suppression.suppress({
             kind: "email",
             value: msg.bouncedRecipient,
@@ -2145,6 +2557,7 @@ export class GmailLocalAdapter {
       }
 
       this.lastPollAt = checkedAt;
+      await this.persistState();
       return {
         ok: true,
         status: "polled",

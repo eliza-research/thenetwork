@@ -11,9 +11,11 @@ import type {
   CoreCohortMatrix,
   DirectoryPayload,
   FunnelResult,
+  GmailActionReceipt,
   GmailPollResult,
   GmailStatusPayload,
   OpsSummaryPayload,
+  OutreachComposePrefill,
   OutreachHeatmap,
   SimStateApiPayload,
   SliceResult,
@@ -82,6 +84,9 @@ export interface MarketingStoreState {
   gmailCheck: "idle" | "detecting" | "verifying";
   gmailCheckError: string | null;
   lastGmailPoll: GmailPollResult | null;
+  lastGmailReceipt: GmailActionReceipt | null;
+  outreachPrefill: OutreachComposePrefill | null;
+  outreachView: "bd" | "vip" | "video" | "inbox";
   lastDeviceDiagnostics: Record<string, unknown> | null;
   summary: OpsSummaryPayload | null;
   compliance: CompliancePayload | null;
@@ -172,6 +177,9 @@ class MarketingStore {
       gmailCheck: "idle",
       gmailCheckError: null,
       lastGmailPoll: null,
+      lastGmailReceipt: null,
+      outreachPrefill: null,
+      outreachView: "bd",
       lastDeviceDiagnostics: null,
       summary: null,
       compliance: null,
@@ -265,8 +273,30 @@ class MarketingStore {
   }
 
   setSelectedCampaign(campaignId: string) {
-    this.update({ selectedCampaignId: campaignId });
+    const matched = this.state.datasets.campaigns.find((c) => c.id === campaignId);
+    const nextCity = matched?.city ?? this.state.selectedCity;
+    this.update({ selectedCampaignId: campaignId, selectedCity: nextCity });
+    if (matched?.city && matched.city !== this.state.selectedCity) {
+      void this.api.getDirectory(matched.city).then((directory) => this.update({ directory })).catch(() => undefined);
+    }
     void Promise.all([this.loadCore(), this.loadWorkspaceData(this.state.workspace)]);
+  }
+
+  setOutreachView(outreachView: "bd" | "vip" | "video" | "inbox") {
+    this.update({ outreachView });
+  }
+
+  openLocalGmailWorkspace(prefill?: OutreachComposePrefill) {
+    this.update({
+      workspace: "outreach",
+      outreachView: "inbox",
+      ...(prefill ? { outreachPrefill: prefill } : {}),
+    });
+    void this.loadWorkspaceData("outreach");
+  }
+
+  clearOutreachPrefill() {
+    this.update({ outreachPrefill: null });
   }
 
   setAnalyticsFilters(patch: Partial<AnalyticsFilterState>) {
@@ -578,11 +608,16 @@ class MarketingStore {
     this.update({ lastGmailPoll: result });
   }
 
+  recordGmailReceipt(receipt: GmailActionReceipt) {
+    this.update({ lastGmailReceipt: receipt });
+  }
+
   async refreshGmailConnection(verify = false) {
     if (this.state.authStatus !== "authed" || this.state.gmailCheck === "verifying") return;
     if (!verify && this.state.gmailCheck === "detecting") return;
     const request = ++this.gmailRequest;
-    this.update({ gmailCheck: verify ? "verifying" : "detecting", gmailCheckError: null });
+    const nextCheck = verify ? "verifying" : this.state.gmailStatus ? "idle" : "detecting";
+    this.update({ gmailCheck: nextCheck, gmailCheckError: null });
     try {
       const gmailStatus = verify ? await this.api.checkGmailConnection() : await this.api.getGmailStatus();
       if (request === this.gmailRequest) this.update({ gmailStatus, gmailCheck: "idle" });
@@ -672,6 +707,12 @@ class MarketingStore {
           buffer = frames.pop() ?? "";
           if (frames.some((frame) => frame.includes("data:"))) {
             this.scheduleRefresh();
+            if (
+              this.state.gmailStatus !== null &&
+              frames.some((frame) => frame.includes("outreach") || frame.includes("compliance"))
+            ) {
+              void this.refreshGmailConnection(false);
+            }
           }
         }
       } catch {

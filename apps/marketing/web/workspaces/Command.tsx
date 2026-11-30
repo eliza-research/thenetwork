@@ -210,10 +210,14 @@ export function CommandWorkspace() {
   const simDigest = s.simState?.snapshot?.digest ?? s.lastLaunchSim?.digest;
   const simSeed = s.simState?.snapshot?.seed ?? s.lastLaunchSim?.seeds?.[0];
   const cityOptions = cities.length ? cities : [{ code: "nyc", label: "New York City", stage: "seed_waitlist" }];
+  const formatBlocker = (raw: string) =>
+    raw
+      .replace(/\(unmeasuredc\)/gi, "(unmeasured)")
+      .replace(/\((\d+)c\)/g, (_m, cents: string) => `(${formatUsdCents(Number.parseInt(cents, 10))})`);
 
   return (
     <div className="flex flex-col gap-4">
-      <KpiGrid>
+      <KpiGrid className="lg:grid-cols-4">
         <Kpi
           label="Spend Velocity"
           value={formatUsdCents(spentCents)}
@@ -310,6 +314,7 @@ export function CommandWorkspace() {
               <Button
                 variant="outline"
                 size="sm"
+                disabled={banditRows.length === 0}
                 loading={busy === "rebalance"}
                 onClick={() =>
                   void runAction("rebalance", async () => {
@@ -378,7 +383,7 @@ export function CommandWorkspace() {
           {readinessBlockers.length > 0 ? (
             <ul className="flex flex-col gap-1 rounded-sm bg-muted/40 p-2 text-xs text-muted-foreground">
               {readinessBlockers.slice(0, 3).map((blocker) => (
-                <li key={blocker}>{blocker}</li>
+                <li key={blocker}>{formatBlocker(blocker)}</li>
               ))}
             </ul>
           ) : null}

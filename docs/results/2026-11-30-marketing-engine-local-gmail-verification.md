@@ -88,3 +88,45 @@ Every draft and send enforces `LeakGuard`, `contact_fence`, `SuppressionSync`, `
 | Stripe Connect / Tremendous | No | Paid payout accounts (`MARKETING_LIVE_BILLING=1`) | Via `packages/mock-services` | Optional Paid (Gated) |
 | X / Instagram / TikTok / Reddit / LinkedIn / Discord / Ads | No | Platform OAuth / Ad accounts | Via `packages/mock-services` | Optional Paid / Gated |
 | Android ADB / iOS WDA Phones | No physical device attached | USB/Wi-Fi device + `adb`/`pymobiledevice3` | Via simulated device bridge | Optional Hardware |
+
+## 6. Pass 2 Audit, Fixes, and Live Chrome 158 Self-Send Verification
+
+A second-pass end-to-end audit and live Chrome 158 run verified every local Gmail, persistence, API, and UI path against real Google Chrome and live `mail.google.com`.
+
+### 6.1 Pass 2 Fixes Applied
+
+- **Self-Send, Quoted-Footer, and Untracked Inbox Isolation (`gmail-draft.ts`, `server.ts`):** Added `stripQuotedEmailText()` to strip `On ... wrote:` replies, `>` quotes, signatures, and CAN-SPAM footers before STOP and minor matching. Classified `fromEmail === senderAccount` (non-bounce) as `kind: "self"`, automated bulk/newsletter senders as `kind: "ignored"`, and restricted suppression and circuit-breaker triggers to tracked marketing contacts, tracked threads, and mailer-daemon bounces.
+- **GCRA Reservation, State Persistence, and Suppression Hydration (`compliance-runtime.ts`, `gmail-draft.ts`, `server.ts`, `store.ts`):** Switched `checkRateBudget()` and `checkRouteRateLimit()` from read-only `evaluate(...)` to mutating `tryReserve(...)` (exempting `draft` and self-send from tight recipient pacing). Persisted and hydrated `GmailLocalAdapter` warmup/takeover/idempotency state, `ComplianceRuntime` breakers and `SimHash` history, `SuppressionSync`, and `Daemon` follow-up state across restarts via `marketing.runtime_state` and `contact_suppression`. Added `deleteContactSuppression` (strictly refusing `isMinor === true`) and dev-only `DELETE /api/suppressions/:hash`.
+- **Chrome 136+/158 `DevToolsActivePort` and Persistent `browser_use` Daemon (`gmail-draft.ts`, `gmail-draft.py`):** Auto-discovered loopback `DevToolsActivePort` WebSocket endpoints when `/json/version` returns `404`. Switched `browser_use` to one persistent `0o700` `BH_HOME` so Chrome's one-time remote debugging approval persists across calls with zero tab leaks.
+- **Six Live `mail.google.com` / Chrome 158 DOM and SPA Fixes (`gmail-draft.py`, `gmail-draft.ts`):**
+  1. Matched Google One account aria-labels ending with `, Google membership`, short-circuited `/u/k/` redirects to `/u/0/`, and exposed `detectedAccounts` on `account_mismatch`.
+  2. Activated the compose tab for `draft` and `send` (Chrome 158 ignores mouse dispatch on hidden tabs) while keeping `status` and `poll` silent in a background tab.
+  3. Waited for `document.readyState === "complete"` before clicking Compose (with `#inbox?compose=new` fallback) to avoid Gmail SSR skeleton races.
+  4. Auto-expanded collapsed `"Recipients"` bars before filling `To`, committed PeopleKit chips with `Enter`, and added focus-settle retry on body verification.
+  5. Cleared `window.onbeforeunload = null` (with dialog fallback) during `about:blank` reset and never restarted the `browser_use` daemon in `local` mode.
+  6. Filtered hidden `tr.zA` rows during `#search/` and `#sent` scraping, waited for `document.readyState === "complete"` before hash navigation, and preferred real `#sent` hex thread IDs before pre-send draft ID fallback.
+- **Workflows, Postgres Parity, BD Email, and Local Unsubscribe (`store.ts`, `schema.sql`, `bd-engine.ts`, `vip-engine.ts`, `crowdsourcing.ts`, `agent-lifecycle.ts`, `city-registry.ts`, `server.ts`, `analytics-bridge.ts`):** Preserved `"drafted"` status in `PgMarketingStore.mapOutreach` and `outreach_messages` to eliminate infinite re-dispatch loops; normalized raw `<threadId>` and `gmail:thread:<threadId>` lookups in `getOutreachMessageByExternalRef`; persisted `bd_deals.contact_email` and wired `POST /api/bd/:id/send`; emitted local `/api/unsubscribe?token=...` links in dev/local runs with brand-aware AI disclosure; seeded default `bandit_arms` in `POST /api/seed/:city`; emitted deduped `outreach_sent` funnel events; and formatted unmeasured CPA blockers cleanly (`$8.58`).
+- **Command Center UI Polish (`apps/marketing/web/**`, `packages/ui/src/components/console/FunnelChart.tsx`):** Shipped 20 UI/UX fixes including Direct / Self Email toggle + 1-click `Use my Gmail` shortcut, inline **Last Local Gmail Receipt** with muted success tone and clickable thread link, live `Warmup Day` counter refresh, `detectedAccounts` mismatch badges, single-line TopBar campaign selector truncation, top-right `<Toaster>` (`top-14 bottom-auto`), `FunnelChart` `0 dropped` fix, preserved uppercase acronyms (`CTA`, `IRL`, `CDP`, `VIP`, `FTC`, `QR`, `BD`, `STOP`, `D30`), status filter chips, `Add Bandit Arm` dialog, saved `verifierNotes`, and non-minor `Unsuppress` control.
+
+### 6.2 Live Chrome 158 Self-Send Verification Evidence
+
+Executed against real Google Chrome 158 (`127.0.0.1:9222` via `DevToolsActivePort` and persistent `browser_use` daemon), real `mail.google.com` (`/u/1/`, `shawmakesmagic@gmail.com`), live `createMarketingServer` on `127.0.0.1`, and an isolated Postgres `:54339` database (`LIVE_TEST_CONFIRM_LIVE_SEND=ALLOWLIST_ONLY`, `LIVE_TEST_ALLOWLIST_EMAILS=shawmakesmagic@gmail.com`, `MARKETING_GMAIL_SEND_ENABLED=1`, `MARKETING_LIVE_SEND=1`, zero `.env` edits):
+
+- **Status Probe (`GET /api/gmail/status?probe=1`):** `963 ms`, `ok: true`, `status: "ready"`, `account: "shawmakesmagic@gmail.com"`, `accountIndex: 1`, `sendEnabled: true`, `allowlistMode: true`, `warmupUsedToday: 0`.
+- **Live Self-Send (`POST /api/gmail/send`):** `6,647 ms`, HTTP `200`, delivered through Chrome 158 `/u/1/` with real Gmail thread ID `1a22e3a7d479d173` (`externalRef: "gmail:thread:1a22e3a7d479d173"`). Persisted `outreach_messages`, `contact_touchpoints`, `operator_audit`, funnel `outreach_sent: 1`, and incremented `warmupUsedToday` to `1` (confirmed `warmupUsedToday: 1` after hydrating a fresh `GmailLocalAdapter` from the same Postgres DB).
+- **Live Inbox Poll (`POST /api/gmail/poll`):** `4,991 ms`, scanned `15` live emails in `shawmakesmagic@gmail.com` Inbox with zero tab leaks and zero disturbed user tabs. Classified the self-sent message (containing `"or reply STOP"` in the CAN-SPAM footer) as `kind: "self"`, newsletters as `ignored`, `stopsCount: 0`, `suppressions: 0`, and kept the `paid:email:gmail_local` circuit breaker `closed`.
+- **Local Unsubscribe Form (`GET /api/unsubscribe?token=...`):** HTTP `200` HTML confirmation page with `0` database mutations.
+
+### 6.3 Final Post-Fix Validation Pass Counts
+
+| Check | Command | Exit | Result |
+|---|---|---:|---|
+| Typecheck | `pnpm run typecheck` | `0` | All 6 `tsconfig` projects pass |
+| UI & App Lint | `pnpm run lint:ui` | `0` | `0` errors, `0` warnings across `packages/ui`, `apps`, `packages/mcp/src/pages` |
+| Spec Snapshots | `pnpm run spec:check-generated` | `0` | `283` generated artifacts match fresh output |
+| Quint Model | `pnpm run quint:check marketing_campaign` | `0` | `1` model, `18/18` jobs pass, `3 s` |
+| Marketing Tests | `pnpm run marketing:test` | `0` | `11/11` files, `113/113` tests pass (`store-parity`: `15/15`, `e2e-marketing-ui`: `1/1`, `gmail-*`: `52/52`, other `5` suites: `45/45`), `29.61 s` |
+| Marketing Sim | `pnpm run marketing:sim` | `0` | `15/15` blocking gates pass, `0` tracked off target, `0.3 s` |
+| Security Suite | `pnpm run security` | `0` | `12/12` files, `319/319` tests pass, `35.91 s` |
+| Pacing & Mocks | `pnpm exec vitest run packages/core/test/pacing-compliance.test.ts packages/mock-services/test/mock-services.test.ts` | `0` | `2/2` files, `18/18` tests pass, `0.79 s` |
+| Python Syntax | `python3 -m py_compile apps/marketing/src/adapters/gmail-draft.py` | `0` | Bytecode compiles cleanly |

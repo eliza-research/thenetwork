@@ -246,18 +246,21 @@ export function App() {
         end={
           <div className="flex flex-wrap items-center gap-2">
             {campaigns.length > 0 ? (
-              <div className="w-44">
+              <div className="w-52">
                 <Select
                   aria-label="Active campaign"
                   value={s.selectedCampaignId || campaigns[0]?.id || ""}
                   onValueChange={(id) => marketingStore.setSelectedCampaign(id)}
-                  className="h-8 text-xs"
+                  className="h-8 truncate whitespace-nowrap text-xs"
                 >
-                  {campaigns.map((camp) => (
-                    <SelectItem key={camp.id} value={camp.id}>
-                      {`${camp.name} (${camp.city.toUpperCase()})`}
-                    </SelectItem>
-                  ))}
+                  {campaigns.map((camp) => {
+                    const shortName = camp.name.length > 24 ? `${camp.name.slice(0, 23)}…` : camp.name;
+                    return (
+                      <SelectItem key={camp.id} value={camp.id}>
+                        {`${shortName} (${camp.city.toUpperCase()})`}
+                      </SelectItem>
+                    );
+                  })}
                 </Select>
               </div>
             ) : null}
@@ -270,9 +273,15 @@ export function App() {
               </Select>
             </div>
             <StatusMark tone={s.sseConnected ? "ok" : "warn"} label={s.sseConnected ? "Live SSE" : "Polling (15s)"} showLabel />
-            {s.workspace === "command" && s.gmailCheck === "idle" && (s.gmailCheckError || (s.gmailStatus && !gmailBrowserReady(s))) ? (
-              <Button variant="outline" size="sm" onClick={() => marketingStore.setWorkspace("fleet")}>
-                Set up local Gmail
+            {s.gmailCheck === "idle" && (s.gmailCheckError || s.gmailStatus) ? (
+              <Button variant="outline" size="sm" onClick={() => marketingStore.openLocalGmailWorkspace()}>
+                {s.gmailStatus?.needsTakeover
+                  ? "Gmail: Action needed"
+                  : gmailBrowserReady(s)
+                    ? s.gmailStatus?.sendEnabled
+                      ? "Gmail: Direct send"
+                      : "Gmail: Drafts only"
+                    : "Set up local Gmail"}
               </Button>
             ) : null}
             <Button variant="outline" size="sm" loading={s.loading || s.workspaceLoading} onClick={() => void marketingStore.loadAll()}>
@@ -322,7 +331,7 @@ export function App() {
         </div>
       ) : null}
 
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-4">
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-4 pb-12">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-lg font-semibold text-foreground">{activeWorkspaceLabel}</h1>
           {s.workspaceLoading ? <Spinner /> : null}
@@ -334,7 +343,7 @@ export function App() {
         {s.workspace === "fleet" ? <FleetOpsWorkspace /> : null}
       </main>
 
-      <Toaster>
+      <Toaster className="top-14 bottom-auto">
         {s.toasts.map((toast) => (
           <Toast key={toast.id} variant={toast.tone} onDismiss={() => marketingStore.dismissToast(toast.id)}>
             {toast.message}

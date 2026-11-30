@@ -127,6 +127,7 @@ export interface MarketingAutopilotDaemonOptions {
   readonly outboundBacklogLimit?: number;
   readonly hysteresisResumeRatio?: number;
   readonly followUpDays?: number;
+  readonly gmailPollIntervalMs?: number;
   readonly runCampaignTick?: (campaign: Campaign) => Promise<void>;
   readonly onFollowUpDue?: (item: DaemonFollowUpItem) => Promise<void>;
   readonly pollGmailInbox?: () => Promise<unknown>;
@@ -140,8 +141,10 @@ const DEFAULT_REVIEW_BACKLOG_LIMIT = 20;
 const DEFAULT_OUTBOUND_BACKLOG_LIMIT = 200;
 const DEFAULT_HYSTERESIS_RESUME_RATIO = 0.8;
 const DEFAULT_FOLLOW_UP_DAYS = 14;
+const DEFAULT_GMAIL_POLL_INTERVAL_MS = 5 * 60_000;
 const STATE_KEY_PAUSED_QUEUES = "daemon:paused_queues";
 const STATE_KEY_LAST_RESET_DAY = "daemon:last_reset_utc_day";
+const STATE_KEY_EMITTED_FOLLOWUPS = "daemon:emitted_followups";
 const ALL_BRAND_APPS: readonly BrandAppId[] = ["slop", "peon", "friends", "ntwrk"];
 
 function utcDayFromMs(ms: number): string {
@@ -163,6 +166,7 @@ export class MarketingAutopilotDaemon {
   private readonly outboundBacklogLimit: number;
   private readonly hysteresisResumeRatio: number;
   private readonly followUpDays: number;
+  private readonly gmailPollIntervalMs: number;
   private readonly runCampaignTick?: (campaign: Campaign) => Promise<void>;
   private readonly onFollowUpDue?: (item: DaemonFollowUpItem) => Promise<void>;
   private readonly pollGmailInbox?: () => Promise<unknown>;
@@ -174,6 +178,7 @@ export class MarketingAutopilotDaemon {
   private inFlightTick: Promise<DaemonTickReport> | null = null;
   private tickCount = 0;
   private lastResetUtcDay: string | null = null;
+  private lastGmailPollMs: number | null = null;
   private runtimeStateHydrated = false;
   private startedAt: string | null = null;
   private lastTickAt: string | null = null;
@@ -201,6 +206,10 @@ export class MarketingAutopilotDaemon {
       ? Math.max(0.1, Math.min(0.99, ratio))
       : DEFAULT_HYSTERESIS_RESUME_RATIO;
     this.followUpDays = Math.max(1, Math.floor(opts.followUpDays ?? DEFAULT_FOLLOW_UP_DAYS));
+    this.gmailPollIntervalMs = Math.max(
+      1_000,
+      Math.floor(opts.gmailPollIntervalMs ?? DEFAULT_GMAIL_POLL_INTERVAL_MS),
+    );
     this.runCampaignTick = opts.runCampaignTick;
     this.onFollowUpDue = opts.onFollowUpDue;
     this.pollGmailInbox = opts.pollGmailInbox;
@@ -323,6 +332,16 @@ export class MarketingAutopilotDaemon {
           }
         }
       }
+      const persistedFollowUps = await this.store.getRuntimeState<Record<string, unknown>>(
+        STATE_KEY_EMITTED_FOLLOWUPS,
+      );
+      if (persistedFollowUps && typeof persistedFollowUps === "object") {
+        for (const [k, v] of Object.entries(persistedFollowUps)) {
+          if (typeof v === "string" && v.trim()) {
+            this.recordFollowUpEmitted(k, v);
+          }
+        }
+      }
     } catch (err) {
       errors.push(`hydrate_state: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -441,8 +460,12 @@ export class MarketingAutopilotDaemon {
       }
     }
 
-    if (this.pollGmailInbox) {
+    if (
+      this.pollGmailInbox &&
+      (this.lastGmailPollMs === null || startMs - this.lastGmailPollMs >= this.gmailPollIntervalMs)
+    ) {
       try {
+        this.lastGmailPollMs = startMs;
         const result = await this.pollGmailInbox();
         this.emit("gmail_inbox_polled", { result: result ?? null });
       } catch (err) {
@@ -743,6 +766,7 @@ export class MarketingAutopilotDaemon {
     const nowMs = this.clock.now();
     const thresholdMs = this.followUpDays * 86_400_000;
 
+    const beforeFollowUpsCount = followUpsDue.length;
     if (typeof this.store.listBdDeals === "function") {
       try {
         const deals = await this.store.listBdDeals({ campaignId: campaign.id });
@@ -797,6 +821,14 @@ export class MarketingAutopilotDaemon {
       } catch (err) {
         errors.push(`vip_followups(${campaign.id}): ${err instanceof Error ? err.message : String(err)}`);
       }
+    }
+
+    if (followUpsDue.length > beforeFollowUpsCount) {
+      await this.persistRuntimeState(
+        STATE_KEY_EMITTED_FOLLOWUPS,
+        Object.fromEntries(this.emittedFollowUps.entries()),
+        errors,
+      );
     }
   }
 

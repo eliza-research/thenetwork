@@ -10,10 +10,12 @@ import {
   Input,
   Label,
   Progress,
+  Segments,
   Select,
   SelectItem,
   StatusMark,
   TableRow,
+  Textarea,
   TraceWaterfall,
   type TraceSpan,
   type TraceSpanStatus,
@@ -48,7 +50,7 @@ export function FleetOpsWorkspace() {
 
   const [testTo, setTestTo] = useState("");
   const [testSubject, setTestSubject] = useState("Local Gmail session check");
-  const [testBody, setTestBody] = useState("Operational draft check from The Network Command Center.");
+  const [testBody, setTestBody] = useState("Quick operational check from The Network Command Center.");
 
   const [deviceDialogOpen, setDeviceDialogOpen] = useState(false);
   const [devLabel, setDevLabel] = useState("");
@@ -67,6 +69,7 @@ export function FleetOpsWorkspace() {
   const gmail = s.gmailStatus;
   const gmailEnabled = gmail?.configured ?? s.gmailDraftsEnabled;
   const browserReady = gmailBrowserReady(s);
+  const sendReady = browserReady && gmail?.sendEnabled === true;
 
   const waterfallSpans: TraceSpan[] =
     s.datasets.selectedTraceSpans.length > 0
@@ -103,30 +106,74 @@ export function FleetOpsWorkspace() {
           };
         });
 
-  const handleTestGmailDraft = async (event: FormEvent) => {
-    event.preventDefault();
+  const runTestGmail = async (mode: "draft" | "send") => {
     if (!browserReady) return;
+    if (mode === "send" && !sendReady) return;
     const to = testTo.trim() || gmail?.account || "";
     if (!to) {
-      marketingStore.pushToast("destructive", "Enter a recipient email for the local Gmail test draft.");
+      marketingStore.pushToast("destructive", "Enter a recipient email for the local Gmail test.");
       return;
     }
-    setBusy("gmail-test-draft");
+    const cleanSubject = testSubject.trim() || "Local Gmail test check";
+    const cleanBody = testBody.trim() || "Quick operational check from The Network Command Center.";
+    setBusy(mode === "send" ? "gmail-test-send" : "gmail-test-draft");
     try {
-      await marketingStore.api.createGmailDraft({
+      const res =
+        mode === "send"
+          ? await marketingStore.api.sendGmailLocal({
+              to,
+              subject: cleanSubject,
+              bodyText: cleanBody,
+              campaignId: activeCampaignId,
+              expectedEmail: true,
+            })
+          : await marketingStore.api.createGmailDraft({
+              to,
+              subject: cleanSubject,
+              bodyText: cleanBody,
+              campaignId: activeCampaignId,
+              expectedEmail: true,
+            });
+      marketingStore.recordGmailReceipt({
+        at: new Date().toISOString(),
+        action: mode,
+        ok: res.ok !== false,
         to,
-        subject: testSubject.trim() || "Local Gmail test draft",
-        bodyText: testBody.trim() || "Test draft from Command Center.",
-        campaignId: activeCampaignId,
-        expectedEmail: true,
+        subject: cleanSubject,
+        mode: typeof res.mode === "string" ? res.mode : mode,
+        status: typeof res.status === "string" ? res.status : mode === "send" ? "sent" : "drafted",
+        externalRef: typeof res.externalRef === "string" ? res.externalRef : null,
+        threadId: typeof res.threadId === "string" ? res.threadId : null,
+        outreachId: typeof res.outreachId === "string" ? res.outreachId : null,
+        reason: typeof res.reason === "string" ? res.reason : null,
       });
-      marketingStore.pushToast("ok", `Opened local Gmail test draft to ${to}`);
-      await marketingStore.loadWorkspaceData("fleet");
+      marketingStore.pushToast(
+        "ok",
+        mode === "send" ? `Sent local Gmail test email to ${to}` : `Opened local Gmail test draft to ${to}`,
+      );
+      await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("fleet")]);
     } catch (err) {
-      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Test Gmail draft failed");
+      const msg = err instanceof Error ? err.message : `Test Gmail ${mode} failed`;
+      marketingStore.recordGmailReceipt({
+        at: new Date().toISOString(),
+        action: mode,
+        ok: false,
+        to,
+        subject: cleanSubject,
+        mode,
+        status: "failed",
+        reason: msg,
+      });
+      marketingStore.pushToast("destructive", msg);
+      await marketingStore.refreshGmailConnection();
     } finally {
       setBusy(null);
     }
+  };
+
+  const handleTestGmailDraft = async (event: FormEvent) => {
+    event.preventDefault();
+    await runTestGmail("draft");
   };
 
   const handlePollGmail = async () => {
@@ -137,11 +184,12 @@ export function FleetOpsWorkspace() {
       const replies = res.repliesCount ?? countField(res.replies);
       const stops = res.stopsCount ?? countField(res.stops);
       const bounces = res.bouncesCount ?? countField(res.bounces);
+      const minors = res.minorsCount ?? countField(res.minorSignals ?? res.minors);
       marketingStore.pushToast(
         res.ok === false ? "destructive" : "ok",
-        res.ok === false ? (res.reason ?? "Gmail poll failed") : `Polled Gmail: ${replies} replies · ${bounces} bounces · ${stops} STOPs`,
+        res.ok === false ? (res.reason ?? "Gmail poll failed") : `Polled Gmail: ${replies} replies · ${bounces} bounces · ${stops} STOPs · ${minors} minors`,
       );
-      await marketingStore.loadWorkspaceData("fleet");
+      await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("fleet")]);
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Gmail poll failed");
     } finally {
@@ -235,40 +283,101 @@ export function FleetOpsWorkspace() {
     <div className="flex flex-col gap-5">
       <section className="flex flex-col gap-3">
         <GmailConnectionPanel>
-          <Button variant="outline" size="sm" disabled={!browserReady} loading={busy === "gmail-poll"} onClick={() => void handlePollGmail()}>Poll Inbox</Button>
+          <Button variant="outline" size="sm" disabled={!browserReady} loading={busy === "gmail-poll"} onClick={() => void handlePollGmail()}>
+            Poll Gmail Replies
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => marketingStore.openLocalGmailWorkspace()}>
+            Open Full Outreach Composer
+          </Button>
         </GmailConnectionPanel>
-        {gmail?.driver ? (
-          <p className="text-xs text-muted-foreground">
-            {`Driver ${humanize(gmail.driver ?? "browser_use")}`}
-          </p>
-        ) : null}
 
-        <form className="grid gap-2 sm:grid-cols-4" onSubmit={(e) => void handleTestGmailDraft(e)}>
-          <Input
-            aria-label="Test draft recipient"
-            placeholder={gmail?.account ?? "you@gmail.com"}
-            value={testTo}
-            onChange={(e) => setTestTo(e.target.value)}
-            className="h-8 text-xs"
-          />
-          <Input
-            aria-label="Test draft subject"
-            placeholder="Subject"
-            value={testSubject}
-            onChange={(e) => setTestSubject(e.target.value)}
-            className="h-8 text-xs"
-          />
-          <Input
-            aria-label="Test draft body"
-            placeholder="Draft body"
+        <form className="flex flex-col gap-2.5 rounded-md border border-border bg-card p-4" onSubmit={(e) => void handleTestGmailDraft(e)}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-foreground">Quick Local Gmail Self-Test (Draft or Live Send)</h3>
+            {gmail?.account ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setTestTo(gmail.account ?? "")}>
+                {`Use my Gmail (${gmail.account})`}
+              </Button>
+            ) : null}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Input
+              aria-label="Test email recipient"
+              placeholder={gmail?.account ?? "you@gmail.com"}
+              value={testTo}
+              onChange={(e) => setTestTo(e.target.value)}
+              className="h-8 text-xs"
+            />
+            <Input
+              aria-label="Test email subject"
+              placeholder="Subject"
+              value={testSubject}
+              onChange={(e) => setTestSubject(e.target.value)}
+              className="h-8 text-xs"
+            />
+          </div>
+          <Textarea
+            aria-label="Test email body"
+            placeholder="Write a short test message — CAN-SPAM disclosure and unsubscribe footer are auto-appended."
             value={testBody}
             onChange={(e) => setTestBody(e.target.value)}
-            className="h-8 text-xs"
           />
-          <Button type="submit" variant="primary" size="sm" disabled={!browserReady} loading={busy === "gmail-test-draft"}>
-            Open Test Draft
-          </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              {!browserReady
+                ? "Verify Local Chrome connection above to draft or send."
+                : !sendReady
+                  ? "Draft-only mode — enable MARKETING_GMAIL_SEND_ENABLED=1 + allowlist to unlock Send Test Email."
+                  : "Auto-appended CAN-SPAM footer: AI disclosure · postal address · one-click unsubscribe + Reply STOP."}
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="submit" variant="outline" size="sm" disabled={!browserReady} loading={busy === "gmail-test-draft"}>
+                Open Test Draft
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={!sendReady}
+                loading={busy === "gmail-test-send"}
+                onClick={() => void runTestGmail("send")}
+              >
+                Send Test Email
+              </Button>
+            </div>
+          </div>
         </form>
+
+        {s.lastGmailReceipt ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusMark
+                tone={s.lastGmailReceipt.ok ? "ok" : "destructive"}
+                label={`${humanize(s.lastGmailReceipt.action)} · ${humanize(s.lastGmailReceipt.status ?? s.lastGmailReceipt.mode ?? "done")}`}
+                showLabel
+              />
+              <span className="font-mono text-foreground">{s.lastGmailReceipt.to}</span>
+              {s.lastGmailReceipt.externalRef || s.lastGmailReceipt.threadId ? (
+                <a
+                  href={`https://mail.google.com/mail/u/0/#all/${encodeURIComponent(s.lastGmailReceipt.threadId ?? (s.lastGmailReceipt.externalRef ?? "").replace(/^gmail:thread:/, ""))}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-mono text-primary underline"
+                >
+                  {s.lastGmailReceipt.threadId ?? s.lastGmailReceipt.externalRef}
+                </a>
+              ) : null}
+              {s.lastGmailReceipt.reason ? (
+                <span className={s.lastGmailReceipt.ok ? "text-muted-foreground" : "text-destructive"}>
+                  {s.lastGmailReceipt.reason}
+                </span>
+              ) : null}
+            </div>
+            <time dateTime={s.lastGmailReceipt.at} className="text-muted-foreground">
+              {new Date(s.lastGmailReceipt.at).toLocaleTimeString()}
+            </time>
+          </div>
+        ) : null}
 
         {s.lastGmailPoll ? (
           <div className="text-xs tabular-nums text-muted-foreground">
@@ -288,9 +397,15 @@ export function FleetOpsWorkspace() {
               onChange={(e) => setCustomPrompt(e.target.value)}
               className="h-8 w-72 text-xs"
             />
-            <Button variant={liveTickMode ? "primary" : "outline"} size="sm" onClick={() => setLiveTickMode((v) => !v)}>
-              {liveTickMode ? "Tick Mode: Live LLM" : "Tick Mode: Dry-Run"}
-            </Button>
+            <Segments
+              aria-label="Agent tick mode"
+              value={liveTickMode ? "live" : "dry_run"}
+              onValueChange={(v) => setLiveTickMode(v === "live")}
+              options={[
+                { value: "live", label: "Live LLM" },
+                { value: "dry_run", label: "Dry-Run" },
+              ]}
+            />
           </div>
         </div>
         {agents.length === 0 ? (
@@ -430,9 +545,15 @@ export function FleetOpsWorkspace() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-foreground">Device Telemetry</h2>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant={deviceLiveMode ? "destructive" : "outline"} size="sm" onClick={() => setDeviceLiveMode((v) => !v)}>
-              {deviceLiveMode ? "Actions: Live" : "Actions: Dry-Run"}
-            </Button>
+            <Segments
+              aria-label="Device action mode"
+              value={deviceLiveMode ? "live" : "dry_run"}
+              onValueChange={(v) => setDeviceLiveMode(v === "live")}
+              options={[
+                { value: "dry_run", label: "Dry-Run" },
+                { value: "live", label: "Live" },
+              ]}
+            />
             <Button variant="outline" size="sm" onClick={() => setDeviceDialogOpen(true)}>
               Add Device
             </Button>
@@ -460,6 +581,14 @@ export function FleetOpsWorkspace() {
             </Button>
           </div>
         </div>
+        {s.lastDeviceDiagnostics ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 font-mono text-xs text-muted-foreground">
+            <span>Scan diagnostics:</span>
+            {Object.entries(s.lastDeviceDiagnostics).map(([k, v]) => (
+              <span key={k}>{`${k}=${typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v)}`}</span>
+            ))}
+          </div>
+        ) : null}
         {devices.length === 0 ? (
           <EmptyState title="No devices registered yet.">
             <Button variant="outline" size="sm" onClick={() => setDeviceDialogOpen(true)}>

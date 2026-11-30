@@ -12,20 +12,27 @@ import {
   SuppressionSync,
   TemplateEntropyGuard,
   evaluateComplianceGate,
+  hammingDistance64,
+  hasUnrenderedTemplateTokens,
   lintComplianceCopy,
+  simHash64,
   type ComplianceGateDecision,
   type ComplianceMode,
   type CopyLintInput,
   type CopyLintResult,
   type EntropyCheckResult,
   type RuntimeEnvironment,
+  type SuppressionRecord,
+  type SuppressionScope,
   type VersionedHashKey,
 } from "../../../packages/core/src/pacing/compliance.ts";
 import {
   HierarchicalGcraLimiter,
   buildHierarchySpecs,
   type GcraDecision,
+  type GcraSnapshot,
 } from "../../../packages/core/src/pacing/gcra.ts";
+import { keyedContactHash } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
 import type { OperatorAuditEntry } from "./types.ts";
 
@@ -161,19 +168,50 @@ export interface MarketingComplianceRuntimeOptions {
   readonly publicBaseUrl?: string;
 }
 
+function resolveBrandDisplayName(brandName?: string, appId?: string): string {
+  const explicit = brandName?.trim();
+  if (explicit) return explicit;
+  switch (appId?.trim().toLowerCase()) {
+    case "slop":
+      return "slop.date";
+    case "peon":
+      return "peon.biz";
+    case "friends":
+      return "friends.help";
+    case "ntwrk":
+      return "ntwrk.party";
+    default:
+      return "The Network";
+  }
+}
+
+interface PersistedEntropyEntry {
+  readonly hashHex: string;
+  readonly atMs: number;
+}
+
+const ENTROPY_WINDOW_MS = 86_400_000;
+const ENTROPY_MAX_HAMMING = 3;
+const ENTROPY_MAX_NEAR_DUPLICATES = 25;
+const ENTROPY_MAX_ENTRIES_PER_SCOPE = 256;
+
 export class MarketingComplianceRuntime {
   readonly env: Record<string, string | undefined>;
   readonly clock: Clock;
   readonly runtimeEnv: RuntimeEnvironment;
   readonly limiter: HierarchicalGcraLimiter;
   readonly entropyGuard: TemplateEntropyGuard;
-  readonly suppression: SuppressionSync;
 
+  private _suppression: SuppressionSync;
+  private readonly hashKeys: readonly VersionedHashKey[];
   private readonly signingSecret: string;
   private readonly postalAddress: string;
-  private readonly publicBaseUrl: string;
+  private publicBaseUrl: string;
+  private localBaseUrl: string | null = null;
+  private readonly explicitPublicBaseUrl: boolean;
   private readonly aimdByProvider = new Map<string, AimdController>();
   private readonly breakers = new Map<string, MultiSignalCircuitBreaker>();
+  private readonly entropyHistory = new Map<string, PersistedEntropyEntry[]>();
 
   constructor(opts: MarketingComplianceRuntimeOptions = {}) {
     this.env = opts.env ?? process.env;
@@ -195,36 +233,71 @@ export class MarketingComplianceRuntime {
       opts.postalAddress?.trim() ||
       this.env.MARKETING_POSTAL_ADDRESS?.trim() ||
       DEFAULT_POSTAL_ADDRESS;
-    this.publicBaseUrl = (
+    const configuredPublicUrl =
       opts.publicBaseUrl?.trim() ||
+      this.env.MARKETING_PUBLIC_BASE_URL?.trim() ||
       this.env.MARKETING_OPS_BASE_URL?.trim() ||
-      DEFAULT_UNSUBSCRIBE_BASE
-    ).replace(/\/+$/, "");
+      "";
+    this.explicitPublicBaseUrl = configuredPublicUrl.length > 0;
+    this.publicBaseUrl = (configuredPublicUrl || DEFAULT_UNSUBSCRIBE_BASE).replace(/\/+$/, "");
 
     this.limiter = new HierarchicalGcraLimiter({ clock: this.clock });
     this.entropyGuard = new TemplateEntropyGuard({
       clock: this.clock,
-      windowMs: 86_400_000,
-      maxHammingDistance: 3,
-      maxNearDuplicates: 25,
+      windowMs: ENTROPY_WINDOW_MS,
+      maxHammingDistance: ENTROPY_MAX_HAMMING,
+      maxNearDuplicates: ENTROPY_MAX_NEAR_DUPLICATES,
     });
 
+    const primaryContactSecret =
+      this.env.PLATFORM_HASH_KEY?.trim() ||
+      this.env.MARKETING_CONTACT_HASH_KEY?.trim() ||
+      "marketing-dev-hash-key";
     const hashKeys: VersionedHashKey[] = [
       {
         version: "v1",
-        secret: this.env.PLATFORM_HASH_KEY?.trim() || this.signingSecret,
+        secret: primaryContactSecret,
       },
     ];
+    if (this.signingSecret !== primaryContactSecret) {
+      hashKeys.push({
+        version: "v1s",
+        secret: this.signingSecret,
+      });
+    }
     if (this.env.PLATFORM_HASH_KEY_PREV?.trim()) {
       hashKeys.push({
         version: "v0",
         secret: this.env.PLATFORM_HASH_KEY_PREV.trim(),
       });
     }
-    this.suppression = new SuppressionSync({
+    this.hashKeys = hashKeys;
+    this._suppression = new SuppressionSync({
       clock: this.clock,
       keys: hashKeys,
     });
+  }
+
+  get suppression(): SuppressionSync {
+    return this._suppression;
+  }
+
+  getPublicBaseUrl(): string {
+    return this.publicBaseUrl;
+  }
+
+  hasConfiguredPublicBaseUrl(): boolean {
+    return this.explicitPublicBaseUrl;
+  }
+
+  setPublicBaseUrl(url: string): void {
+    const clean = url.trim().replace(/\/+$/, "");
+    if (!clean) return;
+    if (/^https:\/\//i.test(clean)) {
+      this.publicBaseUrl = clean;
+    } else {
+      this.localBaseUrl = clean;
+    }
   }
 
   evaluateGate(
@@ -307,11 +380,23 @@ export class MarketingComplianceRuntime {
     accountId?: string;
     campaignId?: string;
     recipientKey?: string;
+    recipientEmail?: string;
+    mode?: "draft" | "send";
+    skipRecipientSpacing?: boolean;
     platformLimit?: number;
     platformWindowMs?: number;
     accountLimit?: number;
     accountWindowMs?: number;
   }): GcraDecision {
+    const isSelfTestAllowlisted =
+      Boolean(opts.recipientEmail) &&
+      this.env.LIVE_TEST_CONFIRM_LIVE_SEND === "ALLOWLIST_ONLY" &&
+      checkLiveSendAllowlist("email", opts.recipientEmail, this.env).allowed;
+    const includeRecipient =
+      Boolean(opts.recipientKey) &&
+      opts.mode !== "draft" &&
+      !opts.skipRecipientSpacing &&
+      !isSelfTestAllowlisted;
     const specs = buildHierarchySpecs({
       org: { key: "marketing", limit: 1200, windowMs: 60_000, burst: 60 },
       platform: {
@@ -340,22 +425,22 @@ export class MarketingComplianceRuntime {
             },
           }
         : {}),
-      ...(opts.recipientKey
+      ...(includeRecipient && opts.recipientKey
         ? {
             recipient: {
               key: opts.recipientKey,
               limit: 2,
               windowMs: 86_400_000,
-              burst: 0,
+              burst: 1,
             },
           }
         : {}),
     });
-    return this.limiter.evaluate(specs);
+    return this.limiter.tryReserve(specs);
   }
 
   checkRouteRateLimit(routeKey: string, limit: number, windowMs: number, burst = 4): GcraDecision {
-    return this.limiter.evaluate([
+    return this.limiter.tryReserve([
       {
         level: "platform",
         key: `route:${routeKey}`,
@@ -403,7 +488,51 @@ export class MarketingComplianceRuntime {
   }
 
   checkTemplateEntropy(scopeKey: string, text: string): EntropyCheckResult {
-    return this.entropyGuard.checkAndRecord(scopeKey, text);
+    const hash = simHash64(text);
+    const hashHex = hash.toString(16).padStart(16, "0");
+    if (hasUnrenderedTemplateTokens(text)) {
+      return {
+        ok: false,
+        hashHex,
+        nearDuplicateCount: 0,
+        reason: "unrendered_template_variable",
+      };
+    }
+    const nowMs = this.clock.now();
+    const cutoff = nowMs - ENTROPY_WINDOW_MS;
+    const entries = (this.entropyHistory.get(scopeKey) ?? []).filter((e) => e.atMs >= cutoff);
+    let nearDuplicateCount = 0;
+    for (const entry of entries) {
+      let existingHash: bigint;
+      try {
+        existingHash = BigInt(`0x${entry.hashHex}`);
+      } catch {
+        continue;
+      }
+      if (hammingDistance64(existingHash, hash) <= ENTROPY_MAX_HAMMING) {
+        nearDuplicateCount += 1;
+      }
+    }
+    if (nearDuplicateCount >= ENTROPY_MAX_NEAR_DUPLICATES) {
+      this.entropyHistory.set(scopeKey, entries);
+      return {
+        ok: false,
+        hashHex,
+        nearDuplicateCount,
+        reason: "near_duplicate_entropy_limit",
+      };
+    }
+    entries.push({ hashHex, atMs: nowMs });
+    if (entries.length > ENTROPY_MAX_ENTRIES_PER_SCOPE) {
+      entries.splice(0, entries.length - ENTROPY_MAX_ENTRIES_PER_SCOPE);
+    }
+    this.entropyHistory.set(scopeKey, entries);
+    this.entropyGuard.checkAndRecord(scopeKey, text);
+    return {
+      ok: true,
+      hashHex,
+      nearDuplicateCount,
+    };
   }
 
   signUnsubscribeToken(contactKey: string, channel: string): string {
@@ -482,20 +611,82 @@ export class MarketingComplianceRuntime {
     return { headers, unsubscribeUrl, footerText };
   }
 
-  buildGmailLocalCanSpamFooter(contactKey: string): string {
+  buildGmailLocalCanSpamFooter(
+    contactKey: string,
+    opts?: { readonly appId?: string; readonly brandName?: string },
+  ): string {
     const token = this.signUnsubscribeToken(contactKey, "gmail_local");
-    const unsubscribeUrl = `${this.publicBaseUrl}/api/unsubscribe?token=${encodeURIComponent(token)}`;
+    const base = this.explicitPublicBaseUrl
+      ? this.publicBaseUrl
+      : (this.localBaseUrl ?? this.publicBaseUrl);
+    const unsubscribeUrl = `${base}/api/unsubscribe?token=${encodeURIComponent(token)}`;
+    const brand = resolveBrandDisplayName(opts?.brandName, opts?.appId);
     return [
       "---",
-      "Sent by The Network's AI assistant on behalf of The Network.",
+      `Sent by ${brand}'s AI assistant on behalf of ${brand}.`,
       this.postalAddress,
       `Reply STOP at any time or unsubscribe: ${unsubscribeUrl}`,
     ].join("\n");
   }
 
+  isContactSuppressedValue(input: {
+    readonly kind: "email" | "phone" | "handle";
+    readonly value: string;
+    readonly scope?: SuppressionScope;
+  }): { readonly suppressed: boolean; readonly isMinor: boolean; readonly reason?: string } {
+    const check = this._suppression.check(input);
+    if (check.suppressed && !check.failClosed) {
+      return {
+        suppressed: true,
+        isMinor: check.record?.isMinor === true,
+        reason: check.record?.reason,
+      };
+    }
+    const rawHash = keyedContactHash(input.kind, input.value, this.env);
+    if (rawHash) {
+      const records = this._suppression.exportDelta(0);
+      const matched = records.find(
+        (r) => r.hash === rawHash || r.hash === `v1:${rawHash}` || r.hash.endsWith(`:${rawHash}`),
+      );
+      if (matched) {
+        return {
+          suppressed: true,
+          isMinor: matched.isMinor,
+          reason: matched.reason,
+        };
+      }
+    }
+    return { suppressed: false, isMinor: false };
+  }
+
+  removeSuppression(contactHash: string): { removed: boolean; refusedMinor: boolean } {
+    const normalized = contactHash.trim();
+    if (!normalized) return { removed: false, refusedMinor: false };
+    const bare = normalized.replace(/^v\d+s?:/, "");
+    const existing = this._suppression.exportDelta(0);
+    const matching = existing.filter(
+      (r) => r.hash === normalized || r.hash === bare || r.hash === `v1:${bare}` || r.hash === `v1s:${bare}`,
+    );
+    if (matching.length === 0) {
+      return { removed: false, refusedMinor: false };
+    }
+    if (matching.some((r) => r.isMinor)) {
+      return { removed: false, refusedMinor: true };
+    }
+    const remaining = existing.filter(
+      (r) => r.hash !== normalized && r.hash !== bare && r.hash !== `v1:${bare}` && r.hash !== `v1s:${bare}`,
+    );
+    this._suppression = new SuppressionSync({
+      clock: this.clock,
+      keys: this.hashKeys,
+      initial: remaining,
+    });
+    return { removed: true, refusedMinor: false };
+  }
+
   async hydrateFromStore(
     store: Pick<MarketingStore, "getRuntimeState" | "listContactSuppressions">,
-  ): Promise<{ breakersRestored: number; suppressionsRestored: number }> {
+  ): Promise<{ breakersRestored: number; suppressionsRestored: number; gcraRestored: number; entropyRestored: number }> {
     let breakersRestored = 0;
     const savedBreakers = await store
       .getRuntimeState<Record<string, BreakerSnapshot>>("compliance:breakers")
@@ -517,28 +708,102 @@ export class MarketingComplianceRuntime {
       }
     }
 
-    const suppressions = await store.listContactSuppressions(1_000).catch(() => []);
-    const suppressionsRestored = this.suppression.mergeDelta(
-      suppressions.map((s) => ({
-        hash: s.contactHash,
-        kind:
+    let gcraRestored = 0;
+    const savedGcra = await store
+      .getRuntimeState<GcraSnapshot>("compliance:gcra")
+      .catch(() => null);
+    if (savedGcra && typeof savedGcra === "object") {
+      this.limiter.restore(savedGcra);
+      gcraRestored = Object.keys(savedGcra).length;
+    }
+
+    let entropyRestored = 0;
+    const savedEntropy = await store
+      .getRuntimeState<Record<string, PersistedEntropyEntry[]>>("compliance:entropy")
+      .catch(() => null);
+    if (savedEntropy && typeof savedEntropy === "object") {
+      const cutoff = this.clock.now() - ENTROPY_WINDOW_MS;
+      for (const [scope, list] of Object.entries(savedEntropy)) {
+        if (!Array.isArray(list)) continue;
+        const valid = list
+          .filter(
+            (e): e is PersistedEntropyEntry =>
+              Boolean(e) &&
+              typeof e.hashHex === "string" &&
+              /^[0-9a-f]{1,16}$/i.test(e.hashHex) &&
+              typeof e.atMs === "number" &&
+              Number.isFinite(e.atMs) &&
+              e.atMs >= cutoff,
+          )
+          .slice(-ENTROPY_MAX_ENTRIES_PER_SCOPE);
+        if (valid.length > 0) {
+          this.entropyHistory.set(scope, valid);
+          entropyRestored += valid.length;
+        }
+      }
+    }
+
+    const pageSize = 500;
+    let offset = 0;
+    const allRecords: SuppressionRecord[] = [];
+    while (true) {
+      const page = await store.listContactSuppressions(pageSize, offset).catch(() => []);
+      if (page.length === 0) break;
+      for (const s of page) {
+        const kind: SuppressionRecord["kind"] =
           s.sourceChannel.includes("sms") || s.sourceChannel.includes("phone")
             ? "phone"
             : s.sourceChannel.includes("email") || s.sourceChannel.includes("gmail")
               ? "email"
-              : "handle",
-        scope: "global",
-        reason: s.reason,
-        source: s.sourceChannel,
-        isMinor: s.isMinor,
-        recordedAtMs: Date.parse(s.suppressedAt) || this.clock.now(),
-      })),
-    );
-    return { breakersRestored, suppressionsRestored };
+              : "handle";
+        const recordedAtMs = Date.parse(s.suppressedAt) || this.clock.now();
+        const baseRecord: SuppressionRecord = {
+          hash: s.contactHash,
+          kind,
+          scope: "global",
+          reason: s.reason,
+          source: s.sourceChannel,
+          isMinor: s.isMinor,
+          recordedAtMs,
+        };
+        allRecords.push(baseRecord);
+        if (!s.contactHash.includes(":")) {
+          allRecords.push({
+            ...baseRecord,
+            hash: `v1:${s.contactHash}`,
+          });
+        }
+      }
+      if (page.length < pageSize) break;
+      offset += page.length;
+    }
+    const suppressionsRestored = this._suppression.mergeDelta(allRecords);
+    return { breakersRestored, suppressionsRestored, gcraRestored, entropyRestored };
+  }
+
+  getEntropySnapshot(): Record<string, PersistedEntropyEntry[]> {
+    const cutoff = this.clock.now() - ENTROPY_WINDOW_MS;
+    const out: Record<string, PersistedEntropyEntry[]> = {};
+    for (const [scope, list] of this.entropyHistory.entries()) {
+      const valid = list.filter((e) => e.atMs >= cutoff).slice(-ENTROPY_MAX_ENTRIES_PER_SCOPE);
+      if (valid.length > 0) {
+        out[scope] = valid;
+      }
+    }
+    return out;
   }
 
   async persistBreakers(store: Pick<MarketingStore, "setRuntimeState">): Promise<void> {
     await store.setRuntimeState("compliance:breakers", this.getBreakerSnapshots());
+  }
+
+  async persistState(store: Pick<MarketingStore, "setRuntimeState">): Promise<void> {
+    this.limiter.prune(ENTROPY_WINDOW_MS);
+    await Promise.all([
+      store.setRuntimeState("compliance:breakers", this.getBreakerSnapshots()),
+      store.setRuntimeState("compliance:gcra", this.limiter.snapshot()),
+      store.setRuntimeState("compliance:entropy", this.getEntropySnapshot()),
+    ]);
   }
 
   getBreakerSnapshots(): Record<string, BreakerSnapshot> {

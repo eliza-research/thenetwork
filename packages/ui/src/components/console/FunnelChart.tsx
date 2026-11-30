@@ -119,7 +119,7 @@ export function FunnelChart({
               {prev ? (
                 <div className="flex items-center gap-2 pl-44 text-xs tabular-nums text-muted-foreground">
                   <span>{formatPct(step.count, prev.count)} step</span>
-                  <span>−{formatCount(dropCount)} dropped</span>
+                  <span>{dropCount > 0 ? `−${formatCount(dropCount)} dropped` : "0 dropped"}</span>
                   {onInspectDropOff && dropCount > 0 ? (
                     <button
                       type="button"

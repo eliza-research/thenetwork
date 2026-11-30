@@ -1,8 +1,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { getCityConfig } from "./cities.ts";
-import { isDeployedEnvironment } from "./compliance-runtime.ts";
 import {
+  isDeployedEnvironment,
+  type MarketingComplianceRuntime,
+} from "./compliance-runtime.ts";
+import {
+  marketingLeakAllowlist,
   RENTAHUMAN_BUYER_FEE_RATE,
   RENTAHUMAN_MCP_ENDPOINT,
 } from "./constants.ts";
@@ -12,6 +16,7 @@ import {
   type NetworkCoreBridge,
 } from "./network-bridge.ts";
 import {
+  createMarketingLeakGuard,
   evaluateBdDealBounds,
   evaluateContactHygiene,
   isLocalQuietHours,
@@ -851,5 +856,325 @@ export async function prepareBdKitShipment(
     auditPayload,
     ...(dubDispatch ? { dubDispatch } : {}),
     ...(auditDispatch ? { auditDispatch } : {}),
+  };
+}
+
+const VALID_BD_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export interface DispatchBdEmailInput {
+  readonly deal: BdDeal;
+  readonly store: MarketingStore;
+  readonly agentId: string;
+  readonly subject: string;
+  readonly body: string;
+  readonly toEmail?: string | null;
+  readonly mode?: "draft" | "send";
+  readonly bridge?: NetworkCoreBridge;
+  readonly compliance?: MarketingComplianceRuntime;
+  readonly clock?: Clock;
+  readonly env?: Record<string, string | undefined>;
+  readonly lockdown?: boolean;
+  readonly isCold?: boolean;
+  readonly ignoreQuietHours?: boolean;
+  readonly forceDryRun?: boolean;
+  readonly dryRun?: boolean;
+  readonly gmailLocal?: {
+    dispatch(input: {
+      to: string;
+      subject: string;
+      text: string;
+      mode?: "draft" | "send";
+      isCommercial?: boolean;
+      isCold?: boolean;
+      isAiGenerated?: boolean;
+      autoAppendCanSpamFooter?: boolean;
+      campaignId?: string;
+      humanId?: string;
+      city?: string;
+      idempotencyKey?: string;
+      targetStopped?: boolean;
+      forceDryRun?: boolean;
+    }): Promise<{
+      ok: boolean;
+      mode?: string;
+      status?: string;
+      externalRef?: string | null;
+      threadId?: string | null;
+      reason?: string;
+      error?: string;
+    }>;
+  };
+  readonly paidAdapters?: {
+    execute(
+      tool: "email",
+      payload: Record<string, unknown>,
+      opts?: { dryRun?: boolean },
+    ): Promise<{
+      ok: boolean;
+      mode?: string;
+      data?: Record<string, unknown>;
+      externalRef?: string | null;
+      reason?: string;
+      error?: string;
+    }>;
+  };
+}
+
+export interface DispatchBdEmailResult {
+  readonly ok: boolean;
+  readonly deal: BdDeal;
+  readonly mode: "draft" | "send" | "dry_run";
+  readonly transport: "gmail_local" | "email" | "dry_run";
+  readonly outreachMessageId?: string;
+  readonly externalRef?: string | null;
+  readonly contactHash?: string;
+  readonly blockedStatus?: "blocked_stop" | "blocked_policy";
+  readonly reason?: string;
+}
+
+export async function dispatchBdEmail(
+  input: DispatchBdEmailInput,
+): Promise<DispatchBdEmailResult> {
+  const env = input.env ?? process.env;
+  const clock = input.clock ?? input.store.clock ?? new RealClock();
+  const mode = input.mode ?? "send";
+  const isCold = input.isCold ?? true;
+  const email = (input.toEmail ?? input.deal.contactEmail ?? "").trim();
+  const channel: "gmail_local" | "email" = input.gmailLocal ? "gmail_local" : "email";
+  if (!VALID_BD_EMAIL_RE.test(email)) {
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      blockedStatus: "blocked_policy",
+      reason: "missing_or_invalid_bd_contact_email",
+    };
+  }
+
+  const leakGuard = createMarketingLeakGuard(env, {
+    allow: [...marketingLeakAllowlist([], env)],
+  });
+  const leakReasons = leakGuard.check(`${input.subject}\n${input.body}`);
+  if (leakReasons.length > 0) {
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      blockedStatus: "blocked_policy",
+      reason: `leak_guard_blocked:${leakReasons.join(",")}`,
+    };
+  }
+
+  const gate = await gateBdOutreach({
+    deal: {
+      id: input.deal.id,
+      campaignId: input.deal.campaignId,
+      city: input.deal.city,
+      contactEmail: email,
+      businessPhone: input.deal.businessPhone,
+    },
+    store: input.store,
+    bridge: input.bridge,
+    clock,
+    lockdown: input.lockdown,
+    isCold,
+    isQuietHours: input.ignoreQuietHours ? false : undefined,
+    env,
+  });
+  if (!gate.allowed) {
+    const blockedStatus = gate.reason?.includes("stop") ? "blocked_stop" : "blocked_policy";
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      contactHash: gate.contactHash,
+      blockedStatus,
+      reason: gate.reason ?? "bd_outreach_blocked",
+    };
+  }
+
+  const contactHash = gate.contactHash ?? keyedContactHash("email", email, env);
+  if (!contactHash) {
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      blockedStatus: "blocked_policy",
+      reason: "missing_bd_contact_hash",
+    };
+  }
+
+  const human = await input.store.upsertHuman({
+    handleOrEmailHmac: contactHash,
+    displayLabel: input.deal.venueName,
+    channel,
+    role: "venue",
+    city: input.deal.city,
+    contactEmail: email,
+  });
+
+  const outreach = await input.store.createOutreachMessage({
+    campaignId: input.deal.campaignId,
+    agentId: input.agentId,
+    humanId: human.id,
+    channel,
+    tier: 1,
+    subject: input.subject,
+    bodySummary: input.body,
+    leakCheckPass: true,
+    desiredStatus: "queued",
+  });
+
+  const dryRunActive = Boolean(input.dryRun || input.forceDryRun);
+  let dispatchOk = false;
+  let dispatchMode: string = mode;
+  let externalRef: string | null = null;
+  let dispatchError: string | undefined;
+
+  if (dryRunActive) {
+    dispatchOk = true;
+    dispatchMode = "dry_run";
+    externalRef = `dryrun:bd:${outreach.id}`;
+  } else if (input.gmailLocal) {
+    const res = await input.gmailLocal.dispatch({
+      to: email,
+      subject: input.subject,
+      text: input.body,
+      mode,
+      isCommercial: true,
+      isCold,
+      isAiGenerated: true,
+      autoAppendCanSpamFooter: true,
+      campaignId: input.deal.campaignId,
+      humanId: human.id,
+      city: input.deal.city,
+      idempotencyKey: `bd:${input.deal.id}:${outreach.id}`,
+      targetStopped: false,
+      forceDryRun: input.forceDryRun,
+    });
+    dispatchOk = res.ok;
+    dispatchMode = res.mode ?? mode;
+    externalRef = res.externalRef ?? res.threadId ?? null;
+    dispatchError = res.reason ?? res.error;
+  } else if (input.paidAdapters) {
+    const envelope = input.compliance?.buildCanSpamEmailEnvelope(email, "email");
+    const finalText = envelope ? `${input.body}\n\n${envelope.footerText}` : input.body;
+    if (input.compliance) {
+      const lint = input.compliance.lintCopy({
+        channel: "email",
+        text: finalText,
+        subject: input.subject,
+        isCommercial: true,
+        isAiGenerated: true,
+        headers: envelope?.headers,
+      });
+      if (!lint.ok) {
+        const blockReason = `blocked_policy:${lint.violations.join(",")}`;
+        await input.store.updateOutreachStatus(outreach.id, "blocked_policy", blockReason.slice(0, 180));
+        return {
+          ok: false,
+          deal: input.deal,
+          mode,
+          transport: channel,
+          outreachMessageId: outreach.id,
+          contactHash,
+          blockedStatus: "blocked_policy",
+          reason: lint.violations.join(","),
+        };
+      }
+    }
+    const res = await input.paidAdapters.execute(
+      "email",
+      {
+        to: email,
+        subject: input.subject,
+        text: finalText,
+        mode,
+        isCold,
+        city: input.deal.city,
+        humanId: human.id,
+        ...(envelope ? { headers: envelope.headers } : {}),
+      },
+      { dryRun: dryRunActive },
+    );
+    dispatchOk = res.ok;
+    dispatchMode = res.mode ?? mode;
+    const maybeRef = res.externalRef ?? res.data?.id ?? res.data?.messageId ?? res.data?.draftId;
+    externalRef = typeof maybeRef === "string" ? maybeRef : null;
+    dispatchError = res.reason ?? res.error;
+  } else {
+    dispatchError = "no_email_transport_configured";
+  }
+
+  if (!dispatchOk) {
+    const failStatus =
+      dispatchMode === "blocked_stop"
+        ? "blocked_stop"
+        : dispatchMode === "blocked_policy"
+          ? "blocked_policy"
+          : "failed";
+    const reasonRef =
+      externalRef ??
+      (dispatchError?.trim() ? `${failStatus}:${dispatchError.trim().slice(0, 180)}` : undefined);
+    await input.store.updateOutreachStatus(outreach.id, failStatus, reasonRef);
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      outreachMessageId: outreach.id,
+      contactHash,
+      ...(failStatus !== "failed" ? { blockedStatus: failStatus } : {}),
+      reason: dispatchError ?? "bd_email_dispatch_failed",
+    };
+  }
+
+  const persistedDeal =
+    email !== (input.deal.contactEmail ?? "")
+      ? await input.store.updateBdDeal(input.deal.id, { contactEmail: email })
+      : input.deal;
+
+  if (mode === "draft" || dispatchMode === "draft" || dispatchMode === "dry_run" || dryRunActive) {
+    await input.store.updateOutreachStatus(
+      outreach.id,
+      "drafted",
+      externalRef ?? `bd:draft:${outreach.id}`,
+    );
+    return {
+      ok: true,
+      deal: persistedDeal,
+      mode: dispatchMode === "dry_run" || dryRunActive ? "dry_run" : "draft",
+      transport: dryRunActive ? "dry_run" : channel,
+      outreachMessageId: outreach.id,
+      externalRef,
+      contactHash,
+    };
+  }
+
+  await input.store.updateOutreachStatus(outreach.id, "sent", externalRef ?? undefined);
+  await recordBdOutreachTouch(input.store, {
+    contactHash,
+    campaignId: input.deal.campaignId,
+    isCold,
+    answered: false,
+  });
+
+  const nextDeal =
+    persistedDeal.stage === "prospect" || persistedDeal.stage === "enriched"
+      ? await input.store.updateBdDeal(persistedDeal.id, { stage: "pitched" })
+      : persistedDeal;
+
+  return {
+    ok: true,
+    deal: nextDeal,
+    mode: "send",
+    transport: channel,
+    outreachMessageId: outreach.id,
+    externalRef,
+    contactHash,
   };
 }

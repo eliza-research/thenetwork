@@ -839,4 +839,184 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
     expect(slop?.lineRestricted).toBe(true);
     expect(friends?.lineRestricted).toBe(false);
   }, TEST_TIMEOUT);
+
+  test("13. bd_deals contactEmail persists on create and update identically in Memory and Postgres", async () => {
+    const [mCamp, pCamp] = await pair.both((s) =>
+      s.createCampaign({
+        id: "camp-bd-email-parity",
+        slug: "bd-email-parity",
+        name: "BD Contact Email Parity",
+        city: "nyc",
+        appId: "ntwrk",
+        desireLane: "elite_serendipity",
+        monthlyBudgetCents: 200_000,
+        dailyCapCents: 20_000,
+        maxTaskCents: 10_000,
+        billingArmed: true,
+        status: "active",
+      }),
+    );
+    expect(pCamp.id).toBe(mCamp.id);
+
+    const [mDeal, pDeal] = await pair.both((s) =>
+      s.createBdDeal({
+        id: "bd-email-parity-1",
+        campaignId: "camp-bd-email-parity",
+        venueName: "SoHo Foundry Salon",
+        vertical: "ntwrk",
+        contactEmail: "host@sohofoundry.io",
+      }),
+    );
+    expect(mDeal.contactEmail).toBe("host@sohofoundry.io");
+    expect(pDeal.contactEmail).toBe("host@sohofoundry.io");
+
+    const [mUpd, pUpd] = await pair.both((s) =>
+      s.updateBdDeal("bd-email-parity-1", {
+        contactEmail: "events@sohofoundry.io",
+      }),
+    );
+    expect(mUpd?.contactEmail).toBe("events@sohofoundry.io");
+    expect(pUpd?.contactEmail).toBe("events@sohofoundry.io");
+
+    const [mGet, pGet] = await pair.both((s) => s.getBdDeal("bd-email-parity-1"));
+    expect(mGet?.contactEmail).toBe("events@sohofoundry.io");
+    expect(pGet?.contactEmail).toBe("events@sohofoundry.io");
+
+    const [mList, pList] = await pair.both((s) => s.listBdDeals({ campaignId: "camp-bd-email-parity" }));
+    expect(mList[0]?.contactEmail).toBe("events@sohofoundry.io");
+    expect(pList[0]?.contactEmail).toBe("events@sohofoundry.io");
+  }, TEST_TIMEOUT);
+
+  test("14. outreach_messages drafted status, externalRef normalization, and finishGmailDraft externalRef preservation", async () => {
+    await pair.both((s) =>
+      s.createCampaign({
+        id: "camp-outreach-pass2",
+        slug: "outreach-pass2-parity",
+        name: "Outreach Pass 2 Parity",
+        city: "nyc",
+        appId: "ntwrk",
+        monthlyBudgetCents: 100_000,
+        dailyCapCents: 10_000,
+        maxTaskCents: 10_000,
+        billingArmed: true,
+        status: "active",
+      }),
+    );
+    const [mAgent] = await pair.both((s) =>
+      s.upsertAgent({
+        id: "agent-parity-op",
+        personaId: "operator",
+        displayName: "The Operator",
+        appId: "ntwrk",
+        provider: "surplus",
+        dailyTurnCap: 50,
+        status: "idle",
+      }),
+    );
+    await pair.both((s) =>
+      s.upsertHuman({
+        id: "hm-pass2-1",
+        handleOrEmailHmac: "hmac-pass2-1",
+        contactEmail: "pass2@example.test",
+        displayLabel: "Pass 2 Contact",
+        channel: "gmail_local",
+        role: "vip",
+        city: "nyc",
+        lowestAge: 29,
+      }),
+    );
+
+    const [mDrafted, pDrafted] = await pair.both((s) =>
+      s.createOutreachMessage({
+        id: "out-drafted-pass2",
+        campaignId: "camp-outreach-pass2",
+        agentId: mAgent.id,
+        humanId: "hm-pass2-1",
+        channel: "gmail_local",
+        tier: 1,
+        subject: "Drafted Pass 2 Subject",
+        bodySummary: "Draft body summary",
+        leakCheckPass: true,
+        desiredStatus: "drafted",
+      }),
+    );
+    expect(mDrafted.status).toBe("drafted");
+    expect(pDrafted.status).toBe("drafted");
+
+    const [mReview, pReview] = await pair.both((s) =>
+      s.createOutreachMessage({
+        id: "out-review-pass2",
+        campaignId: "camp-outreach-pass2",
+        agentId: mAgent.id,
+        humanId: "hm-pass2-1",
+        channel: "email",
+        tier: 1,
+        subject: "Reviewed Gmail Thread Subject",
+        bodySummary: "Reviewed Gmail body",
+        gmailRecipient: "pass2@example.test",
+        leakCheckPass: true,
+        desiredStatus: "gmail_pending",
+      }),
+    );
+    expect(mReview.status).toBe("gmail_pending");
+    expect(pReview.status).toBe("gmail_pending");
+
+    await pair.both((s) => s.transitionGmailDraft("out-review-pass2", "gmail_pending", "gmail_opening"));
+    await pair.both((s) => s.transitionGmailDraft("out-review-pass2", "gmail_opening", "gmail_review"));
+    const [mFin, pFin] = await pair.both((s) =>
+      s.finishGmailDraft("out-review-pass2", "sent", "gmail_review", "gmail:thread:thr-pass2-999"),
+    );
+    expect(mFin?.status).toBe("sent");
+    expect(pFin?.status).toBe("sent");
+    expect(mFin?.externalRef).toBe("gmail:thread:thr-pass2-999");
+    expect(pFin?.externalRef).toBe("gmail:thread:thr-pass2-999");
+
+    const [mByRaw, pByRaw] = await pair.both((s) => s.getOutreachMessageByExternalRef("thr-pass2-999"));
+    const [mByPrefixed, pByPrefixed] = await pair.both((s) =>
+      s.getOutreachMessageByExternalRef("gmail:thread:thr-pass2-999"),
+    );
+    expect(mByRaw?.id).toBe("out-review-pass2");
+    expect(pByRaw?.id).toBe("out-review-pass2");
+    expect(mByPrefixed?.id).toBe("out-review-pass2");
+    expect(pByPrefixed?.id).toBe("out-review-pass2");
+  }, TEST_TIMEOUT);
+
+  test("15. deleteContactSuppression deletes non-minor rows and strictly refuses isMinor === true", async () => {
+    await pair.both((s) =>
+      s.recordContactSuppression({
+        contactHash: "supp-adult-del-1",
+        reason: "test_opt_out",
+        sourceChannel: "gmail_local",
+        isMinor: false,
+      }),
+    );
+    await pair.both((s) =>
+      s.recordContactSuppression({
+        contactHash: "supp-minor-lock-1",
+        reason: "minor_self_declared",
+        sourceChannel: "gmail_local",
+        isMinor: true,
+      }),
+    );
+
+    const [mAdultDel, pAdultDel] = await pair.both((s) => s.deleteContactSuppression("supp-adult-del-1"));
+    expect(mAdultDel).toEqual({ deleted: true });
+    expect(pAdultDel).toEqual({ deleted: true });
+
+    const [mAdultAfter, pAdultAfter] = await pair.both((s) => s.isContactSuppressed("supp-adult-del-1"));
+    expect(mAdultAfter).toBeNull();
+    expect(pAdultAfter).toBeNull();
+
+    const [mMinorDel, pMinorDel] = await pair.both((s) => s.deleteContactSuppression("supp-minor-lock-1"));
+    expect(mMinorDel).toEqual({ deleted: false, refusedMinor: true });
+    expect(pMinorDel).toEqual({ deleted: false, refusedMinor: true });
+
+    const [mMinorAfter, pMinorAfter] = await pair.both((s) => s.isContactSuppressed("supp-minor-lock-1"));
+    expect(mMinorAfter?.isMinor).toBe(true);
+    expect(pMinorAfter?.isMinor).toBe(true);
+
+    const [mMissing, pMissing] = await pair.both((s) => s.deleteContactSuppression("supp-nonexistent"));
+    expect(mMissing).toEqual({ deleted: false });
+    expect(pMissing).toEqual({ deleted: false });
+  }, TEST_TIMEOUT);
 });

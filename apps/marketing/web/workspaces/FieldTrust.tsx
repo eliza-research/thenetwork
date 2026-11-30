@@ -382,6 +382,19 @@ export function FieldTrustWorkspace() {
     }
   };
 
+  const handleDeleteSuppression = async (contactHash: string) => {
+    setBusy(`unsup-${contactHash}`);
+    try {
+      await marketingStore.api.deleteSuppression(contactHash);
+      marketingStore.pushToast("ok", "Removed non-minor suppression entry");
+      await marketingStore.loadWorkspaceData("trust");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Unsuppress failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleResetBreaker = async (scope: string) => {
     setBusy(`breaker-${scope}`);
     try {
@@ -524,13 +537,20 @@ export function FieldTrustWorkspace() {
                         />
                       </DataCell>
                       <DataCell>
-                        <Input
-                          aria-label={`Verifier notes for proof ${proof.id}`}
-                          placeholder={proof.verifierNotes ?? "Review note…"}
-                          value={proofNotes[proof.id] ?? ""}
-                          onChange={(e) => setProofNotes((prev) => ({ ...prev, [proof.id]: e.target.value }))}
-                          className="h-7 w-36 text-xs"
-                        />
+                        <div className="flex flex-col gap-1">
+                          {proof.verifierNotes ? (
+                            <span className="max-w-44 truncate text-xs text-foreground" title={proof.verifierNotes}>
+                              {proof.verifierNotes}
+                            </span>
+                          ) : null}
+                          <Input
+                            aria-label={`Verifier notes for proof ${proof.id}`}
+                            placeholder="Review note…"
+                            value={proofNotes[proof.id] ?? ""}
+                            onChange={(e) => setProofNotes((prev) => ({ ...prev, [proof.id]: e.target.value }))}
+                            className="h-7 w-36 text-xs"
+                          />
+                        </div>
                       </DataCell>
                       <DataCell>
                         <div className="flex items-center gap-1.5">
@@ -797,6 +817,7 @@ export function FieldTrustWorkspace() {
                   { key: "channel", label: "Channel" },
                   { key: "reason", label: "Reason" },
                   { key: "minor", label: "Age Flag" },
+                  { key: "actions", label: "Action" },
                 ]}
                 empty={suppressions.length === 0 ? "No global suppressions recorded." : undefined}
               >
@@ -807,6 +828,20 @@ export function FieldTrustWorkspace() {
                     <DataCell muted>{item.reason}</DataCell>
                     <DataCell>
                       <StatusMark tone={item.isMinor ? "destructive" : "neutral"} label={item.isMinor ? "Minor blocked" : "Adult STOP"} showLabel />
+                    </DataCell>
+                    <DataCell>
+                      {!item.isMinor ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          loading={busy === `unsup-${item.contactHash}`}
+                          onClick={() => void handleDeleteSuppression(item.contactHash)}
+                        >
+                          Unsuppress
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Permanent</span>
+                      )}
                     </DataCell>
                   </TableRow>
                 ))}
@@ -871,21 +906,33 @@ export function FieldTrustWorkspace() {
                 ]}
                 empty={auditEntries.length === 0 ? "No operator audit actions recorded yet." : undefined}
               >
-                {auditEntries.map((entry) => (
-                  <TableRow key={entry.id ?? `${entry.action ?? "audit"}-${entry.createdAt ?? entry.at ?? ""}-${entry.targetId ?? ""}`}>
-                    <DataCell className="font-mono text-xs" muted>
-                      {(entry.createdAt ?? entry.at ?? "").slice(0, 19).replace("T", " ")}
-                    </DataCell>
-                    <DataCell>{entry.actor ?? "operator"}</DataCell>
-                    <DataCell>{humanize(entry.action ?? "event")}</DataCell>
-                    <DataCell muted>
-                      {entry.targetType || entry.targetId ? `${entry.targetType ?? ""}:${entry.targetId ?? ""}` : "—"}
-                    </DataCell>
-                    <DataCell className="max-w-xs truncate font-mono text-xs" muted>
-                      {typeof entry.detail === "string" ? entry.detail : JSON.stringify(entry.detail ?? {})}
-                    </DataCell>
-                  </TableRow>
-                ))}
+                {auditEntries.map((entry) => {
+                  const detailRaw = typeof entry.detail === "string" ? entry.detail : JSON.stringify(entry.detail ?? {});
+                  const detailFormatted =
+                    typeof entry.detail === "string"
+                      ? entry.detail
+                      : entry.detail && typeof entry.detail === "object"
+                        ? Object.entries(entry.detail)
+                            .filter(([, v]) => v !== null && v !== undefined && v !== "")
+                            .map(([k, v]) => `${k}=${typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v)}`)
+                            .join(" · ") || "—"
+                        : "—";
+                  return (
+                    <TableRow key={entry.id ?? `${entry.action ?? "audit"}-${entry.createdAt ?? entry.at ?? ""}-${entry.targetId ?? ""}`}>
+                      <DataCell className="font-mono text-xs" muted>
+                        {(entry.createdAt ?? entry.at ?? "").slice(0, 19).replace("T", " ")}
+                      </DataCell>
+                      <DataCell>{entry.actor ?? "operator"}</DataCell>
+                      <DataCell>{humanize(entry.action ?? "event")}</DataCell>
+                      <DataCell muted>
+                        {entry.targetType || entry.targetId ? `${entry.targetType ?? ""}:${entry.targetId ?? ""}` : "—"}
+                      </DataCell>
+                      <DataCell className="max-w-xs truncate font-mono text-xs" muted title={detailRaw}>
+                        {detailFormatted}
+                      </DataCell>
+                    </TableRow>
+                  );
+                })}
               </DataTable>
             </div>
           </section>

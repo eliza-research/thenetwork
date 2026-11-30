@@ -28,6 +28,8 @@ import type { VideoLintResult } from "../types.ts";
 
 type SubView = "bd" | "vip" | "video" | "inbox";
 type DeliveryMode = "gmail_draft" | "gmail_send" | "standard";
+type RecipientMode = "contact" | "direct";
+type OutreachFilter = "all" | "pending" | "sent" | "replied" | "blocked";
 
 const subViews: { value: SubView; label: string }[] = [
   { value: "bd", label: "Venues & BD" },
@@ -99,6 +101,19 @@ function countField(val: number | unknown[] | undefined): number {
   return 0;
 }
 
+function gmailThreadHref(ref: string | null | undefined): string | null {
+  if (!ref) return null;
+  const cleaned = ref.replace(/^gmail:(?:thread|msg|draft):/i, "").trim();
+  if (!cleaned) return null;
+  return `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(cleaned)}`;
+}
+
+function formatShortTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  return Number.isNaN(dt.getTime()) ? iso : dt.toLocaleString();
+}
+
 function GmailDraftActions({ message, gmailEnabled, browserReady, sendReady }: {
   message: OutreachMessage; gmailEnabled: boolean; browserReady: boolean; sendReady: boolean;
 }) {
@@ -110,10 +125,33 @@ function GmailDraftActions({ message, gmailEnabled, browserReady, sendReady }: {
     setWorking(true);
     try {
       if (action === "open") {
-        await marketingStore.api.openGmailDraft(message.id);
+        const res = await marketingStore.api.openGmailDraft(message.id);
+        marketingStore.recordGmailReceipt({
+          at: new Date().toISOString(),
+          action: "draft",
+          ok: res.ok !== false,
+          to: message.gmailRecipient ?? message.humanId,
+          subject: message.subject ?? undefined,
+          mode: "draft",
+          status: typeof res.status === "string" ? res.status : "gmail_review",
+          externalRef: typeof res.externalRef === "string" ? res.externalRef : message.externalRef,
+        });
         marketingStore.pushToast("ok", "Opened draft in local Chrome Gmail.");
       } else if (action === "send") {
-        await marketingStore.api.sendGmailOutreach(message.id);
+        const res = await marketingStore.api.sendGmailOutreach(message.id);
+        marketingStore.recordGmailReceipt({
+          at: new Date().toISOString(),
+          action: "send",
+          ok: res.ok !== false,
+          to: message.gmailRecipient ?? message.humanId,
+          subject: message.subject ?? undefined,
+          mode: typeof res.mode === "string" ? res.mode : "send",
+          status: typeof res.status === "string" ? res.status : "sent",
+          externalRef: typeof res.externalRef === "string" ? res.externalRef : message.externalRef,
+          threadId: typeof res.threadId === "string" ? res.threadId : null,
+          outreachId: message.id,
+          reason: typeof res.reason === "string" ? res.reason : null,
+        });
         marketingStore.pushToast("ok", "Sent outreach via local Gmail.");
       } else if (action === "reset") {
         await marketingStore.api.resetGmailDraft(message.id);
@@ -125,7 +163,7 @@ function GmailDraftActions({ message, gmailEnabled, browserReady, sendReady }: {
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Local Gmail action failed.");
     } finally {
-      await marketingStore.loadWorkspaceData("outreach");
+      await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("outreach")]);
       setWorking(false);
     }
   };
@@ -134,7 +172,8 @@ function GmailDraftActions({ message, gmailEnabled, browserReady, sendReady }: {
     return <span className="text-xs text-muted-foreground">Configure Local Gmail</span>;
   }
 
-  if (message.status === "gmail_pending" || message.status === "queued") {
+  const statusStr = String(message.status);
+  if (statusStr === "gmail_pending" || statusStr === "queued" || statusStr === "drafted") {
     return (
       <div className="flex flex-wrap gap-1.5">
         <Button variant="outline" size="sm" loading={working} disabled={!browserReady} onClick={() => void act("open")}>
@@ -146,7 +185,16 @@ function GmailDraftActions({ message, gmailEnabled, browserReady, sendReady }: {
       </div>
     );
   }
-  if (message.status !== "gmail_review" && message.status !== "gmail_uncertain" && message.status !== "gmail_opening") {
+  if (statusStr === "failed") {
+    return (
+      <div className="flex flex-wrap gap-1.5">
+        <Button variant="outline" size="sm" loading={working} disabled={!sendReady} onClick={() => void act("send")}>
+          Retry Send
+        </Button>
+      </div>
+    );
+  }
+  if (statusStr !== "gmail_review" && statusStr !== "gmail_uncertain" && statusStr !== "gmail_opening") {
     return null;
   }
 
@@ -186,7 +234,8 @@ function GmailDraftActions({ message, gmailEnabled, browserReady, sendReady }: {
 
 export function OutreachPipelinesWorkspace() {
   const s = useMarketingStore();
-  const [view, setView] = useState<SubView>("bd");
+  const view = s.outreachView;
+  const setView = (next: SubView) => marketingStore.setOutreachView(next);
   const [busy, setBusy] = useState<string | null>(null);
 
   const [dtmfDeal, setDtmfDeal] = useState<BdDeal | null>(null);
@@ -219,6 +268,8 @@ export function OutreachPipelinesWorkspace() {
   const [vipStatusInput, setVipStatusInput] = useState("discovered");
   const [vipHooks, setVipHooks] = useState<Record<string, string>>({});
   const [vipEmails, setVipEmails] = useState<Record<string, string>>({});
+  const [vipDraftEdits, setVipDraftEdits] = useState<Record<string, string>>({});
+  const [vipFollowUps, setVipFollowUps] = useState<Record<string, string>>({});
 
   const [videoDialogOpen, setVideoDialogOpen] = useState(false);
   const [editingVideo, setEditingVideo] = useState<VideoAsset | null>(null);
@@ -234,15 +285,32 @@ export function OutreachPipelinesWorkspace() {
   const [metricsSignups, setMetricsSignups] = useState("0");
 
   const [outreachHumanId, setOutreachHumanId] = useState("");
+  const [recipientMode, setRecipientMode] = useState<RecipientMode>("contact");
+  const [directEmail, setDirectEmail] = useState("");
   const [outreachAgentId, setOutreachAgentId] = useState("");
   const [outreachChannel, setOutreachChannel] = useState("gmail_local");
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("gmail_draft");
   const [outreachSubject, setOutreachSubject] = useState("");
   const [outreachBody, setOutreachBody] = useState("");
+  const [outreachFilter, setOutreachFilter] = useState<OutreachFilter>("all");
   const [confirmedRecipient, setConfirmedRecipient] = useState<string | null>(null);
   const [threadHumanId, setThreadHumanId] = useState<string | null>(null);
   const [simReplyText, setSimReplyText] = useState("");
   const [simReplyTarget, setSimReplyTarget] = useState<string | null>(null);
+
+  const [appliedPrefill, setAppliedPrefill] = useState(s.outreachPrefill);
+  if (s.outreachPrefill && s.outreachPrefill !== appliedPrefill) {
+    setAppliedPrefill(s.outreachPrefill);
+    setRecipientMode("direct");
+    setDirectEmail(s.outreachPrefill.to);
+    setOutreachChannel("gmail_local");
+    setDeliveryMode(s.outreachPrefill.mode ?? "gmail_draft");
+    setOutreachSubject(s.outreachPrefill.subject);
+    if (s.outreachPrefill.body !== undefined) {
+      setOutreachBody(s.outreachPrefill.body);
+    }
+    setConfirmedRecipient(null);
+  }
 
   const { campaigns, agents, deals, qrBatches, vips, videos, outreach, humans } = s.datasets;
   const activeCampaignId = s.selectedCampaignId || campaigns[0]?.id || "";
@@ -250,8 +318,10 @@ export function OutreachPipelinesWorkspace() {
   const isEmailChannel = outreachChannel === "gmail_local" || outreachChannel === "email";
   const isGmailReview = isEmailChannel && deliveryMode === "gmail_draft";
   const isGmailDirectSend = isEmailChannel && deliveryMode === "gmail_send";
+  const isDirectEmailMode = isEmailChannel && recipientMode === "direct";
   const humanId = outreachHumanId || (isGmailReview ? "" : (humans[0]?.id ?? ""));
   const recipient = humans.find((h) => h.id === humanId);
+  const effectiveDirectTo = directEmail.trim();
   const expectedEmail = Boolean(confirmedRecipient && confirmedRecipient === recipient?.contactEmail);
   const gmailEnabled = s.gmailStatus?.configured ?? s.gmailDraftsEnabled;
   const browserReady = gmailBrowserReady(s);
@@ -585,7 +655,7 @@ export function OutreachPipelinesWorkspace() {
           ? (res.reason ?? "Gmail poll failed")
           : `Polled Gmail: ${replies} replies · ${bounces} bounces · ${stops} STOPs · ${minors} minors`,
       );
-      await marketingStore.loadWorkspaceData("outreach");
+      await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("outreach")]);
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Gmail inbox poll failed");
     } finally {
@@ -596,6 +666,83 @@ export function OutreachPipelinesWorkspace() {
   const handleQueueOutreach = async (event: FormEvent) => {
     event.preventDefault();
     if (isGmailDirectSend && !sendReady) return;
+    if (isDirectEmailMode) {
+      const cleanSubject = outreachSubject.trim();
+      if (!effectiveDirectTo || !outreachBody.trim()) {
+        marketingStore.pushToast("destructive", "Enter a recipient email and message body.");
+        return;
+      }
+      if (!cleanSubject) {
+        marketingStore.pushToast("destructive", "Enter an email subject.");
+        return;
+      }
+      const mode: "draft" | "send" = isGmailDirectSend ? "send" : "draft";
+      if (mode === "draft" && !browserReady) {
+        marketingStore.pushToast("destructive", "Verify Local Chrome connection before opening a draft.");
+        return;
+      }
+      setBusy("queue-outreach");
+      try {
+        const res =
+          mode === "send"
+            ? await marketingStore.api.sendGmailLocal({
+                to: effectiveDirectTo,
+                subject: cleanSubject,
+                bodyText: outreachBody.trim(),
+                campaignId: activeCampaignId || undefined,
+                agentId: selectedAgentId || undefined,
+                expectedEmail: true,
+              })
+            : await marketingStore.api.createGmailDraft({
+                to: effectiveDirectTo,
+                subject: cleanSubject,
+                bodyText: outreachBody.trim(),
+                campaignId: activeCampaignId || undefined,
+                agentId: selectedAgentId || undefined,
+                expectedEmail: true,
+              });
+        marketingStore.recordGmailReceipt({
+          at: new Date().toISOString(),
+          action: mode,
+          ok: res.ok !== false,
+          to: effectiveDirectTo,
+          subject: cleanSubject,
+          mode: typeof res.mode === "string" ? res.mode : mode,
+          status: typeof res.status === "string" ? res.status : mode === "send" ? "sent" : "drafted",
+          externalRef: typeof res.externalRef === "string" ? res.externalRef : null,
+          threadId: typeof res.threadId === "string" ? res.threadId : null,
+          outreachId: typeof res.outreachId === "string" ? res.outreachId : null,
+          reason: typeof res.reason === "string" ? res.reason : null,
+        });
+        marketingStore.pushToast(
+          "ok",
+          mode === "send"
+            ? `Dispatched local Gmail to ${effectiveDirectTo}`
+            : `Opened local Gmail draft to ${effectiveDirectTo}`,
+        );
+        setOutreachSubject("");
+        setOutreachBody("");
+        await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("outreach")]);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Local Gmail action blocked";
+        marketingStore.recordGmailReceipt({
+          at: new Date().toISOString(),
+          action: mode,
+          ok: false,
+          to: effectiveDirectTo,
+          subject: cleanSubject,
+          mode,
+          status: "failed",
+          reason: msg,
+        });
+        marketingStore.pushToast("destructive", msg);
+        await marketingStore.refreshGmailConnection();
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+
     if (!activeCampaignId || !selectedAgentId || !humanId || !outreachBody.trim()) {
       marketingStore.pushToast("destructive", "Select a contact and enter message body.");
       return;
@@ -616,7 +763,7 @@ export function OutreachPipelinesWorkspace() {
     setBusy("queue-outreach");
     try {
       if (isGmailDirectSend && recipient?.contactEmail) {
-        await marketingStore.api.sendGmailLocal({
+        const res = await marketingStore.api.sendGmailLocal({
           to: recipient.contactEmail,
           subject: cleanSubject,
           bodyText: outreachBody.trim(),
@@ -624,6 +771,19 @@ export function OutreachPipelinesWorkspace() {
           humanId,
           agentId: selectedAgentId,
           expectedEmail,
+        });
+        marketingStore.recordGmailReceipt({
+          at: new Date().toISOString(),
+          action: "send",
+          ok: res.ok !== false,
+          to: recipient.contactEmail,
+          subject: cleanSubject,
+          mode: typeof res.mode === "string" ? res.mode : "send",
+          status: typeof res.status === "string" ? res.status : "sent",
+          externalRef: typeof res.externalRef === "string" ? res.externalRef : null,
+          threadId: typeof res.threadId === "string" ? res.threadId : null,
+          outreachId: typeof res.outreachId === "string" ? res.outreachId : null,
+          reason: typeof res.reason === "string" ? res.reason : null,
         });
         marketingStore.pushToast("ok", `Dispatched local Gmail to ${recipient.contactEmail}`);
       } else if (isGmailReview && confirmedRecipient) {
@@ -656,9 +816,23 @@ export function OutreachPipelinesWorkspace() {
       setOutreachSubject("");
       setOutreachBody("");
       setConfirmedRecipient(null);
-      await marketingStore.loadWorkspaceData("outreach");
+      await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("outreach")]);
     } catch (err) {
-      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Outreach send/queue blocked");
+      const msg = err instanceof Error ? err.message : "Outreach send/queue blocked";
+      if (isGmailDirectSend && recipient?.contactEmail) {
+        marketingStore.recordGmailReceipt({
+          at: new Date().toISOString(),
+          action: "send",
+          ok: false,
+          to: recipient.contactEmail,
+          subject: cleanSubject,
+          mode: "send",
+          status: "failed",
+          reason: msg,
+        });
+      }
+      marketingStore.pushToast("destructive", msg);
+      await marketingStore.refreshGmailConnection();
     } finally {
       setBusy(null);
     }
@@ -667,6 +841,14 @@ export function OutreachPipelinesWorkspace() {
   const sentCount = outreach.filter((m) => m.status === "sent" || m.status === "delivered" || m.status === "replied").length;
   const repliedCount = outreach.filter((m) => m.status === "replied").length;
   const blockedCount = outreach.filter((m) => m.status === "blocked_stop" || m.status === "blocked_policy").length;
+  const filteredOutreach = outreach.filter((m) => {
+    const st = String(m.status);
+    if (outreachFilter === "pending") return st === "queued" || st === "drafted" || st.startsWith("gmail_");
+    if (outreachFilter === "sent") return st === "sent" || st === "delivered";
+    if (outreachFilter === "replied") return st === "replied";
+    if (outreachFilter === "blocked") return st.startsWith("blocked") || st === "failed" || st === "bounced";
+    return true;
+  });
 
   const humanById = new Map(humans.map((h) => [h.id, h]));
   const threadMessages = threadHumanId
@@ -693,7 +875,7 @@ export function OutreachPipelinesWorkspace() {
                 try {
                   const res = await marketingStore.api.dispatchOutreach(activeCampaignId || undefined);
                   marketingStore.pushToast("ok", `Dispatched ${res.sent ?? 0} live · ${res.dryRun ?? 0} dry-run`);
-                  await marketingStore.loadWorkspaceData("outreach");
+                  await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("outreach")]);
                 } catch (err) {
                   marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Dispatch failed");
                 } finally {
@@ -710,7 +892,7 @@ export function OutreachPipelinesWorkspace() {
       {view === "inbox" || view === "vip" ? (
         <GmailConnectionPanel>
           <Button variant="outline" size="sm" disabled={!browserReady} loading={busy === "poll-gmail"} onClick={() => void handlePollGmail()}>
-            Poll Gmail replies
+            Poll Gmail Replies
           </Button>
         </GmailConnectionPanel>
       ) : null}
@@ -793,6 +975,57 @@ export function OutreachPipelinesWorkspace() {
                         <Button variant="outline" size="sm" onClick={() => openEditBd(deal)}>
                           Edit
                         </Button>
+                        {deal.contactEmail ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            loading={busy === `bd-email-${deal.id}`}
+                            onClick={() => {
+                              if (browserReady) {
+                                void (async () => {
+                                  setBusy(`bd-email-${deal.id}`);
+                                  try {
+                                    const res = await marketingStore.api.sendBdEmail(deal.id, {
+                                      recipientEmail: deal.contactEmail ?? undefined,
+                                      mode: "draft",
+                                    });
+                                    marketingStore.recordGmailReceipt({
+                                      at: new Date().toISOString(),
+                                      action: "bd_draft",
+                                      ok: res.ok !== false,
+                                      to: deal.contactEmail ?? deal.venueName,
+                                      subject: `Partnership inquiry: ${deal.venueName}`,
+                                      mode: typeof res.mode === "string" ? res.mode : "draft",
+                                      status: typeof res.status === "string" ? res.status : "drafted",
+                                      externalRef: typeof res.externalRef === "string" ? res.externalRef : null,
+                                      reason: typeof res.reason === "string" ? res.reason : null,
+                                    });
+                                    marketingStore.pushToast("ok", `Opened local Gmail draft for ${deal.venueName}`);
+                                    await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("outreach")]);
+                                  } catch {
+                                    marketingStore.openLocalGmailWorkspace({
+                                      to: deal.contactEmail ?? "",
+                                      subject: `Venue partnership inquiry — ${deal.venueName}`,
+                                      body: `Hi ${deal.venueName} team, reaching out about hosting a curated ${deal.city.toUpperCase()} gathering with The Network.`,
+                                      mode: sendReady ? "gmail_send" : "gmail_draft",
+                                    });
+                                  } finally {
+                                    setBusy(null);
+                                  }
+                                })();
+                              } else {
+                                marketingStore.openLocalGmailWorkspace({
+                                  to: deal.contactEmail ?? "",
+                                  subject: `Venue partnership inquiry — ${deal.venueName}`,
+                                  body: `Hi ${deal.venueName} team, reaching out about hosting a curated ${deal.city.toUpperCase()} gathering with The Network.`,
+                                  mode: "gmail_draft",
+                                });
+                              }
+                            }}
+                          >
+                            Email
+                          </Button>
+                        ) : null}
                         {next ? (
                           <Button
                             variant="secondary"
@@ -818,6 +1051,29 @@ export function OutreachPipelinesWorkspace() {
                         ) : (
                           <StatusMark tone={deal.stage === "closed_lost" ? "destructive" : "ok"} label={humanize(deal.stage)} showLabel />
                         )}
+                        {deal.stage !== "closed_lost" && deal.stage !== "audited" ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            loading={busy === `lost-${deal.id}`}
+                            onClick={() => {
+                              void (async () => {
+                                setBusy(`lost-${deal.id}`);
+                                try {
+                                  await marketingStore.api.advanceBdStage(deal.id, "closed_lost");
+                                  marketingStore.pushToast("info", `Marked ${deal.venueName} closed lost`);
+                                  await marketingStore.loadWorkspaceData("outreach");
+                                } catch (err) {
+                                  marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Close lost blocked");
+                                } finally {
+                                  setBusy(null);
+                                }
+                              })();
+                            }}
+                          >
+                            Close Lost
+                          </Button>
+                        ) : null}
                       </div>
                     </DataCell>
                   </TableRow>
@@ -905,6 +1161,54 @@ export function OutreachPipelinesWorkspace() {
             <div className="grid gap-3 lg:grid-cols-2">
               {vips.map((vip) => {
                 const hook = vipHooks[vip.id] ?? "";
+                const draftText = vipDraftEdits[vip.id] ?? vip.inviteDraft ?? "";
+                const followUpPreview = vipFollowUps[vip.id];
+                const dispatchVip = async (mode: "draft" | "send") => {
+                  const recipientEmail = (vipEmails[vip.id] ?? vip.contactEmail ?? "").trim();
+                  if (mode === "send" && !sendReady) return;
+                  if (mode === "draft" && !browserReady) return;
+                  if (!recipientEmail) {
+                    marketingStore.pushToast("destructive", "Enter a recipient email before dispatching invite.");
+                    return;
+                  }
+                  if (!draftText.trim()) {
+                    marketingStore.pushToast("destructive", "Draft the VIP invite first.");
+                    return;
+                  }
+                  setBusy(`vip-${mode}-${vip.id}`);
+                  try {
+                    const res = await marketingStore.api.sendVipInvite(vip.id, {
+                      recipientEmail,
+                      body: draftText.trim(),
+                      useGmailLocal: true,
+                      mode,
+                    });
+                    const resMode = typeof res.mode === "string" ? res.mode : mode;
+                    marketingStore.recordGmailReceipt({
+                      at: new Date().toISOString(),
+                      action: mode === "send" ? "vip_send" : "vip_draft",
+                      ok: res.ok !== false,
+                      to: recipientEmail,
+                      subject: `VIP invite — ${vip.name}`,
+                      mode: resMode,
+                      status: typeof res.status === "string" ? res.status : mode === "send" ? "sent" : "drafted",
+                      externalRef: typeof res.externalRef === "string" ? res.externalRef : null,
+                      reason: typeof res.reason === "string" ? res.reason : null,
+                    });
+                    marketingStore.pushToast(
+                      "ok",
+                      mode === "send"
+                        ? `VIP invite dispatched via ${resMode} to ${vip.name}`
+                        : `Opened local Gmail VIP draft for ${vip.name}`,
+                    );
+                    await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("outreach")]);
+                  } catch (err) {
+                    marketingStore.pushToast("destructive", err instanceof Error ? err.message : "VIP dispatch blocked");
+                    await marketingStore.refreshGmailConnection();
+                  } finally {
+                    setBusy(null);
+                  }
+                };
                 return (
                   <div key={vip.id} className="flex flex-col gap-3 rounded-md border border-border bg-card p-4">
                     <div className="flex items-start justify-between gap-2">
@@ -926,6 +1230,11 @@ export function OutreachPipelinesWorkspace() {
                           setBusy(`vip-${vip.id}`);
                           try {
                             await marketingStore.api.draftVipInvite(vip.id, hook);
+                            setVipDraftEdits((prev) => {
+                              const next = { ...prev };
+                              delete next[vip.id];
+                              return next;
+                            });
                             marketingStore.pushToast("ok", `Drafted salon invite for ${vip.name}`);
                             await marketingStore.loadWorkspaceData("outreach");
                           } catch (err) {
@@ -947,40 +1256,19 @@ export function OutreachPipelinesWorkspace() {
                         Draft Invite
                       </Button>
                     </form>
-                    {vip.inviteDraft ? (
-                      <p className="rounded-sm bg-muted/50 p-2 text-xs whitespace-pre-wrap text-foreground">{vip.inviteDraft}</p>
+                    {vip.inviteDraft || vipDraftEdits[vip.id] !== undefined ? (
+                      <Textarea
+                        aria-label={`Editable invite draft for ${vip.name}`}
+                        value={draftText}
+                        onChange={(e) => setVipDraftEdits((prev) => ({ ...prev, [vip.id]: e.target.value }))}
+                        className="min-h-24 text-xs"
+                      />
                     ) : null}
                     <form
                       className="flex flex-wrap items-center gap-2"
                       onSubmit={(e) => {
                         e.preventDefault();
-                        void (async () => {
-                          const recipientEmail = (vipEmails[vip.id] ?? vip.contactEmail ?? "").trim();
-                          if (!sendReady) return;
-                          if (!recipientEmail) {
-                            marketingStore.pushToast("destructive", "Enter a recipient email before sending invite.");
-                            return;
-                          }
-                          if (!vip.inviteDraft) {
-                            marketingStore.pushToast("destructive", "Draft the VIP invite first.");
-                            return;
-                          }
-                          setBusy(`vip-send-${vip.id}`);
-                          try {
-                            const res = await marketingStore.api.sendVipInvite(vip.id, {
-                              recipientEmail,
-                              body: vip.inviteDraft,
-                              useGmailLocal: true,
-                            });
-                            const mode = typeof res.mode === "string" ? res.mode : "gmail_local";
-                            marketingStore.pushToast("ok", `VIP invite dispatched via ${mode} to ${vip.name}`);
-                            await marketingStore.loadWorkspaceData("outreach");
-                          } catch (err) {
-                            marketingStore.pushToast("destructive", err instanceof Error ? err.message : "VIP send blocked");
-                          } finally {
-                            setBusy(null);
-                          }
-                        })();
+                        void dispatchVip("send");
                       }}
                     >
                       <Input
@@ -990,7 +1278,17 @@ export function OutreachPipelinesWorkspace() {
                         onChange={(e) => setVipEmails((prev) => ({ ...prev, [vip.id]: e.target.value }))}
                         className="h-8 flex-1 text-xs"
                       />
-                      <Button type="submit" variant="outline" size="sm" disabled={!vip.inviteDraft || !sendReady} loading={busy === `vip-send-${vip.id}`}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={!draftText.trim() || !browserReady}
+                        loading={busy === `vip-draft-${vip.id}`}
+                        onClick={() => void dispatchVip("draft")}
+                      >
+                        Open Gmail Draft
+                      </Button>
+                      <Button type="submit" variant="primary" size="sm" disabled={!draftText.trim() || !sendReady} loading={busy === `vip-send-${vip.id}`}>
                         Send via Local Gmail
                       </Button>
                       {vip.status === "invited" ? (
@@ -1003,9 +1301,26 @@ export function OutreachPipelinesWorkspace() {
                             void (async () => {
                               setBusy(`vip-fu-${vip.id}`);
                               try {
-                                await marketingStore.api.followUpVip(vip.id);
-                                marketingStore.pushToast("ok", `Prepared Day-14 follow-up for ${vip.name}`);
-                                await marketingStore.loadWorkspaceData("outreach");
+                                const res = await marketingStore.api.followUpVip(vip.id, {
+                                  send: sendReady,
+                                  mode: sendReady ? "send" : "draft",
+                                });
+                                const body =
+                                  typeof res.body === "string"
+                                    ? res.body
+                                    : typeof res.draft === "string"
+                                      ? res.draft
+                                      : typeof res.followUp === "string"
+                                        ? res.followUp
+                                        : "";
+                                if (body) setVipFollowUps((prev) => ({ ...prev, [vip.id]: body }));
+                                marketingStore.pushToast(
+                                  "ok",
+                                  sendReady
+                                    ? `Sent Day-14 follow-up to ${vip.name}`
+                                    : `Prepared Day-14 follow-up draft for ${vip.name}`,
+                                );
+                                await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("outreach")]);
                               } catch (err) {
                                 marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Follow-up blocked");
                               } finally {
@@ -1018,6 +1333,18 @@ export function OutreachPipelinesWorkspace() {
                         </Button>
                       ) : null}
                     </form>
+                    {!browserReady || !sendReady ? (
+                      <div className="text-xs text-muted-foreground">
+                        {!browserReady
+                          ? "Verify Local Chrome connection above to open drafts or send."
+                          : "Draft-only mode — use Open Gmail Draft, or enable MARKETING_GMAIL_SEND_ENABLED=1 for direct send."}
+                      </div>
+                    ) : null}
+                    {followUpPreview ? (
+                      <p className="rounded-sm bg-muted/50 p-2 text-xs whitespace-pre-wrap text-foreground">
+                        {`Day-14 Follow-Up:\n${followUpPreview}`}
+                      </p>
+                    ) : null}
                   </div>
                 );
               })}
@@ -1122,16 +1449,47 @@ export function OutreachPipelinesWorkspace() {
 
       {view === "inbox" ? (
         <div className="flex flex-col gap-4">
-          <KpiGrid>
+          <KpiGrid className="lg:grid-cols-4">
             <Kpi label="Total Outreach" value={outreach.length} />
             <Kpi label="Sent & Delivered" value={sentCount} tone="ok" />
             <Kpi label="Replies" value={repliedCount} tone={repliedCount > 0 ? "ok" : undefined} />
             <Kpi label="Blocked (STOP/Policy)" value={blockedCount} tone={blockedCount > 0 ? "warn" : undefined} />
           </KpiGrid>
 
-          <section className="flex flex-col gap-2 rounded-md border border-border bg-card p-4">
+          <section className="flex flex-col gap-2.5 rounded-md border border-border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-foreground">Compose & Dispatch Outreach</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-foreground">Compose & Dispatch Outreach</h2>
+                {isEmailChannel ? (
+                  <Segments
+                    aria-label="Recipient input mode"
+                    value={recipientMode}
+                    onValueChange={(mode) => {
+                      setRecipientMode(mode as RecipientMode);
+                      setConfirmedRecipient(null);
+                    }}
+                    options={[
+                      { value: "contact", label: "Existing Contact" },
+                      { value: "direct", label: "Direct / Self Email" },
+                    ]}
+                  />
+                ) : null}
+                {isEmailChannel && s.gmailStatus?.account ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setRecipientMode("direct");
+                      setOutreachChannel("gmail_local");
+                      setDirectEmail(s.gmailStatus?.account ?? "");
+                      if (!outreachSubject.trim()) setOutreachSubject("Local Gmail self-test");
+                    }}
+                  >
+                    {`Use my Gmail (${s.gmailStatus.account})`}
+                  </Button>
+                ) : null}
+              </div>
               {isEmailChannel ? (
                 <Segments
                   aria-label="Local Gmail delivery mode"
@@ -1150,27 +1508,38 @@ export function OutreachPipelinesWorkspace() {
             </div>
             <form className="flex flex-col gap-2" onSubmit={(e) => void handleQueueOutreach(e)}>
               <div className="grid gap-2 sm:grid-cols-4">
-                <Select
-                  aria-label="Contact"
-                  placeholder="Select a contact"
-                  value={humanId || ""}
-                  onValueChange={(id) => {
-                    setOutreachHumanId(id);
-                    setConfirmedRecipient(null);
-                  }}
-                  className="h-8 text-xs"
-                >
-                  {humans.map((human) => (
-                    <SelectItem key={human.id} value={human.id} disabled={(isGmailReview || isGmailDirectSend) && !human.contactEmail}>
-                      {`${human.displayLabel} (${human.role})${human.contactEmail ? ` · ${human.contactEmail}` : ""}`}
-                    </SelectItem>
-                  ))}
-                </Select>
+                {isDirectEmailMode ? (
+                  <Input
+                    aria-label="Direct recipient email"
+                    placeholder={s.gmailStatus?.account ?? "you@gmail.com"}
+                    value={directEmail}
+                    onChange={(e) => setDirectEmail(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                ) : (
+                  <Select
+                    aria-label="Contact"
+                    placeholder="Select a contact"
+                    value={humanId || ""}
+                    onValueChange={(id) => {
+                      setOutreachHumanId(id);
+                      setConfirmedRecipient(null);
+                    }}
+                    className="h-8 text-xs"
+                  >
+                    {humans.map((human) => (
+                      <SelectItem key={human.id} value={human.id} disabled={(isGmailReview || isGmailDirectSend) && !human.contactEmail}>
+                        {`${human.displayLabel} (${human.role})${human.contactEmail ? ` · ${human.contactEmail}` : ""}`}
+                      </SelectItem>
+                    ))}
+                  </Select>
+                )}
                 <Select
                   aria-label="Channel"
                   value={outreachChannel}
                   onValueChange={(channel) => {
                     setOutreachChannel(channel);
+                    if (channel !== "gmail_local" && channel !== "email") setRecipientMode("contact");
                     setConfirmedRecipient(null);
                   }}
                   className="h-8 text-xs"
@@ -1203,9 +1572,11 @@ export function OutreachPipelinesWorkspace() {
               <Textarea
                 aria-label="Outreach message body"
                 placeholder={
-                  isGmailReview
+                  isGmailReview && !isDirectEmailMode
                     ? "Write the operational update the recipient expects..."
-                    : "Draft compliant outreach with clear brand identity, postal address, and Reply STOP opt-out..."
+                    : isEmailChannel
+                      ? "Write your email — CAN-SPAM AI disclosure, postal address, and unsubscribe footer are auto-appended."
+                      : "Write your outreach message..."
                 }
                 value={outreachBody}
                 onChange={(e) => {
@@ -1213,8 +1584,21 @@ export function OutreachPipelinesWorkspace() {
                   setConfirmedRecipient(null);
                 }}
               />
+              {isEmailChannel ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>
+                    {isGmailDirectSend && !browserReady
+                      ? "Verify Local Chrome connection above before sending."
+                      : isGmailDirectSend && !sendReady
+                        ? "Direct send is off (drafts only) — switch to Prepare Gmail draft, or enable MARKETING_GMAIL_SEND_ENABLED=1 + allowlist."
+                        : isDirectEmailMode && isGmailReview && !browserReady
+                          ? "Verify Local Chrome connection above before opening a Chrome draft."
+                          : "Auto-appended CAN-SPAM footer: AI disclosure · physical postal address · signed one-click unsubscribe + Reply STOP."}
+                  </span>
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {isGmailReview ? (
+                {isGmailReview && !isDirectEmailMode ? (
                   <Label className="mr-auto text-xs">
                     <Checkbox
                       checked={expectedEmail}
@@ -1229,13 +1613,73 @@ export function OutreachPipelinesWorkspace() {
                   variant="primary"
                   size="sm"
                   loading={busy === "queue-outreach"}
-                  disabled={(isGmailReview && (!gmailEnabled || !expectedEmail || !outreachSubject.trim() || !outreachBody.trim())) || (isGmailDirectSend && !sendReady)}
+                  disabled={
+                    isDirectEmailMode
+                      ? (isGmailDirectSend ? !sendReady : !browserReady) || !effectiveDirectTo || !outreachSubject.trim() || !outreachBody.trim()
+                      : (isGmailReview && (!gmailEnabled || !expectedEmail || !outreachSubject.trim() || !outreachBody.trim())) ||
+                        (isGmailDirectSend && !sendReady)
+                  }
                 >
-                  {isGmailDirectSend ? "Send Locally via Gmail" : isGmailReview ? "Save for Chrome Draft" : "Queue Message"}
+                  {isDirectEmailMode
+                    ? isGmailDirectSend
+                      ? "Send Locally via Gmail"
+                      : "Open Draft in Chrome"
+                    : isGmailDirectSend
+                      ? "Send Locally via Gmail"
+                      : isGmailReview
+                        ? "Save for Chrome Draft"
+                        : "Queue Message"}
                 </Button>
               </div>
             </form>
           </section>
+
+          {s.lastGmailReceipt ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusMark
+                  tone={s.lastGmailReceipt.ok ? "ok" : "destructive"}
+                  label={`Last Gmail ${humanize(s.lastGmailReceipt.action)} · ${humanize(s.lastGmailReceipt.status ?? s.lastGmailReceipt.mode ?? "done")}`}
+                  showLabel
+                />
+                <span className="font-mono text-foreground">{s.lastGmailReceipt.to}</span>
+                {s.lastGmailReceipt.externalRef || s.lastGmailReceipt.threadId ? (
+                  <a
+                    href={gmailThreadHref(s.lastGmailReceipt.threadId ?? s.lastGmailReceipt.externalRef) ?? "#"}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-primary underline"
+                  >
+                    {s.lastGmailReceipt.threadId ?? s.lastGmailReceipt.externalRef}
+                  </a>
+                ) : null}
+                {s.lastGmailReceipt.reason ? (
+                  <span className={s.lastGmailReceipt.ok ? "text-muted-foreground" : "text-destructive"}>
+                    {s.lastGmailReceipt.reason}
+                  </span>
+                ) : null}
+              </div>
+              <time dateTime={s.lastGmailReceipt.at} className="text-muted-foreground">
+                {formatShortTime(s.lastGmailReceipt.at)}
+              </time>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-foreground">{`Outreach Log (${filteredOutreach.length})`}</h2>
+            <Segments
+              aria-label="Filter outreach by status"
+              value={outreachFilter}
+              onValueChange={(v) => setOutreachFilter(v as OutreachFilter)}
+              options={[
+                { value: "all", label: "All" },
+                { value: "pending", label: "Pending / Draft" },
+                { value: "sent", label: "Sent" },
+                { value: "replied", label: "Replied" },
+                { value: "blocked", label: "Blocked / Failed" },
+              ]}
+            />
+          </div>
 
           <div className="overflow-x-auto rounded-md border border-border bg-card">
             <DataTable
@@ -1246,11 +1690,12 @@ export function OutreachPipelinesWorkspace() {
                 { key: "status", label: "Status" },
                 { key: "actions", label: "Actions" },
               ]}
-              empty={outreach.length === 0 ? "No outreach messages yet." : undefined}
+              empty={filteredOutreach.length === 0 ? "No outreach messages match this filter." : undefined}
             >
-              {outreach.map((msg) => {
+              {filteredOutreach.map((msg) => {
                 const contact = humanById.get(msg.humanId);
                 const isGmailRow = msg.channel === "gmail_local" || msg.channel === "email" || Boolean(msg.gmailRecipient) || msg.status.startsWith("gmail_");
+                const threadLink = isGmailRow ? gmailThreadHref(msg.externalRef) : null;
                 return (
                   <TableRow key={msg.id}>
                     <DataCell>
@@ -1268,6 +1713,21 @@ export function OutreachPipelinesWorkspace() {
                     <DataCell>
                       <div className="max-w-xs truncate font-medium text-foreground">{msg.subject ?? "(no subject)"}</div>
                       <div className="max-w-xs truncate text-xs text-muted-foreground">{msg.bodySummary}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span>{formatShortTime(msg.sentAt ?? msg.createdAt)}</span>
+                        {msg.externalRef ? (
+                          threadLink ? (
+                            <a href={threadLink} target="_blank" rel="noreferrer" className="font-mono text-primary underline">
+                              {msg.externalRef.slice(0, 24)}
+                            </a>
+                          ) : (
+                            <span className="font-mono">{msg.externalRef.slice(0, 24)}</span>
+                          )
+                        ) : null}
+                        {msg.leakCheckPass === false ? (
+                          <StatusMark tone="destructive" label="Leak check failed" showLabel />
+                        ) : null}
+                      </div>
                     </DataCell>
                     <DataCell>
                       <StatusMark
@@ -1518,31 +1978,47 @@ export function OutreachPipelinesWorkspace() {
 
       <Dialog open={threadHumanId !== null} onOpenChange={(open) => !open && setThreadHumanId(null)}>
         <DialogContent>
-          <DialogTitle>{`Conversation Thread: ${threadHuman?.displayLabel ?? threadHumanId ?? ""}`}</DialogTitle>
+          <DialogTitle>
+            {`Conversation Thread: ${threadHuman?.displayLabel ?? threadMessages[0]?.gmailRecipient ?? threadHumanId ?? ""}`}
+          </DialogTitle>
           <div className="flex max-h-96 flex-col gap-2 overflow-y-auto text-xs">
             {threadMessages.length === 0 ? (
               <p className="text-muted-foreground">No messages in this thread.</p>
             ) : (
-              threadMessages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col gap-1 rounded-md border border-border p-2.5 ${msg.direction === "inbound" ? "bg-muted/60" : "bg-card"}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-foreground">
-                      {`${msg.direction === "inbound" ? "Inbound" : "Outbound"} · ${humanize(msg.channel)}`}
-                    </span>
-                    <StatusMark
-                      tone={msg.status === "replied" || msg.status === "sent" || msg.status === "delivered" ? "ok" : msg.status.startsWith("blocked") ? "destructive" : "neutral"}
-                      label={gmailStatusLabels[msg.status] ?? humanize(msg.status)}
-                      showLabel
-                    />
+              threadMessages.map((msg) => {
+                const href = gmailThreadHref(msg.externalRef);
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col gap-1 rounded-md border border-border p-2.5 ${msg.direction === "inbound" ? "bg-muted/60" : "bg-card"}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-foreground">
+                        {`${msg.direction === "inbound" ? "Inbound" : "Outbound"} · ${humanize(msg.channel)}`}
+                      </span>
+                      <StatusMark
+                        tone={msg.status === "replied" || msg.status === "sent" || msg.status === "delivered" ? "ok" : msg.status.startsWith("blocked") || msg.status === "failed" || msg.status === "bounced" ? "destructive" : "neutral"}
+                        label={gmailStatusLabels[msg.status] ?? humanize(msg.status)}
+                        showLabel
+                      />
+                    </div>
+                    {msg.subject ? <div className="font-medium text-foreground">{msg.subject}</div> : null}
+                    <p className="whitespace-pre-wrap text-muted-foreground">{msg.bodySummary}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                      <span>{formatShortTime(msg.sentAt ?? msg.createdAt)}</span>
+                      {msg.externalRef ? (
+                        href ? (
+                          <a href={href} target="_blank" rel="noreferrer" className="font-mono text-primary underline">
+                            {msg.externalRef}
+                          </a>
+                        ) : (
+                          <span className="font-mono">{msg.externalRef}</span>
+                        )
+                      ) : null}
+                    </div>
                   </div>
-                  {msg.subject ? <div className="font-medium text-foreground">{msg.subject}</div> : null}
-                  <p className="whitespace-pre-wrap text-muted-foreground">{msg.bodySummary}</p>
-                  <div className="font-mono text-muted-foreground">{msg.createdAt}</div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </DialogContent>

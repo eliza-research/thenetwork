@@ -1053,7 +1053,10 @@ export class CrowdsourcingEngine {
             sent += 1;
             processed.push(updated);
           } else {
-            const updated = await this.store.updateOutreachStatus(msg.id, "failed");
+            const failRef = res.error?.trim()
+              ? `failed:${res.error.trim().slice(0, 180)}`
+              : undefined;
+            const updated = await this.store.updateOutreachStatus(msg.id, "failed", failRef);
             failed += 1;
             processed.push(updated);
           }
@@ -1078,46 +1081,15 @@ export class CrowdsourcingEngine {
             continue;
           }
           const subject = msg.subject ?? `Quick note for ${campaign.city.toUpperCase()}`;
-          const gmailFooter = this.compliance?.buildGmailLocalCanSpamFooter(
-            human.contactEmail ?? human.handleOrEmailHmac,
-          );
-          const finalText =
-            gmailFooter && !msg.bodySummary.includes("/api/unsubscribe")
-              ? `${msg.bodySummary}\n\n${gmailFooter}`
-              : msg.bodySummary;
-          if (this.compliance) {
-            const lint = this.compliance.lintCopy({
-              channel: "email",
-              transport: "gmail_local",
-              text: finalText,
-              subject,
-              isCommercial: true,
-              isAiGenerated: true,
-            });
-            const entropy = this.compliance.checkTemplateEntropy(
-              `campaign:${campaign.id}:gmail_local`,
-              msg.bodySummary,
-            );
-            if (!lint.ok || !entropy.ok) {
-              const updated = await this.store.updateOutreachStatus(
-                msg.id,
-                "blocked_policy",
-                `blocked:${!lint.ok ? lint.violations.join(",") : entropy.reason ?? "entropy"}`,
-              );
-              blockedPolicy += 1;
-              processed.push(updated);
-              continue;
-            }
-          }
           const gmailRes = await this.gmailLocal.dispatch({
             to: recipientEmail,
             subject,
-            text: finalText,
+            text: msg.bodySummary,
             mode: this.gmailLocal.isSendEnabled() ? "send" : "draft",
             isCommercial: true,
             isCold,
             isAiGenerated: true,
-            autoAppendCanSpamFooter: !gmailFooter,
+            autoAppendCanSpamFooter: true,
             campaignId: campaign.id,
             humanId: human.id,
             city: campaign.city,
@@ -1125,11 +1097,12 @@ export class CrowdsourcingEngine {
             targetStopped: human.stopped,
           });
           if (gmailRes.ok) {
-            const nextStatus = gmailRes.mode === "draft" ? "queued" : "sent";
+            const nextStatus = gmailRes.mode === "draft" ? "drafted" : "sent";
             const updated = await this.store.updateOutreachStatus(
               msg.id,
               nextStatus,
-              gmailRes.externalRef ?? `gmail_local:${msg.id}`,
+              gmailRes.externalRef ??
+                (nextStatus === "drafted" ? `gmail_local:draft:${msg.id}` : `gmail_local:${msg.id}`),
             );
             if (nextStatus === "sent") {
               await this.store.recordContactTouchpoint({
@@ -1152,7 +1125,14 @@ export class CrowdsourcingEngine {
                 : gmailRes.mode === "blocked_policy"
                   ? "blocked_policy"
                   : "failed";
-            const updated = await this.store.updateOutreachStatus(msg.id, nextStatus);
+            const reasonDetail = gmailRes.reason?.trim()
+              ? `${nextStatus}:${gmailRes.reason.trim().slice(0, 180)}`
+              : undefined;
+            const updated = await this.store.updateOutreachStatus(
+              msg.id,
+              nextStatus,
+              reasonDetail,
+            );
             if (nextStatus === "blocked_stop") blockedStop += 1;
             else if (nextStatus === "blocked_policy") blockedPolicy += 1;
             else failed += 1;
@@ -1250,7 +1230,10 @@ export class CrowdsourcingEngine {
             else dryRun += 1;
             processed.push(updated);
           } else {
-            const updated = await this.store.updateOutreachStatus(msg.id, "failed");
+            const failRef = receipt.reason?.trim()
+              ? `failed:${receipt.reason.trim().slice(0, 180)}`
+              : undefined;
+            const updated = await this.store.updateOutreachStatus(msg.id, "failed", failRef);
             failed += 1;
             processed.push(updated);
           }

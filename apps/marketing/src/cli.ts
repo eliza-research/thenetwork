@@ -41,6 +41,10 @@ interface ParsedCli {
   to?: string;
   subject?: string;
   query?: string;
+  driver?: string;
+  cdpUrl?: string;
+  mode?: string;
+  attachments: string[];
 }
 
 function parseCliArgs(rawArgv: string[]): ParsedCli {
@@ -84,6 +88,10 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
       to: { type: "string" },
       subject: { type: "string" },
       query: { type: "string" },
+      driver: { type: "string" },
+      "cdp-url": { type: "string" },
+      mode: { type: "string" },
+      attachment: { type: "string", multiple: true },
     },
   });
 
@@ -124,6 +132,10 @@ function parseCliArgs(rawArgv: string[]): ParsedCli {
     to: values.to,
     subject: values.subject,
     query: values.query,
+    driver: values.driver,
+    cdpUrl: values["cdp-url"],
+    mode: values.mode,
+    attachments: Array.isArray(values.attachment) ? values.attachment : [],
   };
 }
 
@@ -156,10 +168,10 @@ function printUsage(): void {
       "  playbook-lint       Lint a draft against one of the 10 platform playbooks (--platform reddit --text ...)",
       "",
       "Local browser commands (Primary Email Rail — gmail_local):",
-      "  gmail-status       Inspect local Gmail Chrome/CDP readiness, warmup cap & allowlist (--probe --json)",
-      "  gmail-draft        Open one compliance-checked email draft for review (--expected-email, JSON on stdin)",
-      "  gmail-send         Send one compliance-checked email locally via Gmail (--to ... --subject ... --text ... or JSON on stdin)",
-      "  gmail-poll         Poll local Gmail inbox & mailer-daemon bounces for replies/STOP/underage signals (--limit 25)",
+      "  gmail-status       Inspect local Gmail Chrome/CDP readiness, warmup cap & allowlist (--probe --driver <browser_use|playwright_cdp> --cdp-url <url> --json)",
+      "  gmail-draft        Open one compliance-checked email draft for review (--expected-email --driver <...> --cdp-url <...>, JSON on stdin)",
+      "  gmail-send         Send or draft one compliance-checked email locally via Gmail (--to ... --subject ... --text ... --mode <draft|send> --driver <...> --cdp-url <...>)",
+      "  gmail-poll         Poll local Gmail inbox & mailer-daemon bounces for replies/STOP/underage signals (--limit 25 --driver <...> --cdp-url <...>)",
       "",
       "Store / runtime commands:",
       "  apollo-search       Run 0-credit Apollo people search (--city nyc --archetype startup_founder --limit 10)",
@@ -442,22 +454,45 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (cli.command === "gmail-status") {
-    const { getLocalGmailStatus } = await import("./adapters/gmail-draft.ts");
-    const status = await getLocalGmailStatus({
-      clock,
-      account: cli.account,
-      probeBrowser: cli.probe,
-    });
-    if (cli.json) {
-      console.log(JSON.stringify(status, null, 2));
-    } else {
-      console.log(
-        `Local Gmail (${status.driver}): configured=${status.configured} account=${status.account ?? "(unset)"} status=${status.status} sendEnabled=${status.sendEnabled} warmup=${status.sentToday}/${status.dailyCap} (day ${status.warmupDay})`,
-      );
-      if (status.setupHint) console.log(`  hint: ${status.setupHint}`);
+  const gmailEnvForCli = (): Record<string, string | undefined> => {
+    const driver = cli.driver?.trim().toLowerCase();
+    if (driver && driver !== "browser_use" && driver !== "playwright_cdp") {
+      throw new Error("--driver must be browser_use or playwright_cdp.");
     }
-    if (!status.configured || status.needsTakeover) process.exitCode = 1;
+    return {
+      ...process.env,
+      ...(driver ? { MARKETING_GMAIL_DRIVER: driver } : {}),
+      ...(cli.cdpUrl ? { MARKETING_GMAIL_CDP_URL: cli.cdpUrl } : {}),
+    };
+  };
+
+  if (cli.command === "gmail-status") {
+    const { GmailLocalAdapter } = await import("./adapters/gmail-draft.ts");
+    const env = gmailEnvForCli();
+    const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
+    const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
+    try {
+      const adapter = new GmailLocalAdapter({
+        env,
+        clock,
+        store: opened?.store,
+        account: cli.account,
+        cdpUrl: cli.cdpUrl,
+      });
+      await adapter.hydrateFromStore();
+      const status = await adapter.getStatus({ probeBrowser: cli.probe });
+      if (cli.json) {
+        console.log(JSON.stringify(status, null, 2));
+      } else {
+        console.log(
+          `Local Gmail (${status.driver}): configured=${status.configured} account=${status.account ?? "(unset)"} status=${status.status} sendEnabled=${status.sendEnabled} warmup=${status.sentToday}/${status.dailyCap} (day ${status.warmupDay})`,
+        );
+        if (status.setupHint) console.log(`  hint: ${status.setupHint}`);
+      }
+      if (!status.configured || status.needsTakeover) process.exitCode = 1;
+    } finally {
+      if (opened) await opened.store.close();
+    }
     return;
   }
 
@@ -474,33 +509,61 @@ async function main(): Promise<void> {
       import("./policy.ts"),
       import("./constants.ts"),
     ]);
+    const env = gmailEnvForCli();
     const draft = await readGmailDraft(process.stdin);
-    const leakGuard = createMarketingLeakGuard(process.env, {
-      allow: [...marketingLeakAllowlist([draft.account], process.env)],
+    const leakGuard = createMarketingLeakGuard(env, {
+      allow: [...marketingLeakAllowlist([draft.account], env)],
     });
     const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
     const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
     try {
       const adapter = new GmailLocalAdapter({
+        env,
         clock,
         store: opened?.store,
         account: draft.account,
+        cdpUrl: cli.cdpUrl,
         leakGuard,
       });
-      const precheck = await adapter.dispatch({
-        account: draft.account,
-        to: draft.to,
-        subject: draft.subject,
-        text: draft.text,
-        mode: "draft",
-        isCommercial: false,
-        forceDryRun: true,
-      });
-      if (!precheck.ok) {
-        throw new Error(precheck.reason);
+      await adapter.hydrateFromStore();
+      const requestedMode = cli.mode?.trim().toLowerCase();
+      if (requestedMode && requestedMode !== "draft" && requestedMode !== "send") {
+        throw new Error("--mode must be draft or send.");
       }
-      await openGmailDraft(draft);
-      console.log(cli.json ? JSON.stringify({ ok: true, status: "open_for_review" }) : "Gmail draft is open for review.");
+      const useAdapterDirect =
+        env["MARKETING_GMAIL_DRIVER"] === "playwright_cdp" ||
+        Boolean(cli.cdpUrl) ||
+        requestedMode === "send" ||
+        cli.attachments.length > 0;
+      if (useAdapterDirect) {
+        const res = await adapter.dispatch({
+          account: draft.account,
+          to: draft.to,
+          subject: draft.subject,
+          text: draft.text,
+          mode: requestedMode === "send" ? "send" : "draft",
+          attachments: cli.attachments,
+          isCommercial: false,
+          forceDryRun: cli.dryRun,
+        });
+        if (!res.ok) throw new Error(res.reason);
+        console.log(cli.json ? JSON.stringify(res, null, 2) : res.reason);
+      } else {
+        const precheck = await adapter.dispatch({
+          account: draft.account,
+          to: draft.to,
+          subject: draft.subject,
+          text: draft.text,
+          mode: "draft",
+          isCommercial: false,
+          forceDryRun: true,
+        });
+        if (!precheck.ok) {
+          throw new Error(precheck.reason);
+        }
+        await openGmailDraft(draft);
+        console.log(cli.json ? JSON.stringify({ ok: true, status: "open_for_review" }) : "Gmail draft is open for review.");
+      }
     } finally {
       if (opened) await opened.store.close();
     }
@@ -509,6 +572,7 @@ async function main(): Promise<void> {
 
   if (cli.command === "gmail-send") {
     const { GmailLocalAdapter } = await import("./adapters/gmail-draft.ts");
+    const env = gmailEnvForCli();
     let payload: Record<string, unknown>;
     if (!process.stdin.isTTY) {
       const chunks: Uint8Array[] = [];
@@ -525,6 +589,14 @@ async function main(): Promise<void> {
         text: cli.text,
       };
     }
+    const requestedMode = (cli.mode ?? (typeof payload["mode"] === "string" ? payload["mode"] : undefined))
+      ?.trim()
+      .toLowerCase();
+    if (requestedMode && requestedMode !== "draft" && requestedMode !== "send") {
+      throw new Error("--mode must be draft or send.");
+    }
+    const resolvedMode: "draft" | "send" =
+      requestedMode === "draft" || cli.dryRun ? "draft" : "send";
     const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
     const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
     try {
@@ -532,16 +604,24 @@ async function main(): Promise<void> {
         typeof payload[key] === "string" ? payload[key] : (fallback ?? "");
       const accountVal = typeof payload["account"] === "string" ? payload["account"] : cli.account;
       const adapter = new GmailLocalAdapter({
+        env,
         clock,
         store: opened?.store,
         account: accountVal,
+        cdpUrl: cli.cdpUrl,
       });
+      await adapter.hydrateFromStore();
+      const payloadAttachments = Array.isArray(payload["attachments"])
+        ? payload["attachments"].filter((v): v is string => typeof v === "string")
+        : [];
+      const attachments = [...payloadAttachments, ...cli.attachments];
       const result = await adapter.dispatch({
         account: accountVal,
         to: strField("to", cli.to),
         subject: strField("subject", cli.subject),
         text: strField("text", cli.text),
-        mode: cli.dryRun ? "draft" : "send",
+        mode: resolvedMode,
+        attachments: attachments.length > 0 ? attachments : undefined,
         isCommercial: payload["isCommercial"] === false ? false : !cli.expectedEmail,
         isCold: payload["isCold"] === true,
         campaignId: typeof payload["campaignId"] === "string" ? payload["campaignId"] : cli.campaign,
@@ -561,14 +641,18 @@ async function main(): Promise<void> {
 
   if (cli.command === "gmail-poll") {
     const { GmailLocalAdapter } = await import("./adapters/gmail-draft.ts");
+    const env = gmailEnvForCli();
     const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
     const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
     try {
       const adapter = new GmailLocalAdapter({
+        env,
         clock,
         store: opened?.store,
         account: cli.account,
+        cdpUrl: cli.cdpUrl,
       });
+      await adapter.hydrateFromStore();
       const limit = cli.limit ? Math.max(1, Math.min(50, Math.floor(Number(cli.limit)))) : 25;
       const result = await adapter.pollInbox({ query: cli.query, limit });
       console.log(

@@ -22,7 +22,7 @@ const DB_NAME = `network_mkt_e2e_${process.pid}`;
 const DB_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/${DB_NAME}`;
 const SCREENSHOT_DIR =
   process.env.MARKETING_E2E_SCREENSHOT_DIR ||
-  "/Users/nubs/.gemini/antigravity/brain/efa189bd-f771-4b01-8552-0d8167bf79c1/scratch/mkt-e2e-screenshots";
+  "/Users/nubs/.gemini/antigravity/brain/efa189bd-f771-4b01-8552-0d8167bf79c1/scratch/mkt-e2e-screenshots-pass2";
 
 const pgAvailable =
   ["16", "17", "18"].some((v) => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) ||
@@ -217,7 +217,7 @@ async function startMockGmailWebServer(): Promise<{
   .badge.warn { background: #fce8e6; color: #a50e0e; }
   .badge.ok { background: #e6f4ea; color: #137333; }
   h3 { margin: 0 0 8px; font-size: 15px; }
-  pre { margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 13px; line-height: 1.45; color: #3c4043; background: #f8f9fa; padding: 12px; border-radius: 6px; }
+  pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 13px; line-height: 1.45; color: #3c4043; background: #f8f9fa; padding: 12px; border-radius: 6px; }
   table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #dadce0; border-radius: 10px; overflow: hidden; font-size: 13px; }
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #eceff1; }
   th { background: #f8f9fa; font-weight: 600; color: #5f6368; }
@@ -312,7 +312,7 @@ async function startMockGmailWebServer(): Promise<{
       const subInput = dlg.querySelector('input[name="subjectbox"]');
       const bodyDiv = dlg.querySelector('div[aria-label="Message Body"]');
       const sendBtn = dlg.querySelector('[role="button"][aria-label^="Send"]');
-      toInput.addEventListener("blur", () => {
+      function commitToChip() {
         const val = toInput.value.trim();
         if (val && val.includes("@")) {
           const chip = document.createElement("span");
@@ -320,6 +320,13 @@ async function startMockGmailWebServer(): Promise<{
           chip.textContent = val;
           chips.appendChild(chip);
           toInput.value = "";
+        }
+      }
+      toInput.addEventListener("blur", commitToChip);
+      toInput.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          commitToChip();
         }
       });
       sendBtn.addEventListener("click", async () => {
@@ -477,6 +484,16 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     });
     expect(human2.status).toBe(201);
 
+    const human3 = await api<{ human: { id: string } }>("POST", "/api/humans", {
+      contactEmail: "stop-e2e@foundry.vc",
+      displayLabel: "Stop Optout Contact",
+      channel: "gmail_local",
+      role: "vip",
+      city: "nyc",
+      lowestAge: 33,
+    });
+    expect(human3.status).toBe(201);
+
     await api("POST", "/api/attribution", {
       campaignId,
       desireLane: "soulmate_dating",
@@ -602,12 +619,32 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     await page.getByRole("heading", { name: "Command", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
     await page.waitForTimeout(500);
 
+    const initialCmdText = (await page.locator("body").textContent()) ?? "";
+    expect(initialCmdText).not.toContain("No bandit arms seeded");
+    expect(initialCmdText).not.toContain("unmeasuredc");
+    expect(initialCmdText).toContain("$8.58");
+    expect(initialCmdText).not.toContain("−0 dropped");
+    expect(initialCmdText).not.toContain("-0 dropped");
+    expect(initialCmdText).toContain("0 dropped");
+    expect(initialCmdText).toContain("CTA");
+    expect(initialCmdText).toContain("IRL");
+    expect(initialCmdText).not.toContain("Cta Triggered");
+    expect(initialCmdText).not.toContain("First Irl Meeting");
+
     await page.getByRole("button", { name: "New Campaign" }).click();
     await page.getByRole("heading", { name: "Create Marketing Campaign" }).waitFor({ state: "visible", timeout: 5_000 });
     const campDialog = page.locator('[role="dialog"]').last();
     await campDialog.locator('input[placeholder*="Campaign"], input').first().fill("NYC E2E Playwright Campaign");
     await campDialog.getByRole("button", { name: "Create Campaign" }).click();
     await page.waitForTimeout(450);
+
+    const toasterOverlap = await page.evaluate(() => {
+      const toaster = document.querySelector('[class*="top-14"][class*="bottom-auto"], [aria-label="Notifications"]');
+      if (!toaster) return { found: false, overlapsBottom: false };
+      const rect = toaster.getBoundingClientRect();
+      return { found: true, overlapsBottom: rect.bottom > window.innerHeight - 80 };
+    });
+    expect(toasterOverlap.overlapsBottom).toBe(false);
 
     const campaignsRes = await api<{ campaigns: Array<{ id: string; name: string; status: string }> }>("GET", "/api/campaigns");
     const createdCamp = campaignsRes.data.campaigns.find((c) => c.name === "NYC E2E Playwright Campaign");
@@ -616,6 +653,16 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
       expect((await api("PATCH", `/api/campaigns/${createdCamp.id}`, { status: "paused" })).status).toBe(200);
       expect((await api("PATCH", `/api/campaigns/${createdCamp.id}`, { status: "active" })).status).toBe(200);
       expect((await api("PATCH", `/api/campaigns/${createdCamp.id}`, { status: "archived" })).status).toBe(200);
+    }
+
+    const seededCamp = campaignsRes.data.campaigns.find((c) => c.name !== "NYC E2E Playwright Campaign");
+    if (seededCamp) {
+      const campSelect = page.getByRole("combobox", { name: /Campaign/i }).first();
+      if (await campSelect.isVisible()) {
+        await campSelect.click();
+        await page.getByRole("option", { name: new RegExp(seededCamp.name.slice(0, 16), "i") }).first().click();
+        await page.waitForTimeout(350);
+      }
     }
 
     const discRunBtn = page.getByRole("button", { name: /Run Discovery/i }).first();
@@ -650,6 +697,8 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     });
     expect(sliceJson.status).toBe(200);
 
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(200);
     await assertNoOverflow(page, "Command");
     const shot1 = join(SCREENSHOT_DIR, "01-command.png");
     await page.screenshot({ path: shot1 });
@@ -658,6 +707,8 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     await page.getByText("Growth Velocity & Spend").waitFor({ state: "visible", timeout: 10_000 });
     await page.getByText("Channel Attribution & ROI").waitFor({ state: "visible", timeout: 10_000 });
     await page.getByText("Desire-Lane Pipeline & Air-Gap").waitFor({ state: "visible", timeout: 10_000 });
+    const growthText = (await page.locator("body").textContent()) ?? "";
+    expect(growthText).not.toContain("No bandit arms configured");
 
     const laneAggRes = await api<{ metrics: Record<string, { verifiedOutcomes: number }> }>("GET", "/api/desire-lanes");
     expect(laneAggRes.status).toBe(200);
@@ -715,6 +766,25 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     await page.getByText(/Dispatched local Gmail/i).waitFor({ state: "visible", timeout: 30_000 });
     expect(mockGmail.sent.length).toBeGreaterThanOrEqual(1);
 
+    await page.getByRole("radio", { name: "Direct / Self Email" }).click();
+    await page.getByRole("button", { name: /Use my Gmail/i }).click();
+    await page
+      .getByLabel("Outreach message body")
+      .fill("Self-test operational ping via Local Chrome Gmail from Outreach & Pipelines.");
+    await page.getByRole("button", { name: "Send Locally via Gmail" }).click();
+    await page.getByText(/Last Gmail Send/i).waitFor({ state: "visible", timeout: 30_000 });
+    await page.getByText(/Warmup Day \d+ · today [2-9]\/5/i).waitFor({ state: "visible", timeout: 15_000 });
+    expect(mockGmail.sent.length).toBeGreaterThanOrEqual(2);
+
+    const outreachListRes = await api<{ messages: Array<{ subject: string | null; status: string }> }>("GET", "/api/outreach");
+    expect(outreachListRes.status).toBe(200);
+    expect(outreachListRes.data.messages.some((m) => m.subject === "Local Gmail self-test" && m.status === "sent")).toBe(true);
+
+    const funnelRes = await api<{ steps: Array<{ stage: string; count: number }> }>("GET", "/api/analytics/funnel");
+    expect(funnelRes.status).toBe(200);
+    const outreachSentStep = funnelRes.data.steps.find((st) => st.stage === "outreach_sent");
+    expect(outreachSentStep?.count ?? 0).toBeGreaterThan(0);
+
     mockGmail.rows.push(
       {
         threadId: "t-e2e-reply",
@@ -722,6 +792,22 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
         subject: "Re: SoHo Builder Dinner Local Gmail",
         snippet: "Count me in for Thursday!",
         receivedLabel: "11:05 AM",
+        bucket: "inbox",
+      },
+      {
+        threadId: "t-e2e-self-echo",
+        fromEmail: "operator@example.test",
+        subject: "Local Gmail self-test",
+        snippet: "Self-test operational ping. Unsubscribe or reply STOP to opt out.",
+        receivedLabel: "11:06 AM",
+        bucket: "inbox",
+      },
+      {
+        threadId: "t-e2e-newsletter",
+        fromEmail: "noreply@newsletter.example.com",
+        subject: "Weekly Digest",
+        snippet: "Unsubscribe or reply STOP at any time.",
+        receivedLabel: "11:07 AM",
         bucket: "inbox",
       },
       {
@@ -752,8 +838,16 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     const bounceHash = keyedContactHash("email", "bounced-e2e@invalid.test", {
       PLATFORM_HASH_KEY: "e2e-marketing-hash-key-32-bytes-ok!",
     })!;
+    const selfHash = keyedContactHash("email", "operator@example.test", {
+      PLATFORM_HASH_KEY: "e2e-marketing-hash-key-32-bytes-ok!",
+    })!;
+    const newsletterHash = keyedContactHash("email", "noreply@newsletter.example.com", {
+      PLATFORM_HASH_KEY: "e2e-marketing-hash-key-32-bytes-ok!",
+    })!;
     expect(await store.isContactSuppressed(stopHash)).not.toBeNull();
     expect(await store.isContactSuppressed(bounceHash)).not.toBeNull();
+    expect(await store.isContactSuppressed(selfHash)).toBeNull();
+    expect(await store.isContactSuppressed(newsletterHash)).toBeNull();
 
     await assertNoOverflow(page, "Outreach & Local Gmail");
     const shot3 = join(SCREENSHOT_DIR, "03-outreach-gmail.png");
@@ -821,6 +915,28 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     expect(await store.isContactSuppressed(unsubHash)).not.toBeNull();
     await unsubPage.close();
 
+    const suppBefore = await api<{ suppressions: Array<{ contactHash: string; isMinor: boolean }> }>("GET", "/api/suppressions");
+    expect(suppBefore.status).toBe(200);
+    expect(suppBefore.data.suppressions.some((s) => s.contactHash === stopHash)).toBe(true);
+
+    const delStop = await api<{ ok: boolean; deleted: boolean }>("DELETE", `/api/suppressions/${encodeURIComponent(stopHash)}`);
+    expect(delStop.status).toBe(200);
+    expect(delStop.data.deleted).toBe(true);
+    expect(await store.isContactSuppressed(stopHash)).toBeNull();
+
+    const minorHash = keyedContactHash("email", "minor-locked-e2e@example.test", {
+      PLATFORM_HASH_KEY: "e2e-marketing-hash-key-32-bytes-ok!",
+    })!;
+    await store.recordContactSuppression({
+      contactHash: minorHash,
+      reason: "minor_self_declared",
+      sourceChannel: "gmail_local",
+      isMinor: true,
+    });
+    const delMinor = await api("DELETE", `/api/suppressions/${encodeURIComponent(minorHash)}`);
+    expect(delMinor.status).toBeGreaterThanOrEqual(400);
+    expect((await store.isContactSuppressed(minorHash))?.isMinor).toBe(true);
+
     await page.getByRole("radio", { name: "Compliance & Audit Log" }).click();
     await page.getByText("Operator Audit Log").waitFor({ state: "visible", timeout: 8_000 });
     await page.getByRole("radio", { name: "Intake & Playbooks" }).click();
@@ -831,6 +947,9 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     await page.getByText("Local Gmail connection").waitFor({ state: "visible", timeout: 10_000 });
     await page.getByText("5-Agent Fleet").waitFor({ state: "visible", timeout: 10_000 });
     await page.getByText("Core & Paid Adapter Readiness").waitFor({ state: "visible", timeout: 10_000 });
+    const fleetText = (await page.locator("body").textContent()) ?? "";
+    expect(fleetText).toContain("CDP");
+    expect(fleetText).not.toContain("Playwright Cdp");
 
     const adaptersRes = await api<{
       adapters: Array<{ id: string; activeProvider: string | null; readiness: string }>;

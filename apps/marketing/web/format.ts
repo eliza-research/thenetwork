@@ -21,8 +21,34 @@ export function formatPct(fraction: number): string {
   return `${Math.round(fraction * 1000) / 10}%`;
 }
 
+const ACRONYMS: Record<string, string> = {
+  api: "API",
+  bd: "BD",
+  cdp: "CDP",
+  cta: "CTA",
+  d30: "D30",
+  ftc: "FTC",
+  http: "HTTP",
+  irl: "IRL",
+  llm: "LLM",
+  oss: "OSS",
+  pr: "PR",
+  qr: "QR",
+  sms: "SMS",
+  smtp: "SMTP",
+  stop: "STOP",
+  usdc: "USDC",
+  vip: "VIP",
+};
+
 export function humanize(value: string): string {
-  return value.replaceAll("_", " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+  return value
+    .replaceAll("_", " ")
+    .replace(/\b[A-Za-z0-9]+\b/g, (word) => {
+      const upper = ACRONYMS[word.toLowerCase()];
+      if (upper) return upper;
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    });
 }
 
 export function triggerDownload(filename: string, content: string, mime: string): void {

@@ -501,6 +501,12 @@ export class MarketingAnalyticsRuntime {
         occurredAt: Date.parse(b.createdAt) || this.clock.now(),
       }));
 
+    const attrOutreachIds = new Set<string>();
+    for (const ev of attrEvents) {
+      if (typeof ev.metadata.outreachMessageId === "string" && ev.metadata.outreachMessageId.trim()) {
+        attrOutreachIds.add(`${ev.eventKind}:${ev.metadata.outreachMessageId.trim()}`);
+      }
+    }
     const persistedOutreachIds = new Set(outreachMsgs.map((m) => m.id));
     const outreachRecords: OutreachTelemetryRecord[] = this.liveOutreach.filter(
       (rec) => !rec._messageId || !persistedOutreachIds.has(rec._messageId),
@@ -514,6 +520,46 @@ export class MarketingAnalyticsRuntime {
           : agent?.appId ?? "ntwrk";
       const resolvedCity = campaign?.city ?? "nyc";
       outreachRecords.push(this.outreachMsgToRecord(msg, resolvedAppId, resolvedCity));
+      const isSent =
+        msg.status === "sent" ||
+        msg.status === "delivered" ||
+        msg.status === "replied" ||
+        msg.status === "bounced";
+      const ts = Date.parse(outreachTelemetryTime(msg)) || this.clock.now();
+      if (isSent && !attrOutreachIds.has(`outreach_sent:${msg.id}`)) {
+        const sentEventId = `outreach-sent:${msg.id}`;
+        if (!seenEventIds.has(sentEventId)) {
+          seenEventIds.add(sentEventId);
+          funnelEvents.push({
+            eventId: sentEventId,
+            actorKey: msg.humanId,
+            stage: "outreach_sent",
+            occurredAt: ts,
+            appId: resolvedAppId,
+            city: resolvedCity,
+            desireLane: campaign?.desireLane ?? undefined,
+            channel: msg.channel,
+            campaignId: msg.campaignId,
+          });
+        }
+      }
+      if (msg.status === "replied" && !attrOutreachIds.has(`outreach_replied:${msg.id}`)) {
+        const repliedEventId = `outreach-replied:${msg.id}`;
+        if (!seenEventIds.has(repliedEventId)) {
+          seenEventIds.add(repliedEventId);
+          funnelEvents.push({
+            eventId: repliedEventId,
+            actorKey: msg.humanId,
+            stage: "link_click",
+            occurredAt: ts,
+            appId: resolvedAppId,
+            city: resolvedCity,
+            desireLane: campaign?.desireLane ?? undefined,
+            channel: msg.channel,
+            campaignId: msg.campaignId,
+          });
+        }
+      }
     }
 
     engine.ingestEvents(funnelEvents);
@@ -529,7 +575,11 @@ export class MarketingAnalyticsRuntime {
   ): OutreachTelemetryRecord {
     const ts = Date.parse(outreachTelemetryTime(msg)) || this.clock.now();
     const { dayOfWeek, hour } = toCityLocalDayHour(ts, city);
-    const isSent = msg.status === "sent" || msg.status === "delivered" || msg.status === "replied";
+    const isSent =
+      msg.status === "sent" ||
+      msg.status === "delivered" ||
+      msg.status === "replied" ||
+      msg.status === "bounced";
     return {
       occurredAt: ts,
       appId,

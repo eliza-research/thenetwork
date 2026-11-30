@@ -148,9 +148,50 @@ export type AdAdapterStatusItem = {
 };
 
 export type GmailStatusPayload = Pick<GmailLocalStatus,
-  | "status" | "account" | "ok" | "configured" | "checkedAt" | "cdpConnected" | "cdpReachable"
-  | "sendEnabled" | "driver" | "warmupUsedToday" | "warmupCapToday" | "allowlistMode" | "setupHint"
->;
+  | "status"
+  | "account"
+  | "ok"
+  | "configured"
+  | "checkedAt"
+  | "cdpConnected"
+  | "cdpReachable"
+  | "sendEnabled"
+  | "driver"
+  | "warmupDay"
+  | "warmupStage"
+  | "warmupUsedToday"
+  | "warmupCapToday"
+  | "remainingToday"
+  | "allowlistMode"
+  | "lastPollAt"
+  | "needsTakeover"
+  | "takeoverReason"
+  | "setupHint"
+  | "instructions"
+> & {
+  detectedAccounts?: readonly string[];
+};
+
+export type GmailActionReceipt = {
+  at: string;
+  action: "draft" | "send" | "vip_draft" | "vip_send" | "bd_draft" | "bd_send";
+  ok: boolean;
+  to: string;
+  subject?: string;
+  mode?: string;
+  status?: string;
+  externalRef?: string | null;
+  threadId?: string | null;
+  outreachId?: string | null;
+  reason?: string | null;
+};
+
+export type OutreachComposePrefill = {
+  to: string;
+  subject: string;
+  body?: string;
+  mode?: "gmail_draft" | "gmail_send";
+};
 
 export type GmailPollResult = {
   ok?: boolean;

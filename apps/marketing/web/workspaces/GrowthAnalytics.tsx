@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import {
   Button,
   CohortMatrix,
   DataCell,
   DataTable,
+  Dialog,
+  DialogContent,
+  DialogTitle,
   HeatmapGrid,
   Input,
+  Label,
   Segments,
   Select,
   SelectItem,
@@ -117,6 +121,11 @@ export function GrowthAnalyticsWorkspace() {
   const [tsVariant, setTsVariant] = useState<TimeSeriesVariant>("line");
   const [busy, setBusy] = useState<string | null>(null);
   const [armWeights, setArmWeights] = useState<Record<string, string>>({});
+  const [armDialogOpen, setArmDialogOpen] = useState(false);
+  const [newArmLabel, setNewArmLabel] = useState("");
+  const [newArmKey, setNewArmKey] = useState("");
+  const [newArmTrack, setNewArmTrack] = useState("street_team");
+  const [newArmWeightPct, setNewArmWeightPct] = useState("20");
   const [sliceQuery, setSliceQuery] = useState<SliceQuery>({
     metric: "verified_signups",
     groupBy: "channel",
@@ -179,7 +188,8 @@ export function GrowthAnalyticsWorkspace() {
   }
 
   const heatmapCells = s.heatmap?.cells ?? [];
-  const heatmapMetrics: HeatmapMetric[] = heatmapCells.length
+  const hasHeatmapData = heatmapCells.some((c) => c.sent > 0);
+  const heatmapMetrics: HeatmapMetric[] = hasHeatmapData
     ? [
         {
           key: "reply",
@@ -325,6 +335,47 @@ export function GrowthAnalyticsWorkspace() {
     }
   };
 
+  const handleCreateArm = async (event: FormEvent) => {
+    event.preventDefault();
+    const campaignId = s.selectedCampaignId || s.datasets.campaigns[0]?.id;
+    const cleanLabel = newArmLabel.trim();
+    if (!campaignId) {
+      marketingStore.pushToast("destructive", "Create or select a campaign before adding a bandit arm.");
+      return;
+    }
+    if (!cleanLabel) {
+      marketingStore.pushToast("destructive", "Enter a bandit arm label.");
+      return;
+    }
+    const cleanKey =
+      newArmKey.trim() ||
+      cleanLabel
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+    const weightPct = Math.max(0, Math.min(100, Number.parseFloat(newArmWeightPct) || 20));
+    setBusy("create-arm");
+    try {
+      await marketingStore.api.createBanditArm({
+        campaignId,
+        armKey: cleanKey || "custom_arm",
+        label: cleanLabel,
+        track: newArmTrack.trim() || "street_team",
+        weight: Number((weightPct / 100).toFixed(4)),
+        status: "active",
+      });
+      setArmDialogOpen(false);
+      setNewArmLabel("");
+      setNewArmKey("");
+      marketingStore.pushToast("ok", `Added bandit arm "${cleanLabel}"`);
+      await Promise.all([marketingStore.loadCore(), marketingStore.loadWorkspaceData("analytics")]);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to create bandit arm");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-5">
       <section className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-3">
@@ -389,7 +440,7 @@ export function GrowthAnalyticsWorkspace() {
             loading={busy === "export-attribution-csv"}
             onClick={() => void handleExportEntity("attribution", "csv")}
           >
-            Export CSV
+            Export Attribution CSV
           </Button>
           <Button
             variant="outline"
@@ -397,7 +448,7 @@ export function GrowthAnalyticsWorkspace() {
             loading={busy === "export-attribution-json"}
             onClick={() => void handleExportEntity("attribution", "json")}
           >
-            Export JSON
+            Export Attribution JSON
           </Button>
         </div>
       </section>
@@ -413,9 +464,20 @@ export function GrowthAnalyticsWorkspace() {
       <section className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-foreground">Bandit Arm Controls & Weight Tuner</h2>
-          <Button variant="outline" size="sm" loading={busy === "rebalance-analytics"} onClick={() => void handleRebalance()}>
-            Rebalance Thompson Weights
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="primary" size="sm" onClick={() => setArmDialogOpen(true)}>
+              Add Bandit Arm
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={banditArms.length === 0}
+              loading={busy === "rebalance-analytics"}
+              onClick={() => void handleRebalance()}
+            >
+              Rebalance Thompson Weights
+            </Button>
+          </div>
         </div>
         <div className="overflow-x-auto rounded-md border border-border bg-card">
           <DataTable
@@ -615,6 +677,63 @@ export function GrowthAnalyticsWorkspace() {
           onExport={(fmt) => void handleExportSlice(fmt)}
         />
       </section>
+
+      <Dialog open={armDialogOpen} onOpenChange={setArmDialogOpen}>
+        <DialogContent>
+          <DialogTitle>Add Bandit Arm</DialogTitle>
+          <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleCreateArm(e)}>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="arm-label" className="text-xs">Arm Label</Label>
+              <Input
+                id="arm-label"
+                placeholder="SoHo Local Gmail Salons"
+                value={newArmLabel}
+                onChange={(e) => setNewArmLabel(e.target.value)}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="arm-key" className="text-xs">Arm Key (optional)</Label>
+                <Input
+                  id="arm-key"
+                  placeholder="soho_gmail_salons"
+                  value={newArmKey}
+                  onChange={(e) => setNewArmKey(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="arm-weight" className="text-xs">Initial Weight %</Label>
+                <Input
+                  id="arm-weight"
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={newArmWeightPct}
+                  onChange={(e) => setNewArmWeightPct(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-xs">Budget Track</Label>
+              <Select aria-label="Bandit arm track" value={newArmTrack} onValueChange={setNewArmTrack} className="h-8 text-xs">
+                <SelectItem value="street_team">Street Team</SelectItem>
+                <SelectItem value="creators">Creators</SelectItem>
+                <SelectItem value="events_venues">Events & Venues</SelectItem>
+                <SelectItem value="qr_print">QR Print</SelectItem>
+                <SelectItem value="vip_salons">VIP Salons</SelectItem>
+                <SelectItem value="gmail_local">Local Gmail</SelectItem>
+              </Select>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setArmDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" size="sm" loading={busy === "create-arm"}>Add Arm</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

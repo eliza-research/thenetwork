@@ -184,6 +184,14 @@ export function createApiClient(getToken: () => string) {
 
     getBanditArms: (campaignId?: string) =>
       request<{ arms: unknown[] }>("GET", campaignId ? `/api/bandit?campaignId=${encodeURIComponent(campaignId)}&limit=100` : "/api/bandit?limit=100"),
+    createBanditArm: (payload: {
+      campaignId: string;
+      armKey: string;
+      label: string;
+      track: string;
+      weight?: number;
+      status?: "active" | "paused" | "killed";
+    }) => request<{ arm: unknown }>("POST", "/api/bandit", payload),
     updateBanditArm: async (
       id: string,
       patch: { campaignId?: string; armKey?: string; label?: string; track?: string; status?: "active" | "paused" | "killed"; weight?: number },
@@ -278,6 +286,10 @@ export function createApiClient(getToken: () => string) {
         `/api/bd/${encodeURIComponent(id)}/contract`,
         { kind },
       ),
+    sendBdEmail: (
+      id: string,
+      payload: { recipientEmail?: string; subject?: string; body?: string; mode?: "draft" | "send" } = {},
+    ) => request<Record<string, unknown>>("POST", `/api/bd/${encodeURIComponent(id)}/send`, payload),
     getQrBatches: () => request<{ batches: unknown[] }>("GET", "/api/qr-batches?limit=100"),
     createQrBatch: (payload: {
       campaignId: string;
@@ -325,6 +337,7 @@ export function createApiClient(getToken: () => string) {
         subject?: string;
         body?: string;
         useGmailLocal?: boolean;
+        mode?: "draft" | "send";
         isFollowup?: boolean;
         forceDryRun?: boolean;
       } = {},
@@ -532,6 +545,8 @@ export function createApiClient(getToken: () => string) {
     getSuppressions: () => request<{ suppressions: unknown[] }>("GET", "/api/suppressions?limit=200"),
     addSuppression: (payload: { email?: string; phone?: string; contactHash?: string; reason: string; sourceChannel: string; isMinor: boolean }) =>
       request<Record<string, unknown>>("POST", "/api/suppressions", payload),
+    deleteSuppression: (contactHash: string) =>
+      request<Record<string, unknown>>("DELETE", `/api/suppressions/${encodeURIComponent(contactHash)}`),
     resetBreaker: (scope: string) =>
       request<Record<string, unknown>>("POST", `/api/compliance/breakers/${encodeURIComponent(scope)}/reset`, {}),
 

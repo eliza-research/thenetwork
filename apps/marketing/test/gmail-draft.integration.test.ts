@@ -9,10 +9,12 @@ import { SimClock } from "../../../packages/core/src/clock.ts";
 import { serveHttp, type HttpServer } from "../../../packages/core/src/runtime/http.ts";
 import { createApolloEnrichmentAdapter } from "../src/adapters/apollo.ts";
 import {
+  classifyPolledGmailMessage,
   createPlaywrightGmailDriver,
   GmailLocalAdapter,
   gmailWarmupDailyCap,
   isPlaywrightAvailable,
+  stripQuotedEmailText,
 } from "../src/adapters/gmail-draft.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
@@ -32,6 +34,8 @@ async function invoke(script: string, input: string, args: string[], extraEnv: R
     const child = spawn(process.execPath, ["--import", "tsx", "apps/marketing/src/cli.ts", "gmail-draft", ...args], {
       env: {
         ...process.env,
+        HOME: dir,
+        TMPDIR: dir,
         PATH: `${dir}${delimiter}${process.env.PATH ?? ""}`,
         BU_CDP_WS: "wss://untrusted.example.test",
         BROWSER_USE_API_KEY: "browser-secret-fixture",
@@ -196,7 +200,7 @@ async function startMockGmailServer(): Promise<{
 </head>
 <body>
   <header>
-    <a aria-label="Google Account: Operator (${account})" href="https://accounts.google.com/SignOutOptions">${account}</a>
+    <a aria-label="Google Account: Operator&#10;(${account})${slot === "1" ? ", Google membership" : ""}" href="https://accounts.google.com/SignOutOptions">${account}</a>
     <div gh="cm" role="button" id="compose-btn" style="display:inline-block;padding:8px 16px;border:1px solid #000;cursor:pointer;">Compose</div>
   </header>
 
@@ -270,24 +274,31 @@ async function startMockGmailServer(): Promise<{
       const attBox = dlg.querySelector('.attachments');
       const sendBtn = dlg.querySelector('[role="button"][aria-label^="Send"]');
 
-      // Simulate Gmail Tab trap: Tab inserts literal \\t into To field!
-      toInput.addEventListener("keydown", (e) => {
-        if (e.key === "Tab") {
-          e.preventDefault();
-          toInput.value += "\\t";
-        }
-      });
-
-      toInput.addEventListener("blur", () => {
+      const commitToChip = () => {
         const val = toInput.value.trim();
         if (val && !val.includes("\\t") && val.includes("@")) {
           const chip = document.createElement("span");
           chip.setAttribute("data-hovercard-id", val);
-          chip.textContent = val;
+          const inner = document.createElement("span");
+          inner.setAttribute("data-hovercard-id", val);
+          inner.textContent = val;
+          chip.appendChild(inner);
           chips.appendChild(chip);
           toInput.value = "";
         }
+      };
+
+      toInput.addEventListener("keydown", (e) => {
+        if (e.key === "Tab") {
+          e.preventDefault();
+          toInput.value += "\\t";
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          commitToChip();
+        }
       });
+
+      toInput.addEventListener("blur", commitToChip);
 
       const uploadedNames = [];
       fileInput.addEventListener("change", () => {
@@ -787,6 +798,228 @@ describe("PaidAdapter mock URL routing & Apollo draft validation fixes", () => {
       expect(allowed.ok).toBe(true);
     } finally {
       await rm(outerDir, { recursive: true, force: true });
+    }
+  });
+
+  test("ignores self-sent emails, quoted CAN-SPAM footers, and personal newsletters during STOP classification and poll reconciliation", async () => {
+    const clock = new SimClock(Date.parse("2026-11-30T15:00:00.000Z"));
+    const comp = new MarketingComplianceRuntime({ env: {}, clock });
+    const footer = comp.buildGmailLocalCanSpamFooter("shawgotbags@gmail.com");
+    const envFooter = comp.buildCanSpamEmailEnvelope("shawgotbags@gmail.com", "email").footerText;
+
+    const selfSent = classifyPolledGmailMessage(
+      {
+        threadId: "t-self-1",
+        fromEmail: "shawgotbags@gmail.com",
+        subject: "Self test",
+        snippet: `Hello from local Gmail! ${envFooter.replace(/\n/g, " ")}`,
+        receivedLabel: "1:55 PM",
+      },
+      "shawgotbags@gmail.com",
+    );
+    expect(selfSent.kind).toBe("self");
+    expect(selfSent.isOptOut).toBe(false);
+
+    const quotedReply = classifyPolledGmailMessage(
+      {
+        threadId: "t-reply-1",
+        fromEmail: "venue@soho.nyc",
+        subject: "Re: Quick intro in NYC",
+        snippet: `Sounds great, let us meet Thursday at 4pm! On Mon wrote: ${footer.replace(/\n/g, " ")}`,
+        receivedLabel: "2:00 PM",
+      },
+      "shawgotbags@gmail.com",
+    );
+    expect(quotedReply.kind).toBe("reply");
+    expect(quotedReply.isOptOut).toBe(false);
+    expect(stripQuotedEmailText(quotedReply.snippet)).toBe("Sounds great, let us meet Thursday at 4pm!");
+
+    const newsletter = classifyPolledGmailMessage(
+      {
+        threadId: "t-news-1",
+        fromEmail: "newsletter@substack.com",
+        subject: "Weekly digest",
+        snippet: "Top stories this week. Unsubscribe from this newsletter.",
+        receivedLabel: "2:05 PM",
+      },
+      "shawgotbags@gmail.com",
+    );
+    expect(newsletter.kind).toBe("ignored");
+    expect(newsletter.isOptOut).toBe(false);
+
+    const store = new MemoryMarketingStore({ clock });
+    await store.upsertHuman({
+      handleOrEmailHmac: "tracked-optout",
+      displayLabel: "Tracked Prospect",
+      channel: "gmail_local",
+      role: "venue",
+      city: "nyc",
+      contactEmail: "tracked@venue.nyc",
+    });
+
+    const adapter = new GmailLocalAdapter({
+      account: "shawgotbags@gmail.com",
+      clock,
+      store,
+      compliance: comp,
+      driver: {
+        kind: "playwright_cdp",
+        run: () =>
+          Promise.resolve({
+            status: "polled",
+            cdpConnected: true,
+            activeAccount: "shawgotbags@gmail.com",
+            messages: [
+              {
+                threadId: "t-self-1",
+                fromEmail: "shawgotbags@gmail.com",
+                subject: "Self test",
+                snippet: `Checking local Gmail ${envFooter.replace(/\n/g, " ")}`,
+                receivedLabel: "1:55 PM",
+              },
+              {
+                threadId: "t-news-1",
+                fromEmail: "newsletter@substack.com",
+                subject: "Digest",
+                snippet: "Unsubscribe instantly from Substack",
+                receivedLabel: "2:00 PM",
+              },
+              {
+                threadId: "t-untracked-1",
+                fromEmail: "random-friend@personal.org",
+                subject: "Weekend",
+                snippet: "STOP by my place later!",
+                receivedLabel: "2:02 PM",
+              },
+              {
+                threadId: "t-tracked-stop",
+                fromEmail: "tracked@venue.nyc",
+                subject: "Re: Partnership",
+                snippet: "STOP please remove me",
+                receivedLabel: "2:04 PM",
+              },
+            ],
+          }),
+      },
+    });
+
+    const poll = await adapter.pollInbox({ limit: 20 });
+    expect(poll.ok).toBe(true);
+    expect(poll.stopsCount).toBe(1);
+    expect(comp.suppression.check({ kind: "email", value: "shawgotbags@gmail.com", scope: "marketing" }).suppressed).toBe(false);
+    expect(comp.suppression.check({ kind: "email", value: "newsletter@substack.com", scope: "marketing" }).suppressed).toBe(false);
+    expect(comp.suppression.check({ kind: "email", value: "random-friend@personal.org", scope: "marketing" }).suppressed).toBe(false);
+    expect(comp.suppression.check({ kind: "email", value: "tracked@venue.nyc", scope: "marketing" }).suppressed).toBe(true);
+  });
+
+  test("persists warmup count, takeover state, lastPollAt, and idempotency receipts across adapter restarts via hydrateFromStore", async () => {
+    const clock = new SimClock(Date.parse("2026-11-30T15:00:00.000Z"));
+    const store = new MemoryMarketingStore({ clock });
+    let driverStatus: "sent" | "needs_takeover" = "sent";
+    const env = {
+      MARKETING_GMAIL_ACCOUNT: "operator@thenetwork.test",
+      MARKETING_GMAIL_SEND_ENABLED: "1",
+      MARKETING_LIVE_SEND: "1",
+      MARKETING_GMAIL_DRIVER: "playwright_cdp",
+    };
+
+    const makeDriver = () => ({
+      kind: "playwright_cdp" as const,
+      detectDebugEndpoint: () => Promise.resolve("http://127.0.0.1:9222/devtools/browser/test"),
+      run: (req: { action: string }) => {
+        if (req.action === "poll") {
+          return Promise.resolve({
+            status: "polled" as const,
+            cdpConnected: true,
+            activeAccount: "operator@thenetwork.test",
+            messages: [],
+          });
+        }
+        return Promise.resolve({
+          status: driverStatus,
+          cdpConnected: true,
+          activeAccount: "operator@thenetwork.test",
+          threadId: driverStatus === "sent" ? "thr-persist-1" : null,
+          reason: driverStatus === "needs_takeover" ? "captcha_detected" : undefined,
+        });
+      },
+    });
+
+    const adapterA = new GmailLocalAdapter({ env, clock, store, driver: makeDriver() });
+    const sendRes = await adapterA.send({
+      to: "alice@partner.nyc",
+      subject: "Hello Alice",
+      text: "Wanted to share our SoHo event schedule for Thursday.",
+      idempotencyKey: "persist-send-1",
+    });
+    expect(sendRes.ok).toBe(true);
+    expect(sendRes.externalRef).toBe("gmail:thread:thr-persist-1");
+    await adapterA.pollInbox({ limit: 5 });
+
+    driverStatus = "needs_takeover";
+    const blocked = await adapterA.send({
+      to: "bob@partner.nyc",
+      subject: "Hello Bob",
+      text: "Sharing a quick Brooklyn intro note for Friday.",
+      idempotencyKey: "persist-send-2",
+    });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.mode).toBe("needs_takeover");
+
+    const adapterB = new GmailLocalAdapter({ env, clock, store, driver: makeDriver() });
+    const hydrated = await adapterB.hydrateFromStore();
+    expect(hydrated).toBe(true);
+    const restoredStatus = await adapterB.getStatus({ probeBrowser: false });
+    expect(restoredStatus.sentToday).toBe(1);
+    expect(restoredStatus.needsTakeover).toBe(true);
+    expect(restoredStatus.takeoverReason).toBe("captcha_detected");
+    expect(restoredStatus.lastPollAt).toBeTruthy();
+
+    const replayed = await adapterB.send({
+      to: "alice@partner.nyc",
+      subject: "Hello Alice",
+      text: "Wanted to share our SoHo event schedule for Thursday.",
+      idempotencyKey: "persist-send-1",
+    });
+    expect(replayed.ok).toBe(true);
+    expect(replayed.externalRef).toBe("gmail:thread:thr-persist-1");
+
+    adapterB.resolveTakeover();
+    const afterResolve = await adapterB.getStatus({ probeBrowser: false });
+    expect(afterResolve.needsTakeover).toBe(false);
+  });
+
+  test("playwright_cdp exposes detectDebugEndpoint and detects Chrome 136+ DevToolsActivePort even when /json/version returns 404", async () => {
+    const home = await mkdtemp(join(tmpdir(), "ntwrk-cdp-404-"));
+    const server = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response("Not Found", { status: 404 }),
+    });
+    try {
+      const profileDir =
+        process.platform === "darwin"
+          ? join(home, "Library/Application Support/Google/Chrome")
+          : join(home, ".config/google-chrome");
+      await mkdir(profileDir, { recursive: true });
+      await symlink(`host-${process.pid}`, join(profileDir, "SingletonLock"));
+      await writeFile(
+        join(profileDir, "DevToolsActivePort"),
+        `${server.port}\n/devtools/browser/chrome-158-uuid\n`,
+      );
+      const env = {
+        HOME: home,
+        MARKETING_GMAIL_ACCOUNT: "operator@thenetwork.test",
+        MARKETING_GMAIL_DRIVER: "playwright_cdp",
+      };
+      const adapter = new GmailLocalAdapter({ env });
+      const status = await adapter.getStatus({ probeBrowser: false });
+      expect(status.driver).toBe("playwright_cdp");
+      expect(status.cdpReachable).toBe(true);
+      expect(status.status).toBe("unchecked");
+    } finally {
+      await server.stop(true);
+      await rm(home, { recursive: true, force: true });
     }
   });
 });

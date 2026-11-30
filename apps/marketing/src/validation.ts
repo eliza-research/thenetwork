@@ -1148,6 +1148,28 @@ export function parseCreateBdDeal(raw: unknown): ParsedCreateBdDeal {
   };
 }
 
+export interface ParsedBdSend {
+  recipientEmail?: string;
+  subject?: string;
+  body?: string;
+  mode?: "draft" | "send";
+  forceDryRun?: boolean;
+  agentId?: string;
+}
+
+export function parseBdSend(raw: unknown): ParsedBdSend {
+  const b = asRecord(raw);
+  const sendModes = new Set(["draft", "send"] as const);
+  return {
+    recipientEmail: optValidatedEmail(b.recipientEmail ?? b.to, "recipientEmail") ?? undefined,
+    subject: optString(b.subject, "subject", 240),
+    body: optString(b.body ?? b.text, "body", 8000),
+    mode: optEnum(b.mode, "mode", sendModes),
+    forceDryRun: optBool(b.forceDryRun, "forceDryRun"),
+    agentId: optString(b.agentId, "agentId", 128),
+  };
+}
+
 export interface ParsedCreateQrBatch {
   id?: string;
   campaignId: string;

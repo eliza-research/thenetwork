@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, StatusMark } from "@thenetwork/ui";
+import { Alert, Button, StatusMark } from "@thenetwork/ui";
+import { humanize } from "./format.ts";
 import { marketingStore, useMarketingStore, type MarketingStoreState } from "./store.ts";
 
 const addresses = { settings: "chrome://inspect/#remote-debugging", Gmail: "https://mail.google.com/" } as const;
@@ -31,6 +32,7 @@ export function GmailConnectionPanel({ children }: { children?: ReactNode }) {
   useEffect(() => { void marketingStore.refreshGmailConnection(); }, []);
   const status = gmail?.status;
   const ready = gmailBrowserReady(state);
+  const needsTakeover = Boolean(gmail?.needsTakeover || status === "needs_takeover");
   const label = gmailCheck === "verifying" ? "Checking Gmail in Chrome…"
     : gmailCheck === "detecting" ? "Detecting Chrome…"
     : gmailCheckError ? "Connection check unavailable"
@@ -39,13 +41,13 @@ export function GmailConnectionPanel({ children }: { children?: ReactNode }) {
   const missingRequirement = status === "unconfigured" || status === "uvx_missing";
   const showSettings = status === "local_chrome_required" || status === "chrome_permission_required" ||
     (missingRequirement && gmail?.cdpReachable === false);
-  const showGmail = status === "session_expired" || status === "needs_takeover" || status === "account_mismatch" || status === "account_unverified";
+  const showGmail = needsTakeover || status === "session_expired" || status === "account_mismatch" || status === "account_unverified";
   const chromePage = showSettings ? "settings" : showGmail ? "Gmail" : null;
   const instructions = gmailCheckError ?? (status === "local_chrome_required"
     ? "Open Chrome settings and select “Allow remote debugging for this browser instance”. Then check the connection here."
     : status === "unchecked"
       ? "Check the connection to verify the Gmail account. If Chrome asks for permission, select Allow."
-      : gmail?.setupHint);
+      : gmail?.setupHint ?? gmail?.instructions);
 
   async function openInChrome(page: ChromePage) {
     setOpening(true);
@@ -70,24 +72,50 @@ export function GmailConnectionPanel({ children }: { children?: ReactNode }) {
     }
   }
 
+  const warmupText =
+    typeof gmail?.warmupCapToday === "number" && typeof gmail?.warmupUsedToday === "number"
+      ? typeof gmail.warmupDay === "number"
+        ? `Warmup Day ${gmail.warmupDay} · today ${gmail.warmupUsedToday}/${gmail.warmupCapToday}`
+        : `Warmup today ${gmail.warmupUsedToday}/${gmail.warmupCapToday}`
+      : null;
+
   return (
     <section aria-label="Local Gmail connection" className="flex flex-col gap-3 rounded-md border border-border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-foreground">Local Gmail connection</h2>
         <div role="status">
-          <StatusMark tone={ready ? "ok" : gmailCheck === "idle" && (gmail || gmailCheckError) ? "warn" : "neutral"} label={label} showLabel />
+          <StatusMark tone={ready ? "ok" : needsTakeover ? "destructive" : gmailCheck === "idle" && (gmail || gmailCheckError) ? "warn" : "neutral"} label={label} showLabel />
         </div>
       </div>
       {gmail?.account ? (
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
           <span className="break-all font-mono text-foreground">{gmail.account}</span>
+          {gmail.driver ? <span>{`Driver: ${humanize(gmail.driver)}`}</span> : null}
           {ready && gmail.checkedAt ? <time dateTime={gmail.checkedAt}>{`Checked ${new Date(gmail.checkedAt).toLocaleString()}`}</time> : null}
-          {typeof gmail.warmupCapToday === "number" && typeof gmail.warmupUsedToday === "number" ? <span>{`Warmup today ${gmail.warmupUsedToday}/${gmail.warmupCapToday}`}</span> : null}
+          {warmupText ? <span className="tabular-nums">{warmupText}</span> : null}
           <span>{gmail.sendEnabled ? "Direct send enabled" : "Drafts only"}</span>
           {gmail.allowlistMode ? <StatusMark tone="primary" label="Allowlist only" showLabel /> : null}
         </div>
       ) : null}
-      {instructions && !ready && gmailCheck !== "verifying" ? <p className="text-sm text-foreground">{instructions}</p> : null}
+      {needsTakeover ? (
+        <Alert variant="destructive" title="Chrome verification required">
+          {`${gmail?.takeoverReason ? `${gmail.takeoverReason}. ` : ""}Complete the sign-in or challenge prompt directly in Chrome, then click Check connection.`}
+        </Alert>
+      ) : null}
+      {instructions && !ready && !needsTakeover && gmailCheck !== "verifying" ? <p className="text-sm text-foreground">{instructions}</p> : null}
+      {status === "account_mismatch" && gmail?.detectedAccounts && gmail.detectedAccounts.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <span>Signed in to Chrome as:</span>
+          {gmail.detectedAccounts.map((acct) => (
+            <code key={acct} className="rounded-sm bg-muted/60 px-1.5 py-0.5 font-mono text-foreground">{acct}</code>
+          ))}
+        </div>
+      ) : null}
+      {ready && !gmail?.sendEnabled ? (
+        <p className="text-xs text-muted-foreground">
+          Direct send is off (drafts only). Set MARKETING_GMAIL_SEND_ENABLED=1, MARKETING_LIVE_SEND=1, and LIVE_TEST_ALLOWLIST_EMAILS (or LIVE_TEST_CONFIRM_LIVE_SEND=1) in .env to enable live sends.
+        </p>
+      ) : null}
       {missingRequirement ? <p className="text-xs text-muted-foreground">{gmail?.cdpReachable
         ? "Chrome remote debugging detected."
         : "In Chrome settings, select “Allow remote debugging for this browser instance”."}</p> : null}

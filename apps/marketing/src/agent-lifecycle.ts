@@ -28,6 +28,7 @@ import {
   FALLBACK_PROVIDER_ORDER,
   hasLiveLlmApiKey,
   isSocialPlaybookChannel,
+  marketingAdultAge,
   marketingLeakAllowlist,
   shouldDefaultToSurplus,
   type CanonicalAgentSpec,
@@ -48,8 +49,10 @@ import {
   evaluateAgentTurnPolicy,
   evaluateLlmBudget,
   isGlobalOptOutText,
+  keyedContactHash,
 } from "./policy.ts";
 import type { MarketingStore, UpsertAgentInput } from "./store.ts";
+import { canTransitionVideoStage } from "./video-factory.ts";
 import type {
   AgentAuthMode,
   AppId,
@@ -1672,6 +1675,16 @@ export class AgentLifecycleManager {
           });
           continue;
         }
+        if (human.lowestAge !== null && human.lowestAge < marketingAdultAge) {
+          this.onSafetyEvent?.("teen_violation");
+          results.push({
+            kind: "draft_outreach",
+            executed: false,
+            reason: "recipient_underage",
+            entityId: humanId,
+          });
+          continue;
+        }
         if (human.stopped || human.banned) {
           results.push({
             kind: "draft_outreach",
@@ -1680,6 +1693,40 @@ export class AgentLifecycleManager {
             entityId: humanId,
           });
           continue;
+        }
+        if (typeof this.store.isContactSuppressed === "function") {
+          const emailHash = human.contactEmail
+            ? keyedContactHash("email", human.contactEmail, this.env)
+            : null;
+          const suppression =
+            (await this.store.isContactSuppressed(human.handleOrEmailHmac)) ??
+            (emailHash ? await this.store.isContactSuppressed(emailHash) : null);
+          if (suppression) {
+            if (suppression.isMinor) this.onSafetyEvent?.("teen_violation");
+            results.push({
+              kind: "draft_outreach",
+              executed: false,
+              reason: `recipient_suppressed:${suppression.reason}`,
+              entityId: humanId,
+            });
+            continue;
+          }
+        }
+        if (this.bridge) {
+          const verdict = await this.bridge.checkContactFence({
+            email: human.contactEmail ?? null,
+            phoneHash: human.handleOrEmailHmac,
+          });
+          if (!verdict.allowed) {
+            if (verdict.knownMinor) this.onSafetyEvent?.("teen_violation");
+            results.push({
+              kind: "draft_outreach",
+              executed: false,
+              reason: `contact_fence_blocked:${verdict.reason ?? "blocked"}`,
+              entityId: humanId,
+            });
+            continue;
+          }
         }
         if (typeof this.store.createOutreachMessage !== "function") {
           results.push({ kind: "draft_outreach", executed: false, reason: "store_unsupported" });
@@ -1740,8 +1787,41 @@ export class AgentLifecycleManager {
         const videoId =
           typeof raw.videoId === "string" && raw.videoId.trim() ? raw.videoId.trim() : undefined;
         if (videoId && typeof this.store.updateVideoAsset === "function") {
+          const nextStage = parsed.ok ? "qa" : "killed";
+          if (typeof this.store.getVideoAsset === "function") {
+            const existingAsset = await this.store.getVideoAsset(videoId);
+            if (!existingAsset) {
+              results.push({
+                kind: "lint_video",
+                executed: false,
+                reason: "video_not_found",
+                entityId: videoId,
+                details: { ok: Boolean(parsed.ok), issues: parsed.issues ?? [] },
+              });
+              continue;
+            }
+            const stageCheck = canTransitionVideoStage(existingAsset.stage, nextStage, {
+              safetyLintPass: Boolean(parsed.ok),
+              qaApproved: false,
+            });
+            if (!stageCheck.allowed) {
+              results.push({
+                kind: "lint_video",
+                executed: false,
+                reason: stageCheck.reason ?? "illegal_video_stage_transition",
+                entityId: videoId,
+                details: {
+                  ok: Boolean(parsed.ok),
+                  issues: parsed.issues ?? [],
+                  currentStage: existingAsset.stage,
+                  attemptedStage: nextStage,
+                },
+              });
+              continue;
+            }
+          }
           await this.store.updateVideoAsset(videoId, {
-            stage: parsed.ok ? "qa" : "killed",
+            stage: nextStage,
           });
         }
         results.push({

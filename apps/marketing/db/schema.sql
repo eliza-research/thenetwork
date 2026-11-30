@@ -618,6 +618,7 @@ alter table marketing.campaigns add column if not exists desire_lane text;
 alter table marketing.bandit_arms add column if not exists desire_lane text;
 alter table marketing.bandit_arms add column if not exists verified_outcomes integer not null default 0 check (verified_outcomes >= 0);
 alter table marketing.bd_deals add column if not exists desire_lane text;
+alter table marketing.bd_deals add column if not exists contact_email text;
 alter table marketing.vip_prospects add column if not exists desire_lane text;
 alter table marketing.video_assets add column if not exists desire_lane text;
 alter table marketing.tasks add column if not exists desire_lane text;

@@ -1090,18 +1090,52 @@ export interface PrepareVipFollowUpResult {
   readonly errors: readonly string[];
 }
 
+export async function resolveVipLastSentAtIso(
+  store: Pick<MarketingStore, "getHumanByHmac" | "listOutreachMessages">,
+  prospect: Pick<VipProspect, "campaignId" | "city" | "name" | "contactEmail" | "createdAt">,
+  env: Record<string, string | undefined> = process.env,
+): Promise<string | null> {
+  const email = prospect.contactEmail?.trim() ?? "";
+  const contactHash = email
+    ? keyedContactHash("email", email, env)
+    : keyedContactHash("handle", `${prospect.city}:${prospect.name}`, env);
+  if (!contactHash) return null;
+  const human = await store.getHumanByHmac(contactHash);
+  if (!human) return null;
+  const messages = await store.listOutreachMessages({
+    campaignId: prospect.campaignId,
+    humanId: human.id,
+    limit: 50,
+  });
+  let latestMs = -1;
+  let latestIso: string | null = null;
+  for (const m of messages) {
+    if (m.status !== "sent" && m.status !== "delivered" && m.status !== "replied" && m.status !== "bounced") {
+      continue;
+    }
+    const candidateIso = m.sentAt ?? m.createdAt;
+    const ms = Date.parse(candidateIso);
+    if (Number.isFinite(ms) && ms > latestMs) {
+      latestMs = ms;
+      latestIso = candidateIso;
+    }
+  }
+  return latestIso;
+}
+
 export function prepareVipFollowUp(
   prospect: VipProspect,
   opts: {
     readonly senderName: string;
     readonly topicLabel?: string;
+    readonly lastSentAtIso?: string | null;
     readonly clock?: Clock;
     readonly engine?: VipDiscoveryEngine;
   },
 ): PrepareVipFollowUpResult {
   const clock = opts.clock ?? new RealClock();
   const engine = opts.engine ?? new VipDiscoveryEngine({ clock });
-  const touchMs = Date.parse(prospect.updatedAt || prospect.createdAt);
+  const touchMs = Date.parse(opts.lastSentAtIso || prospect.createdAt);
   const daysSinceFirstTouch = Number.isFinite(touchMs)
     ? Math.floor((clock.now() - touchMs) / 86_400_000)
     : 0;
@@ -1159,6 +1193,7 @@ export interface DispatchVipInviteInput {
   readonly lockdown?: boolean;
   readonly ignoreQuietHours?: boolean;
   readonly mode?: "draft" | "send";
+  readonly forceDryRun?: boolean;
   readonly engine?: VipDiscoveryEngine;
   readonly gmailLocal?: {
     dispatch(input: {
@@ -1166,12 +1201,18 @@ export interface DispatchVipInviteInput {
       subject: string;
       text: string;
       mode?: "draft" | "send";
+      isCommercial?: boolean;
+      isAiGenerated?: boolean;
+      autoAppendCanSpamFooter?: boolean;
       campaignId?: string;
       humanId?: string;
       city?: string;
       isCold?: boolean;
+      idempotencyKey?: string;
+      forceDryRun?: boolean;
     }): Promise<{
       ok: boolean;
+      mode?: string;
       externalRef?: string | null;
       externalId?: string;
       messageId?: string;
@@ -1185,7 +1226,7 @@ export interface DispatchVipInviteInput {
       tool: "email",
       payload: Record<string, unknown>,
       opts?: { dryRun?: boolean },
-    ): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }>;
+    ): Promise<{ ok: boolean; mode?: string; data?: Record<string, unknown>; reason?: string; error?: string }>;
   };
   readonly dryRun?: boolean;
 }
@@ -1193,9 +1234,12 @@ export interface DispatchVipInviteInput {
 export interface DispatchVipInviteResult {
   readonly ok: boolean;
   readonly prospect: VipProspect;
+  readonly mode?: "draft" | "send" | "dry_run";
+  readonly transport?: "gmail_local" | "email" | "dry_run";
   readonly outreachMessageId?: string;
   readonly externalRef?: string | null;
   readonly contactHash?: string;
+  readonly blockedStatus?: "blocked_stop" | "blocked_policy";
   readonly reason?: string;
   readonly validationErrors?: readonly string[];
 }
@@ -1281,9 +1325,12 @@ export async function dispatchVipInvite(
   let dispatchOk = false;
   let externalRef: string | null = null;
   let dispatchError: string | undefined;
+  let dispatchMode: string = mode;
+  const dryRunActive = Boolean(input.dryRun || input.forceDryRun);
 
-  if (input.dryRun) {
+  if (dryRunActive) {
     dispatchOk = true;
+    dispatchMode = "dry_run";
     externalRef = `dryrun:vip:${outreach.id}`;
   } else if (input.gmailLocal) {
     const res = await input.gmailLocal.dispatch({
@@ -1291,12 +1338,18 @@ export async function dispatchVipInvite(
       subject: input.subject,
       text: input.body,
       mode,
+      isCommercial: true,
+      isAiGenerated: true,
+      autoAppendCanSpamFooter: true,
       campaignId: input.prospect.campaignId,
       humanId: human.id,
       city: input.prospect.city,
       isCold: true,
+      idempotencyKey: `vip:${input.prospect.id}:${outreach.id}`,
+      forceDryRun: input.forceDryRun,
     });
     dispatchOk = res.ok;
+    dispatchMode = res.mode ?? mode;
     externalRef = res.externalRef ?? res.messageId ?? res.draftId ?? res.externalId ?? null;
     dispatchError = res.reason ?? res.error;
   } else if (input.paidAdapters) {
@@ -1312,38 +1365,58 @@ export async function dispatchVipInvite(
         city: input.prospect.city,
         humanId: human.id,
       },
-      { dryRun: input.dryRun },
+      { dryRun: dryRunActive },
     );
     dispatchOk = res.ok;
+    dispatchMode = res.mode ?? mode;
     const maybeRef = res.data?.id ?? res.data?.messageId ?? res.data?.draftId;
     externalRef = typeof maybeRef === "string" ? maybeRef : null;
-    dispatchError = res.error;
+    dispatchError = res.reason ?? res.error;
   } else {
     dispatchError = "no_email_transport_configured";
   }
 
   if (!dispatchOk) {
-    await input.store.updateOutreachStatus(outreach.id, "failed", externalRef ?? undefined);
+    const failStatus =
+      dispatchMode === "blocked_stop"
+        ? "blocked_stop"
+        : dispatchMode === "blocked_policy"
+          ? "blocked_policy"
+          : "failed";
+    const reasonRef =
+      externalRef ??
+      (dispatchError?.trim() ? `${failStatus}:${dispatchError.trim().slice(0, 180)}` : undefined);
+    await input.store.updateOutreachStatus(outreach.id, failStatus, reasonRef);
     return {
       ok: false,
       prospect: input.prospect,
+      mode: mode === "draft" ? "draft" : "send",
+      transport: channel,
       outreachMessageId: outreach.id,
       contactHash,
+      ...(failStatus !== "failed" ? { blockedStatus: failStatus } : {}),
       reason: dispatchError ?? "vip_invite_dispatch_failed",
     };
   }
 
-  if (mode === "draft") {
-    await input.store.updateOutreachStatus(outreach.id, "queued", externalRef ?? undefined);
-    const drafted = await input.store.updateVipProspect(input.prospect.id, {
+  if (mode === "draft" || dispatchMode === "draft" || dispatchMode === "dry_run" || dryRunActive) {
+    await input.store.updateOutreachStatus(
+      outreach.id,
+      "drafted",
+      externalRef ?? `vip:draft:${outreach.id}`,
+    );
+    const shouldMarkDrafted =
+      mode === "draft" &&
+      (input.prospect.status === "discovered" || input.prospect.status === "scored");
+    const updatedProspect = await input.store.updateVipProspect(input.prospect.id, {
       inviteDraft: input.body,
-      status: input.prospect.status === "discovered" || input.prospect.status === "scored"
-        ? "drafted"
-        : input.prospect.status,
+      ...(shouldMarkDrafted ? { status: "drafted" } : {}),
     });
     return {
       ok: true,
-      prospect: drafted,
+      prospect: updatedProspect,
+      mode: dispatchMode === "dry_run" || dryRunActive ? "dry_run" : "draft",
+      transport: dryRunActive ? "dry_run" : channel,
       outreachMessageId: outreach.id,
       externalRef,
       contactHash,
@@ -1365,6 +1438,8 @@ export async function dispatchVipInvite(
   return {
     ok: true,
     prospect: invited,
+    mode: "send",
+    transport: channel,
     outreachMessageId: outreach.id,
     externalRef,
     contactHash,

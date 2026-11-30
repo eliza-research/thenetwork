@@ -54,6 +54,7 @@ import {
 } from "./bandit.ts";
 import {
   BdPipelineEngine,
+  dispatchBdEmail,
   prepareBdKitShipment,
   syncVenueClosuresFromBridge,
   type BdContractKind,
@@ -197,6 +198,7 @@ import {
   parseCreateAgent,
   parseCreateAntiFraud,
   parseCreateAttribution,
+  parseBdSend,
   parseCreateBdDeal,
   parseCreateCampaign,
   parseCreateChannel,
@@ -256,6 +258,7 @@ import {
   isWeakOrFallbackProofOfWorkHook,
   prepareVipFollowUp,
   recordVipOutreachTouch,
+  resolveVipLastSentAtIso,
   scoreVipProspect,
   transitionVipStatus,
   VipDiscoveryEngine,
@@ -542,11 +545,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     env,
     clock,
     store: opts.store,
+    runtimeState: opts.store,
     compliance,
     bridge,
     attachmentRoot: env.MARKETING_GMAIL_ATTACHMENTS_ROOT,
     requireAttachmentRoot: true,
   });
+  await gmailAdapter.hydrateFromStore().catch(() => undefined);
   const gmailSetup = opts.gmailSetup ?? {
     status: (probeBrowser: boolean) => gmailAdapter.getStatus({ probeBrowser }),
     openChromeSettings: () => openLocalChromePage("settings"),
@@ -673,6 +678,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       query: pollOpts?.query,
       limit: pollOpts?.limit,
       accountIndex: pollOpts?.accountIndex,
+      reconcile: false,
     });
     if (result.status === "needs_takeover") {
       eventHub.publish("compliance", {
@@ -682,10 +688,33 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       });
     }
     if (result.ok && result.messages.length > 0) {
+      const ownAccount = (gmailAccount ?? result.account ?? "").trim().toLowerCase();
+      const [allHumans, allVips, allCampaigns] = await Promise.all([
+        opts.store.listHumans({ limit: 500 }),
+        opts.store.listVipProspects({ limit: 500 }),
+        opts.store.listCampaigns({ limit: 200 }),
+      ]);
+      const knownEmails = new Set<string>();
+      for (const h of allHumans) {
+        if (h.contactEmail?.trim()) knownEmails.add(h.contactEmail.trim().toLowerCase());
+      }
+      for (const v of allVips) {
+        if (v.contactEmail?.trim()) knownEmails.add(v.contactEmail.trim().toLowerCase());
+      }
+      const campaignById = new Map(allCampaigns.map((c) => [c.id, c]));
+
       for (const msg of result.messages) {
         const senderEmail = (msg.bouncedRecipient || msg.fromEmail || "").trim().toLowerCase();
         if (!senderEmail || !senderEmail.includes("@")) continue;
+        if (ownAccount && senderEmail === ownAccount && msg.kind !== "bounce") {
+          continue;
+        }
+        const existing = msg.threadId
+          ? await opts.store.getOutreachMessageByExternalRef(msg.threadId)
+          : null;
         const emailHash = keyedContactHash("email", senderEmail, env) ?? senderEmail;
+        const isTrackedContact = Boolean(existing) || knownEmails.has(senderEmail);
+
         if (msg.kind === "stop" || msg.kind === "underage" || msg.kind === "bounce") {
           const reason =
             msg.kind === "underage"
@@ -701,6 +730,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             source: "gmail_local",
             isMinor: msg.kind === "underage",
           });
+          if (msg.kind === "bounce") {
+            compliance.recordHttpOutcome("paid:email:gmail_local", { ok: false, status: 550, hardBounce: true });
+          } else if (msg.kind === "stop" && isTrackedContact) {
+            compliance.recordHttpOutcome("paid:email:gmail_local", { ok: true, stopped: true });
+          }
           await opts.store.recordContactSuppression({
             contactHash: emailHash,
             reason,
@@ -712,17 +746,65 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             contactEmail: senderEmail,
             reason,
           });
+          if (msg.kind === "stop" && existing) {
+            const arms = await opts.store.listBanditArms({ campaignId: existing.campaignId, limit: 100 });
+            const matchedArm = arms.find((a) => a.status === "active") ?? arms[0];
+            if (matchedArm) {
+              await opts.store
+                .updateBanditArm(matchedArm.id, { stopEvents: matchedArm.stopEvents + 1 })
+                .catch(() => undefined);
+            }
+          }
         }
         if (msg.kind === "reply" || msg.kind === "bounce") {
-          const existing = msg.threadId
-            ? await opts.store.getOutreachMessageByExternalRef(msg.threadId)
-            : null;
           if (existing && (existing.status === "sent" || existing.status === "delivered")) {
             const nextStatus = msg.kind === "bounce" ? "bounced" : "replied";
             await opts.store.updateOutreachStatus(existing.id, nextStatus, existing.externalRef);
           }
+          if (msg.kind === "reply") {
+            await opts.store
+              .recordContactTouchpoint({
+                contactHash: emailHash,
+                campaignId: existing?.campaignId ?? pollOpts?.campaignId ?? null,
+                surface: "outreach",
+                isCold: false,
+                answered: true,
+              })
+              .catch(() => undefined);
+            for (const vip of allVips) {
+              if (
+                vip.status === "invited" &&
+                vip.contactEmail?.trim().toLowerCase() === senderEmail
+              ) {
+                await opts.store.updateVipProspect(vip.id, { status: "replied" }).catch(() => undefined);
+              }
+            }
+            if (existing) {
+              const camp = campaignById.get(existing.campaignId);
+              const resolvedAppId: BrandAppId =
+                camp && camp.appId !== "all" ? camp.appId : "ntwrk";
+              const attrEv = await opts.store
+                .recordAttributionEvent({
+                  campaignId: existing.campaignId,
+                  appId: resolvedAppId,
+                  city: camp?.city ?? "nyc",
+                  eventKind: "outreach_replied",
+                  count: 1,
+                  metadata: {
+                    outreachMessageId: existing.id,
+                    channel: existing.channel,
+                    actorKey: existing.humanId,
+                  },
+                })
+                .catch(() => null);
+              if (attrEv) {
+                await applyAttributionToBandit(opts.store, attrEv, clock).catch(() => undefined);
+              }
+            }
+          }
         }
       }
+      await compliance.persistState(opts.store).catch(() => undefined);
       analytics.invalidateCache();
       eventHub.publish("outreach", {
         action: "gmail_poll",
@@ -1623,12 +1705,81 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               reason: result.reason,
             });
           }
+          let outreachId: string | null = null;
+          const resolvedCampaign =
+            (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
+            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+            (await opts.store.listCampaigns({ limit: 1 }))[0] ??
+            null;
+          if (resolvedCampaign) {
+            const resolvedHuman =
+              (body.humanId ? await opts.store.getHuman(body.humanId) : null) ??
+              (await opts.store.upsertHuman({
+                handleOrEmailHmac: keyedContactHash("email", body.to, env) ?? body.to.toLowerCase(),
+                displayLabel: body.to,
+                channel: "gmail_local",
+                role: "agency",
+                city: body.city ?? resolvedCampaign.city,
+                contactEmail: body.to,
+              }));
+            const agents = await opts.store.listAgents({ limit: 10 });
+            const resolvedAgentId =
+              body.agentId ??
+              agents.find((a) => a.personaId === "operator")?.id ??
+              agents[0]?.id ??
+              null;
+            if (resolvedAgentId) {
+              const actuallySent =
+                result.ok && (result.mode === "send" || result.mode === "dry_run");
+              const created = await opts.store.createOutreachMessage({
+                campaignId: resolvedCampaign.id,
+                agentId: resolvedAgentId,
+                humanId: resolvedHuman.id,
+                channel: "gmail_local",
+                tier: 1,
+                subject: body.subject,
+                bodySummary: body.text,
+                leakCheckPass: !result.reason?.includes("LeakGuard"),
+                desiredStatus: "queued",
+              });
+              outreachId = created.id;
+              const targetStatus: OutreachStatus = actuallySent
+                ? "sent"
+                : result.ok
+                  ? "drafted"
+                  : result.mode === "blocked_stop"
+                    ? "blocked_stop"
+                    : result.mode === "blocked_policy"
+                      ? "blocked_policy"
+                      : "failed";
+              const refValue =
+                result.externalRef ??
+                (!result.ok && result.reason ? `error:${result.reason.slice(0, 160)}` : null);
+              await opts.store
+                .updateOutreachStatus(created.id, targetStatus, refValue)
+                .catch(() => undefined);
+              if (actuallySent) {
+                const contactHash =
+                  keyedContactHash("email", body.to, env) ?? resolvedHuman.handleOrEmailHmac;
+                await opts.store
+                  .recordContactTouchpoint({
+                    contactHash,
+                    campaignId: resolvedCampaign.id,
+                    surface: "outreach",
+                    isCold: body.isCold === true,
+                    answered: false,
+                  })
+                  .catch(() => undefined);
+              }
+            }
+          }
+          await compliance.persistState(opts.store).catch(() => undefined);
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: mode === "send" ? "gmail_local_send" : "gmail_local_draft",
             targetType: "gmail_local",
-            targetId: result.externalRef ?? body.to,
-            detail: { ok: result.ok, mode: result.mode, status: result.status, reason: result.reason },
+            targetId: result.externalRef ?? outreachId ?? body.to,
+            detail: { ok: result.ok, mode: result.mode, status: result.status, reason: result.reason, outreachId },
           });
           analytics.invalidateCache();
           eventHub.publish("outreach", {
@@ -1636,6 +1787,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             ok: result.ok,
             mode: result.mode,
             status: result.status,
+            outreachId,
           });
           const httpStatus = result.ok
             ? 200
@@ -1644,7 +1796,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               : result.mode === "needs_takeover"
                 ? 409
                 : 400;
-          return jsonResponse(result, httpStatus);
+          return jsonResponse({ ...result, outreachId }, httpStatus);
         }
         if (method === "POST" && path === "/api/gmail/poll") {
           if (!localOperator) {
@@ -1936,6 +2088,28 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               parsedBody.billingArmed,
             );
           }
+          const currentArms = await opts.store.listBanditArms({ campaignId: seeded.campaign.id, limit: 100 });
+          if (currentArms.length === 0) {
+            for (const track of NYC_MONTH1_BUDGET_TRACKS) {
+              const arm = await opts.store.upsertBanditArm({
+                id: `arm-${city}-${track.track}`,
+                campaignId: seeded.campaign.id,
+                armKey: `${city}:${track.track}`,
+                label: track.label,
+                track: track.track,
+                alpha: 1,
+                beta: 1,
+                weight: track.sharePct / 100,
+                spendCents: 0,
+                signups: 0,
+                stopEvents: 0,
+                totalContacts: 0,
+                status: "active",
+              });
+              seeded.banditArms.push(arm);
+            }
+          }
+          analytics.invalidateCache();
           eventHub.publish("overview", {
             action: `seed_${city}`,
             city,
@@ -2087,6 +2261,42 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             isMinor: suppression.isMinor,
           });
           return jsonResponse({ ok: true, suppression }, 201);
+        }
+        const suppressionDeleteMatch = /^\/api\/suppressions\/([^/]+)$/.exec(path);
+        if (method === "DELETE" && suppressionDeleteMatch?.[1]) {
+          if (!localOperator || deployedEnv) {
+            throw new HttpValidationError(
+              403,
+              "LOCAL_ONLY",
+              "Suppression removal is only permitted on the local development marketing server.",
+            );
+          }
+          const contactHash = decodeURIComponent(suppressionDeleteMatch[1]).trim();
+          const result = await opts.store.deleteContactSuppression(contactHash);
+          if (result.refusedMinor) {
+            throw new HttpValidationError(
+              403,
+              "MINOR_SUPPRESSION_PERMANENT",
+              "Minor suppressions are permanent and cannot be removed.",
+            );
+          }
+          if (!result.deleted) {
+            throw new HttpValidationError(404, "NOT_FOUND", `Suppression not found: ${contactHash}`);
+          }
+          compliance.removeSuppression(contactHash);
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "contact_suppression_removed",
+            targetType: "contact_suppression",
+            targetId: contactHash,
+            detail: {},
+          });
+          analytics.invalidateCache();
+          eventHub.publish("compliance", {
+            action: "suppression_removed",
+            contactHash,
+          });
+          return jsonResponse({ ok: true, deleted: true, contactHash });
         }
         if (method === "GET" && path === "/api/core-pressure") {
           return jsonResponse(await buildCorePressurePayload());
@@ -3158,6 +3368,84 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           eventHub.publish("bd_deal", { action: "contract_generated", id: updated.id });
           return jsonResponse({ contract, deal: updated });
         }
+        const bdSendMatch = /^\/api\/(?:bd|bd-deals)\/([^/]+)\/send$/.exec(path);
+        if (method === "POST" && bdSendMatch?.[1]) {
+          const rl = compliance.checkRouteRateLimit("bd_send", 60, 60_000, 15);
+          if (!rl.allowed) {
+            return new Response(JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: rl.retryAfterMs }), {
+              status: 429,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Retry-After": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))),
+              },
+            });
+          }
+          const id = decodeURIComponent(bdSendMatch[1]);
+          const deal = await opts.store.getBdDeal(id);
+          if (!deal) throw new HttpValidationError(404, "NOT_FOUND", `BD deal not found: ${id}`);
+          const campaign = await opts.store.getCampaign(deal.campaignId);
+          if (!campaign) {
+            throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${deal.campaignId}`);
+          }
+          const body = parseBdSend(await readJsonBody(request));
+          const toEmail = body.recipientEmail ?? deal.contactEmail ?? "";
+          if (!toEmail) {
+            throw new HttpValidationError(400, "MISSING_EMAIL", "BD deal has no contactEmail.");
+          }
+          const agents = await opts.store.listAgents({ limit: 10 });
+          const agentId =
+            body.agentId ??
+            agents.find((a) => a.personaId === "operator")?.id ??
+            agents[0]?.id ??
+            "agent-operator";
+          const subject = body.subject ?? `Local partnership idea for ${deal.venueName}`;
+          const text =
+            body.body ??
+            `Hi ${deal.venueName} team — we run curated neighborhood meetups in ${deal.city.toUpperCase()} and would love to bring a small group through on a quiet weeknight. Open to a quick note on dates?`;
+          const useLocalGmail = localOperator && gmailAdapter.isConfigured() && !body.forceDryRun;
+          const requestedMode = body.mode ?? (gmailAdapter.isSendEnabled() ? "send" : "draft");
+          const dispatched = await dispatchBdEmail({
+            deal: { ...deal, contactEmail: toEmail },
+            store: opts.store,
+            agentId,
+            subject,
+            body: text,
+            toEmail,
+            mode: requestedMode,
+            bridge,
+            compliance,
+            clock,
+            env,
+            lockdown: campaign.riskDial === "lockdown",
+            forceDryRun: body.forceDryRun,
+            ...(useLocalGmail ? { gmailLocal: gmailAdapter } : { dryRun: body.forceDryRun ?? true }),
+          });
+          await compliance.persistState(opts.store).catch(() => undefined);
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "bd_email_sent",
+            targetType: "bd_deal",
+            targetId: deal.id,
+            detail: { ok: dispatched.ok, mode: dispatched.mode, transport: dispatched.transport, reason: dispatched.reason ?? null },
+          });
+          analytics.invalidateCache();
+          eventHub.publish("bd_deal", {
+            action: dispatched.ok ? "email_dispatched" : "email_blocked",
+            id: dispatched.deal.id,
+            stage: dispatched.deal.stage,
+          });
+          eventHub.publish("outreach", {
+            action: "bd_email",
+            id: dispatched.outreachMessageId ?? deal.id,
+            ok: dispatched.ok,
+          });
+          const status = dispatched.ok
+            ? 200
+            : dispatched.blockedStatus === "blocked_stop" || dispatched.blockedStatus === "blocked_policy"
+              ? 403
+              : 400;
+          return jsonResponse(dispatched, status);
+        }
         const bdPatchMatch = /^\/api\/(?:bd|bd-deals)\/([^/]+)$/.exec(path);
         if (method === "PATCH" && bdPatchMatch?.[1]) {
           const id = decodeURIComponent(bdPatchMatch[1]);
@@ -3286,11 +3574,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             body.transport === "gmail_local" ||
             body.useGmailLocal === true ||
             (body.transport !== "smtp" && gmailAdapter.isConfigured());
-          if (preferGmailLocal && localOperator && !body.forceDryRun) {
+          if (preferGmailLocal && localOperator) {
             const agents = await opts.store.listAgents({ limit: 10 });
             const agentId =
               agents.find((a) => a.personaId === "operator")?.id ?? agents[0]?.id ?? "agent-operator";
             const emailSubject = body.subject ?? `Quick intro in ${prospect.city.toUpperCase()}`;
+            const resolvedMode = body.mode ?? (gmailAdapter.isSendEnabled() ? "send" : "draft");
             const dispatched = await dispatchVipInvite({
               prospect: { ...prospect, contactEmail: recipientEmail },
               store: opts.store,
@@ -3301,31 +3590,55 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               clock,
               env,
               lockdown: campaign.riskDial === "lockdown",
-              mode: body.mode ?? (gmailAdapter.isSendEnabled() ? "send" : "draft"),
+              mode: resolvedMode,
               engine: vipEngine,
               gmailLocal: gmailAdapter,
-              dryRun: false,
+              forceDryRun: body.forceDryRun === true,
+              dryRun: body.forceDryRun === true,
             });
+            await compliance.persistState(opts.store).catch(() => undefined);
             await opts.store.recordOperatorAudit({
               actor: "operator",
               action: "vip_send_gmail_local",
               targetType: "vip_prospect",
               targetId: prospect.id,
-              detail: { ok: dispatched.ok, reason: dispatched.reason ?? null },
+              detail: { ok: dispatched.ok, mode: resolvedMode, reason: dispatched.reason ?? null },
             });
+            const outreach = dispatched.outreachMessageId
+              ? await opts.store.getOutreachMessage(dispatched.outreachMessageId)
+              : null;
+            const receipt = {
+              ok: dispatched.ok,
+              provider: "gmail_local",
+              mode: body.forceDryRun ? "dry_run" : resolvedMode,
+              externalRef: dispatched.externalRef ?? null,
+              reason: dispatched.reason ?? null,
+            };
             if (!dispatched.ok) {
-              const status = dispatched.reason?.includes("blocked") || dispatched.reason?.includes("lockdown") ? 403 : 400;
-              return jsonResponse({ ...dispatched, blocked: status === 403 }, status);
+              const status =
+                dispatched.blockedStatus === "blocked_stop" ||
+                dispatched.blockedStatus === "blocked_policy" ||
+                dispatched.reason?.includes("blocked") ||
+                dispatched.reason?.includes("lockdown")
+                  ? 403
+                  : 400;
+              return jsonResponse(
+                { ...dispatched, outreach, receipt, mode: receipt.mode, transport: "gmail_local", blocked: status === 403 },
+                status,
+              );
             }
+            analytics.invalidateCache();
             eventHub.publish("vip_prospect", {
-              action: "invited",
+              action: receipt.mode === "send" ? "invited" : "drafted",
               id: dispatched.prospect.id,
-              mode: body.mode ?? (gmailAdapter.isSendEnabled() ? "send" : "draft"),
+              mode: receipt.mode,
               transport: "gmail_local",
             });
             return jsonResponse({
               ...dispatched,
-              mode: body.mode ?? (gmailAdapter.isSendEnabled() ? "send" : "draft"),
+              outreach,
+              receipt,
+              mode: receipt.mode,
               transport: "gmail_local",
             });
           }
@@ -3381,7 +3694,37 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 },
                 `vip:${prospect.id}:${body.isFollowup ? "followup" : "initial"}`,
               );
-          if (gate.contactHash) {
+          const fallbackAgents = await opts.store.listAgents({ limit: 10 });
+          const fallbackAgentId =
+            fallbackAgents.find((a) => a.personaId === "operator")?.id ?? fallbackAgents[0]?.id ?? "agent-operator";
+          const vipHuman = await opts.store.upsertHuman({
+            handleOrEmailHmac: gate.contactHash ?? keyedContactHash("email", recipientEmail, env) ?? recipientEmail.toLowerCase(),
+            displayLabel: prospect.name,
+            channel: "email",
+            role: "vip",
+            city: prospect.city,
+            contactEmail: recipientEmail,
+          });
+          const createdOutreach = await opts.store.createOutreachMessage({
+            campaignId: prospect.campaignId,
+            agentId: fallbackAgentId,
+            humanId: vipHuman.id,
+            channel: "email",
+            tier: 1,
+            subject: emailSubject,
+            bodySummary: draftText,
+            leakCheckPass: true,
+            desiredStatus: "queued",
+          });
+          const isDraftOnly = body.mode === "draft";
+          const outreachStatus: OutreachStatus =
+            !receipt.ok ? "failed" : isDraftOnly ? "drafted" : "sent";
+          const outreach = await opts.store.updateOutreachStatus(
+            createdOutreach.id,
+            outreachStatus,
+            receipt.externalRef ?? null,
+          );
+          if (!isDraftOnly && receipt.ok && gate.contactHash) {
             await recordVipOutreachTouch(opts.store, {
               contactHash: gate.contactHash,
               campaignId: prospect.campaignId,
@@ -3389,17 +3732,40 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               answered: false,
             });
           }
+          const nextVipStatus =
+            !isDraftOnly && receipt.ok
+              ? "invited"
+              : prospect.status === "discovered" || prospect.status === "scored"
+                ? "drafted"
+                : prospect.status;
           const updated = await opts.store.updateVipProspect(prospect.id, {
             contactEmail: recipientEmail,
             inviteDraft: draftText,
-            status: "invited",
+            status: nextVipStatus,
           });
+          await compliance.persistState(opts.store).catch(() => undefined);
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "vip_send_email",
+            targetType: "vip_prospect",
+            targetId: prospect.id,
+            detail: { ok: receipt.ok, mode: receipt.mode, liveAllowed },
+          });
+          analytics.invalidateCache();
           eventHub.publish("vip_prospect", {
-            action: "invited",
+            action: nextVipStatus,
             id: updated.id,
             mode: receipt.mode,
           });
-          return jsonResponse({ ok: receipt.ok, mode: receipt.mode, receipt, risk, prospect: updated });
+          return jsonResponse({
+            ok: receipt.ok,
+            mode: receipt.mode,
+            transport: "smtp",
+            receipt,
+            outreach,
+            risk,
+            prospect: updated,
+          });
         }
         const vipFollowUpMatch = /^\/api\/(?:vip|vips|vip-prospects)\/([^/]+)\/follow-up$/.exec(path);
         if (method === "POST" && vipFollowUpMatch?.[1]) {
@@ -3407,8 +3773,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const prospect = await opts.store.getVipProspect(id);
           if (!prospect) throw new HttpValidationError(404, "NOT_FOUND", `VIP prospect not found: ${id}`);
           const body = parseVipFollowUp(await readJsonBody(request));
+          const lastSentAtIso = await resolveVipLastSentAtIso(opts.store, prospect, env);
           const prepared = prepareVipFollowUp(prospect, {
             senderName: body.senderName ?? "The Operator",
+            lastSentAtIso,
             clock,
             engine: vipEngine,
           });
@@ -3956,6 +4324,20 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           if (path.endsWith("/gmail-send")) {
             const msg = await opts.store.getOutreachMessage(id);
             if (!msg) throw new HttpValidationError(404, "NOT_FOUND", `Outreach message not found: ${id}`);
+            const allowedSourceStatuses = new Set<OutreachStatus>([
+              "queued",
+              "drafted",
+              "gmail_pending",
+              "gmail_review",
+              "failed",
+            ]);
+            if (!allowedSourceStatuses.has(msg.status)) {
+              throw new HttpValidationError(
+                409,
+                "INVALID_OUTREACH_STATE",
+                `Outreach message in state '${msg.status}' cannot be dispatched via Gmail.`,
+              );
+            }
             const human = await opts.store.getHuman(msg.humanId);
             const recipient = (typeof raw.to === "string" && raw.to.trim()) || msg.gmailRecipient || human?.contactEmail || "";
             if (!recipient || !recipient.includes("@")) {
@@ -3969,6 +4351,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               mode: requestedMode,
               campaignId: msg.campaignId,
               humanId: msg.humanId,
+              idempotencyKey: `outreach:${msg.id}`,
               attachmentRoot: env.MARKETING_GMAIL_ATTACHMENTS_ROOT,
               requireAttachmentRoot: true,
               forceDryRun: raw.forceDryRun === true,
@@ -3982,7 +4365,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   if (msg.status === "gmail_pending") {
                     await opts.store.transitionGmailDraft(msg.id, "gmail_pending", "gmail_review");
                   }
-                  await opts.store.finishGmailDraft(msg.id, "sent");
+                  await opts.store.finishGmailDraft(msg.id, "sent", "gmail_review", sendRes.externalRef);
                 } else {
                   await opts.store.updateOutreachStatus(msg.id, "sent", sendRes.externalRef);
                 }
@@ -3991,15 +4374,34 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   await opts.store.transitionGmailDraft(msg.id, "gmail_pending", "gmail_review");
                 }
               } else {
-                await opts.store.updateOutreachStatus(msg.id, "queued", sendRes.externalRef);
+                await opts.store.updateOutreachStatus(msg.id, "drafted", sendRes.externalRef);
+              }
+            } else {
+              const failedStatus: OutreachStatus =
+                sendRes.mode === "blocked_stop"
+                  ? "blocked_stop"
+                  : sendRes.mode === "blocked_policy"
+                    ? "blocked_policy"
+                    : "failed";
+              if (msg.gmailRecipient) {
+                if (
+                  (failedStatus === "blocked_stop" || failedStatus === "blocked_policy") &&
+                  (msg.status === "gmail_pending" || msg.status === "gmail_review")
+                ) {
+                  await opts.store.transitionGmailDraft(msg.id, msg.status, failedStatus);
+                }
+              } else {
+                const reasonRef = sendRes.reason ? `error:${sendRes.reason.slice(0, 160)}` : msg.externalRef;
+                await opts.store.updateOutreachStatus(msg.id, failedStatus, reasonRef);
               }
             }
+            await compliance.persistState(opts.store).catch(() => undefined);
             await opts.store.recordOperatorAudit({
               actor: "operator",
               action: "outreach_gmail_send",
               targetType: "outreach",
               targetId: id,
-              detail: { ok: sendRes.ok, mode: sendRes.mode, status: sendRes.status },
+              detail: { ok: sendRes.ok, mode: sendRes.mode, status: sendRes.status, reason: sendRes.reason ?? null },
             });
             analytics.invalidateCache();
             eventHub.publish("outreach", { action: "gmail_send", id, ok: sendRes.ok, mode: sendRes.mode });
@@ -4409,6 +4811,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   });
 
   const baseUrl = server.url.toString().replace(/\/$/, "");
+  if (!compliance.hasConfiguredPublicBaseUrl() && localBind && !isDeployedEnvironment(env)) {
+    compliance.setPublicBaseUrl(baseUrl);
+  }
   return {
     server,
     url: baseUrl,
@@ -4421,7 +4826,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     gameSession,
     stop: async () => {
       serving = false;
-      await compliance.persistBreakers(opts.store).catch(() => undefined);
+      await compliance.persistState(opts.store).catch(() => undefined);
       await daemon.stop();
       await gameSession.stop();
       await analytics.shutdown();
