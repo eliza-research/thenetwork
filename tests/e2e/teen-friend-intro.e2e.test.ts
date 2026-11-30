@@ -1,8 +1,11 @@
+import { HOUR, MINUTE } from "../../packages/core/src/clock.ts";
+import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../packages/core/src/svc/contract.ts";
+import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE, type ReviewPacket } from "../../packages/engine/src/reviewJudge.ts";
-import { Browser, newPhone, pgAvailable, signIn, startStack, webJoin, type Stack } from "./harness.ts";
+import { Browser, newPhone, pgAvailable, signIn, startStack, TURN_SECRET, webJoin, type Stack } from "./harness.ts";
 
 const T = 240_000;
 
@@ -41,6 +44,18 @@ async function memberOf(phone: string, app: AppId = "friends"): Promise<string> 
   return row.id;
 }
 
+async function signedTurn(app: AppId, phone: string, id: string, text: string): Promise<TurnResponse> {
+  const payload: TurnRequest = { channel: "blooio", from: phone, to: null, messageId: id, text,
+    receivedAt: st.clock.now(), transport: "imessage", app };
+  const body = JSON.stringify(payload);
+  const response = await fetch(new URL(TURN_PATH, st.backendOrigin), {
+    method: "POST", body, headers: { "content-type": "application/json",
+      ...await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id, body, nowS: Math.floor(st.clock.now() / 1000) }) },
+  });
+  expect(response.status).toBe(200);
+  return response.json() as Promise<TurnResponse>;
+}
+
 const runtimeOf = (app: AppId) => [...st.svc.runtimes.values()].find(r => r.app.id === app)!;
 const teenItemsOf = async (memberId: string) =>
   ((await staffAs(REVIEWER, "GET", "/apps/friends/review")).body.items as { oppId: string; revision: number; proposal: { participants: string[]; alternates: string[] }; teen?: { members: Record<string, unknown>[] } }[])
@@ -54,6 +69,13 @@ const switchRows = (network: string) => sql<{ ok: boolean; on: boolean }[]>`sele
 describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.md through HTTP (owner decision 2026-11-22, answers A2 to A5)", () => {
   beforeAll(async () => {
     st = await startStack({
+      simulatedOutbound: { line: "+12125550199", provider: {
+        kind: "sim",
+        async send(req) {
+          expect(req.to).toMatch(/^\+121255501[0-9]{2}$/);
+          return { providerMessageId: req.idempotencyKey, chatId: req.to, status: "sent", transport: "sim" };
+        },
+      } },
       reviewJudge: { reviewer: SIM_REVIEW_JUDGE, judge: async packet => {
         judgedPackets.push(packet);
         return { verdict: "approve", reason: "none", explanation: "e2e judgment", model: "simulated", promptVersion: REVIEW_JUDGE_PROMPT_VERSION };
@@ -89,6 +111,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect(await runtimeOf("slop").readState(n => n.teenIntrosEnabled())).toBe(false);
     expect((await staffAs(SAFETY, "GET", `/apps/friends/safety/teen-age?memberId=${encodeURIComponent(t16)}`)).status).toBe(404);
 
+    st.clock.advance(4 * HOUR);
     await st.text(p16, "Find me someone to go bouldering with in Brooklyn this Saturday afternoon");
     for (const r of st.svc.runtimes.values()) await r.tick();
     const [item] = await pendingTeenItemsOf(t16);
@@ -110,6 +133,42 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect(packet?.roster.filter(m => m.teen).map(m => [m.firstName, m.teen!.age, m.teen!.apps?.includes("friends")]).sort()).toEqual([["Tess", 16, true], ["Uma", 17, true]]);
     expect(await runtimeOf("friends").readState(n => n.exportState().opps.find(o => o.id === item!.oppId)?.review)).toMatchObject({ decision: "approve", approver: "judge", reviewer: SIM_REVIEW_JUDGE });
     expect(await runtimeOf("friends").readState(n => n.teenItemCurrent(item!.oppId))).toBe(true);
+
+    const rt = runtimeOf("friends");
+    const oppId = item!.oppId;
+    const stored = async () => (await rt.pg.load())?.opps.find(o => o.id === oppId);
+    const deliveredProbes = async () => (await sql<{ member_id: string }[]>`select m.member_id from network.messages m
+      join platform.outbound o on o.app_id = m.app_id and o.id = m.id
+      where m.app_id = 'friends' and m.opportunity_id = ${oppId} and m.type in ('probe', 'scheduling') and m.direction = 'outbound'
+        and o.status in ('sent', 'delivered') order by m.ts, m.id`).map(row => row.member_id);
+    const reveals = () => sql<{ member_id: string }[]>`select member_id from network.messages
+      where app_id = 'friends' and opportunity_id = ${oppId} and type = 'proposal' and direction = 'outbound'`;
+    st.clock.advance(HOUR);
+    await rt.tick();
+    expect((await stored())?.stage).toBe("probing");
+    expect(await deliveredProbes()).toEqual([t16]);
+    expect(await reveals()).toEqual([]);
+
+    st.clock.advance(MINUTE);
+    expect(await signedTurn("friends", p16, "signed-teen-consent-first", "Yes, Saturday at 10am works for me.")).toMatchObject({ outcome: "handled", app: "friends", memberId: t16 });
+    await rt.tick();
+    const first = await stored();
+    expect(first?.status).toContainEqual([t16, "available"]);
+    const refusals = (await sql<{ reason: string }[]>`select payload->>'reason' as reason from network.events
+      where app_id = 'friends' and type = 'send_refused' and payload->>'memberId' = ${t17}
+        and at >= ${new Date(st.clock.now() - MINUTE)}`).map(row => row.reason);
+    expect(await deliveredProbes(), `second teen probe refusals: ${refusals.join(", ")}`).toEqual([t16, t17]);
+    expect(first?.stage).toBe("probing");
+    expect(await reveals()).toEqual([]);
+
+    st.clock.advance(MINUTE);
+    expect(await signedTurn("friends", p17, "signed-teen-consent-second", "Yes, Saturday at 10am works for me.")).toMatchObject({ outcome: "handled", app: "friends", memberId: t17 });
+    await rt.tick();
+    const booked = await stored();
+    expect(booked).toMatchObject({ stage: "scheduled", participants: expect.arrayContaining([t16, t17]) });
+    expect(booked?.meetingAt).toBeGreaterThan(st.clock.now());
+    expect(booked?.status.filter(([, status]) => status === "yes").map(([id]) => id).toSorted()).toEqual([t16, t17].toSorted());
+    expect((await reveals()).map(row => row.member_id).toSorted()).toEqual([t16, t17].toSorted());
 
     expect((await staffAs(SAFETY, "POST", "/apps/friends/teen-intros", { on: false })).body).toEqual({ ok: true });
     expect(await runtimeOf("friends").readState(n => n.teenIntrosEnabled())).toBe(false);
