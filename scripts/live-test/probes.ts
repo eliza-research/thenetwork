@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -21,6 +21,7 @@ import {
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { marketingProbeVariant } from "./manifest.ts";
+import { parseTestPostgresPort } from "./preflight.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1172,6 +1173,39 @@ function failureExcerpt(stderr: string, stdout: string, maxLen = 240): string {
   return (stderr.slice(-maxLen) || stdout.slice(-maxLen)).trim();
 }
 
+const marketingServerIntegrationProbe: ProbeHandler = async ctx => {
+  const postgresPort = parseTestPostgresPort(ctx.env.OBSERVATORY_PG_PORT);
+  if (postgresPort === undefined) return { status: "blocked", summary: "Set a valid local Postgres port other than 54329." };
+  const directory = mkdtempSync(join(tmpdir(), "live-test-marketing-server-"));
+  const reportPath = join(directory, "report.json");
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", "Marketing service readiness, auth, events and repeatable NYC seed",
+      "apps/marketing/test/marketing.integration.test.ts",
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(postgresPort), MARKETING_TEST_USE_EXISTING_PG: "1",
+      NO_COLOR: "1", REQUIRE_PG: "1", MARKETING_LIVE_BILLING: "0", MARKETING_LIVE_SEND: "0",
+      MARKETING_LIVE_AGENTS: "0", MARKETING_LIVE_DEVICE: "0",
+    }, 180_000);
+    const report = existsSync(reportPath) ? extractJsonObject(readFileSync(reportPath, "utf8")) : undefined;
+    const passed = proc.exitCode === 0 && report?.success === true && report.numPassedTests === 1;
+    return {
+      status: passed ? "passed" : "failed",
+      summary: passed
+        ? "The Marketing service reported Ready, enforced operator auth, streamed the NYC seed event, and kept the same seeded records on repeat."
+        : `The Marketing Postgres acceptance test did not pass (exit ${proc.exitCode}, ${report?.numPassedTests ?? 0} passed). ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+    };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+};
+
 const e2eConnectorProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess(
     "pnpm",
@@ -1267,6 +1301,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
   marketing_live_probe: marketingLiveProbe,
+  marketing_server_integration_probe: marketingServerIntegrationProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,

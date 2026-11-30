@@ -121,6 +121,7 @@ export function recordCaseResult(
 
   const next: CaseCheckpoint = {
     id: def.id,
+    probeKey: def.probeKey,
     suite: def.suite,
     phase: def.phase,
     mode: def.mode,
@@ -213,6 +214,9 @@ export function markManualCase(
   if (def.id === MARKETING_STOP_CASE_ID && outcome === "pass" && !notes.trim()) {
     throw new Error(`${def.id} requires evidence notes for all three STOP triggers.`);
   }
+  if (def.probeKey === "marketing_server_integration_probe" && outcome === "pass") {
+    throw new Error(`${def.id} requires the Marketing Postgres acceptance test to pass.`);
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -230,6 +234,10 @@ export function markManualCase(
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
   if (!checkpoint) return undefined;
+  if (checkpoint.id === "LT-MKT-01" && (checkpoint.status === "manual_passed" ||
+      (checkpoint.status === "passed" && checkpoint.probeKey !== "marketing_server_integration_probe"))) {
+    return "pending";
+  }
   if (
     checkpoint.id === MARKETING_STOP_CASE_ID &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" && !checkpoint.manualNotes?.trim()))
@@ -239,10 +247,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
   if (checkpoint.status !== "manual_passed" && checkpoint.suite === "mkt" && checkpoint.memoizedFromCaseId) {
     const target = getCaseById(checkpoint.id);
     const source = getCaseById(checkpoint.memoizedFromCaseId);
+    const sourceVariant = checkpoint.memoizedFromCaseId === "LT-MKT-01" ? "http"
+      : source?.probeKey === "marketing_live_probe" ? marketingProbeVariant(source) : undefined;
     if (
       target?.probeKey === "marketing_live_probe" &&
-      source?.probeKey === "marketing_live_probe" &&
-      marketingProbeVariant(target) !== marketingProbeVariant(source)
+      sourceVariant && marketingProbeVariant(target) !== sourceVariant
     ) {
       return "pending";
     }

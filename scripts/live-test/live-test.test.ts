@@ -203,6 +203,34 @@ describe("live-test fail-closed safety locks", () => {
 });
 
 describe("live-test preflight classification", () => {
+  it.each(["54329", "bad-port"])("blocks the Marketing database fixture on port setting %s", async port => {
+    const report = await runPreflight([getCaseById("LT-MKT-01")!], {
+      env: { OBSERVATORY_PG_PORT: port },
+      postgresReachableOverride: true,
+    });
+    expect(report.infrastructure.postgresPort).toBeNull();
+    expect(report.cases[0]).toMatchObject({
+      id: "LT-MKT-01",
+      classification: "blocked",
+      reasons: ["Set OBSERVATORY_PG_PORT to a valid local Postgres port other than 54329."],
+    });
+  });
+
+  it("checks the selected local Marketing PostgreSQL even when another database URL is set", async () => {
+    const server = createServer();
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    const report = await runPreflight([getCaseById("LT-MKT-01")!], {
+      env: { OBSERVATORY_PG_PORT: String(port), NETWORK_DATABASE_URL: "postgres://127.0.0.1:1/synthetic" },
+    });
+    expect(report.cases[0]).toMatchObject({
+      id: "LT-MKT-01",
+      classification: "blocked",
+      reasons: [`Postgres not reachable on 127.0.0.1:${port}.`],
+    });
+  });
+
   it("classifies ready vs blocked with exact missingEnv without network calls", async () => {
     const emptyPreflight = await runPreflight(LIVE_TEST_MANIFEST, {
       env: {},
@@ -504,7 +532,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
 
     try {
       const mktFailNoTok = await PROBE_REGISTRY.marketing_live_probe({
-        caseDef: getCaseById("LT-MKT-01")!,
+        caseDef: getCaseById("LT-MKT-13")!,
         env: { LIVE_TEST_MARKETING_URL: origin },
         cwd: process.cwd(),
         remainingBudgetUsd: 1,
@@ -513,7 +541,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       expect(mktFailNoTok.status).toBe("failed");
 
       const mktFailBadTok = await PROBE_REGISTRY.marketing_live_probe({
-        caseDef: getCaseById("LT-MKT-01")!,
+        caseDef: getCaseById("LT-MKT-13")!,
         env: { LIVE_TEST_MARKETING_URL: origin, MARKETING_TOKEN: "wrong" },
         cwd: process.cwd(),
         remainingBudgetUsd: 1,
@@ -872,7 +900,7 @@ describe("live-test review-eval telemetry rollup and report budget fidelity", ()
 });
 
 describe("live-test per-run shared probeKey memoization", () => {
-  it.each(["LT-MKT-01", "LT-MKT-08"])(
+  it.each(["LT-MKT-07", "LT-MKT-08"])(
     "runs separate Marketing HTTP, model, and settlement probes when HTTP begins with %s",
     async (httpOriginId) => {
       const calls: string[] = [];
@@ -904,7 +932,7 @@ describe("live-test per-run shared probeKey memoization", () => {
           OPENAI_API_KEY: "local-unused-key",
         };
         const ids = ["LT-MKT-02", "LT-MKT-03", "LT-MKT-08", "LT-MKT-20", "LT-MKT-21"];
-        if (httpOriginId === "LT-MKT-01") ids.unshift(httpOriginId);
+        if (httpOriginId !== "LT-MKT-08") ids.unshift(httpOriginId);
         const code = await runCli({
           argv: ["run", "--only", ids.join(","), "--skip-network", "--json"],
           env,
@@ -980,7 +1008,7 @@ describe("live-test per-run shared probeKey memoization", () => {
     const settlement = getCaseById("LT-MKT-20")!;
     const httpSibling = getCaseById("LT-MKT-21")!;
     const cases = [health, model, modelSibling, stop, settlement, httpSibling];
-    recordCaseResult(state, health, { status: "passed" });
+    recordCaseResult(state, { ...health, probeKey: "marketing_live_probe" }, { status: "passed" });
     recordCaseResult(state, model, { status: "passed", requestsDelta: 2, costUsdDelta: 0.01 });
     recordCaseResult(state, modelSibling, { status: "passed", memoizedFromCaseId: "LT-MKT-02" });
     recordCaseResult(state, stop, { status: "passed", memoizedFromCaseId: "LT-MKT-01" });
@@ -990,12 +1018,16 @@ describe("live-test per-run shared probeKey memoization", () => {
     saveState(statePath, state);
     const loaded = loadState(statePath);
     expect.soft(buildReportSummary(cases, loaded, statePath).totals).toMatchObject({
-      passed: 3, pending: 2, manual_pending: 1,
+      passed: 2, pending: 3, manual_pending: 1,
     });
     expect.soft(selectRunnableCases(cases, loaded).run.map(def => def.id)).toEqual([
-      "LT-MKT-08", "LT-MKT-20", "LT-MKT-21",
+      "LT-MKT-01", "LT-MKT-08", "LT-MKT-20", "LT-MKT-21",
     ]);
     expect(loaded.budget).toMatchObject({ requests: 2, spentUsd: 0.01 });
+
+    expect(() => markManualCase(loaded, health, "pass", "Generic health and auth smoke passed")).toThrow("acceptance test");
+    recordCaseResult(loaded, health, { status: "passed" });
+    expect(selectRunnableCases(cases, loaded).skipped.map(def => def.id)).toContain("LT-MKT-01");
 
     recordCaseResult(loaded, stop, { status: "manual_passed", manualNotes: "" });
     expect(buildReportSummary(cases, loaded, statePath).totals.manual_pending).toBe(1);

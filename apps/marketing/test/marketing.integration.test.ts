@@ -4,6 +4,7 @@
 
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { LLM } from "../../../packages/core/src/llm.ts";
@@ -29,12 +30,13 @@ import type { Clock, MarketingAutopilotDaemon } from "../src/index.ts";
 const execFileAsync = promisify(execFile);
 
 const TEST_TIMEOUT = 120_000;
-const TEST_DB_NAME = `network_mkt_test_${process.pid}`;
+const TEST_DB_NAME = `network_mkt_test_${randomUUID().replaceAll("-", "")}`;
 const PG_USER = process.env.USER ?? "postgres";
-const ADMIN_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/postgres`;
-const TEST_DB_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/${TEST_DB_NAME}`;
+const ADMIN_URL = `postgres://${encodeURIComponent(PG_USER)}@127.0.0.1:${DEV_PG_PORT}/postgres`;
+const TEST_DB_URL = `postgres://${encodeURIComponent(PG_USER)}@127.0.0.1:${DEV_PG_PORT}/${TEST_DB_NAME}`;
 
-const pgAvailable =
+const useExistingPostgres = process.env.MARKETING_TEST_USE_EXISTING_PG === "1";
+const pgAvailable = useExistingPostgres ||
   ["16", "17", "18"].some((v) => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) ||
   Boolean(findExecutable("pg_ctl"));
 
@@ -48,18 +50,12 @@ async function runAdmin<T>(fn: (sql: SQL) => Promise<T>): Promise<T> {
   }
 }
 
-async function createIsolatedMarketingDb(): Promise<string> {
-  await devPgUp();
-  await runAdmin(async (sql) => {
-    const exists = await sql`select 1 from pg_database where datname = ${TEST_DB_NAME}`;
-    if (!exists.length) await sql.unsafe(`create database ${TEST_DB_NAME}`);
-  });
-  await applySchema(TEST_DB_URL, { reset: true, lockTimeout: "5s" });
-  return TEST_DB_URL;
+async function createIsolatedMarketingDb(): Promise<void> {
+  if (!useExistingPostgres) await devPgUp();
+  await runAdmin(sql => sql.unsafe(`create database ${TEST_DB_NAME}`));
 }
 
 async function dropIsolatedMarketingDb(): Promise<void> {
-  if (!pgAvailable) return;
   await runAdmin((sql) => sql.unsafe(`drop database if exists ${TEST_DB_NAME} with (force)`));
 }
 
@@ -78,6 +74,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   const clock: Clock = { now: () => (currentNow += 1_000) };
 
   let dbUrl = "";
+  let databaseOwned = false;
   let sql!: SQL;
   let store!: PgMarketingStore;
   let baseUrl = "";
@@ -248,7 +245,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   let creatorQrBatch = "";
 
   beforeAll(async () => {
-    dbUrl = await createIsolatedMarketingDb();
+    await createIsolatedMarketingDb();
+    databaseOwned = true;
+    dbUrl = TEST_DB_URL;
+    await applySchema(dbUrl, { lockTimeout: "5s" });
     sql = new SQL(dbUrl);
     store = new PgMarketingStore(dbUrl, { clock });
 
@@ -266,7 +266,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       clock,
       port: 0,
       hostname: "127.0.0.1",
-      token: "test-marketing-bearer-token-2026",
       deviceBridge,
       discoveryFetch: mockDiscoveryFetch,
       cliRunner: mockCliRunner,
@@ -287,10 +286,13 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   }, TEST_TIMEOUT);
 
   afterAll(async () => {
-    await stopServer?.();
-    await store?.close();
-    await sql?.close();
-    await dropIsolatedMarketingDb();
+    try {
+      await stopServer?.();
+      await store?.close();
+      await sql?.close();
+    } finally {
+      if (databaseOwned) await dropIsolatedMarketingDb();
+    }
   }, TEST_TIMEOUT);
 
   test(
@@ -329,16 +331,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect((await fontRes.arrayBuffer()).byteLength).toBeGreaterThan(100);
       }
 
-      const noAuth = await api("GET", "/api/overview", undefined, null);
-      expect(noAuth.status).toBe(401);
-
-      const wrongAuth = await api("GET", "/api/overview", undefined, "wrong-token");
-      expect(wrongAuth.status).toBe(401);
-
-      const okAuth = await api<{ slopCash: { enabled: boolean } }>("GET", "/api/overview");
-      expect(okAuth.status).toBe(200);
-      expect(okAuth.data.slopCash.enabled).toBe(false);
-
       // Empty MARKETING_TOKEN="" must NEVER allow blank auth — falls back to 48-char random hex
       const emptyTokenServer = await createMarketingServer({
         store,
@@ -366,9 +358,19 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   );
 
   test(
-    "2. NYC Seed ($10,000) persists all 17 tables & is idempotent on re-seed",
+    "2. Marketing service readiness, auth, events and repeatable NYC seed",
     async () => {
-      const seeded = await api<{
+      const health = await api("GET", "/healthz", undefined, null);
+      expect(health.status).toBe(200);
+      expect(health.data).toMatchObject({ ok: true, status: "Ready", service: "marketing" });
+
+      expect((await api("GET", "/api/overview", undefined, null)).status).toBe(401);
+      expect((await api("GET", "/api/overview", undefined, "wrong-token")).status).toBe(401);
+      const overview = await api<{ slopCash: { enabled: boolean } }>("GET", "/api/overview");
+      expect(overview.status).toBe(200);
+      expect(overview.data.slopCash.enabled).toBe(false);
+
+      type Seeded = {
         campaign: { id: string; slug: string; monthlyBudgetCents: number; slopCashEnabled: boolean };
         agents: Array<{ id: string; personaId: string; provider: string }>;
         devices: Array<{ id: string; platform: string }>;
@@ -378,9 +380,39 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         vipProspects: Array<{ id: string }>;
         videoAssets: Array<{ id: string }>;
         budgetTracksCents: Record<string, number>;
-      }>("POST", "/api/seed/nyc");
+      };
+      const streamAbort = new AbortController();
+      const events = await fetch(`${baseUrl}/api/events`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.any([streamAbort.signal, AbortSignal.timeout(10_000)]),
+      });
+      const reader = events.body?.getReader();
+      let seeded: Awaited<ReturnType<typeof api<Seeded>>>;
+      try {
+        expect(events.status).toBe(200);
+        expect(events.headers.get("content-type")).toContain("text/event-stream");
+        if (!reader) throw new Error("Missing Marketing event stream");
+        seeded = await api<Seeded>("POST", "/api/seed/nyc");
+        expect(seeded.status).toBe(200);
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (!/^data: .+\n\n/m.test(buffer)) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          buffer += decoder.decode(chunk.value, { stream: true });
+        }
+        expect(buffer).toContain("event: marketing_update");
+        const data = /^data: (.+)\n\n/m.exec(buffer)?.[1];
+        if (!data) throw new Error("Missing Marketing seed event data");
+        expect(JSON.parse(data)).toMatchObject({
+          type: "overview",
+          payload: { action: "seed_nyc", city: "nyc", campaignId: seeded.data.campaign.id },
+        });
+      } finally {
+        streamAbort.abort();
+        await reader?.cancel().catch(() => undefined);
+      }
 
-      expect(seeded.status).toBe(200);
       expect(seeded.data.campaign.monthlyBudgetCents).toBe(1_000_000);
       expect(seeded.data.campaign.slopCashEnabled).toBe(false);
       expect(seeded.data.agents.length).toBe(5);
@@ -440,8 +472,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(videoCount.n).toBe(10);
 
       // Idempotent re-seed creates zero duplicates
-      const reseed = await api("POST", "/api/seed/nyc");
+      const reseed = await api<Seeded>("POST", "/api/seed/nyc");
       expect(reseed.status).toBe(200);
+      expect(reseed.data.campaign.id).toBe(seededCampaignId);
+      for (const group of ["agents", "devices", "agenciesPersisted", "banditArms", "bdDeals", "vipProspects", "videoAssets"] as const) {
+        expect(reseed.data[group].map(row => row.id).sort()).toEqual(seeded.data[group].map(row => row.id).sort());
+      }
       const armCountAfter = firstRow<{ n: number }>(
         await sql`select count(*)::int as n from marketing.bandit_arms`,
       );

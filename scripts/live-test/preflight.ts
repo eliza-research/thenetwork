@@ -27,6 +27,11 @@ export interface PreflightOptions {
   now?: Date;
 }
 
+export function parseTestPostgresPort(value: string | undefined): number | undefined {
+  const port = Number(value?.trim() || 54339);
+  return Number.isInteger(port) && port > 0 && port <= 65535 && port !== 54329 ? port : undefined;
+}
+
 export async function checkTcpPort(host: string, port: number, timeoutMs = 400): Promise<boolean> {
   return await new Promise<boolean>(resolve => {
     const socket = createConnection({ host, port });
@@ -78,22 +83,20 @@ export async function runPreflight(
 ): Promise<PreflightReport> {
   const env = options.env ?? process.env;
   const now = options.now ?? new Date();
-  const postgresPort =
-    options.postgresPort ??
-    (env.OBSERVATORY_PG_PORT && Number.isFinite(Number(env.OBSERVATORY_PG_PORT))
-      ? Number(env.OBSERVATORY_PG_PORT)
-      : 54339);
+  const postgresPort = parseTestPostgresPort(options.postgresPort?.toString() ?? env.OBSERVATORY_PG_PORT);
 
-  let postgresReachable: boolean | "skipped";
-  if (options.postgresReachableOverride !== undefined) {
-    postgresReachable = options.postgresReachableOverride;
+  let localPostgresReachable: boolean | "skipped";
+  if (postgresPort === undefined) {
+    localPostgresReachable = false;
+  } else if (options.postgresReachableOverride !== undefined) {
+    localPostgresReachable = options.postgresReachableOverride;
   } else if (options.skipNetworkChecks) {
-    postgresReachable = "skipped";
-  } else if (env.NETWORK_DATABASE_URL && env.NETWORK_DATABASE_URL.trim() !== "") {
-    postgresReachable = true;
+    localPostgresReachable = "skipped";
   } else {
-    postgresReachable = await checkTcpPort("127.0.0.1", postgresPort, 400);
+    localPostgresReachable = await checkTcpPort("127.0.0.1", postgresPort, 400);
   }
+  const postgresReachable = postgresPort !== undefined && options.postgresReachableOverride === undefined &&
+    !options.skipNetworkChecks && env.NETWORK_DATABASE_URL?.trim() ? true : localPostgresReachable;
 
   const baseUrl = env.LIVE_TEST_BASE_URL?.trim() || undefined;
   const siteUrl = env.LIVE_TEST_SITE_URL?.trim() || undefined;
@@ -153,8 +156,11 @@ export async function runPreflight(
         `LIVE_TEST_MARKETING_URL (${marketingUrl}) is a production domain and case is mutating.`,
       );
     }
-    if (def.requiresPostgres && postgresReachable === false) {
-      reasons.push(`Postgres not reachable on 127.0.0.1:${postgresPort} and NETWORK_DATABASE_URL is unset.`);
+    const usesLocalPostgres = def.probeKey === "marketing_server_integration_probe";
+    if (def.requiresPostgres && (usesLocalPostgres ? localPostgresReachable : postgresReachable) === false) {
+      reasons.push(postgresPort === undefined
+        ? "Set OBSERVATORY_PG_PORT to a valid local Postgres port other than 54329."
+        : `Postgres not reachable on 127.0.0.1:${postgresPort}${usesLocalPostgres ? "." : " and NETWORK_DATABASE_URL is unset."}`);
     }
     if (def.requiresLiveSendLock && !safety.safeToRunLiveSend) {
       reasons.push(
@@ -225,7 +231,7 @@ export async function runPreflight(
       ...(options.phase !== undefined ? { phase: options.phase } : {}),
     },
     infrastructure: {
-      postgresPort,
+      postgresPort: postgresPort ?? null,
       postgresReachable,
       ...(baseUrl ? { baseUrl } : {}),
       baseUrlProductionBlocked,
