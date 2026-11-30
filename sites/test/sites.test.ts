@@ -7,7 +7,7 @@
 // state that the generated machines reach.
 //   pnpm run test:integration sites
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { createHash } from "node:crypto";
@@ -41,7 +41,7 @@ import {
   tileKindFor,
 } from "../../packages/core/src/generated/landingEntry.ts";
 import { renderJoin, renderLanding } from "../../apps/site/test/render.tsx";
-import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins } from "../../plugins/build.ts";
+import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins, openAiExcludedFiles } from "../../plugins/build.ts";
 import { toolDefs } from "../../packages/mcp/src/tools.ts";
 import { defaultApps as connectorApps } from "../../packages/mcp/src/apps.ts";
 
@@ -703,6 +703,17 @@ test("the plugin manifests say what the connector does", () => {
   }
   expect(JSON.stringify(openai)).not.toMatch(/codex/i);
   for (const v of [openai.version, claude.version]) expect(v).toMatch(/^\d+\.\d+\.\d+$/);
+});
+
+test("the OpenAI package check includes hidden and nested text outside the generated snapshots", () => {
+  expect(openAiExcludedFiles()).toEqual([]);
+  const root = join(tmp, "openai-package-check");
+  mkdirSync(join(root, "assets"), { recursive: true });
+  writeFileSync(join(root, ".release-copy"), "Connector orientation");
+  writeFileSync(join(root, "assets", "readme.txt"), "A romantic connection");
+  writeFileSync(join(root, "plugin.json"), '{"name":"The Network"}');
+  writeFileSync(join(root, "assets", "icon.png"), Buffer.concat([Buffer.from([0xff]), Buffer.from("orientation")]));
+  expect(openAiExcludedFiles(root)).toEqual([".release-copy", join("assets", "readme.txt")]);
 });
 
 test("a skill cannot reintroduce the direct phone API", async () => {

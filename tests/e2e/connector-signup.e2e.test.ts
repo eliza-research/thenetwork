@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
+import type { DomainId } from "../../packages/core/src/types.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { pkceS256 } from "../../packages/mcp/src/util.ts";
 import { newMemberInvitation, storeMemberInvitation } from "../../packages/platform/src/invite-links.ts";
@@ -36,15 +37,19 @@ async function confirmPhone(app: AppId, b: Browser, rid: string, phone: string) 
   return { res, html: await res.text() };
 }
 
-async function finishSignup(app: AppId, b: Browser, rid: string, fields: Record<string, string>) {
+async function finishSignup(app: AppId, b: Browser, rid: string, fields: Record<string, string>, domains?: readonly DomainId[]) {
   const opened = await st.site(app, "/oauth/authorize/signup", { browser: b, form: { rid, decision: "open" } });
-  const form = await opened.text();
-  expect(opened.status, form.slice(0, 300)).toBe(200);
-  const res = await st.site(app, "/oauth/authorize/signup", {
-    browser: b,
-    form: { rid, decision: "join", signupView: hidden(form, "signupView")!, consentVersion: hidden(form, "consentVersion")!, smsConsent: "yes", ...fields },
+  const html = await opened.text();
+  expect(opened.status, html.slice(0, 300)).toBe(200);
+  const form = new URLSearchParams({
+    rid, decision: "join", signupView: hidden(html, "signupView")!, consentVersion: hidden(html, "consentVersion")!, smsConsent: "yes", ...fields,
   });
-  return { res, html: await res.text(), form };
+  if (domains) {
+    form.set("domainsPresent", "1");
+    for (const domain of domains) form.append("domains", domain);
+  }
+  const res = await st.site(app, "/oauth/authorize/signup", { browser: b, form });
+  return { res, html: await res.text(), form: html };
 }
 
 async function allow(app: AppId, b: Browser, c: { client: string; resource: string; rid: string }, html: string) {
@@ -79,7 +84,9 @@ async function saveDraft(app: AppId, phone: string, b: Browser) {
   const saved = toolData(await rpc(st, app, "/mcp", "tools/call", { name: "prepare_signup", arguments: { firstName: "Ari", homeCity: "sf" } }, token));
   expect(saved).toMatchObject({ prepared: true, app, next_step: expect.stringContaining("Finish signup") });
   expect(await draftRows(phone, app)).toBe(1);
-  return token;
+  const finishSignupUrl: unknown = saved.finish_signup_url;
+  if (typeof finishSignupUrl !== "string") throw new Error("prepare_signup did not return a Finish signup link");
+  return { token, finishSignupUrl };
 }
 
 describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
@@ -90,6 +97,63 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
   afterAll(async () => {
     await sql?.close();
     await st?.close();
+  }, T);
+
+  test("LT-MCP-14 app leave keeps other grants and a draft until the verified owner erases the account", async () => {
+    const phone = newPhone(), other = newPhone();
+    const peon = await webJoin(st, "peon", phone, { age: 30 });
+    const slop = await webJoin(st, "slop", phone, { age: 30, browser: peon.b });
+    expect([peon.res.status, slop.res.status]).toEqual([200, 200]);
+    const person = await personOf(phone);
+    if (!person) throw new Error("Missing synthetic account");
+    const connect = async (app: AppId) => {
+      const connected = await connectMcp(st, app, phone, { browser: peon.b });
+      const token: unknown = connected.token?.access_token;
+      if (typeof token !== "string") throw new Error(`Missing synthetic ${app} grant`);
+      return token;
+    };
+    const peonGrants = [await connect("peon"), await connect("peon")];
+    const slopGrant = await connect("slop");
+    const draftBrowser = new Browser();
+    const { token: draftGrant } = await saveDraft("friends", phone, draftBrowser);
+    const { token: otherGrant } = await saveDraft("friends", other, new Browser());
+    const pending = await authorize("friends", draftBrowser);
+    expect(pending.status).toBe(200);
+    expect(pending.html).toContain('action="/oauth/authorize/consent"');
+    const pendingOwners = () => sql`select person_id from oauth.auth_requests where id = ${pending.rid}`;
+    const grants = () => sql`select app_id from oauth.grants where person_id = ${person} order by app_id`;
+    const check = (app: AppId, token: string) => rpc(st, app, "/mcp", "tools/call", { name: "check_status", arguments: {} }, token);
+    const revoked = async (app: AppId, token: string) => {
+      const response = await check(app, token);
+      expect(response.res.status).toBe(401);
+      expect(response.res.headers.get("www-authenticate")).toContain('error="invalid_token"');
+    };
+    expect(await pendingOwners()).toEqual([{ person_id: person }]);
+    expect(await grants()).toEqual(["friends", "peon", "peon", "slop"].map(app_id => ({ app_id })));
+    for (const token of peonGrants) expect(toolData(await check("peon", token))).toMatchObject({ status: "active" });
+    expect(toolData(await check("slop", slopGrant))).toMatchObject({ status: "active" });
+    expect(toolData(await check("friends", draftGrant))).toMatchObject({ status: "not_joined" });
+    expect(await memberships(phone)).toEqual(["peon", "slop"]);
+
+    const leave = await st.site("peon", "/api/me/delete", { browser: peon.b, json: { scope: "app" } });
+    expect(leave.status).toBe(200);
+    expect(await grants()).toEqual([{ app_id: "friends" }, { app_id: "slop" }]);
+    for (const token of peonGrants) await revoked("peon", token);
+    expect(toolData(await check("slop", slopGrant))).toMatchObject({ status: "active" });
+    expect(toolData(await check("friends", draftGrant))).toMatchObject({ status: "not_joined" });
+    expect(await pendingOwners()).toEqual([{ person_id: person }]);
+    expect(await draftRows(phone, "friends")).toBe(1);
+
+    const erase = await st.site("slop", "/api/me/delete", { browser: slop.b, json: { scope: "all" } });
+    expect(erase.status).toBe(200);
+    expect(await grants()).toEqual([]);
+    expect(await pendingOwners()).toEqual([]);
+    expect(await draftRows(phone, "friends")).toBe(0);
+    expect(await memberships(phone)).toEqual([]);
+    await revoked("slop", slopGrant);
+    await revoked("friends", draftGrant);
+    expect(await draftRows(other, "friends")).toBe(1);
+    expect(toolData(await check("friends", otherGrant))).toMatchObject({ status: "not_joined" });
   }, T);
 
   for (const app of ["slop", "friends"] as const) {
@@ -124,8 +188,11 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
     expect(invited.html).toContain('action="/oauth/authorize/phone"');
     const reverified = await confirmPhone("ntwrk", b, invited.rid, phone);
     expect(reverified.html).toContain('action="/oauth/authorize/signup"');
-    const joined = await finishSignup("ntwrk", b, invited.rid, adult);
+    const joined = await finishSignup("ntwrk", b, invited.rid, adult, ["friendship", "business"]);
     expect(joined.res.status, joined.html.slice(0, 300)).toBe(200);
+    const owner = await personOf(phone);
+    expect(owner).toEqual(expect.any(String));
+    expect((await st.svc.accounts.memberDomains(owner!, phone)).enabledDomains.sort()).toEqual(["business", "friendship"]);
     const token = await allow("ntwrk", b, invited, joined.html);
     expect(await status("ntwrk", token)).toMatchObject({ app: "ntwrk", status: expect.stringMatching(/^(active|onboarding)$/) });
   }, T);
@@ -338,6 +405,40 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
   }, T);
 
   describe("spec/mcpSignupDraft.md, \"The signup result settles the draft\"", () => {
+    test("an app-bound Finish signup link prefills once and keeps the same MCP grant", async () => {
+      const app = "friends";
+      const phone = newPhone(), browser = new Browser();
+      const { token, finishSignupUrl } = await saveDraft(app, phone, browser);
+      expect(await status(app, token)).toMatchObject({ app, status: "not_joined" });
+      const finish = new URL(finishSignupUrl);
+      expect(finish.origin).toBe(st.sites[app].origin);
+      expect(finish.pathname).toBe("/oauth/finish-signup");
+      const path = `${finish.pathname}${finish.search}`;
+      const opened = await st.site(app, path, { browser });
+      expect(opened.status).toBe(200);
+      const form = await opened.text();
+      expect(form).toContain('value="Ari"');
+      expect(form).toContain('value="sf"');
+      expect(await draftRows(phone, app)).toBe(0);
+      const rid = hidden(form, "rid");
+      const signupView = hidden(form, "signupView");
+      const consentVersion = hidden(form, "consentVersion");
+      if (!rid || !signupView || !consentVersion) throw new Error("Finish signup did not render a complete form");
+      const joined = await st.site(app, "/oauth/authorize/signup", {
+        browser,
+        form: { ...adult, homeCity: "sf", rid, signupView, consentVersion, decision: "join", smsConsent: "yes" },
+      });
+      expect(joined.status).toBe(200);
+      expect(await memberships(phone)).toEqual([app]);
+      expect(await status(app, token)).toMatchObject({ app, status: expect.stringMatching(/^(active|onboarding)$/) });
+      const submitted = await rpc(st, app, "/mcp", "tools/call", {
+        name: "submit_profile", arguments: { about: "I like board games and long walks." },
+      }, token);
+      expect(submitted.res.status).toBe(200);
+      expect(toolData(submitted)).toMatchObject({ app, submitted: true });
+      expect((await st.site(app, path, { browser })).status).toBe(400);
+    }, T);
+
     test("an adult's draft stays readable at Finish signup and is deleted when they join with corrected details", async () => {
       const phone = newPhone(), b = new Browser();
       await saveDraft("friends", phone, b);
@@ -387,13 +488,25 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
 
     test("a staff ban of a member deletes the number's draft in another app at once", async () => {
       const phone = newPhone();
-      expect((await webJoin(st, "peon", phone, { age: 30 })).res.status).toBe(200);
-      await saveDraft("friends", phone, new Browser());
+      const peon = await webJoin(st, "peon", phone, { age: 30 });
+      expect(peon.res.status).toBe(200);
+      const connected = await connectMcp(st, "peon", phone, { browser: peon.b });
+      const peonToken: unknown = connected.token?.access_token;
+      if (typeof peonToken !== "string") throw new Error("Missing synthetic Peon grant");
+      const { token: draftToken } = await saveDraft("friends", phone, new Browser());
+      const check = (app: AppId, token: string) => rpc(st, app, "/mcp", "tools/call", { name: "check_status", arguments: {} }, token);
+      expect(toolData(await check("peon", peonToken))).toMatchObject({ status: "active" });
+      expect(toolData(await check("friends", draftToken))).toMatchObject({ status: "not_joined" });
       const member = await memberIdOf(phone, "peon");
       expect(member).toEqual(expect.any(String));
       const banned = await st.staff("/apps/peon/safety/ban", { memberId: member!, by: "phone", note: "confirmed by staff" });
       expect(await banned.json()).toEqual({ ok: true });
       expect(await draftRows(phone, "friends")).toBe(0);
+      for (const [app, token] of [["peon", peonToken], ["friends", draftToken]] as const) {
+        const after = await check(app, token);
+        expect(after.res.status).toBe(401);
+        expect(after.res.headers.get("www-authenticate")).toContain('error="invalid_token"');
+      }
     }, T);
 
     test("another person's signup and a signup in a second app leave the draft alone", async () => {
@@ -476,6 +589,7 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
       }
     };
     for (const app of Object.keys(DOMAINS) as AppId[]) {
+      st.clock.advance(3_600_000);
       for (const path of ["/mcp", "/mcp/openai"] as const) {
         const listed = await rpc(st, app, path, "tools/list");
         if (listed.res.status === 404) continue;
