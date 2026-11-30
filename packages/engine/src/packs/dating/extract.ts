@@ -695,7 +695,8 @@ function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | unde
       best = cand<Goal>("long_term", s, m, 0.95);
     }
     for (const m of all(/\b(?:not sure(?: yet)?|unsure|idk(?: yet)?|don'?t know yet|dunno|open to (?:either|both|anything|whatever|whatever happens)|see where (?:it|things) go(?:es)?|go with the flow|undecided|either is fine|either way)\b/, x)) {
-      if (!(bare || (/^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+$/.test(x.slice(0, m.index)) && /^(?:open to (?:either|both|anything|whatever|whatever happens)|see where (?:it|things) go(?:es)?|go with the flow|undecided|either is fine|either way)$/.test(m[0])) || /\b(?:casual|serious|relationship|long term|looking for|lookin for)\b/.test(s.text))) continue;
+      const affirmedUnsure = asked === undefined && /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+$/.test(x.slice(0, m.index)) && /^(?:open to (?:either|both|anything|whatever|whatever happens)|see where (?:it|things) go(?:es)?|go with the flow|undecided|either is fine|either way)$/.test(m[0]) && !/\b(?:distance|miles?|far|near|city|location|zip|men|women|man|woman|gender|age|older|younger)\b/.test(x.slice(m.index + m[0].length));
+      if (!(bare || affirmedUnsure || /\b(?:casual|serious|relationship|long term|looking for|lookin for)\b/.test(s.text))) continue;
       if (best && best.start >= s.start) continue;
       best = cand<Goal>("unsure", s, m, 0.85);
     }
