@@ -1,5 +1,6 @@
 import {
   PHASE_NUMBERS,
+  PROBE_KEYS,
   SUITE_NAMES,
   type CaseDefinition,
   type CaseMode,
@@ -2259,19 +2260,7 @@ export function manifestSummary(): {
   const bySuite = Object.fromEntries(SUITE_NAMES.map(s => [s, 0])) as Record<SuiteName, number>;
   const byPhase = Object.fromEntries(PHASE_NUMBERS.map(p => [p, 0])) as Record<PhaseNumber, number>;
   const byMode: Record<CaseMode, number> = { "AUTO-LIVE": 0, "SEMI-AUTO": 0, MANUAL: 0 };
-  const byProbe: Record<ProbeKey, number> = {
-    journey_eval_live: 0,
-    journey_eval_offline: 0,
-    review_eval_live: 0,
-    relay_eval_live: 0,
-    clef_features_live: 0,
-    llm_live_roundtrip: 0,
-    http_staging_probe: 0,
-    marketing_live_probe: 0,
-    e2e_connector_probe: 0,
-    security_suite_probe: 0,
-    manual_checklist_probe: 0,
-  };
+  const byProbe = Object.fromEntries(PROBE_KEYS.map(key => [key, 0])) as Record<ProbeKey, number>;
 
   for (const c of LIVE_TEST_MANIFEST) {
     bySuite[c.suite] += 1;

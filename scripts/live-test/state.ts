@@ -226,7 +226,8 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  if (checkpoint?.id === "LT-MCP-01" && checkpoint.status === "passed" && checkpoint.probeKey !== "mcp_protocol_matrix") {
+  if (checkpoint?.id === "LT-MCP-01" && checkpoint.probeKey !== "mcp_protocol_matrix" &&
+    (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";
   }
   return checkpoint?.status;

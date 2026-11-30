@@ -666,17 +666,19 @@ describe("LT-MCP-01 protocol matrix", () => {
     }
   });
 
-  it("reruns old single-site passes and reports them as pending", () => {
+  it("reruns old single-site successes and reports them as pending", () => {
     const state = createEmptyState();
-    const legacy = recordCaseResult(state, { ...caseDef, probeKey: "http_staging_probe" }, { status: "passed" });
-    for (const source of ["http_staging_probe", undefined] as const) {
-      legacy.probeKey = source;
-      expect(selectRunnableCases([caseDef], state).run).toEqual([caseDef]);
-      expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0 });
+    for (const status of ["passed", "manual_passed"] as const) {
+      const legacy = recordCaseResult(state, { ...caseDef, probeKey: "http_staging_probe" }, { status });
+      for (const source of ["http_staging_probe", undefined] as const) {
+        legacy.probeKey = source;
+        expect(selectRunnableCases([caseDef], state).run).toEqual([caseDef]);
+        expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0, manual_passed: 0 });
+      }
+      recordCaseResult(state, caseDef, { status });
+      expect(selectRunnableCases([caseDef], state).skipped).toEqual([caseDef]);
+      expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({ pending: 0, [status]: 1 });
     }
-    recordCaseResult(state, caseDef, { status: "passed" });
-    expect(selectRunnableCases([caseDef], state).skipped).toEqual([caseDef]);
-    expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({ pending: 0, passed: 1 });
   });
 
   it("checks all four actual MCP handlers and rejects incomplete staging replies", async () => {
