@@ -13,7 +13,7 @@ import { runWorld } from "../src/world.ts";
 
 const run = promisify(execFile);
 const cli = (path: string, args: string[]) => run(process.execPath,
-  ["--conditions=eliza-source", "--import", "tsx", path, ...args], { timeout: 90_000 });
+  ["--import", "tsx", path, ...args], { timeout: 90_000 });
 
 test.each([undefined, 0, 73])("the scenario CLI applies a seed override of %s to the world and each repetition", async seed => {
   const path = "packages/sim/scenarios/stop-keyword.json";

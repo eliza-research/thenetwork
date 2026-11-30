@@ -60,7 +60,7 @@ export interface CityDiscoveryEndpoints {
   readonly subreddits: readonly string[];
   readonly githubLocationQuery: string;
   readonly hnQuery: string;
-  readonly openAlexQuery: string;
+  readonly openAlexQuery: string | readonly [`I${number}`, ...`I${number}`[]];
   readonly clinicalLocation: string;
   readonly openDataVenuesUrl: string | null;
   readonly liquorLicensesUrl: string | null;
@@ -719,7 +719,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
       subreddits: ["nyc", "AskNYC", "nycmeetups", "startups"],
       githubLocationQuery: "location:NYC followers:>25",
       hnQuery: "NYC OR Show HN AI agent",
-      openAlexQuery: "New York University OR Columbia University OR Cornell Tech",
+      openAlexQuery: ["I57206974", "I78577930", "I4405261073"],
       clinicalLocation: "New York, NY",
       openDataVenuesUrl:
         "https://data.cityofnewyork.us/resource/43nn-pn8j.json?$limit=40&$where=grade='A'&$order=inspection_date%20DESC",
@@ -906,7 +906,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
       subreddits: ["sanfrancisco", "AskSF", "bayarea", "startups"],
       githubLocationQuery: 'location:"San Francisco" followers:>25',
       hnQuery: "San Francisco OR Show HN AI agent",
-      openAlexQuery: "UCSF OR Stanford University",
+      openAlexQuery: ["I180670191", "I97018004"],
       clinicalLocation: "San Francisco, CA",
       openDataVenuesUrl: "https://data.sfgov.org/resource/pyih-qa8i.json?$limit=40",
       liquorLicensesUrl: null,
@@ -1040,7 +1040,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
       subreddits: ["LosAngeles", "AskLosAngeles", "LAlist", "startups"],
       githubLocationQuery: 'location:"Los Angeles" followers:>25',
       hnQuery: "Los Angeles OR Venice Beach startup",
-      openAlexQuery: "UCLA OR USC OR Caltech",
+      openAlexQuery: ["I161318765", "I1174212", "I122411786"],
       clinicalLocation: "Los Angeles, CA",
       openDataVenuesUrl: "https://data.lacity.org/resource/6rrh-rzua.json?$limit=40",
       liquorLicensesUrl: null,
@@ -1167,7 +1167,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
       subreddits: ["chicago", "AskChicago", "chicagomeetups", "startups"],
       githubLocationQuery: "location:Chicago followers:>25",
       hnQuery: "Chicago startup OR AI",
-      openAlexQuery: "University of Chicago OR Northwestern University",
+      openAlexQuery: ["I40347166", "I111979921"],
       clinicalLocation: "Chicago, IL",
       openDataVenuesUrl: "https://data.cityofchicago.org/resource/4ijn-s7e5.json?$limit=40&$where=results='Pass'",
       liquorLicensesUrl: "https://data.cityofchicago.org/resource/nrmj-3kcf.json?$limit=40",
@@ -1311,7 +1311,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
       subreddits: ["Miami", "MiamiTech", "startups"],
       githubLocationQuery: "location:Miami followers:>20",
       hnQuery: "Miami startup OR tech",
-      openAlexQuery: "University of Miami",
+      openAlexQuery: ["I145608581"],
       clinicalLocation: "Miami, FL",
       openDataVenuesUrl: null,
       liquorLicensesUrl: null,
@@ -1422,7 +1422,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
       subreddits: ["Austin", "AustinTech", "startups"],
       githubLocationQuery: "location:Austin followers:>20",
       hnQuery: "Austin startup OR AI",
-      openAlexQuery: "University of Texas at Austin",
+      openAlexQuery: ["I86519309"],
       clinicalLocation: "Austin, TX",
       openDataVenuesUrl: "https://data.austintexas.gov/resource/ecmv-9xxi.json?$limit=40",
       liquorLicensesUrl: null,
@@ -1548,7 +1548,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
       subreddits: ["london", "LondonSocialClub", "ukstartups"],
       githubLocationQuery: "location:London followers:>25",
       hnQuery: "London startup OR AI",
-      openAlexQuery: "University College London OR Imperial College London",
+      openAlexQuery: ["I45129253", "I47508984"],
       clinicalLocation: "London, United Kingdom",
       openDataVenuesUrl: null,
       liquorLicensesUrl: null,

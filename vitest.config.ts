@@ -1,19 +1,27 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
-const sourceConditions = ["eliza-source", "node", "module", "development|production"];
+const sourceConditions = ["node", "module", "development|production"];
 
 export default defineConfig({
-  resolve: { conditions: sourceConditions },
+  resolve: {
+    conditions: sourceConditions,
+    dedupe: ["effect", "vibelang-runtime"],
+  },
   ssr: {
     resolve: {
       conditions: sourceConditions,
-      externalConditions: ["eliza-source", "node", "module-sync"],
+      externalConditions: ["node", "module-sync"],
     },
   },
   test: {
     environment: "node",
     pool: "forks",
-    execArgv: ["--conditions=eliza-source", "--import", "tsx"],
+    execArgv: ["--import", "tsx"],
+    server: {
+      deps: {
+        inline: [/@elizaos\//],
+      },
+    },
     maxWorkers: 2,
     allowOnly: false,
     passWithNoTests: false,

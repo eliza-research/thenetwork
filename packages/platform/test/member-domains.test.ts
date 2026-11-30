@@ -313,6 +313,298 @@ for (const s of stores) {
       await updateMemberDomains({ store, personId: person.id, disable: ["dating"], now: c.clock.t });
       expect(await photos.mayTake(person.id, "ntwrk")).toBe("app_not_allowed");
     });
+
+    test("unified signup accepts multi-lane opt-in, rejects invalid domains, clamps minors to friendship, and refuses under-13", async () => {
+      const c = makeCtx(store);
+      const adultPhone = newPhone();
+      const adultCookie = await login(c, "peon", adultPhone);
+
+      const badDomain = await callApi(c, "peon", "POST", "/api/join", {
+        firstName: "Devon", age: 29, consent: consentOf("peon"), domains: ["not_a_lane"],
+      }, adultCookie);
+      expect(badDomain.status).toBe(400);
+      expect(badDomain.body.error).toBe("invalid_domain");
+      expect(await c.api.accounts.personFor(adultPhone)).toBeUndefined();
+
+      const adultJoin = await callApi(c, "peon", "POST", "/api/join", {
+        firstName: "Devon", age: 29, homeCity: "sf", consent: consentOf("peon"), domains: ["business", "friendship"],
+      }, adultCookie);
+      expect(adultJoin.status).toBe(200);
+      const adult = (await c.api.accounts.personFor(adultPhone))!;
+      expect((await c.api.accounts.memberDomains(adult.id, adultPhone)).enabledDomains).toEqual(["friendship", "business"]);
+      expect((await store.getMembership(adult.id, "peon"))?.state).toBe("active");
+      expect((await store.getMembership(adult.id, "friends"))?.state).toBe("active");
+      expect(await store.getMembership(adult.id, "slop")).toBeUndefined();
+
+      const minorPhone = newPhone();
+      const minorCookie = await login(c, "friends", minorPhone);
+      const minorJoin = await callApi(c, "friends", "POST", "/api/join", {
+        firstName: "Skye", age: 16, homeCity: "nyc", consent: consentOf("friends"), domains: ["dating", "business", "friendship"],
+      }, minorCookie);
+      expect(minorJoin.status).toBe(200);
+      const minor = (await c.api.accounts.personFor(minorPhone))!;
+      expect(await c.api.accounts.memberDomains(minor.id, minorPhone)).toEqual({
+        enabledDomains: ["friendship"],
+        availableDomains: ["friendship"],
+      });
+      expect(await store.getMembership(minor.id, "slop")).toBeUndefined();
+      expect(await store.getMembership(minor.id, "peon")).toBeUndefined();
+
+      const minorSlopPhone = newPhone();
+      const minorSlopCookie = await login(c, "slop", minorSlopPhone);
+      const minorSlopJoin = await callApi(c, "slop", "POST", "/api/join", {
+        firstName: "Pat", age: 15, consent: consentOf("slop"), domains: ["dating", "business"],
+      }, minorSlopCookie);
+      expect(minorSlopJoin.status).toBe(200);
+      const minorSlop = (await c.api.accounts.personFor(minorSlopPhone))!;
+      expect((await c.api.accounts.memberDomains(minorSlop.id, minorSlopPhone)).enabledDomains).toEqual([]);
+      expect(await store.getMembership(minorSlop.id, "peon")).toBeUndefined();
+
+      const kidPhone = newPhone();
+      const kidCookie = await login(c, "friends", kidPhone);
+      const kidJoin = await callApi(c, "friends", "POST", "/api/join", {
+        firstName: "Kid", age: 12, consent: consentOf("friends"), domains: ["friendship"],
+      }, kidCookie);
+      expect(kidJoin.status).toBe(400);
+      expect(kidJoin.body.error).toBe("under_age");
+      expect(await c.api.accounts.personFor(kidPhone)).toBeUndefined();
+      const kidCookie2 = await login(c, "friends", kidPhone);
+      const retryAdult = await callApi(c, "friends", "POST", "/api/join", {
+        firstName: "Kid", age: 25, consent: consentOf("friends"), domains: ["dating", "friendship"],
+      }, kidCookie2);
+      expect(retryAdult.status).toBe(400);
+      expect(retryAdult.body.error).toBe("under_age");
+    });
+
+    test("disableMemberDomains persists disabled rows for legacy members without member_domains rows", async () => {
+      const c = makeCtx(store);
+      const legacyPhone = newPhone();
+      const legacy = await c.api.accounts.createPerson(legacyPhone, "otp_sms", 26);
+      await store.putMembership({
+        app: "slop",
+        personId: legacy.id,
+        memberId: `legacy_slop_${legacy.id}`,
+        state: "active",
+        review: null,
+        firstName: "Legacy",
+        profile: {},
+        joinedAt: c.clock.t,
+        leftAt: null,
+      });
+      if (store instanceof PgPeopleStore) {
+        expect((await store.sql`select count(*)::int as n from platform.member_domains where person_id = ${legacy.id}::uuid`)[0].n).toBe(0);
+      }
+      expect(await store.listMemberDomains(legacy.id)).toMatchObject([{ domain: "dating", enabled: true, source: "membership_fallback" }]);
+      expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual(["dating"]);
+
+      await c.api.accounts.recordAge(legacyPhone, legacy, 16);
+      const rows = await store.listMemberDomains(legacy.id);
+      const datingRow = rows.find(r => r.domain === "dating");
+      expect(datingRow).toMatchObject({ enabled: false, source: "age_lowered" });
+      expect((await c.api.accounts.memberDomains(legacy.id, legacyPhone)).enabledDomains).toEqual([]);
+    });
+
+    test("cross-brand GET and POST /api/me/domains enable lanes without re-joining while /api/me stays app-scoped", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const peonCookie = await login(c, "peon", phone);
+      expect((await callApi(c, "peon", "POST", "/api/join", {
+        firstName: "Taylor", age: 30, homeCity: "sf", consent: consentOf("peon"),
+      }, peonCookie)).status).toBe(200);
+      const person = (await c.api.accounts.personFor(phone))!;
+
+      const friendsCookie = await login(c, "friends", phone);
+      const friendsMe = await callApi(c, "friends", "GET", "/api/me", undefined, friendsCookie);
+      expect(friendsMe.status).toBe(200);
+      expect(friendsMe.body.membership).toBeNull();
+
+      const crossDomains = await callApi(c, "friends", "GET", "/api/me/domains", undefined, friendsCookie);
+      expect(crossDomains.status).toBe(200);
+      expect(crossDomains.body).toEqual({
+        ok: true,
+        hasAccount: true,
+        held: false,
+        enabledDomains: ["business"],
+        availableDomains: ["dating", "friendship", "business"],
+      });
+
+      const enableFriends = await callApi(c, "friends", "POST", "/api/me/domains", { enable: ["friendship"] }, friendsCookie);
+      expect(enableFriends.status).toBe(200);
+      expect(enableFriends.body).toEqual({
+        ok: true,
+        enabledDomains: ["friendship", "business"],
+        availableDomains: ["dating", "friendship", "business"],
+        blocked: [],
+      });
+      expect((await store.getMembership(person.id, "friends"))?.state).toBe("active");
+    });
+
+    test("Accounts.leave disables the left app domain while preserving other enabled lanes", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const cookie = await login(c, "peon", phone);
+      expect((await callApi(c, "peon", "POST", "/api/join", {
+        firstName: "Morgan", age: 31, consent: consentOf("peon"), domains: ["business", "friendship"],
+      }, cookie)).status).toBe(200);
+      const person = (await c.api.accounts.personFor(phone))!;
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship", "business"]);
+
+      await c.api.accounts.leave(APPS.peon, { e164: phone, personId: person.id });
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
+    });
+
+    test("unchecking all lanes on ntwrk or unchecking the primary lane on slop persists disabled rows without fallback", async () => {
+      const pausedApps: AppId[] = [];
+      const clock = { t: Date.UTC(2026, 10, 28, 12) };
+      const otp = new FakeOtp();
+      const api = createPublicApi({
+        store,
+        otp,
+        now: () => clock.t,
+        env: { PLATFORM_ENV: "dev" },
+        ipOf: req => req.headers.get("x-real-ip") ?? "unknown",
+        minStartMs: 0,
+        minVerifyMs: 0,
+        log: () => {},
+        onPausePrimaryMembership: ({ membership }) => { pausedApps.push(membership.app); },
+      });
+      const c: Ctx = { ip: `198.51.100.${++ipSeq}`, api, store, otp, clock };
+
+      const ntwrkPhone = newPhone();
+      await c.api.accounts.invite(APPS.ntwrk, ntwrkPhone);
+      const ntwrkCookie = await login(c, "ntwrk", ntwrkPhone);
+      const ntwrkJoin = await callApi(c, "ntwrk", "POST", "/api/join", {
+        firstName: "NoLanes", age: 29, consent: consentOf("ntwrk"), domains: [],
+      }, ntwrkCookie);
+      expect(ntwrkJoin.status).toBe(200);
+      const ntwrkPerson = (await c.api.accounts.personFor(ntwrkPhone))!;
+      expect((await c.api.accounts.memberDomains(ntwrkPerson.id, ntwrkPhone)).enabledDomains).toEqual([]);
+      expect((await callApi(c, "ntwrk", "GET", "/api/me/domains", undefined, ntwrkCookie)).body.enabledDomains).toEqual([]);
+      expect(pausedApps).toEqual(["ntwrk"]);
+
+      const slopPhone = newPhone();
+      const slopCookie = await login(c, "slop", slopPhone);
+      const slopJoin = await callApi(c, "slop", "POST", "/api/join", {
+        firstName: "FriendsOnly", age: 28, consent: consentOf("slop"), domains: ["friendship"],
+      }, slopCookie);
+      expect(slopJoin.status).toBe(200);
+      const slopPerson = (await c.api.accounts.personFor(slopPhone))!;
+      expect((await c.api.accounts.memberDomains(slopPerson.id, slopPhone)).enabledDomains).toEqual(["friendship"]);
+      expect((await store.getMembership(slopPerson.id, "slop"))?.state).toBe("active");
+      expect((await store.getMembership(slopPerson.id, "friends"))?.state).toBe("active");
+      expect(pausedApps).toEqual(["ntwrk", "slop"]);
+    });
+
+    test("legacy ntwrk join without domains reconciles missing backing memberships on save without leaving them unprovisioned", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      await c.api.accounts.invite(APPS.ntwrk, phone);
+      const cookie = await login(c, "ntwrk", phone);
+      expect((await callApi(c, "ntwrk", "POST", "/api/join", {
+        firstName: "LegacyNtwrk", age: 30, consent: consentOf("ntwrk"),
+      }, cookie)).status).toBe(200);
+      const person = (await c.api.accounts.personFor(phone))!;
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["dating", "friendship", "business"]);
+
+      const save = await callApi(c, "ntwrk", "POST", "/api/me/domains", { enable: [], disable: ["business"] }, cookie);
+      expect(save.status).toBe(200);
+      expect(save.body.enabledDomains).toEqual(["dating", "friendship"]);
+      expect((await store.getMembership(person.id, "slop"))?.state).toBe("active");
+      expect((await store.getMembership(person.id, "friends"))?.state).toBe("active");
+      expect(await store.getMembership(person.id, "peon")).toBeUndefined();
+    });
+
+    test("updateMemberDomains never materializes legacy fallback rows for banned/held or minor-restricted accounts", async () => {
+      const c = makeCtx(store);
+
+      const bannedPhone = newPhone();
+      const bannedPerson = await c.api.accounts.createPerson(bannedPhone, "otp_sms", 27);
+      await store.putMembership({
+        app: "slop",
+        personId: bannedPerson.id,
+        memberId: `legacy_banned_${bannedPerson.id}`,
+        state: "active",
+        review: null,
+        firstName: "Banned",
+        profile: {},
+        joinedAt: c.clock.t,
+        leftAt: null,
+      });
+      await store.ban({
+        id: `ban_${bannedPerson.id}`,
+        scope: "person",
+        personId: bannedPerson.id,
+        phoneHash: c.api.accounts.phoneHash(bannedPhone),
+        reason: "policy",
+        reportId: null,
+        bannedBy: "staff",
+        at: c.clock.t,
+      });
+      const bannedRes = await updateMemberDomains({
+        store,
+        personId: bannedPerson.id,
+        enable: ["friendship"],
+        now: c.clock.t,
+        age: 27,
+      });
+      expect(bannedRes.blocked).toEqual([{ domain: "friendship", reason: "banned" }]);
+      expect(bannedRes.enabledDomains).toEqual([]);
+      if (store instanceof PgPeopleStore) {
+        expect((await store.sql`select count(*)::int as n from platform.member_domains where person_id = ${bannedPerson.id}::uuid`)[0].n).toBe(0);
+      }
+
+      const heldPhone = newPhone();
+      const heldPerson = await c.api.accounts.createPerson(heldPhone, "otp_sms", 27);
+      await store.putMembership({
+        app: "slop",
+        personId: heldPerson.id,
+        memberId: `legacy_held_${heldPerson.id}`,
+        state: "active",
+        review: null,
+        firstName: "Held",
+        profile: {},
+        joinedAt: c.clock.t,
+        leftAt: null,
+      });
+      const heldRes = await updateMemberDomains({
+        store,
+        personId: heldPerson.id,
+        enable: ["friendship"],
+        held: true,
+        now: c.clock.t,
+        age: 27,
+      });
+      expect(heldRes.blocked).toEqual([{ domain: "friendship", reason: "held" }]);
+      expect(heldRes.enabledDomains).toEqual([]);
+      if (store instanceof PgPeopleStore) {
+        expect((await store.sql`select count(*)::int as n from platform.member_domains where person_id = ${heldPerson.id}::uuid`)[0].n).toBe(0);
+      }
+
+      const minorPhone = newPhone();
+      const minorPerson = await c.api.accounts.createPerson(minorPhone, "otp_sms", 16);
+      await store.putMembership({
+        app: "slop",
+        personId: minorPerson.id,
+        memberId: `legacy_minor_${minorPerson.id}`,
+        state: "active",
+        review: null,
+        firstName: "Teen",
+        profile: {},
+        joinedAt: c.clock.t,
+        leftAt: null,
+      });
+      const minorRes = await updateMemberDomains({
+        store,
+        personId: minorPerson.id,
+        enable: ["friendship"],
+        now: c.clock.t,
+        age: 16,
+      });
+      expect(minorRes.enabledDomains).toEqual(["friendship"]);
+      const minorRows = await store.listMemberDomains(minorPerson.id);
+      expect(minorRows.find(r => r.domain === "dating")).toMatchObject({ enabled: false, source: "age_lowered" });
+      expect(minorRows.find(r => r.domain === "friendship")).toMatchObject({ enabled: true });
+    });
   });
 }
 

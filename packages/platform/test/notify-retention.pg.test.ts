@@ -41,6 +41,9 @@ describe.skipIf(!pgAvailable)("canonical Notify erasure (PostgreSQL)", () => {
     const other = await accounts.createPerson("+12125550172", "inbound_message", 29);
     for (const app of ["slop", "friends"] as const) await people.putMembership({app, personId: person.id, memberId: `${app}_fixture`, state: "active", review: null, firstName: "Synthetic", profile: {}, joinedAt: now, leftAt: null});
     await people.putMembership({app: "friends", personId: other.id, memberId: "other_fixture", state: "active", review: null, firstName: "Other", profile: {}, joinedAt: now, leftAt: null});
+    await people.setMemberDomain({ personId: person.id, domain: "dating", enabled: true, originBrand: "slop", source: "onboarding", at: now });
+    await people.setMemberDomain({ personId: person.id, domain: "friendship", enabled: true, originBrand: "friends", source: "onboarding", at: now });
+    await people.setMemberDomain({ personId: other.id, domain: "friendship", enabled: true, originBrand: "friends", source: "onboarding", at: now });
     const add = async (personId: string, app: string, subjectId: string) => (await notify.addItem({personId, app, eventType: "fixture", subjectId, urgency: "normal", summary: `${subjectId} private fixture`}, now)).item;
     const a = await add(person.id, "slop", "app-a"), b = await add(person.id, "friends", "app-b"), outsider = await add(other.id, "friends", "other-person");
     await notify.recordDelivery({deliveryId: "mixed", personId: person.id, itemIds: [a.id, b.id], target: "chatgpt", countsTowardCap: true, sentAt: now}, 2);
@@ -100,6 +103,8 @@ describe.skipIf(!pgAvailable)("canonical Notify erasure (PostgreSQL)", () => {
     for (const table of ["inbox_items", "deliveries", "task_tokens", "surface_signals"]) {
       expect((await people.sql.unsafe(`select count(*)::int as n from notify.${table} where person_id = $1`, [person.id]))[0].n).toBe(0);
     }
+    expect((await people.sql`select count(*)::int as n from platform.member_domains where person_id = ${person.id}::uuid`)[0].n).toBe(0);
+    expect((await people.sql`select count(*)::int as n from platform.member_domains where person_id = ${other.id}::uuid`)[0].n).toBe(1);
     await expect(add(person.id, "friends", "late-deleted-person")).rejects.toThrow("Notify membership is unavailable");
     await notify.setActive(person.id, "chatgpt", true);
     expect(await notify.signals(person.id)).toEqual([]);

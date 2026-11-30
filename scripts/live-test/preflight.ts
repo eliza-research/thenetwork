@@ -1,8 +1,10 @@
 import { createConnection } from "node:net";
+import { readMcpStagingSites } from "./mcp-protocol.ts";
 import {
   inspectSafetyStatus,
   isProductionDomainUrl,
   parseBudgetConfig,
+  selectStagedUpdateHandoffSite,
 } from "./safety.ts";
 import {
   PHASE_NUMBERS,
@@ -25,12 +27,6 @@ export interface PreflightOptions {
   postgresPort?: number;
   budgetOverrides?: { limitUsd?: number; maxRequests?: number };
   now?: Date;
-}
-
-export function parseTestPostgresPort(value: string | undefined): number | undefined {
-  const raw = value?.trim() || "54339";
-  const port = Number(raw);
-  return /^\d+$/.test(raw) && port >= 1 && port <= 65535 && port !== 54329 ? port : undefined;
 }
 
 export async function checkTcpPort(host: string, port: number, timeoutMs = 400): Promise<boolean> {
@@ -84,12 +80,14 @@ export async function runPreflight(
 ): Promise<PreflightReport> {
   const env = options.env ?? process.env;
   const now = options.now ?? new Date();
-  const postgresPort = parseTestPostgresPort(options.postgresPort === undefined ? env.OBSERVATORY_PG_PORT : String(options.postgresPort));
+  const postgresPort =
+    options.postgresPort ??
+    (env.OBSERVATORY_PG_PORT && Number.isFinite(Number(env.OBSERVATORY_PG_PORT))
+      ? Number(env.OBSERVATORY_PG_PORT)
+      : 54339);
 
   let postgresReachable: boolean | "skipped";
-  if (postgresPort === undefined) {
-    postgresReachable = false;
-  } else if (options.postgresReachableOverride !== undefined) {
+  if (options.postgresReachableOverride !== undefined) {
     postgresReachable = options.postgresReachableOverride;
   } else if (options.skipNetworkChecks) {
     postgresReachable = "skipped";
@@ -140,6 +138,14 @@ export async function runPreflight(
       key => !(key === "LIVE_TEST_BASE_URL" && effectiveBaseUrl),
     );
     const reasons: string[] = [];
+    if (def.probeKey === "staged_update_handoff_probe") {
+      const target = selectStagedUpdateHandoffSite(env);
+      if (target.kind === "blocked" && missingEnv.length === 0) reasons.push(target.reason);
+    }
+    if (def.probeKey === "staged_mcp_protocol_matrix" && missingEnv.length === 0) {
+      const sites = readMcpStagingSites(env);
+      if (sites.kind === "blocked") reasons.push(sites.reason);
+    }
 
     if (def.requiresBaseUrl && !effectiveBaseUrl) {
       if (!missingEnv.includes("LIVE_TEST_BASE_URL")) missingEnv.push("LIVE_TEST_BASE_URL");
@@ -158,9 +164,7 @@ export async function runPreflight(
       );
     }
     if (def.requiresPostgres && postgresReachable === false) {
-      reasons.push(postgresPort === undefined
-        ? "Test Postgres needs a valid, non-reserved loopback port."
-        : `Postgres not reachable on 127.0.0.1:${postgresPort} and NETWORK_DATABASE_URL is unset.`);
+      reasons.push(`Postgres not reachable on 127.0.0.1:${postgresPort} and NETWORK_DATABASE_URL is unset.`);
     }
     if (def.requiresLiveSendLock && !safety.safeToRunLiveSend) {
       reasons.push(
@@ -231,7 +235,7 @@ export async function runPreflight(
       ...(options.phase !== undefined ? { phase: options.phase } : {}),
     },
     infrastructure: {
-      postgresPort: postgresPort ?? null,
+      postgresPort,
       postgresReachable,
       ...(baseUrl ? { baseUrl } : {}),
       baseUrlProductionBlocked,

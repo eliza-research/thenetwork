@@ -327,7 +327,7 @@ export function gates3(a: ArmResult, random: ArmResult): Gate[] {
     { name: "Back-outs at reveal", value: M(m => m.backoutRate), target: "< 10%", pass: M(m => m.mutualYesRate) > 0 && M(m => m.backoutRate) < 0.1 },
     { name: "Dates per member-month vs random", value: M(m => m.datesPerMemberMonth) / M(m => m.datesPerMemberMonth, random), target: ">= 0.9x", pass: M(m => m.datesPerMemberMonth, random) > 0 && M(m => m.datesPerMemberMonth) / M(m => m.datesPerMemberMonth, random) >= 0.9 },
     // Iteration 5: no rating quintile under 0.85x the overall date rate (pooled over seeds).
-    ...((q => (q ? [{ name: `Lowest rating quintile dates vs overall (${q.min.dates.group})`, value: q.min.dates.ratio, target: ">= 0.85x", pass: q.min.dates.ratio >= 0.85 }] : []))(armBias(a).quintile)),
+    ...((q => (q ? [{ name: `Lowest rating quintile dates vs overall (${q.min.dates.group})`, value: q.min.dates.ratio, target: ">= 0.85x", pass: a.metrics.length > 0 && a.metrics.every(m => m.dates > 0) && q.min.dates.ratio >= 0.85 }] : []))(armBias(a).quintile)),
   ];
 }
 

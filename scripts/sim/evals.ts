@@ -534,7 +534,7 @@ async function meetupCorporaBlock(b: Block): Promise<void> {
         data: {
           event: {
             id: "mu1", status: "ACTIVE",
-            rsvps: { edges: [{ node: { id: "r1", status: "YES", member: { id: "m1", name: "Sam" }, rsvpQuestionAnswer: { answer: row.text } } }] },
+            rsvps: { edges: [{ node: { id: "r1", status: "YES", member: { id: "m1", name: "Sam" }, answer: { text: row.text } } }] },
           },
         },
       }, "2026-10-16T12:00:00Z");

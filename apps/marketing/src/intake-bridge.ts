@@ -15,6 +15,7 @@ import {
 } from "../../../packages/core/src/externalEvents.ts";
 import { isAppAllowedToReadExternalProspects } from "../../../packages/core/src/externalMatchmaker.ts";
 import type { LeakGuard } from "../../../packages/core/src/guard.ts";
+import { relayMinorEstimate } from "../../../packages/core/src/policy.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
 import { BRAND_DOMAINS, marketingLeakAllowlist } from "./constants.ts";
 import type { NetworkCoreBridge } from "./network-bridge.ts";
@@ -24,6 +25,7 @@ import {
   isGlobalOptOutText,
   keyedContactHash,
   MIN_INTAKE_QUALITY_SCORE,
+  normalizeE164Phone,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
 import type {
@@ -110,6 +112,7 @@ export interface IntakePromoteResult {
 export interface IntakeBridgeOptions {
   readonly store: MarketingStore;
   readonly bridge?: NetworkCoreBridge;
+  readonly isQueuePaused?: (city: string, appId: BrandAppId) => boolean;
   readonly clock?: Clock;
   readonly env?: Record<string, string | undefined>;
   readonly leakGuard?: LeakGuard;
@@ -139,6 +142,7 @@ export function scoreIntakeCandidate(
   const isMinorSignal =
     (input.statedAge !== null && input.statedAge < 18) ||
     MINOR_CUE_RE.test(text) ||
+    relayMinorEstimate(text) ||
     (hasSuspiciousMinorNumber && !parseAdult18PlusAnswer(text));
   if (isMinorSignal) {
     disqualifiers.push("underage_or_minor_signal");
@@ -250,6 +254,7 @@ export function scoreIntakeCandidate(
 export class IntakeBridge {
   private readonly store: MarketingStore;
   private readonly bridge?: NetworkCoreBridge;
+  private readonly isQueuePaused?: IntakeBridgeOptions["isQueuePaused"];
   private readonly clock: Clock;
   private readonly env: Record<string, string | undefined>;
   private readonly leakGuard: LeakGuard;
@@ -257,6 +262,7 @@ export class IntakeBridge {
   constructor(opts: IntakeBridgeOptions) {
     this.store = opts.store;
     this.bridge = opts.bridge;
+    this.isQueuePaused = opts.isQueuePaused;
     this.clock = opts.clock ?? opts.store.clock ?? new RealClock();
     this.env = opts.env ?? process.env;
     this.leakGuard =
@@ -274,6 +280,7 @@ export class IntakeBridge {
       keyedContactHash(idKind, input.contactIdentifier, this.env) ??
       createHash("sha256").update(`${idKind}:${input.contactIdentifier.trim().toLowerCase()}`).digest("hex");
     const scored = scoreIntakeCandidate(input);
+    const phone = idKind === "phone" ? normalizeE164Phone(input.contactIdentifier) : null;
 
     if (scored.isMinorSignal || scored.isOptOut) {
       await this.store.recordContactSuppression({
@@ -281,6 +288,7 @@ export class IntakeBridge {
         reason: scored.isMinorSignal ? "intake_minor_signal" : "intake_opt_out",
         sourceChannel: input.sourcePlatform,
         isMinor: scored.isMinorSignal,
+        minorPhoneE164: phone,
       });
     }
 
@@ -301,6 +309,7 @@ export class IntakeBridge {
           reason: fence.reason ?? "contact_fence_blocked",
           sourceChannel: input.sourcePlatform,
           isMinor: fence.knownMinor,
+          minorPhoneE164: phone,
         });
       }
     }
@@ -377,7 +386,7 @@ export class IntakeBridge {
 
     if (this.bridge) {
       const fence = await this.bridge.checkContactFence({
-        handleHash: candidate.contactHash,
+        contactHash: candidate.contactHash,
       });
       if (!fence.allowed) {
         bridgeBlocked = true;
@@ -390,14 +399,9 @@ export class IntakeBridge {
       ? await this.store.getCampaign(candidate.campaignId)
       : null;
 
-    let queuePressurePaused = false;
-    if (this.bridge) {
-      const throttle = await this.bridge.shouldThrottleIntake(
-        candidate.city,
-        candidate.targetAppId,
-      );
-      queuePressurePaused = throttle.paused;
-    }
+    const throttle = await this.bridge?.shouldThrottleIntake(candidate.city, candidate.targetAppId);
+    const queuePressurePaused = throttle?.paused === true ||
+      this.isQueuePaused?.(candidate.city, candidate.targetAppId) === true;
 
     const effectiveValueDelivered = Boolean(candidate.valueDelivered || input.valueDelivered);
     const effectivePositiveSignal = Boolean(
@@ -455,20 +459,23 @@ export class IntakeBridge {
       };
     }
 
-    const updated = await this.store.updateIntakeCandidate(candidate.id, {
-      valueDelivered: effectiveValueDelivered,
-      explicitPositiveSignal: effectivePositiveSignal,
-      inviteAttempts: candidate.inviteAttempts + 1,
-      status: "invited",
-    });
-
-    await this.store.recordContactTouchpoint({
-      contactHash: candidate.contactHash,
-      campaignId: candidate.campaignId,
-      surface: "intake",
-      isCold: false,
-      answered: true,
-    });
+    const updated = await this.store.recordIntakeInvite(candidate);
+    if (!updated) {
+      const current = await this.store.getIntakeCandidate(candidate.id);
+      const blockedReason = !current
+        ? "intake_candidate_not_found"
+        : current.inviteAttempts > 0
+          ? "candidate_already_invited"
+          : "intake_candidate_changed";
+      return {
+        allowed: false,
+        blockedReason,
+        candidate: current,
+        inviteText: null,
+        entryUrl: null,
+        skillUrl: null,
+      };
+    }
 
     return {
       allowed: true,

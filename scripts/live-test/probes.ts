@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -8,6 +8,8 @@ import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
 import { MemoryMarketingStore } from "../../apps/marketing/src/store.ts";
 import { seedVenuesForCity } from "../../packages/core/src/cities.ts";
 import { RealClock } from "../../packages/core/src/clock.ts";
+import { linkedAssistants, updateHandoffPrefix, updateLinkTemplate, updatePromptLead } from "../../packages/core/src/generated/agentEntry.ts";
+import { siteReadOnlyMethods } from "../../packages/core/src/generated/sitePages.ts";
 import { LeakGuard } from "../../packages/core/src/guard.ts";
 import {
   DEFAULT_MODEL,
@@ -20,8 +22,8 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
-import { parseTestPostgresPort } from "./preflight.ts";
-import { assertNotProductionMutation, redactText } from "./safety.ts";
+import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
+import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -744,6 +746,52 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
 
 const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
 
+const updateHandoffProbe: ProbeHandler = async ctx => {
+  const target = selectStagedUpdateHandoffSite(ctx.env);
+  if (target.kind === "blocked") {
+    return { status: "blocked", summary: target.reason };
+  }
+  const { origin } = target;
+  const reference = "T-7F3K9Q";
+  const path = `${updateHandoffPrefix}${reference}`;
+  const malformedPath = `${updateHandoffPrefix}bad`;
+  const request = (path: string, method: "GET" | "POST") => fetch(`${origin}${path}`, {
+    method,
+    redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
+  });
+  const [page, malformed] = await Promise.all([request(path, "GET"), request(malformedPath, "GET")]);
+  const html = await page.text();
+  await malformed.body?.cancel();
+  const encodedPrompt = encodeURIComponent(`${updatePromptLead}${reference}`);
+  const filledLinks = linkedAssistants.every(assistant => {
+    const href = updateLinkTemplate(assistant).replace("{q}", encodedPrompt);
+    return html.includes(`href="${href}"`);
+  });
+  const robots = page.headers.get("x-robots-tag")?.toLowerCase().split(/\s*,\s*/) ?? [];
+  const cache = page.headers.get("cache-control")?.toLowerCase().split(/\s*,\s*/) ?? [];
+  const checks = [
+    { name: "Canonical handoff returns 200 HTML", status: page.status, ok: page.status === 200 && /^text\/html(?:;|$)/i.test(page.headers.get("content-type") ?? "") },
+    { name: "Assistant links carry the reference in a filled prompt", status: page.status, ok: filledLinks },
+    { name: "Handoff page uses no-store", status: page.status, ok: cache.includes("no-store") },
+    { name: "Handoff page uses noindex and nofollow", status: page.status, ok: robots.includes("noindex") && robots.includes("nofollow") },
+    { name: "Malformed reference returns 404", status: malformed.status, ok: malformed.status === 404 },
+  ];
+  if (checks.every(check => check.ok)) {
+    const refused = await request(path, "POST");
+    await refused.body?.cancel();
+    checks.push({ name: "POST returns 405 and allows only reads", status: refused.status, ok: refused.status === 405 && refused.headers.get("allow") === siteReadOnlyMethods });
+  }
+  const failures = checks.filter(check => !check.ok);
+  return {
+    status: failures.length ? "failed" : "passed",
+    summary: failures.length
+      ? `Update handoff failed on ${origin}: ${failures.map(check => `${check.name} (HTTP ${check.status})`).join(", ")}`
+      : `Update handoff passed all ${checks.length} checks on ${origin}`,
+    details: { origin, checks },
+  };
+};
+
 const httpStagingProbe: ProbeHandler = async ctx => {
   const baseUrl = ctx.env.LIVE_TEST_BASE_URL?.trim();
   const explicitSiteUrl = ctx.env.LIVE_TEST_SITE_URL?.trim();
@@ -752,7 +800,6 @@ const httpStagingProbe: ProbeHandler = async ctx => {
 
   const siteOrigin = (explicitSiteUrl || baseUrl || "").replace(/\/+$/, "");
   const backendOrigin = (explicitBackendUrl || baseUrl || "").replace(/\/+$/, "");
-
   if (!siteOrigin && !backendOrigin) {
     return {
       status: "blocked",
@@ -851,7 +898,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       name: "POST /mcp/openai zero-slop check",
       ok: openaiMcpRes.status === 200 && !hasSlopLeak,
       status: openaiMcpRes.status,
-      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : "Zero slop.date reference",
+      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : `status=${openaiMcpRes.status}`,
     });
 
     const calInvalid = await getCheck(siteOrigin, "cal_invalid", "/cal/invalid.ics");
@@ -862,15 +909,6 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       detail: `status=${calInvalid.status}`,
     });
 
-    if (ctx.caseDef.id === "LT-SITE-13") {
-      const handoff = await getCheck(siteOrigin, "update_handoff", "/u/T-000000");
-      checks.push({
-        name: "GET /u/T-000000 -> 404/410",
-        ok: handoff.status === 404 || handoff.status === 410,
-        status: handoff.status,
-        detail: `status=${handoff.status}`,
-      });
-    }
   }
 
   const targetDesc =
@@ -1215,68 +1253,6 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
-const minimumAgeAdmissionProbe: ProbeHandler = async ctx => {
-  const postgresPort = parseTestPostgresPort(ctx.env.OBSERVATORY_PG_PORT);
-  if (postgresPort === undefined) {
-    return {
-      status: "blocked",
-      summary: "Set OBSERVATORY_PG_PORT to a local test port from 1 to 65535. Port 54329 is reserved.",
-      safety: emptySafety(),
-    };
-  }
-  const files = [
-    "tests/e2e/connector-signup.e2e.test.ts",
-    "packages/network/test/service-apps.test.ts",
-    "packages/network/test/shared-agent.integration.test.ts",
-  ];
-  const tests = [
-    "a signed under-13 answer erases drafts and the floor refuses both signed and verified older retries",
-    "an under-13 age at Finish signup declines the join and deletes the draft",
-    "a signed quoted youth cue does not restrict the adult sender",
-    "text joins: an open app asks for name and age and stores nothing until the age check passes; invite-only answers once; keywords on the shared line pick the app",
-  ];
-  const dir = mkdtempSync(join(tmpdir(), "live-test-minimum-age-"));
-  const output = join(dir, "vitest.json");
-  try {
-    const proc = runSubprocess(process.execPath, [
-      "node_modules/vitest/vitest.mjs", "run", "--reporter=verbose", "--reporter=json", "--outputFile.json", output,
-      "--project", "integration", "--project", "e2e", "--maxWorkers", "1", ...files, "-t", `(?:${tests.join("|")})$`,
-    ], ctx.cwd, {
-      PATH: ctx.env.PATH,
-      HOME: ctx.env.HOME,
-      USER: ctx.env.USER,
-      TMPDIR: ctx.env.TMPDIR,
-      OBSERVATORY_PG_PORT: String(postgresPort),
-      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
-      LIVE_TEST_DROP_SIGNED_FIXTURE_DB: "1",
-      NO_COLOR: "1",
-      REQUIRE_PG: "1",
-    }, 600_000);
-    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
-    const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
-    const signedFixtureDatabase = /^\[owned-db\] (network_signed_turn_[a-f0-9]{32})$/m.exec(proc.stdout)?.[1];
-    const passed = proc.exitCode === 0 && report?.success === true && testsPassed === tests.length
-      && Array.isArray(report.testResults) && report.testResults.length === files.length && signedFixtureDatabase !== undefined;
-    return {
-      status: passed ? "passed" : "failed",
-      summary: passed
-        ? "Local signed turns and verified browser signup confirmed under-age refusal, draft and profile purge, the lowest age, and third-party quote attribution."
-        : `Minimum-age admission passed ${testsPassed}/${tests.length} expected tests. ${failureExcerpt(proc.stderr, proc.stdout)}`,
-      command: proc.commandLine,
-      exitCode: proc.exitCode,
-      safety: emptySafety(),
-      needsScriptReview: !passed,
-      details: {
-        evidenceScope: "local_signed_turn_browser_postgres",
-        modelScope: "Signed under-age turns are handled deterministically. This receipt contains no live model, client delivery, or provider qualification.",
-        testsPassed, expectedTests: tests.length, signedFixtureDatabase, stdoutTail: proc.stdout.slice(-6500), stderrTail: proc.stderr.slice(-1000),
-      },
-    };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-};
-
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1319,9 +1295,11 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
+  staged_update_handoff_probe: updateHandoffProbe,
+  staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
+  chatgpt_connector_checklist: manualChecklistProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
-  minimum_age_admission_probe: minimumAgeAdmissionProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

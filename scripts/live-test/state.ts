@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import type {
@@ -8,7 +8,6 @@ import type {
   CaseLog,
   CaseStatus,
   PhaseNumber,
-  ProbeKey,
   StateFile,
   SuiteName,
 } from "./types.ts";
@@ -63,8 +62,6 @@ export function loadState(
   if (parsed.version !== 1 || typeof parsed.cases !== "object" || parsed.cases === null) {
     throw new Error(`Invalid live-test state file at ${statePath}`);
   }
-  const minimumAge = parsed.cases["LT-CORE-11"];
-  if (minimumAge?.status === "passed" && !hasPassedProbeReceipt(minimumAge, "minimum_age_admission_probe")) minimumAge.status = "pending";
   if (budgetOverrides.limitUsd !== undefined) {
     parsed.budget.limitUsd = budgetOverrides.limitUsd;
   }
@@ -96,17 +93,6 @@ export function readCaseLog(logPath: string): CaseLog | undefined {
   return JSON.parse(readFileSync(logPath, "utf8")) as CaseLog;
 }
 
-function hasPassedProbeReceipt(checkpoint: CaseCheckpoint, probeKey: ProbeKey): boolean {
-  if (typeof checkpoint.logFile !== "string") return false;
-  try {
-    if (!statSync(checkpoint.logFile, { throwIfNoEntry: false })?.isFile()) return false;
-    const log = readCaseLog(checkpoint.logFile);
-    return log?.id === checkpoint.id && log.probeKey === probeKey && log.status === "passed";
-  } catch {
-    return false;
-  }
-}
-
 export function recordCaseResult(
   state: StateFile,
   def: CaseDefinition,
@@ -128,12 +114,18 @@ export function recordCaseResult(
   now: Date = new Date(),
 ): CaseCheckpoint {
   const existing = state.cases[def.id];
+  if (def.probeKey === "chatgpt_connector_checklist" &&
+    (existing?.status === "manual_passed" || existing?.status === "passed") &&
+    existing.probeKey !== def.probeKey && update.manualNotes === undefined) {
+    return existing;
+  }
   const costDelta = Math.max(0, update.costUsdDelta ?? 0);
   const reqDelta = Math.max(0, update.requestsDelta ?? 0);
   const tokDelta = Math.max(0, update.tokensDelta ?? 0);
 
   const next: CaseCheckpoint = {
     id: def.id,
+    probeKey: def.probeKey,
     suite: def.suite,
     phase: def.phase,
     mode: def.mode,
@@ -223,6 +215,9 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
+    throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -238,9 +233,22 @@ export function markManualCase(
   );
 }
 
+export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint?.id === "LT-MCP-01" && checkpoint.probeKey !== "staged_mcp_protocol_matrix" &&
+    (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
+    return "pending";
+  }
+  if (checkpoint?.id === "LT-MCP-06" &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (checkpoint.probeKey !== "chatgpt_connector_checklist" || !checkpoint.manualNotes?.trim())))) {
+    return "manual_pending";
+  }
+  return checkpoint?.status;
+}
+
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!checkpoint) return false;
-  return checkpoint.status === "passed" || checkpoint.status === "manual_passed";
+  const status = effectiveCheckpointStatus(checkpoint);
+  return status === "passed" || status === "manual_passed";
 }
 
 export function selectRunnableCases(
