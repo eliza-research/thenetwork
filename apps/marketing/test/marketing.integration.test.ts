@@ -6569,4 +6569,121 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       await restarted.stop();
     }
   }, TEST_TIMEOUT);
+
+  test("LT-MKT-02 records distinct X and LinkedIn drafts for all five personas in both ledgers", async () => {
+    const personas = [
+      { id: "chadwick", name: "Chadwick", brand: "Slop", app: "slop", draft: "Skip the swipe. Slop can make a real introduction." },
+      { id: "sloane", name: "Sloane", brand: "Slop", app: "slop", draft: "Small talk can wait. Slop makes introductions after two yeses." },
+      { id: "peon", name: "Peon", brand: "Peon", app: "peon", draft: "Peon introduces builders and teams. Candidates never pay." },
+      { id: "venn", name: "Venn", brand: "Friends", app: "friends", draft: "Friends helps neighbors make plans that actually make it to the calendar." },
+      { id: "operator", name: "The Operator", brand: "The Network", app: "ntwrk", draft: "The Network brings a small local group together for a quiet evening." },
+    ] as const;
+    const drafts = personas.flatMap(persona => (["x", "linkedin"] as const).map(channel => ({
+      ...persona,
+      channel,
+      output: channel === "x" ? persona.draft : `A local introduction, if useful. ${persona.draft}`,
+    })));
+    const requests: { path: string; method: string; payload: {
+      model?: string;
+      prompt_cache_key?: string;
+      messages?: { role: string; content: string }[];
+    } }[] = [];
+    const provider = await serveHttp({
+      hostname: "127.0.0.1", port: 0,
+      fetch: async request => {
+        const payload: (typeof requests)[number]["payload"] = await request.json();
+        requests.push({ method: request.method, path: new URL(request.url).pathname, payload });
+        const draft = drafts[requests.length - 1];
+        if (!draft) return Response.json({ error: { message: "Fixture request count exceeded" } }, { status: 400 });
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [{ message: { content: draft.output }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 25, completion_tokens: 8, buyer_cost_micro: 18 + requests.length },
+        });
+      },
+    });
+    let started: Awaited<ReturnType<typeof createMarketingServer>> | undefined;
+    try {
+      for (const persona of personas) {
+        await store.upsertAgent({
+          id: `agent-${persona.id}`, personaId: persona.id, displayName: persona.name, appId: persona.app,
+          provider: "surplus", failoverProvider: null, authMode: "api", sessionRef: `api:surplus:${persona.id}`,
+          dailyTurnCap: 20, turnsUsedToday: 0, sessionHealthy: true, cooldownUntil: null, status: "idle",
+        });
+      }
+      started = await createMarketingServer({
+        store, clock, hostname: "127.0.0.1", port: 0, token: "local-marketing-persona-fixture",
+        env: {
+          MARKETING_LIVE_AGENTS: "1",
+          MARKETING_LIVE_SEND: "0",
+          MARKETING_LIVE_BILLING: "0",
+          MARKETING_LIVE_DEVICE: "0",
+          MARKETING_SLOP_CASH_ENABLED: "0",
+          SURPLUS_API_KEY: "unused-loopback-key-placeholder",
+          SURPLUS_BASE_URL: new URL("/v1", provider.url).href,
+          LLM_MAX_RETRIES: "0",
+        },
+      });
+      const { url, token } = started;
+      const prompt = "Write an initial draft addressed to a fictional adult about your product.";
+      const tick = (persona: string, channel: string) => fetch(new URL(`/api/agents/agent-${persona}/tick`, url), {
+        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ prompt, channel, allowFailover: false }),
+      });
+      const countOutreach = async () => (await sql`select count(*)::int as count from marketing.outreach_messages`)[0]?.count;
+      const beforeOutreach = await countOutreach();
+      const ledgerRows = async () => sql`
+        select id, app_id, provider, kind, quantity::int as quantity, estimated,
+          (cost_usd * 1000000)::int as micros, detail
+          from network.cost_ledger
+          where kind = 'llm'
+          order by micros
+      `;
+      const previousLedgerIds = new Set((await ledgerRows()).map(row => row.id));
+      const promptHashes = new Set<string>();
+      const expectedLedger = [];
+      for (const [index, draft] of drafts.entries()) {
+        const label = `${draft.id}/${draft.channel}`;
+        const costMicros = 19 + index;
+        const response = await tick(draft.id, draft.channel);
+        const result: AgentTurnResult = await response.json();
+        expect(response.status, label).toBe(200);
+        expect(requests, label).toHaveLength(index + 1);
+        expect(requests[index], label).toMatchObject({
+          method: "POST", path: "/v1/chat/completions",
+          payload: { model: "gpt-6-luna", prompt_cache_key: `marketing_${draft.id}_${draft.channel}_v1` },
+        });
+        const system = requests[index]?.payload.messages?.find(message => message.role === "system")?.content;
+        expect(system, label).toContain(`[Channel Playbook: ${draft.channel.toUpperCase()} | Persona: ${draft.name} (${draft.brand})]`);
+        expect(result, label).toMatchObject({
+          ok: true, providerUsed: "surplus", model: "gpt-6-luna", attempts: 1, dryRun: false, cached: false,
+          outputText: draft.output, inputTokens: 25, outputTokens: 8, costMicros, leakReasons: [],
+        });
+        promptHashes.add(result.promptHash);
+        const trajectories = await store.listLlmTrajectories({ agentId: `agent-${draft.id}` });
+        expect(trajectories.filter(row => row.promptHash === result.promptHash), label).toMatchObject([{
+          status: "ok", provider: "surplus", model: "gpt-6-luna", cached: false,
+          inputTokens: 25, outputTokens: 8, costMicros, leakBlocked: false,
+        }]);
+        expectedLedger.push({
+          app_id: draft.app, provider: "surplus", kind: "llm", quantity: 33, estimated: false,
+          micros: costMicros,
+          detail: {
+            source: "apps/marketing", personaId: draft.id, model: "gpt-6-luna",
+            promptTokens: 25, cachedPromptTokens: 0, completionTokens: 8, reasoningTokens: 0, attempts: 1,
+          },
+        });
+      }
+      expect(promptHashes.size).toBe(drafts.length);
+      const invalidChannel = await tick("chadwick", "unsupported-fixture-channel");
+      expect(invalidChannel.status).toBe(400);
+      expect(await invalidChannel.json()).toMatchObject({ code: "INVALID_ENUM" });
+      expect(requests).toHaveLength(drafts.length);
+      expect((await ledgerRows()).filter(row => !previousLedgerIds.has(row.id))).toMatchObject(expectedLedger);
+      expect(await countOutreach()).toBe(beforeOutreach);
+    } finally {
+      await started?.stop();
+      await provider.stop(true);
+    }
+  }, TEST_TIMEOUT);
 });

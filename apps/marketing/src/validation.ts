@@ -653,6 +653,7 @@ export function parseCreateAgent(raw: unknown): ParsedCreateAgent {
 export interface ParsedAgentTick {
   prompt: string;
   campaignId?: string | null;
+  channel?: OutreachChannel;
   targetHumanId?: string | null;
   targetStopped?: boolean;
   lastMessageText?: string;
@@ -667,6 +668,7 @@ export function parseAgentTick(raw: unknown): ParsedAgentTick {
   return {
     prompt: optString(b.prompt, "prompt", 4000) ?? "Execute scheduled NYC growth coordination turn.",
     campaignId: optNullableString(b.campaignId, "campaignId", 128),
+    channel: optEnum(b.channel, "channel", OUTREACH_CHANNELS),
     targetHumanId: optNullableString(b.targetHumanId, "targetHumanId", 128),
     targetStopped: optBool(b.targetStopped, "targetStopped"),
     lastMessageText: optString(b.lastMessageText, "lastMessageText", 4000),
