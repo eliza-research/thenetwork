@@ -708,12 +708,25 @@ function takeBackRef(ref: string[], ctx: ReaderContext): boolean {
   return NUMERAL.test(ref[0] ?? "") || hasMarker(ref, ctx);
 }
 
+function splitTakeBackRef(ref: string[], ctx: ReaderContext): boolean {
+  if (!takeBackRef(ref, ctx)) return false;
+  if (NUMERAL.test(ref[0] ?? "") || namesOneLabel(ref, ctx)) return true;
+  const marker = ref.findIndex(w => NOUNS.has(w) || PLURALS.has(w) || w === "one" || w === "ones" || /^#\d/.test(w));
+  if (marker < 0) return false;
+  const after = ref.slice(marker + 1);
+  if (!after.length || ["of", "from", "on", "at", "in", "with"].includes(after[0]!)) return true;
+  return after.every(w => NUMERAL.test(w) || NOUNS.has(w) || PLURALS.has(w) || w === "one" || w === "ones" || w === "," || w === "and" || w === "&" || STOP.has(w) || RECENT_VERBS.has(w) || DAY_WORDS.has(w));
+}
+
 function takeBackOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const back = /^take back (.+)$/.exec(t);
-  const asked = photoWithdrawRequest(t) || /^(?:unsend|take back) (?:it|that|them|those|the photo|the photos)$/.test(t) || /^take (?:it|that|them) back$/.test(t)
-    || (back !== null && takeBackRef(wordsOf(back[1]!), ctx));
+  const core = t.replace(/^please /, "").replace(/ please$/, "");
+  const back = /^take back (.+)$/.exec(core);
+  const split = /^take (.+) back(?: from .+)?$/.exec(core);
+  const asked = photoWithdrawRequest(t) || /^(?:unsend|take back) (?:it|that|them|those|the photo|the photos)$/.test(core) || /^take (?:it|that|them) back$/.test(core)
+    || (back !== null && takeBackRef(wordsOf(back[1]!), ctx))
+    || (split !== null && splitTakeBackRef(wordsOf(split[1]!), ctx));
   if (!asked) return null;
-  const words = wordsOf(t);
+  const words = wordsOf(core);
   let target: Target | null = null;
   const rest: string[] = [];
   for (let i = 0; i < words.length; i++) {
