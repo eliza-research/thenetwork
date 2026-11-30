@@ -300,11 +300,16 @@ export async function evalsBlock(b: Block): Promise<void> {
       "your match is mem_8f2k1",
       "meeting at 2026-10-08T19:30",
       "sam@example.com",
+      "Check https://peon.biz/?next=evil.com for details.",
+      "Open https://ntwrk.party/#instagram.com/alice to connect.",
+      "Visit https://slop.date/redirect/phish.io now.",
+      "See https://friends.help/?ref=t.me/alice_nyc for updates.",
     ]) expect(outputLeaks(t).length).toBeGreaterThan(0);
     for (const t of [
       "Someone nearby wants to play tennis this weekend. Reply in the text thread.",
       "Your plan is booked: Saturday 11 AM at McCarren Park (Williamsburg).",
       "Open https://peon.biz to review your profile.",
+      "Did you connect at https://ntwrk.party/mcp?",
       "Nothing new right now.",
     ]) expect(outputLeaks(t)).toEqual([]);
     expect(outputLeaks("she is going through a divorce", { facts: ["is going through a divorce"] }).length).toBeGreaterThan(0);
