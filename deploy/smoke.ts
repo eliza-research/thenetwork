@@ -5,16 +5,20 @@
 
 import { createHash } from "node:crypto";
 import { retiredSettingsPaths } from "../packages/core/src/generated/sitePages.ts";
+import { NETWORK_FRESH_PERSON_SITES } from "../packages/core/src/svc/network-delegation.ts";
 import { DEFAULT_HOST_MAP, isAppId, type AppId } from "../packages/platform/src/apps.ts";
 
 const SKILL: Record<AppId, string> = { ntwrk: "ntwrk-party", slop: "slop-date", peon: "peon-biz", friends: "friends-help" };
 
 export interface Check { name: string; ok: boolean; detail: string }
 
-export async function smoke(base: string, app: string, opts: { api?: boolean; expectedAppDomain?: string; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
+export async function smoke(base: string, app: string, opts: { api?: boolean; expectedAppDomain?: string; cloudAuth?: boolean; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
   const f = opts.fetchFn ?? fetch;
   const origin = base.replace(/\/+$/, "");
   if (!isAppId(app)) throw new Error(`unknown app ${app}`);
+  if (opts.cloudAuth && origin !== NETWORK_FRESH_PERSON_SITES[app]) {
+    return [{ name: "Cloud auth smoke uses this app's fresh-person Pages origin", ok: false, detail: `expected ${NETWORK_FRESH_PERSON_SITES[app]}` }];
+  }
   const skill = SKILL[app];
   const production = DEFAULT_HOST_MAP[new URL(origin).hostname] === app;
   const checks: Check[] = [];
@@ -87,7 +91,7 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
   const missing = await get("/no-such-page-smoke");
   add("an unknown page is 404", missing.res?.status === 404, String(missing.res?.status));
 
-  if (opts.api) {
+  if (opts.api || opts.cloudAuth) {
     const a = await get("/api/app");
     let identity: unknown;
     try {
@@ -95,10 +99,28 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
     } catch {
       identity = undefined;
     }
-    const expectedDomain = opts.expectedAppDomain;
+    const expectedDomain = opts.cloudAuth ? new URL(origin).host : opts.expectedAppDomain;
     const matches = !!identity && typeof identity === "object" && "id" in identity && identity.id === app &&
       (expectedDomain === undefined || ("domain" in identity && identity.domain === expectedDomain));
     add("GET /api/app answers JSON for this app", a.res?.status === 200 && matches, `${a.res?.status} ${a.body.slice(0, 120)}`);
+    if (opts.cloudAuth) {
+      const auth = await get("/api/auth/mode");
+      let response: unknown;
+      try {
+        response = JSON.parse(auth.body);
+      } catch {
+        response = undefined;
+      }
+      const mode = response && typeof response === "object" && "mode" in response && response.mode;
+      const label = mode === "cloud" || mode === "otp" ? mode : "unknown";
+      const jsonType = auth.res?.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() === "application/json";
+      add("GET /api/auth/mode answers Cloud", auth.res?.status === 200 && jsonType && mode === "cloud", `${auth.res?.status ?? "no response"}, mode=${label}`);
+      const appBuild = a.res?.headers.get("x-network-build");
+      const authBuild = auth.res?.headers.get("x-network-build");
+      const buildMatches = !!appBuild && appBuild === authBuild;
+      add("Cloud auth and app identity use the same backend build", buildMatches,
+        buildMatches ? "" : !appBuild || !authBuild ? "missing build header" : "build headers differ");
+    }
   }
   return checks;
 }
@@ -106,10 +128,10 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
 if (import.meta.main) {
   const [base, app, ...rest] = process.argv.slice(2);
   if (!base || !app) {
-    console.error("usage: node --import tsx deploy/smoke.ts <origin> <ntwrk|slop|peon|friends> [--api]");
+    console.error("usage: node --import tsx deploy/smoke.ts <origin> <ntwrk|slop|peon|friends> [--api] [--cloud-auth]");
     process.exit(2);
   }
-  const checks = await smoke(base, app, { api: rest.includes("--api") });
+  const checks = await smoke(base, app, { api: rest.includes("--api"), cloudAuth: rest.includes("--cloud-auth") });
   for (const c of checks) console.log(`${c.ok ? "ok  " : "FAIL"} ${c.name}${c.ok ? "" : `  (${c.detail})`}`);
   process.exit(checks.every((c) => c.ok) ? 0 : 1);
 }

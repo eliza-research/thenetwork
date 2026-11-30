@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type ServerResponse } from "node:http";
 import { expect, test, vi } from "vitest";
+import { NETWORK_FRESH_PERSON_SITES } from "../packages/core/src/svc/network-delegation.ts";
 import { APP_IDS, APPS, PAGES_PROJECT, type AppId } from "../packages/platform/src/apps.ts";
 import { getCaseById } from "../scripts/live-test/manifest.ts";
 import { runPreflight } from "../scripts/live-test/preflight.ts";
@@ -13,10 +14,11 @@ const origins = Object.fromEntries(APP_IDS.map(app => [app, `https://${app}.stag
 
 async function siteServer() {
   const requests: Array<{ app: AppId; method: string; path: string }> = [];
-  const faults = { staleSlop: false, wrongFriendsAuthority: false, acceptedFriendsWrite: false };
+  const faults = { staleSlop: false, wrongFriendsAuthority: false, acceptedFriendsWrite: false, otpSlop: false, differentAuthBuild: false };
   const server = createServer((req, res) => {
     const host = String(req.headers["x-fixture-site"]);
-    const app = APP_IDS.find(id => `https://${host}` === origins[id] || host === `${PAGES_PROJECT[id]}.pages.dev`);
+    const app = APP_IDS.find(id => `https://${host}` === origins[id] || host === `${PAGES_PROJECT[id]}.pages.dev` ||
+      `https://${host}` === NETWORK_FRESH_PERSON_SITES[id]);
     const path = req.url ?? "/";
     if (!app) {
       res.writeHead(404).end();
@@ -60,7 +62,12 @@ async function siteServer() {
         res.writeHead(stale ? 200 : 404).end();
         break;
       case "/api/app":
+        res.setHeader("x-network-build", "site-fixture-build");
         json(res, { id: app, domain: app === "friends" && faults.wrongFriendsAuthority ? APPS[app].domain : host });
+        break;
+      case "/api/auth/mode":
+        res.setHeader("x-network-build", faults.differentAuthBuild ? "other-fixture-build" : "site-fixture-build");
+        json(res, { mode: faults.otpSlop && app === "slop" ? "otp" : "cloud" });
         break;
       default:
         res.writeHead(404).end();
@@ -100,6 +107,38 @@ test("production smoke verifies published bytes, effective headers, terms and re
       "GET /settings/ is 404",
     ]);
     expect(new Set(server.requests.map(request => request.method))).toEqual(new Set(["GET"]));
+  } finally {
+    await server.close();
+  }
+});
+
+test("opt-in Cloud smoke requires Cloud mode and the same backend build on each approved Pages host", async () => {
+  const server = await siteServer();
+  try {
+    const options = { cloudAuth: true, fetchFn: server.fetchFn };
+    const slop = NETWORK_FRESH_PERSON_SITES.slop;
+    server.faults.otpSlop = true;
+    expect((await smoke(slop, "slop", options)).filter(check => !check.ok).map(check => check.name))
+      .toEqual(["GET /api/auth/mode answers Cloud"]);
+    expect((await smoke(slop, "slop", { api: true, fetchFn: server.fetchFn })).filter(check => !check.ok)).toEqual([]);
+
+    server.faults.otpSlop = false;
+    server.requests.length = 0;
+    for (const origin of [NETWORK_FRESH_PERSON_SITES.friends, "https://slop.date", `${slop}/x`, "http://127.0.0.1:4900"]) {
+      expect(await smoke(origin, "slop", options)).toMatchObject([{ ok: false }]);
+    }
+    expect(server.requests).toEqual([]);
+
+    for (const app of APP_IDS) {
+      const result = await smoke(NETWORK_FRESH_PERSON_SITES[app], app, options);
+      expect(result.filter(check => !check.ok)).toEqual([]);
+    }
+    expect(server.requests.filter(({ path }) => path === "/api/auth/mode").map(({ app }) => app)).toEqual(APP_IDS);
+    expect(new Set(server.requests.map(({ method }) => method))).toEqual(new Set(["GET"]));
+
+    server.faults.differentAuthBuild = true;
+    expect((await smoke(slop, "slop", options)).filter(check => !check.ok).map(check => check.name))
+      .toEqual(["Cloud auth and app identity use the same backend build"]);
   } finally {
     await server.close();
   }
