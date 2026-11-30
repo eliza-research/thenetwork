@@ -69,10 +69,13 @@ function parseNaturalDates(tail: string, city: City, now?: number): TravelComman
     if (two![3]) explicitStartYear = Number(two![3]);
     if (two![6]) explicitEndYear = Number(two![6]);
   }
-  const baseYear = explicitStartYear ?? explicitEndYear ?? (now !== undefined ? localParts(now, CITY_TZ[city]).year : undefined);
+  const wrapsYear = endMonth < startMonth || (endMonth === startMonth && endDay < startDay);
+  const baseYear = explicitStartYear
+    ?? (explicitEndYear !== undefined ? (wrapsYear ? explicitEndYear - 1 : explicitEndYear) : undefined)
+    ?? (now !== undefined ? localParts(now, CITY_TZ[city]).year : undefined);
   if (baseYear === undefined) return;
   const resolveForYear = (startYear: number) => {
-    const endYear = explicitEndYear ?? (endMonth < startMonth || (endMonth === startMonth && endDay < startDay) ? startYear + 1 : startYear);
+    const endYear = explicitEndYear ?? (wrapsYear ? startYear + 1 : startYear);
     const fromIso = isoDate(startYear, startMonth, startDay);
     const inclusiveEndIso = isoDate(endYear, endMonth, endDay);
     if (!fromIso || !inclusiveEndIso) return;
