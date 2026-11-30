@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { extractSlopProfile } from "../src/packs/dating/extract.ts";
 import { applyCorrection, readBack } from "../src/packs/dating/onboard.ts";
 
-// spec/slopOnboarding.md, "A correction needs another confirmation"; "Only a plain yes confirms the read-back"
 describe("dating onboarding read-back activity correction", () => {
   const profile = () => extractSlopProfile([
     "I'm a woman, 30, zip 11211, looking for men 25-35, within 10 miles. I'm open to trans people. Looking for something casual. I like drinks and books.",
