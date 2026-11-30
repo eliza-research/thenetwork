@@ -3,6 +3,8 @@ import {
   ALCOHOL_CENTRIC_CATEGORIES,
   OFF_APP_PRESERVED_SOURCING_STATES,
   canBeMatched,
+  consentStateToCoreCode,
+  DAY,
   detectExternalPromptInjection,
   externalEventSourceCode,
   isBusinessDomain,
@@ -10,9 +12,11 @@ import {
   isFriendshipDomain,
   isMinor,
   parseAdult18PlusAnswer,
+  RealClock,
   sanitizeProspectFacets,
   type AppId,
   type CityLaunchStatus,
+  type Clock,
   type ExternalEventSource,
   type ExternalProspectConsentState,
   type ExternalProspectPlatform,
@@ -45,6 +49,8 @@ import {
   matchmakerAppNtwrk,
   matchmakerAppPeon,
   matchmakerAppSlop,
+  prospectCacheTtlDays,
+  prospectExpirySuppressionDays,
 } from "../../core/src/generated/externalMatchmaker.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 
@@ -234,8 +240,6 @@ export interface UpsertExternalProspectInput {
   neighborhood?: string;
   facets?: Record<string, unknown>;
   consentState?: ExternalProspectConsentState;
-  recontactCount?: number;
-  inviteAttempts?: number;
   expiresAt: number;
   convertedMemberId?: string | null;
   held?: boolean;
@@ -243,11 +247,9 @@ export interface UpsertExternalProspectInput {
   nowMs?: number;
 }
 
-export interface UpsertExternalProspectResult {
-  ok: boolean;
-  id?: string;
-  reason?: "forbidden_app" | "underage" | "suppressed" | "red_flagged";
-}
+export type UpsertExternalProspectResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: "forbidden_app" | "underage" | "suppressed" | "red_flagged" | "expired" | "persona_lock_conflict" };
 
 export interface UpsertSourcingTicketInput {
   id: string;
@@ -1249,6 +1251,13 @@ export async function isPhoneHashSuppressed(sql: SQL, phoneHash: string | null |
   return row?.suppressed === true;
 }
 
+function withProspectWriteScope<T>(sql: SQL, run: (tx: SQL) => Promise<T>): Promise<T> {
+  return withAppScope(sql, "slop", async tx => {
+    await tx`select pg_advisory_xact_lock(hashtextextended('network:external-prospect-retention', 0))`;
+    return run(tx);
+  });
+}
+
 export async function suppressExternalProspect(
   sql: SQL,
   dedupeHash: string,
@@ -1260,7 +1269,7 @@ export async function suppressExternalProspect(
   const permanent = suppressUntil === undefined || suppressUntil === null;
   const normalizedCity = city.trim().toLowerCase();
   const normalizedPhoneHash = phoneHash?.trim() || null;
-  await withAppScope(sql, "slop", async tx => {
+  await withProspectWriteScope(sql, async tx => {
     await tx`
       insert into platform.external_prospect_suppressions
         (city, dedupe_hash, phone_hash, reason, suppress_until, permanent)
@@ -1286,10 +1295,21 @@ export async function suppressExternalProspect(
   });
 }
 
+function prospectConsentCutoff(tx: SQL, nowMs: number) {
+  const cutoff = (consent: ExternalProspectConsentState) =>
+    new Date(nowMs - prospectCacheTtlDays(consentStateToCoreCode(consent)) * DAY);
+  return tx`case platform.external_prospects.consent_state
+    when 'none' then ${cutoff("none")}::timestamptz
+    when 'intro_future_optin' then ${cutoff("intro_future_optin")}::timestamptz
+    else ${cutoff("intro_single_only")}::timestamptz
+  end`;
+}
+
 export async function upsertExternalProspect(
   sql: SQL,
   appId: AppId,
-  prospect: UpsertExternalProspectInput
+  prospect: UpsertExternalProspectInput,
+  nowMs = new RealClock().now(),
 ): Promise<UpsertExternalProspectResult> {
   if (!canReadExternalProspectInApp(appCodeOf(appId))) {
     return { ok: false, reason: "forbidden_app" };
@@ -1307,40 +1327,41 @@ export async function upsertExternalProspect(
     await suppressExternalProspect(sql, prospect.dedupeHash, normalizedPhoneHash, normalizedCity, reason, null);
     return { ok: false, reason: prospect.redFlagged ? "red_flagged" : "suppressed" };
   }
-  if (normalizedPhoneHash && (await isPhoneHashSuppressed(sql, normalizedPhoneHash))) {
-    return { ok: false, reason: "suppressed" };
-  }
-
-  return withAppScope(sql, "slop", async tx => {
-    const nowRef = prospect.nowMs !== undefined ? new Date(prospect.nowMs) : null;
+  return withProspectWriteScope(sql, async tx => {
+    if (normalizedPhoneHash && await isPhoneHashSuppressed(tx, normalizedPhoneHash)) {
+      return { ok: false, reason: "suppressed" };
+    }
+    const nowRef = new Date(nowMs);
     const [existingSuppression] = await tx<{ dedupe_hash: string }[]>`
       select dedupe_hash
       from platform.external_prospect_suppressions
       where dedupe_hash = ${prospect.dedupeHash}
-        and (permanent or (suppress_until is not null and suppress_until > coalesce(${nowRef}::timestamptz, now())))
+        and (permanent or (suppress_until is not null and suppress_until > ${nowRef}))
       limit 1
     `;
     if (existingSuppression) {
       return { ok: false, reason: "suppressed" };
     }
     const cleanFacets = sanitizeProspectFacets(prospect.facets ?? {});
+    const consentState = prospect.consentState ?? "none";
+    const ttlMs = prospectCacheTtlDays(consentStateToCoreCode(consentState)) * DAY;
+    const expiresAt = new Date(Math.min(prospect.expiresAt, nowMs + ttlMs));
     const id = prospect.id ?? `ep_${randomUUID()}`;
     const [saved] = await tx<{ id: string }[]>`
       insert into platform.external_prospects (
         id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash,
         first_name, stated_age, gender, seeks, neighborhood, facets,
-        consent_state, recontact_count, invite_attempts, expires_at,
-        converted_member_id, held, red_flagged, updated_at
+        consent_state, expires_at,
+        converted_member_id, held, red_flagged, created_at, updated_at
       ) values (
         ${id}, ${normalizedCity}, ${prospect.sourcePlatform}, ${prospect.assignedPersonaId},
         ${prospect.dedupeHash}, ${normalizedPhoneHash},
         ${(prospect.firstName ?? "").slice(0, 80)}, ${prospect.statedAge},
         ${prospect.gender ?? "unknown"}, ${JSON.stringify(prospect.seeks ?? [])}::jsonb,
         ${(prospect.neighborhood ?? "").slice(0, 120)}, ${JSON.stringify(cleanFacets)}::jsonb,
-        ${prospect.consentState ?? "none"}, ${prospect.recontactCount ?? 0},
-        ${prospect.inviteAttempts ?? 0}, ${new Date(prospect.expiresAt)},
+        ${consentState}, ${expiresAt},
         ${prospect.convertedMemberId ?? null}, ${prospect.held === true}, false,
-        coalesce(${nowRef}::timestamptz, now())
+        ${nowRef}, ${nowRef}
       )
       on conflict (city, dedupe_hash) do update set
         phone_hash = coalesce(excluded.phone_hash, platform.external_prospects.phone_hash),
@@ -1351,15 +1372,31 @@ export async function upsertExternalProspect(
         neighborhood = excluded.neighborhood,
         facets = excluded.facets,
         consent_state = excluded.consent_state,
-        recontact_count = excluded.recontact_count,
-        invite_attempts = excluded.invite_attempts,
-        expires_at = excluded.expires_at,
+        expires_at = least(
+          excluded.expires_at,
+          platform.external_prospects.created_at + make_interval(secs => ${ttlMs / 1000}),
+          case
+            when platform.external_prospects.consent_state = excluded.consent_state
+            then platform.external_prospects.expires_at
+            else excluded.expires_at
+          end
+        ),
         converted_member_id = coalesce(excluded.converted_member_id, platform.external_prospects.converted_member_id),
         held = excluded.held,
-        updated_at = coalesce(${nowRef}::timestamptz, now())
+        updated_at = excluded.updated_at
+      where platform.external_prospects.assigned_persona_id = excluded.assigned_persona_id
+        and platform.external_prospects.expires_at > excluded.updated_at
+        and platform.external_prospects.created_at > ${prospectConsentCutoff(tx, nowMs)}
       returning id
     `;
-    return { ok: true, id: saved!.id };
+    if (saved) return { ok: true, id: saved.id };
+
+    const [locked] = await tx<{ assigned_persona_id: string }[]>`
+      select assigned_persona_id
+      from platform.external_prospects
+      where city = ${normalizedCity} and dedupe_hash = ${prospect.dedupeHash}
+    `;
+    return { ok: false, reason: locked && locked.assigned_persona_id !== prospect.assignedPersonaId ? "persona_lock_conflict" : "expired" };
   });
 }
 
@@ -1368,8 +1405,8 @@ export async function purgeExpiredProspects(
   nowMs: number
 ): Promise<{ purgedProspects: number; purgedTombstones: number }> {
   const nowDate = new Date(nowMs);
-  const ttlSuppressionUntil = new Date(nowMs + 30 * 86_400_000);
-  return withAppScope(sql, "slop", async tx => {
+  const ttlSuppressionUntil = new Date(nowMs + prospectExpirySuppressionDays * DAY);
+  return withProspectWriteScope(sql, async tx => {
     const expired = await tx<{
       id: string;
       city: string;
@@ -1383,6 +1420,7 @@ export async function purgeExpiredProspects(
       where converted_member_id is null
         and (
           expires_at <= ${nowDate}
+          or created_at <= ${prospectConsentCutoff(tx, nowMs)}
           or red_flagged = true
           or consent_state in ('declined', 'stopped', 'banned')
         )
@@ -1435,9 +1473,12 @@ export async function upsertSourcingTicket(
   sql: SQL,
   appId: AppId,
   ticket: UpsertSourcingTicketInput
-): Promise<{ ok: true; id: string } | { ok: false; reason: "forbidden_app" }> {
+): Promise<{ ok: true; id: string } | { ok: false; reason: "forbidden_app" | "quality_gate_failed" | "invalid_transition" }> {
   if (!canReadExternalProspectInApp(appCodeOf(appId))) {
     return { ok: false, reason: "forbidden_app" };
+  }
+  if (ticket.state === "warm_invite") {
+    return { ok: false, reason: "quality_gate_failed" };
   }
   const normalizedCity = ticket.city.trim().toLowerCase();
   const nowRef = ticket.nowMs !== undefined ? new Date(ticket.nowMs) : null;
@@ -1465,10 +1506,25 @@ export async function upsertSourcingTicket(
         venue_id = coalesce(excluded.venue_id, platform.external_sourcing_tickets.venue_id),
         closed_reason = excluded.closed_reason,
         updated_at = coalesce(${nowRef}::timestamptz, now())
+      where platform.external_sourcing_tickets.state not in ('warm_invite', 'closed')
       returning id
     `;
-    return row!.id;
+    if (row || ticket.state !== "closed") {
+      return row?.id;
+    }
+    const [closed] = await tx<{ id: string }[]>`
+      update platform.external_sourcing_tickets
+      set state = 'closed',
+        closed_reason = case when state = 'warm_invite' then ${ticket.closedReason ?? null} else closed_reason end,
+        updated_at = case when state = 'warm_invite' then coalesce(${nowRef}::timestamptz, now()) else updated_at end
+      where id = ${ticket.id} and state in ('warm_invite', 'closed')
+      returning id
+    `;
+    return closed?.id;
   });
+  if (!savedId) {
+    return { ok: false, reason: "invalid_transition" };
+  }
   return { ok: true, id: savedId };
 }
 
@@ -1540,7 +1596,7 @@ export async function cityReadinessSnapshot(
 }
 
 export class PgMeetupStore {
-  constructor(readonly sql: SQL) {}
+  constructor(readonly sql: SQL, private readonly clock: Clock = new RealClock()) {}
 
   listActiveVenues(city: string) {
     return listActiveVenues(this.sql, city);
@@ -1619,7 +1675,7 @@ export class PgMeetupStore {
     return updateMatchmakerPersonaStatus(this.sql, personaId, status, reason, appId);
   }
   upsertExternalProspect(appId: AppId, prospect: UpsertExternalProspectInput) {
-    return upsertExternalProspect(this.sql, appId, prospect);
+    return upsertExternalProspect(this.sql, appId, prospect, this.clock.now());
   }
   suppressExternalProspect(
     dedupeHash: string,

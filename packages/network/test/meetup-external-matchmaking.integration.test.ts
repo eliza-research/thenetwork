@@ -5,6 +5,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import {
   CITY_TZ,
+  CityMatchmakerRegistry,
   DAY,
   HOUR,
   MAX_SUGGESTION_PIVOTS,
@@ -918,6 +919,180 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const [okRow] = (await sql`select status from platform.external_events where id = 'ev-http-quorum-ok'`) as Array<{ status: string }>;
     expect(lowRow!.status).toBe("cancelled_low_quorum");
     expect(okRow!.status).toBe("published");
+  }, T);
+
+  test("prospect metadata updates preserve used recontact and invite allowances", async () => {
+    await seedCity(sql, "nyc");
+    const clock = new SimClock(WED_14_NYC);
+    const svc = makeService(clock, "prospect-allowances", { networks: [{ id: "slop:nyc" }] });
+    await svc.start();
+
+    const id = "ep-used-allowances";
+    const prospect = {
+      id,
+      city: "nyc",
+      sourcePlatform: "hinge",
+      assignedPersonaId: "nyc-f",
+      dedupeHash: await computeProspectHmacHash(HMAC_SECRET, id),
+      statedAge: 29,
+      consentState: "intro_future_optin",
+      expiresAt: clock.now() + 7 * DAY,
+      nowMs: clock.now(),
+    } satisfies Parameters<PgMeetupStore["upsertExternalProspect"]>[1];
+
+    expect(await svc.meetup.upsertExternalProspect("slop", prospect)).toEqual({ ok: true, id });
+    expect(await sql`
+      select recontact_count, invite_attempts from platform.external_prospects where id = ${id}
+    `).toEqual([{ recontact_count: 0, invite_attempts: 0 }]);
+    await sql`
+      update platform.external_prospects set recontact_count = 2, invite_attempts = 1 where id = ${id}
+    `;
+
+    clock.advance(HOUR);
+    expect(await svc.meetup.upsertExternalProspect("slop", {
+      ...prospect, neighborhood: "Brooklyn", nowMs: clock.now(),
+    })).toEqual({ ok: true, id });
+    expect(await sql`
+      select neighborhood, recontact_count, invite_attempts from platform.external_prospects where id = ${id}
+    `).toEqual([{ neighborhood: "Brooklyn", recontact_count: 2, invite_attempts: 1 }]);
+  }, T);
+
+  test("sourcing ticket updates cannot create or replay a warm invite around the quality gate", async () => {
+    await seedCity(sql, "nyc");
+    const clock = new SimClock(WED_14_NYC);
+    const svc = makeService(clock, "prospect-invite-gate", { networks: [{ id: "slop:nyc" }] });
+    await svc.start();
+
+    const ticket = {
+      id: "tkt-prospect-invite-gate",
+      city: "nyc",
+      memberId: "m-prospect-invite-gate",
+      assignedPersonaId: "nyc-m",
+      prospectDedupeHash: "prospect-invite-gate",
+      reviewItemId: "review-invite-gate",
+      bookedOpportunityId: "booked-invite-gate",
+      state: "quality_gate",
+      nowMs: clock.now(),
+    } satisfies Parameters<PgMeetupStore["upsertSourcingTicket"]>[1];
+
+    expect(await svc.meetup.upsertSourcingTicket("slop", ticket)).toEqual({ ok: true, id: ticket.id });
+    expect.soft(await svc.meetup.upsertSourcingTicket("slop", {
+      ...ticket, state: "warm_invite",
+    })).toEqual({ ok: false, reason: "quality_gate_failed" });
+    const newId = "tkt-prospect-invite-direct";
+    expect.soft(await svc.meetup.upsertSourcingTicket("slop", {
+      ...ticket, id: newId, state: "warm_invite",
+    })).toEqual({ ok: false, reason: "quality_gate_failed" });
+    expect.soft(await sql`
+      select id, state from platform.external_sourcing_tickets where id in (${ticket.id}, ${newId})
+    `).toEqual([{ id: ticket.id, state: "quality_gate" }]);
+
+    await sql`update platform.external_sourcing_tickets set state = 'warm_invite' where id = ${ticket.id}`;
+    expect.soft(await svc.meetup.upsertSourcingTicket("slop", ticket)).toEqual({
+      ok: false, reason: "invalid_transition",
+    });
+    expect.soft(await sql`select state from platform.external_sourcing_tickets where id = ${ticket.id}`).toEqual([
+      { state: "warm_invite" },
+    ]);
+    expect(await svc.meetup.upsertSourcingTicket("slop", {
+      ...ticket, state: "closed", closedReason: "pilot_closed", assignedPersonaId: "nyc-f",
+      prospectDedupeHash: "other-prospect", reviewItemId: "other-review", bookedOpportunityId: "other-booking",
+    })).toEqual({ ok: true, id: ticket.id });
+    const readClosedTicket = () => sql`
+      select state, assigned_persona_id, prospect_dedupe_hash, review_item_id, booked_opportunity_id, closed_reason, updated_at
+      from platform.external_sourcing_tickets where id = ${ticket.id}
+    `;
+    const closedTicket = {
+      state: "closed", assigned_persona_id: ticket.assignedPersonaId,
+      prospect_dedupe_hash: ticket.prospectDedupeHash, review_item_id: ticket.reviewItemId,
+      booked_opportunity_id: ticket.bookedOpportunityId, closed_reason: "pilot_closed",
+      updated_at: new Date(ticket.nowMs),
+    };
+    expect(await readClosedTicket()).toEqual([closedTicket]);
+    expect.soft(await svc.meetup.upsertSourcingTicket("slop", ticket)).toEqual({
+      ok: false, reason: "invalid_transition",
+    });
+    clock.advance(HOUR);
+    expect(await svc.meetup.upsertSourcingTicket("slop", {
+      ...ticket, state: "closed", closedReason: "late_retry", nowMs: clock.now(),
+    })).toEqual({ ok: true, id: ticket.id });
+    expect(await readClosedTicket()).toEqual([closedTicket]);
+  }, T);
+
+  test("LT-EXT-10 routes prospects consistently, protects persisted persona ownership, and applies rolling cap changes", async () => {
+    const clock = new SimClock(WED_14_NYC);
+    const svc = makeService(clock, "matchmaker-routing-lock");
+    await svc.start();
+    const registry = new CityMatchmakerRegistry();
+    const route = { city: "nyc", app: "slop", tieBreakSeed: "prospect-routing" } as const;
+    const femaleId = registry.selectPersona({ ...route, memberGender: "woman", targetProspectGender: "man" })?.id;
+    const maleId = registry.selectPersona({ ...route, memberGender: "man", targetProspectGender: "woman" })?.id;
+    expect(femaleId).toBe("nyc-f");
+    expect(maleId).toBe("nyc-m");
+    expect(registry.selectPersona({
+      ...route,
+      memberGender: "man",
+      targetProspectGender: "woman",
+      existingLockGender: "female",
+    })?.id).toBe(femaleId);
+
+    const prospect = {
+      city: "nyc",
+      sourcePlatform: "hinge",
+      dedupeHash: await computeProspectHmacHash(HMAC_SECRET, "hinge:prospect-persona-lock"),
+      statedAge: 30,
+      expiresAt: clock.now() + 7 * DAY,
+      nowMs: clock.now(),
+    } as const;
+    const original = { ...prospect, assignedPersonaId: "nyc-f", firstName: "Avery" };
+    expect(await svc.meetup.upsertExternalProspect("slop", { ...original, id: "persona-lock" }))
+      .toEqual({ ok: true, id: "persona-lock" });
+    expect(await svc.meetup.upsertExternalProspect("slop", { ...original, firstName: "Avery Updated" }))
+      .toEqual({ ok: true, id: "persona-lock" });
+    expect(await svc.meetup.upsertExternalProspect("slop", { ...original, assignedPersonaId: "nyc-m", firstName: "Sibling Update" }))
+      .toEqual({ ok: false, reason: "persona_lock_conflict" });
+    expect(await sql`
+      select assigned_persona_id, first_name from platform.external_prospects where id = 'persona-lock'
+    `).toEqual([{ assigned_persona_id: "nyc-f", first_name: "Avery Updated" }]);
+
+    const sharedHash = await computeProspectHmacHash(HMAC_SECRET, "hinge:prospect-persona-race");
+    const competingPersonas = ["nyc-f", "nyc-m"];
+    const competing = await Promise.all(competingPersonas.map(assignedPersonaId => svc.meetup.upsertExternalProspect("slop", {
+      ...prospect,
+      id: `persona-race-${assignedPersonaId}`,
+      assignedPersonaId,
+      dedupeHash: sharedHash,
+      firstName: `Contact for ${assignedPersonaId}`,
+    })));
+    const winner = competingPersonas[competing.findIndex(result => result.ok)];
+    expect(winner).toBeDefined();
+    expect(competing.filter(result => result.ok)).toEqual([{ ok: true, id: `persona-race-${winner}` }]);
+    expect(competing.filter(result => !result.ok)).toEqual([{ ok: false, reason: "persona_lock_conflict" }]);
+    expect(await sql`
+      select assigned_persona_id, first_name from platform.external_prospects where dedupe_hash = ${sharedHash}
+    `).toEqual([{ assigned_persona_id: winner, first_name: `Contact for ${winner}` }]);
+
+    clock.set(prospect.expiresAt);
+    const expired = { ...original, expiresAt: clock.now() + DAY, nowMs: clock.now() };
+    expect(await svc.meetup.upsertExternalProspect("slop", expired)).toEqual({ ok: false, reason: "expired" });
+    expect(await svc.meetup.upsertExternalProspect("slop", { ...expired, assignedPersonaId: "nyc-m" }))
+      .toEqual({ ok: false, reason: "persona_lock_conflict" });
+
+    expect(registry.effectiveOutboundCap("nyc-f")).toBe(10);
+    for (let outcome = 0; outcome < 14; outcome++) registry.recordChatOutcome("nyc-f", outcome < 6);
+    expect(registry.effectiveOutboundCap("nyc-f")).toBe(10);
+    registry.recordChatOutcome("nyc-f", false);
+    expect(registry.effectiveOutboundCap("nyc-f")).toBe(5);
+    for (let outcome = 0; outcome < 6; outcome++) registry.recordChatOutcome("nyc-f", false);
+    expect(registry.getPersonaById("nyc-f")).toMatchObject({ rollingChatsCount: 20, rollingUnmatchesCount: 5 });
+    expect(registry.effectiveOutboundCap("nyc-f")).toBe(5);
+    registry.recordChatOutcome("nyc-f", false);
+    expect(registry.getPersonaById("nyc-f")).toMatchObject({ rollingChatsCount: 20, rollingUnmatchesCount: 4 });
+    expect(registry.effectiveOutboundCap("nyc-f")).toBe(10);
+    registry.suspendPersona("nyc-f", "synthetic eligibility test");
+    registry.recordChatOutcome("nyc-f", false);
+    expect(registry.effectiveOutboundCap("nyc-f")).toBe(0);
+    expect(registry.effectiveOutboundCap("nyc-m")).toBe(10);
   }, T);
 
   test("PgMeetupStore prospect lifecycle + svc.purge() TTL expiry + global suppression bridge with PgMarketingStore + kill-switch preserving off-app SMS + RelayDesk panic halt", async () => {
