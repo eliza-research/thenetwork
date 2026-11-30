@@ -241,6 +241,39 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("keeps OAuth lifecycle acceptance pending after an old generic checkpoint and blocks a reserved fixture port", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const def = getCaseById("LT-MCP-02")!;
+    const state = createEmptyState();
+    for (const status of ["passed", "manual_passed"] as const) {
+      const old = recordCaseResult(state, { ...def, phase: 0, probeKey: "e2e_connector_probe" }, {
+        status, manualNotes: "Earlier generic evidence", logFile: "earlier-oauth.json",
+      });
+      expect(buildReportSummary([def], state, statePath).totals).toMatchObject({ pending: 1, [status]: 0 });
+      expect(selectRunnableCases([def], state, { phase: 1 }).run).toEqual([def]);
+      expect(state.cases[def.id]).toEqual(old);
+    }
+    expect(() => markManualCase(state, def, "pass", " ")).toThrow("requires staged evidence notes");
+    const current = createEmptyState();
+    recordCaseResult(current, def, { status: "passed" });
+    expect(selectRunnableCases([def], current, { phase: 1 }).run).toEqual([def]);
+    markManualCase(current, def, "pass", "Owned staging receipt");
+    expect(selectRunnableCases([def], current, { phase: 1 }).skipped).toEqual([def]);
+    saveState(statePath, state);
+    const output: string[] = [];
+    expect(await runCli({
+      argv: ["run", "--only", def.id, "--phase", "1", "--skip-network", "--json", "--state", statePath, "--log-dir", logDir],
+      env: { OBSERVATORY_PG_PORT: "54329" },
+      stdout: line => output.push(line),
+    })).toBe(0);
+    expect(JSON.parse(output.join("\n"))).toMatchObject({ executed: [{ id: def.id, status: "blocked" }] });
+    expect(readCaseLog(join(logDir, `${def.id}.json`))).toMatchObject({
+      phase: 1, probeKey: "oauth_lifecycle_probe", status: "blocked",
+    });
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

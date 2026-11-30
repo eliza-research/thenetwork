@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { checkTcpPort, parseTestPostgresPort } from "./preflight.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1214,6 +1215,47 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const oauthLifecycleProbe: ProbeHandler = async ctx => {
+  const port = parseTestPostgresPort(ctx.env.OBSERVATORY_PG_PORT);
+  if (port === undefined) return { status: "blocked", summary: "The OAuth fixture needs a valid test Postgres port on loopback." };
+  if (!await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Start the local test Postgres before running the OAuth fixture." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "live-test-oauth-lifecycle-"));
+  try {
+    const output = join(dir, "report.json");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "e2e",
+      "--maxWorkers", "1", "--reporter=json", `--outputFile=${output}`,
+      "tests/e2e/connector-signup.e2e.test.ts", "-t", "LT-MCP-02 enforces the OAuth credential lifecycle through the hub$",
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      REQUIRE_PG: "1",
+    });
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
+    const passed = proc.exitCode === 0 && report?.success === true && testsPassed === 1;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The local OAuth HTTP and Postgres fixture passed. Staged MCP evidence is pending."
+        : `The local OAuth HTTP and Postgres fixture did not pass. ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { evidenceScope: "local_oauth_http_postgres", testsPassed, localProtocolPassed: passed },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1301,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  oauth_lifecycle_probe: oauthLifecycleProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

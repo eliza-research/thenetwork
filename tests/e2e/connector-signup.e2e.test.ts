@@ -92,6 +92,98 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
     await st?.close();
   }, T);
 
+  test("LT-MCP-02 enforces the OAuth credential lifecycle through the hub", async () => {
+    const phone = newPhone();
+    expect((await webJoin(st, "peon", phone, { age: 30 })).res.status).toBe(200);
+    const issuer = "ntwrk";
+    const peonPath = "/mcp/peon";
+    const resource = `${st.sites.ntwrk.origin}${peonPath}`;
+    const register = (uri: string) => st.site(issuer, "/oauth/register", {
+      json: { redirect_uris: [uri], token_endpoint_auth_method: "none" },
+    });
+    for (const uri of ["https://client.example/*", `${CLAUDE}#fixture`]) {
+      const invalid = await register(uri);
+      expect(invalid.status).toBe(400);
+      expect(invalid.headers.has("location")).toBe(false);
+      expect(await invalid.json()).toMatchObject({ error: "invalid_redirect_uri" });
+    }
+    const registration = await register(CLAUDE);
+    expect(registration.status).toBe(201);
+    const { client_id } = await registration.json() as { client_id: string };
+    const authorization = new URLSearchParams({
+      response_type: "code", client_id, redirect_uri: CLAUDE, state: "fixture",
+      code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", resource,
+    });
+    for (const [key, value] of [["code_challenge_method", "plain"], ["redirect_uri", "https://client.example/unregistered"]] as const) {
+      const query = new URLSearchParams(authorization);
+      query.set(key, value);
+      const denied = await st.site(issuer, `/oauth/authorize?${query}`);
+      expect(denied.status).toBe(400);
+      expect(denied.headers.has("location")).toBe(false);
+    }
+
+    const issueGrant = async () => {
+      const { reg, client, token, location } = await connectMcp(st, issuer, phone, { path: peonPath, redirect: CLAUDE });
+      expect(reg.status).toBe(201);
+      const clientId: unknown = client.client_id;
+      const access: unknown = token?.access_token;
+      const refresh: unknown = token?.refresh_token;
+      const code = location && new URL(location).searchParams.get("code");
+      if (typeof clientId !== "string" || typeof access !== "string" || typeof refresh !== "string" || !code) {
+        throw new Error("No tokens issued to the OAuth fixture");
+      }
+      return { clientId, access, refresh, code };
+    };
+    const readMembership = (path: string, token: string) => rpc(st, issuer, path, "tools/call", {
+      name: "check_status", arguments: {},
+    }, token);
+    const active = async (token: string) => {
+      const current = await readMembership(peonPath, token);
+      expect(current.res.status).toBe(200);
+      expect(toolData(current)).toMatchObject({ app: "peon", status: "active" });
+    };
+    const refused = async (path: string, token: string) => {
+      const response = await readMembership(path, token);
+      expect(response.res.status).toBe(401);
+      expect(response.res.headers.get("www-authenticate")).toContain('error="invalid_token"');
+    };
+    const tokenRequest = (form: Record<string, string>) => st.site(issuer, "/oauth/token", { form });
+    const invalidGrant = async (form: Record<string, string>) => {
+      const response = await tokenRequest(form);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: "invalid_grant" });
+    };
+    const revokedFor = (clientId: string) => sql`
+      select a.kind, g.revoked_at is not null as revoked from oauth.audit a
+      join oauth.grants g on g.id = a.grant_id
+      where a.client_id = ${clientId} and a.kind in ('code_replay', 'refresh_replay')`;
+
+    const first = await issueGrant();
+    await active(first.access);
+    await refused("/mcp/slop", first.access);
+    await refused("/mcp/openai", first.access);
+    await active(first.access);
+    await invalidGrant({
+      grant_type: "authorization_code", client_id: first.clientId, code: first.code, redirect_uri: CLAUDE,
+      code_verifier: VERIFIER, resource,
+    });
+    await refused(peonPath, first.access);
+    expect(await revokedFor(first.clientId)).toEqual([{ kind: "code_replay", revoked: true }]);
+
+    st.clock.advance(61_000);
+    const next = await issueGrant();
+    const refresh = { grant_type: "refresh_token", client_id: next.clientId, refresh_token: next.refresh };
+    const rotation = await tokenRequest(refresh);
+    expect(rotation.status).toBe(200);
+    const rotated = await rotation.json() as { access_token: string; refresh_token: string };
+    expect(rotated.refresh_token !== next.refresh).toBe(true);
+    await active(rotated.access_token);
+    await invalidGrant(refresh);
+    await refused(peonPath, rotated.access_token);
+    await invalidGrant({ ...refresh, refresh_token: rotated.refresh_token });
+    expect(await revokedFor(next.clientId)).toEqual([{ kind: "refresh_replay", revoked: true }]);
+  }, T);
+
   for (const app of ["slop", "friends"] as const) {
     test(`${app}: an adult joins an open app, allows access, and check_status shows the new membership`, async () => {
       const phone = newPhone(), b = new Browser();

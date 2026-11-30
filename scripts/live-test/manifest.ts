@@ -499,12 +499,12 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "mcp",
     title: "OAuth 2.1 Security & Replay Kill",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 1,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Covered by oauth.test.ts, pg.test.ts, and connector-signup.e2e.test.ts.",
-    probeKey: "e2e_connector_probe",
+    cleanupNote: "The local fixture drops its test database. Revoke the owned staging grant after the staged run.",
+    probeKey: "oauth_lifecycle_probe",
   }),
   def({
     id: "LT-MCP-03",
@@ -2271,6 +2271,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    oauth_lifecycle_probe: 0,
     manual_checklist_probe: 0,
   };
 

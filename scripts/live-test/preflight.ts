@@ -27,6 +27,11 @@ export interface PreflightOptions {
   now?: Date;
 }
 
+export function parseTestPostgresPort(value: string | undefined): number | undefined {
+  const port = Number(value?.trim() || 54339);
+  return Number.isInteger(port) && port > 0 && port <= 65535 && port !== 54329 ? port : undefined;
+}
+
 export async function checkTcpPort(host: string, port: number, timeoutMs = 400): Promise<boolean> {
   return await new Promise<boolean>(resolve => {
     const socket = createConnection({ host, port });
