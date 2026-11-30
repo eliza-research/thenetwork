@@ -1,7 +1,9 @@
 import { HOUR, MINUTE } from "../../packages/core/src/clock.ts";
-import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../packages/core/src/svc/contract.ts";
+import { RELAY_PATH, TURN_PATH, type RelaySendRequest, type RelaySendResponse, type TurnRequest, type TurnResponse } from "../../packages/core/src/svc/contract.ts";
 import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import type { SendRequest } from "../../packages/blooio/src/types.ts";
+import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE, type ReviewPacket } from "../../packages/engine/src/reviewJudge.ts";
@@ -17,13 +19,16 @@ const FRIENDS_SAFETY = "e2e-teen-friends-safety-0123456789abc";
 
 let st: Stack;
 let sql: SQL;
+let staffServer: HttpServer;
+let classifications = 0;
+const carrier: SendRequest[] = [];
 const judgedPackets: ReviewPacket[] = [];
 
 async function staffAs(token: string, method: "GET" | "POST", path: string, body?: unknown) {
-  const res = await st.svc.fetch(new Request(`http://127.0.0.1${path}`, {
+  const res = await fetch(new URL(path, staffServer.url), {
     method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  }));
+  });
   return { status: res.status, body: (await res.json()) as Record<string, any> };
 }
 
@@ -44,16 +49,24 @@ async function memberOf(phone: string, app: AppId = "friends"): Promise<string> 
   return row.id;
 }
 
+async function signedPost(path: typeof TURN_PATH | typeof RELAY_PATH, id: string, payload: TurnRequest | RelaySendRequest) {
+  const body = JSON.stringify(payload);
+  const response = await fetch(new URL(path, st.backendOrigin), {
+    method: "POST", body, headers: { "content-type": "application/json",
+      ...await svcSign(TURN_SECRET, { method: "POST", path, id, body, nowS: Math.floor(st.clock.now() / 1000) }) },
+  });
+  expect(response.status).toBe(200);
+  return response;
+}
+
 async function signedTurn(app: AppId, phone: string, id: string, text: string): Promise<TurnResponse> {
   const payload: TurnRequest = { channel: "blooio", from: phone, to: null, messageId: id, text,
     receivedAt: st.clock.now(), transport: "imessage", app };
-  const body = JSON.stringify(payload);
-  const response = await fetch(new URL(TURN_PATH, st.backendOrigin), {
-    method: "POST", body, headers: { "content-type": "application/json",
-      ...await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id, body, nowS: Math.floor(st.clock.now() / 1000) }) },
-  });
-  expect(response.status).toBe(200);
-  return response.json() as Promise<TurnResponse>;
+  return (await signedPost(TURN_PATH, id, payload)).json() as Promise<TurnResponse>;
+}
+
+async function signedRelay(request: RelaySendRequest): Promise<RelaySendResponse> {
+  return (await signedPost(RELAY_PATH, `${request.messageId}:relay`, request)).json() as Promise<RelaySendResponse>;
 }
 
 const runtimeOf = (app: AppId) => [...st.svc.runtimes.values()].find(r => r.app.id === app)!;
@@ -69,11 +82,13 @@ const switchRows = (network: string) => sql<{ ok: boolean; on: boolean }[]>`sele
 describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.md through HTTP (owner decision 2026-11-22, answers A2 to A5)", () => {
   beforeAll(async () => {
     st = await startStack({
+      relayClassifier: async () => { classifications++; return { flags: [], block: [] }; },
       simulatedOutbound: { line: "+12125550199", provider: {
         kind: "sim",
         async send(req) {
           expect(req.to).toMatch(/^\+121255501[0-9]{2}$/);
-          return { providerMessageId: req.idempotencyKey, chatId: req.to, status: "sent", transport: "sim" };
+          carrier.push(req);
+          return { providerMessageId: req.idempotencyKey, chatId: req.to, status: "sent", transport: "sim", historyRecorded: true };
         },
       } },
       reviewJudge: { reviewer: SIM_REVIEW_JUDGE, judge: async packet => {
@@ -83,14 +98,16 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
       staffTokens: `admin@friends:${ADMIN},admin@ntwrk:${ADMIN},admin@slop:${ADMIN},safety@friends:${SAFETY},safety@ntwrk:${SAFETY},reviewer@friends:${REVIEWER},safety@slop:${SLOP_SAFETY},safety@friends:${FRIENDS_SAFETY}`,
     });
     sql = new SQL({ url: st.url, max: 2 });
+    staffServer = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: req => st.svc.fetch(req) });
   }, T);
   afterAll(async () => {
+    await staffServer?.stop(true);
     await sql?.close();
     await st?.close();
   }, T);
 
   test.each([
-    { result: "books after both signed assents", blockPeer: false, firstName: "Tess", peerName: "Uma" },
+    { result: "books after both signed assents and relays only before staff stop", blockPeer: false, firstName: "Tess", peerName: "Uma" },
     { result: "closes on an explicit block before contacting the peer", blockPeer: true, firstName: "Pia", peerName: "Vera" },
   ])("two birth-date joins get the strict Friends introduction and it $result", async ({ blockPeer, firstName, peerName }) => {
     if (blockPeer) {
@@ -213,10 +230,38 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect(booked?.status.filter(([, status]) => status === "yes").map(([id]) => id).toSorted()).toEqual([t16, t17].toSorted());
     expect((await reveals()).map(row => row.member_id).toSorted()).toEqual([t16, t17].toSorted());
 
+    const openRelay = async (messageId: string, text: string): Promise<RelaySendRequest> => {
+      st.clock.advance(MINUTE);
+      const turn = await signedTurn("friends", p16, messageId, text);
+      expect(turn).toMatchObject({ outcome: "open", app: "friends", memberId: t16, context: {
+        activeItems: expect.arrayContaining([expect.objectContaining({ id: oppId })]),
+      } });
+      return { channel: "blooio", messageId, app: "friends", memberId: t16, itemId: oppId, text };
+    };
+    const relayDeliveries = () => sql<{ status: string; history_recorded: boolean; provider_count: number }[]>`
+      select status, history_recorded, jsonb_array_length(provider_message_ids)::int as provider_count
+      from platform.outbound where app_id = 'friends' and member_id = ${t17} and id like 'relay:%' order by id`;
+
+    st.clock.advance(11 * MINUTE);
+    expect(await relayDeliveries()).toEqual([]);
+    expect(await signedTurn("friends", p16, "signed-teen-relay-wrong-target", "Tell Nia I'm looking forward to climbing."))
+      .toMatchObject({ outcome: "handled", app: "friends", memberId: t16 });
+    const accepted = await openRelay("signed-teen-relay-before-stop", `Tell ${peerName} I'm looking forward to climbing.`);
+    expect(await signedRelay(accepted)).toMatchObject({ decision: "pass", delivered: true, replayed: false });
+    const delivered = await relayDeliveries();
+    expect(delivered).toEqual([{ status: "sent", history_recorded: true, provider_count: 1 }]);
+    expect(carrier.filter(row => row.to === p17 && row.text.includes("looking forward to climbing"))).toHaveLength(1);
+    const pending = await openRelay("signed-teen-relay-after-stop", `Tell ${peerName} I can bring my climbing shoes.`);
+
     expect((await staffAs(SAFETY, "POST", "/apps/friends/teen-intros", { on: false })).body).toEqual({ ok: true });
     expect(await runtimeOf("friends").readState(n => n.teenIntrosEnabled())).toBe(false);
     expect(await runtimeOf("ntwrk").readState(n => n.teenIntrosEnabled())).toBe(false);
     expect(await runtimeOf("friends").readState(n => n.teenItemCurrent(item!.oppId))).toBe(false);
+    expect(await stored()).toMatchObject({ stage: "closed" });
+    expect(await signedRelay(pending)).toMatchObject({ decision: "block", delivered: false, replayed: false });
+    expect(await relayDeliveries()).toEqual(delivered);
+    expect(carrier.filter(row => row.text.includes("bring my climbing shoes"))).toEqual([]);
+    expect(classifications).toBe(1);
     expect((await switchRows("friends:nyc")).map(r => [r.ok, r.on])).toEqual([[true, false]]);
     expect((await switchRows("ntwrk:nyc")).map(r => [r.ok, r.on])).toEqual([[true, false]]);
 
@@ -226,6 +271,7 @@ describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.m
     expect(await runtimeOf("ntwrk").readState(n => n.teenIntrosEnabled())).toBe(true);
     expect((await switchRows("friends:nyc")).map(r => [r.ok, r.on])).toEqual([[true, false], [true, true]]);
     expect((await switchRows("ntwrk:nyc")).map(r => [r.ok, r.on])).toEqual([[true, false], [true, true]]);
+    expect(await stored()).toMatchObject({ stage: "closed" });
     await signedTurn("friends", p16, "signed-teen-cleanup-16", "STOP");
     await signedTurn("friends", p17, "signed-teen-cleanup-17", "STOP");
   }, T);

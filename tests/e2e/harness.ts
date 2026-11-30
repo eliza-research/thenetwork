@@ -99,6 +99,7 @@ export async function startStack(o: {
   allFiveCities?: boolean;
   simulatedOutbound?: { provider: ChannelAdapter & { kind: "sim" }; line: string };
   reviewJudge?: ReviewJudge;
+  relayClassifier?: Parameters<typeof NetworkService.fromDatabase>[0]["relayClassifier"];
   staffTokens?: string;
   slopPhotoReviewer?: boolean;
   log?: Logger;
@@ -129,6 +130,7 @@ export async function startStack(o: {
   const svc = await NetworkService.fromDatabase({
     url, clock, env, instance: "e2e", tokens: [`admin:${ADMIN_TOKEN},safety@slop:${SAFETY_TOKEN}`, ...(o.staffTokens ? [o.staffTokens] : [])].join(","), webhookSecret: WEBHOOK_SECRET,
     network: { seed: 1 }, log: write, reviewJudge: o.reviewJudge ?? holdEveryItem.judge,
+    ...(o.relayClassifier ? { relayClassifier: o.relayClassifier } : {}),
     // Every test browser is 127.0.0.1: the per-IP OTP limits (unit-tested in packages/platform) would stop the suite.
     publicApi: { otp, minStartMs: 0, minVerifyMs: 0, ipOf, hostMap, otpLimits: { perIpPerHour: 10_000, verifyPerIpPerHour: 10_000 } },
     adapter: (_net, rt) => outbound ? new BlooioAdapter({ clock, provider: outbound.provider, from: outbound.line,
