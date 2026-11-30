@@ -470,6 +470,18 @@ export async function listActiveVenues(sql: SQL, city: string): Promise<VenueRec
   return rows.map(mapVenueRow);
 }
 
+export async function venueCatalogSnapshot(sql: SQL, city: string, bookedBackupIds: readonly string[]): Promise<ReadonlyMap<string, VenueRecord | null>> {
+  const normalized = city.trim().toLowerCase();
+  const rows = await sql<{ id: string; usable: Record<string, unknown> | null }[]>`
+    select venue.id, case when venue.city = ${normalized} and venue.status = 'active' and venue.is_public
+      then to_jsonb(venue) else null end as usable
+    from platform.venues venue
+    where venue.city = ${normalized} or venue.id = any(${sql.array([...bookedBackupIds], "TEXT")})
+    order by venue.id
+  `;
+  return new Map(rows.map(row => [row.id, row.usable === null ? null : mapVenueRow(row.usable)]));
+}
+
 export async function listVenues(sql: SQL, city?: string, status?: VenueStatus): Promise<VenueRecord[]> {
   const normalizedCity = city?.trim().toLowerCase();
   const rows = await sql`
@@ -1523,6 +1535,9 @@ export class PgMeetupStore {
 
   listActiveVenues(city: string) {
     return listActiveVenues(this.sql, city);
+  }
+  venueCatalogSnapshot(city: string, bookedBackupIds: readonly string[]) {
+    return venueCatalogSnapshot(this.sql, city, bookedBackupIds);
   }
   listVenues(city?: string, status?: VenueStatus) {
     return listVenues(this.sql, city, status);

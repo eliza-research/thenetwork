@@ -510,6 +510,7 @@ export interface NetworkOptions {
   invitesPerMonth?: number;
   /** Stage a member's shareable invite with the current service transaction. Never contacts the invitee. */
   issueMemberInvite?: (input: MemberInviteRequest) => MemberInviteResult | undefined;
+  onVenueClosureReport?: (report: VenueFeedbackReport) => void;
   /** Confirm this is the inviter's exact signed turn before opening, changing or confirming a draft. */
   memberInviteTurnAllowed?: (memberId: MemberId, messageId: string) => boolean;
   /** Only the exact signed member turn can request a group logistics relay. */
@@ -632,6 +633,7 @@ export interface MemberVenueHistory {
 
 export interface VenueRuntimeContext {
   venues?: readonly VenueRecord[];
+  venueCatalog?: ReadonlyMap<string, VenueRecord | null> | null;
   memberVenueHistory?: ReadonlyMap<MemberId, MemberVenueHistory>;
   concurrentHeadcountByVenue?: Record<string, number>;
 }
@@ -1434,7 +1436,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   readonly judgeReviewer: string;
   private flagged = new Map<string, { reason: JudgeReasonCode; at: number }>();
   private snapAvoid?: { snap: WorldSnapshot; set: Set<string> };
-  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onLedger" | "capital" | "plansConfig" | "understand" | "workIntroEmailOf" | "venueProvider" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder">>
+  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onLedger" | "capital" | "plansConfig" | "understand" | "workIntroEmailOf" | "venueProvider" | "onVenueClosureReport" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder">>
     & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onLedger" | "capital" | "understand" | "workIntroEmailOf" | "venueProvider" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "pack" | "hooks" | "onPosting" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder">;
   private venueRuntimeCtx: VenueRuntimeContext = {};
   /** The categories this app may start opportunities in (ALLOWED_CATEGORIES). */
@@ -1472,7 +1474,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(opts.memberVenueHistory !== undefined ? { memberVenueHistory: opts.memberVenueHistory } : {}),
       ...(opts.concurrentHeadcountByVenue !== undefined ? { concurrentHeadcountByVenue: opts.concurrentHeadcountByVenue } : {}),
     };
-    this.venues = new VenueManager({ provider: opts.venueProvider });
+    this.venues = new VenueManager({ provider: opts.venueProvider, onClosureReport: opts.onVenueClosureReport });
     this.meetups = new MeetupCoordinator(this.meetupHost(), {
       onProvisionalNoShow: ev => {
         const booking = this.opps.get(ev.oppId);
@@ -1923,7 +1925,7 @@ export class ConsentNetwork implements NetworkUnderTest {
               opp.backupPivoted = true;
             }
           } else if (arrival.state === "venue_closed" || arrival.state === "venue_full") {
-            this.handleMeetupVenueDisruption(m, arrival.meetupId, arrival.state, now);
+            this.handleMeetupVenueDisruption(m, arrival.meetupId, arrival.state);
           }
         }
         return;
@@ -11769,6 +11771,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const self = this;
     return {
       get venues() { return self.venues; },
+      backupVenueForPivot: id => this.backupVenueForPivot(id),
       get ratesPhotos() { return self.ratesPhotos; },
       party: (meetupId, id) => {
         const m = this.members.get(id);
@@ -11941,8 +11944,10 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   /** Hydrate active venues, member visit/rejection history, and cross-app concurrent headcounts from the service shell (zero SQL in ConsentNetwork). */
   setVenueRuntimeContext(ctx: VenueRuntimeContext): void {
+    const venueCatalog = ctx.venueCatalog === undefined ? this.venueRuntimeCtx.venueCatalog : ctx.venueCatalog;
     this.venueRuntimeCtx = {
       ...(ctx.venues !== undefined ? { venues: ctx.venues } : this.venueRuntimeCtx.venues !== undefined ? { venues: this.venueRuntimeCtx.venues } : {}),
+      ...(venueCatalog === undefined ? {} : { venueCatalog }),
       ...(ctx.memberVenueHistory !== undefined ? { memberVenueHistory: ctx.memberVenueHistory } : this.venueRuntimeCtx.memberVenueHistory !== undefined ? { memberVenueHistory: this.venueRuntimeCtx.memberVenueHistory } : {}),
       ...(ctx.concurrentHeadcountByVenue !== undefined ? { concurrentHeadcountByVenue: ctx.concurrentHeadcountByVenue } : this.venueRuntimeCtx.concurrentHeadcountByVenue !== undefined ? { concurrentHeadcountByVenue: this.venueRuntimeCtx.concurrentHeadcountByVenue } : {}),
     };
@@ -12029,7 +12034,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const pool = opts.venuePool
       ?? (this.venueRuntimeCtx.venues?.length ? this.venueRuntimeCtx.venues : undefined)
       ?? (liveVenues.length ? liveVenues : ALL_SEED_VENUES);
-    const backup = opp.backupVenueId ? pool.find(v => v.id === opp.backupVenueId) : undefined;
+    const backupId = opp.backupVenueId;
+    const backup = backupId ? this.backupVenueForPivot(backupId, pool.find(v => v.id === backupId)) : undefined;
     const hasVerifiedBackup = Boolean(backup && backup.status === "active");
     const shouldPivot = evaluateBackupPivotV2(
       reportedClosed,
@@ -12048,6 +12054,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.dirty = true;
     }
     return { shouldPivot, shouldQuarantine, ...(shouldPivot && backup ? { backupVenue: backup } : {}) };
+  }
+
+  private backupVenueForPivot(venueId: string, fallback?: VenueRecord): VenueRecord | undefined {
+    const catalog = this.venueRuntimeCtx.venueCatalog;
+    if (catalog === null) return undefined;
+    const current = catalog?.get(venueId);
+    const stored = this.venues.getVenue(venueId);
+    if (current === null || (stored && stored.status !== "active")) return undefined;
+    return current ?? fallback ?? stored;
   }
 
   private venuePoolForCity(city: CityId, explicit?: readonly VenueRecord[]): readonly VenueRecord[] {
@@ -12493,7 +12508,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     m: MemberState,
     oppId: string,
     state: "venue_closed" | "venue_full",
-    now: number,
   ): void {
     const opp = this.opps.get(oppId);
     if (!opp || opp.meetingAt === undefined) return;
@@ -12504,9 +12518,6 @@ export class ConsentNetwork implements NetworkUnderTest {
       { closed: state === "venue_closed", full: state === "venue_full" },
       { venuePool: this.venuePoolForCity(this.networkCity()), apply: true },
     );
-    if (res.shouldQuarantine && oldVenueId) {
-      this.venues.quarantineVenue(oldVenueId, m.id, now);
-    }
     if (!res.shouldPivot || !res.backupVenue) return;
     const backup = res.backupVenue;
     this.venues.upsertVenue(backup);

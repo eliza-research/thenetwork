@@ -161,7 +161,7 @@ async function backupPivotNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: str
     if (sep <= 0) return refused;
     try { keyedVenueId = decodeURIComponent(rest.slice(0, sep)); } catch { return refused; }
   }
-  const quickPivot = !keyed && /^Quick pivot: .+ (?:is closed|is full), so (?:let's meet at|the meetup moved to) .+/.test(row.text);
+  const quickPivot = /^Quick pivot: .+ (?:is closed|is full), so (?:let's meet at|the meetup moved to) .+/.test(row.text);
   const noBackup = !keyed ? /^Heads up: (.+?) was reported (?:closed|full) and I don't have a verified backup nearby right now\./.exec(row.text) : null;
   if (!keyed) {
     if (row.kind !== "transactional" || !row.memberId || !row.oppId) return { ok: true };
@@ -172,8 +172,14 @@ async function backupPivotNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: str
   if (!meetup || meetup.closed || meetup.met || !meetup.confirmed.includes(row.memberId!)) return refused;
   const phase = evaluateMeetupPhase(now, meetup.startMs, meetup.met);
   if (phase !== "pre_brief" && phase !== "active_arrival") return refused;
-  if (keyed) return meetup.activeVenueId === keyedVenueId ? { ok: true } : refused;
-  if (quickPivot) return meetup.pivoted && meetup.activeVenueId === meetup.backupVenueId ? { ok: true } : refused;
+  if (keyed && meetup.activeVenueId !== keyedVenueId) return refused;
+  if (quickPivot) {
+    if (!meetup.pivoted || meetup.activeVenueId !== meetup.backupVenueId) return refused;
+    const [venue] = await tx<{ available: boolean }[]>`select status = 'active' and is_public and city = ${meetup.city} as available
+      from platform.venues where id = ${meetup.activeVenueId} for share`;
+    return venue && !venue.available ? refused : { ok: true };
+  }
+  if (keyed) return { ok: true };
   if (!meetup.pivoted) return { ok: true };
   const opp = saved?.state.opps.find(o => o.id === row.oppId);
   const activeName = opp?.venueId === meetup.activeVenueId ? opp.venue : meetup.venueName;
