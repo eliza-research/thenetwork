@@ -426,29 +426,30 @@ The jobs and their variables are in [deploy.md](deploy.md) sections 7 and 8. Thi
 | Backup | Where | How often | Kept |
 |---|---|---|---|
 | Railway volume backup | Railway → Postgres → Backups | Daily (Railway's schedule) | Railway's retention |
-| Logical dump (`deploy/backup/backup.ts`) | The private R2 bucket `ntwrk-backups`, `postgres/<env>/<UTC time>/` | Daily at 07:15 UTC (cron service `backup`) | 35 days (bucket lifecycle rule) |
+| Logical dump (`deploy/backup/backup.ts`) | The private R2 bucket `ntwrk-backups`, `<BACKUP_PREFIX>/<UTC time>/` | Daily at 07:15 UTC (cron service `backup`) | 35 days (bucket lifecycle rule) |
 
-Each dump has `manifest.json`: the exact row count of every table, taken in the same snapshot as the dump.
+`manifest.json` records the exact row counts for tables in `network`, `platform`, `notify`, `oauth`, and `public`. The row count and dump use the same Postgres snapshot. The dump also contains tables outside those five schemas.
 
 ### 8.2 The restore drill (monthly, and before launch) **[CREDENTIALS]**
 
 Do this once before the first real member joins, then on the first working day of each month. Write the result in the incident log.
 
-**Caution:** the dump holds member data. Restore it only into a new scratch database on the Railway Postgres service (or a local cluster that only you can reach). Never into the live database. Never on a laptop that is not encrypted.
+**Caution:** the dump holds member data. Restore it only into a new scratch database on a disposable Postgres server that you can reach privately. Use an encrypted machine for the drill.
 
 1. Pick the newest backup. Railway → service `backup` → the last run's log shows `"msg":"backup uploaded"` with its `prefix`.
-   - The restore needs to reach the Postgres server. Either run it inside Railway (`railway ssh` into the `backup` service, which has the client tools), or turn on the Postgres TCP proxy for the drill and turn it off again after step 6 ([deploy.md](deploy.md) 2.1). Locally you need the Postgres client of the server's major version.
-2. Restore it into a new database with a dated name, and check the row counts:
+   - For `--r2 latest`, copy `BACKUP_PREFIX` from the `backup` service variables. The production service currently uses `prod`. If the variable is unset, use `postgres/<PLATFORM_ENV>` for the backup service's environment. To choose a specific dump, pass the full prefix from its upload log to `--r2`.
+   - Use your existing private backup bucket credentials. Match the disposable server and client tools to the backup server's Postgres major version.
+2. Restore it into a new database with a dated name. Set `RESTORE_DATABASE_URL` to the owner login on the disposable server. For a local server, use its loopback address. Check the row counts.
 
    ```bash
-   RESTORE_DATABASE_URL=<the owner URL, from Railway> BACKUP_R2_ACCOUNT_ID=... BACKUP_R2_BUCKET=ntwrk-backups \
-   BACKUP_R2_ACCESS_KEY_ID=... BACKUP_R2_SECRET_ACCESS_KEY=... BACKUP_PREFIX=postgres/production BACKUP_ENCRYPTION_KEY=... \
+   RESTORE_DATABASE_URL=... BACKUP_R2_ACCOUNT_ID=... BACKUP_R2_BUCKET=ntwrk-backups \
+   BACKUP_R2_ACCESS_KEY_ID=... BACKUP_R2_SECRET_ACCESS_KEY=... BACKUP_PREFIX=... BACKUP_ENCRYPTION_KEY=... \
      node --import tsx --env-file-if-exists=.env deploy/backup/restore.ts --r2 latest --db restore_drill_$(date -u +%Y%m%d)
    ```
 
    The drill restores with `--no-owner --no-privileges` and never runs `roles.sql`, so it cannot change a role or a grant of the production server. Do not add `--roles` or `--keep-privileges` for a drill.
 
-3. Pass: the last line is `"msg":"restore checked"` with `"mismatches":0`, and the exit code is 0. Write down the backup time, the tables, the rows and the time the restore took.
+3. The drill passes when the last line is `"msg":"restore checked"` with `"mismatches":0` and the exit code is 0. Write down the backup time, the manifest table and row totals, and the time the restore took.
 4. Spot check in the scratch database: `select count(*) from platform.people;`, `select max(saved_at) from network.network_state;` (close to the backup time), `select id, applied_at from public.__migrations order by applied_at desc limit 3;` (the current migrations).
 5. Also restore the newest Railway volume backup once a quarter (Railway → Postgres → Backups → Restore, into a new service), and run the same spot checks.
 6. Drop the scratch database: `drop database restore_drill_<date>;`. Delete any downloaded file.
@@ -459,11 +460,38 @@ Do this once before the first real member joins, then on the first working day o
 ### 8.3 Restore for real (data loss or corruption) **[FOUNDER]**
 
 1. Stop the backend's ticks: set the `backend` service's replicas to 0. Nothing is sent while it is stopped.
-2. Restore into a new database, as in 8.2 step 2, with `--db network_restored_<date> --keep-privileges --replay` (the service and console logins need their grants; `--replay` carries the erasures, STOPs, leaves and bans made after the backup from `RESTORE_SOURCE_DATABASE_URL`, or use `--source-lost`: runbook-privacy.md section 3). The backend runs the queued replay when it starts in step 5 (runbook-privacy.md section 3); `POST /privacy/replay` is only for items that stay open. Pick the backup from before the problem (`--r2 postgres/production/<UTC time>`). Add `--roles` only when the target is a new, empty server: the script refuses it on the source server.
+2. Restore into a new database, as in 8.2 step 2, with `--db network_restored_<date> --keep-privileges --replay` (the service and console logins need their grants; `--replay` carries the erasures, STOPs, leaves and bans made after the backup from `RESTORE_SOURCE_DATABASE_URL`, or use `--source-lost`: runbook-privacy.md section 3). The backend runs the queued replay when it starts in step 5 (runbook-privacy.md section 3); `POST /privacy/replay` is only for items that stay open. Pick an upload from before the problem. Pass its full prefix from the backup log to `--r2`. Add `--roles` only when the target is a new, empty server: the script refuses it on the source server.
 3. Check: `"mismatches":0`, and the spot checks of 8.2 step 4.
 4. In the restored database, create the service and console logins again only if they do not exist on that server (the dump keeps the roles without passwords). Set new passwords and update the variables.
 5. Point `NETWORK_DATABASE_URL`, `MIGRATION_DATABASE_URL` and the console's URLs at the restored database. Start the backend (replicas 1). The boot log must show `applied: 0` (or only the migrations newer than the backup).
 6. Write down what was lost: everything after the backup time. Members who wrote in that window may need a reply by hand.
+
+### 8.3.1 Managed Railway point-in-time recovery **[FOUNDER]**
+
+Use this procedure in place of step 2 when the original database can still supply privacy changes. Keep the restored service private and leave application connection settings as they are until the normal cutover step.
+
+1. Check the archive coverage for the exact Postgres service. Select a time within that coverage, before the incident, and record it in UTC. Railway restores that point into a new service alongside the original. [Railway point-in-time recovery](https://docs.railway.com/volumes/point-in-time-recovery)
+
+   ```bash
+   railway postgres pitr status --project "$RAILWAY_PROJECT_ID" --environment "$RAILWAY_ENVIRONMENT" --service "$SOURCE_POSTGRES_SERVICE"
+   railway postgres pitr restore --project "$RAILWAY_PROJECT_ID" --environment "$RAILWAY_ENVIRONMENT" \
+     --service "$SOURCE_POSTGRES_SERVICE" --at "$RECOVERY_TIME_UTC" --new-service-name "$PITR_FORK_SERVICE"
+   ```
+
+2. Wait for the new service to finish recovery and verify that its data matches the chosen time. Before running either command below, check the host and port in both owner URLs against the new service's connection settings. Check that the dump URL selects the recovered application database. Use the Postgres client tools for the server's major version. In the private encrypted work area, take a local logical dump. Read the dump directory from the `backup kept locally` log line. Record the chosen recovery time separately from the later logical dump time.
+
+   ```bash
+   BACKUP_DATABASE_URL="$PITR_FORK_DATABASE_URL" node --import tsx deploy/backup/backup.ts --local --out "$PITR_PRIVATE_DIR"
+   ```
+
+3. Restore that dump into a new database on the restored service. Use its owner connection for `RESTORE_DATABASE_URL`. For `RESTORE_SOURCE_DATABASE_URL`, use a login that can read the original application database's privacy records in section 3 of the privacy runbook. The restored service already has its database roles.
+
+   ```bash
+   RESTORE_DATABASE_URL="$PITR_FORK_ADMIN_URL" RESTORE_SOURCE_DATABASE_URL="$ORIGINAL_DATABASE_READ_URL" \
+     node --import tsx deploy/backup/restore.ts --from "$PITR_DUMP_DIR" --db "network_restored_$(date -u +%Y%m%d)" --keep-privileges --replay
+   ```
+
+4. Check `restore checked` for zero count mismatches, record the `privacyReplay` counts, and run the spot checks in section 8.2. Follow steps 4 to 6 above using the new database that received replay. Start the lost window in step 6 at the chosen recovery time. Confirm the backend startup replay result, then remove the local dump. If the original database cannot be read, use the existing source-lost procedure in [the privacy runbook](runbook-privacy.md#3-a-restore-for-real-replay-the-privacy-changes) and use the chosen recovery time in its records. The restore log's `backupAt` is the later logical dump time.
 
 ### 8.4 When an alert arrives
 
@@ -484,7 +512,7 @@ Do this once before the first real member joins, then on the first working day o
 | `bias_report:<network>` | An admin or analyst opens the bias panel (Metrics) and records what to do in the incident log. |
 | `precision:<network>` | Shadow precision (person decisions approved without edits, 7 days, at least 20 decisions) is under the 80% gate (PRD 32.8). Do not switch matching on for that app. The reviewers and an analyst read the rejected items' reason codes in the Review tab; the console scorecard row "Shadow precision" shows the same number over the whole period. |
 | `queue_outbound` or `queue_review` | Check the review staffing, and Blooio for held or deferred messages. |
-| Backup heartbeat missing (`BACKUP_HEARTBEAT_URL`) | Railway → `backup` → the last run's log: `"msg":"backup failed"` gives the step. Run the job again by hand (Railway → `backup` → Deploy). Two days without a backup: tell the founder. |
+| Backup heartbeat missing (`BACKUP_HEARTBEAT_URL`) | Open the scheduled `backup` run for that environment. Use the [backup log checks](deploy.md#81-the-backup-job) to find whether the job, upload, or monitor needs attention. Tell the founder after two days without a backup. |
 | `budget:*` | The console's Metrics → Cost panel shows which kind grew. Tell the founder at 100%. |
 
 ## 9. Membership rules staff must know

@@ -16,6 +16,8 @@ import {
   marketingCityTimezone,
   type CityDensitySnapshot,
 } from "../src/cities.ts";
+import { NullNetworkCoreBridge } from "../src/network-bridge.ts";
+import { createMarketingServer } from "../src/server.ts";
 import {
   computeMarketingPhoneHash,
   isGloballySuppressedPhoneHash,
@@ -503,6 +505,43 @@ describe.skipIf(!pgAvailable)("Postgres global phone_hash suppression bridge & i
       desiredStatus: "queued",
     });
     expect(cleanOutreach.status).toBe("queued");
+  }, TEST_TIMEOUT);
+
+  test("Marketing-only Postgres accepts operator and RFC 8058 phone opt-outs as local only", async () => {
+    expect(await isolatedSql`select to_regclass('platform.suppression') as authority`).toEqual([{ authority: null }]);
+    const cases = [
+      { phone: "+12125550167", unsubscribePhone: "+12125550168" },
+      { phone: "+12125550169", unsubscribePhone: "+12125550170", bridge: new NullNetworkCoreBridge(clock) },
+    ];
+    for (const { phone, unsubscribePhone, bridge } of cases) {
+      const server = await createMarketingServer({
+        store: isolatedStore, clock, port: 0, hostname: "127.0.0.1", bridge,
+        env: { PLATFORM_HASH_KEY: hashKey, MARKETING_LIVE_SEND: "0", MARKETING_SLOP_CASH_ENABLED: "0" },
+      });
+      try {
+        const operator = await fetch(`${server.url}/api/suppressions`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${server.token}` },
+          body: JSON.stringify({ phone, reason: "operator_stop", sourceChannel: "manual" }),
+        });
+        expect(operator.status).toBe(201);
+        expect(await operator.json()).toMatchObject({ ok: true, platformSuppression: "local_only" });
+
+        const token = server.compliance.signUnsubscribeToken(unsubscribePhone, "sms_opted_in");
+        const recipient = await fetch(`${server.url}/api/unsubscribe`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ token }),
+        });
+        expect(recipient.status).toBe(200);
+        expect(await recipient.json()).toMatchObject({ ok: true, suppressed: true, platformSuppression: "local_only" });
+        for (const [contact, reason] of [[phone, "operator_stop"], [unsubscribePhone, "rfc8058_unsubscribe"]]) {
+          const hash = createHmac("sha256", hashKey).update(`phone:${contact}`).digest("hex");
+          expect(await isolatedStore.isContactSuppressed(hash)).toMatchObject({ reason });
+        }
+        expect(await isolatedSql`select 1 from marketing.pending_platform_stops`).toEqual([]);
+      } finally { await server.stop(); }
+    }
   }, TEST_TIMEOUT);
 
   test("6. contact_fence preserves earlier STOP/minor flags via OR-accumulation and outreach_messages accepts discord", async () => {

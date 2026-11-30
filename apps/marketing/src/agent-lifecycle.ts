@@ -40,22 +40,19 @@ import {
   tryDeterministicRoute,
   type DeterministicTaskHint,
 } from "./llm-cache.ts";
-import type { NetworkCoreBridge } from "./network-bridge.ts";
+import { recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
   createMarketingLeakGuard,
   evaluateAgentTurnPolicy,
-  evaluateLlmBudget,
   isGlobalOptOutText,
 } from "./policy.ts";
-import type { MarketingStore, UpsertAgentInput } from "./store.ts";
+import type { LlmBudgetReservation, MarketingStore, UpsertAgentInput } from "./store.ts";
 import type {
   AgentAuthMode,
   Campaign,
   Clock,
-  DailyLlmUsage,
   HumanPartner,
   HumanRole,
-  LlmTrajectory,
   LlmTrajectoryStatus,
   MarketingAgent,
   OutreachChannel,
@@ -272,25 +269,11 @@ interface RecordLlmTrajectoryInput {
   leakBlocked: boolean;
 }
 
-interface Pass3StoreMethods {
-  reserveAgentTurn?(
-    agentId: string,
-    nowIso: string,
-  ): Promise<{ reserved: boolean; agent: MarketingAgent; reason?: string }>;
-  recordLlmTrajectory?(input: RecordLlmTrajectoryInput): Promise<LlmTrajectory>;
-  getDailyLlmUsage?(filter?: {
-    agentId?: string;
-    campaignId?: string;
-    dayIso?: string;
-  }): Promise<DailyLlmUsage>;
-}
-
 const DEFAULT_COOLDOWN_MS = 15 * 60_000;
 const DEFAULT_CLI_TIMEOUT_MS = 30_000;
 const CLI_KILL_GRACE_MS = 1_500;
 const MAX_CLI_OUTPUT_BYTES = 1024 * 1024;
 const DEFAULT_ESTIMATED_OUTPUT_TOKENS = 250;
-const MAX_LOCAL_DAILY_USAGE_DAYS = 90;
 const MAX_IDLE_FINGERPRINTS = 256;
 const MAX_SURPLUS_CLIENTS = 16;
 
@@ -615,7 +598,6 @@ export class AgentLifecycleManager {
   private readonly llmDeadlineMs: number;
   private readonly autopilotConcurrency: number;
 
-  private readonly localDailyUsage = new Map<string, DailyLlmUsage>();
   private readonly lastIdleFingerprint = new Map<string, string>();
   private readonly surplusClients = new Map<string, LLM>();
   private readonly surplusCallStore = new AsyncLocalStorage<SurplusCallAccumulator>();
@@ -780,7 +762,6 @@ export class AgentLifecycleManager {
   ): Promise<AgentTurnResult> {
     const nowMs = this.clock.now();
     const dispatchedAt = new Date(nowMs).toISOString();
-    const utcDay = dispatchedAt.slice(0, 10);
     const dryRun = opts.dryRun ?? this.dryRunDefault;
     let agent = await this.store.getAgent(agentId);
     if (!agent) throw new Error(`Agent not found: ${agentId}`);
@@ -840,7 +821,7 @@ export class AgentLifecycleManager {
               reading.match !== "none" ? `opt_out_${reading.match}` : "opt_out_global_stop";
             if (targetHumanId) {
               if (persistedHuman) {
-                await this.store.markHumanStopped(targetHumanId, stopReason);
+                await recordHumanOptOut(this.store, { id: targetHumanId, reason: stopReason });
               } else {
                 await this.store.upsertHuman({
                   id: targetHumanId,
@@ -948,7 +929,7 @@ export class AgentLifecycleManager {
           const stopReason = `opt_out_${matchKind}`;
           const existingHuman = await this.store.getHuman(targetHumanId);
           if (existingHuman) {
-            await this.store.markHumanStopped(targetHumanId, stopReason);
+            await recordHumanOptOut(this.store, { id: targetHumanId, reason: stopReason });
           } else {
             await this.store.upsertHuman({
               id: targetHumanId,
@@ -965,7 +946,7 @@ export class AgentLifecycleManager {
         }
         const leakReasons = this.leakGuard.check(routed.outputText);
         const leakBlocked = leakReasons.length > 0;
-        await this.recordTrajectory(utcDay, {
+        await this.recordTrajectory({
           agentId: agent.id,
           campaignId: opts.campaignId ?? null,
           provider: "deterministic",
@@ -1057,7 +1038,7 @@ export class AgentLifecycleManager {
       if (cached) {
         const leakReasons = this.leakGuard.check(cached.text);
         if (leakReasons.length === 0) {
-          await this.recordTrajectory(utcDay, {
+          await this.recordTrajectory({
             agentId: agent.id,
             campaignId: opts.campaignId ?? null,
             provider: activeProvider,
@@ -1112,18 +1093,15 @@ export class AgentLifecycleManager {
           outputTokens: estimatedOutputTokens,
         });
 
-    const dailyUsage = await this.getDailyUsage(utcDay, agent.id, opts.campaignId ?? null);
-    const budgetDecision = evaluateLlmBudget({
-      tokensUsedToday: dailyUsage.totalTokens,
+    const admission = await this.store.reserveLlmTurn(agent.id, {
       estimatedTokens: estimatedTotalTokens,
       dailyTokenCap: this.dailyTokenCap,
-      costMicrosToday: dailyUsage.costMicros,
       estimatedCostMicros,
       dailyCostCapMicros: this.dailyCostCapMicros,
     });
 
-    if (!budgetDecision.allowed) {
-      await this.recordTrajectory(utcDay, {
+    if (admission.kind === "budget_blocked") {
+      await this.recordTrajectory({
         agentId: agent.id,
         campaignId: opts.campaignId ?? null,
         provider: activeProvider,
@@ -1155,21 +1133,14 @@ export class AgentLifecycleManager {
         costMicros: 0,
         latencyMs: 0,
         leakReasons: [],
-        blockedReason: budgetDecision.reason ?? "llm_budget_exceeded",
+        blockedReason: admission.reason,
         dryRun,
         dispatchedAt,
       };
     }
 
-    const reserved = await this.reserveTurnAtomic(agent, {
-      dispatchedAt,
-      campaignId: opts.campaignId ?? null,
-      targetHumanId,
-      targetStopped,
-      lockdown,
-    });
-    agent = reserved.agent;
-    if (!reserved.reserved) {
+    agent = admission.agent;
+    if (admission.kind === "agent_blocked") {
       return {
         ok: false,
         agent,
@@ -1187,7 +1158,7 @@ export class AgentLifecycleManager {
         costMicros: 0,
         latencyMs: 0,
         leakReasons: [],
-        blockedReason: reserved.reason ?? "policy_blocked",
+        blockedReason: admission.reason ?? "policy_blocked",
         dryRun,
         dispatchedAt,
       };
@@ -1257,7 +1228,7 @@ export class AgentLifecycleManager {
           cooldownUntil,
         });
       }
-      await this.recordTrajectory(utcDay, {
+      await this.recordTrajectory({
         agentId: agent.id,
         campaignId: opts.campaignId ?? null,
         provider: activeProvider,
@@ -1271,7 +1242,7 @@ export class AgentLifecycleManager {
         status: "error",
         failoverChain: failoverChainStr,
         leakBlocked: false,
-      });
+      }, admission.reservation);
       return {
         ok: false,
         agent,
@@ -1301,7 +1272,7 @@ export class AgentLifecycleManager {
 
     const leakReasons = this.leakGuard.check(exec.text);
     if (leakReasons.length > 0) {
-      await this.recordTrajectory(utcDay, {
+      await this.recordTrajectory({
         agentId: agent.id,
         campaignId: opts.campaignId ?? null,
         provider: activeProvider,
@@ -1315,7 +1286,7 @@ export class AgentLifecycleManager {
         status: "leak_blocked",
         failoverChain: failoverChainStr,
         leakBlocked: true,
-      });
+      }, admission.reservation);
       await this.reportBridgeCost(
         agent,
         activeProvider,
@@ -1383,7 +1354,7 @@ export class AgentLifecycleManager {
 
     const trajectoryStatus: LlmTrajectoryStatus =
       failedOverFrom !== null || exec.fellBack ? "fallback" : "ok";
-    await this.recordTrajectory(utcDay, {
+    await this.recordTrajectory({
       agentId: agent.id,
       campaignId: opts.campaignId ?? null,
       provider: activeProvider,
@@ -1397,7 +1368,7 @@ export class AgentLifecycleManager {
       status: trajectoryStatus,
       failoverChain: failoverChainStr,
       leakBlocked: false,
-    });
+    }, admission.reservation);
     await this.reportBridgeCost(
       agent,
       activeProvider,
@@ -1561,61 +1532,6 @@ export class AgentLifecycleManager {
     };
   }
 
-  private async reserveTurnAtomic(
-    agent: MarketingAgent,
-    ctx: {
-      dispatchedAt: string;
-      campaignId: string | null;
-      targetHumanId: string | null;
-      targetStopped: boolean;
-      lockdown: boolean;
-    },
-  ): Promise<{ reserved: boolean; agent: MarketingAgent; reason?: string }> {
-    const ext = this.store as MarketingStore & Pass3StoreMethods;
-    if (typeof ext.reserveAgentTurn === "function") {
-      return ext.reserveAgentTurn(agent.id, ctx.dispatchedAt);
-    }
-    const consumed = await this.store.consumeAgentTurn({
-      agentId: agent.id,
-      campaignId: ctx.campaignId,
-      targetHumanId: ctx.targetHumanId,
-      targetStopped: ctx.targetStopped,
-      lockdown: ctx.lockdown,
-    });
-    return {
-      reserved: consumed.allowed,
-      agent: consumed.agent,
-      ...(consumed.reason ? { reason: consumed.reason } : {}),
-    };
-  }
-
-  private async getDailyUsage(
-    dayIso: string,
-    agentId: string,
-    campaignId: string | null,
-  ): Promise<DailyLlmUsage> {
-    const ext = this.store as MarketingStore & Pass3StoreMethods;
-    if (typeof ext.getDailyLlmUsage === "function") {
-      return ext.getDailyLlmUsage({ dayIso });
-    }
-    const existing = this.localDailyUsage.get(dayIso);
-    if (existing) return existing;
-    const blank: DailyLlmUsage = {
-      day: dayIso,
-      calls: 0,
-      cachedCalls: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      totalTokens: 0,
-      costMicros: 0,
-      leakBlockedCalls: 0,
-      budgetBlockedCalls: 0,
-    };
-    void agentId;
-    void campaignId;
-    return blank;
-  }
-
   getCacheStats(): {
     deterministicSkips: number;
     size: number;
@@ -1631,11 +1547,8 @@ export class AgentLifecycleManager {
     };
   }
 
-  private async recordTrajectory(dayIso: string, entry: RecordLlmTrajectoryInput): Promise<void> {
-    const ext = this.store as MarketingStore & Pass3StoreMethods;
-    if (typeof ext.recordLlmTrajectory === "function") {
-      await ext.recordLlmTrajectory(entry);
-    }
+  private async recordTrajectory(entry: RecordLlmTrajectoryInput, reservation?: LlmBudgetReservation): Promise<void> {
+    await this.store.recordLlmTrajectory(entry, reservation);
     if (this.trajectoryWriter) {
       const traceId = `llm-${entry.agentId ?? "sys"}-${this.clock.now()}-${entry.promptHash.slice(0, 8)}`;
       const status =
@@ -1677,29 +1590,6 @@ export class AgentLifecycleManager {
         },
       });
     }
-    const prev = this.localDailyUsage.get(dayIso) ?? {
-      day: dayIso,
-      calls: 0,
-      cachedCalls: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      totalTokens: 0,
-      costMicros: 0,
-      leakBlockedCalls: 0,
-      budgetBlockedCalls: 0,
-    };
-    const next: DailyLlmUsage = {
-      day: dayIso,
-      calls: prev.calls + 1,
-      cachedCalls: prev.cachedCalls + (entry.cached ? 1 : 0),
-      inputTokens: prev.inputTokens + entry.inputTokens,
-      outputTokens: prev.outputTokens + entry.outputTokens,
-      totalTokens: prev.totalTokens + entry.inputTokens + entry.outputTokens,
-      costMicros: prev.costMicros + entry.costMicros,
-      leakBlockedCalls: prev.leakBlockedCalls + (entry.leakBlocked ? 1 : 0),
-      budgetBlockedCalls: prev.budgetBlockedCalls + (entry.status === "budget_blocked" ? 1 : 0),
-    };
-    setBoundedMapEntry(this.localDailyUsage, dayIso, next, MAX_LOCAL_DAILY_USAGE_DAYS);
   }
 
   private async reportBridgeCost(
@@ -1853,6 +1743,7 @@ export class AgentLifecycleManager {
       reasoningEffort: "low" as const,
       promptCacheKey,
       deadlineMs: this.llmDeadlineMs,
+      fallback: opts.allowFailover,
     };
 
     if (this.llmClient) {

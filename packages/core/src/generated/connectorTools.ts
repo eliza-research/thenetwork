@@ -6,7 +6,7 @@ export type AppId = "Ntwrk" | "Slop" | "Peon" | "Friends";
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
 export type Surface = "FullSurface" | "OpenAiSurface";
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
-export type ToolName = "AppInfoTool" | "StartSignupTool" | "PrepareSignupTool" | "CheckStatusTool" | "ReadProfileTool" | "SubmitProfileTool" | "GetUpdatesTool" | "GetContextTool" | "SetAvailabilityTool" | "SetRedLinesTool" | "ListLookingForTool" | "PauseLookingForTool" | "ResumeLookingForTool" | "MyPhotosTool" | "PhotoRequestTool";
+export type ToolName = "AppInfoTool" | "StartSignupTool" | "PrepareSignupTool" | "CheckStatusTool" | "ReadProfileTool" | "SubmitProfileTool" | "GetUpdatesTool" | "GetContextTool" | "SetAvailabilityTool" | "SetRedLinesTool" | "ManageDomainsTool" | "ListLookingForTool" | "PauseLookingForTool" | "ResumeLookingForTool" | "MyPhotosTool" | "PhotoRequestTool";
 /** Story: Use my app's connector from my agent / Public tools need no sign-in, and member tools need the person's own grant (spec/connectorTools.md) */
 export type Scope = "NoScope" | "MembershipRead" | "ProfileWrite" | "ProfileRead" | "PhotosUse";
 /** Story: Use my app's connector from my agent / The member status decides which member tool can act (spec/connectorTools.md) */
@@ -75,7 +75,7 @@ export const connectorAssistantRegisterPerAddressHour: number = 1000;
 /** Every `always` rule at once. Holds initially and after every transition. */
 //@ pure
 export function inv(current: Connection): boolean {
-  return alwaysBoundHostIsServed(current) && alwaysWriteNeedsConnection(current) && alwaysUnboundHasNoDraft(current) && alwaysPhotosNeedConnection(current) && alwaysMemberResultsNeedConnection(current) && alwaysSentProfileWasApproved(current) && alwaysDailyProfileCap(current) && alwaysDraftOnlyOnFriendsOrNtwrk(current) && alwaysShownCountIsSmall(current);
+  return alwaysBoundHostIsServed(current) && alwaysWriteNeedsConnection(current) && alwaysUnboundHasNoDraft(current) && alwaysPhotosNeedConnection(current) && alwaysMemberResultsNeedConnection(current) && alwaysSentProfileWasApproved(current) && alwaysDailyProfileCap(current) && alwaysDraftNeedsServedHost(current) && alwaysShownCountIsSmall(current);
 }
 
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
@@ -112,13 +112,13 @@ export function photoTool(tool: ToolName): boolean {
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
 //@ pure
 export function preferenceTool(tool: ToolName): boolean {
-  return tool === "SetAvailabilityTool" || tool === "SetRedLinesTool";
+  return tool === "SetAvailabilityTool" || tool === "SetRedLinesTool" || tool === "ManageDomainsTool";
 }
 
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
 //@ pure
 export function toolListed(host: AppId, surface: Surface, tool: ToolName): boolean {
-  return hostServes(surface, host) && (tool !== "PrepareSignupTool" || host === "Friends" || host === "Ntwrk") && (!photoTool(tool) || (host === "Slop" && surface === "FullSurface"));
+  return hostServes(surface, host) && (!photoTool(tool) || (host === "Slop" && surface === "FullSurface"));
 }
 
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
@@ -130,9 +130,16 @@ export function lawPhotoToolsOnlyOnSlop(host: AppId, surface: Surface, tool: Too
 
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
 //@ pure
-export function lawDraftOnlyOnFriendsAndNtwrk(host: AppId, surface: Surface): boolean {
+export function lawDraftOnEveryServedHost(host: AppId, surface: Surface): boolean {
   //@ ensures \result === true
-  return !toolListed(host, surface, "PrepareSignupTool") || (host === "Friends" || host === "Ntwrk");
+  return toolListed(host, surface, "PrepareSignupTool") === hostServes(surface, host);
+}
+
+/** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
+//@ pure
+export function lawManageDomainsOnEveryServedHost(host: AppId, surface: Surface): boolean {
+  //@ ensures \result === true
+  return toolListed(host, surface, "ManageDomainsTool") === hostServes(surface, host);
 }
 
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
@@ -398,7 +405,7 @@ export function connect(c: Connection, host: AppId, surface: Surface, openAiEnab
   //@ ensures (inv(c) && canConnect(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canConnect(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canConnect(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canConnect(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canConnect(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canConnect(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canConnect(c)) ==> stepSavedProfileNeedsReadAuthority(c, "connect", \result)
   //@ ensures (inv(c) && canConnect(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "connect", \result)
@@ -434,7 +441,7 @@ export function authorize(c: Connection, withWrite: boolean, withProfileRead: bo
   //@ ensures (inv(c) && canAuthorize(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canAuthorize(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canAuthorize(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canAuthorize(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canAuthorize(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canAuthorize(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canAuthorize(c)) ==> stepSavedProfileNeedsReadAuthority(c, "authorize", \result)
   //@ ensures (inv(c) && canAuthorize(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "authorize", \result)
@@ -463,7 +470,7 @@ export function callPublicTool(c: Connection, tool: ToolName, app: AppId, appReg
   //@ ensures (inv(c) && canCallPublicTool(c, tool)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallPublicTool(c, tool)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallPublicTool(c, tool)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallPublicTool(c, tool)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallPublicTool(c, tool)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallPublicTool(c, tool)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallPublicTool(c, tool)) ==> stepSavedProfileNeedsReadAuthority(c, "callPublicTool", \result)
   //@ ensures (inv(c) && canCallPublicTool(c, tool)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callPublicTool", \result)
@@ -506,7 +513,7 @@ export function callWithoutAccess(c: Connection, tool: ToolName): Connection {
   //@ ensures (inv(c) && canCallWithoutAccess(c, tool)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallWithoutAccess(c, tool)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallWithoutAccess(c, tool)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallWithoutAccess(c, tool)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallWithoutAccess(c, tool)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallWithoutAccess(c, tool)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallWithoutAccess(c, tool)) ==> stepSavedProfileNeedsReadAuthority(c, "callWithoutAccess", \result)
   //@ ensures (inv(c) && canCallWithoutAccess(c, tool)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callWithoutAccess", \result)
@@ -572,7 +579,7 @@ export function callAfterOwnerChange(c: Connection): Connection {
   //@ ensures (inv(c) && canCallAfterOwnerChange(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallAfterOwnerChange(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallAfterOwnerChange(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallAfterOwnerChange(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallAfterOwnerChange(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallAfterOwnerChange(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallAfterOwnerChange(c)) ==> stepSavedProfileNeedsReadAuthority(c, "callAfterOwnerChange", \result)
   //@ ensures (inv(c) && canCallAfterOwnerChange(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callAfterOwnerChange", \result)
@@ -613,7 +620,7 @@ export function callCheckStatus(c: Connection): Connection {
   //@ ensures (inv(c) && canCallCheckStatus(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallCheckStatus(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallCheckStatus(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallCheckStatus(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallCheckStatus(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallCheckStatus(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallCheckStatus(c)) ==> stepSavedProfileNeedsReadAuthority(c, "callCheckStatus", \result)
   //@ ensures (inv(c) && canCallCheckStatus(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callCheckStatus", \result)
@@ -642,7 +649,7 @@ export function changeMemberStatus(c: Connection, newStatus: MemberStatus): Conn
   //@ ensures (inv(c) && canChangeMemberStatus(c, newStatus)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canChangeMemberStatus(c, newStatus)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canChangeMemberStatus(c, newStatus)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canChangeMemberStatus(c, newStatus)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canChangeMemberStatus(c, newStatus)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canChangeMemberStatus(c, newStatus)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canChangeMemberStatus(c, newStatus)) ==> stepSavedProfileNeedsReadAuthority(c, "changeMemberStatus", \result)
   //@ ensures (inv(c) && canChangeMemberStatus(c, newStatus)) ==> stepLookingForChangeNeedsWriteAndActive(c, "changeMemberStatus", \result)
@@ -684,7 +691,7 @@ export function callGetContext(c: Connection): Connection {
   //@ ensures (inv(c) && canCallGetContext(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallGetContext(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallGetContext(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallGetContext(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallGetContext(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallGetContext(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallGetContext(c)) ==> stepSavedProfileNeedsReadAuthority(c, "callGetContext", \result)
   //@ ensures (inv(c) && canCallGetContext(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callGetContext", \result)
@@ -713,7 +720,7 @@ export function callReadProfile(c: Connection, currentMembership: boolean, safeF
   //@ ensures (inv(c) && canCallReadProfile(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallReadProfile(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallReadProfile(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallReadProfile(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallReadProfile(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallReadProfile(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallReadProfile(c)) ==> stepSavedProfileNeedsReadAuthority(c, "callReadProfile", \result)
   //@ ensures (inv(c) && canCallReadProfile(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callReadProfile", \result)
@@ -773,7 +780,7 @@ export function callLookingForTool(c: Connection, tool: ToolName, currentMembers
   //@ ensures (inv(c) && canCallLookingForTool(c, tool)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallLookingForTool(c, tool)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallLookingForTool(c, tool)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallLookingForTool(c, tool)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallLookingForTool(c, tool)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallLookingForTool(c, tool)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallLookingForTool(c, tool)) ==> stepSavedProfileNeedsReadAuthority(c, "callLookingForTool", \result)
   //@ ensures (inv(c) && canCallLookingForTool(c, tool)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callLookingForTool", \result)
@@ -838,7 +845,7 @@ export function callPhotoTool(c: Connection, tool: ToolName, currentMembership: 
   //@ ensures (inv(c) && canCallPhotoTool(c, tool)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallPhotoTool(c, tool)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallPhotoTool(c, tool)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallPhotoTool(c, tool)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallPhotoTool(c, tool)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallPhotoTool(c, tool)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallPhotoTool(c, tool)) ==> stepSavedProfileNeedsReadAuthority(c, "callPhotoTool", \result)
   //@ ensures (inv(c) && canCallPhotoTool(c, tool)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callPhotoTool", \result)
@@ -897,7 +904,7 @@ export function approveProfile(c: Connection): Connection {
   //@ ensures (inv(c) && canApproveProfile(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canApproveProfile(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canApproveProfile(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canApproveProfile(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canApproveProfile(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canApproveProfile(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canApproveProfile(c)) ==> stepSavedProfileNeedsReadAuthority(c, "approveProfile", \result)
   //@ ensures (inv(c) && canApproveProfile(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "approveProfile", \result)
@@ -926,7 +933,7 @@ export function callSubmitProfile(c: Connection, accepted: boolean): Connection 
   //@ ensures (inv(c) && canCallSubmitProfile(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallSubmitProfile(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallSubmitProfile(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallSubmitProfile(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallSubmitProfile(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallSubmitProfile(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallSubmitProfile(c)) ==> stepSavedProfileNeedsReadAuthority(c, "callSubmitProfile", \result)
   //@ ensures (inv(c) && canCallSubmitProfile(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callSubmitProfile", \result)
@@ -955,7 +962,7 @@ export function startNewDay(c: Connection): Connection {
   //@ ensures (inv(c) && canStartNewDay(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canStartNewDay(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canStartNewDay(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canStartNewDay(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canStartNewDay(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canStartNewDay(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canStartNewDay(c)) ==> stepSavedProfileNeedsReadAuthority(c, "startNewDay", \result)
   //@ ensures (inv(c) && canStartNewDay(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "startNewDay", \result)
@@ -992,13 +999,13 @@ export function stepNothingSentAtTheLimit(before: Connection, via: string, after
   return !(before.sentToday >= profileDailyCap && (via === "callSubmitProfile" || via === "callPrepareSignup" || via === "callPreferenceTool")) || (after.lastResult === "TooManyToday" && after.profileSent === before.profileSent && after.draftPrepared === before.draftPrepared && after.sentToday === before.sentToday);
 }
 
-/** Story: Use my app's connector from my agent / Structured availability and red-line tools save preferences for a live member within the daily limit (spec/connectorTools.md) */
+/** Story: Use my app's connector from my agent / Structured availability, red-line and domain tools save preferences for a live member within the daily limit (spec/connectorTools.md) */
 //@ pure
 export function canCallPreferenceTool(c: Connection, tool: ToolName): boolean {
   return c.phase === "Connected" && c.hasWrite && preferenceTool(tool);
 }
 
-/** Story: Use my app's connector from my agent / Structured availability and red-line tools save preferences for a live member within the daily limit (spec/connectorTools.md) */
+/** Story: Use my app's connector from my agent / Structured availability, red-line and domain tools save preferences for a live member within the daily limit (spec/connectorTools.md) */
 //@ pure
 export function callPreferenceTool(c: Connection, tool: ToolName, accepted: boolean): Connection {
   //@ ensures (inv(c) && canCallPreferenceTool(c, tool)) ==> alwaysBoundHostIsServed(\result)
@@ -1008,7 +1015,7 @@ export function callPreferenceTool(c: Connection, tool: ToolName, accepted: bool
   //@ ensures (inv(c) && canCallPreferenceTool(c, tool)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallPreferenceTool(c, tool)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallPreferenceTool(c, tool)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallPreferenceTool(c, tool)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallPreferenceTool(c, tool)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallPreferenceTool(c, tool)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallPreferenceTool(c, tool)) ==> stepSavedProfileNeedsReadAuthority(c, "callPreferenceTool", \result)
   //@ ensures (inv(c) && canCallPreferenceTool(c, tool)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callPreferenceTool", \result)
@@ -1021,19 +1028,19 @@ export function callPreferenceTool(c: Connection, tool: ToolName, accepted: bool
   return profileLimitReached(c.sentToday) ? ({ ...c, lastResult: "TooManyToday" } as Connection) : (liveMember(c.status) && accepted ? ({ ...c, sentToday: exact_connectorTools(c.sentToday + 1), lastResult: "PreferencesSaved" } as Connection) : ({ ...c, sentToday: exact_connectorTools(c.sentToday + 1), lastResult: "PreferencesNotForStatus" } as Connection));
 }
 
-/** Story: Use my app's connector from my agent / Structured availability and red-line tools save preferences for a live member within the daily limit (spec/connectorTools.md) */
+/** Story: Use my app's connector from my agent / Structured availability, red-line and domain tools save preferences for a live member within the daily limit (spec/connectorTools.md) */
 //@ pure
 export function stepPreferencesSavedNeedsWriteAndLiveMember(before: Connection, via: string, after: Connection): boolean {
   return !(after.lastResult === "PreferencesSaved" && before.lastResult !== "PreferencesSaved") || (via === "callPreferenceTool" && before.phase === "Connected" && before.hasWrite && liveMember(before.status));
 }
 
-/** Story: Use my app's connector from my agent / A Join draft holds only an approved first name and home city, once per grant (spec/connectorTools.md) */
+/** Story: Use my app's connector from my agent / A Join draft holds only an approved first name, optional home city and optional domains, once per grant (spec/connectorTools.md) */
 //@ pure
 export function canCallPrepareSignup(c: Connection): boolean {
-  return c.phase === "Connected" && c.hasWrite && (c.host === "Friends" || c.host === "Ntwrk");
+  return c.phase === "Connected" && c.hasWrite;
 }
 
-/** Story: Use my app's connector from my agent / A Join draft holds only an approved first name and home city, once per grant (spec/connectorTools.md) */
+/** Story: Use my app's connector from my agent / A Join draft holds only an approved first name, optional home city and optional domains, once per grant (spec/connectorTools.md) */
 //@ pure
 export function callPrepareSignup(c: Connection, joinAgeAllowed: boolean): Connection {
   //@ ensures (inv(c) && canCallPrepareSignup(c)) ==> alwaysBoundHostIsServed(\result)
@@ -1043,7 +1050,7 @@ export function callPrepareSignup(c: Connection, joinAgeAllowed: boolean): Conne
   //@ ensures (inv(c) && canCallPrepareSignup(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallPrepareSignup(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallPrepareSignup(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallPrepareSignup(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallPrepareSignup(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallPrepareSignup(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallPrepareSignup(c)) ==> stepSavedProfileNeedsReadAuthority(c, "callPrepareSignup", \result)
   //@ ensures (inv(c) && canCallPrepareSignup(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callPrepareSignup", \result)
@@ -1056,10 +1063,10 @@ export function callPrepareSignup(c: Connection, joinAgeAllowed: boolean): Conne
   return profileLimitReached(c.sentToday) ? ({ ...c, lastResult: "TooManyToday" } as Connection) : (joinAgeAllowed && toolAllowedFor("PrepareSignupTool", c.status) && !c.draftPrepared ? ({ ...c, sentToday: exact_connectorTools(c.sentToday + 1), draftPrepared: true, lastResult: "DraftSaved" } as Connection) : ({ ...c, sentToday: exact_connectorTools(c.sentToday + 1), lastResult: "DraftRefused" } as Connection));
 }
 
-/** Story: Use my app's connector from my agent / A Join draft holds only an approved first name and home city, once per grant (spec/connectorTools.md) */
+/** Story: Use my app's connector from my agent / A Join draft holds only an approved first name, optional home city and optional domains, once per grant (spec/connectorTools.md) */
 //@ pure
-export function alwaysDraftOnlyOnFriendsOrNtwrk(c: Connection): boolean {
-  return !c.draftPrepared || (c.host === "Friends" || c.host === "Ntwrk");
+export function alwaysDraftNeedsServedHost(c: Connection): boolean {
+  return !c.draftPrepared || hostServes(c.surface, c.host);
 }
 
 /** Story: Use my app's connector from my agent / Reading updates shows the person's own new updates and marks them seen (spec/connectorTools.md) */
@@ -1084,7 +1091,7 @@ export function callGetUpdates(c: Connection, tokenGiven: boolean, tokenOwn: boo
   //@ ensures (inv(c) && canCallGetUpdates(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canCallGetUpdates(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canCallGetUpdates(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canCallGetUpdates(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canCallGetUpdates(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canCallGetUpdates(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canCallGetUpdates(c)) ==> stepSavedProfileNeedsReadAuthority(c, "callGetUpdates", \result)
   //@ ensures (inv(c) && canCallGetUpdates(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "callGetUpdates", \result)
@@ -1114,7 +1121,7 @@ export function receiveUpdate(c: Connection, forReference: boolean): Connection 
   //@ ensures (inv(c) && canReceiveUpdate(c)) ==> alwaysMemberResultsNeedConnection(\result)
   //@ ensures (inv(c) && canReceiveUpdate(c)) ==> alwaysSentProfileWasApproved(\result)
   //@ ensures (inv(c) && canReceiveUpdate(c)) ==> alwaysDailyProfileCap(\result)
-  //@ ensures (inv(c) && canReceiveUpdate(c)) ==> alwaysDraftOnlyOnFriendsOrNtwrk(\result)
+  //@ ensures (inv(c) && canReceiveUpdate(c)) ==> alwaysDraftNeedsServedHost(\result)
   //@ ensures (inv(c) && canReceiveUpdate(c)) ==> alwaysShownCountIsSmall(\result)
   //@ ensures (inv(c) && canReceiveUpdate(c)) ==> stepSavedProfileNeedsReadAuthority(c, "receiveUpdate", \result)
   //@ ensures (inv(c) && canReceiveUpdate(c)) ==> stepLookingForChangeNeedsWriteAndActive(c, "receiveUpdate", \result)
@@ -1398,19 +1405,19 @@ export function parseEvent(x: unknown): Event | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   if (raw.type === "connect" && (raw.host === "Ntwrk" || raw.host === "Slop" || raw.host === "Peon" || raw.host === "Friends") && (raw.surface === "FullSurface" || raw.surface === "OpenAiSurface") && typeof raw.openAiEnabled === "boolean") return { type: "connect", host: raw.host, surface: raw.surface, openAiEnabled: raw.openAiEnabled };
   if (raw.type === "authorize" && typeof raw.withWrite === "boolean" && typeof raw.withProfileRead === "boolean" && typeof raw.withPhotos === "boolean") return { type: "authorize", withWrite: raw.withWrite, withProfileRead: raw.withProfileRead, withPhotos: raw.withPhotos };
-  if (raw.type === "callPublicTool" && (raw.tool === "AppInfoTool" || raw.tool === "StartSignupTool" || raw.tool === "PrepareSignupTool" || raw.tool === "CheckStatusTool" || raw.tool === "ReadProfileTool" || raw.tool === "SubmitProfileTool" || raw.tool === "GetUpdatesTool" || raw.tool === "GetContextTool" || raw.tool === "SetAvailabilityTool" || raw.tool === "SetRedLinesTool" || raw.tool === "ListLookingForTool" || raw.tool === "PauseLookingForTool" || raw.tool === "ResumeLookingForTool" || raw.tool === "MyPhotosTool" || raw.tool === "PhotoRequestTool") && (raw.app === "Ntwrk" || raw.app === "Slop" || raw.app === "Peon" || raw.app === "Friends") && typeof raw.appRegistered === "boolean") return { type: "callPublicTool", tool: raw.tool, app: raw.app, appRegistered: raw.appRegistered };
-  if (raw.type === "callWithoutAccess" && (raw.tool === "AppInfoTool" || raw.tool === "StartSignupTool" || raw.tool === "PrepareSignupTool" || raw.tool === "CheckStatusTool" || raw.tool === "ReadProfileTool" || raw.tool === "SubmitProfileTool" || raw.tool === "GetUpdatesTool" || raw.tool === "GetContextTool" || raw.tool === "SetAvailabilityTool" || raw.tool === "SetRedLinesTool" || raw.tool === "ListLookingForTool" || raw.tool === "PauseLookingForTool" || raw.tool === "ResumeLookingForTool" || raw.tool === "MyPhotosTool" || raw.tool === "PhotoRequestTool")) return { type: "callWithoutAccess", tool: raw.tool };
+  if (raw.type === "callPublicTool" && (raw.tool === "AppInfoTool" || raw.tool === "StartSignupTool" || raw.tool === "PrepareSignupTool" || raw.tool === "CheckStatusTool" || raw.tool === "ReadProfileTool" || raw.tool === "SubmitProfileTool" || raw.tool === "GetUpdatesTool" || raw.tool === "GetContextTool" || raw.tool === "SetAvailabilityTool" || raw.tool === "SetRedLinesTool" || raw.tool === "ManageDomainsTool" || raw.tool === "ListLookingForTool" || raw.tool === "PauseLookingForTool" || raw.tool === "ResumeLookingForTool" || raw.tool === "MyPhotosTool" || raw.tool === "PhotoRequestTool") && (raw.app === "Ntwrk" || raw.app === "Slop" || raw.app === "Peon" || raw.app === "Friends") && typeof raw.appRegistered === "boolean") return { type: "callPublicTool", tool: raw.tool, app: raw.app, appRegistered: raw.appRegistered };
+  if (raw.type === "callWithoutAccess" && (raw.tool === "AppInfoTool" || raw.tool === "StartSignupTool" || raw.tool === "PrepareSignupTool" || raw.tool === "CheckStatusTool" || raw.tool === "ReadProfileTool" || raw.tool === "SubmitProfileTool" || raw.tool === "GetUpdatesTool" || raw.tool === "GetContextTool" || raw.tool === "SetAvailabilityTool" || raw.tool === "SetRedLinesTool" || raw.tool === "ManageDomainsTool" || raw.tool === "ListLookingForTool" || raw.tool === "PauseLookingForTool" || raw.tool === "ResumeLookingForTool" || raw.tool === "MyPhotosTool" || raw.tool === "PhotoRequestTool")) return { type: "callWithoutAccess", tool: raw.tool };
   if (raw.type === "callAfterOwnerChange") return { type: "callAfterOwnerChange" };
   if (raw.type === "callCheckStatus") return { type: "callCheckStatus" };
   if (raw.type === "changeMemberStatus" && (raw.newStatus === "NotJoined" || raw.newStatus === "Invited" || raw.newStatus === "Onboarding" || raw.newStatus === "Active" || raw.newStatus === "Stopped" || raw.newStatus === "OnHold")) return { type: "changeMemberStatus", newStatus: raw.newStatus };
   if (raw.type === "callGetContext") return { type: "callGetContext" };
   if (raw.type === "callReadProfile" && typeof raw.currentMembership === "boolean" && typeof raw.safeFields === "boolean") return { type: "callReadProfile", currentMembership: raw.currentMembership, safeFields: raw.safeFields };
-  if (raw.type === "callLookingForTool" && (raw.tool === "AppInfoTool" || raw.tool === "StartSignupTool" || raw.tool === "PrepareSignupTool" || raw.tool === "CheckStatusTool" || raw.tool === "ReadProfileTool" || raw.tool === "SubmitProfileTool" || raw.tool === "GetUpdatesTool" || raw.tool === "GetContextTool" || raw.tool === "SetAvailabilityTool" || raw.tool === "SetRedLinesTool" || raw.tool === "ListLookingForTool" || raw.tool === "PauseLookingForTool" || raw.tool === "ResumeLookingForTool" || raw.tool === "MyPhotosTool" || raw.tool === "PhotoRequestTool") && typeof raw.currentMembership === "boolean" && typeof raw.changed === "boolean") return { type: "callLookingForTool", tool: raw.tool, currentMembership: raw.currentMembership, changed: raw.changed };
-  if (raw.type === "callPhotoTool" && (raw.tool === "AppInfoTool" || raw.tool === "StartSignupTool" || raw.tool === "PrepareSignupTool" || raw.tool === "CheckStatusTool" || raw.tool === "ReadProfileTool" || raw.tool === "SubmitProfileTool" || raw.tool === "GetUpdatesTool" || raw.tool === "GetContextTool" || raw.tool === "SetAvailabilityTool" || raw.tool === "SetRedLinesTool" || raw.tool === "ListLookingForTool" || raw.tool === "PauseLookingForTool" || raw.tool === "ResumeLookingForTool" || raw.tool === "MyPhotosTool" || raw.tool === "PhotoRequestTool") && typeof raw.currentMembership === "boolean" && typeof raw.adultMember === "boolean") return { type: "callPhotoTool", tool: raw.tool, currentMembership: raw.currentMembership, adultMember: raw.adultMember };
+  if (raw.type === "callLookingForTool" && (raw.tool === "AppInfoTool" || raw.tool === "StartSignupTool" || raw.tool === "PrepareSignupTool" || raw.tool === "CheckStatusTool" || raw.tool === "ReadProfileTool" || raw.tool === "SubmitProfileTool" || raw.tool === "GetUpdatesTool" || raw.tool === "GetContextTool" || raw.tool === "SetAvailabilityTool" || raw.tool === "SetRedLinesTool" || raw.tool === "ManageDomainsTool" || raw.tool === "ListLookingForTool" || raw.tool === "PauseLookingForTool" || raw.tool === "ResumeLookingForTool" || raw.tool === "MyPhotosTool" || raw.tool === "PhotoRequestTool") && typeof raw.currentMembership === "boolean" && typeof raw.changed === "boolean") return { type: "callLookingForTool", tool: raw.tool, currentMembership: raw.currentMembership, changed: raw.changed };
+  if (raw.type === "callPhotoTool" && (raw.tool === "AppInfoTool" || raw.tool === "StartSignupTool" || raw.tool === "PrepareSignupTool" || raw.tool === "CheckStatusTool" || raw.tool === "ReadProfileTool" || raw.tool === "SubmitProfileTool" || raw.tool === "GetUpdatesTool" || raw.tool === "GetContextTool" || raw.tool === "SetAvailabilityTool" || raw.tool === "SetRedLinesTool" || raw.tool === "ManageDomainsTool" || raw.tool === "ListLookingForTool" || raw.tool === "PauseLookingForTool" || raw.tool === "ResumeLookingForTool" || raw.tool === "MyPhotosTool" || raw.tool === "PhotoRequestTool") && typeof raw.currentMembership === "boolean" && typeof raw.adultMember === "boolean") return { type: "callPhotoTool", tool: raw.tool, currentMembership: raw.currentMembership, adultMember: raw.adultMember };
   if (raw.type === "approveProfile") return { type: "approveProfile" };
   if (raw.type === "callSubmitProfile" && typeof raw.accepted === "boolean") return { type: "callSubmitProfile", accepted: raw.accepted };
   if (raw.type === "startNewDay") return { type: "startNewDay" };
-  if (raw.type === "callPreferenceTool" && (raw.tool === "AppInfoTool" || raw.tool === "StartSignupTool" || raw.tool === "PrepareSignupTool" || raw.tool === "CheckStatusTool" || raw.tool === "ReadProfileTool" || raw.tool === "SubmitProfileTool" || raw.tool === "GetUpdatesTool" || raw.tool === "GetContextTool" || raw.tool === "SetAvailabilityTool" || raw.tool === "SetRedLinesTool" || raw.tool === "ListLookingForTool" || raw.tool === "PauseLookingForTool" || raw.tool === "ResumeLookingForTool" || raw.tool === "MyPhotosTool" || raw.tool === "PhotoRequestTool") && typeof raw.accepted === "boolean") return { type: "callPreferenceTool", tool: raw.tool, accepted: raw.accepted };
+  if (raw.type === "callPreferenceTool" && (raw.tool === "AppInfoTool" || raw.tool === "StartSignupTool" || raw.tool === "PrepareSignupTool" || raw.tool === "CheckStatusTool" || raw.tool === "ReadProfileTool" || raw.tool === "SubmitProfileTool" || raw.tool === "GetUpdatesTool" || raw.tool === "GetContextTool" || raw.tool === "SetAvailabilityTool" || raw.tool === "SetRedLinesTool" || raw.tool === "ManageDomainsTool" || raw.tool === "ListLookingForTool" || raw.tool === "PauseLookingForTool" || raw.tool === "ResumeLookingForTool" || raw.tool === "MyPhotosTool" || raw.tool === "PhotoRequestTool") && typeof raw.accepted === "boolean") return { type: "callPreferenceTool", tool: raw.tool, accepted: raw.accepted };
   if (raw.type === "callPrepareSignup" && typeof raw.joinAgeAllowed === "boolean") return { type: "callPrepareSignup", joinAgeAllowed: raw.joinAgeAllowed };
   if (raw.type === "callGetUpdates" && typeof raw.tokenGiven === "boolean" && typeof raw.tokenOwn === "boolean") return { type: "callGetUpdates", tokenGiven: raw.tokenGiven, tokenOwn: raw.tokenOwn };
   if (raw.type === "receiveUpdate" && typeof raw.forReference === "boolean") return { type: "receiveUpdate", forReference: raw.forReference };

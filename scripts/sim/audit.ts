@@ -277,11 +277,13 @@ async function sitesGates(b: Block) {
   try {
     for (const s of SITES) { const out = join(dir, s.domain); built[s.domain] = { ...(await buildSite(s, out, env)), out }; }
 
-    await b.run("sites-infra-10, -14: each production build ships _headers, robots.txt, SKILL.md and the router; no page says Draft", () => {
+    await b.run("sites-infra-10, -14: each production build ships _headers, robots.txt, SKILL.md, lanes.html and the router; landing links omit ?version=; no page says Draft", () => {
       for (const s of SITES) {
         const r = built[s.domain]!;
         expect([s.domain, r.ok, r.logs.filter(l => !l.startsWith("warning"))]).toEqual([s.domain, true, []]);
-        for (const f of ["_headers", "robots.txt", "SKILL.md", "_worker.js", "_routes.json", "index.html", "terms.html", "privacy.html"]) expect([s.domain, f, existsSync(join(r.out, f))]).toEqual([s.domain, f, true]);
+        for (const f of ["_headers", "robots.txt", "SKILL.md", "_worker.js", "_routes.json", "index.html", "lanes.html", "terms.html", "privacy.html"]) expect([s.domain, f, existsSync(join(r.out, f))]).toEqual([s.domain, f, true]);
+        const home = readFileSync(join(r.out, "index.html"), "utf8");
+        expect([s.domain, home.includes("/SKILL.md"), home.includes("?version=")]).toEqual([s.domain, true, false]);
       }
     });
 
@@ -499,6 +501,17 @@ async function serviceLogin(b: Block) {
       const prt = svc.runtimeFor("peon" as never)!;
       await prt.identities();
       expect(prt.net.member(prt.memberOf(D)!).minor).toBe(true);
+      const E = "+12125550195";
+      for (const t of ["peon", "Eli, 31"]) await say(E, t);
+      const [eli] = await admin`select person_id from platform.phone_identities where e164 = ${E}`;
+      const eliEnable = await svc.manageMemberDomains({ personId: eli.person_id, e164: E, originBrand: "peon", source: "api", enable: ["friendship"] });
+      expect(eliEnable.blocked).toEqual([]);
+      expect(eliEnable.enabledDomains).toEqual(["friendship", "business"]);
+      expect((await admin`select app_id from network.members where person_id = ${eli.person_id}::uuid order by app_id`).map((r: any) => r.app_id)).toEqual(["friends", "peon"]);
+      const [anaPerson] = await admin`select person_id from platform.phone_identities where e164 = ${A}`;
+      const anaBlocked = await svc.manageMemberDomains({ personId: anaPerson.person_id, e164: A, originBrand: "friends", source: "api", enable: ["dating", "business"] });
+      expect(anaBlocked.blocked).toEqual([{ domain: "dating", reason: "minor_restricted" }, { domain: "business", reason: "minor_restricted" }]);
+      expect(log.filter(l => /permission denied|row-level security|bypassrls/i.test(l))).toEqual([]);
       // The login really is held to row-level security: it sees no row without an app in the transaction.
       const raw = new SQL({ url: svcUrl, max: 1 });
       try { expect((await raw`select count(*)::int as n from network.members`)[0].n).toBe(0); } finally { await raw.close(); }
