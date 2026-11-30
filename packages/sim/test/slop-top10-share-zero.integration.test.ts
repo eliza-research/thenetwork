@@ -76,3 +76,14 @@ test("top-10% share gate verdict is unchanged when the pack proposes", async () 
     expect(gate.pass).toBe(mean(slop.metrics.map((m) => m.congestion.top10ProposalShare)) <= 0.2);
   }
 }, WORLD_TIMEOUT_MS);
+
+
+test("top-10% share gate verdict is unchanged for a low-share arm that proposes", async () => {
+  const random = await getNormalRandomArm();
+  const slop = await getSlopArm();
+  expect(mean(random.metrics.map((m) => m.proposals))).toBeGreaterThan(0);
+  for (const gs of [gates(random, slop), gates3(random, slop)]) {
+    const gate = top10Gate(gs);
+    expect(gate.pass).toBe(mean(random.metrics.map((m) => m.congestion.top10ProposalShare)) <= 0.2);
+  }
+}, WORLD_TIMEOUT_MS);
