@@ -20,5 +20,6 @@ __pycache__/
 .lemmascript/
 _apalache-out/
 .claude/worktrees/
+/.eliza
 **/test/__traces__/bombadil/
 evals/review/judge-answers.jsonl

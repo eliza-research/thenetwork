@@ -11,7 +11,7 @@ import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, devPgUp } from "../../packages/db/dev-pg.ts";
 import { pgAvailable } from "../../apps/observatory/test/pg.ts";
 import { backup } from "./backup.ts";
-import type { Manifest } from "./lib.ts";
+import { withDatabase, type Manifest } from "./lib.ts";
 import { restore } from "./restore.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("Postgres required");
@@ -60,3 +60,18 @@ test.skipIf(!pgAvailable)("restore refuses --roles on the source server reached 
     expect({ outcome, probeRoleMade: !!probe, scratchMade: !!scratch }).toEqual({ outcome: expect.stringMatching(/refusing --roles/), probeRoleMade: false, scratchMade: false });
   } finally { await a.close(); }
 }, T);
+
+test.skipIf(!pgAvailable).each(["localhost", "127.0.0.1"])(
+  "restore refuses a scratch database used as the replay source through %s", async hostname => {
+    // spec/databaseRestore.md, "Carry privacy changes made after the backup into the restored database"
+    await backup({ url: withDatabase(ADMIN, SRC), outDir: dir, roles: false });
+    const replay = new URL(withDatabase(ADMIN, SCRATCH));
+    replay.hostname = hostname;
+    await expect(restore({ serverUrl: ADMIN, db: SCRATCH, dir, keepPrivileges: true, replayFrom: replay.toString() }))
+      .rejects.toThrow("set RESTORE_SOURCE_DATABASE_URL to the original database");
+    const admin = new SQL({ url: ADMIN, max: 1 });
+    try {
+      expect(await admin`select 1 from pg_database where datname = ${SCRATCH}`).toEqual([]);
+      expect(await admin`select datname from pg_database where datname = ${SRC}`).toEqual([{ datname: SRC }]);
+    } finally { await admin.close(); }
+  }, T);

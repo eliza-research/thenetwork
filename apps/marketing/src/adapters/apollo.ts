@@ -32,6 +32,7 @@ import {
 import type { MarketingStore } from "../store.ts";
 import type {
   ApolloCreditUsageSummary,
+  Campaign,
   Clock,
   EnrichmentCacheEntry,
   FetchFn,
@@ -539,6 +540,25 @@ export class ApolloEnrichmentAdapter {
     };
   }
 
+  private creditGate(
+    campaign: Campaign | null,
+    usage: ApolloCreditUsageSummary,
+    requestedCredits: 0 | 1,
+    live: boolean,
+  ) {
+    return evaluateApolloCredits({
+      creditsUsedToday: usage.creditsUsedToday,
+      requestedCredits,
+      dailyCreditCap: this.dailyCreditCap,
+      creditsUsedMonth: usage.creditsUsedMonth,
+      monthlyCreditCap: this.monthlyCreditCap,
+      billingArmed: !live || (campaign?.billingArmed ?? true),
+      lockdown: campaign?.riskDial === "lockdown" || campaign?.status === "paused",
+      isSuppressed: false,
+      isKnownMinor: false,
+    });
+  }
+
   async searchPeople(input: ApolloSearchInput): Promise<ApolloSearchResult> {
     const nowMs = this.clock.now();
     const pack = requireCityPack(input.city);
@@ -550,6 +570,16 @@ export class ApolloEnrichmentAdapter {
         ? [...input.titles]
         : defaultTitlesForArchetypes(input.archetypeSlugs);
     const keywords = input.keywords ? [...input.keywords] : [];
+    const live = this.isLiveMode(input.forceDryRun);
+    const campaign = input.campaignId ? await this.store.getCampaign(input.campaignId) : null;
+    const usage = await this.store.getApolloCreditUsage(nowMs);
+    const creditGate = this.creditGate(campaign, usage, 0, live);
+    if (!creditGate.allowed) {
+      return {
+        ok: false, city, dryRun: !live, cacheHit: false, creditsSpent: 0,
+        candidates: [], filteredMinorCount: 0, blockedReason: creditGate.reason ?? "apollo_credits_blocked",
+      };
+    }
 
     const cacheKey = `apollo:search:${sha256Hex(
       JSON.stringify({
@@ -573,13 +603,13 @@ export class ApolloEnrichmentAdapter {
         credits: 0,
         costCents: 0,
         cacheHit: true,
-        dryRun: !this.isLiveMode(input.forceDryRun),
+        dryRun: !live,
         idempotencyKey: `apollo:search:hit:${cacheKey}:${nowMs}`,
       });
       return {
         ok: true,
         city,
-        dryRun: !this.isLiveMode(input.forceDryRun),
+        dryRun: !live,
         cacheHit: true,
         creditsSpent: 0,
         candidates,
@@ -587,12 +617,11 @@ export class ApolloEnrichmentAdapter {
       };
     }
 
-    const usage = await this.store.getApolloCreditUsage(nowMs);
     if (usage.searchCallsToday >= this.dailySearchCap) {
       return {
         ok: false,
         city,
-        dryRun: !this.isLiveMode(input.forceDryRun),
+        dryRun: !live,
         cacheHit: false,
         creditsSpent: 0,
         candidates: [],
@@ -601,7 +630,6 @@ export class ApolloEnrichmentAdapter {
       };
     }
 
-    const live = this.isLiveMode(input.forceDryRun);
     let rawPeople: Array<Record<string, unknown>>;
 
     if (!live) {
@@ -899,6 +927,21 @@ export class ApolloEnrichmentAdapter {
 
     const cacheKey = `apollo:match:${sha256Hex(lookupIdentifier)}`;
     const cached = await this.getCached(cacheKey, nowMs);
+    const campaign = input.campaignId ? await this.store.getCampaign(input.campaignId) : null;
+    const usage = await this.store.getApolloCreditUsage(nowMs);
+    const creditGate = this.creditGate(campaign, usage, cached ? 0 : 1, live);
+    if (!creditGate.allowed) {
+      return {
+        ok: false,
+        dryRun: !live,
+        cacheHit: false,
+        creditsSpent: 0,
+        costCents: 0,
+        person: null,
+        contactHash: preContactHash,
+        blockedReason: creditGate.reason ?? "apollo_credits_blocked",
+      };
+    }
     if (cached) {
       const person = cached.payload["person"] as ApolloEnrichedPerson | null;
       const cachedHash = cached.contactHash ?? preContactHash;
@@ -936,32 +979,6 @@ export class ApolloEnrichmentAdapter {
         costCents: 0,
         person,
         contactHash: cachedHash,
-      };
-    }
-
-    const campaign = input.campaignId ? await this.store.getCampaign(input.campaignId) : null;
-    const usage = await this.store.getApolloCreditUsage(nowMs);
-    const creditGate = evaluateApolloCredits({
-      creditsUsedToday: usage.creditsUsedToday,
-      requestedCredits: 1,
-      dailyCreditCap: this.dailyCreditCap,
-      creditsUsedMonth: usage.creditsUsedMonth,
-      monthlyCreditCap: this.monthlyCreditCap,
-      billingArmed: live ? (campaign ? campaign.billingArmed : true) : true,
-      lockdown: campaign?.riskDial === "lockdown" || campaign?.status === "paused",
-      isSuppressed: false,
-      isKnownMinor: false,
-    });
-    if (!creditGate.allowed) {
-      return {
-        ok: false,
-        dryRun: !live,
-        cacheHit: false,
-        creditsSpent: 0,
-        costCents: 0,
-        person: null,
-        contactHash: preContactHash,
-        blockedReason: creditGate.reason ?? "apollo_credits_blocked",
       };
     }
 

@@ -112,7 +112,7 @@ import { peerOpportunityContactRestricted } from "./peer-opportunity-admission.t
 import { parseRescheduleCommand, RESCHEDULE_QUEUE_PREFIX } from "../src/rescheduling.ts";
 import { tzForCity } from "../src/outreach.ts";
 import { interruptionFeedbackAnswer } from "../src/interruption-feedback.ts";
-import { APPS, defaultDomainsForBrand, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
+import { APP_IDS, APPS, defaultDomainsForBrand, isAppId, keywordApp, lookingFor, parseDomainCommand, POWERED_BY, stagingSiteOrigins, type AppId, type AppInfo, type DomainCommand } from "../../platform/src/apps.ts";
 import { isPostingCommand } from "../src/jobs.ts";
 import { Accounts, homeCityOf, joinProfileText, JoinReviewRequired, type AccountHooks, type EnrollmentReferral, type ExtraDomainProvisionContext, type HomeInput, type JoinAttributionContext, type JoinHookContext, type MemberHookContext, type TeenAgeFacts, type UpdateMemberDomainsResult, type Who } from "../../platform/src/accounts.ts";
 import {
@@ -175,7 +175,7 @@ import type { RelayClassifierHook } from "../../engine/src/relay.ts";
 import { qualifiedJudge, readJudgeQualifications, type JudgeQualification } from "./review-qualified.ts";
 import type { ChannelEvent } from "../../blooio/src/types.ts";
 // The Observatory's staff auth (per-app role grants) and audit sink, so the console and the service agree.
-import { allowed, authenticate, globalRolesFor, hasEverywhere, PgAudit, rolesFor, type AuditSink } from "../../../apps/observatory/src/staff.ts";
+import { allowed, authenticate, globalRolesFor, hasEverywhere, parseGrant, PgAudit, rolesFor, staffUser, type AuditSink } from "../../../apps/observatory/src/staff.ts";
 import { serviceTokenGrants } from "./line-staff-boot.ts";
 import { serviceStaffStep } from "../../../apps/observatory/src/staffSteps.ts";
 import { staffStepActorAccepted, staffStepAdmitted, staffStepRoles, type StepActor } from "../../core/src/generated/staffPermissions.ts";
@@ -225,7 +225,7 @@ export function turnSecretProblem(env: Record<string, string | undefined> = proc
 }
 /** The tables the service needs (pnpm run db:migrate). */
 const REQUIRED_TABLES = [
-  ...["members", "channel_identities", "facets", "intents", "presence", "edges", "messages", "events", "matching_runs", "staff_audit", "network_state", "opportunities", "review_items", "requests", "bounded_home_help", "bounded_home_help_consent", "bounded_home_help_venue", "monthly_gatherings", "monthly_gathering_rsvps", "monthly_gathering_invitation_reviews", "monthly_gathering_invitees", "monthly_gathering_grouping_reviews", "monthly_gathering_group_members", "monthly_gathering_attendance", "monthly_gathering_followup_choices", "review_judgments", "review_judge_requests", "venue_visits", "venue_rejections", "meetup_arrivals"].map(t => `network.${t}`),
+  ...["members", "channel_identities", "facets", "intents", "presence", "edges", "messages", "events", "matching_runs", "staff_audit", "network_state", "opportunities", "review_items", "requests", "bounded_home_help", "bounded_home_help_consent", "bounded_home_help_venue", "monthly_gatherings", "monthly_gathering_rsvps", "monthly_gathering_invitation_reviews", "monthly_gathering_invitees", "monthly_gathering_grouping_reviews", "monthly_gathering_group_members", "monthly_gathering_attendance", "monthly_gathering_followup_choices", "review_judgments", "review_judge_requests", "review_judge_reservations", "venue_visits", "venue_rejections", "meetup_arrivals"].map(t => `network.${t}`),
   ...["apps", "cities", "networks", "people", "phone_identities", "memberships", "consent_events", "person_blocks", "staff_safety_holds", "report_safety_carryovers", "app_lines", "share_grants", "eliza_notices", "member_invitations", "member_invitation_reviews", "expected_member_invitations", "expected_invitation_contacts", "outbound_recipient_window", "seed_invitation_batches", "seed_invitations", "seed_invitation_attributions", "profile_fact_edit_drafts", "calendar_invites", "venues", "venue_api_cache", "venue_concurrent_holds", "matchmaker_personas", "external_events", "external_event_rsvps", "external_prospects", "external_prospect_suppressions", "external_sourcing_tickets"].map(t => `platform.${t}`),
 ];
 /** The dev-only key for keyed phone hashes (the platform's own default). Production needs PLATFORM_HASH_KEY. */
@@ -554,7 +554,7 @@ export class NetworkService implements RuntimeHost {
   private readonly relayClassifier?: RelayClassifierHook;
   private readonly judgeAbort = new AbortController();
   private readonly reviewJudgeWorker: ReviewJudgeWorker;
-  private readonly engineBudgets = new Map<AppId, { budget: LLMBudget; day: string }>();
+  private readonly engineBudgets = new Map<AppId, { budget: LLMBudget; day: string | null }>();
 
   private readonly routePolicy: NetworkRoutePolicy | undefined;
   private readonly calendarScheduling?: CalendarSchedulingBridge;
@@ -640,14 +640,14 @@ export class NetworkService implements RuntimeHost {
       if (known) return known;
       const budget = new LLMBudget(engineLimits);
       budget.spentMicro = engineLimits.maxCostMicro;
-      this.engineBudgets.set(app, { budget, day: dayOf(this.clock.now()) });
+      this.engineBudgets.set(app, { budget, day: null });
       const llm = recommenderLLM({ ...this.cost.llmHooks(app, "engine_judge", { entityType: "run" }), budget });
       engineLLMs.set(app, llm);
       return llm;
     };
     if (dev && !o.engineJudge) this.log("[engine-judge] no engine judge injected: heuristic matching only (dev)");
     this.reviewJudgeWorker = new ReviewJudgeWorker({
-      clock: this.clock, judgeFor, limits: reviewLimits, log: this.log,
+      clock: this.clock, cost: this.cost, judgeFor, limits: reviewLimits, log: this.log,
       teenFacts: (rt, memberId) => this.teenAccountFacts(rt, memberId),
       activeCitiesFor: app => {
         let count = 0;
@@ -1085,11 +1085,12 @@ export class NetworkService implements RuntimeHost {
     if (!entry) return;
     const day = dayOf(this.clock.now());
     const { spentMicros, requests } = await llmUsageForDay(this.sql, app, day, "engine_judge");
-    entry.budget.spentMicro = spentMicros;
     if (entry.day !== day) {
+      entry.budget.spentMicro = spentMicros;
       entry.budget.requests = requests;
       entry.day = day;
     } else {
+      entry.budget.spentMicro = Math.max(entry.budget.spentMicro, spentMicros);
       entry.budget.requests = Math.max(entry.budget.requests, requests);
     }
   }
@@ -4592,8 +4593,9 @@ export class NetworkService implements RuntimeHost {
       : path === SIGNALS_PATH ? ["channel","messageId","app","memberId","signals"] : ["channel","messageId","app","memberId"];
     if (b.networkAuthority !== undefined) keys.push("networkAuthority");
     const key = stateAction ? b.idempotencyKey : `${b.messageId}:${path === SIGNALS_PATH ? "signals" : "updates"}`;
+    const idOk = path === UPDATES_PATH ? (signedId === b.messageId || signedId === key) : signedId === key;
     if (!isAppId(b.app) || typeof b.memberId !== "string" || !b.memberId.trim() || b.memberId.length > 256
-      || typeof key !== "string" || !key.trim() || key.length > 512 || /[\r\n\u0000]/.test(key) || signedId !== key
+      || typeof key !== "string" || !key.trim() || key.length > 512 || /[\r\n\u0000]/.test(key) || !idOk
       || Object.keys(b).length !== keys.length || Object.keys(b).some(name => !keys.includes(name))) return json({error:"invalid_request"},400);
     const app = b.app, memberId = b.memberId;
     let window: {state: SetStateRequest["state"]; from: string|null; until: string|null; note: string|null} | undefined;
@@ -5434,9 +5436,9 @@ export class NetworkService implements RuntimeHost {
         const publish = b?.publish === true;
         if (!eventId || eventId.length > 200 || approved === undefined) return json({ ok: false, error: "invalid_review" }, 400);
         const reviewed = await this.meetup.reviewExternalEvent(eventId, approved, user.id);
-        if (!reviewed) {
-          await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: false, app: rt.app.id, detail: { approved } });
-          return json({ ok: false, error: "not_found" }, 404);
+        if (!reviewed.ok) {
+          await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: false, app: rt.app.id, detail: { approved, reason: reviewed.reason } });
+          return json({ ok: false, error: reviewed.reason }, reviewed.reason === "not_found" ? 404 : 409);
         }
         let published: Awaited<ReturnType<PgMeetupStore["publishExternalEvent"]>> | undefined;
         if (approved && publish) published = await this.meetup.publishExternalEvent(eventId, this.clock.now());
@@ -5603,9 +5605,11 @@ export class NetworkService implements RuntimeHost {
         return result(await this.invite(user, rt, e164));
       }
       if (path === "/teen-intros") {
-        const b = await body(req) as Record<string, any> | undefined;
+        const b = await body(req) as Record<string, unknown> | undefined;
         if (typeof b?.on !== "boolean") return json({ ok: false, error: "on_required" }, 400);
-        const r = await this.setTeenIntros(user, b.on, rt);
+        const staff = actor === "NamedReviewer" ? teenSwitchStaff(user, b.staffGrants) : user;
+        if (!staff) return json({ ok: false, code: "forbidden", reason: "staff_grants_required" }, 403);
+        const r = await this.setTeenIntros(staff, b.on, rt);
         return r.ok || r.reason !== "forbidden" ? result(r) : json({ ...r, code: "forbidden" }, 403);
       }
       if (path === "/safety/older-than-stated") {
@@ -5712,6 +5716,31 @@ export function reviewerOfRecord(req: Request, user: StaffUser, consoleToken: st
   if (a.length !== b.length || !timingSafeEqual(a, b)) return token;
   if (named.length > 200 || !/^([^\s@]+@[^\s@]+\.[^\s@]+|token:[a-z_+]+#[0-9a-f]{8})$/i.test(named)) return token;
   return { user: { ...user, id: named }, actor: "NamedReviewer" };
+}
+
+function teenSwitchStaff(serviceUser: StaffUser, rawGrants: unknown): StaffUser | undefined {
+  if (!Array.isArray(rawGrants) || rawGrants.length > (APP_IDS.length + 1) * 2) return;
+  const delegated: RoleGrant[] = [];
+  for (const raw of rawGrants) {
+    if (typeof raw !== "string" || raw.length > 20) return;
+    try {
+      const grant = parseGrant(raw, "teen introduction grants");
+      if ((grant.role !== "admin" && grant.role !== "safety") || raw !== `${grant.role}@${grant.app}`) return;
+      delegated.push(grant);
+    } catch {
+      return;
+    }
+  }
+  const operator = staffUser(serviceUser.id, delegated, serviceUser.via);
+  const grants: RoleGrant[] = [];
+  for (const app of APP_IDS) {
+    if (allowed(operator, ["admin"], app, "real") && allowed(serviceUser, ["admin"], app, "real")) {
+      grants.push({ role: "admin", app });
+    } else if (allowed(operator, ["safety"], app, "real") && allowed(serviceUser, ["safety"], app, "real")) {
+      grants.push({ role: "safety", app });
+    }
+  }
+  return staffUser(operator.id, grants, operator.via);
 }
 
 /**

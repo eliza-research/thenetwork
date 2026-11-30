@@ -1,6 +1,7 @@
 // PeopleStore on Postgres (the platform schema, migration 0003). The login needs the
 // platform_service role (or the owner). Run the migrations first (pnpm run db:migrate).
 import { SQL } from "../../core/src/runtime/postgres.ts";
+import { discardPendingPlatformStop, lockPlatformSuppression } from "../../core/src/runtime/platform-suppression.ts";
 import { type BirthReadings, confirmedUnderage, minMemberAge, textUseAllowedAtAge, underageCleanupRequired } from "../../core/src/generated/memberAge.ts";
 import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
 import { lockedPhoneMoveAllowed, pendingWindowOpen } from "../../core/src/generated/phoneChange.ts";
@@ -30,6 +31,12 @@ async function lockPersonPhone(tx: SQL, personId: string): Promise<void> {
 
 async function lockAgeFloor(tx: SQL, phoneHash: string): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtextextended(${`age-floor:${phoneHash}`}, 0))`;
+}
+
+async function clearPhoneSuppression(tx: SQL, phoneHash: string): Promise<void> {
+  await lockPlatformSuppression(tx, phoneHash);
+  await discardPendingPlatformStop(tx, phoneHash);
+  await tx`delete from platform.suppression where phone_hash = ${phoneHash}`;
 }
 
 async function putAgeFloor(tx: SQL, phoneHash: string, floor: AgeFloorRecord): Promise<void> {
@@ -482,7 +489,7 @@ export class PgPeopleStore implements PeopleStore {
   async admitMembership(m: Membership, consent: ConsentEvent, phoneHash: string, joiningSession: string | null = null, transaction?: SQL): Promise<boolean> {
     const admit = async (tx: SQL) => {
       if (!await this.enrollmentOwnerAllowed(tx, m.personId, consent.e164, phoneHash, consent.at)) return false;
-      await tx`delete from platform.suppression where phone_hash=${phoneHash}`;
+      await clearPhoneSuppression(tx, phoneHash);
       await this.putMembership(m, tx);
       await this.insertConsent(consent, tx);
       await attachPersonIn(tx, consent.e164, m.personId, joiningSession, consent.at);
@@ -643,7 +650,7 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   async unsuppress(phoneHash: string) {
-    await this.sql`delete from platform.suppression where phone_hash = ${phoneHash}`;
+    await this.sql.begin(tx => clearPhoneSuppression(tx, phoneHash));
   }
 
   async putChallenge(c: Omit<OtpChallenge, "id">) {
@@ -834,7 +841,7 @@ export class PgPeopleStore implements PeopleStore {
       const hash = owner?.phone_hash ?? (target === e164 ? phoneHash : null);
       if (target && hash) {
         if (releaseHeldPhone) {
-          await tx`delete from platform.suppression where phone_hash = ${hash}`;
+          await clearPhoneSuppression(tx, hash);
           await tx`delete from platform.age_floor where phone_hash = ${hash}`;
         } else {
           await tx`insert into platform.suppression (phone_hash, reason, at) values (${hash}, 'deleted', ${ts(at)}) on conflict do nothing`;
@@ -958,7 +965,7 @@ export class PgPeopleStore implements PeopleStore {
       await tx`insert into platform.eliza_notices (phone_hash, sent_at) select ${newNoticeHash}, sent_at from platform.eliza_notices where phone_hash = ${oldNoticeHash} on conflict do nothing`;
       await tx`delete from platform.eliza_notices where phone_hash = ${oldNoticeHash}`;
       await this.movePhoneGrants(tx, m, new Date(at));
-      await tx`delete from platform.suppression where phone_hash = ${m.newHash}`;
+      await clearPhoneSuppression(tx, m.newHash);
       await tx`update platform.phone_changes set confirmed_at = ${ts(at)}, new_e164 = null, old_hash = ${m.oldHash}, new_hash = ${m.newHash}
         where id = ${m.changeId}::uuid`;
       return "ok";

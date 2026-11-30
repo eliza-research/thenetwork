@@ -130,7 +130,7 @@ export interface PartifulEventKit {
   requiredToggles: {
     hideGuestList: true;
     approvalRequired: true;
-    publicExplore: true;
+    publicExplore: boolean;
   };
   tracking: {
     partifulUrl: string | null;
@@ -910,7 +910,8 @@ export function scrubPartifulTelecomCopy(text: string): { text: string; scrubbed
 }
 
 export function buildPartifulEventKit(
-  draft: ExternalEventDraft
+  draft: ExternalEventDraft,
+  options: { visibility?: "public" | "private" } = {}
 ): { ok: true; kit: PartifulEventKit } | { ok: false; reason: string } {
   if (detectExternalPromptInjection(draft.title) || detectExternalPromptInjection(draft.description)) {
     return { ok: false, reason: "prompt_injection_detected" };
@@ -956,7 +957,7 @@ export function buildPartifulEventKit(
       requiredToggles: {
         hideGuestList: true,
         approvalRequired: true,
-        publicExplore: true,
+        publicExplore: options.visibility !== "private",
       },
       tracking: {
         partifulUrl: null,

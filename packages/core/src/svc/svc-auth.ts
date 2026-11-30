@@ -1,21 +1,12 @@
-/**
- * Service-to-service signing between the Eliza gateway / shared agent and the Network service
- * See docs/design/eliza-conversation-layer.md. The signing implementation mirrors the Eliza plugin.
- * It uses the Web Crypto APIs available in Node.js 26 and Workerd.
- *
- *   canonical = METHOD \n PATH \n TS \n ID \n hex(sha256(body))
- *   x-ntwrk-svc-ts  = unix seconds
- *   x-ntwrk-svc-id  = the request id (the inbound messageId for /internal/turn; the idempotency key for /internal/deliver)
- *   x-ntwrk-svc-sig = hex(HMAC-SHA256(SERVICE_TURN_SECRET, canonical))
- * Requests older or newer than 60 s are rejected. Replays inside the window are harmless: both
- * endpoints are idempotent by id.
- */
-
 export const SVC_TS_HEADER = "x-ntwrk-svc-ts";
 export const SVC_ID_HEADER = "x-ntwrk-svc-id";
 export const SVC_SIG_HEADER = "x-ntwrk-svc-sig";
+export const SVC_HEADERS = {
+  ts: SVC_TS_HEADER,
+  id: SVC_ID_HEADER,
+  sig: SVC_SIG_HEADER,
+} as const;
 export const SVC_MAX_SKEW_S = 60;
-/** Minimum secret length (bytes of the UTF-8 string). */
 export const SVC_MIN_SECRET = 32;
 
 const enc = new TextEncoder();
@@ -37,6 +28,16 @@ async function hmacHex(secret: string, msg: string): Promise<string> {
   return hex(await crypto.subtle.sign("HMAC", key, enc.encode(msg)));
 }
 
+function hasValidSecret(secret: string | undefined): secret is string {
+  return (
+    typeof secret === "string" && enc.encode(secret).length >= SVC_MIN_SECRET
+  );
+}
+
+function isValidRequestId(id: string | null | undefined): id is string {
+  return typeof id === "string" && id.length > 0 && !/[\r\n]/.test(id);
+}
+
 export async function svcCanonical(
   method: string,
   path: string,
@@ -48,13 +49,17 @@ export async function svcCanonical(
 }
 
 function assertSecret(secret: string | undefined): asserts secret is string {
-  if (!secret || secret.length < SVC_MIN_SECRET)
+  if (!hasValidSecret(secret))
     throw new Error(
-      `SERVICE_TURN_SECRET missing or shorter than ${SVC_MIN_SECRET} characters`,
+      `SERVICE_TURN_SECRET missing or shorter than ${SVC_MIN_SECRET} bytes`,
     );
 }
 
-/** Headers for a signed request. `path` is the URL pathname only (no query). */
+function assertRequestId(id: string): void {
+  if (!isValidRequestId(id))
+    throw new Error(`${SVC_ID_HEADER} must be non-empty and single-line`);
+}
+
 export async function svcSign(
   secret: string | undefined,
   req: {
@@ -66,6 +71,7 @@ export async function svcSign(
   },
 ): Promise<Record<string, string>> {
   assertSecret(secret);
+  assertRequestId(req.id);
   const ts = req.nowS ?? Math.floor(Date.now() / 1000);
   const sig = await hmacHex(
     secret,
@@ -82,7 +88,6 @@ export type SvcVerify =
   | { ok: true; id: string }
   | { ok: false; reason: "missing" | "stale" | "bad_signature" | "no_secret" };
 
-/** Verifies a request against the raw body. Constant-time compare. */
 export async function svcVerify(
   secret: string | undefined,
   req: {
@@ -93,12 +98,11 @@ export async function svcVerify(
     nowS?: number;
   },
 ): Promise<SvcVerify> {
-  if (!secret || secret.length < SVC_MIN_SECRET)
-    return { ok: false, reason: "no_secret" };
+  if (!hasValidSecret(secret)) return { ok: false, reason: "no_secret" };
   const ts = Number(req.headers.get(SVC_TS_HEADER));
   const id = req.headers.get(SVC_ID_HEADER);
   const sig = req.headers.get(SVC_SIG_HEADER);
-  if (!Number.isFinite(ts) || !id || !sig)
+  if (!Number.isFinite(ts) || !isValidRequestId(id) || !sig)
     return { ok: false, reason: "missing" };
   const now = req.nowS ?? Math.floor(Date.now() / 1000);
   if (Math.abs(now - ts) > SVC_MAX_SKEW_S)
