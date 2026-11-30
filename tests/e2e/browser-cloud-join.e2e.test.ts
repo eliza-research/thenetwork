@@ -100,10 +100,13 @@ browserTest("Peon keeps the approved name, and no birthday or age, through the e
     expect(await page.getByLabel("Birthday", { exact: true }).getAttribute("type")).toBe("date");
     expect(cloudStarts).toHaveLength(1);
     expect((cloudStarts[0] as { prefill?: unknown }).prefill).toEqual({ firstName: "Ari", viaAgent: true });
-    expect(await page.getByRole("checkbox").getAttribute("aria-checked")).toBe("false");
+    expect(await page.locator('[data-consent-checkbox="true"]').getAttribute("aria-checked")).toBe("false");
     expect(joins).toHaveLength(0);
     expect(await store.findPhone(phone)).toBeUndefined();
-    expect(await page.evaluate(() => Object.values(sessionStorage).concat(Object.values(localStorage)))).toEqual([]);
+    expect(await page.evaluate(() => ({
+      session: Object.entries(sessionStorage),
+      local: Object.entries(localStorage),
+    }))).toEqual({ session: [["tn_attr_v1", JSON.stringify({ landingPath: "/join" })]], local: [] });
     expect(restoredReceipt).toMatch(/^[0-9a-f]{32}$/);
     const replay = await context.request.get(`${origin}/api/me`, { headers: { "x-ntwrk-join-receipt": restoredReceipt! } });
     expect(await replay.json()).not.toHaveProperty("joinPrefill");
@@ -124,12 +127,12 @@ browserTest("Peon keeps the approved name, and no birthday or age, through the e
     await secondTab.goto(`${origin}/join?via=agent#firstName=${freshName}Overflow&age=32&birthdate=1994-03-14`);
     expect(await secondTab.getByLabel("First name").inputValue()).toBe(freshName);
     expect(await secondTab.getByLabel("Birthday", { exact: true }).inputValue()).toBe("");
-    expect(await secondTab.getByRole("checkbox").getAttribute("aria-checked")).toBe("false");
+    expect(await secondTab.locator('[data-consent-checkbox="true"]').getAttribute("aria-checked")).toBe("false");
     expect(presented).toEqual([]);
     expect(secondTab.url()).toBe(`${origin}/join?via=agent`);
     expect(await secondTab.evaluate(() => sessionStorage.getItem("peon-cloud-join-receipt"))).toBeNull();
 
-    await page.getByRole("checkbox").click();
+    await page.locator('[data-consent-checkbox="true"]').click();
     await page.getByLabel("Birthday", { exact: true }).fill("1995-03-14");
     await page.getByRole("button", { name: "Join", exact: true }).click();
     await page.getByText("Go back to the same chat to finish setting up your profile.").waitFor();

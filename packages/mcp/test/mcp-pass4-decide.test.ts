@@ -56,7 +56,7 @@ describe("Pass 4 [DECIDE-1]: direct finish_signup_url step-up re-entry", () => {
     const open = await env.fetch(new Request(finishUrl, { headers: { cookie: siteCookie } }));
     expect(open.status).toBe(200);
     const html = await open.text();
-    expect(html).toContain("Confirm your signup");
+    expect(html).toContain("Join The Network");
     expect(html).toContain('value="Ari"');
     expect(html).toContain('value="sf"');
     const rid = ridOf(html)!;
@@ -168,7 +168,7 @@ describe("Pass 4 [DECIDE-1]: direct finish_signup_url step-up re-entry", () => {
     }));
     expect(verified.status).toBe(200);
     const signupHtml = await verified.text();
-    expect(signupHtml).toContain("Confirm your signup");
+    expect(signupHtml).toContain("Join The Network");
     expect(signupHtml).toContain('value="Nora"');
     expect(signupHtml).toContain('value="la"');
     cookie = mergeCookies(cookie, verified);

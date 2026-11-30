@@ -254,4 +254,204 @@ describe.skipIf(!pgAvailable)("unified domain onboarding & mid-lifecycle SMS exp
     expect(forbiddenMembers).toHaveLength(0);
     expect((await service.people.getMembership(person.id, "friends"))?.state).toBe("active");
   }, 60_000);
+
+  test("unified multi-lane signup provisions memberships, consent events, and network.members for all opted-in lanes", async () => {
+    const phone = "+12125550231";
+    const joined = await service.accounts.join(APPS.peon, { e164: phone, personId: null }, {
+      firstName: "Devon",
+      age: 30,
+      homeCity: "nyc",
+      consent: { sms: true, wording: APPS.peon.consent.text },
+      domains: ["business", "friendship"],
+    });
+    expect(joined.ok).toBe(true);
+    const person = (await service.accounts.personFor(phone))!;
+    expect((await service.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship", "business"]);
+    expect((await service.people.getMembership(person.id, "peon"))?.state).toBe("active");
+    expect((await service.people.getMembership(person.id, "friends"))?.state).toBe("active");
+    expect(await service.people.getMembership(person.id, "slop")).toBeUndefined();
+    expect(await service.accounts.optedIn("peon", phone)).toBe(true);
+    expect(await service.accounts.optedIn("friends", phone)).toBe(true);
+    const members = await sql`select app_id, account_status, participation_state from network.members where person_id = ${person.id}::uuid order by app_id`;
+    expect(members.map(r => [r.app_id, r.account_status, r.participation_state])).toEqual([
+      ["friends", "active", "normal"],
+      ["peon", "active", "normal"],
+    ]);
+  }, 60_000);
+
+  test("manageMemberDomains provisions and pauses network.members with business firewall and blocks under safety quarantine", async () => {
+    const phone = "+12125550232";
+    const joined = await service.accounts.join(APPS.slop, { e164: phone, personId: null }, {
+      firstName: "River",
+      age: 29,
+      homeCity: "nyc",
+      consent: { sms: true, wording: APPS.slop.consent.text },
+    });
+    expect(joined.ok).toBe(true);
+    const person = (await service.accounts.personFor(phone))!;
+    const slopMembership = (await service.people.getMembership(person.id, "slop"))!;
+    await service.people.putMembership({
+      ...slopMembership,
+      profile: {
+        ...slopMembership.profile,
+        homeCity: "nyc",
+        about: "PRIVATE_DATING_BIO_SECRET",
+        looksRating: 9,
+        photos: ["https://cdn.example/private-photo.jpg"],
+      },
+    });
+
+    const webEnable = await service.manageMemberDomains({
+      personId: person.id,
+      e164: phone,
+      originBrand: "slop",
+      source: "api",
+      enable: ["business"],
+    });
+    expect(webEnable.blocked).toEqual([]);
+    expect(webEnable.enabledDomains).toEqual(["dating", "business"]);
+
+    const peonMembership = (await service.people.getMembership(person.id, "peon"))!;
+    expect(peonMembership.state).toBe("active");
+    expect(peonMembership.firstName).toBe("River");
+    expect(JSON.stringify(peonMembership.profile)).not.toContain("PRIVATE_DATING_BIO_SECRET");
+    expect(peonMembership.profile).not.toHaveProperty("looksRating");
+    expect(peonMembership.profile).not.toHaveProperty("photos");
+    expect(await service.accounts.optedIn("peon", phone)).toBe(true);
+    const peonRows = await sql`select account_status, participation_state from network.members where person_id = ${person.id}::uuid and app_id = 'peon'`;
+    expect(peonRows).toEqual([{ account_status: "active", participation_state: "normal" }]);
+
+    const mcpEnable = await service.manageMemberDomains({
+      personId: person.id,
+      e164: phone,
+      originBrand: "peon",
+      source: "mcp",
+      enable: ["friendship"],
+    });
+    expect(mcpEnable.blocked).toEqual([]);
+    expect(mcpEnable.enabledDomains).toEqual(["dating", "friendship", "business"]);
+    const friendsRows = await sql`select account_status, participation_state from network.members where person_id = ${person.id}::uuid and app_id = 'friends'`;
+    expect(friendsRows).toEqual([{ account_status: "active", participation_state: "normal" }]);
+
+    const mcpDisable = await service.manageMemberDomains({
+      personId: person.id,
+      e164: phone,
+      originBrand: "peon",
+      source: "mcp",
+      disable: ["dating"],
+    });
+    expect(mcpDisable.blocked).toEqual([]);
+    expect(mcpDisable.enabledDomains).toEqual(["friendship", "business"]);
+    const slopPaused = await sql`select participation_state from network.members where person_id = ${person.id}::uuid and app_id = 'slop'`;
+    expect(slopPaused).toEqual([{ participation_state: "paused" }]);
+
+    await service.accounts.recordSafetyQuarantine(person.id, "safety_review", "slop");
+    for (const source of ["api", "mcp"] as const) {
+      const blocked = await service.manageMemberDomains({
+        personId: person.id,
+        e164: phone,
+        originBrand: "peon",
+        source,
+        enable: ["dating"],
+      });
+      expect(blocked.blocked).toEqual([{ domain: "dating", reason: "held" }]);
+    }
+    const slopStillPaused = await sql`select participation_state from network.members where person_id = ${person.id}::uuid and app_id = 'slop'`;
+    expect(slopStillPaused).toEqual([{ participation_state: "paused" }]);
+  }, 60_000);
+
+  test("minor multi-lane signup creates zero slop or peon memberships or network.members", async () => {
+    const phone = "+12125550233";
+    const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: null }, {
+      firstName: "Avery",
+      age: 16,
+      homeCity: "nyc",
+      consent: { sms: true, wording: APPS.friends.consent.text },
+      domains: ["dating", "business", "friendship"],
+    });
+    expect(joined.ok).toBe(true);
+    const person = (await service.accounts.personFor(phone))!;
+    expect(await service.accounts.memberDomains(person.id, phone)).toEqual({
+      enabledDomains: ["friendship"],
+      availableDomains: ["friendship"],
+    });
+    expect(await service.people.getMembership(person.id, "slop")).toBeUndefined();
+    expect(await service.people.getMembership(person.id, "peon")).toBeUndefined();
+    const restrictedMembers = await sql`select app_id from network.members where person_id = ${person.id}::uuid and app_id in ('slop', 'peon')`;
+    expect(restrictedMembers).toHaveLength(0);
+  }, 60_000);
+
+  test("unchecking primary lane on slop pauses slop runtime until re-enabled, and ntwrk domains:[] pauses ntwrk", async () => {
+    const slopPhone = "+12125550234";
+    const slopJoin = await service.accounts.join(APPS.slop, { e164: slopPhone, personId: null }, {
+      firstName: "Casey",
+      age: 29,
+      homeCity: "nyc",
+      consent: { sms: true, wording: APPS.slop.consent.text },
+      domains: ["friendship"],
+    });
+    expect(slopJoin.ok).toBe(true);
+    const slopPerson = (await service.accounts.personFor(slopPhone))!;
+    expect((await service.accounts.memberDomains(slopPerson.id, slopPhone)).enabledDomains).toEqual(["friendship"]);
+    const slopBefore = await sql`select account_status, participation_state from network.members where person_id = ${slopPerson.id}::uuid and app_id = 'slop'`;
+    expect(slopBefore).toEqual([{ account_status: "active", participation_state: "paused" }]);
+    const friendsRows = await sql`select account_status, participation_state from network.members where person_id = ${slopPerson.id}::uuid and app_id = 'friends'`;
+    expect(friendsRows).toEqual([{ account_status: "active", participation_state: "normal" }]);
+
+    const reEnable = await service.manageMemberDomains({
+      personId: slopPerson.id,
+      e164: slopPhone,
+      originBrand: "slop",
+      source: "api",
+      enable: ["dating"],
+    });
+    expect(reEnable.blocked).toEqual([]);
+    expect(reEnable.enabledDomains).toEqual(["dating", "friendship"]);
+    const slopAfter = await sql`select account_status, participation_state from network.members where person_id = ${slopPerson.id}::uuid and app_id = 'slop'`;
+    expect(slopAfter).toEqual([{ account_status: "active", participation_state: "normal" }]);
+
+    const ntwrkPhone = "+12125550235";
+    await service.accounts.invite(APPS.ntwrk, ntwrkPhone);
+    const ntwrkJoin = await service.accounts.join(APPS.ntwrk, { e164: ntwrkPhone, personId: null }, {
+      firstName: "Quinn",
+      age: 30,
+      homeCity: "nyc",
+      consent: { sms: true, wording: APPS.ntwrk.consent.text },
+      domains: [],
+    });
+    expect(ntwrkJoin.ok).toBe(true);
+    const ntwrkPerson = (await service.accounts.personFor(ntwrkPhone))!;
+    expect((await service.accounts.memberDomains(ntwrkPerson.id, ntwrkPhone)).enabledDomains).toEqual([]);
+    const ntwrkRows = await sql`select account_status, participation_state from network.members where person_id = ${ntwrkPerson.id}::uuid and app_id = 'ntwrk'`;
+    expect(ntwrkRows).toEqual([{ account_status: "active", participation_state: "paused" }]);
+  }, 60_000);
+
+  test("legacy ntwrk join without domains reconciles backing runtimes on manageMemberDomains save", async () => {
+    const phone = "+12125550236";
+    await service.accounts.invite(APPS.ntwrk, phone);
+    const joined = await service.accounts.join(APPS.ntwrk, { e164: phone, personId: null }, {
+      firstName: "Taylor",
+      age: 31,
+      homeCity: "nyc",
+      consent: { sms: true, wording: APPS.ntwrk.consent.text },
+    });
+    expect(joined.ok).toBe(true);
+    const person = (await service.accounts.personFor(phone))!;
+    const saved = await service.manageMemberDomains({
+      personId: person.id,
+      e164: phone,
+      originBrand: "ntwrk",
+      source: "api",
+      enable: [],
+      disable: ["business"],
+    });
+    expect(saved.blocked).toEqual([]);
+    expect(saved.enabledDomains).toEqual(["dating", "friendship"]);
+    const activeMembers = await sql`select app_id, participation_state from network.members where person_id = ${person.id}::uuid order by app_id`;
+    expect(activeMembers).toEqual([
+      { app_id: "friends", participation_state: "normal" },
+      { app_id: "ntwrk", participation_state: "normal" },
+      { app_id: "slop", participation_state: "normal" },
+    ]);
+  }, 60_000);
 });

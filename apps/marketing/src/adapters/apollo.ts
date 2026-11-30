@@ -23,6 +23,7 @@ import {
   DEFAULT_APOLLO_DAILY_CREDIT_CAP,
   DEFAULT_APOLLO_DAILY_SEARCH_CAP,
   DEFAULT_APOLLO_MONTHLY_CREDIT_CAP,
+  detectUnderageText,
 } from "../constants.ts";
 import type { NetworkCoreBridge } from "../network-bridge.ts";
 import {
@@ -32,6 +33,7 @@ import {
 import type { MarketingStore } from "../store.ts";
 import type {
   ApolloCreditUsageSummary,
+  Campaign,
   Clock,
   EnrichmentCacheEntry,
   FetchFn,
@@ -259,10 +261,20 @@ export function isVerifiedWorkEmail(email: string | null | undefined, emailStatu
   return true;
 }
 
-function hasMinorCue(parts: ReadonlyArray<string | null | undefined>, statedAge?: number | null): boolean {
+function hasMinorCue({ name, title, headline, organizationName, statedAge }: {
+  name: string;
+  title?: string | null;
+  headline?: string | null;
+  organizationName?: string | null;
+  statedAge?: number | null;
+}): boolean {
   if (statedAge !== undefined && statedAge !== null && statedAge < 18) return true;
-  const joined = parts.filter((p): p is string => typeof p === "string" && p.length > 0).join(" ");
-  return MINOR_CUE_RE.test(joined);
+  const joined = [name, title, headline, organizationName]
+    .filter((part): part is string => typeof part === "string" && part.length > 0).join(" ");
+  if (MINOR_CUE_RE.test(joined)) return true;
+  if (!headline) return false;
+  const { reason } = detectUnderageText(headline);
+  return reason === "policy_minor_age" || reason === "policy_minor_estimate";
 }
 
 async function readBoundedJson(res: Response): Promise<Record<string, unknown>> {
@@ -539,6 +551,25 @@ export class ApolloEnrichmentAdapter {
     };
   }
 
+  private creditGate(
+    campaign: Campaign | null,
+    usage: ApolloCreditUsageSummary,
+    requestedCredits: 0 | 1,
+    live: boolean,
+  ) {
+    return evaluateApolloCredits({
+      creditsUsedToday: usage.creditsUsedToday,
+      requestedCredits,
+      dailyCreditCap: this.dailyCreditCap,
+      creditsUsedMonth: usage.creditsUsedMonth,
+      monthlyCreditCap: this.monthlyCreditCap,
+      billingArmed: !live || (campaign?.billingArmed ?? true),
+      lockdown: campaign?.riskDial === "lockdown" || campaign?.status === "paused",
+      isSuppressed: false,
+      isKnownMinor: false,
+    });
+  }
+
   async searchPeople(input: ApolloSearchInput): Promise<ApolloSearchResult> {
     const nowMs = this.clock.now();
     const pack = requireCityPack(input.city);
@@ -550,6 +581,16 @@ export class ApolloEnrichmentAdapter {
         ? [...input.titles]
         : defaultTitlesForArchetypes(input.archetypeSlugs);
     const keywords = input.keywords ? [...input.keywords] : [];
+    const live = this.isLiveMode(input.forceDryRun);
+    const campaign = input.campaignId ? await this.store.getCampaign(input.campaignId) : null;
+    const usage = await this.store.getApolloCreditUsage(nowMs);
+    const creditGate = this.creditGate(campaign, usage, 0, live);
+    if (!creditGate.allowed) {
+      return {
+        ok: false, city, dryRun: !live, cacheHit: false, creditsSpent: 0,
+        candidates: [], filteredMinorCount: 0, blockedReason: creditGate.reason ?? "apollo_credits_blocked",
+      };
+    }
 
     const cacheKey = `apollo:search:${sha256Hex(
       JSON.stringify({
@@ -573,13 +614,13 @@ export class ApolloEnrichmentAdapter {
         credits: 0,
         costCents: 0,
         cacheHit: true,
-        dryRun: !this.isLiveMode(input.forceDryRun),
+        dryRun: !live,
         idempotencyKey: `apollo:search:hit:${cacheKey}:${nowMs}`,
       });
       return {
         ok: true,
         city,
-        dryRun: !this.isLiveMode(input.forceDryRun),
+        dryRun: !live,
         cacheHit: true,
         creditsSpent: 0,
         candidates,
@@ -587,12 +628,11 @@ export class ApolloEnrichmentAdapter {
       };
     }
 
-    const usage = await this.store.getApolloCreditUsage(nowMs);
     if (usage.searchCallsToday >= this.dailySearchCap) {
       return {
         ok: false,
         city,
-        dryRun: !this.isLiveMode(input.forceDryRun),
+        dryRun: !live,
         cacheHit: false,
         creditsSpent: 0,
         candidates: [],
@@ -601,7 +641,6 @@ export class ApolloEnrichmentAdapter {
       };
     }
 
-    const live = this.isLiveMode(input.forceDryRun);
     let rawPeople: Array<Record<string, unknown>>;
 
     if (!live) {
@@ -677,7 +716,7 @@ export class ApolloEnrichmentAdapter {
           ? p["linkedin_url"].trim()
           : null;
 
-      if (hasMinorCue([fullName, title, headline, organizationName])) {
+      if (hasMinorCue({ name: fullName, title, headline, organizationName })) {
         filteredMinorCount += 1;
         continue;
       }
@@ -832,12 +871,7 @@ export class ApolloEnrichmentAdapter {
         : keyedContactHash("handle", lookupIdentifier, this.env)) ??
       sha256Hex(`apollo:${lookupIdentifier}`);
 
-    if (
-      hasMinorCue(
-        [input.firstName, input.lastName, input.title, input.headline, input.organizationName],
-        input.statedAge,
-      )
-    ) {
+    if (hasMinorCue({ ...input, name: `${input.firstName ?? ""} ${input.lastName ?? ""}`.trim() })) {
       await this.store.recordContactSuppression({
         contactHash: preContactHash,
         reason: "apollo_minor_cue_blocked",
@@ -899,6 +933,21 @@ export class ApolloEnrichmentAdapter {
 
     const cacheKey = `apollo:match:${sha256Hex(lookupIdentifier)}`;
     const cached = await this.getCached(cacheKey, nowMs);
+    const campaign = input.campaignId ? await this.store.getCampaign(input.campaignId) : null;
+    const usage = await this.store.getApolloCreditUsage(nowMs);
+    const creditGate = this.creditGate(campaign, usage, cached ? 0 : 1, live);
+    if (!creditGate.allowed) {
+      return {
+        ok: false,
+        dryRun: !live,
+        cacheHit: false,
+        creditsSpent: 0,
+        costCents: 0,
+        person: null,
+        contactHash: preContactHash,
+        blockedReason: creditGate.reason ?? "apollo_credits_blocked",
+      };
+    }
     if (cached) {
       const person = cached.payload["person"] as ApolloEnrichedPerson | null;
       const cachedHash = cached.contactHash ?? preContactHash;
@@ -936,32 +985,6 @@ export class ApolloEnrichmentAdapter {
         costCents: 0,
         person,
         contactHash: cachedHash,
-      };
-    }
-
-    const campaign = input.campaignId ? await this.store.getCampaign(input.campaignId) : null;
-    const usage = await this.store.getApolloCreditUsage(nowMs);
-    const creditGate = evaluateApolloCredits({
-      creditsUsedToday: usage.creditsUsedToday,
-      requestedCredits: 1,
-      dailyCreditCap: this.dailyCreditCap,
-      creditsUsedMonth: usage.creditsUsedMonth,
-      monthlyCreditCap: this.monthlyCreditCap,
-      billingArmed: live ? (campaign ? campaign.billingArmed : true) : true,
-      lockdown: campaign?.riskDial === "lockdown" || campaign?.status === "paused",
-      isSuppressed: false,
-      isKnownMinor: false,
-    });
-    if (!creditGate.allowed) {
-      return {
-        ok: false,
-        dryRun: !live,
-        cacheHit: false,
-        creditsSpent: 0,
-        costCents: 0,
-        person: null,
-        contactHash: preContactHash,
-        blockedReason: creditGate.reason ?? "apollo_credits_blocked",
       };
     }
 
@@ -1087,7 +1110,7 @@ export class ApolloEnrichmentAdapter {
     const finalContactHash =
       (workEmail ? keyedContactHash("email", workEmail, this.env) : null) ?? preContactHash;
 
-    if (hasMinorCue([fullName, title, headline, organizationName])) {
+    if (hasMinorCue({ name: fullName, title, headline, organizationName })) {
       await this.store.recordContactSuppression({
         contactHash: finalContactHash,
         reason: "apollo_post_enrich_minor_cue",

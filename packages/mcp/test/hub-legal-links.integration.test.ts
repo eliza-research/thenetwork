@@ -5,7 +5,7 @@ import { CHALLENGE, origin, pendingAuthorizationCookie, PHONE_B, register, setup
 const RETURN = "https://client.example/callback";
 const SITE: Record<McpAppId, string> = { ntwrk: "ntwrk.party", slop: "slop.date", peon: "peon.biz", friends: "friends.help" };
 
-const SIGNUP: McpAppId[] = ["ntwrk", "slop", "friends"];
+const SIGNUP: McpAppId[] = ["ntwrk", "slop", "peon", "friends"];
 
 const hrefs = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]!.replaceAll("&amp;", "&"));
 
