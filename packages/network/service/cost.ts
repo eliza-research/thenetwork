@@ -281,11 +281,11 @@ export class CostLedger {
           ...(cachedPromptTokens ? { cachedTokens: cachedPromptTokens } : {}),
           ...(cacheWriteTokens ? { cacheWriteTokens } : {}),
           attempt: i.attempt,
+          ...(Number.isFinite(i.latencyMs) && i.latencyMs >= 0 ? { latencyMs: Math.round(i.latencyMs) } : {}),
           ...(hasExtendedTelemetry ? {
             cachedPromptTokens: cachedPromptTokens ?? 0,
             cacheWriteTokens: cacheWriteTokens ?? 0,
             reasoningTokens: i.usage.reasoningTokens ?? 0,
-            ...(typeof i.latencyMs === "number" && Number.isFinite(i.latencyMs) ? { latencyMs: Math.round(i.latencyMs) } : {}),
             ...(typeof i.regrows === "number" ? { regrows: i.regrows } : {}),
             ...(i.finishReason ? { finishReason: i.finishReason } : {}),
             ...(typeof i.status === "number" ? { status: i.status } : {}),

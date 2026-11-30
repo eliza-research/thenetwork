@@ -12,9 +12,10 @@ import { formatSilentPartnerVenueSwap } from "../src/copy.ts";
 import { Mini, type Spec } from "./mini.ts";
 
 test.skipIf(!pgAvailable).each([
-  { outcome: "changes the booked place and sends only a neutral peer notice", replace: true },
-  { outcome: "remembers the rejected venue after asking for a place or pause", replace: false },
-])("a private venue objection $outcome", async ({ replace }) => {
+  { outcome: "changes the booked place and sends only a neutral peer notice", replace: true, text: "Can we go somewhere else? I am strictly sober and only eat halal food." },
+  { outcome: "changes the booked place after a direct meeting question", replace: true, text: "Could we meet somewhere else? I am strictly sober and only eat halal food." },
+  { outcome: "remembers the rejected venue after asking for a place or pause", replace: false, text: "Can we go somewhere else? This place is too expensive." },
+])("a private venue objection $outcome", async ({ replace, text }) => {
   const url = await migratedDb("venue_private_swap");
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
   const app = APPS.friends;
@@ -86,9 +87,7 @@ test.skipIf(!pgAvailable).each([
 
     const sentBefore = sends.length;
     const messageId = "synthetic-private-venue-objection";
-    const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, transport: "imessage", receivedAt: clock.now(), app: app.id,
-      text: replace ? "Can we go somewhere else? I am strictly sober and only eat halal food."
-        : "Can we go somewhere else? This place is too expensive." } satisfies TurnRequest);
+    const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, transport: "imessage", receivedAt: clock.now(), app: app.id, text } satisfies TurnRequest);
     const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
     const response = await fetch(new URL(TURN_PATH, http.url), { method: "POST", headers, body });
     expect(response.status).toBe(200);

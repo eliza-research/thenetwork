@@ -103,7 +103,10 @@ browserTest("Peon keeps the approved name, and no birthday or age, through the e
     expect(await page.locator('[data-consent-checkbox="true"]').getAttribute("aria-checked")).toBe("false");
     expect(joins).toHaveLength(0);
     expect(await store.findPhone(phone)).toBeUndefined();
-    expect(await page.evaluate(() => Object.values(sessionStorage).concat(Object.values(localStorage)))).toEqual([]);
+    expect(await page.evaluate(() => ({
+      session: Object.entries(sessionStorage),
+      local: Object.entries(localStorage),
+    }))).toEqual({ session: [["tn_attr_v1", JSON.stringify({ landingPath: "/join" })]], local: [] });
     expect(restoredReceipt).toMatch(/^[0-9a-f]{32}$/);
     const replay = await context.request.get(`${origin}/api/me`, { headers: { "x-ntwrk-join-receipt": restoredReceipt! } });
     expect(await replay.json()).not.toHaveProperty("joinPrefill");

@@ -107,6 +107,8 @@ import {
 } from "./intake-bridge.ts";
 import {
   createNetworkCoreBridge,
+  recordContactOptOut,
+  recordHumanOptOut,
   type NetworkCoreBridge,
 } from "./network-bridge.ts";
 import {
@@ -144,6 +146,7 @@ import {
   type MarketingEventType,
 } from "./sse.ts";
 import {
+  computeMarketingPhoneHash,
   MemoryMarketingStore,
   PgMarketingStore,
   type BanditArmBatchUpdate,
@@ -407,6 +410,13 @@ function mapDaemonEventType(eventType: string): MarketingEventType {
   return "daemon";
 }
 
+function configuredDailyLlmLimit(value: string | undefined, fallback: number): number {
+  const configured = Number(value);
+  if (!Number.isFinite(configured) || configured === 0) return fallback;
+  const limit = Math.max(1, Math.floor(configured));
+  return Number.isSafeInteger(limit) ? limit : fallback;
+}
+
 export async function createMarketingServer(opts: MarketingServerOptions): Promise<{
   server: HttpServer;
   url: string;
@@ -424,6 +434,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   const port = opts.port ?? Number(env.MARKETING_PORT || env.PORT || DEFAULT_MARKETING_PORT);
   const hostname = opts.hostname ?? DEFAULT_MARKETING_HOST;
   const token = resolveBearerToken(opts.token, env.MARKETING_TOKEN);
+  const dailyTokenCap = configuredDailyLlmLimit(env.MARKETING_DAILY_TOKEN_CAP, DEFAULT_DAILY_TOKEN_CAP);
+  const dailyCostCapMicros = configuredDailyLlmLimit(env.MARKETING_DAILY_COST_CAP_MICROS, DEFAULT_DAILY_COST_CAP_MICROS);
 
   if (env.LEAK_LABEL_KEY && new TextEncoder().encode(env.LEAK_LABEL_KEY).length >= 32) {
     setLeakLabelKey(env.LEAK_LABEL_KEY);
@@ -456,6 +468,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     trajectoryWriter: analytics.trajectoryWriter,
     cliRunner: opts.cliRunner,
     dryRun: opts.cliRunner ? false : undefined,
+    dailyTokenCap,
+    dailyCostCapMicros,
   });
   const crowdsourcing = new CrowdsourcingEngine({
     store: opts.store,
@@ -477,12 +491,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   const bdEngine = new BdPipelineEngine({ clock });
   const vipEngine = new VipDiscoveryEngine({ clock });
   const apolloAdapter: ApolloEnrichmentAdapter = createApolloEnrichmentAdapter({
-    store: opts.store,
-    bridge,
-    clock,
-    env,
-  });
-  const intakeBridge: IntakeBridge = createIntakeBridge({
     store: opts.store,
     bridge,
     clock,
@@ -526,10 +534,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       });
     },
   });
-
-  const dailyTokenCap = Number(env.MARKETING_DAILY_TOKEN_CAP) || DEFAULT_DAILY_TOKEN_CAP;
-  const dailyCostCapMicros =
-    Number(env.MARKETING_DAILY_COST_CAP_MICROS) || DEFAULT_DAILY_COST_CAP_MICROS;
+  const intakeBridge: IntakeBridge = createIntakeBridge({
+    store: opts.store,
+    bridge,
+    clock,
+    env,
+    isQueuePaused: (city, appId) => daemon.isQueuePaused(city, appId).paused,
+  });
 
   const buildCompliancePayload = async () => {
     const auditEntries = await opts.store.listOperatorAudit(25);
@@ -801,29 +812,21 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               source: channel,
             });
           }
-          const suppression = await opts.store.recordContactSuppression({
-            contactHash,
-            reason: "rfc8058_unsubscribe",
-            sourceChannel: channel,
-            isMinor: false,
-          });
-          if (normalizedPhone) {
-            await bridge.forwardPlatformStop?.({
-              phone: normalizedPhone,
-              reason: "rfc8058_unsubscribe",
-            });
-          }
-          const cancelledCount = await opts.store.cancelPendingOutreachForContact({
-            contactHashes: [contactHash, contactKey, ...(normalizedPhone ? [normalizedPhone] : [])],
-            contactEmail: isEmail ? contactKey : null,
-            reason: "rfc8058_unsubscribe",
+          const reason = "rfc8058_unsubscribe";
+          const legacyPhoneHash = normalizedPhone && env.PLATFORM_HASH_KEY ? computeMarketingPhoneHash(normalizedPhone, env.PLATFORM_HASH_KEY) : null;
+          const { suppression, cancelledCount, platformSuppression } = await recordContactOptOut(opts.store, bridge, {
+            suppression: { contactHash, reason, sourceChannel: channel },
+            cancellation: { contactHashes: [contactHash, contactKey], contactEmail: isEmail ? contactKey : null, reason },
+            platform: normalizedPhone ? { phone: normalizedPhone, reason } : null,
+            legacyPhoneHash,
+            platformHashKey: env.PLATFORM_HASH_KEY,
           });
           await opts.store.recordOperatorAudit({
             actor: "recipient_unsubscribe",
             action: "contact_unsubscribed",
             targetType: "contact_suppression",
             targetId: contactHash,
-            detail: { channel, cancelledOutreach: cancelledCount },
+            detail: { channel, cancelledOutreach: cancelledCount, platformSuppression },
           });
           analytics.invalidateCache();
           eventHub.publish("compliance", {
@@ -831,11 +834,15 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             contactHash,
             cancelledCount,
           });
+          if (platformSuppression === "unavailable") {
+            return jsonResponse({ ok: false, suppressed: true, error: "Platform suppression is unavailable." }, 503);
+          }
           return jsonResponse({
             ok: true,
             suppressed: true,
             contactHash: suppression.contactHash,
             cancelledOutreach: cancelledCount,
+            platformSuppression,
           });
         } catch (err) {
           return mapErrorToResponse(err);
@@ -1524,26 +1531,26 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               "Could not normalize phone or email for contact suppression hash.",
             );
           }
-          const suppression = await opts.store.recordContactSuppression({
-            contactHash: resolvedHash,
-            reason: body.reason,
-            sourceChannel: body.sourceChannel,
-            isMinor: body.isMinor,
-            minorPhoneE164: resolvedHash === phoneContactHash ? phone : null,
+          const legacyPhoneHash = body.phone && env.PLATFORM_HASH_KEY ? computeMarketingPhoneHash(body.phone, env.PLATFORM_HASH_KEY) : null;
+          const { suppression, platformSuppression } = await recordContactOptOut(opts.store, bridge, {
+            suppression: {
+              contactHash: resolvedHash,
+              reason: body.reason,
+              sourceChannel: body.sourceChannel,
+              isMinor: body.isMinor,
+              minorPhoneE164: resolvedHash === phoneContactHash ? phone : null,
+            },
+            cancellation: { contactHash: resolvedHash, reason: body.reason },
+            platform: body.phone ? { phone: body.phone, reason: body.isMinor ? "marketing_minor_stop" : body.reason } : null,
+            legacyPhoneHash,
+            platformHashKey: env.PLATFORM_HASH_KEY,
           });
-          if (body.phone) {
-            await bridge.forwardPlatformStop?.({
-              phone: body.phone,
-              reason: body.isMinor ? "marketing_minor_stop" : body.reason,
-            });
-          }
-          await opts.store.cancelPendingOutreachForContact({ contactHash: resolvedHash, reason: body.reason });
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: "contact_suppressed",
             targetType: "contact_suppression",
             targetId: suppression.contactHash,
-            detail: { reason: body.reason, isMinor: body.isMinor },
+            detail: { reason: body.reason, isMinor: body.isMinor, platformSuppression },
           });
           analytics.invalidateCache();
           eventHub.publish("human", {
@@ -1551,7 +1558,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             contactHash: suppression.contactHash,
             isMinor: suppression.isMinor,
           });
-          return jsonResponse({ ok: true, suppression }, 201);
+          if (platformSuppression === "unavailable") {
+            return jsonResponse({ ok: false, suppression, platformSuppression, error: "Platform suppression is unavailable." }, 503);
+          }
+          return jsonResponse({ ok: true, suppression, platformSuppression }, 201);
         }
         if (method === "GET" && path === "/api/core-pressure") {
           return jsonResponse(await buildCorePressurePayload());
@@ -1869,25 +1879,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const id = decodeURIComponent(humanStopMatch[1]);
           const raw = await readJsonBody(request);
           const reason = typeof raw.reason === "string" && raw.reason.trim() ? raw.reason.trim() : "operator_stop";
-          const human = await opts.store.markHumanStopped(id, reason);
-          const humanPhoneHash = await opts.store.getHumanPhoneHash?.(human.id);
-          if (humanPhoneHash) {
-            await bridge.forwardPlatformStop?.({
-              phoneHash: humanPhoneHash,
-              reason,
-            });
-          }
-          await opts.store.cancelPendingOutreachForContact({ humanIds: [human.id], reason });
+          const human = await recordHumanOptOut(opts.store, { id, reason });
+          const platformSuppression = "phone_unavailable";
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: "human_stopped",
             targetType: "human",
             targetId: human.id,
-            detail: { reason },
+            detail: { reason, platformSuppression },
           });
           analytics.invalidateCache();
           eventHub.publish("human", { action: "stopped", id: human.id });
-          return jsonResponse({ human });
+          return jsonResponse({ human, platformSuppression });
         }
         if (method === "POST" && path === "/api/hiring-packet") {
           const raw = await readJsonBody(request);
@@ -2944,7 +2947,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const campaigns = await opts.store.listCampaigns({ status: "active" });
             campaignId = campaigns[0]?.id ?? NYC_LAUNCH_CAMPAIGN.id;
           }
-          const result = await agentManager.runAutopilotTick(campaignId);
+          const result = await agentManager.runAutopilotTick(campaignId, {
+            isQueuePaused: async ({ city, appId }) => {
+              await daemon.refreshQueueBackpressure();
+              return daemon.isQueuePaused(city, appId).paused;
+            },
+          });
           eventHub.publish("daemon", { action: "autopilot_tick", campaignId });
           return jsonResponse(result);
         }
@@ -2955,6 +2963,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       }
     },
   });
+
+  let platformStopRetry: Promise<void> | undefined;
+  const retryPlatformStops = () => {
+    if (!serving || platformStopRetry) return;
+    platformStopRetry = bridge.retryPendingPlatformStops?.()
+      .catch(() => { process.emitWarning("Platform STOP recovery could not complete.", { code: "PLATFORM_STOP_RETRY" }); })
+      .finally(() => { platformStopRetry = undefined; });
+  };
+  const platformStopTimer = bridge.retryPendingPlatformStops ? setInterval(retryPlatformStops, 30_000) : undefined;
+  platformStopTimer?.unref();
+  retryPlatformStops();
 
   const baseUrl = server.url.toString().replace(/\/$/, "");
   return {
@@ -2969,6 +2988,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     gameSession,
     stop: async () => {
       serving = false;
+      clearInterval(platformStopTimer);
+      await platformStopRetry;
       await daemon.stop();
       await gameSession.stop();
       await analytics.shutdown();

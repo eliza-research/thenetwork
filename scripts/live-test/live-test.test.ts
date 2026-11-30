@@ -177,6 +177,11 @@ describe("live-test fail-closed safety locks", () => {
       "https://peon.biz/join",
       "https://friends.help",
       "https://api.ntwrk.party/mcp",
+      "https://ntwrk-party.pages.dev/t/T-7F3K9Q",
+      "https://ntwrk-party.pages.dev./t/T-7F3K9Q",
+      "https://slop-date.pages.dev",
+      "https://peon-biz.pages.dev",
+      "https://friends-help.pages.dev",
     ]) {
       expect(() => assertNotProductionMutation(prodUrl, true)).toThrow(LiveTestSafetyError);
       expect(() => assertNotProductionMutation(prodUrl, false)).not.toThrow();
@@ -185,6 +190,8 @@ describe("live-test fail-closed safety locks", () => {
     for (const safeUrl of [
       "https://api-stage.ntwrk.party",
       "https://staging.friends.help",
+      "https://fresh-person.ntwrk-party-eliza.pages.dev",
+      "https://preview.ntwrk-party.pages.dev",
       "http://127.0.0.1:8790",
       "http://localhost:4848",
     ]) {
@@ -596,14 +603,15 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       });
       expect(backendOnly.status).toBe("passed");
 
-      const siteOnly = await PROBE_REGISTRY.http_staging_probe({
-        caseDef: getCaseById("LT-SITE-13")!,
+      const handoff = getCaseById("LT-SITE-13")!;
+      const missingHandoff = await PROBE_REGISTRY[handoff.probeKey]({
+        caseDef: handoff,
         env: { LIVE_TEST_BASE_URL: origin },
         cwd: process.cwd(),
         remainingBudgetUsd: 1,
         remainingRequests: 10,
       });
-      expect(siteOnly.status).toBe("passed");
+      expect(missingHandoff.status).toBe("blocked");
 
       const singleSite = await PROBE_REGISTRY.staged_mcp_protocol_matrix({
         caseDef: getCaseById("LT-MCP-01")!,
@@ -613,6 +621,101 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         remainingRequests: 10,
       });
       expect(singleSite.status).toBe("blocked");
+    } finally {
+      await new Promise<void>(resolve => srv.close(() => resolve()));
+    }
+  });
+
+  it("qualifies the handoff only on the configured staging Network site", async () => {
+    const candidate = getCaseById("LT-SITE-13");
+    if (!candidate) throw new Error("Missing handoff case");
+    const state = createEmptyState();
+
+    const origin = "https://preview.ntwrk-party.pages.dev";
+    const stageEnv = {
+      PLATFORM_ENV: "staging",
+      STAGING_SITE_ORIGINS: JSON.stringify({ ntwrk: origin, slop: "https://preview.slop-date.pages.dev" }),
+    };
+    const backendOnly = await runPreflight([candidate], {
+      skipNetworkChecks: true,
+      env: { LIVE_TEST_BACKEND_URL: "http://127.0.0.1:8790" },
+    });
+    expect(backendOnly.cases[0]?.classification).toBe("blocked");
+    const mixedOrigins = await runPreflight([candidate], {
+      skipNetworkChecks: true,
+      env: { ...stageEnv, LIVE_TEST_SITE_URL: origin, LIVE_TEST_BACKEND_URL: "https://api.ntwrk.party" },
+    });
+    expect(mixedOrigins.cases[0]?.classification).toBe("ready");
+    const productionSite = await runPreflight([candidate], {
+      skipNetworkChecks: true,
+      env: { LIVE_TEST_SITE_URL: "https://ntwrk-party.pages.dev", LIVE_TEST_BASE_URL: "https://preview.ntwrk-party.pages.dev" },
+    });
+    expect(productionSite.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("production domain")] });
+    for (const env of [
+      { LIVE_TEST_SITE_URL: origin },
+      { ...stageEnv, PLATFORM_ENV: "production", LIVE_TEST_SITE_URL: origin },
+      { ...stageEnv, LIVE_TEST_SITE_URL: "https://preview.slop-date.pages.dev" },
+      { ...stageEnv, LIVE_TEST_SITE_URL: `${origin}/wrong` },
+      { ...stageEnv, STAGING_SITE_ORIGINS: '{"ntwrk":"https://127.0.0.1"}', LIVE_TEST_SITE_URL: "https://127.0.0.1" },
+    ]) {
+      const preflight = await runPreflight([candidate], { skipNetworkChecks: true, env });
+      expect(preflight.cases[0]?.classification).toBe("blocked");
+    }
+
+    const calls: string[] = [];
+    let cache = "no-store";
+    let rejectPost = true;
+    const prompt = "Ask%20The%20Network%20for%20update%20T-7F3K9Q";
+    const srv = createServer((req, res) => {
+      calls.push(`${req.method} ${req.url}`);
+      if (req.url !== "/t/T-7F3K9Q") {
+        res.writeHead(404).end();
+        return;
+      }
+      if (req.method === "POST") {
+        res.writeHead(rejectPost ? 405 : 200, { allow: "GET, HEAD" }).end();
+        return;
+      }
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": cache,
+        "x-robots-tag": "noindex, nofollow",
+      }).end(`<a href="https://chatgpt.com/?prompt=${prompt}">ChatGPT</a><a href="https://claude.ai/new?q=${prompt}">Claude</a><a href="https://grok.com/?q=${prompt}">Grok</a>`);
+    });
+    await new Promise<void>(resolve => srv.listen(0, "127.0.0.1", resolve));
+    const address = srv.address();
+    if (!address || typeof address === "string") throw new Error("Missing handoff fixture port");
+    const localOrigin = `http://127.0.0.1:${address.port}`;
+    const run = (env: Record<string, string>) => PROBE_REGISTRY[candidate.probeKey]({
+      caseDef: candidate, env, cwd: process.cwd(), remainingBudgetUsd: 1, remainingRequests: 10,
+    });
+    try {
+      expect(await run({ ...stageEnv, LIVE_TEST_SITE_URL: localOrigin })).toMatchObject({ status: "blocked" });
+      expect(calls).toEqual([]);
+      const fetchHttp = globalThis.fetch;
+      const routeFetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        expect(url.origin).toBe(origin);
+        return fetchHttp(`${localOrigin}${url.pathname}`, init);
+      });
+      try {
+        const env = { ...stageEnv, LIVE_TEST_BASE_URL: `${origin}/` };
+        const passed = await run(env);
+        expect(passed).toMatchObject({ status: "passed", details: { origin } });
+        expect(calls.sort()).toEqual(["GET /t/T-7F3K9Q", "GET /t/bad", "POST /t/T-7F3K9Q"]);
+        recordCaseResult(state, candidate, { status: passed.status });
+        expect(buildReportSummary([candidate], state, "test").totals.passed).toBe(1);
+        expect(selectRunnableCases([candidate], state).skipped).toEqual([candidate]);
+
+        rejectPost = false;
+        expect(await run(env)).toMatchObject({ status: "failed", summary: expect.stringContaining("POST returns 405") });
+        calls.length = 0;
+        cache = "public, max-age=60";
+        expect(await run(env)).toMatchObject({ status: "failed", summary: expect.stringContaining("no-store") });
+        expect(calls.sort()).toEqual(["GET /t/T-7F3K9Q", "GET /t/bad"]);
+      } finally {
+        routeFetch.mockRestore();
+      }
     } finally {
       await new Promise<void>(resolve => srv.close(() => resolve()));
     }
