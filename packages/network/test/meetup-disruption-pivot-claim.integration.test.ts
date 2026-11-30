@@ -61,6 +61,12 @@ test.skipIf(!pgAvailable).each([
       const saved = fixture.net.exportState();
       const opp = saved.opps.find(o => o.id === oppId)!;
       expect(opp.stage).toBe("scheduled");
+      const primary = fixture.net.venues.getVenue(opp.venueId!);
+      const backup = fixture.net.venues.getVenue(opp.backupVenueId!);
+      if (!primary || !backup) throw new Error("Fixture booking needs a primary and backup venue");
+      await service.meetup.upsertVenue(primary);
+      await service.meetup.upsertVenue(backup);
+      expect((await service.meetup.listVenues("sf", "active")).some(venue => venue.id === primary.id)).toBe(true);
       expect(opp.backupVenueId).toBeDefined();
       const expectedPrefix = `${meetupPivotDeliveryPrefix}${encodeURIComponent(opp.backupVenueId!)}:`;
       opp.meetingAt = START_MS;
@@ -94,6 +100,13 @@ test.skipIf(!pgAvailable).each([
       expect(peerRow?.kind).toBe("transactional");
       expect(await adapter.queue.statusOf(replyRow!.id)).toBe("retry_scheduled");
       expect(await adapter.queue.statusOf(peerRow!.id)).toBe("retry_scheduled");
+
+      const runtimeVenue = await rt.readState(net => net.venues.getVenue(primary.id));
+      expect(runtimeVenue).toMatchObject({
+        status: "suspect_closed",
+        closureReports: 1,
+        quarantinedUntil: clock.now() + 7 * DAY,
+      });
 
       await adapter.queue.setLineSafety(undefined);
       clock.advance(scenario.claimAt - clock.now());
