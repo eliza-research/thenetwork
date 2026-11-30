@@ -1337,4 +1337,5 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,
+  signed_venue_top_one_checklist: manualChecklistProbe,
 };

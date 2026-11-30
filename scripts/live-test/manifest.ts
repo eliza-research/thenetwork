@@ -96,10 +96,15 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     title: "Venue Top-1 Suggestion, rerankTopVenuesWithLLM & 3 Red-Line Pivots",
     mode: "AUTO-LIVE",
     phase: 1,
-    requiresEnv: [LLM_KEY],
-    estimatedMaxUsd: 0.04,
-    cleanupNote: "Stateless venue rerank probe against seed catalog.",
-    probeKey: "llm_live_roundtrip",
+    requiresEnv: [],
+    estimatedMaxUsd: 0,
+    cleanupNote: "Remove the synthetic booking and keep the redacted evidence.",
+    probeKey: "signed_venue_top_one_checklist",
+    checklist: [
+      "Capture the signed Top-1 recommendation and its serving revision for an owned test booking.",
+      "Record a live Surplus gpt-6-luna rerank below the 25-point margin and zero model requests at or above it. Verify reasoning comes before an allowed ID. Require a rationale of at most 90 characters that passes leak, appearance, and style checks.",
+      "Record three distinct, compliant replacements on one signed booking after sobriety, access, and noise or price objections. Keep earlier constraints in force and private. Verify the next objection stops the loop.",
+    ],
   }),
   def({
     id: "LT-CORE-07",
@@ -2273,6 +2278,7 @@ export function manifestSummary(): {
     e2e_connector_probe: 0,
     security_suite_probe: 0,
     manual_checklist_probe: 0,
+    signed_venue_top_one_checklist: 0,
   };
 
   for (const c of LIVE_TEST_MANIFEST) {

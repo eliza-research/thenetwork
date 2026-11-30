@@ -295,6 +295,49 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     }
   });
 
+  it("requires signed Top-1 venue evidence instead of a generic roundtrip pass", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const def = getCaseById("LT-CORE-06")!;
+    const state = createEmptyState();
+    const historicLog = join(logDir, "previous.json");
+    const previous = recordCaseResult(state, { ...def, probeKey: "llm_live_roundtrip" }, {
+      status: "passed", logFile: historicLog, requestsDelta: 4,
+    });
+    saveState(statePath, state);
+    const status = buildReportSummary([def], state, statePath);
+    expect(status.totals).toMatchObject({ manual_pending: 1, passed: 0 });
+    expect(state.cases[def.id]).toEqual(previous);
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+
+    let unrelatedProbeCalls = 0;
+    expect(await runCli({
+      argv: ["run", "--only", def.id, "--state", statePath, "--log-dir", logDir, "--json"],
+      env: {},
+      stdout: () => {},
+      probeRegistry: {
+        llm_live_roundtrip: async () => {
+          unrelatedProbeCalls++;
+          return { status: "passed", summary: "Generic result with a deterministic fallback", safety: { allowlistChecks: 0,
+            canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 } };
+        },
+      },
+    })).toBe(0);
+    const current = loadState(statePath);
+    expect(current.cases[def.id]).toMatchObject({ status: "manual_pending", probeKey: "signed_venue_top_one_checklist", requests: 4 });
+    expect(unrelatedProbeCalls).toBe(0);
+    expect(readCaseLog(current.cases[def.id]!.logFile!)?.checklist).toHaveLength(3);
+    expect(() => markManualCase(current, def, "pass", "   ")).toThrow();
+    const genericManual = recordCaseResult(current, { ...def, probeKey: "manual_checklist_probe" }, {
+      status: "manual_passed", manualNotes: "Previous general runner result",
+    });
+    expect(selectRunnableCases([def], current).run).toEqual([def]);
+    expect(current.cases[def.id]).toEqual(genericManual);
+    markManualCase(current, def, "pass", "Signed recommendation, live rerank and all three replacement receipts reviewed.");
+    expect(selectRunnableCases([def], current).skipped).toEqual([def]);
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

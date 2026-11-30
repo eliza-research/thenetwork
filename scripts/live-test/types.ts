@@ -28,6 +28,7 @@ export type ProbeKey =
   | "marketing_live_probe"
   | "e2e_connector_probe"
   | "security_suite_probe"
+  | "signed_venue_top_one_checklist"
   | "manual_checklist_probe";
 
 export const PROBE_KEYS: readonly ProbeKey[] = [
@@ -43,6 +44,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "e2e_connector_probe",
   "security_suite_probe",
   "manual_checklist_probe",
+  "signed_venue_top_one_checklist",
 ] as const;
 
 export type CaseStatus =

@@ -213,6 +213,9 @@ export function markManualCase(
   if (def.probeKey === "live_venue_rerank_probe" && outcome === "pass") {
     throw new Error(`${def.id} requires the live venue rerank receipt.`);
   }
+  if (def.probeKey === "signed_venue_top_one_checklist" && outcome === "pass" && !notes.trim()) {
+    throw new Error("LT-CORE-06 requires evidence for the signed recommendation, live rerank and three replacements.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -231,6 +234,9 @@ export function markManualCase(
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
   if (checkpoint?.id === "LT-EXT-18" && (checkpoint.status === "manual_passed" ||
       (checkpoint.status === "passed" && checkpoint.probeKey !== "live_venue_rerank_probe"))) return "pending";
+  if (checkpoint?.id === "LT-CORE-06" && (checkpoint.status === "passed" ||
+      (checkpoint.status === "manual_passed" &&
+        (checkpoint.probeKey !== "signed_venue_top_one_checklist" || !checkpoint.manualNotes?.trim())))) return "manual_pending";
   return checkpoint?.status;
 }
 
