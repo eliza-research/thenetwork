@@ -26,7 +26,7 @@ async function lockPhoneBinding(tx: SQL, e164: string): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtextextended(${`phone-binding:${e164}`}, 0))`;
 }
 
-async function lockPersonPhone(tx: SQL, personId: string): Promise<void> {
+export async function lockPersonPhone(tx: SQL, personId: string): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtextextended(${`person-phone-binding:${personId}`}, 0))`;
 }
 
@@ -947,12 +947,15 @@ export class PgPeopleStore implements PeopleStore {
       }
       await tx`insert into platform.teen_pool_bars (phone_hash, reason, at) select ${m.newHash}, reason, at from platform.teen_pool_bars
         where phone_hash = ${m.oldHash} on conflict (phone_hash) do nothing`;
-      await tx`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at)
-        select least(${m.newHash}::text, o.other), greatest(${m.newHash}::text, o.other), o.at from (
-          select case when phone_hash_a = ${m.oldHash} then phone_hash_b else phone_hash_a end as other, at
+      await tx`insert into platform.teen_pair_avoid as kept (phone_hash_a, phone_hash_b, at, origin_opportunity_id)
+        select least(${m.newHash}::text, o.other), greatest(${m.newHash}::text, o.other), o.at, o.origin_opportunity_id from (
+          select case when phone_hash_a = ${m.oldHash} then phone_hash_b else phone_hash_a end as other, at, origin_opportunity_id
           from platform.teen_pair_avoid where phone_hash_a = ${m.oldHash} or phone_hash_b = ${m.oldHash}) o
         where o.other <> ${m.newHash}
-        on conflict (phone_hash_a, phone_hash_b) do nothing`;
+        order by 1, 2
+        on conflict (phone_hash_a, phone_hash_b) do update set origin_opportunity_id = null
+        where kept.origin_opportunity_id is not null
+          and kept.origin_opportunity_id is distinct from excluded.origin_opportunity_id`;
       await tx`delete from platform.teen_pair_avoid where phone_hash_a = ${m.oldHash} or phone_hash_b = ${m.oldHash}`;
       const moved = movedPersonAge(await readAgeStanding(tx, m.personId, m.newHash, false), at);
       if (moved) {
