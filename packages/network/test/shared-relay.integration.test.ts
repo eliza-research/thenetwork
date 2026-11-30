@@ -8,7 +8,7 @@ import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import {DAY,HOUR,MINUTE,SimClock} from "@thenetwork/core";
-import {applySchema} from "../../db/dev-pg.ts";
+import {applySchema,DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {TURN_PATH,RELAY_PATH,DELIVER_PATH,type RelaySendRequest,type TurnRequest} from "../../core/src/svc/contract.ts";
 import {svcSign,svcVerify} from "../../core/src/svc/svc-auth.ts";
 import {CloudChannelAdapter,DELIVER_RECEIPT_PATH} from "../service/cloud-channel.ts";
@@ -19,8 +19,8 @@ import {PgAudit} from "../../../apps/observatory/src/staff.ts";
 import type {AuditEntry} from "../../../apps/observatory/src/types.ts";
 import {meetingFeedbackKey,relayDispatchCheck,type NetworkState} from "../src/network.ts";
 import type {QueueOptions} from "../../blooio/src/outbound-queue.ts";
-const db=`network_relay_${randomUUID().replaceAll("-","")}`,url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/${db}`;
-const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:54339/postgres`,max:1});
+const db=`network_relay_${randomUUID().replaceAll("-","")}`,url=`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/${db}`;
+const admin=new SQL({url:`postgres://${process.env.USER??"postgres"}@127.0.0.1:${DEV_PG_PORT}/postgres`,max:1});
 const secret="synthetic-current-relay-signing-secret-20261009",clock=new SimClock(Date.UTC(2026,9,9,16));
 const a="+12125550211",b="+12125550212",c="+12125550213";
 let sql:SQL,service:NetworkService,server:HttpServer,cloud:HttpServer,fromId:string,toId:string,thirdId:string;
@@ -48,6 +48,14 @@ const open=async(messageId:string,text:string,phone=a):Promise<RelaySendRequest>
   clock.advance(MINUTE);const r=await post(TURN_PATH,turn(phone,messageId,text));expect(r.status).toBe(200);const body=await r.json() as any;expect(body.outcome).toBe("open");
   return {channel:"blooio",messageId,app:"friends",memberId:body.memberId,itemId:null,text:text.trim()};
 };
+const joinFriends = async (phone: string, name: string, prefix: string) => {
+  for (const [index, text] of ["friends.help", `${name}, 29`, "I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"].entries()) {
+    clock.advance(MINUTE);
+    expect((await post(TURN_PATH, turn(phone, `${prefix}:${name}:${index}`, text))).status).toBe(200);
+  }
+  const person = (await service.accounts.personFor(phone))!;
+  return (await service.people.getMembership(person.id, "friends"))!.memberId;
+};
 const fixturePair=async(closed=false,app:"friends"|"slop"="friends",pair=[fromId,toId],pairId="relay-pair")=>service.runtimeFor(app)!.unitOfWork(n=>{
   // Explicit canonical mutual-consent fixture. This case qualifies relay, not engine matching or human review.
   const state=n.exportState();state.opps=state.opps.filter(op=>op.id!==pairId);
@@ -69,7 +77,7 @@ beforeAll(async()=>{
   await admin.unsafe(`create database ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:4});
   cloud=await serveHttp({hostname:"127.0.0.1",port:0,fetch:async req=>{
     const path=new URL(req.url).pathname,raw=await req.text(),auth=await svcVerify(secret,{method:req.method,path,headers:req.headers,body:raw,nowS:Math.floor(clock.now()/1000)});
-    expect(auth.ok).toBe(true);const input=JSON.parse(raw);expect([a,b,c,"+12125550214","+12125550215","+12125550216","+12125550217","+12125550218","+12125550219","+12125550220","+12125550221","+12125550222","+12125550227","+12125550228","+12125550229","+12125550230"]).toContain(input.to);
+    expect(auth.ok).toBe(true);const input=JSON.parse(raw);expect([a,b,c,"+12125550214","+12125550215","+12125550216","+12125550217","+12125550218","+12125550219","+12125550220","+12125550221","+12125550222","+12125550227","+12125550228","+12125550229","+12125550230","+12125550231","+12125550232"]).toContain(input.to);
     if(input.kind==="relay"){if(path===DELIVER_PATH){
       posts++;sent.push(input);
     }else{expect(path).toBe(DELIVER_RECEIPT_PATH);polls++;}}
@@ -646,16 +654,8 @@ test.each([
 
 test("Eliza v4 bare messageId relay requests pass, replay across header forms, and reject unexpected route authority", async () => {
   const sender = "+12125550229", recipient = "+12125550230";
-  const joinFriends = async (phone: string, name: string) => {
-    for (const [index, text] of ["friends.help", `${name}, 29`, "I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"].entries()) {
-      clock.advance(MINUTE);
-      expect((await post(TURN_PATH, turn(phone, `eliza-v4-join:${name}:${index}`, text))).status).toBe(200);
-    }
-    const person = (await service.accounts.personFor(phone))!;
-    return (await service.people.getMembership(person.id, "friends"))!.memberId;
-  };
-  const senderId = await joinFriends(sender, "Nora");
-  const recipientId = await joinFriends(recipient, "Milo");
+  const senderId = await joinFriends(sender, "Nora", "eliza-v4-join");
+  const recipientId = await joinFriends(recipient, "Milo", "eliza-v4-join");
   clock.advance(11 * MINUTE);
   await fixturePair(false, "friends", [senderId, recipientId], "friends.eliza-v4-relay");
   const request = await open("eliza-v4-relay", "tell Milo I'm right outside", sender);
@@ -686,4 +686,56 @@ test("Eliza v4 bare messageId relay requests pass, replay across header forms, a
   expect(await (await sendWithId("eliza-v4-relay:relay")).json()).toEqual({ ...body, replayed: true });
   expect(posts).toBe(before + 1);
   expect(classifications).toBe(calls + 1);
+}, 60_000);
+
+test("blocks an unnamed app-switch proposal before the meeting and keeps a neutral app mention (spec/relayDecision.md, A blocked sender learns only what is safe to say)", async () => {
+  clock.advance((Math.floor(clock.now() / DAY) + 1) * DAY + 16 * HOUR - clock.now());
+  const sender = "+12125550231", recipient = "+12125550232";
+  const senderId = await joinFriends(sender, "Nia", "relay-app-join");
+  const recipientId = await joinFriends(recipient, "Ivo", "relay-app-join");
+  const matchId = "friends.relay-app-pair";
+  await fixturePair(false, "friends", [senderId, recipientId], matchId);
+  const meetingAt = clock.now() + 30 * MINUTE;
+  await service.runtimeFor("friends")!.unitOfWork(network => {
+    const state = network.exportState();
+    const match = state.opps.find(op => op.id === matchId);
+    if (!match) throw new Error("Missing relay fixture match");
+    match.meetingAt = meetingAt;
+    network.importState(state);
+  });
+  expect((await post(TURN_PATH, turn(recipient, "relay-app-before-reply", "Thanks for setting up the meeting, Nia."))).status).toBe(200);
+
+  const proposal = "It would be easier to talk on another app";
+  const proposals = [proposal, "Let's chat on a different app", "Move our conversation to another app", "Could we switch to a different app?"];
+  const before = sent.length;
+  for (const [index, body] of proposals.entries()) {
+    const response = await post(RELAY_PATH, await open(`relay-app-switch-${index}`, `tell Ivo ${body}`, sender));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      decision: "block", delivered: false, replayed: false,
+      senderNotice: "I didn't send that. I don't pass on contact details, handles, addresses or other apps inside a message.",
+    });
+  }
+  expect(sent).toHaveLength(before);
+
+  clock.advance(11 * MINUTE);
+  const mentions = [
+    "I used another app for the train timetable",
+    "My sister and I talk on another app",
+    "Let's switch to another app to check the train timetable",
+  ];
+  for (const [index, body] of mentions.entries()) {
+    const response = await post(RELAY_PATH, await open(`relay-app-mention-${index}`, `tell Ivo ${body}`, sender));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ decision: "pass", delivered: true });
+  }
+
+  clock.advance(meetingAt - clock.now() + MINUTE);
+  expect((await post(TURN_PATH, turn(recipient, "relay-app-after-reply", "Thanks for the note, Nia."))).status).toBe(200);
+  const response = await post(RELAY_PATH, await open("relay-app-after-meeting", `tell Ivo ${proposal}`, sender));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ decision: "pass", delivered: true, replayed: false, senderNotice: "Sent." });
+  expect(sent.slice(before).map(({ to, text }) => ({ to, text }))).toEqual(
+    [...mentions, proposal].map(body => ({ to: recipient, text: `Nia says: "${body}"` })),
+  );
 }, 60_000);
