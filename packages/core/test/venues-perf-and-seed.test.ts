@@ -95,6 +95,37 @@ function refChooseFairMidpoint(spec: CitySpec, areas: string[], mode: "date" | "
 }
 
 describe("seed venues, indexed midpoints, open-hours hoisting, and localParts", () => {
+  test("LT-CORE-13 applies the Bay Bridge, 405, and East River travel penalties", async ({ annotate }) => {
+    const routes = [
+      { boundary: "Bay Bridge", city: "sf", from: "Oakland / Temescal", across: "Embarcadero / FiDi", penalty: 25 },
+      { boundary: "405", city: "la", from: "Culver City", across: "West Hollywood / Fairfax", penalty: 12 },
+      { boundary: "East River", city: "nyc", from: "Lower East Side", across: "Williamsburg", penalty: 10 },
+    ];
+    const receipts = [];
+    for (const { boundary, city, from, across, penalty } of routes) {
+      const spec = getCity(city);
+      const origin = findNeighborhood(city, from);
+      const destination = findNeighborhood(city, across);
+      if (!spec || !origin || !destination) throw new Error(`Missing city route fixture for ${boundary}`);
+      expect(origin.zone, boundary).not.toBe(destination.zone);
+      const crossing = estimateTravelMinutes(city, from, across);
+      expect(estimateTravelMinutes(city, across, from), boundary).toBe(crossing);
+      let withinZone: number;
+      try {
+        registerCity({
+          ...spec,
+          neighborhoods: spec.neighborhoods.map(n => n.name === destination.name ? { ...n, zone: origin.zone } : n),
+        });
+        withinZone = estimateTravelMinutes(city, from, across);
+      } finally {
+        registerCity(spec);
+      }
+      expect(crossing - withinZone, boundary).toBe(penalty);
+      receipts.push({ boundary, city, from, across, distanceKm: Number(km(origin, destination).toFixed(2)), crossing, withinZone, penalty });
+    }
+    await annotate(JSON.stringify(receipts), "LT-CORE-13 transit");
+  });
+
   test("every seed venue has numeric ageMin and enforces allAges=false on alcohol-centric/bar/age-restricted spots", () => {
     expect(ALL_SEED_VENUES.length).toBeGreaterThanOrEqual(75);
     for (const v of ALL_SEED_VENUES) {
