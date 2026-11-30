@@ -213,7 +213,10 @@ export async function serviceLoginProblem(query: (q: string) => Promise<Record<s
 }
 
 const PHONE_RES = [/\+\d[\d\s().-]{6,18}\d/g, /\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, /(?<![\d.])1?\d{10}(?![\d.])/g];
-const DROP_KEYS = new Set(["text", "body", "message_text", "phone", "e164", "from", "to", "code", "token", "secret", "authorization", "cookie"]);
+const DROP_KEYS = new Set([
+  "text", "body", "message_text", "phone", "e164", "from", "to",
+  "code", "token", "secret", "authorization", "cookie", "set-cookie", "access_token", "refresh_token", "code_verifier",
+]);
 
 export function redact(s: string): string {
   let out = s;

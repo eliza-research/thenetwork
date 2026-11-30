@@ -341,6 +341,24 @@ describe("logs", () => {
     expect(redact("took 1234 ms at 2026-10-08T05:48:24.645Z, id 1696000000000")).toBe("took 1234 ms at 2026-10-08T05:48:24.645Z, id 1696000000000");
   });
 
+  test("JSON logs drop OAuth credentials and response cookies while keeping operation details", () => {
+    const lines: string[] = [];
+    const fields = { route: "/oauth/token", status: 200, access_token: "synthetic-auth-access-value",
+      response: { token_type: "Bearer", expires_in: 3600, refresh_token: "synthetic-auth-refresh-value" },
+      request: { grant_type: "authorization_code", code_verifier: "synthetic-auth-pkce-value" },
+      headers: { "Content-Type": "application/json", "Set-Cookie": "sid_friends=synthetic-auth-session-value" },
+    };
+    jsonLogger(line => lines.push(line)).info("OAuth response received", fields);
+    const secretFields = { access_token: fields.access_token, refresh_token: fields.response.refresh_token,
+      code_verifier: fields.request.code_verifier, "Set-Cookie": fields.headers["Set-Cookie"] };
+    expect(Object.entries(secretFields).filter(([, value]) => lines[0]?.includes(value)).map(([key]) => key)).toEqual([]);
+    const output = JSON.parse(lines[0]!);
+    expect(output).toEqual({ t: expect.any(String), level: "info", msg: "OAuth response received", route: "/oauth/token", status: 200,
+      response: { token_type: "Bearer", expires_in: 3600 }, request: { grant_type: "authorization_code" },
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+
   test("route labels carry no query string and no ids", () => {
     expect(routeLabel("/api/auth/otp/start")).toBe("/api/auth/otp");
     expect(routeLabel("/cal/eyJhIjoic2xvcCJ9.secret-sig.ics")).toBe("/cal/:token.ics");
