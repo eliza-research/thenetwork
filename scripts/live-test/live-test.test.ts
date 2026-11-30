@@ -10,6 +10,8 @@ import {
   LIVE_TEST_MANIFEST,
   MARKETING_CACHE_TEST_NAME,
   MARKETING_QUEUE_PRESSURE_TEST_NAME,
+  OBSERVATORY_COST_CASE_ID,
+  OBSERVATORY_COST_TESTS,
   OBSERVATORY_READ_LOGIN_CASE_ID,
   OBSERVATORY_READ_LOGIN_TESTS,
   USER_CREDENTIAL_MANIFEST,
@@ -90,31 +92,34 @@ describe.each([
   });
 });
 
-it("LT-OBS-10 requires every named Phase 1 check and the deployed login receipt", () => {
+it.each([
+  { id: OBSERVATORY_COST_CASE_ID, tests: OBSERVATORY_COST_TESTS, label: "cost-dashboard", stage: /80% and 100%/, oldPhase: 1, oldProbe: "llm_live_roundtrip" },
+  { id: OBSERVATORY_READ_LOGIN_CASE_ID, tests: OBSERVATORY_READ_LOGIN_TESTS, label: "read-login", stage: /Phase 5/, oldPhase: 0, oldProbe: "security_suite_probe" },
+] as const)("$id requires the named Phase 1 checks and the deployed receipt", ({ id, tests, label, stage, oldPhase, oldProbe }) => {
   const cwd = makeTempDir();
   const state = createEmptyState();
-  const def = getCaseById(OBSERVATORY_READ_LOGIN_CASE_ID)!;
-  const notes = "Fixture deployed credentials readback on all four apps at the release build";
-  const required = Object.values(OBSERVATORY_READ_LOGIN_TESTS).flat();
-  expect(def).toMatchObject({ phase: 1, requiresPostgres: true, estimatedMaxUsd: 0 });
-  expect(def.checklist?.at(-1)).toMatch(/Phase 5/);
+  const def = getCaseById(id)!;
+  const notes = "Fixture staging receipt at the recorded build";
+  const required = Object.values(tests).flat();
+  expect(def).toMatchObject({ phase: 1, requiresPostgres: true, estimatedMaxUsd: 0, requiresEnv: [] });
+  expect(def.checklist?.at(-1)).toMatch(stage);
   expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
   for (const status of ["passed", "manual_passed"] as const) {
-    recordCaseResult(state, { ...def, phase: 0, probeKey: "security_suite_probe" }, { status, manualNotes: "Generic security suite evidence" });
+    recordCaseResult(state, { ...def, phase: oldPhase, probeKey: oldProbe }, { status, manualNotes: "Generic prior evidence" });
     expect(selectRunnableCases([def], state).run).toEqual([def]);
     expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_pending: 1, passed: 0, manual_passed: 0 });
-    expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local read-login");
+    expect(() => markManualCase(state, def, "pass", notes)).toThrow(`named local ${label}`);
   }
 
   const log = (verifiedTests: readonly string[], unverifiedTests: readonly string[]) => writeCaseLog(cwd, {
     id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
     startedAt: "2026-11-30T00:00:00Z", finishedAt: "2026-11-30T00:00:01Z", durationMs: 1_000,
-    status: "manual_pending", summary: "Local read-login fixture", exitCode: 0,
+    status: "manual_pending", summary: "Local Observatory fixture", exitCode: 0,
     safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
     details: { verifiedTests, unverifiedTests },
   });
   recordCaseResult(state, def, { status: "manual_pending", logFile: log(required.slice(0, -1), required.slice(-1)) });
-  expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local read-login");
+  expect(() => markManualCase(state, def, "pass", notes)).toThrow(`named local ${label}`);
   const complete = log(required, []);
   recordCaseResult(state, def, { status: "manual_pending", logFile: complete });
   expect(() => markManualCase(state, def, "pass", " ")).toThrow("requires evidence notes");

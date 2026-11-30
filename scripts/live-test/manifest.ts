@@ -33,6 +33,16 @@ const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVIC
 export const MARKETING_CACHE_CASE_ID = "LT-MKT-05";
 export const MARKETING_CACHE_TEST_NAME = "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks";
 
+export const OBSERVATORY_COST_CASE_ID = "LT-OBS-06";
+export const OBSERVATORY_COST_TESTS = {
+  "apps/observatory/test/cost-total.test.ts": [
+    "the cost API reports priced attempt latency, OTP, and budget thresholds from the app ledger",
+  ],
+  "apps/observatory/test/observatory-redesign.test.tsx": [
+    "Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSwitch, and CostPanel LLM telemetry use exact API contracts",
+  ],
+} as const;
+
 export const OBSERVATORY_READ_LOGIN_CASE_ID = "LT-OBS-10";
 export const OBSERVATORY_READ_LOGIN_TESTS = {
   "apps/observatory/test/real-login-check.test.ts": [
@@ -1036,16 +1046,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
   def({
-    id: "LT-OBS-06",
+    id: OBSERVATORY_COST_CASE_ID,
     suite: "obs",
     title: "Cost Ledger & LLM Telemetry Ops Dashboard",
     mode: "AUTO-LIVE",
     phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["LIVE_TEST_BASE_URL", "OPS_METRICS_TOKEN"],
-    estimatedMaxUsd: 0.03,
-    cleanupNote: "Stateless LLM telemetry verification.",
-    probeKey: "llm_live_roundtrip",
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The local tests drop their database and logins. Staged verification is read-only.",
+    probeKey: "observatory_cost_acceptance",
+    checklist: [
+      "Use a named staff session in staging and select an app with existing approved live LLM and OTP ledger rows.",
+      "Read GET /api/ops/cost?days=14. Record nonzero cost and quantity for both kinds, call and token counts, cache hit rate, fallbacks, regrows and all four latency statistics.",
+      "Open the cost panel and record the cost table, LLM metrics and the 80% and 100% budget states using approved evidence. Record the app, revision, time and links to the redacted receipts in the manual sign-off notes.",
+    ],
   }),
   def({
     id: "LT-OBS-07",

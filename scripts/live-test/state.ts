@@ -6,6 +6,8 @@ import {
   MARKETING_CACHE_TEST_NAME,
   MARKETING_QUEUE_PRESSURE_CASE_ID,
   MARKETING_QUEUE_PRESSURE_TEST_NAME,
+  OBSERVATORY_COST_CASE_ID,
+  OBSERVATORY_COST_TESTS,
   OBSERVATORY_READ_LOGIN_CASE_ID,
   OBSERVATORY_READ_LOGIN_TESTS,
   getCaseById,
@@ -327,6 +329,7 @@ export function selectRunnableCases(
 const requiredLocalReceipts = new Map<string, { testNames: readonly string[]; label: string }>([
   [MARKETING_QUEUE_PRESSURE_CASE_ID, { testNames: [MARKETING_QUEUE_PRESSURE_TEST_NAME], label: "queue-pressure" }],
   [MARKETING_CACHE_CASE_ID, { testNames: [MARKETING_CACHE_TEST_NAME], label: "cache-isolation" }],
+  [OBSERVATORY_COST_CASE_ID, { testNames: Object.values(OBSERVATORY_COST_TESTS).flat(), label: "cost-dashboard" }],
   [OBSERVATORY_READ_LOGIN_CASE_ID, { testNames: Object.values(OBSERVATORY_READ_LOGIN_TESTS).flat(), label: "read-login" }],
 ]);
 

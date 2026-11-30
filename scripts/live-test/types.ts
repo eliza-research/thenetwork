@@ -31,6 +31,7 @@ export type ProbeKey =
   | "marketing_live_probe"
   | "e2e_connector_probe"
   | "observatory_rbac_acceptance"
+  | "observatory_cost_acceptance"
   | "observatory_read_login_acceptance"
   | "marketing_stop_acceptance"
   | "marketing_queue_pressure_acceptance"
@@ -53,6 +54,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "marketing_live_probe",
   "e2e_connector_probe",
   "observatory_rbac_acceptance",
+  "observatory_cost_acceptance",
   "observatory_read_login_acceptance",
   "marketing_stop_acceptance",
   "marketing_queue_pressure_acceptance",
@@ -63,6 +65,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
 
 export const LOCAL_ACCEPTANCE_PROBES: ReadonlySet<ProbeKey> = new Set([
   "observatory_rbac_acceptance",
+  "observatory_cost_acceptance",
   "observatory_read_login_acceptance",
   "marketing_stop_acceptance",
   "marketing_queue_pressure_acceptance",
