@@ -78,7 +78,7 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     expect(calls.length).toBe(ids.length);
   });
 
-  test("the member's saved local quiet window defers logistics while replies and compliance pass", async () => {
+  test("the member's saved local quiet window defers probes and logistics while replies and compliance pass", async () => {
     // spec/outboundAdmission.md, "Replies, quiet hours and unanswered messages limit when a send can go out"
     const local = new SimClock(Date.UTC(2026, 9, 9, 13)); // 06:00 in San Francisco, 09:00 in the queue's zone.
     const { calls, provider } = recorder();
@@ -88,16 +88,20 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     await q.inbound(to);
     await q.enqueue(a, [
       { id: "quiet-home-logistics", memberId, to, kind: "transactional", text: "Your meeting reminder.", timeZone: NY },
+      { id: "quiet-home-probe", memberId, to, kind: "proactive", text: "Would you like to join a climbing session?", timeZone: NY },
       { id: "quiet-home-reply", memberId, to, kind: "reply", text: "Here is your requested update.", timeZone: NY },
       { id: "quiet-home-confirmation", memberId, to, kind: "compliance", text: "Your settings are saved.", timeZone: NY },
     ]);
     await q.drain();
     expect(calls.map(call => call.idempotencyKey).sort()).toEqual(["tn:quiet-home-confirmation", "tn:quiet-home-reply"]);
-    const [row] = await a`select status,attempts,next_attempt_at from platform.outbound where id='quiet-home-logistics'`;
-    expect([row.status, row.attempts, new Date(row.next_attempt_at).getTime()]).toEqual(["deferred_quiet_hours", 0, Date.UTC(2026, 9, 9, 15)]);
-    local.set(Date.UTC(2026, 9, 9, 15));
+    const opens = new Date(Date.UTC(2026, 9, 9, 15));
+    const waiting = { status: "deferred_quiet_hours", attempts: 0, next_attempt_at: opens };
+    expect(await a`select status,attempts,next_attempt_at from platform.outbound where id in ('quiet-home-logistics','quiet-home-probe')`)
+      .toEqual([waiting, waiting]);
+    local.set(opens.getTime());
     await q.drain();
-    expect(calls.at(-1)?.idempotencyKey).toBe("tn:quiet-home-logistics");
+    await q.drain();
+    expect(calls.slice(2).map(call => call.idempotencyKey).sort()).toEqual(["tn:quiet-home-logistics", "tn:quiet-home-probe"]);
   });
 
   test("the locked claim defers a newly quiet member and releases the reserved cap", async () => {

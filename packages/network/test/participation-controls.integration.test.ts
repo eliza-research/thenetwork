@@ -1,13 +1,16 @@
 import { expect, test } from "vitest";
-import { DAY, MINUTE, SimClock } from "@thenetwork/core";
+import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import type { SendRequest } from "../../blooio/src/types.ts";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
+import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter, DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
+import { bookedReminderKey } from "../src/network.ts";
 import { Mini, type Spec } from "./mini.ts";
 
 test.skipIf(!pgAvailable)("signed participation controls commit with the reply and stay in their app", async () => {
@@ -94,6 +97,133 @@ test.skipIf(!pgAvailable)("signed participation controls commit with the reply a
     expect((await member("friends")).prefs.quietHours).toEqual([0, 0]);
   } finally {
     await service?.close();
+    await sql.close();
+    await dropDb(url);
+  }
+}, 120_000);
+
+test.skipIf(!pgAvailable)("signed San Francisco quiet hours hold a booked reminder while direct controls still answer", async () => {
+  const url = await migratedDb("participation_sf_quiet_hours");
+  const sql = new SQL(url);
+  const morning = Date.UTC(2026, 10, 17, 16);
+  const clock = new SimClock(morning - DAY);
+  const app = APPS.friends;
+  const secret = "synthetic-sf-participation-signing-key";
+  const phones = ["+14155550181", "+14155550182"] as const;
+  const stranger = "+14155550183";
+  const calls: SendRequest[] = [];
+  const adapter = new BlooioAdapter({ app: app.id, city: "sf", from: "+14155550180", clock, log: () => {},
+    provider: { kind: "sim", async send(request) {
+      calls.push(request);
+      return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
+    } },
+  });
+  const service = new NetworkService({ url, clock, log: () => {}, photoStorage: null, notify: false, adapter,
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
+    networks: [{ id: "friends:sf", matchingEnabled: false }], network: { plans: false, growth: false },
+  });
+  let server: HttpServer | undefined;
+  let sequence = 0;
+  const turn = (text: string, from: string = phones[0]): TurnRequest => ({ app: app.id, from, to: null, text,
+    channel: "blooio", transport: "imessage", messageId: `quiet-hours-${++sequence}`, receivedAt: clock.now() });
+  const post = async (input: TurnRequest) => {
+    const body = JSON.stringify(input);
+    const headers = await svcSign(secret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) });
+    return fetch(new URL(TURN_PATH, server!.url), { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+  };
+  const handled = async (input: TurnRequest) => {
+    const response = await post(input);
+    expect(response.status).toBe(200);
+    const parsed: TurnResponse = await response.json();
+    if (parsed.outcome !== "handled") throw new Error(`Expected a fixed answer for ${input.messageId}`);
+    return parsed;
+  };
+  try {
+    await service.start();
+    server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
+    const rt = service.runtimes.get("friends:sf")!;
+    const staff = { id: "quiet-hours-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
+    const specs: Spec[] = [];
+    for (const [i, phone] of phones.entries()) {
+      const name = i === 0 ? "Ari" : "Bren";
+      const joined = await service.accounts.join(app, { e164: phone, personId: null }, { firstName: name, age: 30,
+        homeCity: "sf", neighborhood: "Mission District", consent: { sms: true, wording: app.consent.text } });
+      if (!joined.ok) throw new Error("Fixture join was refused");
+      const id = joined.membership.memberId;
+      for (const check of ["age", "liveness"] as const) {
+        expect(await service.verify(staff, rt, id, check, "pass", "fixture verification")).toEqual({ ok: true });
+      }
+      specs.push({ id, name, age: 30, area: "Mission District", interests: ["climbing"] });
+      await adapter.engaged(phone);
+    }
+    const [owner, peer] = specs.map(member => member.id) as [string, string];
+    const world = new Mini(specs, { app: app.id, city: "sf", plans: false, growth: false });
+    world.clock.set(clock.now());
+    world.verify(owner, peer);
+    await world.onboard(owner, peer);
+    const oppId = world.propose([owner, peer]);
+    await world.answerProbes([owner, peer]);
+    const prepared = world.net.exportState();
+    const booking = prepared.opps.find(opp => opp.id === oppId)!;
+    expect(booking).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining([owner, peer]) });
+    booking.meetingTimeZone = "America/Los_Angeles";
+    booking.meetingAt = morning + 18 * HOUR;
+    booking.venue = "Tartine Bakery";
+    booking.venueId = "sf-tartine-mission";
+    booking.venueArea = "Mission District";
+    clock.advance(2 * HOUR);
+    await rt.unitOfWork(net => {
+      net.importState({ ...net.exportState(), members: prepared.members, opps: prepared.opps });
+      rt.unit.sends.push({ id: "quiet-hours-booking", memberId: owner, to: phones[0], body: "You're on for tomorrow at Tartine Bakery.",
+        kind: "transactional", type: "proposal", oppId, proactive: false, system: false, ts: clock.now() });
+    });
+    expect(await adapter.queue.statusOf("quiet-hours-booking")).toBe("sent");
+    const reminder = bookedReminderKey("day-before-reminder", oppId, owner);
+    const sends = () => calls.filter(call => call.idempotencyKey === `tn:${reminder}`);
+    clock.set(morning - 4 * MINUTE);
+    expect(await handled(turn("Quiet hours 10 pm to 8 am"))).toMatchObject({ replyKind: "reply", reason: "participation_controls",
+      replies: ["Quiet hours are 22:00 to 08:00 local time for this app."] });
+    await rt.unitOfWork(net => net.tick(clock.now()));
+    expect(sends()).toEqual([]);
+    expect(await sql`select id from network.messages where id=${reminder}`).toEqual([]);
+
+    const join = turn("friends.help", stranger);
+    expect(await handled(join)).toMatchObject({ reason: "onboarding_asked", replyKind: "reply", memberId: null, replies: expect.arrayContaining([expect.any(String)]) });
+    clock.advance(MINUTE);
+    expect(await handled(turn("STOP", stranger))).toMatchObject({ replyKind: "compliance", replies: [app.brand.stop],
+      consent: { state: "opted_out", scope: "all", app: null } });
+    expect(await service.accounts.optedIn(app.id, stranger)).toBe(false);
+    expect((await post(join)).status).toBe(409);
+    expect(await handled(turn("HELP", stranger))).toMatchObject({ replyKind: "compliance", replies: [app.brand.help] });
+    expect(await service.accounts.optedIn(app.id, stranger)).toBe(false);
+    const stopped = await handled(turn("friends.help", stranger));
+    expect(stopped.replies.every(reply => reply === app.brand.stoppedHint)).toBe(true);
+    clock.advance(MINUTE);
+    expect(await handled(turn("START", stranger))).toMatchObject({ consent: { state: "opted_in", scope: "app", app: app.id } });
+    expect(await service.accounts.optedIn(app.id, stranger)).toBe(true);
+    expect(await service.accounts.personFor(stranger)).toBeUndefined();
+    expect(calls.some(call => call.to === stranger)).toBe(false);
+
+    clock.set(morning);
+    await rt.unitOfWork(net => net.tick(clock.now()));
+    await rt.unitOfWork(net => net.tick(clock.now()));
+    expect(await sql`select status,attempts from platform.outbound where id=${reminder}`).toEqual([{ status: "sent", attempts: 1 }]);
+    expect(sends()).toMatchObject([{ to: phones[0], text: expect.stringContaining("Tartine Bakery") }]);
+
+    await sql`insert into network.intents (id,app_id,member_id,objective,category,status,created_at,horizon_days)
+      values ('quiet-hours-intent','friends',${owner},'Find a climbing partner','hobby','active',${new Date(clock.now())},60)`;
+    const listed = await handled(turn("LIST MY INTENTS"));
+    const intentLine = listed.replies.join("\n").split("\n").find(line => line.includes("Find a climbing partner"));
+    const reference = intentLine?.match(/INT-[A-P]{12}$/)?.[0];
+    expect(reference).toBeDefined();
+    const intentStatus = () => sql`select status from network.intents where id='quiet-hours-intent'`;
+    expect(await handled(turn(`PAUSE INTENT ${reference}`))).toMatchObject({ reason: "standing_intents", replies: [expect.stringMatching(/paused/i)] });
+    expect(await intentStatus()).toEqual([{ status: "paused" }]);
+    expect(await handled(turn(`RESUME INTENT ${reference}`))).toMatchObject({ reason: "standing_intents", replies: [expect.stringContaining("Back on")] });
+    expect(await intentStatus()).toEqual([{ status: "active" }]);
+  } finally {
+    await server?.stop(true);
+    await service.close();
     await sql.close();
     await dropDb(url);
   }
