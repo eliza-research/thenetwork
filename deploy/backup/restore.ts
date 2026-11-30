@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { initial, shouldApplyRoles, step } from "../../packages/core/src/generated/databaseRestore.ts";
 import { pgEnv } from "./backup.ts";
-import { endRestoredTexts, replayPrivacy, type PrivacyReplayResult, type RestoredTextsResult } from "./privacy-replay.ts";
+import { replayPrivacy, settleRestoredWorkWithoutSource, type PrivacyReplayResult, type RestoredTextsResult } from "./privacy-replay.ts";
 import { backupBucketFromEnv, backupKey, compareCounts, decryptFile, pgBin, redactUrls, rowCounts, run, safeDbName, sameServer, withDatabase, type BackupKey, type Manifest } from "./lib.ts";
 
 interface RestoreResult { db: string; url: string; manifest: Manifest; mismatches: ReturnType<typeof compareCounts>; privacy?: PrivacyReplayResult; texts?: RestoredTextsResult; ms: number }
@@ -75,7 +75,7 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
       state = step(state, { type: "recordPrivacyReplay" });
     }
     if (state.phase !== "Finished") throw new Error("restore did not complete the row-count check and the privacy replay");
-    const texts = o.sourceLost && !state.replayPrivacy ? await endRestoredTexts({ targetUrl: url, at: new Date() }) : undefined;
+    const texts = o.sourceLost && !state.replayPrivacy ? await settleRestoredWorkWithoutSource({ targetUrl: url, at: new Date() }) : undefined;
     return { db: o.db, url, manifest, mismatches, ...(privacy ? { privacy } : {}), ...(texts ? { texts } : {}), ms: Math.round(performance.now() - t0) };
   } catch (e) {
     // A failed restore drops the scratch database it made: it can hold part of the member data (SD-363).

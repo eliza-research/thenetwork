@@ -2,15 +2,18 @@
 // Proves all 15 Pass-1 & Pass-2 invariants, concurrency locks, security gates,
 // anti-fraud, bandit, BD/QR, VIP, video factory, autopilot daemon + SSE, and live HTTP adapters.
 
+import { createHmac } from "node:crypto";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type { LLM } from "../../../packages/core/src/llm.ts";
 import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { PgPeopleStore } from "../../../packages/platform/src/pg-store.ts";
+import { keyedHash } from "../../../packages/platform/src/phone.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import {
   AgentLifecycleManager,
@@ -19,7 +22,7 @@ import {
 } from "../src/agent-lifecycle.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { DeviceBridge, type ExecFn } from "../src/devices/bridge.ts";
-import { createNetworkCoreBridge } from "../src/network-bridge.ts";
+import { createNetworkCoreBridge, recordContactOptOut } from "../src/network-bridge.ts";
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
@@ -29,6 +32,8 @@ import type { Clock, MarketingAutopilotDaemon } from "../src/index.ts";
 const execFileAsync = promisify(execFile);
 
 const TEST_TIMEOUT = 120_000;
+const TEST_PLATFORM_HASH_KEY = "marketing-integration-fixture-hash-key";
+const TEST_WEBHOOK_SECRET = "marketing-integration-webhook-fixture";
 const TEST_DB_NAME = `network_mkt_test_${process.pid}`;
 const PG_USER = process.env.USER ?? "postgres";
 const ADMIN_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/postgres`;
@@ -247,20 +252,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   let creatorTaskId = "";
   let creatorQrBatch = "";
 
-  beforeAll(async () => {
-    dbUrl = await createIsolatedMarketingDb();
-    sql = new SQL(dbUrl);
-    store = new PgMarketingStore(dbUrl, { clock });
-
-    deviceBridge = new DeviceBridge({
-      exec: mockDeviceExec,
-      findExecutable: (name) =>
-        name === "adb" || name === "xcrun" || name === "scrcpy" ? `/usr/local/bin/${name}` : null,
-      fetchFn: () => Promise.resolve(new Response("{}", { status: 503 })),
-      clock,
-      env: { MARKETING_LIVE_DEVICE: "0" },
-    });
-
+  async function startIntegrationServer() {
     const started = await createMarketingServer({
       store,
       clock,
@@ -271,6 +263,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       discoveryFetch: mockDiscoveryFetch,
       cliRunner: mockCliRunner,
       env: {
+        PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY,
+        MARKETING_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
         MARKETING_SLOP_CASH_ENABLED: "0",
         MARKETING_LIVE_SEND: "0",
         MARKETING_LIVE_DEVICE: "0",
@@ -284,6 +278,24 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     token = started.token;
     daemon = started.daemon;
     stopServer = started.stop;
+    return started;
+  }
+
+  beforeAll(async () => {
+    dbUrl = await createIsolatedMarketingDb();
+    sql = new SQL(dbUrl);
+    store = new PgMarketingStore(dbUrl, { clock, hashKey: TEST_PLATFORM_HASH_KEY });
+
+    deviceBridge = new DeviceBridge({
+      exec: mockDeviceExec,
+      findExecutable: (name) =>
+        name === "adb" || name === "xcrun" || name === "scrcpy" ? `/usr/local/bin/${name}` : null,
+      fetchFn: () => Promise.resolve(new Response("{}", { status: 503 })),
+      clock,
+      env: { MARKETING_LIVE_DEVICE: "0" },
+    });
+
+    await startIntegrationServer();
   }, TEST_TIMEOUT);
 
   afterAll(async () => {
@@ -291,6 +303,324 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     await store?.close();
     await sql?.close();
     await dropIsolatedMarketingDb();
+  }, TEST_TIMEOUT);
+
+  test("phone STOP from Marketing reaches the Platform suppression fence", async () => {
+    const people = new PgPeopleStore(sql);
+    const operatorPhone = "+12125550191";
+    const operatorPhoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${operatorPhone}`);
+    const operatorLegacyHash = keyedHash(TEST_PLATFORM_HASH_KEY, operatorPhone);
+    const humanPhone = "+12125550192";
+    const humanPhoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${humanPhone}`);
+    const email = "stop-fixture@example.test";
+    const emailHash = keyedHash(TEST_PLATFORM_HASH_KEY, `email:${email}`);
+    const legacyPhone = "+12125550193";
+    const legacyHash = keyedHash(TEST_PLATFORM_HASH_KEY, legacyPhone);
+    const legacyCanonicalHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${legacyPhone}`);
+    const legacy = await store.upsertHuman({ handleOrEmailHmac: "legacy-stop-fixture", phoneHash: legacyHash,
+      displayLabel: "Legacy STOP fixture", channel: "email", role: "applicant", city: "nyc" });
+    const operatorLegacy = await store.upsertHuman({ handleOrEmailHmac: "operator-legacy-stop-fixture", phoneHash: operatorLegacyHash,
+      displayLabel: "Operator legacy STOP fixture", channel: "email", role: "applicant", city: "nyc" });
+    const enrolled = await api<{ human: { id: string } }>("POST", "/api/humans", { handleOrEmailHmac: emailHash, contactEmail: email,
+      phoneE164: humanPhone, displayLabel: "STOP fixture", channel: "email", role: "applicant", city: "nyc" });
+    expect(enrolled.status).toBe(201);
+    const { human } = enrolled.data;
+    await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+      values ('stop-fixture-outreach', ${human.id}, 'email', 'Fixture outreach', 'queued'),
+             ('stop-fixture-legacy-outreach', ${operatorLegacy.id}, 'email', 'Fixture legacy outreach', 'queued')`;
+    const now = clock.now();
+    const enrichmentKey = "stop-fixture-enrichment";
+    await store.upsertEnrichmentCache({ cacheKey: enrichmentKey, provider: "apollo", operation: "people_match",
+      contactHash: emailHash, payload: {}, verifiedEmail: false, creditsSpent: 0,
+      fetchedAt: new Date(now).toISOString(), expiresAt: new Date(now + 60_000).toISOString() });
+
+    expect(await people.isSuppressed(operatorPhoneHash)).toBe(false);
+    expect(await store.isPhoneHashSuppressed(operatorLegacyHash)).toBe(false);
+    expect(await people.isSuppressed(humanPhoneHash)).toBe(false);
+    expect(await store.getEnrichmentCache(enrichmentKey, now)).toBeTruthy();
+
+    const direct = await api("POST", "/api/suppressions", { phone: operatorPhone, reason: "operator_stop", sourceChannel: "manual" });
+    expect(direct.status).toBe(201);
+    expect(await people.isSuppressed(operatorPhoneHash)).toBe(true);
+    expect(direct.data.platformSuppression).toBe("recorded");
+    expect(await store.isPhoneHashSuppressed(operatorLegacyHash)).toBe(true);
+    expect(await sql`select status from marketing.outreach_messages where id='stop-fixture-legacy-outreach'`)
+      .toEqual([{ status: "blocked_stop" }]);
+
+    const stop = await api("POST", `/api/humans/${human.id}/stop`, { reason: "requested_stop" });
+    expect(stop.status).toBe(200);
+    expect(await people.isSuppressed(humanPhoneHash)).toBe(false);
+    expect(stop.data.platformSuppression).toBe("phone_unavailable");
+    expect(await store.isContactSuppressed(emailHash)).toMatchObject({ reason: "requested_stop" });
+    expect(await store.getEnrichmentCache(enrichmentKey, now)).toBeNull();
+    expect(await sql`select status from marketing.outreach_messages where id='stop-fixture-outreach'`)
+      .toEqual([{ status: "blocked_stop" }]);
+
+    const inboundPhone = "+12125550195";
+    const inboundHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${inboundPhone}`);
+    const applicant = await store.upsertHuman({ handleOrEmailHmac: "inbound-stop-fixture", phoneE164: inboundPhone,
+      displayLabel: "Inbound STOP fixture", channel: "email", role: "applicant", city: "nyc" });
+    const crowdsourcing = new CrowdsourcingEngine({ store, clock, env: {}, bridge: createNetworkCoreBridge({ sql, clock }) });
+    expect(await crowdsourcing.screenApplicantReply({ humanId: applicant.id, replyText: "STOP", statedAge: null,
+      city: "nyc", filterToken: "fixture" })).toMatchObject({ optedOut: true });
+    expect((await store.isContactSuppressed(applicant.handleOrEmailHmac))?.reason).toMatch(/^applicant_opt_out_/);
+    expect(await people.isSuppressed(inboundHash)).toBe(false);
+
+    const legacyStop = await api("POST", `/api/humans/${legacy.id}/stop`, { reason: "requested_stop" });
+    expect(legacyStop.status).toBe(200);
+    expect(legacyStop.data.platformSuppression).toBe("phone_unavailable");
+    expect(await store.isPhoneHashSuppressed(legacyHash)).toBe(true);
+    expect(await people.isSuppressed(legacyHash)).toBe(false);
+    expect(await people.isSuppressed(legacyCanonicalHash)).toBe(false);
+
+    expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+  }, TEST_TIMEOUT);
+
+  test("a signed social STOP blocks queued outreach for an unlinked handle", async () => {
+    const handle = "@marketing-stop-fixture";
+    const contactHash = keyedContactHash("handle", `x:${handle}`, { PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY });
+    if (!contactHash) throw new Error("The fixture handle did not produce a contact hash");
+    const human = await store.upsertHuman({
+      handleOrEmailHmac: contactHash, displayLabel: "Social STOP fixture", channel: "x", role: "applicant", city: "nyc",
+    });
+    await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+      values ('social-stop-fixture-outreach', ${human.id}, 'x', 'Fixture outreach', 'queued')`;
+    const now = clock.now();
+    const cacheKey = "social-stop-fixture-enrichment";
+    await store.upsertEnrichmentCache({ cacheKey, provider: "apollo", operation: "people_match",
+      contactHash, payload: {}, verifiedEmail: false, creditsSpent: 0,
+      fetchedAt: new Date(now).toISOString(), expiresAt: new Date(now + 60_000).toISOString() });
+    expect(await store.isContactSuppressed(contactHash)).toBeFalsy();
+    expect(await store.getEnrichmentCache(cacheKey, now)).toBeTruthy();
+    const platformBefore = await sql`select phone_hash from platform.suppression order by phone_hash`;
+    const body = JSON.stringify({ handle, text: "STOP" });
+    const signature = createHmac("sha256", TEST_WEBHOOK_SECRET).update(body).digest("hex");
+    const response = await fetch(`${baseUrl}/api/webhooks/social/x`, {
+      method: "POST", headers: { "content-type": "application/json", "x-webhook-signature": signature }, body,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, platform: "x", isStop: true });
+    expect(await store.isContactSuppressed(contactHash)).toMatchObject({ reason: "social_stop_webhook", sourceChannel: "x" });
+    expect(await store.getEnrichmentCache(cacheKey, now)).toBeNull();
+    expect(await sql`select status from marketing.outreach_messages where id = 'social-stop-fixture-outreach'`)
+      .toEqual([{ status: "blocked_stop" }]);
+    expect(await sql`select phone_hash from platform.suppression order by phone_hash`).toEqual(platformBefore);
+    expect(await sql`select 1 from marketing.pending_platform_stops`).toEqual([]);
+  }, TEST_TIMEOUT);
+
+  test("a failed Platform STOP persists with local cancellation and recovers after server restart", async () => {
+    const people = new PgPeopleStore(sql);
+    const phone = "+12125550194";
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${phone}`);
+    const legacyHash = keyedHash(TEST_PLATFORM_HASH_KEY, phone);
+    const reason = "Operator notes for a test recipient";
+    const replayReason = "marketing_stop";
+    const human = await store.upsertHuman({ handleOrEmailHmac: "retry-stop-fixture", phoneE164: phone,
+      displayLabel: "Retry STOP fixture", channel: "email", role: "applicant", city: "nyc" });
+    await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+      values ('retry-stop-fixture-outreach', ${human.id}, 'email', 'Fixture outreach', 'queued')`;
+    await sql`alter table platform.suppression add constraint fixture_stop_write
+      check (reason not in ('Operator notes for a test recipient', 'marketing_stop')) not valid`;
+
+    let requestedAt: Date;
+    try {
+      const before = currentNow;
+      const failed = await api("POST", "/api/suppressions", { phone, reason, sourceChannel: "manual" });
+      expect(failed.status).toBe(503);
+      expect(failed.data).toMatchObject({ suppression: { contactHash: phoneHash, reason }, platformSuppression: "unavailable" });
+      expect(await store.isContactSuppressed(phoneHash)).toMatchObject({ reason });
+      expect(await sql`select status from marketing.outreach_messages where id = 'retry-stop-fixture-outreach'`)
+        .toEqual([{ status: "blocked_stop" }]);
+      expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+      const pending = await sql<{ phone_hash: string; reason: string; requested_at: Date }[]>`
+        select phone_hash, reason, requested_at from marketing.pending_platform_stops
+      `;
+      expect(pending).toHaveLength(1);
+      expect(pending[0].phone_hash).toBe(phoneHash);
+      expect(pending[0].reason).toBe(replayReason);
+      expect(pending[0].requested_at).toBeInstanceOf(Date);
+      requestedAt = pending[0].requested_at;
+      expect(requestedAt.getTime()).toBeGreaterThan(before);
+      expect(requestedAt.getTime()).toBeLessThanOrEqual(currentNow);
+
+      const retry = await api("POST", "/api/suppressions", { phone, reason, sourceChannel: "manual" });
+      expect(retry.status).toBe(503);
+      expect(await sql`select phone_hash, reason, requested_at from marketing.pending_platform_stops`).toEqual(pending);
+
+      const unrelatedHash = keyedHash(TEST_PLATFORM_HASH_KEY, "phone:+12125550196");
+      const queuedAt = new Date(currentNow);
+      await sql`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+        values (${unrelatedHash}, 'operator_stop', ${queuedAt}, ${queuedAt})`;
+      const recovery = createNetworkCoreBridge({ sql, clock });
+      await expect(recovery.retryPendingPlatformStops?.()).rejects.toThrow("Platform STOP recovery deferred requests.");
+      expect(await people.isSuppressed(unrelatedHash)).toBe(true);
+      const [deferred] = await sql<{ phone_hash: string; retry_at: Date }[]>`
+        select phone_hash, retry_at from marketing.pending_platform_stops
+      `;
+      expect(deferred?.phone_hash).toBe(phoneHash);
+      expect(deferred?.retry_at.getTime()).toBeGreaterThan(currentNow);
+      await stopServer?.();
+    } finally {
+      await sql`alter table platform.suppression drop constraint fixture_stop_write`;
+    }
+
+    currentNow += 60_000;
+    const restarted = await startIntegrationServer();
+    expect(restarted.daemon.getStatus().running).toBe(false);
+    await vi.waitFor(async () => {
+      expect(await sql`select phone_hash, reason, at from platform.suppression where phone_hash = ${phoneHash}`)
+        .toEqual([{ phone_hash: phoneHash, reason: replayReason, at: requestedAt }]);
+      expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+    }, { timeout: 10_000, interval: 25 });
+    expect(await people.isSuppressed(legacyHash)).toBe(false);
+
+    const enqueueDuplicate = async () => {
+      const now = new Date(currentNow);
+      await sql`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+        values (${phoneHash}, 'operator_stop', ${now}, ${now})`;
+    };
+    await enqueueDuplicate();
+    const immediate = await api("POST", "/api/suppressions", { phone, reason, sourceChannel: "manual" });
+    expect(immediate.status).toBe(201);
+    expect(immediate.data.platformSuppression).toBe("recorded");
+    expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+
+    await enqueueDuplicate();
+    await restarted.bridge.retryPendingPlatformStops?.();
+    expect(await sql`select phone_hash, reason, at from platform.suppression where phone_hash = ${phoneHash}`)
+      .toEqual([{ phone_hash: phoneHash, reason: replayReason, at: requestedAt }]);
+    expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+  }, TEST_TIMEOUT);
+
+  test("recycled-number release must outrank an older pending Marketing STOP", async () => {
+    await stopServer?.();
+    stopServer = undefined;
+    const people = new PgPeopleStore(sql);
+    const bridge = createNetworkCoreBridge({ sql, clock });
+    const phone = "+12125550197";
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${phone}`);
+    const previous = await people.createPerson({
+      id: "8f690657-7cbc-4a16-9ea0-0441c16dfd5b", e164: phone, method: "otp_sms",
+      at: clock.now(), lowestAge: 32, phoneHash,
+    });
+    await sql`alter table platform.suppression add constraint fixture_recycled_stop_write
+      check (reason <> 'operator_stop') not valid`;
+    try {
+      const reason = "operator_stop";
+      const stopped = await recordContactOptOut(store, bridge, {
+        suppression: { contactHash: phoneHash, reason, sourceChannel: "manual" },
+        cancellation: { contactHash: phoneHash, reason },
+        platform: { platformPhoneHash: phoneHash, reason },
+      });
+      expect(stopped).toMatchObject({ suppression: { contactHash: phoneHash }, platformSuppression: "unavailable" });
+      const [pending] = await sql<{ requested_at: Date }[]>`
+        select requested_at from marketing.pending_platform_stops where phone_hash = ${phoneHash}
+      `;
+      expect(pending?.requested_at).toBeInstanceOf(Date);
+
+      await people.suppress(phoneHash, "previous_owner_fixture", clock.now());
+      expect(await people.isSuppressed(phoneHash)).toBe(true);
+      await people.setPhoneHold(phone, "recycled_number", clock.now());
+      const releasedAt = clock.now();
+      expect(releasedAt).toBeGreaterThan(pending.requested_at.getTime());
+      expect(await people.deleteAll(previous.id, phone, phoneHash, releasedAt, true)).toBe(true);
+      expect(await people.findPhone(phone)).toBeUndefined();
+      expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+      const replacement = await people.createPerson({
+        id: "b8d2dee0-66ff-4760-8c6b-37ce4ba729fc", e164: phone, method: "otp_sms",
+        at: clock.now(), lowestAge: 28, phoneHash,
+      });
+      expect(replacement.id).not.toBe(previous.id);
+      expect((await people.findPhone(phone))?.personId).toBe(replacement.id);
+      expect(await people.isSuppressed(phoneHash)).toBe(false);
+    } finally {
+      await sql`alter table platform.suppression drop constraint fixture_recycled_stop_write`;
+      await startIntegrationServer();
+    }
+
+    await vi.waitFor(async () => {
+      expect(await sql`select phone_hash from marketing.pending_platform_stops where phone_hash = ${phoneHash}`).toEqual([]);
+    }, { timeout: 10_000, interval: 25 });
+    expect(await people.isSuppressed(phoneHash), "an older queued STOP must not suppress the replacement owner").toBe(false);
+  }, TEST_TIMEOUT);
+
+  test("Platform can clear a pending STOP under the restricted public API role", async () => {
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, "phone:+12125550198");
+    const requestedAt = new Date(currentNow);
+    const retryAt = new Date(currentNow + 60_000);
+    await sql`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+      values (${phoneHash}, 'operator_stop', ${requestedAt}, ${retryAt})`;
+    const people = new PgPeopleStore(sql);
+    await people.suppress(phoneHash, "fixture", clock.now());
+    await sql.begin(async tx => {
+      await tx`set local role platform_service`;
+      const restricted = new PgPeopleStore(tx);
+      await restricted.unsuppress(phoneHash);
+      expect(await restricted.isSuppressed(phoneHash)).toBe(false);
+    });
+    expect(await sql`select phone_hash from marketing.pending_platform_stops where phone_hash = ${phoneHash}`).toEqual([]);
+
+    await sql.begin(async tx => {
+      await tx`set local role network_service`;
+      await tx`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+        values (${phoneHash}, 'operator_stop', ${requestedAt}, ${requestedAt})`;
+      const restricted = createNetworkCoreBridge({ sql: tx, clock });
+      await restricted.retryPendingPlatformStops?.();
+    });
+    expect(await people.isSuppressed(phoneHash)).toBe(true);
+    expect(await sql`select phone_hash from marketing.pending_platform_stops where phone_hash = ${phoneHash}`).toEqual([]);
+
+    await sql.begin(async tx => {
+      await tx`alter table marketing.pending_platform_stops rename to fixture_pending_platform_stops`;
+      await tx`set local role platform_service`;
+      const restricted = new PgPeopleStore(tx);
+      await restricted.unsuppress(phoneHash);
+      expect(await restricted.isSuppressed(phoneHash)).toBe(false);
+      await tx`reset role`;
+      await tx`alter table marketing.fixture_pending_platform_stops rename to pending_platform_stops`;
+    });
+  }, TEST_TIMEOUT);
+
+  test("Marketing STOP for an old Human preserves a verified replacement number owner", async () => {
+    const people = new PgPeopleStore(sql);
+    const phone = "+12125550198";
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${phone}`);
+    const previous = await people.createPerson({
+      id: "71c2ae35-7607-4ac2-8918-1a18b0c237f5", e164: phone, method: "otp_sms",
+      at: clock.now(), lowestAge: 32, phoneHash,
+    });
+    const oldHuman = await store.upsertHuman({
+      handleOrEmailHmac: "old-human-recycled-stop-fixture", phoneE164: phone, displayLabel: "Old Human",
+      channel: "email", role: "applicant", city: "nyc",
+    });
+    await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+      values ('old-human-recycled-stop-outreach', ${oldHuman.id}, 'email', 'Fixture outreach', 'queued')`;
+    await people.setPhoneHold(phone, "recycled_number", clock.now());
+    expect(await people.deleteAll(previous.id, phone, phoneHash, clock.now(), true)).toBe(true);
+    const replacement = await people.createPerson({
+      id: "fb47726f-df30-4705-9b06-b06016f93737", e164: phone, method: "otp_sms",
+      at: clock.now(), lowestAge: 28, phoneHash,
+    });
+    expect((await people.findPhone(phone))?.personId).toBe(replacement.id);
+    expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+    const previousOwnerStop = await api("POST", `/api/humans/${oldHuman.id}/stop`, { reason: "operator_stop" });
+    expect(previousOwnerStop.status).toBe(200);
+    expect(previousOwnerStop.data).toMatchObject({
+      human: { id: oldHuman.id, stopped: true }, platformSuppression: "phone_unavailable",
+    });
+    expect(await store.isContactSuppressed(oldHuman.handleOrEmailHmac)).toMatchObject({ reason: "operator_stop" });
+    expect(await sql`select status from marketing.outreach_messages where id = 'old-human-recycled-stop-outreach'`)
+      .toEqual([{ status: "blocked_stop" }]);
+    expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+    const direct = await api("POST", "/api/suppressions", { phone, reason: "explicit_stop", sourceChannel: "manual" });
+    expect(direct.status).toBe(201);
+    expect(direct.data.platformSuppression).toBe("recorded");
+    expect(await people.isSuppressed(phoneHash)).toBe(true);
   }, TEST_TIMEOUT);
 
   test(
