@@ -179,6 +179,31 @@ Values used in local smoke runs (`ACfake`, `fake-turnstile`, `+1 555 01xx` numbe
    - one `"msg":"network"` line per network, each with `"sends"` naming the configured channel (`eliza_cloud`), or `dry-run` while `NETWORK_CHANNEL` is unset.
 4. Delete `PLATFORM_DB_ENVIRONMENT_INIT`. Railway redeploys. The second boot must show `applied: 0`.
 
+#### Cutover with an existing production database
+
+Before you move traffic to a replacement backend, check that its effective
+`PLATFORM_HASH_KEY` matches the key that serves the database. The same key
+protects phone lookups, age floors, and suppression records.
+
+In one authorized process, supply the key from the serving deployment as
+`SOURCE_PLATFORM_HASH_KEY` and the effective key from the replacement as
+`PLATFORM_HASH_KEY`. Use the existing private secret custody for both values.
+Run this check before you switch traffic.
+
+```sh
+node -e '
+const source = process.env.SOURCE_PLATFORM_HASH_KEY;
+const target = process.env.PLATFORM_HASH_KEY;
+const matches = Boolean(source) && source === target;
+console.log(matches ? "Platform hash key matches." : "Platform hash key continuity check failed.");
+process.exitCode = matches ? 0 : 1;
+'
+```
+
+The check prints only the result. Continue only after it exits with status 0.
+If a key is missing or the values differ, keep traffic on the serving backend
+and reconcile the keys through private secret custody.
+
 ### 2.5 Custom domain `api.ntwrk.party` (Cloudflare DNS)
 
 1. Railway: open service `backend` → **Settings → Networking → Custom Domain**. Enter `api.ntwrk.party` with target port `8790`. Railway shows a CNAME target (`<something>.up.railway.app`), and it may also show a TXT verification record.
@@ -434,7 +459,7 @@ The backend cannot report its own death. Use an external uptime service (for exa
 
 1. **HTTP monitor:** `GET https://api.ntwrk.party/healthz` every 60 seconds. Expect status 200 and the body to contain `"ok":true`. Alert after 2 failures in a row.
    - 503 `"status":"database"`: the database does not answer.
-   - 503 `"status":"tick_late"`: a network's tick has not finished in this process for `TICK_LATE_MS` (default 15 minutes, or 3 ticks if the tick is slower). The tick loop is stuck.
+   - 503 `"status":"tick_late"`: a network has no recent completed tick after `TICK_LATE_MS` (default 15 minutes, or 3 ticks if the tick is slower). A skipped round uses the most recent stored tick from a peer. Skips alone do not refresh readiness.
    - 503 `"status":"draining"`: a deploy or a restart. One failure is normal; two in a row are not.
 2. **Heartbeat monitor:** make a heartbeat in the same service. Put its URL in `OPS_HEARTBEAT_URL`. The backend calls it after each ops round (every minute). Set the grace period to 5 minutes. A missing heartbeat means the process is down, or its tick loop or its alert dispatcher stopped.
 3. Optional: a second HTTP monitor on `GET https://api.ntwrk.party/ops/metrics` with the header `Authorization: Bearer <OPS_METRICS_TOKEN>`. Expect 200.
@@ -516,19 +541,21 @@ Two backups, so that one failure does not lose the data:
   | `BACKUP_R2_ACCOUNT_ID` (or `BACKUP_R2_ENDPOINT`) | no | The ntwrk.party account id |
   | `BACKUP_R2_BUCKET` | no | `ntwrk-backups` |
   | `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY` | **yes** | The bucket token |
-  | `BACKUP_PREFIX` | no | `postgres/production` (default `postgres/<PLATFORM_ENV>`) |
+  | `BACKUP_PREFIX` | no | R2 path prefix. The default is `postgres/<PLATFORM_ENV>`. The Railway production backup service currently uses `prod`. |
   | `BACKUP_ENCRYPTION_KEY` | **yes** | At least 32 random bytes (for example `openssl rand -base64 48`). A person makes it and keeps a copy outside Railway (the founder's password manager): without it no backup can be read. The job refuses to upload without it, unless `PLATFORM_ENV=dev`. |
   | `BACKUP_PUBLIC_PROBE_URLS` | no | Optional: comma-separated public base URLs that could serve the bucket (an r2.dev URL or a custom domain, if one was ever turned on). The privacy check reads the probe object through each of them too. |
-  | `BACKUP_HEARTBEAT_URL` | **yes** | Optional: a heartbeat monitor (as in 7.1) with a period of 1 day and a grace of 2 hours. The job calls it only after a complete upload, so a missed or failed run raises an alert. |
+  | `BACKUP_HEARTBEAT_URL` | **yes** | Optional HTTPS URL for the backup heartbeat monitor (7.1). Use a separate monitor for each environment, with a period of 1 day and a grace of 2 hours. The job calls it after the complete upload. |
 
-- **What one run does:** it opens a read-only snapshot, counts the rows of every table in `network`, `platform`, `notify`, `oauth` and `public`, and runs `pg_dump --snapshot` on the same snapshot, so the counts and the dump agree. It dumps the roles without passwords. Before it uploads, it checks that the bucket is private: it writes a probe object, reads it without credentials at the S3 endpoint and at each `BACKUP_PUBLIC_PROBE_URLS` base, and deletes it. Only HTTP 401, 403, or 404 permits the backup upload. Public responses, rate limits, server errors, other inconclusive responses, and no response stop the run; the probe object is deleted. Then it encrypts `db.dump` and `roles.sql` with AES-256-GCM (key from `BACKUP_ENCRYPTION_KEY` through HKDF-SHA256) and uploads `db.dump.enc`, `roles.sql.enc` and `manifest.json` (last) to `<BACKUP_PREFIX>/<UTC time>/`. The manifest holds row counts, the source host and port, and the key id (a hash, not the key). A prefix with a `manifest.json` is a complete backup.
+- **What one run does:** it opens a read-only snapshot, counts the rows of every table in `network`, `platform`, `notify`, `oauth` and `public`, and runs `pg_dump --snapshot` on the same snapshot, so the counts and the dump agree. It dumps the roles without passwords. Before it uploads, it checks that the bucket is private: it writes a probe object, reads it without credentials at the S3 endpoint and at each `BACKUP_PUBLIC_PROBE_URLS` base, and deletes it. Each probe accepts HTTP 401, 403, or 404. The S3 probe also accepts the R2 HTTP 400 response with XML error code `InvalidArgument` and message `Authorization`. For any other response or no response, the run stops before it uploads the dump. Then it encrypts `db.dump` and `roles.sql` with AES-256-GCM (key from `BACKUP_ENCRYPTION_KEY` through HKDF-SHA256) and uploads `db.dump.enc`, `roles.sql.enc` and `manifest.json` (last) to `<BACKUP_PREFIX>/<UTC time>/`. The manifest holds row counts, the source host and port, and the key id (a hash, not the key). A prefix with a `manifest.json` is a complete backup.
 - **The privacy check has a limit on R2.** The S3 endpoint always asks for credentials, so the check finds a public bucket only through a URL in `BACKUP_PUBLIC_PROBE_URLS`. A person must still check once, in the Cloudflare dashboard, that the bucket has no r2.dev URL and no custom domain.
-- **Logs:** one JSON line per step: `"msg":"dump"` (bytes, tables, rows) and `"msg":"backup uploaded"`. A failure logs `"msg":"backup failed"` and exits 1. Set `BACKUP_HEARTBEAT_URL` so a failed or missed run is an alert in the same channel as 7.1.
+- **Logs:** one JSON line per step: `"msg":"dump"` (bytes, tables, rows) and `"msg":"backup uploaded"`. A dump or upload failure logs `"msg":"backup failed"` and exits 1. Send a missed heartbeat alert to the same on-call channel as 7.1.
+- **Check the scheduled heartbeat.** Find the scheduled `backup` run. Check that `backup uploaded` has `encrypted:true` and is followed by `heartbeat` at level `info` with a 2xx status. Match that time to the receipt in the same environment's monitor. In the incident log, record the environment, scheduled run, backup prefix, and receipt time. Keep the monitor URL private.
+- **Investigate a missed heartbeat.** If the job did not run, check its cron schedule. If it logged `backup failed`, fix the reported step, then rerun the job by hand. After `backup uploaded`, the backup is complete. A `heartbeat` warning records a non-2xx response and `heartbeat failed` records a transport error. For either warning, or when there is no heartbeat result, check that the service has the correct HTTPS monitor URL and check the monitor's status.
 - **Caution:** the dump holds member data (phone numbers, messages). Only the founder and the on-call engineer may download one, and only to restore it (runbook-real.md section 8). Delete local copies after the drill.
 
 ### 8.2 Restore
 
-`deploy/backup/restore.ts` restores a backup into a **new** database and checks every table's row count against the manifest. It refuses a database that exists, the live names (`railway`, `network`, `postgres`), and the source's own database on the source server. It downloads an encrypted backup and decrypts it with `BACKUP_ENCRYPTION_KEY` (a wrong key or a changed file stops it).
+`deploy/backup/restore.ts` restores a backup into a **new** database and compares the row counts in `network`, `platform`, `notify`, `oauth`, and `public` with the manifest. It refuses a database that exists, the live names (`railway`, `network`, `postgres`), and the source's own database on the source server. It downloads an encrypted backup and decrypts it with `BACKUP_ENCRYPTION_KEY` (a wrong key or a changed file stops it).
 
 A restore never changes a role or a privilege on the source server:
 
@@ -536,12 +563,15 @@ A restore never changes a role or a privilege on the source server:
 - `--keep-privileges` (a real recovery, runbook-real.md 8.3) keeps the owners and grants. They apply to the objects of the new database only. A recovery also needs `--replay` (with `RESTORE_SOURCE_DATABASE_URL`, a login that can read the source database: the erasures, STOPs, leaves and bans after the backup are replayed, docs/runbook-privacy.md section 3) or `--source-lost`. Each restored text that waits, is parked for leak review or is in doubt takes the source's outcome. A waiting or parked text that the source does not show ends as expired, and a text in doubt keeps its restored state, so a recovery never sends a text again and staff cannot release a parked text twice (spec/databaseRestore.md, "A restored text that is not settled takes the source's outcome, or ends").
 - `--roles` runs `roles.sql` (`CREATE ROLE` and `ALTER ROLE` for the whole server). It is refused on the source server, and on any server when the backup does not name its source. Use it only to rebuild an empty replacement server.
 
+For `--r2 latest`, use the same `BACKUP_PREFIX` as the backup service. If the service uses the default, use `postgres/<PLATFORM_ENV>` for that service's environment. You can also pass the full prefix from the backup log to `--r2`.
+
 ```bash
 # RESTORE_DATABASE_URL: an owner login on the target server (any database; usually the maintenance one).
 RESTORE_DATABASE_URL=... BACKUP_R2_ACCOUNT_ID=... BACKUP_R2_BUCKET=ntwrk-backups BACKUP_R2_ACCESS_KEY_ID=... BACKUP_R2_SECRET_ACCESS_KEY=... \
+  BACKUP_PREFIX=... BACKUP_ENCRYPTION_KEY=... \
   node --import tsx --env-file-if-exists=.env deploy/backup/restore.ts --r2 latest --db restore_drill_20261008
 # or a backup on disk: --from <dir with manifest.json>
 ```
 
-Exit 0 and `"msg":"restore checked","mismatches":0`: every table has the row count of the backup. The drill procedure, and how to switch the service to a restored database, are in runbook-real.md section 8. `pnpm run sim` (block `ops`, tracked) runs the same backup and restore on the dev Postgres each time.
+Exit 0 and `"msg":"restore checked","mismatches":0` mean the checked table counts match the manifest. The drill procedure, and how to switch the service to a restored database, are in runbook-real.md section 8. `pnpm run sim` (block `ops`, tracked) runs the same backup and restore on the dev Postgres each time.
 

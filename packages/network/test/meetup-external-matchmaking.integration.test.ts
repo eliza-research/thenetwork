@@ -13,9 +13,12 @@ import {
   TopOneSuggestionFlow,
   computeProspectHmacHash,
   detectExternalPromptInjection,
+  effectivePersonaOutboundCap,
   fromLocal,
+  personaStatusToCoreCode,
   seedVenuesForCity,
   validateSmsCopyRules,
+  type MatchmakerPersona,
   type Proposal,
   type VenueRecord,
 } from "@thenetwork/core";
@@ -531,6 +534,93 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(hydrated.venues).toHaveLength(expectedNycCount);
     expect(hydrated.memberVenueHistory.get("m-rl-1")?.rejectedVenueIds.sort()).toEqual([...rejectedIds].sort());
     expect(hydrated.concurrentHeadcountByVenue[holdTarget.id]).toBe(Math.min(4, holdTarget.walkInGroupCapacity));
+  }, T);
+
+  test("staff publish retries preserve active and published events and cannot reopen cancelled events", async ({ onTestFinished }) => {
+    await seedCity(sql, "nyc");
+    const clock = new SimClock(WED_14_NYC);
+    const svc = makeService(clock, "external-event-review-retry", {
+      networks: [{ id: "friends:nyc" }],
+      env: { PLATFORM_ENV: "dev", NETWORK_EXTERNAL_EVENTS: "1" },
+      notify: false,
+    });
+    await svc.start();
+    const http = await serveService(svc, { host: "127.0.0.1", port: 0, apiPort: 0, blooioWebhook: false, log: () => {} });
+    openServers.push(http);
+    const venue = seedVenuesForCity("nyc").find(venue => venue.category === "game_store" || venue.category === "board_game_cafe")!;
+    const start = clock.now() + 20 * HOUR;
+    const rejected = "ev-delayed-rejected", noQuorum = "ev-delayed-quorum", alreadyActive = "ev-already-active";
+    onTestFinished(async () => {
+      const ids = sql.array([rejected, noQuorum, alreadyActive], "TEXT");
+      await sql`delete from platform.external_events where id = any(${ids})`;
+    });
+    const event = {
+      city: "nyc", appId: "friends", source: "host_native", platform: "partiful",
+      title: "Synthetic community board game table", interest: "board_games", venueId: venue.id,
+      startAt: start, endAt: start + HOUR, confirmedNetworkAnchors: 1, confirmedNetworkTotal: 2,
+      approvedExternalCap: 4, externalCrowdDisclosed: true, reviewApproved: false,
+    } as const;
+    await svc.meetup.upsertExternalEvent({ ...event, id: rejected, status: "draft" });
+    await svc.meetup.upsertExternalEvent({ ...event, id: noQuorum, status: "pending_review" });
+    await svc.meetup.upsertExternalEvent({ ...event, id: alreadyActive, status: "active", reviewApproved: true, confirmedNetworkTotal: 3 });
+    const eventRows = (ids: string[]) => sql`select id, status, review_approved, approved_external_cap, confirmed_network_total, updated_at
+      from platform.external_events where id = any(${sql.array(ids, "TEXT")}) order by id`;
+    const review = async (id: string, approved: boolean) => {
+      const response = await fetch(`http://127.0.0.1:${http.server.port}/apps/friends/external-events/${id}/review`, {
+        method: "POST", headers: { authorization: "Bearer rev-tok", "content-type": "application/json" },
+        body: JSON.stringify({ approved, publish: approved }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    expect(await review(rejected, false)).toMatchObject({ status: 200, body: { ok: true, event: { status: "cancelled" } } });
+    expect(await review(noQuorum, true)).toMatchObject({ status: 200, body: { ok: true, event: { status: "published" } } });
+    const beforeReplay = await eventRows([alreadyActive, noQuorum]);
+    clock.advance(MINUTE);
+    const publishedReplay = await review(noQuorum, true);
+    const activeReplay = await review(alreadyActive, true);
+    expect({ replies: [publishedReplay, activeReplay], events: await eventRows([alreadyActive, noQuorum]) }).toEqual({
+      replies: [
+        expect.objectContaining({ status: 200, body: { ok: true, event: expect.objectContaining({ status: "published" }) } }),
+        expect.objectContaining({ status: 200, body: { ok: true, event: expect.objectContaining({ status: "active" }) } }),
+      ],
+      events: beforeReplay,
+    });
+    expect(await svc.meetup.publishExternalEvent(alreadyActive, clock.now())).toMatchObject({ ok: true, event: { status: "active" } });
+    expect(await eventRows([alreadyActive, noQuorum])).toEqual(beforeReplay);
+
+    await svc.meetup.updateVenueStatus(venue.id, "suspect_closed", "Synthetic closure");
+    try {
+      expect(await svc.meetup.publishExternalEvent(alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
+    } finally {
+      await svc.meetup.updateVenueStatus(venue.id, "active", "Synthetic reopen");
+    }
+    await sql`update platform.venues set walk_in_group_capacity = 6 where id = ${venue.id}`;
+    try {
+      expect(await svc.meetup.publishExternalEvent(alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
+    } finally {
+      await sql`update platform.venues set walk_in_group_capacity = ${venue.walkInGroupCapacity} where id = ${venue.id}`;
+    }
+    expect(await eventRows([alreadyActive, noQuorum])).toEqual(beforeReplay);
+
+    expect((await svc.runExternalEventT24QuorumHook()).cancelledLowQuorum).toContain(noQuorum);
+    const before = await eventRows([rejected, noQuorum]);
+    expect(before).toMatchObject([
+      { id: noQuorum, status: "cancelled_low_quorum", review_approved: true },
+      { id: rejected, status: "cancelled", review_approved: false },
+    ]);
+
+    const retries = [await review(rejected, true), await review(noQuorum, true)];
+    expect({ statuses: retries.map(retry => retry.status), persisted: await eventRows([rejected, noQuorum]) })
+      .toEqual({ statuses: [409, 409], persisted: before });
+    expect(retries.map(retry => retry.body)).toEqual([
+      { ok: false, error: "event_not_open" }, { ok: false, error: "event_not_open" },
+    ]);
+    for (const id of [rejected, noQuorum]) {
+      expect(await svc.meetup.publishExternalEvent(id, clock.now())).toEqual({ ok: false, reason: "event_not_open" });
+    }
+    expect(await sql`select ok, detail->>'reason' as reason from network.staff_audit
+      where action = 'review_external_event' and target_id in (${rejected}, ${noQuorum}) and ok = false order by id`)
+      .toEqual([{ ok: false, reason: "event_not_open" }, { ok: false, reason: "event_not_open" }]);
   }, T);
 
   test("real HTTP staff routes (venues, external-events, matchmakers peon 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep", async () => {
@@ -1102,5 +1192,72 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const afterForgetState = desk.exportState();
     expect(Object.keys(afterForgetState).sort()).toEqual(["log", "swaps", "threads"]);
     expect("panics" in afterForgetState).toBe(false);
+  }, T);
+
+  test("LT-EXT-13 staff suspension closes only pre-SMS sourcing and preserves off-app tickets", async () => {
+    const clock = new SimClock(WED_14_NYC);
+    const svc = makeService(clock, "matchmaker-suspension", { networks: [{ id: "slop:nyc" }] });
+    await svc.start();
+    const http = await serveService(svc, { host: "127.0.0.1", port: 0, apiPort: 0, blooioWebhook: false, log: () => {} });
+    openServers.push(http);
+    const endpoint = `http://127.0.0.1:${http.server.port}/apps/slop/matchmakers/nyc-f/status`;
+    const changeStatus = (status: "active" | "suspended", reason: string, token = "saf-tok") => fetch(endpoint, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ status, reason }),
+    });
+
+    const tickets = [
+      { id: "suspend-scouting", state: "scouting" },
+      { id: "suspend-probed", state: "member_probed" },
+      { id: "suspend-opted-in", state: "prospect_sms_optin", offAppSmsOptedIn: true },
+      { id: "suspend-booked", state: "venue_verified_booked", offAppSmsOptedIn: true },
+      { id: "suspend-friends", state: "member_yes", offAppSmsOptedIn: true, appId: "friends" },
+      { id: "suspend-legacy-booked", state: "venue_verified_booked" },
+      { id: "suspend-completed", state: "completed", offAppSmsOptedIn: true },
+      { id: "suspend-closed", state: "closed", closedReason: "already_closed" },
+      { id: "suspend-sibling", state: "member_probed", assignedPersonaId: "nyc-m" },
+    ] as const;
+    for (const ticket of tickets) {
+      expect(await svc.meetup.upsertSourcingTicket("slop", {
+        city: "nyc", memberId: `fixture-${ticket.id}`, assignedPersonaId: "nyc-f", nowMs: clock.now(), ...ticket,
+      })).toEqual({ ok: true, id: ticket.id });
+    }
+    const readTickets = () => sql<{
+      id: string; state: string; off_app_sms_opted_in: boolean; closed_reason: string | null; updated_at: Date;
+    }[]>`
+      select id, state, off_app_sms_opted_in, closed_reason, updated_at from platform.external_sourcing_tickets
+      where id = any(${sql.array(tickets.map(ticket => ticket.id), "TEXT")}) order by id
+    `;
+    const original = await readTickets();
+    expect((await changeStatus("suspended", "fixture staff suspension", "rev-tok")).status).toBe(403);
+    expect(await readTickets()).toEqual(original);
+
+    try {
+      const response = await changeStatus("suspended", "fixture staff suspension");
+      expect(response.status).toBe(200);
+      const result = await response.json() as { persona: MatchmakerPersona; preservedOffAppTickets: number };
+      expect(result.preservedOffAppTickets).toBe(3);
+      expect(result.persona.status).toBe("suspended");
+      expect(result.persona.dailyOutboundCap).toBe(10);
+      expect(effectivePersonaOutboundCap(personaStatusToCoreCode(result.persona.status), result.persona.dailyOutboundCap)).toBe(0);
+
+      const updated = await readTickets();
+      const closedIds = new Set(["suspend-probed", "suspend-scouting"]);
+      expect(updated.filter(row => closedIds.has(row.id))).toMatchObject([
+        { id: "suspend-probed", state: "closed", closed_reason: expect.stringMatching(/^persona_suspended_tier1_failover:/) },
+        { id: "suspend-scouting", state: "closed", closed_reason: expect.stringMatching(/^persona_suspended_tier1_failover:/) },
+      ]);
+      expect(updated.filter(row => !closedIds.has(row.id))).toEqual(original.filter(row => !closedIds.has(row.id)));
+      const retry = await changeStatus("suspended", "fixture retry different reason");
+      expect(retry.status).toBe(200);
+      expect(await readTickets()).toEqual(updated);
+    } finally {
+      const restore = await changeStatus("active", "fixture cleanup");
+      expect(restore.status).toBe(200);
+      expect(await restore.json()).toMatchObject({ persona: { status: "active", dailyOutboundCap: 10 } });
+    }
+    expect((await readTickets()).filter(row => row.id === "suspend-probed" || row.id === "suspend-scouting").map(row => row.state))
+      .toEqual(["closed", "closed"]);
   }, T);
 });

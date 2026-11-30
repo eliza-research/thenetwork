@@ -74,6 +74,18 @@ pure def lawAcceptedProbeWithdrawalNeedsExactMatch(ownText: bool, directRefusal:
   acceptedProbeWithdrawalAllowed(ownText, directRefusal, otherReplyOpen, matches) implies (matches == 1 and not(otherReplyOpen))
 ```
 
+### A member can refuse a picked time before the reveal
+
+A refusal of a picked time after acceptance removes that time while the proposal still probes. The last message to the member must be that proposal's probe. Any other open question keeps its reply path. Match exactly one current accepted seat. The member keeps the proposal and their other picked times. A refused time is never booked. When no picked time remains, the proposal closes with no time in common.
+
+```quint
+pure def acceptedProbeTimeRefusalAllowed(ownText: bool, refusedPick: bool, otherReplyOpen: bool, matches: int): bool =
+  ownText and refusedPick and not(otherReplyOpen) and matches == 1
+
+pure def lawAcceptedProbeTimeRefusalNeedsExactMatch(ownText: bool, refusedPick: bool, otherReplyOpen: bool, matches: int): bool =
+  acceptedProbeTimeRefusalAllowed(ownText, refusedPick, otherReplyOpen, matches) implies (matches == 1 and not(otherReplyOpen))
+```
+
 ### A closed booking releases its pending replies
 
 When a booked opportunity closes after a participant drops, clear each pending reply for that opportunity. Keep each reply slot for another opportunity. A booked reply can change or confirm a plan only while its opportunity is scheduled and the member still accepts it. Discard a stale booked reply slot before routing the member's message.

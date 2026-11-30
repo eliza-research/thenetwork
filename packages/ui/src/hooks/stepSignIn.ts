@@ -50,7 +50,7 @@ export interface SignInOptions {
   /** The security check key; "" when the site has no security check. */
   siteKey: string;
   /** Where the Cloud sign-in comes back to. */
-  returnPath: "/phone" | "/home-help";
+  returnPath: "/phone" | "/home-help" | "/lanes";
   /** Sends `moveSignIn` with the attempt to the page machine. Returns the new sign-in, or undefined when the machine refused the event. */
   move: (attempt: SignInAttempt) => StepSignIn | undefined;
   /** The page's current sign-in fields. */
