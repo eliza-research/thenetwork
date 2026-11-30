@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -1170,32 +1170,42 @@ function failureExcerpt(stderr: string, stdout: string, maxLen = 240): string {
 }
 
 const calendarEdgeProbe: ProbeHandler = async ctx => {
-  const proc = runSubprocess(process.execPath, [
+  const args = [
     "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--pool", "threads",
-    "--project", "integration", "--maxWorkers", "1", "--reporter=json",
+    "--project", "integration", "--maxWorkers", "1",
     "packages/network/test/calendar-invite.integration.test.ts", "-t", "a signed (calendar request downloads|booking link expires)",
-  ], ctx.cwd, {
-    ...ctx.env, REQUIRE_PG: "1", NETWORK_CHANNEL: "", SURPLUS_API_KEY: "", OPENAI_API_KEY: "",
-  });
-  const report = extractJsonObject(proc.stdout);
-  const passedTests = report?.numPassedTests;
-  const failedTests = report?.numFailedTests;
-  const details = { passedTests: typeof passedTests === "number" ? passedTests : 0,
-    failedTests: typeof failedTests === "number" ? failedTests : 0 };
-  if (details.passedTests === 0 && details.failedTests === 0) {
-    return { status: "blocked", summary: "The calendar fixture reported no executed tests. Check local Postgres and the test runner.",
-      command: proc.commandLine, exitCode: proc.exitCode, details };
+  ];
+  const command = `${process.execPath} ${args.map(arg => arg.includes(" ") ? JSON.stringify(arg) : arg).join(" ")}`;
+  const dir = mkdtempSync(join(tmpdir(), "live-test-calendar-"));
+  try {
+    const path = join(dir, "report.json");
+    const proc = runSubprocess(process.execPath, [...args, "--reporter=json", `--outputFile=${path}`], ctx.cwd, {
+      ...ctx.env, REQUIRE_PG: "1", NETWORK_CHANNEL: "", SURPLUS_API_KEY: "", OPENAI_API_KEY: "",
+    });
+    const report = existsSync(path) ? extractJsonObject(readFileSync(path, "utf8")) : undefined;
+    const passedTests = report?.numPassedTests;
+    const failedTests = report?.numFailedTests;
+    const details = {
+      passedTests: typeof passedTests === "number" ? passedTests : 0,
+      failedTests: typeof failedTests === "number" ? failedTests : 0,
+    };
+    if (details.passedTests === 0 && details.failedTests === 0) {
+      return {
+        status: "blocked", summary: "The calendar fixture reported no executed tests. Check local Postgres and the test runner.",
+        command, exitCode: proc.exitCode, details,
+      };
+    }
+    const passed = proc.exitCode === 0 && details.passedTests === 2 && details.failedTests === 0;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "Both calendar journeys passed through the local signed Pages router and real Postgres. Staging receipts remain pending."
+        : "The calendar fixture did not pass both real Postgres journeys. Run the reported test command for details.",
+      command, exitCode: proc.exitCode, details,
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  const passed = proc.exitCode === 0 && details.passedTests === 2 && details.failedTests === 0;
-  return {
-    status: passed ? "manual_pending" : "failed",
-    summary: passed
-      ? "Both calendar journeys passed through the local signed Pages router and real Postgres. Staging receipts remain pending."
-      : "The calendar fixture did not pass both real Postgres journeys. Run the reported test command for details.",
-    command: proc.commandLine,
-    exitCode: proc.exitCode,
-    details,
-  };
 };
 
 const e2eConnectorProbe: ProbeHandler = async ctx => {

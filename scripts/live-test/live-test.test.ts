@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -598,6 +598,25 @@ it("keeps calendar cases pending until staged receipts are recorded", () => {
   markManualCase(state, core, "pass", "Staging fixture receipt confirms both downloads and lifecycle checks.");
   expect(selectRunnableCases([core, site], state).skipped).toEqual([core]);
   expect(selectRunnableCases([core, site], state).run).toEqual([site]);
+});
+
+it("reads the calendar reporter file and keeps staging acceptance pending", async () => {
+  const candidate = getCaseById("LT-SITE-10");
+  if (!candidate) throw new Error("Missing calendar case");
+  const cwd = makeTempDir();
+  const executable = join(cwd, "node_modules", "vitest");
+  mkdirSync(executable, { recursive: true });
+  writeFileSync(join(executable, "vitest.mjs"), `
+    import { writeFileSync } from "node:fs";
+    const prefix = "--outputFile=";
+    const path = process.argv.find(arg => arg.startsWith(prefix))?.slice(prefix.length);
+    if (!path) process.exit(1);
+    writeFileSync(path, JSON.stringify({ numPassedTests: 2, numFailedTests: 0 }));
+    console.log("JSON report written to " + path);
+  `);
+  const report = await PROBE_REGISTRY.calendar_edge_probe({ caseDef: candidate, env: process.env, cwd,
+    remainingBudgetUsd: 0, remainingRequests: 0 });
+  expect(report).toMatchObject({ status: "manual_pending", exitCode: 0, details: { passedTests: 2, failedTests: 0 } });
 });
 
 describe("live-test CLOUDFLARE_API_TOKEN fallback & CLEF dataset preflight", () => {
