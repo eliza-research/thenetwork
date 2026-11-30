@@ -4376,8 +4376,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     const city = this.networkCity();
     const exclude = new Set([...this.recentVenues(m), ...this.venues.excludedIdsFor([m.id])]);
     const v = this.inNyc(m.id, now, now + 1) ? nearbyVenues(m.area, def ? def.needsInterests : req.tags, 1, exclude, city, m.minor)[0] : undefined;
-    this.send(m, `${copy.requestNoneYet(what, this.invitesWork)}${v ? ` Meanwhile, ${v.name} is a good public spot for it.` : ""}`, { type: "info" }, "info",
-      { hook: { t: "none_yet", requestId: req.id, growth: true } });
+    const offerInvite = this.invitesWork && this.canInvite(m) && m.awaiting?.kind !== "probe" && m.awaiting?.kind !== "booked";
+    this.send(m, `${copy.requestNoneYet(what, offerInvite)}${v ? ` Meanwhile, ${v.name} is a good public spot for it.` : ""}`, { type: "info" }, "info",
+      { hook: { t: "none_yet", requestId: req.id, ...(offerInvite ? { growth: true } : {}) } });
   }
 
   /**
@@ -10393,8 +10394,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       case "retry_found": return { valid: () => !!o && OPEN_STAGES.has(o.stage) && o.stage !== "review"
         && this.requests.some(r => r.oppId === o.id && r.memberId === m.id && !r.withdrawn) };
       case "none_yet": return {
-        valid: () => this.requests.some(r => r.id === h.requestId && r.memberId === m.id && !r.withdrawn && !r.closed && r.outcome === "none"),
-        ...(h.growth ? { onSent: () => { if (this.invitesWork && this.canInvite(m)) m.awaiting = { kind: "growth", at: now() }; } } : {}),
+        valid: () => this.requests.some(r => r.id === h.requestId && r.memberId === m.id && !r.withdrawn && !r.closed && r.outcome === "none")
+          && (!h.growth || (this.invitesWork && this.canInvite(m))),
+        ...(h.growth ? { onSent: () => { if (this.invitesWork && this.canInvite(m)) this.expect(m, { kind: "growth", at: now() }); } } : {}),
       };
       case "reschedule_offer": return {
         valid: () => {
