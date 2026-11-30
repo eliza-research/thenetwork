@@ -7,7 +7,7 @@ import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
 
-test.skipIf(!pgAvailable).each(["current", "want closed", "want paused", "deadline moved"] as const)(
+test.skipIf(!pgAvailable).each(["current", "want closed", "want paused", "deadline moved", "request withdrawn"] as const)(
   "a queued standing renewal question rechecks the want (%s)", async scenario => {
     const url = await migratedDb("standing_renewal_claim");
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
@@ -50,8 +50,9 @@ test.skipIf(!pgAvailable).each(["current", "want closed", "want paused", "deadli
       const noticeId = `standing-renewal:${id}:${key}:${deadline}`;
       const body = "Still looking to find a regular climbing partner? Reply KEEP to keep looking, or CLOSE to stop.";
       await adapter.queue.setLineSafety("review");
+      const request = { id: "renewal-request", memberId: id, at: statedAt, kind: "people" as const, category: "hobby" as const, desireId: "climbing_partner", tags: [] as string[] };
       await rt.unitOfWork(net => {
-        net.importState({ ...net.exportState(), members: saved.members, opps: saved.opps });
+        net.importState({ ...net.exportState(), members: saved.members, opps: saved.opps, requests: [request] });
         rt.unit.sends.push({ id: noticeId, memberId: id, to: person.e164, body, kind: "proactive",
           type: "question", proactive: true, system: false, ts: now });
       });
@@ -63,6 +64,7 @@ test.skipIf(!pgAvailable).each(["current", "want closed", "want paused", "deadli
         if (scenario === "want closed") m.intentControls = { [key]: "CloseControl" };
         if (scenario === "want paused") m.intentControls = { [key]: "PauseControl" };
         if (scenario === "deadline moved") m.learned = { ...m.learned, desires: [["climbing_partner", now - 61 * DAY]] };
+        if (scenario === "request withdrawn") current.requests = current.requests.map(r => ({ ...r, withdrawn: true, closed: true }));
         net.importState(current);
       });
       await adapter.queue.setLineSafety(undefined);

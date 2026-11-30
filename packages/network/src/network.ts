@@ -4200,7 +4200,9 @@ export class ConsentNetwork implements NetworkUnderTest {
   private standingRenewalCurrent(m: MemberState, key: string, deadline: number): boolean {
     const now = this.now();
     const own = this.ownStandingIntents(m.id, now).find(x => x.key === key);
-    return m.renewalAsked?.[key] === deadline && !!own && standingIntentDeadline(own.intent) === deadline
+    const desire = key.startsWith("learned:") ? key.slice("learned:".length) : undefined;
+    const searching = desire !== undefined && this.requests.some(r => r.memberId === m.id && r.kind === "people" && r.desireId === desire && !r.withdrawn && !r.closed);
+    return searching && m.renewalAsked?.[key] === deadline && !!own && standingIntentDeadline(own.intent) === deadline
       && standingIntentPhaseAt(own.intent, now) === "IntentLive" && !m.optedOut && !m.minor && canBeMatched(this.ageOf(m));
   }
 
@@ -12632,7 +12634,8 @@ export function storedStandingRenewalCurrent(state: NetworkState, memberId: Memb
   const control = member.intentControls?.[key];
   const status = control ? INTENT_CONTROL_STATUS[control] : "active";
   const age = lowestAge(member.age, statedAgeOn(member, earliestDayKeyOf(now)));
-  return standingIntentPhaseAt({ status, createdAt: statedAt, horizonDays: learnedIntentDays }, now) === "IntentLive"
+  const searching = state.requests.some(r => r.memberId === memberId && r.kind === "people" && r.desireId === match[2] && !r.withdrawn && !r.closed);
+  return searching && standingIntentPhaseAt({ status, createdAt: statedAt, horizonDays: learnedIntentDays }, now) === "IntentLive"
     && !member.optedOut && !member.minor && canBeMatched(age);
 }
 
