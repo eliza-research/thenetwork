@@ -135,7 +135,7 @@ async function projectStop(
   hashKey?: string,
 ) {
   if (!input) return "phone_unavailable";
-  if (!db && (!bridge || bridge instanceof NullNetworkCoreBridge)) return "local_only";
+  if (!bridge?.forwardPlatformStop || bridge instanceof NullNetworkCoreBridge) return "local_only";
 
   const pending = canonicalPlatformStop(input, hashKey);
   if (db && !pending) return "unavailable";
@@ -143,8 +143,8 @@ async function projectStop(
   try {
     const projected = db && pending
       ? await db.begin(tx => bridge?.forwardPlatformStop?.({ platformPhoneHash: pending.phoneHash, reason: pending.reason }, tx))
-      : await bridge?.forwardPlatformStop?.(input);
-    if (projected) return "recorded";
+      : await bridge.forwardPlatformStop(input);
+    return projected ? "recorded" : "local_only";
   } catch (error) {
     if (!(error instanceof PlatformStopWriteError) && !(db && isPgDeadlock(error))) throw error;
   }
