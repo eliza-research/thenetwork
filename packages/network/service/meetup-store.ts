@@ -233,8 +233,6 @@ export interface UpsertExternalProspectInput {
   neighborhood?: string;
   facets?: Record<string, unknown>;
   consentState?: ExternalProspectConsentState;
-  recontactCount?: number;
-  inviteAttempts?: number;
   expiresAt: number;
   convertedMemberId?: string | null;
   held?: boolean;
@@ -1288,7 +1286,7 @@ export async function upsertExternalProspect(
       insert into platform.external_prospects (
         id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash,
         first_name, stated_age, gender, seeks, neighborhood, facets,
-        consent_state, recontact_count, invite_attempts, expires_at,
+        consent_state, expires_at,
         converted_member_id, held, red_flagged, updated_at
       ) values (
         ${id}, ${normalizedCity}, ${prospect.sourcePlatform}, ${prospect.assignedPersonaId},
@@ -1296,8 +1294,7 @@ export async function upsertExternalProspect(
         ${(prospect.firstName ?? "").slice(0, 80)}, ${prospect.statedAge},
         ${prospect.gender ?? "unknown"}, ${JSON.stringify(prospect.seeks ?? [])}::jsonb,
         ${(prospect.neighborhood ?? "").slice(0, 120)}, ${JSON.stringify(cleanFacets)}::jsonb,
-        ${prospect.consentState ?? "none"}, ${prospect.recontactCount ?? 0},
-        ${prospect.inviteAttempts ?? 0}, ${new Date(prospect.expiresAt)},
+        ${prospect.consentState ?? "none"}, ${new Date(prospect.expiresAt)},
         ${prospect.convertedMemberId ?? null}, ${prospect.held === true}, false,
         coalesce(${nowRef}::timestamptz, now())
       )
@@ -1310,8 +1307,6 @@ export async function upsertExternalProspect(
         neighborhood = excluded.neighborhood,
         facets = excluded.facets,
         consent_state = excluded.consent_state,
-        recontact_count = excluded.recontact_count,
-        invite_attempts = excluded.invite_attempts,
         expires_at = excluded.expires_at,
         converted_member_id = coalesce(excluded.converted_member_id, platform.external_prospects.converted_member_id),
         held = excluded.held,
@@ -1394,9 +1389,12 @@ export async function upsertSourcingTicket(
   sql: SQL,
   appId: AppId,
   ticket: UpsertSourcingTicketInput
-): Promise<{ ok: true; id: string } | { ok: false; reason: "forbidden_app" }> {
+): Promise<{ ok: true; id: string } | { ok: false; reason: "forbidden_app" | "quality_gate_failed" | "invalid_transition" }> {
   if (!canReadExternalProspectInApp(appCodeOf(appId))) {
     return { ok: false, reason: "forbidden_app" };
+  }
+  if (ticket.state === "warm_invite") {
+    return { ok: false, reason: "quality_gate_failed" };
   }
   const normalizedCity = ticket.city.trim().toLowerCase();
   const nowRef = ticket.nowMs !== undefined ? new Date(ticket.nowMs) : null;
@@ -1424,10 +1422,14 @@ export async function upsertSourcingTicket(
         venue_id = coalesce(excluded.venue_id, platform.external_sourcing_tickets.venue_id),
         closed_reason = excluded.closed_reason,
         updated_at = coalesce(${nowRef}::timestamptz, now())
+      where platform.external_sourcing_tickets.state <> 'warm_invite' or excluded.state = 'closed'
       returning id
     `;
-    return row!.id;
+    return row?.id;
   });
+  if (!savedId) {
+    return { ok: false, reason: "invalid_transition" };
+  }
   return { ok: true, id: savedId };
 }
 

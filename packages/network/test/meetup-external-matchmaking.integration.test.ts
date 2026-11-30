@@ -830,6 +830,84 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(okRow!.status).toBe("published");
   }, T);
 
+  test("prospect metadata updates preserve used recontact and invite allowances", async () => {
+    await seedCity(sql, "nyc");
+    const clock = new SimClock(WED_14_NYC);
+    const svc = makeService(clock, "prospect-allowances", { networks: [{ id: "slop:nyc" }] });
+    await svc.start();
+
+    const id = "ep-used-allowances";
+    const prospect = {
+      id,
+      city: "nyc",
+      sourcePlatform: "hinge",
+      assignedPersonaId: "nyc-f",
+      dedupeHash: await computeProspectHmacHash(HMAC_SECRET, id),
+      statedAge: 29,
+      consentState: "intro_future_optin",
+      expiresAt: clock.now() + 7 * DAY,
+      nowMs: clock.now(),
+    } satisfies Parameters<PgMeetupStore["upsertExternalProspect"]>[1];
+
+    expect(await svc.meetup.upsertExternalProspect("slop", prospect)).toEqual({ ok: true, id });
+    expect(await sql`
+      select recontact_count, invite_attempts from platform.external_prospects where id = ${id}
+    `).toEqual([{ recontact_count: 0, invite_attempts: 0 }]);
+    await sql`
+      update platform.external_prospects set recontact_count = 2, invite_attempts = 1 where id = ${id}
+    `;
+
+    clock.advance(HOUR);
+    expect(await svc.meetup.upsertExternalProspect("slop", {
+      ...prospect, neighborhood: "Brooklyn", nowMs: clock.now(),
+    })).toEqual({ ok: true, id });
+    expect(await sql`
+      select neighborhood, recontact_count, invite_attempts from platform.external_prospects where id = ${id}
+    `).toEqual([{ neighborhood: "Brooklyn", recontact_count: 2, invite_attempts: 1 }]);
+  }, T);
+
+  test("sourcing ticket updates cannot create or replay a warm invite around the quality gate", async () => {
+    await seedCity(sql, "nyc");
+    const clock = new SimClock(WED_14_NYC);
+    const svc = makeService(clock, "prospect-invite-gate", { networks: [{ id: "slop:nyc" }] });
+    await svc.start();
+
+    const ticket = {
+      id: "tkt-prospect-invite-gate",
+      city: "nyc",
+      memberId: "m-prospect-invite-gate",
+      assignedPersonaId: "nyc-m",
+      state: "quality_gate",
+      nowMs: clock.now(),
+    } satisfies Parameters<PgMeetupStore["upsertSourcingTicket"]>[1];
+
+    expect(await svc.meetup.upsertSourcingTicket("slop", ticket)).toEqual({ ok: true, id: ticket.id });
+    expect.soft(await svc.meetup.upsertSourcingTicket("slop", {
+      ...ticket, state: "warm_invite",
+    })).toEqual({ ok: false, reason: "quality_gate_failed" });
+    const newId = "tkt-prospect-invite-direct";
+    expect.soft(await svc.meetup.upsertSourcingTicket("slop", {
+      ...ticket, id: newId, state: "warm_invite",
+    })).toEqual({ ok: false, reason: "quality_gate_failed" });
+    expect.soft(await sql`
+      select id, state from platform.external_sourcing_tickets where id in (${ticket.id}, ${newId})
+    `).toEqual([{ id: ticket.id, state: "quality_gate" }]);
+
+    await sql`update platform.external_sourcing_tickets set state = 'warm_invite' where id = ${ticket.id}`;
+    expect.soft(await svc.meetup.upsertSourcingTicket("slop", ticket)).toEqual({
+      ok: false, reason: "invalid_transition",
+    });
+    expect.soft(await sql`select state from platform.external_sourcing_tickets where id = ${ticket.id}`).toEqual([
+      { state: "warm_invite" },
+    ]);
+    expect(await svc.meetup.upsertSourcingTicket("slop", {
+      ...ticket, state: "closed",
+    })).toEqual({ ok: true, id: ticket.id });
+    expect(await sql`select state from platform.external_sourcing_tickets where id = ${ticket.id}`).toEqual([
+      { state: "closed" },
+    ]);
+  }, T);
+
   test("PgMeetupStore prospect lifecycle + svc.purge() TTL expiry + global suppression bridge with PgMarketingStore + kill-switch preserving off-app SMS + RelayDesk panic halt", async () => {
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);
