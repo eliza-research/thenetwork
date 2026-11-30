@@ -54,6 +54,32 @@ afterEach(() => {
   }
 });
 
+describe("Partiful live-test operator kit", () => {
+  it("prints a private assisted kit without creating a live-test checkpoint", async () => {
+    const dir = makeTempDir();
+    const state = join(dir, "state.json");
+    const lines: string[] = [];
+    const status = await runCli({
+      argv: ["partiful-kit", "--state", state],
+      env: {},
+      cwd: dir,
+      stdout: line => lines.push(line),
+    });
+    expect(status).toBe(0);
+    const kit = JSON.parse(lines.join("\n"));
+    expect(kit).toMatchObject({
+      eventId: "lt-ext-06-private-partiful",
+      humanAssistedOnly: true,
+      requiredToggles: { hideGuestList: true, approvalRequired: true, publicExplore: false },
+      tracking: { partifulUrl: null, status: "awaiting_url" },
+    });
+    expect(kit.description).toContain("espresso shots");
+    expect(kit.description).toContain("soft drinks");
+    expect(`${kit.title} ${kit.description}`).not.toMatch(/b33r|happy hour|c0cktails/i);
+    expect(existsSync(state)).toBe(false);
+  });
+});
+
 describe("live-test manifest integrity", () => {
   it("has unique IDs, valid suites/phases/modes, and registered probes across all 7 suites", () => {
     const ids = new Set<string>();

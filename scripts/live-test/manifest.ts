@@ -1275,8 +1275,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Delete private Partiful test event after URL verification.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Generate Partiful kit with adversarial alcohol/telecom copy and confirm scrub preserves 'espresso shots' & 'soft drinks'.",
-      "Create private Partiful event with hideGuestList + approvalRequired, attach URL, then delete.",
+      "Run pnpm run live-test -- partiful-kit and confirm the scrub preserves 'espresso shots' and 'soft drinks'.",
+      "Keep the test event audience Private. Hide the guest list, require approval, attach the URL, then delete the event.",
     ],
   }),
   def({
