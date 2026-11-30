@@ -2035,8 +2035,6 @@ export class ConsentNetwork implements NetworkUnderTest {
       // names a time other than the plan's one time ("yes, Friday 7pm") is asked again, never booked.
       const planTime: TimeOption = { key: "a", start: po.plan!.window.start, end: po.plan!.window.end, label: attention.timeOptionsPhrase([po.plan!.window], tz) };
       const planReply = parseProbeReply(body, [planTime]);
-      // spec/probeReply.md, "A yes that refuses the remainder as well does not book it": a yes with
-      // no picked time refused every offered time, so it is asked again, never booked.
       const yn = yn0 === "yes" && (planReply.why === "slot" || (planReply.answer === "yes" && planReply.keys.length === 0)) ? "unclear" : yn0;
       if (yn === "yes" || yn === "no") { m.awaiting = undefined; return this.onPlanProbeAnswer(m, po, yn === "yes", body); }
       if (yn === "unclear" && this.clarify(m, aw, c)) return;

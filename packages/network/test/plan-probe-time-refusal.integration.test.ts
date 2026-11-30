@@ -1,12 +1,8 @@
-// spec/probeReply.md, "A yes that refuses the remainder as well does not book it": a plan-probe
-// reply that refuses every offered time must not count as acceptance, so the member is not
-// booked into the group seat or quorum. spec/reviewedGroupJourney.md: a decline cannot count
-// towards quorum.
 import { describe, expect, test } from "vitest";
 import { DAY, HOUR } from "@thenetwork/core";
 import { type plans } from "@thenetwork/engine";
 import { Mini } from "./mini.ts";
-import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
+import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 
 const climber = (id: string) => ({
   id, name: `${id.toUpperCase()}nton Q`, age: 30, area: "Greenpoint",
@@ -41,6 +37,15 @@ async function groupPlan() {
   return { w, oppId: item.oppId };
 }
 
+async function timedPairProbe() {
+  const w = new Mini([climber("a"), climber("b")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
+  await w.onboard("a", "b");
+  w.propose(["a", "b"]);
+  expect(await w.runUntil(() => w.probed("a") || w.probed("b"))).toBe(true);
+  const id = w.probed("a") ? "a" : "b";
+  return { w, id };
+}
+
 describe("plan probe time refusal", () => {
   test.each([
     "Yes, but none of those times work for me",
@@ -58,5 +63,22 @@ describe("plan probe time refusal", () => {
     const { w, oppId } = await groupPlan();
     await w.say("c", "yes");
     expect(w.meetings).toMatchObject([{ proposalId: oppId, participants: ["a", "b", "c"] }]);
+  });
+
+  test("a yes using 'out of my comfort zone' still books the offered time", async () => {
+    const { w, oppId } = await groupPlan();
+    await w.say("c", "Yes, this time is out of my comfort zone, let's do it!");
+    expect(w.meetings).toMatchObject([{ proposalId: oppId, participants: ["a", "b", "c"] }]);
+  });
+
+  test.each([
+    "The time is impossible.",
+    "That time is bad.",
+  ])("a bare time complaint (%s) on a regular timed probe stays open without recording yes", async phrase => {
+    const { w, id } = await timedPairProbe();
+    await w.say(id, phrase);
+    expect(w.log("probe_answer").filter(l => l.detail.memberId === id && l.detail.yes === true)).toEqual([]);
+    expect(w.probed(id)).toBe(true);
+    expect(w.meetings).toEqual([]);
   });
 });
