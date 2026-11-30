@@ -63,10 +63,14 @@ test.skipIf(!pgAvailable)("the notification planner follows each recipient's hom
     expect(absent.holds.map(hold => hold.personId).sort()).toEqual([ny!.personId, sf!.personId].sort());
     expect(absent.holds.every(hold => hold.reason === "quiet_hours")).toBe(true);
     await sql`update network.members set prefs=prefs || ${{ quietHours: [21.5, 9] }}::jsonb where app_id=${app.id} and id=${sf!.memberId}`;
-    const fractional = await planAt(Date.UTC(2026, 9, 21, 4, 15));
-    expect(fractional.sends).toEqual([]);
-    expect(fractional.holds.map(hold => hold.personId).sort()).toEqual([ny!.personId, sf!.personId].sort());
-    expect(fractional.holds.every(hold => hold.reason === "quiet_hours")).toBe(true);
+    const halfHour = await planAt(Date.UTC(2026, 9, 21, 4, 15));
+    expect(halfHour.sends).toEqual([[sf!.phone, "America/Los_Angeles"]]);
+    expect(halfHour.holds.map(hold => hold.personId)).toEqual([ny!.personId]);
+    expect(halfHour.holds.every(hold => hold.reason === "quiet_hours")).toBe(true);
+    const insideHalfHour = await planAt(Date.UTC(2026, 9, 21, 4, 45));
+    expect(insideHalfHour.sends).toEqual([]);
+    expect(insideHalfHour.holds.map(hold => hold.personId).sort()).toEqual([ny!.personId, sf!.personId].sort());
+    expect(insideHalfHour.holds.every(hold => hold.reason === "quiet_hours")).toBe(true);
   } finally {
     await service.close();
     await sql.close();

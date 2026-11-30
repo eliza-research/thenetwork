@@ -139,6 +139,15 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
         ];
         for (const q of queue) await tx`insert into platform.privacy_replay (kind, person_id, app_id, member_id, queued_at)
           values (${q.kind}, ${q.person_id}::uuid, ${q.app_id}, ${q.member_id}, ${o.queuedAt}) on conflict do nothing`;
+        if (erase.length) {
+          const [analyticsTables] = await tx<{ has_deks: boolean; has_manifests: boolean; has_attribution: boolean }[]>`
+            select to_regclass('analytics.trajectory_deks') is not null as has_deks,
+                   to_regclass('analytics.trajectory_manifests') is not null as has_manifests,
+                   to_regclass('platform.signup_attribution') is not null as has_attribution`;
+          if (analyticsTables?.has_deks) await tx`delete from analytics.trajectory_deks where person_id = any(${erase}::uuid[])`;
+          if (analyticsTables?.has_manifests) await tx`update analytics.trajectory_manifests set person_id = null where person_id = any(${erase}::uuid[])`;
+          if (analyticsTables?.has_attribution) await tx`update platform.signup_attribution set person_id = null where person_id = any(${erase}::uuid[])`;
+        }
         const texts = await settleRestoredTexts(tx, src, o.queuedAt);
         return { consentEvents: consent.length, bans: bans.length, suppressions: suppressions.length, erasures: erase.length, leaves: leave.length, stops: stop.length, ...texts };
       });

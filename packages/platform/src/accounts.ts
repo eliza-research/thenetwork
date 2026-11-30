@@ -112,6 +112,10 @@ export interface SignupAttribution {
   utmContent?: string;
   utmTerm?: string;
   qrBatch?: string;
+  qrCode?: string;
+  mcCode?: string;
+  desireLane?: string;
+  entrySurface?: string;
   ref?: string;
   landingPath?: string;
   referrerHost?: string;
@@ -237,6 +241,10 @@ const ATTRIBUTION_KEYS = new Set<keyof SignupAttribution>([
   "utmContent",
   "utmTerm",
   "qrBatch",
+  "qrCode",
+  "mcCode",
+  "desireLane",
+  "entrySurface",
   "ref",
   "landingPath",
   "referrerHost",
@@ -258,6 +266,7 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
     if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes(".."))) return "invalid";
     out[k as keyof SignupAttribution] = trimmed;
   }
+  if (!out.qrCode && out.qrBatch) out.qrCode = out.qrBatch;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 

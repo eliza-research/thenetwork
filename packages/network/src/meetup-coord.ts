@@ -28,7 +28,7 @@ import type { VenueManager } from "./venue-manager.ts";
 const PRE_BRIEF_WIDE_START_MIN = -90;
 const LATE_NOTICE_EARLY_START_MIN = -60;
 
-function evaluateMeetupPhase(nowMs: number, startMs: number, allMet = false): MeetupPhase {
+export function evaluateMeetupPhase(nowMs: number, startMs: number, allMet = false): MeetupPhase {
   if (allMet) return "closed";
   const deltaMin = Math.floor((nowMs - startMs) / MINUTE);
   if (deltaMin >= PRE_BRIEF_WIDE_START_MIN && deltaMin < -75) return "pre_brief";
@@ -346,6 +346,13 @@ export class MeetupCoordinator {
 
   getMeetup(meetupId: string): MeetupCoordRecord | undefined {
     return this.meetups.get(meetupId);
+  }
+
+  backupPivotNoticeCurrent(meetupId: string, venueId: string, nowMs: number): boolean {
+    const meetup = this.meetups.get(meetupId);
+    if (!meetup || meetup.closed || meetup.met || meetup.activeVenueId !== venueId) return false;
+    const phase = evaluateMeetupPhase(nowMs, meetup.startMs, meetup.met);
+    return phase === "pre_brief" || phase === "active_arrival";
   }
 
   addMember(meetupId: string, memberId: MemberId): void {
