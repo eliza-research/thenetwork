@@ -1336,10 +1336,18 @@ export class NetworkService implements RuntimeHost {
       if (projection === "SkipRecordedText") continue;
       const subjectId = projection === "ProjectOpportunityText" ? `${b.oppId}#${b.id}` : b.id;
       await this.notify.recordSent(
-        { personId, app: rt.app.id, eventType: b.type!, subjectId, urgency: b.proactive ? "normal" : "requested", summary: b.body.trim().slice(0, networkTextSummaryLimit) || "An update from the Network." },
+        { personId, app: rt.app.id, eventType: b.type!, subjectId, urgency: b.proactive ? "normal" : "requested", summary: this.inboxSummary(rt, b) },
         { deliveryId, channel: "imessage", countsTowardCap: b.proactive || b.kind === "proactive", sentAt: b.acceptedAt ?? b.ts },
       );
     }
+  }
+
+  private inboxSummary(rt: NetworkRuntime, b: Outbound): string {
+    const body = b.body.trim();
+    if (b.type !== "venue_pivot") return body.slice(0, networkTextSummaryLimit) || "An update from the Network.";
+    const address = rt.net.publicMeetupVenueAddress(b.oppId, body);
+    if (!address) return body.slice(0, networkTextSummaryLimit) || "An update from the Network.";
+    return body.split(` (${address})`).join("").split(address).join(" ").replace(/\s+/g, " ").trim().slice(0, networkTextSummaryLimit) || "An update from the Network.";
   }
 
   async updatesFor(personId: string, app: AppId, surface: Surface, token: string | undefined, passesLeakGate: (summary: string) => boolean): Promise<Array<{ summary: string; at: string; kind: string }>> {

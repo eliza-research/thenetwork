@@ -35,6 +35,7 @@ import {
   type MeetupCoordHost,
 } from "../src/index.ts";
 import { cofounderConsentMarker } from "../../core/src/generated/cofounderDispatch.ts";
+import { networkTextCanProduceInboxItem } from "../../core/src/generated/notificationAcknowledgement.ts";
 import { cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
 import { parsePosting, postingFacts, postingFromFacts } from "../src/jobs.ts";
 import { localDateParts, tzForCity } from "../src/outreach.ts";
@@ -597,8 +598,53 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     await w.say("s2", "On my way!");
     w.clock.set(opp.meetingAt! - 10 * MINUTE);
     await w.say("s1", "The cafe is closed today!");
-    const pivots = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "info" && /Quick pivot:/i.test(s.body));
+    const pivots = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "venue_pivot" && /Quick pivot:/i.test(s.body));
     expect(pivots).toHaveLength(2);
+    expect(pivots.every(s => networkTextCanProduceInboxItem(false, s.meta.type ?? ""))).toBe(true);
+    expect(w.log("guard_blocked")).toHaveLength(0);
+  });
+
+  test("a venue disruption pivot from the booking backup projects to the inbox with a reply-safe summary address", async () => {
+    const w = new Mini([], { city: "sf", engine: { cities: ["sf"] }, arrivalBriefs: true });
+    for (const [id, name, area] of [["s1", "Ana Diaz", "Mission"], ["s2", "Ben Ito", "Hayes Valley"]] as const) {
+      w.members.push({
+        id,
+        name,
+        homeCity: "sf",
+        state: "normal",
+        joinedAt: w.clock.now(),
+        age: 30,
+        unansweredProactive: 0,
+        prefs: {
+          categoriesOptIn: ["social", "hobby"],
+          quietHours: [23, 7],
+          romanceOptIn: false,
+          formats: ["one_to_one"],
+          maxTravelMinutes: 45,
+          onlyWhenAsked: false,
+        },
+      });
+      w.presence.push({ memberId: id, city: "sf", type: "home", areas: [area] });
+    }
+    await w.onboard("s1", "s2");
+    const oppId = w.propose(["s1", "s2"], { category: "social", objective: "Coffee hangout" });
+    await w.runUntil(() => w.net.opps.has(oppId), 2 * DAY);
+    await w.answerProbes(["s1", "s2"]);
+    const opp = w.net.opps.get(oppId)!;
+    expect(opp.stage).toBe("scheduled");
+    expect(opp.backupVenueId).toBeDefined();
+    const backup = w.net.venues.getVenue(opp.backupVenueId!)!;
+    expect(backup.address).toBeDefined();
+    w.net.meetups.getMeetup(oppId)!.backupVenueId = undefined;
+    w.clock.set(opp.meetingAt! - 15 * MINUTE);
+    await w.say("s2", "On my way!");
+    w.clock.set(opp.meetingAt! - 10 * MINUTE);
+    await w.say("s1", "The cafe is closed today!");
+    const pivots = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "venue_pivot" && s.body.includes(backup.address!));
+    expect(pivots.map(s => s.to).sort()).toEqual(["s1", "s2"]);
+    expect(pivots.every(s => networkTextCanProduceInboxItem(false, s.meta.type ?? ""))).toBe(true);
+    expect(pivots[0]!.body).toContain(backup.address!);
+    expect(w.net.publicMeetupVenueAddress(oppId, pivots[0]!.body)).toBe(backup.address);
     expect(w.log("guard_blocked")).toHaveLength(0);
   });
 });
