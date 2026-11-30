@@ -734,6 +734,14 @@ export interface RecordOperatorAuditInput {
   detail?: Record<string, unknown>;
 }
 
+interface RecordContactSuppressionInput {
+  contactHash: string;
+  reason: string;
+  sourceChannel: string;
+  isMinor?: boolean;
+  minorPhoneE164?: string | null;
+}
+
 export interface MarketingStore {
   readonly clock: Clock;
   close(): Promise<void>;
@@ -929,12 +937,7 @@ export interface MarketingStore {
   }): Promise<DailyLlmUsage>;
   isContactSuppressed(contactHash: string): Promise<ContactSuppressionRecord | null>;
   listContactSuppressions(limit?: number): Promise<ContactSuppressionRecord[]>;
-  recordContactSuppression(input: {
-    contactHash: string;
-    reason: string;
-    sourceChannel: string;
-    isMinor?: boolean;
-  }): Promise<ContactSuppressionRecord>;
+  recordContactSuppression(input: RecordContactSuppressionInput): Promise<ContactSuppressionRecord>;
   getContactTouchpointStats(contactHash: string, nowMs: number): Promise<ContactTouchpointStats>;
   recordContactTouchpoint(input: {
     contactHash: string;
@@ -1310,6 +1313,12 @@ export function computeMarketingPhoneHash(
   return createHmac("sha256", key).update(normalized).digest("hex");
 }
 
+function minorSuppressionPhoneHash(input: RecordContactSuppressionInput, hashKey?: string): string | null {
+  return input.isMinor && input.minorPhoneE164
+    ? computeMarketingPhoneHash(input.minorPhoneE164, hashKey)
+    : null;
+}
+
 function resolveHumanPhoneHash(
   input: Pick<UpsertHumanInput, "phoneHash" | "phoneE164" | "handleOrEmailHmac">,
   hashKey?: string,
@@ -1394,6 +1403,7 @@ export class MemoryMarketingStore implements MarketingStore {
   private readonly antifraudClaims = new Map<string, AntiFraudClaim>();
   private readonly llmTrajectories: LlmTrajectoryRecord[] = [];
   private readonly contactSuppressions = new Map<string, ContactSuppressionRecord>();
+  private readonly minorWorkerPhonesByContact = new Map<string, string>();
   private readonly contactTouchpoints: ContactTouchpoint[] = [];
   private readonly cityPackOverrides = new Map<string, CityPackOverride>();
   private readonly operatorAudit: OperatorAuditEntry[] = [];
@@ -2047,8 +2057,11 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   private hasMinorWorkerDecision(human: HumanPartner | null): boolean {
-    return human !== null && workerContactHashes(human, this.hashKey)
-      .some(hash => this.contactSuppressions.get(hash)?.isMinor === true);
+    if (!human) return false;
+    const phoneHash = this.humanPhoneHashes.get(human.id);
+    return workerContactHashes(human, this.hashKey)
+      .some(hash => this.contactSuppressions.get(hash)?.isMinor === true)
+      || (phoneHash !== undefined && Array.from(this.minorWorkerPhonesByContact.values()).includes(phoneHash));
   }
 
   createTask(input: CreateTaskInput): Promise<MarketingTask> {
@@ -3378,12 +3391,7 @@ export class MemoryMarketingStore implements MarketingStore {
     );
   }
 
-  recordContactSuppression(input: {
-    contactHash: string;
-    reason: string;
-    sourceChannel: string;
-    isMinor?: boolean;
-  }): Promise<ContactSuppressionRecord> {
+  recordContactSuppression(input: RecordContactSuppressionInput): Promise<ContactSuppressionRecord> {
     const existing = this.contactSuppressions.get(input.contactHash);
     const record: ContactSuppressionRecord = {
       contactHash: input.contactHash,
@@ -3393,6 +3401,10 @@ export class MemoryMarketingStore implements MarketingStore {
       suppressedAt: existing?.suppressedAt ?? isoNow(this.clock),
     };
     this.contactSuppressions.set(record.contactHash, record);
+    const phoneHash = minorSuppressionPhoneHash(input, this.hashKey);
+    if (phoneHash && !this.minorWorkerPhonesByContact.has(record.contactHash)) {
+      this.minorWorkerPhonesByContact.set(record.contactHash, phoneHash);
+    }
     for (const [key, cached] of this.enrichmentCache) {
       if (cached.contactHash === record.contactHash) {
         this.enrichmentCache.delete(key);
@@ -4151,7 +4163,11 @@ export class PgMarketingStore implements MarketingStore {
     const hashes = workerContactHashes(human, this.hashKey);
     const row = firstRow(await tx`
       select exists (
-        select 1 from marketing.contact_suppression where contact_hash = any(${hashes}::text[]) and is_minor
+        select 1 from marketing.contact_suppression
+        where is_minor and (
+          contact_hash = any(${hashes}::text[])
+          or worker_phone_hash = (select phone_hash from marketing.humans where id = ${human.id})
+        )
       ) as minor
     `);
     return asBool(row?.minor);
@@ -7146,24 +7162,20 @@ export class PgMarketingStore implements MarketingStore {
     return allRows(rows).map((r) => this.mapContactSuppression(r));
   }
 
-  async recordContactSuppression(input: {
-    contactHash: string;
-    reason: string;
-    sourceChannel: string;
-    isMinor?: boolean;
-  }): Promise<ContactSuppressionRecord> {
+  async recordContactSuppression(input: RecordContactSuppressionInput): Promise<ContactSuppressionRecord> {
     const now = new Date(this.clock.now());
     const rows = await this.sql`
       insert into marketing.contact_suppression (
-        contact_hash, reason, source_channel, is_minor, suppressed_at
+        contact_hash, reason, source_channel, is_minor, suppressed_at, worker_phone_hash
       ) values (
         ${input.contactHash}, ${input.reason}, ${input.sourceChannel},
-        ${Boolean(input.isMinor)}, ${now}
+        ${Boolean(input.isMinor)}, ${now}, ${minorSuppressionPhoneHash(input, this.hashKey)}
       )
       on conflict (contact_hash) do update set
         reason = excluded.reason,
         source_channel = excluded.source_channel,
-        is_minor = (marketing.contact_suppression.is_minor or excluded.is_minor)
+        is_minor = (marketing.contact_suppression.is_minor or excluded.is_minor),
+        worker_phone_hash = coalesce(marketing.contact_suppression.worker_phone_hash, excluded.worker_phone_hash)
       returning *
     `;
     await this.sql`

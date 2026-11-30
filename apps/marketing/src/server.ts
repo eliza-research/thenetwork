@@ -1511,9 +1511,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         }
         if (method === "POST" && path === "/api/suppressions") {
           const body = parseContactSuppression(await readJsonBody(request));
+          const phone = normalizeE164Phone(body.phone ?? "");
+          const phoneContactHash = phone ? keyedContactHash("phone", phone, env) : null;
           const resolvedHash =
             body.contactHash ??
-            (body.phone ? keyedContactHash("phone", body.phone, env) : null) ??
+            phoneContactHash ??
             (body.email ? keyedContactHash("email", body.email, env) : null);
           if (!resolvedHash) {
             throw new HttpValidationError(
@@ -1527,6 +1529,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             reason: body.reason,
             sourceChannel: body.sourceChannel,
             isMinor: body.isMinor,
+            minorPhoneE164: resolvedHash === phoneContactHash ? phone : null,
           });
           if (body.phone) {
             await bridge.forwardPlatformStop?.({

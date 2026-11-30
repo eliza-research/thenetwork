@@ -24,6 +24,7 @@ import {
   isGlobalOptOutText,
   keyedContactHash,
   MIN_INTAKE_QUALITY_SCORE,
+  normalizeE164Phone,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
 import type {
@@ -274,6 +275,7 @@ export class IntakeBridge {
       keyedContactHash(idKind, input.contactIdentifier, this.env) ??
       createHash("sha256").update(`${idKind}:${input.contactIdentifier.trim().toLowerCase()}`).digest("hex");
     const scored = scoreIntakeCandidate(input);
+    const phone = idKind === "phone" ? normalizeE164Phone(input.contactIdentifier) : null;
 
     if (scored.isMinorSignal || scored.isOptOut) {
       await this.store.recordContactSuppression({
@@ -281,6 +283,7 @@ export class IntakeBridge {
         reason: scored.isMinorSignal ? "intake_minor_signal" : "intake_opt_out",
         sourceChannel: input.sourcePlatform,
         isMinor: scored.isMinorSignal,
+        minorPhoneE164: phone,
       });
     }
 
@@ -301,6 +304,7 @@ export class IntakeBridge {
           reason: fence.reason ?? "contact_fence_blocked",
           sourceChannel: input.sourcePlatform,
           isMinor: fence.knownMinor,
+          minorPhoneE164: phone,
         });
       }
     }
