@@ -175,8 +175,8 @@ integration tests, and end-to-end tests. Follow the
 | `pnpm run sim --quick` | Fewer seeds and shorter runs. Quality gates become tracked. | |
 | `pnpm run sim --with-capital` | Adds the slow network-capital block. | |
 | `pnpm run check:mirror` | Check the pinned Eliza v4 checkout (`eliza.lock.json`), wire contract parity, and `@elizaos/plugin-network` exports. | `pnpm eliza` |
-| `pnpm run typecheck` | TypeScript for the packages, deploy, tests, scripts and sites. | |
-| `pnpm run test:integration` | Real Postgres, real HTTP servers, the full service. Includes the security suite. | Dev Postgres |
+| `pnpm run typecheck` | TypeScript for the packages, deploy, tests, scripts and sites. | `pnpm eliza` |
+| `pnpm run test:integration` | Real Postgres, real HTTP servers, the full service. Includes the security suite. | Dev Postgres, `pnpm eliza` |
 | `pnpm run security` | The security suite alone (the file list is in AGENTS.md). | Dev Postgres |
 | `pnpm run test:e2e` | `tests/e2e`: the platform and notify through the running service. | Dev Postgres |
 | `node --import tsx --env-file-if-exists=.env plugins/build.ts --check` | The plugin snapshots match `sites/skills`. | |

@@ -75,22 +75,34 @@ function findRepoRoot(startDir = import.meta.dirname): string {
   }
 }
 
+function assertSafeGitArg(value: string, label: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.startsWith("-") || /[\s\0-\x1f\x7f]/.test(trimmed)) {
+    throw new Error(`Invalid ${label}: "${value}"`);
+  }
+  return trimmed;
+}
+
 export function readLock(repoRoot = findRepoRoot()): ElizaLock {
   const filePath = path.join(repoRoot, LOCK_FILE);
   const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
   const remote = parsed.remote;
   const branch = parsed.branch;
   const commit = parsed.commit;
-  if (typeof remote !== "string" || !remote.trim()) {
+  if (typeof remote !== "string") {
     throw new Error(`${filePath}: missing or invalid "remote"`);
   }
-  if (typeof branch !== "string" || !branch.trim()) {
+  if (typeof branch !== "string") {
     throw new Error(`${filePath}: missing or invalid "branch"`);
   }
-  if (typeof commit !== "string" || !commit.trim()) {
-    throw new Error(`${filePath}: missing or invalid "commit"`);
+  if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit.trim())) {
+    throw new Error(`${filePath}: "commit" must be a 40-char lowercase hex SHA`);
   }
-  return { remote: remote.trim(), branch: branch.trim(), commit: commit.trim() };
+  return {
+    remote: assertSafeGitArg(remote, `${filePath} "remote"`),
+    branch: assertSafeGitArg(branch, `${filePath} "branch"`),
+    commit: commit.trim(),
+  };
 }
 
 export function checkout(): ElizaCheckout {
@@ -99,7 +111,11 @@ export function checkout(): ElizaCheckout {
   const root = process.env.NETWORK_ELIZA_DIR
     ? path.resolve(process.env.NETWORK_ELIZA_DIR)
     : path.join(os.homedir(), ".cache", "thenetwork", "eliza-vibestack", lock.commit.slice(0, 12));
-  const remote = process.env.NETWORK_ELIZA_SOURCE?.trim() || lock.remote;
+  const rawRemote = process.env.NETWORK_ELIZA_SOURCE;
+  const remote =
+    rawRemote !== undefined && rawRemote.trim() !== ""
+      ? assertSafeGitArg(rawRemote, "NETWORK_ELIZA_SOURCE")
+      : lock.remote;
   return {
     repo,
     linkPath: path.join(repo, ".eliza"),
@@ -278,26 +294,15 @@ function readLockOwner(ownerFile: string): LockOwner | undefined {
 
 function releaseLock(lockDir: string, ownerFile: string, token: string): void {
   const owner = readLockOwner(ownerFile);
-  if (owner && owner.token !== token) return;
+  if (!owner || owner.token !== token) return;
   rmSync(lockDir, { recursive: true, force: true });
 }
 
-async function alone<T>(at: ElizaCheckout, work: () => Promise<T>): Promise<T> {
-  const lockDir = `${at.root}.building`;
-  const ownerFile = path.join(lockDir, "owner.json");
-  const token = randomBytes(12).toString("hex");
-  mkdirSync(path.dirname(at.root), { recursive: true });
-
+async function acquireLock(lockDir: string, ownerFile: string): Promise<void> {
   for (;;) {
     try {
       mkdirSync(lockDir);
-      const owner: LockOwner = { pid: process.pid, token, startedAt: Date.now() };
-      writeFileSync(ownerFile, `${JSON.stringify(owner, null, 2)}\n`, "utf8");
-      try {
-        return await work();
-      } finally {
-        releaseLock(lockDir, ownerFile, token);
-      }
+      return;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       let ageMs = 0;
@@ -318,6 +323,30 @@ async function alone<T>(at: ElizaCheckout, work: () => Promise<T>): Promise<T> {
   }
 }
 
+async function alone<T>(at: ElizaCheckout, work: () => Promise<T>): Promise<T> {
+  const lockDir = `${at.root}.building`;
+  const ownerFile = path.join(lockDir, "owner.json");
+  const token = randomBytes(12).toString("hex");
+  mkdirSync(path.dirname(at.root), { recursive: true });
+
+  await acquireLock(lockDir, ownerFile);
+  const ownerTmp = path.join(lockDir, `owner.${process.pid}.${token}.tmp`);
+  try {
+    const owner: LockOwner = { pid: process.pid, token, startedAt: Date.now() };
+    writeFileSync(ownerTmp, `${JSON.stringify(owner, null, 2)}\n`, "utf8");
+    renameSync(ownerTmp, ownerFile);
+  } catch (error) {
+    rmSync(lockDir, { recursive: true, force: true });
+    throw error;
+  }
+
+  try {
+    return await work();
+  } finally {
+    releaseLock(lockDir, ownerFile, token);
+  }
+}
+
 function isRemoteUrl(source: string): boolean {
   return /^(?:https?:\/\/|ssh:\/\/|git@|git:\/\/)/i.test(source);
 }
@@ -330,6 +359,7 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
       "clone",
       "--no-checkout",
       ...(isRemoteUrl(at.remote) ? ["--filter=blob:none"] : []),
+      "--",
       at.remote,
       at.root,
     ];
@@ -337,7 +367,7 @@ async function buildBase(at: ElizaCheckout): Promise<void> {
   } else {
     const currentRemote = runCommand("git", ["remote", "get-url", "origin"], { cwd: at.root });
     if (currentRemote.status === 0 && currentRemote.stdout.trim() !== at.remote) {
-      mustRun("git", ["remote", "set-url", "origin", at.remote], { cwd: at.root });
+      mustRun("git", ["remote", "set-url", "origin", "--", at.remote], { cwd: at.root });
     }
   }
 

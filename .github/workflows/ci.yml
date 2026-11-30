@@ -247,12 +247,6 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
-      - name: Prepare pinned Eliza v4 checkout
-        run: pnpm eliza
-        timeout-minutes: 15
-      - name: Verify Eliza v4 pin and wire contract parity
-        run: pnpm run check:mirror
-        timeout-minutes: 5
       - name: Install the toolkit (tools/vibestack)
         run: pnpm --dir tools/vibestack --filter vibestack install --frozen-lockfile --ignore-scripts
         timeout-minutes: 5

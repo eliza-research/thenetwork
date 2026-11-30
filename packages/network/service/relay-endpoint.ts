@@ -281,7 +281,10 @@ export async function relayEndpoint(d: RelayEndpointDeps, req: Request): Promise
     const swapWithdrawn = withdrawsSwap(text);
     if (swapWithdrawn && request.kind !== "text") {
       assertLockedRoute(b.networkAuthority);
-      await rt.unitOfWork(net => { net.relayCancelSwap(memberId as MemberId); });
+      await rt.unitOfWork(net => {
+        net.relayCancelSwap(memberId as MemberId);
+        rt.unit.completeAction = async tx => { await lock(tx); assertLockedRoute(b.networkAuthority); };
+      });
     }
     const photoStored = (photo: PhotoRelayAnswer): StoredRelay => ({ decision: photo.status === "unavailable" || photo.status === "blocked" ? "block" : "none", notice: photo.text });
     const share = request.kind === "contact_share";
@@ -295,7 +298,10 @@ export async function relayEndpoint(d: RelayEndpointDeps, req: Request): Promise
       result = photoStored(photo);
       if (swapWithdrawn && request.kind === "text") {
         assertLockedRoute(b.networkAuthority);
-        await rt.unitOfWork(net => { net.relayCancelSwap(memberId as MemberId); });
+        await rt.unitOfWork(net => {
+          net.relayCancelSwap(memberId as MemberId);
+          rt.unit.completeAction = async tx => { await lock(tx); assertLockedRoute(b.networkAuthority); };
+        });
       }
     } else if (request.kind === "photo") {
       result = photoStored({ status: "unavailable", text: PHOTO_RELAY_TEXT.unavailable });
