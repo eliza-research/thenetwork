@@ -13,7 +13,7 @@ import {
   type InviteExternalEventAttendeeInput,
   type PublishExternalEventInput,
 } from "./generated/externalEventBridge.ts";
-import { textVariants } from "./guard.ts";
+import { findLeaks, textVariants } from "./guard.ts";
 import { canBeMatched, isMinor, relayMinorAge, relayMinorEstimate } from "./policy.ts";
 import { clampSms, cleanPhrase, formatCrowdExpectation, validateOutboundSms } from "./smsCopy.ts";
 import type { CityId } from "./types.ts";
@@ -520,8 +520,12 @@ export function buildLumaCreateEventRequest(
     draft.description.trim(),
     "",
     `Hosted by ${draft.anchorFirstName} via Friends / The Network.`,
-    "Everyone orders and pays their own tab at the counter.",
+    "Everyone orders and pays their own tab.",
   ].join("\n");
+  const publicCopy = `${draft.title}\n${fullDescription}`;
+  if (findLeaks(publicCopy, { exact: [draft.venueAddress, draft.arrivalLandmark], contacts: false }).length) {
+    return { ok: false, reason: "private_location_in_public_copy" };
+  }
 
   return {
     ok: true,

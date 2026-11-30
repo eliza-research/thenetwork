@@ -63,6 +63,16 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
         expect.objectContaining({ id: "interest_detail", question_type: "text", required: true }),
       ]);
     }
+    const publicDraft = {
+      ...VALID_DRAFT, description: `Meet us at ${VALID_DRAFT.venueAddress}.`,
+    };
+    expect(buildLumaCreateEventRequest(publicDraft, "luma_key_1")).toEqual({
+      ok: false, reason: "private_location_in_public_copy",
+    });
+    expect(buildLumaCreateEventRequest({
+      ...VALID_DRAFT, title: `Board Games — ${VALID_DRAFT.arrivalLandmark}`,
+    }, "luma_key_1")).toEqual({ ok: false, reason: "private_location_in_public_copy" });
+
     const statusReq = buildLumaUpdateGuestStatusRequest("evt_1", "gst_1", "approved", "luma_key_1");
     expect(statusReq.url).toBe(LUMA_UPDATE_GUEST_STATUS_URL);
     const atCapacity = buildLumaCreateEventRequest({
