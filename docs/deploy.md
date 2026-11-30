@@ -179,6 +179,31 @@ Values used in local smoke runs (`ACfake`, `fake-turnstile`, `+1 555 01xx` numbe
    - one `"msg":"network"` line per network, each with `"sends"` naming the configured channel (`eliza_cloud`), or `dry-run` while `NETWORK_CHANNEL` is unset.
 4. Delete `PLATFORM_DB_ENVIRONMENT_INIT`. Railway redeploys. The second boot must show `applied: 0`.
 
+#### Cutover with an existing production database
+
+Before you move traffic to a replacement backend, check that its effective
+`PLATFORM_HASH_KEY` matches the key that serves the database. The same key
+protects phone lookups, age floors, and suppression records.
+
+In one authorized process, supply the key from the serving deployment as
+`SOURCE_PLATFORM_HASH_KEY` and the effective key from the replacement as
+`PLATFORM_HASH_KEY`. Use the existing private secret custody for both values.
+Run this check before you switch traffic.
+
+```sh
+node -e '
+const source = process.env.SOURCE_PLATFORM_HASH_KEY;
+const target = process.env.PLATFORM_HASH_KEY;
+const matches = Boolean(source) && source === target;
+console.log(matches ? "Platform hash key matches." : "Platform hash key continuity check failed.");
+process.exitCode = matches ? 0 : 1;
+'
+```
+
+The check prints only the result. Continue only after it exits with status 0.
+If a key is missing or the values differ, keep traffic on the serving backend
+and reconcile the keys through private secret custody.
+
 ### 2.5 Custom domain `api.ntwrk.party` (Cloudflare DNS)
 
 1. Railway: open service `backend` → **Settings → Networking → Custom Domain**. Enter `api.ntwrk.party` with target port `8790`. Railway shows a CNAME target (`<something>.up.railway.app`), and it may also show a TXT verification record.
