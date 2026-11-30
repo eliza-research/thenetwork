@@ -1,7 +1,7 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, weeklyCheckinDeliveryPrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, weeklyCheckinDeliveryPrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
@@ -59,6 +59,17 @@ async function retryFoundAdmission(tx: SQL, row: QueueRow, runtimeId: string): P
   if (!saved || !storedRetryFoundCurrent(saved.state, row.memberId, row.id)) return refused;
   const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
     and direction='outbound' and type='info' and opportunity_id=${row.oppId} and body=${row.text}`;
+  return msg ? { ok: true } : refused;
+}
+
+/** spec/opportunityLifecycle.md, "A minor signal ends the recurring plans that the minor knows" */
+async function crewFormedAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "crew_formed_changed" };
+  if (row.kind !== "transactional" || !row.memberId) return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  if (!saved || !storedCrewFormedCurrent(saved.state, row.memberId, row.id)) return refused;
+  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
+    and direction='outbound' and type='info' and body=${row.text}`;
   return msg ? { ok: true } : refused;
 }
 
@@ -786,6 +797,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if ((row.oppId || venueBookingNoticeBase(row.id)) && await originalBookingNoticeStale(tx, row.app, rt.pg.id, [row.id], o.clock, row)) return { ok: false, reason: "booking_changed" };
       if (row.id.startsWith(RESCHEDULE_QUEUE_PREFIX)) return rescheduleAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(retryFoundPrefix)) return retryFoundAdmission(tx, row, rt.pg.id);
+      if (row.id.startsWith(crewFormedPrefix)) return crewFormedAdmission(tx, row, rt.pg.id);
       if (row.id.startsWith(standingRenewalPrefix)) return standingRenewalAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(emptyIntentPrefix)) return emptyIntentAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith(interruptionFeedbackPrefix)) return interruptionSurveyAdmission(tx, row, rt.pg.id, o.clock.now());

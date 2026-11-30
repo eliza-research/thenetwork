@@ -1163,7 +1163,7 @@ type SendHook =
   | { t: "venue_swap"; oppId: string; venueId: string }
   | ({ t: "group_late" } & LateArrivalDelivery)
   | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true } | { t: "checkin" }
-  | { t: "plan_probe"; oppId: string; id: MemberId; options?: TimeOption[] } | { t: "crew_offer"; crewId: string }
+  | { t: "plan_probe"; oppId: string; id: MemberId; options?: TimeOption[] } | { t: "crew_offer"; crewId: string } | { t: "crew_formed"; crewId: string }
   | { t: "invite_notice"; notice: InviteJoinNotice }
   | { t: "standing_renewal"; key: string; deadline: number }
   | EmptyIntentNotice;
@@ -8456,7 +8456,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (formed) { this.crews.push(formed); this.plansCounters.crewsFormed++; }
     for (const id of yes) {
       const m = this.members.get(id);
-      if (m && !this.knownMinor(id)) this.send(m, formed ? copy.crewFormed(a.label) : copy.crewNotFormed, { type: "info" }, "info");
+      if (!m || this.knownMinor(id)) continue;
+      if (formed) this.send(m, copy.crewFormed(a.label), { type: "info" }, "info", { hook: { t: "crew_formed", crewId: formed.id }, key: crewFormedDeliveryKey(formed.id, id) });
+      else this.send(m, copy.crewNotFormed, { type: "info" }, "info");
     }
   }
 
@@ -10478,6 +10480,9 @@ export class ConsentNetwork implements NetworkUnderTest {
           this.ctx.log("probe_sent", { oppId: o.id, memberId: h.id, category: o.category, options: h.options?.length ?? 0, invite: true, plan: true });
         },
         onRefused: () => { if (o) this.planOut(o, h.id); },
+      };
+      case "crew_formed": return {
+        valid: () => this.crews.some(c => c.id === h.crewId && c.members.includes(m.id)),
       };
       case "crew_offer": return {
         valid: () => this.crewOffers.some(c => c.crew.id === h.crewId && !c.resolved),
@@ -12601,6 +12606,18 @@ export function storedRetryFoundCurrent(state: NetworkState, memberId: MemberId,
   const opp = state.opps.find(item => item.id === match[1]);
   if (!opp || !OPEN_STAGES.has(opp.stage) || opp.stage === "review") return false;
   return state.requests.some(r => r.oppId === opp.id && r.memberId === memberId && !r.withdrawn);
+}
+
+export const crewFormedPrefix = "crew-formed:";
+
+export function crewFormedDeliveryKey(crewId: string, memberId: MemberId): string {
+  return `${crewFormedPrefix}${crewId}:${memberId}`;
+}
+
+export function storedCrewFormedCurrent(state: NetworkState, memberId: MemberId, id: string): boolean {
+  const match = /^crew-formed:([^:]+):(.+)$/.exec(id);
+  if (!match || match[2] !== memberId || state.declinedIds.includes(memberId)) return false;
+  return (state.plans?.crews ?? []).some(c => c.id === match[1] && c.members.includes(memberId));
 }
 
 export const standingRenewalPrefix = "standing-renewal:";
