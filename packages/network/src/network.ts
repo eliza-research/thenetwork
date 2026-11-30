@@ -156,7 +156,7 @@ import {
   type ReviewPacketMember, type ReviewPacketProbe,
 } from "../../engine/src/reviewJudge.ts";
 import { earliestDayKeyOf, latestDayKeyOf } from "../../core/src/birth-date.ts";
-import { HELP_TEXT, STOP_CONFIRMATION, type InboundMessage, type NetworkContext, type NetworkUnderTest, type SimMeta } from "@thenetwork/core";
+import { directWithdrawalPhrase, HELP_TEXT, STOP_CONFIRMATION, type InboundMessage, type NetworkContext, type NetworkUnderTest, type SimMeta } from "@thenetwork/core";
 import { sha256, stableStringify } from "@thenetwork/engine/src/hash.ts";
 import { bookingWithdrawalAcknowledgmentAllowed } from "../../core/src/generated/replyDuplication.ts";
 import { recommendationLocation } from "../../core/src/generated/plansLocation.ts";
@@ -2301,7 +2301,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private withdrawAcceptedProbe(member: MemberState, body: string, otherReplyOpen: boolean): boolean {
-    const directRefusal = consentOf(body).answer === "no";
+    const directRefusal = consentOf(body).answer === "no" || directWithdrawalPhrase(body);
     if (!this.memberReply || !directRefusal || otherReplyOpen) return false;
     const matches = [...this.opps.values()].filter(opp => {
       const at = opp.sentAt?.[member.id];
