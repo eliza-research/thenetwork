@@ -5596,7 +5596,7 @@ export class NetworkService implements RuntimeHost {
     const rt = this.runtimeFor(event.appId, event.city);
     if (!rt) return json({ ok: false, error: "event_not_found" }, 404);
     const review = await this.reviewExternalRsvp(rt, event.id, normalized.guestExternalId,
-      { kind: "reconcile", providerEventId: normalized.eventExternalId });
+      { kind: "reconcile", providerEventId: normalized.eventExternalId, providerRegistration: payload.type === "guest.registered" });
     if (review.ok || review.reason === "guest_ineligible") {
       return json({ ok: true, kind: "rsvp", eventId: event.id, result: review });
     }

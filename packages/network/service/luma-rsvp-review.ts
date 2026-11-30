@@ -31,6 +31,7 @@ export function parseLumaRsvpCommand(input: unknown): LumaRsvpCommand | undefine
 
 type ReviewResult =
   | { ok: true; status: "reserved" | "approved" | "pending_approval" | "waitlist" | "declined" }
+  | { ok: true; status: "pending_approval" | "waitlist"; approved: false }
   | { ok: false; reason: "not_found" | "not_reviewed" | "provider_unavailable" | "provider_already_approved" | "guest_ineligible" | "approval_binding_conflict" };
 
 type ReviewScope = { app: AppId; city: string; eventId: string };
@@ -65,13 +66,17 @@ export async function reviewLumaRsvp(input: {
   guestId: string;
   now: () => number;
   readGuest: (eventId: string, guestId: string) => ReturnType<typeof readLumaGuest>;
-  action: { kind: "prepare"; reviewer: string; verifiedPhone: string } | { kind: "reconcile"; providerEventId?: string };
+  action: { kind: "prepare"; reviewer: string; verifiedPhone: string }
+    | { kind: "reconcile"; providerEventId?: string; providerRegistration?: boolean };
 }): Promise<ReviewResult> {
   const { tx, accounts, scope, guestId, action } = input;
   const expectedProviderId = action.kind === "reconcile" ? action.providerEventId ?? null : null;
+  const registration = action.kind === "reconcile" && action.providerRegistration === true;
   const before = await findReviewCandidate(tx, scope, guestId, expectedProviderId, new Date(input.now()), false);
   if (!before) return { ok: false, reason: "not_found" };
-  if (action.kind === "reconcile" && !before.luma_reviewed_at) return { ok: false, reason: "not_reviewed" };
+  if (action.kind === "reconcile" && !before.luma_reviewed_at && (!registration || before.status !== "declined")) {
+    return { ok: false, reason: "not_reviewed" };
+  }
   if (before.stated_age === null) return { ok: false, reason: "not_found" };
   const [claim] = await tx<{ locked: boolean }[]>`
     select pg_try_advisory_xact_lock(hashtextextended(${JSON.stringify(["luma-rsvp", scope.eventId, guestId])}, 0)) as locked
@@ -85,7 +90,11 @@ export async function reviewLumaRsvp(input: {
   if (!row || row.stated_age === null || !row.status || !["approved", "pending_approval", "waitlist", "declined"].includes(row.status)) {
     return { ok: false, reason: "not_found" };
   }
-  if (action.kind === "reconcile" && !row.luma_reviewed_at) return { ok: false, reason: "not_reviewed" };
+  const awaitingApproval = guest.status === "pending_approval" || guest.status === "waitlist";
+  const unreviewed = action.kind === "reconcile" && row.luma_reviewed_at === null;
+  if (unreviewed && (!registration || row.status !== "declined" || !awaitingApproval || !guest.screening.confirmedAdult18Plus)) {
+    return { ok: false, reason: "not_reviewed" };
+  }
   if (guest.status === "declined") {
     await tx`
       update platform.external_event_rsvps
@@ -95,7 +104,6 @@ export async function reviewLumaRsvp(input: {
     `;
     return { ok: true, status: "declined" };
   }
-  const awaitingApproval = guest.status === "pending_approval" || guest.status === "waitlist";
   if (action.kind === "prepare" && !awaitingApproval) {
     return { ok: false, reason: guest.status === "approved" ? "provider_already_approved" : "guest_ineligible" };
   }
@@ -111,6 +119,18 @@ export async function reviewLumaRsvp(input: {
     where event_id = ${row.id} and guest_external_id <> ${guestId}
       and (status = 'approved' or luma_reviewed_at is not null)
   `;
+  if (unreviewed) {
+    const status = guest.status === "waitlist" || (capacity?.n ?? 0) >= row.approved_external_cap
+      ? "waitlist" : "pending_approval";
+    const [reopened] = await tx`
+      update platform.external_event_rsvps
+      set status = ${status}, updated_at = ${now}
+      where event_id = ${row.id} and guest_external_id = ${guestId}
+        and status = 'declined' and luma_reviewed_at is null and luma_review_phone_hash is null
+      returning id
+    `;
+    return reopened ? { ok: true, status, approved: false } : { ok: false, reason: "not_reviewed" };
+  }
   const eligible = (awaitingApproval || guest.status === "approved") && phoneHash !== null && bindingsAgree && !capacity?.duplicate_phone
     && guest.screening.confirmedAdult18Plus && await canReserve({
       tx, accounts, app: scope.app, phone: phone ?? undefined, phoneHash, statedAge: row.stated_age, nowMs,

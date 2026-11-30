@@ -1102,6 +1102,31 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const declinedRsvp = (await rsvpRows(quorumEventId)).find(row => row.guest_external_id === decliningGuest.id);
     expect(declinedRsvp).toMatchObject({ status: "declined", reserved: false, confirmed: false });
 
+    const staleRegistration = await postProviderLuma({
+      ...adultPayload,
+      data: { ...adultPayload.data, id: decliningGuest.id, event: { id: quorumProviderId } },
+    });
+    expect(staleRegistration.status).toBe(200);
+    expect(await staleRegistration.json()).toMatchObject({ result: { ok: true, status: "declined" } });
+
+    const beforeRegistrationRead = providerReads.length;
+    await intakeGuest(quorumProviderId, decliningGuest);
+    expect(providerReads).toHaveLength(beforeRegistrationRead + 1);
+    expect((await rsvpRows(quorumEventId)).find(row => row.guest_external_id === decliningGuest.id))
+      .toMatchObject({ status: "pending_approval", reserved: false, confirmed: false, luma_review_phone_hash: null });
+    await verifyReview(await reviewReq(quorumEventId, { action: "reconcile", guestId: decliningGuest.id }),
+      409, { ok: false, reason: "not_reviewed" });
+    await verifyReview(await prepareGuest(quorumEventId, decliningGuest), 200, { ok: true, status: "reserved" });
+    await confirmGuest(quorumEventId, quorumProviderId, decliningGuest);
+    const currentApproval = (await rsvpRows(quorumEventId)).find(row => row.guest_external_id === decliningGuest.id);
+    const delayedRegistration = await postProviderLuma({
+      ...adultPayload,
+      data: { ...adultPayload.data, id: decliningGuest.id, event: { id: quorumProviderId } },
+    });
+    expect(delayedRegistration.status).toBe(200);
+    expect(await delayedRegistration.json()).toMatchObject({ result: { ok: true, status: "approved" } });
+    expect((await rsvpRows(quorumEventId)).find(row => row.guest_external_id === decliningGuest.id)).toEqual(currentApproval);
+
     const prepareFreshQuorum = async (scenario: "leave" | "erase", phone: string) => {
       const person = await reviewSvc.accounts.createPerson(phone, "otp_sms", 29);
       await reviewSvc.accounts.recordConsent({
