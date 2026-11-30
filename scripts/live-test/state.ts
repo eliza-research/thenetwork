@@ -226,7 +226,7 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  if (checkpoint?.id === "LT-SITE-13" && (checkpoint.status === "passed" || checkpoint.status === "manual_passed") && checkpoint.probeKey !== "update_handoff_probe") {
+  if (checkpoint?.id === "LT-SITE-13" && (checkpoint.status === "passed" || checkpoint.status === "manual_passed") && checkpoint.probeKey !== "staged_update_handoff_probe") {
     return "pending";
   }
   return checkpoint?.status;

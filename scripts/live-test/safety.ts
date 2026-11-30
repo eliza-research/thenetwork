@@ -1,4 +1,5 @@
-import { APP_IDS, siteHosts } from "../../packages/platform/src/apps.ts";
+import { isIP } from "node:net";
+import { APP_IDS, siteHosts, stagingSiteOrigins } from "../../packages/platform/src/apps.ts";
 import type { BudgetState, EnvMap, PreflightSafetyStatus, RecipientKind } from "./types.ts";
 
 export type SafetyErrorCode =
@@ -137,8 +138,30 @@ export function assertSafeLiveSend(env: EnvMap = process.env): void {
   }
 }
 
-export function selectLiveTestSiteUrl(env: EnvMap): string | undefined {
-  return env.LIVE_TEST_SITE_URL?.trim() || env.LIVE_TEST_BASE_URL?.trim() || undefined;
+export function selectStagedUpdateHandoffSite(env: EnvMap):
+  | { kind: "ready"; origin: string }
+  | { kind: "blocked"; reason: string } {
+  const selected = env.LIVE_TEST_SITE_URL?.trim() || env.LIVE_TEST_BASE_URL?.trim();
+  if (!selected) {
+    return { kind: "blocked", reason: "Set LIVE_TEST_SITE_URL or LIVE_TEST_BASE_URL to the configured staging Network site." };
+  }
+  if (isProductionDomainUrl(selected)) {
+    return { kind: "blocked", reason: "The selected update handoff site is a production domain." };
+  }
+  let origin: string | undefined;
+  try {
+    origin = stagingSiteOrigins(env).ntwrk;
+  } catch (error) {
+    return { kind: "blocked", reason: error instanceof Error ? error.message : "Invalid staging site configuration." };
+  }
+  if (!origin || (selected !== origin && selected !== `${origin}/`)) {
+    return { kind: "blocked", reason: "The selected update handoff site must match the ntwrk origin in STAGING_SITE_ORIGINS." };
+  }
+  const { hostname } = new URL(origin);
+  if (hostname === "localhost" || hostname.endsWith(".localhost") || isIP(hostname.replace(/^\[|\]$/g, "")) !== 0) {
+    return { kind: "blocked", reason: "The staging Network site must use a non-local HTTPS hostname." };
+  }
+  return { kind: "ready", origin };
 }
 
 export function isProductionDomainUrl(url: string): boolean {

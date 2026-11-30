@@ -920,7 +920,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     estimatedMaxUsd: 0,
     mutating: true,
     cleanupNote: "Use the synthetic reference on staging. The POST must be refused. No cleanup.",
-    probeKey: "update_handoff_probe",
+    probeKey: "staged_update_handoff_probe",
   }),
   def({
     id: "LT-SITE-14",
@@ -2268,7 +2268,7 @@ export function manifestSummary(): {
     clef_features_live: 0,
     llm_live_roundtrip: 0,
     http_staging_probe: 0,
-    update_handoff_probe: 0,
+    staged_update_handoff_probe: 0,
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,

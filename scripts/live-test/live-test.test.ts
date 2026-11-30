@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli } from "./cli.ts";
 import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
@@ -584,13 +584,13 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         remainingBudgetUsd: 1,
         remainingRequests: 10,
       });
-      expect(missingHandoff.status).toBe("failed");
+      expect(missingHandoff.status).toBe("blocked");
     } finally {
       await new Promise<void>(resolve => srv.close(() => resolve()));
     }
   });
 
-  it("qualifies the canonical handoff and replaces the old smoke-test receipt", async () => {
+  it("qualifies the handoff only on the configured staging Network site and reopens older receipts", async () => {
     const candidate = getCaseById("LT-SITE-13");
     if (!candidate) throw new Error("Missing handoff case");
     const state = createEmptyState();
@@ -600,7 +600,21 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     markManualCase(state, { ...candidate, probeKey: "http_staging_probe" }, "pass", "Checked the old /u/ path");
     expect(buildReportSummary([candidate], state, "test").totals).toMatchObject({ manual_passed: 0, pending: 1 });
     expect(selectRunnableCases([candidate], state).run).toEqual([candidate]);
+    const statePath = join(makeTempDir(), "state.json");
+    const unscoped = recordCaseResult(state, candidate, { status: "passed" });
+    writeFileSync(statePath, JSON.stringify({
+      ...state,
+      cases: { [candidate.id]: { ...unscoped, probeKey: "update_handoff_probe" } },
+    }));
+    const loaded = loadState(statePath);
+    expect(buildReportSummary([candidate], loaded, statePath).totals).toMatchObject({ passed: 0, pending: 1 });
+    expect(selectRunnableCases([candidate], loaded).run).toEqual([candidate]);
 
+    const origin = "https://preview.ntwrk-party.pages.dev";
+    const stageEnv = {
+      PLATFORM_ENV: "staging",
+      STAGING_SITE_ORIGINS: JSON.stringify({ ntwrk: origin, slop: "https://preview.slop-date.pages.dev" }),
+    };
     const backendOnly = await runPreflight([candidate], {
       skipNetworkChecks: true,
       env: { LIVE_TEST_BACKEND_URL: "http://127.0.0.1:8790" },
@@ -608,7 +622,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     expect(backendOnly.cases[0]?.classification).toBe("blocked");
     const mixedOrigins = await runPreflight([candidate], {
       skipNetworkChecks: true,
-      env: { LIVE_TEST_SITE_URL: "https://preview.ntwrk-party.pages.dev", LIVE_TEST_BACKEND_URL: "https://api.ntwrk.party" },
+      env: { ...stageEnv, LIVE_TEST_SITE_URL: origin, LIVE_TEST_BACKEND_URL: "https://api.ntwrk.party" },
     });
     expect(mixedOrigins.cases[0]?.classification).toBe("ready");
     const productionSite = await runPreflight([candidate], {
@@ -616,6 +630,16 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       env: { LIVE_TEST_SITE_URL: "https://ntwrk-party.pages.dev", LIVE_TEST_BASE_URL: "https://preview.ntwrk-party.pages.dev" },
     });
     expect(productionSite.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("production domain")] });
+    for (const env of [
+      { LIVE_TEST_SITE_URL: origin },
+      { ...stageEnv, PLATFORM_ENV: "production", LIVE_TEST_SITE_URL: origin },
+      { ...stageEnv, LIVE_TEST_SITE_URL: "https://preview.slop-date.pages.dev" },
+      { ...stageEnv, LIVE_TEST_SITE_URL: `${origin}/wrong` },
+      { ...stageEnv, STAGING_SITE_ORIGINS: '{"ntwrk":"https://127.0.0.1"}', LIVE_TEST_SITE_URL: "https://127.0.0.1" },
+    ]) {
+      const preflight = await runPreflight([candidate], { skipNetworkChecks: true, env });
+      expect(preflight.cases[0]?.classification).toBe("blocked");
+    }
 
     const calls: string[] = [];
     let cache = "no-store";
@@ -640,22 +664,37 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     await new Promise<void>(resolve => srv.listen(0, "127.0.0.1", resolve));
     const address = srv.address();
     if (!address || typeof address === "string") throw new Error("Missing handoff fixture port");
+    const localOrigin = `http://127.0.0.1:${address.port}`;
+    const run = (env: Record<string, string>) => PROBE_REGISTRY[candidate.probeKey]({
+      caseDef: candidate, env, cwd: process.cwd(), remainingBudgetUsd: 1, remainingRequests: 10,
+    });
     try {
-      const env = { LIVE_TEST_SITE_URL: `http://127.0.0.1:${address.port}` };
-      const run = () => PROBE_REGISTRY[candidate.probeKey]({ caseDef: candidate, env, cwd: process.cwd(), remainingBudgetUsd: 1, remainingRequests: 10 });
-      const passed = await run();
-      expect(passed.status).toBe("passed");
-      expect(calls.sort()).toEqual(["GET /t/T-7F3K9Q", "GET /t/bad", "POST /t/T-7F3K9Q"]);
-      recordCaseResult(state, candidate, { status: passed.status });
-      expect(buildReportSummary([candidate], state, "test").totals.passed).toBe(1);
-      expect(selectRunnableCases([candidate], state).skipped).toEqual([candidate]);
+      expect(await run({ ...stageEnv, LIVE_TEST_SITE_URL: localOrigin })).toMatchObject({ status: "blocked" });
+      expect(calls).toEqual([]);
+      const fetchHttp = globalThis.fetch;
+      const routeFetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        expect(url.origin).toBe(origin);
+        return fetchHttp(`${localOrigin}${url.pathname}`, init);
+      });
+      try {
+        const env = { ...stageEnv, LIVE_TEST_BASE_URL: `${origin}/` };
+        const passed = await run(env);
+        expect(passed).toMatchObject({ status: "passed", details: { origin } });
+        expect(calls.sort()).toEqual(["GET /t/T-7F3K9Q", "GET /t/bad", "POST /t/T-7F3K9Q"]);
+        recordCaseResult(state, candidate, { status: passed.status });
+        expect(buildReportSummary([candidate], state, "test").totals.passed).toBe(1);
+        expect(selectRunnableCases([candidate], state).skipped).toEqual([candidate]);
 
-      rejectPost = false;
-      expect(await run()).toMatchObject({ status: "failed", summary: expect.stringContaining("POST returns 405") });
-      calls.length = 0;
-      cache = "public, max-age=60";
-      expect(await run()).toMatchObject({ status: "failed", summary: expect.stringContaining("no-store") });
-      expect(calls.sort()).toEqual(["GET /t/T-7F3K9Q", "GET /t/bad"]);
+        rejectPost = false;
+        expect(await run(env)).toMatchObject({ status: "failed", summary: expect.stringContaining("POST returns 405") });
+        calls.length = 0;
+        cache = "public, max-age=60";
+        expect(await run(env)).toMatchObject({ status: "failed", summary: expect.stringContaining("no-store") });
+        expect(calls.sort()).toEqual(["GET /t/T-7F3K9Q", "GET /t/bad"]);
+      } finally {
+        routeFetch.mockRestore();
+      }
     } finally {
       await new Promise<void>(resolve => srv.close(() => resolve()));
     }

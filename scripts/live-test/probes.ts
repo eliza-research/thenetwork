@@ -22,7 +22,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
-import { assertNotProductionMutation, redactText, selectLiveTestSiteUrl } from "./safety.ts";
+import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -746,12 +746,11 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
 const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
 
 const updateHandoffProbe: ProbeHandler = async ctx => {
-  const siteUrl = selectLiveTestSiteUrl(ctx.env);
-  if (!siteUrl) {
-    return { status: "blocked", summary: "Set LIVE_TEST_SITE_URL or LIVE_TEST_BASE_URL to the staging Network site." };
+  const target = selectStagedUpdateHandoffSite(ctx.env);
+  if (target.kind === "blocked") {
+    return { status: "blocked", summary: target.reason };
   }
-  assertNotProductionMutation(siteUrl, true);
-  const origin = new URL(siteUrl).origin;
+  const { origin } = target;
   const reference = "T-7F3K9Q";
   const path = `${updateHandoffPrefix}${reference}`;
   const malformedPath = `${updateHandoffPrefix}bad`;
@@ -788,7 +787,7 @@ const updateHandoffProbe: ProbeHandler = async ctx => {
     summary: failures.length
       ? `Update handoff failed on ${origin}: ${failures.map(check => `${check.name} (HTTP ${check.status})`).join(", ")}`
       : `Update handoff passed all ${checks.length} checks on ${origin}`,
-    details: { checks },
+    details: { origin, checks },
   };
 };
 
@@ -1296,7 +1295,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
-  update_handoff_probe: updateHandoffProbe,
+  staged_update_handoff_probe: updateHandoffProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
