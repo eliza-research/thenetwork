@@ -180,6 +180,12 @@ const DIRECT_WITHDRAWAL = new RegExp(
   String.raw`^(?:(?:yes|yeah|sure|ok|okay|actually|sorry|thanks|thank you|please|but)[\s,.!;:]+)*` +
   WITHDRAWAL_WORDS + String.raw`(?:[\s,.!;:]+(?:please|thanks|thank you|sorry))*[.!]*$`,
 );
+const DIRECT_WITHDRAWAL_PHRASE = new RegExp(
+  String.raw`^(?:(?:actually|sorry|thanks|thank you|please|but)[\s,.!;:]+)*` +
+  String.raw`\b(?:never\s?mind|nvm|forget\s+it|not\s+anymore|leave\s+me\s+out|drop\s+me\s+out|i(?:'m|\s+am)\s+done|take\s+me\s+off|(?:i(?:'m|\s+am)\s+)?withdrawing\s+from\s+this)\b` +
+  String.raw`(?:[\s,.!;:]+(?:please|thanks|thank you|sorry))*[.!]*$`,
+);
+export const directWithdrawalPhrase = (text: string): boolean => DIRECT_WITHDRAWAL_PHRASE.test(normalize(text ?? "").trim());
 const WITHDRAWAL_QUOTE = /"[^"]*(?:"|$)|(?<![\p{L}\p{N}])'(?:[^']|'(?=[\p{L}\p{N}]))*(?:'(?![\p{L}\p{N}])|$)/gu;
 const SHORT_REFUSAL = /^(?:(?:sorry|thanks|thank you)[\s,]+)*(?:(?:(?:i'm|i am)\s+)?afraid\s+not|not\s+a\s+chance|no\s+chance|that would(?:n't| not) work(?: for me)?|let'?s not do (?:that|this|it))(?:[\s,]+(?:thanks|thank you|sorry))*[.!]*$/;
 const SHORT_REFUSAL_CLAUSES = /[.!?,;\n]/;
