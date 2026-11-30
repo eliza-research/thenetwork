@@ -1375,9 +1375,12 @@ export class NetworkService implements RuntimeHost {
     };
   }
 
-  private async currentInboxUpdates(tx: SQL, personId: string, app: AppId, items: InboxItem[]): Promise<InboxItem[]> {
-    const outcomes = await this.inboxUpdateOutcomes(tx, personId, app, items, () => true);
-    return items.filter(item => outcomes.get(item.id) === "InboxUpdateShown");
+  private async currentInboxUpdates(tx: SQL, personId: string, app: AppId, items: InboxItem[]): Promise<{ shown: InboxItem[]; retired: InboxItem[] }> {
+    const outcomes = await this.inboxUpdateOutcomes(tx, personId, app, items, passesOutputGate);
+    return {
+      shown: items.filter(item => outcomes.get(item.id) === "InboxUpdateShown"),
+      retired: items.filter(item => outcomes.get(item.id) === "InboxUpdateRetired"),
+    };
   }
 
   private async inboxUpdateOutcomes(tx: SQL, personId: string, app: AppId, items: InboxItem[], passesLeakGate: (summary: string) => boolean): Promise<Map<string, ConnectorUpdateOutcome>> {
@@ -1445,8 +1448,9 @@ export class NetworkService implements RuntimeHost {
         and person_id=${personId} and account_status='active' and not opted_out`;
       if (!mayShowThreadUpdate(route.shared, app === route.app, !!active)) continue;
       const inApp = owned.filter(item => item.app === app);
-      for (const item of await this.currentInboxUpdates(tx, personId, app, inApp)) visible.add(item.id);
-      for (const item of inApp) if (!visible.has(item.id)) obsolete.add(item.id);
+      const current = await this.currentInboxUpdates(tx, personId, app, inApp);
+      for (const item of current.shown) visible.add(item.id);
+      for (const item of current.retired) obsolete.add(item.id);
     }
     await tx`select set_config('app.app_id',${route.app},true)`;
     return { visible: items.filter(item => visible.has(item.id)), obsolete: [...obsolete] };
