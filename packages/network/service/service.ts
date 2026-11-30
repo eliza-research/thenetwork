@@ -5436,9 +5436,9 @@ export class NetworkService implements RuntimeHost {
         const publish = b?.publish === true;
         if (!eventId || eventId.length > 200 || approved === undefined) return json({ ok: false, error: "invalid_review" }, 400);
         const reviewed = await this.meetup.reviewExternalEvent(eventId, approved, user.id);
-        if (!reviewed) {
-          await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: false, app: rt.app.id, detail: { approved } });
-          return json({ ok: false, error: "not_found" }, 404);
+        if (!reviewed.ok) {
+          await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: false, app: rt.app.id, detail: { approved, reason: reviewed.reason } });
+          return json({ ok: false, error: reviewed.reason }, reviewed.reason === "not_found" ? 404 : 409);
         }
         let published: Awaited<ReturnType<PgMeetupStore["publishExternalEvent"]>> | undefined;
         if (approved && publish) published = await this.meetup.publishExternalEvent(eventId, this.clock.now());
