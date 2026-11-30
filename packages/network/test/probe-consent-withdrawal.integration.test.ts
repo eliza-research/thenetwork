@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { Mini } from "./mini.ts";
+import { parseProbeReply } from "../src/classify.ts";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 
 const climber = (id: string, name: string) => ({ id, name, age: 30, area: "Greenpoint", interests: ["climbing", "hiking"], skills: ["belaying"], wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }] });
@@ -110,10 +111,26 @@ test("refusing every picked time after acceptance closes the proposal without a 
   expect(w.meetings).toEqual([]);
 });
 
+test("a subset neither refusal refuses only the named times", () => {
+  const sat = Date.UTC(2026, 11, 5, 15);
+  const options = [
+    { key: "sat", start: sat, end: sat + 3_600_000, label: "Saturday 10am" },
+    { key: "sun", start: sat + 86_400_000, end: sat + 90_000_000, label: "Sunday 10am" },
+    { key: "mon", start: sat + 172_800_000, end: sat + 176_400_000, label: "Monday 10am" },
+  ];
+  const ctx = { now: Date.UTC(2026, 11, 1), tz: "UTC" };
+  expect(parseProbeReply("neither Saturday nor Sunday works", options, false, ctx).refusedKeys).toEqual(["sat", "sun"]);
+  expect(parseProbeReply("none of those work", options, false, ctx).refusedKeys).toEqual(["sat", "sun", "mon"]);
+  expect(parseProbeReply("none of those work for him", options, false, ctx).refusedKeys).toBeUndefined();
+  expect(parseProbeReply("other times please", options, false, ctx).refusedKeys).toBeUndefined();
+});
+
 test.each([
   "if Saturday doesn't work I will tell you",
   "Saturday sounds good",
   "Saturday doesn't work for him",
+  "none of those work for him",
+  "other times please",
 ])("non-refusal %s after acceptance keeps the picked times", async text => {
   const { w, oppId } = await acceptedProbe();
   const offered = w.net.opps.get(oppId)?.offered?.["a"] ?? [];

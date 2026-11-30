@@ -2476,12 +2476,20 @@ export function parseProbeReply(
   const picked = all.filter(isPicked);
   const open = offered.filter(slot => probeExclusionAlternative(requiredPart !== undefined, requiredPart === slot.part,
     neg.has(slot.key) && !isPicked(slot.key), contradictedExclusion)).map(slot => slot.key);
-  const wholeTimeRejection = /\b(?:none of (?:those|them|these|the times)|none (?:of those )?work|no(?:ne)? of those (?:times )?work|those (?:times )?(?:don'?t|do not|won'?t) work|can'?t do (?:those|either|any of)|not those times)\b/.test(t);
+  const wholeMatch = /\b(?:none of (?:those|them|these|the times)|none (?:of those )?work|no(?:ne)? of those (?:times )?work|those (?:times )?(?:don'?t|do not|won'?t) work|can'?t do (?:those|either|any of)|not those times)\b/.exec(t);
+  const wholeTimeRejection = wholeMatch !== null;
   const subsetNeither = rejectedTimes && !wholeTimeRejection && !bareGroupRejection && neg.size > 0 && open.length > 0;
   const unclear = { answer: "unclear" as const, keys: [], why: c.why === "none" && qualifiedTimeRefusals.size ? "slot" as const : c.why };
   const refusedKeys = all.filter(key => (ownRefused.has(key) || namedExcluded.has(key)) && !isPicked(key));
+  const wholeRefusalMatch = wholeMatch ?? BARE_GROUP_REJECTION.exec(t);
+  const wholeClause = wholeRefusalMatch ? clauseAt(t, wholeRefusalMatch.index, wholeRefusalMatch[0].length) : undefined;
+  const wholeSubject = wholeClause === undefined ? undefined : [...wholeClause.matchAll(PROBE_AVAILABILITY_SUBJECT)].at(-1)?.[1];
+  const ownWholeRefusal = wholeRefusalMatch !== null && wholeClause !== undefined && authoredAt(t, wholeRefusalMatch.index)
+    && !clauseIsConditional(t, wholeClause) && !describesAnotherPerson(wholeClause) && !/\bfor (?:him|her|them)\b/.test(wholeClause)
+    && (wholeSubject === undefined || /^(?:i|we|it|this|that)$/.test(wholeSubject));
+  const effectiveRefusedKeys = ownWholeRefusal ? all.filter(key => !isPicked(key)) : refusedKeys;
   const explicitYes = (keys: string[]): ProbeReply => ({ answer: "yes", keys, why: c.why,
-    ...(explicitTimesOnly ? { explicitTimeSelection: true as const } : {}), ...(refusedKeys.length ? { refusedKeys } : {}) });
+    ...(explicitTimesOnly ? { explicitTimeSelection: true as const } : {}), ...(effectiveRefusedKeys.length ? { refusedKeys: effectiveRefusedKeys } : {}) });
   // Refusal first. A pick after a refusal ("no, Saturday works") is mixed: ask again.
   if (c.why === "refusal") return all.some(k => strong.has(k)) || conditionalUnresolved.size ? { ...unclear, why: "mixed" } : { answer: "no", keys: [], why: c.why };
   const exceptSpan = /^\s*(?:any\s?(?:thing|day|time)|every\s?(?:thing|day)|all|whichever)\s+except\s+(.+?)\s+works?[.!\s]*$/.exec(t)?.[1]
@@ -2590,10 +2598,10 @@ export function parseProbeReply(
       return yesBooksRefusedRemainder(remainderRefused(t), remainderAffirmed(t))
         ? { answer: "yes", keys: open, why: c.why, ...(refusedKeys.length ? { refusedKeys } : {}) } : { ...unclear, why: "slot" };
     }
-    return { answer: "yes", keys: [], why: c.why };
+    return { answer: "yes", keys: [], why: c.why, ...(refusedKeys.length ? { refusedKeys } : {}) };
   }
-  if (rejectedTimes || bareGroupRejection || !namedExclusion && OTHER_TIMES.test(t)) return { answer: "yes", keys: [], why: c.why };
-  if (singularTimeRejection) return c.answer === "yes" ? { answer: "yes", keys: [], why: c.why } : { ...unclear, why: "slot" };
+  if (rejectedTimes || bareGroupRejection || !namedExclusion && OTHER_TIMES.test(t)) return { answer: "yes", keys: [], why: c.why, ...(effectiveRefusedKeys.length ? { refusedKeys: effectiveRefusedKeys } : {}) };
+  if (singularTimeRejection) return c.answer === "yes" ? { answer: "yes", keys: [], why: c.why, ...(effectiveRefusedKeys.length ? { refusedKeys: effectiveRefusedKeys } : {}) } : { ...unclear, why: "slot" };
   // "Any of them" (not refused, not a request for other days): every option the member did not rule out.
   const allAt = strongAll ?? weakAt;
   if (allAt && authoredAt(t, allAt.index) && !probeTimeIsRefused(t, allAt.index, allAt.index + allAt[0].length)

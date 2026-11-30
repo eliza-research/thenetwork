@@ -2342,9 +2342,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const sameProbe = latestOutboundMatchesProbe(member.lastSent, opp.id, opp.sentAt?.[member.id]);
       if (!acceptedProbeCanWithdraw(opportunityLifecycle(opp), accepted, opp.contacted.has(member.id), sameProbe)) continue;
       const reply = parseProbeReply(body, offered, false, { now, tz: this.cityTz() });
-      const refused = reply.answer === "yes" && !reply.keys.length
-        ? [...picks]
-        : picks.filter(start => offered.some(x => x.start === start && (reply.refusedKeys ?? []).includes(x.key)));
+      const refused = picks.filter(start => offered.some(x => x.start === start && (reply.refusedKeys ?? []).includes(x.key)));
       if (refused.length) matches.push({ opp, refused });
     }
     if (!acceptedProbeTimeRefusalAllowed(this.memberReply, matches.length > 0, otherReplyOpen, matches.length)) return false;
