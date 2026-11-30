@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getCity } from "../../../packages/core/src/cities.ts";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
+import { discardPendingPlatformStop, lockPlatformSuppression } from "../../../packages/core/src/runtime/platform-suppression.ts";
 import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import {
   evaluateQueuePressure,
@@ -79,6 +80,7 @@ export interface NetworkBridgePing {
 export interface NetworkCoreBridge {
   checkContactFence(input: ContactFenceInput): Promise<ContactFenceVerdict>;
   forwardPlatformStop?(input: PlatformStopForwardInput, db?: SQL): Promise<boolean>;
+  retryPendingPlatformStops?(): Promise<void>;
   getDemandAndPressure(city?: string | null): Promise<CityAppDemandSignal[]>;
   getSupplyDemandK5(city?: string | null): Promise<NetworkSupplyDemandSnapshot>;
   shouldThrottleIntake(city: string, appId: BrandAppId): Promise<ThrottleIntakeResult>;
@@ -90,30 +92,68 @@ export interface NetworkCoreBridge {
 
 class PlatformStopWriteError extends Error {}
 
-type StopStore = Pick<MarketingStore, "runContactStop" | "cancelPendingOutreachForContact">;
+type StopStore = Pick<MarketingStore, "clock" | "runContactStop" | "cancelPendingOutreachForContact">;
+
+function canonicalPlatformStop(input: PlatformStopForwardInput, hashKey?: string) {
+  const phoneHash = "phone" in input ? platformPhoneHash(input.phone, hashKey) : input.platformPhoneHash;
+  if (!phoneHash || !/^[0-9a-f]{64}$/.test(phoneHash)) return null;
+  return { phoneHash, reason: (input.reason.trim() || "marketing_stop").slice(0, 120) };
+}
 
 function isPgDeadlock(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "40P01";
 }
 
-async function recordStop<T>(store: StopStore, record: (db: SQL | undefined, project: boolean) => Promise<T>): Promise<T> {
-  let project = true;
+async function recordStop<T>(store: StopStore, record: (db?: SQL) => Promise<T>): Promise<T> {
   let retries = 0;
   for (;;) {
     try {
-      return await store.runContactStop(db => record(db, project));
+      return await store.runContactStop(record);
     } catch (error) {
-      if (project && error instanceof PlatformStopWriteError) project = false;
-      else if (isPgDeadlock(error) && retries < 2) retries += 1;
+      if (isPgDeadlock(error) && retries < 2) retries += 1;
       else throw error;
     }
   }
 }
 
-async function projectStop(bridge: NetworkCoreBridge | undefined, input: PlatformStopForwardInput | null, db: SQL | undefined, project: boolean) {
+function pendingPlatformStopReason(reason: string) {
+  switch (reason) {
+    case "marketing_minor_stop":
+    case "operator_stop":
+    case "rfc8058_unsubscribe":
+      return reason;
+    default:
+      return "marketing_stop";
+  }
+}
+
+async function projectStop(
+  bridge: NetworkCoreBridge | undefined,
+  input: PlatformStopForwardInput | null,
+  db: SQL | undefined,
+  requestedAt: Date,
+  hashKey?: string,
+) {
   if (!input) return "phone_unavailable";
-  if (!db && (!bridge || bridge instanceof NullNetworkCoreBridge)) return "local_only";
-  if (project && await bridge?.forwardPlatformStop?.(input, db)) return "recorded";
+  if (!bridge?.forwardPlatformStop || bridge instanceof NullNetworkCoreBridge) return "local_only";
+
+  const pending = canonicalPlatformStop(input, hashKey);
+  if (db && !pending) return "unavailable";
+  if (db && pending) await lockPlatformSuppression(db, pending.phoneHash);
+  try {
+    const projected = db && pending
+      ? await db.begin(tx => bridge?.forwardPlatformStop?.({ platformPhoneHash: pending.phoneHash, reason: pending.reason }, tx))
+      : await bridge.forwardPlatformStop(input);
+    return projected ? "recorded" : "local_only";
+  } catch (error) {
+    if (!(error instanceof PlatformStopWriteError) && !(db && isPgDeadlock(error))) throw error;
+  }
+  if (!db || !pending) return "unavailable";
+  await db`
+    insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+    values (${pending.phoneHash}, ${pendingPlatformStopReason(pending.reason)}, ${requestedAt}, ${requestedAt})
+    on conflict (phone_hash) do nothing
+  `;
   return "unavailable";
 }
 
@@ -122,12 +162,14 @@ export async function recordHumanOptOut(
   bridge: NetworkCoreBridge | undefined,
   input: { id: string; reason: string },
 ) {
-  return recordStop(store, async (db, project) => {
+  const requestedAt = new Date(store.clock.now());
+  return recordStop(store, async db => {
     const { human, platformPhoneHash } = await store.markHumanStopped(input.id, input.reason, db);
     const contactHashes = platformPhoneHash ? [human.handleOrEmailHmac, platformPhoneHash] : [human.handleOrEmailHmac];
     await store.cancelPendingOutreachForContact({ humanIds: [human.id], contactHashes,
       contactEmail: human.contactEmail, reason: input.reason }, db);
-    const platformSuppression = await projectStop(bridge, platformPhoneHash ? { platformPhoneHash, reason: input.reason } : null, db, project);
+    const platform = platformPhoneHash ? { platformPhoneHash, reason: input.reason } : null;
+    const platformSuppression = await projectStop(bridge, platform, db, requestedAt);
     return { human, platformSuppression };
   });
 }
@@ -140,9 +182,11 @@ export async function recordContactOptOut(
     cancellation: Parameters<MarketingStore["cancelPendingOutreachForContact"]>[0];
     platform: PlatformStopForwardInput | null;
     legacyPhoneHash?: string | null;
+    platformHashKey?: string;
   },
 ) {
-  return recordStop(store, async (db, project) => {
+  const requestedAt = new Date(store.clock.now());
+  return recordStop(store, async db => {
     const suppression = await store.recordContactSuppression(input.suppression, db);
     const legacy = input.legacyPhoneHash;
     if (legacy && legacy !== suppression.contactHash) {
@@ -150,7 +194,7 @@ export async function recordContactOptOut(
     }
     const cancellation = legacy ? { ...input.cancellation, contactHashes: [...(input.cancellation.contactHashes ?? []), legacy] } : input.cancellation;
     const cancelledCount = await store.cancelPendingOutreachForContact(cancellation, db);
-    const platformSuppression = await projectStop(bridge, input.platform, db, project);
+    const platformSuppression = await projectStop(bridge, input.platform, db, requestedAt, input.platformHashKey);
     return { suppression, cancelledCount, platformSuppression };
   });
 }
@@ -673,26 +717,73 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
   }
 
   async forwardPlatformStop(input: PlatformStopForwardInput, db?: SQL): Promise<boolean> {
-    const resolvedHash = "phone" in input ? platformPhoneHash(input.phone, this.env.PLATFORM_HASH_KEY) : input.platformPhoneHash;
-    if (!resolvedHash || !/^[0-9a-f]{64}$/.test(resolvedHash)) return false;
+    const stop = canonicalPlatformStop(input, this.env.PLATFORM_HASH_KEY);
+    if (!stop) return false;
 
-    const sql = db ?? this.sql;
     const nowIso = new Date(this.clock.now()).toISOString();
-    const reason = (input.reason.trim() || "marketing_stop").slice(0, 120);
-    try {
-      const [reg] = await sql<{ rel: string | null }[]>`select to_regclass('platform.suppression') as rel`;
+    const write = async (tx: SQL): Promise<boolean> => {
+      await lockPlatformSuppression(tx, stop.phoneHash);
+      const [reg] = await tx<{ rel: string | null }[]>`select to_regclass('platform.suppression') as rel`;
       if (!reg?.rel) return false;
-      await sql`
+      await discardPendingPlatformStop(tx, stop.phoneHash);
+      await tx`
         insert into platform.suppression (phone_hash, reason, at)
-        values (${resolvedHash}, ${reason}, ${nowIso}::timestamptz)
+        values (${stop.phoneHash}, ${stop.reason}, ${nowIso}::timestamptz)
         on conflict (phone_hash) do nothing
       `;
       return true;
+    };
+    try {
+      return db ? await write(db) : await this.sql.begin(write);
     } catch (err) {
       if (!db && isPgUndefinedObjectError(err)) return false;
       if (isPgDeadlock(err)) throw err;
       throw new PlatformStopWriteError("Platform suppression is unavailable.");
     }
+  }
+
+  async retryPendingPlatformStops(): Promise<void> {
+    const now = new Date(this.clock.now());
+    const candidates = await this.sql.begin(async db => {
+      await db`set local statement_timeout = '1s'`;
+      const [reg] = await db<{ rel: string | null }[]>`select to_regclass('platform.suppression') as rel`;
+      if (!reg?.rel) return [];
+      return db<{ phone_hash: string }[]>`
+        select phone_hash from marketing.pending_platform_stops where retry_at <= ${now}
+        order by retry_at, phone_hash limit 16
+      `;
+    });
+
+    let failed = false;
+    for (const { phone_hash: phoneHash } of candidates) {
+      const completed = await this.sql.begin(async db => {
+        await db`set local statement_timeout = '1s'`;
+        await db`set local lock_timeout = '250ms'`;
+        await lockPlatformSuppression(db, phoneHash);
+        const [stop] = await db<{ reason: string; requested_at: Date }[]>`
+          select reason, requested_at from marketing.pending_platform_stops
+          where phone_hash = ${phoneHash} and retry_at <= ${now} for update
+        `;
+        if (!stop) return true;
+        try {
+          await db.begin(async item => {
+            await item`
+              insert into platform.suppression (phone_hash, reason, at)
+              values (${phoneHash}, ${stop.reason}, ${stop.requested_at})
+              on conflict (phone_hash) do nothing
+            `;
+            await item`delete from marketing.pending_platform_stops where phone_hash = ${phoneHash}`;
+          });
+          return true;
+        } catch {
+          const retryAt = new Date(this.clock.now() + 60_000);
+          await db`update marketing.pending_platform_stops set retry_at = ${retryAt} where phone_hash = ${phoneHash}`;
+          return false;
+        }
+      }).catch(() => false);
+      if (!completed) failed = true;
+    }
+    if (failed) throw new PlatformStopWriteError("Platform STOP recovery deferred requests.");
   }
 
   private async hasBridgeFunctions(): Promise<boolean> {

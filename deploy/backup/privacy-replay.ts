@@ -1,4 +1,5 @@
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
+import { hasPendingPlatformStopQueue, installPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
 import { replaysErasure, replaysLeave, replaysSourceRow, replaysStop, restoredText, type RestoredTextStatus } from "../../packages/core/src/generated/databaseRestore.ts";
 import { GATEWAY_WAITING, WAITING } from "../../packages/blooio/src/outbound-queue.ts";
 import { resolveConsent, type ConsentState } from "../../packages/platform/src/consent.ts";
@@ -48,9 +49,60 @@ async function settleRestoredTexts(tx: SQL, src: SQL | undefined, at: Date): Pro
   return { textsTaken, textsEnded: ended.length };
 }
 
-export async function endRestoredTexts(o: { targetUrl: string; at: Date }): Promise<RestoredTextsResult> {
+async function phoneOwners(db: SQL, hashes: string[]): Promise<Map<string, string | null>> {
+  const rows = await db<{ phone_hash: string; person_id: string }[]>`
+    select p.phone_hash, p.id::text as person_id from platform.people p
+    where p.phone_hash = any(${db.array(hashes, "text")}) and p.deleted_at is null
+      and exists (select 1 from platform.phone_identities ph where ph.person_id = p.id)
+  `;
+  const owners = new Map<string, string | null>();
+  for (const row of rows) {
+    owners.set(row.phone_hash, owners.has(row.phone_hash) ? null : row.person_id);
+  }
+  return owners;
+}
+
+async function reconcilePendingPlatformStops(target: SQL, source: SQL): Promise<void> {
+  const pending = await hasPendingPlatformStopQueue(source)
+    ? await source<{ phone_hash: string; reason: string; requested_at: Date; retry_at: Date }[]>`
+        select phone_hash, reason, requested_at, retry_at from marketing.pending_platform_stops
+      `
+    : [];
+  if (pending.length > 0) {
+    const hashes = pending.map(row => row.phone_hash);
+    const [current, restored] = await Promise.all([phoneOwners(source, hashes), phoneOwners(target, hashes)]);
+    const conflicts = hashes.filter(hash => current.get(hash) === null || current.get(hash) !== restored.get(hash)).length;
+    if (conflicts) {
+      throw new Error(`Recovery found a phone assignment conflict in ${conflicts} pending Marketing STOP requests. Use a snapshot with current phone assignments.`);
+    }
+  }
+  if (!(await hasPendingPlatformStopQueue(target))) {
+    if (pending.length === 0) return;
+    await installPendingPlatformStopQueue(target);
+  }
+  await target`delete from marketing.pending_platform_stops`;
+  if (pending.length > 0) {
+    await target`
+      insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+      select phone_hash, reason, requested_at, retry_at
+      from jsonb_populate_recordset(null::marketing.pending_platform_stops, ${JSON.stringify(pending)}::text::jsonb)
+    `;
+  }
+}
+
+export async function settleRestoredWorkWithoutSource(o: { targetUrl: string; at: Date }): Promise<RestoredTextsResult> {
   const target = new SQL({ url: o.targetUrl, max: 1, connection: { application_name: "network-restore-texts" } });
-  try { return await target.begin(tx => settleRestoredTexts(tx, undefined, o.at)); }
+  try {
+    return await target.begin(async tx => {
+      if (await hasPendingPlatformStopQueue(tx)) {
+        const [{ count }] = await tx<{ count: number }[]>`select count(*)::int as count from marketing.pending_platform_stops`;
+        if (count) {
+          throw new Error(`Recovery found ${count} pending Marketing STOP requests without a live source. Recover the source to verify them.`);
+        }
+      }
+      return settleRestoredTexts(tx, undefined, o.at);
+    });
+  }
   finally { await target.close(); }
 }
 
@@ -74,6 +126,7 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
     return await source.begin(async src => {
       await src`set transaction isolation level repeatable read, read only`;
       return target.begin(async tx => {
+        await reconcilePendingPlatformStops(tx, src);
         const consent = await copyMissing(src, tx, "consent_events", "id");
         if (consent.length) await tx`select setval(pg_get_serial_sequence('platform.consent_events', 'id'), (select max(id) from platform.consent_events))`;
         const banPeople = (await src`select distinct b.person_id::text as id, p.phone_hash from platform.bans b

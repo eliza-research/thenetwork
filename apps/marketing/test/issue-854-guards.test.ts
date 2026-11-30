@@ -131,7 +131,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
     }) as unknown as SQL;
 
     const bridge = new PgNetworkCoreBridge({
-      sql: mockSql,
+      sql: Object.assign(mockSql, { begin: (run: (tx: SQL) => unknown) => run(mockSql) }),
       clock,
       env: { PLATFORM_HASH_KEY: hashKey },
     });
@@ -152,7 +152,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
       return Promise.reject(err);
     }) as unknown as SQL;
     const standaloneBridge = new PgNetworkCoreBridge({
-      sql: missingSql,
+      sql: Object.assign(missingSql, { begin: (run: (tx: SQL) => unknown) => run(missingSql) }),
       clock,
       env: { PLATFORM_HASH_KEY: hashKey },
     });
