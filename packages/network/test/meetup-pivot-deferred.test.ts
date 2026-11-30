@@ -46,3 +46,14 @@ test("a deferred backup-pivot notice still goes out inside the arrival phase", a
   await w.net.tick(w.clock.now());
   expect(pivotSends(w, beforeTick)).toHaveLength(1);
 });
+
+test("a deferred backup-pivot notice does not go out after the recipient drops out", async () => {
+  const w = await deferredPivot();
+  const state = w.net.exportState();
+  state.meetups!.meetups[0]!.confirmed = ["a"];
+  w.net.importState(state);
+  const beforeTick = w.mark();
+  w.clock.set(Date.UTC(2026, 9, 6, 13, 40));
+  await w.net.tick(w.clock.now());
+  expect(pivotSends(w, beforeTick)).toEqual([]);
+});

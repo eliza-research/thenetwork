@@ -6,17 +6,21 @@ import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { formatBackupVenuePivot } from "../src/copy.ts";
+import { meetupPivotDeliveryPrefix } from "../src/network.ts";
 import { Mini, type Spec } from "./mini.ts";
 
 const START_MS = Date.UTC(2026, 10, 17, 20);
 const MINUTE = 60000;
 
 test.skipIf(!pgAvailable).each([
-  { name: "wide pre-brief", claimAt: START_MS - 85 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, sent: true },
-  { name: "in phase", claimAt: START_MS + 20 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, sent: true },
-  { name: "after arrival phase", claimAt: START_MS + 70 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, sent: false },
-  { name: "no-backup current", claimAt: START_MS + 20 * MINUTE, pivoted: false, noBackup: true, pivotBeforeClaim: false, sent: true },
-  { name: "pivoted after no-backup notice", claimAt: START_MS + 20 * MINUTE, pivoted: false, noBackup: true, pivotBeforeClaim: true, sent: false },
+  { name: "wide pre-brief", claimAt: START_MS - 85 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: true },
+  { name: "in phase", claimAt: START_MS + 20 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: true },
+  { name: "after arrival phase", claimAt: START_MS + 70 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: false },
+  { name: "no-backup current", claimAt: START_MS + 20 * MINUTE, pivoted: false, noBackup: true, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: true },
+  { name: "pivoted after no-backup notice", claimAt: START_MS + 20 * MINUTE, pivoted: false, noBackup: true, pivotBeforeClaim: true, dropRecipient: false, keyed: true, sent: false },
+  { name: "post-pivot no-backup current", claimAt: START_MS + 20 * MINUTE, pivoted: true, noBackup: true, pivotBeforeClaim: false, dropRecipient: false, keyed: true, sent: true },
+  { name: "unconfirmed recipient", claimAt: START_MS + 20 * MINUTE, pivoted: true, noBackup: false, pivotBeforeClaim: false, dropRecipient: true, keyed: true, sent: false },
+  { name: "legacy unprefixed post-pivot no-backup", claimAt: START_MS + 20 * MINUTE, pivoted: true, noBackup: true, pivotBeforeClaim: false, dropRecipient: false, keyed: false, sent: true },
 ] as const)(
   "a queued backup-pivot notice rechecks the phase and the venue ($name)", async scenario => {
     const url = await migratedDb("meetup_pivot_notice_claim");
@@ -68,11 +72,15 @@ test.skipIf(!pgAvailable).each([
       meetup.backupVenueId = "venue-b";
       meetup.pivoted = scenario.pivoted;
       meetup.activeVenueId = scenario.pivoted ? "venue-b" : "venue-a";
+      meetup.venueName = scenario.pivoted ? "Venue B" : "Venue A";
       meetup.closed = false;
       meetup.met = false;
-      const noticeId = "meetup-pivot-notice-fixture";
+      const noticeId = scenario.keyed
+        ? `${meetupPivotDeliveryPrefix}${encodeURIComponent(meetup.activeVenueId)}:${ids[1]}:1`
+        : "meetup-pivot-notice-fixture";
+      const reportedVenue = scenario.pivoted ? "Venue B" : "Venue A";
       const body = scenario.noBackup
-        ? "Heads up: Venue A was reported closed and I don't have a verified backup nearby right now. Let me know if you pick another public spot nearby or want to reschedule."
+        ? `Heads up: ${reportedVenue} was reported closed and I don't have a verified backup nearby right now. Let me know if you pick another public spot nearby or want to reschedule.`
         : formatBackupVenuePivot("Venue A", "Venue B", "closed", { landmark: "near the main entrance" });
       await adapter.queue.setLineSafety("review");
       await rt.unitOfWork(net => {
@@ -81,12 +89,18 @@ test.skipIf(!pgAvailable).each([
           type: "scheduling", oppId, proactive: false, system: false, ts: now });
       });
       expect(await adapter.queue.statusOf(noticeId)).toBe("retry_scheduled");
-      if (scenario.pivotBeforeClaim) {
+      if (scenario.pivotBeforeClaim || scenario.dropRecipient) {
         await rt.unitOfWork(net => {
           const current = net.exportState();
           const currentMeetup = current.meetups!.meetups.find(m => m.meetupId === oppId)!;
-          currentMeetup.pivoted = true;
-          currentMeetup.activeVenueId = "venue-b";
+          if (scenario.pivotBeforeClaim) {
+            currentMeetup.pivoted = true;
+            currentMeetup.activeVenueId = "venue-b";
+            currentMeetup.venueName = "Venue B";
+          }
+          if (scenario.dropRecipient) {
+            currentMeetup.confirmed = [ids[0]];
+          }
           net.importState(current);
         });
       }
