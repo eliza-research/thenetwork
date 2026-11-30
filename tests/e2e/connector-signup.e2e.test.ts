@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { pkceS256 } from "../../packages/mcp/src/util.ts";
+import type { ToolName } from "../../packages/mcp/src/tools.ts";
 import { newMemberInvitation, storeMemberInvitation } from "../../packages/platform/src/invite-links.ts";
 import { Browser, connectMcp, newPhone, pgAvailable, rpc, startStack, toolData, VERIFIER, webJoin, type Stack } from "./harness.ts";
 
@@ -197,6 +198,109 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
       expect(await status(app, token)).toMatchObject({ app, status: expect.stringMatching(/^(active|onboarding)$/) });
     }, T);
   }
+
+  test("LT-MCP-08 enforces the scope of every current tool through the full MCP endpoints", async () => {
+    const toolScopes = {
+      app_info: { scope: null, args: {} },
+      start_signup: { scope: null, args: {} },
+      check_status: { scope: "membership:read", args: {} },
+      get_context: { scope: "membership:read", args: { include: ["status", "profile", "looking_for"] } },
+      get_updates: { scope: "membership:read", args: {} },
+      read_profile: { scope: "profile:read", args: {} },
+      list_looking_for: { scope: "profile:read", args: {} },
+      prepare_signup: { scope: "profile:write", args: { firstName: "Ari", homeCity: "nyc" } },
+      submit_profile: { scope: "profile:write", args: { about: "I enjoy board games and long walks." } },
+      set_availability: { scope: "profile:write", args: { days: ["sat"] } },
+      set_red_lines: { scope: "profile:write", args: { redLines: ["low_noise"], mode: "merge" } },
+      manage_domains: { scope: "profile:write", args: { enable: ["friendship"] } },
+      pause_looking_for: { scope: "profile:write", args: { ref: "INT-AAAAAAAAAAAA" } },
+      resume_looking_for: { scope: "profile:write", args: { ref: "INT-AAAAAAAAAAAA" } },
+      my_photos: { scope: "photos:use", args: {} },
+      photo_request: { scope: "photos:use", args: { words: "Take back photo 1." } },
+    } as const satisfies Record<ToolName, { scope: string | null; args: Record<string, unknown> }>;
+    const notify = st.svc.notify;
+    if (!notify) throw new Error("The Network inbox must be enabled for this fixture");
+
+    for (const app of ["slop", "friends"] as const) {
+      const phone = newPhone();
+      const { b, res } = await webJoin(st, app, phone, { age: 30, firstName: "Ari", homeCity: "nyc" });
+      expect(res.status).toBe(200);
+      const person = await personOf(phone);
+      if (!person) throw new Error(`Could not enroll the ${app} test person`);
+      await notify.add({
+        personId: person, app, eventType: "reminder", subjectId: "scope-matrix-update",
+        urgency: "requested", summary: "Board games are on Saturday.",
+      }, st.clock.now());
+
+      const narrow = await connectMcp(st, app, phone, { browser: b, redirect: CLAUDE, scope: "membership:read" });
+      expect(narrow.token?.scope).toBe("membership:read");
+      const token: unknown = narrow.token?.access_token;
+      if (typeof token !== "string") throw new Error(`Could not authorize the ${app} membership grant`);
+      const call = (name: ToolName, access?: string) =>
+        rpc(st, app, "/mcp", "tools/call", { name, arguments: name === "start_signup" ? { app } : toolScopes[name].args }, access);
+
+      const advertised = await rpc(st, app, "/mcp", "tools/list");
+      expect(advertised.res.status).toBe(200);
+      const support = Object.keys(toolScopes).filter(name => app === "slop"
+        ? name !== "prepare_signup"
+        : name !== "my_photos" && name !== "photo_request");
+      expect(advertised.body?.result?.tools?.map((tool: { name: string }) => tool.name).sort()).toEqual(support.sort());
+
+      for (const name of Object.keys(toolScopes) as ToolName[]) {
+        if (!support.includes(name)) continue;
+        const { scope } = toolScopes[name];
+        const descriptor = advertised.body?.result?.tools?.find((tool: { name: string }) => tool.name === name);
+        expect(descriptor?.securitySchemes, `${app} ${name}`).toEqual(scope
+          ? [{ type: "oauth2", scopes: [scope] }]
+          : [{ type: "noauth" }]);
+        if (scope === null) {
+          const publicResult = await call(name);
+          expect(publicResult.res.status, `${app} ${name}`).toBe(200);
+          expect(publicResult.body?.result?.isError, `${app} ${name}`).toBe(false);
+          continue;
+        }
+
+        const anonymous = await call(name);
+        expect(anonymous.res.status, `${app} ${name}`).toBe(401);
+        expect(anonymous.res.headers.get("www-authenticate"), `${app} ${name}`).toContain('resource_metadata="');
+        const restricted = await call(name, token);
+        if (scope === "membership:read") {
+          expect(restricted.res.status, `${app} ${name}`).toBe(200);
+          expect(restricted.body?.result?.isError, `${app} ${name}`).toBe(false);
+          const result = toolData(restricted);
+          if (name === "check_status") expect(result).toMatchObject({ app, status: "active" });
+          if (name === "get_context") {
+            expect(result).toMatchObject({ app, status: "active", profile_read_granted: false, profile: null, looking_for: null });
+          }
+          if (name === "get_updates") {
+            expect(result.updates).toEqual([expect.objectContaining({ summary: "Board games are on Saturday." })]);
+          }
+        } else {
+          expect(restricted.res.status, `${app} ${name}`).toBe(403);
+          expect(restricted.body?.error?.code, `${app} ${name}`).toBe(-31403);
+          expect(restricted.res.headers.get("www-authenticate"), `${app} ${name}`).toContain('error="insufficient_scope"');
+          expect(restricted.res.headers.get("www-authenticate"), `${app} ${name}`).toContain(`scope="${scope}"`);
+        }
+      }
+
+      const readScope = "membership:read profile:read";
+      const allowed = await connectMcp(st, app, phone, { browser: b, redirect: CLAUDE, scope: readScope });
+      expect(allowed.token?.scope).toBe(readScope);
+      const reader: unknown = allowed.token?.access_token;
+      if (typeof reader !== "string") throw new Error(`Could not authorize the ${app} profile grant`);
+      expect(toolData(await call("read_profile", reader))).toMatchObject({ app, profile: { first_name: "Ari" } });
+      expect(toolData(await call("get_context", reader))).toMatchObject({
+        app, profile_read_granted: true, profile: { first_name: "Ari" }, looking_for: [],
+      });
+      for (const connection of [narrow, allowed]) {
+        const revoked = await st.site(app, "/oauth/revoke", {
+          form: { token: connection.token?.refresh_token, client_id: connection.client.client_id },
+        });
+        expect(revoked.status).toBe(200);
+        expect((await call("check_status", connection.token?.access_token)).res.status).toBe(401);
+      }
+    }
+  }, T);
 
   test("ntwrk is invite-only: no invitation stores nothing; a staff invitation lets the same person join", async () => {
     const phone = newPhone(), b = new Browser();
