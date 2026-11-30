@@ -797,13 +797,14 @@ const ACT_LEX: [DateActivity, RegExp, boolean][] = [
   ["hike", /\bhikes?\b|\bhiking\b/, false], ["cooking_class", /\bcooking class\b|\bpasta making\b|\bpottery class\b/, true],
 ];
 const DATE_CTX = /\b(?:first dates?|date ideas?|ideal date|good date|fun date|perfect date|for a date|on a date|dates? like|date night|meet (?:up )?for|grab(?:bing)?|get (?:a )?|go for|down for|up for)\b|\bdate\s*[:=-]/;
+const AFFIRMED_COFFEE_WALK = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:a\s+|an\s+)?(?:coffee|cafe|walks?|stroll)(?:\s+(?:please|thanks|thank you|instead))?\s*$/;
 const LIKE_CTX = /\b(?:into|love|loves|like|likes|enjoy|enjoys|big on|fan of|obsessed with|addicted to|passionate about|hobbies|hobby|i do|i play|i'?m a|my thing|spend (?:my )?(?:time|weekends)|always)\b/;
 
 function readInterests(t: string, asked: OnboardField | undefined): { interests: Cand<string>[]; activities: Cand<DateActivity>[] } {
   const interests: Cand<string>[] = [], activities: Cand<DateActivity>[] = [];
   for (const s of sentences(t)) {
     if (PARTNER_CTX.test(s.text) || /\bdeal ?breakers?\b/.test(s.text)) continue;
-    const date = asked === "activities" || DATE_CTX.test(s.text);
+    const date = asked === "activities" || DATE_CTX.test(s.text) || (asked === undefined && AFFIRMED_COFFEE_WALK.test(s.text));
     const like = asked === "interests" || LIKE_CTX.test(s.text) || /^\s*[a-z ,&+\/']+$/.test(s.text) && s.text.split(/\s+/).length <= 8;
     for (const [tag, rx] of INTEREST_LEX) for (const m of all(rx, s.text)) {
       if (!INTEREST_TAGS.has(tag) || negated(s.text, m.index, 4)) continue;
