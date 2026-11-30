@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import type {
@@ -15,6 +15,9 @@ import type {
 export const DEFAULT_STATE_PATH = "runs/live-test-state.json";
 export const DEFAULT_LOG_DIR = "runs/live-test-logs";
 export const DEFAULT_REPORT_PATH = "runs/live-test-report.md";
+
+const PEON_FIREWALL_CASE_ID = "LT-EXT-14";
+const PEON_FIREWALL_PROBE = "peon_matchmaker_firewall_probe";
 
 let tmpCounter = 0;
 
@@ -62,8 +65,10 @@ export function loadState(
   if (parsed.version !== 1 || typeof parsed.cases !== "object" || parsed.cases === null) {
     throw new Error(`Invalid live-test state file at ${statePath}`);
   }
-  const firewall = parsed.cases["LT-EXT-14"];
-  if (firewall?.status === "passed") firewall.status = "pending";
+  const firewall = parsed.cases[PEON_FIREWALL_CASE_ID];
+  if (firewall?.status === "passed" || (firewall?.status === "manual_passed" && !hasPeonFirewallEvidence(firewall))) {
+    firewall.status = "pending";
+  }
   if (budgetOverrides.limitUsd !== undefined) {
     parsed.budget.limitUsd = budgetOverrides.limitUsd;
   }
@@ -93,6 +98,22 @@ export function writeCaseLog(logDir: string, log: CaseLog): string {
 export function readCaseLog(logPath: string): CaseLog | undefined {
   if (!existsSync(logPath)) return undefined;
   return JSON.parse(readFileSync(logPath, "utf8")) as CaseLog;
+}
+
+function hasPeonFirewallEvidence(checkpoint: CaseCheckpoint): boolean {
+  if (typeof checkpoint.manualNotes !== "string" || !checkpoint.manualNotes.trim()) return false;
+  if (checkpoint.manualEvidenceProbeKey !== undefined) {
+    return checkpoint.manualEvidenceProbeKey === PEON_FIREWALL_PROBE;
+  }
+  const logFile = checkpoint.logFile;
+  if (typeof logFile !== "string") return false;
+  try {
+    if (!statSync(logFile, { throwIfNoEntry: false })?.isFile()) return false;
+    const log = readCaseLog(logFile);
+    return log?.id === PEON_FIREWALL_CASE_ID && log.probeKey === PEON_FIREWALL_PROBE && log.status === "manual_pending";
+  } catch {
+    return false;
+  }
 }
 
 export function recordCaseResult(
@@ -211,19 +232,26 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  const manualNotes = notes.trim();
+  const firewallPass = def.id === PEON_FIREWALL_CASE_ID && outcome === "pass";
+  if (firewallPass && !manualNotes) {
+    throw new Error("LT-EXT-14 requires --notes with the staged staff HTTP and database evidence.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
-  return recordCaseResult(
+  const checkpoint = recordCaseResult(
     state,
     def,
     {
       status,
-      manualNotes: notes.trim(),
-      errorSummary: outcome === "fail" ? notes.trim() || "Marked failed manually" : undefined,
+      manualNotes,
+      errorSummary: outcome === "fail" ? manualNotes || "Marked failed manually" : undefined,
       needsScriptReview: outcome === "fail",
       incrementAttempt: true,
     },
     now,
   );
+  if (firewallPass) checkpoint.manualEvidenceProbeKey = def.probeKey;
+  return checkpoint;
 }
 
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {

@@ -189,7 +189,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-EXT-11` `[SEMI-AUTO]` `[P4]` Underage detection, CTIA `STOP` & permanent HMAC tombstone across `external_prospect_suppressions` + `marketing.humans`
 - [ ] `LT-EXT-12` `[SEMI-AUTO]` `[P4]` Off-app SMS opt-in handoff (`STOP` + rates wording), staging logistics SMS & `STOP` halt
 - [ ] `LT-EXT-13` `[AUTO-LIVE]` `[P4]` Staff matchmaker kill-switch (`suspended`) preserving `off_app_sms_opted_in` tickets & closing on-app tickets
-- [ ] `LT-EXT-14` `[AUTO-LIVE]` `[P4]` `peon.biz` cross-app firewall (`403`, `forbidden_app`, fail-closed `slop`-only RLS, observatory denied)
+- [ ] `LT-EXT-14` `[SEMI-AUTO]` `[P4]` `peon.biz` cross-app firewall with local fixtures and staged staff HTTP and database evidence (`403`, `forbidden_app`, fail-closed `slop`-only RLS, Observatory denied)
 - [ ] `LT-EXT-15` `[AUTO-LIVE]` `[P4]` Prospect TTL expiry purge (14d/30d/60d -> 30d tombstone) & quality-gated post-date `warm_invite`
 - [ ] `LT-EXT-16` `[AUTO-LIVE]` `[P2]` Live Google Places v1 & Yelp Fusion v3 search, 24h cache, weekday/weekend open check & closure quarantine
 - [ ] `LT-EXT-17` `[AUTO-LIVE]` `[P2]` 5-city curated venue reality & full red-line audit (`sober`, `halal`, `kosher`, `gf`, `allergen`, `wheelchair`, `daytime`, `teen`, `peon`, `pokemon_tcg`)

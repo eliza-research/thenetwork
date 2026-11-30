@@ -264,6 +264,56 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     expect(selectRunnableCases([firewall, generic], staged).run).toEqual([]);
   });
 
+  it.each([
+    ["blank notes", "peon_matchmaker_firewall_probe", "  ", false],
+    ["old probe", "security_suite_probe", "https://example.test/receipts/14", false],
+    ["current evidence", "peon_matchmaker_firewall_probe", "https://example.test/receipts/14", true],
+  ] as const)("reports and resumes Peon firewall checkpoints with %s", async (_, probeKey, manualNotes, completed) => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const firewall = getCaseById("LT-EXT-14")!;
+    const timestamp = "2026-11-30T00:00:00.000Z";
+    const logFile = writeCaseLog(logDir, {
+      id: firewall.id, suite: firewall.suite, phase: firewall.phase, mode: "AUTO-LIVE",
+      probeKey, status: probeKey === "security_suite_probe" ? "passed" : "manual_pending",
+      startedAt: timestamp, finishedAt: timestamp, durationMs: 0, summary: "Historic receipt",
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+    });
+    const state = createEmptyState();
+    recordCaseResult(state, firewall, { status: "manual_passed", logFile, manualNotes, requestsDelta: 1 });
+    saveState(statePath, state);
+    const argv = ["--state", statePath, "--log-dir", logDir, "--out", join(dir, "report.md"), "--skip-network", "--json"];
+    const out: string[] = [];
+    const report = await runCli({ argv: ["report", ...argv], cwd: dir, env: {}, stdout: row => out.push(row) });
+    expect(report).toBe(0);
+    expect(JSON.parse(out.join("\n")).summary.totals.manual_passed).toBe(completed ? 1 : 0);
+    expect(loadState(statePath).cases[firewall.id]).toMatchObject({ logFile, manualNotes, attempts: 1, requests: 1 });
+    expect(readCaseLog(logFile)?.summary).toBe("Historic receipt");
+
+    out.length = 0;
+    const run = await runCli({
+      argv: ["run", "--only", firewall.id, ...argv], cwd: dir, env: {}, stdout: row => out.push(row),
+      probeRegistry: { peon_matchmaker_firewall_probe: async () => ({ status: "manual_pending", summary: "Local fixture passed" }) },
+    });
+    expect(run).toBe(0);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ executedCount: completed ? 0 : 1, skippedCount: completed ? 1 : 0 });
+  });
+
+  it("requires nonblank Peon firewall staging notes and accepts a receipt URL", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const argv = ["mark-manual", "LT-EXT-14", "--pass", "--state", statePath, "--json"];
+    const io = { cwd: dir, env: {}, stdout: () => {}, stderr: () => {} };
+    expect(await runCli({ argv, ...io })).toBe(1);
+    expect(await runCli({ argv: [...argv, "--notes", "  "], ...io })).toBe(1);
+    expect(existsSync(statePath)).toBe(false);
+
+    const notes = "https://example.test/receipts/14";
+    expect(await runCli({ argv: [...argv, "--notes", notes], ...io })).toBe(0);
+    expect(loadState(statePath).cases["LT-EXT-14"]).toMatchObject({ status: "manual_passed", manualNotes: notes, mode: "SEMI-AUTO" });
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

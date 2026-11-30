@@ -146,6 +146,7 @@ export interface CaseCheckpoint {
   transcriptScore?: number;
   needsScriptReview?: boolean;
   manualNotes?: string;
+  manualEvidenceProbeKey?: ProbeKey;
   memoizedFromCaseId?: string;
 }
 

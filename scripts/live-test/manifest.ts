@@ -1382,7 +1382,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     id: "LT-EXT-14",
     suite: "ext",
     title: "peon.biz Cross-App Firewall & RLS Isolation",
-    mode: "AUTO-LIVE",
+    mode: "SEMI-AUTO",
     phase: 0,
     requiresEnv: [],
     requiresPostgres: true,
@@ -1391,7 +1391,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "peon_matchmaker_firewall_probe",
     checklist: [
       "With approved staging staff access, record 403 for the scoped Peon matchmaker GET and POST, with a successful Slop read of the test personas as a control.",
-      "On approved staging test data, verify Peon prospect rejection, empty service-role reads and denied writes, and denied Observatory SELECT and suppression EXECUTE. Record the environment and redacted evidence.",
+      "On approved staging test data, verify Peon prospect rejection, empty service-role reads and denied writes, and denied Observatory SELECT and suppression EXECUTE.",
+      "Record the redacted staging HTTP and database results or a receipt link in mark-manual LT-EXT-14 --pass --notes.",
     ],
   }),
   def({
