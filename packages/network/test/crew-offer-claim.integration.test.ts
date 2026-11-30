@@ -10,7 +10,7 @@ import { Mini, type Spec } from "./mini.ts";
 
 // spec/crewOffer.md, "An offer resolves after every reply or once more than three days pass":
 // a queued crew offer must still be open for this member when the queue claims it.
-test.skipIf(!pgAvailable).each(["current", "resolved", "answered"] as const)(
+test.skipIf(!pgAvailable).each(["current", "resolved", "answered", "blocked", "avoid", "watch", "minor"] as const)(
   "a queued crew offer rechecks the offer at claim (%s)", async scenario => {
     const url = await migratedDb("crew_offer_claim");
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
@@ -74,6 +74,10 @@ test.skipIf(!pgAvailable).each(["current", "resolved", "answered"] as const)(
         const open = current.plans!.crewOffers[0]!;
         if (scenario === "resolved") open.resolved = true;
         if (scenario === "answered") open.yes = [recipient];
+        if (scenario === "blocked") current.blocks.push([ids[0], recipient].sort().join("|"));
+        if (scenario === "avoid") current.avoid.push([recipient, ids[2]].sort().join("|"));
+        if (scenario === "watch") current.trust.push({ id: recipient, score: 3, level: "watch", events: [], reportsFrom: [], blocksMade: [] });
+        if (scenario === "minor") current.members.find(m => m.id === ids[3])!.minor = true;
         net.importState(current);
       });
       await adapter.queue.setLineSafety(undefined);

@@ -1,8 +1,7 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
-import { canRecordCrewAnswer, crewOfferWindowMs, type CrewOfferState } from "../../core/src/generated/crewOffer.ts";
+import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedCrewOfferCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
@@ -288,19 +287,38 @@ async function weeklyCheckinAdmission(tx: SQL, row: QueueRow, runtimeId: string,
 async function crewOfferAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "crew_offer_changed" };
   if (!row.memberId) return refused;
-  const crewId = row.id.slice(crewOfferDeliveryPrefix.length).split(":")[0];
-  if (!crewId) return refused;
-  const [entry] = await tx<{ offer: { at: number; offered: string[]; yes: string[]; no: string[]; resolved?: boolean } }[]>`select offer.value as offer
+  const [entry] = await tx<{ state: NetworkState }[]>`select saved.state
     from network.messages msg
     join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
-    join lateral jsonb_array_elements(coalesce(saved.state->'plans'->'crewOffers', '[]'::jsonb)) offer(value)
-      on offer.value->'crew'->>'id'=${crewId}
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId}
       and msg.direction='outbound' and msg.type='crew_offer' and msg.body=${row.text}`;
-  if (!entry) return refused;
-  const state: CrewOfferState = { phase: entry.offer.resolved ? "Resolved" : "Open",
-    offered: entry.offer.offered, yes: entry.offer.yes, no: entry.offer.no };
-  return canRecordCrewAnswer(state, row.memberId) && now - entry.offer.at <= crewOfferWindowMs ? { ok: true } : refused;
+  if (!entry || !storedCrewOfferCurrent(entry.state, row.memberId, row.id, now)) return refused;
+  const crewId = row.id.slice(crewOfferDeliveryPrefix.length).split(":")[0]!;
+  const offer = entry.state.plans?.crewOffers.find(o => o.crew.id === crewId);
+  const roster = offer ? [...new Set(offer.crew.members)] : [];
+  const peers = roster.filter(id => id !== row.memberId);
+  if (!peers.length) return refused;
+  const [guard] = await tx<{ restricted: boolean }[]>`select (
+    exists (
+      select 1 from network.edges edge where edge.app_id=${row.app} and edge.type in ('blocked', 'avoid')
+        and ((edge.from_id=${row.memberId} and edge.to_id in ${tx(peers)})
+          or (edge.to_id=${row.memberId} and edge.from_id in ${tx(peers)}))
+    )
+    or exists (
+      select 1 from platform.person_blocks block
+      join network.members rec on rec.app_id=${row.app} and rec.id=${row.memberId}
+      join network.members other on other.app_id=${row.app} and other.id in ${tx(peers)}
+      where (block.from_person=rec.person_id and block.to_person=other.person_id)
+         or (block.from_person=other.person_id and block.to_person=rec.person_id)
+    )
+    or exists (
+      select 1 from platform.matching_ages authority
+      where authority.app_id=${row.app}
+        and ((authority.member_id=${row.memberId} and (authority.banned or authority.staff_held or authority.report_held))
+          or (authority.member_id in ${tx(roster)} and authority.age < 18))
+    )
+  ) as restricted`;
+  return guard?.restricted ? refused : { ok: true };
 }
 
 async function venueBookingNoticesCurrent(tx: SQL, app: string, runtimeId: string, ids: string[], now: number,
