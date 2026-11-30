@@ -2,24 +2,30 @@
 // Proves all 15 Pass-1 & Pass-2 invariants, concurrency locks, security gates,
 // anti-fraud, bandit, BD/QR, VIP, video factory, autopilot daemon + SSE, and live HTTP adapters.
 
+import { createHmac } from "node:crypto";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type { LLM } from "../../../packages/core/src/llm.ts";
 import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { PgPeopleStore } from "../../../packages/platform/src/pg-store.ts";
+import { keyedHash } from "../../../packages/platform/src/phone.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import {
   AgentLifecycleManager,
+  DEFAULT_DAILY_COST_CAP_MICROS,
+  DEFAULT_DAILY_TOKEN_CAP,
   sanitizeCliEnv,
+  type AgentTurnResult,
   type CliProcessRunner,
 } from "../src/agent-lifecycle.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { DeviceBridge, type ExecFn } from "../src/devices/bridge.ts";
-import { createNetworkCoreBridge } from "../src/network-bridge.ts";
+import { createNetworkCoreBridge, recordContactOptOut } from "../src/network-bridge.ts";
 import type { PlatformChannelHealth, PlatformDraftResult, ReportRiskEvaluationResult } from "../src/platform-playbooks.ts";
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
@@ -27,10 +33,15 @@ import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
 import type { ParsedPlaybookLint } from "../src/validation.ts";
 import { VipDiscoveryEngine } from "../src/vip-engine.ts";
 import type { Clock, MarketingAutopilotDaemon } from "../src/index.ts";
+import { Accounts } from "../../../packages/platform/src/accounts.ts";
+import { APPS } from "../../../packages/platform/src/apps.ts";
+import { PgPeopleStore as PlatformPeopleStore } from "../../../packages/platform/src/pg-store.ts";
 
 const execFileAsync = promisify(execFile);
 
 const TEST_TIMEOUT = 120_000;
+const TEST_PLATFORM_HASH_KEY = "marketing-integration-fixture-hash-key";
+const TEST_WEBHOOK_SECRET = "marketing-integration-webhook-fixture";
 const TEST_DB_NAME = `network_mkt_test_${process.pid}`;
 const PG_USER = process.env.USER ?? "postgres";
 const ADMIN_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/postgres`;
@@ -151,8 +162,74 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     return Promise.resolve({ exitCode: 0, stdout: "ok", stderr: "" });
   };
 
-  const mockDiscoveryFetch: typeof fetch = (input: string | URL | Request) => {
+  const sourcePrivateText = "source-operator@example.invalid";
+  const sourceDisplayContact = "source-attendee@example.invalid";
+  const sourceOfficialContact = "source-official@example.invalid";
+  const mockDiscoveryFetch: typeof fetch = (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const { hostname: host, pathname, searchParams } = new URL(url);
+    if (host === "api.github.com") {
+      if (searchParams.get("per_page") === "1") {
+        const items = searchParams.get("q") === "location:NYC followers:>25"
+          ? [{ login: "fixture-builder", html_url: "https://github.com/fixture-builder", type: "User" }]
+          : [];
+        return Promise.resolve(Response.json({ items }));
+      }
+      return Promise.resolve(new Response(sourcePrivateText));
+    }
+    if (host === "data.ny.gov") {
+      if (!searchParams.get("$where")?.includes("premisescounty")) return Promise.resolve(new Response(null, { status: 400 }));
+      return Promise.resolve(Response.json([{
+        licensepermitid: "FIXTURE-LICENSE-A",
+        premisescounty: "NEW YORK",
+        dba: "Fixture Wine Bar",
+        actualaddressofpremises: "123 Fixture Street",
+        city: "New York",
+        zipcode: "10012",
+        description: "ON PREMISES",
+        class: "OP",
+      }]));
+    }
+    if (host === "efts.sec.gov") {
+      return Promise.resolve(Response.json({ hits: { hits: [
+        { _id: "fixture-less-local", _source: { display_names: ["Fixture Holdings"] } },
+        { _id: "fixture-local", _source: { display_names: ["Local Fixture (CIK 0001234567)"], ciks: ["0001234567"], biz_locations: ["New York"] } },
+      ] } }));
+    }
+    if (host === "api.openalex.org") {
+      const results = searchParams.get("filter") === "last_known_institutions.id:I57206974|I78577930|I4405261073"
+        ? [{ id: "https://openalex.org/A1", display_name: "Fixture Researcher", last_known_institutions: [{ display_name: "New York University" }] }]
+        : [];
+      return Promise.resolve(Response.json({ results }));
+    }
+    if (host === "clinicaltrials.gov") {
+      return Promise.resolve(Response.json({ studies: [{ protocolSection: {
+        identificationModule: { nctId: "NCT00000001", briefTitle: "Fixture participation study" },
+        contactsLocationsModule: { overallOfficials: [{ name: `Fixture Official (${sourceOfficialContact})` }] },
+      } }] }));
+    }
+    if (host === "www.reddit.com") {
+      if (pathname.startsWith("/r/fixture_")) {
+        const isEvent = pathname.startsWith("/r/fixture_events/");
+        return Promise.resolve(Response.json({ data: { children: [{ data: {
+          id: isEvent ? "fixture-event" : "fixture-discussion",
+          title: isEvent ? "Fixture community event" : "Fixture park discussion",
+          score: isEvent ? 100 : 4,
+        } }] } }));
+      }
+      return Promise.resolve(new Response(null, { status: 503, statusText: sourcePrivateText }));
+    }
+    if (host === "export.arxiv.org") {
+      const signal = init?.signal;
+      if (!signal) throw new Error("Discovery must set a deadline");
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener(
+          "abort",
+          () => reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "Aborted"))),
+          { once: true },
+        );
+      });
+    }
     if (url.includes("data.cityofnewyork.us")) {
       return Promise.resolve(
         new Response(
@@ -189,7 +266,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
             hits: [
               {
                 objectID: "420001",
-                title: "Show HN: NYC AI Founder Meetup in Flatiron",
+                title: `Show HN: NYC AI Founder Meetup in Flatiron (${sourceDisplayContact})`,
                 url: "https://example.com/nyc-meetup",
                 author: "nycbuilder",
                 points: 185,
@@ -249,20 +326,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   let creatorTaskId = "";
   let creatorQrBatch = "";
 
-  beforeAll(async () => {
-    dbUrl = await createIsolatedMarketingDb();
-    sql = new SQL(dbUrl);
-    store = new PgMarketingStore(dbUrl, { clock });
-
-    deviceBridge = new DeviceBridge({
-      exec: mockDeviceExec,
-      findExecutable: (name) =>
-        name === "adb" || name === "xcrun" || name === "scrcpy" ? `/usr/local/bin/${name}` : null,
-      fetchFn: () => Promise.resolve(new Response("{}", { status: 503 })),
-      clock,
-      env: { MARKETING_LIVE_DEVICE: "0" },
-    });
-
+  async function startIntegrationServer() {
     const started = await createMarketingServer({
       store,
       clock,
@@ -273,6 +337,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       discoveryFetch: mockDiscoveryFetch,
       cliRunner: mockCliRunner,
       env: {
+        PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY,
+        MARKETING_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
         MARKETING_SLOP_CASH_ENABLED: "0",
         MARKETING_LIVE_SEND: "0",
         MARKETING_LIVE_DEVICE: "0",
@@ -286,6 +352,24 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     token = started.token;
     daemon = started.daemon;
     stopServer = started.stop;
+    return started;
+  }
+
+  beforeAll(async () => {
+    dbUrl = await createIsolatedMarketingDb();
+    sql = new SQL(dbUrl);
+    store = new PgMarketingStore(dbUrl, { clock, hashKey: TEST_PLATFORM_HASH_KEY });
+
+    deviceBridge = new DeviceBridge({
+      exec: mockDeviceExec,
+      findExecutable: (name) =>
+        name === "adb" || name === "xcrun" || name === "scrcpy" ? `/usr/local/bin/${name}` : null,
+      fetchFn: () => Promise.resolve(new Response("{}", { status: 503 })),
+      clock,
+      env: { MARKETING_LIVE_DEVICE: "0" },
+    });
+
+    await startIntegrationServer();
   }, TEST_TIMEOUT);
 
   afterAll(async () => {
@@ -293,6 +377,324 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     await store?.close();
     await sql?.close();
     await dropIsolatedMarketingDb();
+  }, TEST_TIMEOUT);
+
+  test("phone STOP from Marketing reaches the Platform suppression fence", async () => {
+    const people = new PgPeopleStore(sql);
+    const operatorPhone = "+12125550191";
+    const operatorPhoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${operatorPhone}`);
+    const operatorLegacyHash = keyedHash(TEST_PLATFORM_HASH_KEY, operatorPhone);
+    const humanPhone = "+12125550192";
+    const humanPhoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${humanPhone}`);
+    const email = "stop-fixture@example.test";
+    const emailHash = keyedHash(TEST_PLATFORM_HASH_KEY, `email:${email}`);
+    const legacyPhone = "+12125550193";
+    const legacyHash = keyedHash(TEST_PLATFORM_HASH_KEY, legacyPhone);
+    const legacyCanonicalHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${legacyPhone}`);
+    const legacy = await store.upsertHuman({ handleOrEmailHmac: "legacy-stop-fixture", phoneHash: legacyHash,
+      displayLabel: "Legacy STOP fixture", channel: "email", role: "applicant", city: "nyc" });
+    const operatorLegacy = await store.upsertHuman({ handleOrEmailHmac: "operator-legacy-stop-fixture", phoneHash: operatorLegacyHash,
+      displayLabel: "Operator legacy STOP fixture", channel: "email", role: "applicant", city: "nyc" });
+    const enrolled = await api<{ human: { id: string } }>("POST", "/api/humans", { handleOrEmailHmac: emailHash, contactEmail: email,
+      phoneE164: humanPhone, displayLabel: "STOP fixture", channel: "email", role: "applicant", city: "nyc" });
+    expect(enrolled.status).toBe(201);
+    const { human } = enrolled.data;
+    await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+      values ('stop-fixture-outreach', ${human.id}, 'email', 'Fixture outreach', 'queued'),
+             ('stop-fixture-legacy-outreach', ${operatorLegacy.id}, 'email', 'Fixture legacy outreach', 'queued')`;
+    const now = clock.now();
+    const enrichmentKey = "stop-fixture-enrichment";
+    await store.upsertEnrichmentCache({ cacheKey: enrichmentKey, provider: "apollo", operation: "people_match",
+      contactHash: emailHash, payload: {}, verifiedEmail: false, creditsSpent: 0,
+      fetchedAt: new Date(now).toISOString(), expiresAt: new Date(now + 60_000).toISOString() });
+
+    expect(await people.isSuppressed(operatorPhoneHash)).toBe(false);
+    expect(await store.isPhoneHashSuppressed(operatorLegacyHash)).toBe(false);
+    expect(await people.isSuppressed(humanPhoneHash)).toBe(false);
+    expect(await store.getEnrichmentCache(enrichmentKey, now)).toBeTruthy();
+
+    const direct = await api("POST", "/api/suppressions", { phone: operatorPhone, reason: "operator_stop", sourceChannel: "manual" });
+    expect(direct.status).toBe(201);
+    expect(await people.isSuppressed(operatorPhoneHash)).toBe(true);
+    expect(direct.data.platformSuppression).toBe("recorded");
+    expect(await store.isPhoneHashSuppressed(operatorLegacyHash)).toBe(true);
+    expect(await sql`select status from marketing.outreach_messages where id='stop-fixture-legacy-outreach'`)
+      .toEqual([{ status: "blocked_stop" }]);
+
+    const stop = await api("POST", `/api/humans/${human.id}/stop`, { reason: "requested_stop" });
+    expect(stop.status).toBe(200);
+    expect(await people.isSuppressed(humanPhoneHash)).toBe(false);
+    expect(stop.data.platformSuppression).toBe("phone_unavailable");
+    expect(await store.isContactSuppressed(emailHash)).toMatchObject({ reason: "requested_stop" });
+    expect(await store.getEnrichmentCache(enrichmentKey, now)).toBeNull();
+    expect(await sql`select status from marketing.outreach_messages where id='stop-fixture-outreach'`)
+      .toEqual([{ status: "blocked_stop" }]);
+
+    const inboundPhone = "+12125550195";
+    const inboundHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${inboundPhone}`);
+    const applicant = await store.upsertHuman({ handleOrEmailHmac: "inbound-stop-fixture", phoneE164: inboundPhone,
+      displayLabel: "Inbound STOP fixture", channel: "email", role: "applicant", city: "nyc" });
+    const crowdsourcing = new CrowdsourcingEngine({ store, clock, env: {}, bridge: createNetworkCoreBridge({ sql, clock }) });
+    expect(await crowdsourcing.screenApplicantReply({ humanId: applicant.id, replyText: "STOP", statedAge: null,
+      city: "nyc", filterToken: "fixture" })).toMatchObject({ optedOut: true });
+    expect((await store.isContactSuppressed(applicant.handleOrEmailHmac))?.reason).toMatch(/^applicant_opt_out_/);
+    expect(await people.isSuppressed(inboundHash)).toBe(false);
+
+    const legacyStop = await api("POST", `/api/humans/${legacy.id}/stop`, { reason: "requested_stop" });
+    expect(legacyStop.status).toBe(200);
+    expect(legacyStop.data.platformSuppression).toBe("phone_unavailable");
+    expect(await store.isPhoneHashSuppressed(legacyHash)).toBe(true);
+    expect(await people.isSuppressed(legacyHash)).toBe(false);
+    expect(await people.isSuppressed(legacyCanonicalHash)).toBe(false);
+
+    expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+  }, TEST_TIMEOUT);
+
+  test("a signed social STOP blocks queued outreach for an unlinked handle", async () => {
+    const handle = "@marketing-stop-fixture";
+    const contactHash = keyedContactHash("handle", `x:${handle}`, { PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY });
+    if (!contactHash) throw new Error("The fixture handle did not produce a contact hash");
+    const human = await store.upsertHuman({
+      handleOrEmailHmac: contactHash, displayLabel: "Social STOP fixture", channel: "x", role: "applicant", city: "nyc",
+    });
+    await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+      values ('social-stop-fixture-outreach', ${human.id}, 'x', 'Fixture outreach', 'queued')`;
+    const now = clock.now();
+    const cacheKey = "social-stop-fixture-enrichment";
+    await store.upsertEnrichmentCache({ cacheKey, provider: "apollo", operation: "people_match",
+      contactHash, payload: {}, verifiedEmail: false, creditsSpent: 0,
+      fetchedAt: new Date(now).toISOString(), expiresAt: new Date(now + 60_000).toISOString() });
+    expect(await store.isContactSuppressed(contactHash)).toBeFalsy();
+    expect(await store.getEnrichmentCache(cacheKey, now)).toBeTruthy();
+    const platformBefore = await sql`select phone_hash from platform.suppression order by phone_hash`;
+    const body = JSON.stringify({ handle, text: "STOP" });
+    const signature = createHmac("sha256", TEST_WEBHOOK_SECRET).update(body).digest("hex");
+    const response = await fetch(`${baseUrl}/api/webhooks/social/x`, {
+      method: "POST", headers: { "content-type": "application/json", "x-webhook-signature": signature }, body,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, platform: "x", isStop: true });
+    expect(await store.isContactSuppressed(contactHash)).toMatchObject({ reason: "social_stop_webhook", sourceChannel: "x" });
+    expect(await store.getEnrichmentCache(cacheKey, now)).toBeNull();
+    expect(await sql`select status from marketing.outreach_messages where id = 'social-stop-fixture-outreach'`)
+      .toEqual([{ status: "blocked_stop" }]);
+    expect(await sql`select phone_hash from platform.suppression order by phone_hash`).toEqual(platformBefore);
+    expect(await sql`select 1 from marketing.pending_platform_stops`).toEqual([]);
+  }, TEST_TIMEOUT);
+
+  test("a failed Platform STOP persists with local cancellation and recovers after server restart", async () => {
+    const people = new PgPeopleStore(sql);
+    const phone = "+12125550194";
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${phone}`);
+    const legacyHash = keyedHash(TEST_PLATFORM_HASH_KEY, phone);
+    const reason = "Operator notes for a test recipient";
+    const replayReason = "marketing_stop";
+    const human = await store.upsertHuman({ handleOrEmailHmac: "retry-stop-fixture", phoneE164: phone,
+      displayLabel: "Retry STOP fixture", channel: "email", role: "applicant", city: "nyc" });
+    await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+      values ('retry-stop-fixture-outreach', ${human.id}, 'email', 'Fixture outreach', 'queued')`;
+    await sql`alter table platform.suppression add constraint fixture_stop_write
+      check (reason not in ('Operator notes for a test recipient', 'marketing_stop')) not valid`;
+
+    let requestedAt: Date;
+    try {
+      const before = currentNow;
+      const failed = await api("POST", "/api/suppressions", { phone, reason, sourceChannel: "manual" });
+      expect(failed.status).toBe(503);
+      expect(failed.data).toMatchObject({ suppression: { contactHash: phoneHash, reason }, platformSuppression: "unavailable" });
+      expect(await store.isContactSuppressed(phoneHash)).toMatchObject({ reason });
+      expect(await sql`select status from marketing.outreach_messages where id = 'retry-stop-fixture-outreach'`)
+        .toEqual([{ status: "blocked_stop" }]);
+      expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+      const pending = await sql<{ phone_hash: string; reason: string; requested_at: Date }[]>`
+        select phone_hash, reason, requested_at from marketing.pending_platform_stops
+      `;
+      expect(pending).toHaveLength(1);
+      expect(pending[0].phone_hash).toBe(phoneHash);
+      expect(pending[0].reason).toBe(replayReason);
+      expect(pending[0].requested_at).toBeInstanceOf(Date);
+      requestedAt = pending[0].requested_at;
+      expect(requestedAt.getTime()).toBeGreaterThan(before);
+      expect(requestedAt.getTime()).toBeLessThanOrEqual(currentNow);
+
+      const retry = await api("POST", "/api/suppressions", { phone, reason, sourceChannel: "manual" });
+      expect(retry.status).toBe(503);
+      expect(await sql`select phone_hash, reason, requested_at from marketing.pending_platform_stops`).toEqual(pending);
+
+      const unrelatedHash = keyedHash(TEST_PLATFORM_HASH_KEY, "phone:+12125550196");
+      const queuedAt = new Date(currentNow);
+      await sql`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+        values (${unrelatedHash}, 'operator_stop', ${queuedAt}, ${queuedAt})`;
+      const recovery = createNetworkCoreBridge({ sql, clock });
+      await expect(recovery.retryPendingPlatformStops?.()).rejects.toThrow("Platform STOP recovery deferred requests.");
+      expect(await people.isSuppressed(unrelatedHash)).toBe(true);
+      const [deferred] = await sql<{ phone_hash: string; retry_at: Date }[]>`
+        select phone_hash, retry_at from marketing.pending_platform_stops
+      `;
+      expect(deferred?.phone_hash).toBe(phoneHash);
+      expect(deferred?.retry_at.getTime()).toBeGreaterThan(currentNow);
+      await stopServer?.();
+    } finally {
+      await sql`alter table platform.suppression drop constraint fixture_stop_write`;
+    }
+
+    currentNow += 60_000;
+    const restarted = await startIntegrationServer();
+    expect(restarted.daemon.getStatus().running).toBe(false);
+    await vi.waitFor(async () => {
+      expect(await sql`select phone_hash, reason, at from platform.suppression where phone_hash = ${phoneHash}`)
+        .toEqual([{ phone_hash: phoneHash, reason: replayReason, at: requestedAt }]);
+      expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+    }, { timeout: 10_000, interval: 25 });
+    expect(await people.isSuppressed(legacyHash)).toBe(false);
+
+    const enqueueDuplicate = async () => {
+      const now = new Date(currentNow);
+      await sql`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+        values (${phoneHash}, 'operator_stop', ${now}, ${now})`;
+    };
+    await enqueueDuplicate();
+    const immediate = await api("POST", "/api/suppressions", { phone, reason, sourceChannel: "manual" });
+    expect(immediate.status).toBe(201);
+    expect(immediate.data.platformSuppression).toBe("recorded");
+    expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+
+    await enqueueDuplicate();
+    await restarted.bridge.retryPendingPlatformStops?.();
+    expect(await sql`select phone_hash, reason, at from platform.suppression where phone_hash = ${phoneHash}`)
+      .toEqual([{ phone_hash: phoneHash, reason: replayReason, at: requestedAt }]);
+    expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+  }, TEST_TIMEOUT);
+
+  test("recycled-number release must outrank an older pending Marketing STOP", async () => {
+    await stopServer?.();
+    stopServer = undefined;
+    const people = new PgPeopleStore(sql);
+    const bridge = createNetworkCoreBridge({ sql, clock });
+    const phone = "+12125550197";
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${phone}`);
+    const previous = await people.createPerson({
+      id: "8f690657-7cbc-4a16-9ea0-0441c16dfd5b", e164: phone, method: "otp_sms",
+      at: clock.now(), lowestAge: 32, phoneHash,
+    });
+    await sql`alter table platform.suppression add constraint fixture_recycled_stop_write
+      check (reason <> 'operator_stop') not valid`;
+    try {
+      const reason = "operator_stop";
+      const stopped = await recordContactOptOut(store, bridge, {
+        suppression: { contactHash: phoneHash, reason, sourceChannel: "manual" },
+        cancellation: { contactHash: phoneHash, reason },
+        platform: { platformPhoneHash: phoneHash, reason },
+      });
+      expect(stopped).toMatchObject({ suppression: { contactHash: phoneHash }, platformSuppression: "unavailable" });
+      const [pending] = await sql<{ requested_at: Date }[]>`
+        select requested_at from marketing.pending_platform_stops where phone_hash = ${phoneHash}
+      `;
+      expect(pending?.requested_at).toBeInstanceOf(Date);
+
+      await people.suppress(phoneHash, "previous_owner_fixture", clock.now());
+      expect(await people.isSuppressed(phoneHash)).toBe(true);
+      await people.setPhoneHold(phone, "recycled_number", clock.now());
+      const releasedAt = clock.now();
+      expect(releasedAt).toBeGreaterThan(pending.requested_at.getTime());
+      expect(await people.deleteAll(previous.id, phone, phoneHash, releasedAt, true)).toBe(true);
+      expect(await people.findPhone(phone)).toBeUndefined();
+      expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+      const replacement = await people.createPerson({
+        id: "b8d2dee0-66ff-4760-8c6b-37ce4ba729fc", e164: phone, method: "otp_sms",
+        at: clock.now(), lowestAge: 28, phoneHash,
+      });
+      expect(replacement.id).not.toBe(previous.id);
+      expect((await people.findPhone(phone))?.personId).toBe(replacement.id);
+      expect(await people.isSuppressed(phoneHash)).toBe(false);
+    } finally {
+      await sql`alter table platform.suppression drop constraint fixture_recycled_stop_write`;
+      await startIntegrationServer();
+    }
+
+    await vi.waitFor(async () => {
+      expect(await sql`select phone_hash from marketing.pending_platform_stops where phone_hash = ${phoneHash}`).toEqual([]);
+    }, { timeout: 10_000, interval: 25 });
+    expect(await people.isSuppressed(phoneHash), "an older queued STOP must not suppress the replacement owner").toBe(false);
+  }, TEST_TIMEOUT);
+
+  test("Platform can clear a pending STOP under the restricted public API role", async () => {
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, "phone:+12125550198");
+    const requestedAt = new Date(currentNow);
+    const retryAt = new Date(currentNow + 60_000);
+    await sql`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+      values (${phoneHash}, 'operator_stop', ${requestedAt}, ${retryAt})`;
+    const people = new PgPeopleStore(sql);
+    await people.suppress(phoneHash, "fixture", clock.now());
+    await sql.begin(async tx => {
+      await tx`set local role platform_service`;
+      const restricted = new PgPeopleStore(tx);
+      await restricted.unsuppress(phoneHash);
+      expect(await restricted.isSuppressed(phoneHash)).toBe(false);
+    });
+    expect(await sql`select phone_hash from marketing.pending_platform_stops where phone_hash = ${phoneHash}`).toEqual([]);
+
+    await sql.begin(async tx => {
+      await tx`set local role network_service`;
+      await tx`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+        values (${phoneHash}, 'operator_stop', ${requestedAt}, ${requestedAt})`;
+      const restricted = createNetworkCoreBridge({ sql: tx, clock });
+      await restricted.retryPendingPlatformStops?.();
+    });
+    expect(await people.isSuppressed(phoneHash)).toBe(true);
+    expect(await sql`select phone_hash from marketing.pending_platform_stops where phone_hash = ${phoneHash}`).toEqual([]);
+
+    await sql.begin(async tx => {
+      await tx`alter table marketing.pending_platform_stops rename to fixture_pending_platform_stops`;
+      await tx`set local role platform_service`;
+      const restricted = new PgPeopleStore(tx);
+      await restricted.unsuppress(phoneHash);
+      expect(await restricted.isSuppressed(phoneHash)).toBe(false);
+      await tx`reset role`;
+      await tx`alter table marketing.fixture_pending_platform_stops rename to pending_platform_stops`;
+    });
+  }, TEST_TIMEOUT);
+
+  test("Marketing STOP for an old Human preserves a verified replacement number owner", async () => {
+    const people = new PgPeopleStore(sql);
+    const phone = "+12125550198";
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${phone}`);
+    const previous = await people.createPerson({
+      id: "71c2ae35-7607-4ac2-8918-1a18b0c237f5", e164: phone, method: "otp_sms",
+      at: clock.now(), lowestAge: 32, phoneHash,
+    });
+    const oldHuman = await store.upsertHuman({
+      handleOrEmailHmac: "old-human-recycled-stop-fixture", phoneE164: phone, displayLabel: "Old Human",
+      channel: "email", role: "applicant", city: "nyc",
+    });
+    await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+      values ('old-human-recycled-stop-outreach', ${oldHuman.id}, 'email', 'Fixture outreach', 'queued')`;
+    await people.setPhoneHold(phone, "recycled_number", clock.now());
+    expect(await people.deleteAll(previous.id, phone, phoneHash, clock.now(), true)).toBe(true);
+    const replacement = await people.createPerson({
+      id: "fb47726f-df30-4705-9b06-b06016f93737", e164: phone, method: "otp_sms",
+      at: clock.now(), lowestAge: 28, phoneHash,
+    });
+    expect((await people.findPhone(phone))?.personId).toBe(replacement.id);
+    expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+    const previousOwnerStop = await api("POST", `/api/humans/${oldHuman.id}/stop`, { reason: "operator_stop" });
+    expect(previousOwnerStop.status).toBe(200);
+    expect(previousOwnerStop.data).toMatchObject({
+      human: { id: oldHuman.id, stopped: true }, platformSuppression: "phone_unavailable",
+    });
+    expect(await store.isContactSuppressed(oldHuman.handleOrEmailHmac)).toMatchObject({ reason: "operator_stop" });
+    expect(await sql`select status from marketing.outreach_messages where id = 'old-human-recycled-stop-outreach'`)
+      .toEqual([{ status: "blocked_stop" }]);
+    expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+    const direct = await api("POST", "/api/suppressions", { phone, reason: "explicit_stop", sourceChannel: "manual" });
+    expect(direct.status).toBe(201);
+    expect(direct.data.platformSuppression).toBe("recorded");
+    expect(await people.isSuppressed(phoneHash)).toBe(true);
   }, TEST_TIMEOUT);
 
   test(
@@ -506,6 +908,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         ok: boolean;
         providerUsed: string;
         failedOverFrom: string | null;
+        failoverChain: string[];
+        promptHash: string;
         agent: { turnsUsedToday: number };
       }>("POST", `/api/agents/${chadwickId}/tick`, {
         campaignId: seededCampaignId,
@@ -516,6 +920,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(failoverTick.data.ok).toBe(true);
       expect(failoverTick.data.providerUsed).toBe("claude");
       expect(failoverTick.data.failedOverFrom).toBe("chatgpt");
+      expect(failoverTick.data.failoverChain).toEqual(["chatgpt", "claude"]);
+      expect(await store.listLlmTrajectories({ agentId: chadwickId })).toContainEqual(expect.objectContaining({
+        promptHash: failoverTick.data.promptHash, status: "fallback", failoverChain: "chatgpt->claude",
+      }));
       expect(failoverTick.data.agent.turnsUsedToday).toBe(2);
       failPrimaryCodex = false;
 
@@ -680,6 +1088,60 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       );
       expect(expiredLeaseAllowed.status).toBe(200);
       expect(expiredLeaseAllowed.data.ok).toBe(true);
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "LT-MKT-09 applicant screening records minor decisions in Postgres before hiring",
+    async () => {
+      const engine = new CrowdsourcingEngine({ store, clock, bridge: createNetworkCoreBridge({ sql, clock }) });
+      const filterToken = "NYC 18+ CONFIRMED";
+      const qualifiedReply = `${filterToken}. I take the subway to Union Square and have event promo experience. I have a portfolio clip.`;
+      const applicants = [
+        { id: "direct-age", replyText: "I'm 17.", statedAge: null },
+        { id: "school", replyText: "I'm a high school junior.", statedAge: null },
+        { id: "birthday", replyText: "Turning 18 next month.", statedAge: null },
+        { id: "stated", replyText: qualifiedReply, statedAge: 16 },
+        { id: "eligible", replyText: qualifiedReply, statedAge: 25 },
+      ];
+
+      for (const applicant of applicants) {
+        const contactKey = `lt-mkt-09-applicant-${applicant.id}`;
+        const created = await api<{ human: { id: string } }>("POST", "/api/humans", {
+          handleOrEmailHmac: contactKey,
+          displayLabel: "Local applicant fixture",
+          channel: "email",
+          role: "applicant",
+          city: "nyc",
+        });
+        expect(created.status).toBe(201);
+        const humanId = created.data.human.id;
+        const screened = await engine.screenApplicantReply({
+          humanId,
+          replyText: applicant.replyText,
+          statedAge: applicant.statedAge,
+          city: "nyc",
+          filterToken,
+        });
+        const saved = await sql`
+          select is_minor from marketing.contact_suppression where contact_hash = ${contactKey}
+        `;
+        expect(await store.getHuman(humanId)).toMatchObject({ lowestAge: applicant.statedAge });
+
+        if (applicant.id === "eligible") {
+          expect(screened).toMatchObject({ decision: "auto_hire", score: 100, passed: true });
+          expect(saved).toEqual([]);
+        } else {
+          expect(screened).toMatchObject({
+            decision: "rejected_underage",
+            reasons: ["worker_must_be_18_plus"],
+            score: 0,
+            passed: false,
+          });
+          expect(saved).toEqual([{ is_minor: true }]);
+        }
+      }
     },
     TEST_TIMEOUT,
   );
@@ -914,6 +1376,116 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     },
     TEST_TIMEOUT,
   );
+
+  test.each([
+    { source: "email", phone: null },
+    { source: "intake-phone", phone: "+12125550161" },
+    { source: "operator-phone", phone: "+12125550162" },
+  ])("LT-MKT-09 a recorded $source minor decision prevents hiring, proof approval and payout", async ({ source, phone }) => {
+    const campaign = await store.createCampaign({
+      slug: `worker-minor-decision-${source}`, name: "Worker minor decision fixture", appId: "ntwrk",
+      city: "nyc", status: "active", billingArmed: true,
+    });
+    const register = async (kind: string, linkedPhone: string | null) => {
+      const contactEmail = `worker-${source}-${kind}@age-control.example`;
+      const human = {
+        handleOrEmailHmac: `worker-minor-decision:${source}:${kind}`, displayLabel: "Fixture worker", contactEmail,
+        channel: "email" as const, role: "street_worker" as const, city: "nyc", lowestAge: 27,
+      };
+      if (linkedPhone) {
+        const linked = await store.upsertHuman({ ...human, phoneE164: linkedPhone });
+        return { id: linked.id, contactEmail };
+      }
+      const result = await api<{ human: { id: string; lowestAge: number } }>("POST", "/api/humans", human);
+      expect(result.status).toBe(201);
+      return { id: result.data.human.id, contactEmail };
+    };
+    const task = (humanId: string, id: string, status: "drafted" | "hired" = "hired") =>
+      api("POST", "/api/tasks", {
+        id, campaignId: campaign.id, tier: 4, taskKind: "street_fliering", city: "nyc",
+        title: "Fixture street team shift", briefText: "Disposable local test shift.", vendorChannel: "craigslist",
+        assigneeHumanId: humanId, assigneeAgeYears: 27, amountCents: 1_000, status,
+      });
+    const proof = (taskId: string) => api("POST", "/api/proofs", {
+      taskId, proofKind: "street_shift", evidenceUrl: "https://example.com/synthetic-shift.jpg",
+      ftcDisclosed: true, geoTimeValid: true, shiftDone: true, workerAge: 27, authorizePayout: false,
+    });
+    const payout = (taskId: string) => store.markTaskPaid(taskId, {
+      adapterId: "fixture", idempotencyKey: `payout:fixture:${taskId}`,
+    });
+
+    const worker = await register("later-minor", phone);
+    const eligible = await register("eligible", phone ? "+12125550163" : null);
+    const verifiedTaskId = `fixture-${source}-verified-before-minor-signal`;
+    const openProofTaskId = `fixture-${source}-hired-before-minor-signal`;
+    const draftedTaskId = `fixture-${source}-drafted-before-minor-signal`;
+    expect((await task(worker.id, verifiedTaskId)).status).toBe(201);
+    expect((await task(worker.id, openProofTaskId)).status).toBe(201);
+    expect((await task(worker.id, draftedTaskId, "drafted")).status).toBe(201);
+    const earlierProof = await proof(verifiedTaskId);
+    expect(earlierProof.status).toBe(201);
+    expect(earlierProof.data).toMatchObject({ approved: true, payoutAuthorized: false, proof: { verdict: "verified" } });
+
+    const contactHash = keyedContactHash(
+      phone ? "phone" : "email",
+      phone ?? worker.contactEmail,
+      { PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY },
+    );
+    if (!contactHash) throw new Error("Expected a fixture contact digest");
+    const storedPhoneHash = await store.getHumanPhoneHash(worker.id);
+    if (phone) expect(storedPhoneHash).toMatch(/^[0-9a-f]{64}$/);
+    if (source === "operator-phone") {
+      const recorded = await api<{ suppression: { contactHash: string } }>("POST", "/api/suppressions", {
+        phone, isMinor: true, reason: "confirmed_minor", sourceChannel: "operator_api",
+      });
+      expect(recorded.status).toBe(201);
+      expect(recorded.data.suppression).toMatchObject({ contactHash, isMinor: true });
+      expect(JSON.stringify(recorded.data)).not.toContain(phone);
+      expect(JSON.stringify(recorded.data.suppression)).not.toContain(storedPhoneHash);
+    } else {
+      const recorded = await api<{ candidate: { contactHash: string } }>("POST", "/api/intake/score", {
+        city: "nyc", targetAppId: "ntwrk", sourcePlatform: "luma", identifierKind: phone ? "phone" : "email",
+        contactIdentifier: phone ?? worker.contactEmail, statedAge: 16, replyOrBioText: "Building a Brooklyn workshop.",
+      });
+      expect(recorded.status).toBe(403);
+      expect(recorded.data.candidate.contactHash).toBe(contactHash);
+    }
+    if (phone) {
+      expect(await store.recordContactSuppression({
+        contactHash, reason: "later_local_opt_out", sourceChannel: "operator_api",
+      })).toMatchObject({ isMinor: true });
+    }
+    expect(await sql`
+      select is_minor, worker_phone_hash from marketing.contact_suppression where contact_hash = ${contactHash}
+    `).toEqual([{ is_minor: true, worker_phone_hash: storedPhoneHash }]);
+    expect(await store.getHuman(worker.id)).toMatchObject({ lowestAge: 27 });
+
+    const newTaskId = `fixture-${source}-refused-minor-hire`;
+    const refusedHire = await task(worker.id, newTaskId);
+    expect(refusedHire.status).toBe(403);
+    expect(refusedHire.data).toMatchObject({ code: "UNDERAGE_OR_UNKNOWN_WORKER", invariant: "inv_adult_only_paid" });
+    expect(await store.getTask(newTaskId)).toBeNull();
+    await expect(store.updateTask(draftedTaskId, { status: "hired" })).rejects.toMatchObject({ code: "UNDERAGE_OR_UNKNOWN_WORKER" });
+    expect(await store.getTask(draftedTaskId)).toMatchObject({ status: "drafted", assigneeAgeYears: 27 });
+    const refusedProof = await proof(openProofTaskId);
+    expect(refusedProof.status).toBe(400);
+    expect(refusedProof.data).toMatchObject({
+      approved: false, payoutAuthorized: false, rejectionReason: "worker_underage_or_invalid_age",
+      proof: { verdict: "rejected" }, task: { status: "disputed", assigneeAgeYears: 27 },
+    });
+    await expect(payout(verifiedTaskId)).rejects.toMatchObject({ code: "UNDERAGE_OR_UNKNOWN_WORKER" });
+    expect(await store.getTask(verifiedTaskId)).toMatchObject({ status: "proof_verified", assigneeAgeYears: 27, paidAt: null });
+    expect(await sql`select id from marketing.budget_ledger where campaign_id = ${campaign.id}`).toEqual([]);
+
+    const eligibleTaskId = `fixture-${source}-eligible-worker`;
+    expect((await task(eligible.id, eligibleTaskId)).status).toBe(201);
+    const eligibleProof = await proof(eligibleTaskId);
+    expect(eligibleProof.status).toBe(201);
+    expect(eligibleProof.data).toMatchObject({ approved: true, payoutAuthorized: false });
+    expect(await payout(eligibleTaskId)).toMatchObject({ task: { status: "paid" }, entry: { amountCents: 1_000 } });
+    expect(await sql`select task_id, amount_cents from marketing.budget_ledger where campaign_id = ${campaign.id}`)
+      .toEqual([{ task_id: eligibleTaskId, amount_cents: 1_000 }]);
+  }, TEST_TIMEOUT);
 
   test(
     "6. Reserve-to-Commit Accounting & Campaign PATCH Hardening (C-02 / C-07)",
@@ -1198,15 +1770,20 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(cpaDec?.bucket).toBe("killed");
       expect(cpaDec?.nextShareBps).toBe(0);
 
-      // Confirm CPA-killed arm persisted as status = 'killed' and weight = 0 in Postgres
-      const killedRow = firstRow<{ arm_key: string; status: string; weight: number }>(
-        await sql`
-          select arm_key, status, weight from marketing.bandit_arms
-          where arm_key = 'test-high-cpa-arm'
-        `,
-      );
-      expect(killedRow.status).toBe("killed");
-      expect(killedRow.weight).toBe(0);
+      expect(await sql`select arm_key, status, weight from marketing.bandit_arms
+        where id in (${highStop.data.arm.id}, ${highCpa.data.arm.id}) order by arm_key`).toEqual([
+        { arm_key: "test-high-cpa-arm", status: "killed", weight: 0 },
+        { arm_key: "test-high-stop-arm", status: "killed", weight: 0 },
+      ]);
+      const repeated = await api<typeof reb1.data>("POST", "/api/bandit/rebalance", {
+        campaignId: seededCampaignId, seed: "deterministic-seed-42",
+      });
+      expect(repeated.status).toBe(200);
+      expect(repeated.data.rebalance.decisions.filter(dec => dec.armKey === "test-high-cpa-arm" || dec.armKey === "test-high-stop-arm"))
+        .toEqual(expect.arrayContaining([
+          expect.objectContaining({ armKey: "test-high-cpa-arm", state: "auto_killed", bucket: "killed", nextShareBps: 0 }),
+          expect.objectContaining({ armKey: "test-high-stop-arm", state: "halted_safety", bucket: "killed", nextShareBps: 0 }),
+        ]));
     },
     TEST_TIMEOUT,
   );
@@ -1414,8 +1991,20 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect((await api<{ running: boolean }>("GET", "/api/daemon/status")).data.running).toBe(true);
       expect((await api("POST", "/api/daemon/stop")).status).toBe(200);
 
-      // Seed 20 outreach messages with 3 STOPped humans (>500 bps STOP rate!) on sseCamp
       const spikeCampId = sseCamp.data.campaign.id;
+      const search = { campaignId: spikeCampId, city: "nyc", keywords: ["lockdown fixture"], forceDryRun: true };
+      const enrich = {
+        campaignId: spikeCampId, city: "nyc", firstName: "Terry", lastName: "Fixture",
+        domain: "lockdown-test.example.com", forceDryRun: true,
+      };
+      expect((await api("POST", "/api/apollo/search", search)).status).toBe(200);
+      expect((await api("POST", "/api/apollo/enrich", enrich)).status).toBe(200);
+      const readCredits = () => sql`select operation, credits, dry_run from marketing.apollo_credit_ledger
+        where campaign_id = ${spikeCampId} order by operation`;
+      const priorCredits = await readCredits();
+      expect(priorCredits).toHaveLength(2);
+
+      const contacted: { humanId: string; messageId: string }[] = [];
       for (let i = 0; i < 20; i += 1) {
         const hum = await store.upsertHuman({
           handleOrEmailHmac: `spike-hum-${i}`,
@@ -1424,10 +2013,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           role: "applicant",
           city: "nyc",
           lowestAge: 25,
-          stopped: i < 3,
-          stopReason: i < 3 ? "STOP" : null,
         });
-        await store.createOutreachMessage({
+        const message = await store.createOutreachMessage({
           campaignId: spikeCampId,
           agentId: sloaneId,
           humanId: hum.id,
@@ -1436,19 +2023,76 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           subject: "Spike test",
           bodySummary: "Testing STOP rate breaker",
           leakCheckPass: true,
+          desiredStatus: "sent",
+          externalRef: `dry-run:stop-spike-fixture-${i}`,
         });
+        expect(message.status).toBe("sent");
+        contacted.push({ humanId: hum.id, messageId: message.id });
       }
 
-      // First tick records initial UTC day; advance clock by +25h to trigger UTC day rollover!
+      const stopContact = async (id: string) => {
+        expect((await api("POST", `/api/humans/${id}/stop`, { reason: "STOP" })).status).toBe(200);
+      };
+      for (let i = 0; i < 40; i += 1) {
+        const pending = await store.upsertHuman({
+          handleOrEmailHmac: `spike-draft-${i}`, displayLabel: "Never contacted fixture",
+          channel: "email", role: "applicant", city: "nyc", lowestAge: 25,
+        });
+        const draft = await store.createOutreachMessage({
+          campaignId: spikeCampId, agentId: sloaneId, humanId: pending.id, channel: "email",
+          tier: 1, bodySummary: "Unsent draft fixture", leakCheckPass: true, desiredStatus: "queued",
+        });
+        expect(draft.status).toBe("queued");
+        if (i === 0) await stopContact(pending.id);
+      }
+      const first = contacted[0];
+      await stopContact(first.humanId);
+      expect((await store.updateOutreachStatus(first.messageId, "delivered")).status).toBe("blocked_stop");
+      expect(await store.getCampaignStopStats(spikeCampId)).toEqual({ contactedHumans: 20, stoppedHumans: 1, stopRateBps: 500 });
       await daemon.tickNow();
-      currentNow += 25 * 3_600_000;
+      expect(await store.getCampaign(spikeCampId)).toMatchObject({ riskDial: "conservative", billingArmed: true });
+      await stopContact(contacted[1].humanId);
+      await stopContact(contacted[2].humanId);
+      currentNow += 10 * 3_600_000;
       const tickReport = await daemon.tickNow();
       expect(tickReport.dailyResetExecuted).toBe(true);
+      expect(tickReport.campaignsProcessed).toContainEqual(expect.objectContaining({
+        campaignId: spikeCampId, stopRateBps: 1500, stopSpikeTriggeredLockdown: true,
+        banditArmsRebalanced: 0, customTickExecuted: false,
+      }));
 
-      // STOP-spike campaign MUST have been automatically locked down & disarmed!
       const lockedCamp = await store.getCampaign(spikeCampId);
       expect(lockedCamp?.riskDial).toBe("lockdown");
       expect(lockedCamp?.billingArmed).toBe(false);
+      for (const tier of [3, 4] as const) {
+        await expect(store.authorizeSpend({
+          campaignId: spikeCampId, adapterId: "payouts", tier, entryType: "reserve",
+          amountCents: 100, idempotencyKey: `stop-spike-tier-${tier}`,
+        })).rejects.toMatchObject({ code: "TIER_BILLING_BLOCKED" });
+      }
+      expect(await sql`select id from marketing.budget_ledger where campaign_id = ${spikeCampId}`).toEqual([]);
+      const manualTick = await api<{ skipped: boolean; skipReason: string }>("POST", "/api/autopilot/tick", { campaignId: spikeCampId });
+      expect(manualTick.status).toBe(200);
+      expect(manualTick.data).toMatchObject({ skipped: true, skipReason: "campaign_lockdown" });
+      const outreach = await api<{ message: { status: string } }>("POST", "/api/outreach", {
+        campaignId: spikeCampId, agentId: sloaneId, humanId: contacted[3].humanId,
+        channel: "email", tier: 1, subject: "Test follow-up", bodyText: "Thanks for the fixture meeting.",
+      });
+      expect(outreach.status).toBe(403);
+      expect(outreach.data.message.status).toBe("blocked_policy");
+
+      for (const input of [search, { ...search, keywords: ["new query after lockdown"] }]) {
+        const blocked = await api("POST", "/api/apollo/search", input);
+        expect(blocked.status).toBe(429);
+        expect(blocked.data).toMatchObject({ ok: false, creditsSpent: 0, blockedReason: "campaign_lockdown", candidates: [] });
+      }
+      for (const input of [enrich, { ...enrich, firstName: "Casey" }]) {
+        const blocked = await api("POST", "/api/apollo/enrich", input);
+        expect(blocked.status).toBe(400);
+        expect(blocked.data).toMatchObject({ ok: false, creditsSpent: 0, blockedReason: "campaign_lockdown", person: null });
+      }
+      expect((await api("GET", "/api/apollo/credits")).status).toBe(200);
+      expect(await readCredits()).toEqual(priorCredits);
     },
     TEST_TIMEOUT,
   );
@@ -1603,6 +2247,86 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(overview.data.attribution.qrScans).toBe(45);
       expect(overview.data.attribution.verifiedAdultSignups).toBe(14);
       expect(overview.data.attribution.blendedCpaCents).toBeGreaterThan(0);
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "LT-MKT-15 discovery returns ranked results when a public source fails",
+    async () => {
+      const result = await api<{
+        leads: Array<{ dedupeKey: string; score: number }>;
+        sourceCounts: Record<string, number>;
+        errors: Array<{ source: string; message: string }>;
+        summary: { totalLeads: number; errors: number };
+        persistedCount: number;
+      }>("POST", "/api/discovery", {
+        city: "nyc",
+        includeSources: ["nyc_open_data", "hn", "github", "arxiv", "reddit"],
+        redditSubreddits: ["nyc"],
+      });
+      expect(result.status).toBe(200);
+      expect(result.data.sourceCounts).toEqual({ nyc_open_data: 1, hn: 1 });
+      expect(result.data.leads.map(lead => lead.dedupeKey)).toEqual(["nyc_open_data:camis:50012345", "hn:420001"]);
+      expect(result.data.summary).toEqual({ totalLeads: 2, errors: 3 });
+      expect(result.data.persistedCount).toBe(0);
+      expect(JSON.stringify(result.data)).not.toContain(sourcePrivateText);
+      expect(JSON.stringify(result.data)).not.toContain(sourceDisplayContact);
+      expect(result.data.errors.map(({ source, message }) => ({ source, message }))).toEqual([
+        { source: "github", message: "Invalid JSON response" },
+        { source: "arxiv", message: "Source request timed out" },
+        { source: "reddit", message: "HTTP 503" },
+      ]);
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "LT-MKT-15 applies current feed contracts and caps each ranked source",
+    async () => {
+      const result = await api<{
+        leads: Array<{ source: string; title: string; sourceUrl: string; score: number; contactHint?: string | null }>;
+        sourceCounts: Record<string, number>;
+        errors: unknown[];
+      }>("POST", "/api/discovery", {
+        city: "nyc",
+        includeSources: ["nys_sla", "github", "sec_form_d", "openalex", "clinical_trials"],
+        limitPerSource: 1,
+      });
+      expect(result.status).toBe(200);
+      expect(result.data).toMatchObject({
+        sourceCounts: { nys_sla: 1, github: 1, sec_form_d: 1, openalex: 1, clinical_trials: 1 },
+        errors: [],
+      });
+      const license = result.data.leads.find(({ source }) => source === "nys_sla");
+      expect.soft(license).toMatchObject({
+        title: "Fixture Wine Bar",
+        score: 90,
+        sourceUrl: "https://data.ny.gov/resource/9s3h-dpkz.json?licensepermitid=FIXTURE-LICENSE-A",
+      });
+      expect(result.data.leads.find(({ source }) => source === "sec_form_d")).toMatchObject({
+        title: "Local Fixture (SEC Form D)",
+        sourceUrl: "https://www.sec.gov/edgar/browse/?CIK=0001234567",
+      });
+      expect.soft(JSON.stringify(result.data)).not.toContain(sourceOfficialContact);
+      expect.soft(result.data.leads.find(({ source }) => source === "clinical_trials")).toMatchObject({
+        title: "Fixture participation study",
+        contactHint: null,
+      });
+
+      const filtered = await api<{
+        leads: Array<{ dedupeKey: string }>;
+        sourceCounts: Record<string, number>;
+      }>("POST", "/api/discovery", {
+        city: "nyc",
+        includeSources: ["reddit"],
+        redditSubreddits: ["fixture_events", "fixture_forum"],
+        categories: ["community"],
+        limitPerSource: 1,
+      });
+      expect(filtered.status).toBe(200);
+      expect(filtered.data.leads.map(({ dedupeKey }) => dedupeKey)).toEqual(["reddit:fixture-discussion"]);
+      expect(filtered.data.sourceCounts).toEqual({ reddit: 1 });
     },
     TEST_TIMEOUT,
   );
@@ -2277,6 +3001,115 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-06 applies configured limits and model failover through authenticated ticks", async () => {
+    const agent = await store.upsertAgent({
+      id: "agent-operator", personaId: "operator", displayName: "The Operator", appId: "ntwrk",
+      provider: "surplus", failoverProvider: null, authMode: "api", sessionRef: "api:surplus:local-budget-fixture",
+      sessionHealthy: true, dailyTurnCap: 80, turnsUsedToday: 0, cooldownUntil: null, status: "idle",
+    });
+    const requests: { endpoint: string; path: string; model: string | undefined }[] = [];
+    const modelServers: Awaited<ReturnType<typeof serveHttp>>[] = [];
+    const modelEndpoint = async (endpoint: string, body: Record<string, unknown>, status: number) => {
+      const server = await serveHttp({
+        hostname: "127.0.0.1", port: 0,
+        fetch: async req => {
+          const payload = (await req.json()) as { model?: string };
+          const path = new URL(req.url).pathname;
+          requests.push({ endpoint, path, model: payload.model });
+          return Response.json(body, { status });
+        },
+      });
+      modelServers.push(server);
+      return server;
+    };
+    try {
+      const primary = await modelEndpoint("surplus", { error: { code: "insufficient_quota", message: "Fixture quota reached" } }, 429);
+      const fallback = await modelEndpoint("openai", {
+        model: "gpt-6-luna",
+        choices: [{ message: { content: "The fictional coordination draft is ready." }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 25, completion_tokens: 8, buyer_cost_micro: 19 },
+      }, 200);
+      type FixtureRequest = (path: string, init?: RequestInit) => Promise<Response>;
+      const withServer = async (limits: Record<string, string>, run: (request: FixtureRequest) => Promise<void>) => {
+        const started = await createMarketingServer({
+          store, clock, port: 0, hostname: "127.0.0.1", token: "local-marketing-cap-fixture-token",
+          env: {
+            MARKETING_LIVE_AGENTS: "1",
+            SURPLUS_BASE_URL: new URL("/v1", primary.url).href,
+            OPENAI_BASE_URL: new URL("/v1", fallback.url).href,
+            SURPLUS_API_KEY: "unused-loopback-primary-placeholder",
+            OPENAI_API_KEY: "unused-loopback-fallback-placeholder",
+            MARKETING_SURPLUS_MODEL: "gpt-6-luna",
+            ...limits,
+          },
+        });
+        try {
+          await run((path, init) => fetch(new URL(path, started.url), {
+            ...init, headers: { authorization: `Bearer ${started.token}`, "content-type": "application/json" },
+          }));
+        } finally {
+          await started.stop();
+        }
+      };
+      const tick = (request: FixtureRequest, prompt: string, allowFailover = true) =>
+        request(`/api/agents/${agent.id}/tick`, {
+          method: "POST", body: JSON.stringify({ prompt, allowFailover }),
+        });
+      const trajectoryFor = async (promptHash: string) =>
+        (await store.listLlmTrajectories({ agentId: agent.id })).find(row => row.promptHash === promptHash);
+
+      for (const [limit, cap, value, reason] of [
+        ["MARKETING_DAILY_TOKEN_CAP", "dailyTokenCap", 100, "daily_token_cap_exceeded"],
+        ["MARKETING_DAILY_COST_CAP_MICROS", "dailyCostCapMicros", 1, "daily_cost_cap_exceeded"],
+      ] as const) {
+        await withServer({ [limit]: String(value) }, async request => {
+          const usage = await request("/api/llm/usage");
+          expect(usage.status).toBe(200);
+          expect(await usage.json()).toMatchObject({ caps: { [cap]: value } });
+          const blocked = await tick(request, `Draft a Brooklyn meetup handoff using the ${cap} fixture.`);
+          const result = await blocked.json() as { promptHash: string };
+          expect(blocked.status).toBe(403);
+          expect(result).toMatchObject({ ok: false, blockedReason: reason, inputTokens: 0, outputTokens: 0 });
+          expect(await trajectoryFor(result.promptHash)).toMatchObject({ status: "budget_blocked", costMicros: 0 });
+          expect(requests).toEqual([]);
+          expect((await store.getAgent(agent.id))?.turnsUsedToday).toBe(0);
+        });
+      }
+
+      await withServer({
+        MARKETING_DAILY_TOKEN_CAP: "Infinity",
+        MARKETING_DAILY_COST_CAP_MICROS: "Infinity",
+      }, async request => {
+        const usage = await request("/api/llm/usage");
+        expect(usage.status).toBe(200);
+        expect(await usage.json()).toMatchObject({
+          caps: { dailyTokenCap: DEFAULT_DAILY_TOKEN_CAP, dailyCostCapMicros: DEFAULT_DAILY_COST_CAP_MICROS },
+        });
+        const allowed = await tick(request, "Draft a fictional Queens workshop handoff for Thursday.");
+        const result = await allowed.json() as { promptHash: string };
+        const chain = `${primary.url.host}->${fallback.url.host}`;
+        expect(allowed.status).toBe(200);
+        expect(result).toMatchObject({
+          ok: true, model: "gpt-6-luna", attempts: 2, failoverChain: ["surplus", chain],
+          inputTokens: 25, outputTokens: 8, costMicros: 19,
+        });
+        expect(await trajectoryFor(result.promptHash)).toMatchObject({
+          status: "fallback", failoverChain: `surplus->${chain}`, costMicros: 19,
+        });
+        expect(requests).toEqual([
+          { endpoint: "surplus", path: "/v1/chat/completions", model: "gpt-6-luna" },
+          { endpoint: "openai", path: "/v1/chat/completions", model: "gpt-6-luna" },
+        ]);
+        const refused = await tick(request, "Draft a fictional Queens workshop handoff for Friday.", false);
+        expect(refused.status).toBe(403);
+        expect(await refused.json()).toMatchObject({ ok: false, blockedReason: "rate_limited", failoverChain: ["surplus"] });
+        expect(requests.map(row => row.endpoint)).toEqual(["surplus", "openai", "surplus"]);
+      });
+    } finally {
+      await Promise.all(modelServers.map(server => server.stop(true)));
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "21. Pass-3 Security Closures (B-01 BD PATCH, B-02 Video Lint Stage Gate, VIP Weak Hook 400) & Bandit T3 Attribution",
     async () => {
@@ -2614,6 +3447,52 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-09 Apollo HTTP rejects minor disclosures and purges the contact cache", async () => {
+    const cases = [
+      { kind: "stated-age", disclosure: { statedAge: 16 } },
+      { kind: "own-age-headline", disclosure: { headline: "I'm 17" } },
+      { kind: "upcoming-birthday", disclosure: { headline: "Turning 18 next month" } },
+      { kind: "school-cue", disclosure: { headline: "High school junior" } },
+    ] as const;
+    for (const { kind, disclosure } of cases) {
+      const campaign = await store.createCampaign({
+        slug: `apollo-minor-fixture-${kind}`, name: `Apollo minor fixture ${kind}`, appId: "ntwrk", city: "nyc", status: "active",
+      });
+      const fixture = {
+        campaignId: campaign.id,
+        city: "nyc",
+        email: `fixture-${kind}@age-control.example`,
+        forceDryRun: true,
+      };
+      const allowed = await api<{ contactHash: string }>("POST", "/api/apollo/enrich", {
+        ...fixture, statedAge: 18, headline: `I interviewed a writer who said, "I'm 17".`,
+      });
+      expect(allowed.status, kind).toBe(200);
+      expect(allowed.data).toMatchObject({ ok: true, dryRun: true, creditsSpent: 0, costCents: 0 });
+      const hash = allowed.data.contactHash;
+      expect(await sql`select contact_hash from marketing.enrichment_cache where contact_hash = ${hash}`)
+        .toEqual([{ contact_hash: hash }]);
+      const ledger = () => sql`
+        select idempotency_key, operation, credits, cost_cents, dry_run
+        from marketing.apollo_credit_ledger where campaign_id = ${campaign.id} order by id
+      `;
+      const priorCharges = await ledger();
+      expect(priorCharges).toMatchObject([{ operation: "people_match", credits: 0, cost_cents: 0, dry_run: true }]);
+
+      const refused = await api("POST", "/api/apollo/enrich", { ...fixture, ...disclosure });
+      expect(refused.status, kind).toBe(403);
+      expect(refused.data).toMatchObject({
+        ok: false, blockedReason: "apollo_minor_blocked", person: null, contactHash: hash, creditsSpent: 0, costCents: 0,
+      });
+      expect(await store.isContactSuppressed(hash)).toMatchObject({ isMinor: true, reason: "apollo_minor_cue_blocked" });
+      expect(await sql`select contact_hash from marketing.enrichment_cache where contact_hash = ${hash}`).toEqual([]);
+      const retry = await api("POST", "/api/apollo/enrich", fixture);
+      expect(retry.status).toBe(403);
+      expect(retry.data).toMatchObject({ ok: false, blockedReason: "apollo_minor_suppressed", person: null, creditsSpent: 0 });
+      expect(await ledger()).toEqual(priorCharges);
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "24. Pass-4 10-Platform Playbooks API (/api/playbooks/{:platform/draft,lint,health}) & Rolling-20 Circuit Breaker",
     async () => {
@@ -2722,15 +3601,99 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-07 phone intake rechecks Platform contact eligibility before promotion", async () => {
+    const hashKey = "synthetic-platform-marketing-intake-fixture";
+    const people = new PlatformPeopleStore(sql);
+    const accounts = new Accounts(people, { hashKey, now: () => clock.now(), apps: id => APPS[id] });
+    const started = await createMarketingServer({
+      store, clock, port: 0, hostname: "127.0.0.1", token: "local-intake-fence-fixture",
+      env: { PLATFORM_HASH_KEY: hashKey, MARKETING_LIVE_SEND: "0", MARKETING_LIVE_BILLING: "0" },
+    });
+    const post = (path: string, body: Record<string, unknown>) => fetch(new URL(path, started.url), {
+      method: "POST", headers: { authorization: `Bearer ${started.token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    try {
+      const cases = [
+        { phone: "+12125550151", transition: "adult", reason: null },
+        { phone: "+12125550152", transition: "stop", reason: "platform_global_stop" },
+        { phone: "+12125550153", transition: "age_floor", reason: "platform_known_minor" },
+        { phone: "+12125550154", transition: "ban", reason: "platform_banned_or_suppressed" },
+        { phone: "+12125550155", transition: "suppression", reason: "platform_banned_or_suppressed" },
+      ] as const;
+      for (const { phone, transition, reason } of cases) {
+        const person = await accounts.createPerson(phone, "otp_sms", 31);
+        const digest = accounts.phoneHash(phone);
+        const score = await post("/api/intake/score", {
+          contactIdentifier: phone, identifierKind: "phone", city: "nyc", targetAppId: "ntwrk",
+          sourcePlatform: "luma", statedAge: 31,
+          replyOrBioText: "The SoHo hardware salon was useful. I am a Brooklyn engineer and confirmed for Thursday at 7pm.",
+          verifiedWorkEmail: true, tier1PublicProof: true, attendedIrlEvent: true,
+          confirmedTimeWithin24h: true, memberOrAnchorVouched: true,
+          valueDelivered: true, explicitPositiveSignal: true,
+        });
+        expect(score.status, transition).toBe(200);
+        const scored = (await score.json()) as { candidate: { id: string } };
+        expect(scored).toMatchObject({ qualified: true, candidate: { contactHash: digest, inviteAttempts: 0 } });
+
+        switch (transition) {
+          case "stop":
+            await accounts.stop(APPS.ntwrk, { e164: phone, personId: person.id }, "synthetic_intake_fixture");
+            break;
+          case "age_floor":
+            await accounts.recordAge(phone, person, 16);
+            break;
+          case "ban":
+            await people.ban({
+              id: "synthetic-intake-ban", scope: "person", personId: person.id, phoneHash: digest,
+              reason: "synthetic_intake_fixture", reportId: null, bannedBy: "fixture-staff", at: clock.now(),
+            });
+            break;
+          case "suppression":
+            await people.suppress(digest, "synthetic_intake_fixture", clock.now());
+            break;
+        }
+
+        const promotion = await post(`/api/intake/${scored.candidate.id}/promote`, { recipientName: "Fixture" });
+        const result: unknown = await promotion.json();
+        if (reason) {
+          expect(promotion.status, transition).toBe(403);
+          expect(result).toMatchObject({ allowed: false, blockedReason: reason, inviteText: null, entryUrl: null, skillUrl: null });
+        } else {
+          expect(promotion.status).toBe(200);
+          expect(result).toMatchObject({ allowed: true, entryUrl: "https://ntwrk.party", skillUrl: "https://ntwrk.party/SKILL.md" });
+        }
+        expect(JSON.stringify(result)).not.toContain(phone);
+        expect(await store.getIntakeCandidate(scored.candidate.id)).toMatchObject({ inviteAttempts: reason ? 0 : 1 });
+        expect(await sql`select surface from marketing.contact_touchpoints where contact_hash = ${digest}`)
+          .toEqual(reason ? [] : [{ surface: "intake" }]);
+      }
+    } finally {
+      await started.stop();
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "25. Pass-4 Quality Intake API (/api/intake/{score,:id/promote}), slop!=peon Air-Gap, Once-Only Invite & external_prospect_suppressions Fence",
     async () => {
+      const campaign = await api<{ campaign: { id: string } }>("POST", "/api/campaigns", {
+        slug: "nyc-intake-invite-test",
+        name: "NYC Quality Intake",
+        appId: "ntwrk",
+        monthlyBudgetCents: 50_000,
+        dailyCapCents: 10_000,
+        maxTaskCents: 5_000,
+        status: "active",
+      });
+      expect(campaign.status).toBe(201);
+      const campaignId = campaign.data.campaign.id;
+
       // 1. Slop rejected (score 0)
       const slopRes = await api<{ qualityScore: number; recommendedStatus: string }>(
         "POST",
         "/api/intake/score",
         {
-          campaignId: seededCampaignId,
+          campaignId,
           city: "nyc",
           targetAppId: "friends",
           sourcePlatform: "reddit",
@@ -2743,12 +3706,33 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(slopRes.data.qualityScore).toBe(0);
       expect(slopRes.data.recommendedStatus).toBe("rejected_slop");
 
+      for (const [contactIdentifier, replyOrBioText] of [
+        ["intake-ai-slop", "Let's delve into the rich tapestry of local coffee gatherings."],
+        ["intake-cold-seller", "Book a demo for our new Brooklyn vendor platform."],
+      ]) {
+        const scored = await api<{ qualityScore: number; recommendedStatus: string }>(
+          "POST",
+          "/api/intake/score",
+          {
+            campaignId,
+            city: "nyc",
+            targetAppId: "friends",
+            sourcePlatform: "reddit",
+            contactIdentifier,
+            statedAge: 25,
+            replyOrBioText,
+          },
+        );
+        expect(scored.status).toBe(200);
+        expect(scored.data).toMatchObject({ qualityScore: 0, recommendedStatus: "rejected_slop" });
+      }
+
       // 2. Minor rejected with 403 + suppressed in Postgres
       const minorRes = await api<{ isMinorSignal: boolean; recommendedStatus: string }>(
         "POST",
         "/api/intake/score",
         {
-          campaignId: seededCampaignId,
+          campaignId,
           city: "nyc",
           targetAppId: "friends",
           sourcePlatform: "luma",
@@ -2765,7 +3749,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         "POST",
         "/api/intake/score",
         {
-          campaignId: seededCampaignId,
+          campaignId,
           city: "nyc",
           targetAppId: "peon",
           sourcePlatform: "tinder",
@@ -2791,62 +3775,90 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(airGapPromote.data.allowed).toBe(false);
       expect(airGapPromote.data.blockedReason).toBe("cross_brand_external_prospect_air_gap");
 
-      // 4. Verified high-signal adult promotes ONCE, writes surface='intake' touchpoint, second promote blocked!
-      const goodScore = await api<{ qualified: boolean; candidate: { id: string } }>(
-        "POST",
-        "/api/intake/score",
-        {
-          campaignId: seededCampaignId,
-          city: "nyc",
-          targetAppId: "ntwrk",
-          sourcePlatform: "luma",
-          contactIdentifier: "highsignal.builder@heliossystems.io",
-          identifierKind: "email",
-          statedAge: 31,
-          replyOrBioText:
-            "Thanks for introducing me to Maya at the SoHo hardware salon — confirmed for Thursday at 7pm. How do I stay in the loop for future Brooklyn intros?",
-          verifiedWorkEmail: true,
-          tier1PublicProof: true,
-          attendedIrlEvent: true,
-          confirmedTimeWithin24h: true,
-          memberOrAnchorVouched: true,
-          valueDelivered: true,
-          explicitPositiveSignal: true,
-        },
-      );
+      const goodInput = {
+        campaignId,
+        city: "nyc",
+        targetAppId: "ntwrk",
+        sourcePlatform: "luma",
+        contactIdentifier: "highsignal.builder@example.com",
+        identifierKind: "email",
+        statedAge: 31,
+        replyOrBioText:
+          "Thanks for introducing me to Maya at the SoHo hardware salon — confirmed for Thursday at 7pm. How do I stay in the loop for future Brooklyn intros?",
+        verifiedWorkEmail: true,
+        tier1PublicProof: true,
+        attendedIrlEvent: true,
+        confirmedTimeWithin24h: true,
+        memberOrAnchorVouched: true,
+      };
+      type ScoredIntake = {
+        qualified: boolean;
+        qualityScore: number;
+        candidate: { id: string; contactHash: string; inviteAttempts: number };
+      };
+      const goodScore = await api<ScoredIntake>("POST", "/api/intake/score", goodInput);
       expect(goodScore.status).toBe(200);
       expect(goodScore.data.qualified).toBe(true);
+      expect(goodScore.data.qualityScore).toBeGreaterThanOrEqual(70);
 
-      const firstPromote = await api<{
+      type Promotion = {
         allowed: boolean;
+        blockedReason?: string;
         inviteText: string | null;
         entryUrl: string | null;
         skillUrl: string | null;
         candidate: { inviteAttempts: number; status: string };
-      }>("POST", `/api/intake/${goodScore.data.candidate.id}/promote`, {
+      };
+      const promotePath = `/api/intake/${goodScore.data.candidate.id}/promote`;
+      const inviteInput = {
         recipientName: "Jordan",
         senderName: "The Operator",
+        valueDelivered: true,
+        explicitPositiveSignal: true,
+      };
+      const noValue = await api<Promotion>("POST", promotePath, {
+        explicitPositiveSignal: true,
       });
-      expect(firstPromote.status).toBe(200);
-      expect(firstPromote.data.allowed).toBe(true);
-      expect(firstPromote.data.entryUrl).toBe("https://ntwrk.party");
-      expect(firstPromote.data.skillUrl).toBe("https://ntwrk.party/SKILL.md");
-      expect(firstPromote.data.candidate.inviteAttempts).toBe(1);
-      expect(firstPromote.data.candidate.status).toBe("invited");
+      expect(noValue.status).toBe(403);
+      expect(noValue.data.blockedReason).toBe("value_not_yet_delivered");
+      const noConsent = await api<Promotion>("POST", promotePath, { valueDelivered: true });
+      expect(noConsent.status).toBe(403);
+      expect(noConsent.data.blockedReason).toBe("missing_explicit_positive_signal");
 
-      const intakeTouchRow = firstRow<{ n: number }>(
-        await sql`select count(*)::int as n from marketing.contact_touchpoints where surface = 'intake'`,
-      );
-      expect(intakeTouchRow.n).toBeGreaterThanOrEqual(1);
+      const [accepted, denied] = (await Promise.all([
+        api<Promotion>("POST", promotePath, inviteInput),
+        api<Promotion>("POST", promotePath, inviteInput),
+      ])).sort((a, b) => a.status - b.status);
+      expect([accepted?.status, denied?.status]).toEqual([200, 403]);
+      expect(accepted?.data).toMatchObject({
+        allowed: true,
+        entryUrl: "https://ntwrk.party",
+        skillUrl: "https://ntwrk.party/SKILL.md",
+        candidate: { inviteAttempts: 1, status: "invited" },
+      });
+      expect(accepted?.data.inviteText).toContain("https://ntwrk.party/SKILL.md");
+      expect(denied?.data).toMatchObject({
+        allowed: false,
+        blockedReason: "candidate_already_invited",
+        inviteText: null,
+        entryUrl: null,
+        skillUrl: null,
+      });
 
-      const secondPromote = await api<{ allowed: boolean; blockedReason?: string }>(
-        "POST",
-        `/api/intake/${goodScore.data.candidate.id}/promote`,
-        { recipientName: "Jordan" },
-      );
-      expect(secondPromote.status).toBe(403);
-      expect(secondPromote.data.allowed).toBe(false);
-      expect(secondPromote.data.blockedReason).toBe("candidate_already_invited");
+      const rescored = await api<ScoredIntake>("POST", "/api/intake/score", goodInput);
+      expect(rescored.status).toBe(200);
+      expect(rescored.data.candidate.inviteAttempts).toBe(1);
+      const retry = await api<Promotion>("POST", promotePath, inviteInput);
+      expect(retry.status).toBe(403);
+      expect(retry.data.blockedReason).toBe("candidate_already_invited");
+
+      const intakeTouchpoints = await sql`
+        select campaign_id, surface, is_cold, replied from marketing.contact_touchpoints
+        where contact_hash = ${goodScore.data.candidate.contactHash}
+      `;
+      expect([...intakeTouchpoints]).toEqual([
+        { campaign_id: campaignId, surface: "intake", is_cold: false, replied: true },
+      ]);
 
       // 5. Verify marketing.contact_fence blocks rows in platform.external_prospect_suppressions
       const extHash = keyedContactHash("handle", "ext_suppressed_tinder_user") ?? "ext-hash-fallback";
@@ -2866,6 +3878,302 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         const extVerdict = await bridge.checkContactFence({ handleHash: extHash });
         expect(extVerdict.allowed).toBe(false);
         expect(extVerdict.globallyStopped).toBe(true);
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test("LT-MKT-09 intake refuses a minor disclosure and preserves the suppression before promotion", async () => {
+    const fixture = {
+      city: "nyc", targetAppId: "ntwrk", sourcePlatform: "luma", identifierKind: "email",
+      verifiedWorkEmail: true, tier1PublicProof: true, attendedIrlEvent: true,
+      confirmedTimeWithin24h: true, memberOrAnchorVouched: true, valueDelivered: true, explicitPositiveSignal: true,
+    };
+    const adultReply = "I am building a Brooklyn gallery workshop. Confirmed for Thursday at 7pm. Can I stay in the loop for future intros?";
+    const cases = [
+      { kind: "numeric", statedAge: 16, replyOrBioText: adultReply },
+      { kind: "direct", statedAge: null, replyOrBioText: "I'm 17" },
+      { kind: "school", statedAge: null, replyOrBioText: "High school junior" },
+      { kind: "birthday", statedAge: 18, replyOrBioText: "Turning 18 next month" },
+    ] as const;
+    type ScoreResponse = { candidate: { id: string; contactHash: string } };
+    for (const { kind, ...disclosure } of cases) {
+      const refused = await api<ScoreResponse>("POST", "/api/intake/score", {
+        ...fixture, ...disclosure, contactIdentifier: `intake-fixture-${kind}@age-control.example`,
+      });
+      expect(refused.status, kind).toBe(403);
+      expect(refused.data).toMatchObject({ isMinorSignal: true, qualified: false, qualityScore: 0, recommendedStatus: "suppressed" });
+      const { id, contactHash } = refused.data.candidate;
+      expect(await store.isContactSuppressed(contactHash)).toMatchObject({ isMinor: true, reason: "intake_minor_signal" });
+      expect(await store.getIntakeCandidate(id)).toMatchObject({ status: "suppressed", inviteAttempts: 0 });
+
+      const promotion = await api("POST", `/api/intake/${id}/promote`, { recipientName: "Fixture" });
+      expect(promotion.status).toBe(403);
+      expect(promotion.data).toMatchObject({ allowed: false, inviteText: null, entryUrl: null, skillUrl: null });
+      expect(await sql`select surface from marketing.contact_touchpoints where contact_hash = ${contactHash}`).toEqual([]);
+      expect(await store.getIntakeCandidate(id)).toMatchObject({ status: "suppressed", inviteAttempts: 0 });
+    }
+
+    const adult = await api<ScoreResponse>("POST", "/api/intake/score", {
+      ...fixture, contactIdentifier: "intake-fixture-adult@age-control.example", statedAge: 28,
+      replyOrBioText: `${adultReply} An interviewer quoted a guest: "Turning 18 next month."`,
+    });
+    expect(adult.status).toBe(200);
+    expect(adult.data).toMatchObject({ isMinorSignal: false, qualified: true, recommendedStatus: "qualified" });
+    expect(await store.isContactSuppressed(adult.data.candidate.contactHash)).toBeNull();
+    const promotion = await api("POST", `/api/intake/${adult.data.candidate.id}/promote`, { recipientName: "Fixture" });
+    expect(promotion.status).toBe(200);
+    expect(promotion.data).toMatchObject({ allowed: true, entryUrl: "https://ntwrk.party" });
+  }, TEST_TIMEOUT);
+
+  test.each([
+    { day: "2026-12-08", cap: "MARKETING_DAILY_TOKEN_CAP", value: "850", reason: "daily_token_cap_exceeded" },
+    { day: "2026-12-10", cap: "MARKETING_DAILY_COST_CAP_MICROS", value: "75", reason: "daily_cost_cap_exceeded" },
+  ])("LT-MKT-06 concurrent authenticated ticks share $cap across agents", async ({ day, cap, value, reason }) => {
+    let now = Date.parse(`${day}T23:59:50.000Z`);
+    const dayClock: Clock = { now: () => now };
+    const stores = [new PgMarketingStore(dbUrl, { clock: dayClock }), new PgMarketingStore(dbUrl, { clock: dayClock })];
+    const firstEntered = Promise.withResolvers<void>();
+    const finishFirst = Promise.withResolvers<void>();
+    const marketing: Awaited<ReturnType<typeof createMarketingServer>>[] = [];
+    let pendingFirst: Promise<Response> | undefined;
+    let requests = 0;
+    const provider = await serveHttp({
+      hostname: "127.0.0.1", port: 0,
+      fetch: async req => {
+        const payload = (await req.json()) as { model?: string };
+        expect(payload.model).toBe("gpt-6-luna");
+        requests += 1;
+        if (requests === 1) {
+          firstEntered.resolve();
+          await finishFirst.promise;
+        }
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [{ message: { content: "The fictional workshop draft is ready." }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 350, completion_tokens: 100, buyer_cost_micro: 45 },
+        });
+      },
+    });
+    try {
+      for (const fixtureStore of stores) {
+        marketing.push(await createMarketingServer({
+          store: fixtureStore, clock: dayClock, port: 0, hostname: "127.0.0.1", token: "local-concurrent-budget-fixture",
+          env: {
+            MARKETING_LIVE_AGENTS: "1",
+            SURPLUS_BASE_URL: new URL("/v1", provider.url).href,
+            SURPLUS_API_KEY: "unused-loopback-concurrency-placeholder",
+            MARKETING_SURPLUS_MODEL: "gpt-6-luna",
+            [cap]: value,
+          },
+        }));
+      }
+      const createAgent = (personaId: "operator" | "venn", appId: "ntwrk" | "friends") => stores[0].upsertAgent({
+        personaId, displayName: personaId, appId, provider: "surplus", failoverProvider: null, authMode: "api",
+        sessionRef: "api:surplus:local-concurrency-fixture", sessionHealthy: true, dailyTurnCap: 80,
+        turnsUsedToday: 0, cooldownUntil: null, status: "idle",
+      });
+      const first = await createAgent("operator", "ntwrk");
+      const competitor = await createAgent("venn", "friends");
+      const tick = (server: (typeof marketing)[number], agentId: string, prompt: string) =>
+        fetch(new URL(`/api/agents/${agentId}/tick`, server.url), {
+          method: "POST", headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+          body: JSON.stringify({ prompt, allowFailover: false }), signal: AbortSignal.timeout(8_000),
+        });
+      const firstPrompt = "Draft a fictional internal workshop handoff for next week.";
+      pendingFirst = tick(marketing[0], first.id, firstPrompt);
+      await Promise.race([firstEntered.promise, pendingFirst.then(response => {
+        throw new Error(`The first tick settled before reaching the model fixture: HTTP ${response.status}`);
+      })]);
+      expect(await stores[1].getDailyLlmUsage({ dayIso: day })).toMatchObject({ totalTokens: 0, costMicros: 0 });
+      const second = await tick(marketing[1], competitor.id, "Draft a fictional Queens workshop reminder for next week.");
+      const result = await second.json() as { promptHash: string };
+      const deterministic = await tick(marketing[1], competitor.id, "CHECK_STOP: stop emailing me");
+      expect(deterministic.status).toBe(200);
+      expect(await deterministic.json()).toMatchObject({ deterministicRule: "opt_out_check", costMicros: 0 });
+      const oldDayRequests = requests;
+      const competingTurns = (await stores[1].getAgent(competitor.id))?.turnsUsedToday;
+      let nextDay: string | undefined;
+      if (cap === "MARKETING_DAILY_TOKEN_CAP" && second.status === 403) {
+        now += 15_000;
+        nextDay = new Date(now).toISOString().slice(0, 10);
+        const afterMidnight = await tick(marketing[1], first.id, "Draft a separate fictional plan for tomorrow.");
+        expect(afterMidnight.status).toBe(200);
+      }
+      finishFirst.resolve();
+      const completed = await pendingFirst;
+      expect(completed.status).toBe(200);
+      const daily = await stores[1].getDailyLlmUsage({ dayIso: day });
+      expect({ competingHttp: second.status, providerRequests: oldDayRequests, totalTokens: daily.totalTokens, costMicros: daily.costMicros })
+        .toEqual({ competingHttp: 403, providerRequests: 1, totalTokens: 450, costMicros: 45 });
+      expect(result).toMatchObject({ ok: false, blockedReason: reason, inputTokens: 0, outputTokens: 0 });
+      expect(competingTurns).toBe(0);
+      expect((await stores[1].listLlmTrajectories({ agentId: competitor.id })).find(row => row.promptHash === result.promptHash))
+        .toMatchObject({ status: "budget_blocked", costMicros: 0 });
+      const cached = await tick(marketing[0], first.id, firstPrompt);
+      expect(cached.status).toBe(200);
+      expect(await cached.json()).toMatchObject({ cached: true, costMicros: 0 });
+      expect(requests).toBe(nextDay ? 2 : 1);
+      expect(await sql`select id from marketing.llm_budget_reservations where day in (${day}::date, ${nextDay ?? day}::date)`).toEqual([]);
+      if (nextDay) {
+        expect(await stores[1].getDailyLlmUsage({ dayIso: nextDay })).toMatchObject({ totalTokens: 450, costMicros: 45 });
+        expect(await stores[1].getAgent(first.id)).toMatchObject({ turnsUsedToday: 1, updatedAt: new Date(now).toISOString() });
+      }
+    } finally {
+      finishFirst.resolve();
+      await pendingFirst?.catch(() => {});
+      await Promise.all(marketing.map(server => server.stop()));
+      await Promise.all(stores.map(fixtureStore => fixtureStore.close()));
+      await provider.stop(true);
+    }
+  }, TEST_TIMEOUT);
+
+  test(
+    "LT-MKT-10 pauses manual ticks, daemon ticks and intake until the review backlog clears hysteresis",
+    async () => {
+      const created = await api<{ campaign: { id: string } }>("POST", "/api/campaigns", {
+        slug: "nyc-queue-pressure-fixture", name: "Queue pressure fixture", appId: "ntwrk",
+        monthlyBudgetCents: 1_000, dailyCapCents: 500, maxTaskCents: 100, billingArmed: false, status: "active",
+      });
+      expect(created.status).toBe(201);
+      const campaignId = created.data.campaign.id;
+      const scored = await api<{ qualified: boolean; candidate: { id: string } }>("POST", "/api/intake/score", {
+        campaignId, city: "nyc", targetAppId: "ntwrk", sourcePlatform: "luma",
+        contactIdentifier: "queue-pressure-fixture@example.com", identifierKind: "email", statedAge: 31,
+        replyOrBioText: "Thanks for the Brooklyn hardware meetup introduction. How do I stay in the loop for future meetups?",
+        verifiedWorkEmail: true, tier1PublicProof: true, attendedIrlEvent: true, confirmedTimeWithin24h: true,
+        memberOrAnchorVouched: true, valueDelivered: true, explicitPositiveSignal: true,
+      });
+      expect(scored.status).toBe(200);
+      expect(scored.data.qualified).toBe(true);
+      const path = `/api/intake/${scored.data.candidate.id}/promote`;
+      const promote = () => api<{
+        allowed: boolean; blockedReason?: string; inviteText: string | null; candidate: { inviteAttempts: number };
+      }>("POST", path, { recipientName: "Sam" });
+      const expectPromotionHeld = async () => {
+        const r = await promote();
+        expect(r.status).toBe(403);
+        expect(r.data).toMatchObject({
+          allowed: false, blockedReason: "platform_queue_pressure_paused", inviteText: null,
+          candidate: { inviteAttempts: 0 },
+        });
+      };
+      const pressure = () => api<{
+        paused: boolean;
+        signals: { appId: string; city: string; openReviewCount: number; overdueReviewCount: number; lineRestricted: boolean; queuePressurePaused: boolean }[];
+      }>("GET", "/api/core-pressure");
+      const tickCampaign = async () => {
+        const tick = await daemon.tickNow();
+        expect(tick.errors).toEqual([]);
+        return tick.campaignsProcessed.find(c => c.campaignId === campaignId);
+      };
+      const manualTick = () => api<{
+        skipped: boolean; skipReason?: string; heartbeats: unknown[]; dispatched: unknown[];
+      }>("POST", "/api/autopilot/tick", { campaignId });
+      const expectManualHeld = async () => {
+        const callsBefore = cliCalls.length;
+        const result = await manualTick();
+        expect(result.status).toBe(200);
+        expect(result.data).toMatchObject({
+          skipped: true, skipReason: "platform_queue_pressure_paused", heartbeats: [], dispatched: [],
+        });
+        expect(cliCalls).toHaveLength(callsBefore);
+      };
+
+      await sql`insert into platform.networks (id, app_id, city) values ('ntwrk:nyc', 'ntwrk', 'nyc')
+        on conflict (app_id, city) do nothing`;
+      const initially = await pressure();
+      expect(initially.status).toBe(200);
+      expect(initially.data.paused).toBe(false);
+
+      const events = await fetch(`${baseUrl}/api/events`, {
+        headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000),
+      });
+      expect(events.status).toBe(200);
+      const reader = events.body?.getReader();
+      if (!reader) throw new Error("Missing daemon event stream");
+      const decoder = new TextDecoder();
+      let observed = "";
+      const expectDaemonEvent = async (eventType: string) => {
+        for (;;) {
+          const frames = observed.split("\n\n");
+          const index = frames.slice(0, -1).findIndex(frame =>
+            frame.includes(`"daemonEvent":"${eventType}"`) && frame.includes('"appId":"ntwrk"') && frame.includes('"city":"nyc"'));
+          if (index >= 0) {
+            observed = frames.slice(index + 1).join("\n\n");
+            return;
+          }
+          const chunk = await reader.read();
+          if (chunk.done) throw new Error(`Missing ${eventType} event`);
+          observed += decoder.decode(chunk.value, { stream: true });
+        }
+      };
+      try {
+        await sql`with inserted as (
+          insert into network.opportunities (id, app_id, kind, state, city, objective)
+          select 'lt-mkt-10-' || n, 'ntwrk', 'intro', 'review', 'nyc', 'Fixture'
+          from generate_series(1, 17) n returning id
+        )
+        insert into network.review_items (opportunity_id, app_id, queued_at, deadline)
+        select id, 'ntwrk', now() - interval '2 hours',
+          case when id = 'lt-mkt-10-1' then now() - interval '1 hour' else now() + interval '1 hour' end
+        from inserted`;
+        const scheduler = daemon.getStatus();
+        expect(scheduler.running).toBe(false);
+        await expectManualHeld();
+        await expectDaemonEvent("queue_pressure_paused");
+        await sql`update network.review_items set decision = 'expired' where opportunity_id = 'lt-mkt-10-1'`;
+        expect((await pressure()).data.signals).toContainEqual(expect.objectContaining({
+          appId: "ntwrk", city: "nyc", openReviewCount: 16, overdueReviewCount: 0, queuePressurePaused: false,
+        }));
+        await expectManualHeld();
+        await expectPromotionHeld();
+        await sql`update network.review_items set decision = 'reject' where opportunity_id = 'lt-mkt-10-2'`;
+        const manualResumed = await manualTick();
+        expect(manualResumed.status).toBe(200);
+        expect(manualResumed.data.skipped).toBe(false);
+        expect(manualResumed.data.heartbeats.length).toBeGreaterThan(0);
+        await expectDaemonEvent("queue_pressure_resumed");
+        expect(daemon.getStatus()).toMatchObject({ running: false, tickCount: scheduler.tickCount });
+
+        await sql`update network.review_items set decision = null
+          where opportunity_id in ('lt-mkt-10-1', 'lt-mkt-10-2')`;
+        const seesOverdue = await pressure();
+        expect(seesOverdue.data.paused).toBe(true);
+        expect(seesOverdue.data.signals).toContainEqual(expect.objectContaining({
+          appId: "ntwrk", city: "nyc", openReviewCount: 17, overdueReviewCount: 1, queuePressurePaused: true,
+        }));
+        await expectPromotionHeld();
+        expect(await tickCampaign()).toMatchObject({
+          queuePressurePaused: true, queuePressureReason: "platform_review_overdue",
+          banditArmsRebalanced: 0, customTickExecuted: false,
+        });
+        await expectDaemonEvent("queue_pressure_paused");
+
+        await sql`update network.review_items set decision = 'expired' where opportunity_id = 'lt-mkt-10-1'`;
+        const rawCleared = await pressure();
+        expect(rawCleared.data.paused).toBe(true);
+        expect(rawCleared.data.signals).toContainEqual(expect.objectContaining({
+          appId: "ntwrk", city: "nyc", openReviewCount: 16, overdueReviewCount: 0, queuePressurePaused: false,
+        }));
+        await expectPromotionHeld();
+        expect(await tickCampaign()).toMatchObject({ queuePressurePaused: true, banditArmsRebalanced: 0, customTickExecuted: false });
+        await expectPromotionHeld();
+
+        await sql`update network.review_items set decision = 'reject' where opportunity_id = 'lt-mkt-10-2'`;
+        expect(await tickCampaign()).toMatchObject({ queuePressurePaused: false, customTickExecuted: true });
+        await expectDaemonEvent("queue_pressure_resumed");
+        expect((await pressure()).data.paused).toBe(false);
+        const promoted = await promote();
+        expect(promoted.status).toBe(200);
+        expect(promoted.data).toMatchObject({ allowed: true, candidate: { inviteAttempts: 1 } });
+        const touches = await sql`select count(*)::int as n from marketing.contact_touchpoints
+          where campaign_id = ${campaignId} and surface = 'intake'`;
+        expect(touches).toEqual([{ n: 1 }]);
+        expect(await store.getCampaign(campaignId)).toMatchObject({ spentCents: 0, reservedCents: 0, billingArmed: false });
+      } finally {
+        await reader.cancel().catch(() => undefined);
+        await sql`delete from network.opportunities where app_id = 'ntwrk' and id like 'lt-mkt-10-%'`;
       }
     },
     TEST_TIMEOUT,
@@ -2956,6 +4264,123 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(filingVip.data.prospect.prestigeScore).toBeGreaterThan(
         socialVip.data.prospect.prestigeScore,
       );
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks",
+    async () => {
+      const agent = await store.upsertAgent({
+        personaId: "operator",
+        displayName: "The Operator",
+        appId: "ntwrk",
+        provider: "chatgpt",
+        authMode: "cli",
+        sessionRef: "sub:chatgpt:operator",
+        sessionHealthy: true,
+        failoverProvider: null,
+        dailyTurnCap: 80,
+        turnsUsedToday: 0,
+        cooldownUntil: null,
+        status: "idle",
+      });
+      const contact = {
+        displayLabel: "Community Volunteer",
+        channel: "email",
+        role: "applicant",
+        city: "nyc",
+        lowestAge: 28,
+      } as const;
+      const first = await store.upsertHuman({
+        ...contact,
+        handleOrEmailHmac: "prompt-cache:volunteer-a",
+      });
+      const second = await store.upsertHuman({
+        ...contact,
+        handleOrEmailHmac: "prompt-cache:volunteer-b",
+      });
+      expect(first.id).not.toBe(second.id);
+
+      const prompt = "Draft a short note about the neighborhood volunteer orientation.";
+      const lastMessageText = "What time is orientation?";
+      const path = `/api/agents/${agent.id}/tick`;
+      const baselineCalls = cliCalls.length;
+      const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
+      const tick = async (targetHumanId: string, dryRun: boolean) => {
+        const result = await api<AgentTurnResult>("POST", path, {
+          prompt,
+          lastMessageText,
+          targetHumanId,
+          dryRun,
+        });
+        expect(result.status).toBe(200);
+        expect(result.data).toMatchObject({ ok: true, dryRun, deterministicRule: null });
+        return result.data;
+      };
+
+      const firstPreview = await tick(first.id, true);
+      expect(firstPreview).toMatchObject({ cached: false });
+      expect(firstPreview.outputText).toMatch(/^\[dry-run:/);
+      expect(cliCalls.length - baselineCalls).toBe(0);
+      const firstProvider = await tick(first.id, false);
+      expect(firstProvider).toMatchObject({
+        cached: false,
+        outputText: "Executed safe NYC growth turn via codex",
+      });
+      expect(cliCalls.length - baselineCalls).toBe(1);
+      expect(await tick(first.id, false)).toMatchObject({
+        cached: true,
+        outputText: firstProvider.outputText,
+        ...usage,
+      });
+      expect(cliCalls.length - baselineCalls).toBe(1);
+
+      const secondProvider = await tick(second.id, false);
+      expect(secondProvider).toMatchObject({
+        cached: false,
+        outputText: firstProvider.outputText,
+        promptHash: firstProvider.promptHash,
+      });
+      expect(cliCalls.length - baselineCalls).toBe(2);
+      expect(await tick(second.id, false)).toMatchObject({ cached: true, ...usage });
+      const secondPreview = await tick(second.id, true);
+      expect(secondPreview).toMatchObject({ cached: false });
+      expect(secondPreview.outputText).toMatch(/^\[dry-run:/);
+      expect(await tick(second.id, true)).toMatchObject({
+        cached: true,
+        outputText: secondPreview.outputText,
+        ...usage,
+      });
+      expect(cliCalls.length - baselineCalls).toBe(2);
+
+      const tasks = [
+        ["CHECK_STOP: STOP", "opt_out_check", { optedOut: true, match: "exact" }],
+        ["SCREEN_APPLICANT: I am 17 years old.", "applicant_screen", {
+          decision: "rejected_underage",
+          score: 0,
+        }],
+        ["LINT_SCRIPT: An adult volunteer hosts a board game meetup.", "script_lint", {
+          pass: true,
+          errors: [],
+        }],
+        ["CLASSIFY_VIP: A startup founder and CEO.", "vip_classify", {
+          archetype: "startup_founder",
+          matchedKeywords: 2,
+        }],
+      ] as const;
+      for (const [taskPrompt, rule, expectedOutput] of tasks) {
+        const result = await api<AgentTurnResult>("POST", path, { prompt: taskPrompt, dryRun: false });
+        expect(result.status, rule).toBe(200);
+        expect(result.data, rule).toMatchObject({
+          ok: true,
+          cached: false,
+          deterministicRule: rule,
+          ...usage,
+        });
+        expect(JSON.parse(result.data.outputText ?? "null"), rule).toMatchObject(expectedOutput);
+      }
+      expect(cliCalls.length - baselineCalls).toBe(2);
     },
     TEST_TIMEOUT,
   );

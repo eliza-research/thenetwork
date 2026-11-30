@@ -1,6 +1,7 @@
 // The deployable backend (deploy/backend; docs/deploy.md): config, edge headers, routing, logs,
 // shutdown, and one boot of the real process against a database of its own on the dev cluster.
 import { existsSync, readFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { spawnProcess } from "../../packages/core/src/runtime/process.ts";
@@ -31,10 +32,11 @@ import { buildMeetupIcs } from "../../packages/core/src/ics.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../packages/core/src/runtime/calendar-token.ts";
 
 const SECRET = "s".repeat(40);
+const ADMIN_TOKEN = "a".repeat(40);
 const DEPLOYED = {
   PLATFORM_ENV: "staging", DATABASE_URL: "postgres://svc@db.invalid/x", MIGRATION_DATABASE_URL: "postgres://owner@db.invalid/x", PLATFORM_HASH_KEY: "h".repeat(40), LEAK_LABEL_KEY: "l".repeat(40), PLATFORM_PROXY_SECRET: SECRET,
   TURNSTILE_SECRET_KEY: "fake", TURNSTILE_SITE_KEY: "fake-site", OTP_PROVIDER: "twilio", TWILIO_ACCOUNT_SID: "ACfake", TWILIO_AUTH_TOKEN: "fake", TWILIO_VERIFY_SERVICE_SID: "VAfake",
-  SERVICE_TURN_SECRET: "t".repeat(40), NETWORK_SERVICE_TOKENS: `admin@*:${"a".repeat(40)}`, NETWORK_PUBLIC_EVENTS_DATABASE_URL: "postgres://events@db.invalid/x",
+  SERVICE_TURN_SECRET: "t".repeat(40), NETWORK_SERVICE_TOKENS: `admin@*:${ADMIN_TOKEN}`, NETWORK_PUBLIC_EVENTS_DATABASE_URL: "postgres://events@db.invalid/x",
   PLATFORM_SESSION_SECRET: "e".repeat(40), PHOTO_STORAGE: "r2", CLOUDFLARE_AI_TOKEN: "synthetic-ai-token", CLOUDFLARE_ACCOUNT_ID: "synthetic-account",
   SURPLUS_API_KEY: "synthetic-surplus-key",
 };
@@ -341,6 +343,24 @@ describe("logs", () => {
     expect(redact("took 1234 ms at 2026-10-08T05:48:24.645Z, id 1696000000000")).toBe("took 1234 ms at 2026-10-08T05:48:24.645Z, id 1696000000000");
   });
 
+  test("JSON logs drop OAuth credentials and response cookies while keeping operation details", () => {
+    const lines: string[] = [];
+    const fields = { route: "/oauth/token", status: 200, access_token: "synthetic-auth-access-value",
+      response: { token_type: "Bearer", expires_in: 3600, refresh_token: "synthetic-auth-refresh-value" },
+      request: { grant_type: "authorization_code", code_verifier: "synthetic-auth-pkce-value" },
+      headers: { "Content-Type": "application/json", "Set-Cookie": "sid_friends=synthetic-auth-session-value" },
+    };
+    jsonLogger(line => lines.push(line)).info("OAuth response received", fields);
+    const secretFields = { access_token: fields.access_token, refresh_token: fields.response.refresh_token,
+      code_verifier: fields.request.code_verifier, "Set-Cookie": fields.headers["Set-Cookie"] };
+    expect(Object.entries(secretFields).filter(([, value]) => lines[0]?.includes(value)).map(([key]) => key)).toEqual([]);
+    const output = JSON.parse(lines[0]!);
+    expect(output).toEqual({ t: expect.any(String), level: "info", msg: "OAuth response received", route: "/oauth/token", status: 200,
+      response: { token_type: "Bearer", expires_in: 3600 }, request: { grant_type: "authorization_code" },
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+
   test("route labels carry no query string and no ids", () => {
     expect(routeLabel("/api/auth/otp/start")).toBe("/api/auth/otp");
     expect(routeLabel("/cal/eyJhIjoic2xvcCJ9.secret-sig.ics")).toBe("/cal/:token.ics");
@@ -387,7 +407,7 @@ function fakeService() {
     closed: false, ticks: 0, slowTick: false, rounds: [],
     async fetch(req) { calls.push({ kind: "staff", host: req.headers.get("host"), path: new URL(req.url).pathname, ip: null }); return Response.json({ ok: true, staff: true }); },
     async publicFetch(req) { calls.push({ kind: "public", host: req.headers.get("host"), path: new URL(req.url).pathname, ip: req.headers.get(CLIENT_IP) }); return Response.json({ ok: true }); },
-    runtimes: new Map([["ntwrk:nyc", { id: "ntwrk:nyc", tick: async () => {
+    runtimes: new Map([["ntwrk:nyc", { id: "ntwrk:nyc", lastStoredTickAt: async () => undefined, tick: async () => {
       svc.ticks++;
       svc.rounds.push("network:ntwrk:nyc");
       if (svc.slowTick) await new Promise<void>(r => { release = r; });
@@ -754,9 +774,15 @@ describe("graceful shutdown", () => {
     const done = b.shutdown([server]);
     await sleep(20);
     expect(svc.closed).toBe(false);
-    expect((await b.publicFetch(new Request("http://x/healthz"))).status).toBe(503);
-    expect((await b.publicFetch(new Request("http://x/api/app"))).status).toBe(503);
-    expect((await b.staffFetch(new Request("http://x/review"))).status).toBe(503);
+    const health = await b.publicFetch(new Request("http://x/healthz"));
+    expect(health.status).toBe(503);
+    expect(await health.json()).toMatchObject({ status: "draining" });
+    const refused = await b.publicFetch(new Request("http://x/api/app"));
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toMatchObject({ error: "shutting_down" });
+    const refusedStaff = await b.staffFetch(new Request("http://x/review"));
+    expect(refusedStaff.status).toBe(503);
+    expect(await refusedStaff.json()).toMatchObject({ error: "shutting_down" });
     await b.tickAll();
     expect(svc.ticks).toBe(1);
     release();
@@ -809,15 +835,35 @@ describe("graceful shutdown", () => {
 // ------------------------------------------------------------------ the real process
 
 describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () => {
+  const role = `backend_boot_${process.pid}`;
   let url = "";
-  afterAll(async () => { if (url) await dropDb(url); });
+  afterAll(async () => {
+    if (!url) return;
+    await dropDb(url);
+    const admin = new SQL({ url: new URL("/postgres", url).toString(), max: 1 });
+    try {
+      await admin.unsafe(`drop role if exists ${role}, ${role}_events`);
+    } finally {
+      await admin.close();
+    }
+  });
 
-  test("migrates on boot, serves /healthz and /api/app per site host, refuses spoofed edges, exits 0 on SIGTERM", async () => {
+  function freshLoopbackConnection(port: number): Promise<string> {
+    return new Promise(resolve => {
+      const socket = createConnection({ host: "127.0.0.1", port });
+      socket.once("connect", () => { socket.destroy(); resolve("connected"); });
+      socket.once("error", error => resolve("code" in error ? String(error.code) : error.name));
+      socket.setTimeout(500, () => { socket.destroy(); resolve("timeout"); });
+    });
+  }
+
+  // spec/backendLifecycle.md, "The grace period covers listener and work drain"
+  test("migrates on boot, serves /healthz and /api/app per site host, refuses spoofed edges, drains real HTTP work on SIGTERM", async ({ annotate }) => {
     url = await emptyDb("backend_boot");
     const port = 20000 + (process.pid % 20000), staff = port + 1;
+    const graceMs = 25_000;
     // The owner migrates; the service runs as a network_service login that RLS applies to (the boot check refuses the owner).
     await migrate(url, { lockTimeout: "5s" });
-    const role = `backend_boot_${process.pid}`;
     const owner = new SQL({ url, max: 1 });
     try {
       await owner.unsafe(`drop role if exists ${role}`).catch(() => {});
@@ -832,14 +878,19 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
     } finally { await owner.close(); }
     const svcUrl = Object.assign(new URL(url), { username: role }).toString();
     const eventsUrl = Object.assign(new URL(url), { username: `${role}_events` }).toString();
-    const env: Record<string, string> = {
-      ...process.env as Record<string, string>, ...DEPLOYED, DATABASE_URL: svcUrl, MIGRATION_DATABASE_URL: url, NETWORK_PUBLIC_EVENTS_DATABASE_URL: eventsUrl, PORT: String(port), STAFF_PORT: String(staff), TICK_MS: "3600000",
+    const env: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH, HOME: process.env.HOME, USER: process.env.USER, TMPDIR: process.env.TMPDIR,
+      ...DEPLOYED, DATABASE_URL: svcUrl, MIGRATION_DATABASE_URL: url, NETWORK_PUBLIC_EVENTS_DATABASE_URL: eventsUrl, PORT: String(port), STAFF_PORT: String(staff), TICK_MS: "3600000", SHUTDOWN_GRACE_MS: String(graceMs),
       PLATFORM_DB_ENVIRONMENT_INIT: "1", BUILD_ID: "boot-test", NODE_ENV: "", NETWORK_CHANNEL: "",
       R2_ENDPOINT: "https://r2.example.test", R2_BUCKET: "boot-photos", R2_ACCESS_KEY_ID: "fixture", R2_SECRET_ACCESS_KEY: "fixture",
     };
     const proc = spawnProcess([process.execPath, "--import", "tsx", `${import.meta.dirname}/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
     const out = new Response(proc.stdout).text();
     const err = new Response(proc.stderr).text();
+    let exited: { code: number; at: number } | undefined;
+    const exit = proc.exited.then(code => (exited = { code, at: performance.now() }));
+    void exit.catch(() => {});
+    const monitor = new SQL({ url, max: 2 });
     try {
       let ok = false;
       for (let i = 0; i < 100 && !ok; i++) {
@@ -871,21 +922,72 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
         const big = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", body: "x".repeat(4097) });
         expect(big.status).toBe(413);
       }
+
+      const requestWaiting = async (lockOwner: number) => {
+        const [row] = await monitor<{ waiting: boolean }[]>`
+          select exists (
+            select 1 from pg_stat_activity where datname = current_database() and usename = ${role}
+              and ${lockOwner} = any(pg_blocking_pids(pid))
+          ) as waiting
+        `;
+        return row?.waiting;
+      };
+      const held = await monitor.begin(async tx => {
+        await tx`set local lock_timeout = '5s'`;
+        await tx`lock table platform.matchmaker_personas in access exclusive mode`;
+        const [holder] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+        if (!holder) throw new Error("Postgres did not identify the shutdown fixture lock holder");
+        const response = fetch(`http://127.0.0.1:${staff}/apps/slop/matchmakers?city=nyc`, {
+          headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, Connection: "close" },
+          signal: AbortSignal.timeout(graceMs + 10_000),
+        }).then(async res => {
+          const body: unknown = await res.json();
+          return { status: res.status, body, finishedAt: performance.now() };
+        });
+        void response.catch(() => {});
+        await expect.poll(() => requestWaiting(holder.pid), { timeout: 5000 }).toBe(true);
+        const signalAt = performance.now();
+        expect(proc.kill("SIGTERM")).toBe(true);
+        await expect.poll(() => Promise.all([freshLoopbackConnection(port), freshLoopbackConnection(staff)]), { timeout: 5000 })
+          .toEqual(["ECONNREFUSED", "ECONNREFUSED"]);
+        expect(exited).toBeUndefined();
+        expect(await requestWaiting(holder.pid)).toBe(true);
+        return { response, signalAt };
+      });
+      const response = await held.response;
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ ok: true, personas: [{ id: "nyc-f" }, { id: "nyc-m" }] });
+      const responseMs = Math.round(response.finishedAt - held.signalAt);
+      expect(responseMs).toBeLessThan(graceMs);
+      await expect.poll(() => exited !== undefined, { timeout: graceMs + 5000 }).toBe(true);
+      const completion = await exit;
+      expect(completion.code).toBe(0);
+      const [sessions] = await monitor<{ count: number }[]>`
+        select count(*)::int as count from pg_stat_activity
+        where datname = current_database() and usename in (${role}, ${`${role}_events`})
+      `;
+      expect(sessions?.count).toBe(0);
+      await annotate(JSON.stringify({
+        graceMs, responseMs, exitMs: Math.round(completion.at - held.signalAt),
+        responseStatus: response.status, exitCode: completion.code, remainingDatabaseSessions: sessions?.count,
+        newPublicConnection: "ECONNREFUSED", newStaffConnection: "ECONNREFUSED",
+      }), "LT-DEPLOY-04");
     } finally {
-      proc.kill("SIGTERM");
+      if (!exited) proc.kill("SIGKILL");
+      await Promise.allSettled([exit, monitor.close()]);
     }
-    expect(await proc.exited).toBe(0);
     const logs = await out;
     const lines = logs.trim().split("\n");
     for (const l of lines) expect(() => JSON.parse(l)).not.toThrow();
     expect(logs).toMatch(/"msg":"shutdown complete".*"clean":true/);
+    expect(logs).not.toMatch(/"msg":"shutdown: close failed"/);
     expect(logs).toMatch(/"sends":"dry-run"/);
     expect(logs).not.toMatch(/"sends":"(blooio|eliza_cloud)"/);
     expect(logs).toMatch(/"msg":"sends".*"channel":"dry-run".*"inbound":"backend webhook".*"turnReplies":"sent by the gateway"/);
     expect(logs).toMatch(/"msg":"mcp".*"enabled":true/);
     expect(logs).toMatch(/"msg":"photo relay".*"enabled":true/);
     expect(logs).not.toMatch(/"msg":"photo relay".*"version"/);
-  }, 30_000);
+  }, 60_000);
 });
 
 // spec/publicEventCatalog.md, "The backend scans once a day, at most one process at a time, and waits after a failed attempt"

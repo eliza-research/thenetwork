@@ -28,7 +28,7 @@ export function json(status: number, body: unknown, headers: Record<string, stri
 export const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** A form body (application/x-www-form-urlencoded), at most 16 KiB. Undefined when it is not one. */
-export async function readForm(req: Request): Promise<URLSearchParams | undefined> {
+export async function readForm(req: Request, options?: { repeatableField: string }): Promise<URLSearchParams | undefined> {
   const type = (req.headers.get("content-type") ?? "").toLowerCase();
   if (!type.startsWith("application/x-www-form-urlencoded")) return undefined;
   const text = await readCappedText(req, 16_384);
@@ -36,7 +36,11 @@ export async function readForm(req: Request): Promise<URLSearchParams | undefine
   const form = new URLSearchParams(text);
   // RFC 6749 3.1 / 3.2: a parameter must not appear more than once.
   const seen = new Set<string>();
-  for (const k of form.keys()) { if (seen.has(k)) return undefined; seen.add(k); }
+  for (const key of form.keys()) {
+    if (key === options?.repeatableField) continue;
+    if (seen.has(key)) return undefined;
+    seen.add(key);
+  }
   return form;
 }
 

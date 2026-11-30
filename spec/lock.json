@@ -97,15 +97,15 @@
       "## Story: Each site keeps its own brand": [
         "6451d8e8cc77"
       ],
-      "Story: Each site keeps its own brand / An app site never names The Network or another app": [
-        "c97c4081ba81",
-        "fed5d28a6662",
+      "Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces": [
+        "4671cac46b42",
+        "7103fbfbc1c5",
         "8f579f74bb62"
       ],
       "Story: Each site keeps its own brand / ntwrk.party names no app on its landing page, its not-found page or its own skill": [
         "b5d3dd90f082",
         "1fa36082df42",
-        "c3e785368b8a"
+        "bd831f614aef"
       ],
       "## Story: One component set for every brand": [
         "fd4f7f2fe5aa"
@@ -296,7 +296,7 @@
         "87535adae1d3"
       ],
       "Story: Decide what my assistant can do / A verified person can choose a separate signup step during connector authorization": [
-        "94a7953e6a58",
+        "58933d49d0ff",
         "6305315b4fb7",
         "87535adae1d3"
       ],
@@ -311,7 +311,7 @@
         "d113e64da77d"
       ],
       "Story: Decide what my assistant can do / The signup form shows the draft that the person approved in the agent": [
-        "d9766d6181d0",
+        "cc71d40da7c6",
         "56b0a63fa84d"
       ],
       "Story: Decide what my assistant can do / The signup form takes the birthday and counts the age on the Clock date": [
@@ -659,7 +659,7 @@
         "6c7867f6dde6"
       ],
       "Story: Confirm my details and join / The page sends the profile only with a name, a real birthday that is not after today and the text consent ticked": [
-        "14be7b8b54da",
+        "65c7d673e635",
         "ba663469a33d",
         "090abc6e32c6"
       ],
@@ -1310,83 +1310,83 @@
         "0104578008dd"
       ],
       "Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date": [
-        "d12e9c3d3d7c",
-        "5a32e647358b"
+        "49e6b506d64b",
+        "a898b9be2341"
       ],
       "Story: Use my app's connector from my agent / The ntwrk.party host serves every app at its own path, and a grant covers only its own app": [
         "c64e578fc7e7",
         "e875d7a5d26b",
-        "62d82c924b78"
+        "ec55b77a94bc"
       ],
       "Story: Use my app's connector from my agent / The member tools name the site where the person signs in": [
         "734846e1213a",
         "20a34eb2d232",
-        "9e5b99178adb"
+        "0556cda5956f"
       ],
       "Story: Use my app's connector from my agent / Public tools need no sign-in, and member tools need the person's own grant": [
-        "e1d0b320d4e0",
+        "7658c4d3aee2",
         "104a735d6a9d",
-        "62d82c924b78"
+        "ec55b77a94bc"
       ],
       "Story: Use my app's connector from my agent / The member status decides which member tool can act": [
         "85672c0c6a6b",
         "97b2a8aa73f2",
-        "62d82c924b78"
+        "ec55b77a94bc"
       ],
       "Story: Use my app's connector from my agent / A connection binds to one host on one surface, and the person connects it in the browser": [
         "5eb9c25a1be9",
         "14672a812e32",
-        "8de8ed0206cf"
+        "5599c3df0570"
       ],
       "Story: Use my app's connector from my agent / A grant that no longer belongs to the phone's person ends the connection": [
         "b0801439f632",
         "4854cee2fca2",
-        "055f2f4ac46a"
+        "b991d76e6530"
       ],
       "Story: Use my app's connector from my agent / Check status shows only the person's own status in this one app": [
         "346f6e3e4be6",
         "8b6958cb81ad",
-        "055f2f4ac46a"
+        "b991d76e6530"
       ],
       "Story: Use my app's connector from my agent / Get context returns status and updates without bypassing profile read consent": [
         "d067154ae01c",
         "553a0da20c09",
-        "055f2f4ac46a"
+        "b991d76e6530"
       ],
       "Story: Use my app's connector from my agent / Read saved profile fields only for this app's active member": [
         "b1425c6d69a5",
         "52c67877037d",
-        "055f2f4ac46a"
+        "b991d76e6530"
       ],
       "Story: Use my app's connector from my agent / The agent can list the person's standing things and pause or resume one, but never close one": [
         "8220525b39c8",
         "f5ca59762cd5",
-        "055f2f4ac46a"
+        "b991d76e6530"
       ],
       "Story: Use my app's connector from my agent / The agent sees the person's photo list and asks to send a photo, but never sees a photo and never confirms a send": [
         "40f7dab87d84",
         "e72df23e0736",
-        "055f2f4ac46a"
+        "b991d76e6530"
       ],
       "Story: Use my app's connector from my agent / The agent sends an approved profile once, only for a live member, within the daily limit": [
         "5a88fac9832c",
         "6c5261c9cd99",
-        "055f2f4ac46a"
+        "b991d76e6530"
       ],
-      "Story: Use my app's connector from my agent / Structured availability and red-line tools save preferences for a live member within the daily limit": [
-        "150170c9fad4",
+      "Story: Use my app's connector from my agent / Structured availability, red-line and domain tools save preferences for a live member within the daily limit": [
+        "616eb7bca8f8",
         "f848f93fc4a6",
-        "f632b1b194e4"
+        "2ce3e290d2b2"
       ],
-      "Story: Use my app's connector from my agent / A Join draft holds only an approved first name and home city, once per grant": [
-        "0214d804a202",
-        "bcd4a9015444",
-        "f632b1b194e4"
+      "Story: Use my app's connector from my agent / A Join draft holds only an approved first name, optional home city and optional domains, once per grant": [
+        "ba714046089a",
+        "0e43ba4185bb",
+        "2ce3e290d2b2"
       ],
       "Story: Use my app's connector from my agent / Reading updates shows the person's own new updates and marks them seen": [
         "42f7341cd93f",
         "7328a8618cb3",
-        "055f2f4ac46a"
+        "b991d76e6530"
       ],
       "Story: Use my app's connector from my agent / A reader who cannot be matched never reads an update about another member": [
         "3c9cbd726ed7",
@@ -1404,7 +1404,7 @@
       "Story: Use my app's connector from my agent / A connection can reach every tool result": [
         "8747849d6943",
         "a64b05cdbc74",
-        "055f2f4ac46a"
+        "b991d76e6530"
       ]
     },
     "spec/consoleMemberView.md": {
@@ -2316,6 +2316,10 @@
         "9ea213f39dca",
         "9724ae412cf3"
       ],
+      "Story: Book and conclude a proposal that comes together / A member can refuse a picked time before the reveal": [
+        "c0eee5119c59",
+        "0be6d4c2ab1d"
+      ],
       "Story: Book and conclude a proposal that comes together / A closed booking releases its pending replies": [
         "94ffc6e1d5a1",
         "feda10b3f11e",
@@ -2825,26 +2829,26 @@
         "920d57d889b7"
       ],
       "Story: Do one step from a link / Each step page is on the sites that can do the step": [
-        "535ff3eefc72",
-        "5314ca2a6d10",
+        "72e217e9d956",
+        "3e8473866f81",
         "8f579f74bb62"
       ],
       "Story: Do one step from a link / A photo link page names its own purpose in each call": [
         "344fc9166474",
         "4e4286368aed",
-        "6144671cd443"
+        "22f011c851d5"
       ],
       "Story: Do one step from a link / The link stays in the fragment, and only the home-help link is kept across Cloud sign-in": [
-        "6aaa3ac9f864",
-        "6feba6ffed64",
-        "6144671cd443"
+        "689428ece5c7",
+        "505257340462",
+        "22f011c851d5"
       ],
       "Story: Do one step from a link / A step page shows one shared notice above the step": [
         "d959c6e3b48c",
         "09e72ec66ccf"
       ],
       "Story: Do one step from a link / A Cloud sign-in that fails comes back to the page with one error": [
-        "a6bc097dc58a",
+        "b0a5ee775e92",
         "1a97d05482e5",
         "e1263e866c86"
       ],
@@ -3053,14 +3057,14 @@
         "c7d19ca84f38"
       ],
       "Story: Take the signup prompt to my agent / The prompt tells the agent to read the site's skill and follow it": [
-        "a9f368496b31",
-        "3199be7dcd4b",
+        "33a132e4561d",
+        "7ff7961a842a",
         "8f579f74bb62"
       ],
       "Story: Take the signup prompt to my agent / The prompt names the host of the site that serves it": [
         "6dc57294db5f",
         "a37fca2f427e",
-        "5805a8ad8ae9"
+        "277a8750673a"
       ],
       "Story: Take the signup prompt to my agent / The Copy button shows only when the page script runs": [
         "bfd72183d551",
@@ -3124,6 +3128,37 @@
         "bed1e801a05e",
         "7948bb704e62",
         "57659fb5fe8d"
+      ]
+    },
+    "spec/lanesPage.md": {
+      "@document": [
+        "c404a0312936"
+      ],
+      "## Story: Manage my relationship lanes from a link": [
+        "78809a106484"
+      ],
+      "Story: Manage my relationship lanes from a link / The page reads the session and membership when it opens": [
+        "9c7508d42e87",
+        "d44c1582db2b",
+        "d7483cb04318"
+      ],
+      "Story: Manage my relationship lanes from a link / The sign-in step confirms the phone and reads the membership again": [
+        "4335ca4ddd3e",
+        "b8268a574afc",
+        "b73e2072ca6f"
+      ],
+      "Story: Manage my relationship lanes from a link / Saving lanes sends one request at a time and reflects the server decision": [
+        "f62d59665868",
+        "aa187c4f04e7",
+        "6070091f20a6"
+      ],
+      "## Story: Reach every outcome on the lanes page": [
+        "7835117bff4c"
+      ],
+      "Story: Reach every outcome on the lanes page / A person can save lanes, see blocked domains, be held, sign in again or see each error": [
+        "785ae291408c",
+        "1f760d41a999",
+        "3f65cc49e5e5"
       ]
     },
     "spec/lineRouting.md": {
@@ -3340,14 +3375,14 @@
     },
     "spec/mcpSignupDraft.md": {
       "@document": [
-        "4ad4ef06b2be"
+        "4f24d3d3ad30"
       ],
       "## Story: Prepare an editable Join form after authorization": [
-        "bd0bc1ae0721"
+        "02476b530ebc"
       ],
       "Story: Prepare an editable Join form after authorization / The draft belongs to the app on the connection": [
-        "d0595e36db4e",
-        "c97b2ad46e67"
+        "5bb34082535b",
+        "339ea2527585"
       ],
       "Story: Prepare an editable Join form after authorization / A live connection prepares one draft under the age guard": [
         "d8b2ef4ffae3",
@@ -3588,6 +3623,11 @@
         "75072353ee4d",
         "ebf343c3ae58",
         "d16c4c78e832"
+      ],
+      "Story: Enable domains safely by brand and age / Signup lane choice respects age eligibility and falls back to brand defaults": [
+        "bc3071a780e0",
+        "ca7f29be7cfd",
+        "07afc32b1db9"
       ],
       "Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business": [
         "0d20155aff4b",
@@ -4100,8 +4140,8 @@
         "240ebec60726"
       ],
       "Story: Approve access in the browser after proving my phone / Optional signup stays inside the verified authorization request": [
-        "e5453e4bd78a",
-        "a2a78801222d",
+        "4b02b54b4bd8",
+        "fc0964c08c8a",
         "2d298259374d"
       ],
       "Story: Approve access in the browser after proving my phone / Explicit approval rechecks the owner and the app's required Cloud authority": [
@@ -4913,7 +4953,7 @@
         "9c42ac75fbf8"
       ],
       "Story: Send my photo to my match / A take-back revokes the member's open photo items for the match": [
-        "bb4f37924ccc",
+        "219bbff48ddc",
         "9575748488de"
       ],
       "Story: Send my photo to my match / The photo page takes back exactly one listed share": [
@@ -6215,7 +6255,7 @@
         "e4069007458c"
       ],
       "Story: Save my approved profile in the app I asked for / Decode the profile and accept current consent before locking the account": [
-        "09a98820b56d",
+        "d2b49690648e",
         "b745410c0e15",
         "f821a380c98f"
       ],
@@ -6295,18 +6335,18 @@
       ],
       "Story: Read the pages of the site / Every site serves public pages and each special page has one site": [
         "da75b8ed118d",
-        "3a7a4b5c8436",
-        "917b7157e51c"
+        "40b0d82adb0d",
+        "b8108c7bb624"
       ],
       "Story: Read the pages of the site / Each one-step page is on the sites that can do its step": [
-        "9098f46cf59d",
-        "ba982b0fd410",
-        "aa6d9d2b63f0"
+        "36462833e141",
+        "ad6c186b0717",
+        "9951f07ad3c4"
       ],
       "Story: Read the pages of the site / Every page links the privacy policy and the terms in its footer": [
         "bb1b97eadac3",
         "f5cff7c1b82f",
-        "aa6d9d2b63f0"
+        "9951f07ad3c4"
       ],
       "Story: Read the pages of the site / The terms page has a text messaging section that a link can open": [
         "b97f321d22e8",
@@ -6317,23 +6357,23 @@
       ],
       "Story: Old links never open a retired page / A request routes by its path kind, the site and the method": [
         "fd61042bff15",
-        "0e93f6f7de9c",
-        "aa6d9d2b63f0"
+        "8de4b406fc92",
+        "9951f07ad3c4"
       ],
       "Story: Old links never open a retired page / A retired path answers with no page and is never cached": [
         "baaa9c5f7629",
         "0e1bdcd83fe2",
-        "4f0397e5ff25"
+        "545b3c702759"
       ],
       "Story: Old links never open a retired page / The terms name the join page as a way to opt in only where the site serves it": [
         "c13309ae912d",
         "7ea6a08df137",
-        "f16e569697c5"
+        "a548d218aa79"
       ],
       "Story: Old links never open a retired page / An unknown path shows the not-found page and every served page exists": [
         "a4c812fe2e0d",
-        "c7eba5874c9d",
-        "8c40dc16d90b"
+        "2d618552878d",
+        "47011fb49c28"
       ],
       "## Story: Open an update text in my assistant": [
         "555a8f575e27"
@@ -6341,7 +6381,7 @@
       "Story: Open an update text in my assistant / The update handoff accepts only a canonical reference on the hub": [
         "2a167a930c95",
         "36e6d4bfe649",
-        "f16e569697c5"
+        "a548d218aa79"
       ],
       "## Story: Let my agent read the signup skill from the site": [
         "9d6cb2f43be7"
@@ -6349,7 +6389,7 @@
       "Story: Let my agent read the signup skill from the site / Each site serves its own skill at /SKILL.md and lists it in its catalog": [
         "aa5c006b8136",
         "45c39e0f31e8",
-        "432692919457"
+        "ddb7050ad812"
       ],
       "Story: Let my agent read the signup skill from the site / Skill files are plain text that any origin can read": [
         "29e2e979a695",
@@ -6358,7 +6398,7 @@
       "Story: Let my agent read the signup skill from the site / Backend paths go to the shared backend": [
         "c3e2b35fb3f9",
         "8f7ed7d49543",
-        "4f0397e5ff25"
+        "545b3c702759"
       ]
     },
     "spec/slopAssignment.md": {

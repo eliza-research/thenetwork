@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { DAY, HOUR, RealClock } from "../../packages/core/src/clock.ts";
 import {
   LIVE_TEST_MANIFEST,
   USER_CREDENTIAL_MANIFEST,
@@ -137,6 +138,7 @@ function usageText(): string {
     "  report                    Write runs/live-test-report.md (or --out) with Script-Review Queue",
     "  reset <id|all>            Reset case checkpoint(s) to pending",
     "  mark-manual <id>          Record human result (--pass|--fail --notes \"...\")",
+    "  partiful-kit              Print the private LT-EXT-06 fixture as JSON",
     "  manifest                  Emit full machine-readable case & credential manifest",
     "",
     "Options:",
@@ -170,6 +172,40 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
   }
 
   try {
+    if (command === "partiful-kit") {
+      const { buildPartifulEventKit } = await import("../../packages/core/src/externalEvents.ts");
+      const start = new RealClock().now() + 2 * DAY;
+      const built = buildPartifulEventKit({
+        id: "lt-ext-06-private-partiful",
+        city: "nyc",
+        platform: "partiful",
+        source: "host_native",
+        title: "Private test for B33r and board games",
+        interest: "board_games",
+        description: "Fixture for happy hour, c0cktails, espresso shots, and soft drinks.",
+        venueName: "Fixture Public Cafe",
+        venueAddress: "Test venue address",
+        arrivalLandmark: "Front counter",
+        isPublicVenue: true,
+        venueWalkInCapacity: 12,
+        startIso: new Date(start).toISOString(),
+        endIso: new Date(start + 2 * HOUR).toISOString(),
+        timezone: "America/New_York",
+        anchorFirstName: "Test Host",
+        confirmedNetworkAnchors: 1,
+        confirmedNetworkTotal: 2,
+        targetRoomSize: 6,
+        reviewApproved: true,
+        allParticipantsAdult: true,
+        hideGuestList: true,
+        approvalRequired: true,
+        externalCrowdDisclosed: true,
+      }, { visibility: "private" });
+      if (!built.ok) throw new Error(built.reason);
+      out(JSON.stringify(built.kit, null, 2));
+      return 0;
+    }
+
     const suite = parseSuite(getFlagValue(argv, "suite"));
     const phase = parsePhase(getFlagValue(argv, "phase") ?? env.LIVE_TEST_PHASE);
     const statePath = resolve(cwd, getFlagValue(argv, "state") ?? DEFAULT_STATE_PATH);

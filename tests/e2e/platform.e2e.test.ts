@@ -629,7 +629,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       } finally { await db.close(); await pilot.close(); }
     }, T);
 
-    test("the slop.date ChatGPT connector is open to every person at ntwrk.party/mcp/slop/openai; slop.date refuses ChatGPT registration", async () => {
+    test("the hub and direct Slop accept ChatGPT DCR, and direct Slop refuses other OpenAI hosts or mixed ChatGPT redirects", async () => {
       const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
       const registered = await st.site("ntwrk", "/oauth/register", { json: { redirect_uris: [redirect], token_endpoint_auth_method: "none" } });
       expect(registered.status).toBe(201);
@@ -1150,11 +1150,12 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
         set_availability: ["app", "days", "windows", "quietHours", "timezone", "notes"],
         set_red_lines: ["app", "redLines", "mode"],
         manage_domains: ["app", "enable", "disable"],
+        prepare_signup: ["app", "firstName", "homeCity", "domains"],
         pause_looking_for: ["app", "ref"],
         resume_looking_for: ["app", "ref"],
       };
       for (const t of tools) expect(Object.keys(t.inputSchema.properties ?? {})).toEqual(expectedProps[t.name] ?? ["app"]);
-      expect(tools.map(t => t.name).sort()).toEqual(["app_info", "check_status", "get_context", "get_updates", "list_looking_for", "manage_domains", "pause_looking_for", "read_profile", "resume_looking_for", "set_availability", "set_red_lines", "start_signup", "submit_profile"]);
+      expect(tools.map(t => t.name).sort()).toEqual(["app_info", "check_status", "get_context", "get_updates", "list_looking_for", "manage_domains", "pause_looking_for", "prepare_signup", "read_profile", "resume_looking_for", "set_availability", "set_red_lines", "start_signup", "submit_profile"]);
       for (const t of tools) expect(JSON.stringify(t.inputSchema), t.name).not.toMatch(/phone|code|otp|birth/i);
     });
   });

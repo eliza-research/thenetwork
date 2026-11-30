@@ -1,17 +1,18 @@
 # MCP signup drafts
 
-The [OAuth and MCP flow model](models/oauth_mcp.md) covers the connector grant, and the [connector browser authorization](oauthBrowserAuthorization.md) covers the connection page and its Finish signup step. The draft keeps the approved first name and home city that the agent saved for that step; the verified Finish signup page can prefill those fields once and deletes the row on use. The MCP shell reads the site, connector grant, phone session, recorded age, ban and stored records. It keeps the browser response, storage transactions, and cleanup operations.
+The [OAuth and MCP flow model](models/oauth_mcp.md) covers the connector grant, and the [connector browser authorization](oauthBrowserAuthorization.md) covers the connection page and its Finish signup step. The draft keeps the approved first name, optional home city and optional relationship domains that the agent saved for that step; it never keeps a birthday or an age. The verified Finish signup page can prefill those fields once and deletes the row on use. The MCP shell reads the site, connector grant, phone session, recorded age, ban and stored records. It keeps the browser response, storage transactions, and cleanup operations.
 
 ## Story: Prepare an editable Join form after authorization
 
-> As a person who has connected an assistant, I want it to keep my approved first name and home city only while I can still use them to finish signup on the connection page.
+> As a person who has connected an assistant, I want it to keep my approved first name, home city and optional relationship domains only while I can still use them to finish signup on the connection page.
 
 ### The draft belongs to the app on the connection
 
-Expose drafts in The Network and Friends. An optional requested app must be the app receiving the tool request. The shell accepts only the approved first name and optional supported home city.
+Expose drafts in The Network, slop.date, peon.biz and friends.help. An optional requested app must be the app receiving the tool request. The shell accepts only the approved first name, optional supported home city and optional allowed relationship domains; it never accepts a birthday or an age.
 
 ```quint
-pure def signupDraftAppEnabled(appId: str): bool = appId == "ntwrk" or appId == "friends"
+pure def signupDraftAppEnabled(appId: str): bool =
+  appId == "ntwrk" or appId == "slop" or appId == "peon" or appId == "friends"
 
 pure def signupDraftRequestAllowed(appId: str, appProvided: bool, matchesHost: bool): bool =
   signupDraftAppEnabled(appId) and (not(appProvided) or matchesHost)

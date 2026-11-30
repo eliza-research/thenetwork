@@ -39,43 +39,43 @@ const signup = extract(({ document, window }) => {
   const step = panel?.dataset.joinStep ?? "";
   const form = panel?.querySelector<HTMLFormElement>("form");
   const name = form?.querySelector<HTMLInputElement>("input[name=firstName]")?.value.trim() ?? "";
-  const age = form?.querySelector<HTMLInputElement>("input[name=age]")?.valueAsNumber ?? NaN;
+  const birthdate = form?.querySelector<HTMLInputElement>("input[name=birthdate]")?.value.trim() ?? "";
   const error = form?.querySelector('[role="alert"]')?.textContent ?? "";
   return {
     step,
-    filled: name !== "" && Number.isInteger(age),
-    consent: form?.querySelector('[role="checkbox"]')?.getAttribute("aria-checked") === "true",
+    filled: name !== "" && /^\d{4}-\d{2}-\d{2}$/.test(birthdate),
+    consent: form?.querySelector('[data-consent-checkbox="true"]')?.getAttribute("aria-checked") === "true",
     consentAsked: error.toLowerCase().includes("tick the box"),
     busy: form?.getAttribute("aria-busy") === "true",
     savedConsent: panel?.dataset.joinConsent === "granted",
     receivedName: panel?.querySelector("h1")?.textContent === "You’re in, Ari.",
     returnsToAgent: panel?.textContent?.includes("Go back to the same chat") === true,
-    hasPrivateUrlFields: ["age", "firstName", "phone", "code", "consent"].some(key => new URL(window.location.href).searchParams.has(key)),
+    hasPrivateUrlFields: ["age", "birthdate", "firstName", "phone", "code", "consent"].some(key => new URL(window.location.href).searchParams.has(key)),
   };
 });
 
-const fillProfile = registerCustomAction<[number]>("fill-profile", async (document, _window, age) => {
+const fillProfile = registerCustomAction<[string]>("fill-profile", async (document, _window, birthdate) => {
   const form = document.querySelector(profileSelector);
   const firstName = form?.querySelector<HTMLInputElement>("input[name=firstName]");
-  const ageInput = form?.querySelector<HTMLInputElement>("input[name=age]");
-  if (!firstName || !ageInput) throw new Error("Expected the profile fields");
+  const birthdateInput = form?.querySelector<HTMLInputElement>("input[name=birthdate]");
+  if (!firstName || !birthdateInput) throw new Error("Expected the profile fields");
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   if (!setValue) throw new Error("Expected the browser input setter");
   setValue.call(firstName, "Ari");
-  setValue.call(ageInput, String(age));
-  for (const field of [firstName, ageInput]) field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  setValue.call(birthdateInput, birthdate);
+  for (const field of [firstName, birthdateInput]) field.dispatchEvent(new InputEvent("input", { bubbles: true }));
 });
 const submitProfile = registerCustomAction("submit-profile", async (document) => {
   document.querySelector<HTMLFormElement>(profileSelector)?.requestSubmit();
 });
 const chooseConsent = registerCustomAction("choose-text-consent", async (document) => {
-  document.querySelector<HTMLButtonElement>(`${profileSelector} [role=checkbox]`)?.click();
+  document.querySelector<HTMLButtonElement>(`${profileSelector} [data-consent-checkbox="true"]`)?.click();
 });
 
 export const joinActions = actions(() => {
   const state = signup.current;
   if (state.step === "Profile" && !state.busy) {
-    if (!state.filled) return [fillProfile(13), fillProfile(30)];
+    if (!state.filled) return [fillProfile("2013-01-15"), fillProfile("1996-01-15")];
     if (!state.consent && state.consentAsked) return [chooseConsent()];
     return [submitProfile()];
   }

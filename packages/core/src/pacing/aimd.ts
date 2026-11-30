@@ -39,20 +39,34 @@ export interface AimdDispatchWindow {
   readonly paceMultiplier: number;
 }
 
+export const MAX_RETRY_AFTER_MS = 900_000;
+
+const IMF_FIXDATE_RE =
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+const RFC850_DATE_RE =
+  /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2} GMT$/;
+const ASCTIME_DATE_RE =
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: \d|\d{2}) \d{2}:\d{2}:\d{2} \d{4}$/;
+
 export function parseRetryAfterHeader(
   value: string | null | undefined,
   nowMs: number,
 ): number | undefined {
-  if (!value) return undefined;
+  if (!value || !Number.isFinite(nowMs)) return undefined;
   const trimmed = value.trim();
   if (!trimmed) return undefined;
   if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
     const seconds = Number(trimmed);
-    return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds * 1000) : undefined;
+    const delayMs = seconds * 1000;
+    return Number.isFinite(delayMs) && delayMs >= 0 ? Math.min(MAX_RETRY_AFTER_MS, Math.ceil(delayMs)) : undefined;
   }
-  const parsedMs = Date.parse(trimmed);
+  const isAsctime = ASCTIME_DATE_RE.test(trimmed);
+  if (!IMF_FIXDATE_RE.test(trimmed) && !RFC850_DATE_RE.test(trimmed) && !isAsctime) {
+    return undefined;
+  }
+  const parsedMs = Date.parse(isAsctime ? `${trimmed} GMT` : trimmed);
   if (!Number.isFinite(parsedMs)) return undefined;
-  return Math.max(0, parsedMs - nowMs);
+  return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, parsedMs - nowMs));
 }
 
 export class AimdController {

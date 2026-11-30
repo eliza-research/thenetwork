@@ -5,11 +5,11 @@ import type { ComponentMeta } from "../lib/meta.ts";
 import type { AgentRowProps } from "./AgentRow.tsx";
 
 export const meta: ComponentMeta<AgentRowProps> = {
-  args: { app: ntwrkBrand.app, links: landingLinks(ntwrkBrand.app, { skillVersion: "1.0.0", textLine: "+15555550100" }), mounted: true, device: "MacDesktop", onChoose: fn() },
+  args: { app: ntwrkBrand.app, links: landingLinks(ntwrkBrand.app, { textLine: "+15555550100" }), mounted: true, device: "MacDesktop", onChoose: fn() },
   examples: {
     Phone: { device: "Phone" },
     "Without script": { mounted: false, device: "NotDetected" },
-    Slop: { app: slopBrand.app, links: landingLinks(slopBrand.app, { skillVersion: "1.0.0", textLine: "+15555550100" }) },
+    Slop: { app: slopBrand.app, links: landingLinks(slopBrand.app, { textLine: "+15555550100" }) },
   },
   play: {
     Default: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
