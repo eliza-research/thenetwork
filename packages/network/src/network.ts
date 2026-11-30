@@ -1159,7 +1159,7 @@ type SendHook =
   | { t: "interview" } | { t: "age" } | { t: "suggested"; venues: string[] } | { t: "retry_found"; oppId: string }
   | { t: "none_yet"; requestId: string; growth?: boolean }
   | { t: "probe"; oppId: string; id: MemberId; roster?: number } | { t: "reveal"; oppId: string; id: MemberId } | { t: "times"; oppId: string; id: MemberId }
-  | { t: "drop_notice"; oppId: string; meetingAt?: number; keep?: boolean } | { t: "feedback"; oppId: string }
+  | { t: "drop_notice"; oppId: string; meetingAt?: number; keep?: boolean } | { t: "feedback"; oppId: string } | { t: "work_bounce"; oppId: string }
   | { t: "reschedule_offer" | "reschedule_updated"; oppId: string; key: string }
   | { t: "venue_swap"; oppId: string; venueId: string }
   | { t: "meetup_pivot"; oppId: string; venueId: string }
@@ -8858,7 +8858,7 @@ export class ConsentNetwork implements NetworkUnderTest {
             const other = going.find(x => x !== id);
             const otherName = other ? this.member(other).first : "them";
             this.send(m, SEAT_COPY.workBounceCheck(job, otherName), { type: "info", proposalId: o.id }, "info", {
-              about: going, key: `work-bounce:${o.id}:${id}`,
+              about: going, key: workBounceKey(o.id, id), hook: { t: "work_bounce", oppId: o.id },
             });
           }
           this.ctx.log("work_intro_bounce_check", { oppId: o.id, channel: o.workIntro.channel });
@@ -10536,6 +10536,9 @@ export class ConsentNetwork implements NetworkUnderTest {
         const still = [...new Set(o.participants)].filter(p => o.status.get(p) === "yes").length;
         return bookedDropNoticeAllowed(o.stage === "scheduled" && bookedGroupCanContinue(still, false), o.status.get(m.id) === "yes", remainingMs);
       } };
+      case "work_bounce": return {
+        valid: () => !!o && workBounceCurrent(o, m.id, now()),
+      };
       case "feedback": return {
         valid: () => {
           if (!o || o.stage !== "done" || o.finalized || o.status.get(m.id) !== "yes"
@@ -12662,6 +12665,34 @@ export function storedRetryFoundCurrent(state: NetworkState, memberId: MemberId,
   const opp = state.opps.find(item => item.id === match[1]);
   if (!opp || !OPEN_STAGES.has(opp.stage) || opp.stage === "review") return false;
   return state.requests.some(r => r.oppId === opp.id && r.memberId === memberId && !r.withdrawn);
+}
+
+export const workBouncePrefix = "work-bounce:";
+
+export function workBounceKey(oppId: string, memberId: MemberId): string {
+  return `${workBouncePrefix}${oppId}:${memberId}`;
+}
+
+function workIntroOutcomeDueAt(o: Pick<Opp, "workIntro" | "seatAcceptedAt" | "meetingAt">): number | undefined {
+  if (!o.workIntro) return undefined;
+  if (o.workIntro.followupDueAt !== undefined) return o.workIntro.followupDueAt;
+  const sentAt = o.workIntro.emailSentAt ?? o.seatAcceptedAt ?? o.meetingAt;
+  return sentAt !== undefined ? sentAt + 7 * DAY : undefined;
+}
+
+function workBounceCurrent(o: Pick<Opp, "workIntro" | "stage" | "feedbackSent" | "finalized" | "participants" | "status" | "seatAcceptedAt" | "meetingAt">,
+  memberId: MemberId, now: number): boolean {
+  if (!o.workIntro || o.stage !== "scheduled" || o.feedbackSent || o.finalized) return false;
+  if (o.status.get(memberId) !== "yes" || !o.participants.some(x => x !== memberId && o.status.get(x) === "yes")) return false;
+  const dueAt = workIntroOutcomeDueAt(o);
+  return dueAt !== undefined && now < dueAt;
+}
+
+export function storedWorkBounceCurrent(state: NetworkState, memberId: MemberId, oppId: string, id: string, now: number): boolean {
+  if (id !== workBounceKey(oppId, memberId) || state.declinedIds.includes(memberId)) return false;
+  const opp = state.opps.find(item => item.id === oppId);
+  if (!opp) return false;
+  return workBounceCurrent({ ...opp, status: new Map(opp.status) }, memberId, now);
 }
 
 export const crewFormedPrefix = "crew-formed:";

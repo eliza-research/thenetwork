@@ -1,7 +1,7 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, weeklyCheckinDeliveryPrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
 import { canRecordCrewAnswer, crewOfferWindowMs, type CrewOfferState } from "../../core/src/generated/crewOffer.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
@@ -61,6 +61,16 @@ async function retryFoundAdmission(tx: SQL, row: QueueRow, runtimeId: string): P
   if (!saved || !storedRetryFoundCurrent(saved.state, row.memberId, row.id)) return refused;
   const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
     and direction='outbound' and type='info' and opportunity_id=${row.oppId} and body=${row.text}`;
+  return msg ? { ok: true } : refused;
+}
+
+async function workBounceAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "work_bounce_changed" };
+  if ((row.kind !== "reply" && row.kind !== "transactional" && row.kind !== "proactive") || !row.memberId || !row.oppId) return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  if (!saved || !storedWorkBounceCurrent(saved.state, row.memberId, row.oppId, row.id, now)) return refused;
+  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
+    and opportunity_id=${row.oppId} and direction='outbound' and type='info' and body=${row.text}`;
   return msg ? { ok: true } : refused;
 }
 
@@ -857,6 +867,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if ((row.oppId || venueBookingNoticeBase(row.id)) && await originalBookingNoticeStale(tx, row.app, rt.pg.id, [row.id], o.clock, row)) return { ok: false, reason: "booking_changed" };
       if (row.id.startsWith(RESCHEDULE_QUEUE_PREFIX)) return rescheduleAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(retryFoundPrefix)) return retryFoundAdmission(tx, row, rt.pg.id);
+      if (row.id.startsWith(workBouncePrefix)) return workBounceAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(crewFormedPrefix)) return crewFormedAdmission(tx, row, rt.pg.id);
       if (row.id.startsWith(noneYetPrefix)) return noneYetAdmission(tx, row, rt.pg.id);
       if (row.id.startsWith(standingRenewalPrefix)) return standingRenewalAdmission(tx, row, rt.pg.id, o.clock.now());
