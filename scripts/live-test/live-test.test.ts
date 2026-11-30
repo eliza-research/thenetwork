@@ -517,7 +517,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         res.end(JSON.stringify({ id: fixtureApp }));
         return;
       }
-      if (url === "/mcp/openai" && fixtureApp === "slop" && !slopOpenAiExposed) {
+      if (url === "/mcp/openai" && fixtureApp === "slop" && (req.method !== "POST" || !slopOpenAiExposed)) {
         res.writeHead(404);
         res.end();
         return;
@@ -625,6 +625,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       fixtureApp = "slop";
       expect((await probeConnector()).status).toBe("passed");
       slopOpenAiExposed = true;
+      expect((await fetch(`${origin}/mcp/openai`)).status).toBe(404);
       expect((await probeConnector()).status).toBe("failed");
     } finally {
       await new Promise<void>(resolve => srv.close(() => resolve()));

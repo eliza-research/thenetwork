@@ -907,30 +907,21 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       detail: mcpText.slice(0, 160),
     });
 
-    if (connectorAppId === "slop") {
-      const slopOpenAi = await getCheck(siteOrigin, "slop_openai", "/mcp/openai");
-      checks.push({
-        name: "GET Slop /mcp/openai -> 404",
-        ok: slopOpenAi.status === 404,
-        status: slopOpenAi.status,
-        detail: `status=${slopOpenAi.status}`,
-      });
-    } else {
-      const openaiMcpRes = await fetch(`${siteOrigin}/mcp/openai`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-        body: mcpBody,
-        signal: AbortSignal.timeout(15_000),
-      });
-      const openaiMcpText = await openaiMcpRes.text();
-      const hasSlopLeak = /\bslop\.date\b/i.test(openaiMcpText);
-      checks.push({
-        name: "POST /mcp/openai zero-slop check",
-        ok: openaiMcpRes.status === 200 && !hasSlopLeak,
-        status: openaiMcpRes.status,
-        detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : "Zero slop.date reference",
-      });
-    }
+    const slopOpenAiUnavailable = connectorAppId === "slop";
+    const openaiMcpRes = await fetch(`${siteOrigin}/mcp/openai`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: mcpBody,
+      signal: AbortSignal.timeout(15_000),
+    });
+    const openaiMcpText = await openaiMcpRes.text();
+    const hasSlopLeak = /\bslop\.date\b/i.test(openaiMcpText);
+    checks.push({
+      name: slopOpenAiUnavailable ? "POST Slop /mcp/openai -> 404" : "POST /mcp/openai zero-slop check",
+      ok: openaiMcpRes.status === (slopOpenAiUnavailable ? 404 : 200) && !hasSlopLeak,
+      status: openaiMcpRes.status,
+      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : `status=${openaiMcpRes.status}`,
+    });
 
     const calInvalid = await getCheck(siteOrigin, "cal_invalid", "/cal/invalid.ics");
     checks.push({
