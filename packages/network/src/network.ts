@@ -5484,6 +5484,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     };
     const calendarAllows = (slot: attention.TimeSlot) =>
       evidence.every(ev => attention.calendarAvailability(ev.calendar, slot, now) !== "busy")
+      && o.participants.every(id => this.inNyc(id, slot.start, slot.end))
       && this.teenSlotAllowed(o, slot)
       && daytimeOk(slot);
     if (o.publicEventRevision) {
@@ -5943,6 +5944,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const city = this.networkCity(), tz = this.cityTz();
     let t = published
       ? published.start >= now + MIN_NOTICE && !o.declinedTimes?.includes(published.start) && this.calendarAllows(o.participants, published, now)
+        && o.participants.every(id => this.inNyc(id, published.start, published.end))
         ? { at: published.start, how: "public_event" } : undefined
       : this.meetingTime(o, now);
     const areas = o.participants.map(p => this.member(p).area);
@@ -6280,6 +6282,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const offered = Object.values(o.offered ?? {}).flat();
     const slotFor = (start: number) => offered.find(slot => slot.start === start) ?? { start, end: start + DEFAULT_ATTENTION.availability.slotHours * HOUR };
     const calendarAllows = (slot: attention.TimeSlot) => evidence.every(ev => attention.calendarAvailability(ev.calendar, slot, now) !== "busy")
+      && o.participants.every(id => this.inNyc(id, slot.start, slot.end))
       && this.teenSlotAllowed(o, { start: slot.start, end: slot.start + teenMeetingMs });
     if (named.length) {
       const all = named.reduce((acc, xs) => acc.filter(t => xs.includes(t))).filter(t => t >= now + MIN_NOTICE && !declined.has(t) && calendarAllows(slotFor(t))).sort((a, b) => a - b);
