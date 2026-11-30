@@ -124,6 +124,21 @@ test.skipIf(!pgAvailable)("a posting confirmed on the line reaches an introducti
   const item = pairOf(items, candidate, employer)!;
   expect(item).toBeDefined();
   expect(items.flatMap(i => i.proposal.participants)).not.toContain(minor);
+  const previewReply = await staff(`/review/${encodeURIComponent(item.oppId)}/probes?revision=${item.revision}`);
+  expect(previewReply.status).toBe(200);
+  const { preview } = await previewReply.json();
+  expect(preview.probes).toEqual(expect.arrayContaining([
+    expect.objectContaining({ memberId: candidate, text: expect.stringContaining("data analyst"),
+      fallback: expect.stringMatching(/^A verified employer is hiring for a role that fits your search\. Want me to put you forward\?/),
+      reveal: { text: expect.stringContaining("or ask me to share your number."), fallback: "Good news: you and Sam both said yes to an intro. Write here and I'll pass it on." } }),
+    expect.objectContaining({ memberId: employer, text: expect.stringContaining("data analyst"),
+      fallback: expect.stringMatching(/^A candidate for your posting said yes\. Want an intro\?/),
+      reveal: { text: expect.stringContaining("or ask me to share your number."), fallback: "Good news: you and Rae both said yes to an intro. Write here and I'll pass it on." } }),
+  ]));
+  for (const probe of preview.probes) {
+    expect(probe.fallback).not.toMatch(/Sam|Rae|coffee|meetup|venue|nearby/i);
+  }
+
   await runtime().deliver();
   expect(await messagesOf(item.oppId)).toEqual([]);
 

@@ -20,7 +20,7 @@ import { maxOpenings, missingPostingFields, openingCountNeedsCorrection, opening
 import { isSeatId, postingIdOf, seatIdOf, seatOwnerOf } from "@thenetwork/engine";
 import type { EngineInput } from "@thenetwork/engine";
 import { JOB_INTENT, T, type PeonMode } from "@thenetwork/engine/src/packs/peon/schema.ts";
-import { NEVER_ASKS } from "@thenetwork/engine/src/packs/peon/copy.ts";
+import { NEVER_ASKS, SEAT_RELAY_OPTION } from "@thenetwork/engine/src/packs/peon/copy.ts";
 import { NEIGHBORHOODS } from "./geo.ts";
 
 export interface JobPosting {
@@ -542,6 +542,9 @@ export function mustMarks(input: Pick<EngineInput, "facets">, candidate: MemberI
 }
 
 export const SEAT_COPY = {
+  candidateProbeFallback: `A verified employer is hiring for a role that fits your search. Want me to put you forward? They see only a short summary, never your name, until they say yes too. ${NEVER_ASKS}`,
+  managerProbeFallback: "A candidate for your posting said yes. Want an intro? Reply yes or no. You get their name only if you say yes.",
+  hireRelayFallback: (other: string) => `Good news: you and ${other} both said yes to an intro. Write here and I'll pass it on.`,
   candidateProbe: (j: SeatJob) => `A verified employer is hiring: ${j.title}${j.pay ? `, ${j.pay}` : ""}${j.where ? `, ${j.where}` : ""}. Want me to put you forward? They see only a short summary, never your name, until they say yes too. ${NEVER_ASKS}`,
   managerProbe: (j: SeatJob, marks: { skill: string; met: boolean }[], startWeeks?: number) => {
     const met = marks.filter(m => m.met).length;
@@ -549,8 +552,8 @@ export const SEAT_COPY = {
     const start = startWeeks !== undefined ? ` Can start in ${plural(startWeeks, "week")}.` : "";
     return `A candidate said yes to your ${j.title} post.${checks}${start} Want an intro? Reply yes or no. You get their name only if you say yes.`;
   },
-  candidateIntro: (j: SeatJob, manager: string) => `Good news: ${manager}, who is hiring for ${j.title}, said yes too. Write here and I'll pass it on, or ask me to share your number. ${NEVER_ASKS}`,
-  managerIntro: (j: SeatJob, candidate: string) => `Intro: ${candidate} said yes to your ${j.title} post. Write here and I'll pass it on, or ask me to share your number.`,
+  candidateIntro: (j: SeatJob, manager: string) => `Good news: ${manager}, who is hiring for ${j.title}, said yes too. ${SEAT_RELAY_OPTION} ${NEVER_ASKS}`,
+  managerIntro: (j: SeatJob, candidate: string) => `Intro: ${candidate} said yes to your ${j.title} post. ${SEAT_RELAY_OPTION}`,
   warmEmailCandidateIntro: (j: SeatJob, manager: string) =>
     `Good news: ${manager}, who is hiring for ${j.title}, said yes too. I sent a warm email intro so ${manager} can propose a chat. ${NEVER_ASKS}`,
   warmEmailManagerIntro: (j: SeatJob, candidate: string) =>

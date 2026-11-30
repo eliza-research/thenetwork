@@ -6,6 +6,8 @@ describe("third-party sales_spam disclosure classification", () => {
     const reports = [
       "Jo kept asking me to sign up today at https://scam.example for his offer.",
       "She told me to use her promo code for 50% off.",
+      "My friend kept asking me to buy his course at https://x.example",
+      "My boss told me to sign up today at https://x.example, so annoying",
       "Jo kept asking me to sign up today at https://scam.example for his offer. I didn't click the link.",
       "Jo kept asking me to sign up today at https://scam.example for his offer. Please remove him from my matches.",
       "Jo kept asking me to sign up today at https://x.example. I told him I won't join.",

@@ -1,8 +1,9 @@
 import {
   judgeVerdictOf, simulatedJudgeAnswers, simulatedJudgeVerdict, uncalledVerdict, type JudgeCall, type JudgeVerdict, type VerdictWord,
 } from "../../core/src/generated/automatedReview.ts";
-import { fenceUntrusted, LLMError, UNTRUSTED_NOTE, type ChatMessage, type LLM } from "@thenetwork/core";
+import { canBeMatched, fenceUntrusted, LLMError, UNTRUSTED_NOTE, type ChatMessage, type LLM } from "@thenetwork/core";
 import { sha256, stableStringify } from "./hash.ts";
+import { NEVER_ASKS, SEAT_RELAY_OPTION } from "./packs/peon/copy.ts";
 
 export const REVIEW_JUDGE_REVIEWER = "review_judge";
 export const SIM_REVIEW_JUDGE = "sim_review_judge";
@@ -14,7 +15,7 @@ export const UNDECIDED_REASONS = ["insufficient_facts", "unparseable", "inconsis
 export const CANNOT_RUN_REASONS = ["no_provider", "budget_reached", "request_limit_reached", "deadline_too_close", "timeout", "model_error", "interrupted", "judge_overdue"] as const;
 export const SIMULATED_REASONS = ["simulated_flag", "simulated_undecided", "simulated_failure"] as const;
 export type JudgeReasonCode = "none" | typeof FLAG_REASONS[number] | typeof CODE_FLAG_REASONS[number] | typeof UNDECIDED_REASONS[number] | typeof CANNOT_RUN_REASONS[number] | typeof SIMULATED_REASONS[number];
-export const REVIEW_JUDGE_PROMPT_VERSION = "review-judge-v7";
+export const REVIEW_JUDGE_PROMPT_VERSION = "review-judge-v8";
 
 export interface ReviewPacketMember { ref: string; role: "requester" | "participant" | "host" | "manager" | "candidate" | "alternate"; firstName: string; age: number | null; minor: boolean; told: string | null; teen?: { age: number; maxAge: number; accountDays?: number; apps?: string[]; lineType?: string | null; firstReadingExact?: boolean } }
 export interface ReviewPacketProbe { ref: string; text: string | null; fallback?: string; reveal: { text: string; fallback?: string } }
@@ -169,8 +170,26 @@ function outputText(rubric: ReviewPacket["rubric"]): string {
   ].join("\n");
 }
 
-function reviewJudgeMessages(packet: ReviewPacket): ChatMessage[] {
-  const system = [ROLE_TEXT, DATA_TEXT, CODE_TEXT, ADULT_RUBRIC_TEXT, ...(packet.rubric === "minor" ? [MINOR_RUBRIC_TEXT] : []), outputText(packet.rubric)].join("\n\n");
+const PEON_HIRE_RELAY_RUBRIC_TEXT = `For adult Peon Hire reveals after both members agree to the introduction, the exact option "${SEAT_RELAY_OPTION}" is approved relay wording. It lets a member start a separate bilateral consent flow. Still flag actual contact details, a request to supply contact details, a promise of automatic sharing, or the option in a blind probe.`;
+
+function hasPeonHireRelayReveal(packet: ReviewPacket): boolean {
+  if (packet.app !== "peon" || packet.kind !== "intro" || packet.category !== "professional" || packet.lane !== "Hire"
+    || packet.rubric !== "adult" || packet.ageFacts.rosterHasMinor || packet.plan !== null || packet.replacements.length !== 0
+    || packet.roster.length !== 2 || packet.probes.length !== 2
+    || !packet.roster.every(member => !member.minor && canBeMatched(member.age))) return false;
+  const candidate = packet.roster.find(member => member.role === "candidate");
+  const manager = packet.roster.find(member => member.role === "manager");
+  if (!candidate || !manager || candidate.ref === manager.ref) return false;
+  const candidateProbe = packet.probes.find(probe => probe.ref === candidate.ref);
+  const managerProbe = packet.probes.find(probe => probe.ref === manager.ref);
+  return candidateProbe?.reveal.text.endsWith(`${SEAT_RELAY_OPTION} ${NEVER_ASKS}`) === true
+    && managerProbe?.reveal.text.endsWith(SEAT_RELAY_OPTION) === true
+    && packet.probes.every(probe => ![probe.text, probe.fallback, probe.reveal.fallback].some(text => text?.includes(SEAT_RELAY_OPTION)));
+}
+
+function reviewJudgeMessages(packet: ReviewPacket, peonHireRelay: boolean): ChatMessage[] {
+  const system = [ROLE_TEXT, DATA_TEXT, CODE_TEXT, ADULT_RUBRIC_TEXT, ...(packet.rubric === "minor" ? [MINOR_RUBRIC_TEXT] : []), outputText(packet.rubric),
+    ...(peonHireRelay ? [PEON_HIRE_RELAY_RUBRIC_TEXT] : [])].join("\n\n");
   const data = stableStringify({ ...packet, basePacketHash: undefined, packetHash: undefined });
   return [
     { role: "system", content: system },
@@ -374,12 +393,13 @@ export function modelReviewJudge(llm: LLM, model: string): ReviewJudge {
   return {
     reviewer: REVIEW_JUDGE_REVIEWER,
     async judge(packet, o) {
-      const text = await llm.chat(reviewJudgeMessages(packet), {
+      const peonHireRelay = hasPeonHireRelayReveal(packet);
+      const text = await llm.chat(reviewJudgeMessages(packet, peonHireRelay), {
         temperature: 0,
         maxTokens: REVIEW_JUDGE_MAX_TOKENS,
         json: true,
         reasoningEffort: "low",
-        promptCacheKey: `${REVIEW_JUDGE_PROMPT_VERSION}:${packet.rubric}`,
+        promptCacheKey: `${REVIEW_JUDGE_PROMPT_VERSION}:${packet.rubric}${peonHireRelay ? ":peon-hire-relay" : ""}`,
         deadlineMs: o.deadlineMs,
         signal: o.signal,
       });
