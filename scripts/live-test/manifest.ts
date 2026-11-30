@@ -1,4 +1,5 @@
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
+import { MARKETING_PERSONA_BUDGET_USD, MARKETING_PERSONA_MAX_REQUESTS } from "./marketing-personas-contract.ts";
 import {
   PHASE_NUMBERS,
   PROBE_KEYS,
@@ -1579,12 +1580,17 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "mkt",
     title: "Live Surplus LLM (All 5 Personas)",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["LIVE_TEST_MARKETING_URL", "MARKETING_LIVE_AGENTS"],
-    estimatedMaxUsd: 0.15,
-    cleanupNote: "Stateless LLM probe with marketing leak guard.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: ["LT_MKT_02_LIVE", "LT_MKT_02_SURPLUS_ENV_FILE", "OBSERVATORY_PG_PORT"],
+    requiresPostgres: true,
+    estimatedMaxUsd: MARKETING_PERSONA_BUDGET_USD,
+    estimatedMaxRequests: MARKETING_PERSONA_MAX_REQUESTS,
+    cleanupNote: "The test drops its private database. Remove the private drafts after the review.",
+    probeKey: "marketing_personas_live",
+    checklist: [
+      "Read the private drafts from the case log path. Compare all five personas on X and LinkedIn with their brand playbooks.",
+      "Record voice or channel findings with mark-manual. Keep the notes free of drafts and credentials.",
+    ],
   }),
   def({
     id: "LT-MKT-03",

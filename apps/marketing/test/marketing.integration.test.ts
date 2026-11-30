@@ -2,7 +2,7 @@
 // Proves all 15 Pass-1 & Pass-2 invariants, concurrency locks, security gates,
 // anti-fraud, bandit, BD/QR, VIP, video factory, autopilot daemon + SSE, and live HTTP adapters.
 
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -12,6 +12,7 @@ import { DEFAULT_MODEL, usageOf, type LLM } from "../../../packages/core/src/llm
 import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
+import { MARKETING_PERSONA_TEST_NAME, parseMarketingPersonaPostgresPort } from "../../../scripts/live-test/marketing-personas-contract.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
 import { PgPeopleStore } from "../../../packages/platform/src/pg-store.ts";
 import { keyedHash } from "../../../packages/platform/src/phone.ts";
@@ -49,12 +50,13 @@ const execFileAsync = promisify(execFile);
 const TEST_TIMEOUT = 120_000;
 const TEST_PLATFORM_HASH_KEY = "marketing-integration-fixture-hash-key";
 const TEST_WEBHOOK_SECRET = "marketing-integration-webhook-fixture";
-const TEST_DB_NAME = `network_mkt_test_${process.pid}`;
+const TEST_DB_NAME = `network_mkt_test_${randomUUID().replaceAll("-", "")}`;
 const PG_USER = process.env.USER ?? "postgres";
-const ADMIN_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/postgres`;
-const TEST_DB_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/${TEST_DB_NAME}`;
+const ADMIN_URL = `postgres://${encodeURIComponent(PG_USER)}@127.0.0.1:${DEV_PG_PORT}/postgres`;
+const TEST_DB_URL = `postgres://${encodeURIComponent(PG_USER)}@127.0.0.1:${DEV_PG_PORT}/${TEST_DB_NAME}`;
 
-const pgAvailable =
+const useExistingPostgres = process.env.MARKETING_TEST_USE_EXISTING_PG === "1" || process.env.LT_MKT_02_LIVE === "1";
+const pgAvailable = useExistingPostgres ||
   ["16", "17", "18"].some((v) => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) ||
   Boolean(findExecutable("pg_ctl"));
 
@@ -68,19 +70,22 @@ async function runAdmin<T>(fn: (sql: SQL) => Promise<T>): Promise<T> {
   }
 }
 
-async function createIsolatedMarketingDb(): Promise<string> {
-  if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY !== "1") await devPgUp();
+async function createIsolatedMarketingDb(): Promise<void> {
+  if (useExistingPostgres) {
+    if (parseMarketingPersonaPostgresPort(process.env.OBSERVATORY_PG_PORT) === undefined) {
+      throw new Error("Existing Marketing Postgres requires an explicit unreserved loopback port.");
+    }
+  } else if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY !== "1") {
+    await devPgUp();
+  }
   await runAdmin(async (sql) => {
     const exists = await sql`select 1 from pg_database where datname = ${TEST_DB_NAME}`;
     if (!exists.length) await sql.unsafe(`create database ${TEST_DB_NAME}`);
   });
-  await applySchema(TEST_DB_URL, { reset: true, lockTimeout: "5s" });
-  return TEST_DB_URL;
 }
 
 async function dropIsolatedMarketingDb(): Promise<void> {
-  if (!pgAvailable) return;
-  await runAdmin((sql) => sql.unsafe(`drop database if exists ${TEST_DB_NAME} with (force)`));
+  await runAdmin(sql => sql.unsafe(`drop database ${TEST_DB_NAME} with (force)`));
 }
 
 function firstRow<T>(rows: unknown): T {
@@ -171,6 +176,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   const clock: Clock = { now: () => (currentNow += 1_000) };
 
   let dbUrl = "";
+  let databaseOwned = false;
   let sql!: SQL;
   let store!: PgMarketingStore;
   let baseUrl = "";
@@ -446,7 +452,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   }
 
   beforeAll(async () => {
-    dbUrl = await createIsolatedMarketingDb();
+    await createIsolatedMarketingDb();
+    databaseOwned = true;
+    dbUrl = TEST_DB_URL;
+    await applySchema(dbUrl, { lockTimeout: "5s" });
     sql = new SQL(dbUrl);
     store = new PgMarketingStore(dbUrl, { clock, hashKey: TEST_PLATFORM_HASH_KEY });
 
@@ -468,7 +477,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     restoreCacheFetch?.();
     await store?.close();
     await sql?.close();
-    await dropIsolatedMarketingDb();
+    if (databaseOwned) await dropIsolatedMarketingDb();
   }, TEST_TIMEOUT);
 
   test("phone STOP from Marketing reaches the Platform suppression fence", async () => {
@@ -6688,7 +6697,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     }
   }, TEST_TIMEOUT);
 
-  test.runIf(process.env.LT_MKT_02_LIVE === "1")("LT-MKT-02 live Surplus five-persona qualification", async () => {
+  test.runIf(process.env.LT_MKT_02_LIVE === "1")(MARKETING_PERSONA_TEST_NAME, async () => {
     const receipt = await runLiveMarketingPersonaTicks(store, sql);
     expect(receipt.environmentFailures).toEqual([]);
     expect(receipt.providerGuardBlocks).toEqual([]);

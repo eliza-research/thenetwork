@@ -509,8 +509,8 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           memoizedFromCaseId = cached.originCaseId;
         } else {
           try {
-            const remainingUsd = Math.max(0.01, state.budget.limitUsd - state.budget.spentUsd);
-            const remainingRequests = Math.max(1, state.budget.maxRequests - state.budget.requests);
+            const remainingUsd = Math.max(0, state.budget.limitUsd - state.budget.spentUsd);
+            const remainingRequests = Math.max(0, state.budget.maxRequests - state.budget.requests);
             result = await handler({
               caseDef: def,
               env,
@@ -580,7 +580,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
             : result.details,
         };
 
-        const logFile = writeCaseLog(logDir, log);
+        const logFile = writeCaseLog(logDir, log, def.probeKey === "marketing_personas_live" ? state.runId : undefined);
         const tokens =
           (log.telemetry?.promptTokens ?? 0) + (log.telemetry?.completionTokens ?? 0);
         recordCaseResult(state, def, {
@@ -594,7 +594,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           transcriptScore: log.transcriptScore,
           needsScriptReview: log.needsScriptReview,
           memoizedFromCaseId,
-          incrementAttempt: log.status !== "manual_pending",
+          incrementAttempt: log.status !== "manual_pending" || (log.telemetry?.requests ?? 0) > 0,
         }, new Date(finishedAt));
         saveState(statePath, state);
 

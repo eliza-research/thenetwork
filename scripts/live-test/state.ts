@@ -15,6 +15,8 @@ import type {
   StateFile,
   SuiteName,
 } from "./types.ts";
+import { MARKETING_PERSONA_CASE_ID, MARKETING_PERSONA_MAX_REQUESTS } from "./marketing-personas-contract.ts";
+import { matchesMarketingPersonaDraftFile } from "./marketing-personas.ts";
 
 export const DEFAULT_STATE_PATH = "runs/live-test-state.json";
 export const DEFAULT_LOG_DIR = "runs/live-test-logs";
@@ -80,13 +82,14 @@ export function saveState(statePath: string, state: StateFile, now: Date = new D
   atomicWriteFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
 }
 
-export function caseLogPath(logDir: string, caseId: string): string {
+export function caseLogPath(logDir: string, caseId: string, runId?: string): string {
   const safeId = caseId.replace(/[^A-Za-z0-9._-]/g, "_");
-  return join(logDir, `${safeId}.json`);
+  const runSuffix = runId ? `.${runId.replace(/[^A-Za-z0-9_-]/g, "_")}` : "";
+  return join(logDir, `${safeId}${runSuffix}.json`);
 }
 
-export function writeCaseLog(logDir: string, log: CaseLog): string {
-  const target = caseLogPath(logDir, log.id);
+export function writeCaseLog(logDir: string, log: CaseLog, runId?: string): string {
+  const target = caseLogPath(logDir, log.id, runId);
   const redacted = redactSensitive(log);
   atomicWriteFileSync(target, `${JSON.stringify(redacted, null, 2)}\n`);
   return target;
@@ -95,6 +98,21 @@ export function writeCaseLog(logDir: string, log: CaseLog): string {
 export function readCaseLog(logPath: string): CaseLog | undefined {
   if (!existsSync(logPath)) return undefined;
   return JSON.parse(readFileSync(logPath, "utf8")) as CaseLog;
+}
+
+function hasMarketingPersonaReceipt(checkpoint: CaseCheckpoint | undefined, requireDrafts = false): boolean {
+  if (checkpoint?.probeKey !== "marketing_personas_live" || !checkpoint.logFile || checkpoint.memoizedFromCaseId) {
+    return false;
+  }
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const qualified = log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey && log.status === "manual_pending" &&
+      log.exitCode === 0 && log.telemetry?.requests === MARKETING_PERSONA_MAX_REQUESTS &&
+      log.details?.machineQualified === true && log.details.successfulCases === MARKETING_PERSONA_MAX_REQUESTS;
+    return qualified && (!requireDrafts || matchesMarketingPersonaDraftFile(log.details));
+  } catch {
+    return false;
+  }
 }
 
 export function recordCaseResult(
@@ -169,7 +187,7 @@ export function resetStateCases(
     const ids = Object.keys(state.cases);
     for (const id of ids) {
       if (logDir) {
-        const p = caseLogPath(logDir, id);
+        const p = caseLogPath(logDir, id, id === MARKETING_PERSONA_CASE_ID ? state.runId : undefined);
         if (existsSync(p)) rmSync(p, { force: true });
       }
     }
@@ -203,7 +221,7 @@ export function resetStateCases(
       resetIds.push(id);
     }
     if (logDir) {
-      const p = caseLogPath(logDir, id);
+      const p = caseLogPath(logDir, id, id === MARKETING_PERSONA_CASE_ID ? state.runId : undefined);
       if (existsSync(p)) rmSync(p, { force: true });
     }
   }
@@ -247,6 +265,17 @@ export function markManualCase(
     }
   }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
+  if (def.probeKey === "marketing_personas_live" && outcome === "pass") {
+    const previous = state.cases[def.id];
+    if ((previous?.status !== "manual_pending" && previous?.status !== "manual_passed") ||
+      !hasMarketingPersonaReceipt(previous)) {
+      throw new Error("LT-MKT-02 requires a passing dedicated Marketing persona run before voice review.");
+    }
+    if (previous.status === "manual_pending" && !hasMarketingPersonaReceipt(previous, true)) {
+      throw new Error("LT-MKT-02 requires the private drafts from the recorded run. Run the case again if the drafts are missing or changed.");
+    }
+    if (!notes.trim()) throw new Error("LT-MKT-02 requires voice and channel review notes.");
+  }
   return recordCaseResult(
     state,
     def,
@@ -294,6 +323,13 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     (checkpoint.status === "manual_passed" ||
       (checkpoint.status === "passed" && checkpoint.probeKey !== "venue_pivot_acceptance"))) {
     return "pending";
+  }
+  if (checkpoint?.id === MARKETING_PERSONA_CASE_ID) {
+    if (checkpoint.status === "passed") return "pending";
+    if (checkpoint.status === "manual_pending" || checkpoint.status === "manual_passed") {
+      if (!hasMarketingPersonaReceipt(checkpoint, checkpoint.status === "manual_pending")) return "pending";
+      return checkpoint.manualNotes?.trim() ? checkpoint.status : "manual_pending";
+    }
   }
   if (checkpoint?.id === "LT-MCP-01" && checkpoint.probeKey !== "staged_mcp_protocol_matrix" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
@@ -347,7 +383,6 @@ function hasSignedVenueBookingReceipt(checkpoint: CaseCheckpoint | undefined): b
     return false;
   }
 }
-
 export function selectRunnableCases(
   manifestCases: readonly CaseDefinition[],
   state: StateFile,
@@ -379,8 +414,10 @@ export function selectRunnableCases(
       }
       continue;
     }
-    if (isCaseCompleted(existing) || hasSignedVenueBookingReceipt(existing) ||
-      (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing))) {
+    const effective = effectiveCheckpointStatus(existing);
+    if (effective === "passed" || effective === "manual_passed" || hasSignedVenueBookingReceipt(existing) ||
+      (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
+      (def.probeKey === "marketing_personas_live" && effective === "manual_pending")) {
       skipped.push(def);
       continue;
     }

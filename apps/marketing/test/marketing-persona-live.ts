@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream, writeFileSync } from "node:fs";
+import { createReadStream, renameSync, writeFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
 import { parseEnv } from "node:util";
@@ -9,15 +9,20 @@ import { BRAND_DISPLAY_NAMES, CANONICAL_MARKETING_AGENTS } from "../src/constant
 import { createMarketingServer } from "../src/server.ts";
 import type { PgMarketingStore } from "../src/store.ts";
 
-const surplusBaseUrl = "https://api.surplusintelligence.ai/v1";
-const endpoint = `${surplusBaseUrl}/chat/completions`;
-const model = "gpt-6-luna";
-const channels = ["x", "linkedin"] as const;
-const maxRequests = 10;
-const maxCompletionTokens = 700;
-const maxRequestBytes = 12_288;
-const perRequestReserveMicros = 5_000;
-const totalBudgetMicros = 50_000;
+import {
+  MARKETING_PERSONA_BUDGET_USD,
+  MARKETING_PERSONA_CASE_ID,
+  MARKETING_PERSONA_CHANNELS as channels,
+  MARKETING_PERSONA_ENDPOINT as endpoint,
+  MARKETING_PERSONA_MAX_COMPLETION_TOKENS as maxCompletionTokens,
+  MARKETING_PERSONA_MAX_REQUEST_BYTES as maxRequestBytes,
+  MARKETING_PERSONA_MAX_REQUESTS as maxRequests,
+  MARKETING_PERSONA_MODEL as model,
+  MARKETING_PERSONA_RESERVE_MICROS as perRequestReserveMicros,
+  MARKETING_PERSONA_SURPLUS_BASE_URL as surplusBaseUrl,
+} from "../../../scripts/live-test/marketing-personas-contract.ts";
+
+const totalBudgetMicros = MARKETING_PERSONA_BUDGET_USD * 1_000_000;
 const expected = CANONICAL_MARKETING_AGENTS.flatMap(persona => channels.map(channel => ({
   persona, channel,
 })));
@@ -45,6 +50,9 @@ interface ProviderReceipt {
   maxCompletionTokens: number;
   reasoningEffort: string;
   temperature: number | null;
+  reasoningTokens: number | null;
+  cachedPromptTokens: number | null;
+  latencyMs: number | null;
 }
 
 interface CostRow {
@@ -90,8 +98,8 @@ function copyFindings(text: string, persona: (typeof CANONICAL_MARKETING_AGENTS)
 export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql: SQL) {
   const receiptPath = process.env.LT_MKT_02_RECEIPT;
   if (!receiptPath || !isAbsolute(receiptPath)) throw new Error("Missing absolute LT_MKT_02_RECEIPT");
-  const writeReceipt = (path: string, value: unknown, flag: "wx" | "w") =>
-    writeFileSync(path, JSON.stringify(value, null, 2) + "\n", { mode: 0o600, flag });
+  const writePrivate = (path: string, value: unknown) =>
+    writeFileSync(path, JSON.stringify(value, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   const cases: CaseReceipt[] = expected.map(({ persona, channel }) => ({
     persona: persona.personaId, channel, promptHash: null, outputSha256: null, httpStatus: null,
     provider: null, trajectoryId: null, costLedgerId: null, failures: ["not_run"],
@@ -104,16 +112,23 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
   let knownCostMicros = 0;
   let unknownCost = false;
   let outreachUnchanged = false;
+  let settled = false;
   const startedReceipts = new Set<string>();
   const receipts = () => ({
-    caseId: "LT-MKT-02",
+    caseId: MARKETING_PERSONA_CASE_ID,
+    settled,
     startedAt,
     finishedAt: new Date().toISOString(),
     endpoint, model, maxRequests, maxRequestBytes, maxCompletionTokens, totalBudgetMicros,
     requestCount: requests, knownCostMicros, unknownCost, retries: 0, fallback: false,
     outreachUnchanged, providerGuardBlocks: blocked, environmentFailures, cases,
   });
-  writeReceipt(receiptPath, receipts(), "wx");
+  writePrivate(receiptPath, receipts());
+  const persistReceipt = () => {
+    const update = `${receiptPath}.update`;
+    writePrivate(update, receipts());
+    renameSync(update, receiptPath);
+  };
   let server: Awaited<ReturnType<typeof createMarketingServer>> | undefined;
   const fetchHttp = globalThis.fetch;
   let active: CaseReceipt | undefined;
@@ -162,13 +177,18 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
       const provider: ProviderReceipt = {
         requestSha256: sha(init.body), status: null, model: null, costMicros: null, inputTokens: null, outputTokens: null,
         maxCompletionTokens, reasoningEffort: payload.reasoning_effort, temperature: nonnegativeNumber(payload.temperature),
+        reasoningTokens: null, cachedPromptTokens: null, latencyMs: null,
       };
       active.provider = provider;
+      persistReceipt();
+      const fetchStarted = performance.now();
       const response = await fetchHttp(endpoint, { ...init, redirect: "error" });
+      provider.latencyMs = Math.round(performance.now() - fetchStarted);
       provider.status = response.status;
       if (response.ok) {
         const wire: { model?: unknown; usage?: {
           buyer_cost_micro?: unknown; cost?: unknown; prompt_tokens?: unknown; completion_tokens?: unknown;
+          prompt_tokens_details?: { cached_tokens?: unknown }; completion_tokens_details?: { reasoning_tokens?: unknown };
         } } = await response.clone().json();
         if (typeof wire.model === "string" && /^[a-z0-9_.:-]{1,80}$/i.test(wire.model)) provider.model = wire.model;
         const usd = nonnegativeNumber(wire.usage?.cost);
@@ -176,11 +196,14 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
         provider.costMicros = micros === null ? null : Math.round(micros);
         provider.inputTokens = nonnegativeNumber(wire.usage?.prompt_tokens);
         provider.outputTokens = nonnegativeNumber(wire.usage?.completion_tokens);
+        provider.reasoningTokens = nonnegativeNumber(wire.usage?.completion_tokens_details?.reasoning_tokens);
+        provider.cachedPromptTokens = nonnegativeNumber(wire.usage?.prompt_tokens_details?.cached_tokens);
         if (provider.costMicros !== null) {
           knownCostMicros += provider.costMicros;
           unknownCost = false;
         }
       }
+      persistReceipt();
       return response;
     };
 
@@ -239,7 +262,7 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
       } catch {
         row.failures.push("unexpected_tick_or_readback_error");
       }
-      writeReceipt(receiptPath, receipts(), "w");
+      persistReceipt();
     }
     outreachUnchanged = await countOutreach() === previousOutreach;
   } catch {
@@ -249,8 +272,10 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
     try {
       await server?.stop();
     } finally {
-      writeReceipt(receiptPath, receipts(), "w");
-      writeReceipt(`${receiptPath}.private-drafts.json`, drafts, "wx");
+      persistReceipt();
+      writePrivate(`${receiptPath}.private-drafts.json`, drafts);
+      settled = true;
+      persistReceipt();
     }
   }
   return receipts();

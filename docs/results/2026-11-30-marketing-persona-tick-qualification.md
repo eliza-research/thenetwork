@@ -39,25 +39,25 @@ persona and channel.
 
 ## Reproduction
 
-Use a running disposable loopback PostgreSQL cluster owned by the test run.
-Use a new output path in a private directory and a file with a single-line
-`SURPLUS_API_KEY` assignment. The test reads that assignment directly.
+Use a running disposable loopback PostgreSQL cluster and a file with a
+single-line `SURPLUS_API_KEY` assignment. The test reads that assignment
+directly. The runner creates and drops a database with a unique name.
 
 ```sh
-test ! -e "$PRIVATE_RUN_DIR/receipt.json" &&
-env -i PATH="$PATH" HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" \
-  LC_ALL=C NO_COLOR=1 REQUIRE_PG=1 LLM_MAX_RETRIES=0 \
-  OBSERVATORY_PG_PORT="$DISPOSABLE_PG_PORT" OBSERVATORY_PG_DIR="$DISPOSABLE_PG_DIR" \
-  LT_MKT_02_LIVE=1 LT_MKT_02_SURPLUS_ENV_FILE="$SURPLUS_ENV_FILE" \
-  LT_MKT_02_RECEIPT="$PRIVATE_RUN_DIR/receipt.json" \
-  node node_modules/vitest/vitest.mjs run --project integration --maxWorkers 1 \
-  apps/marketing/test/marketing.integration.test.ts \
-  -t 'LT-MKT-02 live Surplus five-persona qualification' &&
-test -s "$PRIVATE_RUN_DIR/receipt.json"
+LT_MKT_02_LIVE=1 LT_MKT_02_SURPLUS_ENV_FILE="$SURPLUS_ENV_FILE" \
+OBSERVATORY_PG_PORT="$DISPOSABLE_PG_PORT" \
+  node --import tsx scripts/live-test/cli.ts run --phase 3 --only LT-MKT-02 \
+  --budget-usd 0.05 --max-requests 10 --state "$PRIVATE_RUN_DIR/state.json" \
+  --log-dir "$PRIVATE_RUN_DIR/logs" --json
 ```
 
-The receipt check fails if Vitest skips the case because PostgreSQL tools
-are missing.
+The runner requires a fresh passing Vitest report and ten reconciled
+receipts. It records spend and request counts in the selected run state.
+If the test cannot report the actual charge, the runner keeps the reserved
+allowance for uncertain attempts. A passing run stays pending until someone
+reviews the ten private drafts named by `details.voiceDraftsPath` in its
+case log. Record the voice and channel findings with
+`mark-manual LT-MKT-02 --pass --notes` and the same `--state` file.
 
 The test allowed only the canonical Surplus completions endpoint. It set low
 reasoning effort, a 700-token completion limit and a 12,288-byte request
