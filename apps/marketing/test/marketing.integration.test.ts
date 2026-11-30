@@ -2,6 +2,7 @@
 // Proves all 15 Pass-1 & Pass-2 invariants, concurrency locks, security gates,
 // anti-fraud, bandit, BD/QR, VIP, video factory, autopilot daemon + SSE, and live HTTP adapters.
 
+import { createHmac } from "node:crypto";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -32,6 +33,7 @@ const execFileAsync = promisify(execFile);
 
 const TEST_TIMEOUT = 120_000;
 const TEST_PLATFORM_HASH_KEY = "marketing-integration-fixture-hash-key";
+const TEST_WEBHOOK_SECRET = "marketing-integration-webhook-fixture";
 const TEST_DB_NAME = `network_mkt_test_${process.pid}`;
 const PG_USER = process.env.USER ?? "postgres";
 const ADMIN_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/postgres`;
@@ -262,6 +264,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       cliRunner: mockCliRunner,
       env: {
         PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY,
+        MARKETING_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
         MARKETING_SLOP_CASH_ENABLED: "0",
         MARKETING_LIVE_SEND: "0",
         MARKETING_LIVE_DEVICE: "0",
@@ -373,6 +376,39 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     expect(await people.isSuppressed(legacyCanonicalHash)).toBe(false);
 
     expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+  }, TEST_TIMEOUT);
+
+  test("a signed social STOP blocks queued outreach for an unlinked handle", async () => {
+    const handle = "@marketing-stop-fixture";
+    const contactHash = keyedContactHash("handle", `x:${handle}`, { PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY });
+    if (!contactHash) throw new Error("The fixture handle did not produce a contact hash");
+    const human = await store.upsertHuman({
+      handleOrEmailHmac: contactHash, displayLabel: "Social STOP fixture", channel: "x", role: "applicant", city: "nyc",
+    });
+    await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+      values ('social-stop-fixture-outreach', ${human.id}, 'x', 'Fixture outreach', 'queued')`;
+    const now = clock.now();
+    const cacheKey = "social-stop-fixture-enrichment";
+    await store.upsertEnrichmentCache({ cacheKey, provider: "apollo", operation: "people_match",
+      contactHash, payload: {}, verifiedEmail: false, creditsSpent: 0,
+      fetchedAt: new Date(now).toISOString(), expiresAt: new Date(now + 60_000).toISOString() });
+    expect(await store.isContactSuppressed(contactHash)).toBeFalsy();
+    expect(await store.getEnrichmentCache(cacheKey, now)).toBeTruthy();
+    const platformBefore = await sql`select phone_hash from platform.suppression order by phone_hash`;
+    const body = JSON.stringify({ handle, text: "STOP" });
+    const signature = createHmac("sha256", TEST_WEBHOOK_SECRET).update(body).digest("hex");
+    const response = await fetch(`${baseUrl}/api/webhooks/social/x`, {
+      method: "POST", headers: { "content-type": "application/json", "x-webhook-signature": signature }, body,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, platform: "x", isStop: true });
+    expect(await store.isContactSuppressed(contactHash)).toMatchObject({ reason: "social_stop_webhook", sourceChannel: "x" });
+    expect(await store.getEnrichmentCache(cacheKey, now)).toBeNull();
+    expect(await sql`select status from marketing.outreach_messages where id = 'social-stop-fixture-outreach'`)
+      .toEqual([{ status: "blocked_stop" }]);
+    expect(await sql`select phone_hash from platform.suppression order by phone_hash`).toEqual(platformBefore);
+    expect(await sql`select 1 from marketing.pending_platform_stops`).toEqual([]);
   }, TEST_TIMEOUT);
 
   test("a failed Platform STOP persists with local cancellation and recovers after server restart", async () => {
