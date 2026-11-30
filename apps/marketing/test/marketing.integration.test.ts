@@ -14,6 +14,8 @@ import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.t
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import {
   AgentLifecycleManager,
+  DEFAULT_DAILY_COST_CAP_MICROS,
+  DEFAULT_DAILY_TOKEN_CAP,
   sanitizeCliEnv,
   type CliProcessRunner,
 } from "../src/agent-lifecycle.ts";
@@ -2990,7 +2992,15 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         });
       }
 
-      await withServer({}, async request => {
+      await withServer({
+        MARKETING_DAILY_TOKEN_CAP: "Infinity",
+        MARKETING_DAILY_COST_CAP_MICROS: "Infinity",
+      }, async request => {
+        const usage = await request("/api/llm/usage");
+        expect(usage.status).toBe(200);
+        expect(await usage.json()).toMatchObject({
+          caps: { dailyTokenCap: DEFAULT_DAILY_TOKEN_CAP, dailyCostCapMicros: DEFAULT_DAILY_COST_CAP_MICROS },
+        });
         const allowed = await tick(request, "Draft a fictional Queens workshop handoff for Thursday.");
         const result = await allowed.json() as { promptHash: string };
         const chain = `${primary.url.host}->${fallback.url.host}`;
