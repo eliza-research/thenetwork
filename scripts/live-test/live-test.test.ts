@@ -295,6 +295,15 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     expect(effectiveCheckpointStatus(legacy)).toBe("pending");
     expect(legacy).toMatchObject({ status: "passed", logFile: oldLog, requests: 1 });
 
+    const legacyManual = recordCaseResult(state, { ...teenCase, phase: 1, probeKey: "journey_eval_live" }, {
+      status: "manual_passed", manualNotes: "Earlier generic journey was reviewed",
+    });
+    saveState(statePath, state);
+    const saved = loadState(statePath);
+    expect(buildReportSummary([teenCase], saved, statePath).totals).toMatchObject({ pending: 1, manual_passed: 0 });
+    expect(selectRunnableCases([teenCase], saved, { phase: 0 }).run).toEqual([teenCase]);
+    expect(saved.cases[teenCase.id]).toEqual(legacyManual);
+
     const out: string[] = [];
     const run = () => runCli({
       argv: ["run", "--phase", "0", "--only", teenCase.id, "--state", statePath, "--log-dir", logDir, "--skip-network", "--json"],

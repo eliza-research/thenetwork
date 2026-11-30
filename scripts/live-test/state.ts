@@ -249,7 +249,10 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
       (status === "manual_passed" && (probeKey !== "oauth_lifecycle_probe" || !hasManualNotes)))) return "pending";
   if (id === "LT-CORE-12") {
     if (status === "passed") return hasPassedProbeReceipt(checkpoint, "teen_guardrails_probe") ? "manual_pending" : "pending";
-    if (status === "manual_passed" && !hasManualNotes) return "manual_pending";
+    if (status === "manual_passed") {
+      if (probeKey !== "teen_guardrails_probe") return "pending";
+      if (!hasManualNotes) return "manual_pending";
+    }
   }
   return status;
 }
