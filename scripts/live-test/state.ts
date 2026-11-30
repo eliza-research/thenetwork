@@ -62,6 +62,8 @@ export function loadState(
   if (parsed.version !== 1 || typeof parsed.cases !== "object" || parsed.cases === null) {
     throw new Error(`Invalid live-test state file at ${statePath}`);
   }
+  const firewall = parsed.cases["LT-EXT-14"];
+  if (firewall?.status === "passed") firewall.status = "pending";
   if (budgetOverrides.limitUsd !== undefined) {
     parsed.budget.limitUsd = budgetOverrides.limitUsd;
   }

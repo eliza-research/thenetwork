@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -1214,6 +1214,52 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const peonMatchmakerFirewallProbe: ProbeHandler = async ctx => {
+  const files = [
+    "packages/platform/test/meetup-venues-external.pg.test.ts",
+    "packages/network/test/meetup-external-matchmaking.integration.test.ts",
+  ];
+  const tests = [
+    "strict fail-closed slop-only RLS",
+    "denies EXECUTE to network_observatory",
+    "real HTTP staff routes",
+    "PgMeetupStore prospect lifecycle",
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "live-test-peon-firewall-"));
+  const output = join(dir, "vitest.json");
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--reporter=default", "--reporter=json", "--outputFile.json", output,
+      "--project", "integration", "--maxWorkers", "1", ...files, "-t", tests.join("|"),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
+    const passed = proc.exitCode === 0 && report?.success === true && testsPassed === tests.length
+      && Array.isArray(report.testResults) && report.testResults.length === files.length;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `Peon firewall passed ${tests.length} local HTTP and Postgres tests. Staged staff and database verification is pending.`
+        : `Peon firewall passed ${testsPassed}/${tests.length} expected local tests. ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { evidenceScope: "local_http_postgres", testsPassed, expectedTests: tests.length, stagedStatus: "pending" },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1305,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  peon_matchmaker_firewall_probe: peonMatchmakerFirewallProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

@@ -241,6 +241,29 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("reopens a generic Peon firewall pass and preserves completed staged evidence", () => {
+    const statePath = join(makeTempDir(), "state.json");
+    const firewall = getCaseById("LT-EXT-14")!;
+    const generic = getCaseById("LT-CORE-23")!;
+    const state = createEmptyState();
+    recordCaseResult(state, generic, { status: "passed" });
+    recordCaseResult(state, firewall, {
+      status: "passed", logFile: "old-security.json", memoizedFromCaseId: generic.id,
+    });
+    saveState(statePath, state);
+
+    const reopened = loadState(statePath);
+    expect(buildReportSummary([firewall, generic], reopened, statePath).totals.passed).toBe(1);
+    expect(selectRunnableCases([firewall, generic], reopened).run.map(item => item.id)).toEqual([firewall.id]);
+    expect(reopened.cases[firewall.id]).toMatchObject({ attempts: 1, logFile: "old-security.json" });
+
+    markManualCase(reopened, firewall, "pass", "Verified staged staff denial and database checks.");
+    saveState(statePath, reopened);
+    const staged = loadState(statePath);
+    expect(buildReportSummary([firewall, generic], staged, statePath).totals.manual_passed).toBe(1);
+    expect(selectRunnableCases([firewall, generic], staged).run).toEqual([]);
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

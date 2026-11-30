@@ -1387,8 +1387,12 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Covered in meetup-venues-external.pg.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The test fixtures drop their local databases.",
+    probeKey: "peon_matchmaker_firewall_probe",
+    checklist: [
+      "With approved staging staff access, record 403 for the scoped Peon matchmaker GET and POST, with a successful Slop read of the test personas as a control.",
+      "On approved staging test data, verify Peon prospect rejection, empty service-role reads and denied writes, and denied Observatory SELECT and suppression EXECUTE. Record the environment and redacted evidence.",
+    ],
   }),
   def({
     id: "LT-EXT-15",
@@ -2271,6 +2275,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    peon_matchmaker_firewall_probe: 0,
     manual_checklist_probe: 0,
   };
 
