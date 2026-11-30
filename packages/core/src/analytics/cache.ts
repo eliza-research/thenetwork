@@ -89,7 +89,9 @@ export class MemoryHotCache implements HotCache {
       this.store.set(key, { value: next, expiresAt: existing.expiresAt });
       return next;
     }
-    if (this.store.size >= this.maxEntries) {
+    if (this.store.has(key)) {
+      this.store.delete(key);
+    } else if (this.store.size >= this.maxEntries) {
       this.evictIfNeeded(now);
     }
     this.store.set(key, { value: delta, expiresAt: now + Math.max(1, ttlMs) });
