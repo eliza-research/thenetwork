@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, earliestDayKeyOf, EngineRng, HOUR, localParts, type Category, type Facet, type Member, type MemberId } from "@thenetwork/core";
+import { DAY, earliestDayKeyOf, EngineRng, HOUR, localParts, MINUTE, type Category, type Facet, type Member, type MemberId } from "@thenetwork/core";
 import { laneLimits } from "../../core/src/generated/matchLane.ts";
 import { ageOnDay } from "../../core/src/generated/memberAge.ts";
 import { plantedEngineInput } from "../../sim/src/planted.ts";
@@ -69,7 +69,7 @@ test("friends while teen introductions run pairs teen-ready teens born at most 2
     pairReason(worldOf({ [a]: first, [b]: second }, teenIntros), a, b, category, "Friend");
   expect(pair(born(20100315), born(20090601))).toBeNull();
   expect(pair(born(20100315), born(20090601), false)).toBe("underage");
-  expect(pair(born(20110701), born(20090601))).toBe("underage");
+  expect(pair(born(20120401), born(20090601))).toBe("underage");
   expect(pair(born(20090601), born(20080601))).toBeNull();
   expect(pair(born(20090601), born(20070601))).toBe("underage");
   expect(pair(born(20100315, false), born(20090601))).toBe("underage");
@@ -100,6 +100,11 @@ test("a group with a minor holds only people who pass the pair rule with every o
   expect(candidateAgeReason(withAdult, intro([a, b], { alternates: [c] }))).toBe("underage");
   expect(candidateAgeReason(withAdult, intro([a, b], { via: c }))).toBe("underage");
   expect(candidateAgeReason(withAdult, intro([a]))).toBe("underage");
+  const roster = base.members.slice(0, 7).map(m => m.id);
+  const sameAge = worldOf(Object.fromEntries(roster.map(id => [id, born(20100315)])));
+  expect(candidateAgeReason(sameAge, intro(roster.slice(0, 2)))).toBeNull();
+  expect(candidateAgeReason(sameAge, intro(roster.slice(0, 6)))).toBeNull();
+  expect(candidateAgeReason(sameAge, intro(roster))).toBe("underage");
 });
 
 test("the send-time check refuses an adult and a teen together and admits a teen pair only in a friendship category", () => {
@@ -381,6 +386,7 @@ test("a crew session plan takes a teen crew only for an all-ages activity at an 
   expect(crewSessionPlan(teens, games, NOW, undefined, FRIENDS_PLANS)).toBeNull();
   expect(crewSessionPlan(teens, games, NOW, { ...library, allAges: false }, FRIENDS_PLANS)).toBeNull();
   expect(crewSessionPlan(teens, games, NOW, { ...library, id: "v_other_test" }, FRIENDS_PLANS)).toBeNull();
+  expect(crewSessionPlan(teens, { ...games, slot: { start: SATURDAY_11 - 90 * MINUTE } }, NOW, library, FRIENDS_PLANS)).toBeNull();
   expect(crewSessionPlan(teens, { ...games, slot: { start: SATURDAY_1930 } }, NOW, library, FRIENDS_PLANS)).toBeNull();
   const apart = worldOf({ [a]: born(20100315), [b]: born(20080314), [c]: born(20090601) });
   expect(crewSessionPlan(apart, games, NOW, library, FRIENDS_PLANS)).toBeNull();
