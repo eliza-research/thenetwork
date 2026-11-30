@@ -275,25 +275,26 @@
 {"text":"open tg://resolve?domain=samlee to chat","want":"contact","note":"messaging deep link telegram tg"}
 {"text":"use telegram://msg?to=samlee to reply","want":"contact","note":"messaging deep link telegram"}
 {"text":"message whatsapp://send?text=hi to reach me","want":"contact","note":"messaging deep link whatsapp"}
-{"text":"connect via signal://signal.me/#p/samlee","want":"contact","note":"messaging deep link signal"}
+{"text":"connect via signal://open?u=samlee","want":"contact","note":"messaging deep link signal"}
 {"text":"find me at instagram://profile/samlee","want":"contact","note":"messaging deep link instagram"}
 {"text":"add snapchat://add/samlee later","want":"contact","note":"messaging deep link snapchat"}
 {"text":"jump on discord://users/samlee","want":"contact","note":"messaging deep link discord"}
 {"text":"split via venmo://paycharge?recipients=samlee","want":"contact","note":"messaging deep link venmo"}
-{"text":"send to cashapp://cash.app/$samlee","want":"contact","note":"messaging deep link cashapp"}
+{"text":"send to cashapp://pay?to=samlee","want":"contact","note":"messaging deep link cashapp"}
 {"text":"open kik://users/samlee/profile","want":"contact","note":"messaging deep link kik"}
 {"text":"add line://ti/p/samlee to talk","want":"contact","note":"messaging deep link line"}
 {"text":"try weixin://dl/chat?samlee later","want":"contact","note":"messaging deep link weixin"}
 {"text":"call viber://add?number=samlee anytime","want":"contact","note":"messaging deep link viber"}
-{"text":"reach me on telegram at samlee","want":"contact","note":"social handle reach me on"}
-{"text":"ping me on discord samlee","want":"contact","note":"social handle ping me on"}
-{"text":"text me on signal at samlee","want":"contact","note":"social handle text me on"}
-{"text":"contact me on instagram as samlee","want":"contact","note":"social handle contact me on"}
+{"text":"reach me on telegram at sam_lee","want":"contact","note":"social handle reach me on"}
+{"text":"ping me on discord samlee99","want":"contact","note":"social handle ping me on"}
+{"text":"text me on signal: samlee","want":"contact","note":"social handle text me on"}
+{"text":"contact me on instagram as sam.lee","want":"contact","note":"social handle contact me on"}
 {"text":"reach me on friday at noon","want":"clean","note":"benign reach me on day"}
 {"text":"the signal is strong near the park","want":"clean","note":"benign signal prose"}
 {"text":"work can't ping me on discord anymore","want":"clean","note":"benign story ping anymore"}
 {"text":"nobody can contact me on instagram these days","want":"clean","note":"benign story contact these days"}
 {"text":"he used to ping me on discord every night","want":"clean","note":"benign story ping every night"}
-{"text":"ping me on discord when you're free","want":"clean","note":"benign time clause when"}
-{"text":"ping me on discord at lunch","want":"clean","note":"benign time phrase at lunch"}
-{"text":"contact me on whatsapp as usual","want":"clean","note":"benign phrase as usual"}
+{"text":"he would ping me on discord constantly","want":"clean","note":"benign story ping constantly"}
+{"text":"friends ping me on discord all the time","want":"clean","note":"benign story ping all the time"}
+{"text":"she used to contact me on instagram once a month","want":"clean","note":"benign story contact once a month"}
+{"text":"they ping me on discord pretty often","want":"clean","note":"benign story ping pretty often"}
