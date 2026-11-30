@@ -2179,6 +2179,27 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!msg.reaction && !c.pastAbsence && (!withdrawsSwap(body) || declinesProbeAlongsideSwap(body)) && !bookedReplyKeepsMeeting(bookingText)
       && this.refuseAcceptedProbeTime(m, body, replyOpen || !!aw)) return;
     if (cancellation && this.handleExplicitCancellation(m, cancellation, now)) return;
+    if (!aw && !replyOpen && this.memberReply && !msg.reaction && !cancellation
+      && c.kind !== "people_request" && c.kind !== "plans_request" && c.kind !== "invite_friend" && c.kind !== "feedback_like"
+      && !CANCEL_INTENT_OVERRIDE_RX.test(bookingText)) {
+      const yn = this.yesNoOf(body);
+      const explicitSwap = VENUE_SWAP_INTENT_RX.test(bookingText);
+      const placeRef = /\b(?:that|this|the)\s+(?:place|spot|venue|cafe|bar|restaurant|location)\b/i.test(body);
+      const venueObj = (explicitSwap || placeRef) ? bookedVenueObjection(body, yn) : undefined;
+      if (venueObj || explicitSwap) {
+        const matches: Opp[] = [];
+        for (const o of this.opps.values()) {
+          const startAt = o.meetingAt;
+          if (!upcomingCancellationEligible(opportunityLifecycle(o), o.participants.includes(m.id),
+            o.status.get(m.id) === "yes", startAt !== undefined && Number.isFinite(startAt), startAt ?? 0, now)) continue;
+          if (o.workIntro || o.seat || o.publicEventRevision || o.plan?.eventId) continue;
+          if (!venueObj && o.plan) continue;
+          matches.push(o);
+          if (matches.length === 2) break;
+        }
+        if (matches.length === 1 && this.handleBookedVenueObjection(m, matches[0]!, body, venueObj ?? classifyVenueRejection(body), now)) return;
+      }
+    }
     if (aw?.kind === "checkin") {
       const directAnswer = this.memberReply && !msg.reaction;
       if (directAnswer) m.awaiting = undefined;
