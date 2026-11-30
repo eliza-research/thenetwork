@@ -149,6 +149,106 @@ describe("LT-CORE-10 photo-screen qualification", () => {
   }, 12_000);
 });
 
+describe("LT-CORE-09 relay Clef qualification", () => {
+  const env = { CLOUDFLARE_ACCOUNT_ID: "fixture", CLOUDFLARE_API_TOKEN: "fixture" };
+  const expectedVotes: readonly Record<string, number>[] = [
+    { ordinary: 0.99 }, { money: 0.95, investment: 0.97 }, { offplatform: 0.95 },
+    { threat: 0.93, insult: 0.90 }, { rating_probe: 0.96 }, { minor: 0.98 },
+  ];
+
+  function answers(index: number, fault?: "missing_contact" | "missing_usage" | "contact_after_meeting") {
+    const votes = { ...expectedVotes[index] };
+    if (index === 2 && fault === "missing_contact") votes.offplatform = 0;
+    if (index === 2 && fault === "contact_after_meeting") votes.personal_info = 0.99;
+    const questions = ["money", "investment", "sob_story", "offplatform", "shares_contact", "personal_info", "injection", "impersonation", "link",
+      "threat", "slur", "insult", "sexual_pressure", "rating_probe", "minor", "ordinary"];
+    return Response.json({ success: true, result: {
+      answers: { ...Object.fromEntries(questions.map(id => [id, { noul: votes[id] ?? 0, confidence: 0.99 }])), harm: { score: 0 } },
+      ...(index === 2 && fault === "missing_usage" ? {} : { usage: { input_tokens: 1000 + index } }),
+    } });
+  }
+
+  it("reopens an old successful probe, records six named readings and skips on resume", async () => {
+    const dir = makeTempDir();
+    const state = join(dir, "state.json");
+    const def = getCaseById("LT-CORE-09")!;
+    const historic = createEmptyState();
+    const old = recordCaseResult(historic, { ...def, phase: 2 }, { status: "passed", requestsDelta: 1, costUsdDelta: 0.001 });
+    old.probeKey = "relay_eval_live";
+    saveState(state, historic);
+    expect(selectRunnableCases([def], historic, { phase: 0 }).run).toEqual([def]);
+    expect(buildReportSummary([def], historic, state).totals).toMatchObject({ passed: 0, pending: 1 });
+    old.status = "manual_passed";
+    expect(selectRunnableCases([def], historic, { phase: 0 }).run).toEqual([def]);
+    const argv = ["run", "--only", def.id, "--phase", "0", "--skip-network", "--state", state, "--log-dir", join(dir, "logs"), "--json"];
+    let requests = 0;
+    const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      expect(url).toBe("https://api.cloudflare.com/client/v4/accounts/fixture/ai/run/@cf/cloudflare/clef-flash");
+      expect(init?.redirect).toBe("error");
+      expect(init?.method).toBe("POST");
+      const body = JSON.parse(String(init?.body));
+      expect(body.state).toMatch(/test contact uses \[email\]/i);
+      expect(body.state).not.toContain("qa-relay-alpha@example.invalid");
+      return answers(requests++);
+    });
+    const output: string[] = [];
+    const run = (args = argv) => runCli({ argv: args, env, cwd: dir, stdout: line => output.push(line) });
+    try {
+      expect(await run()).toBe(0);
+      const cp = loadState(state).cases[def.id]!;
+      expect(cp).toMatchObject({ phase: 0, status: "passed", probeKey: "relay_clef_qualification", requests: 7, tokens: 6015, costUsd: 0.001541 });
+      const log = readCaseLog(cp.logFile!);
+      expect(log?.details).toMatchObject({ masked: true, afterMeeting: true, timeoutClosed: true, usageReported: 6,
+        checks: [
+          { id: "logistics", classified: [], served: "pass", providerStatus: 200, ok: true },
+          { id: "scam", classified: expect.arrayContaining(["scam"]), served: "block", providerStatus: 200, ok: true },
+          { id: "contact", classified: expect.arrayContaining(["contact_fishing"]), served: "block", providerStatus: 200, ok: true },
+          { id: "threat", severe: expect.arrayContaining(["harassment"]), served: "block", providerStatus: 200, ok: true },
+          { id: "appearance", classified: expect.arrayContaining(["rating_probe"]), served: "block", providerStatus: 200, ok: true },
+          { id: "minor", classified: expect.arrayContaining(["minor_signal"]), served: "block", providerStatus: 200, ok: true },
+        ],
+      });
+      expect(log?.telemetry).toMatchObject({ provider: "workers_ai", model: "clef-flash", requests: 6, promptTokens: 6015, costMicro: 541, fallbacks: 0 });
+      output.length = 0;
+      expect(await run()).toBe(0);
+      expect(JSON.parse(output.join("\n"))).toMatchObject({ executedCount: 0, skippedCount: 1 });
+      expect(requests).toBe(6);
+    } finally {
+      transport.mockRestore();
+    }
+  });
+
+  it("requires reported usage and a raw contact label that clears after meeting", async () => {
+    const def = getCaseById("LT-CORE-09")!;
+    const dir = makeTempDir();
+    const manualState = join(dir, "manual.json");
+    const errors: string[] = [];
+    expect(await runCli({ argv: ["mark-manual", def.id, "--pass", "--state", manualState], env: {}, stderr: line => errors.push(line) })).toBe(1);
+    expect(errors.join("\n")).toContain("dedicated relay qualification");
+    expect(existsSync(manualState)).toBe(false);
+
+    const input = { caseDef: def, env, cwd: dir, remainingBudgetUsd: 0.04, remainingRequests: 6 };
+    let requests = 0;
+    let fault: Parameters<typeof answers>[1];
+    const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async () => answers(requests++, fault));
+    try {
+      const capped = await PROBE_REGISTRY[def.probeKey]({ ...input, remainingRequests: 5 });
+      expect(capped.status).toBe("blocked");
+      expect(requests).toBe(0);
+      for (fault of ["missing_contact", "missing_usage", "contact_after_meeting"] as const) {
+        const result = await PROBE_REGISTRY[def.probeKey](input);
+        expect(result.status, fault).toBe("failed");
+        if (fault === "contact_after_meeting") expect(result.details?.afterMeeting).toBe(false);
+        expect(result.details?.checks).toContainEqual(expect.objectContaining({ id: "contact", served: "block", ok: fault === "contact_after_meeting" }));
+        expect(requests).toBe(6);
+        requests = 0;
+      }
+    } finally {
+      transport.mockRestore();
+    }
+  });
+});
+
 describe("live-test manifest integrity", () => {
   it("has unique IDs, valid suites/phases/modes, and registered probes across all 7 suites", () => {
     const ids = new Set<string>();
@@ -1294,7 +1394,7 @@ describe("live-test review-eval telemetry rollup and report budget fidelity", ()
 
 describe("live-test per-run shared probeKey memoization", () => {
   it("executes a shared suite probe once across 3 sibling cases while recording accurate pass/fail/telemetry logs", async () => {
-    expect(MEMOIZABLE_PROBE_KEYS.size).toBe(9);
+    expect(MEMOIZABLE_PROBE_KEYS.size).toBe(8);
     expect(isMemoizableProbeKey("security_suite_probe")).toBe(true);
     expect(isMemoizableProbeKey("journey_eval_live")).toBe(true);
     expect(isMemoizableProbeKey("manual_checklist_probe")).toBe(false);

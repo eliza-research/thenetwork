@@ -20,7 +20,7 @@ export type ProbeKey =
   | "journey_eval_live"
   | "journey_eval_offline"
   | "review_eval_live"
-  | "relay_eval_live"
+  | "relay_clef_qualification"
   | "clef_features_live"
   | "photo_screen_live"
   | "llm_live_roundtrip"
@@ -37,7 +37,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "journey_eval_live",
   "journey_eval_offline",
   "review_eval_live",
-  "relay_eval_live",
+  "relay_clef_qualification",
   "clef_features_live",
   "photo_screen_live",
   "llm_live_roundtrip",
@@ -136,7 +136,7 @@ export interface SafetyCounters {
 
 export interface CaseCheckpoint {
   id: string;
-  probeKey?: ProbeKey;
+  probeKey?: ProbeKey | "relay_eval_live";
   status: CaseStatus;
   suite: SuiteName;
   phase: PhaseNumber;
