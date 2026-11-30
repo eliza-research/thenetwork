@@ -167,7 +167,13 @@ export class Notifier {
       const requested = items.filter(i => i.urgency === "requested");
       const budget = weeklyDigest(recent.length, this.cfg.weeklyCap, items.length, requested.length);
       if (budget === "HoldDigest") {
-        holds.push({ personId, reason: "weekly_cap", until: Math.min(...recent) + WEEK_MS });
+        const sorted = [...recent].sort((a, b) => a - b);
+        const releaseBase = this.cfg.weeklyCap > 0 && sorted.length >= this.cfg.weeklyCap
+          ? sorted[sorted.length - this.cfg.weeklyCap]
+          : undefined;
+        holds.push(releaseBase !== undefined
+          ? { personId, reason: "weekly_cap", until: releaseBase + WEEK_MS }
+          : { personId, reason: "weekly_cap" });
         continue;
       }
       if (budget === "KeepRequested") items = requested;
