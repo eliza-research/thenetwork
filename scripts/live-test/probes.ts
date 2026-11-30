@@ -1260,14 +1260,15 @@ const teenGuardrailsProbe: ProbeHandler = async ctx => {
     const passed = proc.exitCode === 0 && report?.success === true && testsPassed === tests.length
       && Array.isArray(report.testResults) && report.testResults.length === files.length;
     return {
-      status: passed ? "passed" : "failed",
+      status: passed ? "manual_pending" : "failed",
       summary: passed
-        ? "Local HTTP, Postgres and engine tests confirmed teen guardrails across the four apps, audited staff stop and restore, and durable relay closure."
+        ? "Local guardrails, staff stop and restore, and durable relay closure passed. Live judge and signed-client relay evidence remain pending."
         : `Teen guardrails passed ${testsPassed}/${tests.length} expected tests. ${failureExcerpt(proc.stderr, proc.stdout)}`,
       command: proc.commandLine,
       exitCode: proc.exitCode,
       safety: emptySafety(),
       needsScriptReview: !passed,
+      checklist: ctx.caseDef.checklist,
       details: {
         evidenceScope: "local_http_postgres_engine",
         reviewJudge: "simulated",

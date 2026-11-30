@@ -241,7 +241,7 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
-  it("reopens a generic LT-CORE-12 pass and resumes after the named local receipt", async () => {
+  it("reopens a generic LT-CORE-12 pass and keeps the named local receipt pending live evidence", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");
     const logDir = join(dir, "logs");
@@ -263,13 +263,25 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       argv: ["run", "--phase", "0", "--only", teenCase.id, "--state", statePath, "--log-dir", logDir, "--skip-network", "--json"],
       env: {}, cwd: dir, stdout: value => out.push(value),
       probeRegistry: {
-        teen_guardrails_probe: async () => ({ status: "passed", summary: "Named local teen guardrails passed" }),
+        teen_guardrails_probe: async () => ({ status: "manual_pending", summary: "Named local teen guardrails passed" }),
       },
     });
     expect(await run()).toBe(0);
     expect(JSON.parse(out.join("\n"))).toMatchObject({ executedCount: 1, skippedCount: 0 });
-    expect(readCaseLog(join(logDir, `${teenCase.id}.json`))).toMatchObject({ phase: 0, probeKey: "teen_guardrails_probe", status: "passed" });
-    expect(loadState(statePath).cases[teenCase.id]).toMatchObject({ status: "passed", requests: 1 });
+    expect(readCaseLog(join(logDir, `${teenCase.id}.json`))).toMatchObject({ phase: 0, probeKey: "teen_guardrails_probe", status: "manual_pending" });
+    expect(loadState(statePath).cases[teenCase.id]).toMatchObject({ status: "manual_pending", requests: 1 });
+    expect(buildReportSummary(LIVE_TEST_MANIFEST, loadState(statePath), statePath).totals.manual_pending).toBe(1);
+    const mark = (...notes: string[]) => runCli({
+      argv: ["mark-manual", teenCase.id, "--pass", "--state", statePath, "--json", ...notes],
+      env: {}, cwd: dir, stdout: () => {}, stderr: () => {},
+    });
+    expect(await mark("--notes", "   ")).toBe(1);
+    expect(loadState(statePath).cases[teenCase.id]?.status).toBe("manual_pending");
+    const override = loadState(statePath);
+    recordCaseResult(override, teenCase, { status: "manual_passed", manualNotes: "" });
+    saveState(statePath, override);
+    expect(loadState(statePath).cases[teenCase.id]?.status).toBe("manual_pending");
+    expect(await mark("--notes", "Synthetic operator attestation for both live receipts")).toBe(0);
     out.length = 0;
     expect(await run()).toBe(0);
     expect(JSON.parse(out.join("\n"))).toMatchObject({ executedCount: 0, skippedCount: 1 });

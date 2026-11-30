@@ -64,7 +64,10 @@ export function loadState(
     throw new Error(`Invalid live-test state file at ${statePath}`);
   }
   const teenGuardrails = parsed.cases["LT-CORE-12"];
-  if (teenGuardrails?.status === "passed" && !hasPassedProbeReceipt(teenGuardrails, "teen_guardrails_probe")) teenGuardrails.status = "pending";
+  if (teenGuardrails?.status === "passed") {
+    teenGuardrails.status = hasPassedProbeReceipt(teenGuardrails, "teen_guardrails_probe") ? "manual_pending" : "pending";
+  }
+  if (teenGuardrails?.status === "manual_passed" && !teenGuardrails.manualNotes?.trim()) teenGuardrails.status = "manual_pending";
   if (budgetOverrides.limitUsd !== undefined) {
     parsed.budget.limitUsd = budgetOverrides.limitUsd;
   }
@@ -223,6 +226,9 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  if (def.id === "LT-CORE-12" && outcome === "pass" && !notes.trim()) {
+    throw new Error("LT-CORE-12 requires live judge and signed-client relay evidence in --notes.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
