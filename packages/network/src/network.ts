@@ -728,8 +728,8 @@ interface MemberState {
   onlyWhenAsked: boolean;
   /** The one re-engagement after 30 days of silence was staged (reset by an inbound message). */
   reengaged: boolean;
-  /** An acknowledgement waiting to be folded into the next message. */
-  pendingAck?: { text: string; at: number };
+  /** An acknowledgement waiting to be folded into the next message. A booked confirmation names its booking. */
+  pendingAck?: { text: string; at: number; oppId?: string };
   /** Last time an engine run held a top-quartile item for this member while they were paused (D6). */
   heldHighAt?: number;
   /** When each initial invite went out (the cap counts these, founder decision 3). */
@@ -2153,7 +2153,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (confirms) {
           m.awaiting = undefined;
           this.confirmPlan(o, m.id, true);
-          this.ack(m, copy.bookedThanks, { direct: !whoQuestion && !checkIn });
+          this.ack(m, copy.bookedThanks, { direct: !whoQuestion && !checkIn, oppId: o.id });
           return;
         }
       }
@@ -4194,23 +4194,15 @@ export class ConsentNetwork implements NetworkUnderTest {
         const deadline = standingIntentDeadline(intent);
         const searching = this.requests.some(r => r.memberId === m.id && r.kind === "people" && r.desireId === desire && !r.withdrawn && !r.closed);
         const refusedAt = m.renewalRefusedAt?.[key];
+        const queued = this.deferred.some(d => d.memberId === m.id && d.o.hook?.t === "standing_renewal"
+          && d.o.hook.key === key && d.o.hook.deadline === deadline);
         if (!standingRenewalAskDue(standingIntentPhaseAt(intent, now) === "IntentLive", searching, Math.ceil((deadline - now) / DAY),
-          m.renewalAsked?.[key] === deadline, refusedAt === undefined ? -1 : now - refusedAt)) continue;
+          m.renewalAsked?.[key] === deadline || queued, refusedAt === undefined ? -1 : now - refusedAt)) continue;
         if (!due || deadline < due.deadline) due = { key, deadline, objective: intent.objective };
       }
       if (!due) continue;
-      const asked = m.renewalAsked ?? {};
-      m.renewalAsked = { ...asked, [due.key]: due.deadline };
-      this.dirty = true;
-      const result = this.send(m, STANDING_COPY.renewal(this.standingSummaryText(due.objective, m.id), due.deadline, this.memberZone(m.id)), { type: "question", proactive: true }, "info",
+      this.send(m, STANDING_COPY.renewal(this.standingSummaryText(due.objective, m.id), due.deadline, this.memberZone(m.id)), { type: "question", proactive: true }, "info",
         { key: `standing-renewal:${m.id}:${due.key}:${due.deadline}`, hook: { t: "standing_renewal", key: due.key, deadline: due.deadline } });
-      if (result === "refused") {
-        m.renewalAsked = asked;
-        m.renewalRefusedAt = { ...m.renewalRefusedAt, [due.key]: now };
-      } else if (m.renewalRefusedAt?.[due.key] !== undefined) {
-        const { [due.key]: _, ...refused } = m.renewalRefusedAt;
-        m.renewalRefusedAt = refused;
-      }
     }
   }
 
@@ -4219,7 +4211,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const own = this.ownStandingIntents(m.id, now).find(x => x.key === key);
     const desire = key.startsWith("learned:") ? key.slice("learned:".length) : undefined;
     const searching = desire !== undefined && this.requests.some(r => r.memberId === m.id && r.kind === "people" && r.desireId === desire && !r.withdrawn && !r.closed);
-    return searching && m.renewalAsked?.[key] === deadline && !!own && standingIntentDeadline(own.intent) === deadline
+    return searching && m.renewalAsked?.[key] !== deadline && !!own && standingIntentDeadline(own.intent) === deadline
       && standingIntentPhaseAt(own.intent, now) === "IntentLive" && !m.optedOut && !m.minor && canBeMatched(this.ageOf(m));
   }
 
@@ -10090,12 +10082,12 @@ export class ConsentNetwork implements NetworkUnderTest {
    * member within OUTREACH.ackFoldMs, or dropped. Standalone acks count on the channel's unanswered
    * streak and pause members (attention-budget results, 2026-10-07).
    */
-  private ack(m: MemberState, text: string, opts?: { direct?: boolean }) {
+  private ack(m: MemberState, text: string, opts?: { direct?: boolean; oppId?: string }) {
     if (opts?.direct && this.replyTo === m.id && this.memberReply) {
       if (this.sentThisTurn) return;
       if (this.send(m, text, { type: "info" }, "reply") === "sent") return;
     }
-    m.pendingAck = { text, at: this.now() };
+    m.pendingAck = { text, at: this.now(), ...(opts?.oppId ? { oppId: opts.oppId } : {}) };
   }
 
   /**
@@ -10144,6 +10136,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     // A pending acknowledgement rides on the next message we start; when we are answering something
     // new the member said, the conversation has moved on and the old ack is dropped.
     if (m.pendingAck && (reply || now - m.pendingAck.at > OUTREACH.ackFoldMs)) m.pendingAck = undefined;
+    // spec/opportunityLifecycle.md, "A closed booking releases its pending replies": a booked
+    // confirmation folds in only while its booking is still scheduled and the member still accepts it.
+    if (m.pendingAck?.oppId) {
+      const booked = this.opps.get(m.pendingAck.oppId);
+      if (!booked || !bookedReplyCurrent(opportunityLifecycle(booked), booked.status.get(m.id) === "yes")) m.pendingAck = undefined;
+    }
     const fns = this.hookFns(m, o.hook);
     const chk = this.checkRecipient(m.id, kind, { about: o.about, proactive, reply, ...(opportunity ? { opp: opportunity } : {}) });
     if (!chk.ok) return this.refuse(m.id, kind, chk.reason, fns);
@@ -10455,7 +10453,19 @@ export class ConsentNetwork implements NetworkUnderTest {
       };
       case "standing_renewal": return {
         valid: () => this.standingRenewalCurrent(m, h.key, h.deadline),
-        onSent: () => { m.standingPending = { kind: "RenewalAsked", keys: [h.key], at: now() }; },
+        onSent: () => {
+          m.renewalAsked = { ...m.renewalAsked, [h.key]: h.deadline };
+          if (m.renewalRefusedAt?.[h.key] !== undefined) {
+            const { [h.key]: _, ...refused } = m.renewalRefusedAt;
+            m.renewalRefusedAt = refused;
+          }
+          m.standingPending = { kind: "RenewalAsked", keys: [h.key], at: now() };
+          this.dirty = true;
+        },
+        onRefused: () => {
+          m.renewalRefusedAt = { ...m.renewalRefusedAt, [h.key]: now() };
+          this.dirty = true;
+        },
       };
       case "empty_intent": return {
         valid: () => this.emptyIntentNoticeReady(m, h, now()),
@@ -12252,7 +12262,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     reason: VenueRejectionReason,
     now: number,
   ): boolean {
-    if (o.meetingAt === undefined) return false;
+    if (o.meetingAt === undefined || now >= o.meetingAt) return false;
     const going = o.participants.filter(id => o.status.get(id) === "yes");
     if (going.length < 2) return false;
     const newRedLines = extractRedLineTags(body);
