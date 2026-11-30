@@ -117,6 +117,56 @@ describe.skipIf(!pgAvailable)("five cities end to end (HTTP join routing and MCP
     const readiness: unknown = await res.json();
     expect(readiness).toMatchObject({ ok: true, cities });
     await annotate(JSON.stringify(cities), "LT-CORE-13 readiness");
+
+    const waitlistRoutes = LAUNCH_CITIES.filter(city => city !== "nyc").flatMap(city => APP_IDS.map(app => ({ app, city })));
+    const disabled = await sql<{ id: string }[]>`select id from platform.networks where city <> 'nyc' and not matching_enabled order by id`;
+    expect(waitlistRoutes).toHaveLength(16);
+    const waitlistIds = waitlistRoutes.map(({ app, city }) => `${app}:${city}`).sort();
+    expect(disabled.map(row => row.id)).toEqual(waitlistIds);
+    expect(await sql`select matching_enabled from platform.networks where id = 'friends:nyc'`).toEqual([{ matching_enabled: true }]);
+
+    const matching = (app: AppId, city: City, on: boolean) => fetch(new URL(`/apps/${app}/matching?city=${city}`, staff.url), {
+      method: "POST",
+      headers: { ...staffHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ on }),
+    });
+    for (const { app, city } of waitlistRoutes) {
+      const blocked = await matching(app, city, true);
+      expect(blocked.status, `${app}:${city}`).toBe(409);
+      expect(await blocked.json(), `${app}:${city}`).toMatchObject({ ok: false, reason: "matching_not_allowed" });
+    }
+    const refused = await sql<{ target_id: string }[]>`
+      select target_id from network.staff_audit
+      where action = 'config' and detail->>'phase' = 'refused' and detail->>'reason' = 'matching_not_allowed'
+      order by target_id
+    `;
+    expect(refused.map(row => row.target_id)).toEqual(waitlistIds.map(id => `matching_${id}`));
+
+    const friendsHealth = async () => {
+      const response = await fetch(new URL("/apps/friends/health?city=nyc", staff.url), { headers: staffHeaders });
+      expect(response.status).toBe(200);
+      const health: unknown = await response.json();
+      return health;
+    };
+    expect(await friendsHealth()).toMatchObject({ network: "friends:nyc", matchingAllowed: true, matchingEnabled: false });
+    try {
+      const started = await matching("friends", "nyc", true);
+      expect(started.status).toBe(200);
+      expect(await started.json()).toMatchObject({ ok: true });
+      expect(await friendsHealth()).toMatchObject({ network: "friends:nyc", matchingEnabled: true });
+    } finally {
+      const stopped = await matching("friends", "nyc", false);
+      expect(stopped.status).toBe(200);
+      expect(await stopped.json()).toMatchObject({ ok: true });
+    }
+    expect(await friendsHealth()).toMatchObject({ network: "friends:nyc", matchingAllowed: true, matchingEnabled: false });
+    const enabledWaitlist = await sql`
+      select n.id from platform.networks n
+      left join network.network_state s on s.id = n.id
+      where n.city <> 'nyc' and (n.matching_enabled or s.state->>'matchingEnabled' = 'true')
+    `;
+    expect(enabledWaitlist).toEqual([]);
+    await annotate(JSON.stringify({ refused: refused.length, enabled: "friends:nyc", restoredOff: true, waitlistsStillOff: true }), "LT-CORE-13 matching");
   }, T);
 
   async function authorizeAndConfirm(app: AppId, phone: string, b: Browser) {
