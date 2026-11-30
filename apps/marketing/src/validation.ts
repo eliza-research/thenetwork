@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { normalizePhone } from "../../../packages/platform/src/phone.ts";
 import {
   CANONICAL_OUTREACH_PLATFORMS,
   type AgentAuthMode,
@@ -800,6 +801,7 @@ export interface ParsedCreateHuman {
   role: HumanRole;
   city?: string;
   contactEmail?: string | null;
+  phoneE164?: string;
   lowestAge?: number | null;
   stopped?: boolean;
   banned?: boolean;
@@ -819,6 +821,11 @@ function optValidatedEmail(value: unknown, field: string): string | null | undef
 
 export function parseCreateHuman(raw: unknown): ParsedCreateHuman {
   const b = asRecord(raw);
+  const phone = optString(b.phoneE164, "phoneE164", 40);
+  const phoneE164 = phone === undefined ? undefined : normalizePhone(phone);
+  if (phone !== undefined && phoneE164 === undefined) {
+    throw new HttpValidationError(400, "INVALID_PHONE", "phoneE164 must be a valid Network phone number.");
+  }
   return {
     id: optString(b.id, "id", 128),
     handleOrEmailHmac: reqString(b.handleOrEmailHmac, "handleOrEmailHmac", 256),
@@ -827,6 +834,7 @@ export function parseCreateHuman(raw: unknown): ParsedCreateHuman {
     role: reqEnum(b.role, "role", HUMAN_ROLES),
     city: optString(b.city, "city", 64),
     contactEmail: optValidatedEmail(b.contactEmail, "contactEmail"),
+    phoneE164,
     lowestAge: optNullableInt(b.lowestAge, "lowestAge", 0, 150),
     stopped: optBool(b.stopped, "stopped"),
     banned: optBool(b.banned, "banned"),
@@ -1474,6 +1482,7 @@ export interface ParsedApolloEnrich {
   email?: string;
   title?: string;
   headline?: string;
+  statedAge?: number | null;
   enrichOrg?: boolean;
   prestigeScore?: number;
   forceDryRun?: boolean;
@@ -1510,6 +1519,7 @@ export function parseApolloEnrich(raw: unknown): ParsedApolloEnrich {
     email,
     title: optString(b.title, "title", 160),
     headline: optString(b.headline, "headline", 280),
+    statedAge: optNullableInt(b.statedAge, "statedAge", 0, 120),
     enrichOrg: optBool(b.enrichOrg, "enrichOrg"),
     prestigeScore: optInt(b.prestigeScore, "prestigeScore", 0, 100),
     forceDryRun: optBool(b.forceDryRun, "forceDryRun"),

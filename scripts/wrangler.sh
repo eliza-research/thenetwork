@@ -14,7 +14,7 @@
 #   the same for --help / --no-help, and a "true" or "false" word after a switch is its value)
 #   <noun> list|view|get|info|status: versions, deployments, secret, kv, r2, d1, pages, queues,
 #     vectorize, hyperdrive, workflows, containers, pipelines (kv key/namespace, r2 bucket/object,
-#     pages project/deployment take one more noun first)
+#     pages project/deployment take one more noun first). R2 bucket also allows lifecycle list, domain list, and dev-url get.
 #
 # The four sites are Cloudflare Pages projects in this account (founder decision 8): ntwrk-party,
 # slop-date, peon-biz, friends-help. CLOUDFLARE_ACCOUNT_ID selects the account (required).
@@ -85,7 +85,7 @@ decide() {
       *) words+=("$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')") ;;
     esac
   done
-  local cmd="${words[0]:-}" w1="${words[1]:-}" w2="${words[2]:-}" ok=0
+  local cmd="${words[0]:-}" w1="${words[1]:-}" w2="${words[2]:-}" w3="${words[3]:-}" ok=0
   case "$cmd" in
     "") ok=1 ;;  # bare flags such as --version or --help only print
     whoami|login|logout|tail|types|docs|help|version) ok=1 ;;
@@ -100,6 +100,9 @@ decide() {
       case "$w1" in
         key|namespace|bucket|object|project|deployment) is_read_verb "$w2" && ok=1 ;;
         *) is_read_verb "$w1" && ok=1 ;;
+      esac
+      case "$cmd/$w1/$w2/$w3" in
+        r2/bucket/lifecycle/list|r2/bucket/domain/list|r2/bucket/dev-url/get) ok=1 ;;
       esac ;;
   esac
   # "<command> --help" only prints help.
