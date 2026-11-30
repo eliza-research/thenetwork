@@ -19,6 +19,7 @@ import { PROFILE_REVIEW_DISCONNECT_PATH } from "../../packages/core/src/svc/prof
 import { PROFILE_REVIEW_WITHDRAWAL_PATH } from "../../packages/core/src/svc/profile-review-withdrawal.ts";
 import { calendarOwnerPath } from "../../packages/core/src/generated/calendarFreeBusy.ts";
 import { CALENDAR_SCHEDULING_MAX_BODY } from "../../packages/core/src/svc/calendar-scheduling.ts";
+import type { NetworkRuntime } from "../../packages/network/service/runtime.ts";
 
 export { PROXY_HEADERS };
 export const CLIENT_IP = PROXY_HEADERS.ip;
@@ -315,7 +316,7 @@ export const ipOf = (req: Request, peer?: string) => req.headers.get(CLIENT_IP) 
 export interface ServiceLike {
   fetch(req: Request): Promise<Response>;
   publicFetch(req: Request, server?: { requestIP(req: Request): { address: string } | null }): Promise<Response>;
-  runtimes: Map<string, { id: string; tick(): Promise<boolean> }>;
+  runtimes: Map<string, Pick<NetworkRuntime, "id" | "tick" | "lastStoredTickAt">>;
   inboxTick(): Promise<void>;
   refreshEngineBudgets?(): Promise<void>;
   purge(): Promise<unknown>;
@@ -467,8 +468,14 @@ export function createBackend(d: BackendDeps) {
     await Promise.all([...svc.runtimes.values()].map(async rt => {
       if (!reserveTick(rt.id)) return;
       try {
-        if (!(await track(rt.tick()))) log.info("tick skipped: another instance holds the lock", { network: rt.id });
-        tickDone.set(rt.id, now());
+        const completedAt = await track(rt.tick().then(ran => {
+          if (ran) return now();
+          log.info("tick skipped: another instance holds the lock", { network: rt.id });
+          return rt.lastStoredTickAt();
+        }));
+        if (completedAt !== undefined && completedAt > (tickDone.get(rt.id) ?? lifecycle.ticksFrom)) {
+          tickDone.set(rt.id, completedAt);
+        }
       }
       catch (e) { log.error("tick failed", { network: rt.id, error: (e as Error).message }); }
       finally { releaseTick(rt.id); }
