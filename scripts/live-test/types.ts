@@ -23,8 +23,10 @@ export type ProbeKey =
   | "relay_eval_live"
   | "clef_features_live"
   | "llm_live_roundtrip"
-  | "observatory_cost_probe"
   | "http_staging_probe"
+  | "staged_update_handoff_probe"
+  | "staged_mcp_protocol_matrix"
+  | "chatgpt_connector_checklist"
   | "marketing_live_probe"
   | "e2e_connector_probe"
   | "security_suite_probe"
@@ -37,8 +39,10 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "relay_eval_live",
   "clef_features_live",
   "llm_live_roundtrip",
-  "observatory_cost_probe",
   "http_staging_probe",
+  "staged_update_handoff_probe",
+  "staged_mcp_protocol_matrix",
+  "chatgpt_connector_checklist",
   "marketing_live_probe",
   "e2e_connector_probe",
   "security_suite_probe",
@@ -228,7 +232,7 @@ export interface PreflightReport {
     phase?: PhaseNumber;
   };
   infrastructure: {
-    postgresPort: number | null;
+    postgresPort: number;
     postgresReachable: boolean | "skipped";
     baseUrl?: string;
     baseUrlProductionBlocked: boolean;

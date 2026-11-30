@@ -20,6 +20,7 @@
 // constraint, and a dedicated `workers_ai_call` kind needs a new migration (the observatory owns them).
 //
 // The member conversation remains in Eliza; the service-side onboarding reader stays rules-only.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import {
@@ -136,9 +137,16 @@ export interface CostEvent {
 export class CostLedger {
   readonly rates: CostRates;
   private readonly log: (line: string) => void;
+  private readonly reviewCharges = new AsyncLocalStorage<CostRow[]>();
   constructor(private o: { sink: CostSink; clock: Clock; rates?: CostRates; log?: (line: string) => void }) {
     this.rates = o.rates ?? DEFAULT_RATES;
     this.log = o.log ?? (() => {});
+  }
+
+  async captureReviewCharges<T>(run: () => Promise<T>): Promise<{ result: T; receipts: readonly CostRow[] }> {
+    const receipts: CostRow[] = [];
+    const result = await this.reviewCharges.run(receipts, run);
+    return { result, receipts };
   }
 
   /** One costed event. Never throws: a failed write is logged. */
@@ -148,6 +156,11 @@ export class CostLedger {
       id: `cost_${randomUUID()}`, app: e.app, day: dayOf(at), at, kind: e.kind, provider: e.provider,
       quantity: e.quantity ?? 1, unitCostUsd: e.unitCostUsd ?? null, costUsd: costAmountWithFloor(e.costUsd), estimated: e.estimated ?? true, detail: e.detail ?? {},
     };
+    const captured = this.reviewCharges.getStore();
+    if (captured && row.kind === "llm" && row.detail.purpose === "review_judge") {
+      captured.push(row);
+      return;
+    }
     await this.o.sink.write([row]).catch(err => this.log(`[cost] a ${e.kind} row was not written: ${(err as Error).message}`));
   }
 

@@ -6,7 +6,7 @@ import {
 } from "../../core/src/types.ts";
 import { lookingForApps, type LookingForMention, type LookingForReading } from "../../core/src/generated/lineRouting.ts";
 import {
-  defaultDomainsForJoin, domainAllowedForAge,
+  defaultDomainsForJoin, domainAllowedForAge, selectedDomainsForJoin,
   type Brand as MemberDomainBrand, type Domain as MemberDomain,
 } from "../../core/src/generated/memberDomains.ts";
 export {
@@ -52,6 +52,14 @@ export function defaultDomainsForBrand(app: AppId, ageYears?: number | null): Do
   if (ageYears === null || ageYears === undefined) return [...BRAND_DEFAULT_DOMAINS[app]];
   if (!Number.isFinite(ageYears)) return [];
   return defaultDomainsForJoin(APP_TO_BRAND[app], Math.floor(ageYears)).map(fromMemberDomain);
+}
+
+export function resolveJoinDomains(app: AppId, chosen: readonly DomainId[] | undefined, ageYears?: number | null): DomainId[] {
+  if (ageYears === null || ageYears === undefined || !Number.isFinite(ageYears)) return [];
+  const hasChoice = chosen !== undefined;
+  const deduped = hasChoice ? [...new Set(chosen)].map(toMemberDomain) : [];
+  const selected = new Set(selectedDomainsForJoin(APP_TO_BRAND[app], deduped, hasChoice, Math.floor(ageYears)).map(fromMemberDomain));
+  return DOMAIN_IDS.filter(d => selected.has(d));
 }
 
 export function availableDomainsForAge(ageYears?: number | null): DomainId[] {

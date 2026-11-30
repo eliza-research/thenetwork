@@ -121,6 +121,19 @@ export function lawAcceptedProbeWithdrawalNeedsExactMatch(ownText: boolean, dire
   return !acceptedProbeWithdrawalAllowed(ownText, directRefusal, otherReplyOpen, matches) || (matches === 1 && !otherReplyOpen);
 }
 
+/** Story: Book and conclude a proposal that comes together / A member can refuse a picked time before the reveal (spec/opportunityLifecycle.md) */
+//@ pure
+export function acceptedProbeTimeRefusalAllowed(ownText: boolean, refusedPick: boolean, otherReplyOpen: boolean, matches: number): boolean {
+  return ownText && refusedPick && !otherReplyOpen && matches === 1;
+}
+
+/** Story: Book and conclude a proposal that comes together / A member can refuse a picked time before the reveal (spec/opportunityLifecycle.md) */
+//@ pure
+export function lawAcceptedProbeTimeRefusalNeedsExactMatch(ownText: boolean, refusedPick: boolean, otherReplyOpen: boolean, matches: number): boolean {
+  //@ ensures \result === true
+  return !acceptedProbeTimeRefusalAllowed(ownText, refusedPick, otherReplyOpen, matches) || (matches === 1 && !otherReplyOpen);
+}
+
 /** Story: Book and conclude a proposal that comes together / A closed booking releases its pending replies (spec/opportunityLifecycle.md) */
 //@ pure
 export function bookedReplyCurrent(proposal: OpportunityLifecycle, accepted: boolean): boolean {
