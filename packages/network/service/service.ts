@@ -4592,8 +4592,9 @@ export class NetworkService implements RuntimeHost {
       : path === SIGNALS_PATH ? ["channel","messageId","app","memberId","signals"] : ["channel","messageId","app","memberId"];
     if (b.networkAuthority !== undefined) keys.push("networkAuthority");
     const key = stateAction ? b.idempotencyKey : `${b.messageId}:${path === SIGNALS_PATH ? "signals" : "updates"}`;
+    const idOk = path === UPDATES_PATH ? (signedId === b.messageId || signedId === key) : signedId === key;
     if (!isAppId(b.app) || typeof b.memberId !== "string" || !b.memberId.trim() || b.memberId.length > 256
-      || typeof key !== "string" || !key.trim() || key.length > 512 || /[\r\n\u0000]/.test(key) || signedId !== key
+      || typeof key !== "string" || !key.trim() || key.length > 512 || /[\r\n\u0000]/.test(key) || !idOk
       || Object.keys(b).length !== keys.length || Object.keys(b).some(name => !keys.includes(name))) return json({error:"invalid_request"},400);
     const app = b.app, memberId = b.memberId;
     let window: {state: SetStateRequest["state"]; from: string|null; until: string|null; note: string|null} | undefined;
