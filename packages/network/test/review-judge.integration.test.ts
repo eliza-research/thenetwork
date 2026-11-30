@@ -424,6 +424,54 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
     } finally { await inference.stop(true); }
   }, T);
 
+  test("a busy app/day lock bounds receipt storage without holding up the returned verdict", async () => {
+    const arrived = deferred<void>(), respond = deferred<void>();
+    let attempts = 0;
+    const inference = await reviewInference(async () => { attempts++; arrived.resolve(); await respond.promise; });
+    let model: ReviewJudge | undefined;
+    try {
+      await withItem({ reviewer: SIM_REVIEW_JUDGE, judge: (packet, o) => model!.judge(packet, o) }, async fx => {
+        model = meteredJudge(fx.service, inference.url);
+        const day = dayOf(fx.clock.now());
+        const worker = fx.service.reviewJudgeTick();
+        try {
+          await Promise.race([arrived.promise, worker.then(() => { throw new Error("Review made no inference request"); })]);
+          await fx.service.sql.begin(async hold => {
+            await hold`select pg_advisory_xact_lock(hashtext(${`review-judge-budget:friends:${day}`}))`;
+            respond.resolve();
+            await expect.poll(async () => (await fx.service.sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
+              where datname = current_database() and application_name = 'network-service:signed-turn-conformance'
+                and wait_event = 'advisory' and query ilike '%pg_advisory_xact_lock%'`)[0]!.n).toBe(1);
+            await Promise.race([worker, new Promise<never>((_resolve, reject) => {
+              AbortSignal.timeout(12_000).addEventListener("abort", () => reject(new Error("Receipt storage outlived its lock timeout")));
+            })]);
+            expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag" })]);
+            expect(await fx.service.sql`select micros::int as micros from network.review_judge_reservations
+              where app_id = 'friends' and receipts is null`).toEqual([{ micros: 5 }]);
+          });
+        } finally {
+          respond.resolve();
+          await worker;
+        }
+        await fx.service.reviewJudgeTick();
+        await expect.poll(async () => await fx.service.sql`select round(cost_usd * 1000000)::int as micros from network.cost_ledger
+          where app_id = 'friends' and kind = 'llm' and detail->>'purpose' = 'review_judge'`).toEqual([{ micros: 10 }]);
+        expect(attempts).toBe(1);
+      }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "2", NETWORK_REVIEW_JUDGE_BUDGET_USD: "0.00001" });
+    } finally { await inference.stop(true); }
+  }, T);
+
+  test("the worker starts with migration 0107 and refuses startup without the reservation table", async () => {
+    await withItem(holdEveryItem.judge, async fx => {
+      expect(await fx.service.sql`select id from public.__migrations where id = '0107_review_judge_reservations'`)
+        .toEqual([{ id: "0107_review_judge_reservations" }]);
+      await fx.service.sql`alter table network.review_judge_reservations rename to review_judge_reservations_unavailable`;
+      try { await expect(fx.openPeer(holdEveryItem.judge)).rejects.toThrow(/database is missing network\.review_judge_reservations/); }
+      finally { await fx.service.sql`alter table network.review_judge_reservations_unavailable rename to review_judge_reservations`; }
+      await expect(fx.openPeer(holdEveryItem.judge)).resolves.toBeInstanceOf(NetworkService);
+    });
+  }, T);
+
   test("a running row with an expired lease and two claims is decided as interrupted without a call", async () => {
     const { calls, judge } = countingJudge(async () => reply("approve", "none"));
     await withItem(judge, async fx => {

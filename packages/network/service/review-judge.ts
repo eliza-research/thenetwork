@@ -98,6 +98,10 @@ function lockReviewSpend(tx: SQL, app: AppId, day: string) {
   return tx`select pg_advisory_xact_lock(hashtext(${`review-judge-budget:${app}:${day}`}))`;
 }
 
+function boundReceiptTransaction(tx: SQL) {
+  return tx`select set_config('lock_timeout', '5s', true), set_config('statement_timeout', '15s', true)`;
+}
+
 async function reviewSpentMicros(tx: SQL, app: AppId, day: string): Promise<number> {
   const [usage] = await tx<{ micros: string }[]>`select round(
     coalesce((select sum(cost_usd) * 1000000 from network.cost_ledger
@@ -289,6 +293,7 @@ export class ReviewJudgeWorker {
     }
     const days = [...new Set([reservation.day, ...byDay.keys()])].sort();
     await rt.scoped(async tx => {
+      await boundReceiptTransaction(tx);
       for (const day of days) await lockReviewSpend(tx, rt.app.id, day);
       const estimate = await tx`delete from network.review_judge_reservations where app_id = ${rt.app.id}
         and id = ${reservation.id} and day = ${reservation.day} and receipts is null returning id`;
@@ -306,8 +311,7 @@ export class ReviewJudgeWorker {
     if (this.transferring.has(app)) return;
     this.transferring.add(app);
     void rt.scoped(async tx => {
-      await tx`set local lock_timeout = '5s'`;
-      await tx`set local statement_timeout = '15s'`;
+      await boundReceiptTransaction(tx);
       const batch = await tx<{ id: string; day: string }[]>`select id, day::text as day from network.review_judge_reservations
         where app_id = ${app} and receipts is not null order by day, id
         limit ${judgeCallsPerRun * MAX_CITY_BUDGET_SCALE} for update skip locked`;
