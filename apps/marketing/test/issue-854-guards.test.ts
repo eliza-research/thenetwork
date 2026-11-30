@@ -141,7 +141,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
       reason: "marketing_stop",
     });
     expect(forwarded).toBe(true);
-    const expectedHash = createHmac("sha256", hashKey).update("+12125550142").digest("hex");
+    const expectedHash = createHmac("sha256", hashKey).update("phone:+12125550142").digest("hex");
     const insertCall = queries.find((q) => q.sqlText.includes("insert into platform.suppression"));
     expect(insertCall).toBeDefined();
     expect(insertCall?.values[0]).toBe(expectedHash);
@@ -224,8 +224,10 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
 
       expect(forwarded).toHaveLength(2);
       expect(forwarded[0]).toEqual({ phone: "+12125550188", reason: "operator_stop" });
-      expect(forwarded[1]?.phoneHash).toBe(createHmac("sha256", hashKey).update("+12125550177").digest("hex"));
-      expect(forwarded[1]?.reason).toBe("requested_stop");
+      expect(forwarded[1]).toEqual({
+        platformPhoneHash: createHmac("sha256", hashKey).update("phone:+12125550177").digest("hex"),
+        reason: "requested_stop",
+      });
 
       const res3 = await fetch(`${handle.url}/api/suppressions`, { headers: authHeaders });
       expect(res3.status).toBe(200);

@@ -3,6 +3,7 @@
 // generated cores in packages/core/src/generated/marketingPolicy.ts and marketingDevice.ts.
 
 import { createHmac } from "node:crypto";
+import { keyedHash, normalizePhone } from "../../../packages/platform/src/phone.ts";
 import { appKeys, brandFor } from "../../../packages/core/src/generated/brandIdentity.ts";
 import {
   canDispatchDeviceStep,
@@ -819,6 +820,11 @@ export function keyedContactHash(
     env.MARKETING_CONTACT_HASH_KEY ||
     "marketing-dev-hash-key";
   return createHmac("sha256", key).update(`${kind}:${normalized}`).digest("hex");
+}
+
+export function platformPhoneHash(rawPhone: string, key: string | undefined): string | null {
+  const phone = normalizePhone(rawPhone);
+  return key && phone ? keyedHash(key, `phone:${phone}`) : null;
 }
 
 const GLOBAL_OPT_OUT_KEYS = new Set([
