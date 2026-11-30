@@ -643,3 +643,47 @@ test.each([
   expect(snapshot.members.find(member => member.id === senderSlop)?.age).toBe(floor);
   expect(await sql`select age from network.members where app_id='slop' and id=${senderSlop}`).toEqual([{ age: floor }]);
 }, 60_000);
+
+test("Eliza v4 bare messageId relay requests pass, replay across header forms, and reject unexpected route authority", async () => {
+  const sender = "+12125550229", recipient = "+12125550230";
+  const joinFriends = async (phone: string, name: string) => {
+    for (const [index, text] of ["friends.help", `${name}, 29`, "I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"].entries()) {
+      clock.advance(MINUTE);
+      expect((await post(TURN_PATH, turn(phone, `eliza-v4-join:${name}:${index}`, text))).status).toBe(200);
+    }
+    const person = (await service.accounts.personFor(phone))!;
+    return (await service.people.getMembership(person.id, "friends"))!.memberId;
+  };
+  const senderId = await joinFriends(sender, "Nora");
+  const recipientId = await joinFriends(recipient, "Milo");
+  clock.advance(11 * MINUTE);
+  await fixturePair(false, "friends", [senderId, recipientId], "friends.eliza-v4-relay");
+  const request = await open("eliza-v4-relay", "tell Milo I'm right outside", sender);
+  const raw = JSON.stringify(request);
+  const sendWithId = async (id: string, body = raw) =>
+    fetch(new URL(RELAY_PATH, server.url), {
+      method: "POST",
+      body,
+      headers: {
+        "content-type": "application/json",
+        ...await svcSign(secret, { method: "POST", path: RELAY_PATH, id, body, nowS: Math.floor(clock.now() / 1000) }),
+      },
+    });
+  expect((await sendWithId("eliza-v4-relay:updates")).status).toBe(400);
+  const withAuthority = JSON.stringify({
+    ...request,
+    networkAuthority: { version: 1, routeId: "r", generation: "g", audience: "a", realmId: "realm" },
+  });
+  expect((await sendWithId("eliza-v4-relay", withAuthority)).status).toBe(403);
+  const before = posts, calls = classifications;
+  const first = await sendWithId("eliza-v4-relay");
+  expect(first.status).toBe(200);
+  const body = await first.json() as any;
+  expect(body).toEqual({ decision: "pass", senderNotice: "Sent.", delivered: true, replayed: false });
+  expect(posts).toBe(before + 1);
+  expect(sent.at(-1)).toMatchObject({ to: recipient, text: 'Nora says: "I\'m right outside"' });
+  expect(await (await sendWithId("eliza-v4-relay")).json()).toEqual({ ...body, replayed: true });
+  expect(await (await sendWithId("eliza-v4-relay:relay")).json()).toEqual({ ...body, replayed: true });
+  expect(posts).toBe(before + 1);
+  expect(classifications).toBe(calls + 1);
+}, 60_000);

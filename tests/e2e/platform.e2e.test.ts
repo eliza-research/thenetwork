@@ -629,7 +629,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       } finally { await db.close(); await pilot.close(); }
     }, T);
 
-    test("the slop.date ChatGPT connector is open to every person at ntwrk.party/mcp/slop/openai; slop.date refuses ChatGPT registration", async () => {
+    test("the hub and direct Slop accept ChatGPT DCR, and direct Slop refuses other OpenAI hosts or mixed ChatGPT redirects", async () => {
       const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
       const registered = await st.site("ntwrk", "/oauth/register", { json: { redirect_uris: [redirect], token_endpoint_auth_method: "none" } });
       expect(registered.status).toBe(201);

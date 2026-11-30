@@ -3,6 +3,7 @@
 // adults only). Postgres in a database of its own per test process; dry-run sends; fictional numbers
 // (+1 212 555 01xx); photos in a temporary folder (no R2).
 import { serveHttp } from "../../core/src/runtime/http.ts";
+import { createBackend, loadConfig } from "../../../deploy/backend/backend.ts";
 import { findExecutable } from "../../core/src/runtime/process.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -809,10 +810,18 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     expect(await reports("slop")).toEqual([expect.objectContaining({ subjectId: slopBen })]);
   }, T);
 
-  test("report -> hold on every app -> ban by phone; the banned phone cannot join any app again; every step is audited", async () => {
+  test("report -> hold on every app -> ban by phone; the banned phone cannot join any app again; every step is audited", async ({ onTestFinished }) => {
     await fresh();
     const clock = new SimClock(START);
     const { s, otp, directs } = service(clock);
+    const config = loadConfig({ PLATFORM_ENV: "dev", DATABASE_URL: URL_, PORT: "0", BACKEND_STAFF: "off", MIGRATE_ON_BOOT: "0" });
+    const backend = createBackend({ svc: s, config, log: { info() {}, warn() {}, error() {} }, ping: async () => true, now: () => clock.now() });
+    const listener = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: backend.staffFetch });
+    onTestFinished(async () => { await backend.shutdown([listener]); });
+    const staffHttp = (token: string, method: string, path: string, body?: unknown) => fetch(new URL(path, listener.url), {
+      method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
     const web = site(s, clock, otp);
     const ana = newPhone(), ben = newPhone();
     for (const [p, who] of [[ana, "Ana, 30"], [ben, "Ben, 32"]] as const) {
@@ -832,8 +841,8 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     expect(await text(s, clock, ana, "report Ben, he was rude and kept texting me")).toBe("handled");
 
     // The queue: safety (or admin) only; ids and a kind, never the words.
-    expect((await staff(s, "rev-tok", "GET", "/apps/slop/safety/reports")).status).toBe(403);
-    const q = await (await staff(s, "saf-tok", "GET", "/apps/slop/safety/reports")).json() as any;
+    expect((await staffHttp("rev-tok", "GET", "/apps/slop/safety/reports")).status).toBe(403);
+    const q = await (await staffHttp("saf-tok", "GET", "/apps/slop/safety/reports")).json() as any;
     expect(q.reports).toHaveLength(1);
     expect(q.reports[0]).toMatchObject({ kind: "harassment", reporterId: a, subjectId: b, status: "open", source: "message", priorReports: 0 });
     expect(JSON.stringify(q)).not.toMatch(/rude|texting/);
@@ -845,27 +854,41 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     expect(JSON.stringify(ev)).not.toMatch(/rude|texting/);
 
     // Hold: a decision note of 5+ characters; the person is held on slop and on friends.
-    expect((await staff(s, "saf-tok", "POST", "/apps/slop/safety/hold", { memberId: b, note: "x" })).status).toBe(400);
-    expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/hold", { memberId: b, note: "reported after a date", reportId })).json()).toEqual({ reach: "all", ok: true });
+    expect((await staffHttp("saf-tok", "POST", "/apps/slop/safety/hold", { memberId: b, note: "x" })).status).toBe(400);
+    expect(await (await staffHttp("saf-tok", "POST", "/apps/slop/safety/hold", { memberId: b, note: "reported after a date", reportId })).json()).toEqual({ reach: "all", ok: true });
     const level = async (app: AppId, id: string) => s.runtimeFor(app)!.readState(n => n.safetyCases().find(c => c.memberId === id)?.level);
     expect(await level("slop", b)).toBe("hold");
     expect(await level("friends", bf)).toBe("hold");
 
+    const slopCase = async () => (await s.runtimeFor("slop")!.pg.load())?.cases.find(c => c.memberId === b);
+    const heldCase = await slopCase();
+    if (!heldCase) throw new Error("Expected a persisted safety case");
+    expect(heldCase.status).toBe("held");
+    expect(await (await staffHttp("saf-tok", "POST", "/apps/slop/safety/close", {
+      caseId: heldCase.id, note: "case review recorded",
+    })).json()).toEqual({ ok: true });
+    expect(await slopCase()).toMatchObject({ id: heldCase.id, status: "closed" });
+    expect(await level("slop", b)).toBe("hold");
+    expect(await (await staffHttp("saf-tok", "POST", "/apps/slop/safety/lift", {
+      memberId: b, note: "temporary hold reviewed",
+    })).json()).toEqual({ ok: true });
+    expect(await level("slop", b)).not.toBe("hold");
+
     // Ban by phone.
-    expect((await staff(s, "saf-tok", "POST", "/apps/slop/safety/ban", { memberId: b, by: "number", note: "confirmed by staff" })).status).toBe(400);
-    const foreignReport = await staff(s, "saf-tok", "POST", "/apps/friends/safety/ban", { memberId: bf, by: "phone", note: "confirmed by staff", reportId });
+    expect((await staffHttp("saf-tok", "POST", "/apps/slop/safety/ban", { memberId: b, by: "number", note: "confirmed by staff" })).status).toBe(400);
+    const foreignReport = await staffHttp("saf-tok", "POST", "/apps/friends/safety/ban", { memberId: bf, by: "phone", note: "confirmed by staff", reportId });
     expect(foreignReport.status).toBe(409);
     expect(await foreignReport.json()).toEqual({ ok: false, reason: "unknown_report" });
     expect(await sql`select id from platform.bans`).toEqual([]);
-    expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/ban", { memberId: b, by: "phone", note: "confirmed by staff", reportId })).json()).toEqual({ ok: true });
-    expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/ban", { memberId: b, by: "phone", note: "confirmed again" })).json()).toEqual({ ok: false, reason: "already_banned" });
+    expect(await (await staffHttp("saf-tok", "POST", "/apps/slop/safety/ban", { memberId: b, by: "phone", note: "confirmed by staff", reportId })).json()).toEqual({ ok: true });
+    expect(await (await staffHttp("saf-tok", "POST", "/apps/slop/safety/ban", { memberId: b, by: "phone", note: "confirmed again" })).json()).toEqual({ ok: false, reason: "already_banned" });
     expect((await sql`select scope, report_id, phone_hash is not null as hashed from platform.bans`).map((r: any) => [r.scope, r.report_id, r.hashed])).toEqual([["phone", reportId, true]]);
     // A ban never stores the number itself, only its keyed hash.
     expect(JSON.stringify(await sql`select * from platform.bans`)).not.toContain(ben.slice(2));
     expect((await sql`select app_id, state from platform.memberships m join platform.phone_identities ph on ph.person_id = m.person_id where ph.e164 = ${ben} order by app_id`).map((r: any) => `${r.app_id}:${r.state}`))
       .toEqual(["friends:restricted", "slop:restricted"]);
     expect([(await memberOf("slop", ben))!.account_status, (await memberOf("friends", ben))!.account_status]).toEqual(["restricted", "restricted"]);
-    const after = await (await staff(s, "saf-tok", "GET", "/apps/slop/safety/reports")).json() as any;
+    const after = await (await staffHttp("saf-tok", "GET", "/apps/slop/safety/reports")).json() as any;
     expect(after.reports[0].status).toBe("banned");
     // The web cookie issued before the ban no longer authenticates.
     // spec/webSession.md, "Only a live token on the requested app can authenticate"
@@ -906,6 +929,9 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const rows = (await sql`select action, detail->>'safety' as safety, detail->>'phase' as phase, ok from network.staff_audit where action in ('safety', 'read_safety_reports') order by id`) as any[];
     const hold = rows.filter(r => r.safety === "hold").map(r => r.phase), ban = rows.filter(r => r.safety === "ban").map(r => r.phase);
     expect(hold).toEqual(["requested", "result"]);
+    for (const action of ["close_case", "lift_hold"]) {
+      expect(rows.filter(r => r.safety === action).map(r => [r.phase, r.ok])).toEqual([["requested", true], ["result", true]]);
+    }
     expect(ban).toEqual(["refused", "requested", "result", "refused"]);
     expect(rows.filter(r => r.action === "read_safety_reports").length).toBe(2);
   }, T);

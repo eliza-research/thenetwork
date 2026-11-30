@@ -45,6 +45,7 @@ export const LEGACY_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26"] as co
 const META_VERSION = "io.modelcontextprotocol/protocolVersion";
 const META_CAPS = "io.modelcontextprotocol/clientCapabilities";
 const SERVER_INFO = { name: "the-network", title: "The Network", version: "1.0.0" };
+const readSignupForm = (req: Request) => readForm(req, { repeatableField: "domains" });
 
 
 /** Redirect hosts of OpenAI clients (ChatGPT, Codex). A client that returns there is on the OpenAI surface. */
@@ -850,7 +851,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (c.req.method !== "POST") return json(405, { error: "method_not_allowed" }, { allow: "POST" });
     if (!originOk(c)) return messagePage(c, "Not allowed", "This form must be sent from this site.", 403);
     const expired = () => messagePage(c, "This page has expired", "Go back to your assistant and connect again.", 400);
-    const form = await readForm(c.req);
+    const form = await readSignupForm(c.req);
     const live = form && await liveRequest(c, form);
     if (!form || !live) return expired();
     const { r, client, flow } = live;
@@ -1744,7 +1745,8 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (p === "/oauth/finish-signup") return { app: await storedRequestApp(c.host, c.url.searchParams.get("t")) ?? c.host, path: p };
     if (AUTH_FORMS.has(p) && c.req.method === "POST") {
       if (!originOk(c)) return own;
-      const form = await readForm(c.req.clone());
+      const parseForm = p === "/oauth/authorize/signup" ? readSignupForm : readForm;
+      const form = await parseForm(c.req.clone());
       return { app: await storedRequestApp(c.host, form?.get("rid")) ?? c.host, path: p };
     }
     return own;
