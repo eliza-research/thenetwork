@@ -1008,21 +1008,21 @@ export class AgentLifecycleManager {
     }
 
     const activeModel = modelForProvider(activeProvider, this.env);
-    const contactScopeParts: string[] = [];
-    if (opts.channel) contactScopeParts.push(`ch:${opts.channel}`);
+    const cacheScopeParts = [dryRun ? "dry_run" : "provider"];
+    if (opts.channel) cacheScopeParts.push(`ch:${opts.channel}`);
     if (resolvedTargetContact) {
-      if (targetHumanId) contactScopeParts.push(`cid:${targetHumanId}`);
+      if (targetHumanId) cacheScopeParts.push(`cid:${targetHumanId}`);
       if (resolvedTargetContact.displayLabel?.trim()) {
-        contactScopeParts.push(`lbl:${resolvedTargetContact.displayLabel.trim()}`);
+        cacheScopeParts.push(`lbl:${resolvedTargetContact.displayLabel.trim()}`);
       }
       if (resolvedTargetContact.role?.trim()) {
-        contactScopeParts.push(`role:${resolvedTargetContact.role.trim()}`);
+        cacheScopeParts.push(`role:${resolvedTargetContact.role.trim()}`);
       }
       if (resolvedTargetContact.city?.trim()) {
-        contactScopeParts.push(`city:${resolvedTargetContact.city.trim()}`);
+        cacheScopeParts.push(`city:${resolvedTargetContact.city.trim()}`);
       }
     }
-    const cacheScope = contactScopeParts.length > 0 ? contactScopeParts.join("|") : undefined;
+    const cacheScope = cacheScopeParts.join("|");
 
     const cacheKey = buildPromptCacheKey({
       personaId: agent.personaId,

@@ -21,8 +21,9 @@
 //     key(s) are set AND `MARKETING_LIVE_BILLING === "1"`.
 
 import { RealClock } from "../../../../packages/core/src/clock.ts";
-import { LUMA_CREATE_EVENT_URL } from "../../../../packages/core/src/externalEvents.ts";
+import { buildLumaEventPayload, LUMA_CREATE_EVENT_URL, LUMA_CREATE_OUTCOME_UNKNOWN, parseLumaCreatedEvent } from "../../../../packages/core/src/externalEvents.ts";
 import { canAuthorizeSpend } from "../../../../packages/core/src/generated/marketingPolicy.ts";
+import { getCityPack, requireCityPack } from "../city-registry.ts";
 import {
   checkLiveSendAllowlist,
   isLoopbackHttpUrl,
@@ -212,6 +213,7 @@ export interface EventsInput {
   venueName: string;
   description: string;
   capacity?: number;
+  visibility?: "private";
 }
 
 export interface MediaVideoInput {
@@ -1606,6 +1608,7 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
   validateInput: (input) => {
     if (!input.name?.trim()) return "Event name is required.";
     if (!input.startIso || !input.endIso) return "Event startIso and endIso are required.";
+    if (typeof input.city !== "string" || !getCityPack(input.city)) return "Luma requires a registered event city.";
     return null;
   },
   buildDryRunPayload: (providerId, input, amountCents) => ({
@@ -1617,6 +1620,7 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
     estimatedCents: amountCents,
   }),
   async dispatchLive(provider, input, _amountCents, idempotencyKey, env, fetchFn) {
+    const city = requireCityPack(input.city);
     const res = await requestJson(
       fetchFn,
       "POST",
@@ -1625,28 +1629,21 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
         "x-luma-api-key": env["LUMA_API_KEY"] ?? "",
         "idempotency-key": idempotencyKey,
       },
-      {
+      buildLumaEventPayload({
         name: input.name,
-        start_at: input.startIso,
-        end_at: input.endIso,
-        description_md: input.description,
-        geo_address_json: {
-          city: input.city,
-          description: input.venueName,
-        },
-        require_rsvp_approval: true,
-        show_guest_list: false,
-        ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
-      },
+        startIso: input.startIso,
+        endIso: input.endIso,
+        timezone: city.timezone,
+        description: input.description,
+        location: { type: "lookup", query: `${input.venueName}, ${city.label}` },
+        capacity: input.capacity,
+        visibility: input.visibility,
+      }),
     );
     if (!res.ok) throw new Error(`Luma HTTP ${res.status}`);
-    const ref =
-      typeof res.json["api_id"] === "string"
-        ? res.json["api_id"]
-        : typeof res.json["id"] === "string"
-          ? res.json["id"]
-          : `luma:${idempotencyKey}`;
-    return { externalRef: ref, data: res.json };
+    const event = parseLumaCreatedEvent(res.json);
+    if (!event) throw new Error(`${LUMA_CREATE_OUTCOME_UNKNOWN}. Check the calendar before retrying.`);
+    return { externalRef: event.id, data: res.json };
   },
 };
 

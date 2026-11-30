@@ -61,6 +61,7 @@ export interface ContactFenceInput {
   phoneHash?: string | null;
   email?: string | null;
   handleHash?: string | null;
+  contactHash?: string | null;
   todayIso?: string;
 }
 
@@ -410,12 +411,13 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
       (e164 ? keyedContactHash("phone", e164, this.env) : null);
     const emailHash = input.email ? keyedContactHash("email", input.email, this.env) : null;
     const handleHash = input.handleHash?.trim() || null;
+    const contactHash = input.contactHash?.trim() || null;
 
     const rawEnv = (this.env.MARKETING_ENV ?? this.env.NODE_ENV ?? "dev").trim().toLowerCase();
     const failClosedOnMissingBridge = rawEnv === "production" || rawEnv === "staging";
 
     if (!phoneHash && !e164) {
-      const lookupHashes = [emailHash, handleHash].filter((h): h is string => Boolean(h));
+      const lookupHashes = [emailHash, handleHash, contactHash].filter((h): h is string => Boolean(h));
       if (lookupHashes.length > 0) {
         try {
           const rows = (await this.sql`
@@ -477,21 +479,22 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
           }
         }
       }
-      return {
-        allowed: true,
-        banned: false,
-        globallyStopped: false,
-        knownMinor: false,
-        recycledHold: false,
-        source: "standalone_fallback",
-      };
+      if (!contactHash) {
+        return {
+          allowed: true,
+          banned: false,
+          globallyStopped: false,
+          knownMinor: false,
+          recycledHold: false,
+          source: "standalone_fallback",
+        };
+      }
     }
-
     const today = isoDatePart(input.todayIso ?? new Date(this.clock.now()).toISOString());
     try {
       const rows = (await this.sql`
         select banned, globally_stopped, known_minor, recycled_hold, reason
-        from marketing.contact_fence(${phoneHash}, ${e164}, ${today}::date)
+        from marketing.contact_fence(${phoneHash ?? contactHash}, ${e164}, ${today}::date)
       `) as ContactFenceRow[];
       const row = rows[0];
       if (!row) {

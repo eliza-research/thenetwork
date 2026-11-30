@@ -187,15 +187,8 @@ const VIP_STATUSES = new Set<VipProspectStatus>([
   "onboarded",
   "declined",
 ]);
-const VIDEO_STAGES = new Set<VideoAssetStage>([
-  "trend",
-  "script",
-  "voice_render",
-  "qa",
-  "published",
-  "measured",
-  "killed",
-]);
+type VideoInitialStage = Extract<VideoAssetStage, "trend" | "script">;
+const VIDEO_INITIAL_STAGES = new Set<VideoInitialStage>(["trend", "script"]);
 
 export class HttpValidationError extends Error {
   readonly status: number;
@@ -1119,7 +1112,7 @@ export interface ParsedCreateVideoAsset {
   title: string;
   hook: string;
   script: string;
-  stage?: VideoAssetStage;
+  stage?: VideoInitialStage;
   videoUrl?: string | null;
   platform?: string | null;
   views?: number;
@@ -1141,7 +1134,7 @@ export function parseCreateVideoAsset(raw: unknown): ParsedCreateVideoAsset {
     title: reqString(b.title, "title", 200),
     hook: reqString(b.hook, "hook", 500),
     script: reqString(b.script, "script", 12_000),
-    stage: optEnum(b.stage, "stage", VIDEO_STAGES),
+    stage: optEnum(b.stage, "stage", VIDEO_INITIAL_STAGES),
     videoUrl,
     platform: optNullableString(b.platform, "platform", 64),
     views: optInt(b.views, "views", 0, 1_000_000_000),
@@ -1489,6 +1482,7 @@ export interface ParsedApolloEnrich {
   email?: string;
   title?: string;
   headline?: string;
+  statedAge?: number | null;
   enrichOrg?: boolean;
   prestigeScore?: number;
   forceDryRun?: boolean;
@@ -1525,6 +1519,7 @@ export function parseApolloEnrich(raw: unknown): ParsedApolloEnrich {
     email,
     title: optString(b.title, "title", 160),
     headline: optString(b.headline, "headline", 280),
+    statedAge: optNullableInt(b.statedAge, "statedAge", 0, 120),
     enrichOrg: optBool(b.enrichOrg, "enrichOrg"),
     prestigeScore: optInt(b.prestigeScore, "prestigeScore", 0, 100),
     forceDryRun: optBool(b.forceDryRun, "forceDryRun"),

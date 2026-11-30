@@ -81,6 +81,74 @@ describe("Partiful live-test operator kit", () => {
   });
 });
 
+describe("LT-CORE-10 photo-screen qualification", () => {
+  it("invalidates legacy clef_features_live checkpoints and passes photo_screen_live with safe, cache, contact, and timeout checks", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const def = getCaseById("LT-CORE-10")!;
+    expect(def).toMatchObject({ phase: 0, probeKey: "photo_screen_live" });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const previous = createEmptyState();
+    recordCaseResult(previous, { ...def, phase: 2, probeKey: "clef_features_live" }, {
+      status: "passed", requestsDelta: 1,
+    });
+    saveState(statePath, previous);
+    expect(selectRunnableCases([def], previous).run).toEqual([def]);
+
+    const payloads: string[] = [];
+    const provider = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      expect(input).toBe("https://api.cloudflare.com/client/v4/accounts/fixture/ai/run/@cf/cloudflare/clef-flash");
+      expect(init?.redirect).toBe("error");
+      const body = JSON.parse(String(init?.body));
+      expect(body.questions).toHaveProperty(["unsafe.contact"]);
+      const image = body.images[0];
+      expect(image).toMatch(/^data:image\/png;base64,/);
+      payloads.push(image);
+      const contact = payloads.length === 1 ? 0.02 : 0.93;
+      return Response.json({ success: true, result: {
+        answers: Object.fromEntries(["sexual", "minor", "violence", "hate", "contact"].map(key => [
+          `unsafe.${key}`, { noul: key === "contact" ? contact : 0.01 },
+        ])),
+        usage: { input_tokens: 972 },
+      } });
+    });
+    const env = { CLOUDFLARE_AI_TOKEN: "fixture", CLOUDFLARE_ACCOUNT_ID: "fixture" };
+    try {
+      const args = ["run", "--only", def.id, "--phase", "0", "--skip-network"];
+      expect(await runCli({ argv: [...args, "--state", join(dir, "one-request.json"), "--log-dir", logDir,
+        "--max-requests", "1"], cwd: dir, env, stdout: () => {} })).toBe(0);
+      expect(provider).not.toHaveBeenCalled();
+      expect(await runCli({ argv: [...args, "--state", statePath, "--log-dir", logDir], cwd: dir, env,
+        stdout: () => {} })).toBe(0);
+      expect(provider).toHaveBeenCalledTimes(2);
+      expect(payloads[0]).not.toBe(payloads[1]);
+      const observed = loadState(statePath);
+      expect(observed.cases[def.id]).toMatchObject({ status: "passed", probeKey: def.probeKey, requests: 3 });
+      expect(selectRunnableCases([def], observed).run).toEqual([]);
+      expect(readCaseLog(join(logDir, `${def.id}.json`))).toMatchObject({
+        status: "passed",
+        details: {
+          safe: { kind: "answered", riskPerMille: 20 },
+          cached: { kind: "answered", riskPerMille: 20 },
+          cacheProviderRequests: 0,
+          contact: { kind: "answered", riskPerMille: 930 },
+          overlayContactRisk: 0.93,
+          timeout: { kind: "unanswered" },
+          timeoutOutcome: "RetryScreen",
+          localTimeout: true,
+        },
+        telemetry: { requests: 2, cacheHits: 1, promptTokens: 1944 },
+      });
+      expect(await runCli({ argv: [...args, "--state", statePath, "--log-dir", logDir], cwd: dir, env,
+        stdout: () => {} })).toBe(0);
+      expect(provider).toHaveBeenCalledTimes(2);
+    } finally {
+      provider.mockRestore();
+    }
+  }, 12_000);
+});
+
 describe("live-test manifest integrity", () => {
   it("has unique IDs, valid suites/phases/modes, and registered probes across all 7 suites", () => {
     const ids = new Set<string>();
@@ -937,7 +1005,7 @@ describe("LT-MCP-01 protocol matrix", () => {
 });
 
 describe("live-test CLOUDFLARE_API_TOKEN fallback & CLEF dataset preflight", () => {
-  it("classifies LT-CORE-09 ready with CLOUDFLARE_API_TOKEN, blocks LT-CORE-08/10 without CLEF dataset paths, and marks them ready once paths are set", async () => {
+  it("keeps the portrait dataset requirement on LT-CORE-08 and uses the bundled fixtures for LT-CORE-10", async () => {
     expect(isEnvRequirementSatisfied("CLOUDFLARE_AI_TOKEN", { CLOUDFLARE_API_TOKEN: "cf-api-tok" })).toBe(true);
     expect(isEnvRequirementSatisfied("CLOUDFLARE_AI_TOKEN", { CLOUDFLARE_AI_TOKEN: "   ", CLOUDFLARE_API_TOKEN: "" })).toBe(false);
 
@@ -950,15 +1018,15 @@ describe("live-test CLOUDFLARE_API_TOKEN fallback & CLEF dataset preflight", () 
       postgresReachableOverride: true,
     });
 
-    const core09 = pfMissingDataset.cases.find(item => item.id === "LT-CORE-09")!;
-    expect(core09.classification).toBe("ready");
-    expect(core09.missingEnv).toEqual([]);
-
-    for (const id of ["LT-CORE-08", "LT-CORE-10"]) {
+    for (const id of ["LT-CORE-09", "LT-CORE-10"]) {
       const c = pfMissingDataset.cases.find(item => item.id === id)!;
-      expect(c.classification, `${id} should be blocked without CLEF dataset paths`).toBe("blocked");
-      expect(c.missingEnv).toEqual(["CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH"]);
+      expect(c.classification).toBe("ready");
+      expect(c.missingEnv).toEqual([]);
     }
+
+    const core08 = pfMissingDataset.cases.find(item => item.id === "LT-CORE-08")!;
+    expect(core08.classification).toBe("blocked");
+    expect(core08.missingEnv).toEqual(["CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH"]);
 
     const pfWithDataset = await runPreflight(LIVE_TEST_MANIFEST, {
       env: {

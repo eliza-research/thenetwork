@@ -32,6 +32,8 @@ pure def lawTripAwayPreventsLocalSuggestion(home: bool, visiting: bool): bool =
 
 ### Reply with at most three public events and a reason for each
 
+When no public listing fits an adult member's request, the concierge can check venues that already have a provider ID before it commits the reply. It uses the current scoped membership, requested city and time, and saved venue restrictions. The provider receives the public venue ID. The reply uses first-party catalog data. A linked venue needs a current check for the requested start and mode. A signed turn can use its received time for the venue slot during its first minute. Recheck eligibility and expiry at the current time when composing or replaying the reply. A stored quarantine also excludes the corresponding static seed. Venue providers do not establish all-ages eligibility for a minor's fallback spot.
+
 Rank eligible events by matching saved interests, estimated travel, then the earliest start. Use a stable listing order when all three are equal. Add events in that order only while the reply has fewer than three. If nothing fits, say so. A catalog read failure does not establish that no event fits. A stored reply can replay only while the same member would receive the same current answer.
 
 ```quint

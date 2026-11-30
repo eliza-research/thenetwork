@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
   ALCOHOL_CENTRIC_CATEGORIES,
+  OFF_APP_PRESERVED_SOURCING_STATES,
   canBeMatched,
+  consentStateToCoreCode,
+  DAY,
   detectExternalPromptInjection,
   externalEventSourceCode,
   isBusinessDomain,
@@ -9,9 +12,11 @@ import {
   isFriendshipDomain,
   isMinor,
   parseAdult18PlusAnswer,
+  RealClock,
   sanitizeProspectFacets,
   type AppId,
   type CityLaunchStatus,
+  type Clock,
   type ExternalEventSource,
   type ExternalProspectConsentState,
   type ExternalProspectPlatform,
@@ -31,7 +36,6 @@ import {
   type VenueStatus,
 } from "@thenetwork/core";
 import {
-  canApproveExternalEventRsvp,
   canPublishExternalEvent,
   computeApprovedExternalCap,
   evaluateExternalEventT24Quorum,
@@ -44,8 +48,13 @@ import {
   matchmakerAppNtwrk,
   matchmakerAppPeon,
   matchmakerAppSlop,
+  prospectCacheTtlDays,
+  prospectExpirySuppressionDays,
 } from "../../core/src/generated/externalMatchmaker.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { Accounts } from "../../platform/src/accounts.ts";
+import { venueProviderIds } from "../../platform/src/venue-store.ts";
+import { lumaContactEligible } from "./luma-rsvp-review.ts";
 
 export type ExternalEventDbPlatform = "luma" | "meetup" | "partiful" | "internal";
 export type ExternalEventStatus =
@@ -173,35 +182,15 @@ export interface StoredExternalEvent {
 export interface RecordExternalEventRsvpInput {
   id?: string;
   eventId: string;
+  externalEventId: string;
   platform: ExternalEventDbPlatform;
   guestExternalId: string;
   firstName?: string;
   statedAge?: number;
   confirmedAdult18Plus?: boolean;
-  answeredScreeningQuestion?: boolean;
   screeningAnswer?: string;
-  banned?: boolean;
-  optedOut?: boolean;
-  held?: boolean;
-  requestedStatus?: ExternalRsvpStatus;
+  providerStatus: ExternalRsvpStatus;
   nowMs?: number;
-}
-
-export interface StoredExternalEventRsvp {
-  id: string;
-  eventId: string;
-  platform: ExternalEventDbPlatform;
-  guestExternalId: string;
-  firstName: string;
-  statedAge: number;
-  screeningAnswer: string;
-  status: ExternalEventRsvpDbStatus;
-  networkVouched: boolean;
-  safetyFlag: boolean;
-  inviteAttempts: number;
-  invitedAt: number | null;
-  createdAt: number;
-  updatedAt: number;
 }
 
 export interface RecordExternalEventRsvpResult {
@@ -209,7 +198,6 @@ export interface RecordExternalEventRsvpResult {
   approved: boolean;
   status: ExternalEventRsvpDbStatus;
   reason?: string;
-  rsvp?: StoredExternalEventRsvp;
 }
 
 export interface T24QuorumSweepResult {
@@ -233,8 +221,6 @@ export interface UpsertExternalProspectInput {
   neighborhood?: string;
   facets?: Record<string, unknown>;
   consentState?: ExternalProspectConsentState;
-  recontactCount?: number;
-  inviteAttempts?: number;
   expiresAt: number;
   convertedMemberId?: string | null;
   held?: boolean;
@@ -242,11 +228,9 @@ export interface UpsertExternalProspectInput {
   nowMs?: number;
 }
 
-export interface UpsertExternalProspectResult {
-  ok: boolean;
-  id?: string;
-  reason?: "forbidden_app" | "underage" | "suppressed" | "red_flagged";
-}
+export type UpsertExternalProspectResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: "forbidden_app" | "underage" | "suppressed" | "red_flagged" | "expired" | "persona_lock_conflict" };
 
 export interface UpsertSourcingTicketInput {
   id: string;
@@ -333,6 +317,9 @@ async function withAppScope<T>(sql: SQL, appId: AppId, run: (tx: SQL) => Promise
 }
 
 function mapVenueRow(row: Record<string, any>): VenueRecord {
+  const googlePlaceId = typeof row.google_place_id === "string" ? row.google_place_id : undefined;
+  const yelpId = typeof row.yelp_id === "string" ? row.yelp_id : undefined;
+  const externalPlaceId = googlePlaceId ?? yelpId;
   const category = row.category as VenueCategory;
   const isAlcoholCentric = row.is_alcohol_centric === true || ALCOHOL_CENTRIC_CATEGORIES.has(category);
   return {
@@ -377,7 +364,9 @@ function mapVenueRow(row: Record<string, any>): VenueRecord {
     cuisineTags: parseJson<string[]>(row.cuisine_tags, []),
     source: (row.source ?? "curated") as VenueSource,
     ...(row.yelp_rating != null ? { yelpRating: Number(row.yelp_rating) } : {}),
-    ...(row.google_place_id ? { externalPlaceId: String(row.google_place_id) } : {}),
+    ...(googlePlaceId ? { googlePlaceId } : {}),
+    ...(yelpId ? { yelpId } : {}),
+    ...(externalPlaceId ? { externalPlaceId } : {}),
     lastVerifiedAt: toMs(row.verified_open_at ?? row.updated_at),
     ...(row.geo_expires_at ? { geoExpiresAt: toMs(row.geo_expires_at) } : {}),
     ...(row.recheck_after ? { quarantinedUntil: toMs(row.recheck_after) } : {}),
@@ -413,25 +402,6 @@ function mapExternalEventRow(row: Record<string, any>): StoredExternalEvent {
     reviewApproved: row.review_approved === true,
     reviewItemId: row.review_item_id ? String(row.review_item_id) : null,
     status: row.status as ExternalEventStatus,
-    createdAt: toMs(row.created_at),
-    updatedAt: toMs(row.updated_at),
-  };
-}
-
-function mapExternalEventRsvpRow(row: Record<string, any>): StoredExternalEventRsvp {
-  return {
-    id: String(row.id),
-    eventId: String(row.event_id),
-    platform: row.platform as ExternalEventDbPlatform,
-    guestExternalId: String(row.guest_external_id),
-    firstName: String(row.first_name ?? ""),
-    statedAge: Number(row.stated_age),
-    screeningAnswer: String(row.screening_answer ?? ""),
-    status: row.status as ExternalEventRsvpDbStatus,
-    networkVouched: row.network_vouched === true,
-    safetyFlag: row.safety_flag === true,
-    inviteAttempts: Number(row.invite_attempts ?? 0),
-    invitedAt: row.invited_at ? toMs(row.invited_at) : null,
     createdAt: toMs(row.created_at),
     updatedAt: toMs(row.updated_at),
   };
@@ -495,6 +465,7 @@ export async function listVenues(sql: SQL, city?: string, status?: VenueStatus):
 }
 
 export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRecord> {
+  const { googlePlaceId, yelpId } = venueProviderIds(venue);
   const isAlcoholCentric = venue.isAlcoholCentric ?? ALCOHOL_CENTRIC_CATEGORIES.has(venue.category);
   const ageMin = venue.ageMin ?? (venue.allAges ? 0 : venue.isBarOnly || isAlcoholCentric ? 21 : 18);
   const allAges = venue.allAges === true && ageMin <= 13 && !venue.isBarOnly && !isAlcoholCentric && venue.alcoholOptional;
@@ -512,7 +483,7 @@ export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRe
       reservation_required, open_event_eligible, noise_level,
       live_music_at_night, indoor, outdoor, weather_sensitive,
       safety_score, transit_score, arrival_landmark,
-      hours, hobbies, cuisine_tags, source, yelp_rating, google_place_id,
+      hours, hobbies, cuisine_tags, source, yelp_rating, google_place_id, yelp_id,
       status, closure_reports, verified_open_at, geo_expires_at, recheck_after,
       persona_priors, updated_at
     ) values (
@@ -529,7 +500,7 @@ export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRe
       ${JSON.stringify(venue.hours ?? [])}::jsonb,
       ${JSON.stringify(venue.hobbies ?? [])}::jsonb,
       ${JSON.stringify(venue.cuisineTags ?? [])}::jsonb,
-      ${venue.source}, ${venue.yelpRating ?? null}, ${venue.externalPlaceId ?? null},
+      ${venue.source}, ${venue.yelpRating ?? null}, ${googlePlaceId ?? null}, ${yelpId ?? null},
       ${venue.status}, ${venue.closureReports ?? 0}, ${verifiedAt}, ${geoExpiresAt}, ${recheckAfter},
       ${JSON.stringify(venue.personaPriors ?? {})}::jsonb, now()
     )
@@ -572,7 +543,8 @@ export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRe
       cuisine_tags = excluded.cuisine_tags,
       source = excluded.source,
       yelp_rating = excluded.yelp_rating,
-      google_place_id = excluded.google_place_id,
+      google_place_id = coalesce(excluded.google_place_id, platform.venues.google_place_id),
+      yelp_id = coalesce(excluded.yelp_id, platform.venues.yelp_id),
       status = excluded.status,
       closure_reports = excluded.closure_reports,
       verified_open_at = coalesce(excluded.verified_open_at, platform.venues.verified_open_at),
@@ -852,13 +824,13 @@ export async function findExternalEventByExternalId(
   platform: ExternalEventDbPlatform,
   externalEventId: string
 ): Promise<StoredExternalEvent | null> {
-  const [row] = await sql`
+  const [row, duplicate] = await sql`
     select *
     from platform.external_events
     where platform = ${platform} and external_event_id = ${externalEventId}
-    limit 1
+    limit 2
   `;
-  return row ? mapExternalEventRow(row) : null;
+  return row && !duplicate ? mapExternalEventRow(row) : null;
 }
 
 export async function upsertExternalEvent(
@@ -1029,15 +1001,20 @@ export async function recordExternalEventRsvp(
     !isMinor(statedAge) &&
     statedAge <= 120 &&
     (rsvp.confirmedAdult18Plus ?? parseAdult18PlusAnswer(statedAge));
-  if (!adultVerified) {
-    return { ok: false, approved: false, status: "declined", reason: injection ? "prompt_injection" : "underage_or_unverified" };
+  const refused = rsvp.providerStatus === "declined";
+  const lumaDecline = rsvp.platform === "luma" && refused;
+  const refusedReason = injection ? "prompt_injection" : "underage_or_unverified";
+  const updatedAt = rsvp.nowMs !== undefined ? new Date(rsvp.nowMs) : null;
+  if (!adultVerified && !refused) {
+    return { ok: false, approved: false, status: "declined", reason: refusedReason };
   }
 
   return inTx(sql, async tx => {
     const [event] = await tx<{ id: string; status: string; approved_external_cap: number }[]>`
       select id, status, approved_external_cap
       from platform.external_events
-      where id = ${rsvp.eventId}
+      where id = ${rsvp.eventId} and platform = ${rsvp.platform} and external_event_id = ${rsvp.externalEventId}
+        and (${updatedAt}::timestamptz is null or start_at > ${updatedAt})
       for update
     `;
     if (!event) {
@@ -1046,39 +1023,43 @@ export async function recordExternalEventRsvp(
     if (event.status !== "published" && event.status !== "active") {
       return { ok: false, approved: false, status: "declined", reason: "event_not_open" };
     }
-    const [countRow] = await tx<{ n: number }[]>`
+    const [existing] = await tx<{ status: ExternalEventRsvpDbStatus; reviewed: boolean; confirmed: boolean }[]>`
+      select status, luma_reviewed_at is not null as reviewed, luma_confirmed_at is not null as confirmed
+      from platform.external_event_rsvps
+      where event_id = ${rsvp.eventId} and guest_external_id = ${rsvp.guestExternalId}
+        and (luma_reviewed_at is not null or status in ('approved', 'declined', 'attended', 'no_show', 'cancelled')
+          or (${lumaDecline} and status in ('pending_approval', 'waitlist')))
+    `;
+    if (lumaDecline && existing && !existing.reviewed && (existing.status === "pending_approval" || existing.status === "waitlist")) {
+      return { ok: false, approved: false, status: existing.status, reason: "provider_unavailable" };
+    }
+    if (existing) return { ok: true, approved: existing.confirmed, status: existing.status };
+    if (!adultVerified) {
+      const [saved] = await tx`
+        update platform.external_event_rsvps
+        set status = 'declined', updated_at = coalesce(${updatedAt}::timestamptz, now())
+        where event_id = ${rsvp.eventId} and guest_external_id = ${rsvp.guestExternalId}
+          and status in ('pending_approval', 'waitlist')
+        returning id
+      `;
+      return saved
+        ? { ok: true, approved: false, status: "declined" }
+        : { ok: false, approved: false, status: "declined", reason: refusedReason };
+    }
+
+    const [count] = await tx<{ n: number }[]>`
       select count(*)::int as n
       from platform.external_event_rsvps
       where event_id = ${rsvp.eventId}
-        and status = 'approved'
+        and (status = 'approved' or luma_reviewed_at is not null)
         and guest_external_id <> ${rsvp.guestExternalId}
     `;
-    const currentApprovedExternal = Number(countRow?.n ?? 0);
-    const answeredScreeningQuestion = rsvp.answeredScreeningQuestion ?? screeningAnswer.length >= 2;
-    const canApprove = canApproveExternalEventRsvp({
-      attendeeAge: statedAge,
-      banned: rsvp.banned === true,
-      optedOut: rsvp.optedOut === true,
-      held: rsvp.held === true,
-      currentApprovedExternal,
-      approvedExternalCap: Number(event.approved_external_cap),
-      answeredScreeningQuestion,
-    });
-
-    let finalStatus: ExternalEventRsvpDbStatus;
-    if (rsvp.banned || rsvp.optedOut || rsvp.held || rsvp.requestedStatus === "declined") {
-      finalStatus = "declined";
-    } else if (canApprove) {
-      finalStatus = "approved";
-    } else if (currentApprovedExternal >= Number(event.approved_external_cap)) {
-      finalStatus = "waitlist";
-    } else {
-      finalStatus = "pending_approval";
-    }
+    const finalStatus = refused ? "declined"
+      : rsvp.providerStatus === "waitlist" || Number(count?.n ?? 0) >= Number(event.approved_external_cap)
+        ? "waitlist" : "pending_approval";
 
     const rsvpId = rsvp.id ?? `rsvp_${randomUUID()}`;
-    const updatedAt = rsvp.nowMs !== undefined ? new Date(rsvp.nowMs) : null;
-    const [saved] = await tx`
+    await tx`
       insert into platform.external_event_rsvps (
         id, event_id, platform, guest_external_id, first_name, stated_age,
         screening_answer, status, updated_at
@@ -1093,68 +1074,82 @@ export async function recordExternalEventRsvp(
         screening_answer = excluded.screening_answer,
         status = excluded.status,
         updated_at = coalesce(${updatedAt}::timestamptz, now())
-      returning *
     `;
     return {
       ok: true,
-      approved: finalStatus === "approved",
+      approved: false,
       status: finalStatus,
-      rsvp: mapExternalEventRsvpRow(saved!),
     };
   });
 }
 
 export async function sweepExternalEventT24Quorum(
   sql: SQL,
-  clockMs: number
+  clockMs: number,
+  accountsFor: (tx: SQL) => Accounts,
 ): Promise<T24QuorumSweepResult> {
   const cancelledNoAnchor: string[] = [];
   const cancelledLowQuorum: string[] = [];
   const kept: string[] = [];
 
-  await inTx(sql, async tx => {
-    const events = await tx<{
-      id: string;
-      start_at: Date;
-      confirmed_network_anchors: number;
-      confirmed_network_total: number;
-      approved_external_rsvps: number;
-    }[]>`
-      select e.id, e.start_at, e.confirmed_network_anchors, e.confirmed_network_total,
-             coalesce(count(r.id) filter (where r.status = 'approved'), 0)::int as approved_external_rsvps
-      from platform.external_events e
-      left join platform.external_event_rsvps r on r.event_id = e.id
-      where e.status in ('published', 'active') and e.start_at > ${new Date(clockMs)}
-      group by e.id
-      order by e.start_at asc, e.id asc
-    `;
-    for (const ev of events) {
-      const hoursToStart = Math.floor((ev.start_at.getTime() - clockMs) / 3_600_000);
-      const decision = evaluateExternalEventT24Quorum(
-        Number(ev.confirmed_network_anchors),
-        Number(ev.confirmed_network_total),
-        Number(ev.approved_external_rsvps),
-        hoursToStart
+  const events = await sql<{ id: string }[]>`
+    select id from platform.external_events
+    where status in ('published', 'active') and start_at > ${new Date(clockMs)}
+    order by start_at asc, id asc
+  `;
+  for (const { id } of events) {
+    const decision = await inTx(sql, async tx => {
+      const [event] = await tx<{
+        app_id: AppId;
+        start_at: Date;
+        confirmed_network_anchors: number;
+        confirmed_network_total: number;
+      }[]>`
+        select app_id, start_at, confirmed_network_anchors, confirmed_network_total
+        from platform.external_events
+        where id = ${id} and status in ('published', 'active') and start_at > ${new Date(clockMs)}
+        for update
+      `;
+      if (!event) return undefined;
+      const hoursToStart = Math.ceil((event.start_at.getTime() - clockMs) / 3_600_000);
+      let outcome = evaluateExternalEventT24Quorum(
+        event.confirmed_network_anchors, event.confirmed_network_total, 0, hoursToStart,
       );
-      if (decision === "cancel_no_anchor") {
-        await tx`
-          update platform.external_events
-          set status = 'cancelled_no_anchor', updated_at = ${new Date(clockMs)}
-          where id = ${ev.id}
+      if (outcome === "cancel_low_quorum") {
+        const approved = await tx<{ id: string; platform: string; stated_age: number; luma_review_phone_hash: string | null }[]>`
+          select id, platform, stated_age, luma_review_phone_hash from platform.external_event_rsvps
+          where event_id = ${id} and status = 'approved' and (platform <> 'luma' or luma_confirmed_at is not null)
         `;
-        cancelledNoAnchor.push(ev.id);
-      } else if (decision === "cancel_low_quorum") {
-        await tx`
-          update platform.external_events
-          set status = 'cancelled_low_quorum', updated_at = ${new Date(clockMs)}
-          where id = ${ev.id}
-        `;
-        cancelledLowQuorum.push(ev.id);
-      } else {
-        kept.push(ev.id);
+        const accounts = accountsFor(tx);
+        let currentApproved = 0;
+        for (const guest of approved) {
+          const phoneHash = guest.luma_review_phone_hash;
+          if (guest.platform !== "luma") {
+            currentApproved++;
+          } else if (phoneHash && await lumaContactEligible({
+            tx, accounts, app: event.app_id, phoneHash, statedAge: guest.stated_age, nowMs: clockMs,
+          })) {
+            currentApproved++;
+          } else {
+            await tx`update platform.external_event_rsvps
+              set status = 'pending_approval', luma_confirmed_at = null, updated_at = ${new Date(clockMs)}
+              where id = ${guest.id} and luma_confirmed_at is not null`;
+          }
+        }
+        outcome = evaluateExternalEventT24Quorum(
+          event.confirmed_network_anchors, event.confirmed_network_total, currentApproved, hoursToStart,
+        );
       }
-    }
-  });
+      if (outcome === "cancel_no_anchor" || outcome === "cancel_low_quorum") {
+        const status = outcome === "cancel_no_anchor" ? "cancelled_no_anchor" : "cancelled_low_quorum";
+        await tx`update platform.external_events set status = ${status}, updated_at = ${new Date(clockMs)} where id = ${id}`;
+      }
+      return outcome;
+    });
+    if (decision === "cancel_no_anchor") cancelledNoAnchor.push(id);
+    else if (decision === "cancel_low_quorum") cancelledLowQuorum.push(id);
+    else if (decision !== undefined) kept.push(id);
+  }
 
   return {
     checked: cancelledNoAnchor.length + cancelledLowQuorum.length + kept.length,
@@ -1219,14 +1214,22 @@ export async function updateMatchmakerPersonaStatus(
     let preservedOffAppTickets = 0;
     if (status === "suspended") {
       await tx`select set_config('app.app_id', 'slop', true), set_config('app.current_app', 'slop', true)`;
-      const preserved = await tx<{ id: string }[]>`
-        select id
+      await tx`
+        update platform.external_sourcing_tickets
+        set state = 'closed', closed_reason = 'persona_suspended_tier1_failover:staff_kill_switch', updated_at = ${row.updated_at}
+        where assigned_persona_id = ${personaId}
+          and not off_app_sms_opted_in
+          and state <> 'closed'
+          and state <> all(${tx.array([...OFF_APP_PRESERVED_SOURCING_STATES], "TEXT")})
+      `;
+      const [preserved] = await tx<{ count: number }[]>`
+        select count(*)::int as count
         from platform.external_sourcing_tickets
         where assigned_persona_id = ${personaId}
           and off_app_sms_opted_in = true
           and state not in ('closed', 'completed')
       `;
-      preservedOffAppTickets = preserved.length;
+      preservedOffAppTickets = preserved?.count ?? 0;
     }
     return { persona: mapMatchmakerPersonaRow(row), preservedOffAppTickets };
   });
@@ -1240,6 +1243,13 @@ export async function isPhoneHashSuppressed(sql: SQL, phoneHash: string | null |
   return row?.suppressed === true;
 }
 
+function withProspectWriteScope<T>(sql: SQL, run: (tx: SQL) => Promise<T>): Promise<T> {
+  return withAppScope(sql, "slop", async tx => {
+    await tx`select pg_advisory_xact_lock(hashtextextended('network:external-prospect-retention', 0))`;
+    return run(tx);
+  });
+}
+
 export async function suppressExternalProspect(
   sql: SQL,
   dedupeHash: string,
@@ -1251,7 +1261,7 @@ export async function suppressExternalProspect(
   const permanent = suppressUntil === undefined || suppressUntil === null;
   const normalizedCity = city.trim().toLowerCase();
   const normalizedPhoneHash = phoneHash?.trim() || null;
-  await withAppScope(sql, "slop", async tx => {
+  await withProspectWriteScope(sql, async tx => {
     await tx`
       insert into platform.external_prospect_suppressions
         (city, dedupe_hash, phone_hash, reason, suppress_until, permanent)
@@ -1277,10 +1287,21 @@ export async function suppressExternalProspect(
   });
 }
 
+function prospectConsentCutoff(tx: SQL, nowMs: number) {
+  const cutoff = (consent: ExternalProspectConsentState) =>
+    new Date(nowMs - prospectCacheTtlDays(consentStateToCoreCode(consent)) * DAY);
+  return tx`case platform.external_prospects.consent_state
+    when 'none' then ${cutoff("none")}::timestamptz
+    when 'intro_future_optin' then ${cutoff("intro_future_optin")}::timestamptz
+    else ${cutoff("intro_single_only")}::timestamptz
+  end`;
+}
+
 export async function upsertExternalProspect(
   sql: SQL,
   appId: AppId,
-  prospect: UpsertExternalProspectInput
+  prospect: UpsertExternalProspectInput,
+  nowMs = new RealClock().now(),
 ): Promise<UpsertExternalProspectResult> {
   if (!canReadExternalProspectInApp(appCodeOf(appId))) {
     return { ok: false, reason: "forbidden_app" };
@@ -1298,40 +1319,41 @@ export async function upsertExternalProspect(
     await suppressExternalProspect(sql, prospect.dedupeHash, normalizedPhoneHash, normalizedCity, reason, null);
     return { ok: false, reason: prospect.redFlagged ? "red_flagged" : "suppressed" };
   }
-  if (normalizedPhoneHash && (await isPhoneHashSuppressed(sql, normalizedPhoneHash))) {
-    return { ok: false, reason: "suppressed" };
-  }
-
-  return withAppScope(sql, "slop", async tx => {
-    const nowRef = prospect.nowMs !== undefined ? new Date(prospect.nowMs) : null;
+  return withProspectWriteScope(sql, async tx => {
+    if (normalizedPhoneHash && await isPhoneHashSuppressed(tx, normalizedPhoneHash)) {
+      return { ok: false, reason: "suppressed" };
+    }
+    const nowRef = new Date(nowMs);
     const [existingSuppression] = await tx<{ dedupe_hash: string }[]>`
       select dedupe_hash
       from platform.external_prospect_suppressions
       where dedupe_hash = ${prospect.dedupeHash}
-        and (permanent or (suppress_until is not null and suppress_until > coalesce(${nowRef}::timestamptz, now())))
+        and (permanent or (suppress_until is not null and suppress_until > ${nowRef}))
       limit 1
     `;
     if (existingSuppression) {
       return { ok: false, reason: "suppressed" };
     }
     const cleanFacets = sanitizeProspectFacets(prospect.facets ?? {});
+    const consentState = prospect.consentState ?? "none";
+    const ttlMs = prospectCacheTtlDays(consentStateToCoreCode(consentState)) * DAY;
+    const expiresAt = new Date(Math.min(prospect.expiresAt, nowMs + ttlMs));
     const id = prospect.id ?? `ep_${randomUUID()}`;
     const [saved] = await tx<{ id: string }[]>`
       insert into platform.external_prospects (
         id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash,
         first_name, stated_age, gender, seeks, neighborhood, facets,
-        consent_state, recontact_count, invite_attempts, expires_at,
-        converted_member_id, held, red_flagged, updated_at
+        consent_state, expires_at,
+        converted_member_id, held, red_flagged, created_at, updated_at
       ) values (
         ${id}, ${normalizedCity}, ${prospect.sourcePlatform}, ${prospect.assignedPersonaId},
         ${prospect.dedupeHash}, ${normalizedPhoneHash},
         ${(prospect.firstName ?? "").slice(0, 80)}, ${prospect.statedAge},
         ${prospect.gender ?? "unknown"}, ${JSON.stringify(prospect.seeks ?? [])}::jsonb,
         ${(prospect.neighborhood ?? "").slice(0, 120)}, ${JSON.stringify(cleanFacets)}::jsonb,
-        ${prospect.consentState ?? "none"}, ${prospect.recontactCount ?? 0},
-        ${prospect.inviteAttempts ?? 0}, ${new Date(prospect.expiresAt)},
+        ${consentState}, ${expiresAt},
         ${prospect.convertedMemberId ?? null}, ${prospect.held === true}, false,
-        coalesce(${nowRef}::timestamptz, now())
+        ${nowRef}, ${nowRef}
       )
       on conflict (city, dedupe_hash) do update set
         phone_hash = coalesce(excluded.phone_hash, platform.external_prospects.phone_hash),
@@ -1342,15 +1364,31 @@ export async function upsertExternalProspect(
         neighborhood = excluded.neighborhood,
         facets = excluded.facets,
         consent_state = excluded.consent_state,
-        recontact_count = excluded.recontact_count,
-        invite_attempts = excluded.invite_attempts,
-        expires_at = excluded.expires_at,
+        expires_at = least(
+          excluded.expires_at,
+          platform.external_prospects.created_at + make_interval(secs => ${ttlMs / 1000}),
+          case
+            when platform.external_prospects.consent_state = excluded.consent_state
+            then platform.external_prospects.expires_at
+            else excluded.expires_at
+          end
+        ),
         converted_member_id = coalesce(excluded.converted_member_id, platform.external_prospects.converted_member_id),
         held = excluded.held,
-        updated_at = coalesce(${nowRef}::timestamptz, now())
+        updated_at = excluded.updated_at
+      where platform.external_prospects.assigned_persona_id = excluded.assigned_persona_id
+        and platform.external_prospects.expires_at > excluded.updated_at
+        and platform.external_prospects.created_at > ${prospectConsentCutoff(tx, nowMs)}
       returning id
     `;
-    return { ok: true, id: saved!.id };
+    if (saved) return { ok: true, id: saved.id };
+
+    const [locked] = await tx<{ assigned_persona_id: string }[]>`
+      select assigned_persona_id
+      from platform.external_prospects
+      where city = ${normalizedCity} and dedupe_hash = ${prospect.dedupeHash}
+    `;
+    return { ok: false, reason: locked && locked.assigned_persona_id !== prospect.assignedPersonaId ? "persona_lock_conflict" : "expired" };
   });
 }
 
@@ -1359,8 +1397,8 @@ export async function purgeExpiredProspects(
   nowMs: number
 ): Promise<{ purgedProspects: number; purgedTombstones: number }> {
   const nowDate = new Date(nowMs);
-  const ttlSuppressionUntil = new Date(nowMs + 30 * 86_400_000);
-  return withAppScope(sql, "slop", async tx => {
+  const ttlSuppressionUntil = new Date(nowMs + prospectExpirySuppressionDays * DAY);
+  return withProspectWriteScope(sql, async tx => {
     const expired = await tx<{
       id: string;
       city: string;
@@ -1374,6 +1412,7 @@ export async function purgeExpiredProspects(
       where converted_member_id is null
         and (
           expires_at <= ${nowDate}
+          or created_at <= ${prospectConsentCutoff(tx, nowMs)}
           or red_flagged = true
           or consent_state in ('declined', 'stopped', 'banned')
         )
@@ -1426,9 +1465,12 @@ export async function upsertSourcingTicket(
   sql: SQL,
   appId: AppId,
   ticket: UpsertSourcingTicketInput
-): Promise<{ ok: true; id: string } | { ok: false; reason: "forbidden_app" }> {
+): Promise<{ ok: true; id: string } | { ok: false; reason: "forbidden_app" | "quality_gate_failed" | "invalid_transition" }> {
   if (!canReadExternalProspectInApp(appCodeOf(appId))) {
     return { ok: false, reason: "forbidden_app" };
+  }
+  if (ticket.state === "warm_invite") {
+    return { ok: false, reason: "quality_gate_failed" };
   }
   const normalizedCity = ticket.city.trim().toLowerCase();
   const nowRef = ticket.nowMs !== undefined ? new Date(ticket.nowMs) : null;
@@ -1456,10 +1498,25 @@ export async function upsertSourcingTicket(
         venue_id = coalesce(excluded.venue_id, platform.external_sourcing_tickets.venue_id),
         closed_reason = excluded.closed_reason,
         updated_at = coalesce(${nowRef}::timestamptz, now())
+      where platform.external_sourcing_tickets.state not in ('warm_invite', 'closed')
       returning id
     `;
-    return row!.id;
+    if (row || ticket.state !== "closed") {
+      return row?.id;
+    }
+    const [closed] = await tx<{ id: string }[]>`
+      update platform.external_sourcing_tickets
+      set state = 'closed',
+        closed_reason = case when state = 'warm_invite' then ${ticket.closedReason ?? null} else closed_reason end,
+        updated_at = case when state = 'warm_invite' then coalesce(${nowRef}::timestamptz, now()) else updated_at end
+      where id = ${ticket.id} and state in ('warm_invite', 'closed')
+      returning id
+    `;
+    return closed?.id;
   });
+  if (!savedId) {
+    return { ok: false, reason: "invalid_transition" };
+  }
   return { ok: true, id: savedId };
 }
 
@@ -1531,7 +1588,7 @@ export async function cityReadinessSnapshot(
 }
 
 export class PgMeetupStore {
-  constructor(readonly sql: SQL) {}
+  constructor(readonly sql: SQL, private readonly clock: Clock = new RealClock()) {}
 
   listActiveVenues(city: string) {
     return listActiveVenues(this.sql, city);
@@ -1600,8 +1657,8 @@ export class PgMeetupStore {
   recordExternalEventRsvp(rsvp: RecordExternalEventRsvpInput) {
     return recordExternalEventRsvp(this.sql, rsvp);
   }
-  sweepExternalEventT24Quorum(clockMs: number) {
-    return sweepExternalEventT24Quorum(this.sql, clockMs);
+  sweepExternalEventT24Quorum(clockMs: number, accountsFor: (tx: SQL) => Accounts) {
+    return sweepExternalEventT24Quorum(this.sql, clockMs, accountsFor);
   }
   listMatchmakerPersonas(city?: string, appId?: AppId) {
     return listMatchmakerPersonas(this.sql, city, appId);
@@ -1610,7 +1667,7 @@ export class PgMeetupStore {
     return updateMatchmakerPersonaStatus(this.sql, personaId, status, reason, appId);
   }
   upsertExternalProspect(appId: AppId, prospect: UpsertExternalProspectInput) {
-    return upsertExternalProspect(this.sql, appId, prospect);
+    return upsertExternalProspect(this.sql, appId, prospect, this.clock.now());
   }
   suppressExternalProspect(
     dedupeHash: string,

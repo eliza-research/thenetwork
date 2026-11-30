@@ -12,5 +12,5 @@ export async function memberCommandOwner(tx: SQL, accounts: Pick<Accounts, "acti
   if (!binding || binding.membership.memberId !== memberId) return;
   const [member] = await tx<MemberRow[]>`select home_city, home_area, prefs, participation_state from network.members where app_id=${app.id} and id=${memberId}
     and person_id=${binding.person.id} and account_status='active' and not opted_out for update`;
-  return { person: binding.person, member };
+  return { person: binding.person, membership: binding.membership, member };
 }

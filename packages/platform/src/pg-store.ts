@@ -1,6 +1,7 @@
 // PeopleStore on Postgres (the platform schema, migration 0003). The login needs the
 // platform_service role (or the owner). Run the migrations first (pnpm run db:migrate).
 import { SQL } from "../../core/src/runtime/postgres.ts";
+import { ADULT_AGE } from "../../core/src/policy.ts";
 import { discardPendingPlatformStop, lockPlatformSuppression } from "../../core/src/runtime/platform-suppression.ts";
 import { type BirthReadings, confirmedUnderage, minMemberAge, textUseAllowedAtAge, underageCleanupRequired } from "../../core/src/generated/memberAge.ts";
 import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
@@ -857,6 +858,10 @@ export class PgPeopleStore implements PeopleStore {
         await tx`delete from platform.pending_texts where phone_hash = ${hash}`;
         await tx`delete from platform.teen_pool_holds where phone_hash = ${hash}`;
         await tx`delete from platform.teen_pair_avoid where phone_hash_a = ${hash} or phone_hash_b = ${hash}`;
+        await tx`update platform.external_event_rsvps
+          set first_name = '', screening_answer = '', stated_age = ${ADULT_AGE}, status = 'pending_approval',
+              luma_review_phone_hash = null, luma_confirmed_at = null, updated_at = ${ts(at)}
+          where luma_review_phone_hash = ${hash}`;
       }
       const [seen] = releaseHeldPhone && target ? await tx`select last_seen_at from platform.phone_identities where e164 = ${target}` : [];
       const keepAfter = (seen?.last_seen_at as Date | null | undefined) ?? null;

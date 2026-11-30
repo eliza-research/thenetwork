@@ -8,7 +8,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type Intent, type LLM, type MemberId, type PersonaHealthStatus, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -26,6 +26,8 @@ import {
   step as stepStaffSafety,
 } from "../../core/src/generated/staffSafetyService.ts";
 import { checkStaffHoldProjection, currentStaffHold, liftStaffHold, recordCarriedTrustHold, recordStaffHold, StaffHoldStateChanged } from "./staff-safety-holds.ts";
+import { readLumaGuest } from "./luma-guest.ts";
+import { parseLumaRsvpCommand, reviewLumaRsvp } from "./luma-rsvp-review.ts";
 import { archivedReportSubject, carryReportRestrictions, dismissReportRestriction, holdFromArchivedReport } from "./report-safety-carryover.ts";
 import { inboxKeepMs, platformKeepMs, stopHintWindowMs } from "../../core/src/generated/platformRetention.ts";
 import { refusedCommandPasses, standingIntentReplayAllowed } from "../../core/src/generated/standingIntentManagement.ts";
@@ -41,7 +43,8 @@ import { contributionHistoryReply, contributionHistoryRequest } from "./contribu
 import { contributionHistoryReplayAllowed } from "../../core/src/generated/contributionHistory.ts";
 import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, travelOwner, travelPresenceCommand } from "./travel-presence.ts";
 import { soloReplyReplayAllowed } from "../../core/src/generated/soloConcierge.ts";
-import { soloConciergeReply, soloConciergeRequest } from "./solo-concierge.ts";
+import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
+import { purgeExpiredVenueCache } from "../../platform/src/venue-store.ts";
 import { NetworkRuntime, type RuntimeHost, type StagedMemberInvitation } from "./runtime.ts";
 import { isMemberInvitationLink, memberInvitationLink, type InviteRelationship, type MemberInviteEvidence, type MemberInviteRequest } from "../src/invitation.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, type AgeRow } from "./snapshot.ts";
@@ -301,6 +304,7 @@ export interface ServiceOptions {
   webhookSecrets?: Partial<Record<AppId, string>>;
   /** Luma external event webhook signing secret (LUMA_WEBHOOK_SECRET). Without it /webhooks/luma answers 503. */
   lumaWebhookSecret?: string;
+  lumaGuestFetch?: typeof fetch;
   /** network.staff_audit sink. Default: PgAudit on `auditUrl` or `url`. */
   audit?: AuditSink;
   auditUrl?: string;
@@ -521,6 +525,7 @@ export class NetworkService implements RuntimeHost {
   private readonly secret?: string;
   private readonly secrets: Partial<Record<AppId, string>>;
   private readonly lumaWebhookSecret?: string;
+  private readonly lumaGuestFetch?: typeof fetch;
   private readonly hashKey: string;
   private readonly expectedInvitations: ExpectedMemberInvitations;
   private readonly seedInvitations: SeedInvitations;
@@ -575,6 +580,7 @@ export class NetworkService implements RuntimeHost {
     this.consoleToken = o.consoleToken || undefined;
     this.secrets = o.webhookSecrets ?? {};
     this.lumaWebhookSecret = o.lumaWebhookSecret ?? this.env.LUMA_WEBHOOK_SECRET;
+    this.lumaGuestFetch = o.lumaGuestFetch;
     this.cap = o.personDailyCap ?? PERSON_DAILY_CAP;
     const turnProblem = turnSecretProblem(this.env);
     if (turnProblem) throw new Error(turnProblem);
@@ -604,7 +610,7 @@ export class NetworkService implements RuntimeHost {
     const specs = o.networks?.length ? o.networks : [{ id: o.id ?? "ntwrk:nyc" }];
     // Each parallel network tick holds one advisory-lock connection plus a worker connection, so keep at least 2 * specs.length + 4 to prevent pool self-deadlock.
     this.sql = new SQL({ url: o.url, max: Math.max(8, 2 * specs.length + 4), connection: { application_name: `network-service:${this.instance}` } });
-    this.meetup = new PgMeetupStore(this.sql);
+    this.meetup = new PgMeetupStore(this.sql, this.clock);
     this.venueProvider = o.venueProvider !== undefined
       ? (o.venueProvider ?? undefined)
       : venueProviderFromEnv(this.sql, this.clock, this.env, o.venueProviderFetch);
@@ -1213,6 +1219,7 @@ export class NetworkService implements RuntimeHost {
     await this.photos.sweep().catch(e => this.log(`[purge] photos failed: ${(e as Error).message}`));
     await this.meetup.purgeExpiredProspects(this.clock.now()).catch(e => this.log(`[purge] expired prospects failed: ${(e as Error).message}`));
     await this.meetup.releaseExpiredVenueHolds(this.clock.now()).catch(e => this.log(`[purge] venue holds failed: ${(e as Error).message}`));
+    await purgeExpiredVenueCache(this.sql, this.clock.now()).catch(() => this.log("[purge] expired venue cache waits for retry"));
     await this.runExternalEventT24QuorumHook(this.clock.now()).catch(e => this.log(`[purge] external event T-24h sweep failed: ${(e as Error).message}`));
     await this.reconcileAges().catch(e => this.log(`[purge] age reconcile failed: ${(e as Error).message}`));
     if (n) this.log(`[purge] removed ${n} expired platform row(s)`);
@@ -1228,15 +1235,11 @@ export class NetworkService implements RuntimeHost {
     if (!this.externalEventsEnabled()) return { checked: 0, cancelledNoAnchor: [], cancelledLowQuorum: [], kept: [] };
     const preCandidates = await this.sql<{
       id: string; app_id: string; title: string; anchor_member_id: string | null; start_at: Date;
-      confirmed_network_anchors: number; confirmed_network_total: number; approved_external_rsvps: number;
-    }[]>`select e.id, e.app_id, e.title, e.anchor_member_id, e.start_at, e.confirmed_network_anchors, e.confirmed_network_total,
-        coalesce(count(r.id) filter (where r.status = 'approved'), 0)::int as approved_external_rsvps
-      from platform.external_events e
-      left join platform.external_event_rsvps r on r.event_id = e.id
-      where e.status in ('published', 'active') and e.start_at > ${new Date(now)}
-      group by e.id`;
+    }[]>`select id, app_id, title, anchor_member_id, start_at
+      from platform.external_events
+      where status in ('published', 'active') and start_at > ${new Date(now)}`;
     const byId = new Map(preCandidates.map(ev => [ev.id, ev]));
-    const swept = await this.meetup.sweepExternalEventT24Quorum(now);
+    const swept = await this.meetup.sweepExternalEventT24Quorum(now, tx => this.accountsFor(tx));
     const cancelled: Array<{ id: string; reason: "anchor_drop" | "low_quorum" }> = [
       ...swept.cancelledNoAnchor.map(id => ({ id, reason: "anchor_drop" as const })),
       ...swept.cancelledLowQuorum.map(id => ({ id, reason: "low_quorum" as const })),
@@ -1244,14 +1247,7 @@ export class NetworkService implements RuntimeHost {
     for (const item of cancelled) {
       const ev = byId.get(item.id);
       if (!ev) continue;
-      const hoursToStart = Math.floor((ev.start_at.getTime() - now) / 3_600_000);
-      const decision = checkExternalEventT24Quorum(
-        Number(ev.confirmed_network_anchors),
-        Number(ev.confirmed_network_total),
-        Number(ev.approved_external_rsvps),
-        hoursToStart,
-      );
-      this.log(`[external-events] T-24h quorum check ${ev.id} -> ${decision}`);
+      this.log(`[external-events] T-24h quorum check ${ev.id} -> ${item.reason === "anchor_drop" ? "cancel_no_anchor" : "cancel_low_quorum"}`);
       if (!this.notify || !ev.anchor_member_id || !isAppId(ev.app_id)) continue;
       const rt = this.runtimeFor(ev.app_id);
       if (!rt) continue;
@@ -2477,7 +2473,7 @@ export class NetworkService implements RuntimeHost {
     const profileRead = !kw ? profileReadRequest(ev.text, this.apps) : undefined;
     const line = ev.to ? normalizeAddress(ev.to) : undefined;
     const declineAtAge = async () => {
-      await this.direct(rt, ev.from, app.brand.underAge, `sys:${rowId}`, "compliance");
+      await this.sendAgeRefusal(rt, ev.from, rowId);
       return "under_age" as const;
     };
 
@@ -2988,6 +2984,23 @@ export class NetworkService implements RuntimeHost {
 
   /** A member's message (or keyword) as one unit of work on their app's network. */
   private async memberMessage(rt: NetworkRuntime, memberId: MemberId, ev: Extract<ChannelEvent, { kind: "message" }>, rowId: string, kw: ReturnType<typeof platformKeyword>, systemReply?: string, fromThread = true, reportReply?: SharedReportChoiceOwner, allowOnboardingReply = false): Promise<InboundOutcome> {
+    const provider = this.venueProvider;
+    const soloRequest = provider && !kw && fromThread && rt.signedMemberTurn(memberId, rowId) && soloConciergeRequest(ev.text);
+    const e164 = soloRequest && normalizePhone(ev.from);
+    if (provider && soloRequest && e164) {
+      try {
+        const now = this.clock.now();
+        const plan = await rt.scoped(tx => readSoloConciergePlan(tx, this.accountsFor(tx), { app: rt.app, memberId, e164 }, soloRequest, now, ev.receivedAt));
+        if (plan?.kind === "venue" && canBeMatched(plan.request.members[0]!.age)) {
+          await provider.pickVerifiedPrimaryAndBackup(plan.request, {
+            appId: rt.app.id, nowMs: now, fallbackVenues: soloVenueFallbacks(plan.request.city),
+            requireFresh: true, signal: AbortSignal.timeout(3_000),
+          });
+        }
+      } catch {
+        this.log(`[venues] solo provider refresh unavailable for ${rt.id}`);
+      }
+    }
     // Not from the thread: a profile from the member's AI assistant, learned but never an answer (InboundMessage.source).
     const out = await this.memberUnit(rt, memberId, ev, rowId, kw, systemReply, !fromThread, reportReply, allowOnboardingReply);
     if (out === "handled") {
@@ -3151,7 +3164,7 @@ export class NetworkService implements RuntimeHost {
             rt.unit.atomicReply = "travel_presence";
             rt.collectedMemberReply(memberId, `sys:${rowId}`, body, "travel_presence");
           } else if (soloEvents) {
-            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now);
+            const reply = await soloConciergeReply(tx, accounts, owner, soloEvents, now, ev.receivedAt);
             if (!reply) return;
             rt.unit.inbound = inbound;
             rt.collectedMemberReply(memberId, `sys:${rowId}`, reply.body, "solo_events", reply.publicLinks);
@@ -3538,6 +3551,11 @@ export class NetworkService implements RuntimeHost {
     await rt.adapter.direct(to, body, id, kind);
   }
 
+  private sendAgeRefusal(rt: NetworkRuntime, to: string, rowId: string): Promise<void> {
+    const body = this.inboundTurn() && rt.app.id === "ntwrk" ? UNDER_MIN_AGE_DECLINE : rt.app.brand.underAge;
+    return this.direct(rt, to, body, `sys:${rowId}`, "compliance");
+  }
+
   private collectDirect(rt: NetworkRuntime, to: string, reply: CollectedReply): Promise<boolean> {
     return this.sql.begin(async tx => {
       const origin = `${this.siteOrigin(rt.app)}/`;
@@ -3610,7 +3628,7 @@ export class NetworkService implements RuntimeHost {
       await this.people.deletePending(key, "join");
       const { ok } = await this.people.hit(`under_age:${app.id}:${key}`, DAY, t, { minGapMs: DAY });
       const send = sendAgeDecline(stated, !ok);
-      if (send) await this.direct(rt, ev.from, app.brand.underAge, `sys:${rowId}`, "compliance");
+      if (send) await this.sendAgeRefusal(rt, ev.from, rowId);
       this.log(`[inbound] under the join age for ${app.id}: ${send ? "declined" : "no reply (declined in the last day)"}, nothing stored`);
       return "under_age";
     };
@@ -4481,7 +4499,7 @@ export class NetworkService implements RuntimeHost {
     return this.auditedRun({ actor: user.id, roles: user.roles, action: "safety", targetType: target.type, targetId: target.id, mode: "real", app: rt.app.id }, { ...detail, network: rt.id }, fn);
   }
 
-  private async auditedRun(base: Omit<AuditEntry, "at" | "ok" | "detail">, detail: Row, fn: () => Promise<ActionResult>): Promise<ActionResult> {
+  private async auditedRun<T extends ActionResult>(base: Omit<AuditEntry, "at" | "ok" | "detail">, detail: Row, fn: () => Promise<T>): Promise<T> {
     await this.audit.write({ ...base, at: this.clock.now(), ok: true, detail: { ...detail, phase: "requested" } });
     const audited = stepStaffSafety(initialStaffSafety, { type: "recordRequestedSafetyAudit" });
     if (audited.phase !== "PerformingAuditedAction") throw new Error("Safety action requires a request audit");
@@ -4999,7 +5017,7 @@ export class NetworkService implements RuntimeHost {
         const rt = handled.app && handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : undefined;
         const memberId = handled.memberId;
         const period = soloConciergeRequest(input.text);
-        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, period, this.clock.now())).catch(() => null);
+        const live = rt && memberId && period && await rt.scoped(tx => soloConciergeReply(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, period, this.clock.now(), input.receivedAt)).catch(() => null);
         if (live === null) return json({error: "concierge_unavailable", retryable: true}, 503);
         const available = typeof live === "object" && live !== null;
         if (!soloReplyReplayAllowed(available, available && handled.replies.length === 1 && handled.replies[0] === live.body)) {
@@ -5165,7 +5183,7 @@ export class NetworkService implements RuntimeHost {
     try {
       if (path === LUMA_WEBHOOK_PATH) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
-        return this.lumaWebhook(req);
+        return await this.lumaWebhook(req);
       }
       if (path === WEBHOOK_PATH || path.startsWith(`${WEBHOOK_PATH}/`)) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -5426,6 +5444,22 @@ export class NetworkService implements RuntimeHost {
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_external_events", mode: "real", ok: true, app: rt.app.id, detail: { ...(city ? { city } : {}), ...(rawStatus ? { status: rawStatus } : {}) } });
         return json({ ok: true, events: await this.meetup.listExternalEvents(city, rawStatus as ExternalEventStatus | undefined) });
       }
+      const externalRsvpReviewPath = path.match(/^\/external-events\/([^/]+)\/rsvps$/);
+      if (externalRsvpReviewPath) {
+        if (!scoped || url.searchParams.get("city") !== rt.city) return json({ ok: false, reason: "not_found" }, 404);
+        if (req.method !== "POST") return json({ ok: false, reason: "method_not_allowed" }, 405);
+        if (actor !== "NamedReviewer") return json({ ok: false, reason: "named_reviewer_required" }, 403);
+        const command = parseLumaRsvpCommand(await body(req));
+        let eventId: string;
+        try { eventId = decodeURIComponent(externalRsvpReviewPath[1]!); } catch { return json({ ok: false, reason: "invalid_review" }, 400); }
+        if (!command || !eventId || eventId.length > 200) return json({ ok: false, reason: "invalid_review" }, 400);
+        const action = command.action === "prepare"
+          ? { kind: "prepare" as const, reviewer: user.id, verifiedPhone: command.verifiedPhone }
+          : { kind: "reconcile" as const };
+        const review = await this.auditedRun({ actor: user.id, roles: user.roles, action: "review_external_rsvp", targetType: "case", targetId: eventId, mode: "real", app: rt.app.id },
+          { city: rt.city, decision: command.action }, () => this.reviewExternalRsvp(rt, eventId, command.guestId, action));
+        return json(review, review.ok ? 200 : review.reason === "provider_unavailable" ? 503 : review.reason === "not_found" ? 404 : 409);
+      }
       const externalEventReviewPath = path.match(/^\/external-events\/([^/]+)\/review$/);
       if (externalEventReviewPath) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -5633,17 +5667,33 @@ export class NetworkService implements RuntimeHost {
   /** The console's token may name the signed-in staff member (X-Network-Staff-Id); any other token may not. */
   private reviewerOfRecord(req: Request, user: StaffUser): { user: StaffUser; actor: StepActor } { return reviewerOfRecord(req, user, this.consoleToken); }
 
+  private reviewExternalRsvp(rt: NetworkRuntime, eventId: string, guestId: string, action: Parameters<typeof reviewLumaRsvp>[0]["action"]) {
+    return rt.scoped(tx => {
+      const nowMs = this.clock.now();
+      return reviewLumaRsvp({
+        tx, accounts: this.accountsFor(tx), scope: { app: rt.app.id, city: rt.city, eventId }, guestId, now: () => this.clock.now(), action,
+        readGuest: (providerEventId, providerGuestId) => readLumaGuest({
+          eventId: providerEventId, guestId: providerGuestId, nowMs, apiKey: this.env.LUMA_API_KEY ?? "", fetchImpl: this.lumaGuestFetch,
+        }),
+      });
+    });
+  }
+
   /** POST /webhooks/luma: verify HMAC-SHA256 signature on raw body, normalize, and persist adult-screened RSVPs. */
   private async lumaWebhook(req: Request): Promise<Response> {
     if (!this.lumaWebhookSecret) return json({ ok: false, error: "luma_webhook_secret_missing" }, 503);
     const bytes = await readCapped(req, MAX_BODY_BYTES);
     if (bytes === "too_large") return json({ ok: false, error: "payload_too_large" }, 413);
     const raw = new TextDecoder().decode(bytes);
+    const providerSignature = req.headers.get("webhook-signature");
     const sigHeader = req.headers.get("x-luma-signature") ?? req.headers.get("luma-signature");
     const tsHeader = req.headers.get("x-luma-timestamp");
-    const valid = await verifyLumaWebhookSignature(this.lumaWebhookSecret, raw, sigHeader, {
-      ...(tsHeader !== null ? { timestampHeader: tsHeader, nowMs: this.clock.now() } : {}),
-    });
+    const nowMs = this.clock.now();
+    const valid = providerSignature !== null
+      ? await verifyLumaProviderWebhookSignature(this.lumaWebhookSecret, raw, providerSignature, nowMs)
+      : await verifyLumaWebhookSignature(this.lumaWebhookSecret, raw, sigHeader, {
+          ...(tsHeader !== null ? { timestampHeader: tsHeader, nowMs } : {}),
+        });
     if (!valid) return json({ ok: false, error: "invalid_signature" }, 401);
     let payload: Record<string, unknown>;
     try {
@@ -5653,25 +5703,49 @@ export class NetworkService implements RuntimeHost {
     } catch {
       return json({ ok: false, error: "invalid_json" }, 400);
     }
-    const normalized = normalizeLumaWebhookEvent(payload, new Date(this.clock.now()).toISOString());
+    const normalized = normalizeLumaWebhookEvent(payload, new Date(nowMs).toISOString());
     if (normalized.kind === "ignored") return json({ ok: true, kind: "ignored", rawType: normalized.rawType });
     const event = await this.meetup.findExternalEventByExternalId("luma", normalized.eventExternalId);
     if (!event) return json({ ok: false, error: "event_not_found" }, 404);
     if (normalized.kind === "cancellation") {
-      await this.sql`update platform.external_events set status = 'cancelled', updated_at = ${new Date(this.clock.now())} where id = ${event.id}`;
+      await this.sql`
+        update platform.external_events
+        set status = 'cancelled', updated_at = ${new Date(nowMs)}
+        where id = ${event.id} and platform = 'luma' and external_event_id = ${normalized.eventExternalId}
+          and status in ('draft', 'pending_review', 'published', 'active')
+      `;
       return json({ ok: true, kind: "cancellation", eventId: event.id });
     }
+    const rt = this.runtimeFor(event.appId, event.city);
+    if (!rt) return json({ ok: false, error: "event_not_found" }, 404);
+    const notification = normalized.status === "declined" ? "decline" : payload.type === "guest.registered" ? "registration" : undefined;
+    const reviewResponse = async () => {
+      const review = await this.reviewExternalRsvp(rt, event.id, normalized.guestExternalId, {
+        kind: "webhook", providerEventId: normalized.eventExternalId, ...(notification ? { notification } : {}),
+      });
+      if (review.ok || review.reason === "guest_ineligible") {
+        return json({ ok: true, kind: "rsvp", eventId: event.id, result: review });
+      }
+      if (review.reason === "provider_unavailable") return json({ ok: false, error: review.reason }, 503);
+      return review.reason === "not_reviewed" ? undefined : json({ ok: false, error: "event_not_found" }, 404);
+    };
+    const review = await reviewResponse();
+    if (review) return review;
     const rsvpResult = await this.meetup.recordExternalEventRsvp({
       eventId: event.id,
+      externalEventId: normalized.eventExternalId,
       platform: "luma",
       guestExternalId: normalized.guestExternalId,
       firstName: normalized.firstName,
       confirmedAdult18Plus: normalized.confirmedAdult18Plus,
-      answeredScreeningQuestion: normalized.answeredScreeningQuestion,
       screeningAnswer: normalized.screeningAnswerText,
-      requestedStatus: normalized.status,
-      nowMs: this.clock.now(),
+      providerStatus: normalized.status,
+      nowMs,
     });
+    if (rsvpResult.reason === "provider_unavailable") return json({ ok: false, error: rsvpResult.reason }, 503);
+    if (notification === "registration" && rsvpResult.ok && rsvpResult.status === "declined") {
+      return await reviewResponse() ?? json({ ok: false, error: "provider_unavailable" }, 503);
+    }
     return json({ ok: true, kind: "rsvp", eventId: event.id, result: rsvpResult });
   }
 

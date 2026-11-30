@@ -23,6 +23,7 @@ import {
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
+import { photoScreenLiveProbe } from "./photo-screen.ts";
 import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1293,6 +1294,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   review_eval_live: reviewEvalLiveProbe,
   relay_eval_live: relayEvalLiveProbe,
   clef_features_live: clefFeaturesLiveProbe,
+  photo_screen_live: photoScreenLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
   staged_update_handoff_probe: updateHandoffProbe,

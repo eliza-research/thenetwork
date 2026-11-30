@@ -13,7 +13,7 @@ import {
   type InviteExternalEventAttendeeInput,
   type PublishExternalEventInput,
 } from "./generated/externalEventBridge.ts";
-import { textVariants } from "./guard.ts";
+import { findLeaks, textVariants } from "./guard.ts";
 import { canBeMatched, isMinor, relayMinorAge, relayMinorEstimate } from "./policy.ts";
 import { clampSms, cleanPhrase, formatCrowdExpectation, validateOutboundSms } from "./smsCopy.ts";
 import type { CityId } from "./types.ts";
@@ -21,6 +21,7 @@ import type { CityId } from "./types.ts";
 export const LUMA_API_BASE = "https://public-api.luma.com";
 export const LUMA_CREATE_EVENT_PATH = "/v1/events/create";
 export const LUMA_CREATE_EVENT_URL = `${LUMA_API_BASE}${LUMA_CREATE_EVENT_PATH}`;
+export const LUMA_CREATE_OUTCOME_UNKNOWN = "luma_create_outcome_unknown";
 export const LUMA_UPDATE_GUEST_STATUS_PATH = "/v1/events/guests/update-status";
 export const LUMA_UPDATE_GUEST_STATUS_URL = `${LUMA_API_BASE}${LUMA_UPDATE_GUEST_STATUS_PATH}`;
 export const MEETUP_GRAPHQL_ENDPOINT = "https://api.meetup.com/gql-ext";
@@ -462,9 +463,53 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
   return false;
 }
 
+export function buildLumaEventPayload(input: {
+  name: string;
+  startIso: string;
+  endIso: string;
+  timezone: string;
+  description: string;
+  location: { type: "manual"; address: string } | { type: "lookup"; query: string };
+  visibility?: "private";
+  privateArrivalDetails?: string;
+  phoneNumberRequired?: true;
+  capacity?: number;
+  questions?: readonly ScreeningQuestionSpec[];
+}) {
+  return {
+    name: input.name,
+    start_at: input.startIso,
+    end_at: input.endIso,
+    timezone: input.timezone,
+    description_md: input.description,
+    geo_address_json: input.location,
+    ...(input.privateArrivalDetails === undefined ? {} : {
+      location_visibility: "guests-only",
+      confirmation_email_md: input.privateArrivalDetails,
+    }),
+    can_register_for_multiple_tickets: false,
+    show_guest_list: false,
+    ...(input.phoneNumberRequired ? { phone_number_requirement: "required" as const } : {}),
+    ticket_types: [{ name: "Standard", type: "free", require_approval: true }],
+    ...(input.visibility === "private" ? { visibility: input.visibility } : {}),
+    ...(input.capacity === 0
+      ? { registration_open: false }
+      : input.capacity === undefined ? {} : { max_capacity: input.capacity }),
+    ...(input.questions === undefined ? {} : {
+      registration_questions: input.questions.map(({ id, label, required }) => ({
+        id,
+        label,
+        required,
+        question_type: "text",
+      })),
+    }),
+  };
+}
+
 export function buildLumaCreateEventRequest(
   draft: ExternalEventDraft,
-  apiKey: string
+  apiKey: string,
+  opts: { visibility?: "private" } = {}
 ): { ok: true; request: HttpRequestSpec; approvedExternalCap: number; plannedTotal: number } | { ok: false; reason: string } {
   if (!apiKey.trim()) return { ok: false, reason: "missing_luma_api_key" };
   if (detectExternalPromptInjection(draft.title) || detectExternalPromptInjection(draft.description)) {
@@ -477,8 +522,12 @@ export function buildLumaCreateEventRequest(
     draft.description.trim(),
     "",
     `Hosted by ${draft.anchorFirstName} via Friends / The Network.`,
-    `Where to find us: ${draft.arrivalLandmark}. Everyone orders and pays their own tab at the counter.`,
+    "Everyone orders and pays their own tab.",
   ].join("\n");
+  const publicCopy = `${draft.title}\n${fullDescription}`;
+  if (findLeaks(publicCopy, { exact: [draft.venueAddress, draft.arrivalLandmark], contacts: false }).length) {
+    return { ok: false, reason: "private_location_in_public_copy" };
+  }
 
   return {
     ok: true,
@@ -491,26 +540,19 @@ export function buildLumaCreateEventRequest(
         "x-luma-api-key": apiKey,
         "content-type": "application/json",
       },
-      body: {
+      body: buildLumaEventPayload({
         name: draft.title,
-        start_at: draft.startIso,
-        end_at: draft.endIso,
+        startIso: draft.startIso,
+        endIso: draft.endIso,
         timezone: draft.timezone,
-        description_md: fullDescription,
-        geo_address_json: {
-          address: draft.venueAddress,
-          description: `${draft.venueName} — ${draft.venueAddress}`,
-        },
-        require_rsvp_approval: true,
-        show_guest_list: false,
-        capacity: gate.plannedTotal,
-        registration_questions: questions.map(q => ({
-          id: q.id,
-          label: q.label,
-          required: q.required,
-          question_type: "text",
-        })),
-      },
+        description: fullDescription,
+        location: { type: "manual", address: draft.venueAddress },
+        privateArrivalDetails: `Where to find us: ${draft.arrivalLandmark}.`,
+        phoneNumberRequired: true,
+        visibility: opts.visibility,
+        capacity: gate.approvedExternalCap,
+        questions,
+      }),
     },
   };
 }
@@ -529,9 +571,9 @@ export function buildLumaUpdateGuestStatusRequest(
       "content-type": "application/json",
     },
     body: {
-      event_api_id: eventApiId,
-      guest_api_id: guestApiId,
-      approval_status: status,
+      event_id: eventApiId,
+      guest_id: guestApiId,
+      status,
     },
   };
 }
@@ -578,6 +620,21 @@ export async function verifyLumaWebhookSignature(
   return constantTimeEqual(expected, cleaned);
 }
 
+export async function verifyLumaProviderWebhookSignature(
+  webhookSecret: string,
+  rawBody: string,
+  signatureHeader: string,
+  nowMs: number,
+): Promise<boolean> {
+  if (!webhookSecret || !Number.isFinite(nowMs)) return false;
+  const match = /^t=(\d{1,12}),\s*v1=([0-9a-fA-F]{64})$/.exec(signatureHeader.trim());
+  const timestamp = match?.[1];
+  const signature = match?.[2];
+  if (!timestamp || !signature || Math.abs(nowMs - Number(timestamp) * 1000) > 5 * 60_000) return false;
+  const expected = await hmacSha256Hex(webhookSecret, `${timestamp}.${rawBody}`);
+  return constantTimeEqual(expected, signature.toLowerCase());
+}
+
 function mapLumaApprovalStatus(raw: unknown): ExternalRsvpStatus {
   if (raw === "approved") return "approved";
   if (raw === "waitlist") return "waitlist";
@@ -598,8 +655,8 @@ export function normalizeLumaWebhookEvent(
         ? data.updated_at
         : fallbackIso;
 
-  if (type === "event.cancellation") {
-    const eventExternalId = String(data.event_api_id ?? data.api_id ?? "");
+  if (type === "event.canceled" || type === "event.cancellation") {
+    const eventExternalId = String(data.id ?? data.event_api_id ?? data.api_id ?? "");
     return {
       kind: "cancellation",
       platform: "luma",
@@ -610,8 +667,11 @@ export function normalizeLumaWebhookEvent(
   }
 
   if (type === "guest.registered" || type === "guest.updated") {
-    const eventExternalId = String(data.event_api_id ?? "");
-    const guestExternalId = String(data.api_id ?? data.guest_api_id ?? "");
+    const event = data.event;
+    const eventExternalId = event && typeof event === "object" && "id" in event && typeof event.id === "string"
+      ? event.id
+      : String(data.event_api_id ?? "");
+    const guestExternalId = String(data.id ?? data.api_id ?? data.guest_api_id ?? "");
     const answers = Array.isArray(data.registration_answers)
       ? (data.registration_answers as Array<Record<string, unknown>>)
       : [];
@@ -639,7 +699,7 @@ export function normalizeLumaWebhookEvent(
       source: "official_api",
       eventExternalId,
       guestExternalId,
-      firstName: extractFirstName(data.user_first_name ?? data.name),
+      firstName: extractFirstName(data.user_first_name ?? data.user_name ?? data.name),
       status: mapLumaApprovalStatus(data.approval_status),
       confirmedAdult18Plus: !injectionDetected && confirmedAdult18Plus,
       answeredScreeningQuestion: !injectionDetected && confirmedAdult18Plus && interestAnswer.length >= 2,
@@ -684,8 +744,8 @@ const MEETUP_POLL_RSVPS_QUERY = `query PollEventRsvps($eventId: ID!) {
             id
             name
           }
-          rsvpQuestionAnswer {
-            answer
+          answer {
+            text
           }
         }
       }
@@ -791,8 +851,9 @@ export function normalizeMeetupRsvpPoll(
     ? responseData.data
     : responseData) as Record<string, unknown>;
   const event = (data.event && typeof data.event === "object" ? data.event : {}) as Record<string, unknown>;
-  const eventExternalId = String(event.id ?? "");
-  const cancelled = String(event.status ?? "").toUpperCase() === "CANCELLED";
+  const eventExternalId = typeof event.id === "string" ? event.id.trim() : "";
+  const eventStatus = String(event.status ?? "").toUpperCase();
+  const cancelled = ["CANCELLED", "AUTOSCHED_CANCELLED", "CANCELLED_PERM"].includes(eventStatus);
   const rsvpsObj = (event.rsvps && typeof event.rsvps === "object" ? event.rsvps : {}) as Record<string, unknown>;
   const edges = Array.isArray(rsvpsObj.edges) ? (rsvpsObj.edges as Array<Record<string, unknown>>) : [];
 
@@ -800,10 +861,11 @@ export function normalizeMeetupRsvpPoll(
   for (const edge of edges) {
     const node = (edge.node && typeof edge.node === "object" ? edge.node : {}) as Record<string, unknown>;
     const member = (node.member && typeof node.member === "object" ? node.member : {}) as Record<string, unknown>;
-    const qObj = (node.rsvpQuestionAnswer && typeof node.rsvpQuestionAnswer === "object"
-      ? node.rsvpQuestionAnswer
-      : {}) as Record<string, unknown>;
-    const rawAnswer = typeof qObj.answer === "string" ? qObj.answer.trim() : "";
+    const answer = node.answer;
+    const rawAnswer =
+      answer && typeof answer === "object" && "text" in answer && typeof answer.text === "string"
+        ? answer.text.trim()
+        : "";
     const injectionDetected = detectExternalPromptInjection(rawAnswer) !== null;
     const occurredAtIso = typeof node.updated === "string" ? node.updated : fallbackIso;
     const confirmedAdult18Plus = !injectionDetected && parseAdult18PlusAnswer(rawAnswer, { nowYear: isoYearOf(occurredAtIso) });
@@ -1129,10 +1191,24 @@ export async function executeExternalEventRequest(
   }
 }
 
+export function parseLumaCreatedEvent(data: Record<string, unknown>): { id: string; url?: string } | undefined {
+  const event = data.event;
+  const nested = event !== null && typeof event === "object" ? event : {};
+  const id = [
+    data.id,
+    data.api_id,
+    "id" in nested ? nested.id : undefined,
+    "api_id" in nested ? nested.api_id : undefined,
+  ].find((value): value is string => typeof value === "string" && value.trim().length > 0);
+  if (!id) return undefined;
+  const url = typeof data.url === "string" ? data.url : "url" in nested && typeof nested.url === "string" ? nested.url : undefined;
+  return { id: id.trim(), ...(url === undefined ? {} : { url }) };
+}
+
 export async function dispatchLumaCreateEvent(
   draft: ExternalEventDraft,
   apiKey: string,
-  opts: ExecuteExternalEventRequestOptions = {}
+  opts: ExecuteExternalEventRequestOptions & { visibility?: "private" } = {}
 ): Promise<
   | {
       ok: true;
@@ -1145,21 +1221,17 @@ export async function dispatchLumaCreateEvent(
     }
   | { ok: false; status: number; reason: string; data?: Record<string, unknown> }
 > {
-  const built = buildLumaCreateEventRequest(draft, apiKey);
+  const built = buildLumaCreateEventRequest(draft, apiKey, opts);
   if (!built.ok) return { ok: false, status: 0, reason: built.reason };
   const executed = await executeExternalEventRequest(built.request, opts);
   if (!executed.ok) return executed;
-  const eventObj =
-    executed.data.event && typeof executed.data.event === "object"
-      ? (executed.data.event as Record<string, unknown>)
-      : executed.data;
-  const eventExternalId = String(eventObj.api_id ?? eventObj.id ?? "");
-  const eventUrl = typeof eventObj.url === "string" ? eventObj.url : undefined;
+  const event = parseLumaCreatedEvent(executed.data);
+  if (!event) return { ok: false, status: executed.status, reason: LUMA_CREATE_OUTCOME_UNKNOWN };
   return {
     ok: true,
     status: executed.status,
-    eventExternalId,
-    ...(eventUrl ? { eventUrl } : {}),
+    eventExternalId: event.id,
+    ...(event.url ? { eventUrl: event.url } : {}),
     approvedExternalCap: built.approvedExternalCap,
     plannedTotal: built.plannedTotal,
     data: executed.data,
@@ -1255,10 +1327,14 @@ export async function dispatchMeetupPollRsvps(
   if (Array.isArray(executed.data.errors) && executed.data.errors.length > 0) {
     return { ok: false, status: executed.status, reason: "graphql_error", data: executed.data };
   }
+  const poll = normalizeMeetupRsvpPoll(executed.data, opts.fallbackIso ?? "");
+  if (!poll.eventExternalId) {
+    return { ok: false, status: executed.status, reason: "meetup_event_not_found", data: executed.data };
+  }
   return {
     ok: true,
     status: executed.status,
-    poll: normalizeMeetupRsvpPoll(executed.data, opts.fallbackIso ?? ""),
+    poll,
     data: executed.data,
   };
 }

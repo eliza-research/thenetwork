@@ -22,6 +22,7 @@ export type ProbeKey =
   | "review_eval_live"
   | "relay_eval_live"
   | "clef_features_live"
+  | "photo_screen_live"
   | "llm_live_roundtrip"
   | "http_staging_probe"
   | "staged_update_handoff_probe"
@@ -38,6 +39,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "review_eval_live",
   "relay_eval_live",
   "clef_features_live",
+  "photo_screen_live",
   "llm_live_roundtrip",
   "http_staging_probe",
   "staged_update_handoff_probe",

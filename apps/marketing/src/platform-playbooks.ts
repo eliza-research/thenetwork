@@ -370,11 +370,12 @@ export function evaluateReportRisk(input: ReportRiskEvaluationInput): ReportRisk
   let scrubbedTerms: string[] | undefined;
   if (spec.requiresCarrierScrub) {
     const scrubbed = scrubPartifulTelecomCopy(input.text);
+    const subjectTerms = input.subject ? scrubPartifulTelecomCopy(input.subject).scrubbedTerms : [];
     scrubbedText = scrubbed.text;
-    scrubbedTerms = scrubbed.scrubbedTerms;
-    if (scrubbed.scrubbedTerms.length > 0) {
+    scrubbedTerms = [...new Set([...scrubbed.scrubbedTerms, ...subjectTerms])];
+    if (scrubbedTerms.length > 0) {
       score += 25;
-      flags.push(`partiful_shaft_terms:${scrubbed.scrubbedTerms.join(",")}`);
+      flags.push(`partiful_shaft_terms:${scrubbedTerms.join(",")}`);
     }
   }
 

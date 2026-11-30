@@ -289,7 +289,7 @@ export class NetworkRuntime {
   constructor(private readonly host: RuntimeHost, o: RuntimeOptions) {
     this.id = o.id; this.app = o.app; this.city = o.city; this.cities = o.cities; this.matchingAllowed = o.matchingAllowed;
     this.pg = new PgStore(host.sql, o.id);
-    this.meetup = host.meetup ?? new PgMeetupStore(host.sql);
+    this.meetup = host.meetup ?? new PgMeetupStore(host.sql, host.clock);
     this.view = new StateView(o.id);
     this.store = this.serviceStore();
     this.wiring = appWiring(o.app.id, isCity(o.city) ? o.city : "nyc", { venues: () => this.activeVenues });

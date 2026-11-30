@@ -560,8 +560,13 @@ create table if not exists marketing.contact_suppression (
   is_minor             boolean not null default false,
   suppressed_at        timestamptz not null default now()
 );
+alter table marketing.contact_suppression
+  add column if not exists worker_phone_hash text;
 create index if not exists idx_contact_suppression_minor
   on marketing.contact_suppression (is_minor) where is_minor = true;
+create index if not exists idx_contact_suppression_minor_worker_phone
+  on marketing.contact_suppression (worker_phone_hash)
+  where is_minor and worker_phone_hash is not null;
 
 -- 20. Cross-Surface Contact Touchpoint Cooldown Ledger (Pass 3)
 create table if not exists marketing.contact_touchpoints (
