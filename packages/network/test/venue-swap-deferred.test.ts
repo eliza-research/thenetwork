@@ -77,22 +77,13 @@ describe("deferred partner venue-swap notice", () => {
     expect(afterCommit.some(m => m.body.includes("Everyone agreed. Your meeting is now") && m.body.includes(swappedVenue))).toBe(true);
   });
 
-  test("still delivers a pre-start swap notice even when quiet hours end after start", async () => {
+  test.each([
+    ["still delivers a pre-start swap notice even when quiet hours end after start", 9],
+    ["delivers a deferred swap notice when quiet hours end before start and venue and time match", 14],
+  ])("%s", async (_label, hoursAhead) => {
     const { w, opp } = await setupBookedLaMeetup([22, 9]);
     const swapAt = nextUtcHour(w.clock.now(), 6);
-    opp.meetingAt = swapAt + 9 * HOUR;
-
-    const { bBefore, swappedVenue } = await triggerDeferredSwap(w, opp, swapAt);
-
-    w.clock.set(swapAt + 10 * HOUR + 5 * 60_000);
-    await w.net.tick(w.clock.now());
-    expect(w.to("b").slice(bBefore).some(m => m.body.includes(swappedVenue))).toBe(true);
-  });
-
-  test("delivers a deferred swap notice when quiet hours end before start and venue and time match", async () => {
-    const { w, opp } = await setupBookedLaMeetup([22, 9]);
-    const swapAt = nextUtcHour(w.clock.now(), 6);
-    opp.meetingAt = swapAt + 14 * HOUR;
+    opp.meetingAt = swapAt + hoursAhead * HOUR;
 
     const { bBefore, swappedVenue } = await triggerDeferredSwap(w, opp, swapAt);
 
