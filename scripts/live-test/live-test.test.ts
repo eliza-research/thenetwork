@@ -150,6 +150,11 @@ describe("live-test fail-closed safety locks", () => {
       "https://peon.biz/join",
       "https://friends.help",
       "https://api.ntwrk.party/mcp",
+      "https://ntwrk-party.pages.dev/t/T-7F3K9Q",
+      "https://ntwrk-party.pages.dev./t/T-7F3K9Q",
+      "https://slop-date.pages.dev",
+      "https://peon-biz.pages.dev",
+      "https://friends-help.pages.dev",
     ]) {
       expect(() => assertNotProductionMutation(prodUrl, true)).toThrow(LiveTestSafetyError);
       expect(() => assertNotProductionMutation(prodUrl, false)).not.toThrow();
@@ -158,6 +163,8 @@ describe("live-test fail-closed safety locks", () => {
     for (const safeUrl of [
       "https://api-stage.ntwrk.party",
       "https://staging.friends.help",
+      "https://fresh-person.ntwrk-party-eliza.pages.dev",
+      "https://preview.ntwrk-party.pages.dev",
       "http://127.0.0.1:8790",
       "http://localhost:4848",
     ]) {
@@ -569,14 +576,73 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       });
       expect(backendOnly.status).toBe("passed");
 
-      const siteOnly = await PROBE_REGISTRY.http_staging_probe({
-        caseDef: getCaseById("LT-SITE-13")!,
+      const handoff = getCaseById("LT-SITE-13")!;
+      const missingHandoff = await PROBE_REGISTRY[handoff.probeKey]({
+        caseDef: handoff,
         env: { LIVE_TEST_BASE_URL: origin },
         cwd: process.cwd(),
         remainingBudgetUsd: 1,
         remainingRequests: 10,
       });
-      expect(siteOnly.status).toBe("passed");
+      expect(missingHandoff.status).toBe("failed");
+    } finally {
+      await new Promise<void>(resolve => srv.close(() => resolve()));
+    }
+  });
+
+  it("qualifies the canonical handoff and replaces the old smoke-test receipt", async () => {
+    const candidate = getCaseById("LT-SITE-13");
+    if (!candidate) throw new Error("Missing handoff case");
+    const state = createEmptyState();
+    recordCaseResult(state, { ...candidate, probeKey: "http_staging_probe" }, { status: "passed" });
+    expect(buildReportSummary([candidate], state, "test").totals).toMatchObject({ passed: 0, pending: 1 });
+    expect(selectRunnableCases([candidate], state).run).toEqual([candidate]);
+
+    const backendOnly = await runPreflight([candidate], {
+      skipNetworkChecks: true,
+      env: { LIVE_TEST_BACKEND_URL: "http://127.0.0.1:8790" },
+    });
+    expect(backendOnly.cases[0]?.classification).toBe("blocked");
+
+    const calls: string[] = [];
+    let cache = "no-store";
+    let rejectPost = true;
+    const prompt = "Ask%20The%20Network%20for%20update%20T-7F3K9Q";
+    const srv = createServer((req, res) => {
+      calls.push(`${req.method} ${req.url}`);
+      if (req.url !== "/t/T-7F3K9Q") {
+        res.writeHead(404).end();
+        return;
+      }
+      if (req.method === "POST") {
+        res.writeHead(rejectPost ? 405 : 200, { allow: "GET, HEAD" }).end();
+        return;
+      }
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": cache,
+        "x-robots-tag": "noindex, nofollow",
+      }).end(`<a href="https://chatgpt.com/?prompt=${prompt}">ChatGPT</a><a href="https://claude.ai/new?q=${prompt}">Claude</a><a href="https://grok.com/?q=${prompt}">Grok</a>`);
+    });
+    await new Promise<void>(resolve => srv.listen(0, "127.0.0.1", resolve));
+    const address = srv.address();
+    if (!address || typeof address === "string") throw new Error("Missing handoff fixture port");
+    try {
+      const env = { LIVE_TEST_SITE_URL: `http://127.0.0.1:${address.port}` };
+      const run = () => PROBE_REGISTRY[candidate.probeKey]({ caseDef: candidate, env, cwd: process.cwd(), remainingBudgetUsd: 1, remainingRequests: 10 });
+      const passed = await run();
+      expect(passed.status).toBe("passed");
+      expect(calls.sort()).toEqual(["GET /t/T-7F3K9Q", "GET /t/bad", "POST /t/T-7F3K9Q"]);
+      recordCaseResult(state, candidate, { status: passed.status });
+      expect(buildReportSummary([candidate], state, "test").totals.passed).toBe(1);
+      expect(selectRunnableCases([candidate], state).skipped).toEqual([candidate]);
+
+      rejectPost = false;
+      expect(await run()).toMatchObject({ status: "failed", summary: expect.stringContaining("POST returns 405") });
+      calls.length = 0;
+      cache = "public, max-age=60";
+      expect(await run()).toMatchObject({ status: "failed", summary: expect.stringContaining("no-store") });
+      expect(calls.sort()).toEqual(["GET /t/T-7F3K9Q", "GET /t/bad"]);
     } finally {
       await new Promise<void>(resolve => srv.close(() => resolve()));
     }

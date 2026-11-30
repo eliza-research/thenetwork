@@ -1,3 +1,4 @@
+import { APP_IDS, siteHosts } from "../../packages/platform/src/apps.ts";
 import type { BudgetState, EnvMap, PreflightSafetyStatus, RecipientKind } from "./types.ts";
 
 export type SafetyErrorCode =
@@ -21,11 +22,9 @@ export const DEFAULT_MAX_REQUESTS = 150;
 export const REQUIRED_LIVE_SEND_CONFIRM = "ALLOWLIST_ONLY";
 
 export const PRODUCTION_DOMAINS: readonly string[] = [
-  "ntwrk.party",
-  "slop.date",
-  "peon.biz",
-  "friends.help",
+  ...APP_IDS.flatMap(app => siteHosts(app)),
   "api.ntwrk.party",
+  "www.api.ntwrk.party",
 ] as const;
 
 const ALLOWLIST_ENV_BY_KIND: Record<RecipientKind, string> = {
@@ -145,13 +144,7 @@ export function isProductionDomainUrl(url: string): boolean {
   } catch {
     host = url.trim().toLowerCase().replace(/^https?:\/\//, "").split(/[/:?#]/)[0] ?? "";
   }
-  if (!host) return false;
-  for (const domain of PRODUCTION_DOMAINS) {
-    if (host === domain || host === `www.${domain}`) {
-      return true;
-    }
-  }
-  return false;
+  return PRODUCTION_DOMAINS.includes(host.replace(/\.$/, ""));
 }
 
 export function assertNotProductionMutation(url: string, mutating: boolean): void {

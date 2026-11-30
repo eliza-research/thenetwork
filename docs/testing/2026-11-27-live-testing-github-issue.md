@@ -149,7 +149,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-SITE-10` `[AUTO-LIVE]` `[P1/P5]` Calendar `.ics` downloads via `/api/calendar/invite` AND `/cal/:token.ics` behind Pages + `deploy/backend`
 - [ ] `LT-SITE-11` `[SEMI-AUTO]` `[P1]` `slop.date` photo pages (`/photos/{add,check,mine,view}`), EXIF strip, private R2 & device-bound cookie
 - [ ] `LT-SITE-12` `[SEMI-AUTO]` `[P1]` `/home-help` private address submit, reveal & revoke flow
-- [ ] `LT-SITE-13` `[AUTO-LIVE]` `[P1/P5]` `/u/<T-XXXXXX>` update handoff edge route (`no-store`, `noindex`, `404` bad token, `405` POST)
+- [ ] `LT-SITE-13` `[AUTO-LIVE]` `[P2]` `/t/<T-XXXXXX>` update handoff edge route (filled assistant prompts, `no-store`, `noindex`, `404` for malformed reference, `405` for POST)
 - [ ] `LT-SITE-14` `[AUTO-LIVE]` `[P0/P1]` `plugins/build.ts --check` & zero `OPENAI_EXCLUDED` terms in `plugins/openai/**`
 
 ### Suite 4 (`obs`) — Observatory Staff Console (10 Cases)
