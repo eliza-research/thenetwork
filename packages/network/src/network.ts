@@ -10441,7 +10441,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         valid: () => !!o && rescheduleNoticeCurrent({ ...o, current: o.stage === "scheduled" }, this.rescheduleRoster(o), m.id, h.key, now()),
       };
       case "venue_swap": return {
-        valid: () => !!o && o.stage === "scheduled" && o.status.get(m.id) === "yes" && o.venueId === h.venueId,
+        valid: () => !!o && o.stage === "scheduled" && o.status.get(m.id) === "yes" && o.venueId === h.venueId
+          && (o.meetingAt === undefined || now() < o.meetingAt),
       };
       case "meetup_pivot": return {
         valid: () => this.meetups.backupPivotNoticeCurrent(h.oppId, h.venueId, m.id, now()),
@@ -12249,7 +12250,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     reason: VenueRejectionReason,
     now: number,
   ): boolean {
-    if (o.meetingAt === undefined) return false;
+    if (o.meetingAt === undefined || now >= o.meetingAt) return false;
     const going = o.participants.filter(id => o.status.get(id) === "yes");
     if (going.length < 2) return false;
     const newRedLines = extractRedLineTags(body);
