@@ -10497,7 +10497,12 @@ export class ConsentNetwork implements NetworkUnderTest {
         onRefused: () => { if (o) this.planOut(o, h.id); },
       };
       case "crew_offer": return {
-        valid: () => this.crewOffers.some(c => c.crew.id === h.crewId && !c.resolved),
+        valid: () => {
+          const offer = this.crewOffers.find(c => c.crew.id === h.crewId && !c.resolved);
+          return !!offer && offer.offered.includes(m.id) && this.trust.ok(m.id) && !this.reportHeld(m.id)
+            && !offer.crew.members.some(id => id !== m.id && !this.pairAllowed(m.id, id))
+            && this.recurrenceOk(this.opps.get(offer.planId), offer.crew.members);
+        },
         onSent: messageId => this.expect(m, { kind: "crew", crewId: h.crewId, at: now(), crewOfferReceiptId: messageId }),
       };
       case "group_late": return {
