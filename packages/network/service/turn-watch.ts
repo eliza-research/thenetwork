@@ -3,6 +3,7 @@ import {
   turnWatchComplianceAfterMs, turnWatchOverdue, turnWatchPossibleCompliance, turnWatchReplyAfterMs, turnWatchUnconfirmed, turnWatchWindowMs,
   type TurnWatchCondition, type TurnWatchReceipt,
 } from "../../core/src/generated/opsAlertDispatch.ts";
+import { signedTurnAwaitingResolution } from "./inbox.ts";
 
 interface TurnWatchCount {
   condition: TurnWatchCondition;
@@ -34,8 +35,7 @@ export async function turnWatchMetrics(sql: SQL, now: number): Promise<TurnWatch
         and jsonb_array_length(replies) > 0 and handled_at <= ${youngest}) t
     group by 1, 2, 3`;
   const unresolved = await sql<Group[]>`select false as compliance, null as receipt, ${band("arrived_at")} as band, count(*)::int as n
-    from platform.inbound where request_hash is not null and sender_hash is not null and handled_at is null
-      and status in ('unresolved', 'processing') and arrived_at <= ${youngest} group by 1, 2, 3`;
+    from platform.inbound where ${signedTurnAwaitingResolution(sql)} and arrived_at <= ${youngest} group by 1, 2, 3`;
   const unknown = await sql<Group[]>`select kind = 'compliance' as compliance, null as receipt, ${band("next_attempt_at")} as band, count(*)::int as n
     from platform.outbound where status = 'unknown_acceptance' and next_attempt_at <= ${youngest} group by 1, 2, 3`;
   const count = (condition: TurnWatchCondition, groups: Group[]): TurnWatchCount => {

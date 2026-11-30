@@ -1,8 +1,8 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
+import { DAY, MINUTE, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
-import { canRecordCrewAnswer, crewOfferWindowMs, type CrewOfferState } from "../../core/src/generated/crewOffer.ts";
+import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedCrewOfferCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { noShowPingLateMin } from "../../core/src/generated/meetupArrival.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
@@ -17,7 +17,8 @@ import { cofounderDeliveryIdPrefix } from "../../core/src/generated/cofounderDis
 import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../core/src/generated/meetingReschedule.ts";
 import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, meetingFeedbackPrefix, meetingFeedbackWindow, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
-import { evaluateMeetupPhase } from "../src/meetup-coord.ts";
+import { evaluateMeetupPhase, noShowPingDeliveryKey, noShowPingDeliveryPrefix, noShowPingText } from "../src/meetup-coord.ts";
+import { isPanicHaltedState } from "../src/relay.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
 import { bookedGroupCanContinue } from "../../core/src/generated/opportunityLifecycle.ts";
@@ -28,7 +29,8 @@ import { queuedProbeRosterAdmission } from "./probe-roster-admission.ts";
 import { probeAvailability } from "../../core/src/generated/probeDispatch.ts";
 import { reengagementDeliveryPrefix, reengagementMayDispatch } from "../../core/src/generated/outreachPolicy.ts";
 import { recoveryPlanCanProceed } from "../../core/src/generated/bookedGroupReplacement.ts";
-import { effectiveParticipation, presenceOf } from "./snapshot.ts";
+import { birthColumns, birthFieldsOf, effectiveAgeOf, effectiveParticipation, presenceOf, type AgeRow } from "./snapshot.ts";
+import { storedAgeReading } from "./teen-roster.ts";
 import { lockGatheringAdmission, monthlyGatheringInvitePrefix } from "./monthly-gathering-delivery.ts";
 import { lockGatheringNoticeAdmission, monthlyGatheringNoticePrefix } from "./monthly-gathering-notices.ts";
 import { lockPublicEventContact, publicEventContactAdmission } from "./public-event-admission.ts";
@@ -159,7 +161,7 @@ async function backupPivotNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: str
     if (sep <= 0) return refused;
     try { keyedVenueId = decodeURIComponent(rest.slice(0, sep)); } catch { return refused; }
   }
-  const quickPivot = !keyed && /^Quick pivot: .+ (?:is closed|is full), so (?:let's meet at|the meetup moved to) .+/.test(row.text);
+  const quickPivot = /^Quick pivot: .+ (?:is closed|is full), so (?:let's meet at|the meetup moved to) .+/.test(row.text);
   const noBackup = !keyed ? /^Heads up: (.+?) was reported (?:closed|full) and I don't have a verified backup nearby right now\./.exec(row.text) : null;
   if (!keyed) {
     if (row.kind !== "transactional" || !row.memberId || !row.oppId) return { ok: true };
@@ -170,12 +172,89 @@ async function backupPivotNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: str
   if (!meetup || meetup.closed || meetup.met || !meetup.confirmed.includes(row.memberId!)) return refused;
   const phase = evaluateMeetupPhase(now, meetup.startMs, meetup.met);
   if (phase !== "pre_brief" && phase !== "active_arrival") return refused;
-  if (keyed) return meetup.activeVenueId === keyedVenueId ? { ok: true } : refused;
-  if (quickPivot) return meetup.pivoted && meetup.activeVenueId === meetup.backupVenueId ? { ok: true } : refused;
+  if (keyed && meetup.activeVenueId !== keyedVenueId) return refused;
+  if (quickPivot) {
+    if (!meetup.pivoted || meetup.activeVenueId !== meetup.backupVenueId) return refused;
+    const [venue] = await tx<{ available: boolean }[]>`select status = 'active' and is_public and city = ${meetup.city} as available
+      from platform.venues where id = ${meetup.activeVenueId} for share`;
+    return venue && !venue.available ? refused : { ok: true };
+  }
+  if (keyed) return { ok: true };
   if (!meetup.pivoted) return { ok: true };
   const opp = saved?.state.opps.find(o => o.id === row.oppId);
   const activeName = opp?.venueId === meetup.activeVenueId ? opp.venue : meetup.venueName;
   return activeName !== undefined && noBackup?.[1] === activeName ? { ok: true } : refused;
+}
+
+async function waitingNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused = { ok: false, reason: "waiting_notice_changed" } as const;
+  const keyed = row.id.startsWith(waitingNoticeDeliveryPrefix);
+  if (keyed) {
+    if ((row.kind !== "reply" && row.kind !== "transactional" && row.kind !== "proactive") || !row.memberId || !row.oppId) return refused;
+    const rest = row.id.slice(waitingNoticeDeliveryPrefix.length);
+    const sep = rest.indexOf(":");
+    if (sep <= 0) return refused;
+    let keyedOppId: string;
+    try { keyedOppId = decodeURIComponent(rest.slice(0, sep)); } catch { return refused; }
+    if (keyedOppId !== row.oppId) return refused;
+  } else {
+    if (!row.memberId || !row.oppId) return { ok: true };
+    if (!/Still haven't heard back from the others\./.test(row.text)) return { ok: true };
+  }
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  const meetup = saved?.state.meetups?.meetups.find(m => m.meetupId === row.oppId);
+  if (!meetup || meetup.closed || meetup.met || !meetup.confirmed.includes(row.memberId) || !meetup.arrivedIds.includes(row.memberId)) return refused;
+  if (!meetup.confirmed.some(id => !meetup.checkedInIds.includes(id))) return refused;
+  if (evaluateMeetupPhase(now, meetup.startMs, meetup.met) !== "active_arrival") return refused;
+  if (!keyed) return { ok: true };
+  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
+    and opportunity_id=${row.oppId} and direction='outbound' and type='info' and body=${row.text}`;
+  return msg ? { ok: true } : refused;
+}
+
+async function noShowPingAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused = { ok: false, reason: "no_show_ping_changed" } as const;
+  const keyed = row.id.startsWith(noShowPingDeliveryPrefix);
+  if (!keyed && row.text !== noShowPingText && !row.text.endsWith(` ${noShowPingText}`)) return { ok: true };
+  if (!row.memberId || !row.oppId || row.kind !== "transactional") return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select saved.state from network.network_state saved
+    join network.messages msg on msg.app_id=saved.app_id and msg.id=${row.id}
+    where saved.app_id=${row.app} and saved.id=${runtimeId} and msg.member_id=${row.memberId}
+      and msg.opportunity_id=${row.oppId} and msg.direction='outbound' and msg.type='reminder' and msg.body=${row.text}`;
+  const meetup = saved?.state.meetups?.meetups.find(m => m.meetupId === row.oppId);
+  const opp = saved?.state.opps.find(o => o.id === row.oppId);
+  if (!meetup || meetup.closed || meetup.met || !meetup.noShowPingSent || !meetup.arrivedIds.length
+    || !meetup.confirmed.includes(row.memberId) || meetup.checkedInIds.includes(row.memberId)
+    || opp?.stage !== "scheduled" || opp.meetingAt !== meetup.startMs
+    || evaluateMeetupPhase(now, meetup.startMs, meetup.met) !== "active_arrival") return refused;
+  const revision = opp.scheduleRevision ?? 0;
+  const current = keyed
+    ? row.id === noShowPingDeliveryKey(opp.id, row.memberId, revision)
+    : row.createdAt >= (meetup.firstArrivedAtMs ?? meetup.startMs) + noShowPingLateMin * MINUTE
+      && evaluateMeetupPhase(row.createdAt, meetup.startMs) === "active_arrival";
+  return current ? { ok: true } : refused;
+}
+
+async function arrivalRelayAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused = { ok: false, reason: "arrival_relay_changed" } as const;
+  if ((row.kind !== "reply" && row.kind !== "transactional" && row.kind !== "proactive") || !row.memberId || !row.oppId) return refused;
+  const parts = row.id.slice(arrivalRelayDeliveryPrefix.length).split(":");
+  if (parts.length < 3) return refused;
+  let keyedOppId: string, keyedVenueId: string;
+  try {
+    keyedOppId = decodeURIComponent(parts[0]!);
+    keyedVenueId = decodeURIComponent(parts[1]!);
+  } catch { return refused; }
+  if (!keyedOppId || !keyedVenueId || keyedOppId !== row.oppId) return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  const meetup = saved?.state.meetups?.meetups.find(m => m.meetupId === row.oppId);
+  if (!meetup || meetup.closed || meetup.met || meetup.activeVenueId !== keyedVenueId || !meetup.confirmed.includes(row.memberId)) return refused;
+  if (isPanicHaltedState(saved?.state.relay, meetup.participants, row.oppId)) return refused;
+  const phase = evaluateMeetupPhase(now, meetup.startMs, meetup.met);
+  if (phase !== "pre_brief" && phase !== "active_arrival") return refused;
+  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
+    and opportunity_id=${row.oppId} and direction='outbound' and type='relay' and body=${row.text}`;
+  return msg ? { ok: true } : refused;
 }
 
 async function interruptionSurveyAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
@@ -239,19 +318,60 @@ async function weeklyCheckinAdmission(tx: SQL, row: QueueRow, runtimeId: string,
 async function crewOfferAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "crew_offer_changed" };
   if (!row.memberId) return refused;
-  const crewId = row.id.slice(crewOfferDeliveryPrefix.length).split(":")[0];
-  if (!crewId) return refused;
-  const [entry] = await tx<{ offer: { at: number; offered: string[]; yes: string[]; no: string[]; resolved?: boolean } }[]>`select offer.value as offer
+  const [entry] = await tx<{ state: NetworkState }[]>`select saved.state
     from network.messages msg
     join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
-    join lateral jsonb_array_elements(coalesce(saved.state->'plans'->'crewOffers', '[]'::jsonb)) offer(value)
-      on offer.value->'crew'->>'id'=${crewId}
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId}
       and msg.direction='outbound' and msg.type='crew_offer' and msg.body=${row.text}`;
-  if (!entry) return refused;
-  const state: CrewOfferState = { phase: entry.offer.resolved ? "Resolved" : "Open",
-    offered: entry.offer.offered, yes: entry.offer.yes, no: entry.offer.no };
-  return canRecordCrewAnswer(state, row.memberId) && now - entry.offer.at <= crewOfferWindowMs ? { ok: true } : refused;
+  if (!entry || !storedCrewOfferCurrent(entry.state, row.memberId, row.id, now)) return refused;
+  const crewId = row.id.slice(crewOfferDeliveryPrefix.length).split(":")[0]!;
+  const offer = entry.state.plans?.crewOffers.find(o => o.crew.id === crewId);
+  const roster = offer ? [...new Set(offer.crew.members)] : [];
+  const peers = roster.filter(id => id !== row.memberId);
+  if (!peers.length) return refused;
+  const [pairGuard] = await tx<{ restricted: boolean }[]>`select (
+    exists (
+      select 1 from network.edges edge where edge.app_id=${row.app} and edge.type in ('blocked', 'avoid')
+        and ((edge.from_id=${row.memberId} and edge.to_id in ${tx(peers)})
+          or (edge.to_id=${row.memberId} and edge.from_id in ${tx(peers)}))
+    )
+    or exists (
+      select 1 from platform.person_blocks block
+      join network.members rec on rec.app_id=${row.app} and rec.id=${row.memberId}
+      join network.members other on other.app_id=${row.app} and other.id in ${tx(peers)}
+      where (block.from_person=rec.person_id and block.to_person=other.person_id)
+         or (block.from_person=other.person_id and block.to_person=rec.person_id)
+    )
+  ) as restricted`;
+  if (pairGuard?.restricted) return refused;
+  await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+  const authorityRows = await tx<(AgeRow & {
+    id: string;
+    minor_signal_at: Date | null;
+    banned: boolean;
+    staff_held: boolean;
+    report_held: boolean;
+  })[]>`select m.id, a.age as matching_age,
+      ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not coalesce(a.signup_age_observed, false)) as age_missing,
+      ${birthColumns(tx)}, a.minor_signal_at, a.banned, a.staff_held, a.report_held
+    from network.members m
+    left join platform.people p on p.id=m.person_id
+    left join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
+    where m.app_id=${row.app} and m.id in ${tx(roster)}`;
+  for (const id of roster) {
+    const authority = authorityRows.find(r => r.id === id);
+    if (!authority || authority.banned || authority.staff_held || authority.report_held) return refused;
+    const member = entry.state.members.find(x => x.id === id);
+    const fields = birthFieldsOf(authority, now);
+    const reading = storedAgeReading(
+      effectiveAgeOf(authority, now),
+      member ?? {},
+      fields.ageConflict === true,
+      authority.minor_signal_at ? new Date(authority.minor_signal_at).getTime() : undefined,
+    );
+    if (!reading.adult || reading.signal) return refused;
+  }
+  return { ok: true };
 }
 
 async function venueBookingNoticesCurrent(tx: SQL, app: string, runtimeId: string, ids: string[], now: number,
@@ -879,6 +999,9 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(weeklyCheckinDeliveryPrefix)) return weeklyCheckinAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(crewOfferDeliveryPrefix)) return crewOfferAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(meetupPivotDeliveryPrefix)) return backupPivotNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(waitingNoticeDeliveryPrefix)) return waitingNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(noShowPingDeliveryPrefix)) return noShowPingAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(arrivalRelayDeliveryPrefix)) return arrivalRelayAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(replacementProbePrefix)) return replacementProbeAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith("relay:")) return rt.relayAdmission(tx, row);
       if (row.id.startsWith(lateArrivalDeliveryPrefix)) return rt.groupLateArrivalAdmission(tx, row);
@@ -906,6 +1029,10 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (!venueSwap.ok) return venueSwap;
       const backupPivot = await backupPivotNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
       if (!backupPivot.ok) return backupPivot;
+      const waitingNotice = await waitingNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (!waitingNotice.ok) return waitingNotice;
+      const noShowPing = await noShowPingAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (!noShowPing.ok) return noShowPing;
       return probeAdmission(tx, row, rt, o.clock.now());
     },
     claimed: async (row, tx) => {

@@ -6,6 +6,41 @@ import { Mini, START } from "./mini.ts";
 
 const TZ = "America/New_York";
 
+// spec/friendsWeek.md, "A standby has no initial invitation and holds one bench place"
+// spec/planFormation.md, "A public venue must fit the activity and the proposed number of people"
+test.each(["age", "prior rejection", "private red line"] as const)("an open table excludes an extra candidate when the selected venue fails their %s", rule => {
+  const coffee = PLAN_VENUES.find(candidate => candidate.activities.includes("coffee_crawl"));
+  if (!coffee) throw new Error("Missing curated coffee crawl venue");
+  const venue = { ...coffee, ageMin: rule === "age" ? 25 : coffee.ageMin, allAges: false };
+  const ids = ["a", "b", "c", "d", "e"];
+  const mini = new Mini(ids.map(id => ({ id, name: id, age: rule === "age" && id === "d" ? 24 : 30,
+    area: venue.area, interests: ["coffee"] })));
+  for (const id of ids) mini.facets.push({
+    id: `${id}:verified`, memberId: id, kind: "fact", value: "Verified",
+    tags: ["verify:liveness:pass", "verify:age:pass"], scope: "agent_private", provenance: "said", confidence: 1,
+  });
+  const snapshot = mini.ctx().snapshot();
+  const current = rule === "private red line" ? {
+    ...snapshot, facets: [...snapshot.facets, { id: "d:all-ages", memberId: "d", kind: "fact", value: "All-ages venues only",
+      tags: ["all_ages_only"], scope: "agent_private", provenance: "said", confidence: 1 } satisfies Facet],
+  } : snapshot;
+  const start = Date.UTC(2026, 9, 10, 16);
+  const evidence = new Map<MemberId, plans.PlanEvidence>(ids.map(id => [id, {
+    memberId: id, tz: TZ, quietHours: [22, 8], stated: { windows: [{ start, end: start + 5 * HOUR }], at: START, until: START + 7 * DAY },
+  }]));
+  const policy = { ...DEFAULT_FRIENDS_POLICY, crews: false, openTable: true, partnerIntros: 0 };
+  const config = { ...FRIENDS_PLANS, size: { ...FRIENDS_PLANS.size, min: 3, target: 3, max: 3 } };
+  const input = { now: START, tz: TZ, evidence, venues: [venue], crews: [], outcomes: [], offered: [] };
+  const baseline = planFriendsWeek(new World(snapshot, resolveConfig({ seed: 1 }), localEmbed, friendsPack),
+    { ...input, venues: [{ ...venue, ageMin: coffee.ageMin }] }, policy, config);
+  expect(baseline.plans).toMatchObject([{ invited: ["a", "b", "c"], alternates: ["d", "e"] }]);
+
+  const bounded = planFriendsWeek(new World(current, resolveConfig({ seed: 1 }), localEmbed, friendsPack), {
+    ...input, venueExcluded: (_venueId, members) => rule === "prior rejection" && members.includes("d"),
+  }, policy, config);
+  expect(bounded.plans).toMatchObject([{ invited: ["a", "b", "c"], alternates: ["e"] }]);
+});
+
 test("friends: weekly standbys do not duplicate initial invitations", () => {
   const venue = PLAN_VENUES.find(v => v.activities.includes("coffee_crawl"));
   if (!venue) throw new Error("Missing curated coffee crawl venue");

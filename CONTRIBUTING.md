@@ -102,6 +102,7 @@ You need Node 26 (see `.nvmrc`), Corepack 0.35.0, pnpm 10.24.0 and PostgreSQL 16
 ```bash
 cp .env.example .env                                   # never commit .env
 pnpm install --frozen-lockfile
+pnpm eliza                                              # build pinned Eliza v4 (eliza.lock.json) and link .eliza
 pnpm run spec:setup                                     # Node 26 with Corepack and pnpm 10.24.0
 node --import tsx --env-file-if-exists=.env packages/db/dev-pg.ts up           # the dev Postgres on localhost:54339
 pnpm run sim                                            # must pass before you start
@@ -173,8 +174,9 @@ integration tests, and end-to-end tests. Follow the
 | `pnpm run sim --only <block>` | One block. You can repeat `--only`. Use it while you work. | |
 | `pnpm run sim --quick` | Fewer seeds and shorter runs. Quality gates become tracked. | |
 | `pnpm run sim --with-capital` | Adds the slow network-capital block. | |
-| `pnpm run typecheck` | TypeScript for the packages, deploy, tests, scripts and sites. | |
-| `pnpm run test:integration` | Real Postgres, real HTTP servers, the full service. Includes the security suite. | Dev Postgres |
+| `pnpm run check:mirror` | Check the pinned Eliza v4 checkout (`eliza.lock.json`), wire contract parity, and `@elizaos/plugin-network` exports. | `pnpm eliza` |
+| `pnpm run typecheck` | TypeScript for the packages, deploy, tests, scripts and sites. | `pnpm eliza` |
+| `pnpm run test:integration` | Real Postgres, real HTTP servers, the full service. Includes the security suite. | Dev Postgres, `pnpm eliza` |
 | `pnpm run security` | The security suite alone (the file list is in AGENTS.md). | Dev Postgres |
 | `pnpm run test:e2e` | `tests/e2e`: the platform and notify through the running service. | Dev Postgres |
 | `node --import tsx --env-file-if-exists=.env plugins/build.ts --check` | The plugin snapshots match `sites/skills`. | |
@@ -264,7 +266,7 @@ The integration points:
 | Site skill | `sites/skills/<app>/SKILL.md`, served at `/SKILL.md` on each site |
 | MCP server (OAuth) | `packages/mcp`. Locally `http://127.0.0.1:5101/mcp` (ntwrk), `5102` (slop), `5103` (peon), `5104` (friends) |
 | Plugins | `plugins/claude` (Claude Code marketplace) and `plugins/openai` (ChatGPT and Codex) |
-| elizaOS | `@elizaos/plugin-network` upstream in elizaOS/eliza, through the signed contract in `packages/core/src/svc/` |
+| elizaOS | `@elizaos/plugin-network` pinned from `elizaOS/eliza` (`eliza.lock.json`), through the signed contract in `packages/core/src/svc/` |
 
 Start the local platform. It sends nothing. The login codes are printed in the service log.
 
@@ -286,7 +288,7 @@ Clients to test (test as many as apply to the changed flow):
 | OpenClaw | Its install guide on GitHub | Its MCP settings, or the skill prompt |
 | Muse | Its app | The skill prompt |
 | Grok bot | grok.com or X | The skill prompt |
-| elizaOS agent | elizaOS/eliza with `@elizaos/plugin-network` | The signed `/internal/*` contract |
+| elizaOS agent | `elizaOS/eliza` (`packages/plugin-network`, pinned in `eliza.lock.json`) | The signed `/internal/*` contract |
 | Cursor | cursor.com | Its MCP settings with the local MCP URL |
 | Others (Perplexity, Gemini and more) | | The skill prompt or MCP |
 
