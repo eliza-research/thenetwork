@@ -53,6 +53,7 @@ OBSERVATORY_PG_PORT="$DISPOSABLE_PG_PORT" \
 
 The runner requires a fresh passing Vitest report and ten reconciled
 receipts. It records spend and request counts in the selected run state.
+Each concurrent invocation uses its own state file.
 If the test cannot report the actual charge, the runner keeps the reserved
 allowance for uncertain attempts. A passing run stays pending until someone
 reviews the ten private drafts named by `details.voiceDraftsPath` in its
@@ -76,3 +77,23 @@ and draft hashes for each case, plus both database row IDs.
 - Masked receipt SHA-256 `6d57b9598b797bf2d6da9e3fb459f7374400e1a5881b337d20eaabf10d9a1bd6`
 - Live helper SHA-256 `f16be844aac6d81838d4f1e623de15139e6c0d96405c3b1c026e671202f7825d`
 - Integration test SHA-256 `19a3b9bcfc0ef4c04ad7855fbe4248a68a2537d81c1ab9d6ec5216c30091e9ad`
+
+## Phase 3 runner receipt
+
+The canonical command ran the case again on November 30 with the same
+serving source. It recorded ten qualified Surplus requests, ten Marketing
+trajectories and ten Network cost rows. The run recorded 6,695 input tokens,
+1,027 output tokens and 335 µUSD ($0.000335), with zero retry, fallback,
+uncertain charge or new outreach row. PostgreSQL contained zero Marketing
+test databases after cleanup.
+
+The runner recorded `manual_pending`. Running against the same state
+without credentials skipped the case and left the request count at ten.
+The voice review recorded `manual_passed`. All ten drafts stayed in their
+product lanes. Chadwick used dry dating humor and Sloane was concise.
+Peon described work introductions, Venn suggested small platonic public
+plans, and The Operator described opt-in introductions and salons. Three
+LinkedIn drafts used a formulaic opening.
+
+- Runner revision `f1435be4929b8a2df50603aa28611e8d5d37d9f9`
+- Masked runner receipt SHA-256 `07a60dd5b08127f25072cc8d730df21b4d4fd49936822fe0c81b887ea2ca1e14`
