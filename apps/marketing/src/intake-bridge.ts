@@ -15,6 +15,7 @@ import {
 } from "../../../packages/core/src/externalEvents.ts";
 import { isAppAllowedToReadExternalProspects } from "../../../packages/core/src/externalMatchmaker.ts";
 import type { LeakGuard } from "../../../packages/core/src/guard.ts";
+import { relayMinorEstimate } from "../../../packages/core/src/policy.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
 import { BRAND_DOMAINS, marketingLeakAllowlist } from "./constants.ts";
 import type { NetworkCoreBridge } from "./network-bridge.ts";
@@ -141,6 +142,7 @@ export function scoreIntakeCandidate(
   const isMinorSignal =
     (input.statedAge !== null && input.statedAge < 18) ||
     MINOR_CUE_RE.test(text) ||
+    relayMinorEstimate(text) ||
     (hasSuspiciousMinorNumber && !parseAdult18PlusAnswer(text));
   if (isMinorSignal) {
     disqualifiers.push("underage_or_minor_signal");

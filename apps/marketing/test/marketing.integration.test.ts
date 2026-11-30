@@ -3640,6 +3640,49 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-09 intake refuses a minor disclosure and preserves the suppression before promotion", async () => {
+    const fixture = {
+      city: "nyc", targetAppId: "ntwrk", sourcePlatform: "luma", identifierKind: "email",
+      verifiedWorkEmail: true, tier1PublicProof: true, attendedIrlEvent: true,
+      confirmedTimeWithin24h: true, memberOrAnchorVouched: true, valueDelivered: true, explicitPositiveSignal: true,
+    };
+    const adultReply = "I am building a Brooklyn gallery workshop. Confirmed for Thursday at 7pm. Can I stay in the loop for future intros?";
+    const cases = [
+      { kind: "numeric", statedAge: 16, replyOrBioText: adultReply },
+      { kind: "direct", statedAge: null, replyOrBioText: "I'm 17" },
+      { kind: "school", statedAge: null, replyOrBioText: "High school junior" },
+      { kind: "birthday", statedAge: 18, replyOrBioText: "Turning 18 next month" },
+    ] as const;
+    type ScoreResponse = { candidate: { id: string; contactHash: string } };
+    for (const { kind, ...disclosure } of cases) {
+      const refused = await api<ScoreResponse>("POST", "/api/intake/score", {
+        ...fixture, ...disclosure, contactIdentifier: `intake-fixture-${kind}@age-control.example`,
+      });
+      expect(refused.status, kind).toBe(403);
+      expect(refused.data).toMatchObject({ isMinorSignal: true, qualified: false, qualityScore: 0, recommendedStatus: "suppressed" });
+      const { id, contactHash } = refused.data.candidate;
+      expect(await store.isContactSuppressed(contactHash)).toMatchObject({ isMinor: true, reason: "intake_minor_signal" });
+      expect(await store.getIntakeCandidate(id)).toMatchObject({ status: "suppressed", inviteAttempts: 0 });
+
+      const promotion = await api("POST", `/api/intake/${id}/promote`, { recipientName: "Fixture" });
+      expect(promotion.status).toBe(403);
+      expect(promotion.data).toMatchObject({ allowed: false, inviteText: null, entryUrl: null, skillUrl: null });
+      expect(await sql`select surface from marketing.contact_touchpoints where contact_hash = ${contactHash}`).toEqual([]);
+      expect(await store.getIntakeCandidate(id)).toMatchObject({ status: "suppressed", inviteAttempts: 0 });
+    }
+
+    const adult = await api<ScoreResponse>("POST", "/api/intake/score", {
+      ...fixture, contactIdentifier: "intake-fixture-adult@age-control.example", statedAge: 28,
+      replyOrBioText: `${adultReply} An interviewer quoted a guest: "Turning 18 next month."`,
+    });
+    expect(adult.status).toBe(200);
+    expect(adult.data).toMatchObject({ isMinorSignal: false, qualified: true, recommendedStatus: "qualified" });
+    expect(await store.isContactSuppressed(adult.data.candidate.contactHash)).toBeNull();
+    const promotion = await api("POST", `/api/intake/${adult.data.candidate.id}/promote`, { recipientName: "Fixture" });
+    expect(promotion.status).toBe(200);
+    expect(promotion.data).toMatchObject({ allowed: true, entryUrl: "https://ntwrk.party" });
+  }, TEST_TIMEOUT);
+
   test.each([
     { day: "2026-12-08", cap: "MARKETING_DAILY_TOKEN_CAP", value: "850", reason: "daily_token_cap_exceeded" },
     { day: "2026-12-10", cap: "MARKETING_DAILY_COST_CAP_MICROS", value: "75", reason: "daily_cost_cap_exceeded" },
