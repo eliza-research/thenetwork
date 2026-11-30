@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { isMap, isSeq, parseDocument } from "yaml";
 import { findExecutable, spawnProcessSync } from "../packages/core/src/runtime/process.ts";
@@ -14,11 +16,18 @@ function runStep(id: string, env: Record<string, string>): string {
 
   const bash = findExecutable("bash");
   if (!bash) throw new Error("This test needs Bash on PATH");
-  const result = spawnProcessSync([bash, "--noprofile", "--norc", "-e", "-c", script], {
-    env: { GITHUB_OUTPUT: "/dev/stdout", ...env },
-  });
-  expect(result.exitCode, result.stderr.toString()).toBe(0);
-  return result.stdout.toString();
+  const dir = mkdtempSync(join(tmpdir(), "vibespec-workflow-"));
+  try {
+    const output = join(dir, "output");
+    writeFileSync(output, "");
+    const result = spawnProcessSync([bash, "--noprofile", "--norc", "-e", "-c", script], {
+      env: { ...env, GITHUB_OUTPUT: output },
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    return readFileSync(output, "utf8");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function outputValue(outputs: string, name: string): string {
