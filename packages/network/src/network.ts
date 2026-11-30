@@ -2014,8 +2014,11 @@ export class ConsentNetwork implements NetworkUnderTest {
           aw = m.awaiting;
         }
       } else if (o?.plan && o.planRun && (o.stage === "probing" || o.stage === "scheduled")) {
-        probeExpiredNow = this.expirePlanProbeTurn(o, m.id, now, asOf, false);
-        if (probeExpiredNow) aw = m.awaiting;
+        const decision = this.expirePlanProbeTurn(o, m.id, now, asOf, false);
+        if (decision !== "WaitForPlanAnswer") {
+          probeExpiredNow = decision === "PlanAnswerExpired";
+          aw = m.awaiting;
+        }
       }
     }
     if (aw?.kind === "probe" && this.opps.get(aw.oppId!)?.plan) {
@@ -8839,16 +8842,18 @@ export class ConsentNetwork implements NetworkUnderTest {
     return true;
   }
 
-  private expirePlanProbeTurn(o: Opp, p: MemberId, now: number, asOf: number, expireUnsent = true): boolean {
+  private expirePlanProbeTurn(o: Opp, p: MemberId, now: number, asOf: number, expireUnsent = true) {
     const sent = o.sentAt?.[p];
-    if (!o.planRun || o.planRun.answers[p] !== "pending" || sent === undefined) return false;
+    if (!o.planRun || o.planRun.answers[p] !== "pending" || sent === undefined) return "WaitForPlanAnswer" as const;
     const m = this.members.get(p);
     const receiptKey = o.replacementFor ? replacementProbeKey(o.id, p)
       : probeReplyReceiptKey(o.id, p, planProbeReceiptSlot(o.id, sent, m));
     const receipt = this.ctx.initialInviteReceipt?.(receiptKey);
     const deadline = sent + this.probeWindow(false);
-    const decision = pendingPlanInviteDecision(true, expireUnsent && receipt?.kind === "not_sent", probeExpired(asOf, deadline));
-    if (decision === "WaitForPlanAnswer") return false;
+    const expired = probeExpired(asOf, deadline);
+    if (!expireUnsent && !expired) return "WaitForPlanAnswer" as const;
+    const decision = pendingPlanInviteDecision(true, receipt?.kind === "not_sent", expired);
+    if (decision === "WaitForPlanAnswer") return decision;
     if (decision === "PlanInviteUnsent") {
       if (m) this.refreshUnanswered(m, now);
       this.ctx.log("plan_probe_unavailable", { oppId: o.id, memberId: p, reason: "not_delivered" });
@@ -8863,7 +8868,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     if (m?.awaiting?.kind === "probe" && m.awaiting.oppId === o.id) m.awaiting = undefined;
     this.planAnswer(o, p, false, true);
-    return true;
+    return decision;
   }
 
   /** spec/outreachPolicy.md, "Re-engagement requires current evidence of silence" */
