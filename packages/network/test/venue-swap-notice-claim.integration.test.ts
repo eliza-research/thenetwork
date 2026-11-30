@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { HOUR, MINUTE, SimClock, seedVenuesForCity, type VenueRecord } from "@thenetwork/core";
+import { DAY, HOUR, MINUTE, SimClock, seedVenuesForCity, type VenueRecord } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
@@ -11,7 +11,10 @@ import { NetworkService } from "../service/service.ts";
 import { formatSilentPartnerVenueSwap } from "../src/copy.ts";
 import { Mini, type Spec } from "./mini.ts";
 
-test.skipIf(!pgAvailable)("a private venue objection changes the booked place and sends only a neutral peer notice", async () => {
+test.skipIf(!pgAvailable).each([
+  { outcome: "changes the booked place and sends only a neutral peer notice", replace: true },
+  { outcome: "remembers the rejected venue after asking for a place or pause", replace: false },
+])("a private venue objection $outcome", async ({ replace }) => {
   const url = await migratedDb("venue_private_swap");
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
   const app = APPS.friends;
@@ -62,8 +65,10 @@ test.skipIf(!pgAvailable)("a private venue objection changes the booked place an
       allAges: true, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, halalFriendly: true,
       lastVerifiedAt: clock.now(), hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMin: 0, closeMin: 1440 })),
     };
-    const original = await rt.meetup.upsertVenue({ ...template, id: "fixture-cocktail-room", name: "Cocktail Room", category: "cocktail_bar",
-      allAges: false, ageMin: 21, isBarOnly: true, isAlcoholCentric: true, alcoholOptional: false, halalFriendly: false });
+    const original = await rt.meetup.upsertVenue(replace
+      ? { ...template, id: "fixture-cocktail-room", name: "Cocktail Room", category: "cocktail_bar",
+        allAges: false, ageMin: 21, isBarOnly: true, isAlcoholCentric: true, alcoholOptional: false, halalFriendly: false }
+      : { ...template, id: "fixture-original-cafe", name: "Original Cafe", priceTier: 0 });
     await rt.meetup.upsertVenue({ ...template, id: "fixture-corner-cafe", name: "Corner Cafe", halalFriendly: false });
     const replacement = await rt.meetup.upsertVenue(template);
     booking.venueId = original.id;
@@ -74,18 +79,32 @@ test.skipIf(!pgAvailable)("a private venue objection changes the booked place an
       net.importState({ ...net.exportState(), members: state.members, opps: state.opps });
     });
     expect((await rt.pg.load())?.opps.find(opp => opp.id === oppId)?.venueId).toBe(original.id);
+    const futurePick = () => rt.unitOfWork(net => net.proposeTopOneVenueFor(ids, meetingAt + DAY, {
+      city: "nyc", venues: [original],
+    }).current?.venue.id);
+    if (!replace) expect(await futurePick()).toBe(original.id);
 
     const sentBefore = sends.length;
     const messageId = "synthetic-private-venue-objection";
     const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, transport: "imessage", receivedAt: clock.now(), app: app.id,
-      text: "Can we go somewhere else? I am strictly sober and only eat halal food." } satisfies TurnRequest);
+      text: replace ? "Can we go somewhere else? I am strictly sober and only eat halal food."
+        : "Can we go somewhere else? This place is too expensive." } satisfies TurnRequest);
     const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
     const response = await fetch(new URL(TURN_PATH, http.url), { method: "POST", headers, body });
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ outcome: "handled", replies: [expect.stringContaining(replacement.name)] });
+    expect(await response.json()).toMatchObject({
+      outcome: "handled",
+      replies: [expect.stringContaining(replace ? replacement.name : "name a public spot you like nearby, or try again next week")],
+    });
     await rt.deliver();
 
     const saved = await rt.pg.load();
+    if (!replace) {
+      expect(saved?.opps.find(opp => opp.id === oppId)).toMatchObject({ stage: "scheduled", meetingAt, venueId: original.id });
+      expect(sends.slice(sentBefore).filter(send => send.to === peer)).toEqual([]);
+      expect(await futurePick()).toBeUndefined();
+      return;
+    }
     expect(saved?.opps.find(opp => opp.id === oppId)).toMatchObject({ stage: "scheduled", meetingAt, venueId: replacement.id, venue: replacement.name });
     expect(saved?.meetups?.meetups.find(meetup => meetup.meetupId === oppId)?.activeVenueId).toBe(replacement.id);
     expect(saved?.members.find(member => member.id === ids[0])?.learned.redLines).toEqual(expect.arrayContaining(["strict_sober", "halal"]));

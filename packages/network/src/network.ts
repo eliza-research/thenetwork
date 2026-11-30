@@ -12333,10 +12333,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     };
     const pivoted = this.pivotVenueSuggestion(state, body, derivedOpts);
     o.venueSuggestion = pivoted.state;
+    if (oldVenueId) this.venues.recordRejection(m.id, oldVenueId);
     const when = whenPhrase(o.meetingAt, tz);
     if (pivoted.state.action === "propose_next" && pivoted.state.current) {
       const next = pivoted.state.current.venue;
-      if (oldVenueId) this.venues.recordRejection(m.id, oldVenueId);
       o.venueId = next.id;
       o.venue = next.name;
       o.venueArea = next.neighborhood;
