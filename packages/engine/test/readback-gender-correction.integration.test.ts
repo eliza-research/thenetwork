@@ -50,11 +50,18 @@ describe("dating onboarding read-back gender correction", () => {
     const p = extractSlopProfile([
       "I'm a man, 30, zip 11211, looking for men 25-35, within 10 miles, something casual.",
     ]);
-    for (const text of ["yes girl", "yes lady", "yes, girl", "yes, lady", "yeah, girl"]) {
+    for (const text of ["yes girl", "yes lady", "yes, girl", "yes, lady", "yeah, girl", "yes, woman"]) {
       const answered = applyCorrection(p, text);
       expect(answered.gender?.value).toBe("man");
       expect(answered.confirmed).toBe(true);
       expect(answered.matchable).toBe(true);
+    }
+  });
+
+  it("requires a separator after the affirmation word in vocative corrections", () => {
+    for (const text of ["yesman instead", "yesa man", "yeskind man"]) {
+      const answered = applyCorrection(profile(), text);
+      expect(answered.gender?.value).toBe("woman");
     }
   });
 
