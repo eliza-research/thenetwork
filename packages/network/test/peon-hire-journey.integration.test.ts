@@ -3,13 +3,15 @@ import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
+import { holdEveryItem, REVIEW_JUDGE_PROMPT_VERSION, simulatedServiceJudge, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
 import { BlooioAdapter, DryRunAdapter, type Delivery, type Outbound } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
+import { loadSnapshot } from "../service/snapshot.ts";
 
 const secret = "peon-hire-journey-signed-fixture";
-const clock = new SimClock(Date.UTC(2026, 10, 12, 17));
+const startAt = Date.UTC(2026, 10, 12, 17);
+let clock = new SimClock(startAt);
 let url: string, db: SQL, service: NetworkService;
 const accepted = new Set<string>();
 let turnId = 0;
@@ -19,9 +21,9 @@ class HoldingCarrier extends BlooioAdapter {
   override async deliver(messages: Outbound[]): Promise<Delivery[]> { return holdQueue ? [] : super.deliver(messages); }
 }
 
-function start() {
+function start(reviewJudge: ReviewJudge = holdEveryItem.judge) {
   service = new NetworkService({ url, clock, instance: "peon-hire-journey", log: () => {}, photoStorage: null, notify: false,
-    tokens: "admin:adm-tok,safety:saf-tok", env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
+    tokens: "admin:adm-tok,safety:saf-tok", env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge,
     networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "peon:nyc" }],
     adapter: (_net, rt) => rt.app.id === "peon" ? new HoldingCarrier({ from: "+12125550100", clock, app: "peon",
       log: () => {}, provider: { kind: "sim", send: async request => {
@@ -90,13 +92,13 @@ const messagesOf = (oppId: string) => db`select m.member_id as "to", m.type, m.b
 const stateOf = async (oppId: string) => (await db`select state from network.opportunities where app_id='peon' and id=${oppId}`)[0]?.state;
 const searches = (memberId: string) => db`select status from network.intents where app_id='peon' and member_id=${memberId} and details='peon:search'`;
 const runtime = () => service.runtimeFor("peon")!;
-async function matchingDay(phones: readonly string[]) {
+async function matchingDay(phones: readonly string[], runJudge = true) {
   const queue = (runtime().adapter as BlooioAdapter).queue;
   for (const phone of phones) await queue.inbound(phone);
   const day = Math.floor((clock.now() + 24 * HOUR) / (24 * HOUR)) * 24 * HOUR + 19 * HOUR;
   clock.advance((day >= clock.now() + 24 * HOUR ? day : day + 24 * HOUR) - clock.now());
   await runtime().tick();
-  for (let run = 0; run < 3; run++) await service.reviewJudgeTick();
+  if (runJudge) for (let run = 0; run < 3; run++) await service.reviewJudgeTick();
   return reviewItems();
 }
 const pairOf = (items: ReviewItem[], candidate: string, employer: string) =>
@@ -254,4 +256,103 @@ test.skipIf(!pgAvailable)("a Peon member whose age the platform does not know is
   expect(participants).not.toContain(unknown);
   await runtime().deliver();
   expect(await db`select id from network.messages where app_id = 'peon' and member_id = ${unknown} and opportunity_id is not null`).toEqual([]);
+}, 300_000);
+
+test.skipIf(!pgAvailable)("staff verification and posting reach signed Hire only after the judge, then staff close unused seats", async () => {
+  await service.close();
+  await testDb();
+  clock = new SimClock(startAt);
+  const approval = simulatedServiceJudge({ exceptions: false });
+  let heldOpportunity: string | undefined;
+  await start({
+    reviewer: approval.reviewer,
+    judge: async (packet, options) => packet.oppId === heldOpportunity
+      ? { verdict: "flag", reason: "vampire_extraction", explanation: "controlled extraction concern", model: "simulated", promptVersion: REVIEW_JUDGE_PROMPT_VERSION }
+      : approval.judge(packet, options),
+  });
+  expect((await staff("/matching", { on: true })).status).toBe(200);
+  const unverifiedManagerPhone = "+12125550232", unverifiedCandidatePhone = "+12125550233";
+  const managerPhone = "+12125550234", candidatePhone = "+12125550235", flaggedPhone = "+12125550236";
+  const searchSaved = ["I saved your Peon job search. I'll ask you before any introduction."];
+  const unverifiedManager = (await join(unverifiedManagerPhone, "My name is Remy. I am 40 years old.")).id!;
+  await postOnLine(unverifiedManagerPhone, "software engineer");
+  const unverifiedCandidate = (await join(unverifiedCandidatePhone, "My name is Sal. I am 31 years old.")).id!;
+  expect(await saveSearch(unverifiedCandidatePhone, "software engineer")).toEqual(searchSaved);
+  await matchingDay([unverifiedManagerPhone, unverifiedCandidatePhone]);
+  expect(await db`select opportunity_id from network.participations where app_id = 'peon' and member_id in (${unverifiedManager}, ${unverifiedCandidate})`).toEqual([]);
+  expect(await db`select opportunity_id from network.review_judgments where app_id = 'peon'`).toEqual([]);
+
+  const manager = (await join(managerPhone, "My name is Emil. I am 40 years old.")).id!;
+  await verify(manager, "Acme");
+  const response = await staff("/postings", {
+    managerId: manager, title: "data analyst", seniority: 2, openings: 3, payMin: 90, payMax: 125, mode: "remote",
+    must: [{ skill: "sql", level: 2 }],
+  });
+  expect(response.status).toBe(200);
+  const posted: { posting?: { id?: unknown } } = await response.json();
+  expect(posted).toMatchObject({ ok: true, posting: { managerId: manager, status: "active", openings: 3 } });
+  const posting = posted.posting?.id;
+  if (typeof posting !== "string" || !posting) throw new Error("The staff posting response must contain an ID");
+  const seat = `job:${posting}`;
+  async function seatOpenings() {
+    const snap = await loadSnapshot(db, clock.now(), { app: "peon", city: "nyc" });
+    return snap.facets.find(facet => facet.id === `${seat}:openings`)?.tags;
+  }
+  expect(await seatOpenings()).toEqual(["peon:openings:3"]);
+  const candidate = (await join(candidatePhone, "My name is Rae. I am 31 years old.")).id!;
+  const flagged = (await join(flaggedPhone, "My name is Tali. I am 33 years old.")).id!;
+  for (const phone of [candidatePhone, flaggedPhone]) expect(await saveSearch(phone, "data analyst")).toEqual(searchSaved);
+  await matchingDay([managerPhone, candidatePhone, flaggedPhone], false);
+
+  const queued = (await runtime().pg.load())?.opps.filter(opp => opp.seat?.id === seat) ?? [];
+  expect(queued).toHaveLength(2);
+  const first = queued.find(opp => opp.participants.includes(candidate));
+  const second = queued.find(opp => opp.participants.includes(flagged));
+  if (!first || !second) throw new Error("Both fitting candidates must be in review for the posting");
+  expect(queued.map(opp => opp.stage)).toEqual(["review", "review"]);
+  await runtime().deliver();
+  expect(await messagesOf(first.id)).toEqual([]);
+  expect(await messagesOf(second.id)).toEqual([]);
+  heldOpportunity = second.id;
+
+  await service.reviewJudgeTick();
+  const judgment = (id: string) => db`select verdict, reason, reviewer, rubric, packet->>'lane' as lane
+    from network.review_judgments where app_id = 'peon' and opportunity_id = ${id}`;
+  expect(await judgment(first.id)).toEqual([{ verdict: "approve", reason: "none", reviewer: approval.reviewer, rubric: "adult", lane: "Hire" }]);
+  expect(await judgment(second.id)).toEqual([{ verdict: "flag", reason: "vampire_extraction", reviewer: approval.reviewer, rubric: "adult", lane: "Hire" }]);
+  expect(pairOf(await reviewItems(), flagged, manager)?.oppId).toBe(second.id);
+  await runtime().deliver();
+  const firstProbe = await messagesOf(first.id);
+  expect(firstProbe).toEqual([expect.objectContaining({ to: candidate, type: "probe", status: "sent" })]);
+  expect(firstProbe[0]!.body).toMatch(/data analyst, \$90k-\$125k.*, remote/);
+  expect(firstProbe[0]!.body).not.toMatch(/Emil|Acme|2125550234/);
+  expect(await messagesOf(second.id)).toEqual([]);
+
+  await turn(candidatePhone, "Yes");
+  await runtime().deliver();
+  const managerProbe = (await messagesOf(first.id)).find(message => message.to === manager);
+  expect(managerProbe).toMatchObject({ type: "probe", status: "sent" });
+  expect(managerProbe!.body).toMatch(/sql yes/i);
+  expect(managerProbe!.body).not.toMatch(/Rae|2125550235/);
+
+  expect((await turn(managerPhone, "Yes")).body.replies[0]).toContain("Rae");
+  await runtime().deliver();
+  expect((await messagesOf(first.id)).filter(message => message.type === "proposal")).toEqual(expect.arrayContaining([
+    expect.objectContaining({ to: candidate, body: expect.stringContaining("Emil"), status: "sent" }),
+    expect.objectContaining({ to: manager, body: expect.stringContaining("Rae") }),
+  ]));
+  expect(await stateOf(first.id)).toBe("SCHEDULED");
+
+  const closed = await staff(`/postings/${encodeURIComponent(posting)}/close`, { reason: "closed" });
+  expect(closed.status).toBe(200);
+  expect(await closed.json()).toMatchObject({ ok: true, posting: { id: posting, status: "closed" } });
+  expect(await seatOpenings()).toEqual(["peon:openings:0"]);
+  expect(await stateOf(first.id)).toBe("SCHEDULED");
+  expect(await stateOf(second.id)).toBe("SKIPPED");
+  expect(pairOf(await reviewItems(), flagged, manager)).toBeUndefined();
+  await runtime().deliver();
+  expect(await messagesOf(second.id)).toEqual([]);
+  expect(await db`select ok, detail->>'phase' as phase from network.staff_audit
+    where app_id = 'peon' and action = 'close_posting' and target_id = ${manager} and detail->>'postingId' = ${posting} order by id`)
+    .toEqual([{ ok: true, phase: "requested" }, { ok: true, phase: "result" }]);
 }, 300_000);
