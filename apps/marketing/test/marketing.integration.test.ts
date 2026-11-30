@@ -11,9 +11,6 @@ import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
-import { Accounts } from "../../../packages/platform/src/accounts.ts";
-import { APPS } from "../../../packages/platform/src/apps.ts";
-import { PgPeopleStore } from "../../../packages/platform/src/pg-store.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import {
   AgentLifecycleManager,
@@ -28,6 +25,9 @@ import { createMarketingServer } from "../src/server.ts";
 import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
 import { VipDiscoveryEngine } from "../src/vip-engine.ts";
 import type { Clock, MarketingAutopilotDaemon } from "../src/index.ts";
+import { Accounts } from "../../../packages/platform/src/accounts.ts";
+import { APPS } from "../../../packages/platform/src/apps.ts";
+import { PgPeopleStore as PlatformPeopleStore } from "../../../packages/platform/src/pg-store.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -2677,7 +2677,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
 
   test("LT-MKT-07 phone intake rechecks Platform contact eligibility before promotion", async () => {
     const hashKey = "synthetic-platform-marketing-intake-fixture";
-    const people = new PgPeopleStore(sql);
+    const people = new PlatformPeopleStore(sql);
     const accounts = new Accounts(people, { hashKey, now: () => clock.now(), apps: id => APPS[id] });
     const started = await createMarketingServer({
       store, clock, port: 0, hostname: "127.0.0.1", token: "local-intake-fence-fixture",
