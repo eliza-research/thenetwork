@@ -1462,12 +1462,12 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "ext",
     title: "Cross-App Concurrent Capacity Holds (platform.venue_concurrent_holds)",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 2,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Covered in meetup-venues-external.pg.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The disposable Postgres fixtures remove their venue holds and test databases.",
+    probeKey: "venue_capacity_probe",
   }),
   def({
     id: "LT-EXT-21",
@@ -2271,6 +2271,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    venue_capacity_probe: 0,
     manual_checklist_probe: 0,
   };
 

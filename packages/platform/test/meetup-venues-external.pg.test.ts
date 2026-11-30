@@ -309,7 +309,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
     expect(privateVenueErr).not.toBe("ok");
   }, T);
 
-  test("platform.venue_concurrent_holds replaces dropped network.venue_concurrent_holds with cross-app visibility and denies network_observatory*", async () => {
+  test("LT-EXT-20 venue holds share service visibility and deny every Observatory role", async () => {
     const [dropped] = (await sql`
       select to_regclass('network.venue_concurrent_holds') as rel
     `) as Array<{ rel: string | null }>;

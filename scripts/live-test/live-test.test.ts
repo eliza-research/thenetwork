@@ -241,6 +241,18 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it.each(["passed", "manual_passed"] as const)("reopens a generic venue capacity receipt with status %s", status => {
+    const venue = getCaseById("LT-EXT-20")!;
+    const state = createEmptyState();
+    const legacy = recordCaseResult(state, { ...venue, probeKey: "security_suite_probe" }, { status });
+    expect(buildReportSummary([venue], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0, manual_passed: 0 });
+    expect(selectRunnableCases([venue], state, { phase: 2 }).run).toEqual([venue]);
+    expect(state.cases[venue.id]).toEqual(legacy);
+    expect(() => markManualCase(state, venue, "pass", "Generic security suite passed")).toThrow("requires the automated venue capacity and role checks");
+    recordCaseResult(state, venue, { status: "passed", logFile: "venue-capacity.json" });
+    expect(selectRunnableCases([venue], state, { phase: 2 }).skipped).toEqual([venue]);
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

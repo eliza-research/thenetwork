@@ -164,6 +164,78 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     if (url) await dropDb(url);
   });
 
+  test("LT-EXT-20 shares venue capacity across concurrent apps and frees released and expired seats", async () => {
+    const [seedVenue] = seedVenuesForCity("nyc");
+    if (!seedVenue) throw new Error("Missing NYC venue fixture");
+    const venue = { ...seedVenue, id: "lt-ext-20-venue", walkInGroupCapacity: 6 };
+    const windowStart = WED_14_NYC;
+    const windowEnd = windowStart + 2 * HOUR;
+    const clients = (["friends", "slop", "ntwrk"] as const).map(appId => {
+      const conn = new SQL({ url, max: 1, connection: { statement_timeout: 10_000 } });
+      return { appId, conn, store: new PgMeetupStore(conn) };
+    });
+    const reserve = (client: (typeof clients)[number]) => client.store.reserveVenueConcurrentHold({
+      venueId: venue.id,
+      appId: client.appId,
+      opportunityId: `lt-ext-20-${client.appId}`,
+      headcount: 3,
+      windowStart,
+      windowEnd,
+    });
+    const owner = new PgMeetupStore(sql);
+
+    try {
+      await owner.upsertVenue(venue);
+      const backendPids = await Promise.all(clients.map(async ({ conn }) => {
+        await conn.unsafe("set role network_service");
+        const [row] = await conn<{ pid: string }[]>`select pg_backend_pid()::text as pid`;
+        if (!row) throw new Error("Postgres did not identify the capacity fixture connection");
+        return row.pid;
+      }));
+      const { outcomes } = await sql.begin(async tx => {
+        await tx`lock table platform.venue_concurrent_holds in share mode`;
+        const outcomes = Promise.allSettled(clients.map(async client => ({ client, result: await reserve(client) })));
+        await expect.poll(async () => {
+          const [row] = await sql<{ waiting: number }[]>`
+            select count(*)::int as waiting from pg_stat_activity
+            where pid::text = any(${sql.array(backendPids, "TEXT")}) and wait_event_type = 'Lock'
+          `;
+          return row?.waiting;
+        }, { timeout: 5000 }).toBe(3);
+        return { outcomes };
+      });
+
+      const attempts = (await outcomes).map(outcome => {
+        if (outcome.status === "rejected") throw outcome.reason;
+        return outcome.value;
+      });
+      const accepted = attempts.filter(({ result }) => result.ok);
+      const rejected = attempts.filter(({ result }) => !result.ok);
+      expect(accepted.map(({ result }) => result.currentHeadcount).sort()).toEqual([3, 6]);
+      expect(rejected.map(({ result }) => result)).toEqual([
+        { ok: false, reason: "capacity_exceeded", currentHeadcount: 6, capacity: 6 },
+      ]);
+      const [released] = accepted;
+      const [retry] = rejected;
+      if (!released || !retry) throw new Error("Missing accepted or rejected app in the capacity fixture");
+
+      const activeHeadcount = () => owner.activeVenueConcurrentHeadcount(venue.id, windowStart, windowEnd);
+      expect(await activeHeadcount()).toBe(6);
+      expect(await released.client.store.releaseVenueConcurrentHold(`lt-ext-20-${released.client.appId}`)).toBe(1);
+      expect(await activeHeadcount()).toBe(3);
+      expect(await reserve(retry.client)).toMatchObject({ ok: true, currentHeadcount: 6, capacity: 6 });
+      await owner.releaseExpiredVenueHolds(windowEnd - 1);
+      expect(await activeHeadcount()).toBe(6);
+      await owner.releaseExpiredVenueHolds(windowEnd);
+      expect(await activeHeadcount()).toBe(0);
+      expect(await reserve(released.client)).toMatchObject({ ok: true, currentHeadcount: 3, capacity: 6 });
+    } finally {
+      await Promise.all(clients.map(({ conn }) => conn.close()));
+      await sql`delete from platform.venue_concurrent_holds where venue_id = ${venue.id}`;
+      await sql`delete from platform.venues where id = ${venue.id}`;
+    }
+  }, T);
+
   test("seedCity idempotent x2 -> PgMeetupStore -> NetworkService hydrated red-line reveal, fail-closed empty pool, restart persistence & 3-pivot Top-1 flow", async () => {
     const seed1 = await seedCity(sql, "nyc");
     const seed2 = await seedCity(sql, "nyc");

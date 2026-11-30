@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { checkTcpPort } from "./preflight.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1214,6 +1215,50 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const venueCapacityProbe: ProbeHandler = async ctx => {
+  const port = Number(ctx.env.OBSERVATORY_PG_PORT?.trim() || 54339);
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || port === 54329) {
+    return { status: "blocked", summary: "Use a valid, non-reserved local test Postgres port." };
+  }
+  if (!await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Start local test Postgres before checking venue capacity." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "live-test-venue-capacity-"));
+  try {
+    const output = join(dir, "report.json");
+    const files = [
+      "packages/network/test/meetup-external-matchmaking.integration.test.ts",
+      "packages/platform/test/meetup-venues-external.pg.test.ts",
+    ];
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration",
+      "--maxWorkers", "1", "--reporter=json", `--outputFile=${output}`, ...files, "-t", "LT-EXT-20 ",
+    ], ctx.cwd, { PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), REQUIRE_PG: "1" });
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const results: unknown[] = Array.isArray(report?.testResults) ? report.testResults : [];
+    const passedFiles = files.filter(file => results.some(result => result && typeof result === "object" &&
+      "name" in result && typeof result.name === "string" && result.name.replaceAll("\\", "/").endsWith(`/${file}`) &&
+      "assertionResults" in result && Array.isArray(result.assertionResults) &&
+      result.assertionResults.some((test: unknown) => test && typeof test === "object" &&
+        "title" in test && typeof test.title === "string" && test.title.startsWith("LT-EXT-20 ") &&
+        "status" in test && test.status === "passed")));
+    const passed = proc.exitCode === 0 && report?.success === true && passedFiles.length === files.length;
+    return {
+      status: passed ? "passed" : "failed",
+      summary: passed ? "Both venue capacity and PostgreSQL role checks passed."
+        : `The venue capacity fixture passed ${passedFiles.length}/${files.length} required checks.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { evidenceScope: "local_capacity_and_roles", testsPassed: passedFiles.length, expectedTests: files.length },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1304,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  venue_capacity_probe: venueCapacityProbe,
   manual_checklist_probe: manualChecklistProbe,
 };
