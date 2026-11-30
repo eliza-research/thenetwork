@@ -1567,18 +1567,24 @@ export class ConsentNetwork implements NetworkUnderTest {
   private sentThisTurn = false;
   private invitesBeforeReply = new Set<string>();
 
+  private currentArrivalBooking(memberId: MemberId, now: number, receivedAt: number) {
+    const meetings = [...this.opps.values()].flatMap(opp => {
+      if (!opp.participants.includes(memberId) || opp.meetingAt === undefined
+        || !lateArrivalReportTimeCurrent(opp.meetingAt - receivedAt, receivedAt, now)) return [];
+      const roster = lateArrivalRoster(opp, id => opp.status.get(id) === "yes", id => this.lateArrivalBookingReceived(opp, id, receivedAt));
+      return currentLateArrivalBooking(opp, roster, memberId, now) ? [{ opp, roster }] : [];
+    });
+    return meetings.length === 1 ? meetings[0] : undefined;
+  }
+
   private handleLateArrival(member: MemberState, now: number, receivedAt: number): boolean {
     if (!this.lateArrivalPartyCurrent(member.id)) return false;
-    const meetings = [...this.opps.values()].flatMap(opp => {
-      if (opp.meetingAt === undefined || !lateArrivalReportTimeCurrent(opp.meetingAt - receivedAt, receivedAt, now)) return [];
-      const roster = lateArrivalRoster(opp, id => opp.status.get(id) === "yes", id => this.lateArrivalBookingReceived(opp, id, receivedAt));
-      return currentLateArrivalBooking(opp, roster, member.id, now) ? [{ opp, roster }] : [];
-    });
-    if (meetings.length !== 1) return false;
-    const { opp, roster } = meetings[0]!;
+    const booking = this.currentArrivalBooking(member.id, now, receivedAt);
+    if (!booking) return false;
+    const { opp, roster } = booking;
     if (!isLateArrivalAdmitted({ panicTriggered: this.isOppPanicHalted(opp.id, [member.id, ...roster]) })) return false;
     const revision = opp.scheduleRevision ?? 0;
-    if (!lateArrivalMayReport(true, true, true, meetings.length, opp.lateArrivalReported?.[member.id] === revision)) return true;
+    if (!lateArrivalMayReport(true, true, true, 1, opp.lateArrivalReported?.[member.id] === revision)) return true;
     opp.lateArrivalReported = { ...opp.lateArrivalReported, [member.id]: revision };
     const notice = lateArrivalText(isLateArrivalPairBooking(opp));
     let queued = false;
@@ -1814,7 +1820,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     if (!currentDanger && !m.optedOut && m.stage !== "new" && m.stage !== "age"
       && minorScopeNoticeDue(m.minor, soloTeenApp(this.app.id), m.minorScopeToldAt !== undefined)) this.sendMinorNotice(m, "safety");
-    if (currentDanger) return this.handleImmediateDanger(m, msg, c);
+    if (currentDanger) {
+      const booking = this.currentArrivalBooking(m.id, now, msg.signedReceivedAt ?? msg.ts);
+      const response = this.handleImmediateDanger(m, msg, c);
+      if (booking) this.relayPanicExit(m.id, booking.opp.id);
+      return response;
+    }
     if (m.stage === "new") {
       if (body.trim() && !msg.keyword) this.learnFrom(m, body);
       return this.welcome(m);
