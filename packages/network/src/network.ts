@@ -2749,7 +2749,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   /** The inviter hears when the person they invited joins. */
   private inviteeJoined(m: MemberState) {
     const inv = m.invitedBy ? this.members.get(m.invitedBy) : undefined;
-    if (!inv || inv.optedOut || !this.invitedIds.has(m.id)) return;
+    if (!inv || !this.invitedIds.has(m.id)) return;
     this.counters.inviteesJoined++;
     this.queueInviteJoin(inv, { inviteeId: m.id, at: this.now() });
   }
@@ -2761,7 +2761,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!this.record(inviterId) || !this.ctx.verifiedJoinedInviteeName?.(inviterId, inviteeId)) return;
     const inv = this.member(inviterId);
     this.invitedIds.add(inviteeId);
-    if (inv.optedOut) return;
     this.counters.inviteesJoined++;
     this.queueInviteJoin(inv, { inviteeId, at: Math.floor(at) });
   }
@@ -12445,7 +12444,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     // The inviter's receipt belongs to the join, even if the invitee wrote before its projection recovered.
     if (m.stage !== "new") {
-      if (freshAttribution && !m.minor && !m.optedOut) this.inviteeJoined(m);
+      if (freshAttribution && !m.minor) this.inviteeJoined(m);
       return false;
     }
     // The answer to the person's own action (the join), so it goes now, not at a picked send time.
