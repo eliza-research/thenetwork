@@ -1,75 +1,101 @@
 import { expect, test } from "vitest";
-import { fromLocal, MINUTE } from "@thenetwork/core";
-import { localBookingStart, parseNaturalReschedule } from "../src/rescheduling.ts";
+import { fromLocal, MINUTE, seedVenuesForCity, type VenueRecord } from "@thenetwork/core";
+import { localBookingStart } from "../src/rescheduling.ts";
+import { Mini } from "./mini.ts";
 
 const NY = "America/New_York";
 
-test("parseNaturalReschedule advances calendar days across DST transitions instead of adding 24-hour intervals", () => {
-  // 2026-11-01 is fall-back Sunday (25 hours long in America/New_York).
-  // At 00:30 EDT, now + 24h is 23:30 EST on the same calendar day (2026-11-01), not tomorrow (2026-11-02).
-  const fallBackMorning = fromLocal(2026, 11, 1, 0, NY) + 30 * MINUTE;
-  const fallBackBooking = fromLocal(2026, 11, 1, 18, NY);
-  const tomorrow = parseNaturalReschedule("can we move it to tomorrow at 7pm", {
-    nowMs: fallBackMorning,
-    tz: NY,
-    originalAt: fallBackBooking,
-  });
-  expect(tomorrow?.kind).toBe("request");
-  expect(localBookingStart(tomorrow?.kind === "request" ? tomorrow.proposedAt : 0, NY)).toBe("2026-11-02 19:00");
+function allNightVenue(): VenueRecord {
+  const base = seedVenuesForCity("nyc")[0]!;
+  return {
+    ...base,
+    id: "dst-all-night-diner",
+    name: "DST All Night Diner",
+    status: "active",
+    hours: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 0, closeMin: 1440 })),
+  };
+}
 
-  const monday = parseNaturalReschedule("can we move it to monday at 7pm", {
-    nowMs: fallBackMorning,
-    tz: NY,
-    originalAt: fallBackBooking,
-  });
-  expect(monday?.kind).toBe("request");
-  expect(localBookingStart(monday?.kind === "request" ? monday.proposedAt : 0, NY)).toBe("2026-11-02 19:00");
+async function bookedPairAt(meetingAt: number, nowMs: number) {
+  const venue = allNightVenue();
+  const sim = new Mini([
+    {
+      id: "a",
+      name: "Anton Q",
+      age: 30,
+      area: venue.neighborhood,
+      quietHours: [5, 6],
+      interests: ["climbing", "hiking"],
+      skills: ["belaying"],
+      wants: [{ objective: "find climbing partners", category: "hobby" }],
+    },
+    {
+      id: "b",
+      name: "Bnton Q",
+      age: 30,
+      area: venue.neighborhood,
+      quietHours: [5, 6],
+      interests: ["climbing", "hiking"],
+      skills: ["belaying"],
+      wants: [{ objective: "find climbing partners", category: "hobby" }],
+    },
+  ], { plans: false, venues: [venue] });
+  await sim.onboard("a", "b");
+  const oppId = sim.propose(["a", "b"]);
+  await sim.answerProbes(["a", "b"]);
+  const state = sim.net.exportState();
+  const opp = state.opps.find(item => item.id === oppId)!;
+  expect(opp.stage).toBe("scheduled");
+  Object.assign(opp, { meetingAt, venueId: venue.id, venue: venue.name, venueArea: venue.neighborhood });
+  sim.net.importState(state);
+  sim.clock.set(nowMs);
+  const booking = () => sim.net.exportState().opps.find(item => item.id === oppId)!;
+  return { sim, booking };
+}
 
-  // 2026-03-08 is spring-forward Sunday (23 hours long in America/New_York).
-  // At 2026-03-07 23:30 EST, now + 24h is 2026-03-09 00:30 EDT (skipping Sunday 2026-03-08).
-  const beforeSpringForward = fromLocal(2026, 3, 7, 23, NY) + 30 * MINUTE;
-  const springBooking = fromLocal(2026, 3, 8, 18, NY);
-  const springTomorrow = parseNaturalReschedule("move it to tomorrow at 7pm", {
-    nowMs: beforeSpringForward,
-    tz: NY,
-    originalAt: springBooking,
-  });
-  expect(springTomorrow?.kind).toBe("request");
-  expect(localBookingStart(springTomorrow?.kind === "request" ? springTomorrow.proposedAt : 0, NY)).toBe("2026-03-08 19:00");
+test.each([
+  ["fall-back tomorrow", fromLocal(2026, 11, 1, 0, NY) + 30 * MINUTE, fromLocal(2026, 11, 1, 18, NY), "can we move it to tomorrow at 7pm", "2026-11-02 19:00"],
+  ["fall-back weekday", fromLocal(2026, 11, 1, 0, NY) + 30 * MINUTE, fromLocal(2026, 11, 1, 18, NY), "can we move it to monday at 7pm", "2026-11-02 19:00"],
+  ["spring-forward tomorrow", fromLocal(2027, 3, 13, 23, NY) + 30 * MINUTE, fromLocal(2027, 3, 14, 18, NY), "move it to tomorrow at 7pm", "2027-03-14 19:00"],
+  ["spring-forward weekday", fromLocal(2027, 3, 13, 23, NY) + 30 * MINUTE, fromLocal(2027, 3, 14, 18, NY), "move it to sunday at 7pm", "2027-03-14 19:00"],
+])("natural reschedule advances calendar days across DST (%s)", async (_label, nowMs, meetingAt, text, expectedLocal) => {
+  const { sim, booking } = await bookedPairAt(meetingAt, nowMs);
 
-  const springSunday = parseNaturalReschedule("move it to sunday at 7pm", {
-    nowMs: beforeSpringForward,
-    tz: NY,
-    originalAt: springBooking,
-  });
-  expect(springSunday?.kind).toBe("request");
-  expect(localBookingStart(springSunday?.kind === "request" ? springSunday.proposedAt : 0, NY)).toBe("2026-03-08 19:00");
+  await sim.say("a", text);
+
+  const proposedAt = booking().reschedule?.proposedAt;
+  expect(proposedAt).toBeDefined();
+  expect(localBookingStart(proposedAt!, NY)).toBe(expectedLocal);
 });
 
-test("parseNaturalReschedule rejects nonexistent spring-forward and ambiguous fall-back local times", () => {
-  const springNow = fromLocal(2026, 3, 7, 12, NY);
-  const springBooking = fromLocal(2026, 3, 8, 18, NY);
-  expect(parseNaturalReschedule("move it to 2:30am", {
-    nowMs: springNow,
-    tz: NY,
-    originalAt: springBooking,
-  })).toBeUndefined();
-  expect(parseNaturalReschedule("move it to tomorrow at 2:30am", {
-    nowMs: springNow,
-    tz: NY,
-    originalAt: springBooking,
-  })).toBeUndefined();
+test("natural reschedule rejects nonexistent spring-forward times without staging a shifted offer", async () => {
+  const nowMs = fromLocal(2027, 3, 13, 12, NY);
+  const meetingAt = fromLocal(2027, 3, 14, 18, NY);
+  const { sim, booking } = await bookedPairAt(meetingAt, nowMs);
 
-  const fallNow = fromLocal(2026, 10, 31, 12, NY);
-  const fallBooking = fromLocal(2026, 11, 1, 18, NY);
-  expect(parseNaturalReschedule("move it to 1:30am", {
-    nowMs: fallNow,
-    tz: NY,
-    originalAt: fallBooking,
-  })).toBeUndefined();
-  expect(parseNaturalReschedule("move it to tomorrow at 1:30am", {
-    nowMs: fallNow,
-    tz: NY,
-    originalAt: fallBooking,
-  })).toBeUndefined();
+  await sim.say("a", "move it to 2:30am");
+  expect(booking().reschedule).toBeUndefined();
+
+  await sim.say("a", "move it to tomorrow at 2:30am");
+  expect(booking().reschedule).toBeUndefined();
+
+  await sim.say("a", "move it to tomorrow at 3:30am");
+  expect(booking().reschedule?.proposedAt).toBeDefined();
+  expect(localBookingStart(booking().reschedule!.proposedAt, NY)).toBe("2027-03-14 03:30");
+});
+
+test("natural reschedule rejects ambiguous fall-back times without staging an offer", async () => {
+  const nowMs = fromLocal(2026, 10, 31, 12, NY);
+  const meetingAt = fromLocal(2026, 11, 1, 18, NY);
+  const { sim, booking } = await bookedPairAt(meetingAt, nowMs);
+
+  await sim.say("a", "move it to 1:30am");
+  expect(booking().reschedule).toBeUndefined();
+
+  await sim.say("a", "move it to tomorrow at 1:30am");
+  expect(booking().reschedule).toBeUndefined();
+
+  await sim.say("a", "move it to tomorrow at 2:30am");
+  expect(booking().reschedule?.proposedAt).toBeDefined();
+  expect(localBookingStart(booking().reschedule!.proposedAt, NY)).toBe("2026-11-01 02:30");
 });
