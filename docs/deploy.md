@@ -434,7 +434,7 @@ The backend cannot report its own death. Use an external uptime service (for exa
 
 1. **HTTP monitor:** `GET https://api.ntwrk.party/healthz` every 60 seconds. Expect status 200 and the body to contain `"ok":true`. Alert after 2 failures in a row.
    - 503 `"status":"database"`: the database does not answer.
-   - 503 `"status":"tick_late"`: a network's tick has not finished in this process for `TICK_LATE_MS` (default 15 minutes, or 3 ticks if the tick is slower). The tick loop is stuck.
+   - 503 `"status":"tick_late"`: a network has no recent completed tick after `TICK_LATE_MS` (default 15 minutes, or 3 ticks if the tick is slower). A skipped round uses the most recent stored tick from a peer. Skips alone do not refresh readiness.
    - 503 `"status":"draining"`: a deploy or a restart. One failure is normal; two in a row are not.
 2. **Heartbeat monitor:** make a heartbeat in the same service. Put its URL in `OPS_HEARTBEAT_URL`. The backend calls it after each ops round (every minute). Set the grace period to 5 minutes. A missing heartbeat means the process is down, or its tick loop or its alert dispatcher stopped.
 3. Optional: a second HTTP monitor on `GET https://api.ntwrk.party/ops/metrics` with the header `Authorization: Bearer <OPS_METRICS_TOKEN>`. Expect 200.

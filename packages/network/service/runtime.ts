@@ -1903,6 +1903,14 @@ export class NetworkRuntime {
     return ran;
   }
 
+  lastStoredTickAt(): Promise<number | undefined> {
+    return this.scoped(async tx => {
+      const [row] = await tx<{ at: string | null }[]>`select state->>'lastTick' as at from network.network_state where id = ${this.pg.id}`;
+      const tickAt = Number(row?.at);
+      return Number.isSafeInteger(tickAt) && tickAt > 0 ? tickAt : undefined;
+    });
+  }
+
   /** A unit that waits for the lock (an inbound message or a staff action), then delivery. */
   async unitOfWork<T>(fn: (n: ConsentNetwork) => Promise<T> | T, scheduling?: CalendarSchedulingTarget): Promise<T> {
     const out = await this.withSchedulingCalendar(scheduling, () => runStored(this.net, this.store, fn));

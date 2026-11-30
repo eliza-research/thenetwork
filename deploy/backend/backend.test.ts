@@ -387,7 +387,7 @@ function fakeService() {
     closed: false, ticks: 0, slowTick: false, rounds: [],
     async fetch(req) { calls.push({ kind: "staff", host: req.headers.get("host"), path: new URL(req.url).pathname, ip: null }); return Response.json({ ok: true, staff: true }); },
     async publicFetch(req) { calls.push({ kind: "public", host: req.headers.get("host"), path: new URL(req.url).pathname, ip: req.headers.get(CLIENT_IP) }); return Response.json({ ok: true }); },
-    runtimes: new Map([["ntwrk:nyc", { id: "ntwrk:nyc", tick: async () => {
+    runtimes: new Map([["ntwrk:nyc", { id: "ntwrk:nyc", lastStoredTickAt: async () => undefined, tick: async () => {
       svc.ticks++;
       svc.rounds.push("network:ntwrk:nyc");
       if (svc.slowTick) await new Promise<void>(r => { release = r; });

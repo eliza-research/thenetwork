@@ -25,7 +25,7 @@ function staticService(): ServiceLike {
   return {
     fetch: async () => Response.json({ ok: true }),
     publicFetch: async () => Response.json({ ok: true }),
-    runtimes: new Map([["ntwrk:nyc", { id: "ntwrk:nyc", tick: async () => true }]]),
+    runtimes: new Map([["ntwrk:nyc", { id: "ntwrk:nyc", tick: async () => true, lastStoredTickAt: async () => undefined }]]),
     inboxTick: async () => {},
     purge: async () => {},
     close: async () => {},
