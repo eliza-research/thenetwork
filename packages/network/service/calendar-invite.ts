@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { CITY_TZ, localParts } from "@thenetwork/core";
+import { CITY_TZ, escapeIcsText, foldIcsLine, localParts } from "@thenetwork/core";
 import { calendarChoice, calendarDownloadAllowed, calendarInviteExpiresAt, calendarInvitePath, calendarMeetingEligible } from "../../core/src/generated/calendarInvite.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import type { Accounts } from "../../platform/src/accounts.ts";
@@ -111,20 +111,6 @@ export async function calendarReplyCurrent(tx: SQL, accounts: Accounts, owner: M
   return !!link && !!await currentCalendarInvite(tx, accounts, owner.app, link, clock, owner);
 }
 
-// RFC 5545 uses a 75-octet content-line limit, including the leading space on continuations.
-function foldLine(line: string): string {
-  const parts: string[] = [];
-  let part = "", bytes = 0;
-  for (const character of line) {
-    const width = Buffer.byteLength(character);
-    if (bytes + width > 75) { parts.push(part); part = " "; bytes = 1; }
-    part += character;
-    bytes += width;
-  }
-  return [...parts, part].join("\r\n");
-}
-
-const calendarText = (text: string) => text.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[\\,;]/g, "\\$&");
 const utc = (at: number) => new Date(at).toISOString().replace(/[-:]|\.\d{3}/g, "");
 
 export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: AppInfo, token: string, clock: () => number): Promise<Response> {
@@ -137,6 +123,6 @@ export async function requestedCalendarFile(tx: SQL, accounts: Accounts, app: Ap
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//The Network//Meeting//EN", "BEGIN:VEVENT",
     `UID:${digest(`${app.id}:${current.id}:${memberId}`)}@${app.domain}`, `DTSTAMP:${utc(issued)}`, `DTSTART:${utc(start)}`,
     ...(current.end_at && current.end_at > start ? [`DTEND:${utc(current.end_at)}`] : []),
-    `SEQUENCE:${current.revision}`, "SUMMARY:The Network meeting", `LOCATION:${calendarText(location)}`, "END:VEVENT", "END:VCALENDAR", ""];
-  return new Response(lines.map(foldLine).join("\r\n"), { headers: { ...headers, "content-type": "text/calendar; charset=utf-8", "content-disposition": 'attachment; filename="network-meeting.ics"' } });
+    `SEQUENCE:${current.revision}`, "SUMMARY:The Network meeting", `LOCATION:${escapeIcsText(location)}`, "END:VEVENT", "END:VCALENDAR", ""];
+  return new Response(lines.map(foldIcsLine).join("\r\n"), { headers: { ...headers, "content-type": "text/calendar; charset=utf-8", "content-disposition": 'attachment; filename="network-meeting.ics"' } });
 }
