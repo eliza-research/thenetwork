@@ -2909,4 +2909,69 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     },
     TEST_TIMEOUT,
   );
+
+  test('spec/marketingPolicy.md, "An operator can review an expected operational email in local Gmail"', async () => {
+    const campaign = await store.createCampaign({ slug: "gmail-review", name: "Walkthrough", appId: "ntwrk" });
+    const agent = await store.upsertAgent({
+      personaId: "operator", displayName: "Operator", appId: "ntwrk", provider: "surplus",
+    });
+    const human = await store.upsertHuman({
+      handleOrEmailHmac: "walkthrough-coordinator", displayLabel: "Coordinator",
+      contactEmail: "venue@example.test", role: "creator", channel: "email", lowestAge: 27,
+    });
+    const createDraft = () => store.createOutreachMessage({
+      agentId: agent.id, humanId: human.id, campaignId: campaign.id, channel: "email", tier: 1,
+      desiredStatus: "gmail_pending", gmailRecipient: human.contactEmail,
+      subject: "Thursday walkthrough", bodySummary: "We will meet at the venue.", leakCheckPass: true,
+    });
+    const pending = await createDraft();
+    expect(await store.finishGmailDraft(pending.id, "sent")).toBeNull();
+    expect(await store.finishGmailDraft(pending.id, "discarded")).toBeNull();
+    expect(await store.finishGmailDraft(pending.id, "discarded", "gmail_pending")).toMatchObject({ status: "gmail_discarded" });
+    const partial = await createDraft();
+    await store.transitionGmailDraft(partial.id, "gmail_pending", "gmail_opening");
+    expect(await store.finishGmailDraft(partial.id, "discarded")).toBeNull();
+    await store.transitionGmailDraft(partial.id, "gmail_opening", "gmail_uncertain");
+    expect(await store.finishGmailDraft(partial.id, "sent")).toBeNull();
+    expect(await store.finishGmailDraft(partial.id, "discarded", "gmail_pending")).toBeNull();
+    expect(await store.finishGmailDraft(partial.id, "discarded", "gmail_uncertain")).toMatchObject({ status: "gmail_discarded" });
+    const draft = await createDraft();
+    const claim = () => store.transitionGmailDraft(draft.id, "gmail_pending", "gmail_opening");
+    const claims = (await Promise.all([claim(), claim()])).filter((msg) => msg !== null);
+    expect(claims).toHaveLength(1);
+    const openingAt = claims[0]?.gmailOpeningAt;
+    if (!openingAt) throw new Error("Missing Gmail claim timestamp");
+    const claimedAt = new Date(openingAt);
+    const earlier = new Date(claimedAt.getTime() - 1);
+    expect(await store.transitionGmailDraft(draft.id, "gmail_opening", "gmail_pending", earlier)).toBeNull();
+    await store.transitionGmailDraft(draft.id, "gmail_opening", "gmail_review", claimedAt);
+    expect(await store.getCampaignStopStats(campaign.id)).toMatchObject({ contactedHumans: 0 });
+    const heatmap = `/api/analytics/heatmap?campaignId=${campaign.id}`;
+    expect((await api("GET", heatmap)).data).toMatchObject({ totalSent: 0, templateLift: [] });
+    currentNow += 86_400_000;
+    const nextDay = currentNow;
+    const confirm = () => store.finishGmailDraft(draft.id, "sent");
+    const confirmations = await Promise.all([confirm(), confirm()]);
+    expect(confirmations.filter(Boolean)).toHaveLength(1);
+    const receipt = `gmail:operator-confirmed:${draft.id}`;
+    const webhook = await api("POST", "/api/webhooks/email/resend", {
+      type: "email.delivered", data: { email_id: receipt, to: human.contactEmail },
+    }, null);
+    expect(webhook.status).toBe(200);
+    expect(await store.getOutreachMessage(draft.id)).toMatchObject({
+      status: "sent", gmailOpeningAt: null, gmailRecipient: human.contactEmail,
+      externalRef: receipt,
+    });
+    expect(await store.getHuman(human.id)).toMatchObject({ dailySendsToday: 1 });
+    expect(await store.getContactTouchpointStats(human.handleOrEmailHmac, clock.now())).toMatchObject({
+      coldTouches30d: 0, opTouchesToday: 1,
+    });
+    expect(await store.getCampaignStopStats(campaign.id)).toMatchObject({ contactedHumans: 1 });
+    const laterDraft = await createDraft();
+    const page = { campaignId: campaign.id, limit: 1 };
+    expect((await store.listOutreachMessages(page))[0]?.id).toBe(laterDraft.id);
+    expect((await store.listOutreachMessages({ ...page, forAnalytics: true }))[0]?.id).toBe(draft.id);
+    expect((await api("GET", `${heatmap}&fromMs=${nextDay}`)).data).toMatchObject({ totalSent: 1 });
+    expect((await api("GET", `${heatmap}&toMs=${nextDay - 1}`)).data).toMatchObject({ totalSent: 0 });
+  }, TEST_TIMEOUT);
 });

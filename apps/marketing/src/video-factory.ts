@@ -1,8 +1,13 @@
 import { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { requireCityPack } from "./city-registry.ts";
 import { BRAND_DOMAINS, marketingLeakAllowlist } from "./constants.ts";
-import { defaultDesireLaneForApp, type DesireLaneId } from "./desire-lanes.ts";
-import type { BrandAppId, PersonaId } from "./types.ts";
+import { defaultDesireLaneForApp, getDesireLane, type DesireLaneId } from "./desire-lanes.ts";
+import type { MarketingStore } from "./store.ts";
+import type {
+  BrandAppId,
+  PersonaId,
+  VideoAsset as StoredVideoAsset,
+} from "./types.ts";
 
 export const VIDEO_FACTORY_STAGES = [
   "trend",
@@ -975,5 +980,298 @@ export function computeWeeklyVideoPacing(
     tierSharePct,
     totalRenderCostCents,
     avgCostPerVideoCents: totalAssets > 0 ? Math.round(totalRenderCostCents / totalAssets) : 0,
+  };
+}
+
+export function inferPersonaFromStoredVideo(
+  asset: Pick<StoredVideoAsset, "agentId" | "desireLane" | "title" | "script">,
+): PersonaId {
+  const agentHint = (asset.agentId ?? "").toLowerCase();
+  if (agentHint.includes("chadwick")) return "chadwick";
+  if (agentHint.includes("sloane")) return "sloane";
+  if (agentHint.includes("peon")) return "peon";
+  if (agentHint.includes("venn") || agentHint.includes("friends")) return "venn";
+  if (agentHint.includes("operator") || agentHint.includes("ntwrk")) return "operator";
+  if (asset.desireLane) {
+    const lane = getDesireLane(asset.desireLane);
+    if (lane?.defaultAppId === "slop") return "chadwick";
+    if (lane?.defaultAppId === "peon") return "peon";
+    if (lane?.defaultAppId === "friends") return "venn";
+  }
+  const text = `${asset.title} ${asset.script}`.toLowerCase();
+  if (text.includes("slop.date")) return "chadwick";
+  if (text.includes("peon.biz")) return "peon";
+  if (text.includes("friends.help")) return "venn";
+  return "operator";
+}
+
+export function storedVideoToScriptManifest(
+  asset: StoredVideoAsset,
+  opts?: {
+    readonly personaId?: PersonaId;
+    readonly durationSec?: number;
+    readonly productionTier?: VideoProductionTier;
+  },
+): VideoScriptManifest {
+  const personaId = opts?.personaId ?? inferPersonaFromStoredVideo(asset);
+  const bible = PERSONA_VIDEO_BIBLES[personaId];
+  return {
+    id: asset.id,
+    personaId,
+    appId: bible.appId,
+    desireLane: asset.desireLane ?? bible.defaultDesireLane,
+    productionTier: opts?.productionTier ?? 1,
+    title: asset.title,
+    durationSec: opts?.durationSec ?? 28,
+    hookText: asset.hook,
+    visualBeats: [],
+    dialogue: asset.script,
+    punchline: "",
+    ctaText: asset.script.includes(bible.domain) ? bible.domain : `Comment ${bible.primaryCtaKeyword}`,
+    sponsored: asset.ftcDisclosed,
+    ftcDisclosureText: asset.ftcDisclosed ? "#Ad" : null,
+    estimatedRenderCents: 100,
+  };
+}
+
+export function evaluateStoredVideoRetention(
+  asset: Pick<StoredVideoAsset, "views" | "retention3sPct" | "signups">,
+  extra?: Partial<
+    Pick<
+      VideoRetentionMetrics,
+      "avgWatchPct" | "sharesAndSaves" | "commentKeywordRate" | "totalSpendCents" | "targetCpaCents"
+    >
+  >,
+): VideoRetentionEvaluation {
+  const hold3sRate =
+    asset.retention3sPct > 1
+      ? Math.min(1, asset.retention3sPct / 100)
+      : Math.max(0, asset.retention3sPct);
+  const avgWatchPct = extra?.avgWatchPct ?? Math.min(100, Math.round(hold3sRate * 115));
+  const sharesAndSaves = extra?.sharesAndSaves ?? Math.round(asset.views * 0.015);
+  const commentKeywordRate =
+    extra?.commentKeywordRate ?? (asset.views > 0 ? asset.signups / asset.views : 0);
+  return evaluateVideoRetention({
+    views72h: asset.views,
+    hold3sRate,
+    avgWatchPct,
+    sharesAndSaves,
+    commentKeywordRate,
+    verifiedAdultJoins: asset.signups,
+    totalSpendCents: extra?.totalSpendCents ?? 100,
+    targetCpaCents: extra?.targetCpaCents,
+  });
+}
+
+export function computeStoredWeeklyVideoPacing(
+  assets: readonly StoredVideoAsset[],
+  opts?: { readonly targetPerWeek?: number; readonly defaultRenderCostCents?: number },
+): WeeklyVideoPacingReport {
+  const defaultCost = Math.max(0, Math.floor(opts?.defaultRenderCostCents ?? 100));
+  const adapted: VideoAsset[] = assets.map((asset) => {
+    const personaId = inferPersonaFromStoredVideo(asset);
+    const bible = PERSONA_VIDEO_BIBLES[personaId];
+    return {
+      id: asset.id,
+      campaignId: asset.campaignId,
+      personaId,
+      appId: bible.appId,
+      desireLane: asset.desireLane ?? bible.defaultDesireLane,
+      productionTier: 1,
+      stage: asset.stage,
+      script: storedVideoToScriptManifest(asset, { personaId }),
+      safetyLintPass: asset.stage !== "killed",
+      safetyLintErrors: [],
+      qaApproved: asset.stage === "published" || asset.stage === "measured",
+      renderRef: asset.videoUrl,
+      renderCostCents: defaultCost,
+      publishedUrls: asset.videoUrl ? [asset.videoUrl] : [],
+      retentionVerdict: "pending",
+      scheduledDay: null,
+      createdAt: asset.createdAt,
+      updatedAt: asset.updatedAt,
+    };
+  });
+  return computeWeeklyVideoPacing(adapted, opts);
+}
+
+export interface RenderVideoVoiceoverInput {
+  readonly asset: StoredVideoAsset;
+  readonly store: MarketingStore;
+  readonly personaId?: PersonaId;
+  readonly voiceId?: string;
+  readonly leakGuard?: LeakGuard;
+  readonly paidAdapters?: {
+    execute(
+      tool: "elevenlabs",
+      payload: Record<string, unknown>,
+      opts?: { dryRun?: boolean },
+    ): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }>;
+  };
+  readonly dryRun?: boolean;
+}
+
+export interface RenderVideoVoiceoverResult {
+  readonly ok: boolean;
+  readonly asset: StoredVideoAsset;
+  readonly renderRef: string | null;
+  readonly lint: VideoScriptLintResult;
+  readonly reason?: string;
+}
+
+export async function renderVideoVoiceover(
+  input: RenderVideoVoiceoverInput,
+): Promise<RenderVideoVoiceoverResult> {
+  const personaId = input.personaId ?? inferPersonaFromStoredVideo(input.asset);
+  const bible = PERSONA_VIDEO_BIBLES[personaId];
+  const manifest = storedVideoToScriptManifest(input.asset, { personaId });
+  const lint = lintVideoScript(manifest, input.leakGuard);
+  if (!lint.pass) {
+    return {
+      ok: false,
+      asset: input.asset,
+      renderRef: null,
+      lint,
+      reason: lint.errors[0] ?? "video_script_lint_failed",
+    };
+  }
+  const transition = canTransitionVideoStage(input.asset.stage, "voice_render", {
+    safetyLintPass: true,
+    qaApproved: false,
+  });
+  if (!transition.allowed) {
+    return {
+      ok: false,
+      asset: input.asset,
+      renderRef: null,
+      lint,
+      reason: transition.reason,
+    };
+  }
+
+  let renderRef: string | null;
+  if (input.paidAdapters) {
+    const res = await input.paidAdapters.execute(
+      "elevenlabs",
+      {
+        voiceId: input.voiceId ?? bible.defaultVoiceId,
+        text: `${input.asset.hook}\n${input.asset.script}`.trim(),
+        title: input.asset.title,
+        assetId: input.asset.id,
+      },
+      { dryRun: input.dryRun },
+    );
+    if (!res.ok) {
+      return {
+        ok: false,
+        asset: input.asset,
+        renderRef: null,
+        lint,
+        reason: res.error ?? "elevenlabs_render_failed",
+      };
+    }
+    const maybeRef = res.data?.audioUrl ?? res.data?.renderRef ?? res.data?.id;
+    renderRef = typeof maybeRef === "string" && maybeRef.trim() ? maybeRef.trim() : `voice:${input.asset.id}`;
+  } else {
+    renderRef = `voice:dryrun:${input.asset.id}`;
+  }
+
+  const updated = await input.store.updateVideoAsset(input.asset.id, {
+    stage: "voice_render",
+    videoUrl: renderRef,
+  });
+  return {
+    ok: true,
+    asset: updated,
+    renderRef,
+    lint,
+  };
+}
+
+export interface PublishStoredVideoInput {
+  readonly asset: StoredVideoAsset;
+  readonly store: MarketingStore;
+  readonly platform: string;
+  readonly qaApproved: boolean;
+  readonly personaId?: PersonaId;
+  readonly leakGuard?: LeakGuard;
+  readonly socialDispatch?: (payload: {
+    platform: string;
+    title: string;
+    caption: string;
+    videoUrl: string | null;
+    dryRun?: boolean;
+  }) => Promise<{ ok: boolean; postUrl?: string; error?: string }>;
+  readonly dryRun?: boolean;
+}
+
+export interface PublishStoredVideoResult {
+  readonly ok: boolean;
+  readonly asset: StoredVideoAsset;
+  readonly publishedUrl: string | null;
+  readonly lint: VideoScriptLintResult;
+  readonly reason?: string;
+}
+
+export async function publishStoredVideoAsset(
+  input: PublishStoredVideoInput,
+): Promise<PublishStoredVideoResult> {
+  const personaId = input.personaId ?? inferPersonaFromStoredVideo(input.asset);
+  const manifest = storedVideoToScriptManifest(input.asset, { personaId });
+  const lint = lintVideoScript(manifest, input.leakGuard);
+  if (!lint.pass) {
+    return {
+      ok: false,
+      asset: input.asset,
+      publishedUrl: null,
+      lint,
+      reason: lint.errors[0] ?? "video_script_lint_failed",
+    };
+  }
+  const transition = canTransitionVideoStage(input.asset.stage, "published", {
+    safetyLintPass: true,
+    qaApproved: input.qaApproved,
+  });
+  if (!transition.allowed) {
+    return {
+      ok: false,
+      asset: input.asset,
+      publishedUrl: null,
+      lint,
+      reason: transition.reason,
+    };
+  }
+
+  let publishedUrl = input.asset.videoUrl;
+  if (input.socialDispatch) {
+    const res = await input.socialDispatch({
+      platform: input.platform,
+      title: input.asset.title,
+      caption: `${input.asset.hook}\n${input.asset.script}`.trim(),
+      videoUrl: input.asset.videoUrl,
+      dryRun: input.dryRun,
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        asset: input.asset,
+        publishedUrl: null,
+        lint,
+        reason: res.error ?? "social_publish_failed",
+      };
+    }
+    publishedUrl = res.postUrl ?? publishedUrl;
+  }
+
+  const updated = await input.store.updateVideoAsset(input.asset.id, {
+    stage: "published",
+    platform: input.platform,
+    ...(publishedUrl ? { videoUrl: publishedUrl } : {}),
+  });
+  return {
+    ok: true,
+    asset: updated,
+    publishedUrl: updated.videoUrl,
+    lint,
   };
 }

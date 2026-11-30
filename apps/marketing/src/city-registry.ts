@@ -193,6 +193,8 @@ export interface CityStageReadinessResult {
   readonly nextStage: CityLaunchStage | null;
   readonly platformActive: boolean;
   readonly canPromote: boolean;
+  readonly waitlistCount: number;
+  readonly signedVenuesCount: number;
   readonly blockers: readonly string[];
 }
 
@@ -1706,6 +1708,8 @@ export function evaluateCityStageReadiness(
     nextStage,
     platformActive: pack.platformActive,
     canPromote: nextStage !== null && blockers.length === 0,
+    waitlistCount: Math.max(0, Math.floor(metrics.verifiedWaitlistAdults)),
+    signedVenuesCount: Math.max(0, Math.floor(metrics.signedVenues)),
     blockers,
   };
 }

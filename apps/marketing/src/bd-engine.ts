@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { getCityConfig } from "./cities.ts";
+import { isDeployedEnvironment } from "./compliance-runtime.ts";
 import {
   RENTAHUMAN_BUYER_FEE_RATE,
   RENTAHUMAN_MCP_ENDPOINT,
@@ -13,6 +14,7 @@ import {
 import {
   evaluateBdDealBounds,
   evaluateContactHygiene,
+  isLocalQuietHours,
   keyedContactHash,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
@@ -69,6 +71,7 @@ export interface DtmfCallbackChallenge {
   readonly issuedAtIso: string;
   readonly expiresAtIso: string;
   readonly callbackWindowNote: string;
+  readonly failedAttempts?: number;
 }
 
 export interface QrBatchPlan {
@@ -149,21 +152,43 @@ function sanitizeBatchSegment(raw: string): string {
 }
 
 export const MAX_DTMF_CHALLENGES = 500;
+export const MAX_DTMF_FAILED_ATTEMPTS = 5;
+
+const DTMF_STATE_KEY_PREFIX = "dtmf:";
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+export interface BdRuntimeStateStore {
+  getRuntimeState?<T = Record<string, unknown>>(stateKey: string): Promise<T | null>;
+  setRuntimeState?(stateKey: string, state: unknown): Promise<void>;
+  deleteRuntimeState?(stateKey: string): Promise<void>;
+}
 
 export class BdPipelineEngine {
   private readonly clock: Clock;
   private readonly maxVenueOfferCents: number;
   private readonly dtmfChallenges = new Map<string, DtmfCallbackChallenge>();
   private readonly maxDtmfChallenges: number;
+  private readonly runtimeStore?: BdRuntimeStateStore;
+  private readonly env: Record<string, string | undefined>;
 
   constructor(opts?: {
     readonly clock?: Clock;
     readonly maxVenueOfferCents?: number;
     readonly maxDtmfChallenges?: number;
+    readonly store?: BdRuntimeStateStore;
+    readonly env?: Record<string, string | undefined>;
   }) {
     this.clock = opts?.clock ?? new RealClock();
     this.maxVenueOfferCents = opts?.maxVenueOfferCents ?? DEFAULT_MAX_VENUE_OFFER_CENTS;
     this.maxDtmfChallenges = Math.max(1, opts?.maxDtmfChallenges ?? MAX_DTMF_CHALLENGES);
+    this.runtimeStore = opts?.store;
+    this.env = opts?.env ?? process.env;
   }
 
   pruneExpiredDtmfChallenges(): number {
@@ -197,11 +222,94 @@ export class BdPipelineEngine {
     if (!challenge) {
       return { verified: false, reason: "dtmf_challenge_missing_or_expired" };
     }
+    const priorFailures = challenge.failedAttempts ?? 0;
+    if (priorFailures >= MAX_DTMF_FAILED_ATTEMPTS) {
+      this.dtmfChallenges.delete(dealId);
+      return { verified: false, reason: "dtmf_max_attempts_exceeded" };
+    }
     const res = this.verifyDtmfPin(challenge, submittedPin);
     if (res.verified) {
       this.dtmfChallenges.delete(dealId);
+      return res;
     }
+    const nextFailures = priorFailures + 1;
+    if (nextFailures >= MAX_DTMF_FAILED_ATTEMPTS) {
+      this.dtmfChallenges.delete(dealId);
+      return { verified: false, reason: "dtmf_max_attempts_exceeded" };
+    }
+    this.dtmfChallenges.set(dealId, { ...challenge, failedAttempts: nextFailures });
     return res;
+  }
+
+  async createPersistedDtmfChallenge(
+    dealId: string,
+    businessPhone: string,
+    signingSecret: string,
+    ttlMinutes = 15,
+  ): Promise<{
+    readonly challenge: DtmfCallbackChallenge;
+    readonly expectedPin?: string;
+    readonly pinRedacted: boolean;
+  }> {
+    const issued = this.createDtmfCallbackChallenge(dealId, businessPhone, signingSecret, ttlMinutes);
+    if (typeof this.runtimeStore?.setRuntimeState === "function") {
+      await this.runtimeStore.setRuntimeState(`${DTMF_STATE_KEY_PREFIX}${dealId}`, issued.challenge);
+    }
+    const deployed = isDeployedEnvironment(this.env);
+    return deployed
+      ? { challenge: issued.challenge, pinRedacted: true }
+      : { challenge: issued.challenge, expectedPin: issued.expectedPin, pinRedacted: false };
+  }
+
+  async verifyPersistedDtmfPin(
+    dealId: string,
+    submittedPin: string,
+  ): Promise<{ readonly verified: boolean; readonly reason?: string }> {
+    if (!this.getDtmfChallenge(dealId) && typeof this.runtimeStore?.getRuntimeState === "function") {
+      const persisted = await this.runtimeStore.getRuntimeState<DtmfCallbackChallenge>(
+        `${DTMF_STATE_KEY_PREFIX}${dealId}`,
+      );
+      if (persisted && persisted.dealId === dealId) {
+        this.dtmfChallenges.set(dealId, persisted);
+      }
+    }
+    const result = this.verifyStoredDtmfPin(dealId, submittedPin);
+    if (result.verified || result.reason === "dtmf_max_attempts_exceeded" || !this.dtmfChallenges.has(dealId)) {
+      if (typeof this.runtimeStore?.deleteRuntimeState === "function") {
+        await this.runtimeStore.deleteRuntimeState(`${DTMF_STATE_KEY_PREFIX}${dealId}`);
+      }
+    } else if (typeof this.runtimeStore?.setRuntimeState === "function") {
+      const updated = this.dtmfChallenges.get(dealId);
+      if (updated) {
+        await this.runtimeStore.setRuntimeState(`${DTMF_STATE_KEY_PREFIX}${dealId}`, updated);
+      }
+    }
+    return result;
+  }
+
+  validateDealBoundsForWrite(
+    deal: Pick<BdDeal, "offeredCents" | "phoneCallbackVerified" | "contractHash" | "stage" | "qrBatchId">,
+    maxVenueCents = this.maxVenueOfferCents,
+  ): { readonly allowed: boolean; readonly reason?: string } {
+    if (!Number.isFinite(deal.offeredCents) || deal.offeredCents < 0) {
+      return { allowed: false, reason: "invalid_offered_cents" };
+    }
+    if (deal.offeredCents > maxVenueCents) {
+      return { allowed: false, reason: "bd_offer_exceeds_cap" };
+    }
+    if (
+      deal.stage === "contracted" ||
+      deal.stage === "kit_shipped" ||
+      deal.stage === "live" ||
+      deal.stage === "audited"
+    ) {
+      const bounds = this.evaluateBounds(deal, maxVenueCents);
+      if (!bounds.allowed) return bounds;
+    }
+    if ((deal.stage === "kit_shipped" || deal.stage === "live") && !deal.qrBatchId) {
+      return { allowed: false, reason: "qr_batch_required_before_kit_shipped_or_live" };
+    }
+    return { allowed: true };
   }
 
   toVenueCandidate(deal: BdDeal, opts?: BdVenueCandidateOptions): BdVenueCandidate | null {
@@ -248,11 +356,14 @@ export class BdPipelineEngine {
       }
     }
 
-    if (nextStage === "kit_shipped" && !deal.qrBatchId) {
+    if ((nextStage === "kit_shipped" || nextStage === "live") && !deal.qrBatchId) {
       return {
         allowed: false,
         deal,
-        reason: "qr_batch_required_before_kit_shipped",
+        reason:
+          nextStage === "kit_shipped"
+            ? "qr_batch_required_before_kit_shipped"
+            : "qr_batch_required_before_live",
       };
     }
 
@@ -327,7 +438,7 @@ export class BdPipelineEngine {
       return { verified: false, reason: "invalid_dtmf_pin_format" };
     }
     const candidateHash = sha256Hex(`${challenge.dealId}:${normalized}`);
-    if (candidateHash !== challenge.pinHash) {
+    if (!timingSafeHexEqual(candidateHash, challenge.pinHash)) {
       return { verified: false, reason: "dtmf_pin_mismatch" };
     }
     return { verified: true };
@@ -480,7 +591,9 @@ export class BdPipelineEngine {
 }
 
 export interface BdOutreachGateInput {
-  readonly deal: Pick<BdDeal, "id" | "campaignId" | "contactEmail" | "businessPhone">;
+  readonly deal: Pick<BdDeal, "id" | "campaignId" | "contactEmail" | "businessPhone"> & {
+    readonly city?: string;
+  };
   readonly store: MarketingStore;
   readonly bridge?: NetworkCoreBridge;
   readonly clock?: Clock;
@@ -541,13 +654,19 @@ export async function gateBdOutreach(input: BdOutreachGateInput): Promise<BdOutr
     Boolean(suppression && !suppression.isMinor && !suppression.reason.includes("stop"));
 
   const stats = await input.store.getContactTouchpointStats(contactHash, clock.now());
+  const quietHours =
+    input.isQuietHours !== undefined
+      ? Boolean(input.isQuietHours)
+      : input.deal.city
+        ? isLocalQuietHours(input.deal.city, clock.now())
+        : false;
   const hygiene = evaluateContactHygiene({
     isStopped,
     isBanned,
     isKnownMinor,
     lockdown: Boolean(input.lockdown),
     isCold: input.isCold ?? true,
-    isQuietHours: Boolean(input.isQuietHours),
+    isQuietHours: quietHours,
     daysSinceCold: stats.daysSinceLastCold,
     coldTouches30d: stats.coldTouches30d,
     unansweredCold: stats.unansweredColdStreak,
@@ -616,4 +735,121 @@ export async function syncVenueClosuresFromBridge(
     flaggedDealIds.push(deal.id);
   }
   return { checked: closures.length, flaggedDealIds };
+}
+
+export interface PrepareBdKitShipmentInput {
+  readonly deal: BdDeal;
+  readonly store: MarketingStore;
+  readonly engine?: BdPipelineEngine;
+  readonly clock?: Clock;
+  readonly prefix?: "COAST" | "EVT" | "FLIER" | "SLEEVE";
+  readonly sequenceNumber?: number;
+  readonly printQty?: number;
+  readonly workerPayoutCents?: number;
+  readonly paidAdapters?: {
+    execute(
+      tool: "dub" | "rentahuman",
+      payload: Record<string, unknown>,
+      opts?: { dryRun?: boolean },
+    ): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }>;
+  };
+  readonly dryRun?: boolean;
+}
+
+export interface PrepareBdKitShipmentResult {
+  readonly deal: BdDeal;
+  readonly qrPlan: QrBatchPlan;
+  readonly qrBatch: QrBatch;
+  readonly auditPayload: Day14MysteryAuditPayload;
+  readonly dubDispatch?: { ok: boolean; data?: Record<string, unknown>; error?: string };
+  readonly auditDispatch?: { ok: boolean; data?: Record<string, unknown>; error?: string };
+}
+
+export async function prepareBdKitShipment(
+  input: PrepareBdKitShipmentInput,
+): Promise<PrepareBdKitShipmentResult> {
+  const clock = input.clock ?? input.store.clock ?? new RealClock();
+  const engine = input.engine ?? new BdPipelineEngine({ clock, store: input.store });
+  const existingBatches = await input.store.listQrBatches({
+    campaignId: input.deal.campaignId,
+    city: input.deal.city,
+  });
+  const sequenceNumber = input.sequenceNumber ?? existingBatches.length + 1;
+  const qrPlan = engine.buildQrBatchPlan({
+    deal: input.deal,
+    prefix: input.prefix ?? "COAST",
+    sequenceNumber,
+  });
+
+  let dubLinkId: string | null = null;
+  let dubDispatch: { ok: boolean; data?: Record<string, unknown>; error?: string } | undefined;
+  if (input.paidAdapters) {
+    dubDispatch = await input.paidAdapters.execute(
+      "dub",
+      {
+        url: qrPlan.destinationUrl,
+        externalId: qrPlan.dubPatchPayload.body.externalId,
+        tagNames: [...qrPlan.dubPatchPayload.body.tagNames],
+        key: qrPlan.batchCode,
+      },
+      { dryRun: input.dryRun },
+    );
+    const maybeId = dubDispatch.data?.id ?? dubDispatch.data?.linkId;
+    if (typeof maybeId === "string" && maybeId.trim()) {
+      dubLinkId = maybeId.trim();
+    }
+  }
+
+  const existingBatch = await input.store.getQrBatchByCode(qrPlan.batchCode);
+  const qrBatch = existingBatch
+    ? await input.store.updateQrBatch(existingBatch.id, {
+        destinationUrl: qrPlan.destinationUrl,
+        dubLinkId,
+        assignedToType: "bd_deal",
+        assignedToId: input.deal.id,
+      })
+    : await input.store.createQrBatch({
+        campaignId: input.deal.campaignId,
+        city: input.deal.city,
+        batchCode: qrPlan.batchCode,
+        destinationUrl: qrPlan.destinationUrl,
+        dubLinkId,
+        printQty: input.printQty ?? 250,
+        assignedToType: "bd_deal",
+        assignedToId: input.deal.id,
+      });
+
+  const updatedDeal = await input.store.updateBdDeal(input.deal.id, {
+    qrBatchId: qrBatch.id,
+  });
+
+  const auditPayload = engine.buildDay14MysteryAuditPayload(
+    updatedDeal,
+    new Date(clock.now()).toISOString(),
+    input.workerPayoutCents,
+  );
+  let auditDispatch: { ok: boolean; data?: Record<string, unknown>; error?: string } | undefined;
+  if (input.paidAdapters) {
+    auditDispatch = await input.paidAdapters.execute(
+      "rentahuman",
+      {
+        title: auditPayload.params.title,
+        city: auditPayload.params.city,
+        payoutUsd: auditPayload.params.payoutUsd,
+        description: auditPayload.params.description,
+        requiredProofs: [...auditPayload.params.requiredProofs],
+        dueAtIso: auditPayload.auditDueAtIso,
+      },
+      { dryRun: input.dryRun },
+    );
+  }
+
+  return {
+    deal: updatedDeal,
+    qrPlan,
+    qrBatch,
+    auditPayload,
+    ...(dubDispatch ? { dubDispatch } : {}),
+    ...(auditDispatch ? { auditDispatch } : {}),
+  };
 }

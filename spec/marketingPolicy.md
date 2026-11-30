@@ -548,6 +548,22 @@ pure def lawOverdueReviewPausesPaid(
   )
 ```
 
+### An operator can review an expected operational email in local Gmail
+
+The operator confirms that one recipient expects the operational or transactional message. The engine records the selected contact's email address and checks it again before it opens the draft. Existing contact, leak, campaign and send limits apply. Batch dispatch processes no Gmail review states.
+
+The operator claims one pending draft. A verified compose window moves the claim to review. An uncertain handoff requires the operator to check Gmail and discard any partial draft before retrying. An interrupted claim has a five-minute recovery window. A recorded send requires the operator to confirm sending the reviewed draft. Only that transition records a contact touch. Discarding closes the review.
+
+```quint
+pure def gmailDraftEligible(isEmail: bool, isOutbound: bool, expectedOperational: bool): bool =
+  isEmail and isOutbound and expectedOperational
+
+pure val gmailOpeningRecoveryMinutes: int = 5
+
+pure def lawUnconfirmedEmailCannotUseGmail(isEmail: bool, isOutbound: bool): bool =
+  not(gmailDraftEligible(isEmail, isOutbound, false))
+```
+
 ### Cross-surface contact safety and cooldowns block minors, opt-outs, bans, quiet hours, and spam streaks
 
 A person may be contacted by marketing only when they are not stopped, not banned, not a known minor (`isKnownMinor == false`), and lockdown is off. Cold outreach also requires non-quiet hours, at least 14 days since the prior cold touch (`coldCooldownDays`), fewer than 2 cold touches in 30 days (`maxColdTouches30d`), and fewer than 2 unanswered cold touches (`maxUnansweredCold`). Operational follow-ups require fewer than 3 touches today (`maxOpTouchesPerDay`).

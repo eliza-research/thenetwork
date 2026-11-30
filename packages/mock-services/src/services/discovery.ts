@@ -31,12 +31,38 @@ export function handleDiscoveryRequest(
 ): ServiceResult | null {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   if (!path.startsWith("/discovery/")) return null;
-  if (req.method !== "GET") {
-    return { service: "discovery", response: jsonResponse({ error: "method_not_allowed" }, 405) };
-  }
 
   const nowMs = ctx.registry.clock.now();
   const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? url.searchParams.get("$limit") ?? 10) || 10));
+
+  if (path === "/discovery/meetup") {
+    if (req.method !== "POST" && req.method !== "GET") {
+      return { service: "discovery", response: jsonResponse({ error: "method_not_allowed" }, 405) };
+    }
+    const city = (url.searchParams.get("city") ?? "nyc").toLowerCase();
+    const edges = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+      node: {
+        result: {
+          id: `meetup_${ctx.state.seed}_${i + 1}`,
+          title: `${city.toUpperCase()} Neighborhood Founders & Coffee Meetup #${i + 1}`,
+          eventUrl: `https://www.meetup.com/${city}-builders/events/${100_000 + i}/`,
+          dateTime: new Date(nowMs + (i + 2) * 86_400_000).toISOString(),
+          description: `Weekly small-group public meetup in ${city.toUpperCase()} for builders and friends.`,
+          going: 18 + i * 6,
+          group: { name: `${city.toUpperCase()} Builders Club`, urlname: `${city}-builders`, city },
+          venue: { name: `Local Roasters #${i + 1}`, city },
+        },
+      },
+    }));
+    return {
+      service: "discovery",
+      response: jsonResponse({ data: { keywordSearch: { edges } } }),
+    };
+  }
+
+  if (req.method !== "GET") {
+    return { service: "discovery", response: jsonResponse({ error: "method_not_allowed" }, 405) };
+  }
 
   if (path === "/discovery/hn") {
     const query = url.searchParams.get("query") ?? "nyc";
@@ -93,8 +119,8 @@ export function handleDiscoveryRequest(
   }
 
   const openDataMatch = /^\/discovery\/opendata\/([^/]+)$/.exec(path);
-  if (openDataMatch) {
-    const city = openDataMatch[1]!.toLowerCase();
+  if (openDataMatch || path === "/discovery/nyc_open_data") {
+    const city = (openDataMatch?.[1] ?? url.searchParams.get("city") ?? "nyc").toLowerCase();
     const venues = CITY_VENUES[city] ?? CITY_VENUES.nyc!;
     const rows = venues.slice(0, limit).map((v, i) => ({
       camis: `${city.toUpperCase()}-${1000 + i}`,
@@ -103,9 +129,121 @@ export function handleDiscoveryRequest(
       street: v.address,
       cuisine_description: v.category,
       grade: "A",
+      phone: `21255501${String(10 + i).padStart(2, "0")}`,
       inspection_date: new Date(nowMs - 86_400_000).toISOString(),
     }));
     return { service: "discovery", response: jsonResponse(rows) };
+  }
+
+  if (path === "/discovery/nys_sla" || path === "/discovery/nys_sla_pending") {
+    const venues = CITY_VENUES.nyc!;
+    const isPending = path === "/discovery/nys_sla_pending";
+    const rows = venues.slice(0, limit).map((v, i) => ({
+      license_serial_number: `SLA-${ctx.state.seed}-${2000 + i}`,
+      dba_name: v.name,
+      premises_name: v.name,
+      actual_address_of_premises_address1: v.address,
+      city: "New York",
+      county_name_desc: "NEW YORK",
+      zip: "10014",
+      license_type_code: "OP",
+      method_of_operation: "Cocktail Bar / Lounge",
+      ...(isPending ? { principal_name: `Alex Rivera ${i + 1}`, license_status: "Pending" } : {}),
+      filing_date: new Date(nowMs - 5 * 86_400_000).toISOString().slice(0, 10),
+    }));
+    return { service: "discovery", response: jsonResponse(rows) };
+  }
+
+  if (path === "/discovery/city_open_data") {
+    const host = (url.searchParams.get("host") ?? "").toLowerCase();
+    const city = host.includes("sfgov")
+      ? "sf"
+      : host.includes("lacity")
+        ? "la"
+        : host.includes("chicago")
+          ? "chicago"
+          : host.includes("austin")
+            ? "austin"
+            : (url.searchParams.get("city") ?? "sf").toLowerCase();
+    const venues = CITY_VENUES[city] ?? CITY_VENUES.sf!;
+    const rows = venues.slice(0, limit).map((v, i) => {
+      if (city === "sf") {
+        return {
+          business_id: `SF-${1000 + i}`,
+          business_name: v.name,
+          business_address: v.address,
+          business_city: "San Francisco",
+          business_postal_code: "94110",
+          business_phone_number: `41555501${String(10 + i).padStart(2, "0")}`,
+          inspection_score: "96",
+        };
+      }
+      if (city === "la") {
+        return {
+          location_account: `LA-${1000 + i}`,
+          dba_name: v.name,
+          business_name: v.name,
+          street_address: v.address,
+          city: "Los Angeles",
+          zip_code: "90026",
+          primary_naics_description: v.category,
+        };
+      }
+      if (city === "chicago") {
+        return {
+          inspection_id: `CHI-${1000 + i}`,
+          license_id: `CHI-LIC-${1000 + i}`,
+          dba_name: v.name,
+          doing_business_as_name: v.name,
+          address: v.address,
+          city: "Chicago",
+          zip: "60647",
+          zip_code: "60647",
+          facility_type: v.category,
+          license_description: "Tavern / Cafe",
+          results: "Pass",
+          license_status: "AAI",
+        };
+      }
+      return {
+        facility_id: `ATX-${1000 + i}`,
+        restaurant_name: v.name,
+        address: v.address,
+        zip_code: "78702",
+        score: "95",
+      };
+    });
+    return { service: "discovery", response: jsonResponse(rows) };
+  }
+
+  if (path === "/discovery/youtube") {
+    const channelId = url.searchParams.get("channel_id") ?? "UCmockstreet01";
+    const entries = Array.from({ length: Math.min(limit, 3) }, (_, i) =>
+      `<entry><yt:videoId>vid_${ctx.state.seed}_${i + 1}</yt:videoId><yt:channelId>${escapeXml(channelId)}</yt:channelId><title>${escapeXml(`NYC Street Interview: Dating & Friends #${i + 1}`)}</title><author><name>StreetVox NYC</name></author><link rel="alternate" href="https://www.youtube.com/watch?v=vid_${ctx.state.seed}_${i + 1}"/><media:group><media:description>Candid West Village sidewalk street interview.</media:description><media:community><media:statistics views="${24000 + i * 5000}"/></media:community></media:group></entry>`,
+    ).join("");
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/"><title>StreetVox NYC</title><yt:channelId>${escapeXml(channelId)}</yt:channelId>${entries}</feed>`;
+    return {
+      service: "discovery",
+      response: new Response(xml, { status: 200, headers: { "content-type": "application/atom+xml; charset=utf-8" } }),
+    };
+  }
+
+  if (path === "/discovery/partiful" || path.startsWith("/discovery/partiful/")) {
+    const slug = path.replace(/^\/discovery\/partiful\/?/, "") || "demo-event";
+    const jsonLd = JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "Event",
+      name: `Neighborhood Coffee & Walk (${slug})`,
+      startDate: new Date(nowMs + 2 * 86_400_000).toISOString(),
+      location: { "@type": "Place", name: "West Village Public Cafe" },
+      organizer: { "@type": "Person", name: "Maya Host" },
+      description: "Small 18+ local coffee meetup in West Village.",
+    });
+    const html = `<!doctype html><html><head><title>Partiful Event</title><script type="application/ld+json">${jsonLd}</script></head><body></body></html>`;
+    return {
+      service: "discovery",
+      response: new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }),
+    };
   }
 
   if (path === "/discovery/openalex") {
@@ -150,10 +288,25 @@ export function handleDiscoveryRequest(
     return { service: "discovery", response: jsonResponse({ studies }) };
   }
 
-  const evtMatch = /^\/discovery\/(luma|eventbrite)\/([^/]+)$/.exec(path);
+  const evtMatch = /^\/discovery\/(luma|eventbrite)(?:\/(.*))?$/.exec(path);
   if (evtMatch) {
     const source = evtMatch[1]!;
-    const city = evtMatch[2]!;
+    const rawTail = (evtMatch[2] ?? "nyc").toLowerCase();
+    const city = rawTail.includes("san-francisco") || rawTail === "sf"
+      ? "sf"
+      : rawTail.includes("los-angeles") || rawTail === "la"
+        ? "la"
+        : rawTail.includes("chicago")
+          ? "chicago"
+          : rawTail.includes("miami")
+            ? "miami"
+            : rawTail.includes("austin")
+              ? "austin"
+              : rawTail.includes("london")
+                ? "london"
+                : rawTail.includes("new-york") || rawTail === "nyc"
+                  ? "nyc"
+                  : rawTail.split("/")[0] || "nyc";
     return {
       service: "discovery",
       response: jsonResponse({

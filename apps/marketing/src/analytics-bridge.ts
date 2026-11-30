@@ -1,4 +1,5 @@
-import { randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
+import { getCity } from "../../../packages/core/src/cities.ts";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   AnalyticsEngine,
@@ -49,7 +50,7 @@ import type {
 import { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
 import type { UnifiedFunnelEvent } from "../../../packages/sim/src/unifiedWorld.ts";
 import type { MarketingStore } from "./store.ts";
-import type { AttributionEvent, BrandAppId, OutreachMessage } from "./types.ts";
+import { outreachTelemetryTime, type AttributionEvent, type BrandAppId, type OutreachMessage } from "./types.ts";
 
 function mapAttributionToFunnelStage(kind: AttributionEvent["eventKind"]): FunnelStage | null {
   switch (kind) {
@@ -161,6 +162,40 @@ class ResilientTrajectoryManifestStore implements TrajectoryManifestStore {
   }
 }
 
+const WEEKDAY_MAP: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+function toCityLocalDayHour(tsMs: number, city: string): { dayOfWeek: number; hour: number } {
+  const tz = getCity(city.trim().toLowerCase())?.tz;
+  const d = new Date(tsMs);
+  if (!tz) {
+    return { dayOfWeek: d.getUTCDay(), hour: d.getUTCHours() };
+  }
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      weekday: "short",
+      hour: "2-digit",
+      hour12: false,
+    }).formatToParts(d);
+    const weekday = parts.find((p) => p.type === "weekday")?.value ?? "";
+    const hourStr = parts.find((p) => p.type === "hour")?.value ?? "";
+    const dayOfWeek = WEEKDAY_MAP[weekday] ?? d.getUTCDay();
+    const parsedHour = Number.parseInt(hourStr, 10);
+    const hour = Number.isFinite(parsedHour) ? parsedHour % 24 : d.getUTCHours();
+    return { dayOfWeek, hour };
+  } catch {
+    return { dayOfWeek: d.getUTCDay(), hour: d.getUTCHours() };
+  }
+}
+
 export class MarketingAnalyticsRuntime {
   readonly clock: Clock;
   readonly cache: MemoryHotCache;
@@ -170,7 +205,8 @@ export class MarketingAnalyticsRuntime {
 
   private readonly store: MarketingStore;
   private readonly liveEvents: FunnelEvent[] = [];
-  private readonly liveOutreach: OutreachTelemetryRecord[] = [];
+  private readonly liveEventIds = new Set<string>();
+  private readonly liveOutreach: Array<OutreachTelemetryRecord & { _messageId?: string }> = [];
   private readonly liveMembers = new Map<string, MemberLifecycleRecord>();
   private readonly safetyCounters: SafetyInvariantCounters = {
     canaryLeaks: 0,
@@ -193,6 +229,8 @@ export class MarketingAnalyticsRuntime {
     );
 
     const env = opts.env ?? process.env;
+    const rawEnv = (env.MARKETING_ENV ?? env.NODE_ENV ?? "dev").trim().toLowerCase();
+    const deployedEnv = rawEnv === "production" || rawEnv === "prod" || rawEnv === "staging" || rawEnv === "stage";
     let blobStore: TrajectoryBlobStore;
     try {
       if (env.TRAJECTORY_STORAGE) {
@@ -206,9 +244,25 @@ export class MarketingAnalyticsRuntime {
       blobStore = new MemoryTrajectoryBlobStore();
     }
     this.driver = blobStore.kind;
-    const masterKey =
+    const configuredMasterKey =
       env.TRAJECTORY_MASTER_KEY?.trim() ||
-      randomBytes(32).toString("hex");
+      (env.PLATFORM_HASH_KEY?.trim()
+        ? createHash("sha256")
+            .update(`marketing-trajectory:${env.PLATFORM_HASH_KEY.trim()}`)
+            .digest("hex")
+        : "");
+    if (!configuredMasterKey && deployedEnv) {
+      throw new Error(
+        "TRAJECTORY_MASTER_KEY or PLATFORM_HASH_KEY must be configured in staging/production.",
+      );
+    }
+    const masterKey =
+      configuredMasterKey ||
+      createHash("sha256")
+        .update(
+          `marketing-trajectory-dev:${env.MARKETING_TOKEN?.trim() || "local-dev"}`,
+        )
+        .digest("hex");
     const keyRing: TrajectoryKeyRing = sql
       ? new PgTrajectoryKeyRing({ sql, masterKey, clock: this.clock })
       : new MemoryTrajectoryKeyRing(masterKey);
@@ -241,12 +295,38 @@ export class MarketingAnalyticsRuntime {
   }
 
   ingestFunnelEvent(ev: FunnelEvent): void {
+    if (this.liveEventIds.has(ev.eventId)) return;
+    this.liveEventIds.add(ev.eventId);
     this.liveEvents.push(ev);
     if (this.liveEvents.length > 10_000) {
-      this.liveEvents.splice(0, this.liveEvents.length - 10_000);
+      const removed = this.liveEvents.splice(0, this.liveEvents.length - 10_000);
+      for (const r of removed) this.liveEventIds.delete(r.eventId);
     }
-    if (ev.stage === "signup_verified" || ev.stage === "first_irl_meeting" || ev.stage === "retained_d30") {
-      const existing: MemberLifecycleRecord = this.liveMembers.get(ev.actorKey) ?? {
+    this.updateMemberLifecycle(this.liveMembers, ev);
+    while (this.liveMembers.size > 10_000) {
+      const oldest = this.liveMembers.keys().next().value;
+      if (oldest === undefined) break;
+      this.liveMembers.delete(oldest);
+    }
+    this.cache.clear();
+  }
+
+  private updateMemberLifecycle(
+    target: Map<string, MemberLifecycleRecord>,
+    ev: FunnelEvent,
+  ): void {
+    if (
+      ev.stage !== "signup_verified" &&
+      ev.stage !== "onboarding_completed" &&
+      ev.stage !== "first_proposal" &&
+      ev.stage !== "first_irl_meeting" &&
+      ev.stage !== "retained_d30"
+    ) {
+      return;
+    }
+    let existing = target.get(ev.actorKey);
+    if (!existing) {
+      existing = {
         memberKey: ev.actorKey,
         appId: ev.appId,
         city: ev.city,
@@ -257,22 +337,36 @@ export class MarketingAnalyticsRuntime {
         joinedAt: ev.occurredAt,
         activeDays: [0],
       };
-      if (ev.stage === "first_irl_meeting") {
-        existing.firstMeetingAt = existing.firstMeetingAt ?? ev.occurredAt;
-        existing.firstMeetingEnjoyment = 4;
-        if (!existing.activeDays.includes(7)) existing.activeDays.push(7);
+      target.set(ev.actorKey, existing);
+    } else if (ev.occurredAt < existing.joinedAt) {
+      const shiftDays = Math.floor((existing.joinedAt - ev.occurredAt) / 86_400_000);
+      existing.joinedAt = ev.occurredAt;
+      existing.activeDays = [...new Set([0, ...existing.activeDays.map((d) => d + shiftDays)])];
+    }
+    const dayOffset = Math.max(0, Math.floor((ev.occurredAt - existing.joinedAt) / 86_400_000));
+    if (!existing.activeDays.includes(dayOffset)) {
+      existing.activeDays.push(dayOffset);
+    }
+    if (ev.stage === "onboarding_completed") {
+      existing.onboardingComplete = true;
+    } else if (ev.stage === "first_proposal") {
+      existing.firstProposalAt =
+        existing.firstProposalAt === undefined
+          ? ev.occurredAt
+          : Math.min(existing.firstProposalAt, ev.occurredAt);
+    } else if (ev.stage === "first_irl_meeting") {
+      existing.firstMeetingAt =
+        existing.firstMeetingAt === undefined
+          ? ev.occurredAt
+          : Math.min(existing.firstMeetingAt, ev.occurredAt);
+      if (typeof ev.enjoyment === "number" && Number.isFinite(ev.enjoyment)) {
+        existing.firstMeetingEnjoyment = ev.enjoyment;
       }
-      if (ev.stage === "retained_d30") {
-        if (!existing.activeDays.includes(30)) existing.activeDays.push(30);
-      }
-      this.liveMembers.set(ev.actorKey, existing);
-      while (this.liveMembers.size > 10_000) {
-        const oldest = this.liveMembers.keys().next().value;
-        if (oldest === undefined) break;
-        this.liveMembers.delete(oldest);
+    } else if (ev.stage === "retained_d30") {
+      if (!existing.activeDays.includes(Math.max(30, dayOffset))) {
+        existing.activeDays.push(Math.max(30, dayOffset));
       }
     }
-    this.cache.clear();
   }
 
   ingestSimFunnelEvent(ev: UnifiedFunnelEvent): void {
@@ -313,8 +407,9 @@ export class MarketingAnalyticsRuntime {
     }
   }
 
-  ingestOutreachTelemetry(record: OutreachTelemetryRecord): void {
-    this.liveOutreach.push(record);
+  ingestOutreachTelemetry(record: OutreachTelemetryRecord, messageId?: string): void {
+    if (messageId && this.liveOutreach.some((r) => r._messageId === messageId)) return;
+    this.liveOutreach.push(messageId ? { ...record, _messageId: messageId } : record);
     if (this.liveOutreach.length > 10_000) {
       this.liveOutreach.splice(0, this.liveOutreach.length - 10_000);
     }
@@ -328,7 +423,7 @@ export class MarketingAnalyticsRuntime {
     const engine = new AnalyticsEngine({ clock: this.clock });
     const [attrEvents, outreachMsgs, budgetEntries, campaigns, agents] = await Promise.all([
       this.store.listAttributionEvents({ limit: 1_000 }),
-      this.store.listOutreachMessages({ limit: 1_000 }),
+      this.store.listOutreachMessages({ limit: 1_000, forAnalytics: true }),
       this.store.listBudgetEntries({ limit: 1_000 }),
       this.store.listCampaigns({ limit: 200 }),
       this.store.listAgents({ limit: 100 }),
@@ -336,7 +431,26 @@ export class MarketingAnalyticsRuntime {
     const campaignById = new Map(campaigns.map((c) => [c.id, c]));
     const agentById = new Map(agents.map((a) => [a.id, a]));
 
-    const funnelEvents: FunnelEvent[] = [...this.liveEvents];
+    const persistedAttrIds = new Set(attrEvents.map((ev) => ev.id));
+    const seenEventIds = new Set<string>();
+    const funnelEvents: FunnelEvent[] = [];
+    const members = new Map<string, MemberLifecycleRecord>();
+    for (const [k, m] of this.liveMembers.entries()) {
+      members.set(k, { ...m, activeDays: [...m.activeDays] });
+    }
+
+    for (const ev of this.liveEvents) {
+      const baseId = ev.eventId.startsWith("attr:")
+        ? ev.eventId.slice(5)
+        : ev.eventId.startsWith("wh-")
+          ? ev.eventId
+          : ev.eventId;
+      if (persistedAttrIds.has(baseId) || persistedAttrIds.has(ev.eventId)) continue;
+      if (seenEventIds.has(ev.eventId)) continue;
+      seenEventIds.add(ev.eventId);
+      funnelEvents.push(ev);
+    }
+
     for (const ev of attrEvents) {
       const stage = mapAttributionToFunnelStage(ev.eventKind);
       if (!stage) continue;
@@ -352,9 +466,16 @@ export class MarketingAnalyticsRuntime {
           : ev.qrBatchCode
             ? "qr"
             : "web";
+      const enjoyment =
+        typeof ev.metadata.enjoyment === "number" && Number.isFinite(ev.metadata.enjoyment)
+          ? ev.metadata.enjoyment
+          : undefined;
       for (let i = 0; i < count; i += 1) {
-        funnelEvents.push({
-          eventId: `${ev.id}-${i}`,
+        const eventId = `${ev.id}-${i}`;
+        if (seenEventIds.has(eventId)) continue;
+        seenEventIds.add(eventId);
+        const fe: FunnelEvent = {
+          eventId,
           actorKey: count === 1 ? baseActor : `${baseActor}-${i}`,
           stage,
           occurredAt,
@@ -364,20 +485,26 @@ export class MarketingAnalyticsRuntime {
           channel,
           campaignId: ev.campaignId,
           isAdultVerified: ev.eventKind === "signup_verified_adult" ? true : undefined,
-        });
+          enjoyment,
+        };
+        funnelEvents.push(fe);
+        this.updateMemberLifecycle(members, fe);
       }
     }
 
     const commitEntries = budgetEntries
-      .filter((b) => b.entryType === "commit")
+      .filter((b) => b.entryType === "commit" || b.entryType === "refund")
       .map((b) => ({
         campaignId: b.campaignId,
         adapterId: b.adapterId,
-        amountCents: b.amountCents,
+        amountCents: b.entryType === "refund" ? -b.amountCents : b.amountCents,
         occurredAt: Date.parse(b.createdAt) || this.clock.now(),
       }));
 
-    const outreachRecords: OutreachTelemetryRecord[] = [...this.liveOutreach];
+    const persistedOutreachIds = new Set(outreachMsgs.map((m) => m.id));
+    const outreachRecords: OutreachTelemetryRecord[] = this.liveOutreach.filter(
+      (rec) => !rec._messageId || !persistedOutreachIds.has(rec._messageId),
+    );
     for (const msg of outreachMsgs) {
       const campaign = campaignById.get(msg.campaignId);
       const agent = agentById.get(msg.agentId);
@@ -391,7 +518,7 @@ export class MarketingAnalyticsRuntime {
 
     engine.ingestEvents(funnelEvents);
     engine.ingestOutreach(outreachRecords);
-    engine.ingestMembers([...this.liveMembers.values()]);
+    engine.ingestMembers([...members.values()]);
     return { engine, commitEntries };
   }
 
@@ -400,8 +527,8 @@ export class MarketingAnalyticsRuntime {
     appId: BrandAppId = "ntwrk",
     city = "nyc",
   ): OutreachTelemetryRecord {
-    const ts = Date.parse(msg.createdAt) || this.clock.now();
-    const d = new Date(ts);
+    const ts = Date.parse(outreachTelemetryTime(msg)) || this.clock.now();
+    const { dayOfWeek, hour } = toCityLocalDayHour(ts, city);
     const isSent = msg.status === "sent" || msg.status === "delivered" || msg.status === "replied";
     return {
       occurredAt: ts,
@@ -410,8 +537,8 @@ export class MarketingAnalyticsRuntime {
       channel: msg.channel,
       campaignId: msg.campaignId,
       personaId: msg.agentId,
-      localDayOfWeek: d.getUTCDay(),
-      localHour: d.getUTCHours(),
+      localDayOfWeek: dayOfWeek,
+      localHour: hour,
       sent: isSent ? 1 : 0,
       delivered: msg.status === "delivered" || msg.status === "replied" ? 1 : 0,
       clicked: 0,
@@ -459,11 +586,47 @@ export class MarketingAnalyticsRuntime {
       if (filter.toMs !== undefined && entry.occurredAt > filter.toMs) continue;
       spendByCampaign.set(
         entry.campaignId,
-        (spendByCampaign.get(entry.campaignId) ?? 0) + entry.amountCents,
+        Math.max(0, (spendByCampaign.get(entry.campaignId) ?? 0) + entry.amountCents),
       );
     }
-    const rows = baseRows.map((row) => {
-      const extraSpend = spendByCampaign.get(row.campaignId) ?? 0;
+    const indicesByCampaign = new Map<string, number[]>();
+    for (let i = 0; i < baseRows.length; i += 1) {
+      const row = baseRows[i];
+      if (!row) continue;
+      const list = indicesByCampaign.get(row.campaignId);
+      if (list) list.push(i);
+      else indicesByCampaign.set(row.campaignId, [i]);
+    }
+    const allocatedExtra = new Array<number>(baseRows.length).fill(0);
+    for (const [cid, indices] of indicesByCampaign.entries()) {
+      const totalExtra = spendByCampaign.get(cid) ?? 0;
+      if (totalExtra <= 0 || indices.length === 0) continue;
+      const signupTotal = indices.reduce((sum, idx) => sum + (baseRows[idx]?.verifiedAdultSignups ?? 0), 0);
+      const visitTotal = indices.reduce((sum, idx) => sum + (baseRows[idx]?.visits ?? 0), 0);
+      let remaining = totalExtra;
+      for (let k = 0; k < indices.length; k += 1) {
+        const idx = indices[k];
+        if (idx === undefined) continue;
+        const row = baseRows[idx];
+        if (!row) continue;
+        let share: number;
+        if (k === indices.length - 1) {
+          share = remaining;
+        } else {
+          const weight =
+            signupTotal > 0
+              ? row.verifiedAdultSignups / signupTotal
+              : visitTotal > 0
+                ? row.visits / visitTotal
+                : 1 / indices.length;
+          share = Math.min(remaining, Math.round(totalExtra * weight));
+        }
+        allocatedExtra[idx] = share;
+        remaining = Math.max(0, remaining - share);
+      }
+    }
+    const rows = baseRows.map((row, idx) => {
+      const extraSpend = allocatedExtra[idx] ?? 0;
       if (extraSpend <= 0) return row;
       const spendCents = row.spendCents + extraSpend;
       return {
@@ -502,6 +665,19 @@ export class MarketingAnalyticsRuntime {
       stops: TimeSeriesPoint[];
     };
   }> {
+    const cacheKey = `timeseries:${granularity}:${JSON.stringify(filter)}`;
+    const cached = await this.cache.get<{
+      granularity: "hour" | "day" | "week";
+      series: {
+        visits: TimeSeriesPoint[];
+        signups: TimeSeriesPoint[];
+        spendCents: TimeSeriesPoint[];
+        cpaCents: TimeSeriesPoint[];
+        meetings: TimeSeriesPoint[];
+        stops: TimeSeriesPoint[];
+      };
+    }>(cacheKey);
+    if (cached) return cached;
     const { engine, commitEntries } = await this.buildEngine();
     const toPoints = (slice: SliceResult): TimeSeriesPoint[] =>
       slice.rows.map((r) => ({
@@ -552,10 +728,12 @@ export class MarketingAnalyticsRuntime {
         value: s > 0 ? Math.round(p.value / s) : 0,
       };
     });
-    return {
+    const out = {
       granularity,
       series: { visits, signups, spendCents, cpaCents, meetings, stops },
     };
+    await this.cache.set(cacheKey, out, 5_000);
+    return out;
   }
 
   async getAnomalies(filter: AnalyticsFilter = {}): Promise<{

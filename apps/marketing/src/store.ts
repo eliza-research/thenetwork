@@ -51,7 +51,6 @@ import {
   type BudgetEntry,
   type BudgetEntryType,
   type Campaign,
-  type CanonicalOutreachPlatform,
   type ChannelAccount,
   type CityLaunchStage,
   type CityPackOverride,
@@ -67,6 +66,10 @@ import {
   type DeviceStatus,
   type DeviceWarmupStage,
   type EnrichmentCacheEntry,
+  GMAIL_DRAFT_STATUSES,
+  type GmailDraftStatus,
+  isUnsentGmailDraft,
+  outreachTelemetryTime,
   type HumanPartner,
   type HumanRole,
   type ImplementationTier,
@@ -134,6 +137,16 @@ function normalizePagination(filter?: PaginationFilter): { limit: number; offset
 function paginateArray<T>(items: T[], filter?: PaginationFilter): T[] {
   const { limit, offset } = normalizePagination(filter);
   return items.slice(offset, offset + limit);
+}
+
+function assertDispatchStatusUpdate(message: OutreachMessage, next: OutreachStatus): void {
+  const isPostSendTerminal =
+    (message.status === "sent" || message.status === "delivered") &&
+    (next === "replied" || next === "bounced" || next === "delivered");
+  if (isPostSendTerminal) return;
+  if (message.gmailRecipient || message.status.startsWith("gmail_") || next.startsWith("gmail_")) {
+    throw new Error("Gmail drafts require an operator review transition");
+  }
 }
 
 export interface CreateCampaignInput {
@@ -348,12 +361,23 @@ export interface CreateOutreachInput {
   direction?: OutreachDirection;
   tier: ImplementationTier;
   subject?: string | null;
+  gmailRecipient?: string | null;
   bodySummary: string;
   leakCheckPass: boolean;
-  desiredStatus?: "queued" | "sent" | "delivered" | "blocked_stop" | "blocked_policy";
+  desiredStatus?: "queued" | "gmail_pending" | "sent" | "delivered" | "blocked_stop" | "blocked_policy";
   externalRef?: string | null;
   dailyOutreachCap?: number;
 }
+
+interface OutreachMessageFilter extends PaginationFilter {
+  campaignId?: string;
+  humanId?: string;
+  agentId?: string;
+  status?: OutreachStatus;
+  forAnalytics?: boolean;
+}
+
+type GmailDiscardStatus = Exclude<GmailDraftStatus, "gmail_opening">;
 
 export interface CreateAttributionEventInput {
   id?: string;
@@ -514,6 +538,7 @@ export interface CreateVipProspectInput {
 }
 
 export interface UpdateVipProspectInput {
+  name?: string;
   desireLane?: DesireLaneId | null;
   archetype?: string;
   organization?: string | null;
@@ -814,14 +839,16 @@ export interface MarketingStore {
   evaluateProof(proofId: string, opts: EvaluateProofOptions): Promise<EvaluateProofResult>;
 
   createOutreachMessage(input: CreateOutreachInput): Promise<OutreachMessage>;
-  listOutreachMessages(
-    filter?: {
-      campaignId?: string;
-      humanId?: string;
-      agentId?: string;
-      status?: OutreachStatus;
-    } & PaginationFilter,
-  ): Promise<OutreachMessage[]>;
+  getOutreachMessage(id: string): Promise<OutreachMessage | null>;
+  getOutreachMessageByExternalRef(externalRef: string): Promise<OutreachMessage | null>;
+  transitionGmailDraft(
+    id: string,
+    from: GmailDraftStatus,
+    to: GmailDraftStatus | "blocked_stop" | "blocked_policy",
+    openingBefore?: Date,
+  ): Promise<OutreachMessage | null>;
+  finishGmailDraft(id: string, outcome: "sent" | "discarded", expectedStatus?: GmailDiscardStatus): Promise<OutreachMessage | null>;
+  listOutreachMessages(filter?: OutreachMessageFilter): Promise<OutreachMessage[]>;
   updateOutreachStatus(
     id: string,
     status: OutreachStatus,
@@ -841,6 +868,13 @@ export interface MarketingStore {
 
   authorizeSpend(input: AuthorizeSpendInput): Promise<AuthorizeSpendResult>;
   listBudgetEntries(
+    filter?: {
+      campaignId?: string;
+      taskId?: string;
+      entryType?: BudgetEntryType;
+    } & PaginationFilter,
+  ): Promise<BudgetEntry[]>;
+  listBudgetLedger(
     filter?: {
       campaignId?: string;
       taskId?: string;
@@ -920,6 +954,7 @@ export interface MarketingStore {
     agentId?: string;
     campaignId?: string;
     limit?: number;
+    offset?: number;
   }): Promise<LlmTrajectoryRecord[]>;
   getDailyLlmUsage(filter?: {
     agentId?: string;
@@ -927,7 +962,7 @@ export interface MarketingStore {
     dayIso?: string;
   }): Promise<DailyLlmUsage>;
   isContactSuppressed(contactHash: string): Promise<ContactSuppressionRecord | null>;
-  listContactSuppressions(limit?: number): Promise<ContactSuppressionRecord[]>;
+  listContactSuppressions(limit?: number, offset?: number): Promise<ContactSuppressionRecord[]>;
   recordContactSuppression(input: {
     contactHash: string;
     reason: string;
@@ -985,13 +1020,17 @@ export interface MarketingStore {
   ): Promise<PlatformInteractionRecord>;
   listPlatformInteractions(filter?: {
     campaignId?: string;
-    platform?: CanonicalOutreachPlatform | "email";
+    platform?: PlatformInteractionRecord["platform"];
     channelAccountId?: string;
     contactHash?: string;
     limit?: number;
+    offset?: number;
   }): Promise<PlatformInteractionRecord[]>;
   upsertIntakeCandidate(
-    input: Omit<IntakeCandidateRecord, "id" | "createdAt" | "updatedAt"> & { id?: string },
+    input: Omit<IntakeCandidateRecord, "id" | "createdAt" | "updatedAt" | "desireLane"> & {
+      id?: string;
+      desireLane?: DesireLaneId | null;
+    },
   ): Promise<IntakeCandidateRecord>;
   getIntakeCandidate(id: string): Promise<IntakeCandidateRecord | null>;
   getIntakeCandidateByHash(contactHash: string): Promise<IntakeCandidateRecord | null>;
@@ -1000,6 +1039,7 @@ export interface MarketingStore {
     city?: string;
     status?: IntakeCandidateStatus;
     limit?: number;
+    offset?: number;
   }): Promise<IntakeCandidateRecord[]>;
   updateIntakeCandidate(
     id: string,
@@ -1016,6 +1056,10 @@ export interface MarketingStore {
       >
     >,
   ): Promise<IntakeCandidateRecord>;
+
+  getRuntimeState<T = Record<string, unknown>>(stateKey: string): Promise<T | null>;
+  setRuntimeState(stateKey: string, state: unknown): Promise<void>;
+  deleteRuntimeState(stateKey: string): Promise<void>;
 
   resetDailyCounters(): Promise<void>;
   getOverview(campaignId?: string): Promise<MarketingOverview>;
@@ -1332,15 +1376,22 @@ export async function isGloballySuppressedPhoneHash(
     const res = firstRow(await sql`
       select platform.is_suppressed_phone_hash(${hash}) as suppressed
     `);
-    return asBool(res?.suppressed);
+    if (asBool(res?.suppressed)) return true;
   }
 
   const fallback = firstRow(await sql`
-    select exists (
-      select 1
-      from marketing.humans
-      where phone_hash = ${hash}
-        and (stopped or banned)
+    select (
+      exists (
+        select 1
+        from marketing.humans
+        where phone_hash = ${hash}
+          and (stopped or banned)
+      )
+      or exists (
+        select 1
+        from marketing.contact_suppression
+        where contact_hash = ${hash}
+      )
     ) as suppressed
   `);
   return asBool(fallback?.suppressed);
@@ -1387,6 +1438,8 @@ export class MemoryMarketingStore implements MarketingStore {
   private readonly platformInteractions: PlatformInteractionRecord[] = [];
   private readonly intakeCandidates = new Map<string, IntakeCandidateRecord>();
   private readonly intakeByContactHash = new Map<string, string>();
+  private readonly runtimeState = new Map<string, unknown>();
+  private nextApolloCreditId = 1;
 
   constructor(
     opts: {
@@ -1506,6 +1559,7 @@ export class MemoryMarketingStore implements MarketingStore {
       slopCashEnabled:
         patch.slopCashEnabled !== undefined ? patch.slopCashEnabled : existing.slopCashEnabled,
       status: patch.status !== undefined ? patch.status : existing.status,
+      notes: patch.notes !== undefined ? patch.notes : (existing.notes ?? null),
       updatedAt: isoNow(this.clock),
     };
     this.campaigns.set(id, next);
@@ -1979,6 +2033,7 @@ export class MemoryMarketingStore implements MarketingStore {
     const hash = phoneHash.trim();
     if (!hash) return false;
     if (this.externalSuppressedPhoneHashes.has(hash)) return true;
+    if (this.contactSuppressions.has(hash)) return true;
     if (this.isExternalPhoneHashSuppressed && (await this.isExternalPhoneHashSuppressed(hash))) {
       return true;
     }
@@ -2399,10 +2454,13 @@ export class MemoryMarketingStore implements MarketingStore {
       direction: input.direction ?? "outbound",
       tier: input.tier,
       subject: input.subject ?? null,
+      gmailRecipient: input.gmailRecipient ?? null,
+      gmailOpeningAt: null,
       bodySummary: input.bodySummary,
       leakCheckPass: input.leakCheckPass,
       status,
       externalRef: input.externalRef ?? null,
+      sentAt: status === "sent" || status === "delivered" ? now : null,
       createdAt: now,
     };
     this.outreach.set(msg.id, msg);
@@ -2422,20 +2480,108 @@ export class MemoryMarketingStore implements MarketingStore {
     return { ...msg };
   }
 
-  listOutreachMessages(
-    filter?: {
-      campaignId?: string;
-      humanId?: string;
-      agentId?: string;
-      status?: OutreachStatus;
-    } & PaginationFilter,
-  ): Promise<OutreachMessage[]> {
+  getOutreachMessage(id: string): Promise<OutreachMessage | null> {
+    const msg = this.outreach.get(id);
+    return Promise.resolve(msg ? { ...msg } : null);
+  }
+
+  getOutreachMessageByExternalRef(externalRef: string): Promise<OutreachMessage | null> {
+    const trimmed = externalRef.trim();
+    if (!trimmed) return Promise.resolve(null);
+    let latest: OutreachMessage | null = null;
+    for (const m of this.outreach.values()) {
+      if (m.externalRef !== trimmed) continue;
+      if (!latest || m.createdAt.localeCompare(latest.createdAt) > 0) {
+        latest = m;
+      }
+    }
+    return Promise.resolve(latest ? { ...latest } : null);
+  }
+
+  transitionGmailDraft(
+    id: string,
+    from: GmailDraftStatus,
+    to: GmailDraftStatus | "blocked_stop" | "blocked_policy",
+    openingBefore?: Date,
+  ): Promise<OutreachMessage | null> {
+    const msg = this.outreach.get(id);
+    if (!msg || msg.status !== from) return Promise.resolve(null);
+    if (openingBefore && (!msg.gmailOpeningAt || Date.parse(msg.gmailOpeningAt) > openingBefore.getTime())) {
+      return Promise.resolve(null);
+    }
+    const updated = {
+      ...msg,
+      status: to,
+      gmailOpeningAt: to === "gmail_opening" ? isoNow(this.clock) : null,
+    };
+    this.outreach.set(id, updated);
+    return Promise.resolve({ ...updated });
+  }
+
+  async finishGmailDraft(
+    id: string,
+    outcome: "sent" | "discarded",
+    expectedStatus: GmailDiscardStatus = "gmail_review",
+  ): Promise<OutreachMessage | null> {
+    const msg = this.outreach.get(id);
+    if (!msg || msg.status !== expectedStatus) return null;
+    if (outcome === "discarded") {
+      const discarded = { ...msg, status: "gmail_discarded" } satisfies OutreachMessage;
+      this.outreach.set(id, discarded);
+      return { ...discarded };
+    }
+    if (msg.status !== "gmail_review") return null;
+    const human = this.humans.get(msg.humanId);
+    if (!human) throw new Error("Missing human for Gmail send confirmation");
+    const campaign = this.campaigns.get(msg.campaignId);
+    const phoneHash = this.humanPhoneHashes.get(human.id) ?? null;
+    const phoneSuppressed = phoneHash ? await this.isPhoneHashSuppressed(phoneHash) : false;
+    const hashSuppressed = this.contactSuppressions.has(human.handleOrEmailHmac);
+    if (human.stopped || human.banned || phoneSuppressed || hashSuppressed) {
+      const blocked: OutreachMessage = { ...msg, status: "blocked_stop" };
+      this.outreach.set(id, blocked);
+      return null;
+    }
+    if (campaign?.riskDial === "lockdown") {
+      const blocked: OutreachMessage = { ...msg, status: "blocked_policy" };
+      this.outreach.set(id, blocked);
+      return null;
+    }
+    const now = isoNow(this.clock);
+    this.appendContactTouchpoint({
+      id: this.idGen(),
+      contactHash: human.handleOrEmailHmac,
+      campaignId: msg.campaignId,
+      surface: "outreach",
+      isCold: false,
+      replied: false,
+      touchedAt: now,
+    });
+    this.humans.set(human.id, {
+      ...human,
+      dailySendsToday: human.dailySendsToday + 1,
+      lastContactedAt: now,
+    });
+    const sent = {
+      ...msg,
+      status: "sent",
+      externalRef: `gmail:operator-confirmed:${id}`,
+      sentAt: now,
+    } satisfies OutreachMessage;
+    this.outreach.set(id, sent);
+    return { ...sent };
+  }
+
+  listOutreachMessages(filter?: OutreachMessageFilter): Promise<OutreachMessage[]> {
     const list = [...this.outreach.values()]
       .filter((m) => !filter?.campaignId || m.campaignId === filter.campaignId)
       .filter((m) => !filter?.humanId || m.humanId === filter.humanId)
       .filter((m) => !filter?.agentId || m.agentId === filter.agentId)
       .filter((m) => !filter?.status || m.status === filter.status)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .filter((m) => !filter?.forAnalytics || !isUnsentGmailDraft(m))
+      .sort((a, b) => filter?.forAnalytics
+        ? outreachTelemetryTime(b).localeCompare(outreachTelemetryTime(a))
+        : b.createdAt.localeCompare(a.createdAt))
       .map((m) => ({ ...m }));
     return Promise.resolve(paginateArray(list, filter));
   }
@@ -2448,6 +2594,8 @@ export class MemoryMarketingStore implements MarketingStore {
   ): Promise<OutreachMessage> {
     const existing = this.outreach.get(id);
     if (!existing) throw new Error(`Outreach message not found: ${id}`);
+    assertDispatchStatusUpdate(existing, status);
+    let sentAt = existing.sentAt ?? null;
 
     if (status === "sent" || status === "delivered") {
       const campaign = this.campaigns.get(existing.campaignId);
@@ -2471,18 +2619,31 @@ export class MemoryMarketingStore implements MarketingStore {
         this.outreach.set(id, blocked);
         return { ...blocked };
       }
+      sentAt = isoNow(this.clock);
       if (existing.status !== "sent" && existing.status !== "delivered") {
         this.humans.set(human.id, {
           ...human,
           dailySendsToday: human.dailySendsToday + 1,
-          lastContactedAt: isoNow(this.clock),
+          lastContactedAt: sentAt,
         });
+        for (const acc of this.channels.values()) {
+          if (
+            acc.agentId === existing.agentId &&
+            acc.channel === existing.channel &&
+            acc.status !== "disabled" &&
+            acc.status !== "suspended"
+          ) {
+            this.channels.set(acc.id, { ...acc, sentToday: acc.sentToday + 1 });
+            break;
+          }
+        }
       }
     }
 
     const updated: OutreachMessage = {
       ...existing,
       status,
+      sentAt,
       externalRef: externalRef !== undefined ? externalRef : existing.externalRef,
     };
     this.outreach.set(id, updated);
@@ -2548,6 +2709,20 @@ export class MemoryMarketingStore implements MarketingStore {
     const existingId = this.budgetByKey.get(input.idempotencyKey);
     if (existingId) {
       const entry = this.budgetEntries.get(existingId)!;
+      if (
+        entry.campaignId !== input.campaignId ||
+        (entry.taskId ?? null) !== (input.taskId ?? null) ||
+        entry.amountCents !== input.amountCents ||
+        entry.entryType !== input.entryType
+      ) {
+        return Promise.reject(
+          new PolicyViolationError(
+            "IDEMPOTENCY_KEY_CONFLICT",
+            "inv_budget_never_exceeded",
+            `Idempotency key '${input.idempotencyKey}' already used for a different spend payload.`,
+          ),
+        );
+      }
       const campaign = this.campaigns.get(entry.campaignId)!;
       return Promise.resolve({ entry: { ...entry }, campaign: { ...campaign }, replayed: true });
     }
@@ -2636,6 +2811,16 @@ export class MemoryMarketingStore implements MarketingStore {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((e) => ({ ...e }));
     return Promise.resolve(paginateArray(list, filter));
+  }
+
+  listBudgetLedger(
+    filter?: {
+      campaignId?: string;
+      taskId?: string;
+      entryType?: BudgetEntryType;
+    } & PaginationFilter,
+  ): Promise<BudgetEntry[]> {
+    return this.listBudgetEntries(filter);
   }
 
   upsertSlopCashHook(input: UpsertSlopCashHookInput): Promise<SlopCashHook> {
@@ -2955,6 +3140,7 @@ export class MemoryMarketingStore implements MarketingStore {
     if (!existing) return Promise.reject(new Error(`VIP prospect not found: ${id}`));
     const next: VipProspect = {
       ...existing,
+      name: patch.name !== undefined ? patch.name : existing.name,
       desireLane:
         patch.desireLane !== undefined ? patch.desireLane : (existing.desireLane ?? null),
       archetype: patch.archetype ?? existing.archetype,
@@ -3290,19 +3476,15 @@ export class MemoryMarketingStore implements MarketingStore {
     agentId?: string;
     campaignId?: string;
     limit?: number;
+    offset?: number;
   }): Promise<LlmTrajectoryRecord[]> {
-    const limit =
-      filter?.limit !== undefined && Number.isFinite(filter.limit) && filter.limit > 0
-        ? Math.min(MAX_LIST_LIMIT, Math.round(filter.limit))
-        : DEFAULT_LIST_LIMIT;
     const filtered = this.llmTrajectories
       .filter((t) => !filter?.agentId || t.agentId === filter.agentId)
       .filter((t) => !filter?.campaignId || t.campaignId === filter.campaignId)
       .slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, limit)
       .map((t) => ({ ...t }));
-    return Promise.resolve(filtered);
+    return Promise.resolve(paginateArray(filtered, filter));
   }
 
   getDailyLlmUsage(filter?: {
@@ -3348,12 +3530,15 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve(found ? { ...found } : null);
   }
 
-  listContactSuppressions(limit = DEFAULT_LIST_LIMIT): Promise<ContactSuppressionRecord[]> {
-    const safeLimit = Math.max(1, Math.min(MAX_LIST_LIMIT, Math.round(limit)));
+  listContactSuppressions(
+    limit = DEFAULT_LIST_LIMIT,
+    offset = 0,
+  ): Promise<ContactSuppressionRecord[]> {
+    const { limit: safeLimit, offset: safeOffset } = normalizePagination({ limit, offset });
     return Promise.resolve(
       [...this.contactSuppressions.values()]
         .sort((a, b) => b.suppressedAt.localeCompare(a.suppressedAt))
-        .slice(0, safeLimit)
+        .slice(safeOffset, safeOffset + safeLimit)
         .map((r) => ({ ...r })),
     );
   }
@@ -3429,7 +3614,7 @@ export class MemoryMarketingStore implements MarketingStore {
     isCold: boolean;
     answered?: boolean;
   }): Promise<void> {
-    this.contactTouchpoints.push({
+    this.appendContactTouchpoint({
       id: this.idGen(),
       contactHash: input.contactHash,
       campaignId: input.campaignId ?? null,
@@ -3438,10 +3623,14 @@ export class MemoryMarketingStore implements MarketingStore {
       replied: Boolean(input.answered),
       touchedAt: isoNow(this.clock),
     });
+    return Promise.resolve();
+  }
+
+  private appendContactTouchpoint(point: ContactTouchpoint): void {
+    this.contactTouchpoints.push(point);
     if (this.contactTouchpoints.length > MAX_MEMORY_APPEND_ITEMS) {
       this.contactTouchpoints.splice(0, this.contactTouchpoints.length - MAX_MEMORY_APPEND_ITEMS);
     }
-    return Promise.resolve();
   }
 
   getCampaignStopStats(campaignId: string): Promise<CampaignStopStats> {
@@ -3449,6 +3638,7 @@ export class MemoryMarketingStore implements MarketingStore {
     const stopped = new Set<string>();
     for (const msg of this.outreach.values()) {
       if (msg.campaignId !== campaignId) continue;
+      if (isUnsentGmailDraft(msg)) continue;
       contacted.add(msg.humanId);
       const human = this.humans.get(msg.humanId);
       if (msg.status === "blocked_stop" || human?.stopped) {
@@ -3552,11 +3742,12 @@ export class MemoryMarketingStore implements MarketingStore {
         }
       }
     }
-    if (targetIds.size === 0) return Promise.resolve(0);
     let cancelled = 0;
     for (const [id, msg] of this.outreach.entries()) {
-      if (msg.status === "queued" && targetIds.has(msg.humanId)) {
-        this.outreach.set(id, { ...msg, status: "blocked_stop" });
+      const pending = msg.status === "queued" || GMAIL_DRAFT_STATUSES.some((status) => status === msg.status);
+      const matched = targetIds.has(msg.humanId) || (normEmail && msg.gmailRecipient?.trim().toLowerCase() === normEmail);
+      if (pending && matched) {
+        this.outreach.set(id, { ...msg, status: "blocked_stop", gmailOpeningAt: null });
         cancelled += 1;
       }
     }
@@ -3587,8 +3778,8 @@ export class MemoryMarketingStore implements MarketingStore {
       id: input.id ?? this.idGen(),
       actor: input.actor.trim() || "operator",
       action: input.action.trim(),
-      targetType: input.targetType ?? null,
-      targetId: input.targetId ?? null,
+      targetType: input.targetType?.trim() || "system",
+      targetId: input.targetId?.trim() ?? "",
       detail: { ...(input.detail ?? {}) },
       createdAt: isoNow(this.clock),
     };
@@ -3665,6 +3856,7 @@ export class MemoryMarketingStore implements MarketingStore {
     }
     for (const ev of this.attribution.values()) {
       if (campaignId && ev.campaignId !== campaignId) continue;
+      if (ev.armId) continue;
       if (ev.desireLane && VERIFIED_OUTCOME_EVENT_KINDS.has(ev.eventKind)) {
         const row = ensure(ev.desireLane);
         if (ev.eventKind === "signup_verified_adult") row.signups += ev.count;
@@ -3760,7 +3952,7 @@ export class MemoryMarketingStore implements MarketingStore {
     const existing = this.apolloCreditByKey.get(input.idempotencyKey);
     if (existing) return Promise.resolve({ ...existing });
     const entry: ApolloCreditLedgerEntry = {
-      id: String(this.apolloCreditLedger.length + 1),
+      id: String(this.nextApolloCreditId++),
       campaignId: input.campaignId ?? null,
       operation: input.operation,
       credits: Math.max(0, Math.round(input.credits)),
@@ -3844,25 +4036,27 @@ export class MemoryMarketingStore implements MarketingStore {
 
   listPlatformInteractions(filter?: {
     campaignId?: string;
-    platform?: CanonicalOutreachPlatform | "email";
+    platform?: PlatformInteractionRecord["platform"];
     channelAccountId?: string;
     contactHash?: string;
     limit?: number;
+    offset?: number;
   }): Promise<PlatformInteractionRecord[]> {
-    const safeLimit = Math.max(1, Math.min(MAX_LIST_LIMIT, Math.round(filter?.limit ?? DEFAULT_LIST_LIMIT)));
     const matching = this.platformInteractions
       .filter((r) => !filter?.campaignId || r.campaignId === filter.campaignId)
       .filter((r) => !filter?.platform || r.platform === filter.platform)
       .filter((r) => !filter?.channelAccountId || r.channelAccountId === filter.channelAccountId)
       .filter((r) => !filter?.contactHash || r.contactHash === filter.contactHash)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, safeLimit)
       .map((r) => ({ ...r }));
-    return Promise.resolve(matching);
+    return Promise.resolve(paginateArray(matching, filter));
   }
 
   upsertIntakeCandidate(
-    input: Omit<IntakeCandidateRecord, "id" | "createdAt" | "updatedAt"> & { id?: string },
+    input: Omit<IntakeCandidateRecord, "id" | "createdAt" | "updatedAt" | "desireLane"> & {
+      id?: string;
+      desireLane?: DesireLaneId | null;
+    },
   ): Promise<IntakeCandidateRecord> {
     const now = isoNow(this.clock);
     const existingId = this.intakeByContactHash.get(input.contactHash);
@@ -3909,17 +4103,15 @@ export class MemoryMarketingStore implements MarketingStore {
     city?: string;
     status?: IntakeCandidateStatus;
     limit?: number;
+    offset?: number;
   }): Promise<IntakeCandidateRecord[]> {
-    const safeLimit = Math.max(1, Math.min(MAX_LIST_LIMIT, Math.round(filter?.limit ?? DEFAULT_LIST_LIMIT)));
-    return Promise.resolve(
-      [...this.intakeCandidates.values()]
-        .filter((c) => !filter?.campaignId || c.campaignId === filter.campaignId)
-        .filter((c) => !filter?.city || c.city === filter.city)
-        .filter((c) => !filter?.status || c.status === filter.status)
-        .sort((a, b) => b.qualityScore - a.qualityScore || b.updatedAt.localeCompare(a.updatedAt))
-        .slice(0, safeLimit)
-        .map((c) => ({ ...c, scoreBreakdown: { ...c.scoreBreakdown } })),
-    );
+    const matching = [...this.intakeCandidates.values()]
+      .filter((c) => !filter?.campaignId || c.campaignId === filter.campaignId)
+      .filter((c) => !filter?.city || c.city === filter.city)
+      .filter((c) => !filter?.status || c.status === filter.status)
+      .sort((a, b) => b.qualityScore - a.qualityScore || b.updatedAt.localeCompare(a.updatedAt))
+      .map((c) => ({ ...c, scoreBreakdown: { ...c.scoreBreakdown } }));
+    return Promise.resolve(paginateArray(matching, filter));
   }
 
   updateIntakeCandidate(
@@ -3966,6 +4158,26 @@ export class MemoryMarketingStore implements MarketingStore {
     this.intakeCandidates.set(id, next);
     return Promise.resolve({ ...next, scoreBreakdown: { ...next.scoreBreakdown } });
   }
+
+  getRuntimeState<T = Record<string, unknown>>(stateKey: string): Promise<T | null> {
+    const key = stateKey.trim();
+    if (!key || !this.runtimeState.has(key)) return Promise.resolve(null);
+    const val = this.runtimeState.get(key);
+    return Promise.resolve(structuredClone(val) as T);
+  }
+
+  setRuntimeState(stateKey: string, state: unknown): Promise<void> {
+    const key = stateKey.trim();
+    if (!key) return Promise.reject(new Error("Runtime state key is required"));
+    this.runtimeState.set(key, structuredClone(state));
+    return Promise.resolve();
+  }
+
+  deleteRuntimeState(stateKey: string): Promise<void> {
+    const key = stateKey.trim();
+    if (key) this.runtimeState.delete(key);
+    return Promise.resolve();
+  }
 }
 
 // ============================================================================
@@ -3973,6 +4185,11 @@ export class MemoryMarketingStore implements MarketingStore {
 // ============================================================================
 
 type Row = Record<string, unknown>;
+
+function reportableOutreach(sql: SQL) {
+  return sql`m.status <> all(${[...GMAIL_DRAFT_STATUSES, "gmail_discarded"]}::text[])
+             and (m.gmail_recipient is null or m.status = 'sent')`;
+}
 
 function asStr(v: unknown, fallback = ""): string {
   if (typeof v === "string") return v;
@@ -4163,6 +4380,8 @@ export class PgMarketingStore implements MarketingStore {
   private mapCampaign(r: Row, dailySpentCents?: number): Campaign {
     const riskDialRaw = asStr(r.risk_dial, "conservative");
     const statusRaw = asStr(r.status, "active");
+    const meta = toJsonObj(r.metadata);
+    const notes = typeof meta["notes"] === "string" ? meta["notes"] : null;
     return {
       id: asStr(r.id),
       slug: asStr(r.slug),
@@ -4183,7 +4402,8 @@ export class PgMarketingStore implements MarketingStore {
           : asNum(r.computed_daily_spent_cents ?? r.daily_spent_cents),
       billingArmed: asBool(r.billing_armed),
       slopCashEnabled: asBool(r.slop_cash_enabled),
-      status: (statusRaw === "archived" ? "completed" : statusRaw) as Campaign["status"],
+      status: statusRaw as Campaign["status"],
+      notes,
       createdAt: toIso(r.created_at),
       updatedAt: toIso(r.updated_at),
     };
@@ -4351,10 +4571,13 @@ export class PgMarketingStore implements MarketingStore {
       direction,
       tier: asNum(r.tier, 1) as ImplementationTier,
       subject: asOptStr(r.subject),
+      gmailRecipient: asOptStr(r.gmail_recipient),
+      gmailOpeningAt: toIsoOrNull(r.gmail_opening_at),
       bodySummary: asStr(r.body_text),
       leakCheckPass: asBool(r.leak_check_pass),
       status,
       externalRef: asOptStr(r.external_message_id),
+      sentAt: toIsoOrNull(r.sent_at),
       createdAt: toIso(r.created_at),
     };
   }
@@ -4884,6 +5107,7 @@ export class PgMarketingStore implements MarketingStore {
     const updateBattery = !preserve && input.batteryPct !== undefined;
     const updateTemp = !preserve && input.tempC !== undefined;
     const updateWarmup = !preserve && input.warmupDay !== undefined;
+    const updateWarmupStage = !preserve && (input.warmupStage !== undefined || input.warmupDay !== undefined);
     const updateActionsUsed = !preserve && input.dailyActionsUsed !== undefined;
     const updateActionCap = !preserve && (input.dailyActionCap !== undefined || input.warmupDay !== undefined);
     const updateLeaseHolder = !preserve && input.leaseHolder !== undefined;
@@ -4915,14 +5139,14 @@ export class PgMarketingStore implements MarketingStore {
         battery_pct = case when ${updateBattery} then excluded.battery_pct else marketing.devices.battery_pct end,
         temp_c = case when ${updateTemp} then excluded.temp_c else marketing.devices.temp_c end,
         warmup_day = case when ${updateWarmup} then excluded.warmup_day else marketing.devices.warmup_day end,
-        warmup_stage = case when ${updateWarmup} then excluded.warmup_stage else marketing.devices.warmup_stage end,
+        warmup_stage = case when ${updateWarmupStage} then excluded.warmup_stage else marketing.devices.warmup_stage end,
         daily_actions_used = case when ${updateActionsUsed} then excluded.daily_actions_used else marketing.devices.daily_actions_used end,
         daily_action_cap = case when ${updateActionCap} then excluded.daily_action_cap else marketing.devices.daily_action_cap end,
         lease_holder = case when ${updateLeaseHolder} then excluded.lease_holder else marketing.devices.lease_holder end,
         lease_expires_at = case when ${updateLeaseExpires} then excluded.lease_expires_at else marketing.devices.lease_expires_at end,
         status = case
           when ${updateStatus} then excluded.status
-          when marketing.devices.status = 'offline' and excluded.status = 'online' then 'online'
+          when not ${preserve} and marketing.devices.status = 'offline' and excluded.status = 'online' then 'online'
           else marketing.devices.status
         end,
         last_seen_at = excluded.last_seen_at
@@ -5126,7 +5350,14 @@ export class PgMarketingStore implements MarketingStore {
   async upsertChannelAccount(input: UpsertChannelAccountInput): Promise<ChannelAccount> {
     const now = new Date(this.clock.now());
     const id = input.id ?? this.idGen();
-    const meta = JSON.stringify({ channel: input.channel, city: input.city ?? "nyc" });
+    const hasDeviceId = input.deviceId !== undefined;
+    const hasAppId = input.appId !== undefined;
+    const hasCity = input.city !== undefined;
+    const hasWarmupDay = input.warmupDay !== undefined;
+    const hasDailyCap = input.dailyOutreachCap !== undefined;
+    const hasSentToday = input.sentToday !== undefined;
+    const hasStatus = input.status !== undefined;
+    const meta = JSON.stringify({ channel: input.channel, ...(hasCity ? { city: input.city } : {}) });
     const rows = await this.sql`
       insert into marketing.channels_and_accounts (
         id, agent_id, device_id, app_id, platform, handle, city, warmup_day,
@@ -5140,13 +5371,14 @@ export class PgMarketingStore implements MarketingStore {
       )
       on conflict (platform, handle) do update set
         agent_id = excluded.agent_id,
-        device_id = excluded.device_id,
-        city = excluded.city,
-        warmup_day = excluded.warmup_day,
-        daily_post_cap = excluded.daily_post_cap,
-        posts_today = excluded.posts_today,
-        status = excluded.status,
-        metadata = excluded.metadata,
+        device_id = case when ${hasDeviceId} then excluded.device_id else marketing.channels_and_accounts.device_id end,
+        app_id = case when ${hasAppId} then excluded.app_id else marketing.channels_and_accounts.app_id end,
+        city = case when ${hasCity} then excluded.city else marketing.channels_and_accounts.city end,
+        warmup_day = case when ${hasWarmupDay} then excluded.warmup_day else marketing.channels_and_accounts.warmup_day end,
+        daily_post_cap = case when ${hasDailyCap} then excluded.daily_post_cap else marketing.channels_and_accounts.daily_post_cap end,
+        posts_today = case when ${hasSentToday} then excluded.posts_today else marketing.channels_and_accounts.posts_today end,
+        status = case when ${hasStatus} then excluded.status else marketing.channels_and_accounts.status end,
+        metadata = marketing.channels_and_accounts.metadata || excluded.metadata,
         updated_at = excluded.updated_at
       returning *
     `;
@@ -5516,9 +5748,22 @@ export class PgMarketingStore implements MarketingStore {
       await tx`select * from marketing.budget_ledger where idempotency_key = ${input.idempotencyKey}`,
     );
     if (existingEntry) {
+      const mapped = this.mapBudgetEntry(existingEntry);
+      if (
+        mapped.campaignId !== input.campaignId ||
+        (mapped.taskId ?? null) !== (input.taskId ?? null) ||
+        mapped.amountCents !== input.amountCents ||
+        mapped.entryType !== input.entryType
+      ) {
+        throw new PolicyViolationError(
+          "IDEMPOTENCY_KEY_CONFLICT",
+          "inv_budget_never_exceeded",
+          `Idempotency key '${input.idempotencyKey}' already used for a different spend payload.`,
+        );
+      }
       const daily = await this.dailySpentForCampaign(tx, input.campaignId, toJsonObj(cr.metadata));
       return {
-        entry: this.mapBudgetEntry(existingEntry),
+        entry: mapped,
         campaign: this.mapCampaign(cr, daily),
         replayed: true,
       };
@@ -5888,13 +6133,13 @@ export class PgMarketingStore implements MarketingStore {
         insert into marketing.outreach_messages (
           id, campaign_id, agent_id, human_id, channel, tier, direction,
           template_id, subject, body_text, leak_check_pass, external_message_id,
-          status, sent_at, created_at
+          gmail_recipient, status, sent_at, created_at
         ) values (
           ${id}, ${input.campaignId}, ${input.agentId}, ${input.humanId},
           ${input.channel}, ${input.tier}, ${direction},
           ${`ch:${input.channel}`}, ${input.subject ?? null}, ${bodyText},
           ${input.leakCheckPass}, ${input.externalRef ?? null},
-          ${status}, ${status === "sent" || status === "delivered" ? now : null}, ${now}
+          ${input.gmailRecipient ?? null}, ${status}, ${status === "sent" || status === "delivered" ? now : null}, ${now}
         ) returning *
       `)!;
 
@@ -5920,22 +6165,123 @@ export class PgMarketingStore implements MarketingStore {
     });
   }
 
-  async listOutreachMessages(
-    filter?: {
-      campaignId?: string;
-      humanId?: string;
-      agentId?: string;
-      status?: OutreachStatus;
-    } & PaginationFilter,
-  ): Promise<OutreachMessage[]> {
-    const { limit, offset } = normalizePagination(filter);
-    const rows = await this.sql`
+  async getOutreachMessage(id: string): Promise<OutreachMessage | null> {
+    const row = firstRow(await this.sql`select * from marketing.outreach_messages where id = ${id}`);
+    return row ? this.mapOutreach(row) : null;
+  }
+
+  async getOutreachMessageByExternalRef(externalRef: string): Promise<OutreachMessage | null> {
+    const trimmed = externalRef.trim();
+    if (!trimmed) return null;
+    const row = firstRow(await this.sql`
       select * from marketing.outreach_messages
+      where external_message_id = ${trimmed}
+      order by created_at desc
+      limit 1
+    `);
+    return row ? this.mapOutreach(row) : null;
+  }
+
+  async transitionGmailDraft(
+    id: string,
+    from: GmailDraftStatus,
+    to: GmailDraftStatus | "blocked_stop" | "blocked_policy",
+    openingBefore?: Date,
+  ): Promise<OutreachMessage | null> {
+    const claimedAt = to === "gmail_opening" ? new Date(this.clock.now()) : null;
+    const row = firstRow(await this.sql`
+      update marketing.outreach_messages
+      set status = ${to}, gmail_opening_at = ${claimedAt}
+      where id = ${id} and status = ${from}
+        and (${openingBefore ?? null}::timestamptz is null or gmail_opening_at <= ${openingBefore ?? null})
+      returning *
+    `);
+    return row ? this.mapOutreach(row) : null;
+  }
+
+  async finishGmailDraft(
+    id: string,
+    outcome: "sent" | "discarded",
+    expectedStatus: GmailDiscardStatus = "gmail_review",
+  ): Promise<OutreachMessage | null> {
+    return this.sql.begin(async (tx) => {
+      if (outcome === "discarded") {
+        const row = firstRow(await tx`
+          update marketing.outreach_messages set status = 'gmail_discarded'
+          where id = ${id} and status = ${expectedStatus} returning *
+        `);
+        return row ? this.mapOutreach(row) : null;
+      }
+      if (expectedStatus !== "gmail_review") return null;
+      const now = new Date(this.clock.now());
+      const existingRow = firstRow(await tx`
+        select * from marketing.outreach_messages
+        where id = ${id} and status = 'gmail_review'
+        for update
+      `);
+      if (!existingRow) return null;
+      const existingMsg = this.mapOutreach(existingRow);
+      const hr = firstRow(await tx`
+        select * from marketing.humans where id = ${existingMsg.humanId} for update
+      `);
+      if (!hr) throw new Error("Missing human for Gmail send confirmation");
+      const human = this.mapHuman(hr);
+      const cr = firstRow(await tx`
+        select risk_dial from marketing.campaigns where id = ${existingMsg.campaignId}
+      `);
+      const phoneHash = asOptStr(hr.phone_hash);
+      const phoneSuppressed = phoneHash
+        ? await isGloballySuppressedPhoneHash(tx, phoneHash)
+        : false;
+      const hashSuppressed = Boolean(firstRow(await tx`
+        select 1 as ok from marketing.contact_suppression where contact_hash = ${human.handleOrEmailHmac} limit 1
+      `));
+      if (human.stopped || human.banned || phoneSuppressed || hashSuppressed) {
+        await tx`
+          update marketing.outreach_messages set status = 'blocked_stop' where id = ${id}
+        `;
+        return null;
+      }
+      if (asStr(cr?.risk_dial) === "lockdown") {
+        await tx`
+          update marketing.outreach_messages set status = 'blocked_policy' where id = ${id}
+        `;
+        return null;
+      }
+      const row = firstRow(await tx`
+        update marketing.outreach_messages
+        set status = 'sent', external_message_id = ${`gmail:operator-confirmed:${id}`}, sent_at = ${now}
+        where id = ${id} returning *
+      `);
+      if (!row) return null;
+      const msg = this.mapOutreach(row);
+      await tx`
+        update marketing.humans
+        set daily_sends_today = daily_sends_today + 1, last_contacted_at = ${now}, updated_at = ${now}
+        where id = ${msg.humanId}
+      `;
+      await tx`
+        insert into marketing.contact_touchpoints (id, contact_hash, campaign_id, surface, is_cold, replied, touched_at)
+        values (${this.idGen()}, ${human.handleOrEmailHmac}, ${msg.campaignId}, 'outreach', false, false, ${now})
+      `;
+      return msg;
+    });
+  }
+
+  async listOutreachMessages(filter?: OutreachMessageFilter): Promise<OutreachMessage[]> {
+    const { limit, offset } = normalizePagination(filter);
+    const analyticsFilter = filter?.forAnalytics ? this.sql`and ${reportableOutreach(this.sql)}` : this.sql``;
+    const sortTime = filter?.forAnalytics
+      ? this.sql`case when gmail_recipient is not null then coalesce(sent_at, created_at) else created_at end`
+      : this.sql`created_at`;
+    const rows = await this.sql`
+      select * from marketing.outreach_messages m
       where (${filter?.campaignId ?? null}::text is null or campaign_id = ${filter?.campaignId ?? null})
         and (${filter?.humanId ?? null}::text is null or human_id = ${filter?.humanId ?? null})
         and (${filter?.agentId ?? null}::text is null or agent_id = ${filter?.agentId ?? null})
         and (${filter?.status ?? null}::text is null or status = ${filter?.status ?? null})
-      order by created_at desc
+        ${analyticsFilter}
+      order by ${sortTime} desc
       limit ${limit} offset ${offset}
     `;
     return allRows(rows).map((r) => this.mapOutreach(r));
@@ -5953,6 +6299,7 @@ export class PgMarketingStore implements MarketingStore {
       );
       if (!existingRow) throw new Error(`Outreach message not found: ${id}`);
       const existing = this.mapOutreach(existingRow);
+      assertDispatchStatusUpdate(existing, status);
       const now = new Date(this.clock.now());
 
       let finalStatus = status;
@@ -5984,6 +6331,19 @@ export class PgMarketingStore implements MarketingStore {
               last_contacted_at = ${now},
               updated_at = ${now}
             where id = ${human.id}
+          `;
+          await tx`
+            update marketing.channels_and_accounts set
+              posts_today = posts_today + 1,
+              updated_at = ${now}
+            where id = (
+              select id from marketing.channels_and_accounts
+              where agent_id = ${existing.agentId}
+                and platform = ${existing.channel}
+                and status not in ('disabled', 'suspended', 'retired')
+              order by created_at asc
+              limit 1
+            )
           `;
         }
       }
@@ -6065,10 +6425,23 @@ export class PgMarketingStore implements MarketingStore {
           await this.sql`select * from marketing.budget_ledger where idempotency_key = ${input.idempotencyKey}`,
         );
         if (existingEntry) {
-          const campaign = await this.getCampaign(asStr(existingEntry.campaign_id));
+          const mapped = this.mapBudgetEntry(existingEntry);
+          if (
+            mapped.campaignId !== input.campaignId ||
+            (mapped.taskId ?? null) !== (input.taskId ?? null) ||
+            mapped.amountCents !== input.amountCents ||
+            mapped.entryType !== input.entryType
+          ) {
+            throw new PolicyViolationError(
+              "IDEMPOTENCY_KEY_CONFLICT",
+              "inv_budget_never_exceeded",
+              `Idempotency key '${input.idempotencyKey}' already used for a different spend payload.`,
+            );
+          }
+          const campaign = await this.getCampaign(mapped.campaignId);
           if (campaign) {
             return {
-              entry: this.mapBudgetEntry(existingEntry),
+              entry: mapped,
               campaign,
               replayed: true,
             };
@@ -6096,6 +6469,16 @@ export class PgMarketingStore implements MarketingStore {
       limit ${limit} offset ${offset}
     `;
     return allRows(rows).map((r) => this.mapBudgetEntry(r));
+  }
+
+  listBudgetLedger(
+    filter?: {
+      campaignId?: string;
+      taskId?: string;
+      entryType?: BudgetEntryType;
+    } & PaginationFilter,
+  ): Promise<BudgetEntry[]> {
+    return this.listBudgetEntries(filter);
   }
 
   async upsertSlopCashHook(input: UpsertSlopCashHookInput): Promise<SlopCashHook> {
@@ -6151,6 +6534,16 @@ export class PgMarketingStore implements MarketingStore {
   async upsertBanditArm(input: UpsertBanditArmInput): Promise<BanditArm> {
     const id = input.id ?? this.idGen();
     const now = new Date(this.clock.now());
+    const hasDesireLane = input.desireLane !== undefined;
+    const hasAlpha = input.alpha !== undefined;
+    const hasBeta = input.beta !== undefined;
+    const hasWeight = input.weight !== undefined;
+    const hasSpend = input.spendCents !== undefined;
+    const hasSignups = input.signups !== undefined;
+    const hasVerifiedOutcomes = input.verifiedOutcomes !== undefined;
+    const hasStopEvents = input.stopEvents !== undefined;
+    const hasTotalContacts = input.totalContacts !== undefined;
+    const hasStatus = input.status !== undefined;
     const rows = await this.sql`
       insert into marketing.bandit_arms (
         id, campaign_id, arm_key, label, track, desire_lane, alpha, beta, weight,
@@ -6165,16 +6558,16 @@ export class PgMarketingStore implements MarketingStore {
       on conflict (campaign_id, arm_key) do update set
         label = excluded.label,
         track = excluded.track,
-        desire_lane = coalesce(excluded.desire_lane, marketing.bandit_arms.desire_lane),
-        alpha = excluded.alpha,
-        beta = excluded.beta,
-        weight = excluded.weight,
-        spend_cents = excluded.spend_cents,
-        signups = excluded.signups,
-        verified_outcomes = excluded.verified_outcomes,
-        stop_events = excluded.stop_events,
-        total_contacts = excluded.total_contacts,
-        status = excluded.status,
+        desire_lane = case when ${hasDesireLane} then excluded.desire_lane else marketing.bandit_arms.desire_lane end,
+        alpha = case when ${hasAlpha} then excluded.alpha else marketing.bandit_arms.alpha end,
+        beta = case when ${hasBeta} then excluded.beta else marketing.bandit_arms.beta end,
+        weight = case when ${hasWeight} then excluded.weight else marketing.bandit_arms.weight end,
+        spend_cents = case when ${hasSpend} then excluded.spend_cents else marketing.bandit_arms.spend_cents end,
+        signups = case when ${hasSignups} then excluded.signups else marketing.bandit_arms.signups end,
+        verified_outcomes = case when ${hasVerifiedOutcomes} then excluded.verified_outcomes else marketing.bandit_arms.verified_outcomes end,
+        stop_events = case when ${hasStopEvents} then excluded.stop_events else marketing.bandit_arms.stop_events end,
+        total_contacts = case when ${hasTotalContacts} then excluded.total_contacts else marketing.bandit_arms.total_contacts end,
+        status = case when ${hasStatus} then excluded.status else marketing.bandit_arms.status end,
         updated_at = excluded.updated_at
       returning *
     `;
@@ -6232,6 +6625,8 @@ export class PgMarketingStore implements MarketingStore {
   }
 
   async createBdDeal(input: CreateBdDealInput): Promise<BdDeal> {
+    const campaign = await this.getCampaign(input.campaignId);
+    if (!campaign) throw new Error(`Campaign not found: ${input.campaignId}`);
     const id = input.id ?? this.idGen();
     const now = new Date(this.clock.now());
     const rows = await this.sql`
@@ -6240,7 +6635,7 @@ export class PgMarketingStore implements MarketingStore {
         stage, offered_cents, phone_callback_verified, contract_hash, qr_batch_id,
         notes, created_at, updated_at
       ) values (
-        ${id}, ${input.campaignId}, ${input.city ?? "nyc"}, ${input.desireLane ?? null},
+        ${id}, ${input.campaignId}, ${input.city ?? campaign.city}, ${input.desireLane ?? campaign.desireLane ?? null},
         ${input.venueName}, ${input.vertical}, ${input.contactEmail ?? null}, ${input.businessPhone ?? null},
         ${input.stage ?? "prospect"}, ${input.offeredCents ?? 0},
         ${input.phoneCallbackVerified ?? false}, ${input.contractHash ?? null},
@@ -6301,6 +6696,8 @@ export class PgMarketingStore implements MarketingStore {
   }
 
   async createQrBatch(input: CreateQrBatchInput): Promise<QrBatch> {
+    const campaign = await this.getCampaign(input.campaignId);
+    if (!campaign) throw new Error(`Campaign not found: ${input.campaignId}`);
     const id = input.id ?? this.idGen();
     const now = new Date(this.clock.now());
     const rows = await this.sql`
@@ -6308,7 +6705,7 @@ export class PgMarketingStore implements MarketingStore {
         id, campaign_id, city, batch_code, destination_url, dub_link_id,
         print_qty, assigned_to_type, assigned_to_id, scans, verified_signups, created_at
       ) values (
-        ${id}, ${input.campaignId}, ${input.city ?? "nyc"}, ${input.batchCode},
+        ${id}, ${input.campaignId}, ${input.city ?? campaign.city}, ${input.batchCode},
         ${input.destinationUrl}, ${input.dubLinkId ?? null}, ${input.printQty ?? 0},
         ${input.assignedToType ?? null}, ${input.assignedToId ?? null},
         ${input.scans ?? 0}, ${input.verifiedSignups ?? 0}, ${now}
@@ -6372,6 +6769,8 @@ export class PgMarketingStore implements MarketingStore {
   }
 
   async createVipProspect(input: CreateVipProspectInput): Promise<VipProspect> {
+    const campaign = await this.getCampaign(input.campaignId);
+    if (!campaign) throw new Error(`Campaign not found: ${input.campaignId}`);
     const id = input.id ?? this.idGen();
     const now = new Date(this.clock.now());
     const rows = await this.sql`
@@ -6380,7 +6779,7 @@ export class PgMarketingStore implements MarketingStore {
         source_url, prestige_score, contact_email, invite_draft, status,
         created_at, updated_at
       ) values (
-        ${id}, ${input.campaignId}, ${input.city ?? "nyc"}, ${input.desireLane ?? null},
+        ${id}, ${input.campaignId}, ${input.city ?? campaign.city}, ${input.desireLane ?? campaign.desireLane ?? null},
         ${input.name}, ${input.archetype}, ${input.organization ?? null}, ${input.publicSource},
         ${input.sourceUrl ?? null}, ${input.prestigeScore ?? 0},
         ${input.contactEmail ?? null}, ${input.inviteDraft ?? null},
@@ -6427,6 +6826,7 @@ export class PgMarketingStore implements MarketingStore {
       const now = new Date(this.clock.now());
       const rows = await tx`
         update marketing.vip_prospects set
+          name = ${patch.name ?? existing.name},
           desire_lane = ${patch.desireLane !== undefined ? patch.desireLane : (existing.desireLane ?? null)},
           archetype = ${patch.archetype ?? existing.archetype},
           organization = ${patch.organization !== undefined ? patch.organization : existing.organization},
@@ -6444,6 +6844,8 @@ export class PgMarketingStore implements MarketingStore {
   }
 
   async createVideoAsset(input: CreateVideoAssetInput): Promise<VideoAsset> {
+    const campaign = await this.getCampaign(input.campaignId);
+    if (!campaign) throw new Error(`Campaign not found: ${input.campaignId}`);
     const id = input.id ?? this.idGen();
     const now = new Date(this.clock.now());
     const rows = await this.sql`
@@ -6452,7 +6854,7 @@ export class PgMarketingStore implements MarketingStore {
         platform, views, retention_3s_pct, signups, ftc_disclosed,
         created_at, updated_at
       ) values (
-        ${id}, ${input.campaignId}, ${input.agentId ?? null}, ${input.desireLane ?? null},
+        ${id}, ${input.campaignId}, ${input.agentId ?? null}, ${input.desireLane ?? campaign.desireLane ?? null},
         ${input.title}, ${input.hook}, ${input.script}, ${input.stage ?? "trend"},
         ${input.videoUrl ?? null}, ${input.platform ?? null},
         ${input.views ?? 0}, ${input.retention3sPct ?? 0}, ${input.signups ?? 0},
@@ -7050,17 +7452,15 @@ export class PgMarketingStore implements MarketingStore {
     agentId?: string;
     campaignId?: string;
     limit?: number;
+    offset?: number;
   }): Promise<LlmTrajectoryRecord[]> {
-    const limit =
-      filter?.limit !== undefined && Number.isFinite(filter.limit) && filter.limit > 0
-        ? Math.min(MAX_LIST_LIMIT, Math.round(filter.limit))
-        : DEFAULT_LIST_LIMIT;
+    const { limit, offset } = normalizePagination(filter);
     const rows = await this.sql`
       select * from marketing.llm_trajectories
       where (${filter?.agentId ?? null}::text is null or agent_id = ${filter?.agentId ?? null})
         and (${filter?.campaignId ?? null}::text is null or campaign_id = ${filter?.campaignId ?? null})
       order by created_at desc
-      limit ${limit}
+      limit ${limit} offset ${offset}
     `;
     return allRows(rows).map((r) => this.mapLlmTrajectory(r));
   }
@@ -7114,12 +7514,15 @@ export class PgMarketingStore implements MarketingStore {
     return r ? this.mapContactSuppression(r) : null;
   }
 
-  async listContactSuppressions(limit = DEFAULT_LIST_LIMIT): Promise<ContactSuppressionRecord[]> {
-    const safeLimit = Math.max(1, Math.min(MAX_LIST_LIMIT, Math.round(limit)));
+  async listContactSuppressions(
+    limit = DEFAULT_LIST_LIMIT,
+    offset = 0,
+  ): Promise<ContactSuppressionRecord[]> {
+    const { limit: safeLimit, offset: safeOffset } = normalizePagination({ limit, offset });
     const rows = await this.sql`
       select * from marketing.contact_suppression
       order by suppressed_at desc
-      limit ${safeLimit}
+      limit ${safeLimit} offset ${safeOffset}
     `;
     return allRows(rows).map((r) => this.mapContactSuppression(r));
   }
@@ -7231,6 +7634,7 @@ export class PgMarketingStore implements MarketingStore {
       left join marketing.humans h on h.id = m.human_id
       where m.campaign_id = ${campaignId}
         and m.human_id is not null
+        and ${reportableOutreach(this.sql)}
     `;
     const r = firstRow(rows);
     const contactedHumans = asNum(r?.contacted_humans);
@@ -7335,12 +7739,12 @@ export class PgMarketingStore implements MarketingStore {
         if (id) ids.add(id);
       }
     }
-    if (ids.size === 0) return 0;
+    if (ids.size === 0 && !normEmail) return 0;
     const rows = await this.sql`
       update marketing.outreach_messages
-      set status = 'blocked_stop'
-      where status in ('queued', 'drafted', 'dry_run')
-        and human_id = any(${[...ids]})
+      set status = 'blocked_stop', gmail_opening_at = null
+      where status = any(${["queued", "drafted", "dry_run", ...GMAIL_DRAFT_STATUSES]}::text[])
+        and (human_id = any(${[...ids]}::text[]) or lower(btrim(gmail_recipient)) = ${normEmail})
       returning id
     `;
     return allRows(rows).length;
@@ -7395,7 +7799,7 @@ export class PgMarketingStore implements MarketingStore {
     return {
       id: asStr(r.id),
       campaignId: asOptStr(r.campaign_id),
-      platform: asStr(r.platform, "email") as CanonicalOutreachPlatform | "email",
+      platform: asStr(r.platform, "email") as PlatformInteractionRecord["platform"],
       channelAccountId: asOptStr(r.channel_account_id),
       contactHash: asStr(r.contact_hash),
       direction: (asStr(r.direction, "outbound") === "inbound" ? "inbound" : "outbound"),
@@ -7502,12 +7906,14 @@ export class PgMarketingStore implements MarketingStore {
     const id = input.id ?? this.idGen();
     const now = new Date(this.clock.now());
     const detailJson = JSON.stringify(input.detail ?? {});
+    const targetType = input.targetType?.trim() || "system";
+    const targetId = input.targetId?.trim() ?? "";
     const rows = await this.sql`
       insert into marketing.operator_audit (
         id, actor, action, target_type, target_id, detail, created_at
       ) values (
         ${id}, ${input.actor.trim() || "operator"}, ${input.action.trim()},
-        ${input.targetType ?? null}, ${input.targetId ?? null},
+        ${targetType}, ${targetId},
         ${detailJson}::text::jsonb, ${now}
       ) returning *
     `;
@@ -7553,8 +7959,8 @@ export class PgMarketingStore implements MarketingStore {
         (select count(*)::int from marketing.bd_deals d where d.desire_lane = l.lane and (${cid}::text is null or d.campaign_id = ${cid})) as deals,
         (select count(*)::int from marketing.vip_prospects v where v.desire_lane = l.lane and (${cid}::text is null or v.campaign_id = ${cid})) as vips,
         (select count(*)::int from marketing.video_assets va where va.desire_lane = l.lane and (${cid}::text is null or va.campaign_id = ${cid})) as videos,
-        (select coalesce(sum(case when ev.event_type in ('signup_verified_adult', 'signup_verified_18plus') then ev.count else 0 end), 0)::int from marketing.attribution_events ev where ev.desire_lane = l.lane and (${cid}::text is null or ev.campaign_id = ${cid})) as attr_signups,
-        (select coalesce(sum(case when ev.is_adult_verified then ev.count else 0 end), 0)::int from marketing.attribution_events ev where ev.desire_lane = l.lane and (${cid}::text is null or ev.campaign_id = ${cid})) as attr_outcomes
+        (select coalesce(sum(case when ev.event_type in ('signup_verified_adult', 'signup_verified_18plus') then ev.count else 0 end), 0)::int from marketing.attribution_events ev where ev.desire_lane = l.lane and ev.arm_id is null and (${cid}::text is null or ev.campaign_id = ${cid})) as attr_signups,
+        (select coalesce(sum(case when ev.is_adult_verified then ev.count else 0 end), 0)::int from marketing.attribution_events ev where ev.desire_lane = l.lane and ev.arm_id is null and (${cid}::text is null or ev.campaign_id = ${cid})) as attr_outcomes
       from lanes l
       order by l.lane asc
     `;
@@ -7637,22 +8043,24 @@ export class PgMarketingStore implements MarketingStore {
   }
 
   async getApolloCreditUsage(nowMs: number): Promise<ApolloCreditUsageSummary> {
-    const day = new Date(nowMs).toISOString().slice(0, 10);
+    const nowDate = new Date(nowMs);
+    const day = nowDate.toISOString().slice(0, 10);
     const month = day.slice(0, 7);
     const dayStart = new Date(`${day}T00:00:00.000Z`);
     const dayEnd = new Date(dayStart.getTime() + 86_400_000);
     const monthStart = new Date(`${month}-01T00:00:00.000Z`);
+    const monthEnd = new Date(Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth() + 1, 1));
     const rows = await this.sql`
       select
         coalesce(sum(credits) filter (where created_at >= ${dayStart} and created_at < ${dayEnd} and not dry_run and not cache_hit), 0)::int as daily_credits,
-        coalesce(sum(credits) filter (where created_at >= ${monthStart} and created_at < ${dayEnd} and not dry_run and not cache_hit), 0)::int as monthly_credits,
+        coalesce(sum(credits) filter (where created_at >= ${monthStart} and created_at < ${monthEnd} and not dry_run and not cache_hit), 0)::int as monthly_credits,
         count(*) filter (where created_at >= ${dayStart} and created_at < ${dayEnd} and operation = 'people_search' and not cache_hit)::int as daily_searches,
         coalesce(sum(cost_cents) filter (where created_at >= ${dayStart} and created_at < ${dayEnd} and not dry_run and not cache_hit), 0)::int as daily_cost_cents,
-        coalesce(sum(cost_cents) filter (where created_at >= ${monthStart} and created_at < ${dayEnd} and not dry_run and not cache_hit), 0)::int as monthly_cost_cents,
+        coalesce(sum(cost_cents) filter (where created_at >= ${monthStart} and created_at < ${monthEnd} and not dry_run and not cache_hit), 0)::int as monthly_cost_cents,
         count(*) filter (where created_at >= ${dayStart} and created_at < ${dayEnd} and cache_hit)::int as cache_hits_today,
         count(*) filter (where created_at >= ${dayStart} and created_at < ${dayEnd})::int as total_calls_today
       from marketing.apollo_credit_ledger
-      where created_at >= ${monthStart} and created_at < ${dayEnd}
+      where created_at >= ${monthStart} and created_at < ${monthEnd}
     `;
     const r = firstRow(rows);
     const cacheHitsToday = asNum(r?.cache_hits_today);
@@ -7690,12 +8098,13 @@ export class PgMarketingStore implements MarketingStore {
 
   async listPlatformInteractions(filter?: {
     campaignId?: string;
-    platform?: CanonicalOutreachPlatform | "email";
+    platform?: PlatformInteractionRecord["platform"];
     channelAccountId?: string;
     contactHash?: string;
     limit?: number;
+    offset?: number;
   }): Promise<PlatformInteractionRecord[]> {
-    const safeLimit = Math.max(1, Math.min(MAX_LIST_LIMIT, Math.round(filter?.limit ?? DEFAULT_LIST_LIMIT)));
+    const { limit, offset } = normalizePagination(filter);
     const rows = await this.sql`
       select * from marketing.platform_interactions
       where (${filter?.campaignId ?? null}::text is null or campaign_id = ${filter?.campaignId ?? null})
@@ -7703,13 +8112,16 @@ export class PgMarketingStore implements MarketingStore {
         and (${filter?.channelAccountId ?? null}::text is null or channel_account_id = ${filter?.channelAccountId ?? null})
         and (${filter?.contactHash ?? null}::text is null or contact_hash = ${filter?.contactHash ?? null})
       order by created_at desc
-      limit ${safeLimit}
+      limit ${limit} offset ${offset}
     `;
     return allRows(rows).map((r) => this.mapPlatformInteraction(r));
   }
 
   async upsertIntakeCandidate(
-    input: Omit<IntakeCandidateRecord, "id" | "createdAt" | "updatedAt"> & { id?: string },
+    input: Omit<IntakeCandidateRecord, "id" | "createdAt" | "updatedAt" | "desireLane"> & {
+      id?: string;
+      desireLane?: DesireLaneId | null;
+    },
   ): Promise<IntakeCandidateRecord> {
     const id = input.id ?? this.idGen();
     const now = new Date(this.clock.now());
@@ -7771,15 +8183,16 @@ export class PgMarketingStore implements MarketingStore {
     city?: string;
     status?: IntakeCandidateStatus;
     limit?: number;
+    offset?: number;
   }): Promise<IntakeCandidateRecord[]> {
-    const safeLimit = Math.max(1, Math.min(MAX_LIST_LIMIT, Math.round(filter?.limit ?? DEFAULT_LIST_LIMIT)));
+    const { limit, offset } = normalizePagination(filter);
     const rows = await this.sql`
       select * from marketing.intake_candidates
       where (${filter?.campaignId ?? null}::text is null or campaign_id = ${filter?.campaignId ?? null})
         and (${filter?.city ?? null}::text is null or city = ${filter?.city ?? null})
         and (${filter?.status ?? null}::text is null or status = ${filter?.status ?? null})
       order by quality_score desc, updated_at desc
-      limit ${safeLimit}
+      limit ${limit} offset ${offset}
     `;
     return allRows(rows).map((r) => this.mapIntakeCandidate(r));
   }
@@ -7799,43 +8212,87 @@ export class PgMarketingStore implements MarketingStore {
       >
     >,
   ): Promise<IntakeCandidateRecord> {
-    const existing = await this.getIntakeCandidate(id);
-    if (!existing) throw new Error(`Intake candidate not found: ${id}`);
-    const now = new Date(this.clock.now());
-    const nextAge =
-      patch.statedAge !== undefined
-        ? minAgeReading(existing.statedAge, patch.statedAge)
-        : existing.statedAge;
-    const nextScore =
-      patch.qualityScore !== undefined
-        ? Math.max(0, Math.min(100, Math.round(patch.qualityScore)))
-        : existing.qualityScore;
-    const nextBreakdown = patch.scoreBreakdown ?? existing.scoreBreakdown;
-    const nextValueDelivered =
-      patch.valueDelivered !== undefined ? Boolean(patch.valueDelivered) : existing.valueDelivered;
-    const nextPositive =
-      patch.explicitPositiveSignal !== undefined
-        ? Boolean(patch.explicitPositiveSignal)
-        : existing.explicitPositiveSignal;
-    const nextAttempts =
-      patch.inviteAttempts !== undefined
-        ? Math.max(existing.inviteAttempts, Math.round(patch.inviteAttempts))
-        : existing.inviteAttempts;
-    const nextStatus = patch.status ?? existing.status;
+    return this.sql.begin(async (tx) => {
+      const existingRow = firstRow(
+        await tx`select * from marketing.intake_candidates where id = ${id} for update`,
+      );
+      if (!existingRow) throw new Error(`Intake candidate not found: ${id}`);
+      const existing = this.mapIntakeCandidate(existingRow);
+      const now = new Date(this.clock.now());
+      const nextAge =
+        patch.statedAge !== undefined
+          ? minAgeReading(existing.statedAge, patch.statedAge)
+          : existing.statedAge;
+      const nextScore =
+        patch.qualityScore !== undefined
+          ? Math.max(0, Math.min(100, Math.round(patch.qualityScore)))
+          : existing.qualityScore;
+      const nextBreakdown = patch.scoreBreakdown ?? existing.scoreBreakdown;
+      const nextValueDelivered =
+        patch.valueDelivered !== undefined ? Boolean(patch.valueDelivered) : existing.valueDelivered;
+      const nextPositive =
+        patch.explicitPositiveSignal !== undefined
+          ? Boolean(patch.explicitPositiveSignal)
+          : existing.explicitPositiveSignal;
+      const nextAttempts =
+        patch.inviteAttempts !== undefined
+          ? Math.max(existing.inviteAttempts, Math.round(patch.inviteAttempts))
+          : existing.inviteAttempts;
+      const nextStatus = patch.status ?? existing.status;
 
+      const rows = await tx`
+        update marketing.intake_candidates set
+          stated_age = ${nextAge},
+          quality_score = ${nextScore},
+          score_breakdown = ${JSON.stringify(nextBreakdown)}::text::jsonb,
+          value_delivered = ${nextValueDelivered},
+          explicit_positive_signal = ${nextPositive},
+          invite_attempts = ${nextAttempts},
+          status = ${nextStatus},
+          updated_at = ${now}
+        where id = ${id}
+        returning *
+      `;
+      return this.mapIntakeCandidate(firstRow(rows)!);
+    });
+  }
+
+  async getRuntimeState<T = Record<string, unknown>>(stateKey: string): Promise<T | null> {
+    const key = stateKey.trim();
+    if (!key) return null;
     const rows = await this.sql`
-      update marketing.intake_candidates set
-        stated_age = ${nextAge},
-        quality_score = ${nextScore},
-        score_breakdown = ${JSON.stringify(nextBreakdown)}::text::jsonb,
-        value_delivered = ${nextValueDelivered},
-        explicit_positive_signal = ${nextPositive},
-        invite_attempts = ${nextAttempts},
-        status = ${nextStatus},
-        updated_at = ${now}
-      where id = ${id}
-      returning *
+      select state_json from marketing.runtime_state where state_key = ${key} limit 1
     `;
-    return this.mapIntakeCandidate(firstRow(rows)!);
+    const r = firstRow(rows);
+    if (!r) return null;
+    const raw = r.state_json;
+    if (typeof raw === "string") {
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        return null;
+      }
+    }
+    return (raw ?? null) as T | null;
+  }
+
+  async setRuntimeState(stateKey: string, state: unknown): Promise<void> {
+    const key = stateKey.trim();
+    if (!key) throw new Error("Runtime state key is required");
+    const now = new Date(this.clock.now());
+    const payload = JSON.stringify(state ?? {});
+    await this.sql`
+      insert into marketing.runtime_state (state_key, state_json, updated_at)
+      values (${key}, ${payload}::text::jsonb, ${now})
+      on conflict (state_key) do update set
+        state_json = excluded.state_json,
+        updated_at = excluded.updated_at
+    `;
+  }
+
+  async deleteRuntimeState(stateKey: string): Promise<void> {
+    const key = stateKey.trim();
+    if (!key) return;
+    await this.sql`delete from marketing.runtime_state where state_key = ${key}`;
   }
 }

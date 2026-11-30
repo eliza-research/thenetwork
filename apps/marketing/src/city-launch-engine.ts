@@ -916,6 +916,9 @@ export async function seedCityLaunch(
     if (existing) {
       agenciesPersisted.push(existing);
     } else {
+      const emailMatch = /[^\s@,;()<>]+@[^\s@,;()<>]+\.[^\s@,;()<>]+/.exec(
+        agency.contactEmailOrIntake,
+      );
       agenciesPersisted.push(
         await store.upsertHuman({
           handleOrEmailHmac: hmac,
@@ -923,6 +926,7 @@ export async function seedCityLaunch(
           channel: "email",
           role: "agency",
           city: seed.city,
+          contactEmail: emailMatch?.[0]?.toLowerCase() ?? null,
           lowestAge: null,
           stopped: false,
           banned: false,

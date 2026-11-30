@@ -14,6 +14,8 @@ export const consumerLifetimeBonusCapCents: number = 2000;
 export const w9AnnualThresholdCents: number = 50000;
 /** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Bandit arms stay eligible only within CPA and STOP-rate ceilings (spec/marketingPolicy.md) */
 export const banditMaxStopRateBps: number = 500;
+/** Story: Enforce daily LLM budgets, queue backpressure, and cross-surface contact hygiene / An operator can review an expected operational email in local Gmail (spec/marketingPolicy.md) */
+export const gmailOpeningRecoveryMinutes: number = 5;
 /** Story: Enforce daily LLM budgets, queue backpressure, and cross-surface contact hygiene / Cross-surface contact safety and cooldowns block minors, opt-outs, bans, quiet hours, and spam streaks (spec/marketingPolicy.md) */
 export const coldCooldownDays: number = 14;
 /** Story: Enforce daily LLM budgets, queue backpressure, and cross-surface contact hygiene / Cross-surface contact safety and cooldowns block minors, opt-outs, bans, quiet hours, and spam streaks (spec/marketingPolicy.md) */
@@ -242,6 +244,19 @@ export function lawLineRestrictedPausesPaid(reviewOverdue: number, reviewOpen: n
 export function lawOverdueReviewPausesPaid(lineRestricted: boolean, reviewOverdue: number, reviewOpen: number, reviewBacklogLimit: number, outboundWaiting: number, outboundBacklogLimit: number): boolean {
   //@ ensures \result === true
   return !(reviewOverdue > 0) || queuePressurePaused(lineRestricted, reviewOverdue, reviewOpen, reviewBacklogLimit, outboundWaiting, outboundBacklogLimit);
+}
+
+/** Story: Enforce daily LLM budgets, queue backpressure, and cross-surface contact hygiene / An operator can review an expected operational email in local Gmail (spec/marketingPolicy.md) */
+//@ pure
+export function gmailDraftEligible(isEmail: boolean, isOutbound: boolean, expectedOperational: boolean): boolean {
+  return isEmail && isOutbound && expectedOperational;
+}
+
+/** Story: Enforce daily LLM budgets, queue backpressure, and cross-surface contact hygiene / An operator can review an expected operational email in local Gmail (spec/marketingPolicy.md) */
+//@ pure
+export function lawUnconfirmedEmailCannotUseGmail(isEmail: boolean, isOutbound: boolean): boolean {
+  //@ ensures \result === true
+  return !gmailDraftEligible(isEmail, isOutbound, false);
 }
 
 /** Story: Enforce daily LLM budgets, queue backpressure, and cross-surface contact hygiene / Cross-surface contact safety and cooldowns block minors, opt-outs, bans, quiet hours, and spam streaks (spec/marketingPolicy.md) */

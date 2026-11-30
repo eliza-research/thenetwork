@@ -202,7 +202,7 @@ export function getCityConfig(city: string | undefined | null): CityLaunchConfig
 export function marketingCityTimezone(city: CityId | undefined | null): string | undefined {
   if (!city) return undefined;
   const normalized = city.trim().toLowerCase();
-  return isSupportedCity(normalized) ? CITY_CONFIGS[normalized].timezone : undefined;
+  return isSupportedCity(normalized) ? getCityConfig(normalized).timezone : undefined;
 }
 
 export function listCityConfigs(): readonly CityLaunchConfig[] {
@@ -400,7 +400,7 @@ export function applyCityDensitySnapshot(
     };
   }
 
-  const config = CITY_CONFIGS[rawCity];
+  const config = getCityConfig(rawCity);
   const expansionReadiness = canActivateCityExpansion(
     config.code,
     qualifiedAdultCount,

@@ -149,12 +149,15 @@ export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGa
   };
 }
 
+export type EmailComplianceTransport = "smtp" | "gmail_local";
+
 export interface CopyLintInput {
   readonly channel: "email" | "sms" | "social" | "creator";
   readonly text: string;
   readonly subject?: string;
   readonly isCommercial?: boolean;
   readonly isAiGenerated?: boolean;
+  readonly transport?: EmailComplianceTransport;
   readonly headers?: Readonly<Record<string, string>>;
   readonly hasNativePaidToggle?: boolean;
 }
@@ -167,7 +170,7 @@ export interface CopyLintResult {
 const UNRENDERED_TOKEN_RE = /\{\{[A-Za-z0-9_.-]+\}\}/;
 const POSTAL_ADDRESS_RE =
   /\b\d{1,6}\s+[A-Za-z0-9.'-]+\s+(?:st|street|ave|avenue|blvd|boulevard|rd|road|pl|place|way|ln|lane|dr|drive|suite|ste|floor|fl|broadway)\b|\bp\.?\s*o\.?\s*box\s+\d+\b/i;
-const UNSUBSCRIBE_COPY_RE = /\b(unsubscribe|opt[\s-]?out|manage\s+preferences|reply\s+stop)\b/i;
+const UNSUBSCRIBE_COPY_RE = /\b(unsubscribe|opt[\s-]?out|manage\s+preferences|reply\s+stop)\b|\/api\/unsubscribe/i;
 const AI_DISCLOSURE_RE =
   /\b(ai\s+(?:assistant|agent|coordinator|concierge|matchmaker)|automated\s+(?:assistant|message|outreach)|sent\s+by\s+the\s+network(?:'s)?\s+ai|powered\s+by\s+ai)\b/i;
 const FTC_TAG_RE = /(#ad\b|paid\s+partnership|sponsored\s+by)/i;
@@ -199,16 +202,18 @@ export function lintComplianceCopy(input: CopyLintInput): CopyLintResult {
     if (!UNSUBSCRIBE_COPY_RE.test(input.text)) {
       violations.push("missing_unsubscribe_copy");
     }
-    const headersLower = new Map<string, string>();
-    for (const [k, v] of Object.entries(input.headers ?? {})) {
-      headersLower.set(k.toLowerCase(), v);
-    }
-    const listUnsub = headersLower.get("list-unsubscribe") ?? "";
-    const listUnsubPost = headersLower.get("list-unsubscribe-post") ?? "";
-    const hasHttpsUnsub = /<https:\/\/[^>]+>/i.test(listUnsub);
-    const hasOneClickPost = /list-unsubscribe=one-click/i.test(listUnsubPost);
-    if (!hasHttpsUnsub || !hasOneClickPost) {
-      violations.push("missing_rfc8058_headers");
+    if (input.transport !== "gmail_local") {
+      const headersLower = new Map<string, string>();
+      for (const [k, v] of Object.entries(input.headers ?? {})) {
+        headersLower.set(k.toLowerCase(), v);
+      }
+      const listUnsub = headersLower.get("list-unsubscribe") ?? "";
+      const listUnsubPost = headersLower.get("list-unsubscribe-post") ?? "";
+      const hasHttpsUnsub = /<https:\/\/[^>]+>/i.test(listUnsub);
+      const hasOneClickPost = /list-unsubscribe=one-click/i.test(listUnsubPost);
+      if (!hasHttpsUnsub || !hasOneClickPost) {
+        violations.push("missing_rfc8058_headers");
+      }
     }
   }
 

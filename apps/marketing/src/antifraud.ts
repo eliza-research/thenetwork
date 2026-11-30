@@ -306,7 +306,6 @@ export function detectSybilCluster(
     }
   };
 
-  const byWorker = new Map<string, number[]>();
   const byMedia = new Map<string, number[]>();
   const bySubnet = new Map<string, number[]>();
   const byPayoutRef = new Map<string, number[]>();
@@ -323,14 +322,12 @@ export function detectSybilCluster(
   for (let i = 0; i < claims.length; i += 1) {
     const c = claims[i];
     if (!c) continue;
-    pushTo(byWorker, c.workerId, i);
     pushTo(byMedia, c.mediaHash, i);
     pushTo(bySubnet, c.subnetPrefix, i);
     pushTo(byPayoutRef, c.payoutAccountRef, i);
     pushTo(byPerson, c.personKey, i);
   }
 
-  linkBucket(byWorker);
   linkBucket(byMedia);
   linkBucket(bySubnet);
   linkBucket(byPayoutRef);
@@ -547,7 +544,17 @@ export class AntiFraudEngine {
     if (
       input.phoneLineType === "voip" ||
       mediaDuplicate ||
-      reasons.some((r) => r.startsWith("missing_video_url") || r.startsWith("private_or_invalid_host") || r.startsWith("https_required") || r.startsWith("prepaid_mvno_cap") || r.startsWith("lifetime_person_cap"))
+      reasons.some(
+        (r) =>
+          r.startsWith("missing_video_url") ||
+          r.startsWith("malformed_video_url") ||
+          r.startsWith("credentials_in_url_forbidden") ||
+          r.startsWith("invalid_video_url") ||
+          r.startsWith("private_or_invalid_host") ||
+          r.startsWith("https_required") ||
+          r.startsWith("prepaid_mvno_cap") ||
+          r.startsWith("lifetime_person_cap"),
+      )
     ) {
       status = "rejected";
     } else if (

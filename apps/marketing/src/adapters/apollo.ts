@@ -18,6 +18,7 @@
 import { createHash } from "node:crypto";
 import { RealClock } from "../../../../packages/core/src/clock.ts";
 import { requireCityPack } from "../city-registry.ts";
+import { resolveMockBaseUrl } from "../compliance-runtime.ts";
 import {
   DEFAULT_APOLLO_CENTS_PER_CREDIT,
   DEFAULT_APOLLO_DAILY_CREDIT_CAP,
@@ -430,7 +431,13 @@ export class ApolloEnrichmentAdapter {
     this.sleepFn = opts.sleepFn ?? defaultSleep;
   }
 
+  private resolveApiBaseUrl(): string {
+    const mockBase = resolveMockBaseUrl(this.env);
+    return mockBase ? `${mockBase}/apollo/api/v1` : APOLLO_API_BASE;
+  }
+
   private hasLiveCredentials(): boolean {
+    if (resolveMockBaseUrl(this.env) !== null) return true;
     const key = this.env["APOLLO_API_KEY"]?.trim();
     return Boolean(key && key.length > 0 && this.env["MARKETING_LIVE_BILLING"] === "1");
   }
@@ -492,7 +499,7 @@ export class ApolloEnrichmentAdapter {
     body?: Record<string, unknown>,
   ): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
     const apiKey = this.env["APOLLO_API_KEY"]?.trim() ?? "";
-    const url = `${APOLLO_API_BASE}${path}`;
+    const url = `${this.resolveApiBaseUrl()}${path}`;
 
     for (let attempt = 0; attempt <= APOLLO_MAX_429_RETRIES; attempt += 1) {
       const res = await this.fetchFn(url, {
@@ -1305,6 +1312,7 @@ export class ApolloEnrichmentAdapter {
         sharedExactProblem: input.sharedExactProblem,
       });
 
+      const validDraft = draft.valid;
       const prospect = await this.store.createVipProspect({
         campaignId: campaign.id,
         city,
@@ -1315,8 +1323,8 @@ export class ApolloEnrichmentAdapter {
         sourceUrl: enrichResult.person.linkedinUrl,
         prestigeScore: candidate.prestigeScore,
         contactEmail: enrichResult.person.workEmail,
-        inviteDraft: draft.body,
-        status: enrichResult.person.verifiedWorkEmail ? "drafted" : "discovered",
+        inviteDraft: validDraft ? draft.body : null,
+        status: validDraft && enrichResult.person.verifiedWorkEmail ? "drafted" : "discovered",
       });
       persistedCount += 1;
 
@@ -1324,8 +1332,9 @@ export class ApolloEnrichmentAdapter {
         prospect,
         searchCandidate: candidate,
         enrichResult,
-        draftSubject: draft.subject,
-        draftBody: draft.body,
+        draftSubject: validDraft ? draft.subject : null,
+        draftBody: validDraft ? draft.body : null,
+        ...(validDraft ? {} : { skippedReason: `invalid_vip_draft:${draft.errors.join(",")}` }),
       });
     }
 

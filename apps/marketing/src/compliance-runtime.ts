@@ -26,6 +26,7 @@ import {
   buildHierarchySpecs,
   type GcraDecision,
 } from "../../../packages/core/src/pacing/gcra.ts";
+import type { MarketingStore } from "./store.ts";
 import type { OperatorAuditEntry } from "./types.ts";
 
 export const ALL_COMPLIANCE_MODES: readonly ComplianceMode[] = [
@@ -479,6 +480,65 @@ export class MarketingComplianceRuntime {
       `Unsubscribe instantly: ${unsubscribeUrl} or reply STOP.`,
     ].join("\n");
     return { headers, unsubscribeUrl, footerText };
+  }
+
+  buildGmailLocalCanSpamFooter(contactKey: string): string {
+    const token = this.signUnsubscribeToken(contactKey, "gmail_local");
+    const unsubscribeUrl = `${this.publicBaseUrl}/api/unsubscribe?token=${encodeURIComponent(token)}`;
+    return [
+      "---",
+      "Sent by The Network's AI assistant on behalf of The Network.",
+      this.postalAddress,
+      `Reply STOP at any time or unsubscribe: ${unsubscribeUrl}`,
+    ].join("\n");
+  }
+
+  async hydrateFromStore(
+    store: Pick<MarketingStore, "getRuntimeState" | "listContactSuppressions">,
+  ): Promise<{ breakersRestored: number; suppressionsRestored: number }> {
+    let breakersRestored = 0;
+    const savedBreakers = await store
+      .getRuntimeState<Record<string, BreakerSnapshot>>("compliance:breakers")
+      .catch(() => null);
+    if (savedBreakers && typeof savedBreakers === "object") {
+      for (const [scope, snap] of Object.entries(savedBreakers)) {
+        if (!snap || typeof snap !== "object" || typeof snap.scopeKey !== "string") continue;
+        const key = scope.trim().toLowerCase() || snap.scopeKey.trim().toLowerCase();
+        if (!key) continue;
+        this.breakers.set(
+          key,
+          new MultiSignalCircuitBreaker({
+            clock: this.clock,
+            scopeKey: key,
+            initial: snap,
+          }),
+        );
+        breakersRestored += 1;
+      }
+    }
+
+    const suppressions = await store.listContactSuppressions(1_000).catch(() => []);
+    const suppressionsRestored = this.suppression.mergeDelta(
+      suppressions.map((s) => ({
+        hash: s.contactHash,
+        kind:
+          s.sourceChannel.includes("sms") || s.sourceChannel.includes("phone")
+            ? "phone"
+            : s.sourceChannel.includes("email") || s.sourceChannel.includes("gmail")
+              ? "email"
+              : "handle",
+        scope: "global",
+        reason: s.reason,
+        source: s.sourceChannel,
+        isMinor: s.isMinor,
+        recordedAtMs: Date.parse(s.suppressedAt) || this.clock.now(),
+      })),
+    );
+    return { breakersRestored, suppressionsRestored };
+  }
+
+  async persistBreakers(store: Pick<MarketingStore, "setRuntimeState">): Promise<void> {
+    await store.setRuntimeState("compliance:breakers", this.getBreakerSnapshots());
   }
 
   getBreakerSnapshots(): Record<string, BreakerSnapshot> {
