@@ -17,7 +17,7 @@ import { fileAt } from "../core/src/runtime/files.ts";
 import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { SQL } from "../core/src/runtime/postgres.ts";
+import { SQL, lockDatabaseMigrations } from "../core/src/runtime/postgres.ts";
 
 const REPO = resolve(import.meta.dirname, "../..");
 export const MIGRATIONS_DIR = join(import.meta.dirname, "migrations");
@@ -131,7 +131,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
     await withDevMigrationLock(url, () => sql.begin(async tx => {
       // Fail fast instead of waiting forever when another process holds a lock on the schema.
       if (opts.lockTimeout) await tx.unsafe(`set local lock_timeout = '${opts.lockTimeout.replace(/[^0-9a-z]/gi, "")}'`);
-      await tx`select pg_advisory_xact_lock(hashtext('thenetwork-migrate'))`;
+      await lockDatabaseMigrations(tx);
       if (opts.reset) await tx.unsafe("drop schema if exists network cascade; drop schema if exists platform cascade; drop schema if exists notify cascade; drop schema if exists marketing cascade; drop table if exists public.__migrations");
       await tx.unsafe(`create table if not exists public.__migrations (
         id text primary key, checksum text not null, repeatable boolean not null default false, applied_at timestamptz not null default now())`);

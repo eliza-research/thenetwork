@@ -9,7 +9,7 @@ import { warmupDailyCap } from "../../../packages/core/src/generated/marketingDe
 import { isOssDevBounty } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { fileAt } from "../../../packages/core/src/runtime/files.ts";
 import { installPendingPlatformStopQueue } from "../../../packages/core/src/runtime/platform-suppression.ts";
-import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
+import { SQL, lockDatabaseMigrations } from "../../../packages/core/src/runtime/postgres.ts";
 import {
   DEFAULT_DAILY_CAP_CENTS,
   DEFAULT_DAILY_OUTREACH_CAP,
@@ -4155,6 +4155,7 @@ export class PgMarketingStore implements MarketingStore {
   /** Apply apps/marketing/db/schema.sql (idempotent). */
   async migrate(): Promise<void> {
     await this.sql.begin(async tx => {
+      await lockDatabaseMigrations(tx);
       await tx.unsafe(await fileAt(new URL("../db/schema.sql", import.meta.url)).text());
       await installPendingPlatformStopQueue(tx);
     });

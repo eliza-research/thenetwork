@@ -52,3 +52,7 @@ function open(input: string | ConnectionOptions): SQL {
 export const SQL = function SQL(input: string | ConnectionOptions) { return open(input); } as unknown as {
   new (input: string | ConnectionOptions): SQL;
 };
+
+export async function lockDatabaseMigrations(tx: SQL): Promise<void> {
+  await tx`select pg_advisory_xact_lock(hashtext('thenetwork-migrate'))`;
+}
