@@ -5481,6 +5481,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     );
   }
 
+  private isPeonHireSeat(o: Pick<Opp, "seat" | "lane">): boolean {
+    return this.app.id === "peon" && o.lane === "Hire" && o.seat !== undefined;
+  }
+
   private probeCopy(o: Opp, id: MemberId, now: number) {
     const m = this.member(id);
     const tz = this.cityTz();
@@ -5492,7 +5496,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     const area = teen ? NEIGHBORHOOD.get(o.venueArea ?? m.area ?? "")?.borough : o.venueArea ?? m.area;
     const detail = teen && !o.requester ? "" : o.detail;
     const when = o.category === "hobby" || o.category === "events" ? "this weekend" : "this week";
-    const generic = copy.probe(o.category, "", when, area, undefined, times);
+    const hireFallback = this.isPeonHireSeat(o)
+      ? id === o.seat?.manager ? SEAT_COPY.managerProbeFallback : SEAT_COPY.candidateProbeFallback
+      : undefined;
+    const generic = hireFallback ?? copy.probe(o.category, "", when, area, undefined, times);
     const others = o.participants.filter(x => x !== id);
     const timesOnly = o.requester === id && o.primed.has(id) && !!times;
     if (o.pivotFromGroup && o.anchorWindow && o.venue) {
@@ -5506,13 +5513,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       const secondText = times ? `${base} I could do ${times}; tell me which works, or no.` : base;
       return { options, text: secondText, fallback: base, timesOnly: false };
     }
-    const [body, fallback] = packText ? [packText, generic] : o.origin === "plans" && o.fixedVenue ? [copy.plansBuddyProbe(o.fixedVenue.name, when, area, times), generic]
+    const [body, fallback] = packText ? [packText, generic] : hireFallback ? [hireFallback, hireFallback]
+      : o.origin === "plans" && o.fixedVenue ? [copy.plansBuddyProbe(o.fixedVenue.name, when, area, times), generic]
       : timesOnly ? [copy.requestTimes(o.explanations[id] ?? "someone nearby", times!), copy.requestTimes(GOOD_FIT, times!)]
       : o.requester === id ? [copy.requestConfirm(o.explanations[id] ?? "someone nearby", when, times), copy.requestConfirm("it seemed like a good fit", when, times)]
       : o.requester ? [copy.probeForRequest(detail, when, times), generic]
       : [copy.probe(o.category, detail, when, area, this.probeReason(id, o), times), generic];
     // D5: a probe that would carry another member's name or employer falls back to the generic text.
-    const text = this.probeNames(body, others) ? (this.probeNames(fallback, others) ? copy.probe(o.category, "", when, area, undefined, times) : fallback) : body;
+    const text = this.probeNames(body, others) ? (this.probeNames(fallback, others) ? generic : fallback) : body;
     return { options, text, fallback, timesOnly };
   }
 
@@ -6305,7 +6313,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     } else {
       text = SEAT_COPY.workRelayIntro(otherDisplay);
     }
-    const fallback = o.lane === "Cofounder" ? SEAT_COPY.cofounderRelayIntro(otherDisplay) : SEAT_COPY.workRelayIntro(otherDisplay);
+    const fallback = this.workIntroFallback(o, otherDisplay);
     const proactive = !this.opts.probes && !o.primed.has(id);
     this.send(m, text, {
       type: "proposal", proposalId: o.id, participants: going,
@@ -6313,6 +6321,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(o.seat ? { booked: { proposalId: o.id, at: o.meetingAt ?? this.now(), optOutHours: OPT_OUT_HOURS } } : {}),
       proactive,
     }, "reveal", { about: going, fallback, hook: { t: "reveal", oppId: o.id, id } });
+  }
+
+  private workIntroFallback(o: Opp, other: string): string {
+    if (this.isPeonHireSeat(o)) return SEAT_COPY.hireRelayFallback(other);
+    return o.lane === "Cofounder" ? SEAT_COPY.cofounderRelayIntro(other) : SEAT_COPY.workRelayIntro(other);
   }
 
   private workIntroEmail(id: MemberId): string | undefined {
@@ -6364,7 +6377,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     const offer = !m.offerMade && !m.minor && priorCompleted;
     const why = capitalize((unchangedRoster ? o.explanations[id] : undefined) ?? GOOD_FIT);
     const text = (unchangedRoster && o.teenRuleAt === undefined ? this.opts.hooks?.booked?.(this.hookOpp(o), id, { others, where, when }) : undefined) ?? copy.booked(others, why, where, when, offer);
-    return { text, fallback: copy.booked(others, capitalize(GOOD_FIT), where, when, offer) };
+    const fallback = this.isPeonHireSeat(o) ? this.workIntroFallback(o, others[0] ?? "them")
+      : copy.booked(others, capitalize(GOOD_FIT), where, when, offer);
+    return { text, fallback };
   }
 
   /**

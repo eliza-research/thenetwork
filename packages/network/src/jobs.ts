@@ -542,6 +542,9 @@ export function mustMarks(input: Pick<EngineInput, "facets">, candidate: MemberI
 }
 
 export const SEAT_COPY = {
+  candidateProbeFallback: `A verified employer is hiring for a role that fits your search. Want me to put you forward? They see only a short summary, never your name, until they say yes too. ${NEVER_ASKS}`,
+  managerProbeFallback: "A candidate for your posting said yes. Want an intro? Reply yes or no. You get their name only if you say yes.",
+  hireRelayFallback: (other: string) => `Good news: you and ${other} both said yes to an intro. Write here and I'll pass it on.`,
   candidateProbe: (j: SeatJob) => `A verified employer is hiring: ${j.title}${j.pay ? `, ${j.pay}` : ""}${j.where ? `, ${j.where}` : ""}. Want me to put you forward? They see only a short summary, never your name, until they say yes too. ${NEVER_ASKS}`,
   managerProbe: (j: SeatJob, marks: { skill: string; met: boolean }[], startWeeks?: number) => {
     const met = marks.filter(m => m.met).length;
