@@ -25,7 +25,6 @@ describe("MultiSignalCircuitBreaker recovery and safety-signal isolation", () =>
     expect(afterClear.tripSignal).toBe("http_error");
     expect(breaker.canDispatch().allowed).toBe(false);
 
-    // Clearing an active queue_pressure signal that opened the breaker still closes it.
     const qpBreaker = new MultiSignalCircuitBreaker({ clock, scopeKey: "resend:queue" });
     qpBreaker.recordSafetySignal({ kind: "queue_pressure", active: true, reason: "backlog_high" });
     expect(qpBreaker.snapshot().state).toBe("open");
