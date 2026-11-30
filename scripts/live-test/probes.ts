@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -1214,6 +1214,39 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const connectedAssistantsProbe: ProbeHandler = async ctx => {
+  const dir = mkdtempSync(join(tmpdir(), "live-test-connected-assistants-"));
+  try {
+    const output = join(dir, "report.json");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration",
+      "--maxWorkers", "1", "--reporter=json", `--outputFile=${output}`,
+      "packages/mcp/test/hub-endpoint.integration.test.ts", "-t", "LT-MCP-15 ",
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+    });
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
+    const passed = proc.exitCode === 0 && report?.success === true && testsPassed === 1;
+    return {
+      status: passed ? "passed" : "failed",
+      summary: passed
+        ? "The loopback hub listed both apps and revoked only the selected assistant after the signed confirmation."
+        : `The loopback connected-assistants fixture did not pass. ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { evidenceScope: "local_hub_http", testsPassed },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1292,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  connected_assistants_probe: connectedAssistantsProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

@@ -691,17 +691,11 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "mcp",
     title: "Connected Assistants Revocation (/oauth/consents)",
     mode: "SEMI-AUTO",
-    phase: 3,
-    requiresEnv: ["LIVE_TEST_BASE_URL"],
-    requiresBaseUrl: true,
+    phase: 1,
+    requiresEnv: [],
     estimatedMaxUsd: 0,
-    mutating: true,
-    cleanupNote: "Verify 0 active test grants remain after revoke.",
-    probeKey: "manual_checklist_probe",
-    checklist: [
-      "Open staging /oauth/consents in verified browser session.",
-      "Revoke an active assistant grant and confirm next MCP call returns 401.",
-    ],
+    cleanupNote: "The local HTTP fixture discards both synthetic sessions and grants.",
+    probeKey: "connected_assistants_probe",
   }),
   def({
     id: "LT-MCP-16",
@@ -2271,6 +2265,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    connected_assistants_probe: 0,
     manual_checklist_probe: 0,
   };
 

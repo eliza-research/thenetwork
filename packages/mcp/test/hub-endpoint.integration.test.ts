@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { serveHttp } from "../../core/src/runtime/http.ts";
 import { defaultApps, type McpAppId } from "../src/apps.ts";
 import { addMember, browserFlow, call, CHALLENGE, connect, origin, pendingAuthorizationCookie, PHONE_A, PHONE_B, register, rpc, setup, tokenRequest, VERIFIER, type Env } from "./harness.ts";
 
@@ -254,6 +255,121 @@ function cookieJar(...headers: Array<string | null | undefined>) {
   headers.forEach(take);
   return { jar, take, header: () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ") };
 }
+
+test("LT-MCP-15 lists active assistants and confirms an owner removal over HTTP", async () => {
+  const signals: Array<{ personId: string; assistant: string; active: boolean }> = [];
+  const hostMap: Record<string, "ntwrk"> = { [HUB]: "ntwrk" };
+  const fixture = setup({
+    productionSessionCookies: true,
+    hostMap,
+    assistantLinked: async (personId, assistant, active) => { signals.push({ personId, assistant, active }); },
+  });
+  const personId = await addMember(fixture, PHONE_A, [
+    { app: "peon", state: "active" }, { app: "friends", state: "active" },
+  ]);
+  const peonSession = await fixture.sessions.create("peon", PHONE_A, personId);
+  const friendsSession = await fixture.sessions.create("friends", PHONE_A, personId);
+  const browser = cookieJar(
+    `__Host-mcp_sid_peon=${peonSession.token}`,
+    `__Host-mcp_sid_friends=${friendsSession.token}`,
+  );
+  const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: fixture.fetch });
+  hostMap[server.url.host] = "ntwrk";
+  const wire = {
+    ...fixture,
+    async fetch(request: Request) {
+      const source = new URL(request.url);
+      expect(source.origin).toBe(origin(HUB));
+      const destination = new URL(server.url);
+      destination.pathname = source.pathname;
+      destination.search = source.search;
+      const response = await fetch(destination, {
+        method: request.method, headers: request.headers,
+        redirect: "manual", signal: AbortSignal.timeout(5_000),
+        body: request.body ? await request.arrayBuffer() : null,
+      });
+      for (const cookie of response.headers.getSetCookie()) browser.take(cookie);
+      return response;
+    },
+  };
+  const hub = origin(HUB);
+  const page = (query = "") => wire.fetch(new Request(`${hub}/oauth/consents${query}`, {
+    headers: { cookie: browser.header() },
+  }));
+  try {
+    const peonName = "Synthetic Peon Assistant";
+    const friendsName = "Synthetic Friends Assistant";
+    const claudeRedirect = "https://claude.ai/api/mcp/auth_callback";
+    const peon = await connect(wire, HUB, PHONE_A, {
+      resource: endpoint("peon"), cookie: browser.header(), register: { client_name: peonName },
+    });
+    const friends = await connect(wire, HUB, PHONE_A, {
+      resource: endpoint("friends"), cookie: browser.header(), redirectUri: claudeRedirect,
+      register: { client_name: friendsName, redirect_uris: [claudeRedirect] },
+    });
+    expect([peon.tokenRes.status, friends.tokenRes.status]).toEqual([200, 200]);
+    expect(signals).toEqual([
+      { personId, assistant: "web", active: true }, { personId, assistant: "claude", active: true },
+    ]);
+    const peonToken: unknown = peon.token.access_token;
+    const friendsToken: unknown = friends.token.access_token;
+    if (typeof peonToken !== "string" || typeof friendsToken !== "string") throw new Error("Missing synthetic access token");
+    const peonStatus = () => call(wire, endpoint("peon"), "check_status", {}, { token: peonToken });
+    const friendsStatus = () => call(wire, endpoint("friends"), "check_status", {}, { token: friendsToken });
+    const names = defaultApps();
+    const peonLabel = `${peonName} (${names.peon.name})`;
+    const friendsLabel = `${friendsName} (${names.friends.name})`;
+    const listed = await page();
+    expect(listed.status).toBe(200);
+    const listing = await listed.text();
+    expect(listing).toContain(peonLabel);
+    expect(listing).toContain(friendsLabel);
+    const choices = [...listing.matchAll(/name="remove" value="([^"]+)"/g)].map(match => match[1]);
+    const key = fixture.accounts.phoneHash(PHONE_A);
+    const [peonGrant] = await fixture.store.grantsFor(key, "peon", fixture.clock.t);
+    const [friendsGrant] = await fixture.store.grantsFor(key, "friends", fixture.clock.t);
+    if (!peonGrant || !friendsGrant) throw new Error("Missing synthetic grant");
+    expect(choices).toHaveLength(2);
+    expect(choices).toEqual(expect.arrayContaining([peonGrant.id, friendsGrant.id]));
+
+    const confirmation = await page(`?remove=${encodeURIComponent(peonGrant.id)}`);
+    expect(confirmation.status).toBe(200);
+    const form = await confirmation.text();
+    expect(form).toContain("Keep access");
+    expect(form).toContain(`name="grant" value="${peonGrant.id}"`);
+    const proof = /name="confirmation" value="([^"]+)"/.exec(form)?.[1];
+    expect(proof).toMatch(/^\d+\.[A-Za-z0-9_-]{43}$/);
+    if (!proof) throw new Error("Missing signed confirmation");
+    expect((await peonStatus()).body?.result.structuredContent).toMatchObject({ app: "peon", status: "active" });
+    expect(signals).toHaveLength(2);
+    const removed = await wire.fetch(new Request(`${hub}/oauth/consents/revoke`, {
+      method: "POST",
+      headers: { cookie: browser.header(), origin: hub, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant: peonGrant.id, confirmation: proof }),
+    }));
+    expect(removed.status).toBe(200);
+    const receipt = await removed.text();
+    expect(receipt).toContain("Access removed.");
+    expect(receipt).not.toContain(peonLabel);
+    expect(receipt).toContain(friendsLabel);
+    const updated = await page();
+    expect(updated.status).toBe(200);
+    const active = await updated.text();
+    expect(active).not.toContain(peonLabel);
+    expect(active).toContain(friendsLabel);
+    expect([...active.matchAll(/name="remove" value="([^"]+)"/g)].map(match => match[1])).toEqual([friendsGrant.id]);
+    expect((await peonStatus()).res.status).toBe(401);
+    const unaffected = await friendsStatus();
+    expect(unaffected.res.status).toBe(200);
+    expect(unaffected.body?.result.structuredContent).toMatchObject({ app: "friends", status: "active" });
+    expect(signals.slice(2)).toEqual([{ personId, assistant: "web", active: false }]);
+    expect((await fixture.store.auditRows()).filter(row => row.kind === "consent_revoked")
+      .map(row => ({ app: row.app, grantId: row.grantId }))).toEqual([{ app: "peon", grantId: peonGrant.id }]);
+    expect(fixture.provider.sent).toEqual([]);
+  } finally {
+    await server.stop(true);
+  }
+});
 
 describe("hub findings: each browser path of ntwrk.party acts for the app of its own request", () => {
   // spec/oauthBrowserAuthorization.md, "A live authorization request is bound to one browser in one app"
