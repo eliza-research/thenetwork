@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { DAY, LLMError, MINUTE, OpenAILLM } from "@thenetwork/core";
+import { serveHttp } from "../../core/src/runtime/http.ts";
 import { judgeCallDeadlineMs, judgeLeaseMs } from "../../core/src/generated/automatedReview.ts";
 import { sha256, stableStringify } from "../../engine/src/hash.ts";
 import {
@@ -156,6 +157,61 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
       expect(await requestsToday(fx)).toBe(1);
       expect(await heldItem(fx)).toMatchObject({ exception: { reason: "request_limit_reached" } });
     }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: "1" });
+  }, T);
+
+  test.each(["request_limit_reached", "budget_reached"] as const)("the review judge records %s and can call again at UTC midnight", async reason => {
+    const attempts: number[] = [];
+    const content = `{"explanation":${EXPLANATION},"checks":${ADULT_CHECKS},"verdict":"flag","reason":"other_concern"}`;
+    const inference = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: async request => {
+      expect(new URL(request.url).pathname).toBe("/v1/chat/completions");
+      await request.json();
+      attempts.push(1);
+      return Response.json({ model: "gpt-6-luna", choices: [{ message: { content }, finish_reason: "stop" }],
+        usage: { buyer_cost_micro: 10, prompt_tokens: 40, completion_tokens: 30 } });
+    } });
+    let model: ReviewJudge | undefined;
+    const judge: ReviewJudge = { reviewer: SIM_REVIEW_JUDGE, judge: (packet, o) => model!.judge(packet, o) };
+    try {
+      await withItem(judge, async fx => {
+        model = modelReviewJudge(new OpenAILLM("synthetic-loopback-key", "gpt-6-luna", new URL("/v1", inference.url).href, {
+          maxRetries: 0, ...fx.service.cost.llmHooks("friends", "review_judge"),
+        }), "gpt-6-luna");
+        const initialDay = dayOf(fx.clock.now());
+        const ledger = () => fx.service.sql<{ day: string; requests: number; micros: number }[]>`select day::text as day,
+          count(*)::int as requests, round(sum(cost_usd) * 1000000)::int as micros
+          from network.cost_ledger where app_id = 'friends' and kind = 'llm' and detail->>'purpose' = 'review_judge' group by day order by day`;
+        await settle(fx);
+        expect(attempts).toHaveLength(1);
+        expect(await rowsOf(fx)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag", reason: "other_concern" })]);
+        expect(await requestsToday(fx)).toBe(1);
+        await expect.poll(ledger).toEqual([{ day: initialDay, requests: 1, micros: 10 }]);
+
+        const second = await fx.requestAnother();
+        expect(dayOf(fx.clock.now())).toBe(initialDay);
+        await settle(second);
+        expect(attempts).toHaveLength(1);
+        expect(await rowsOf(second)).toEqual([expect.objectContaining({ status: "decided", claims: 0, verdict: "cannot_run", reason })]);
+        expect(await requestsToday(second)).toBe(1);
+        expect(await heldItem(second)).toMatchObject({ exception: { verdict: "cannot_run", reason } });
+        expect(await outbound(second)).toBe(0);
+
+        const third = await fx.requestAnother();
+        expect(dayOf(fx.clock.now())).toBe(initialDay);
+        const midnight = new Date(`${initialDay}T00:00:00.000Z`).getTime() + DAY;
+        fx.clock.set(midnight);
+        const nextDay = dayOf(midnight);
+        expect(third.item.deadline).toBeGreaterThan(midnight);
+        await settle(third);
+        expect(attempts).toHaveLength(2);
+        expect(await rowsOf(third)).toEqual([expect.objectContaining({ status: "decided", claims: 1, verdict: "flag", reason: "other_concern" })]);
+        expect(await fx.service.sql`select day::text as day, n from network.review_judge_requests where app_id = 'friends' order by day`)
+          .toEqual([{ day: initialDay, n: 1 }, { day: nextDay, n: 1 }]);
+        await expect.poll(ledger).toEqual([{ day: initialDay, requests: 1, micros: 10 }, { day: nextDay, requests: 1, micros: 10 }]);
+      }, { NETWORK_REVIEW_JUDGE_MAX_REQUESTS: reason === "request_limit_reached" ? "1" : "2",
+        NETWORK_REVIEW_JUDGE_BUDGET_USD: reason === "budget_reached" ? "0.00001" : "5" });
+    } finally {
+      await inference.stop(true);
+    }
   }, T);
 
   test("two services on one database judge one item with one call and one stored row", async () => {

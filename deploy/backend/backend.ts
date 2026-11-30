@@ -317,6 +317,7 @@ export interface ServiceLike {
   publicFetch(req: Request, server?: { requestIP(req: Request): { address: string } | null }): Promise<Response>;
   runtimes: Map<string, { id: string; tick(): Promise<boolean> }>;
   inboxTick(): Promise<void>;
+  refreshEngineBudgets?(): Promise<void>;
   purge(): Promise<unknown>;
   notifyTick?(): Promise<void>;
   reviewJudgeTick?(): Promise<void>;
@@ -453,9 +454,16 @@ export function createBackend(d: BackendDeps) {
     finally { releaseTick(tickKey); }
   };
   let judging: Promise<void> = Promise.resolve();
+  let engineBudgetRefresh: Promise<void> | undefined;
+  const refreshEngineBudgets = svc.refreshEngineBudgets;
   const inboxThenNetworks = async () => {
     await serviceTick("inbox", () => svc.inboxTick());
     await judging;
+    if (refreshEngineBudgets) {
+      engineBudgetRefresh ??= serviceTick("engine_budget", () => refreshEngineBudgets.call(svc))
+        .finally(() => { engineBudgetRefresh = undefined; });
+      await engineBudgetRefresh;
+    }
     await Promise.all([...svc.runtimes.values()].map(async rt => {
       if (!reserveTick(rt.id)) return;
       try {
