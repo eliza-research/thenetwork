@@ -189,12 +189,14 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     // A member who says after joining that they are under 13 (first person, present tense): the kind
     // decline, the Network keeps only the id, the membership is forgotten, and the person keeps the age.
     const teen = newPhone();
-    expect(await text(s, clock, teen, "Lee 15", { app: FR })).toBe("joined");
+    expect(await text(s, clock, teen, "Lee, 15, New York", { app: FR })).toBe("joined");
     const tm = (await memberOf(FR, teen))!;
+    const teenMembership = () => sql`select state, first_name, profile from platform.memberships where member_id = ${tm.id}`;
+    expect(await teenMembership()).toEqual([{ state: "active", first_name: "Lee", profile: { homeCity: "nyc" } }]);
     expect(await text(s, clock, teen, "I am 12 years old", { app: FR })).toBe("handled");
     expect((await sql`select account_status, name from network.members where id = ${tm.id}`)[0]).toEqual({ account_status: "removed", name: null });
     expect(await count(sql`select count(*)::int as n from network.messages where member_id = ${tm.id}`)).toBe(0);
-    expect((await sql`select state from platform.memberships where member_id = ${tm.id}`)[0].state).toBe("removed");
+    expect(await teenMembership()).toEqual([{ state: "removed", first_name: null, profile: {} }]);
     expect((await sql`select p.lowest_age from platform.people p join platform.phone_identities ph on ph.person_id = p.id where ph.e164 = ${teen}`)[0].lowest_age).toBe(12);
     expect(await text(s, clock, teen, "slop")).toBe("under_age");
     expect(await text(s, clock, teen, "Lee 25")).toBe("under_age");

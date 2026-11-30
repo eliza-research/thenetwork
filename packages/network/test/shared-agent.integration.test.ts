@@ -66,7 +66,16 @@ const receipt = async (input:TurnReceiptRequest) => {
   return fetch(new URL(TURN_RECEIPT_PATH,server.url),{method:"POST",headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path:TURN_RECEIPT_PATH,id:`${input.messageId}:receipt`,body,nowS:Math.floor(clock.now()/1000)})},body});
 };
 beforeAll(async()=>{await admin.unsafe(`create database ${db}`);console.info(`[owned-db] ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:2});await start();},120_000);
-afterAll(async()=>{await server?.stop(true);await service?.close();await sql?.close();await admin.close();}); // Keep this owned database for the source receipt.
+afterAll(async () => {
+  try {
+    await server?.stop(true);
+    await service?.close();
+    await sql?.close();
+    if (process.env.LIVE_TEST_DROP_SIGNED_FIXTURE_DB === "1") await admin.unsafe(`drop database if exists ${db}`);
+  } finally {
+    await admin.close();
+  }
+});
 
 test("signed turns collect direct replies, replay immutable JSON and isolate concurrent users/channels",async()=>{
   const input=turn("help-one","+12125550111","HELP");
@@ -162,6 +171,7 @@ test("a signed quoted youth cue does not restrict the adult sender", async () =>
     return { floor: await service.accounts.lowestAge(phone, person), minor: member?.minor, signal: member?.minorSignal };
   };
   for (const [i, text] of [
+    'She said "I\'m 12."',
     "She said “I’m underage.”",
     'He said "She said ‘I’m in seventh grade.’"',
     "I overheard a conversation: she is 15.",

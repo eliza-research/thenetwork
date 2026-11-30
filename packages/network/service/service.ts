@@ -8,7 +8,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isDatingDomain, isMinor, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, providerKeyPresent, RealClock, recommenderLLM, UNDER_MIN_AGE_DECLINE, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type Intent, type LLM, type MemberId, type PersonaHealthStatus, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -2477,7 +2477,7 @@ export class NetworkService implements RuntimeHost {
     const profileRead = !kw ? profileReadRequest(ev.text, this.apps) : undefined;
     const line = ev.to ? normalizeAddress(ev.to) : undefined;
     const declineAtAge = async () => {
-      await this.direct(rt, ev.from, app.brand.underAge, `sys:${rowId}`, "compliance");
+      await this.sendAgeRefusal(rt, ev.from, rowId);
       return "under_age" as const;
     };
 
@@ -3538,6 +3538,11 @@ export class NetworkService implements RuntimeHost {
     await rt.adapter.direct(to, body, id, kind);
   }
 
+  private sendAgeRefusal(rt: NetworkRuntime, to: string, rowId: string): Promise<void> {
+    const body = this.inboundTurn() && rt.app.id === "ntwrk" ? UNDER_MIN_AGE_DECLINE : rt.app.brand.underAge;
+    return this.direct(rt, to, body, `sys:${rowId}`, "compliance");
+  }
+
   private collectDirect(rt: NetworkRuntime, to: string, reply: CollectedReply): Promise<boolean> {
     return this.sql.begin(async tx => {
       const origin = `${this.siteOrigin(rt.app)}/`;
@@ -3610,7 +3615,7 @@ export class NetworkService implements RuntimeHost {
       await this.people.deletePending(key, "join");
       const { ok } = await this.people.hit(`under_age:${app.id}:${key}`, DAY, t, { minGapMs: DAY });
       const send = sendAgeDecline(stated, !ok);
-      if (send) await this.direct(rt, ev.from, app.brand.underAge, `sys:${rowId}`, "compliance");
+      if (send) await this.sendAgeRefusal(rt, ev.from, rowId);
       this.log(`[inbound] under the join age for ${app.id}: ${send ? "declined" : "no reply (declined in the last day)"}, nothing stored`);
       return "under_age";
     };
