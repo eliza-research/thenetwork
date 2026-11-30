@@ -81,6 +81,72 @@ describe("Partiful live-test operator kit", () => {
   });
 });
 
+describe("LT-CORE-10 photo-screen qualification", () => {
+  it("reopens an appearance-only pass, caches the clean image, and holds the fictional contact overlay", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const def = getCaseById("LT-CORE-10")!;
+    expect(def).toMatchObject({ phase: 0, probeKey: "photo_screen_live" });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const previous = createEmptyState();
+    recordCaseResult(previous, { ...def, phase: 2, probeKey: "clef_features_live" }, {
+      status: "passed", requestsDelta: 1,
+    });
+    saveState(statePath, previous);
+
+    const payloads: string[] = [];
+    const provider = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      expect(input).toBe("https://api.cloudflare.com/client/v4/accounts/fixture/ai/run/@cf/cloudflare/clef-flash");
+      expect(init?.redirect).toBe("error");
+      const body = JSON.parse(String(init?.body));
+      expect(body.questions).toHaveProperty(["unsafe.contact"]);
+      const image = body.images[0];
+      expect(image).toMatch(/^data:image\/png;base64,/);
+      payloads.push(image);
+      const contact = payloads.length === 1 ? 0.02 : 0.93;
+      return Response.json({ success: true, result: {
+        answers: Object.fromEntries(["sexual", "minor", "violence", "hate", "contact"].map(key => [
+          `unsafe.${key}`, { noul: key === "contact" ? contact : 0.01 },
+        ])),
+        usage: { input_tokens: 972 },
+      } });
+    });
+    const env = { CLOUDFLARE_AI_TOKEN: "fixture", CLOUDFLARE_ACCOUNT_ID: "fixture" };
+    try {
+      const args = ["run", "--only", def.id, "--phase", "0", "--skip-network"];
+      expect(await runCli({ argv: [...args, "--state", join(dir, "one-request.json"), "--log-dir", logDir,
+        "--max-requests", "1"], cwd: dir, env, stdout: () => {} })).toBe(0);
+      expect(provider).not.toHaveBeenCalled();
+      expect(await runCli({ argv: [...args, "--state", statePath, "--log-dir", logDir], cwd: dir, env,
+        stdout: () => {} })).toBe(0);
+      expect(provider).toHaveBeenCalledTimes(2);
+      expect(payloads[0]).not.toBe(payloads[1]);
+      const observed = loadState(statePath);
+      expect(observed.cases[def.id]).toMatchObject({ status: "passed", probeKey: def.probeKey, requests: 3 });
+      expect(readCaseLog(join(logDir, `${def.id}.json`))).toMatchObject({
+        status: "passed",
+        details: {
+          safe: { kind: "answered", riskPerMille: 20 },
+          cached: { kind: "answered", riskPerMille: 20 },
+          cacheProviderRequests: 0,
+          contact: { kind: "answered", riskPerMille: 930 },
+          overlayContactRisk: 0.93,
+          timeout: { kind: "unanswered" },
+          timeoutOutcome: "RetryScreen",
+          localTimeout: true,
+        },
+        telemetry: { requests: 2, cacheHits: 1, promptTokens: 1944 },
+      });
+      expect(await runCli({ argv: [...args, "--state", statePath, "--log-dir", logDir], cwd: dir, env,
+        stdout: () => {} })).toBe(0);
+      expect(provider).toHaveBeenCalledTimes(2);
+    } finally {
+      provider.mockRestore();
+    }
+  }, 12_000);
+});
+
 describe("live-test manifest integrity", () => {
   it("has unique IDs, valid suites/phases/modes, and registered probes across all 7 suites", () => {
     const ids = new Set<string>();
