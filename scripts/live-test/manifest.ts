@@ -1522,12 +1522,12 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "ext",
     title: "PgMeetupStore Restart Persistence, Staff Console Routes & ops/cities Readiness",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 2,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Covered in meetup-venues-external.pg.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The local fixtures close their services and drop their test databases.",
+    probeKey: "meetup_readiness_probe",
   }),
 
   // ======================== MKT (LT-MKT-01 .. LT-MKT-26) ========================
@@ -2271,6 +2271,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    meetup_readiness_probe: 0,
     manual_checklist_probe: 0,
   };
 

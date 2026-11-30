@@ -241,6 +241,23 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("requires the Phase 2 meetup readiness receipt when resuming legacy security passes", () => {
+    const state = createEmptyState();
+    const meetup = getCaseById("LT-EXT-24")!;
+    const legacy = recordCaseResult(state, { ...meetup, probeKey: "security_suite_probe", phase: 0 }, {
+      status: "passed", logFile: "earlier-security.json",
+    });
+    expect(meetup.phase).toBe(2);
+    expect(buildReportSummary([meetup], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0 });
+    expect(selectRunnableCases([meetup], state, { phase: 2 }).run).toEqual([meetup]);
+    expect(state.cases[meetup.id]).toEqual(legacy);
+    expect(() => markManualCase(state, meetup, "pass", "Earlier security run")).toThrow("requires an automated meetup readiness pass");
+
+    recordCaseResult(state, meetup, { status: "passed", logFile: "meetup-readiness.json" });
+    expect(buildReportSummary([meetup], state, "state.json").totals).toMatchObject({ pending: 0, passed: 1 });
+    expect(selectRunnableCases([meetup], state, { phase: 2 }).skipped).toEqual([meetup]);
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");
