@@ -1,6 +1,6 @@
 import { APP_IDS, stagingSiteOrigins, type AppId } from "../../packages/platform/src/apps.ts";
 import type { ProbeHandler } from "./probes.ts";
-import { isProductionDomainUrl } from "./safety.ts";
+import { hasNonLocalHostname, isProductionDomainUrl } from "./safety.ts";
 import type { EnvMap } from "./types.ts";
 
 const MODERN_VERSION = "2026-07-28";
@@ -17,13 +17,13 @@ export function readMcpStagingSites(env: EnvMap): StagingSites {
     const origins = stagingSiteOrigins(env);
     const sites = APP_IDS.flatMap(app => {
       const origin = origins[app];
-      return origin && !isProductionDomainUrl(origin) ? [{ app, origin }] : [];
+      return origin && !isProductionDomainUrl(origin) && hasNonLocalHostname(origin) ? [{ app, origin }] : [];
     });
     if (sites.length === APP_IDS.length) return { kind: "ready", sites };
   } catch (error) {
     return { kind: "blocked", reason: error instanceof Error ? error.message : "Invalid STAGING_SITE_ORIGINS" };
   }
-  return { kind: "blocked", reason: "Set STAGING_SITE_ORIGINS to all four distinct, non-production HTTPS site origins." };
+  return { kind: "blocked", reason: "Set STAGING_SITE_ORIGINS to four distinct, non-production HTTPS site origins with non-local hostnames." };
 }
 
 function fields(value: unknown): Record<string, unknown> {

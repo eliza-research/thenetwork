@@ -24,7 +24,7 @@ export type ProbeKey =
   | "clef_features_live"
   | "llm_live_roundtrip"
   | "http_staging_probe"
-  | "mcp_protocol_matrix"
+  | "staged_mcp_protocol_matrix"
   | "chatgpt_connector_checklist"
   | "marketing_live_probe"
   | "e2e_connector_probe"
@@ -39,7 +39,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "clef_features_live",
   "llm_live_roundtrip",
   "http_staging_probe",
-  "mcp_protocol_matrix",
+  "staged_mcp_protocol_matrix",
   "chatgpt_connector_checklist",
   "marketing_live_probe",
   "e2e_connector_probe",

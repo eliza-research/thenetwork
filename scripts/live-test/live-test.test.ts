@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -579,7 +579,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
       });
       expect(siteOnly.status).toBe("passed");
 
-      const singleSite = await PROBE_REGISTRY.mcp_protocol_matrix({
+      const singleSite = await PROBE_REGISTRY.staged_mcp_protocol_matrix({
         caseDef: getCaseById("LT-MCP-01")!,
         env: { LIVE_TEST_BASE_URL: origin },
         cwd: process.cwd(),
@@ -619,7 +619,7 @@ describe("connector discovery preflight", () => {
         missingEnv: ["STAGING_SITE_ORIGINS"],
       });
 
-      const probe = await PROBE_REGISTRY.mcp_protocol_matrix({
+      const probe = await PROBE_REGISTRY.staged_mcp_protocol_matrix({
         caseDef: getCaseById("LT-MCP-01")!,
         env,
         cwd: process.cwd(),
@@ -647,13 +647,16 @@ describe("LT-MCP-01 protocol matrix", () => {
     caseDef, env, cwd: process.cwd(), remainingBudgetUsd: 0, remainingRequests: 10,
   });
 
-  it("blocks a partial, duplicate, or production mapping before any request", async () => {
+  it("blocks partial, duplicate, production, and local mappings before any request", async () => {
     const fetchGuard = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("No remote requests expected"));
     try {
       for (const sites of [
         { ntwrk: origins.ntwrk },
         { ...origins, slop: origins.ntwrk },
         { ...origins, slop: "https://slop-date.pages.dev" },
+        { ...origins, slop: "https://127.0.0.1" },
+        { ...origins, slop: "https://[::1]" },
+        { ...origins, slop: "https://fixture.localhost" },
       ]) {
         const env = { ...stageEnv, STAGING_SITE_ORIGINS: JSON.stringify(sites) };
         const preflight = await runPreflight([caseDef], { env, skipNetworkChecks: true });
@@ -668,6 +671,7 @@ describe("LT-MCP-01 protocol matrix", () => {
 
   it("reopens completion receipts from older MCP checks", () => {
     const state = createEmptyState();
+    const statePath = join(makeTempDir(), "state.json");
     for (const status of ["passed", "manual_passed"] as const) {
       const legacy = recordCaseResult(state, { ...caseDef, probeKey: "http_staging_probe" }, { status });
       for (const source of ["http_staging_probe", undefined] as const) {
@@ -675,6 +679,14 @@ describe("LT-MCP-01 protocol matrix", () => {
         expect(selectRunnableCases([caseDef], state).run).toEqual([caseDef]);
         expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0, manual_passed: 0 });
       }
+      writeFileSync(statePath, JSON.stringify({
+        ...state,
+        cases: { [caseDef.id]: { ...legacy, probeKey: "mcp_protocol_matrix", logFile: "earlier-matrix.json" } },
+      }));
+      const loaded = loadState(statePath);
+      expect(selectRunnableCases([caseDef], loaded).run).toEqual([caseDef]);
+      expect(buildReportSummary([caseDef], loaded, statePath).totals).toMatchObject({ pending: 1, [status]: 0 });
+      expect(loaded.cases[caseDef.id]).toMatchObject({ status, logFile: "earlier-matrix.json" });
       recordCaseResult(state, caseDef, { status });
       expect(selectRunnableCases([caseDef], state).skipped).toEqual([caseDef]);
       expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({ pending: 0, [status]: 1 });

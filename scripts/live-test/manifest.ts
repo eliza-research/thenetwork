@@ -492,7 +492,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     requiresEnv: ["STAGING_SITE_ORIGINS"],
     estimatedMaxUsd: 0,
     cleanupNote: "Read-only discovery and MCP protocol checks against all four staging site origins.",
-    probeKey: "mcp_protocol_matrix",
+    probeKey: "staged_mcp_protocol_matrix",
   }),
   def({
     id: "LT-MCP-02",
