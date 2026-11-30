@@ -645,9 +645,20 @@ test.each([
 }, 60_000);
 
 test("Eliza v4 bare messageId relay requests pass, replay across header forms, and reject unexpected route authority", async () => {
+  const sender = "+12125550229", recipient = "+12125550230";
+  const joinFriends = async (phone: string, name: string) => {
+    for (const [index, text] of ["friends.help", `${name}, 29`, "I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"].entries()) {
+      clock.advance(MINUTE);
+      expect((await post(TURN_PATH, turn(phone, `eliza-v4-join:${name}:${index}`, text))).status).toBe(200);
+    }
+    const person = (await service.accounts.personFor(phone))!;
+    return (await service.people.getMembership(person.id, "friends"))!.memberId;
+  };
+  const senderId = await joinFriends(sender, "Nora");
+  const recipientId = await joinFriends(recipient, "Milo");
   clock.advance(11 * MINUTE);
-  await fixturePair();
-  const request = await open("eliza-v4-relay", "tell Sam I'm right outside");
+  await fixturePair(false, "friends", [senderId, recipientId], "friends.eliza-v4-relay");
+  const request = await open("eliza-v4-relay", "tell Milo I'm right outside", sender);
   const raw = JSON.stringify(request);
   const sendWithId = async (id: string, body = raw) =>
     fetch(new URL(RELAY_PATH, server.url), {
@@ -670,7 +681,7 @@ test("Eliza v4 bare messageId relay requests pass, replay across header forms, a
   const body = await first.json() as any;
   expect(body).toEqual({ decision: "pass", senderNotice: "Sent.", delivered: true, replayed: false });
   expect(posts).toBe(before + 1);
-  expect(sent.at(-1)).toMatchObject({ to: b, text: 'Ari says: "I\'m right outside"' });
+  expect(sent.at(-1)).toMatchObject({ to: recipient, text: 'Nora says: "I\'m right outside"' });
   expect(await (await sendWithId("eliza-v4-relay")).json()).toEqual({ ...body, replayed: true });
   expect(await (await sendWithId("eliza-v4-relay:relay")).json()).toEqual({ ...body, replayed: true });
   expect(posts).toBe(before + 1);
