@@ -105,6 +105,20 @@ export async function createServiceMcp(svc: NetworkService, o: ServiceMcpOptions
       setRedLines: (personId, app, phoneKey, input) => (isAppId(app)
         ? svc.setMemberRedLines(app, personId, phoneKey, input)
         : Promise.resolve({ ok: false, error: "not_member" })),
+      memberDomains: (personId, _app, e164) => svc.memberDomains(personId, e164),
+      manageDomains: async (personId, app, e164, input) => {
+        if (!isAppId(app)) return { ok: false, enabledDomains: [], availableDomains: [], blocked: [], error: "not_member" };
+        const res = await svc.manageMemberDomains({
+          personId,
+          e164,
+          originBrand: app,
+          source: "mcp",
+          enable: input.enable,
+          disable: input.disable,
+        });
+        const ok = res.blocked.length === 0 || res.applied.enabled.length > 0 || res.applied.disabled.length > 0;
+        return { ok, enabledDomains: res.enabledDomains, availableDomains: res.availableDomains, blocked: res.blocked };
+      },
       lookingFor: (personId, app, e164) => (isAppId(app) ? svc.lookingFor(personId, app, e164) : Promise.resolve(undefined)),
       minorNotice: (personId, app, e164) => (isAppId(app) ? svc.minorNotice(personId, app, e164) : Promise.resolve(undefined)),
       changeLookingFor: (personId, app, e164, grantId, ref, change) => (isAppId(app)

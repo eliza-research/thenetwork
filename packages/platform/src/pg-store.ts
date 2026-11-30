@@ -124,7 +124,16 @@ const consent = (r: Row): ConsentEvent => ({
   e164: r.e164, app: r.app_id ?? null, line: r.line ?? null, state: r.state, source: r.source, wording: r.wording ?? null,
   wordingVersion: r.wording_version ?? null, namedApp: r.named_app ?? null, ref: r.ref ?? null, at: ms(r.at)!,
 });
-const pendingRow = (r: Row): PendingText => ({ phoneHash: r.phone_hash, kind: r.kind, app: r.app_id, name: r.name ?? null, age: r.age ?? null, ...(r.birth_date === null || r.birth_date === undefined ? {} : { birthDate: Number(r.birth_date) }), ...(r.home_city ? { homeCity: r.home_city } : {}), at: ms(r.at)! });
+const pendingRow = (r: Row): PendingText => ({
+  phoneHash: r.phone_hash,
+  kind: r.kind,
+  app: r.app_id,
+  name: r.name ?? null,
+  age: r.age ?? null,
+  ...(r.birth_date === null || r.birth_date === undefined ? {} : { birthDate: Number(r.birth_date) }),
+  ...(r.home_city ? { homeCity: r.home_city } : {}),
+  at: ms(r.at)!,
+});
 const challenge = (r: Row): OtpChallenge => ({
   id: String(r.id), app: r.app_id, e164: r.e164, provider: r.provider, providerRef: r.provider_ref ?? null, providerChatId: r.provider_chat_id ?? null, codeHash: r.code_hash ?? null, attempts: r.attempts,
   createdAt: ms(r.created_at)!, expiresAt: ms(r.expires_at)!, consumedAt: ms(r.consumed_at),
@@ -379,7 +388,7 @@ export class PgPeopleStore implements PeopleStore {
   }
 
   async setMemberDomain(input: SetMemberDomainInput): Promise<MemberDomainRecord> {
-    const at = input.at ?? Date.now();
+    const at = input.at;
     const originBrand = input.originBrand ?? "ntwrk";
     const source = input.source ?? "onboarding";
     const hasOrigin = input.originBrand !== undefined;
@@ -405,13 +414,61 @@ export class PgPeopleStore implements PeopleStore {
     };
   }
 
-  async disableMemberDomains(personId: string, domains: readonly DomainId[], source: string, at = Date.now()): Promise<void> {
+  async disableMemberDomains(personId: string, domains: readonly DomainId[], source: string, at: number): Promise<void> {
     const list = [...new Set(domains)];
     if (!list.length) return;
+    const run = async (tx: SQL) => {
+      // Lock the person row so fallback materialization and domain disables are atomic.
+      const [owner] = await tx`select id from platform.people where id = ${personId}::uuid for update`;
+      if (!owner) return;
+      const existing = await tx<{ domain: string }[]>`
+        select domain from platform.member_domains where person_id = ${personId}::uuid for update`;
+      const membershipRows = await tx<{ app_id: AppId; state: string; joined_at: Date | null }[]>`
+        select app_id, state, joined_at from platform.memberships
+        where person_id = ${personId}::uuid and state in ('active', 'onboarding', 'paused')`;
+      const byDomain = new Map<DomainId, { app: AppId; enabled: boolean; joinedAt: number }>();
+      let ntwrkRow: { enabled: boolean; joinedAt: number } | undefined;
+      for (const m of membershipRows) {
+        const joinedAt = ms(m.joined_at) ?? at;
+        const enabled = m.state !== "paused";
+        if (m.app_id === "ntwrk") { ntwrkRow = { enabled, joinedAt }; continue; }
+        const domain = APP_TO_DOMAIN[m.app_id];
+        if (domain) byDomain.set(domain, { app: m.app_id, enabled, joinedAt });
+      }
+      if (!byDomain.size && ntwrkRow) {
+        byDomain.set("friendship", { app: "ntwrk", enabled: ntwrkRow.enabled, joinedAt: ntwrkRow.joinedAt });
+      }
+      // If no explicit domain rows exist yet, materialize fallback domains first so sibling enabled domains stay intact.
+      if (existing.length === 0) {
+        for (const [domain, info] of byDomain) {
+          const disabling = list.includes(domain);
+          await tx`insert into platform.member_domains
+              (person_id, domain, enabled, origin_brand, source, enabled_at, disabled_at, updated_at)
+            values (${personId}::uuid, ${domain}, ${disabling ? false : info.enabled}, ${info.app},
+              ${disabling ? source : "membership_backfill"}, ${ts(info.joinedAt)},
+              ${disabling || !info.enabled ? ts(at) : null}, ${ts(at)})
+            on conflict (person_id, domain) do update set
+              enabled = case when ${disabling} then false else platform.member_domains.enabled end,
+              source = case when ${disabling} then excluded.source else platform.member_domains.source end,
+              disabled_at = case when ${disabling} then excluded.disabled_at else platform.member_domains.disabled_at end,
+              updated_at = excluded.updated_at`;
+        }
+      }
+      for (const domain of list) {
+        const fallback = byDomain.get(domain);
+        const originBrand: AppId = fallback?.app ?? (domain === "dating" ? "slop" : domain === "business" ? "peon" : "friends");
+        await tx`insert into platform.member_domains
+            (person_id, domain, enabled, origin_brand, source, enabled_at, disabled_at, updated_at)
+          values (${personId}::uuid, ${domain}, false, ${originBrand}, ${source}, ${ts(fallback?.joinedAt ?? at)}, ${ts(at)}, ${ts(at)})
+          on conflict (person_id, domain) do update set
+            enabled = false,
+            source = case when platform.member_domains.enabled then excluded.source else platform.member_domains.source end,
+            disabled_at = case when platform.member_domains.enabled then excluded.disabled_at else platform.member_domains.disabled_at end,
+            updated_at = case when platform.member_domains.enabled then excluded.updated_at else platform.member_domains.updated_at end`;
+      }
+    };
     try {
-      await this.sql`update platform.member_domains
-        set enabled = false, source = ${source}, disabled_at = ${ts(at)}, updated_at = ${ts(at)}
-        where person_id = ${personId}::uuid and domain = any(${this.sql.array(list, "TEXT")}) and enabled = true`;
+      await (typeof this.sql.begin === "function" ? this.sql.begin(run) : run(this.sql));
     } catch (e) {
       if ((e as { code?: unknown } | null)?.code !== "42P01") throw e;
     }
@@ -724,13 +781,14 @@ export class PgPeopleStore implements PeopleStore {
     return r ? pendingRow(r) : undefined;
   }
   async putPending(p: PendingText) {
-    await this.sql.begin(async tx => {
+    const run = async (tx: SQL) => {
       if (p.kind !== "share") await tx`delete from platform.pending_texts where phone_hash = ${p.phoneHash} and kind = ${p.kind}`;
       await tx`insert into platform.pending_texts (phone_hash, kind, app_id, name, age, birth_date, home_city, at)
         values (${p.phoneHash}, ${p.kind}, ${p.app}, ${p.name}, ${p.age}, ${p.birthDate ?? null}, ${p.homeCity ?? null}, ${ts(p.at)})
         on conflict (phone_hash, kind, app_id) do update set name = excluded.name, age = excluded.age, birth_date = excluded.birth_date,
           home_city = excluded.home_city, at = excluded.at`;
-    });
+    };
+    await (typeof this.sql.begin === "function" ? this.sql.begin(run) : run(this.sql));
   }
   async deletePending(phoneHash: string, kind?: PendingKind, app?: AppId) {
     await this.sql`delete from platform.pending_texts where phone_hash = ${phoneHash} and (${kind ?? null}::text is null or kind = ${kind ?? null}) and (${app ?? null}::text is null or app_id = ${app ?? null})`;

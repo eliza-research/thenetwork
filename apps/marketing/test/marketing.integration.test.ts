@@ -363,9 +363,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const crowdsourcing = new CrowdsourcingEngine({ store, clock, env: {}, bridge: createNetworkCoreBridge({ sql, clock }) });
     expect(await crowdsourcing.screenApplicantReply({ humanId: applicant.id, replyText: "STOP", statedAge: null,
       city: "nyc", filterToken: "fixture" })).toMatchObject({ optedOut: true });
-    expect(await store.isContactSuppressed(applicant.handleOrEmailHmac)).toMatchObject({
-      reason: expect.stringMatching(/^applicant_opt_out_/),
-    });
+    expect((await store.isContactSuppressed(applicant.handleOrEmailHmac))?.reason).toMatch(/^applicant_opt_out_/);
     expect(await people.isSuppressed(inboundHash)).toBe(false);
 
     const legacyStop = await api("POST", `/api/humans/${legacy.id}/stop`, { reason: "requested_stop" });
@@ -439,8 +437,11 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const pending = await sql<{ phone_hash: string; reason: string; requested_at: Date }[]>`
         select phone_hash, reason, requested_at from marketing.pending_platform_stops
       `;
-      expect(pending).toEqual([{ phone_hash: phoneHash, reason: replayReason, requested_at: expect.any(Date) }]);
-      requestedAt = pending[0]!.requested_at;
+      expect(pending).toHaveLength(1);
+      expect(pending[0].phone_hash).toBe(phoneHash);
+      expect(pending[0].reason).toBe(replayReason);
+      expect(pending[0].requested_at).toBeInstanceOf(Date);
+      requestedAt = pending[0].requested_at;
       expect(requestedAt.getTime()).toBeGreaterThan(before);
       expect(requestedAt.getTime()).toBeLessThanOrEqual(currentNow);
 
@@ -523,7 +524,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(await people.isSuppressed(phoneHash)).toBe(true);
       await people.setPhoneHold(phone, "recycled_number", clock.now());
       const releasedAt = clock.now();
-      expect(releasedAt).toBeGreaterThan(pending!.requested_at.getTime());
+      expect(releasedAt).toBeGreaterThan(pending.requested_at.getTime());
       expect(await people.deleteAll(previous.id, phone, phoneHash, releasedAt, true)).toBe(true);
       expect(await people.findPhone(phone)).toBeUndefined();
       expect(await people.isSuppressed(phoneHash)).toBe(false);

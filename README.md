@@ -196,7 +196,8 @@ guaranteed or held in escrow.
 | `packages/mcp` | The remote MCP server and its OAuth for agent-first sign-up ([README](packages/mcp/README.md)) |
 | `apps/observatory` | The admin console, the simulator visualizer, the dev Postgres and the migrations ([design](docs/observatory.md)) |
 | `apps/marketing` | The marketing engine and its Command Center ([docs](docs/marketing/README.md)) |
-| `packages/core/src/svc` | Byte-identical mirror of the Eliza service contract. The Eliza side is `@elizaos/plugin-network` in elizaOS/eliza |
+| `packages/eliza-harness` | Builds and links the pinned Eliza v4 checkout from `eliza.lock.json` into `.eliza` |
+| `packages/core/src/svc` | Signed wire contract and HMAC signing for the Eliza seam. Checked against the pinned Eliza v4 `@elizaos/plugin-network` by `pnpm run check:mirror` |
 | `sites/` | The four app sites and their `SKILL.md` files ([README](sites/README.md)) |
 | `plugins/` | The Claude and OpenAI agent plugins, generated from `sites/` ([README](plugins/README.md)) |
 | `deploy/` | The backend image, the Pages router, the backup job and the post-deploy check ([docs/deploy.md](docs/deploy.md)) |
@@ -204,13 +205,18 @@ guaranteed or held in escrow.
 | `scripts/` | `sim.ts` (the validation command), `relay-eval.ts`, `clef-fit.ts`, the dev servers and the synthetic-data scripts |
 | `data/synthetic/v1` | 500 synthetic members with hidden truth ([README](data/synthetic/README.md)) |
 
-The member conversation runs in Eliza, upstream in elizaOS/eliza
-(`plugins/plugin-network`). This repository has no plugin package and no
-eliza submodule. It talks to Eliza only over the signed contract mirrored in
-`packages/core/src/svc/contract.ts` and `svc-auth.ts`. This backend serves
-`/internal/turn`, `/internal/turn-receipt`, `/internal/set-state`,
-`/internal/signals`, `/internal/updates` and `/internal/relay`. Eliza Cloud
-serves `/api/internal/network/deliver`.
+The member conversation runs in Eliza v4, upstream in `elizaOS/eliza`
+(`packages/plugin-network`). `eliza.lock.json` pins the upstream `develop`
+commit. Run `pnpm eliza` to build `@elizaos/core` and `@elizaos/plugin-network`
+outside the repository and link `.eliza`. Do not edit `.eliza`. Make shared
+changes upstream and advance `eliza.lock.json`. This repository talks to Eliza
+only over the signed contract in `packages/core/src/svc/contract.ts` and
+`svc-auth.ts`. Eliza v4 implements `/internal/set-state`, `/internal/relay`, and
+`/internal/updates`. Run `pnpm run check:mirror` to check the pin and contract
+parity. The remaining turn, signal, and delivery routes (`/internal/turn`,
+`/internal/turn-receipt`, `/internal/signals`, and
+`/api/internal/network/deliver`) stay owned locally in `packages/core/src/svc/`
+until ported upstream.
 
 </details>
 
@@ -251,7 +257,8 @@ from The Network root.
 
 | In standalone Vibestack | In The Network | Purpose |
 |---|---|---|
-| `pnpm install` | `pnpm install --frozen-lockfile`, then `pnpm run spec:setup` | Install the app and the pinned toolchain. |
+| `pnpm install` | `pnpm install --frozen-lockfile`, then `pnpm eliza` and `pnpm run spec:setup` | Install the app, the pinned Eliza v4 checkout, and the toolchain. |
+| | `pnpm run eliza:pin`, `pnpm run check:mirror` | Check the Eliza v4 pin, wire contract parity, and compiled `@elizaos/plugin-network` exports. |
 | `pnpm gen` | `pnpm run gen` | Generate the executable modules into `gen/`. |
 | `pnpm check` | `pnpm run check` | Run the Vibestack checks on the executable spec inputs. |
 | `pnpm studio` | `pnpm run spec:studio` | Open the spec editor on the local projection. |

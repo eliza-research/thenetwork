@@ -1,0 +1,148 @@
+import { expect, test } from "vitest";
+import { DAY, MINUTE, SimClock } from "@thenetwork/core";
+import { ChannelSendError, type SendRequest } from "../../blooio/src/types.ts";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
+import { SQL } from "../../core/src/runtime/postgres.ts";
+import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
+import { svcSign } from "../../core/src/svc/svc-auth.ts";
+import { APPS } from "../../platform/src/apps.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { BlooioAdapter } from "../service/channel.ts";
+import { NetworkService } from "../service/service.ts";
+import { Mini, type Spec } from "./mini.ts";
+
+const START = Date.UTC(2026, 10, 17, 20);
+const latePing = "Quick check: are you still able to make it? Let me know so I can update everyone.";
+const waitingNotice = /^Still haven't heard back from the others\./;
+
+test.skipIf(!pgAvailable).each([
+  { name: "normal escalation timing", retryAt: null, checkIn: false, sentOnRetry: false },
+  { name: "partner remains absent at in-window retry", retryAt: 24, checkIn: false, sentOnRetry: true },
+  { name: "partner checked in before retry", retryAt: 24, checkIn: true, sentOnRetry: false },
+  { name: "arrival window ended before retry", retryAt: 46, checkIn: false, sentOnRetry: false },
+])("a booked no-show ping follows the current arrival state ($name)", async scenario => {
+  const url = await migratedDb("meetup_no_show_ping");
+  const sql = new SQL(url);
+  const clock = new SimClock(START - 3 * DAY);
+  const app = APPS.friends;
+  const runtimeId = "friends:nyc";
+  const secret = "synthetic-signed-no-show-fixture-2026";
+  const phones = ["+12125550971", "+12125550972"] as const;
+  const attemptedPings: SendRequest[] = [];
+  const delivered: SendRequest[] = [];
+  const adapter = new BlooioAdapter({
+    app: app.id, from: "+12125550970", clock, log: () => {},
+    provider: {
+      kind: "sim",
+      send: async request => {
+        if (request.text === latePing) {
+          attemptedPings.push(request);
+          if (scenario.retryAt !== null && attemptedPings.length === 1) {
+            throw new ChannelSendError("Temporary fixture refusal", "retryable", 503, "fixture_retry", (scenario.retryAt - 12) * MINUTE);
+          }
+        }
+        delivered.push(request);
+        return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
+      },
+    },
+  });
+  const service = new NetworkService({
+    url, clock, log: () => {}, photoStorage: null, adapter, networks: [{ id: runtimeId, matchingEnabled: false }],
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, network: { plans: false, growth: false },
+  });
+  let http: HttpServer | undefined;
+  try {
+    await service.start();
+    const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
+    http = server;
+    const rt = service.runtimes.get(runtimeId)!;
+    const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
+    const members: Spec[] = [];
+    for (const [index, e164] of phones.entries()) {
+      const name = index === 0 ? "Ari" : "Bren";
+      const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, consent: { sms: true, wording: app.consent.text } });
+      if (!joined.ok) throw new Error("Fixture join refused");
+      for (const check of ["age", "liveness"] as const) {
+        expect(await service.verify(staff, rt, joined.membership.memberId, check, "pass", "fixture verification")).toEqual({ ok: true });
+      }
+      members.push({ id: joined.membership.memberId, name, age: 30, area: "Greenpoint", interests: ["climbing"] });
+      await adapter.engaged(e164);
+    }
+
+    const ids = members.map(m => m.id);
+    const fixture = new Mini(members, { app: app.id, plans: false, growth: false, arrivalBriefs: true });
+    fixture.clock.set(clock.now());
+    fixture.verify(...ids);
+    await fixture.onboard(...ids);
+    const oppId = fixture.propose(ids);
+    await fixture.answerProbes(ids);
+    const saved = fixture.net.exportState();
+    const opp = saved.opps.find(o => o.id === oppId);
+    const meetup = saved.meetups?.meetups.find(m => m.meetupId === oppId);
+    if (!opp || opp.stage !== "scheduled" || !meetup) throw new Error("Fixture appointment was not booked");
+    opp.meetingAt = START;
+    meetup.startMs = START;
+    await rt.unitOfWork(net => net.importState({ ...net.exportState(), members: saved.members, opps: saved.opps, meetups: saved.meetups }));
+
+    const text = async (id: string, from: string, message: string) => {
+      const body = JSON.stringify({
+        app: app.id, from, messageId: id, text: message, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null,
+      } satisfies TurnRequest);
+      const headers = await svcSign(secret, { method: "POST", path: TURN_PATH, id, body, nowS: Math.floor(clock.now() / 1_000) });
+      const response = await fetch(new URL(TURN_PATH, server.url), { method: "POST", headers, body });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ outcome: "handled", app: app.id });
+    };
+    const tick = async (minute: number) => {
+      clock.set(START + minute * MINUTE);
+      await rt.tick();
+    };
+    const pings = () => sql<{ id: string; status: string; member_id: string }[]>`
+      select id, status, member_id from platform.outbound where app_id=${app.id} and body=${latePing}`;
+    const waiting = () => delivered.filter(call => waitingNotice.test(call.text)).map(call => call.to);
+    const absence = async () => (await rt.pg.load())?.members.find(member => member.id === ids[1]);
+    clock.set(START);
+    await text("arrival-a", phones[0], "I just arrived.");
+    expect((await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId)?.arrivedIds).toEqual([ids[0]]);
+
+    await tick(11);
+    expect(await pings()).toEqual([]);
+    await tick(12);
+    const [ping] = await pings();
+    expect(ping).toMatchObject({ member_id: ids[1], status: scenario.retryAt === null ? "sent" : "retry_scheduled" });
+    expect(attemptedPings.map(call => call.to)).toEqual([phones[1]]);
+
+    if (scenario.retryAt === null) {
+      await tick(17);
+      expect(waiting()).toEqual([]);
+      await tick(18);
+      expect(waiting()).toEqual([phones[0]]);
+      await tick(45);
+      expect((await absence())?.provisionalNoShow).toBeFalsy();
+      await tick(46);
+      expect(await absence()).toMatchObject({ provisionalNoShow: true, strikes: 2 });
+      await tick(47);
+      expect(await absence()).toMatchObject({ provisionalNoShow: true, strikes: 2 });
+      expect(attemptedPings).toHaveLength(1);
+      expect(waiting()).toEqual([phones[0]]);
+    } else {
+      if (scenario.checkIn) {
+        clock.set(START + 14 * MINUTE);
+        await text("arrival-b", phones[1], "I just arrived.");
+        expect((await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId)?.checkedInIds).toEqual(ids);
+        await tick(18);
+        expect(waiting()).toEqual([]);
+      }
+      clock.set(START + scenario.retryAt * MINUTE);
+      await rt.deliver();
+      expect(await adapter.queue.statusOf(ping!.id)).toBe(scenario.sentOnRetry ? "sent" : "suppressed_ineligible");
+      expect(attemptedPings).toHaveLength(scenario.sentOnRetry ? 2 : 1);
+      expect(delivered.filter(call => call.text === latePing).map(call => call.to)).toEqual(scenario.sentOnRetry ? [phones[1]] : []);
+    }
+  } finally {
+    await http?.stop(true);
+    await service.close();
+    await sql.close();
+    await dropDb(url);
+  }
+}, 60_000);

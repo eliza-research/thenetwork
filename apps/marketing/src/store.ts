@@ -5307,9 +5307,9 @@ export class PgMarketingStore implements MarketingStore {
   async markHumanStopped(id: string, reason: string, db?: SQL): ReturnType<MarketingStore["markHumanStopped"]> {
     if (!db) return this.sql.begin(tx => this.markHumanStopped(id, reason, tx));
     const now = new Date(this.clock.now());
-    const [row] = await db`update marketing.humans set
+    const row = firstRow(await db`update marketing.humans set
       stopped = true, stop_reason = ${reason}, stopped_at = coalesce(stopped_at, ${now}), updated_at = ${now}
-      where id = ${id} returning *`;
+      where id = ${id} returning *`);
     if (!row) throw new Error(`Human not found: ${id}`);
     const human = this.mapHuman(row);
     const platformHash = asOptStr(row.platform_phone_hash);

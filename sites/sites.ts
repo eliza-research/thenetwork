@@ -102,6 +102,7 @@ export const PAGE_FILES: Record<SitePage, string> = {
   JoinPage: "join.html",
   UpdateHandoffPage: updateHandoffAssetPath.slice(1) + ".html",
   PhonePage: "phone.html",
+  LanesPage: "lanes.html",
   HomeHelpPage: "home-help.html",
   PhotosAddPage: "photos/add.html",
   PhotosCheckPage: "photos/check.html",
@@ -140,7 +141,7 @@ export function skillDescription(text: string): string {
   return typeof parsed?.description === "string" ? parsed.description : "";
 }
 
-/** The metadata.version of a SKILL.md: the landing prompt names it. */
+/** The metadata.version of a SKILL.md front matter. */
 export function skillVersion(text: string): string {
   const fm = text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
   const parsed = parseYaml(fm) as { metadata?: { version?: unknown } } | null;
@@ -458,11 +459,11 @@ export async function buildSite(s: Site, outdir: string, env: Record<string, str
     const cfg = skillsConfig(env);
     const stagingOrigin = stagingSiteOrigins(env)[s.app];
     const siteHost = stagingOrigin ? new URL(stagingOrigin).host : "";
+    skillVersion(skillText(s.skill, env, skillsDir));
     const input = {
       favicon,
       faviconDark,
       siteHost,
-      skillVersion: skillVersion(skillText(s.skill, env, skillsDir)),
       textLine: cfg.TEXT_LINE,
       minJoinAge: APPS[s.app].minJoinAge,
       consentText: APPS[s.app].consent.text,
