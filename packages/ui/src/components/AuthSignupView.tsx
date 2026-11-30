@@ -1,6 +1,6 @@
 // spec/authorizationPages.md, "The signup page is a step of the same request"
 import { chromeFor, offersFor, signupConsentStartsTicked, signupDraftNoteShown } from "../../../core/src/generated/authorizationPages.ts";
-import type { City } from "../../../core/src/types.ts";
+import type { City, DomainId } from "../../../core/src/types.ts";
 import { focusRing } from "../lib/cn.ts";
 import { AuthShell, type AuthShellProps } from "./AuthShell.tsx";
 import { Button } from "./Button.tsx";
@@ -8,6 +8,7 @@ import { Field } from "./Field.tsx";
 import { FieldError } from "./FieldError.tsx";
 import { Input } from "./Input.tsx";
 import { Label } from "./Label.tsx";
+import { LanePicker, primaryLaneLabel } from "./LanePicker.tsx";
 import { Link } from "./Link.tsx";
 
 export type AuthSignupViewProps = Omit<AuthShellProps, "title" | "chrome" | "children"> & {
@@ -23,30 +24,57 @@ export type AuthSignupViewProps = Omit<AuthShellProps, "title" | "chrome" | "chi
   error?: string;
   birthdateError?: string;
   prefill?: { firstName: string; homeCity?: City };
+  /** Lanes offered on this surface (defaults to all three; omits `dating` on non-slop OpenAI surfaces). */
+  availableLanes?: readonly DomainId[];
+  /** Lanes initially checked on the form; defaults to the entry brand's primary lane. */
+  selectedLanes?: readonly DomainId[];
+  /** True when only friendship is available (ages 13 to 17). */
+  minorOnly?: boolean;
 };
 
 /**
- * Confirm this app's signup and text consent in the verified browser before allowing assistant access.
+ * Confirm unified Network signup, lanes, and text consent in the verified browser before allowing assistant access.
  * @model spec/authorizationPages.md
  */
-export function AuthSignupView({ rid, consent, requiresInvitation, signupView, error, birthdateError, prefill, siteOrigin = "", ...props }: AuthSignupViewProps) {
+export function AuthSignupView({
+  rid,
+  consent,
+  requiresInvitation,
+  signupView,
+  error,
+  birthdateError,
+  prefill,
+  availableLanes,
+  selectedLanes,
+  minorOnly = false,
+  siteOrigin = "",
+  ...props
+}: AuthSignupViewProps) {
   const offers = offersFor("SignupView");
   const prefilled = !!prefill?.firstName;
+  const startingLane = primaryLaneLabel(props.app);
   return (
-    <AuthShell title="Confirm your signup" chrome={chromeFor("SignupView")} siteOrigin={siteOrigin} {...props}>
+    <AuthShell title="Join The Network" chrome={chromeFor("SignupView")} siteOrigin={siteOrigin} {...props}>
+      {startingLane ? <p className="text-sm text-muted-foreground">One Network account. Starting with {startingLane}.</p> : null}
       <form method="post" action="/oauth/authorize/signup" className="flex flex-col gap-4" aria-describedby={error ? "signup-error" : undefined}>
         <input type="hidden" name="rid" value={rid} />
         <input type="hidden" name="decision" value="join" />
         <input type="hidden" name="signupView" value={signupView} />
         <input type="hidden" name="consentVersion" value={consent.version} />
+        <input type="hidden" name="domainsPresent" value="1" />
         {signupDraftNoteShown(prefilled, !!(error || birthdateError)) ? <p className="text-sm text-muted-foreground">Check the details from your agent, add your birthday and finish.</p> : null}
         <Field label="First name" controlId="signup-first-name">
           <Input name="firstName" type="text" autoComplete="given-name" maxLength={50} required defaultValue={prefill?.firstName || undefined} />
         </Field>
-        <Field label="Birthday" controlId="signup-birthdate" error={birthdateError}
-          description="If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff.">
+        <Field
+          label="Birthday"
+          controlId="signup-birthdate"
+          error={birthdateError}
+          description="If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff."
+        >
           <Input name="birthdate" type="date" autoComplete="off" required />
         </Field>
+        <LanePicker app={props.app} availableLanes={availableLanes} selected={selectedLanes} minorOnly={minorOnly} liveAgeHint />
         <Field label="Home city" controlId="signup-home-city">
           <select name="homeCity" defaultValue={prefill?.homeCity ?? ""} required className={`${focusRing} h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground`}>
             <option value="" disabled>Choose your city</option>
@@ -61,7 +89,16 @@ export function AuthSignupView({ rid, consent, requiresInvitation, signupView, e
           <Input name="invitation" type="text" autoComplete="off" spellCheck={false} required={requiresInvitation} />
         </Field>
         <div className="flex items-start gap-3">
-          <input id="signup-sms-consent" name="smsConsent" type="checkbox" value="yes" required defaultChecked={signupConsentStartsTicked(prefilled)} className={`${focusRing} mt-1 size-4 shrink-0 accent-primary`} />
+          <input
+            id="signup-sms-consent"
+            name="smsConsent"
+            data-consent-checkbox="true"
+            type="checkbox"
+            value="yes"
+            required
+            defaultChecked={signupConsentStartsTicked(prefilled)}
+            className={`${focusRing} mt-1 size-4 shrink-0 accent-primary`}
+          />
           <Label htmlFor="signup-sms-consent" className="font-normal">{consent.text}</Label>
         </div>
         <p className="text-sm text-muted-foreground">

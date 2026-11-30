@@ -9,7 +9,8 @@
 // (developers.openai.com/plugins/plugin-guidelines). Its copy of the hub skill is cut down to the
 // other apps, and the build fails if slop.date or a dating word is left anywhere in plugins/openai.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { isUtf8 } from "node:buffer";
+import { dirname, join, relative } from "node:path";
 import { type Plugin, appOpenAiEndpointPath, endpointHost, endpointPath, openAiManifestApp, pluginEndpoint, pluginListsSkill, skillFor } from "../packages/core/src/generated/agentEntry.ts";
 import { type AppKey, appKeys, brandFor, connectorEndpoint, openaiConnectorEndpoint } from "../packages/core/src/generated/brandIdentity.ts";
 import { DEFAULT_BACKEND_ORIGIN, DEFAULT_TEXT_LINE } from "../sites/skills.config.ts";
@@ -60,6 +61,17 @@ const fill = (text: string, mcpUrl: string) =>
   text.replaceAll("{{BACKEND_ORIGIN}}", DEFAULT_BACKEND_ORIGIN).replaceAll("{{MCP_URL}}", mcpUrl).replaceAll("{{TEXT_LINE}}", DEFAULT_TEXT_LINE);
 
 export const OPENAI_EXCLUDED = /slop|dating|\bdates?\b|romantic|romance|orientation/i;
+
+export function openAiExcludedFiles(root = join(ROOT, "openai")): string[] {
+  const excluded: string[] = [];
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    const content = readFileSync(path);
+    if (isUtf8(content) && OPENAI_EXCLUDED.test(content.toString("utf8"))) excluded.push(relative(root, path));
+  }
+  return excluded.sort();
+}
 
 /** Remove slop.date from a skill for the OpenAI plugin: inline mentions, then whole table rows and list items. */
 export function withoutSlop(md: string): string {
@@ -150,5 +162,10 @@ if (import.meta.main) {
     for (const d of existsSync(dir) ? readdirSync(dir) : []) if (!want.has(d)) stale.push(`${plugin}/skills/${d} (not in the plugin; delete it)`);
   }
   if (stale.length) { console.error(`stale snapshots (run node --import tsx --env-file-if-exists=.env plugins/build.ts):\n  ${stale.join("\n  ")}`); process.exit(1); }
+  const excluded = openAiExcludedFiles();
+  if (excluded.length) {
+    console.error(`excluded terms in plugins/openai:\n  ${excluded.join("\n  ")}`);
+    process.exit(1);
+  }
   if (check) console.log("plugin skill snapshots are up to date");
 }

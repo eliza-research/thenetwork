@@ -299,14 +299,14 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
         return { ok: false, enabledDomains: [], availableDomains: [], blocked: [], error: "stopped" };
       }
       if (p.manageDomains) return p.manageDomains(personId, id, e164, input);
-      const res = await p.accounts.updateDomains({
+      const res = await p.store.withLock(`join:${e164}`, () => p.accounts.updateDomains({
         personId,
         e164,
         enable: input.enable,
         disable: input.disable,
         originBrand: id,
         source: "mcp",
-      });
+      }));
       const ok = res.blocked.length === 0 || res.applied.enabled.length > 0 || res.applied.disabled.length > 0;
       return { ok, enabledDomains: res.enabledDomains, availableDomains: res.availableDomains, blocked: res.blocked };
     },

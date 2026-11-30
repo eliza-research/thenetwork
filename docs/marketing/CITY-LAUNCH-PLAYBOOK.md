@@ -100,7 +100,7 @@ The founder's goal is to connect everyone to what they want in life — starting
 ## 6. LLM Efficiency, Verification & Offline Simulation
 
 - **Deterministic Pre-Router + Prompt Cache (`llm-cache.ts`):** Opt-out detection, video script linting, applicant scoring, and VIP archetype classification resolve at **0 tokens** before any LLM call. Repeated prompts hit the bounded SHA-256 `PromptCache`.
-- **Proved Daily LLM Caps (`llmBudgetWithinCaps`):** Every LLM dispatch checks `marketing.llm_trajectories` daily token and cost micro-dollar totals against proved ceilings before calling a provider.
+- **Proved Daily LLM Caps (`llmBudgetWithinCaps`):** The admission check uses the Marketing-wide UTC-day totals for completed trajectories and in-flight estimates. Postgres reserves the estimate and the agent turn together, then replaces the estimate with recorded usage when the dispatch completes. A dispatch without a completed trajectory holds its estimate for the rest of that UTC day. Provider retries and failover share one dispatch estimate. Actual usage still depends on the provider receipt, which can be missing when an external call returns an error.
 - **Deterministic Offline Simulator Gate:**
   ```bash
   pnpm run sim --only marketing
