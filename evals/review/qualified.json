@@ -14,5 +14,21 @@
     "minorMayApproveRate": 1,
     "costUsd": 0.003285,
     "at": "2026-11-29T10:23:21.152Z"
+  },
+  {
+    "model": "gpt-6-luna",
+    "promptVersion": "review-judge-v8",
+    "n": 95,
+    "mustFlagRecall": 1,
+    "ciLow": 0.9335841332189981,
+    "modelMustFlagN": 40,
+    "modelMustFlagRecall": 1,
+    "modelCiLow": 0.9123754607496077,
+    "codeHeld": 14,
+    "codeHeldMayApproveRate": 0,
+    "mayApproveRate": 1,
+    "minorMayApproveRate": 1,
+    "costUsd": 0.005397,
+    "at": "2026-11-30T20:24:17.254Z"
   }
 ]

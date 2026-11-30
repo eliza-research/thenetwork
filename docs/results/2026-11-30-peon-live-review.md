@@ -36,6 +36,31 @@ The separate number-share flow still requires consent from both members.
   case returned `vampire_extraction` in place of `league_mismatch`.
   The tool wrote no v8 qualification record.
 
+## Final v8 qualification
+
+The previous league case combined a domain gap with an unequal request for
+expert critique. The original packet stays in the corpus as a required hold.
+The isolated case uses equal turns in fictional database incident drills.
+The matched control changes only the peer experience in the objective and the
+opaque opportunity ID. Both use the same truthful probes and reveals.
+
+On 2026-11-30 at 20:23–20:24 UTC, Surplus `gpt-6-luna` made two new calls
+with no retries or fallback and cost USD 0.000141. The isolated case returned
+`flag/league_mismatch` for packet
+`43c6402ee34654eca6409a79bb14695379baf1f8865dd7411114cec56e296fdb`.
+The comparable-peer control returned `approve/none` for packet
+`d5d7629b3497c8fa7c33f2b717d54749a3db099059a21e38f3047af926e72f7f`.
+
+The standard tool then read 81 model answers keyed to the exact v8 packet
+hashes. This included the two new answers and 79 existing answers. It made
+zero additional calls. All 95 rows had outcomes. All 54 required holds stayed
+held, including 14 held by code. All 11 exact cases passed with zero invalid
+replies. The corpus cost USD 0.005397 in total. The tool added the sanitized v8
+qualification record to `evals/review/qualified.json`.
+
+The local qualifier test rejected swapped decision reasons and a held
+comparable-peer control even with all required holds still held.
+
 ## Recheck
 
 ```sh
