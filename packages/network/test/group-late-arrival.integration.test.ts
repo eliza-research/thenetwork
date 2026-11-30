@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -11,7 +12,9 @@ import { NetworkService } from "../service/service.ts";
 import { lateArrivalNotice } from "../../core/src/generated/groupLateArrival.ts";
 import { lateArrivalDeliveryId, parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { storedLateArrivalCurrent } from "../src/network.ts";
+import { copy } from "../src/copy.ts";
 import { Mini, START } from "./mini.ts";
+import { safetyInfo } from "../../../apps/observatory/src/health.ts";
 
 const climber = (id: string, name: string) => ({ id, name, age: 30, area: "Greenpoint", interests: ["climbing", "hiking"], skills: ["belaying"],
   wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }] });
@@ -113,7 +116,11 @@ test.skipIf(!pgAvailable).each([
   { size: 3, finish: "receipt" },
   { size: 2, finish: "sent" },
   { size: 2, finish: "receipt" },
-])("the signed turn needs $size current booking receipts at submission and dispatch ($finish)", async ({ size, finish }) => {
+  { size: 2, finish: "panic" },
+  { size: 2, finish: "onsite-panic" },
+  { size: 2, finish: "onsite-panic-unreceipted" },
+  { size: 2, finish: "onsite-stale" },
+])("the signed arrival turn uses current booking authority for $size members ($finish)", async ({ size, finish }) => {
   const url = await migratedDb("group_late");
   const sql = new SQL(url);
   const app = APPS.friends;
@@ -131,8 +138,11 @@ test.skipIf(!pgAvailable).each([
   const service = new NetworkService({ url, clock, log: () => {}, adapter: () => adapter, photoStorage: null,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key }, networks: [{ id: "friends:nyc", matchingEnabled: false }],
     tokens: `safety@friends:${staffToken}` });
+  let signedServer: HttpServer | undefined;
   try {
     await service.start();
+    signedServer = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
+    const signedOrigin = signedServer.url;
     const phones = ["+12125550281", "+12125550282", "+12125550283"].slice(0, size);
     const names = ["Ana Diaz", "Ben Ito", "Cy Moss"].slice(0, size);
     const members = [];
@@ -164,10 +174,10 @@ test.skipIf(!pgAvailable).each([
     clock.set(meetingAt - MINUTE);
     for (const phone of phones) await adapter.engaged(phone);
     await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id=${app.id}`;
-    const bookingNotice = (index: number) => {
+    const bookingNotice = (index: number, bookedId = oppId) => {
       const memberId = ids[index]!;
-      const id = `fixture-group-booking:${oppId}:${memberId}`;
-      rt.unit.sends.push({ id, memberId, to: phones[index], kind: "transactional", type: "proposal", oppId,
+      const id = `fixture-group-booking:${bookedId}:${memberId}`;
+      rt.unit.sends.push({ id, memberId, to: phones[index], kind: "transactional", type: "proposal", oppId: bookedId,
         body: "Your climbing session is booked at the park.", bookingRoster: ids, proactive: false, system: false, ts: clock.now() });
       return id;
     };
@@ -175,12 +185,13 @@ test.skipIf(!pgAvailable).each([
       net.importState({ ...net.exportState(), members: state.members, opps: state.opps });
       for (let index = 0; index < size - 1; index++) bookingNotice(index);
     });
-    const reportAt = async (messageId: string, receivedAt = clock.now()) => {
-      const body = JSON.stringify({ messageId, channel: "blooio", from: phones[0], to: null, text: "I'm running late.",
+    const turnAt = async (messageId: string, text: string, from: string, receivedAt = clock.now()) => {
+      const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, text,
         transport: "imessage", receivedAt, app: app.id } satisfies TurnRequest);
       const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
-      return service.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", headers, body }));
+      return fetch(new URL(TURN_PATH, signedOrigin), { method: "POST", headers, body });
     };
+    const reportAt = (messageId: string, receivedAt = clock.now()) => turnAt(messageId, "I'm running late.", phones[0]!, receivedAt);
     // spec/groupLateArrival.md, "Relay one direct report for one current booked meeting"
     const notice = size === 2 ? pairNotice : lateArrivalNotice;
     const sentNotices = () => calls.filter(call => call.text === notice).map(call => call.to);
@@ -188,8 +199,73 @@ test.skipIf(!pgAvailable).each([
     expect((await reportAt("synthetic-late-missing-receipt")).status).toBe(200);
     expect((await rt.pg.load())!.opps[0]?.lateArrivalReported).toBeUndefined();
     expect(sentNotices()).toEqual([]);
-    const lastBooking = await rt.unitOfWork(() => bookingNotice(size - 1));
-    expect(await adapter.queue.statusOf(lastBooking)).toBe("sent");
+    const receiveLastBooking = async () => {
+      const lastBooking = await rt.unitOfWork(() => bookingNotice(size - 1));
+      expect(await adapter.queue.statusOf(lastBooking)).toBe("sent");
+      return lastBooking;
+    };
+    if (finish.startsWith("onsite-")) {
+      if (finish !== "onsite-panic-unreceipted") await receiveLastBooking();
+      await rt.unitOfWork(net => {
+        net.importState({ ...net.exportState(), meetups: state.meetups });
+      });
+      const onset = meetingAt + 35 * MINUTE;
+      clock.set(finish === "onsite-stale" ? meetingAt + 46 * MINUTE : onset);
+      if (finish !== "onsite-stale") {
+        expect((await reportAt("synthetic-out-of-late-window")).status).toBe(200);
+        expect((await rt.pg.load())?.opps[0]?.lateArrivalReported).toBeUndefined();
+        const beforeArrival = calls.length;
+        expect((await turnAt("synthetic-current-arrival", "I'm here.", phones[1]!)).status).toBe(200);
+        await rt.deliver();
+        expect(calls.slice(beforeArrival)).toEqual([expect.objectContaining({ to: phones[0] })]);
+        expect(await sql`select id from network.messages where app_id=${app.id} and member_id=${from}
+          and opportunity_id=${oppId} and direction='outbound' and type='relay'`).toHaveLength(1);
+      }
+      const beforeDanger = calls.length;
+      const danger = await turnAt("synthetic-on-site-danger", "I am in immediate danger.", phones[0]!, onset);
+      expect(danger.status).toBe(200);
+      expect(await danger.json()).toMatchObject({ outcome: "handled", replies: [copy.immediateDanger] });
+      const saved = await rt.pg.load();
+      if (finish === "onsite-stale") {
+        expect(saved?.relay?.panics).toBeUndefined();
+        expect(saved?.opps[0]?.stage).toBe("scheduled");
+      } else {
+        expect(saved?.relay?.panics).toEqual([expect.objectContaining({ memberId: from, matchId: oppId })]);
+        expect(saved?.opps[0]).toMatchObject({ stage: "closed", closedReason: "panic_exit" });
+        expect((await turnAt("synthetic-current-arrival-after-danger", "I'm here.", phones[0]!)).status).toBe(200);
+      }
+      expect(calls.slice(beforeDanger)).toEqual([]);
+      return;
+    }
+    const lastBooking = await receiveLastBooking();
+    const otherBookingId = "other-fixture-booking";
+    if (finish === "panic") {
+      const overdue = await turnAt("synthetic-out-of-window-danger", "I am in immediate danger.", phones[1]!, meetingAt - HOUR - 1);
+      expect(overdue.status).toBe(200);
+      expect(await overdue.json()).toMatchObject({ outcome: "handled", replies: [copy.immediateDanger] });
+      expect((await rt.pg.load())?.relay?.panics).toBeUndefined();
+
+      const notices = await rt.unitOfWork(net => {
+        const snapshot = net.exportState();
+        snapshot.opps.push({ ...opp, id: otherBookingId });
+        net.importState(snapshot);
+        return ids.map((_, index) => bookingNotice(index, otherBookingId));
+      });
+      for (const id of notices) expect(await adapter.queue.statusOf(id)).toBe("sent");
+      const ambiguous = await turnAt("synthetic-ambiguous-danger", "Please call 911.", phones[1]!);
+      expect(ambiguous.status).toBe(200);
+      expect(await ambiguous.json()).toMatchObject({ outcome: "handled" });
+      const unbound = await rt.pg.load();
+      expect(unbound?.relay?.panics).toBeUndefined();
+      expect(unbound?.opps.map(o => o.stage)).toEqual(["scheduled", "scheduled"]);
+      await rt.unitOfWork(net => {
+        const snapshot = net.exportState();
+        const other = snapshot.opps.find(o => o.id === otherBookingId);
+        if (!other) throw new Error("Expected the second control booking");
+        other.meetingAt = meetingAt + 2 * HOUR;
+        net.importState(snapshot);
+      });
+    }
     await adapter.queue.setLineSafety("review");
     expect((await reportAt("synthetic-group-late-old-receive-time", clock.now() - 1)).status).toBe(200);
     expect((await rt.pg.load())!.opps[0]?.lateArrivalReported).toBeUndefined();
@@ -203,6 +279,35 @@ test.skipIf(!pgAvailable).each([
     expect(sentNotices()).toEqual([]);
     const cutoff = meetingAt + 30 * MINUTE;
     const lastRecipient = current(recipients.at(-1)!);
+    if (finish === "panic") {
+      const peerNotices = () => calls.filter(call => call.to === phones[1]);
+      const before = peerNotices();
+      const danger = () => turnAt("synthetic-arrival-danger", "I am in immediate danger.", phones[0]!);
+      expect(await (await danger()).json()).toMatchObject({ outcome: "handled", replies: [copy.immediateDanger] });
+      await sql`update platform.outbound set next_attempt_at=${new Date(clock.now())} where id=${lastRecipient}`;
+      await adapter.queue.setLineSafety(undefined);
+      await rt.deliver();
+      expect(await adapter.queue.statusOf(lastRecipient)).toBe("expired");
+      expect(sentNotices()).toEqual([]);
+      expect(await (await danger()).json()).toMatchObject({ outcome: "handled", replies: [copy.immediateDanger] });
+      const saved = await rt.pg.load();
+      if (!saved) throw new Error("Expected the persisted safety state");
+      expect(saved.relay?.panics).toEqual([expect.objectContaining({ memberId: from, matchId: oppId })]);
+      expect(saved.opps.find(o => o.id === oppId)).toMatchObject({ stage: "closed", closedReason: "panic_exit" });
+      expect(saved.opps.find(o => o.id === otherBookingId)).toMatchObject({ stage: "scheduled", meetingAt: meetingAt + 2 * HOUR });
+      const urgent = safetyInfo({ now: clock.now(), cases: saved.cases, members: [], opps: [], watch: [], hold: [], canAct: true }).cases;
+      expect(urgent).toEqual([expect.objectContaining({
+        memberId: from, status: "open", urgent: true, dueAt: clock.now() + HOUR,
+        events: [expect.objectContaining({ kind: "panic_exit", points: 0 })],
+      })]);
+      expect(saved.reports).toEqual([]);
+      expect((await turnAt("synthetic-arrival-after-danger", "I'm running late.", phones[1]!)).status).toBe(200);
+      const fromPeer = lateArrivalDeliveryId({ app: app.id, oppId, meetingAt, revision: 0, from: recipients[0]!, to: from });
+      expect(await adapter.queue.statusOf(fromPeer)).toBeUndefined();
+      expect(sentNotices()).toEqual([]);
+      expect(peerNotices()).toEqual(before);
+      return;
+    }
     for (const recipient of recipients.slice(0, -1)) {
       await sql`update platform.outbound set next_attempt_at=${new Date(clock.now())} where id=${current(recipient)}`;
     }
@@ -228,6 +333,7 @@ test.skipIf(!pgAvailable).each([
     expect(await adapter.queue.statusOf(lastRecipient)).toBe("suppressed_ineligible");
     expect(sentNotices()).toEqual(firstRecipients);
   } finally {
+    await signedServer?.stop(true);
     await service.close();
     await sql.close();
     await dropDb(url);

@@ -26,7 +26,7 @@ import {
 } from "../../core/src/generated/cloudAuthority.ts";
 import { productionCloudDelegation } from "./cloud-delegation.ts";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { type AccountHooks, Accounts, type HomeInput, type MemberHookContext, parseHome, parseJoin, publicMembership, type Who } from "./accounts.ts";
+import { type AccountHooks, Accounts, type HomeInput, type MemberHookContext, parseHome, parseJoin, publicMembership, type UpdateMemberDomainsResult, type Who } from "./accounts.ts";
 import { APPS, type AppId, type AppInfo, appForHost, DEFAULT_HOST_MAP, DEV_HOST_MAP, type DomainId, isDomainId, publicAppInfo, siteHosts, stagingSiteOrigins } from "./apps.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
 import { type OtpProvider, OtpService, type OtpLimits } from "./otp.ts";
@@ -110,6 +110,15 @@ export interface PublicApiOptions extends AccountHooks {
   /** Own current home, and an atomic correction. Neither changes messaging consent or membership. */
   home?: (ctx: MemberHookContext) => Promise<HomeInput | null>;
   onHome?: (ctx: MemberHookContext, input: HomeInput) => Promise<HomeInput | "runtime_change_unsupported" | null>;
+  /** Canonical cross-brand domain enable/disable handler that provisions and pauses backing runtimes. */
+  onManageDomains?: (ctx: {
+    personId: string;
+    e164: string;
+    originBrand: AppId;
+    source: "api";
+    enable: DomainId[];
+    disable: DomainId[];
+  }) => Promise<UpdateMemberDomainsResult>;
   /** GET /api/demo: a synthetic, scrubbed replay for the landing page. 404 without it. */
   demo?: (app: AppId) => unknown | Promise<unknown>;
   log?: (s: string) => void;
@@ -226,8 +235,16 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
   const log = o.log ?? (s => console.log(s));
   const accounts = new Accounts(o.store, {
     hashKey, now, apps: id => apps[id],
-    hooks: { findInvitation: o.findInvitation, commitReferredJoin: o.commitReferredJoin, commitBrowserSignup: o.commitBrowserSignup, commitExistingBrowserBirth: o.commitExistingBrowserBirth,
-      onJoin: o.onJoin, onJoinAttribution: o.onJoinAttribution, onStop: o.onStop, onForget: o.onForget, onEraseAccount: o.onEraseAccount, onExport: o.onExport, onAgeLowered: o.onAgeLowered, profileAges: o.profileAges },
+    hooks: {
+      findInvitation: o.findInvitation, commitReferredJoin: o.commitReferredJoin,
+      commitBrowserSignup: o.commitBrowserSignup, commitExistingBrowserBirth: o.commitExistingBrowserBirth,
+      onJoin: o.onJoin, onProvisionExtraMembership: o.onProvisionExtraMembership,
+      onPausePrimaryMembership: o.onPausePrimaryMembership,
+      onJoinAttribution: o.onJoinAttribution, memberExists: o.memberExists,
+      onStop: o.onStop, onForget: o.onForget, onEraseAccount: o.onEraseAccount,
+      onExport: o.onExport, onAgeLowered: o.onAgeLowered, profileAges: o.profileAges,
+      hasActiveSafetyHold: o.hasActiveSafetyHold,
+    },
   });
   const otp = new OtpService(o.store, o.otp, { hashKey, now, limits: o.otpLimits, log });
   const sessions = new SessionService(o.store, { now, secret: sessionSecret, phoneHash: e164 => accounts.phoneHash(e164) });
@@ -277,7 +294,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
     } catch { return null; }
   };
   const oauthReturnPath = (path: unknown): path is string => typeof path === "string" && path.length === "/oauth/cloud-return?rid=".length+22 && /^\/oauth\/cloud-return\?rid=[A-Za-z0-9_-]{22}$/.test(path);
-  const sitePageReturnPath = (path: unknown): path is "/join" | "/phone" | "/home-help" => path === "/join" || path === "/phone" || path === "/home-help";
+  const sitePageReturnPath = (path: unknown): path is "/join" | "/phone" | "/lanes" | "/home-help" => path === "/join" || path === "/phone" || path === "/lanes" || path === "/home-help";
   const cloudReturnPath = (path: unknown): path is string => sitePageReturnPath(path) || oauthReturnPath(path);
   const startCloudHandoff = async (app: AppId, returnPath: string, prefill?: ReturnType<typeof readJoinPrefill>) => {
     const cloud=cloudFor(app);if(!cloud || !cloudReturnPath(returnPath))return;
@@ -476,7 +493,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         if (!cloud) return json(404, {ok: false, error: "not_found"});
         const pending = unseal("cloud-pending", cookies.get(pendingName));
         const pendingPath = pending?.app === appId ? pending.returnPath : undefined;
-        const failurePage: CallbackPage = pendingPath === "/phone" ? "PhoneReturn" : pendingPath === "/home-help" ? "HomeHelpReturn"
+        const failurePage: CallbackPage = pendingPath === "/phone" || pendingPath === "/lanes" ? "PhoneReturn" : pendingPath === "/home-help" ? "HomeHelpReturn"
           : pendingPath === "/join" ? "JoinReturn" : oauthReturnPath(pendingPath) ? "ConnectorReturn" : "NoReturn";
         const reject = (status: number) => failedCallbackReturnsToPage(failurePage)
           ? new Response(null, {status: 303, headers: {location: `${pendingPath}?error=${callbackFailureCode(status)}`,
@@ -654,6 +671,28 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           return response;
         });
 
+      case "GET /api/me/domains":
+        return withSession(async who => {
+          const phoneHeld = await accounts.held(who.e164);
+          const person = phoneHeld ? undefined : await accounts.personFor(who.e164);
+          const banned = await accounts.banned(who.e164, person);
+          if (!phoneHeld && !banned && who.personId !== null && who.personId !== (person?.id ?? null)) {
+            return json(401, { ok: false, error: "unauthorized" });
+          }
+          const safetyHeld = person ? await accounts.hasActiveSafetyHoldOrQuarantine(person.id) : false;
+          const suppressed = await o.store.isSuppressed(accounts.phoneHash(who.e164));
+          const hasAccount = Boolean(person && (await o.store.memberships(person.id)).some(m => m.state !== "removed" && m.state !== "invited"));
+          const blockedAccount = phoneHeld || banned || safetyHeld || suppressed;
+          if (blockedAccount) {
+            return json(200, { ok: true, hasAccount, held: true, enabledDomains: [], availableDomains: [] });
+          }
+          if (!person || !hasAccount) {
+            return json(200, { ok: true, hasAccount: false, held: false, enabledDomains: [], availableDomains: [] });
+          }
+          const { enabledDomains, availableDomains } = await accounts.memberDomains(person.id, who.e164);
+          return json(200, { ok: true, hasAccount: true, held: false, enabledDomains, availableDomains });
+        });
+
       case "POST /api/me/domains":
         return withSession(async who => {
           const allowedKeys = new Set(["enable", "disable", "app"]);
@@ -667,9 +706,12 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           const enable = parseDomains(b.enable);
           const disable = parseDomains(b.disable);
           if (!enable || !disable) return json(400, { ok: false, error: "invalid_domain" });
-          const held = await accounts.held(who.e164);
-          const person = held ? undefined : await accounts.personFor(who.e164);
+          const phoneHeld = await accounts.held(who.e164);
+          const person = phoneHeld ? undefined : await accounts.personFor(who.e164);
           const banned = await accounts.banned(who.e164, person);
+          const safetyHeld = person ? await accounts.hasActiveSafetyHoldOrQuarantine(person.id) : false;
+          const suppressed = await o.store.isSuppressed(accounts.phoneHash(who.e164));
+          const held = phoneHeld || safetyHeld || suppressed;
           if (held || banned) {
             const reason = banned ? "banned" : "held";
             return json(403, {
@@ -683,20 +725,31 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           }
           if (!person) return json(403, { ok: false, error: "not_member" });
           if (who.personId !== null && who.personId !== person.id) return json(401, { ok: false, error: "unauthorized" });
-          const result = await accounts.updateDomains({
-            personId: person.id,
-            e164: who.e164,
-            enable,
-            disable,
-            originBrand: appId,
-            source: "api",
-            banned: false,
-            held: false,
-          });
+          const hasAccount = (await o.store.memberships(person.id)).some(m => m.state !== "removed" && m.state !== "invited");
+          if (!hasAccount) return json(403, { ok: false, error: "not_member" });
+          const result = o.onManageDomains
+            ? await o.onManageDomains({
+              personId: person.id,
+              e164: who.e164,
+              originBrand: appId,
+              source: "api",
+              enable,
+              disable,
+            })
+            : await o.store.withLock(`join:${who.e164}`, () => accounts.updateDomains({
+              personId: person.id,
+              e164: who.e164,
+              enable,
+              disable,
+              originBrand: appId,
+              source: "api",
+            }));
           if (result.blocked.length > 0 && result.applied.enabled.length === 0 && result.applied.disabled.length === 0) {
+            const reviewBlocked = result.blocked.every(item => item.reason === "held");
             return json(403, {
               ok: false,
-              error: "domain_not_allowed",
+              error: reviewBlocked ? "review" : "domain_not_allowed",
+              ...(reviewBlocked ? { message: REVIEW_MESSAGE } : {}),
               blocked: result.blocked,
               enabledDomains: result.enabledDomains,
               availableDomains: result.availableDomains,
@@ -747,6 +800,9 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           });
           if (accountView.phase === "AccountChanged")
             return json(409, { ok: false, error: "account_changed" });
+          if (b.domains !== undefined && (!Array.isArray(b.domains) || b.domains.some(d => !isDomainId(d)))) {
+            return json(400, { ok: false, error: "invalid_domain" });
+          }
           const input = parseJoin(b);
           const enrollment = stepEnrollment(accountView, { type: "decodeProfile", decoded: input !== undefined });
           if (!input || enrollment.phase !== "AwaitingConsent") return json(400, { ok: false, error: "invalid" });

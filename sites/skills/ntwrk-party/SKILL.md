@@ -66,10 +66,11 @@ in another app or start matching.
    Draft a general profile with interests, availability, any venue red lines
    (dietary, alcohol-free/sober, severe allergies, wheelchair accessibility, or
    low-noise/daytime preferences), and the kinds of connections
-   they want: friends, dating or work. For ages 13–17, draft only friends interests and their
+   they want: friends, dating or work. During browser signup, they can keep the
+   default lanes selected or choose only the lanes they want (friends, dating or work).
+   For ages 13–17, draft only friends interests and their
    own help; never offer dates or work, and never promise that these interests lead to
-   an introduction. Keep separate app details out. These interests do not
-   enroll the person in another app.
+   an introduction. Keep separate app details out.
 4. Show the exact draft and the app's current text consent wording. Explain <!-- agentSignup: decideApproval -->
    recurring texts, variable frequency, possible message and data rates, STOP
    and HELP. Link the [text terms](https://ntwrk.party/terms#sms),
@@ -103,11 +104,12 @@ in another app or start matching.
    returned `finish_signup_url` so the person can open **Finish signup** directly
    in their browser without disconnecting or reconnecting. Before that, for
    `not_joined` or `invited`, you may call `prepare_signup` once with the approved
-   first name and home city; it keeps the draft for 10 minutes and returns a
-   single-use `finish_signup_url` that prefills those details once. The person
-   still enters their birthday and ticks the text consent on the Finish signup
-   page. It never joins anyone. For a new signup confirmed in the browser, only
-   `onboarding` or `active` allows the approved draft to be submitted. Never submit across apps.
+   first name, home city, and optional selected lanes; it keeps the draft for 10
+   minutes and returns a single-use `finish_signup_url` that prefills those details
+   once. The person still enters their birthday and ticks the text consent on the
+   Finish signup page. It never joins anyone. For a new signup confirmed in the
+   browser, only `onboarding` or `active` allows the approved draft to be submitted.
+   Never submit across apps.
 8. Call `submit_profile` once on this exact connection with the approved <!-- agentSignup: submitProfile -->
    profile as `about` (10–1200 characters). Do not include credentials, invitation
    secrets, a birthday, an age or details from another app. If there is a refusal, a timeout or
@@ -129,6 +131,12 @@ in another app or start matching.
     `pause_looking_for` with its ref; to turn a paused thing back on, call
     `resume_looking_for` with its ref; to close it for good they reply CLOSE to
     the text they get. Never pause or resume anything the person did not ask about.
+    To see which lanes are enabled, read `enabled_domains` and `available_domains`
+    from `check_status` or `get_context`. When the person asks to add or pause a
+    lane (friends, dating or work), call `manage_domains` with `enable` or `disable`.
+    Never enable a lane they did not ask for, and never offer dates or work to anyone
+    under 18. They can also manage lanes at https://ntwrk.party/lanes or by texting
+    `enable friends`, `enable work`, or `my domains` to {{TEXT_LINE}}.
 
 ## Safety, privacy and account controls
 

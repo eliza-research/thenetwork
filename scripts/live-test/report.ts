@@ -1,4 +1,4 @@
-import { atomicWriteFileSync } from "./state.ts";
+import { atomicWriteFileSync, effectiveCheckpointStatus } from "./state.ts";
 import {
   PHASE_NUMBERS,
   SUITE_NAMES,
@@ -63,7 +63,7 @@ export function buildReportSummary(
     const cp = state.cases[def.id];
     const pf = preflightById.get(def.id);
     const effectiveStatus: CaseStatus =
-      cp?.status ??
+      effectiveCheckpointStatus(cp) ??
       (pf?.classification === "blocked"
         ? "blocked"
         : pf?.classification === "manual_pending"

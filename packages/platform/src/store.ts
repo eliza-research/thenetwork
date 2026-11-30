@@ -56,7 +56,7 @@ export interface SetMemberDomainInput {
   enabled: boolean;
   originBrand?: AppId;
   source?: string;
-  at?: number;
+  at: number;
 }
 export interface AppLeaveInput {
   app: AppId; e164: string; personId: string | null; expectedMemberId?: string;
@@ -153,7 +153,7 @@ export interface PeopleStore {
 
   listMemberDomains(personId: string): Promise<MemberDomainRecord[]>;
   setMemberDomain(input: SetMemberDomainInput): Promise<MemberDomainRecord>;
-  disableMemberDomains(personId: string, domains: readonly DomainId[], source: string, at?: number): Promise<void>;
+  disableMemberDomains(personId: string, domains: readonly DomainId[], source: string, at: number): Promise<void>;
 
   /**
    * Append an event. False when an event with the same (e164, ref) is already there (a retried message).
@@ -434,7 +434,7 @@ export class MemoryPeopleStore implements PeopleStore {
   async setMemberDomain(input: SetMemberDomainInput): Promise<MemberDomainRecord> {
     const key = `${input.personId}:${input.domain}`;
     const existing = this.memberDomains.get(key);
-    const at = input.at ?? Date.now();
+    const at = input.at;
     const record: MemberDomainRecord = {
       domain: input.domain,
       enabled: input.enabled,
@@ -447,8 +447,25 @@ export class MemoryPeopleStore implements PeopleStore {
     return { ...record };
   }
 
-  async disableMemberDomains(personId: string, domains: readonly DomainId[], source: string, at = Date.now()): Promise<void> {
-    for (const domain of new Set(domains)) {
+  async disableMemberDomains(personId: string, domains: readonly DomainId[], source: string, at: number): Promise<void> {
+    const targetSet = new Set(domains);
+    if (!targetSet.size) return;
+    // Materialize any fallback domains from memberships first so writing a disabled row never hides other enabled memberships.
+    const current = await this.listMemberDomains(personId);
+    for (const row of current) {
+      if (row.source === "membership_fallback") {
+        const disabled = targetSet.has(row.domain);
+        this.memberDomains.set(`${personId}:${row.domain}`, {
+          domain: row.domain,
+          enabled: disabled ? false : row.enabled,
+          originBrand: row.originBrand,
+          source: disabled ? source : "membership_backfill",
+          enabledAt: row.enabledAt || at,
+          ...(disabled ? { disabledAt: at } : row.disabledAt !== undefined ? { disabledAt: row.disabledAt } : {}),
+        });
+      }
+    }
+    for (const domain of targetSet) {
       const key = `${personId}:${domain}`;
       const existing = this.memberDomains.get(key);
       if (existing) {

@@ -72,9 +72,14 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     const [A, B] = ["+12125550181", "+12125550182"];
     const b = t.browser();
     await b.login(A);
-    expect((await t.join(b)).status).toBe(200);
-    const personId = (await store.findPhone(A))!.personId;
     const hashA = t.api.accounts.phoneHash(A), hashB = t.api.accounts.phoneHash(B);
+    const requestedAt = new Date(t.now());
+    await sql`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+      values (${hashA}, 'operator_stop', ${requestedAt}, ${requestedAt}), (${hashB}, 'operator_stop', ${requestedAt}, ${requestedAt})`;
+    expect((await t.join(b)).status).toBe(200);
+    expect(await sql`select phone_hash from marketing.pending_platform_stops where phone_hash in (${hashA}, ${hashB})`)
+      .toEqual([{ phone_hash: hashB }]);
+    const personId = (await store.findPhone(A))!.personId;
     // A second browser logged in on the old number (it must end with the move).
     const other = t.browser(); t.tick(31_000); await other.login(A);
     // A message still waiting for the old number.
@@ -88,6 +93,7 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     expect((await b.call("POST", "/api/me/phone/confirm", { code: "000000" })).body).toEqual({ ok: false, error: "invalid_code" });
     const ok = await b.call("POST", "/api/me/phone/confirm", { code: t.codes.get(B) });
     expect(ok).toEqual({ status: 200, body: { ok: true, phoneMasked: "+1 •••-•••-0182" } });
+    expect(await sql`select phone_hash from marketing.pending_platform_stops where phone_hash in (${hashA}, ${hashB})`).toEqual([]);
 
     // This browser has a session on the new number; the other one (old number) is logged out.
     const me = await b.call("GET", "/api/me");
