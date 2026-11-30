@@ -115,8 +115,8 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
     const peonGrants = [await connect("peon"), await connect("peon")];
     const slopGrant = await connect("slop");
     const draftBrowser = new Browser();
-    const draftGrant = await saveDraft("friends", phone, draftBrowser);
-    const otherGrant = await saveDraft("friends", other, new Browser());
+    const { token: draftGrant } = await saveDraft("friends", phone, draftBrowser);
+    const { token: otherGrant } = await saveDraft("friends", other, new Browser());
     const pending = await authorize("friends", draftBrowser);
     expect(pending.status).toBe(200);
     expect(pending.html).toContain('action="/oauth/authorize/consent"');
@@ -493,7 +493,7 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
       const connected = await connectMcp(st, "peon", phone, { browser: peon.b });
       const peonToken: unknown = connected.token?.access_token;
       if (typeof peonToken !== "string") throw new Error("Missing synthetic Peon grant");
-      const draftToken = await saveDraft("friends", phone, new Browser());
+      const { token: draftToken } = await saveDraft("friends", phone, new Browser());
       const check = (app: AppId, token: string) => rpc(st, app, "/mcp", "tools/call", { name: "check_status", arguments: {} }, token);
       expect(toolData(await check("peon", peonToken))).toMatchObject({ status: "active" });
       expect(toolData(await check("friends", draftToken))).toMatchObject({ status: "not_joined" });
@@ -589,6 +589,7 @@ describe.skipIf(!pgAvailable)("connector Finish signup through HTTP", () => {
       }
     };
     for (const app of Object.keys(DOMAINS) as AppId[]) {
+      st.clock.advance(3_600_000);
       for (const path of ["/mcp", "/mcp/openai"] as const) {
         const listed = await rpc(st, app, path, "tools/list");
         if (listed.res.status === 404) continue;
