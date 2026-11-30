@@ -16,7 +16,7 @@ import { importPublicEvents } from "../service/import-public-events.ts";
 import { NetworkService, WEBHOOK_PATH, type ServiceOptions } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
 import { START } from "./mini.ts";
-import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
+import { holdEveryItem, simulatedReviewJudge, simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
 
 const T = 300_000;
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
@@ -230,6 +230,67 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     const h = await (await staff(b, "ana-tok", "GET", "/health")).json();
     expect(h).toMatchObject({ ok: true, channel: "dry_run", reviewJudge: { awaiting: 0, exceptions: 1, exceptionsOverdue: 0 }, matchingEnabled: true, lockHolder: null });
     expect(h.lastTick.thisInstance).toEqual({ at: clock.now(), ran: true });
+  }, T);
+
+  test.each(["engine", "request"] as const)("the reviewed ntwrk %s pair probes in sequence and relays a private counter time once", async origin => {
+    await reset();
+    await sql`update network.members set account_status = 'invited' where id not in ('a', 'b')`;
+    if (origin === "engine") await sql`update network.members set account_status = 'invited' where id = 'b'`;
+    const clock = new SimClock(START);
+    const s = service(clock, `probe-order-${origin}`, {
+      reviewJudge: simulatedServiceJudge({ exceptions: false }),
+      network: { seed: 1, maxNewPerDay: origin === "request" ? 0 : 1, plans: false, growth: false, selective: false,
+        engine: { floors: { fit: 0, mutualBenefit: 0, confidence: 0 }, retrieval: { minSim: 0 }, thresholds: { byState: { normal: 0 } } },
+      },
+    });
+    expect((await staff(s, "adm-tok", "POST", "/matching", { on: true })).status).toBe(200);
+    for (const text of ONBOARD) await say(s, clock, "a", text);
+    if (origin === "engine") {
+      await s.main.tick();
+      await sql`update network.members set account_status = 'active' where id = 'b'`;
+    }
+    for (const text of ONBOARD) await say(s, clock, "b", text);
+    if (origin === "request") {
+      await say(s, clock, "a", "Anyone around who'd want to find a regular climbing partner? I'm near Greenpoint.");
+    } else {
+      await s.main.tick();
+    }
+    const [item] = await sql<{ opportunity_id: string }[]>`select opportunity_id from network.review_items
+      where app_id = 'ntwrk' and origin = ${origin} and decision is null`;
+    if (!item) throw new Error(`No review item for ${origin} pair`);
+    const opp = item.opportunity_id;
+    const messages = () => sql<{ member_id: string; type: string; body: string }[]>`select member_id, type, body from network.messages
+      where app_id = 'ntwrk' and opportunity_id = ${opp} and direction = 'outbound' order by ts, id`;
+    expect(await messages()).toEqual([]);
+
+    clock.set(START + 90 * MINUTE);
+    await s.reviewJudgeTick();
+    await s.tick();
+    expect(await sql`select verdict from network.review_judgments where app_id = 'ntwrk' and opportunity_id = ${opp}`).toEqual([{ verdict: "approve" }]);
+    const initialMessages = await messages();
+    expect(initialMessages).toHaveLength(1);
+    const [opening] = initialMessages;
+    if (!opening) throw new Error("The first participant did not receive a question");
+    const first = opening.member_id;
+    const other = first === "a" ? "b" : "a";
+    if (origin === "request") expect(first).toBe("a");
+    const initial = (await s.pg.load())!.opps.find(row => row.id === opp);
+    expect(initial?.status).toContainEqual([other, "queued"]);
+
+    expect(await say(s, clock, first, "Either works")).toBe("handled");
+    await s.tick();
+    expect((await messages()).filter(row => row.member_id === other).map(row => row.type)).toEqual(["probe"]);
+    const firstCount = (await outbound(first)).length;
+    await say(s, clock, other, "Neither of those works, how about Sunday 2pm? My number is 212-555-0199.");
+    const counter = (await outbound(first)).slice(firstCount);
+    expect(counter).toEqual([expect.objectContaining({ type: "scheduling", body: expect.stringMatching(/Sunday.*2pm/i) })]);
+    const anonymous = [...await messages(), ...counter].map(row => row.body).join("\n");
+    expect(anonymous).not.toMatch(/\b(?:Ana|Ben|Diaz|Ito)\b|212.?555.?0199/i);
+
+    await say(s, clock, first, "Neither works, how about Monday 7pm?");
+    const closed = (await s.pg.load())!.opps.find(row => row.id === opp);
+    expect(closed?.stage).toBe("closed");
+    expect((await outbound(other)).map(row => String(row.body)).join("\n")).not.toMatch(/Monday.*7pm/i);
   }, T);
 
   // spec/standingIntent.md, "Changed matching evidence starts another standing intent search"
