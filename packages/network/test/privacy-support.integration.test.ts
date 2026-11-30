@@ -18,6 +18,7 @@ import { createServiceMcp } from "../service/serve.ts";
 import { START } from "./mini.ts";
 import { backup } from "../../../deploy/backup/backup.ts";
 import { restore } from "../../../deploy/backup/restore.ts";
+import { backupCli, fakeBucket } from "../../../deploy/backup/test-fixture.ts";
 
 const T = 300_000;
 const RESTORED = `restore_privacy_${process.pid}`;
@@ -148,7 +149,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     expect(exported.body.exports!.slop!.network).toMatchObject({ member: { name: "Bea" } });
   }, T);
 
-  test("a restore keeps an erasure, a STOP, a leave and a ban made after the backup, and the backend replays them at start", async () => {
+  test("encrypted backup and restore CLIs keep post-backup erasure, STOP, leave and ban at backend start", async () => {
     await fresh();
     const clock = new SimClock(START);
     const { s } = service(clock);
@@ -171,9 +172,33 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
         values (${id}, 'slop', null, '+12125550190', ${newPhone()}, 'transactional', 'restore fixture', ${`fixture-${id}`}, 'UTC', ${status},
           ${new Date(clock.now() + 60 * MINUTE)}, ${new Date(clock.now())}, ${new Date(clock.now())})`;
     }
-    const dir = await mkdtemp(join(tmpdir(), "privacy-restore-"));
+    expect(await liveMembers(sql, erased.id)).toEqual([{ app_id: "slop", account_status: "active" }]);
+    expect(await s.accounts.optedIn("slop", stopping)).toBe(true);
+    expect(await s.accounts.banned(banning)).toBe(false);
+
+    const bucket = await fakeBucket("ntwrk-backups-replay");
+    const storage = {
+      ...bucket.env,
+      PLATFORM_ENV: "staging",
+      BACKUP_PREFIX: "postgres/core31",
+      BACKUP_ENCRYPTION_KEY: "synthetic-backup-encryption-key-for-privacy-replay",
+    };
     try {
-      await backup({ url: TEST_PG_URL, outDir: dir, roles: false });
+      const uploaded = await backupCli("backup", [], { ...storage, BACKUP_DATABASE_URL: TEST_PG_URL });
+      expect(uploaded.code, uploaded.logs).toBe(0);
+      const dump = uploaded.lines.find(line => line.msg === "dump");
+      expect(dump).toMatchObject({ tables: expect.any(Number), rows: expect.any(Number) });
+      const upload = uploaded.lines.find(line => line.msg === "backup uploaded");
+      expect(upload).toMatchObject({ prefix: expect.stringMatching(/^postgres\/core31\/\d{8}T\d{6}Z$/), files: 3, encrypted: true });
+      const prefix = String(upload?.prefix);
+      expect([...bucket.objects.keys()]).toEqual([
+        `${prefix}/db.dump.enc`, `${prefix}/roles.sql.enc`, `${prefix}/manifest.json`,
+      ]);
+      const encryptedDump = bucket.objects.get(`${prefix}/db.dump.enc`);
+      const encryptedRoles = bucket.objects.get(`${prefix}/roles.sql.enc`);
+      for (const encrypted of [encryptedDump, encryptedRoles]) {
+        expect(Buffer.from(encrypted ?? []).subarray(0, 8).toString()).toBe("NTBKENC1");
+      }
       await sql`update platform.outbound set status = 'sent', attempts = 1, sent_at = ${new Date(clock.now())}, updated_at = ${new Date(clock.now())},
         provider_message_id = 'restore_fixture_provider_id' where id = 'restore_text_sent'`;
       await sql`delete from platform.outbound where id = 'restore_text_gone'`;
@@ -197,14 +222,34 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       expect((await staff(s, "saf-tok", "/apps/slop/safety/ban", { memberId: bannedMember!.id, by: "person", note: "confirmed by staff" })).body).toEqual({ ok: true });
       await s.close();
 
-      await expect(restore({ serverUrl: ADMIN_URL, db: RESTORED, dir, keepPrivileges: true })).rejects.toThrow(/--replay/);
-      const restored = await restore({ serverUrl: ADMIN_URL, db: RESTORED, dir, replayFrom: TEST_PG_URL });
-      expect(restored.mismatches).toEqual([]);
-      expect(restored.privacy).toMatchObject({ erasures: 2, leaves: 1, stops: 2 });
-      expect(restored.privacy!.bans).toBeGreaterThan(0);
-      expect(restored.privacy!.textsEnded).toBeGreaterThanOrEqual(1);
-      const lost = await restore({ serverUrl: ADMIN_URL, db: RESTORED_LOST, dir, keepPrivileges: true, sourceLost: true });
-      expect(lost.texts!.textsEnded).toBeGreaterThanOrEqual(3);
+      const env = { ...storage, RESTORE_DATABASE_URL: ADMIN_URL, RESTORE_SOURCE_DATABASE_URL: TEST_PG_URL };
+      const args = ["--r2", "latest", "--db", RESTORED, "--keep-privileges"];
+      const noReplay = await backupCli("restore", args, env);
+      expect(noReplay).toMatchObject({ code: 1, lines: expect.arrayContaining([
+        expect.objectContaining({ msg: "restore failed", error: expect.stringContaining("a recovery needs --replay") }),
+      ]) });
+      const wrongKey = await backupCli("restore", [...args, "--replay"], {
+        ...env, BACKUP_ENCRYPTION_KEY: "synthetic-wrong-backup-encryption-key-for-privacy-replay",
+      });
+      expect(wrongKey).toMatchObject({ code: 1, lines: expect.arrayContaining([
+        expect.objectContaining({ msg: "restore failed", error: expect.stringContaining("is not the key this backup was made with") }),
+      ]) });
+      expect(await sql`select datname from pg_database where datname = ${RESTORED}`).toEqual([]);
+
+      const restored = await backupCli("restore", [...args, "--replay"], env);
+      expect(restored.code, restored.logs).toBe(0);
+      expect(restored.lines).toContainEqual(expect.objectContaining({ msg: "downloaded", prefix }));
+      expect(restored.lines).toContainEqual(expect.objectContaining({
+        msg: "restore checked", db: RESTORED, tables: dump?.tables, rows: dump?.rows, mismatches: 0,
+        privacyReplay: expect.objectContaining({ erasures: 2, leaves: 1, stops: 2, bans: 2, textsEnded: 1 }),
+      }));
+
+      const lost = await backupCli("restore", ["--r2", "latest", "--db", RESTORED_LOST, "--keep-privileges", "--source-lost"], env);
+      expect(lost.code, lost.logs).toBe(0);
+      expect(lost.lines).toContainEqual(expect.objectContaining({
+        msg: "restore checked", db: RESTORED_LOST, mismatches: 0,
+        restoredTexts: expect.objectContaining({ textsEnded: 5 }),
+      }));
       const lostSql = new SQL({ url: urlOf(RESTORED_LOST), max: 1 });
       try {
         expect(await lostSql`select id, status from platform.outbound where id like 'restore_text_%' order by id`).toEqual([
@@ -212,7 +257,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
           { id: "restore_text_released", status: "expired" }, { id: "restore_text_sent", status: "expired" }, { id: "restore_text_waiting", status: "expired" },
         ]);
       } finally { await lostSql.close(); }
-    } finally { await rm(dir, { recursive: true, force: true }); }
+    } finally { await bucket.stop(); }
 
     const { s: back } = service(clock, urlOf(RESTORED));
     const restoredSql = new SQL({ url: urlOf(RESTORED), max: 1 });
