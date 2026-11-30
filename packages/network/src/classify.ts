@@ -1317,6 +1317,7 @@ const exceptSpanIsOnlyExcludedTimes = (span: string) =>
   span.replace(EXCEPT_SPAN_TOKEN, "").trim() === "";
 const DAY_TOKEN = DAY_NAMES.map(([label, abbreviation]) => `${label.toLowerCase()}s?|${abbreviation}`).join("|");
 const OFFERED_TIME_REJECTION = /\b(neither|none of (those|them|these|the times)|none (of those )?work|no(ne)? of those (times )?work|those (times )?(don'?t|do not|won'?t) work|can'?t do (those|either|any of)|not those times)\b/;
+const SINGULAR_TIME_REJECTION = /\b(?:the|that|this) time (?:is|'s|would be) (?:impossible(?!\s+to\b)|not possible|out(?: of the question)?(?=\s*(?:for (?:me|us)\b|[,;.!?\n]|$|\b(?:but|and|so|though|however)\b))|no good|bad)\b/;
 const BARE_GROUP_REJECTION = /\b(?:both|all) (?:days|times) (?:(?:don'?t|do not|won'?t|will not) work|(?:are|is) (?:out|bad|no good|unavailable))\b/;
 const OTHER_TIMES = /\bother times?\b/;
 const NO_OTHER_TIMES = /\b(?:no|not) other times?\b/g;
@@ -2143,6 +2144,7 @@ interface ProbeReply {
 }
 
 const OFFERED_TIME_REJECTION_GLOBAL = new RegExp(OFFERED_TIME_REJECTION.source, "g");
+const SINGULAR_TIME_REJECTION_GLOBAL = new RegExp(SINGULAR_TIME_REJECTION.source, "g");
 const FOLLOWED_BY_DAY_TOKEN_RX = new RegExp(`^\\s+(?:(?:and|or)\\s+)?(?:${DAY_TOKEN})\\b`);
 const COUNTER_TIME_INTEREST_RX = /\b(?:interested|down|up for|love to|would like|sounds (?:good|great|fun)|yes|yeah|yep|sure|i'?m in|count me in)\b/i;
 const COUNTER_TIME_ALT_RX = /\b(?:next week|different (?:day|time|evening|weekend)|another (?:day|time|evening|weekend)|how about|what about|could we do|can we do|instead|better for me|works? better|other times?)\b/i;
@@ -2201,12 +2203,13 @@ export function parseProbeReply(
     return { answer: "unclear", keys: [], why: "conditional" };
   }
   const rejectedTimes = [...t.matchAll(OFFERED_TIME_REJECTION_GLOBAL)].some(m => !neitherFramed(t, m.index));
+  const singularTimeRejection = [...t.matchAll(SINGULAR_TIME_REJECTION_GLOBAL)].some(m => !neitherFramed(t, m.index));
   const bareGroupRejection = BARE_GROUP_REJECTION.test(t);
   // spec/probeReply.md, "An untimed probe needs an answer to the opportunity"
   const untimedOrdinals = options.length ? undefined : readDirectProbeOrdinals(t);
   const namedTimeWithoutOffer = !options.length && (timeMentions(t).length > 0 || !!untimedOrdinals?.choices.length
     || !!untimedOrdinals?.refusals.length || VAGUE_ORDINAL_TIME.test(t));
-  if (untimedProbeTimeRejectionNeedsClarification(options.length > 0, rejectedTimes || bareGroupRejection || namedTimeWithoutOffer, c.why === "affirm" || c.why === "none")) {
+  if (untimedProbeTimeRejectionNeedsClarification(options.length > 0, rejectedTimes || singularTimeRejection || bareGroupRejection || namedTimeWithoutOffer, c.why === "affirm" || c.why === "none")) {
     return { answer: "unclear", keys: [], why: "slot" };
   }
   if (!options.length && unboundProbeTimeNeedsClarification(unbound, false) && c.answer !== "no" && c.why !== "conditional" && c.why !== "hedged") {
@@ -2581,6 +2584,7 @@ export function parseProbeReply(
     return { answer: "yes", keys: [], why: c.why };
   }
   if (rejectedTimes || bareGroupRejection || !namedExclusion && OTHER_TIMES.test(t)) return { answer: "yes", keys: [], why: c.why };
+  if (singularTimeRejection) return c.answer === "yes" ? { answer: "yes", keys: [], why: c.why } : { ...unclear, why: "slot" };
   // "Any of them" (not refused, not a request for other days): every option the member did not rule out.
   const allAt = strongAll ?? weakAt;
   if (allAt && authoredAt(t, allAt.index) && !probeTimeIsRefused(t, allAt.index, allAt.index + allAt[0].length)
