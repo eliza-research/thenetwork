@@ -554,7 +554,7 @@ export class NetworkService implements RuntimeHost {
   private readonly relayClassifier?: RelayClassifierHook;
   private readonly judgeAbort = new AbortController();
   private readonly reviewJudgeWorker: ReviewJudgeWorker;
-  private readonly engineBudgets = new Map<AppId, { budget: LLMBudget; day: string }>();
+  private readonly engineBudgets = new Map<AppId, { budget: LLMBudget; day: string | null }>();
 
   private readonly routePolicy: NetworkRoutePolicy | undefined;
   private readonly calendarScheduling?: CalendarSchedulingBridge;
@@ -640,7 +640,7 @@ export class NetworkService implements RuntimeHost {
       if (known) return known;
       const budget = new LLMBudget(engineLimits);
       budget.spentMicro = engineLimits.maxCostMicro;
-      this.engineBudgets.set(app, { budget, day: dayOf(this.clock.now()) });
+      this.engineBudgets.set(app, { budget, day: null });
       const llm = recommenderLLM({ ...this.cost.llmHooks(app, "engine_judge", { entityType: "run" }), budget });
       engineLLMs.set(app, llm);
       return llm;
@@ -1085,11 +1085,12 @@ export class NetworkService implements RuntimeHost {
     if (!entry) return;
     const day = dayOf(this.clock.now());
     const { spentMicros, requests } = await llmUsageForDay(this.sql, app, day, "engine_judge");
-    entry.budget.spentMicro = spentMicros;
     if (entry.day !== day) {
+      entry.budget.spentMicro = spentMicros;
       entry.budget.requests = requests;
       entry.day = day;
     } else {
+      entry.budget.spentMicro = Math.max(entry.budget.spentMicro, spentMicros);
       entry.budget.requests = Math.max(entry.budget.requests, requests);
     }
   }
