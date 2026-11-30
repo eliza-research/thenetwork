@@ -1,9 +1,9 @@
 // pnpm run check:mirror: compare the wire contract mirror (packages/core/src/svc/{contract,svc-auth}.ts)
-// with elizaos/eliza plugins/plugin-network/src/backend on a branch (default develop). Read-only: it
+// with elizaos/eliza plugins/plugin-network/src/backend on a branch (default develop-v3). Read-only: it
 // fetches the upstream files with `gh api` and changes nothing. Needs `gh` signed in. It calls GitHub,
 // so it is not part of any test suite; packages/core/test/contract-mirror.test.ts pins the hashes offline.
 //
-//   pnpm run check:mirror               # against develop
+//   pnpm run check:mirror               # against develop-v3
 //   pnpm run check:mirror --ref <ref>   # another branch, tag or commit
 import { spawnProcess } from "../packages/core/src/runtime/process.ts";
 import { createHash } from "node:crypto";
@@ -11,12 +11,13 @@ import { readFileSync } from "node:fs";
 
 const FILES = ["contract.ts", "svc-auth.ts"] as const;
 const UPSTREAM = "elizaos/eliza";
+const DEFAULT_UPSTREAM_REF = "develop-v3";
 const UPSTREAM_DIR = "plugins/plugin-network/src/backend";
 const UPSTREAM_VIBE_PATH = "packages/plugin-network/src/index.vibe";
 
 const args = process.argv.slice(2);
 const i = args.indexOf("--ref");
-const ref = i >= 0 ? args[i + 1] : "develop";
+const ref = i >= 0 ? args[i + 1] : DEFAULT_UPSTREAM_REF;
 if (!ref || !/^[\w./-]+$/.test(ref)) { console.error("usage: pnpm run check:mirror [--ref <branch|tag|sha>]"); process.exit(2); }
 
 function mirrorHash(file: typeof FILES[number], source: Buffer): string {
@@ -52,7 +53,7 @@ for (const f of FILES) {
         console.error(
           `${UPSTREAM}@${ref} no longer carries TypeScript files under ${UPSTREAM_DIR} (migrated to VibeLang at ${UPSTREAM_VIBE_PATH}).\n` +
           `Local mirror pins remain enforced offline by packages/core/test/contract-mirror.test.ts.\n` +
-          `Pass --ref <pre-migration-sha> to compare against the last TypeScript mirror revision.`,
+          `Run without --ref to compare against ${UPSTREAM}@${DEFAULT_UPSTREAM_REF}, or pass the exact release ref.`,
         );
         process.exit(2);
       }
