@@ -1,7 +1,4 @@
-// A member who declares a trip after picking a time: the booking judgment must not confirm the
-// meeting for a slot inside that trip (docs/network.md: announced trips are time-option evidence;
-// the reveal already re-checks booked-elsewhere clashes and calendar busy at booking time).
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { HOUR } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
 
@@ -17,12 +14,16 @@ async function pickedSlot(w: Mini) {
   return { oppId, picked: picked! };
 }
 
+async function setup() {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")]);
+  await w.onboard("a", "b");
+  const { picked } = await pickedSlot(w);
+  return { w, picked };
+}
+
 describe("a trip declared after a time was picked", () => {
   test("the meeting is not booked inside the trip", async () => {
-    const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { review: "auto" });
-    await w.onboard("a", "b");
-    const { picked } = await pickedSlot(w);
-    // Ana's current city changes: a declared stay in San Francisco covering the picked slot.
+    const { w, picked } = await setup();
     w.presence.push({ memberId: "a", city: "sf", type: "temporary", areas: [], from: picked.start - HOUR, to: picked.end + HOUR });
     await w.say("b", "Yes, the first time works");
     expect(w.meetings.filter(m => m.at >= picked.start - HOUR && m.at < picked.end + HOUR)).toEqual([]);
@@ -30,9 +31,7 @@ describe("a trip declared after a time was picked", () => {
   });
 
   test("a trip elsewhere in the week does not block the booking", async () => {
-    const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { review: "auto" });
-    await w.onboard("a", "b");
-    const { picked } = await pickedSlot(w);
+    const { w, picked } = await setup();
     w.presence.push({ memberId: "a", city: "sf", type: "temporary", areas: [], from: picked.end + 24 * HOUR, to: picked.end + 48 * HOUR });
     await w.say("b", "Yes, the first time works");
     expect(w.meetings.length).toBe(1);

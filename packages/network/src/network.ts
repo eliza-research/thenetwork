@@ -6304,9 +6304,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       const h = localParts(slot.start, tz).hour;
       return h >= 7 && h < 19;
     };
-    const candidates = attention.candidateSlots(tz, now).filter(x => !declined.has(x.start) && this.teenSlotAllowed(o, { start: x.start, end: x.start + teenMeetingMs }) && daytimeOk(x));
+    const candidates = attention.candidateSlots(tz, now).filter(x => !declined.has(x.start) && o.participants.every(id => this.inNyc(id, x.start, x.end)) && this.teenSlotAllowed(o, { start: x.start, end: x.start + teenMeetingMs }) && daytimeOk(x));
     const r = attention.chooseTimeOptions(evidence, now, { tz, candidates });
-    const best = [...r.slots].filter(x => x.slot.start >= now + MIN_NOTICE && daytimeOk(x.slot)).sort((a, b) => (b.joint - a.joint) || (a.slot.start - b.slot.start))[0];
+    const best = [...r.slots].filter(x => x.slot.start >= now + MIN_NOTICE && o.participants.every(id => this.inNyc(id, x.slot.start, x.slot.end)) && daytimeOk(x.slot)).sort((a, b) => (b.joint - a.joint) || (a.slot.start - b.slot.start))[0];
     if (best) return { at: best.slot.start, how: "estimated" };
     const fallback = this.slot(o, now, anyDaytimeOnly);
     return !skipped.has(fallback) && calendarAllows(slotFor(fallback)) ? { at: fallback, how: "default" } : undefined;
