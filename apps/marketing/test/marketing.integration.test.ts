@@ -4383,9 +4383,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         personaId: "operator",
         displayName: "The Operator",
         appId: "ntwrk",
-        provider: "chatgpt",
-        authMode: "cli",
-        sessionRef: "sub:chatgpt:operator",
+        provider: "surplus",
+        authMode: "api",
+        sessionRef: "api:surplus:cache-fixture",
         sessionHealthy: true,
         failoverProvider: null,
         dailyTurnCap: 80,
@@ -4410,85 +4410,150 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       });
       expect(first.id).not.toBe(second.id);
 
-      const prompt = "Draft a short note about the neighborhood volunteer orientation.";
-      const lastMessageText = "What time is orientation?";
-      const path = `/api/agents/${agent.id}/tick`;
-      const baselineCalls = cliCalls.length;
-      const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
-      const tick = async (targetHumanId: string, dryRun: boolean) => {
-        const result = await api<AgentTurnResult>("POST", path, {
-          prompt,
-          lastMessageText,
-          targetHumanId,
-          dryRun,
-        });
-        expect(result.status).toBe(200);
-        expect(result.data).toMatchObject({ ok: true, dryRun, deterministicRule: null });
-        return result.data;
-      };
-
-      const firstPreview = await tick(first.id, true);
-      expect(firstPreview).toMatchObject({ cached: false });
-      expect(firstPreview.outputText).toMatch(/^\[dry-run:/);
-      expect(cliCalls.length - baselineCalls).toBe(0);
-      const firstProvider = await tick(first.id, false);
-      expect(firstProvider).toMatchObject({
-        cached: false,
-        outputText: "Executed safe NYC growth turn via codex",
-      });
-      expect(cliCalls.length - baselineCalls).toBe(1);
-      expect(await tick(first.id, false)).toMatchObject({
-        cached: true,
-        outputText: firstProvider.outputText,
-        ...usage,
-      });
-      expect(cliCalls.length - baselineCalls).toBe(1);
-
-      const secondProvider = await tick(second.id, false);
-      expect(secondProvider).toMatchObject({
-        cached: false,
-        outputText: firstProvider.outputText,
-        promptHash: firstProvider.promptHash,
-      });
-      expect(cliCalls.length - baselineCalls).toBe(2);
-      expect(await tick(second.id, false)).toMatchObject({ cached: true, ...usage });
-      const secondPreview = await tick(second.id, true);
-      expect(secondPreview).toMatchObject({ cached: false });
-      expect(secondPreview.outputText).toMatch(/^\[dry-run:/);
-      expect(await tick(second.id, true)).toMatchObject({
-        cached: true,
-        outputText: secondPreview.outputText,
-        ...usage,
-      });
-      expect(cliCalls.length - baselineCalls).toBe(2);
-
-      const tasks = [
-        ["CHECK_STOP: STOP", "opt_out_check", { optedOut: true, match: "exact" }],
-        ["SCREEN_APPLICANT: I am 17 years old.", "applicant_screen", {
-          decision: "rejected_underage",
-          score: 0,
-        }],
-        ["LINT_SCRIPT: An adult volunteer hosts a board game meetup.", "script_lint", {
-          pass: true,
-          errors: [],
-        }],
-        ["CLASSIFY_VIP: A startup founder and CEO.", "vip_classify", {
-          archetype: "startup_founder",
-          matchedKeywords: 2,
-        }],
+      const replies = [
+        { text: "Fictional orientation draft A.", micros: 19 },
+        { text: "Fictional orientation draft B.", micros: 27 },
       ] as const;
-      for (const [taskPrompt, rule, expectedOutput] of tasks) {
-        const result = await api<AgentTurnResult>("POST", path, { prompt: taskPrompt, dryRun: false });
-        expect(result.status, rule).toBe(200);
-        expect(result.data, rule).toMatchObject({
-          ok: true,
+      const requests: { method: string; path: string; model?: string }[] = [];
+      const provider = await serveHttp({
+        hostname: "127.0.0.1", port: 0,
+        fetch: async request => {
+          const body: { model?: string } = await request.json();
+          requests.push({ method: request.method, path: new URL(request.url).pathname, model: body.model });
+          const reply = replies[requests.length - 1];
+          if (!reply) return Response.json({ error: { message: "Unexpected fixture provider request" } }, { status: 400 });
+          return Response.json({
+            model: "gpt-6-luna",
+            choices: [{ message: { content: reply.text }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 25, completion_tokens: 8, buyer_cost_micro: reply.micros },
+          });
+        },
+      });
+      let stopFixtureServer: (() => Promise<void>) | undefined;
+      try {
+        const fixtureServer = await createMarketingServer({
+          store, clock, hostname: "127.0.0.1", port: 0, token: "local-marketing-cache-fixture",
+          env: {
+            MARKETING_LIVE_AGENTS: "1", MARKETING_LIVE_SEND: "0", MARKETING_LIVE_BILLING: "0",
+            MARKETING_LIVE_DEVICE: "0", MARKETING_SLOP_CASH_ENABLED: "0",
+            SURPLUS_API_KEY: "loopback-cache-fixture", SURPLUS_BASE_URL: new URL("/v1", provider.url).href,
+          },
+        });
+        stopFixtureServer = fixtureServer.stop;
+        const requestTick = async (body: Record<string, unknown>) => {
+          const response = await fetch(new URL(`/api/agents/${agent.id}/tick`, fixtureServer.url), {
+            method: "POST", redirect: "error",
+            headers: { authorization: `Bearer ${fixtureServer.token}`, "content-type": "application/json" },
+            body: JSON.stringify({ ...body, allowFailover: false }),
+          });
+          const data: AgentTurnResult = await response.json();
+          return { status: response.status, data };
+        };
+        const readLedger = () => sql<{ id: string; micros: number; quantity: number }[]>`
+          select id, (cost_usd * 1000000)::int as micros, quantity::int as quantity
+          from network.cost_ledger where app_id = 'ntwrk' and kind = 'llm' and provider = 'surplus' order by micros
+        `;
+        const priorCostIds = new Set((await readLedger()).map(row => row.id));
+        const priorTrajectoryIds = new Set((await store.listLlmTrajectories({ agentId: agent.id })).map(row => row.id));
+        const prompt = "Draft a short note about the neighborhood volunteer orientation.";
+        const lastMessageText = "What time is orientation?";
+        const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
+        const tick = async (targetHumanId: string, dryRun: boolean) => {
+          const result = await requestTick({
+            prompt,
+            lastMessageText,
+            targetHumanId,
+            dryRun,
+          });
+          expect(result.status).toBe(200);
+          expect(result.data).toMatchObject({ ok: true, dryRun, deterministicRule: null });
+          return result.data;
+        };
+
+        const firstPreview = await tick(first.id, true);
+        expect(firstPreview).toMatchObject({ cached: false });
+        expect(firstPreview.outputText).toMatch(/^\[dry-run:/);
+        expect(requests).toHaveLength(0);
+        const firstProvider = await tick(first.id, false);
+        expect(firstProvider).toMatchObject({
           cached: false,
-          deterministicRule: rule,
+          providerUsed: "surplus", model: "gpt-6-luna",
+          outputText: replies[0].text, inputTokens: 25, outputTokens: 8, costMicros: replies[0].micros,
+        });
+        expect(requests).toHaveLength(1);
+        expect(await tick(first.id, false)).toMatchObject({
+          cached: true,
+          outputText: firstProvider.outputText,
           ...usage,
         });
-        expect(JSON.parse(result.data.outputText ?? "null"), rule).toMatchObject(expectedOutput);
+        expect(requests).toHaveLength(1);
+
+        const secondProvider = await tick(second.id, false);
+        expect(secondProvider).toMatchObject({
+          cached: false,
+          outputText: replies[1].text, inputTokens: 25, outputTokens: 8, costMicros: replies[1].micros,
+          promptHash: firstProvider.promptHash,
+        });
+        expect(requests).toHaveLength(2);
+        expect(await tick(second.id, false)).toMatchObject({ cached: true, outputText: replies[1].text, ...usage });
+        const secondPreview = await tick(second.id, true);
+        expect(secondPreview).toMatchObject({ cached: false });
+        expect(secondPreview.outputText).toMatch(/^\[dry-run:/);
+        expect(await tick(second.id, true)).toMatchObject({
+          cached: true,
+          outputText: secondPreview.outputText,
+          ...usage,
+        });
+        expect(requests).toHaveLength(2);
+
+        const tasks = [
+          ["CHECK_STOP: STOP", "opt_out_check", { optedOut: true, match: "exact" }],
+          ["SCREEN_APPLICANT: I am 17 years old.", "applicant_screen", {
+            decision: "rejected_underage",
+            score: 0,
+          }],
+          ["LINT_SCRIPT: An adult volunteer hosts a board game meetup.", "script_lint", {
+            pass: true,
+            errors: [],
+          }],
+          ["CLASSIFY_VIP: A startup founder and CEO.", "vip_classify", {
+            archetype: "startup_founder",
+            matchedKeywords: 2,
+          }],
+        ] as const;
+        for (const [taskPrompt, rule, expectedOutput] of tasks) {
+          const result = await requestTick({ prompt: taskPrompt, dryRun: false });
+          expect(result.status, rule).toBe(200);
+          expect(result.data, rule).toMatchObject({
+            ok: true,
+            cached: false,
+            deterministicRule: rule,
+            ...usage,
+          });
+          expect(JSON.parse(result.data.outputText ?? "null"), rule).toMatchObject(expectedOutput);
+        }
+        expect(requests).toEqual(replies.map(() => ({ method: "POST", path: "/v1/chat/completions", model: "gpt-6-luna" })));
+
+        const trajectories = (await store.listLlmTrajectories({ agentId: agent.id })).filter(row => !priorTrajectoryIds.has(row.id));
+        const samePrompt = trajectories.filter(row => row.promptHash === firstProvider.promptHash);
+        expect(samePrompt).toHaveLength(7);
+        const cacheHits = samePrompt.filter(row => row.cached);
+        expect(cacheHits).toHaveLength(3);
+        expect(cacheHits).toMatchObject(cacheHits.map(() => ({ status: "cached", ...usage })));
+        expect(samePrompt.filter(row => row.costMicros > 0).map(row => row.costMicros).sort((a, b) => a - b)).toEqual(replies.map(reply => reply.micros));
+        const routed = trajectories.filter(row => row.provider === "deterministic" && tasks.some(([, rule]) => rule === row.model));
+        expect(routed.map(row => row.model).sort()).toEqual(tasks.map(([, rule]) => rule).sort());
+        expect(routed).toMatchObject(routed.map(() => usage));
+        expect((await readLedger()).filter(row => !priorCostIds.has(row.id))).toMatchObject(
+          replies.map(reply => ({ micros: reply.micros, quantity: 33 })),
+        );
+      } finally {
+        try {
+          await stopFixtureServer?.();
+        } finally {
+          await provider.stop(true);
+        }
       }
-      expect(cliCalls.length - baselineCalls).toBe(2);
     },
     TEST_TIMEOUT,
   );
