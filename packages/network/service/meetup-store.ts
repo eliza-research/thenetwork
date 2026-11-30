@@ -907,8 +907,12 @@ export async function upsertExternalEvent(
   return mapExternalEventRow(row!);
 }
 
+function externalEventAlreadyPublished(status: ExternalEventStatus): boolean {
+  return status === "published" || status === "active";
+}
+
 function externalEventOpenForReview(status: ExternalEventStatus): boolean {
-  return status === "draft" || status === "pending_review" || status === "published" || status === "active";
+  return status === "draft" || status === "pending_review" || externalEventAlreadyPublished(status);
 }
 
 export async function reviewExternalEvent(
@@ -918,11 +922,14 @@ export async function reviewExternalEvent(
   reviewer: string,
 ): Promise<{ ok: true; event: StoredExternalEvent; reviewer: string } | { ok: false; reason: "not_found" | "event_not_open" }> {
   return inTx(sql, async tx => {
-    const [current] = await tx<{ status: ExternalEventStatus }[]>`
-      select status from platform.external_events where id = ${eventId} for update
+    const [current] = await tx`
+      select * from platform.external_events where id = ${eventId} for update
     `;
     if (!current) return { ok: false, reason: "not_found" };
     if (!externalEventOpenForReview(current.status)) return { ok: false, reason: "event_not_open" };
+    if (externalEventAlreadyPublished(current.status) && current.review_approved === approved) {
+      return { ok: true, event: mapExternalEventRow(current), reviewer };
+    }
     const [row] = await tx`
       update platform.external_events
       set review_approved = ${approved},
@@ -957,12 +964,13 @@ export async function publishExternalEvent(
     const venueWalkInCapacity = Number(row.venue_cap);
     const confirmedNetworkAnchors = Number(row.confirmed_network_anchors);
     const confirmedNetworkTotal = Math.max(Number(row.confirmed_network_total), confirmedNetworkAnchors);
-    const targetRoomSize = Math.min(venueWalkInCapacity, externalEventMaxHeadcount);
-    const computedCap = computeApprovedExternalCap(confirmedNetworkTotal, venueWalkInCapacity, targetRoomSize);
-    const approvedExternalCap =
-      Number(row.approved_external_cap) > 0
-        ? Math.min(Number(row.approved_external_cap), computedCap)
-        : computedCap;
+    const alreadyPublished = externalEventAlreadyPublished(row.status);
+    let approvedExternalCap = Number(row.approved_external_cap);
+    if (!alreadyPublished) {
+      const targetRoomSize = Math.min(venueWalkInCapacity, externalEventMaxHeadcount);
+      const computedCap = computeApprovedExternalCap(confirmedNetworkTotal, venueWalkInCapacity, targetRoomSize);
+      approvedExternalCap = approvedExternalCap > 0 ? Math.min(approvedExternalCap, computedCap) : computedCap;
+    }
     const plannedTotal = Math.max(confirmedNetworkTotal + approvedExternalCap, confirmedNetworkAnchors);
     const allowed = canPublishExternalEvent({
       confirmedNetworkAnchors,
@@ -977,6 +985,7 @@ export async function publishExternalEvent(
       venueWalkInCapacity,
     });
     if (!allowed) return { ok: false, reason: "publish_gate_rejected" };
+    if (alreadyPublished) return { ok: true, event: mapExternalEventRow(row) };
     const [updated] = await tx`
       update platform.external_events
       set status = 'published',
