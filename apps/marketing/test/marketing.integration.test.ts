@@ -20,14 +20,17 @@ import {
   DEFAULT_DAILY_COST_CAP_MICROS,
   DEFAULT_DAILY_TOKEN_CAP,
   sanitizeCliEnv,
+  type AgentTurnResult,
   type CliProcessRunner,
 } from "../src/agent-lifecycle.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { DeviceBridge, type ExecFn } from "../src/devices/bridge.ts";
 import { createNetworkCoreBridge, recordContactOptOut } from "../src/network-bridge.ts";
+import type { PlatformChannelHealth, PlatformDraftResult, ReportRiskEvaluationResult } from "../src/platform-playbooks.ts";
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
+import type { ParsedPlaybookLint } from "../src/validation.ts";
 import { VipDiscoveryEngine } from "../src/vip-engine.ts";
 import type { Clock, MarketingAutopilotDaemon } from "../src/index.ts";
 import { Accounts } from "../../../packages/platform/src/accounts.ts";
@@ -159,8 +162,74 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     return Promise.resolve({ exitCode: 0, stdout: "ok", stderr: "" });
   };
 
-  const mockDiscoveryFetch: typeof fetch = (input: string | URL | Request) => {
+  const sourcePrivateText = "source-operator@example.invalid";
+  const sourceDisplayContact = "source-attendee@example.invalid";
+  const sourceOfficialContact = "source-official@example.invalid";
+  const mockDiscoveryFetch: typeof fetch = (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const { hostname: host, pathname, searchParams } = new URL(url);
+    if (host === "api.github.com") {
+      if (searchParams.get("per_page") === "1") {
+        const items = searchParams.get("q") === "location:NYC followers:>25"
+          ? [{ login: "fixture-builder", html_url: "https://github.com/fixture-builder", type: "User" }]
+          : [];
+        return Promise.resolve(Response.json({ items }));
+      }
+      return Promise.resolve(new Response(sourcePrivateText));
+    }
+    if (host === "data.ny.gov") {
+      if (!searchParams.get("$where")?.includes("premisescounty")) return Promise.resolve(new Response(null, { status: 400 }));
+      return Promise.resolve(Response.json([{
+        licensepermitid: "FIXTURE-LICENSE-A",
+        premisescounty: "NEW YORK",
+        dba: "Fixture Wine Bar",
+        actualaddressofpremises: "123 Fixture Street",
+        city: "New York",
+        zipcode: "10012",
+        description: "ON PREMISES",
+        class: "OP",
+      }]));
+    }
+    if (host === "efts.sec.gov") {
+      return Promise.resolve(Response.json({ hits: { hits: [
+        { _id: "fixture-less-local", _source: { display_names: ["Fixture Holdings"] } },
+        { _id: "fixture-local", _source: { display_names: ["Local Fixture (CIK 0001234567)"], ciks: ["0001234567"], biz_locations: ["New York"] } },
+      ] } }));
+    }
+    if (host === "api.openalex.org") {
+      const results = searchParams.get("filter") === "last_known_institutions.id:I57206974|I78577930|I4405261073"
+        ? [{ id: "https://openalex.org/A1", display_name: "Fixture Researcher", last_known_institutions: [{ display_name: "New York University" }] }]
+        : [];
+      return Promise.resolve(Response.json({ results }));
+    }
+    if (host === "clinicaltrials.gov") {
+      return Promise.resolve(Response.json({ studies: [{ protocolSection: {
+        identificationModule: { nctId: "NCT00000001", briefTitle: "Fixture participation study" },
+        contactsLocationsModule: { overallOfficials: [{ name: `Fixture Official (${sourceOfficialContact})` }] },
+      } }] }));
+    }
+    if (host === "www.reddit.com") {
+      if (pathname.startsWith("/r/fixture_")) {
+        const isEvent = pathname.startsWith("/r/fixture_events/");
+        return Promise.resolve(Response.json({ data: { children: [{ data: {
+          id: isEvent ? "fixture-event" : "fixture-discussion",
+          title: isEvent ? "Fixture community event" : "Fixture park discussion",
+          score: isEvent ? 100 : 4,
+        } }] } }));
+      }
+      return Promise.resolve(new Response(null, { status: 503, statusText: sourcePrivateText }));
+    }
+    if (host === "export.arxiv.org") {
+      const signal = init?.signal;
+      if (!signal) throw new Error("Discovery must set a deadline");
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener(
+          "abort",
+          () => reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "Aborted"))),
+          { once: true },
+        );
+      });
+    }
     if (url.includes("data.cityofnewyork.us")) {
       return Promise.resolve(
         new Response(
@@ -197,7 +266,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
             hits: [
               {
                 objectID: "420001",
-                title: "Show HN: NYC AI Founder Meetup in Flatiron",
+                title: `Show HN: NYC AI Founder Meetup in Flatiron (${sourceDisplayContact})`,
                 url: "https://example.com/nyc-meetup",
                 author: "nycbuilder",
                 points: 185,
@@ -1856,15 +1925,75 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(goodVideo.status).toBe(200);
       expect(goodVideo.data.lint.pass).toBe(true);
 
-      const newAsset = await api<{ asset: { id: string; stage: string } }>("POST", "/api/videos", {
+      const adultQuote = `I'm 25. A former teammate once said, "I'm 17."`;
+      const videoLint = (dialogue: string) =>
+        api<{ lint: { pass: boolean; errors: string[] } }>("POST", "/api/videos/lint", {
+          personaId: "sloane",
+          title: "SoHo Adult Dating Roast",
+          dialogue,
+          ftcDisclosureText: "#Ad",
+        });
+      const quotedAge = await videoLint(adultQuote);
+      expect(quotedAge.status).toBe(200);
+      expect(quotedAge.data.lint).toMatchObject({ pass: true, errors: [] });
+
+      for (const dialogue of ["I'm 17.", "I'm a high school junior.", "Turning 18 next month."]) {
+        const refused = await videoLint(dialogue);
+        expect(refused.status, dialogue).toBe(400);
+        expect(refused.data.lint.pass).toBe(false);
+        expect(refused.data.lint.errors, dialogue).toEqual([
+          expect.stringMatching(/^minor_targeting_violation:/),
+        ]);
+      }
+
+      const minorAsset = await api<{ asset: { id: string } }>("POST", "/api/videos", {
+        campaignId: seededCampaignId,
+        title: "SoHo Adult Dating Roast",
+        hook: "What people write in dating profiles",
+        script: "I'm 17.",
+        stage: "script",
+        ftcDisclosed: true,
+      });
+      expect(minorAsset.status).toBe(201);
+      const refusedRender = await api<{ code: string; lint: { errors: string[] } }>(
+        "POST",
+        `/api/videos/${minorAsset.data.asset.id}/stage`,
+        { stage: "voice_render" },
+      );
+      expect(refusedRender.status).toBe(400);
+      expect(refusedRender.data.code).toBe("VIDEO_LINT_FAILED");
+      expect(refusedRender.data.lint.errors).toEqual([
+        expect.stringMatching(/^minor_targeting_violation:/),
+      ]);
+      expect(await store.getVideoAsset(minorAsset.data.asset.id)).toMatchObject({
+        stage: "script",
+        videoUrl: null,
+      });
+
+      const adultDraft = {
         campaignId: seededCampaignId,
         title: "SoHo Adult Dating Roast",
         hook: "Why every NYC Hinge prompt says tacos",
-        script: "Clean 18+ script #Ad",
-        stage: "trend",
+        script: adultQuote,
         ftcDisclosed: true,
-      });
+      };
+      for (const stage of ["voice_render", "qa", "published", "measured", "killed"]) {
+        const id = `new-video-${stage}`;
+        const refused = await api<{ code: string }>("POST", "/api/videos", {
+          ...adultDraft,
+          id,
+          stage,
+        });
+        expect(refused.status, stage).toBe(400);
+        expect(refused.data.code).toBe("INVALID_ENUM");
+        expect(await store.getVideoAsset(id)).toBeNull();
+      }
+
+      const newAsset = await api<{ asset: { id: string; stage: string } }>(
+        "POST", "/api/videos", adultDraft,
+      );
       expect(newAsset.status).toBe(201);
+      expect(newAsset.data.asset.stage).toBe("trend");
       const toScript = await api<{ asset: { stage: string } }>(
         "POST",
         `/api/videos/${newAsset.data.asset.id}/stage`,
@@ -1872,6 +2001,17 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       );
       expect(toScript.status).toBe(200);
       expect(toScript.data.asset.stage).toBe("script");
+      const allowedRender = await api<{ asset: { stage: string } }>(
+        "POST",
+        `/api/videos/${newAsset.data.asset.id}/stage`,
+        { stage: "voice_render" },
+      );
+      expect(allowedRender.status).toBe(200);
+      expect(allowedRender.data.asset.stage).toBe("voice_render");
+      expect(await store.getVideoAsset(newAsset.data.asset.id)).toMatchObject({
+        stage: "voice_render",
+        videoUrl: null,
+      });
     },
     TEST_TIMEOUT,
   );
@@ -2178,6 +2318,86 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(overview.data.attribution.qrScans).toBe(45);
       expect(overview.data.attribution.verifiedAdultSignups).toBe(14);
       expect(overview.data.attribution.blendedCpaCents).toBeGreaterThan(0);
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "LT-MKT-15 discovery returns ranked results when a public source fails",
+    async () => {
+      const result = await api<{
+        leads: Array<{ dedupeKey: string; score: number }>;
+        sourceCounts: Record<string, number>;
+        errors: Array<{ source: string; message: string }>;
+        summary: { totalLeads: number; errors: number };
+        persistedCount: number;
+      }>("POST", "/api/discovery", {
+        city: "nyc",
+        includeSources: ["nyc_open_data", "hn", "github", "arxiv", "reddit"],
+        redditSubreddits: ["nyc"],
+      });
+      expect(result.status).toBe(200);
+      expect(result.data.sourceCounts).toEqual({ nyc_open_data: 1, hn: 1 });
+      expect(result.data.leads.map(lead => lead.dedupeKey)).toEqual(["nyc_open_data:camis:50012345", "hn:420001"]);
+      expect(result.data.summary).toEqual({ totalLeads: 2, errors: 3 });
+      expect(result.data.persistedCount).toBe(0);
+      expect(JSON.stringify(result.data)).not.toContain(sourcePrivateText);
+      expect(JSON.stringify(result.data)).not.toContain(sourceDisplayContact);
+      expect(result.data.errors.map(({ source, message }) => ({ source, message }))).toEqual([
+        { source: "github", message: "Invalid JSON response" },
+        { source: "arxiv", message: "Source request timed out" },
+        { source: "reddit", message: "HTTP 503" },
+      ]);
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "LT-MKT-15 applies current feed contracts and caps each ranked source",
+    async () => {
+      const result = await api<{
+        leads: Array<{ source: string; title: string; sourceUrl: string; score: number; contactHint?: string | null }>;
+        sourceCounts: Record<string, number>;
+        errors: unknown[];
+      }>("POST", "/api/discovery", {
+        city: "nyc",
+        includeSources: ["nys_sla", "github", "sec_form_d", "openalex", "clinical_trials"],
+        limitPerSource: 1,
+      });
+      expect(result.status).toBe(200);
+      expect(result.data).toMatchObject({
+        sourceCounts: { nys_sla: 1, github: 1, sec_form_d: 1, openalex: 1, clinical_trials: 1 },
+        errors: [],
+      });
+      const license = result.data.leads.find(({ source }) => source === "nys_sla");
+      expect.soft(license).toMatchObject({
+        title: "Fixture Wine Bar",
+        score: 90,
+        sourceUrl: "https://data.ny.gov/resource/9s3h-dpkz.json?licensepermitid=FIXTURE-LICENSE-A",
+      });
+      expect(result.data.leads.find(({ source }) => source === "sec_form_d")).toMatchObject({
+        title: "Local Fixture (SEC Form D)",
+        sourceUrl: "https://www.sec.gov/edgar/browse/?CIK=0001234567",
+      });
+      expect.soft(JSON.stringify(result.data)).not.toContain(sourceOfficialContact);
+      expect.soft(result.data.leads.find(({ source }) => source === "clinical_trials")).toMatchObject({
+        title: "Fixture participation study",
+        contactHint: null,
+      });
+
+      const filtered = await api<{
+        leads: Array<{ dedupeKey: string }>;
+        sourceCounts: Record<string, number>;
+      }>("POST", "/api/discovery", {
+        city: "nyc",
+        includeSources: ["reddit"],
+        redditSubreddits: ["fixture_events", "fixture_forum"],
+        categories: ["community"],
+        limitPerSource: 1,
+      });
+      expect(filtered.status).toBe(200);
+      expect(filtered.data.leads.map(({ dedupeKey }) => dedupeKey)).toEqual(["reddit:fixture-discussion"]);
+      expect(filtered.data.sourceCounts).toEqual({ reddit: 1 });
     },
     TEST_TIMEOUT,
   );
@@ -3298,62 +3518,156 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-09 Apollo HTTP rejects minor disclosures and purges the contact cache", async () => {
+    const cases = [
+      { kind: "stated-age", disclosure: { statedAge: 16 } },
+      { kind: "own-age-headline", disclosure: { headline: "I'm 17" } },
+      { kind: "upcoming-birthday", disclosure: { headline: "Turning 18 next month" } },
+      { kind: "school-cue", disclosure: { headline: "High school junior" } },
+    ] as const;
+    for (const { kind, disclosure } of cases) {
+      const campaign = await store.createCampaign({
+        slug: `apollo-minor-fixture-${kind}`, name: `Apollo minor fixture ${kind}`, appId: "ntwrk", city: "nyc", status: "active",
+      });
+      const fixture = {
+        campaignId: campaign.id,
+        city: "nyc",
+        email: `fixture-${kind}@age-control.example`,
+        forceDryRun: true,
+      };
+      const allowed = await api<{ contactHash: string }>("POST", "/api/apollo/enrich", {
+        ...fixture, statedAge: 18, headline: `I interviewed a writer who said, "I'm 17".`,
+      });
+      expect(allowed.status, kind).toBe(200);
+      expect(allowed.data).toMatchObject({ ok: true, dryRun: true, creditsSpent: 0, costCents: 0 });
+      const hash = allowed.data.contactHash;
+      expect(await sql`select contact_hash from marketing.enrichment_cache where contact_hash = ${hash}`)
+        .toEqual([{ contact_hash: hash }]);
+      const ledger = () => sql`
+        select idempotency_key, operation, credits, cost_cents, dry_run
+        from marketing.apollo_credit_ledger where campaign_id = ${campaign.id} order by id
+      `;
+      const priorCharges = await ledger();
+      expect(priorCharges).toMatchObject([{ operation: "people_match", credits: 0, cost_cents: 0, dry_run: true }]);
+
+      const refused = await api("POST", "/api/apollo/enrich", { ...fixture, ...disclosure });
+      expect(refused.status, kind).toBe(403);
+      expect(refused.data).toMatchObject({
+        ok: false, blockedReason: "apollo_minor_blocked", person: null, contactHash: hash, creditsSpent: 0, costCents: 0,
+      });
+      expect(await store.isContactSuppressed(hash)).toMatchObject({ isMinor: true, reason: "apollo_minor_cue_blocked" });
+      expect(await sql`select contact_hash from marketing.enrichment_cache where contact_hash = ${hash}`).toEqual([]);
+      const retry = await api("POST", "/api/apollo/enrich", fixture);
+      expect(retry.status).toBe(403);
+      expect(retry.data).toMatchObject({ ok: false, blockedReason: "apollo_minor_suppressed", person: null, creditsSpent: 0 });
+      expect(await ledger()).toEqual(priorCharges);
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "24. Pass-4 10-Platform Playbooks API (/api/playbooks/{:platform/draft,lint,health}) & Rolling-20 Circuit Breaker",
     async () => {
-      for (const platform of ["reddit", "tinder", "partiful", "luma"] as const) {
-        const draftRes = await api<{
-          ok: boolean;
-          draft: { text: string; risk: { pass: boolean; score: number } };
-        }>("POST", `/api/playbooks/${platform}/draft`, {
+      const lint = (body: ParsedPlaybookLint) =>
+        api<{ ok: boolean; risk: ReportRiskEvaluationResult }>("POST", "/api/playbooks/lint", body);
+      const platforms = ["reddit", "x", "linkedin", "tinder", "bumble", "hinge", "meetup", "eventbrite", "luma", "partiful"] as const;
+      for (const platform of platforms) {
+        const isBff = platform === "bumble";
+        const draftRes = await api<{ ok: boolean; draft: PlatformDraftResult }>("POST", `/api/playbooks/${platform}/draft`, {
           city: "nyc",
           recipientName: "Sam",
           specificContext: "your neighborhood ceramics studio in Williamsburg",
           peerSummary: "another local potter and coffee roaster",
           senderName: "Alex",
+          isBff,
         });
-        expect(draftRes.status).toBe(200);
-        expect(draftRes.data.ok).toBe(true);
-        expect(draftRes.data.draft.risk.pass).toBe(true);
-        expect(draftRes.data.draft.risk.score).toBeLessThanOrEqual(24);
+        expect.soft(draftRes.status, platform).toBe(200);
+        expect.soft(draftRes.data.ok, platform).toBe(true);
+        const draft = draftRes.data.draft;
+        expect.soft(draft, platform).toMatchObject({ platform, risk: { pass: true, maxAllowed: 24 } });
+        expect.soft(draft.body, platform).toContain("ceramics studio");
+        expect.soft(draft.risk.score, platform).toBeLessThanOrEqual(24);
+        const lintRes = await lint({
+          platform, text: draft.body, subject: draft.subject, isBff, isFirstTouch: true, hasRecipientSpecificReference: true,
+        });
+        expect.soft(lintRes.status, platform).toBe(200);
+        expect.soft(lintRes.data, platform).toMatchObject({ ok: true, risk: { pass: true, score: draft.risk.score, maxAllowed: 24 } });
       }
 
-      // High-risk pitch-slap + URL + Clef leak must fail /api/playbooks/lint with 400
-      const badLint = await api<{ ok: boolean; risk: { pass: boolean; score: number } }>(
-        "POST",
-        "/api/playbooks/lint",
-        {
-          platform: "hinge",
-          text: "Check out our app! Limited spots at https://evil.example.com — your Clef score is 9.1/10!",
-          isFirstTouch: true,
-          hasRecipientSpecificReference: false,
-        },
-      );
-      expect(badLint.status).toBe(400);
-      expect(badLint.data.ok).toBe(false);
-      expect(badLint.data.risk.score).toBeGreaterThan(24);
+      const firstTouch = { isFirstTouch: true, hasRecipientSpecificReference: true };
+      const linked = { platform: "reddit", text: "Your ceramics note was helpful. The page is https://friends.help", ...firstTouch } as const;
+      const blockedLink = await lint(linked);
+      expect.soft(blockedLink.status).toBe(400);
+      expect.soft(blockedLink.data).toMatchObject({
+        ok: false, risk: { pass: false, score: 40, maxAllowed: 24, flags: ["unsolicited_url_or_brand_spam"] },
+      });
+      const requestedLink = await lint({ ...linked, explicitUrlRequested: true });
+      expect.soft(requestedLink.status).toBe(200);
+      expect.soft(requestedLink.data).toMatchObject({ ok: true, risk: { score: 0, flags: [] } });
 
-      // Seed 20 rolling interactions in Postgres with 2 reports -> health circuit breaker trips to 'suspended'
-      for (let i = 0; i < 20; i += 1) {
-        await store.recordPlatformInteraction({
-          campaignId: seededCampaignId,
+      const romance = { platform: "bumble", text: "I organize small groups. Your ceramics note made me think of a romantic match.", ...firstTouch } as const;
+      const blockedBff = await lint({ ...romance, isBff: true });
+      expect.soft(blockedBff.status).toBe(400);
+      expect.soft(blockedBff.data).toMatchObject({
+        ok: false, risk: { pass: false, score: 35, maxAllowed: 24, flags: ["platonic_bff_romance_bleed"] },
+      });
+      const dating = await lint({ ...romance, isBff: false });
+      expect.soft(dating.status).toBe(200);
+      expect.soft(dating.data).toMatchObject({ ok: true, risk: { score: 0, flags: [] } });
+
+      const partifulText = "B33r and happy hour before board games, espresso shots and soft drinks at 7pm.";
+      const rawPartiful = await lint({ platform: "partiful", text: partifulText, ...firstTouch });
+      expect.soft(rawPartiful.status).toBe(400);
+      expect.soft(rawPartiful.data.risk).toMatchObject({ pass: false, score: 25, maxAllowed: 24 });
+      const scrubbed = rawPartiful.data.risk.scrubbedText;
+      if (!scrubbed) throw new Error("Partiful lint did not return scrubbed text");
+      expect.soft(scrubbed).not.toMatch(/b33r|beer|happy hour/i);
+      expect.soft(scrubbed).toContain("espresso shots and soft drinks at 7pm");
+      const safePartiful = await lint({ platform: "partiful", subject: "Board games and espresso shots", text: scrubbed, ...firstTouch });
+      expect.soft(safePartiful.status).toBe(200);
+      const subjectPartiful = await lint({ platform: "partiful", subject: "B33r and board games", text: scrubbed, ...firstTouch });
+      expect.soft(subjectPartiful.status).toBe(400);
+      expect.soft(subjectPartiful.data).toMatchObject({ ok: false, risk: { pass: false, score: 25, scrubbedText: scrubbed } });
+
+      const partifulDraft = await api<{ ok: boolean; draft: PlatformDraftResult }>("POST", "/api/playbooks/partiful/draft", {
+        city: "nyc", recipientName: "Sam", mode: "event_listing", specificContext: partifulText,
+      });
+      expect.soft(partifulDraft.status).toBe(200);
+      expect.soft(partifulDraft.data).toMatchObject({ ok: true, draft: { risk: { pass: true } } });
+      expect.soft(partifulDraft.data.draft.body).not.toMatch(/b33r|beer|happy hour/i);
+      expect.soft(partifulDraft.data.draft.body).toContain("espresso shots and soft drinks at 7pm");
+
+      const badLint = await lint({
+        platform: "hinge", text: "Check out our app! Limited spots at https://evil.example.com — your Clef score is 9.1/10!",
+        isFirstTouch: true, hasRecipientSpecificReference: false,
+      });
+      expect.soft(badLint.status).toBe(400);
+      expect.soft(badLint.data.ok).toBe(false);
+      expect.soft(badLint.data.risk.score).toBeGreaterThan(24);
+
+      const recordInteraction = (i: number, outcome: "reported" | "sent") =>
+        store.recordPlatformInteraction({
+          campaignId: null,
           platform: "reddit",
           channelAccountId: null,
           contactHash: `pg-reddit-cb-${i}`,
           direction: "outbound",
           interactionKind: "public_reply",
           reportRiskScore: 4,
-          outcome: i < 2 ? "reported" : "sent",
+          outcome,
         });
-      }
-      const healthRes = await api<{
-        ok: boolean;
-        platforms: Array<{ platform: string; status: string; reportedCount: number }>;
-      }>("GET", "/api/playbooks/health?platform=reddit");
-      expect(healthRes.status).toBe(200);
-      expect(healthRes.data.platforms[0]?.platform).toBe("reddit");
-      expect(healthRes.data.platforms[0]?.status).toBe("suspended");
-      expect(healthRes.data.platforms[0]?.reportedCount).toBeGreaterThanOrEqual(2);
+      const health = async () => {
+        const result = await api<{ ok: boolean; platforms: PlatformChannelHealth[] }>("GET", "/api/playbooks/health?platform=reddit");
+        expect(result.status).toBe(200);
+        expect(result.data.ok).toBe(true);
+        expect(result.data.platforms).toHaveLength(1);
+        return result.data.platforms[0];
+      };
+      for (let i = 0; i < 19; i += 1) await recordInteraction(i, "sent");
+      expect(await health()).toMatchObject({ platform: "reddit", status: "active", reportedCount: 0, effectiveDailyCap: 5 });
+      await recordInteraction(19, "reported");
+      expect(await health()).toMatchObject({ platform: "reddit", status: "degraded", reportedCount: 1, rollingWindowCount: 20, effectiveDailyCap: 2 });
+      await recordInteraction(20, "reported");
+      expect(await health()).toMatchObject({ platform: "reddit", status: "suspended", reportedCount: 2, rollingWindowCount: 20, effectiveDailyCap: 0 });
     },
     TEST_TIMEOUT,
   );
@@ -3639,6 +3953,49 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     },
     TEST_TIMEOUT,
   );
+
+  test("LT-MKT-09 intake refuses a minor disclosure and preserves the suppression before promotion", async () => {
+    const fixture = {
+      city: "nyc", targetAppId: "ntwrk", sourcePlatform: "luma", identifierKind: "email",
+      verifiedWorkEmail: true, tier1PublicProof: true, attendedIrlEvent: true,
+      confirmedTimeWithin24h: true, memberOrAnchorVouched: true, valueDelivered: true, explicitPositiveSignal: true,
+    };
+    const adultReply = "I am building a Brooklyn gallery workshop. Confirmed for Thursday at 7pm. Can I stay in the loop for future intros?";
+    const cases = [
+      { kind: "numeric", statedAge: 16, replyOrBioText: adultReply },
+      { kind: "direct", statedAge: null, replyOrBioText: "I'm 17" },
+      { kind: "school", statedAge: null, replyOrBioText: "High school junior" },
+      { kind: "birthday", statedAge: 18, replyOrBioText: "Turning 18 next month" },
+    ] as const;
+    type ScoreResponse = { candidate: { id: string; contactHash: string } };
+    for (const { kind, ...disclosure } of cases) {
+      const refused = await api<ScoreResponse>("POST", "/api/intake/score", {
+        ...fixture, ...disclosure, contactIdentifier: `intake-fixture-${kind}@age-control.example`,
+      });
+      expect(refused.status, kind).toBe(403);
+      expect(refused.data).toMatchObject({ isMinorSignal: true, qualified: false, qualityScore: 0, recommendedStatus: "suppressed" });
+      const { id, contactHash } = refused.data.candidate;
+      expect(await store.isContactSuppressed(contactHash)).toMatchObject({ isMinor: true, reason: "intake_minor_signal" });
+      expect(await store.getIntakeCandidate(id)).toMatchObject({ status: "suppressed", inviteAttempts: 0 });
+
+      const promotion = await api("POST", `/api/intake/${id}/promote`, { recipientName: "Fixture" });
+      expect(promotion.status).toBe(403);
+      expect(promotion.data).toMatchObject({ allowed: false, inviteText: null, entryUrl: null, skillUrl: null });
+      expect(await sql`select surface from marketing.contact_touchpoints where contact_hash = ${contactHash}`).toEqual([]);
+      expect(await store.getIntakeCandidate(id)).toMatchObject({ status: "suppressed", inviteAttempts: 0 });
+    }
+
+    const adult = await api<ScoreResponse>("POST", "/api/intake/score", {
+      ...fixture, contactIdentifier: "intake-fixture-adult@age-control.example", statedAge: 28,
+      replyOrBioText: `${adultReply} An interviewer quoted a guest: "Turning 18 next month."`,
+    });
+    expect(adult.status).toBe(200);
+    expect(adult.data).toMatchObject({ isMinorSignal: false, qualified: true, recommendedStatus: "qualified" });
+    expect(await store.isContactSuppressed(adult.data.candidate.contactHash)).toBeNull();
+    const promotion = await api("POST", `/api/intake/${adult.data.candidate.id}/promote`, { recipientName: "Fixture" });
+    expect(promotion.status).toBe(200);
+    expect(promotion.data).toMatchObject({ allowed: true, entryUrl: "https://ntwrk.party" });
+  }, TEST_TIMEOUT);
 
   test.each([
     { day: "2026-12-08", cap: "MARKETING_DAILY_TOKEN_CAP", value: "850", reason: "daily_token_cap_exceeded" },
@@ -3978,6 +4335,123 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(filingVip.data.prospect.prestigeScore).toBeGreaterThan(
         socialVip.data.prospect.prestigeScore,
       );
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks",
+    async () => {
+      const agent = await store.upsertAgent({
+        personaId: "operator",
+        displayName: "The Operator",
+        appId: "ntwrk",
+        provider: "chatgpt",
+        authMode: "cli",
+        sessionRef: "sub:chatgpt:operator",
+        sessionHealthy: true,
+        failoverProvider: null,
+        dailyTurnCap: 80,
+        turnsUsedToday: 0,
+        cooldownUntil: null,
+        status: "idle",
+      });
+      const contact = {
+        displayLabel: "Community Volunteer",
+        channel: "email",
+        role: "applicant",
+        city: "nyc",
+        lowestAge: 28,
+      } as const;
+      const first = await store.upsertHuman({
+        ...contact,
+        handleOrEmailHmac: "prompt-cache:volunteer-a",
+      });
+      const second = await store.upsertHuman({
+        ...contact,
+        handleOrEmailHmac: "prompt-cache:volunteer-b",
+      });
+      expect(first.id).not.toBe(second.id);
+
+      const prompt = "Draft a short note about the neighborhood volunteer orientation.";
+      const lastMessageText = "What time is orientation?";
+      const path = `/api/agents/${agent.id}/tick`;
+      const baselineCalls = cliCalls.length;
+      const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
+      const tick = async (targetHumanId: string, dryRun: boolean) => {
+        const result = await api<AgentTurnResult>("POST", path, {
+          prompt,
+          lastMessageText,
+          targetHumanId,
+          dryRun,
+        });
+        expect(result.status).toBe(200);
+        expect(result.data).toMatchObject({ ok: true, dryRun, deterministicRule: null });
+        return result.data;
+      };
+
+      const firstPreview = await tick(first.id, true);
+      expect(firstPreview).toMatchObject({ cached: false });
+      expect(firstPreview.outputText).toMatch(/^\[dry-run:/);
+      expect(cliCalls.length - baselineCalls).toBe(0);
+      const firstProvider = await tick(first.id, false);
+      expect(firstProvider).toMatchObject({
+        cached: false,
+        outputText: "Executed safe NYC growth turn via codex",
+      });
+      expect(cliCalls.length - baselineCalls).toBe(1);
+      expect(await tick(first.id, false)).toMatchObject({
+        cached: true,
+        outputText: firstProvider.outputText,
+        ...usage,
+      });
+      expect(cliCalls.length - baselineCalls).toBe(1);
+
+      const secondProvider = await tick(second.id, false);
+      expect(secondProvider).toMatchObject({
+        cached: false,
+        outputText: firstProvider.outputText,
+        promptHash: firstProvider.promptHash,
+      });
+      expect(cliCalls.length - baselineCalls).toBe(2);
+      expect(await tick(second.id, false)).toMatchObject({ cached: true, ...usage });
+      const secondPreview = await tick(second.id, true);
+      expect(secondPreview).toMatchObject({ cached: false });
+      expect(secondPreview.outputText).toMatch(/^\[dry-run:/);
+      expect(await tick(second.id, true)).toMatchObject({
+        cached: true,
+        outputText: secondPreview.outputText,
+        ...usage,
+      });
+      expect(cliCalls.length - baselineCalls).toBe(2);
+
+      const tasks = [
+        ["CHECK_STOP: STOP", "opt_out_check", { optedOut: true, match: "exact" }],
+        ["SCREEN_APPLICANT: I am 17 years old.", "applicant_screen", {
+          decision: "rejected_underage",
+          score: 0,
+        }],
+        ["LINT_SCRIPT: An adult volunteer hosts a board game meetup.", "script_lint", {
+          pass: true,
+          errors: [],
+        }],
+        ["CLASSIFY_VIP: A startup founder and CEO.", "vip_classify", {
+          archetype: "startup_founder",
+          matchedKeywords: 2,
+        }],
+      ] as const;
+      for (const [taskPrompt, rule, expectedOutput] of tasks) {
+        const result = await api<AgentTurnResult>("POST", path, { prompt: taskPrompt, dryRun: false });
+        expect(result.status, rule).toBe(200);
+        expect(result.data, rule).toMatchObject({
+          ok: true,
+          cached: false,
+          deterministicRule: rule,
+          ...usage,
+        });
+        expect(JSON.parse(result.data.outputText ?? "null"), rule).toMatchObject(expectedOutput);
+      }
+      expect(cliCalls.length - baselineCalls).toBe(2);
     },
     TEST_TIMEOUT,
   );
