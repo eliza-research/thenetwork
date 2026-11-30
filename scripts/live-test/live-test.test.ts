@@ -41,18 +41,21 @@ import { PHASE_NUMBERS, PROBE_KEYS, SUITE_NAMES } from "./types.ts";
 
 const tempDirs: string[] = [];
 
-it("reopens an old core provider pass without a dedicated receipt", () => {
-  const def = getCaseById("LT-CORE-01")!;
+it.each([
+  ["LT-CORE-01", "core_provider_probe"],
+  ["LT-CORE-09", "relay_clef_qualification"],
+] as const)("reopens an old %s pass without a dedicated receipt", (id, probeKey) => {
+  const def = getCaseById(id)!;
   const state = createEmptyState();
   const prior = recordCaseResult(state, def, { status: "passed", logFile: "generic-roundtrip.json" });
   expect(buildReportSummary([def], state, "state.json").totals.pending).toBe(1);
   expect(selectRunnableCases([def], state).run.map(item => item.id)).toEqual([def.id]);
   expect(prior).toMatchObject({ status: "passed", logFile: "generic-roundtrip.json" });
   expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
-  expect(() => markManualCase(state, def, "pass", "generic roundtrip")).toThrow("requires a passing live provider and Postgres receipt");
+  expect(() => markManualCase(state, def, "pass", "generic roundtrip")).toThrow("requires a passing dedicated live receipt");
   const now = new Date().toISOString();
   const logFile = writeCaseLog(makeTempDir(), {
-    id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: "core_provider_probe",
+    id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey,
     status: "passed", summary: "Dedicated fixture", startedAt: now, finishedAt: now, durationMs: 0,
     safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
   });
@@ -893,7 +896,7 @@ describe("live-test review-eval telemetry rollup and report budget fidelity", ()
 
 describe("live-test per-run shared probeKey memoization", () => {
   it("executes a shared suite probe once across 3 sibling cases while recording accurate pass/fail/telemetry logs", async () => {
-    expect(MEMOIZABLE_PROBE_KEYS.size).toBe(9);
+    expect(MEMOIZABLE_PROBE_KEYS.has("relay_clef_qualification")).toBe(false);
     expect(isMemoizableProbeKey("security_suite_probe")).toBe(true);
     expect(isMemoizableProbeKey("journey_eval_live")).toBe(true);
     expect(isMemoizableProbeKey("manual_checklist_probe")).toBe(false);

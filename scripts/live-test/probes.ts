@@ -21,6 +21,7 @@ import {
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { coreProviderProbe } from "./core-provider.ts";
+import { relayClefQualification } from "./relay-clef.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -529,29 +530,6 @@ export function withWorkersAiEnv(env: EnvMap): EnvMap {
   if (!token || env.CLOUDFLARE_AI_TOKEN === token) return env;
   return { ...env, CLOUDFLARE_AI_TOKEN: token };
 }
-
-const relayEvalLiveProbe: ProbeHandler = async ctx => {
-  const budgetUsd = Math.min(ctx.remainingBudgetUsd, 1.0);
-  const proc = runSubprocess(
-    "pnpm",
-    ["run", "relay-eval", "--", "--live", "--budget-usd", budgetUsd.toFixed(2)],
-    ctx.cwd,
-    withWorkersAiEnv(ctx.env),
-    600_000,
-  );
-  const passed = proc.exitCode === 0;
-  return {
-    status: passed ? "passed" : "failed",
-    summary: passed
-      ? "relay-eval --live passed on Workers AI Clef relay classifier."
-      : `relay-eval --live failed (exit ${proc.exitCode}): ${proc.stderr.slice(0, 240) || proc.stdout.slice(-240)}`,
-    command: proc.commandLine,
-    exitCode: proc.exitCode,
-    safety: emptySafety(),
-    needsScriptReview: !passed,
-    details: { stdoutTail: proc.stdout.slice(-2000), stderrTail: proc.stderr.slice(-1000) },
-  };
-};
 
 const clefFeaturesLiveProbe: ProbeHandler = async ctx => {
   const photosDir = ctx.env.CLEF_PHOTOS_DIR;
@@ -1239,7 +1217,6 @@ export const MEMOIZABLE_PROBE_KEYS: ReadonlySet<ProbeKey> = new Set<ProbeKey>([
   "journey_eval_offline",
   "journey_eval_live",
   "review_eval_live",
-  "relay_eval_live",
   "clef_features_live",
   "marketing_live_probe",
   "llm_live_roundtrip",
@@ -1253,7 +1230,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   journey_eval_live: ctx => runJourneyEval(ctx, true),
   journey_eval_offline: ctx => runJourneyEval(ctx, false),
   review_eval_live: reviewEvalLiveProbe,
-  relay_eval_live: relayEvalLiveProbe,
+  relay_clef_qualification: relayClefQualification,
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   core_provider_probe: coreProviderProbe,

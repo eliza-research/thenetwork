@@ -8,6 +8,7 @@ import type {
   CaseLog,
   CaseStatus,
   PhaseNumber,
+  ProbeKey,
   StateFile,
   SuiteName,
 } from "./types.ts";
@@ -15,6 +16,11 @@ import type {
 export const DEFAULT_STATE_PATH = "runs/live-test-state.json";
 export const DEFAULT_LOG_DIR = "runs/live-test-logs";
 export const DEFAULT_REPORT_PATH = "runs/live-test-report.md";
+
+const requiredLiveReceipts: ReadonlyMap<string, ProbeKey> = new Map([
+  ["LT-CORE-01", "core_provider_probe"],
+  ["LT-CORE-09", "relay_clef_qualification"],
+]);
 
 let tmpCounter = 0;
 
@@ -209,8 +215,8 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
-  if (def.probeKey === "core_provider_probe" && outcome === "pass") {
-    throw new Error("LT-CORE-01 requires a passing live provider and Postgres receipt.");
+  if (requiredLiveReceipts.has(def.id) && outcome === "pass") {
+    throw new Error(`${def.id} requires a passing dedicated live receipt.`);
   }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
@@ -228,18 +234,20 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  if (checkpoint?.id === "LT-CORE-01") {
+  if (!checkpoint) return undefined;
+  const requiredProbe = requiredLiveReceipts.get(checkpoint.id);
+  if (requiredProbe) {
     if (checkpoint.status === "manual_passed") return "pending";
     if (checkpoint.status === "passed") {
       try {
         const log = checkpoint.logFile ? readCaseLog(checkpoint.logFile) : undefined;
-        if (log?.id !== checkpoint.id || log.probeKey !== "core_provider_probe" || log.status !== "passed") return "pending";
+        if (log?.id !== checkpoint.id || log.probeKey !== requiredProbe || log.status !== "passed") return "pending";
       } catch {
         return "pending";
       }
     }
   }
-  return checkpoint?.status;
+  return checkpoint.status;
 }
 
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {

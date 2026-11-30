@@ -20,7 +20,7 @@ export type ProbeKey =
   | "journey_eval_live"
   | "journey_eval_offline"
   | "review_eval_live"
-  | "relay_eval_live"
+  | "relay_clef_qualification"
   | "clef_features_live"
   | "llm_live_roundtrip"
   | "core_provider_probe"
@@ -34,7 +34,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "journey_eval_live",
   "journey_eval_offline",
   "review_eval_live",
-  "relay_eval_live",
+  "relay_clef_qualification",
   "clef_features_live",
   "llm_live_roundtrip",
   "core_provider_probe",
