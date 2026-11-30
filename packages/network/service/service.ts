@@ -5596,14 +5596,18 @@ export class NetworkService implements RuntimeHost {
     const rt = this.runtimeFor(event.appId, event.city);
     if (!rt) return json({ ok: false, error: "event_not_found" }, 404);
     const notification = normalized.status === "declined" ? "decline" : payload.type === "guest.registered" ? "registration" : undefined;
-    const review = await this.reviewExternalRsvp(rt, event.id, normalized.guestExternalId, {
-      kind: "webhook", providerEventId: normalized.eventExternalId, ...(notification ? { notification } : {}),
-    });
-    if (review.ok || review.reason === "guest_ineligible") {
-      return json({ ok: true, kind: "rsvp", eventId: event.id, result: review });
-    }
-    if (review.reason === "provider_unavailable") return json({ ok: false, error: review.reason }, 503);
-    if (review.reason !== "not_reviewed") return json({ ok: false, error: "event_not_found" }, 404);
+    const reviewResponse = async () => {
+      const review = await this.reviewExternalRsvp(rt, event.id, normalized.guestExternalId, {
+        kind: "webhook", providerEventId: normalized.eventExternalId, ...(notification ? { notification } : {}),
+      });
+      if (review.ok || review.reason === "guest_ineligible") {
+        return json({ ok: true, kind: "rsvp", eventId: event.id, result: review });
+      }
+      if (review.reason === "provider_unavailable") return json({ ok: false, error: review.reason }, 503);
+      return review.reason === "not_reviewed" ? undefined : json({ ok: false, error: "event_not_found" }, 404);
+    };
+    const review = await reviewResponse();
+    if (review) return review;
     const rsvpResult = await this.meetup.recordExternalEventRsvp({
       eventId: event.id,
       externalEventId: normalized.eventExternalId,
@@ -5616,6 +5620,9 @@ export class NetworkService implements RuntimeHost {
       nowMs,
     });
     if (rsvpResult.reason === "provider_unavailable") return json({ ok: false, error: rsvpResult.reason }, 503);
+    if (notification === "registration" && rsvpResult.ok && rsvpResult.status === "declined") {
+      return await reviewResponse() ?? json({ ok: false, error: "provider_unavailable" }, 503);
+    }
     return json({ ok: true, kind: "rsvp", eventId: event.id, result: rsvpResult });
   }
 

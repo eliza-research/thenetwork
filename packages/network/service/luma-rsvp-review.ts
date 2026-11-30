@@ -109,7 +109,7 @@ export async function reviewLumaRsvp(input: {
       return { ok: true, status: row.status, approved: false };
     }
     if (notification === "registration" && (!awaitingApproval || !guest.screening.confirmedAdult18Plus)) {
-      return { ok: false, reason: "not_reviewed" };
+      return { ok: true, status: "declined", approved: false };
     }
   }
   if (guest.status === "declined") {

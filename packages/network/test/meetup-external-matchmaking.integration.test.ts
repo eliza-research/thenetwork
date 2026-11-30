@@ -1102,6 +1102,42 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const declinedRsvp = (await rsvpRows(quorumEventId)).find(row => row.guest_external_id === decliningGuest.id);
     expect(declinedRsvp).toMatchObject({ status: "declined", reserved: false, confirmed: false });
 
+    const racingGuestId = "gst-quorum-before-intake";
+    providerGuests.set(racingGuestId, { eventId: quorumProviderId, phone: "+12025550195", status: "pending_approval" });
+    const racingRegistration = {
+      ...adultPayload,
+      data: { ...adultPayload.data, id: racingGuestId, event: { id: quorumProviderId } },
+    };
+    const waitingForIntakeLock = async () => {
+      const [row] = await sql<{ count: number }[]>`
+        select count(*)::int as count from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'
+          and query like '%select id, status, approved_external_cap%' and query like '%for update%'
+      `;
+      return row?.count ?? 0;
+    };
+    const racingReceipts: Promise<Response>[] = [];
+    try {
+      await sql.begin(async tx => {
+        await tx`select id from platform.external_events where id = ${quorumEventId} for update`;
+        racingReceipts.push(postProviderLuma({
+          type: "guest.updated", data: { ...racingRegistration.data, approval_status: "declined" },
+        }));
+        await expect.poll(waitingForIntakeLock, { timeout: 15_000 }).toBe(1);
+        racingReceipts.push(postProviderLuma(racingRegistration));
+        await expect.poll(waitingForIntakeLock, { timeout: 15_000 }).toBe(2);
+      });
+      const [earlierDecline, laterRegistration] = await Promise.all(racingReceipts);
+      expect(earlierDecline?.status).toBe(200);
+      expect(await earlierDecline?.json()).toMatchObject({ result: { ok: true, approved: false, status: "declined" } });
+      expect(laterRegistration?.status).toBe(200);
+      expect(await laterRegistration?.json()).toMatchObject({ result: { ok: true, approved: false, status: "pending_approval" } });
+      expect((await rsvpRows(quorumEventId)).find(row => row.guest_external_id === racingGuestId))
+        .toMatchObject({ status: "pending_approval", reserved: false, confirmed: false, luma_review_phone_hash: null });
+    } finally {
+      await Promise.allSettled(racingReceipts);
+    }
+
     const staleRegistration = await postProviderLuma({
       ...adultPayload,
       data: { ...adultPayload.data, id: decliningGuest.id, event: { id: quorumProviderId } },
