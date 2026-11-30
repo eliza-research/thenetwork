@@ -221,7 +221,11 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const signal = init?.signal;
       if (!signal) throw new Error("Discovery must set a deadline");
       return new Promise((_resolve, reject) => {
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        signal.addEventListener(
+          "abort",
+          () => reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "Aborted"))),
+          { once: true },
+        );
       });
     }
     if (url.includes("data.cityofnewyork.us")) {
