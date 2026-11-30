@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { parseTestPostgresPort } from "./preflight.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1214,6 +1215,66 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const minimumAgeAdmissionProbe: ProbeHandler = async ctx => {
+  const postgresPort = parseTestPostgresPort(ctx.env.OBSERVATORY_PG_PORT);
+  if (postgresPort === undefined) {
+    return {
+      status: "blocked",
+      summary: "Set OBSERVATORY_PG_PORT to a local test port from 1 to 65535. Port 54329 is reserved.",
+      safety: emptySafety(),
+    };
+  }
+  const files = [
+    "tests/e2e/connector-signup.e2e.test.ts",
+    "packages/network/test/service-apps.test.ts",
+    "packages/network/test/shared-agent.integration.test.ts",
+  ];
+  const tests = [
+    "a signed under-13 answer erases drafts and the floor refuses both signed and verified older retries",
+    "an under-13 age at Finish signup declines the join and deletes the draft",
+    "a signed quoted youth cue does not restrict the adult sender",
+    "text joins: an open app asks for name and age and stores nothing until the age check passes; invite-only answers once; keywords on the shared line pick the app",
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "live-test-minimum-age-"));
+  const output = join(dir, "vitest.json");
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--reporter=verbose", "--reporter=json", "--outputFile.json", output,
+      "--project", "integration", "--project", "e2e", "--maxWorkers", "1", ...files, "-t", `(?:${tests.join("|")})$`,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(postgresPort),
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      NO_COLOR: "1",
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
+    const passed = proc.exitCode === 0 && report?.success === true && testsPassed === tests.length
+      && Array.isArray(report.testResults) && report.testResults.length === files.length;
+    return {
+      status: passed ? "passed" : "failed",
+      summary: passed
+        ? "Local signed turns and verified browser signup confirmed under-age refusal, draft and profile purge, the lowest age, and third-party quote attribution."
+        : `Minimum-age admission passed ${testsPassed}/${tests.length} expected tests. ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: {
+        evidenceScope: "local_signed_turn_browser_postgres",
+        modelScope: "Signed under-age turns are handled deterministically. This receipt contains no live model, client delivery, or provider qualification.",
+        testsPassed, expectedTests: tests.length, stdoutTail: proc.stdout.slice(-6500), stderrTail: proc.stderr.slice(-1000),
+      },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1320,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  minimum_age_admission_probe: minimumAgeAdmissionProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

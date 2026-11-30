@@ -241,6 +241,52 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("reopens a generic LT-CORE-11 automatic pass, then resumes only after the named receipt", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const ageCase = getCaseById("LT-CORE-11")!;
+    const state = createEmptyState();
+    const oldLog = writeCaseLog(join(dir, "older-logs"), {
+      id: ageCase.id, suite: ageCase.suite, phase: ageCase.phase, mode: ageCase.mode,
+      probeKey: "journey_eval_offline", status: "passed", summary: "Generic journey passed",
+      startedAt: state.createdAt, finishedAt: state.createdAt, durationMs: 0,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+    });
+    recordCaseResult(state, ageCase, { status: "passed", logFile: oldLog, requestsDelta: 1 });
+    saveState(statePath, state);
+    expect(buildReportSummary(LIVE_TEST_MANIFEST, loadState(statePath), statePath).totals.passed).toBe(0);
+    expect(loadState(statePath).cases[ageCase.id]).toMatchObject({ status: "pending", logFile: oldLog, requests: 1 });
+
+    const out: string[] = [];
+    const run = () => runCli({
+      argv: ["run", "--only", ageCase.id, "--state", statePath, "--log-dir", logDir, "--skip-network", "--json"],
+      env: {}, cwd: dir, stdout: row => out.push(row),
+      probeRegistry: {
+        minimum_age_admission_probe: async () => ({ status: "passed", summary: "Named minimum age fixtures passed" }),
+      },
+    });
+    expect(await run()).toBe(0);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ executedCount: 1, skippedCount: 0 });
+    expect(readCaseLog(join(logDir, `${ageCase.id}.json`))).toMatchObject({ probeKey: "minimum_age_admission_probe", status: "passed" });
+    expect(loadState(statePath).cases[ageCase.id]).toMatchObject({ status: "passed", requests: 1 });
+    out.length = 0;
+    expect(await run()).toBe(0);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ executedCount: 0, skippedCount: 1 });
+  });
+
+  it("blocks LT-CORE-11 on the protected local Postgres port with network preflight skipped", async () => {
+    const dir = makeTempDir();
+    const exit = await runCli({
+      argv: ["run", "--only", "LT-CORE-11", "--state", join(dir, "state.json"), "--log-dir", dir, "--skip-network", "--json"],
+      env: { OBSERVATORY_PG_PORT: "54329" }, cwd: dir, stdout: () => {},
+    });
+    expect(exit).toBe(0);
+    const log = readCaseLog(join(dir, "LT-CORE-11.json"));
+    expect(log).toMatchObject({ probeKey: "minimum_age_admission_probe", status: "blocked" });
+    expect(log?.command).toBeUndefined();
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

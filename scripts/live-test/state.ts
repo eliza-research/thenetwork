@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import type {
@@ -8,6 +8,7 @@ import type {
   CaseLog,
   CaseStatus,
   PhaseNumber,
+  ProbeKey,
   StateFile,
   SuiteName,
 } from "./types.ts";
@@ -62,6 +63,8 @@ export function loadState(
   if (parsed.version !== 1 || typeof parsed.cases !== "object" || parsed.cases === null) {
     throw new Error(`Invalid live-test state file at ${statePath}`);
   }
+  const minimumAge = parsed.cases["LT-CORE-11"];
+  if (minimumAge?.status === "passed" && !hasPassedProbeReceipt(minimumAge, "minimum_age_admission_probe")) minimumAge.status = "pending";
   if (budgetOverrides.limitUsd !== undefined) {
     parsed.budget.limitUsd = budgetOverrides.limitUsd;
   }
@@ -91,6 +94,17 @@ export function writeCaseLog(logDir: string, log: CaseLog): string {
 export function readCaseLog(logPath: string): CaseLog | undefined {
   if (!existsSync(logPath)) return undefined;
   return JSON.parse(readFileSync(logPath, "utf8")) as CaseLog;
+}
+
+function hasPassedProbeReceipt(checkpoint: CaseCheckpoint, probeKey: ProbeKey): boolean {
+  if (typeof checkpoint.logFile !== "string") return false;
+  try {
+    if (!statSync(checkpoint.logFile, { throwIfNoEntry: false })?.isFile()) return false;
+    const log = readCaseLog(checkpoint.logFile);
+    return log?.id === checkpoint.id && log.probeKey === probeKey && log.status === "passed";
+  } catch {
+    return false;
+  }
 }
 
 export function recordCaseResult(

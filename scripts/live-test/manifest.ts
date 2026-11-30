@@ -163,8 +163,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Uses isolated test DB schemas/transactions.",
-    probeKey: "journey_eval_offline",
+    cleanupNote: "Drops the disposable local signup and signed-agent test databases. No message delivery or model calls.",
+    probeKey: "minimum_age_admission_probe",
   }),
   def({
     id: "LT-CORE-12",
@@ -2271,6 +2271,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    minimum_age_admission_probe: 0,
     manual_checklist_probe: 0,
   };
 

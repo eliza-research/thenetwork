@@ -27,6 +27,12 @@ export interface PreflightOptions {
   now?: Date;
 }
 
+export function parseTestPostgresPort(value: string | undefined): number | undefined {
+  const raw = value?.trim() || "54339";
+  const port = Number(raw);
+  return /^\d+$/.test(raw) && port >= 1 && port <= 65535 && port !== 54329 ? port : undefined;
+}
+
 export async function checkTcpPort(host: string, port: number, timeoutMs = 400): Promise<boolean> {
   return await new Promise<boolean>(resolve => {
     const socket = createConnection({ host, port });
@@ -78,17 +84,15 @@ export async function runPreflight(
 ): Promise<PreflightReport> {
   const env = options.env ?? process.env;
   const now = options.now ?? new Date();
-  const postgresPort =
-    options.postgresPort ??
-    (env.OBSERVATORY_PG_PORT && Number.isFinite(Number(env.OBSERVATORY_PG_PORT))
-      ? Number(env.OBSERVATORY_PG_PORT)
-      : 54339);
+  const postgresPort = parseTestPostgresPort(options.postgresPort === undefined ? env.OBSERVATORY_PG_PORT : String(options.postgresPort));
 
   let postgresReachable: boolean | "skipped";
   if (options.postgresReachableOverride !== undefined) {
     postgresReachable = options.postgresReachableOverride;
   } else if (options.skipNetworkChecks) {
     postgresReachable = "skipped";
+  } else if (postgresPort === undefined) {
+    postgresReachable = false;
   } else if (env.NETWORK_DATABASE_URL && env.NETWORK_DATABASE_URL.trim() !== "") {
     postgresReachable = true;
   } else {
