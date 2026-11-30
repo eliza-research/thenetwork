@@ -7,6 +7,7 @@ import {
   HOUR,
   MINUTE,
   defaultLocalSufficiencyThreshold,
+  findNeighborhood,
   getCity,
   localParts,
   needsPreRecommendOpenCheck,
@@ -24,12 +25,16 @@ import {
   type VenueRecord,
 } from "../../core/src/index.ts";
 import {
-  applyVenueFeedbackPg,
+  currentVenueCatalog,
   getCachedSearch,
+  hasFirstPartyVenueMetadata,
   listVenues,
   putCachedSearch,
-  upsertVenue,
+  readVenueOpenChecks,
+  recordVenueOpenCheck,
+  recordVenueProviderObservation,
   upsertVenues,
+  venueProviderIds,
 } from "./venue-store.ts";
 
 export interface VenueSearchQuery {
@@ -57,18 +62,28 @@ export interface VenueOpenStatusResult {
 export interface VenueExternalProvider {
   readonly name: string;
   isConfigured(): boolean;
-  searchVenues(query: VenueSearchQuery, nowMs: number): Promise<VenueRecord[]>;
-  verifyVenueOpen(venue: VenueRecord, nowMs: number): Promise<VenueOpenStatusResult>;
+  searchVenues(query: VenueSearchQuery, nowMs: number, signal?: AbortSignal): Promise<VenueRecord[]>;
+  canVerifyVenue(venue: VenueRecord): boolean;
+  verifyVenueOpen(venue: VenueRecord, nowMs: number, signal?: AbortSignal): Promise<VenueOpenStatusResult>;
 }
-
-const DEFAULT_HOURS: VenueHoursSlot[] = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({
-  weekday,
-  openMin: 9 * 60,
-  closeMin: 21 * 60,
-}));
 
 const DEFAULT_MAX_VERIFY_CALLS = 5;
 const DEFAULT_UNKNOWN_COOLDOWN_MS = 15 * MINUTE;
+
+function reportedVenueLocation(city: CityId, lat: unknown, lng: unknown) {
+  if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)
+    || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+  const point = { lat, lng };
+  let nearest: string | undefined;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const hood of getCity(city)?.neighborhoods ?? []) {
+    const next = km(point, hood);
+    if (next >= distance) continue;
+    nearest = hood.name;
+    distance = next;
+  }
+  return nearest ? { lat, lng, neighborhood: nearest } : undefined;
+}
 
 function mapYelpPrice(price?: string): VenuePriceTier {
   if (!price) return 2;
@@ -121,13 +136,14 @@ function parseHhmm(hhmm: string): number {
 
 function parseYelpHours(hoursList?: Array<{ open?: Array<{ day: number; start: string; end: string; is_overnight?: boolean }> }>): VenueHoursSlot[] {
   const open = hoursList?.[0]?.open;
-  if (!open || open.length === 0) return DEFAULT_HOURS;
+  if (!open || open.length === 0) return [];
   return open.map(s => {
     const openMin = parseHhmm(s.start);
     let closeMin = parseHhmm(s.end);
     if (s.is_overnight || closeMin <= openMin) closeMin += 1440;
     return { weekday: s.day, openMin, closeMin };
-  });
+  }).filter(slot => Number.isInteger(slot.weekday) && slot.weekday >= 0 && slot.weekday <= 6
+    && Number.isFinite(slot.openMin) && Number.isFinite(slot.closeMin));
 }
 
 export class YelpFusionProvider implements VenueExternalProvider {
@@ -146,7 +162,7 @@ export class YelpFusionProvider implements VenueExternalProvider {
     return Boolean(this.apiKey);
   }
 
-  async searchVenues(query: VenueSearchQuery, nowMs: number): Promise<VenueRecord[]> {
+  async searchVenues(query: VenueSearchQuery, nowMs: number, signal?: AbortSignal): Promise<VenueRecord[]> {
     if (!this.apiKey) return [];
     const params = new URLSearchParams({
       latitude: String(query.lat),
@@ -156,18 +172,18 @@ export class YelpFusionProvider implements VenueExternalProvider {
       categories: "coffee,cafes,food_court,breweries,bookstores,parks,diners,wine_bars",
     });
     const res = await this.fetchImpl(`${this.baseUrl}/businesses/search?${params.toString()}`, {
+      signal,
       headers: { authorization: `Bearer ${this.apiKey}`, accept: "application/json" },
     });
     if (!res.ok) return [];
     const data = (await res.json()) as { businesses?: any[] };
-    const citySpec = getCity(query.city);
-    const defaultHood = query.neighborhood ?? citySpec?.neighborhoods[0]?.name ?? query.city;
     const out: VenueRecord[] = [];
     for (const b of data.businesses ?? []) {
       if (!b?.id || !b?.name || b.is_closed) continue;
       const cat = mapYelpCategory(b.categories);
-      const lat = Number(b.coordinates?.latitude ?? query.lat);
-      const lng = Number(b.coordinates?.longitude ?? query.lng);
+      const point = reportedVenueLocation(query.city, b.coordinates?.latitude, b.coordinates?.longitude);
+      if (!point) continue;
+      const hours = parseYelpHours(b.hours);
       const address = Array.isArray(b.location?.display_address) ? b.location.display_address.join(", ") : String(b.location?.address1 ?? "");
       const rating = typeof b.rating === "number" ? b.rating : 4.2;
       const alpha = Math.max(2, Math.round(rating * 2));
@@ -176,27 +192,25 @@ export class YelpFusionProvider implements VenueExternalProvider {
         id: `yelp-${b.id}`,
         name: String(b.name),
         city: query.city,
-        neighborhood: defaultHood,
+        ...point,
         address,
-        lat,
-        lng,
         category: cat.category,
         public: true,
         status: "active",
         priceTier: mapYelpPrice(b.price),
         ageMin: cat.ageMin,
-        allAges: !cat.isBarOnly && !cat.isAlcoholCentric && cat.ageMin <= 0,
+        allAges: false,
         isBarOnly: cat.isBarOnly,
         isAlcoholCentric: cat.isAlcoholCentric,
         alcoholOptional: cat.alcoholOptional,
-        servesVegetarian: true,
-        servesVegan: cat.category === "coffee_shop" || cat.category === "food_hall" || cat.category === "park",
+        servesVegetarian: false,
+        servesVegan: false,
         halalFriendly: false,
         kosherFriendly: false,
         glutenFreeFriendly: false,
         severeAllergenSafe: false,
-        wheelchairAccessible: true,
-        isSmokeFree: true,
+        wheelchairAccessible: false,
+        isSmokeFree: false,
         separateChecks: true,
         walkInGroupCapacity: cat.category === "food_hall" || cat.category === "brewery" || cat.category === "park" ? 10 : 6,
         reservationRequired: false,
@@ -207,13 +221,15 @@ export class YelpFusionProvider implements VenueExternalProvider {
         outdoor: cat.category === "park",
         weatherSensitive: cat.category === "park",
         arrivalLandmark: `At the main entrance of ${b.name}`,
-        hours: parseYelpHours(b.hours),
+        hours,
         hobbies: [],
         cuisineTags: [],
         yelpRating: rating,
         externalPlaceId: String(b.id),
+        yelpId: String(b.id),
         source: "listing",
-        lastVerifiedAt: nowMs,
+        lastVerifiedAt: b.is_closed === false && hours.length > 0 ? nowMs : 0,
+        geoExpiresAt: nowMs + DAY,
         closureReports: 0,
         safetyScore: 8,
         transitScore: 4,
@@ -223,23 +239,29 @@ export class YelpFusionProvider implements VenueExternalProvider {
     return out;
   }
 
-  async verifyVenueOpen(venue: VenueRecord, nowMs: number): Promise<VenueOpenStatusResult> {
-    if (!this.apiKey || !venue.externalPlaceId) {
-      return { venueId: venue.id, externalPlaceId: venue.externalPlaceId, status: "unknown", checkedAt: nowMs };
+  canVerifyVenue(venue: VenueRecord): boolean {
+    return !!venueProviderIds(venue).yelpId;
+  }
+
+  async verifyVenueOpen(venue: VenueRecord, nowMs: number, signal?: AbortSignal): Promise<VenueOpenStatusResult> {
+    const { yelpId } = venueProviderIds(venue);
+    if (!this.apiKey || !yelpId) {
+      return { venueId: venue.id, status: "unknown", checkedAt: nowMs };
     }
-    const res = await this.fetchImpl(`${this.baseUrl}/businesses/${encodeURIComponent(venue.externalPlaceId)}`, {
+    const res = await this.fetchImpl(`${this.baseUrl}/businesses/${encodeURIComponent(yelpId)}`, {
+      signal,
       headers: { authorization: `Bearer ${this.apiKey}`, accept: "application/json" },
     });
     if (!res.ok) {
-      return { venueId: venue.id, externalPlaceId: venue.externalPlaceId, status: "unknown", checkedAt: nowMs };
+      return { venueId: venue.id, externalPlaceId: yelpId, status: "unknown", checkedAt: nowMs };
     }
     const b = (await res.json()) as any;
-    const closed = Boolean(b.is_closed);
+    const status = b.is_closed === true ? "closed_permanent" : b.is_closed === false ? "operational" : "unknown";
     return {
       venueId: venue.id,
-      externalPlaceId: venue.externalPlaceId,
-      status: closed ? "closed_permanent" : "operational",
-      isOpenNow: typeof b.hours?.[0]?.is_open_now === "boolean" ? b.hours[0].is_open_now : !closed,
+      externalPlaceId: yelpId,
+      status,
+      isOpenNow: typeof b.hours?.[0]?.is_open_now === "boolean" ? b.hours[0].is_open_now : status === "operational",
       hours: b.hours ? parseYelpHours(b.hours) : undefined,
       rating: typeof b.rating === "number" ? b.rating : undefined,
       reviewCount: typeof b.review_count === "number" ? b.review_count : undefined,
@@ -304,17 +326,18 @@ function mapGoogleTypes(types: string[] = []): {
 
 function parseGoogleHours(opening?: { periods?: Array<{ open?: { day: number; hour: number; minute: number }; close?: { day: number; hour: number; minute: number } }> }): VenueHoursSlot[] {
   const periods = opening?.periods;
-  if (!periods || periods.length === 0) return DEFAULT_HOURS;
+  if (!periods || periods.length === 0) return [];
   const out: VenueHoursSlot[] = [];
   for (const p of periods) {
     if (!p.open) continue;
-    const weekday = (p.open.day + 6) % 7;
-    const openMin = p.open.hour * 60 + (p.open.minute ?? 0);
-    let closeMin = p.close ? p.close.hour * 60 + (p.close.minute ?? 0) : 23 * 60 + 59;
-    if (p.close && (p.close.day !== p.open.day || closeMin <= openMin)) closeMin += 1440;
+    const day = p.open.day ?? 0;
+    const weekday = (day + 6) % 7;
+    const openMin = (p.open.hour ?? 0) * 60 + (p.open.minute ?? 0);
+    let closeMin = p.close ? (p.close.hour ?? 0) * 60 + (p.close.minute ?? 0) : 23 * 60 + 59;
+    if (p.close && ((p.close.day ?? 0) !== day || closeMin <= openMin)) closeMin += 1440;
     out.push({ weekday, openMin, closeMin });
   }
-  return out.length > 0 ? out : DEFAULT_HOURS;
+  return out;
 }
 
 export class GooglePlacesProvider implements VenueExternalProvider {
@@ -333,9 +356,10 @@ export class GooglePlacesProvider implements VenueExternalProvider {
     return Boolean(this.apiKey);
   }
 
-  async searchVenues(query: VenueSearchQuery, nowMs: number): Promise<VenueRecord[]> {
+  async searchVenues(query: VenueSearchQuery, nowMs: number, signal?: AbortSignal): Promise<VenueRecord[]> {
     if (!this.apiKey) return [];
     const res = await this.fetchImpl(`${this.baseUrl}/places:searchNearby`, {
+      signal,
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -355,8 +379,6 @@ export class GooglePlacesProvider implements VenueExternalProvider {
     });
     if (!res.ok) return [];
     const data = (await res.json()) as { places?: any[] };
-    const citySpec = getCity(query.city);
-    const defaultHood = query.neighborhood ?? citySpec?.neighborhoods[0]?.name ?? query.city;
     const geoExpiresAt = nowMs + 30 * DAY;
     const out: VenueRecord[] = [];
     for (const p of data.places ?? []) {
@@ -365,6 +387,9 @@ export class GooglePlacesProvider implements VenueExternalProvider {
       if (!placeId || !name) continue;
       if (p.businessStatus && p.businessStatus !== "OPERATIONAL") continue;
       const cat = mapGoogleTypes(p.types);
+      const point = reportedVenueLocation(query.city, p.location?.latitude, p.location?.longitude);
+      if (!point) continue;
+      const hours = parseGoogleHours(p.currentOpeningHours);
       const rating = typeof p.rating === "number" ? p.rating : 4.3;
       const alpha = Math.max(2, Math.round(rating * 2));
       const beta = Math.max(1, Math.round((5 - rating) * 2) + 1);
@@ -372,27 +397,25 @@ export class GooglePlacesProvider implements VenueExternalProvider {
         id: `gplaces-${placeId}`,
         name,
         city: query.city,
-        neighborhood: defaultHood,
+        ...point,
         address: String(p.formattedAddress ?? ""),
-        lat: Number(p.location?.latitude ?? query.lat),
-        lng: Number(p.location?.longitude ?? query.lng),
         category: cat.category,
         public: true,
         status: "active",
         priceTier: mapGooglePrice(p.priceLevel),
         ageMin: cat.ageMin,
-        allAges: !cat.isBarOnly && !cat.isAlcoholCentric && cat.ageMin <= 0,
+        allAges: false,
         isBarOnly: cat.isBarOnly,
         isAlcoholCentric: cat.isAlcoholCentric,
         alcoholOptional: cat.alcoholOptional,
-        servesVegetarian: p.servesVegetarianFood !== false,
-        servesVegan: cat.category === "coffee_shop" || cat.category === "park",
+        servesVegetarian: p.servesVegetarianFood === true,
+        servesVegan: false,
         halalFriendly: false,
         kosherFriendly: false,
         glutenFreeFriendly: false,
         severeAllergenSafe: false,
-        wheelchairAccessible: p.accessibilityOptions?.wheelchairAccessibleEntrance !== false,
-        isSmokeFree: true,
+        wheelchairAccessible: p.accessibilityOptions?.wheelchairAccessibleEntrance === true,
+        isSmokeFree: false,
         separateChecks: true,
         walkInGroupCapacity: cat.category === "park" ? 12 : 6,
         reservationRequired: false,
@@ -403,13 +426,14 @@ export class GooglePlacesProvider implements VenueExternalProvider {
         outdoor: Boolean(p.outdoorSeating) || cat.category === "park",
         weatherSensitive: cat.category === "park",
         arrivalLandmark: `At the main entrance of ${name}`,
-        hours: parseGoogleHours(p.currentOpeningHours),
+        hours,
         hobbies: [],
         cuisineTags: [],
         yelpRating: rating,
         externalPlaceId: placeId,
+        googlePlaceId: placeId,
         source: "google_places",
-        lastVerifiedAt: nowMs,
+        lastVerifiedAt: p.businessStatus === "OPERATIONAL" && hours.length > 0 ? nowMs : 0,
         geoExpiresAt,
         closureReports: 0,
         safetyScore: 8,
@@ -420,11 +444,17 @@ export class GooglePlacesProvider implements VenueExternalProvider {
     return out;
   }
 
-  async verifyVenueOpen(venue: VenueRecord, nowMs: number): Promise<VenueOpenStatusResult> {
-    if (!this.apiKey || !venue.externalPlaceId) {
-      return { venueId: venue.id, externalPlaceId: venue.externalPlaceId, status: "unknown", checkedAt: nowMs };
+  canVerifyVenue(venue: VenueRecord): boolean {
+    return !!venueProviderIds(venue).googlePlaceId;
+  }
+
+  async verifyVenueOpen(venue: VenueRecord, nowMs: number, signal?: AbortSignal): Promise<VenueOpenStatusResult> {
+    const { googlePlaceId } = venueProviderIds(venue);
+    if (!this.apiKey || !googlePlaceId) {
+      return { venueId: venue.id, status: "unknown", checkedAt: nowMs };
     }
-    const res = await this.fetchImpl(`${this.baseUrl}/places/${encodeURIComponent(venue.externalPlaceId)}`, {
+    const res = await this.fetchImpl(`${this.baseUrl}/places/${encodeURIComponent(googlePlaceId)}`, {
+      signal,
       method: "GET",
       headers: {
         "x-goog-api-key": this.apiKey,
@@ -432,13 +462,13 @@ export class GooglePlacesProvider implements VenueExternalProvider {
       },
     });
     if (!res.ok) {
-      return { venueId: venue.id, externalPlaceId: venue.externalPlaceId, status: "unknown", checkedAt: nowMs };
+      return { venueId: venue.id, externalPlaceId: googlePlaceId, status: "unknown", checkedAt: nowMs };
     }
     const p = (await res.json()) as any;
     const status = mapGoogleStatus(p.businessStatus);
     return {
       venueId: venue.id,
-      externalPlaceId: venue.externalPlaceId,
+      externalPlaceId: googlePlaceId,
       status,
       isOpenNow: typeof p.currentOpeningHours?.openNow === "boolean" ? p.currentOpeningHours.openNow : status === "operational",
       hours: p.currentOpeningHours ? parseGoogleHours(p.currentOpeningHours) : undefined,
@@ -456,6 +486,8 @@ export interface SimulatedVenueProviderOptions {
 
 export class SimulatedVenueProvider implements VenueExternalProvider {
   readonly name = "simulated";
+
+  canVerifyVenue(): boolean { return true; }
   searchCalls = 0;
   verifyCalls = 0;
   readonly searchLog: VenueSearchQuery[] = [];
@@ -606,14 +638,21 @@ export class CompositeVenueProvider {
     return `venues:${request.city}:${request.mode}:${maxBudget}:${areas || "any"}`;
   }
 
-  async findAndRankVenues(request: VenueRankRequest, nowMs?: number): Promise<VenueDiscoveryResult> {
+  canVerifyVenue(venue: VenueRecord): boolean {
+    return this.configuredProviders().some(provider => provider.canVerifyVenue(venue));
+  }
+
+  async findAndRankVenues(request: VenueRankRequest, nowMs?: number, options: {
+    fallbackVenues?: readonly VenueRecord[]; signal?: AbortSignal; allowExternalSearch?: boolean;
+  } = {}): Promise<VenueDiscoveryResult> {
     const resolvedNow = this.resolveNow(nowMs);
-    const localVenues = await listVenues(this.pool, { city: request.city, status: "active" });
+    const savedVenues = await listVenues(this.pool, { city: request.city });
+    const localVenues = currentVenueCatalog(savedVenues, options.fallbackVenues ?? [], resolvedNow);
     const localCandidates = rankVenuesForMatch(localVenues, request, resolvedNow);
     const localQualifiedBeforeFetch = localCandidates.length;
     const budgetRemaining = Math.max(0, this.maxExternalSearchCalls - this.externalSearchCallsUsed);
 
-    if (budgetRemaining <= 0 || localQualifiedBeforeFetch >= this.sufficiencyThreshold || !shouldFetchExternalVenues(localQualifiedBeforeFetch)) {
+    if (options.allowExternalSearch === false || budgetRemaining <= 0 || localQualifiedBeforeFetch >= this.sufficiencyThreshold || !shouldFetchExternalVenues(localQualifiedBeforeFetch)) {
       return {
         candidates: localCandidates,
         localQualifiedBeforeFetch,
@@ -650,7 +689,9 @@ export class CompositeVenueProvider {
     }
 
     const citySpec = getCity(request.city);
-    const center = citySpec?.center ?? { lat: 40.7359, lng: -73.9911 };
+    const area = request.memberAreas[0];
+    const neighborhood = area ? findNeighborhood(request.city, area) : undefined;
+    const center = neighborhood ?? citySpec?.center ?? { lat: 40.7359, lng: -73.9911 };
     const maxBudgetTier = (
       request.members.length > 0 ? Math.min(...request.members.map(m => m.maxBudgetTier)) : 2
     ) as VenuePriceTier;
@@ -665,24 +706,27 @@ export class CompositeVenueProvider {
 
     let externalSearchCalls = 0;
     const discoveredById = new Map<string, VenueRecord>();
+    const simulated = new Map<string, VenueRecord>();
     let primaryProviderName = activeProviders[0]!.name;
 
     for (const provider of activeProviders) {
       if (this.externalSearchCallsUsed >= this.maxExternalSearchCalls) break;
+      options.signal?.throwIfAborted();
       this.externalSearchCallsUsed += 1;
       externalSearchCalls += 1;
       primaryProviderName = provider.name;
-      const found = await provider.searchVenues(query, resolvedNow);
+      const found = await provider.searchVenues(query, resolvedNow, options.signal);
       for (const v of found) {
         if (v.public === true && v.city === request.city) {
           discoveredById.set(v.id, v);
+          if (provider.name === "simulated") simulated.set(v.id, v);
         }
       }
       if (localQualifiedBeforeFetch + discoveredById.size >= this.sufficiencyThreshold) break;
     }
 
     const discovered = [...discoveredById.values()];
-    const savedDiscovered = discovered.length > 0 ? await upsertVenues(this.pool, discovered) : [];
+    const savedDiscovered = await upsertVenues(this.pool, [...simulated.values()], undefined, true);
 
     await putCachedSearch(this.pool, {
       cacheKey,
@@ -701,7 +745,7 @@ export class CompositeVenueProvider {
         fetchedExternal: true,
         cacheHit: false,
         externalSearchCalls,
-        discoveredCount: 0,
+        discoveredCount: discovered.length,
       };
     }
 
@@ -724,7 +768,8 @@ export class CompositeVenueProvider {
 
   async verifyVenueOpenBeforeRecommend(
     venue: VenueRecord,
-    opts: { appId?: AppId; nowMs?: number; isWeekendOrHoliday?: boolean; startMs?: number; maxProviderCalls?: number } = {},
+    opts: { appId?: AppId; nowMs?: number; isWeekendOrHoliday?: boolean; startMs?: number; maxProviderCalls?: number;
+      requireCurrentHours?: boolean; signal?: AbortSignal } = {},
   ): Promise<VerifyOpenResult> {
     const nowMs = this.resolveNow(opts.nowMs);
     const tz = getCity(venue.city)?.tz ?? cityTimezone(venue.city) ?? "America/New_York";
@@ -732,7 +777,7 @@ export class CompositeVenueProvider {
     const isWeekendOrHoliday = opts.isWeekendOrHoliday ?? (localParts(refMs, tz).weekday >= 5);
     const ageHours = Math.floor((nowMs - venue.lastVerifiedAt) / (60 * MINUTE));
 
-    if (!needsPreRecommendOpenCheck(ageHours, isWeekendOrHoliday)) {
+    if (!opts.requireCurrentHours && !needsPreRecommendOpenCheck(ageHours, isWeekendOrHoliday)) {
       return { ok: true, venue, verifiedViaProvider: false, providerCallsMade: 0 };
     }
 
@@ -750,56 +795,29 @@ export class CompositeVenueProvider {
 
     for (const provider of activeProviders) {
       if (providerCallsMade >= maxProviderCalls) break;
+      if (!provider.canVerifyVenue(venue)) continue;
       const cooldownKey = `${provider.name}:${venue.id}`;
       const cooldownUntil = this.unknownCooldownUntil.get(cooldownKey) ?? 0;
       if (cooldownUntil > nowMs) continue;
 
+      opts.signal?.throwIfAborted();
       providerCallsMade += 1;
-      const check = await provider.verifyVenueOpen(venue, nowMs);
-      if (check.status === "unknown") {
+      const check = await provider.verifyVenueOpen(venue, nowMs, opts.signal);
+      if (check.status === "unknown" || (check.status === "operational" && !check.hours?.length && (opts.requireCurrentHours || venue.hours.length === 0))) {
         this.unknownCooldownUntil.set(cooldownKey, nowMs + this.unknownCooldownMs);
         continue;
       }
 
       this.unknownCooldownUntil.delete(cooldownKey);
-
-      if (check.status === "closed_permanent" || check.status === "closed_temporary") {
-        const providerCode = check.status === "closed_permanent" ? "ProviderPermanentClosed" : "ProviderTemporaryClosed";
-        const fallbackStatus = check.status === "closed_permanent" ? "closed_permanent" : "closed_temporary";
-        const updated = await applyVenueFeedbackPg(
-          this.pool,
-          opts.appId ?? "ntwrk",
-          venue.id,
-          [],
-          {
-            venueId: venue.id,
-            memberId: "system:open_check",
-            at: nowMs,
-            outcome: "closed",
-            reportedClosed: true,
-            providerCode,
-          },
-          nowMs,
-        );
-        return {
-          ok: false,
-          venue: updated ?? { ...venue, status: fallbackStatus, lastVerifiedAt: nowMs },
-          verifiedViaProvider: true,
-          providerCallsMade,
-          reason: check.status,
-        };
-      }
-
-      const refreshed: VenueRecord = {
-        ...venue,
-        lastVerifiedAt: nowMs,
-        ...(check.hours ? { hours: check.hours } : {}),
-        ...(check.rating !== undefined ? { yelpRating: check.rating } : {}),
+      const recorded = await recordVenueProviderObservation(this.pool, venue, { status: check.status }, opts.appId ?? "ntwrk", nowMs);
+      const current = recorded?.venue ?? venue;
+      return {
+        ok: recorded?.venue.status === "active",
+        venue: recorded?.recorded && check.hours?.length ? { ...current, hours: check.hours } : current,
+        verifiedViaProvider: recorded?.recorded === true,
+        providerCallsMade,
+        ...(recorded?.recorded && check.status !== "operational" ? { reason: check.status } : {}),
       };
-      const saved = await upsertVenue(this.pool, refreshed, {
-        ...(check.reviewCount !== undefined ? { yelpReviewCount: check.reviewCount } : {}),
-      });
-      return { ok: true, venue: saved, verifiedViaProvider: true, providerCallsMade };
     }
 
     return { ok: true, venue, verifiedViaProvider: false, providerCallsMade };
@@ -807,11 +825,13 @@ export class CompositeVenueProvider {
 
   async pickVerifiedPrimaryAndBackup(
     request: VenueRankRequest,
-    opts: { appId?: AppId; nowMs?: number; maxVerifyCalls?: number } = {},
+    opts: { appId?: AppId; nowMs?: number; maxVerifyCalls?: number; fallbackVenues?: readonly VenueRecord[];
+      requireFresh?: boolean; signal?: AbortSignal } = {},
   ): Promise<VerifiedRecommendationResult> {
     const nowMs = this.resolveNow(opts.nowMs);
     const verifyCap = Math.max(0, opts.maxVerifyCalls ?? this.maxVerifyCalls);
-    const discovery = await this.findAndRankVenues(request, nowMs);
+    const discovery = await this.findAndRankVenues(request, nowMs, { ...opts, allowExternalSearch: !opts.requireFresh });
+    const candidates = opts.requireFresh ? discovery.candidates.filter(candidate => hasFirstPartyVenueMetadata(candidate.venue)) : discovery.candidates;
     const tz = getCity(request.city)?.tz ?? cityTimezone(request.city) ?? "America/New_York";
     const isWeekendOrHoliday = request.isWeekendOrHoliday ?? (localParts(request.startMs, tz).weekday >= 5);
 
@@ -821,62 +841,63 @@ export class CompositeVenueProvider {
 
     let primary: VenueCandidateResult | undefined;
     const remaining: VenueCandidateResult[] = [];
+    const previousChecks = opts.requireFresh ? await readVenueOpenChecks(this.pool, candidates.map(candidate => candidate.venue), request, nowMs) : new Set<string>();
+    const checkCandidate = async (venue: VenueRecord): Promise<VenueCandidateResult | undefined> => {
+      const ids = venueProviderIds(venue);
+      const providerLinked = !!(ids.googlePlaceId || ids.yelpId);
+      if (opts.requireFresh && providerLinked && previousChecks.has(venue.id)) return rankVenuesForMatch([venue], request, nowMs, previousChecks)[0];
+      const checked = await this.verifyVenueOpenBeforeRecommend(venue, {
+        appId: opts.appId, nowMs, isWeekendOrHoliday, startMs: request.startMs,
+        maxProviderCalls: verifyCap - externalVerifyCalls, requireCurrentHours: opts.requireFresh && providerLinked, signal: opts.signal,
+      });
+      externalVerifyCalls += checked.providerCallsMade;
+      if (!checked.ok) {
+        if (checked.reason) quarantinedIds.push(venue.id);
+        return undefined;
+      }
+      const refreshed = rankVenuesForMatch([checked.venue], request, nowMs)[0];
+      if (!refreshed) return undefined;
+      if (opts.requireFresh && providerLinked) {
+        if (!checked.verifiedViaProvider) return undefined;
+        await recordVenueOpenCheck(this.pool, checked.venue, request, nowMs, nowMs + (isWeekendOrHoliday ? 6 : 24) * HOUR);
+      }
+      return refreshed;
+    };
 
-    for (const cand of discovery.candidates) {
+    for (const cand of candidates) {
       if (!primary) {
-        const v = await this.verifyVenueOpenBeforeRecommend(cand.venue, {
-          appId: opts.appId,
-          nowMs,
-          isWeekendOrHoliday,
-          startMs: request.startMs,
-          maxProviderCalls: Math.max(0, verifyCap - externalVerifyCalls),
-        });
-        externalVerifyCalls += v.providerCallsMade;
-        if (!v.ok) {
-          quarantinedIds.push(cand.venue.id);
-          continue;
-        }
-        primary = { ...cand, venue: v.venue, needsOpenCheck: v.verifiedViaProvider ? false : cand.needsOpenCheck };
-        verifiedCandidates.push(primary);
+        primary = await checkCandidate(cand.venue);
+        if (primary) verifiedCandidates.push(primary);
       } else {
         remaining.push(cand);
       }
     }
 
-    if (!primary) {
-      return {
-        candidates: [],
-        cacheHit: discovery.cacheHit,
-        externalSearchCalls: discovery.externalSearchCalls,
-        externalVerifyCalls,
-        quarantinedIds,
-      };
-    }
-
-    const orderedBackups = [
-      ...remaining.filter(c => km(primary!.venue, c.venue) <= 0.8 || c.venue.neighborhood === primary!.venue.neighborhood),
-      ...remaining.filter(c => !(km(primary!.venue, c.venue) <= 0.8 || c.venue.neighborhood === primary!.venue.neighborhood)),
-    ];
-
     let backup: VenueCandidateResult | undefined;
-    for (const cand of orderedBackups) {
-      if (!backup) {
-        const v = await this.verifyVenueOpenBeforeRecommend(cand.venue, {
-          appId: opts.appId,
-          nowMs,
-          isWeekendOrHoliday,
-          startMs: request.startMs,
-          maxProviderCalls: Math.max(0, verifyCap - externalVerifyCalls),
-        });
-        externalVerifyCalls += v.providerCallsMade;
-        if (!v.ok) {
-          quarantinedIds.push(cand.venue.id);
-          continue;
+    if (primary) {
+      const location = primary.venue;
+      const isNearby = (candidate: VenueCandidateResult) => km(location, candidate.venue) <= 0.8 || candidate.venue.neighborhood === location.neighborhood;
+      const orderedBackups = [...remaining.filter(isNearby), ...remaining.filter(candidate => !isNearby(candidate))];
+      for (const cand of orderedBackups) {
+        if (!backup) {
+          backup = await checkCandidate(cand.venue);
+          if (backup) verifiedCandidates.push(backup);
+        } else {
+          verifiedCandidates.push(cand);
         }
-        backup = { ...cand, venue: v.venue, needsOpenCheck: v.verifiedViaProvider ? false : cand.needsOpenCheck };
-        verifiedCandidates.push(backup);
-      } else {
-        verifiedCandidates.push(cand);
+      }
+    }
+    if ((!primary || !backup) && externalVerifyCalls < verifyCap && this.configuredProviders().length > 0) {
+      const active = await listVenues(this.pool, { city: request.city, status: "active" });
+      for (const venue of active) {
+        if (externalVerifyCalls >= verifyCap || (primary && backup)) break;
+        if (venue.hours.length > 0 || (venue.geoExpiresAt !== undefined && venue.geoExpiresAt <= nowMs)
+          || (opts.requireFresh && !hasFirstPartyVenueMetadata(venue)) || !this.canVerifyVenue(venue)) continue;
+        const checked = await checkCandidate(venue);
+        if (!checked) continue;
+        if (primary) backup = checked;
+        else primary = checked;
+        verifiedCandidates.push(checked);
       }
     }
 

@@ -324,6 +324,8 @@ export interface VenueRecord {
   arrivalLandmark: string;
   hours: VenueHoursSlot[];
   yelpRating?: number;
+  googlePlaceId?: string;
+  yelpId?: string;
   externalPlaceId?: string;
   source: VenueSource;
   lastVerifiedAt: number;

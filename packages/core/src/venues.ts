@@ -419,7 +419,8 @@ export function computeVenuePersonaScore(venue: VenueRecord, archetypes: string[
 export function rankVenuesForMatch(
   venues: readonly VenueRecord[],
   request: VenueRankRequest,
-  nowMs: number
+  nowMs: number,
+  verifiedOpenAtStart?: ReadonlySet<string>,
 ): VenueCandidateResult[] {
   const cityKey = request.city.trim().toLowerCase();
   const citySpec = getCity(cityKey);
@@ -499,7 +500,10 @@ export function rankVenuesForMatch(
     const meanTravelMin = Math.round(travelTimes.reduce((s, x) => s + x, 0) / travelTimes.length);
     if (!isWithinTravelLimit(maxTravelMin, travelLimitMin)) continue;
 
-    const openCheck = isVenueOpenAt(venue, tz, request.startMs, requiredBuffer, startParts);
+    const hasCurrentOpenCheck = verifiedOpenAtStart?.has(venue.id) === true;
+    const openCheck = hasCurrentOpenCheck
+      ? { open: true, remainingMinutes: requiredBuffer }
+      : isVenueOpenAt(venue, tz, request.startMs, requiredBuffer, startParts);
     const eligible = venueHardEligible({
       isPublic: venue.public === true,
       venueStatus: venue.status,
@@ -585,7 +589,7 @@ export function rankVenuesForMatch(
     const budgetFitScore = venueBudgetFitScore(venue.priceTier, maxBudgetTier);
     const personaScore = computeVenuePersonaScore(venue, archetypes);
     const ageHours = Math.floor((nowMs - venue.lastVerifiedAt) / HOUR);
-    const needsOpenCheck = needsPreRecommendOpenCheck(ageHours, isWeekend);
+    const needsOpenCheck = !hasCurrentOpenCheck && needsPreRecommendOpenCheck(ageHours, isWeekend);
     const travelCost = fairMidpointCostScaled(maxTravelMin, meanTravelMin);
     const travelScore = Math.max(0, 100 - Math.round(travelCost / 5));
     const midpointBonus = midpoint && midpoint.neighborhood.name === venue.neighborhood ? 6 : 0;
