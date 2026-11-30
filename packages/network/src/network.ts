@@ -10441,8 +10441,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         valid: () => !!o && rescheduleNoticeCurrent({ ...o, current: o.stage === "scheduled" }, this.rescheduleRoster(o), m.id, h.key, now()),
       };
       case "venue_swap": return {
-        valid: () => !!o && o.stage === "scheduled" && o.status.get(m.id) === "yes" && o.venueId === h.venueId
-          && (o.meetingAt === undefined || now() < o.meetingAt),
+        valid: () => !!o && o.stage === "scheduled" && o.status.get(m.id) === "yes" && o.venueId === h.venueId,
       };
       case "meetup_pivot": return {
         valid: () => this.meetups.backupPivotNoticeCurrent(h.oppId, h.venueId, m.id, now()),

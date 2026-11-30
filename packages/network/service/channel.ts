@@ -122,14 +122,14 @@ async function emptyIntentAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, 
     && storedEmptyIntentCurrent(saved.state, row.memberId, row.id, now, today, storedIntents, prefs) ? { ok: true } : refused;
 }
 
-async function venueSwapNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+async function venueSwapNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
   const refused = { ok: false, reason: "venue_swap_changed" } as const;
   if (row.kind !== "transactional" || !row.memberId || !row.oppId) return { ok: true };
   const named = /^(?:.*?\s)?Quick tweak for .+: let's do (.+) instead\. Still works for you\?$/.exec(row.text);
   if (!named) return { ok: true };
   const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
   const opp = saved?.state.opps.find(o => o.id === row.oppId);
-  if (!opp || opp.stage !== "scheduled" || !opp.venue || (opp.meetingAt !== undefined && now >= opp.meetingAt)) return refused;
+  if (!opp || opp.stage !== "scheduled" || !opp.venue) return refused;
   if (new Map(opp.status).get(row.memberId) !== "yes") return refused;
   const name = cleanPhrase(opp.venue);
   const withArea = opp.venueArea ? `${name} (${cleanPhrase(opp.venueArea)})` : name;
@@ -889,7 +889,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (reminder) return bookedReminderAdmission(tx, row, reminder, rt.pg.id, o.clock.now());
       if (row.id.startsWith(meetingFeedbackPrefix)) return meetingFeedbackAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(engineQuestionDeliveryPrefix)) return engineQuestionAdmission(tx, row, rt.pg.id, o.clock.now());
-      const venueSwap = await venueSwapNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
+      const venueSwap = await venueSwapNoticeAdmission(tx, row, rt.pg.id);
       if (!venueSwap.ok) return venueSwap;
       const backupPivot = await backupPivotNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
       if (!backupPivot.ok) return backupPivot;
