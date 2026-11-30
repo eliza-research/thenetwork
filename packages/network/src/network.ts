@@ -2112,7 +2112,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (aw?.kind === "crew" && aw.crewId) {
       const yn = this.yesNoOf(body);
       if (yn === "yes" || yn === "no") {
-        const offer = this.crewOffers.find(c => c.crew.id === aw.crewId && !c.resolved);
+        const crewId = aw.crewId;
+        const offer = this.crewOffers.find(c => c.crew.id === crewId && !c.resolved);
         const receipt = aw.crewOfferReceiptId ? this.ctx.initialInviteReceipt?.(aw.crewOfferReceiptId) : undefined;
         const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : aw.at;
         // spec/crewOffer.md, "A crew reply follows acceptance of its exact offer"
@@ -2129,9 +2130,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       // spec/meetingSettlement.md, "The day-of check-in uses one near-meeting message"
       const checkInCurrent = !checkIn || dayOfReplyAccepted(o?.meetingAt === checkIn.meetingAt && (o.scheduleRevision ?? 0) === checkIn.revision,
         localDateParts(now, tz).day === localDateParts(checkIn.meetingAt, tz).day, checkIn.meetingAt - now);
-      const beforeStart = o !== undefined && (o.meetingAt === undefined || now < o.meetingAt);
-      if (!o || !beforeStart || !checkInCurrent || !bookedReplyCurrent(opportunityLifecycle(o), o.status.get(m.id) === "yes")) {
+      if (!o || releaseBookingReply(now - aw.at, o.meetingAt !== undefined, o.meetingAt !== undefined && now >= o.meetingAt)
+        || !checkInCurrent || !bookedReplyCurrent(opportunityLifecycle(o), o.status.get(m.id) === "yes")) {
         m.awaiting = undefined;
+        aw = undefined;
       } else {
         const yn = this.yesNoOf(body);
         const venueObj = !msg.reaction && !cancellation && !o.workIntro && !o.seat && !o.publicEventRevision && !o.plan?.eventId
