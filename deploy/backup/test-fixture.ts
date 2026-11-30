@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { spawnProcess } from "../../packages/core/src/runtime/process.ts";
 
-export async function fakeBucket(bucket: string) {
+export async function fakeBucket(bucket: string, refusePut?: (key: string) => boolean) {
   const objects = new Map<string, Uint8Array>();
   const state = { public: false, unsignedStatus: 403, unsignedBody: "Unsigned request refused" };
   const signed = (req: Request) => !!req.headers.get("authorization") || new URL(req.url).searchParams.has("X-Amz-Signature");
@@ -26,7 +26,11 @@ export async function fakeBucket(bucket: string) {
       }
       if (!path.startsWith(`${bucket}/`)) return new Response("NoSuchBucket", { status: 404 });
       const key = path.slice(bucket.length + 1);
-      if (req.method === "PUT") { objects.set(key, new Uint8Array(await req.arrayBuffer())); return new Response(null, { status: 200, headers: { etag: '"x"' } }); }
+      if (req.method === "PUT") {
+        if (refusePut?.(key)) return new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403, headers: { "content-type": "application/xml" } });
+        objects.set(key, new Uint8Array(await req.arrayBuffer()));
+        return new Response(null, { status: 200, headers: { etag: '"x"' } });
+      }
       if (req.method === "DELETE") { objects.delete(key); return new Response(null, { status: 204 }); }
       const o = objects.get(key);
       if (!o) return new Response("NoSuchKey", { status: 404 });

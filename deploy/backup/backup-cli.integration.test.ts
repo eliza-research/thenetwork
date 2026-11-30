@@ -4,12 +4,15 @@
 // job keeps must be the files its log says it keeps.
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { once } from "node:events";
+import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, devPgUp } from "../../packages/db/dev-pg.ts";
 import { pgAvailable } from "../../apps/observatory/test/pg.ts";
+import { run } from "./lib.ts";
 import { backupCli, fakeBucket } from "./test-fixture.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("Postgres required");
@@ -59,4 +62,89 @@ test.skipIf(!pgAvailable)("backup.ts --out without --local uploads and keeps no 
     expect({ code: r.code, uploaded: r.lines.some(l => l.msg === "backup uploaded"), objects: uploaded, kept: await files(out) })
       .toEqual({ code: 0, uploaded: true, objects: expect.arrayContaining(["db.dump.enc", "manifest.json"]), kept: [] });
   } finally { await b.stop(); await rm(out, { recursive: true, force: true }); }
+}, T);
+
+function bucketState(objects: Map<string, Uint8Array>) {
+  const files = [...objects].map(([key, body]) => ({ name: key.slice(key.lastIndexOf("/") + 1), bytes: Buffer.from(body) }));
+  return {
+    names: files.map(file => file.name),
+    encrypted: files.filter(file => file.bytes.subarray(0, 8).toString() === "NTBKENC1").map(file => file.name),
+    manifest: files.find(file => file.name === "manifest.json")?.bytes.toString(),
+  };
+}
+
+async function backupWithHeartbeat({
+  status, refuseManifest = false, trustMonitor = true,
+}: { status: number; refuseManifest?: boolean; trustMonitor?: boolean }) {
+  const dir = await mkdtemp(join(tmpdir(), "backup-cli-heartbeat-"));
+  try {
+    const keyPath = join(dir, "key.pem"), certPath = join(dir, "cert.pem");
+    await run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+      "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", keyPath, "-out", certPath]);
+    const tls = { key: await readFile(keyPath), cert: await readFile(certPath) };
+    const bucket = await fakeBucket("ntwrk-backups-heartbeat", key => refuseManifest && key.endsWith("/manifest.json"));
+    try {
+      const calls: Array<ReturnType<typeof bucketState> & { method: string | undefined }> = [];
+      await using monitor = createServer(tls, (request, reply) => {
+        calls.push({ ...bucketState(bucket.objects), method: request.method });
+        reply.writeHead(status).end();
+      });
+      monitor.listen(0, "127.0.0.1");
+      await once(monitor, "listening");
+      const address = monitor.address();
+      if (!address || typeof address === "string") throw new Error("Expected the loopback heartbeat listener");
+      const monitorUrl = `https://127.0.0.1:${address.port}/complete-backup`;
+      const out = join(dir, "out");
+      const result = await backupCli("backup", ["--out", out], {
+        ...bucket.env, BACKUP_DATABASE_URL: SRC_URL, BACKUP_ENCRYPTION_KEY: KEY, PLATFORM_ENV: "staging",
+        BACKUP_HEARTBEAT_URL: monitorUrl, ...(trustMonitor ? { NODE_EXTRA_CA_CERTS: certPath } : {}),
+      });
+      expect(result.logs).not.toContain(monitorUrl);
+      expect(await files(out)).toEqual([]);
+      return { result, calls, stored: bucketState(bucket.objects) };
+    } finally { await bucket.stop(); }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+test.skipIf(!pgAvailable).each([
+  { status: 204, level: "info" },
+  { status: 503, level: "warn" },
+])("backup.ts pings HTTPS only after the encrypted manifest and reports monitor $status", async ({ status, level }) => {
+  const { result, calls } = await backupWithHeartbeat({ status });
+  expect(result.code, result.logs).toBe(0);
+  expect(calls).toEqual([{
+    method: "GET",
+    names: ["db.dump.enc", "roles.sql.enc", "manifest.json"],
+    encrypted: ["db.dump.enc", "roles.sql.enc"],
+    manifest: expect.any(String),
+  }]);
+  const manifest: unknown = JSON.parse(calls[0]!.manifest ?? "null");
+  expect(manifest).toMatchObject({ encryption: { alg: "aes-256-gcm", kdf: "hkdf-sha256" }, rowCounts: { "public.t": 3 } });
+  expect(result.lines.slice(-2)).toEqual([
+    expect.objectContaining({ msg: "backup uploaded", encrypted: true, files: 3 }),
+    expect.objectContaining({ msg: "heartbeat", level, status }),
+  ]);
+  expect(result.lines.filter(line => line.msg === "heartbeat" && line.level === "info")).toHaveLength(status === 204 ? 1 : 0);
+}, T);
+
+test.skipIf(!pgAvailable)("backup.ts reports a heartbeat transport failure while keeping the complete encrypted backup", async () => {
+  const { result, calls, stored } = await backupWithHeartbeat({ status: 204, trustMonitor: false });
+  expect(result.code, result.logs).toBe(0);
+  expect(calls).toEqual([]);
+  expect(stored.names).toEqual(["db.dump.enc", "roles.sql.enc", "manifest.json"]);
+  expect(result.lines.slice(-2)).toEqual([
+    expect.objectContaining({ msg: "backup uploaded", encrypted: true, files: 3 }),
+    expect.objectContaining({ msg: "heartbeat failed", level: "warn" }),
+  ]);
+  expect(result.lines.filter(line => line.msg === "heartbeat")).toEqual([]);
+}, T);
+
+test.skipIf(!pgAvailable)("backup.ts leaves no committed manifest or heartbeat when its final object write is refused", async () => {
+  const { result, calls, stored } = await backupWithHeartbeat({ status: 204, refuseManifest: true });
+  expect(result.code, result.logs).toBe(1);
+  expect(calls).toEqual([]);
+  expect(stored).toEqual({
+    names: ["db.dump.enc", "roles.sql.enc"], encrypted: ["db.dump.enc", "roles.sql.enc"], manifest: undefined,
+  });
+  expect(result.lines.map(line => line.msg)).toEqual(["dump", "backup failed"]);
 }, T);
