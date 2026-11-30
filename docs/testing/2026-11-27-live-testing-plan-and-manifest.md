@@ -53,7 +53,8 @@ No phones, no external messaging, no staging deployment needed. Runs locally aga
 - **Surplus Intelligence API key** (`SURPLUS_API_KEY`): Primary provider for `gpt-6-luna` across `defaultLLM()`, `judgeLLM()`, `recommenderLLM()`, `journey-eval --live`, `review-eval --live`, and marketing `agent-lifecycle`.
 - **OpenAI API key** (`OPENAI_API_KEY`): Automatic fallback when Surplus returns `408`/`429`/`5xx`/timeout (`LT-CORE-01`, `LT-MKT-06`).
 - **Cloudflare Workers AI credentials**: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_AI_TOKEN` (note: Workers AI runtime reads `CLOUDFLARE_AI_TOKEN`, whereas Wrangler/Cloudflare admin uses `CLOUDFLARE_API_TOKEN` in Phase 5). Unlocks `relay-eval --live`, `clef features --live`, `WorkersAIClefRater`, `clefRelayClassifierFromEnv`, and `WorkersAiPhotoScreen`.
-- **Optional local test portraits** (3–5 consented adult portraits + 1 synthetic contact-info overlay image): For `clef features --live`, `LT-CORE-08`, and `LT-CORE-10`.
+- **Optional local test portraits** (3–5 consented adult portraits): For `clef features --live` and `LT-CORE-08`.
+- **Photo-screen fixtures**: `LT-CORE-10` uses the two bundled synthetic PNGs. Run `pnpm exec vitest run --project integration packages/network/test/photo-relay.integration.test.ts --reporter=json --outputFile=/tmp/photo-outage.json` with disposable local Postgres. Review the passing `a classifier outage releases nothing` result, then attach the report with `pnpm run live-test -- mark-manual LT-CORE-10 --pass --notes /tmp/photo-outage.json` using the state that holds the Workers AI receipt.
 - **Local Postgres on port `54339`**: Started automatically via dev-pg (`REQUIRE_PG=1` for Postgres-backed suites; never touch port `54329`).
 
 ### Phase 1 — Staging Main App, Telephony, Verification, Photos & MCP (~$20/mo + test SIMs)
