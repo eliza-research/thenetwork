@@ -28,7 +28,8 @@ import { queuedProbeRosterAdmission } from "./probe-roster-admission.ts";
 import { probeAvailability } from "../../core/src/generated/probeDispatch.ts";
 import { reengagementDeliveryPrefix, reengagementMayDispatch } from "../../core/src/generated/outreachPolicy.ts";
 import { recoveryPlanCanProceed } from "../../core/src/generated/bookedGroupReplacement.ts";
-import { effectiveParticipation, presenceOf } from "./snapshot.ts";
+import { birthColumns, birthFieldsOf, effectiveAgeOf, effectiveParticipation, presenceOf, type AgeRow } from "./snapshot.ts";
+import { storedAgeReading } from "./teen-roster.ts";
 import { lockGatheringAdmission, monthlyGatheringInvitePrefix } from "./monthly-gathering-delivery.ts";
 import { lockGatheringNoticeAdmission, monthlyGatheringNoticePrefix } from "./monthly-gathering-notices.ts";
 import { lockPublicEventContact, publicEventContactAdmission } from "./public-event-admission.ts";
@@ -298,7 +299,7 @@ async function crewOfferAdmission(tx: SQL, row: QueueRow, runtimeId: string, now
   const roster = offer ? [...new Set(offer.crew.members)] : [];
   const peers = roster.filter(id => id !== row.memberId);
   if (!peers.length) return refused;
-  const [guard] = await tx<{ restricted: boolean }[]>`select (
+  const [pairGuard] = await tx<{ restricted: boolean }[]>`select (
     exists (
       select 1 from network.edges edge where edge.app_id=${row.app} and edge.type in ('blocked', 'avoid')
         and ((edge.from_id=${row.memberId} and edge.to_id in ${tx(peers)})
@@ -311,14 +312,36 @@ async function crewOfferAdmission(tx: SQL, row: QueueRow, runtimeId: string, now
       where (block.from_person=rec.person_id and block.to_person=other.person_id)
          or (block.from_person=other.person_id and block.to_person=rec.person_id)
     )
-    or exists (
-      select 1 from platform.matching_ages authority
-      where authority.app_id=${row.app}
-        and ((authority.member_id=${row.memberId} and (authority.banned or authority.staff_held or authority.report_held))
-          or (authority.member_id in ${tx(roster)} and authority.age < 18))
-    )
   ) as restricted`;
-  return guard?.restricted ? refused : { ok: true };
+  if (pairGuard?.restricted) return refused;
+  await tx`select set_config('app.age_as_of', ${new Date(now).toISOString()}, true)`;
+  const authorityRows = await tx<(AgeRow & {
+    id: string;
+    minor_signal_at: Date | null;
+    banned: boolean;
+    staff_held: boolean;
+    report_held: boolean;
+  })[]>`select m.id, a.age as matching_age,
+      ((m.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not coalesce(a.signup_age_observed, false)) as age_missing,
+      ${birthColumns(tx)}, a.minor_signal_at, a.banned, a.staff_held, a.report_held
+    from network.members m
+    left join platform.people p on p.id=m.person_id
+    left join platform.matching_ages a on a.app_id=m.app_id and a.member_id=m.id
+    where m.app_id=${row.app} and m.id in ${tx(roster)}`;
+  for (const id of roster) {
+    const authority = authorityRows.find(r => r.id === id);
+    if (!authority || authority.banned || authority.staff_held || authority.report_held) return refused;
+    const member = entry.state.members.find(x => x.id === id);
+    const fields = birthFieldsOf(authority, now);
+    const reading = storedAgeReading(
+      effectiveAgeOf(authority, now),
+      member ?? {},
+      fields.ageConflict === true,
+      authority.minor_signal_at ? new Date(authority.minor_signal_at).getTime() : undefined,
+    );
+    if (!reading.adult || reading.signal) return refused;
+  }
+  return { ok: true };
 }
 
 async function venueBookingNoticesCurrent(tx: SQL, app: string, runtimeId: string, ids: string[], now: number,
