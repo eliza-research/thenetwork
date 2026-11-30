@@ -5946,7 +5946,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       // The same checks as a reroll: blocks, avoid edges and pair history with everyone staying (network-consent-26).
       const eligible = this.canUseAlternate(o, a, stay, out);
       const sameFirstName = eligible && this.sharesFirstName(o, a);
-      const conflict = eligible && !sameFirstName && o.participants.some(p => p !== out && (!this.pairAllowed(p, a) || this.pairHistory(p, a, PAIR_HISTORY_DAYS)));
+      const conflict = eligible && !sameFirstName && o.participants.some(p => p !== out && (!this.pairAllowed(p, a, o) || this.pairHistory(p, a, PAIR_HISTORY_DAYS)));
       if (alternateAllowed(eligible, sameFirstName, conflict)) alt = a;
     }
     if (o.picks?.[out]) { const { [out]: _, ...rest } = o.picks; o.picks = rest; }
