@@ -1225,6 +1225,7 @@ export const replacementProbePrefix = "booked-group-replacement-probe:";
 export const weeklyCheckinDeliveryPrefix = "weekly-checkin:";
 export const crewOfferDeliveryPrefix = "crew-offer:";
 export const meetupPivotDeliveryPrefix = "meetup-pivot:";
+export const waitingNoticeDeliveryPrefix = "meetup-waiting:";
 
 export function replacementProbeKey(oppId: string, memberId: MemberId): string {
   return `${replacementProbePrefix}${oppId}:${memberId}`;
@@ -10294,6 +10295,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       : o.hook?.t === "crew_formed" ? `${crewFormedPrefix}${o.hook.crewId}:`
       : o.hook?.t === "none_yet" ? `${noneYetPrefix}${o.hook.requestId}:`
       : o.hook?.t === "meetup_pivot" ? `${meetupPivotDeliveryPrefix}${encodeURIComponent(o.hook.venueId)}:`
+      : o.hook?.t === "waiting_notice" ? `${waitingNoticeDeliveryPrefix}${encodeURIComponent(o.hook.oppId)}:`
       : o.hook?.t === "ask" && o.hook.engineQuestion ? engineQuestionDeliveryPrefix : "";
     const delivery = this.ctx.send(m.id, text, { meta, idempotencyKey: o.key ?? `${idPrefix}${m.id}:${++this.seq}`, reply });
     const hook = o.hook;
@@ -10446,7 +10448,6 @@ export class ConsentNetwork implements NetworkUnderTest {
         valid: () => this.meetups.backupPivotNoticeCurrent(h.oppId, h.venueId, m.id, now()),
       };
       case "waiting_notice": return {
-        // spec/meetupArrival.md, "No-show escalation pings at 12 minutes and notifies the waiting attendee at 18 minutes"
         valid: () => this.meetups.waitingNoticeCurrent(h.oppId, m.id, now()),
       };
       case "invite_notice": return {
