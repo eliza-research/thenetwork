@@ -1219,13 +1219,14 @@ const manualChecklistProbe: ProbeHandler = async ctx => {
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
     `Cleanup: ${ctx.caseDef.cleanupNote}`,
   ];
+  const markPassCommand = `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --pass --notes "<evidence>"`;
   return {
     status: "manual_pending",
-    summary: `Manual/semi-auto verification required. Complete checklist then run: pnpm run live-test -- mark-manual ${ctx.caseDef.id} --pass --notes "<evidence>"`,
+    summary: `Manual/semi-auto verification required. Complete checklist then run: ${markPassCommand}`,
     safety: emptySafety(),
     checklist,
     details: {
-      markPassCommand: `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --pass --notes "verified"`,
+      markPassCommand,
       markFailCommand: `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --fail --notes "reason"`,
       cleanupNote: ctx.caseDef.cleanupNote,
     },
@@ -1260,4 +1261,5 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,
+  curated_venue_audit_checklist: manualChecklistProbe,
 };

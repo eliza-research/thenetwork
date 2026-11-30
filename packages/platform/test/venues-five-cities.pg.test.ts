@@ -8,6 +8,7 @@ import {
   MINUTE,
   fromLocal,
   rankVenuesForMatch,
+  timeZoneOf,
   type City,
   type MemberVenuePrefs,
   type VenueRankRequest,
@@ -40,6 +41,7 @@ import {
 } from "../src/venue-provider.ts";
 import { checkArgs, toolDefs } from "../../mcp/src/tools.ts";
 import { defaultApps } from "../../mcp/src/apps.ts";
+import { listActiveVenues } from "../../network/service/meetup-store.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 
 const T = 120_000;
@@ -283,6 +285,84 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       cuisineTags: ["deli", "bakery"],
     });
     await sql`delete from platform.venues where id = 'sf-roundtrip-12col'`;
+  }, T);
+
+  test("serving catalog honors red lines in each launch city", async () => {
+    await seedCuratedVenues(sql);
+    const redLines = [
+      { prefs: { halal: true }, allows: (v: VenueRecord) => v.halalFriendly === true },
+      { prefs: { kosher: true }, allows: (v: VenueRecord) => v.kosherFriendly === true },
+      { prefs: { glutenFree: true }, allows: (v: VenueRecord) => v.glutenFreeFriendly === true },
+      { prefs: { severeAllergen: true }, allows: (v: VenueRecord) => v.severeAllergenSafe === true },
+      { prefs: { wheelchairNeeded: true }, allows: (v: VenueRecord) => v.wheelchairAccessible },
+      { prefs: { smokeFree: true }, allows: (v: VenueRecord) => v.isSmokeFree === true },
+      { prefs: { lowNoiseRequired: true }, allows: (v: VenueRecord) => v.noiseLevel === "quiet" || v.noiseLevel === "conversational" },
+      { prefs: { maxBudgetTier: 1 }, allows: (v: VenueRecord) => v.priceTier <= 1 },
+      { prefs: { strictSober: true }, allows: (v: VenueRecord) => !v.isAlcoholCentric && !v.isBarOnly },
+      { prefs: { drinksAlcohol: false }, allows: (v: VenueRecord) => !v.isBarOnly && v.alcoholOptional },
+    ] satisfies readonly { prefs: Partial<MemberVenuePrefs>; allows: (venue: VenueRecord) => boolean }[];
+    const hobby = "pokemon_tcg";
+    const catalogs = await Promise.all(LAUNCH_CITIES.map(async city => ({ city, curated: await listActiveVenues(sql, city) })));
+    expect(catalogs.reduce((count, { curated }) => count + curated.length, 0)).toBeGreaterThanOrEqual(75);
+
+    for (const { city, curated } of catalogs) {
+      expect(curated.length, city).toBeGreaterThanOrEqual(15);
+      expect(curated.every(v => v.city === city && v.source === "curated" && v.public && v.status === "active"), city).toBe(true);
+      const at = (hour: number) => fromLocal(2026, 11, 18, hour, timeZoneOf(city));
+      const members = (prefs: Partial<MemberVenuePrefs> = {}, count = 2) =>
+        Array.from({ length: count }, (_, i) => adultPrefs({ memberId: `m${i}`, ...prefs }));
+      const pair = (prefs: Partial<MemberVenuePrefs>) => [adultPrefs({ memberId: "a" }), adultPrefs({ memberId: "b", ...prefs })];
+      const rank = (input: Partial<VenueRankRequest> = {}, venues = curated) => rankVenuesForMatch(venues, {
+        city, memberAreas: [], members: members(), startMs: at(13), mode: "group", app: "friends", ...input,
+      }, at(13)).map(result => result.venue);
+      const openExample = rank()[0];
+      if (!openExample) throw new Error(`No serving venue at 13:00 in ${city}`);
+      const controlId = `${city}-venue-audit-control`;
+      await upsertVenue(sql, {
+        ...openExample, id: controlId, allAges: false, isAlcoholCentric: true, alcoholOptional: false, wheelchairAccessible: false,
+        isSmokeFree: false, halalFriendly: false, kosherFriendly: false, glutenFreeFriendly: false,
+        severeAllergenSafe: false, priceTier: 4, noiseLevel: "lively",
+      });
+      try {
+        const venueInputs = await listActiveVenues(sql, city);
+        expect(rank({}, venueInputs).some(v => v.id === controlId), city).toBe(true);
+        for (const { prefs, allows } of redLines) {
+          const eligible = rank({ members: pair(prefs) }, venueInputs);
+          const label = `${city} ${Object.keys(prefs)[0]}`;
+          expect(eligible.length, label).toBeGreaterThan(0);
+          expect(eligible.every(allows), label).toBe(true);
+          expect(eligible.some(v => v.id === controlId), label).toBe(false);
+        }
+        expect(rank({ startMs: at(20) }).length, city).toBeGreaterThan(0);
+        expect(rank({ members: pair({ daytimeOnly: true }), startMs: at(20) }), city).toEqual([]);
+        expect(rank({ members: pair({ daytimeOnly: true }) }).length, city).toBeGreaterThan(0);
+
+        const teen = { age: 16, drinksAlcohol: false };
+        expect(rank({ members: members(teen) }), city).toEqual([]);
+        for (const size of [2, 3, 4, 5, 6]) {
+          const eligible = rank({ members: members(teen, size), teenFriendAllowed: true });
+          expect(eligible.length, `${city} teen group ${size}`).toBeGreaterThan(0);
+          expect(eligible.every(v => v.allAges === true && !v.isAlcoholCentric), city).toBe(true);
+        }
+        const seven = { hasReservation: true, teenFriendAllowed: true };
+        expect(rank({ ...seven, members: members({}, 7) }).length, city).toBeGreaterThan(0);
+        expect(rank({ ...seven, members: members(teen, 7) }), city).toEqual([]);
+
+        const professional = rank({ app: "peon", mode: "professional" }, venueInputs);
+        expect(professional.length, city).toBeGreaterThan(0);
+        expect(professional.every(v => !v.isAlcoholCentric && !v.isBarOnly && v.alcoholOptional && v.isSmokeFree
+          && (v.noiseLevel === "quiet" || v.noiseLevel === "conversational")), city).toBe(true);
+        expect(rank({ app: "peon", mode: "professional", startMs: at(20) }), city).toEqual([]);
+
+        const hobbyRequest = { members: members({ hobbies: [hobby] }), targetHobbies: [hobby] };
+        expect(rank(hobbyRequest)[0]?.hobbies, city).toContain(hobby);
+        const date = rank({ ...hobbyRequest, app: "slop", mode: "date" })[0];
+        expect(date, city).toBeDefined();
+        expect(date?.hobbies ?? [], city).not.toContain(hobby);
+      } finally {
+        await sql`delete from platform.venues where id = ${controlId}`;
+      }
+    }
   }, T);
 
   test("sufficiency cutoff: >= 10 local matches makes ZERO external calls; < 10 discovers, caches & grows local catalog", async () => {

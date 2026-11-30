@@ -1423,12 +1423,17 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     id: "LT-EXT-17",
     suite: "ext",
     title: "5-City Curated Venue Reality & Red-Line Audit",
-    mode: "AUTO-LIVE",
-    phase: 0,
+    mode: "SEMI-AUTO",
+    phase: 2,
     requiresEnv: [],
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only deterministic audit across all 5 city catalogs.",
-    probeKey: "journey_eval_offline",
+    cleanupNote: "Remove the disposable Postgres fixture and retain the redacted audit evidence.",
+    probeKey: "curated_venue_audit_checklist",
+    checklist: [
+      "Set OBSERVATORY_PG_DIR and OBSERVATORY_PG_PORT for an isolated local Postgres. Run `pnpm exec vitest run --project integration packages/platform/test/venues-five-cities.pg.test.ts -t 'serving catalog honors red lines'`. Record the revision and completed assertions for all five cities. A skipped audit is incomplete.",
+      "Spot-check the top curated results in each launch city. Record the venue IDs, dated authoritative sources for current hours and access, and evidence for any dietary, allergy, smoke-free, or all-ages claims used by the recommendation. Record discrepancies before marking this case passed.",
+      "In the manual notes, give evidence references on separate lines that start with `Postgres audit:` and `Venue spot-check:`.",
+    ],
   }),
   def({
     id: "LT-EXT-18",
@@ -2272,6 +2277,7 @@ export function manifestSummary(): {
     e2e_connector_probe: 0,
     security_suite_probe: 0,
     manual_checklist_probe: 0,
+    curated_venue_audit_checklist: 0,
   };
 
   for (const c of LIVE_TEST_MANIFEST) {

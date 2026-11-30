@@ -120,6 +120,7 @@ export function recordCaseResult(
 
   const next: CaseCheckpoint = {
     id: def.id,
+    probeKey: def.probeKey,
     suite: def.suite,
     phase: def.phase,
     mode: def.mode,
@@ -202,6 +203,12 @@ export function resetStateCases(
   return resetIds;
 }
 
+function hasCuratedVenueAuditEvidence(notes: string | undefined): boolean {
+  const lines = notes?.split("\n") ?? [];
+  return ["Postgres audit:", "Venue spot-check:"].every(label =>
+    lines.some(line => line.startsWith(label) && line.slice(label.length).trim().length > 0));
+}
+
 export function markManualCase(
   state: StateFile,
   def: CaseDefinition,
@@ -209,6 +216,9 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  if (def.probeKey === "curated_venue_audit_checklist" && outcome === "pass" && !hasCuratedVenueAuditEvidence(notes)) {
+    throw new Error("LT-EXT-17 requires evidence on separate `Postgres audit:` and `Venue spot-check:` lines.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -225,8 +235,15 @@ export function markManualCase(
 }
 
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!checkpoint) return false;
-  return checkpoint.status === "passed" || checkpoint.status === "manual_passed";
+  const status = effectiveCheckpointStatus(checkpoint);
+  return status === "passed" || status === "manual_passed";
+}
+
+export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint?.id === "LT-EXT-17" && (checkpoint.status === "passed" ||
+      (checkpoint.status === "manual_passed" &&
+        (checkpoint.probeKey !== "curated_venue_audit_checklist" || !hasCuratedVenueAuditEvidence(checkpoint.manualNotes))))) return "manual_pending";
+  return checkpoint?.status;
 }
 
 export function selectRunnableCases(

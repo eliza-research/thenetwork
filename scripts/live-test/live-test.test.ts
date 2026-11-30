@@ -54,6 +54,41 @@ afterEach(() => {
   }
 });
 
+describe("curated venue audit evidence", () => {
+  it("reopens generic success and requires a current audit record to complete the case", async () => {
+    const def = getCaseById("LT-EXT-17")!;
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const state = createEmptyState();
+    const legacy = { ...def, phase: 0, mode: "AUTO-LIVE", probeKey: "journey_eval_offline" } as const;
+    recordCaseResult(state, legacy, { status: "passed" });
+    const oldReceipt = state.cases[def.id];
+    saveState(statePath, state);
+
+    const report = buildReportSummary([def], state, statePath);
+    expect(report.totals.passed).toBe(0);
+    expect(report.totals.manual_pending).toBe(1);
+    expect(loadState(statePath).cases[def.id]).toEqual(oldReceipt);
+
+    const scope = ["--state", statePath, "--log-dir", dir, "--skip-network"];
+    const output: string[] = [];
+    const runAudit = () => runCli({
+      argv: ["run", "--only", def.id, "--phase", "2", "--json", ...scope], env: {}, stdout: line => output.push(line),
+    });
+    expect(await runAudit()).toBe(0);
+    expect(JSON.parse(output.pop()!)).toMatchObject({ executed: [{ id: def.id, status: "manual_pending" }] });
+    expect(readCaseLog(join(dir, `${def.id}.json`))?.checklist).toEqual(def.checklist);
+    const reopened = loadState(statePath);
+    for (const notes of ["  ", "verified", "<evidence>", "Postgres audit: pg-fixture.json", "Venue spot-check: spot-check.md"]) {
+      expect(() => markManualCase(reopened, def, "pass", notes)).toThrow("requires evidence on separate");
+    }
+    markManualCase(reopened, def, "pass", "Postgres audit: pg-fixture.json\nVenue spot-check: spot-check.md");
+    saveState(statePath, reopened);
+    expect(await runAudit()).toBe(0);
+    expect(JSON.parse(output.pop()!)).toMatchObject({ executedCount: 0, skippedCount: 1 });
+  });
+});
+
 describe("live-test manifest integrity", () => {
   it("has unique IDs, valid suites/phases/modes, and registered probes across all 7 suites", () => {
     const ids = new Set<string>();
