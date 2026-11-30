@@ -8089,6 +8089,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       return groupBackfillKeepsYeses(heard.length, alike);
     };
     const canMatch = (alternate: MemberId): boolean => {
+      const member = this.members.get(alternate);
+      if (!member || !this.canStartMatching(member) || !this.allowsMatchCategory(alternate, o.category)) return false;
       const ageOk = this.adultMember(alternate)
         || (o.teenRuleAt !== undefined && o.alternates.includes(alternate) && this.teenPlanSeat(alternate) && this.teenOppAllowed(o));
       if (ageOk && !keepsWords(alternate)) return false;
