@@ -683,6 +683,60 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   );
 
   test(
+    "LT-MKT-09 applicant screening records minor decisions in Postgres before hiring",
+    async () => {
+      const engine = new CrowdsourcingEngine({ store, clock, bridge: createNetworkCoreBridge({ sql, clock }) });
+      const filterToken = "NYC 18+ CONFIRMED";
+      const qualifiedReply = `${filterToken}. I take the subway to Union Square and have event promo experience. I have a portfolio clip.`;
+      const applicants = [
+        { id: "direct-age", replyText: "I'm 17.", statedAge: null },
+        { id: "school", replyText: "I'm a high school junior.", statedAge: null },
+        { id: "birthday", replyText: "Turning 18 next month.", statedAge: null },
+        { id: "stated", replyText: qualifiedReply, statedAge: 16 },
+        { id: "eligible", replyText: qualifiedReply, statedAge: 25 },
+      ];
+
+      for (const applicant of applicants) {
+        const contactKey = `lt-mkt-09-applicant-${applicant.id}`;
+        const created = await api<{ human: { id: string } }>("POST", "/api/humans", {
+          handleOrEmailHmac: contactKey,
+          displayLabel: "Local applicant fixture",
+          channel: "email",
+          role: "applicant",
+          city: "nyc",
+        });
+        expect(created.status).toBe(201);
+        const humanId = created.data.human.id;
+        const screened = await engine.screenApplicantReply({
+          humanId,
+          replyText: applicant.replyText,
+          statedAge: applicant.statedAge,
+          city: "nyc",
+          filterToken,
+        });
+        const saved = await sql`
+          select is_minor from marketing.contact_suppression where contact_hash = ${contactKey}
+        `;
+        expect(await store.getHuman(humanId)).toMatchObject({ lowestAge: applicant.statedAge });
+
+        if (applicant.id === "eligible") {
+          expect(screened).toMatchObject({ decision: "auto_hire", score: 100, passed: true });
+          expect(saved).toEqual([]);
+        } else {
+          expect(screened).toMatchObject({
+            decision: "rejected_underage",
+            reasons: ["worker_must_be_18_plus"],
+            score: 0,
+            passed: false,
+          });
+          expect(saved).toEqual([{ is_minor: true }]);
+        }
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "5. Tier-4 Proof-of-Work, Youngest-Age/STOP Gates & Concurrent Double-Payout Race Test",
     async () => {
       // Underage applicant (17) rejected
