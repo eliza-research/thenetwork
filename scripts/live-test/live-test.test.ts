@@ -41,6 +41,26 @@ import { PHASE_NUMBERS, PROBE_KEYS, SUITE_NAMES } from "./types.ts";
 
 const tempDirs: string[] = [];
 
+it("reopens an old core provider pass without a dedicated receipt", () => {
+  const def = getCaseById("LT-CORE-01")!;
+  const state = createEmptyState();
+  const prior = recordCaseResult(state, def, { status: "passed", logFile: "generic-roundtrip.json" });
+  expect(buildReportSummary([def], state, "state.json").totals.pending).toBe(1);
+  expect(selectRunnableCases([def], state).run.map(item => item.id)).toEqual([def.id]);
+  expect(prior).toMatchObject({ status: "passed", logFile: "generic-roundtrip.json" });
+  expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+  expect(() => markManualCase(state, def, "pass", "generic roundtrip")).toThrow("requires a passing live provider and Postgres receipt");
+  const now = new Date().toISOString();
+  const logFile = writeCaseLog(makeTempDir(), {
+    id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: "core_provider_probe",
+    status: "passed", summary: "Dedicated fixture", startedAt: now, finishedAt: now, durationMs: 0,
+    safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+  });
+  recordCaseResult(state, def, { status: "passed", logFile });
+  expect(buildReportSummary([def], state, "state.json").totals.passed).toBe(1);
+  expect(selectRunnableCases([def], state).skipped.map(item => item.id)).toEqual([def.id]);
+});
+
 function makeTempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "live-test-unit-"));
   tempDirs.push(dir);
@@ -212,14 +232,14 @@ describe("live-test preflight classification", () => {
     expect(emptyPreflight.counts.total).toBe(133);
     const core01 = emptyPreflight.cases.find(c => c.id === "LT-CORE-01")!;
     expect(core01.classification).toBe("blocked");
-    expect(core01.missingEnv).toContain("SURPLUS_API_KEY|OPENAI_API_KEY");
+    expect(core01.missingEnv).toEqual(["SURPLUS_API_KEY", "OPENAI_API_KEY"]);
 
     const core19 = emptyPreflight.cases.find(c => c.id === "LT-CORE-19")!;
     expect(core19.classification).toBe("ready");
     expect(core19.missingEnv).toEqual([]);
 
     const llmPreflight = await runPreflight(LIVE_TEST_MANIFEST, {
-      env: { SURPLUS_API_KEY: "test-placeholder-key" },
+      env: { SURPLUS_API_KEY: "test-surplus-key", OPENAI_API_KEY: "test-openai-key" },
       skipNetworkChecks: true,
       postgresReachableOverride: true,
     });

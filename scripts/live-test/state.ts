@@ -209,6 +209,9 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  if (def.probeKey === "core_provider_probe" && outcome === "pass") {
+    throw new Error("LT-CORE-01 requires a passing live provider and Postgres receipt.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -224,9 +227,24 @@ export function markManualCase(
   );
 }
 
+export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint?.id === "LT-CORE-01") {
+    if (checkpoint.status === "manual_passed") return "pending";
+    if (checkpoint.status === "passed") {
+      try {
+        const log = checkpoint.logFile ? readCaseLog(checkpoint.logFile) : undefined;
+        if (log?.id !== checkpoint.id || log.probeKey !== "core_provider_probe" || log.status !== "passed") return "pending";
+      } catch {
+        return "pending";
+      }
+    }
+  }
+  return checkpoint?.status;
+}
+
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!checkpoint) return false;
-  return checkpoint.status === "passed" || checkpoint.status === "manual_passed";
+  const status = effectiveCheckpointStatus(checkpoint);
+  return status === "passed" || status === "manual_passed";
 }
 
 export function selectRunnableCases(

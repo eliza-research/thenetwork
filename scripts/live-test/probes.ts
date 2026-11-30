@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { coreProviderProbe } from "./core-provider.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1255,6 +1256,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   relay_eval_live: relayEvalLiveProbe,
   clef_features_live: clefFeaturesLiveProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
+  core_provider_probe: coreProviderProbe,
   http_staging_probe: httpStagingProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
