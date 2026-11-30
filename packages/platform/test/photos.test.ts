@@ -13,6 +13,7 @@ import {
   type PhotoRater, type PhotoRefusal, type PhotoStorage,
 } from "../src/photos.ts";
 import { PHOTO_SEND_NOTICE, PhotoRelayService, PgPhotoRelayStore } from "../src/photo-relay.ts";
+import { PHOTO_UPLOAD_PATH, PhotoUploadLinks } from "../src/photo-upload-link.ts";
 import { simulatedPhotoScreen } from "../src/photo-screen.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import type { AppearanceScore } from "../../engine/src/packs/slop/appearance.ts";
@@ -669,5 +670,88 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
       expect(await rowsOf(id)).toBe(0);
       expect(await r2.get(row!.storageKey)).toBeUndefined();
     } finally { await server.stop(true); }
+  }, T);
+
+  test("POST /api/photos/upload enforces app scope and expiry before consent_required and closes refused links", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "photos-upload-link-api-")); dirs.push(dir);
+    let now = Date.UTC(2026, 10, 30, 12, 0, 0);
+    let onNowRead: (() => number) | undefined;
+    const readNow = () => (onNowRead ? onNowRead() : now);
+    const verified = new Set<string>();
+    const photos = new PhotoService({
+      people, meta: new PgPhotoStore(sql), storage: new LocalDiskPhotoStorage(dir), signingKey: "k", now: () => now,
+      eligible: async (personId, app) => app === "slop" && verified.has(personId),
+      banned: personId => people.isBanned("", personId),
+    });
+    const photoLinks = new PhotoUploadLinks({
+      sql, photos, hashKey: "upload-link-test-key", now: readNow,
+      origin: app => `https://${APPS[app].domain}`,
+      held: async () => false,
+    });
+    const api = createPublicApi({
+      store: people, env: { PLATFORM_ENV: "dev" }, now: () => now, minStartMs: 0, minVerifyMs: 0, log: () => {},
+      photos, photoLinks, otp: { name: "fake", send: async () => ({ code: "000000" }) },
+    });
+    const makePerson = async (phone: string) => {
+      const k = n++;
+      const p = await people.createPerson({ id: crypto.randomUUID(), e164: phone, method: "otp_sms", at: now, lowestAge: 30, phoneHash: `upload-link-${process.pid}-${k}` });
+      await people.putMembership({ app: "slop", personId: p.id, memberId: `slop_upload_link_${process.pid}_${k}`, state: "active", review: null, firstName: `U${k}`, profile: {}, joinedAt: now, leftAt: null });
+      verified.add(p.id);
+      return p.id;
+    };
+    const postUpload = async (host: string, token: string, extraHeaders: Record<string, string> = {}) => {
+      const form = new FormData();
+      form.append("photo", new Blob([jpeg()], { type: "image/jpeg" }), "a.jpg");
+      const res = (await api.fetch(new Request(`http://${host}${PHOTO_UPLOAD_PATH}`, {
+        method: "POST",
+        headers: { host, origin: `http://${host}`, "x-photo-upload-link": token, ...extraHeaders },
+        body: form,
+      })))!;
+      return { status: res.status, body: await res.json() as Record<string, unknown> };
+    };
+    const linkToken = (urlValue: string) => new URL(urlValue).hash.slice(1);
+    const linkRow = async (personId: string) => (await sql`select used_at, outcome from platform.photo_upload_links where person_id = ${personId}::uuid order by issued_at desc limit 1`)[0] as { used_at: Date | null; outcome: string | null };
+
+    const crossAppPerson = await makePerson("+12125550291");
+    const crossIssued = await photoLinks.issue(crossAppPerson, "slop", "text");
+    if (!crossIssued.ok) throw new Error(crossIssued.reason);
+    const crossToken = linkToken(crossIssued.url);
+    expect(await postUpload("localhost:5104", crossToken)).toEqual({ status: 410, body: { ok: false, error: "link_unavailable" } });
+    const crossAfter = await linkRow(crossAppPerson);
+    expect(crossAfter.used_at).not.toBeNull();
+    expect(crossAfter.outcome).toBe("refused");
+    const statusAfterRefusal = (await api.fetch(new Request(`http://localhost:5102${PHOTO_UPLOAD_PATH}`, {
+      method: "GET", headers: { host: "localhost:5102", "x-photo-upload-link": crossToken },
+    })))!;
+    expect(statusAfterRefusal.status).toBe(410);
+
+    const expiringPerson = await makePerson("+12125550292");
+    const expiringIssued = await photoLinks.issue(expiringPerson, "slop", "text");
+    if (!expiringIssued.ok) throw new Error(expiringIssued.reason);
+    const expiringToken = linkToken(expiringIssued.url);
+    let reads = 0;
+    onNowRead = () => (reads++ === 0 ? expiringIssued.expiresAt - 1 : expiringIssued.expiresAt);
+    try {
+      expect(await postUpload("localhost:5102", expiringToken)).toEqual({ status: 410, body: { ok: false, error: "link_unavailable" } });
+    } finally {
+      onNowRead = undefined;
+    }
+    const expiringAfter = await linkRow(expiringPerson);
+    expect(expiringAfter.used_at).not.toBeNull();
+    expect(expiringAfter.outcome).toBe("refused");
+
+    const validPerson = await makePerson("+12125550293");
+    const validIssued = await photoLinks.issue(validPerson, "slop", "text");
+    if (!validIssued.ok) throw new Error(validIssued.reason);
+    const validToken = linkToken(validIssued.url);
+    expect(await postUpload("localhost:5102", validToken)).toEqual({ status: 400, body: { ok: false, error: "consent_required" } });
+    expect((await linkRow(validPerson)).used_at).toBeNull();
+    expect(await postUpload("localhost:5102", validToken, { "x-photo-consent": PHOTO_CONSENT.version })).toEqual({
+      status: 200,
+      body: { ok: true, stored: 1, refused: [] },
+    });
+    const validAfter = await linkRow(validPerson);
+    expect(validAfter.used_at).not.toBeNull();
+    expect(validAfter.outcome).toBe("uploaded");
   }, T);
 });

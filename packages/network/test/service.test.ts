@@ -3,9 +3,10 @@
 // default adapter is dry-run, and the Blooio adapter gets a fake provider. Skipped without Postgres.
 import { setTimeout as sleep } from "node:timers/promises";
 import { findExecutable } from "../../core/src/runtime/process.ts";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { existsSync } from "node:fs";
 import { SQL } from "../../core/src/runtime/postgres.ts";
+import { serveHttp } from "../../core/src/runtime/http.ts";
 import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
@@ -17,6 +18,8 @@ import { NetworkService, WEBHOOK_PATH, type ServiceOptions } from "../service/se
 import { loadSnapshot } from "../service/snapshot.ts";
 import { START } from "./mini.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
+import { createBackend, jsonLogger, loadConfig } from "../../../deploy/backend/backend.ts";
+import { dayOf } from "../service/cost.ts";
 
 const T = 300_000;
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
@@ -79,6 +82,49 @@ const staff = (s: NetworkService, token: string, method: string, path: string, b
   s.fetch(new Request(`http://127.0.0.1${path}`, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }));
 const outbound = async (member: string) => (await sql`select id, body, status, type, opportunity_id, proactive, system from network.messages where direction = 'outbound' and member_id = ${member} order by ts, id`) as any[];
 
+async function withEngineBudget(
+  limits: { budgetUsd: string; maxRequests: string; concurrency?: number },
+  run: (fixture: { clock: SimClock; attempts: string[]; s: NetworkService; tick(): Promise<void> }) => Promise<void>,
+) {
+  await reset();
+  const clock = new SimClock(START);
+  const attempts: string[] = [];
+  const inference = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: async (req) => {
+    expect(new URL(req.url).pathname).toBe("/v1/chat/completions");
+    attempts.push(dayOf(clock.now()));
+    return Response.json({ model: "gpt-6-luna", usage: { buyer_cost_micro: 1000, prompt_tokens: 40, completion_tokens: 30 },
+      choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ reasoning: "The pair has a shared interest.",
+        fit: 4, mutual_value: 4, capacity_realism: 4, timing: 4, social_comfort: 4, red_flags: 4, certainty: 4,
+        dealbreaker: false, verdict: "no", match_probability: 0.25 }) } }] });
+  } });
+  const modelEnv = {
+    SURPLUS_API_KEY: "synthetic-loopback-key", SURPLUS_BASE_URL: new URL("/v1", inference.url).href,
+    JUDGE_PROVIDER: "openai", RECOMMENDER_PROVIDER: "surplus", RECOMMENDER_MODEL: "gpt-6-luna", LLM_MAX_RETRIES: "0",
+  };
+  const adminToken = "synthetic-local-judge-limit-admin-token";
+  vi.stubEnv("OPENAI_API_KEY", undefined);
+  for (const [key, value] of Object.entries(modelEnv)) vi.stubEnv(key, value);
+  try {
+    await sql`update platform.settings set value = 'staging' where key = 'environment'`;
+    const s = service(clock, "judge-budget", {
+      env: { ...modelEnv, PLATFORM_ENV: "staging", PLATFORM_HASH_KEY: "synthetic-platform-hash-key".repeat(2),
+        NETWORK_ENGINE_JUDGE_BUDGET_USD: limits.budgetUsd, NETWORK_ENGINE_JUDGE_MAX_REQUESTS: limits.maxRequests },
+      tokens: `admin:${adminToken}`, photoStorage: null, notify: false,
+      network: { seed: 1, plans: false, growth: false, selective: false,
+        engine: { floors: { fit: 0, mutualBenefit: 0, confidence: 0 }, retrieval: { minSim: 0 },
+          thresholds: { byState: { normal: 0 } }, ...(limits.concurrency === undefined ? {} : { judge: { concurrency: limits.concurrency } }) } },
+    });
+    await s.start();
+    expect((await staff(s, adminToken, "POST", "/matching", { on: true })).status).toBe(200);
+    const config = loadConfig({ PLATFORM_ENV: "dev", DATABASE_URL: URL_ });
+    const backend = createBackend({ svc: s, config, log: jsonLogger(() => {}), ping: async () => true, now: () => clock.now() });
+    await run({ clock, attempts, s, tick: backend.tickAll });
+  } finally {
+    vi.unstubAllEnvs();
+    await inference.stop(true);
+  }
+}
+
 describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
   beforeAll(async () => {
     await devPgUp();
@@ -91,6 +137,66 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     await sql?.close();
     await admin(`drop database if exists ${DB} with (force)`).catch(() => {});
   });
+
+  test.each([
+    { limit: "spend", budgetUsd: "0.01", maxRequests: "8" },
+    { limit: "requests", budgetUsd: "1", maxRequests: "1" },
+  ])("backend matching honors the engine $limit limit and resumes after UTC rollover", async (limits) => {
+    await withEngineBudget(limits, async ({ clock, attempts, s, tick }) => {
+      for (const id of ["a", "b", "c"]) for (const line of ONBOARD) await say(s, clock, id, line);
+      const firstDay = dayOf(clock.now());
+      await sql`insert into network.cost_ledger (id, app_id, day, at, kind, provider, quantity, cost_usd, estimated, detail)
+        values ('engine_judge_peer_usage', 'ntwrk', ${firstDay}, ${new Date(clock.now())}, 'llm', 'synthetic-peer', 1, 0.01, false,
+          '{"purpose":"engine_judge"}'::jsonb)`;
+      await tick();
+      expect(attempts).toEqual([]);
+      const [capped] = await sql<{ proposals: number; judge: { failures: number; selected: number } }[]>`select proposals,
+        summary->'matchingJudge' as judge from network.matching_runs where app_id = 'ntwrk' order by at desc limit 1`;
+      expect(capped?.proposals).toBeGreaterThan(0);
+      expect(capped?.judge.failures).toBeGreaterThan(0);
+      expect(capped?.judge.selected).toBeGreaterThan(0);
+
+      clock.advance(DAY);
+      const nextDay = dayOf(clock.now());
+      expect(nextDay).not.toBe(firstDay);
+      await tick();
+      expect(attempts.length).toBeGreaterThan(0);
+      expect(attempts.length).toBeLessThanOrEqual(Number(limits.maxRequests));
+      expect(new Set(attempts)).toEqual(new Set([nextDay]));
+      await expect.poll(async () => await sql<{ day: string; requests: number }[]>`select day::text as day, count(*)::int as requests
+        from network.cost_ledger where app_id = 'ntwrk' and kind = 'llm' and detail->>'purpose' = 'engine_judge' group by day order by day`)
+        .toEqual([{ day: firstDay, requests: 1 }, { day: nextDay, requests: attempts.length }]);
+    });
+  }, T);
+
+  test("engine spend stays capped while its charged response waits to enter the ledger", async () => {
+    await withEngineBudget({ budgetUsd: "0.001", maxRequests: "8", concurrency: 1 }, async ({ clock, attempts, s, tick }) => {
+      await sql`update network.members set account_status = 'invited' where id not in ('a', 'b')`;
+      for (const id of ["a", "b"]) for (const line of ONBOARD) await say(s, clock, id, line);
+      const day = dayOf(clock.now());
+      const runs = async () => (await sql<{ n: number }[]>`select count(*)::int as n from network.matching_runs where app_id = 'ntwrk'`)[0]!.n;
+      const costs = async () => await sql<{ day: string; micros: number }[]>`select day::text as day, round(cost_usd * 1000000)::int as micros
+        from network.cost_ledger where app_id = 'ntwrk' and kind = 'llm' and detail->>'purpose' = 'engine_judge'`;
+      await sql.begin(async hold => {
+        await hold`lock table network.cost_ledger in share mode`;
+        await tick();
+        expect(await runs()).toBe(1);
+        expect(attempts).toEqual([day]);
+        await expect.poll(async () => (await sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and application_name = 'network-service:judge-budget' and wait_event_type = 'Lock'
+            and query like 'insert into network.cost_ledger%'`)[0]!.n).toBe(1);
+        expect(await costs()).toEqual([]);
+
+        await sql`update network.members set account_status = 'active' where id = 'c'`;
+        for (const line of ONBOARD) await say(s, clock, "c", line);
+        expect(dayOf(clock.now())).toBe(day);
+        await tick();
+        expect(await runs()).toBe(2);
+        expect(attempts).toEqual([day]);
+      });
+      await expect.poll(costs).toEqual([{ day, micros: 1000 }]);
+    });
+  }, T);
 
   test("inbound webhooks get dry-run replies; bad signatures, retries and strangers are refused; STOP and HELP are confirmed", async () => {
     await reset();

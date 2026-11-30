@@ -122,13 +122,13 @@ pure def recordBrowserIdentity(flow: BrowserFlow, identity: IdentityStatus): Bro
 
 ### Optional signup stays inside the verified authorization request
 
-The owner can connect without joining. For a client that supports profile submission and read-back, the verified browser can also open a private signup form in The Network, slop.date or friends.help. The normal consent route stays available when the signup form is unavailable. The form is bound to the exact request and canonical phone owner. A separate checkbox accepts the app's current text consent. The only source of invitation data is the browser form. The member must complete the app's existing eligibility and invitation checks.
+The owner can connect without joining. For a client that supports profile submission and read-back, the verified browser can also open a private signup form in The Network, slop.date, peon.biz or friends.help. The normal consent route stays available when the signup form is unavailable. The form is bound to the exact request and canonical phone owner. The form lets the person choose optional relationship domains, starting with the entry brand's default pre-selected, and the server filters any choice by the person's effective age ([member domains](memberDomains.md)). A separate checkbox accepts the app's current text consent. The only source of invitation data is the browser form. The member must complete the app's existing eligibility and invitation checks.
 
 The store first reserves the exact pending request for the enrollment attempt. The enrollment operation may bind the request only to the exact eligible same-app member it just created, with a fresh canonical phone-owner check. An interrupted attempt cannot infer success from a later account lookup. The next page requires distinct connector consent tied to the newly bound request, so a previously displayed consent form cannot authorize the new membership. Before saving that approval, the server checks that the canonical owner and that app's active or onboarding membership still qualify.
 
 ```quint
 pure def browserSignupAppAllowed(app: str, surfaceOffered: bool, canReadMembership: bool, canWriteProfile: bool): bool =
-  (app == "ntwrk" or app == "slop" or app == "friends") and surfaceOffered and canReadMembership and canWriteProfile
+  (app == "ntwrk" or app == "slop" or app == "peon" or app == "friends") and surfaceOffered and canReadMembership and canWriteProfile
 
 pure def browserSignupOpenAllowed(flow: BrowserFlow, page: StoredPage, hasPhone: bool, sameSession: bool, appAllowed: bool): bool =
   flow.phase == BrowserBound and page == ConsentPage and hasPhone and sameSession and appAllowed

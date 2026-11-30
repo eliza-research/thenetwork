@@ -11,8 +11,9 @@ import { Mini, type Spec } from "./mini.ts";
 const START_MS = Date.UTC(2026, 10, 17, 20);
 
 test.skipIf(!pgAvailable).each([
-  { name: "in phase", claimAt: START_MS + 20 * MINUTE, sent: true },
-  { name: "after arrival phase", claimAt: START_MS + 70 * MINUTE, sent: false },
+  { name: "closed in phase", claimAt: START_MS + 20 * MINUTE, sent: true, closed: true },
+  { name: "closed after arrival phase", claimAt: START_MS + 70 * MINUTE, sent: false, closed: true },
+  { name: "full in phase", claimAt: START_MS + 20 * MINUTE, sent: true, closed: false },
 ])(
   "a fallback venue disruption pivot emits keyed reply and transactional rows checked on real Postgres ($name)", async scenario => {
     const url = await migratedDb("meetup_disruption_pivot_claim");
@@ -61,6 +62,12 @@ test.skipIf(!pgAvailable).each([
       const saved = fixture.net.exportState();
       const opp = saved.opps.find(o => o.id === oppId)!;
       expect(opp.stage).toBe("scheduled");
+      const primary = fixture.net.venues.getVenue(opp.venueId!);
+      const backup = fixture.net.venues.getVenue(opp.backupVenueId!);
+      if (!primary || !backup) throw new Error("Fixture booking needs a primary and backup venue");
+      await service.meetup.upsertVenue(primary);
+      await service.meetup.upsertVenue(backup);
+      expect((await service.meetup.listVenues("sf", "active")).some(venue => venue.id === primary.id)).toBe(true);
       expect(opp.backupVenueId).toBeDefined();
       const expectedPrefix = `${meetupPivotDeliveryPrefix}${encodeURIComponent(opp.backupVenueId!)}:`;
       opp.meetingAt = START_MS;
@@ -72,10 +79,14 @@ test.skipIf(!pgAvailable).each([
       const queued: { id: string; kind: string; memberId: string }[] = [];
       await rt.unitOfWork(async net => {
         net.importState({ ...net.exportState(), members: saved.members, opps: saved.opps, meetups: saved.meetups });
+        const inbound = { id: "disrupt-claim-1", member_id: ids[0], direction: "inbound", channel: "imessage",
+          body: scenario.closed ? "The cafe is closed today!" : "This cafe is completely packed, no tables left!",
+          status: "received", type: null, opportunity_id: null, proactive: false, system: false, ts: new Date(clock.now()) };
+        rt.unit.inbound = inbound;
         rt.replyingTo = ids[0];
         try {
           await net.onInbound({
-            id: "disrupt-claim-1", memberId: ids[0], body: "The cafe is closed today!",
+            id: inbound.id, memberId: ids[0], body: inbound.body,
             ts: clock.now(), channel: "imessage",
           });
         } finally {
@@ -94,6 +105,16 @@ test.skipIf(!pgAvailable).each([
       expect(peerRow?.kind).toBe("transactional");
       expect(await adapter.queue.statusOf(replyRow!.id)).toBe("retry_scheduled");
       expect(await adapter.queue.statusOf(peerRow!.id)).toBe("retry_scheduled");
+
+      const runtimeVenue = await rt.readState(net => net.venues.getVenue(primary.id));
+      const expectedStatus = scenario.closed ? {
+        status: "suspect_closed",
+        closureReports: 1,
+        quarantinedUntil: clock.now() + 7 * DAY,
+      } : { status: "active", closureReports: 0 };
+      expect(runtimeVenue).toMatchObject(expectedStatus);
+      const catalogVenue = (await service.meetup.listVenues("sf")).find(venue => venue.id === primary.id);
+      expect(catalogVenue).toMatchObject(expectedStatus);
 
       await adapter.queue.setLineSafety(undefined);
       clock.advance(scenario.claimAt - clock.now());

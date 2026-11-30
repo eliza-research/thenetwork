@@ -8,7 +8,7 @@ The landing page of each public site sends the person to their own agent with on
 
 ### The prompt tells the agent to read the site's skill and follow it
 
-The prompt is `Read https://<domain>/SKILL.md?version=<version> and follow it.` The version is the version in the skill's front matter. The slop.date prompt has no version query. The page shows the prompt as text that a person can select without the page script.
+The prompt is `Read https://<domain>/SKILL.md and follow it.` No site adds a version query to the prompt. The page shows the prompt as text that a person can select without the page script.
 
 ```quint
 import brandIdentity.* from "./brandIdentity"
@@ -18,11 +18,11 @@ pure val promptSkillPath = "/SKILL.md"
 pure val promptVersionQuery = "?version="
 pure val promptTail = " and follow it."
 
-pure def promptCarriesVersion(app: AppKey): bool = app != Slop
+pure def promptCarriesVersion(app: AppKey): bool = false
 
 pure def promptDomain(app: AppKey): str = brandFor(app).domain
 
-pure def lawOnlySlopPromptHasNoVersion(app: AppKey): bool = not(promptCarriesVersion(app)) iff (app == Slop)
+pure def lawPromptNeverCarriesVersion(app: AppKey): bool = not(promptCarriesVersion(app))
 ```
 
 ### The prompt names the host of the site that serves it

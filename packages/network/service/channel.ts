@@ -1,7 +1,8 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
+import { DAY, MINUTE, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
 import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedCrewOfferCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { noShowPingLateMin } from "../../core/src/generated/meetupArrival.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
@@ -16,7 +17,7 @@ import { cofounderDeliveryIdPrefix } from "../../core/src/generated/cofounderDis
 import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../core/src/generated/meetingReschedule.ts";
 import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, meetingFeedbackPrefix, meetingFeedbackWindow, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
-import { evaluateMeetupPhase } from "../src/meetup-coord.ts";
+import { evaluateMeetupPhase, noShowPingDeliveryKey, noShowPingDeliveryPrefix, noShowPingText } from "../src/meetup-coord.ts";
 import { isPanicHaltedState } from "../src/relay.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
@@ -160,7 +161,7 @@ async function backupPivotNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: str
     if (sep <= 0) return refused;
     try { keyedVenueId = decodeURIComponent(rest.slice(0, sep)); } catch { return refused; }
   }
-  const quickPivot = !keyed && /^Quick pivot: .+ (?:is closed|is full), so (?:let's meet at|the meetup moved to) .+/.test(row.text);
+  const quickPivot = /^Quick pivot: .+ (?:is closed|is full), so (?:let's meet at|the meetup moved to) .+/.test(row.text);
   const noBackup = !keyed ? /^Heads up: (.+?) was reported (?:closed|full) and I don't have a verified backup nearby right now\./.exec(row.text) : null;
   if (!keyed) {
     if (row.kind !== "transactional" || !row.memberId || !row.oppId) return { ok: true };
@@ -171,8 +172,14 @@ async function backupPivotNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: str
   if (!meetup || meetup.closed || meetup.met || !meetup.confirmed.includes(row.memberId!)) return refused;
   const phase = evaluateMeetupPhase(now, meetup.startMs, meetup.met);
   if (phase !== "pre_brief" && phase !== "active_arrival") return refused;
-  if (keyed) return meetup.activeVenueId === keyedVenueId ? { ok: true } : refused;
-  if (quickPivot) return meetup.pivoted && meetup.activeVenueId === meetup.backupVenueId ? { ok: true } : refused;
+  if (keyed && meetup.activeVenueId !== keyedVenueId) return refused;
+  if (quickPivot) {
+    if (!meetup.pivoted || meetup.activeVenueId !== meetup.backupVenueId) return refused;
+    const [venue] = await tx<{ available: boolean }[]>`select status = 'active' and is_public and city = ${meetup.city} as available
+      from platform.venues where id = ${meetup.activeVenueId} for share`;
+    return venue && !venue.available ? refused : { ok: true };
+  }
+  if (keyed) return { ok: true };
   if (!meetup.pivoted) return { ok: true };
   const opp = saved?.state.opps.find(o => o.id === row.oppId);
   const activeName = opp?.venueId === meetup.activeVenueId ? opp.venue : meetup.venueName;
@@ -203,6 +210,29 @@ async function waitingNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string,
   const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
     and opportunity_id=${row.oppId} and direction='outbound' and type='info' and body=${row.text}`;
   return msg ? { ok: true } : refused;
+}
+
+async function noShowPingAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused = { ok: false, reason: "no_show_ping_changed" } as const;
+  const keyed = row.id.startsWith(noShowPingDeliveryPrefix);
+  if (!keyed && row.text !== noShowPingText && !row.text.endsWith(` ${noShowPingText}`)) return { ok: true };
+  if (!row.memberId || !row.oppId || row.kind !== "transactional") return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select saved.state from network.network_state saved
+    join network.messages msg on msg.app_id=saved.app_id and msg.id=${row.id}
+    where saved.app_id=${row.app} and saved.id=${runtimeId} and msg.member_id=${row.memberId}
+      and msg.opportunity_id=${row.oppId} and msg.direction='outbound' and msg.type='reminder' and msg.body=${row.text}`;
+  const meetup = saved?.state.meetups?.meetups.find(m => m.meetupId === row.oppId);
+  const opp = saved?.state.opps.find(o => o.id === row.oppId);
+  if (!meetup || meetup.closed || meetup.met || !meetup.noShowPingSent || !meetup.arrivedIds.length
+    || !meetup.confirmed.includes(row.memberId) || meetup.checkedInIds.includes(row.memberId)
+    || opp?.stage !== "scheduled" || opp.meetingAt !== meetup.startMs
+    || evaluateMeetupPhase(now, meetup.startMs, meetup.met) !== "active_arrival") return refused;
+  const revision = opp.scheduleRevision ?? 0;
+  const current = keyed
+    ? row.id === noShowPingDeliveryKey(opp.id, row.memberId, revision)
+    : row.createdAt >= (meetup.firstArrivedAtMs ?? meetup.startMs) + noShowPingLateMin * MINUTE
+      && evaluateMeetupPhase(row.createdAt, meetup.startMs) === "active_arrival";
+  return current ? { ok: true } : refused;
 }
 
 async function arrivalRelayAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
@@ -970,6 +1000,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith(crewOfferDeliveryPrefix)) return crewOfferAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(meetupPivotDeliveryPrefix)) return backupPivotNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(waitingNoticeDeliveryPrefix)) return waitingNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(noShowPingDeliveryPrefix)) return noShowPingAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(arrivalRelayDeliveryPrefix)) return arrivalRelayAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(replacementProbePrefix)) return replacementProbeAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith("relay:")) return rt.relayAdmission(tx, row);
@@ -1000,6 +1031,8 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (!backupPivot.ok) return backupPivot;
       const waitingNotice = await waitingNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
       if (!waitingNotice.ok) return waitingNotice;
+      const noShowPing = await noShowPingAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (!noShowPing.ok) return noShowPing;
       return probeAdmission(tx, row, rt, o.clock.now());
     },
     claimed: async (row, tx) => {

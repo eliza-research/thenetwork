@@ -66,7 +66,10 @@ phone number.
    Draft a friendship profile with interests, availability, any venue red lines
    (dietary, alcohol-free/sober, severe allergies, wheelchair accessibility, or
    low-noise/daytime preferences), and whether they prefer
-   groups or one-on-one. Leave out private information intended for other apps.
+   groups or one-on-one. Signup creates one account starting with friends; in the
+   browser form, adults can also opt into other lanes (friends, dating or work),
+   or turn them on later. Under 18 stays friendship only. Leave out private
+   information intended for other lanes.
 4. Show the exact draft and the app's current text consent wording. Explain <!-- agentSignup: decideApproval -->
    recurring texts, variable frequency, possible message and data rates, STOP
    and HELP. Link the [text terms](https://friends.help/terms#sms),
@@ -125,6 +128,12 @@ phone number.
     `pause_looking_for` with its ref; to turn a paused thing back on, call
     `resume_looking_for` with its ref; to close it for good they reply CLOSE to
     the text they get. Never pause or resume anything the person did not ask about.
+    To see which lanes are enabled, read `enabled_domains` and `available_domains`
+    from `check_status` or `get_context`. When the person asks to add or pause a
+    lane (friends, dating or work), call `manage_domains` with `enable` or `disable`.
+    Never enable a lane they did not ask for, and never offer dates or work to anyone
+    under 18. They can also manage lanes at https://friends.help/lanes or by texting
+    `enable friends`, `enable work`, or `my domains` to {{TEXT_LINE}}.
 
 ## Safety, privacy and account controls
 

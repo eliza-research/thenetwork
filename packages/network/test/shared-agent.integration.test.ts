@@ -1387,10 +1387,20 @@ test("isolated route authority fences cross-realm writes and only drains exact d
   const raw = JSON.stringify({channel:input.channel,messageId:input.messageId,app:"friends",memberId:"none",itemId:null,text:"tell them hi",networkAuthority:authority});
   const relay = await fetch(new URL("/internal/relay",server.url),{method:"POST",headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path:"/internal/relay",id:`${input.messageId}:relay`,body:raw,nowS:Math.floor(clock.now()/1000)})},body:raw});
   expect(relay.status).toBe(403);
+  const openRelay = async (body: Record<string, unknown>, id = open.messageId) => {
+    const encoded = JSON.stringify(body);
+    return fetch(new URL("/internal/relay",server.url),{method:"POST",headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path:"/internal/relay",id,body:encoded,nowS:Math.floor(clock.now()/1000)})},body:encoded});
+  };
+  const validRelay = {...action,itemId:null,text:open.text};
+  const {networkAuthority:_dropRelayAuth,...relayWithoutAuth} = validRelay;
+  expect((await openRelay(relayWithoutAuth)).status).toBe(403);
+  expect((await openRelay({...validRelay,networkAuthority:{...authority,generation:"old"}})).status).toBe(403);
+  expect((await openRelay(validRelay)).status).toBe(200);
   clock.advance(policy.drainUntil-clock.now());
   expect((await post(input)).status).toBe(403);
   expect((await receipt(ack)).status).toBe(403);
   expect((await updates(action)).status).toBe(403);
+  expect((await openRelay(validRelay)).status).toBe(403);
   await server.stop(true); await service.close(); await start();
   expect((await post(input)).status).toBe(403);
   expect((await post(turn("legacy-after-isolation", "+12125550992", "HELP"))).status).toBe(200);

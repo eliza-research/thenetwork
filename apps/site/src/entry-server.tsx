@@ -21,8 +21,6 @@ export interface PageInput extends Omit<SiteData, "links"> {
   /** The path of the site's hashed favicon. */
   favicon: string;
   faviconDark?: string;
-  /** The version in the front matter of the site's skill. */
-  skillVersion: string;
   /** The number of the shared text line. */
   textLine: string;
   /** The host of a staging build; "" on a production build. */
@@ -65,6 +63,8 @@ function pageText(brand: Brand, page: SitePage): { title: string; description: s
       return { title: `Open your update · ${brand.name}`, description: `Open your ${brand.name} update in your assistant.` };
     case "PhonePage":
       return { title: `Change your number · ${brand.name}`, description: `Change the number you use with ${brand.name}.` };
+    case "LanesPage":
+      return { title: `Your lanes · ${brand.name}`, description: "Choose which introductions you want." };
     case "HomeHelpPage":
       return { title: `Home-help address · ${brand.name}`, description: "Add or read a home-help address." };
     case "PhotosAddPage":
@@ -110,11 +110,11 @@ export const render: RenderPage = (app, page, input) => {
     `<meta name="theme-color" content="${escapeText(accent.light)}" media="(prefers-color-scheme: light)">`,
     `<meta name="theme-color" content="${escapeText(accent.dark)}" media="(prefers-color-scheme: dark)">`,
     ...faviconLinks({ LightScheme: input.favicon, DarkScheme: input.faviconDark }),
-    ...(page === "JoinPage" || page === "PhonePage" || page === "HomeHelpPage" ? ['<meta name="turnstile-sitekey" content="{{TURNSTILE_SITE_KEY}}">'] : []),
+    ...(page === "JoinPage" || page === "PhonePage" || page === "LanesPage" || page === "HomeHelpPage" ? ['<meta name="turnstile-sitekey" content="{{TURNSTILE_SITE_KEY}}">'] : []),
     ...(isOneStepPage(page) ? ['<meta name="robots" content="noindex">'] : []),
   ].join("\n    ");
   const site: SiteData = {
-    links: landingLinks(app, { skillVersion: input.skillVersion, textLine: input.textLine, siteHost: input.siteHost }),
+    links: landingLinks(app, { textLine: input.textLine, siteHost: input.siteHost }),
     minJoinAge: input.minJoinAge,
     consentText: input.consentText,
     turnstileSiteKey: input.turnstileSiteKey,

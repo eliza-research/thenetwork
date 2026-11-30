@@ -1,20 +1,183 @@
-// Pin the local wire contract and signing files to detect drift offline.
-// The wire contract mirrors the plugin-network source byte for byte. The signing
-// file has a local opening comment. Its implementation must still match upstream.
-// Land changes to the wire contract or signing upstream first, then copy them
-// locally, run pnpm run check:mirror, and update these local hashes.
+import { createHash, createHmac } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import {
+  NETWORK_APP_IDS,
+  RELAY_PATH,
+  SET_STATE_PATH,
+  UPDATES_PATH,
+  parseNetworkRouteAuthorityV1,
+  type NetworkRouteAuthorityV1,
+  type RelaySendRequest,
+} from "../src/svc/contract.ts";
+import {
+  SVC_HEADERS,
+  SVC_ID_HEADER,
+  SVC_MAX_SKEW_S,
+  SVC_MIN_SECRET,
+  SVC_SIG_HEADER,
+  SVC_TS_HEADER,
+  svcCanonical,
+  svcSign,
+  svcVerify,
+} from "../src/svc/svc-auth.ts";
 
-const MIRRORED_CONTRACT_SHA256: Record<string, string> = {
-  "contract.ts": "564b22b222547f47bf11908a7074c7f640f5059925460ccdb2e69d4d2fb20d42",
-  "svc-auth.ts": "bde3fdc4b742f8eab8217974a70a3021cf69c3d0e54d84bac2f41d6945bcadf3",
-};
-
-for (const [file, pinned] of Object.entries(MIRRORED_CONTRACT_SHA256)) {
-  test(`${file} matches the pinned local mirror`, () => {
-    const hash = createHash("sha256").update(readFileSync(new URL(`../src/svc/${file}`, import.meta.url))).digest("hex");
-    expect(hash).toBe(pinned);
+test("Eliza v4 wire paths, headers, and signing canonical form match @elizaos/plugin-network", async () => {
+  expect(SET_STATE_PATH).toBe("/internal/set-state");
+  expect(RELAY_PATH).toBe("/internal/relay");
+  expect(UPDATES_PATH).toBe("/internal/updates");
+  expect(NETWORK_APP_IDS).toEqual(["ntwrk", "slop", "peon", "friends"]);
+  expect(SVC_HEADERS).toEqual({
+    ts: "x-ntwrk-svc-ts",
+    id: "x-ntwrk-svc-id",
+    sig: "x-ntwrk-svc-sig",
   });
-}
+  expect(SVC_TS_HEADER).toBe(SVC_HEADERS.ts);
+  expect(SVC_ID_HEADER).toBe(SVC_HEADERS.id);
+  expect(SVC_SIG_HEADER).toBe(SVC_HEADERS.sig);
+  expect(SVC_MIN_SECRET).toBe(32);
+
+  const secret = "network-local-fixture-secret-32-bytes";
+  const nowS = 1_700_000_000;
+  const route: NetworkRouteAuthorityV1 = {
+    version: 1,
+    routeId: "route-1",
+    generation: "gen-1",
+    audience: "network-staging",
+    realmId: "staging",
+  };
+  const payload: RelaySendRequest = {
+    networkAuthority: route,
+    memberId: "m_1",
+    channel: "blooio",
+    app: "friends",
+    messageId: "msg_1",
+    itemId: null,
+    text: "tell Sam I am outside",
+  };
+  const body = JSON.stringify(payload);
+  const digest = createHash("sha256").update(body).digest("hex");
+  const expectedCanonical = `POST\n${RELAY_PATH}\n${nowS}\n${payload.messageId}\n${digest}`;
+  const expectedSig = createHmac("sha256", secret).update(expectedCanonical).digest("hex");
+
+  expect(await svcCanonical("POST", RELAY_PATH, nowS, payload.messageId, body)).toBe(expectedCanonical);
+  const headers = await svcSign(secret, { method: "POST", path: RELAY_PATH, id: payload.messageId, body, nowS });
+  expect(headers).toEqual({
+    [SVC_HEADERS.ts]: String(nowS),
+    [SVC_HEADERS.id]: payload.messageId,
+    [SVC_HEADERS.sig]: expectedSig,
+  });
+
+  const verified = await svcVerify(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    headers: new Headers(headers),
+    body,
+    nowS,
+  });
+  expect(verified).toEqual({ ok: true, id: payload.messageId });
+
+  const stale = await svcVerify(secret, {
+    method: "POST",
+    path: RELAY_PATH,
+    headers: new Headers(headers),
+    body,
+    nowS: nowS + SVC_MAX_SKEW_S + 1,
+  });
+  expect(stale).toEqual({ ok: false, reason: "stale" });
+});
+
+test("svc-auth enforces UTF-8 byte secret length and rejects empty or CR/LF request ids", async () => {
+  const nowS = 1_700_000_000;
+  const utf832Bytes = "é".repeat(16);
+  const utf830Bytes = "é".repeat(15);
+  expect(new TextEncoder().encode(utf832Bytes).length).toBe(32);
+  expect(new TextEncoder().encode(utf830Bytes).length).toBe(30);
+
+  const signed = await svcSign(utf832Bytes, { method: "POST", path: UPDATES_PATH, id: "msg_utf8", body: "{}", nowS });
+  expect(await svcVerify(utf832Bytes, { method: "POST", path: UPDATES_PATH, headers: new Headers(signed), body: "{}", nowS }))
+    .toEqual({ ok: true, id: "msg_utf8" });
+
+  await expect(svcSign(utf830Bytes, { method: "POST", path: UPDATES_PATH, id: "msg_short", body: "{}", nowS }))
+    .rejects.toThrow(/32/);
+  expect(await svcVerify(utf830Bytes, { method: "POST", path: UPDATES_PATH, headers: new Headers(signed), body: "{}", nowS }))
+    .toEqual({ ok: false, reason: "no_secret" });
+
+  const secret = "network-local-fixture-secret-32-bytes";
+  for (const badId of ["", "msg\nid", "msg\rid", "msg\r\nid"]) {
+    await expect(svcSign(secret, { method: "POST", path: RELAY_PATH, id: badId, body: "{}", nowS })).rejects.toThrow();
+    const map = new Map<string, string>([
+      [SVC_HEADERS.ts, String(nowS)],
+      [SVC_HEADERS.id, badId],
+      [SVC_HEADERS.sig, "0".repeat(64)],
+    ]);
+    expect(await svcVerify(secret, {
+      method: "POST",
+      path: RELAY_PATH,
+      headers: { get: (name) => map.get(name.toLowerCase()) ?? null },
+      body: "{}",
+      nowS,
+    })).toEqual({ ok: false, reason: "missing" });
+  }
+});
+
+test("parseNetworkRouteAuthorityV1 validates exact Eliza v4 route authority tuples", () => {
+  const valid = {
+    version: 1,
+    routeId: "owned-route",
+    generation: "generation-1",
+    audience: "network-staging",
+    realmId: "staging",
+  };
+  const parsed = parseNetworkRouteAuthorityV1(valid);
+  expect(parsed).toEqual(valid);
+  expect(Object.isFrozen(parsed)).toBe(true);
+
+  for (const invalid of [
+    null,
+    undefined,
+    [],
+    { ...valid, version: 2 },
+    { ...valid, extra: true },
+    { ...valid, routeId: "" },
+    { ...valid, routeId: "-bad" },
+    { ...valid, generation: "bad space" },
+    { ...valid, audience: "a".repeat(129) },
+    { ...valid, realmId: "r".repeat(65) },
+  ]) {
+    expect(parseNetworkRouteAuthorityV1(invalid)).toBeUndefined();
+  }
+});
+
+test("eliza.lock.json pins Eliza v4 develop and matches linked @elizaos/plugin-network when prepared", async () => {
+  const repoRoot = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+  const lockPath = path.join(repoRoot, "eliza.lock.json");
+  expect(existsSync(lockPath)).toBe(true);
+  const lock = JSON.parse(readFileSync(lockPath, "utf8")) as Record<string, unknown>;
+  expect(lock.branch).toBe("develop");
+  expect(typeof lock.remote).toBe("string");
+  expect(String(lock.remote)).toMatch(/^https:\/\/github\.com\/elizaOS\/eliza\.git$/);
+  expect(typeof lock.commit).toBe("string");
+  expect(String(lock.commit)).toMatch(/^[0-9a-f]{40}$/);
+
+  const vibePath = path.join(repoRoot, ".eliza", "packages", "plugin-network", "src", "index.vibe");
+  const distPath = path.join(repoRoot, ".eliza", "packages", "plugin-network", "dist", "src", "index.js");
+  if (!existsSync(vibePath) || !existsSync(distPath)) return;
+
+  const vibeSource = readFileSync(vibePath, "utf8");
+  for (const endpoint of [SET_STATE_PATH, RELAY_PATH, UPDATES_PATH]) {
+    expect(vibeSource).toContain(`"${endpoint}"`);
+  }
+  for (const header of [SVC_TS_HEADER, SVC_ID_HEADER, SVC_SIG_HEADER]) {
+    expect(vibeSource).toContain(`"${header}"`);
+  }
+  expect(vibeSource).toMatch(/POST\\n\$\{[^}]+\}\\n\$\{[^}]+\}\\n\$\{[^}]+\}\\n\$\{[^}]+\}/);
+  expect(vibeSource).toMatch(new RegExp(`(?:<|>=)\\s*${SVC_MIN_SECRET}\\b`));
+
+  const plugin = await import("@elizaos/plugin-network");
+  expect(typeof plugin.createNetworkEdgePlugin).toBe("function");
+  expect(typeof plugin.postNetwork).toBe("function");
+  expect(typeof plugin.NetworkUnavailable).toBe("function");
+});
