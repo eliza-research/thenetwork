@@ -89,7 +89,7 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
   const hostname = options.hostname ?? "0.0.0.0";
   const routes = Object.entries(options.routes ?? {})
     .map(([path, route]) => ({ parts: path.split("/"), route }))
-    .sort((a, b) => routeRank(b.parts) - routeRank(a.parts));
+    .sort((a, b) => compareRouteParts(a.parts, b.parts));
   const peers = new WeakMap<Request, AddressInfo>();
   const upgrades = new WeakMap<Request, Upgrade>();
   const upgradeHeaders = new WeakMap<IncomingMessage, Headers>();
@@ -227,7 +227,12 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
         const params = routeParams(parts, path);
         if (!params) continue;
         if (route instanceof Response) return route.clone();
-        const handler = typeof route === "function" ? route : route[request.method];
+        const handler =
+          typeof route === "function"
+            ? route
+            : Object.hasOwn(route, request.method)
+              ? route[request.method]
+              : undefined;
         if (!handler) continue;
         Object.defineProperty(request, "params", { value: params, configurable: true });
         return handler(request, server);
@@ -246,6 +251,17 @@ export async function serveHttp<Data = unknown>(options: Options<Data>): Promise
   return server;
 }
 
-const routeRank = (parts: string[]) =>
-  parts.reduce((rank, part) => rank * 4 + (part === "*" ? 0 : part.startsWith(":") ? 1 : 2), 0)
-  / 4 ** parts.length;
+const partWeight = (part: string) => (part === "*" ? 0 : part.startsWith(":") ? 1 : 2);
+
+function compareRouteParts(a: string[], b: string[]): number {
+  const minLen = Math.min(a.length, b.length);
+  for (let i = 0; i < minLen; i++) {
+    const diff = partWeight(b[i]!) - partWeight(a[i]!);
+    if (diff !== 0) return diff;
+  }
+  if (a.length === b.length) return 0;
+  // An exact or parameterized prefix (e.g. "/api/items") must rank ahead of a trailing wildcard ("/api/items/*").
+  if (b.length > a.length && b[a.length] === "*") return -1;
+  if (a.length > b.length && a[b.length] === "*") return 1;
+  return b.length - a.length;
+}
