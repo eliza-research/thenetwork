@@ -119,9 +119,9 @@ export const photoScreenLiveProbe: ProbeHandler = async ctx => {
     : Math.ceil(ctx.caseDef.estimatedMaxUsd * 1_000_000);
 
   return {
-    status: passed ? "passed" : "failed",
+    status: passed ? "manual_pending" : "failed",
     summary: passed
-      ? "Workers AI cleared the synthetic landscape, cached its result, and held the fictional contact overlay. The local timeout did not clear the photo."
+      ? "Workers AI cleared the safe fixture, cached its result, and held the contact overlay. The local timeout did not clear the photo. Review the signed no-delivery test receipt to complete this case."
       : "The photo-screen safe, cache, contact, or timeout expectation failed.",
     needsScriptReview: !passed,
     telemetry: {
