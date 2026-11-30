@@ -176,12 +176,17 @@ export const REPLY_LEXICON = {
 
 const WITHDRAWAL_WORDS = String.raw`\b(?:deal\s+me\s+out|go\s+ahead\s+without\s+me)\b`;
 const WITHDRAWAL_MENTION = new RegExp(WITHDRAWAL_WORDS);
-const DIRECT_WITHDRAWAL_WORDS = String.raw`\b(?:deal\s+me\s+out|go\s+ahead\s+without\s+me|never\s?mind|nvm|forget\s+it|not\s+anymore|leave\s+me\s+out|drop\s+me\s+out|i(?:'m|\s+am)\s+done|take\s+me\s+off|(?:i(?:'m|\s+am)\s+)?withdrawing\s+from\s+this)\b`;
-const DIRECT_WITHDRAWAL_MENTION = new RegExp(DIRECT_WITHDRAWAL_WORDS);
 const DIRECT_WITHDRAWAL = new RegExp(
   String.raw`^(?:(?:yes|yeah|sure|ok|okay|actually|sorry|thanks|thank you|please|but)[\s,.!;:]+)*` +
-  DIRECT_WITHDRAWAL_WORDS + String.raw`(?:[\s,.!;:]+(?:please|thanks|thank you|sorry))*[.!]*$`,
+  WITHDRAWAL_WORDS + String.raw`(?:[\s,.!;:]+(?:please|thanks|thank you|sorry))*[.!]*$`,
 );
+// Whole replies that withdraw consent already given; scoped to that case, not the shared yes/no reading.
+const DIRECT_WITHDRAWAL_PHRASE = new RegExp(
+  String.raw`^(?:(?:actually|sorry|thanks|thank you|please|but)[\s,.!;:]+)*` +
+  String.raw`\b(?:never\s?mind|nvm|forget\s+it|not\s+anymore|leave\s+me\s+out|drop\s+me\s+out|i(?:'m|\s+am)\s+done|take\s+me\s+off|(?:i(?:'m|\s+am)\s+)?withdrawing\s+from\s+this)\b` +
+  String.raw`(?:[\s,.!;:]+(?:please|thanks|thank you|sorry))*[.!]*$`,
+);
+export const directWithdrawalPhrase = (text: string): boolean => DIRECT_WITHDRAWAL_PHRASE.test(normalize(text ?? "").trim());
 const WITHDRAWAL_QUOTE = /"[^"]*(?:"|$)|(?<![\p{L}\p{N}])'(?:[^']|'(?=[\p{L}\p{N}]))*(?:'(?![\p{L}\p{N}])|$)/gu;
 const SHORT_REFUSAL = /^(?:(?:sorry|thanks|thank you)[\s,]+)*(?:(?:(?:i'm|i am)\s+)?afraid\s+not|not\s+a\s+chance|no\s+chance|that would(?:n't| not) work(?: for me)?|let'?s not do (?:that|this|it))(?:[\s,]+(?:thanks|thank you|sorry))*[.!]*$/;
 const SHORT_REFUSAL_CLAUSES = /[.!?,;\n]/;
@@ -200,7 +205,7 @@ function readNormalizedWithdrawal(text: string) {
     return " ".repeat(quote.length);
   });
   const shortRefusal = hasShortRefusal(unquoted);
-  const reading = participationWithdrawalReading(WITHDRAWAL_MENTION.test(text) || DIRECT_WITHDRAWAL_MENTION.test(text) || shortRefusal || quotedRefusal, direct);
+  const reading = participationWithdrawalReading(WITHDRAWAL_MENTION.test(text) || shortRefusal || quotedRefusal, direct);
   if (reading !== "QualifiedWithdrawal") return { reading, text };
   if (shortRefusal) return { reading, text: "" };
   const omitMention = (clause: string) => WITHDRAWAL_MENTION.test(clause) ? " ".repeat(clause.length) : clause;

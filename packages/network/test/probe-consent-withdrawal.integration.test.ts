@@ -42,12 +42,48 @@ test.each([
   "don't drop me out",
   "never mind if it rains",
   "never mind, I'm still in",
+  "ok nvm",
+  "yes never mind",
   "still in",
 ])("non-withdrawal %s keeps the accepted consent", async text => {
   const { w, oppId } = await acceptedProbe();
   await w.say("a", text);
   expect(w.log("probe_consent_withdrawn")).toEqual([]);
   expect(w.net.opps.get(oppId)?.stage).toBe("probing");
+  await w.say("b", "yes");
+  expect(w.meetings).toHaveLength(1);
+});
+
+async function bookedMeeting() {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
+  await w.onboard("a", "b");
+  const oppId = w.propose(["a", "b"]);
+  await w.answerProbes(["a", "b"]);
+  expect(w.meetings).toHaveLength(1);
+  expect(w.net.opps.get(oppId)?.stage).toBe("scheduled");
+  return { w, oppId };
+}
+
+test.each(["nvm", "never mind", "forget it"])("booked member taking back a question with %s keeps the booking", async text => {
+  const { w, oppId } = await bookedMeeting();
+  await w.say("a", "where exactly is it?");
+  await w.say("a", text);
+  expect(w.log("probe_consent_withdrawn")).toEqual([]);
+  expect(w.net.opps.get(oppId)?.stage).toBe("scheduled");
+  expect(w.meetings).toHaveLength(1);
+});
+
+test("nvm after a question on a first probe keeps the probe open", async () => {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
+  await w.onboard("a", "b");
+  const oppId = w.propose(["a", "b"]);
+  expect(await w.runUntil(() => w.probed("a"))).toBe(true);
+  await w.say("a", "what time would it be?");
+  await w.say("a", "nvm");
+  expect(w.log("probe_consent_withdrawn")).toEqual([]);
+  expect(w.net.opps.get(oppId)?.stage).toBe("probing");
+  await w.say("a", "yes");
+  expect(await w.runUntil(() => w.probed("b"))).toBe(true);
   await w.say("b", "yes");
   expect(w.meetings).toHaveLength(1);
 });
