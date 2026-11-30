@@ -13,7 +13,7 @@ import { codeExchangeMayCommit, type CodeExchangeResult, refreshStoredAuthorityC
 import type { PhoneHandoff } from "../../core/src/generated/agentPhoneHandoff.ts";
 import type { CloudGrantAuthority } from "../../core/src/svc/network-delegation.ts";
 import type { City } from "../../core/src/types.ts";
-import type { McpAppId, Surface } from "./apps.ts";
+import type { DomainId, McpAppId, Surface } from "./apps.ts";
 
 export type Scope = "apps:read" | "membership:read" | "profile:write" | "profile:read" | "photos:use";
 export const FINISH_SIGNUP_REDIRECT_URI = "urn:thenetwork:finish-signup";
@@ -166,7 +166,7 @@ export function checkRefreshRotation(rotation: RefreshRotation, refresh: Token |
   return preparedTokensLive(rotation, at) ? "RefreshPairCommitted" : "RefreshNotCommitted";
 }
 
-export interface SignupDraftFields { firstName: string; homeCity?: City }
+export interface SignupDraftFields { firstName: string; homeCity?: City; domains?: DomainId[] }
 export interface SignupDraft { grantId: string; app: McpAppId; phoneKey: string; fields: SignupDraftFields; expiresAt: number }
 export interface SignupPrefillAsk { clientId: string; app: McpAppId; phoneKey: string; personId: string | null; ageAllowed: boolean }
 

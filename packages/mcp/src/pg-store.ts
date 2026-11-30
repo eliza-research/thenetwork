@@ -107,8 +107,9 @@ export class PgOAuthStore implements OAuthStore {
         select app_id, phone_key, expires_at, revoked_at, scopes, signup_draft_prepared from oauth.grants where id=${d.grantId} for update`;
       if (!g || !signupDraftGrantAllowed(g.app_id === d.app && g.phone_key === d.phoneKey, ms(g.expires_at)! > at, g.revoked_at === null, arr(g.scopes).includes("profile:write"))
         || signupDraftExpired(d.expiresAt, at) || !signupDraftCanPrepare(g.signup_draft_prepared)) return false;
-      const rows = await tx`insert into oauth.signup_drafts (grant_id, app_id, phone_key, fields, expires_at)
-        values (${d.grantId}, ${d.app}, ${d.phoneKey}, ${d.fields}::jsonb, ${ts(d.expiresAt)}) on conflict (grant_id) do nothing returning grant_id`;
+      const domains = this.sql.array(d.fields.domains ?? [], "TEXT");
+      const rows = await tx`insert into oauth.signup_drafts (grant_id, app_id, phone_key, fields, domains, expires_at)
+        values (${d.grantId}, ${d.app}, ${d.phoneKey}, ${d.fields}::jsonb, ${domains}, ${ts(d.expiresAt)}) on conflict (grant_id) do nothing returning grant_id`;
       if (!signupDraftUnique(rows.length)) return false;
       await tx`update oauth.grants set signup_draft_prepared=true where id=${d.grantId}`;
       return true;
@@ -124,7 +125,7 @@ export class PgOAuthStore implements OAuthStore {
         join oauth.signup_drafts d on d.grant_id=g.id
         where d.phone_key=${ask.phoneKey} and d.app_id=${ask.app} and g.client_id=${ask.clientId}
         order by g.id for update of g`).map(grant);
-      const drafts = await tx`select d.grant_id,d.app_id,d.phone_key,d.fields,d.expires_at from oauth.signup_drafts d
+      const drafts = await tx`select d.grant_id,d.app_id,d.phone_key,d.fields,d.domains,d.expires_at from oauth.signup_drafts d
         join oauth.grants g on g.id=d.grant_id
         where d.phone_key=${ask.phoneKey} and d.app_id=${ask.app} and g.client_id=${ask.clientId} for update of d`;
       const at = now();
@@ -138,7 +139,10 @@ export class PgOAuthStore implements OAuthStore {
       const d = usable[0]!, g = grants.find(x => x.id === d.grant_id)!;
       if (!markSignupPrefillUsed({ client: g.clientId, app: d.app_id, phone: d.phone_key, used: false, expiresAt: ms(d.expires_at)! }, request).used) return undefined;
       const used = await tx`delete from oauth.signup_drafts where grant_id=${d.grant_id} returning grant_id`;
-      return signupDraftUnique(used.length) ? d.fields as SignupDraftFields : undefined;
+      if (!signupDraftUnique(used.length)) return undefined;
+      const fields = d.fields as SignupDraftFields;
+      const colDomains = Array.isArray(d.domains) ? (d.domains as SignupDraftFields["domains"]) : undefined;
+      return !fields.domains && colDomains?.length ? { ...fields, domains: colDomains } : fields;
     }); } catch { throw new Error("Signup draft storage unavailable"); }
   }
 

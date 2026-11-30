@@ -17,7 +17,7 @@ import type { LandingViewProps } from "./LandingView.tsx";
 
 type Context = { args: LandingViewProps; canvasElement: HTMLElement };
 
-const input = { skillVersion: "1.0.0", textLine: "+15555550100" };
+const input = { textLine: "+15555550100" };
 const links = landingLinks(slopBrand.app, input);
 const onMac = mount(initial, "MacDesktop");
 const onPc = mount(initial, "OtherDesktop");
