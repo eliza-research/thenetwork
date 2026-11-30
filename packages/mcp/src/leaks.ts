@@ -29,14 +29,17 @@ const SENSITIVE_PHRASE_VOCAB = [
 ];
 
 const OWN_APP_URL_TOKEN =
-  /^[(\[]?(?:https:\/\/)?(?:ntwrk\.party|slop\.date|peon\.biz|friends\.help)(?:\/[a-z0-9/_?&=#.-]*)?[)\],.;!?]*$/i;
+  /^[(\[]?(?:https:\/\/)?(?:ntwrk\.party|slop\.date|peon\.biz|friends\.help)(\/[a-z0-9/_.-]*)?[)\],.;!?]*$/i;
 
 function ownAppContactTokens(text: string): string[] {
   const out: string[] = [];
   for (const token of text.match(/\S+/gu) ?? []) {
-    if (!OWN_APP_URL_TOKEN.test(token)) continue;
+    const match = OWN_APP_URL_TOKEN.exec(token);
+    if (!match) continue;
     if (token.includes("@") || token.includes("..")) continue;
     if (token.replace(/\D/g, "").length >= 7) continue;
+    const suffix = match[1];
+    if (suffix && findContactKinds(suffix, { phoneExemptions: false }).length > 0) continue;
     out.push(token);
   }
   return out;
