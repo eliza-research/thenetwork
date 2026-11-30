@@ -229,6 +229,8 @@ const SELF_RULES: RegExp[] = [
   new RegExp(`\\b((?:${ADJ}\\s+){0,2})${SELF_G}(?:\\s+(?:person|human))?\\s+here\\b`),
 ];
 const SELF_ANSWER = new RegExp(`^\\s*(?:(?:i'?d say|just|probably|um|well)[\\s,]+)?(?:a|an)\\s+((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?=\\s*(?:$|[,.!\\/(-]|lookin|looking|seeking|into\\b|who\\s+likes?|for\\b|and\\b))`);
+/** A read-back answer that affirms the rest and corrects only the gender: "yes, nonbinary", "yes, a man" (no question in scope). */
+const AFFIRMED_SELF = new RegExp(`^\\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\\s]+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?:\\s+(?:instead|please|thanks|thank you))?\\s*$`);
 const WORD_WOMAN = new RegExp(`^(?:${G_WOMAN}|w|f|women|girls)$`);
 const WORD_MAN = new RegExp(`^(?:${G_MAN}|m|men|guys)$`);
 const WORD_NB = new RegExp(`^(?:${G_NB})$`);
@@ -258,7 +260,7 @@ const ORIENT_WORDS: Record<string, string> = { straight: "straight", gay: "gay",
 interface GenderReading { gender?: Cand<Gender>; identity?: Cand<string>; orientation?: Cand<string>; hasKids?: Cand<"yes"> }
 function readGender(t: string, asked?: OnboardField): GenderReading {
   const out: GenderReading = {};
-  const rules = asked === "gender" || asked === "orientation" ? [...SELF_RULES, SELF_ANSWER] : SELF_RULES;
+  const rules = asked === "gender" || asked === "orientation" ? [...SELF_RULES, SELF_ANSWER] : asked === undefined ? [...SELF_RULES, AFFIRMED_SELF] : SELF_RULES;
   for (const s of sentences(t)) {
     if (THIRD_PARTY.test(s.text)) continue;
     for (const rx of rules) for (const m of all(rx, s.text)) {
