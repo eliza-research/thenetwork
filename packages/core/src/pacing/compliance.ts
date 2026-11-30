@@ -62,10 +62,18 @@ const OPT_IN_ONLY_EMAIL_COUNTRIES = new Set([
 ]);
 
 export function complianceTierOf(mode: ComplianceMode): ComplianceTier {
-  return MODE_TIERS[mode];
+  return Object.hasOwn(MODE_TIERS, mode) ? MODE_TIERS[mode] : "RED";
 }
 
 export function evaluateComplianceGate(input: ComplianceGateInput): ComplianceGateDecision {
+  if (!Object.hasOwn(MODE_TIERS, input.mode)) {
+    return {
+      allowed: false,
+      tier: "RED",
+      code: "unknown_compliance_mode",
+      reason: `Unknown compliance mode '${String(input.mode)}' is blocked by default.`,
+    };
+  }
   const tier = complianceTierOf(input.mode);
   if (input.recipientIsMinor === true) {
     return {
@@ -440,7 +448,7 @@ export function allVersionedContactHmacs(
 export class SuppressionSync {
   private readonly clock: Clock;
   private readonly keys: readonly VersionedHashKey[];
-  private readonly records = new Map<string, SuppressionRecord>();
+  private readonly records = new Map<string, Map<SuppressionScope, SuppressionRecord>>();
 
   constructor(opts: {
     readonly clock: Clock;
@@ -476,15 +484,38 @@ export class SuppressionSync {
       isMinor: input.isMinor === true,
       recordedAtMs: this.clock.now(),
     };
-    const existing = this.records.get(hash);
-    if (!existing || existing.scope !== "global" || record.isMinor) {
-      this.records.set(hash, {
-        ...record,
-        scope: existing?.scope === "global" || record.scope === "global" ? "global" : record.scope,
-        isMinor: existing?.isMinor === true || record.isMinor,
-      });
+    let byScope = this.records.get(hash);
+    if (!byScope) {
+      byScope = new Map();
+      this.records.set(hash, byScope);
     }
-    return this.records.get(hash) ?? record;
+    const existingGlobal = byScope.get("global");
+    if (existingGlobal) {
+      if (record.scope === "global" || (record.isMinor && !existingGlobal.isMinor)) {
+        const merged: SuppressionRecord = {
+          ...record,
+          scope: "global",
+          isMinor: existingGlobal.isMinor || record.isMinor,
+        };
+        byScope.set("global", merged);
+        return merged;
+      }
+      return existingGlobal;
+    }
+    if (record.scope === "global") {
+      const anyMinor = [...byScope.values()].some((r) => r.isMinor) || record.isMinor;
+      const merged: SuppressionRecord = { ...record, isMinor: anyMinor };
+      byScope.clear();
+      byScope.set("global", merged);
+      return merged;
+    }
+    const existing = byScope.get(record.scope);
+    const merged: SuppressionRecord = {
+      ...record,
+      isMinor: existing?.isMinor === true || record.isMinor,
+    };
+    byScope.set(record.scope, merged);
+    return merged;
   }
 
   check(input: {
@@ -501,34 +532,89 @@ export class SuppressionSync {
       return { suppressed: true, failClosed: true };
     }
     for (const hash of hashes) {
-      const record = this.records.get(hash);
-      if (!record) continue;
-      if (
-        record.isMinor ||
-        record.scope === "global" ||
-        input.scope === undefined ||
-        record.scope === input.scope
-      ) {
-        return { suppressed: true, failClosed: false, record };
+      const byScope = this.records.get(hash);
+      if (!byScope || byScope.size === 0) continue;
+      const globalRecord = byScope.get("global");
+      if (globalRecord) {
+        return { suppressed: true, failClosed: false, record: globalRecord };
+      }
+      for (const record of byScope.values()) {
+        if (record.isMinor) {
+          return { suppressed: true, failClosed: false, record };
+        }
+      }
+      if (input.scope === undefined) {
+        const first = byScope.values().next().value;
+        if (first) return { suppressed: true, failClosed: false, record: first };
+      } else {
+        const scoped = byScope.get(input.scope);
+        if (scoped) return { suppressed: true, failClosed: false, record: scoped };
       }
     }
     return { suppressed: false, failClosed: false };
   }
 
   exportDelta(sinceMs = 0): SuppressionRecord[] {
-    return [...this.records.values()]
-      .filter((r) => r.recordedAtMs >= sinceMs)
-      .sort((a, b) => a.recordedAtMs - b.recordedAtMs || a.hash.localeCompare(b.hash));
+    const all: SuppressionRecord[] = [];
+    for (const byScope of this.records.values()) {
+      for (const r of byScope.values()) {
+        if (r.recordedAtMs >= sinceMs) all.push(r);
+      }
+    }
+    return all.sort(
+      (a, b) =>
+        a.recordedAtMs - b.recordedAtMs ||
+        a.hash.localeCompare(b.hash) ||
+        a.scope.localeCompare(b.scope),
+    );
   }
 
   mergeDelta(incoming: readonly SuppressionRecord[]): number {
     let applied = 0;
     for (const rec of incoming) {
-      const prev = this.records.get(rec.hash);
-      if (!prev || rec.recordedAtMs > prev.recordedAtMs || rec.isMinor !== prev.isMinor || rec.scope === "global") {
-        this.records.set(rec.hash, {
+      let byScope = this.records.get(rec.hash);
+      if (!byScope) {
+        byScope = new Map();
+        this.records.set(rec.hash, byScope);
+      }
+      const existingGlobal = byScope.get("global");
+      if (existingGlobal) {
+        const promotesMinor = rec.isMinor && !existingGlobal.isMinor;
+        if (rec.recordedAtMs > existingGlobal.recordedAtMs || promotesMinor) {
+          const newer = rec.recordedAtMs >= existingGlobal.recordedAtMs ? rec : existingGlobal;
+          byScope.set("global", {
+            ...newer,
+            scope: "global",
+            isMinor: existingGlobal.isMinor || rec.isMinor,
+            recordedAtMs: Math.max(existingGlobal.recordedAtMs, rec.recordedAtMs),
+          });
+          applied += 1;
+        }
+        continue;
+      }
+      if (rec.scope === "global") {
+        let anyMinor = rec.isMinor;
+        let maxTs = rec.recordedAtMs;
+        for (const prev of byScope.values()) {
+          if (prev.isMinor) anyMinor = true;
+          if (prev.recordedAtMs > maxTs) maxTs = prev.recordedAtMs;
+        }
+        byScope.clear();
+        byScope.set("global", {
           ...rec,
-          scope: prev?.scope === "global" || rec.scope === "global" ? "global" : rec.scope,
+          scope: "global",
+          isMinor: anyMinor,
+          recordedAtMs: maxTs,
+        });
+        applied += 1;
+        continue;
+      }
+      const prev = byScope.get(rec.scope);
+      const promotesMinor = rec.isMinor && !prev?.isMinor;
+      if (!prev || rec.recordedAtMs > prev.recordedAtMs || promotesMinor) {
+        const newer = !prev || rec.recordedAtMs >= prev.recordedAtMs ? rec : prev;
+        byScope.set(rec.scope, {
+          ...newer,
           isMinor: prev?.isMinor === true || rec.isMinor,
           recordedAtMs: Math.max(prev?.recordedAtMs ?? 0, rec.recordedAtMs),
         });
