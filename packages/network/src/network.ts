@@ -59,7 +59,7 @@ import {
   settlementDelayDays, silentConfirmationDue, step as stepMeetingSettlement, type AttendanceMark, verifiedMeetingValueAllowed,
 } from "../../core/src/generated/meetingSettlement.ts";
 import { numberAsk, relayThreadOpen } from "../../core/src/generated/relayDecision.ts";
-import { lateArrivalBookingCurrent, lateArrivalBookingReceiptCurrent, lateArrivalMayDispatch, lateArrivalMayReport, lateArrivalReportTimeCurrent, lateArrivalText } from "../../core/src/generated/groupLateArrival.ts";
+import { lateArrivalBookingCurrent, lateArrivalBookingReceiptCurrent, lateArrivalMayDispatch, lateArrivalMayReport, lateArrivalReportTimeCurrent, lateArrivalRosterReady, lateArrivalText } from "../../core/src/generated/groupLateArrival.ts";
 import { isLateArrivalAdmitted, isLateArrivalPairBooking, isLateArrivalReport, lateArrivalDeliveryId, type LateArrivalDelivery } from "./group-late-arrival.ts";
 import { calendarPreferenceCommand, readCalendarFreeBusy, type CalendarFreeBusyAuthority } from "../../core/src/calendar-free-busy.ts";
 import { calendarPreferenceMayApply, calendarSchedulingPurpose } from "../../core/src/generated/calendarFreeBusy.ts";
@@ -181,7 +181,7 @@ import { lowestAge } from "../../platform/src/age.ts";
 import { allNeighborhoods, findCityNeighborhood, meetingSpot, nearbyVenues, NEIGHBORHOOD, NEIGHBORHOODS, neighborhood, travelMinutes, travelMinutesInCity, VENUES, venuesForCity, type Venue } from "./geo.ts";
 import { isPanicHaltedState, RelayDesk, withdrawsSwap, type RelayAsk, type RelayCallOptions, type RelayHost, type RelayMatch, type RelayMember, type RelayOutcome, type RelayState } from "./relay.ts";
 import { VenueManager, type ExternalVenueProvider, type VenueManagerState } from "./venue-manager.ts";
-import { MeetupCoordinator, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
+import { evaluateMeetupPhase, MeetupCoordinator, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
 import type { RelayRecord } from "../../engine/src/relay.ts";
 import { APPEARANCE_PREFIX, appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
 import { datingFactsOf, datingStatementOf, type DatingFacts } from "../../engine/src/packs/slop/profile.ts";
@@ -1567,19 +1567,28 @@ export class ConsentNetwork implements NetworkUnderTest {
   private sentThisTurn = false;
   private invitesBeforeReply = new Set<string>();
 
-  private currentArrivalBooking(memberId: MemberId, now: number, receivedAt: number) {
+  private currentArrivalBooking(memberId: MemberId, now: number, receivedAt: number, purpose: "late" | "panic") {
+    if (receivedAt < 0 || receivedAt > now) return undefined;
     const meetings = [...this.opps.values()].flatMap(opp => {
-      if (!opp.participants.includes(memberId) || opp.meetingAt === undefined
-        || !lateArrivalReportTimeCurrent(opp.meetingAt - receivedAt, receivedAt, now)) return [];
+      if (!opp.participants.includes(memberId) || opp.meetingAt === undefined) return [];
+      const lateWindow = lateArrivalReportTimeCurrent(opp.meetingAt - receivedAt, receivedAt, now);
+      const meetup = purpose === "panic" ? this.meetups.getMeetup(opp.id) : undefined;
+      const onsiteWindow = meetup && !meetup.closed && !meetup.met && meetup.startMs === opp.meetingAt
+        && meetup.confirmed.includes(memberId) && evaluateMeetupPhase(receivedAt, meetup.startMs) === "active_arrival"
+        && evaluateMeetupPhase(now, meetup.startMs) === "active_arrival";
+      if (!lateWindow && !onsiteWindow) return [];
       const roster = lateArrivalRoster(opp, id => opp.status.get(id) === "yes", id => this.lateArrivalBookingReceived(opp, id, receivedAt));
-      return currentLateArrivalBooking(opp, roster, memberId, now) ? [{ opp, roster }] : [];
+      const lateBooking = lateWindow && currentLateArrivalBooking(opp, roster, memberId, now);
+      const onsiteBooking = onsiteWindow && opp.stage === "scheduled" && reviewApproved(opp.review) && !opp.seat
+        && roster.includes(memberId) && lateArrivalRosterReady(isLateArrivalPairBooking(opp), roster.length);
+      return lateBooking || onsiteBooking ? [{ opp, roster }] : [];
     });
     return meetings.length === 1 ? meetings[0] : undefined;
   }
 
   private handleLateArrival(member: MemberState, now: number, receivedAt: number): boolean {
     if (!this.lateArrivalPartyCurrent(member.id)) return false;
-    const booking = this.currentArrivalBooking(member.id, now, receivedAt);
+    const booking = this.currentArrivalBooking(member.id, now, receivedAt, "late");
     if (!booking) return false;
     const { opp, roster } = booking;
     if (!isLateArrivalAdmitted({ panicTriggered: this.isOppPanicHalted(opp.id, [member.id, ...roster]) })) return false;
@@ -1821,7 +1830,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!currentDanger && !m.optedOut && m.stage !== "new" && m.stage !== "age"
       && minorScopeNoticeDue(m.minor, soloTeenApp(this.app.id), m.minorScopeToldAt !== undefined)) this.sendMinorNotice(m, "safety");
     if (currentDanger) {
-      const booking = this.currentArrivalBooking(m.id, now, msg.signedReceivedAt ?? msg.ts);
+      const booking = this.currentArrivalBooking(m.id, now, msg.signedReceivedAt ?? msg.ts, "panic");
       const response = this.handleImmediateDanger(m, msg, c);
       if (booking) this.relayPanicExit(m.id, booking.opp.id);
       return response;
