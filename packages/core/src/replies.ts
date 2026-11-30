@@ -180,7 +180,6 @@ const DIRECT_WITHDRAWAL = new RegExp(
   String.raw`^(?:(?:yes|yeah|sure|ok|okay|actually|sorry|thanks|thank you|please|but)[\s,.!;:]+)*` +
   WITHDRAWAL_WORDS + String.raw`(?:[\s,.!;:]+(?:please|thanks|thank you|sorry))*[.!]*$`,
 );
-// Whole replies that withdraw consent already given; scoped to that case, not the shared yes/no reading.
 const DIRECT_WITHDRAWAL_PHRASE = new RegExp(
   String.raw`^(?:(?:actually|sorry|thanks|thank you|please|but)[\s,.!;:]+)*` +
   String.raw`\b(?:never\s?mind|nvm|forget\s+it|not\s+anymore|leave\s+me\s+out|drop\s+me\s+out|i(?:'m|\s+am)\s+done|take\s+me\s+off|(?:i(?:'m|\s+am)\s+)?withdrawing\s+from\s+this)\b` +

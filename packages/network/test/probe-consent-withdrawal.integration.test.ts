@@ -1,4 +1,3 @@
-// spec/opportunityLifecycle.md, "A member can withdraw probe consent before the reveal"
 import { expect, test } from "vitest";
 import { Mini } from "./mini.ts";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
