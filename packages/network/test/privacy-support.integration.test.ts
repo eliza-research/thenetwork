@@ -320,14 +320,13 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       expect(await owner`select count(*)::int as n from oauth.grants where person_id = ${erased.id}`).toEqual([{ n: 1 }]);
     } finally { await owner.close(); }
 
-    const port = 40000 + (process.pid % 10000);
     const login = (role: string) => Object.assign(new URL(urlOf(BOOTED)), { username: role }).toString();
     const inherited = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && k !== "DATABASE_URL" && k !== "PORT" &&
       !/^(PLATFORM_|NETWORK_|BLOOIO_|OTP_|TWILIO_|TURNSTILE_|LEAK_|SERVICE_|MIGRAT|NTWRK_|ALERT_|BACKEND_|STAFF_|SURPLUS_|OPENAI_|JUDGE_|RECOMMENDER_|DEFAULT_LLM_)/.test(k))) as Record<string, string>;
     const env: Record<string, string> = {
       ...inherited, NODE_ENV: "", PLATFORM_ENV: "staging", PLATFORM_DB_ENVIRONMENT_INIT: "1", MIGRATE_ON_BOOT: "0",
       DATABASE_URL: login(BOOT_ROLE), MIGRATION_DATABASE_URL: urlOf(BOOTED), NETWORK_PUBLIC_EVENTS_DATABASE_URL: login(`${BOOT_ROLE}_events`),
-      PORT: String(port), STAFF_PORT: String(port + 1), TICK_MS: "3600000", BUILD_ID: "privacy-boot",
+      PORT: "0", BACKEND_STAFF: "off", TICK_MS: "3600000", BUILD_ID: "privacy-boot",
       PLATFORM_HASH_KEY: "h".repeat(40), PLATFORM_SESSION_SECRET: "e".repeat(40), LEAK_LABEL_KEY: "l".repeat(40), PLATFORM_PROXY_SECRET: "p".repeat(40),
       TURNSTILE_SECRET_KEY: "fixture", TURNSTILE_SITE_KEY: "fixture-site", OTP_PROVIDER: "twilio", TWILIO_ACCOUNT_SID: "ACfixture",
       TWILIO_AUTH_TOKEN: "fixture", TWILIO_VERIFY_SERVICE_SID: "VAfixture", SERVICE_TURN_SECRET: "t".repeat(40),
@@ -336,23 +335,34 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       PHOTO_STORAGE: "r2", R2_ENDPOINT: "http://127.0.0.1:9", R2_BUCKET: "fixture", R2_ACCESS_KEY_ID: "fixture", R2_SECRET_ACCESS_KEY: "fixture",
     };
     const proc = spawnProcess([process.execPath, "--import", "tsx", `${import.meta.dirname}/../../../deploy/backend/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
-    const out = new Response(proc.stdout).text();
+    let output = "";
+    const out = proc.stdout!.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream<string>({
+      write(chunk) { output += chunk; },
+    }));
     const err = new Response(proc.stderr).text();
+    let exited = false;
+    const exit = proc.exited.finally(() => { exited = true; });
     const check = new SQL({ url: urlOf(BOOTED), max: 1 });
     try {
       let healthy = false;
-      for (let i = 0; i < 900 && !healthy; i++) {
+      for (let i = 0; i < 900 && !healthy && !exited; i++) {
         await sleep(100);
-        healthy = await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.status === 200, () => false);
+        const port = /"msg":"listening".*"port":"public","url":"http:\/\/0\.0\.0\.0:(\d+)"/.exec(output)?.[1];
+        if (port) healthy = await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.status === 200, () => false);
       }
-      if (!healthy) { proc.kill("SIGKILL"); throw new Error(`the backend did not become healthy:\n${(await out).split("\n").slice(-8).join("\n")}\n${await err}`); }
+      if (!healthy) {
+        proc.kill("SIGKILL");
+        await out;
+        throw new Error(`the backend did not become healthy:\n${output.split("\n").slice(-8).join("\n")}\n${await err}`);
+      }
       expect(await check`select count(*)::int as n from oauth.grants where person_id = ${erased.id}`).toEqual([{ n: 0 }]);
       expect(await check`select kind, outcome, replayed_at is not null as done from platform.privacy_replay where kind = 'erase'`).toEqual([{ kind: "erase", outcome: "applied", done: true }]);
     } finally {
       proc.kill("SIGTERM");
       await check.close();
     }
-    expect(await proc.exited).toBe(0);
-    expect(await out).toMatch(/"msg":"mcp".*"enabled":true/);
+    expect(await exit).toBe(0);
+    await out;
+    expect(output).toMatch(/"msg":"mcp".*"enabled":true/);
   }, T);
 });
