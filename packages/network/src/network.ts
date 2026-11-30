@@ -39,7 +39,7 @@ import {
 } from "@thenetwork/engine";
 import { appKeys, brandFor } from "../../core/src/generated/brandIdentity.ts";
 import { mayClearMaturedSignupMinor } from "../../core/src/generated/memberAge.ts";
-import { canRecordCrewAnswer, crewHandoffDue, crewMemberWindowAvailable, crewOfferReplyCurrent, crewSessionVenueAllowed, initial as initialCrewOffer, step as stepCrewOffer, type CrewOfferState } from "../../core/src/generated/crewOffer.ts";
+import { canRecordCrewAnswer, crewHandoffDue, crewMemberWindowAvailable, crewOfferReplyCurrent, crewOfferWindowMs, crewSessionVenueAllowed, initial as initialCrewOffer, step as stepCrewOffer, type CrewOfferState } from "../../core/src/generated/crewOffer.ts";
 import { friendsRepeatAttendanceAllowed, friendsRepeatBookingProofCurrent, friendsRepeatHostIndex, friendsRepeatRosterCurrent, friendsRepeatSourceAllowed } from "../../core/src/generated/friendsWeek.ts";
 import {
   immediateRequestSearchAllowed, initial as initialMemberRequest, learnDuringRequestIntake, memberRequestWithdrawable,
@@ -6732,7 +6732,12 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.askCheckInSafety(m, o, subject, cue ?? "other");
     } else if (crewId) {
       const a = plans.activityById.get(o.plan!.activityId)!;
-      this.send(m, `${copy.feedbackThanks} ${copy.crewOffer(a.label)}`, { type: "crew_offer", crew: { crewId, activity: a.id } }, "reply", { about: others, hook: { t: "crew_offer", crewId } });
+      if (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked") {
+        shouldAckFeedback = true;
+        this.send(m, copy.crewOffer(a.label), { type: "crew_offer", crew: { crewId, activity: a.id } }, "info", { about: others, hook: { t: "crew_offer", crewId } });
+      } else {
+        this.send(m, `${copy.feedbackThanks} ${copy.crewOffer(a.label)}`, { type: "crew_offer", crew: { crewId, activity: a.id } }, "reply", { about: others, hook: { t: "crew_offer", crewId } });
+      }
     } else shouldAckFeedback = true;
     for (const other of others) {
       this.feedback.push({ id: `fb${this.feedback.length + 1}`, from: m.id, about: other, opportunityId: o.id, at: this.now(), sentiment: f.sentiment, wouldMeetAgain: f.again, ...(repeatConsent ? { repeatConsent: true } : {}) });
@@ -10149,7 +10154,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     // A pending yes/no (a probe or a booked plan) is the open question: an ask now would make the
     // member's next answer ambiguous ("Free Tuesday evening" read as a yes to the probe).
     if (ask && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked")) return this.refuse(m.id, kind, "one_question", fns);
-    // spec/crewOffer.md, "A crew reply follows acceptance of its exact offer": the pending question must name this offer.
     if (o.hook?.t === "crew_offer" && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked")) {
       if (o.noDefer) return "deferred";
       this.deferred.push({ memberId: m.id, body, meta, kind, o, timing: "logistics" });
@@ -10542,8 +10546,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       case "crew_offer": return {
         valid: () => {
           const offer = this.crewOffers.find(c => c.crew.id === h.crewId && !c.resolved);
-          return !!offer && canRecordCrewAnswer(crewOfferState(offer), m.id) && this.trust.ok(m.id)
-            && !offer.crew.members.some(id => id !== m.id && !this.pairAllowed(m.id, id));
+          return !!offer && now() - offer.at <= crewOfferWindowMs && canRecordCrewAnswer(crewOfferState(offer), m.id) && this.trust.ok(m.id)
+            && !offer.crew.members.some(id => id !== m.id && !this.pairAllowed(m.id, id))
+            && this.recurrenceOk(this.opps.get(offer.planId), offer.crew.members);
         },
         onSent: messageId => this.expect(m, { kind: "crew", crewId: h.crewId, at: now(), crewOfferReceiptId: messageId }),
       };

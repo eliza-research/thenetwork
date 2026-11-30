@@ -2,12 +2,12 @@ import { expect, test } from "vitest";
 import { DAY, HOUR } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
+import { crewOfferWindowMs } from "../../core/src/generated/crewOffer.ts";
 
 const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
 const members = ids.map(id => ({ id, name: `${id.toUpperCase()}nton Q`, age: 30, area: "Prospect Heights", interests: ["coffee", "climbing"] }));
 
-test("a crew offer waits for the member's pending yes-or-no question", async () => {
-  // spec/crewOffer.md, "A crew reply follows acceptance of its exact offer"
+async function setupPendingCrewOffer() {
   const w = new Mini(members, { inlineJudge: holdEveryItem.inline, plans: true, matchingEnabled: true });
   await w.onboard(...ids);
   expect(await w.runUntil(() => w.net.reviewQueue().some(q => q.origin === "planner"), 14 * DAY)).toBe(true);
@@ -33,6 +33,11 @@ test("a crew offer waits for the member's pending yes-or-no question", async () 
 
   await w.say(going[2]!, "We all came, it was great. I'd do it again.");
   expect(w.log("crew_offered")).toHaveLength(1);
+  return { w, target, offeredAt: w.clock.now() };
+}
+
+test("a crew offer waits for the member's pending yes-or-no question and logs send_deferred once", async () => {
+  const { w, target } = await setupPendingCrewOffer();
   expect(w.net.memberList().find(m => m.id === target)?.awaiting?.kind).toBe("probe");
   await w.run(12 * HOUR);
   expect(w.net.memberList().find(m => m.id === target)?.awaiting?.kind).toBe("probe");
@@ -45,4 +50,16 @@ test("a crew offer waits for the member's pending yes-or-no question", async () 
   expect(w.log("crew_answer").map(row => row.detail)).toEqual([
     expect.objectContaining({ memberId: target, yes: true }),
   ]);
+});
+
+test("a deferred crew offer past the crew offer window is dropped rather than sent", async () => {
+  const { w, target, offeredAt } = await setupPendingCrewOffer();
+  const mark = w.mark();
+  w.clock.set(offeredAt + crewOfferWindowMs + HOUR);
+  await w.say(target, "no");
+  expect(w.net.memberList().find(m => m.id === target)?.awaiting).toBeUndefined();
+  await w.net.tick(w.clock.now());
+  await w.run(DAY);
+  expect(w.to(target, mark).filter(s => s.meta.type === "crew_offer")).toEqual([]);
+  expect(w.net.memberList().find(m => m.id === target)?.awaiting?.kind).not.toBe("crew");
 });
