@@ -4,6 +4,7 @@ import {
   inspectSafetyStatus,
   isProductionDomainUrl,
   parseBudgetConfig,
+  selectStagedUpdateHandoffSite,
 } from "./safety.ts";
 import {
   PHASE_NUMBERS,
@@ -137,6 +138,10 @@ export async function runPreflight(
       key => !(key === "LIVE_TEST_BASE_URL" && effectiveBaseUrl),
     );
     const reasons: string[] = [];
+    if (def.probeKey === "staged_update_handoff_probe") {
+      const target = selectStagedUpdateHandoffSite(env);
+      if (target.kind === "blocked" && missingEnv.length === 0) reasons.push(target.reason);
+    }
     if (def.probeKey === "staged_mcp_protocol_matrix" && missingEnv.length === 0) {
       const sites = readMcpStagingSites(env);
       if (sites.kind === "blocked") reasons.push(sites.reason);
