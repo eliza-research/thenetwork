@@ -178,7 +178,11 @@ test.skipIf(!pgAvailable)("console staff steps carry the signed-in person to the
         expect([path, answer.status, (await answer.json()).code]).toEqual([path, 403, "named_reviewer_required"]);
       }
       const named = await decide(path, payload, consoleToken, "ops.lead@example.org");
-      expect([path, named.status === 403 ? (await named.json()).code : "admitted"]).toEqual([path, "admitted"]);
+      if (path === "/teen-intros") {
+        expect([named.status, await named.json()]).toEqual([403, { ok: false, code: "forbidden", reason: "staff_grants_required" }]);
+      } else {
+        expect([path, named.status === 403 ? (await named.json()).code : "admitted"]).toEqual([path, "admitted"]);
+      }
     }
     const relay = await network.fetch(new Request("http://127.0.0.1/staff/relay/held?app=peon", { headers: { authorization: `Bearer ${rawToken}` } }));
     expect(relay.status).toBe(403);
@@ -200,6 +204,112 @@ test.skipIf(!pgAvailable)("console staff steps carry the signed-in person to the
       expect([unserved.status, (await unserved.json()).code]).toEqual([503, "read_only"]);
       expect(lonelyAudit.filter(row => row.action === "step_invite_member")).toEqual([]);
     } finally { await lonely.stop(); }
+  } finally {
+    await consoleServer?.stop();
+    await http?.stop(true);
+    await network.close();
+    await sql.close();
+    await dropTestDb();
+  }
+}, 120_000);
+
+test.skipIf(!pgAvailable)("LT-OBS-05 scoped safety stops both teen networks and only an audited admin restores them", async () => {
+  const url = await testDb();
+  const sql = new SQL(url);
+  const clock = new SimClock(Date.UTC(2026, 10, 2, 16));
+  const consoleToken = "fixture-teen-switch-service-token";
+  const appIds = ["friends", "ntwrk", "peon", "slop"] as const;
+  const network = new NetworkService({
+    url, clock, notify: false, photoStorage: null, log: () => {}, env: { PLATFORM_ENV: "dev" },
+    networks: appIds.map(app => ({ id: `${app}:nyc`, matchingEnabled: false })),
+    tokens: `admin@*:${consoleToken}`, consoleToken,
+  });
+  const scopedSafety = "fixture-teen-switch-friends-safety";
+  const fullSafety = "fixture-teen-switch-both-apps-safety";
+  const admin = "fixture-teen-switch-global-admin";
+  let http: Awaited<ReturnType<typeof serveHttp>> | undefined;
+  let consoleServer: Awaited<ReturnType<typeof createServer>> | undefined;
+  const stoppedNetworks = async () => (await sql<{ id: string }[]>`
+    select id from network.network_state where state ? 'teenStop' order by id
+  `).map(({ id }) => id);
+  try {
+    await network.start();
+    http = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: req => network.fetch(req) });
+    const service = { url: http.url.href, token: consoleToken };
+    const opts = {
+      hostname: "127.0.0.1", port: 0, mode: "real", realOnly: true, platformEnv: "dev",
+      tokens: `safety@friends:${scopedSafety},safety@friends:${fullSafety},safety@ntwrk:${fullSafety},admin@*:${admin}`,
+      staffRolesUrl: false, peopleUrl: false, real: { url, service }, audit: { url },
+    } as const;
+    consoleServer = await createServer(opts);
+    const consoleUrl = consoleServer.url;
+    const identity = async (token: string) => {
+      const answer = await fetch(new URL("/api/me", consoleUrl), { headers: { authorization: `Bearer ${token}` } });
+      expect(answer.status).toBe(200);
+      return (await answer.json()).id as string;
+    };
+    const readSwitches = async () => {
+      const result = await fetch(new URL("/health", service.url), { headers: { authorization: `Bearer ${consoleToken}` } });
+      expect(result.status).toBe(200);
+      const data = (await result.json()) as { networks: Array<{ network: string; teenIntrosEnabled: boolean }> };
+      return Object.fromEntries(data.networks.map(row => [row.network, row.teenIntrosEnabled]));
+    };
+    const switchIntros = (token: string, on: boolean, base = consoleUrl) =>
+      fetch(new URL("/api/staff/teen-intros?app=friends", base), {
+        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "x-observatory-mode": "real" },
+        body: JSON.stringify({ on }),
+      });
+    const [scopedActor, safetyActor, adminActor] = await Promise.all([scopedSafety, fullSafety, admin].map(identity));
+    const on = { "friends:nyc": true, "ntwrk:nyc": true, "peon:nyc": false, "slop:nyc": false };
+    const off = { ...on, "friends:nyc": false, "ntwrk:nyc": false };
+    const stopped = ["friends:nyc", "ntwrk:nyc"];
+    expect(await readSwitches()).toEqual(on);
+    expect((await switchIntros(scopedSafety, false)).status).toBe(403);
+    expect(await stoppedNetworks()).toEqual([]);
+    expect(await readSwitches()).toEqual(on);
+
+    const stop = await switchIntros(fullSafety, false);
+    expect([stop.status, await stop.json()]).toEqual([200, { ok: true }]);
+    try {
+      expect(await stoppedNetworks()).toEqual(stopped);
+      expect(await readSwitches()).toEqual(off);
+      expect((await switchIntros(fullSafety, true)).status).toBe(403);
+      const readOnlyAudit = new URL(url);
+      readOnlyAudit.searchParams.set("options", "-c default_transaction_read_only=on");
+      const noAudit = await createServer({ ...opts, audit: { url: readOnlyAudit.href } });
+      try {
+        expect((await switchIntros(admin, true, noAudit.url)).status).toBe(503);
+      } finally { await noAudit.stop(); }
+      expect(await stoppedNetworks()).toEqual(stopped);
+      expect(await readSwitches()).toEqual(off);
+    } finally {
+      const restore = await switchIntros(admin, true);
+      expect([restore.status, await restore.json()]).toEqual([200, { ok: true }]);
+    }
+    expect(await stoppedNetworks()).toEqual([]);
+    expect(await readSwitches()).toEqual(on);
+
+    const audit = await sql`
+      select actor, roles, app_id as app, action, ok, detail->>'phase' as phase,
+             detail->>'reason' as reason, detail->>'teenIntros' as on
+      from network.staff_audit
+      where action = 'step_switch_teen_intros' or (action = 'config' and target_id like 'teen_intros_%')
+      order by id
+    `;
+    const steps = (actor: string) => audit.filter(row => row.action === "step_switch_teen_intros" && row.actor === actor)
+      .map(({ phase, ok }) => [phase, ok]);
+    expect(steps(scopedActor)).toEqual([["requested", true], ["result", false]]);
+    expect(steps(safetyActor)).toEqual([["requested", true], ["result", true], ["requested", true], ["result", false]]);
+    expect(steps(adminActor)).toEqual([["requested", true], ["result", true]]);
+    const configs = (actor: string) => audit.filter(row => row.action === "config" && row.actor === actor)
+      .map(({ app, roles, on, phase, ok, reason }) => [app, roles, on, phase, ok, reason]);
+    expect(configs(scopedActor)).toEqual([["ntwrk", ["safety"], "false", null, false, "forbidden"]]);
+    expect(configs(safetyActor)).toEqual([
+      ...["friends", "ntwrk"].flatMap(app => ["requested", "result"].map(phase => [app, ["safety"], "false", phase, true, null])),
+      ...["friends", "ntwrk"].map(app => [app, ["safety"], "true", null, false, "forbidden"]),
+    ]);
+    expect(configs(adminActor)).toEqual(["friends", "ntwrk"].flatMap(app =>
+      ["requested", "result"].map(phase => [app, ["admin"], "true", phase, true, null])));
   } finally {
     await consoleServer?.stop();
     await http?.stop(true);

@@ -152,7 +152,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
     }) as unknown as SQL;
 
     const bridge = new PgNetworkCoreBridge({
-      sql: mockSql,
+      sql: Object.assign(mockSql, { begin: (run: (tx: SQL) => unknown) => run(mockSql) }),
       clock,
       env: { PLATFORM_HASH_KEY: hashKey },
     });
@@ -162,7 +162,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
       reason: "marketing_stop",
     });
     expect(forwarded).toBe(true);
-    const expectedHash = createHmac("sha256", hashKey).update("+12125550142").digest("hex");
+    const expectedHash = createHmac("sha256", hashKey).update("phone:+12125550142").digest("hex");
     const insertCall = queries.find((q) => q.sqlText.includes("insert into platform.suppression"));
     expect(insertCall).toBeDefined();
     expect(insertCall?.values[0]).toBe(expectedHash);
@@ -173,7 +173,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
       return Promise.reject(err);
     }) as unknown as SQL;
     const standaloneBridge = new PgNetworkCoreBridge({
-      sql: missingSql,
+      sql: Object.assign(missingSql, { begin: (run: (tx: SQL) => unknown) => run(missingSql) }),
       clock,
       env: { PLATFORM_HASH_KEY: hashKey },
     });
@@ -182,7 +182,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
     ).toBe(false);
   });
 
-  test("marketing server forwards STOPs to bridge and enforces /api/* rate limit", async () => {
+  test("marketing server projects explicit phone STOPs, keeps Human STOPs local, and rate-limits /api/*", async () => {
     const hashKey = "test-server-hash-key-reverse-stop-32b";
     const store = new MemoryMarketingStore({ clock, hashKey });
     const forwarded: PlatformStopForwardInput[] = [];
@@ -235,6 +235,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
         body: JSON.stringify({ phone: "+12125550188", reason: "operator_stop", sourceChannel: "manual" }),
       });
       expect(res1.status).toBe(201);
+      expect(await res1.json()).toMatchObject({ platformSuppression: "recorded" });
 
       const res2 = await fetch(`${handle.url}/api/humans/${encodeURIComponent(human.id)}/stop`, {
         method: "POST",
@@ -242,11 +243,10 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
         body: JSON.stringify({ reason: "requested_stop" }),
       });
       expect(res2.status).toBe(200);
+      expect(await res2.json()).toMatchObject({ human: { stopped: true }, platformSuppression: "phone_unavailable" });
+      expect(await store.isContactSuppressed(human.handleOrEmailHmac)).toMatchObject({ reason: "requested_stop" });
 
-      expect(forwarded).toHaveLength(2);
-      expect(forwarded[0]).toEqual({ phone: "+12125550188", reason: "operator_stop" });
-      expect(forwarded[1]?.phoneHash).toBe(createHmac("sha256", hashKey).update("+12125550177").digest("hex"));
-      expect(forwarded[1]?.reason).toBe("requested_stop");
+      expect(forwarded).toEqual([{ phone: "+12125550188", reason: "operator_stop" }]);
 
       const res3 = await fetch(`${handle.url}/api/suppressions`, { headers: authHeaders });
       expect(res3.status).toBe(200);

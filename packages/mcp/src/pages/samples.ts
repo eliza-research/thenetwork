@@ -1,5 +1,5 @@
 import { defaultApps, type McpApp } from "../apps.ts";
-import { codePage, consentPage, consentsPage, messagePage, type MessageTitle, phonePage, signupPage } from "../pages.ts";
+import { codePage, consentPage, consentsPage, messagePage, type MessageTitle, phonePage, signupCompletePage, signupPage } from "../pages.ts";
 import { SCOPES, type Grant } from "../store.ts";
 
 /** A connector page with fictional data, named for the design preview. */
@@ -26,6 +26,15 @@ export const samplePages: SamplePage[] = [
     consent: { text: "I agree to receive recurring text messages. Reply STOP to stop and HELP for help.", version: "preview" },
     requiresInvitation: app.joinMode === "invite", signupView: "preview",
   }) },
+  { name: "Signup: minor", render: app => signupPage(app, "preview", {
+    consent: { text: "I agree to receive recurring text messages. Reply STOP to stop and HELP for help.", version: "preview" },
+    requiresInvitation: app.joinMode === "invite", signupView: "preview", minorOnly: true,
+  }) },
+  { name: "Signup: OpenAI non-dating", render: app => signupPage(app, "preview", {
+    consent: { text: "I agree to receive recurring text messages. Reply STOP to stop and HELP for help.", version: "preview" },
+    requiresInvitation: app.joinMode === "invite", signupView: "preview", availableLanes: ["friendship", "business"],
+  }) },
+  { name: "Signup complete", render: app => signupCompletePage(app) },
   { name: "Consent: signup confirmed", render: app => consentPage(app, "preview", "Your assistant", "assistant.example", "https://assistant.example", [...SCOPES], { signupSaved: true, signupApproval: "preview" }) },
   { name: "Consent: unnamed, try again", render: app => consentPage(app, "preview", null, "assistant.example", "https://assistant.example", [...SCOPES], { unavailable: true }) },
   { name: "Connected assistants", render: app => consentsPage(app, [grant("grant_a", "Your assistant"), grant("grant_b", null)], ms => new Date(ms).toISOString().slice(0, 10)) },

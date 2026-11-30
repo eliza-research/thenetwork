@@ -4,6 +4,7 @@ import {
   ALL_SEED_VENUES,
   applyVenueFeedback,
   groupVenueRubricScore,
+  MINUTE,
   type AppId,
   type ArrivalState,
   type City,
@@ -15,6 +16,7 @@ import {
   type VenueHoursSlot,
   type VenuePersonaPrior,
   type VenuePriceTier,
+  type VenueRankRequest,
   type VenueRecord,
   type VenueStatus,
   type WorkIntroChannel,
@@ -237,13 +239,34 @@ function computeDefaultGroupScore(v: VenueRecord): number {
   });
 }
 
+export function venueProviderIds(venue: VenueRecord): Pick<VenueRecord, "googlePlaceId" | "yelpId"> {
+  const legacyId = venue.googlePlaceId || venue.yelpId ? undefined : venue.externalPlaceId;
+  return {
+    googlePlaceId: venue.googlePlaceId ?? (venue.source === "google_places" || venue.source === "places_api" ? legacyId : undefined),
+    yelpId: venue.yelpId ?? (venue.source === "listing" ? legacyId : undefined),
+  };
+}
+
+export function hasFirstPartyVenueMetadata(venue: VenueRecord): boolean {
+  return venue.source !== "google_places" && venue.source !== "places_api"
+    && !(venue.source === "listing" && venue.id.startsWith("yelp-"));
+}
+
+export function currentVenueCatalog(stored: readonly VenueRecord[], seeds: readonly VenueRecord[], nowMs: number): readonly VenueRecord[] {
+  const active = stored.filter(venue => venue.status === "active" && (venue.geoExpiresAt === undefined || venue.geoExpiresAt > nowMs));
+  if (active.length > 0) return active;
+  const storedIds = new Set(stored.map(venue => venue.id));
+  return seeds.filter(venue => !storedIds.has(venue.id));
+}
+
 function venueToDbRow(tx: SQL, venue: VenueRecord, extra: VenueExtraMeta = {}): Record<string, unknown> {
   const isBarOnly = Boolean(venue.isBarOnly);
   const isAlcoholCentric = venue.isAlcoholCentric ?? isBarOnly;
   const ageMin = venue.ageMin ?? (isBarOnly || isAlcoholCentric ? 21 : 0);
   const allAges = venue.allAges ?? (!isBarOnly && !isAlcoholCentric && ageMin <= 13);
-  const googlePlaceId = extra.googlePlaceId ?? (venue.source === "google_places" ? (venue.externalPlaceId ?? null) : null);
-  const yelpId = extra.yelpId ?? (venue.source === "listing" && venue.externalPlaceId ? venue.externalPlaceId : null);
+  const ids = venueProviderIds(venue);
+  const googlePlaceId = extra.googlePlaceId ?? ids.googlePlaceId ?? null;
+  const yelpId = extra.yelpId ?? ids.yelpId ?? null;
   const groupScore = extra.groupScore ?? computeDefaultGroupScore(venue);
   const dateScore = extra.dateScore ?? Math.min(100, Math.max(0, Math.round((venue.yelpRating ?? 4.3) * 20)));
   const priors = venue.personaPriors ?? {};
@@ -319,7 +342,9 @@ function rowToVenue(r: Row): VenueRecord {
     r.all_ages !== null && r.all_ages !== undefined
       ? Boolean(r.all_ages)
       : !isBarOnly && !isAlcoholCentric && ageMin <= 0;
-  const externalPlaceId = (r.google_place_id ?? r.yelp_id ?? undefined) as string | undefined;
+  const googlePlaceId = typeof r.google_place_id === "string" ? r.google_place_id : undefined;
+  const yelpId = typeof r.yelp_id === "string" ? r.yelp_id : undefined;
+  const externalPlaceId = googlePlaceId ?? yelpId;
   const lastVerifiedAt = ms(r.verified_open_at) ?? ms(r.updated_at) ?? ms(r.created_at) ?? 0;
   const geoExpiresAt = ms(r.geo_expires_at) ?? undefined;
   const quarantinedUntil = ms(r.recheck_after) ?? undefined;
@@ -362,6 +387,8 @@ function rowToVenue(r: Row): VenueRecord {
     hobbies: json<string[]>(r.hobbies, []),
     cuisineTags: json<string[]>(r.cuisine_tags, []),
     ...(r.yelp_rating !== null && r.yelp_rating !== undefined ? { yelpRating: Number(r.yelp_rating) } : {}),
+    ...(googlePlaceId ? { googlePlaceId } : {}),
+    ...(yelpId ? { yelpId } : {}),
     ...(externalPlaceId ? { externalPlaceId } : {}),
     source: r.source as VenueRecord["source"],
     lastVerifiedAt,
@@ -471,6 +498,7 @@ export async function seedCuratedVenues(pool: SQL): Promise<{ seeded: number }> 
           transit_score = excluded.transit_score,
           arrival_landmark = excluded.arrival_landmark,
           hours = excluded.hours,
+          status = case when excluded.status = 'closed_permanent' then excluded.status else platform.venues.status end,
           hobbies = excluded.hobbies,
           cuisine_tags = excluded.cuisine_tags,
           group_score = excluded.group_score,
@@ -510,6 +538,7 @@ export async function upsertVenues(
   pool: SQL,
   venues: readonly VenueRecord[],
   extraById?: Readonly<Record<string, VenueExtraMeta>>,
+  discovery = false,
 ): Promise<VenueRecord[]> {
   if (venues.length === 0) return [];
   const deduped = new Map<string, VenueRecord>();
@@ -528,6 +557,7 @@ export async function upsertVenues(
       const batch = dbRows.slice(i, i + VENUE_BATCH_SIZE);
       const returned = await tx`
         insert into platform.venues ${tx(batch)}
+        ${discovery ? tx`on conflict do nothing` : tx`
         on conflict (id) do update set
           city = excluded.city,
           neighborhood = excluded.neighborhood,
@@ -580,9 +610,27 @@ export async function upsertVenues(
           persona_priors = excluded.persona_priors,
           persona_stats = excluded.persona_stats,
           updated_at = now()
+        `}
         returning *
       `;
       savedRows.push(...(returned as Row[]));
+    }
+    if (discovery) {
+      const seen = uniqueVenues.map(venue => {
+        const { googlePlaceId, yelpId } = venueProviderIds(venue);
+        return { id: venue.id, city: venue.city, source: venue.source, geo_expires_at: ts(venue.geoExpiresAt),
+          lat: venue.lat, lon: venue.lng, neighborhood: venue.neighborhood,
+          google_place_id: googlePlaceId ?? null, yelp_id: yelpId ?? null };
+      });
+      const refreshed = await tx<Row[]>`update platform.venues v
+        set geo_expires_at = s.geo_expires_at, lat = s.lat, lon = s.lon, neighborhood = s.neighborhood
+        from jsonb_to_recordset(${JSON.stringify(seen)}::text::jsonb)
+          as s(id text, city text, source text, geo_expires_at timestamptz, lat double precision, lon double precision,
+               neighborhood text, google_place_id text, yelp_id text)
+        where v.status = 'active' and v.city = s.city and v.source = s.source and s.geo_expires_at > coalesce(v.geo_expires_at, '-infinity')
+          and (v.id = s.id or v.google_place_id = s.google_place_id or v.yelp_id = s.yelp_id)
+        returning v.*`;
+      savedRows.push(...refreshed);
     }
     return savedRows.map(rowToVenue);
   });
@@ -605,7 +653,7 @@ export async function putCachedSearch(pool: SQL, entry: VenueCacheEntry): Promis
   const payloadJson = JSON.stringify(entry.payload);
   await pool`
     insert into platform.venue_api_cache (cache_key, provider, city, payload, result_count, fetched_at, expires_at)
-    values (${entry.cacheKey}, ${entry.provider}, ${entry.city}, ${payloadJson}::jsonb, ${entry.resultCount}, ${ts(entry.fetchedAt)}, ${ts(entry.expiresAt)})
+    values (${entry.cacheKey}, ${entry.provider}, ${entry.city}, ${payloadJson}::text::jsonb, ${entry.resultCount}, ${ts(entry.fetchedAt)}, ${ts(entry.expiresAt)})
     on conflict (cache_key) do update set
       provider = excluded.provider,
       city = excluded.city,
@@ -614,6 +662,41 @@ export async function putCachedSearch(pool: SQL, entry: VenueCacheEntry): Promis
       fetched_at = excluded.fetched_at,
       expires_at = excluded.expires_at
   `;
+}
+
+function venueOpenCheckKey(venue: VenueRecord, request: VenueRankRequest): string {
+  const ids = venueProviderIds(venue);
+  return `venue-open:${JSON.stringify([venue.id, ids.googlePlaceId, ids.yelpId, venue.lastVerifiedAt,
+    Math.floor(request.startMs / MINUTE), request.mode, request.members.length >= 3])}`;
+}
+
+export async function readVenueOpenChecks(pool: SQL, venues: readonly VenueRecord[], request: VenueRankRequest, nowMs: number): Promise<Set<string>> {
+  if (!venues.length) return new Set();
+  const expected = venues.map(venue => {
+    const { googlePlaceId, yelpId } = venueProviderIds(venue);
+    return { id: venue.id, cache_key: venueOpenCheckKey(venue, request), verified_at: ts(venue.lastVerifiedAt),
+      google_place_id: googlePlaceId, yelp_id: yelpId };
+  });
+  const rows = await pool<{ id: string }[]>`select venue.id from jsonb_to_recordset(${JSON.stringify(expected)}::text::jsonb)
+    as expected(id text, cache_key text, verified_at timestamptz, google_place_id text, yelp_id text)
+    join platform.venue_api_cache checks on checks.cache_key = expected.cache_key
+    join platform.venues venue on venue.id = expected.id
+    where checks.provider = 'venue_open_check' and checks.expires_at > ${ts(nowMs)}
+      and venue.status = 'active' and (venue.geo_expires_at is null or venue.geo_expires_at > ${ts(nowMs)})
+      and coalesce(venue.verified_open_at, venue.updated_at, venue.created_at) = expected.verified_at
+      and venue.google_place_id is not distinct from expected.google_place_id
+      and venue.yelp_id is not distinct from expected.yelp_id`;
+  return new Set(rows.map(row => row.id));
+}
+
+export function recordVenueOpenCheck(pool: SQL, venue: VenueRecord, request: VenueRankRequest, observedAt: number, expiresAt: number) {
+  return putCachedSearch(pool, { cacheKey: venueOpenCheckKey(venue, request), provider: "venue_open_check",
+    city: request.city, payload: [], resultCount: 1, fetchedAt: observedAt, expiresAt });
+}
+
+export async function purgeExpiredVenueCache(pool: SQL, nowMs: number): Promise<number> {
+  const rows = await pool`delete from platform.venue_api_cache where expires_at <= ${ts(nowMs)} returning cache_key`;
+  return rows.length;
 }
 
 export async function recordVenueVisit(pool: SQL, appId: AppId, visit: VenueVisitInput): Promise<VenueVisitRecord> {
@@ -711,6 +794,36 @@ export async function applyVenueFeedbackPg(
       returning *
     `;
     return saved ? rowToVenue(saved) : undefined;
+  });
+}
+
+type VenueProviderObservation = {
+  status: "operational" | "closed_temporary" | "closed_permanent";
+};
+
+export async function recordVenueProviderObservation(pool: SQL, observed: VenueRecord, observation: VenueProviderObservation, app: AppId, nowMs: number) {
+  return withTx(pool, async tx => {
+    const [row] = await tx`select * from platform.venues where id = ${observed.id} for update`;
+    if (!row) return;
+    const current = rowToVenue(row);
+    const expectedIds = venueProviderIds(observed);
+    const currentIds = venueProviderIds(current);
+    if (current.status !== "active" || current.lastVerifiedAt > nowMs
+      || (observation.status === "operational" && current.lastVerifiedAt !== observed.lastVerifiedAt)
+      || expectedIds.googlePlaceId !== currentIds.googlePlaceId || expectedIds.yelpId !== currentIds.yelpId) {
+      return { venue: current, recorded: false };
+    }
+    if (observation.status !== "operational") {
+      const venue = await applyVenueFeedbackPg(tx, app, current.id, [], {
+        venueId: current.id, memberId: "system:open_check", at: nowMs, outcome: "closed", reportedClosed: true,
+        providerCode: observation.status === "closed_permanent" ? "ProviderPermanentClosed" : "ProviderTemporaryClosed",
+      }, nowMs);
+      return venue && { venue, recorded: true };
+    }
+    const [saved] = await tx`update platform.venues set
+      verified_open_at = ${ts(nowMs)}, updated_at = now()
+      where id = ${current.id} returning *`;
+    return saved && { venue: rowToVenue(saved), recorded: true };
   });
 }
 

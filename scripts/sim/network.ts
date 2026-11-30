@@ -272,7 +272,7 @@ export async function scenarioRepetitionGate(b: Block): Promise<void> {
   await b.run("scenario CLI: repetitions must be a positive integer; default and one run execute checks", () => {
     const root = `${import.meta.dirname}/../..`;
     const run = (k?: string) => spawnProcessSync([
-      process.execPath, "--import", "tsx", "--conditions", "eliza-source", "packages/sim/src/cli.ts", "--scenario", "packages/sim/scenarios/band-week-apart.json", "--no-log",
+      process.execPath, "--import", "tsx", "packages/sim/src/cli.ts", "--scenario", "packages/sim/scenarios/band-week-apart.json", "--no-log",
       ...(k === undefined ? [] : [`--k=${k}`]),
     ], { cwd: root, stdout: "pipe", stderr: "pipe" });
     for (const k of ["0", "-1", "1.5", "invalid"]) {

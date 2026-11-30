@@ -6,9 +6,10 @@ import {afterAll, beforeAll, expect, test, vi} from "vitest";
 import {createHash, randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import type { CapitalEvent } from "../../capital/src/index.ts";
-import {CITY_TZ, SimClock, MINUTE, DAY, fromLocal} from "@thenetwork/core";
+import {ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, fromLocal} from "@thenetwork/core";
 import {applySchema, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS, type AppInfo} from "../../platform/src/apps.ts";
+import {upsertVenue} from "../../platform/src/venue-store.ts";
 import {svcSign} from "../../core/src/svc/svc-auth.ts";
 import {TURN_PATH, TURN_RECEIPT_PATH, type TurnRequest, type TurnReceiptRequest} from "../../core/src/svc/contract.ts";
 import {BlooioAdapter, DryRunAdapter} from "../service/channel.ts";
@@ -31,14 +32,15 @@ const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
 let sql: SQL, service: NetworkService, server: HttpServer;
 let escaped = 0, code = "";
 const lineSends: SendRequest[] = [];
-const start = async (routePolicy?: Record<string, unknown>, collectedQueue = false) => {
+const start = async (routePolicy?: Record<string, unknown>, collectedQueue = false, venueProviderFetch?: typeof fetch) => {
   // Only this test's newly created database changes realm markers. The service's
   // normal staging/database mismatch guard stays intact.
   const [realm] = await sql`select current_database() as database,value from platform.settings where key='environment'`;
   if (realm?.database !== db || !["dev","staging"].includes(realm.value)) throw new Error("Owned test realm required");
   await sql`update platform.settings set value=${routePolicy ? "staging" : "dev"} where key='environment'`;
   service = new NetworkService({url, clock, photoStorage:null, instance:"signed-turn-integration",
-    env:{PLATFORM_ENV:routePolicy ? "staging" : "dev", PLATFORM_HASH_KEY:"synthetic-route-test-hash-key", SERVICE_TURN_SECRET:secret, ...(routePolicy ? {NETWORK_ROUTE_AUTHORITY_POLICY:JSON.stringify(routePolicy)} : {})}, networks:[{id:"ntwrk:nyc",matchingEnabled:false},{id:"slop:nyc",matchingEnabled:false},{id:"friends:nyc",matchingEnabled:false}],
+    env:{PLATFORM_ENV:routePolicy ? "staging" : "dev", PLATFORM_HASH_KEY:"synthetic-route-test-hash-key", SERVICE_TURN_SECRET:secret, ...(routePolicy ? {NETWORK_ROUTE_AUTHORITY_POLICY:JSON.stringify(routePolicy)} : {}), ...(venueProviderFetch ? { GOOGLE_PLACES_API_KEY: "fixture-places-key" } : {})}, networks:[{id:"ntwrk:nyc",matchingEnabled:false},{id:"slop:nyc",matchingEnabled:false},{id:"friends:nyc",matchingEnabled:false}],
+    venueProviderFetch,
     network:{seed:1}, publicApi:{minStartMs:0,minVerifyMs:0,otp:{name:"fixture",send:async () => {code="314159";return {code};}}},
     adapter:(_net, rt) => {
       if (collectedQueue) return new BlooioAdapter({ app: rt.app.id, city: rt.city, from: "+12125550160", clock, env: {}, log: () => {},
@@ -66,7 +68,16 @@ const receipt = async (input:TurnReceiptRequest) => {
   return fetch(new URL(TURN_RECEIPT_PATH,server.url),{method:"POST",headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path:TURN_RECEIPT_PATH,id:`${input.messageId}:receipt`,body,nowS:Math.floor(clock.now()/1000)})},body});
 };
 beforeAll(async()=>{await admin.unsafe(`create database ${db}`);console.info(`[owned-db] ${db}`);await applySchema(url,{lockTimeout:"5s"});sql=new SQL({url,max:2});await start();},120_000);
-afterAll(async()=>{await server?.stop(true);await service?.close();await sql?.close();await admin.close();}); // Keep this owned database for the source receipt.
+afterAll(async () => {
+  try {
+    await server?.stop(true);
+    await service?.close();
+    await sql?.close();
+    if (process.env.LIVE_TEST_DROP_SIGNED_FIXTURE_DB === "1") await admin.unsafe(`drop database if exists ${db}`);
+  } finally {
+    await admin.close();
+  }
+});
 
 test("signed turns collect direct replies, replay immutable JSON and isolate concurrent users/channels",async()=>{
   const input=turn("help-one","+12125550111","HELP");
@@ -162,6 +173,7 @@ test("a signed quoted youth cue does not restrict the adult sender", async () =>
     return { floor: await service.accounts.lowestAge(phone, person), minor: member?.minor, signal: member?.minorSignal };
   };
   for (const [i, text] of [
+    'She said "I\'m 12."',
     "She said “I’m underage.”",
     'He said "She said ‘I’m in seventh grade.’"',
     "I overheard a conversation: she is 15.",
@@ -706,6 +718,71 @@ test("signed solo concierge fallback spot uses the city at the requested start",
     await start();
   }
 }, 60_000);
+
+test("signed solo concierge verifies linked venues across a minute boundary and skips a confirmed closure", async () => {
+  const calls: string[] = [];
+  const anchor = ALL_SEED_VENUES.find(venue => venue.id === "sf-sightglass-soma")!;
+  const hours = Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMin: 0, closeMin: 1440 }));
+  await server.stop(true);
+  await service.close();
+  await start(undefined, true, async input => {
+    const path = new URL(input.toString()).pathname;
+    calls.push(path);
+    if (path === "/v1/places/fixture-closed") return Response.json({ businessStatus: "CLOSED_TEMPORARILY" });
+    if (path === "/v1/places/fixture-open") {
+      clock.advance(MINUTE);
+      return Response.json({ businessStatus: "OPERATIONAL",
+        currentOpeningHours: { periods: hours.map(({ weekday }) => ({ open: { day: weekday, hour: 0 }, close: { day: weekday, hour: 23, minute: 59 } })) },
+      });
+    }
+    throw new Error("Unexpected venue provider route");
+  });
+  try {
+    await upsertVenue(sql, { ...anchor, id: "fixture-closed", name: "Fixture Closed Cafe", hours,
+      googlePlaceId: "fixture-closed", lastVerifiedAt: clock.now() - 2 * DAY });
+    await upsertVenue(sql, { ...anchor, id: "fixture-local-open", name: "Fixture Local Cafe", address: "Local venue address",
+      hours: [], wheelchairAccessible: false, googlePlaceId: "fixture-open", lastVerifiedAt: clock.now() - 3 * DAY });
+    const phone = "+16465550166";
+    await service.accounts.invite(APPS.friends, phone);
+    const person = (await service.accounts.personFor(phone))!;
+    const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: person.id }, {
+      firstName: "Ari", age: 25, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+    });
+    if (!joined.ok) throw new Error("Concierge provider fixture join failed");
+    await sql`insert into network.presence (app_id, member_id, city, type, from_at, to_at)
+      values ('friends', ${joined.membership.memberId}, 'sf', 'temporary', ${new Date(clock.now() - DAY)}, ${new Date(clock.now() + DAY)})`;
+    const input = turn("solo-provider-fallback", phone, "Find events", "friends");
+    const response = await post(input);
+    expect(response.status).toBe(200);
+    const reply = await response.json();
+    expect(reply).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
+    expect(calls).toContain("/v1/places/fixture-closed");
+    expect(calls).toContain("/v1/places/fixture-open");
+    expect(calls).toHaveLength(2);
+    expect(reply.replies[0]).toContain("Fixture Local Cafe");
+    expect(reply.replies[0]).not.toContain("Fixture Closed Cafe");
+    const catalog = await sql`select id, name, address, hours from platform.venues where google_place_id='fixture-open'`;
+    expect(catalog).toEqual([{ id: "fixture-local-open", name: "Fixture Local Cafe", address: "Local venue address", hours: [] }]);
+    expect(await sql`select status from platform.venues where id='fixture-closed'`).toEqual([{ status: "closed_temporary" }]);
+    const entries = await sql`select provider, payload from platform.venue_api_cache where city='sf'`;
+    expect(entries).toContainEqual({ provider: "venue_open_check", payload: [] });
+    const callCount = calls.length;
+    expect(await (await post(input)).json()).toEqual(reply);
+    expect(calls).toHaveLength(callCount);
+    expect(await service.setMemberRedLines("friends", person.id, service.accounts.phoneHash(phone), {
+      redLines: ["wheelchair needed"],
+    })).toMatchObject({ ok: true });
+    const revised = await post(input);
+    expect(revised.status).toBe(409);
+    expect(await revised.json()).toEqual({ error: "turn_concierge_changed", retryable: false });
+  } finally {
+    await sql`delete from platform.venue_api_cache where city='sf' and cache_key like 'venue-open:%fixture-local-open%'`;
+    await sql`delete from platform.venues where id in ('fixture-closed', 'fixture-local-open')`;
+    await server.stop(true);
+    await service.close();
+    await start();
+  }
+}, 120_000);
 
 // spec/contributionHistory.md, "Show verified acts a page at a time"
 test("signed contribution history scopes verified acts to the current adult and app", async () => {
@@ -1387,10 +1464,20 @@ test("isolated route authority fences cross-realm writes and only drains exact d
   const raw = JSON.stringify({channel:input.channel,messageId:input.messageId,app:"friends",memberId:"none",itemId:null,text:"tell them hi",networkAuthority:authority});
   const relay = await fetch(new URL("/internal/relay",server.url),{method:"POST",headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path:"/internal/relay",id:`${input.messageId}:relay`,body:raw,nowS:Math.floor(clock.now()/1000)})},body:raw});
   expect(relay.status).toBe(403);
+  const openRelay = async (body: Record<string, unknown>, id = open.messageId) => {
+    const encoded = JSON.stringify(body);
+    return fetch(new URL("/internal/relay",server.url),{method:"POST",headers:{"content-type":"application/json",...await svcSign(secret,{method:"POST",path:"/internal/relay",id,body:encoded,nowS:Math.floor(clock.now()/1000)})},body:encoded});
+  };
+  const validRelay = {...action,itemId:null,text:open.text};
+  const {networkAuthority:_dropRelayAuth,...relayWithoutAuth} = validRelay;
+  expect((await openRelay(relayWithoutAuth)).status).toBe(403);
+  expect((await openRelay({...validRelay,networkAuthority:{...authority,generation:"old"}})).status).toBe(403);
+  expect((await openRelay(validRelay)).status).toBe(200);
   clock.advance(policy.drainUntil-clock.now());
   expect((await post(input)).status).toBe(403);
   expect((await receipt(ack)).status).toBe(403);
   expect((await updates(action)).status).toBe(403);
+  expect((await openRelay(validRelay)).status).toBe(403);
   await server.stop(true); await service.close(); await start();
   expect((await post(input)).status).toBe(403);
   expect((await post(turn("legacy-after-isolation", "+12125550992", "HELP"))).status).toBe(200);

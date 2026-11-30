@@ -93,7 +93,7 @@ function readbackQualified(raw: string, priorAge?: number): boolean {
   return /\b(?:not|no|neither|nor|without)\b|\d/.test(stripped);
 }
 const view = (p: SlopOnboarding) => ({
-  g: p.gender?.value, o: p.orientation?.value, id: p.identity?.value, s: p.seeks?.value, a: p.ageRange?.value, d: p.distance?.value,
+  g: p.gender?.value, o: p.orientation?.value, id: p.identity?.value, s: p.seeks?.value, t: p.transOpenness?.value, st: p.shownTo?.value, a: p.ageRange?.value, d: p.distance?.value,
   l: p.location?.value, goal: p.goal?.value, db: p.dealbreakers.map(d => d.value).sort(), ndb: !!p.noDealbreakers,
   i: p.interests.map(x => x.value).sort(), ac: p.activities.map(x => x.value).sort(), f: p.free.map(x => x.value).sort(),
   age: p.age?.value, minor: p.minor, declined: p.declined, v: Object.fromEntries(Object.entries(p.values).map(([k, x]) => [k, x?.value])),

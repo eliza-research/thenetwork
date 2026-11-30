@@ -147,6 +147,12 @@ function handler(d: StaffStepDeps, s: ConsoleStep) {
       if (read === "too_large") return d.json({ ok: false, error: "body too large", code: "too_large" }, 413);
       if (!read) return d.json({ ok: false, error: "a JSON object is required", code: "bad_body" }, 400);
       body = read;
+      if (s.console === "/api/staff/teen-intros") {
+        const staffGrants = user.grants
+          .filter(({ role }) => role === "admin" || role === "safety")
+          .map(({ role, app }) => `${role}@${app}`);
+        body = { ...read, staffGrants };
+      }
     }
     const url = new URL(req.url);
     const query = new URLSearchParams();

@@ -21,13 +21,17 @@ import {
   type SessionView,
   step,
 } from "../../../core/src/generated/browserJoin.ts";
-import { type CalendarDate, calendarDateOfDay, signupClockDay } from "../../../core/src/generated/authorizationPages.ts";
+import { ageOnDate, birthdateAccepted, type CalendarDate, calendarDateOfDay, signupClockDay } from "../../../core/src/generated/authorizationPages.ts";
+import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
 import type { ApiError } from "../api/client.ts";
 import { type JoinAttribution, joinApp, maskPhone, readApp, readAuthLookup, readSession, type SessionAnswer, startCloud, startCode, toE164, verifyCode } from "../api/join.ts";
+import { defaultLanesForApp, filterLanesForAge } from "../components/LanePicker.tsx";
 import type { ProfileValues } from "../components/ProfileStep.tsx";
 
 /** What the page knows before it reads the app. The hook reads these once. */
 export interface JoinOptions {
+  /** The entry brand for default lane selection. */
+  app?: AppKey;
   /** The security check key; "" when the site has no security check. */
   siteKey: string;
   /** The minimum join age to show when the page cannot read the app. */
@@ -65,8 +69,6 @@ export interface JoinController {
 }
 
 type JoinData = Omit<JoinController, `on${string}` | "siteKey">;
-
-const emptyValues: ProfileValues = { firstName: "", birthdate: "", consent: false };
 
 const cloudReceiptKey = "peon-cloud-join-receipt";
 const attributionStorageKey = "tn_attr_v1";
@@ -159,10 +161,12 @@ const calendarDateOf = (text: string): CalendarDate => {
 };
 
 /** Runs the browser join flow: each API answer becomes one event of the generated machine, and nothing here decides what the machine decides. */
-export function useJoin({ siteKey, pageMinAge, pageInviteOnly = false, returnPath = "/join" }: JoinOptions): JoinController {
+export function useJoin({ app = "Peon", siteKey, pageMinAge, pageInviteOnly = false, returnPath = "/join" }: JoinOptions): JoinController {
+  const defaultDomains = defaultLanesForApp(app);
+  const blankValues: ProfileValues = { firstName: "", birthdate: "", domains: defaultDomains, consent: false };
   const start: JoinData = {
     page: initial,
-    values: emptyValues,
+    values: blankValues,
     phone: "",
     code: "",
     phoneShown: "",
@@ -191,7 +195,7 @@ export function useJoin({ siteKey, pageMinAge, pageInviteOnly = false, returnPat
       const page = step(before.page, event);
       if (!browserInvitationKeepsAccount(before.page.account, page.account)) invitation.current = undefined;
       const merged = { ...before, ...fields, page };
-      const values = !page.formHasValues ? emptyValues : page.birthdayGiven ? merged.values : { ...merged.values, birthdate: "" };
+      const values = !page.formHasValues ? blankValues : page.birthdayGiven ? merged.values : { ...merged.values, birthdate: "" };
       commit({ ...merged, values });
       return page;
     };
@@ -221,7 +225,7 @@ export function useJoin({ siteKey, pageMinAge, pageInviteOnly = false, returnPat
       const link = readLink();
       const opened = send(
         { type: "openPage", viaAgent: link.viaAgent, fragmentName: link.name !== "" },
-        { values: { firstName: link.name, birthdate: "", consent: false } },
+        { values: { firstName: link.name, birthdate: "", domains: defaultDomains, consent: false } },
       );
       if (!opened) return;
       invitation.current = link.invitation;
@@ -229,14 +233,14 @@ export function useJoin({ siteKey, pageMinAge, pageInviteOnly = false, returnPat
       const receipt = takeCloudReceipt();
       const presentedReceipt = browserPrefillMayPresentReceipt(link.viaAgent, link.name !== "", !!link.invitation)
         ? receipt : undefined;
-      const [app, session] = await Promise.all([readApp(), readSession(presentedReceipt)]);
+      const [appInfo, session] = await Promise.all([readApp(), readSession(presentedReceipt)]);
       const view = readAccount(session);
       const prefill = session.joinPrefill;
       if (prefill) send({ type: "restoreCloudPrefill", view, fromAgent: prefill.viaAgent, hasFields: prefill.firstName !== "" },
-        { values: { firstName: prefill.firstName, birthdate: "", consent: false } });
+        { values: { firstName: prefill.firstName, birthdate: "", domains: defaultDomains, consent: false } });
       const loaded = send(
-        { type: "loaded", view, appUnreachable: !app.read && app.unreachable, inviteOnly: app.read ? app.inviteOnly : pageInviteOnly },
-        { minJoinAge: minJoinAgeShown(app.read, app.read ? app.minJoinAge : pageMinAge, pageMinAge) },
+        { type: "loaded", view, appUnreachable: !appInfo.read && appInfo.unreachable, inviteOnly: appInfo.read ? appInfo.inviteOnly : pageInviteOnly },
+        { minJoinAge: minJoinAgeShown(appInfo.read, appInfo.read ? appInfo.minJoinAge : pageMinAge, pageMinAge) },
       );
       if (loaded && canReadAuthMode(loaded)) await lookUpAuth();
     };
@@ -294,7 +298,8 @@ export function useJoin({ siteKey, pageMinAge, pageInviteOnly = false, returnPat
         const firstName = values.firstName.trim();
         const birthdate = values.birthdate.trim();
         const today = calendarDateOfDay(signupClockDay(Date.now()));
-        const next = send({ type: "submitProfile", form: { nameGiven: firstName !== "", birthday: calendarDateOf(birthdate), today, consentTicked: values.consent } });
+        const birthday = calendarDateOf(birthdate);
+        const next = send({ type: "submitProfile", form: { nameGiven: firstName !== "", birthday, today, consentTicked: values.consent } });
         if (!next || !canAnswerJoin(next)) return;
         const pending = invitation.current;
         const sameAccount = view !== undefined && pending?.signupView === view;
@@ -303,6 +308,9 @@ export function useJoin({ siteKey, pageMinAge, pageInviteOnly = false, returnPat
           send({ type: "answerJoin", joinAnswer: "JoinInvalidInvitation" });
           return;
         }
+        const chosen = values.domains ?? defaultDomains;
+        const age = birthdateAccepted(birthday, today) ? ageOnDate(birthday, today) : undefined;
+        const domains = age !== undefined && age >= 13 && age < 18 ? filterLanesForAge(chosen, age) : chosen;
         const attribution = readJoinAttribution();
         const answer = await joinApp({
           ...(view ? { signupView: view } : {}),
@@ -310,6 +318,7 @@ export function useJoin({ siteKey, pageMinAge, pageInviteOnly = false, returnPat
           ...(attribution ? { attribution } : {}),
           firstName,
           birthdate,
+          domains,
           consent: { sms: true, wording: consentWording },
         });
         if (answer.result === "JoinUnderAge") clearJoinAttribution();

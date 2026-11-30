@@ -160,6 +160,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
   test("dispatchMeetupCreateEvent and dispatchMeetupPollRsvps handle success and GraphQL errors via injectable fetch", async () => {
     const meetupDraft: ExternalEventDraft = { ...VALID_DRAFT, platform: "meetup" };
     const calls: string[] = [];
+    const pollQueries: string[] = [];
     const mockFetch: typeof fetch = async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       calls.push(url);
@@ -183,12 +184,13 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
           { status: 200 },
         );
       }
+      pollQueries.push(body.query ?? "");
       return new Response(
         JSON.stringify({
           data: {
             event: {
               id: "meetup_ev_42",
-              status: "PUBLISHED",
+              status: "ACTIVE",
               rsvps: {
                 edges: [
                   {
@@ -197,7 +199,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
                       status: "YES",
                       updated: "2026-12-01T15:00:00Z",
                       member: { id: "mem_1", name: "Alex Rivera" },
-                      rsvpQuestionAnswer: { answer: "Yes I am 28, love Catan and Wingspan" },
+                      answer: { text: "Yes I am 28, love Catan and Wingspan" },
                     },
                   },
                   {
@@ -206,7 +208,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
                       status: "YES",
                       updated: "2026-12-01T15:05:00Z",
                       member: { id: "mem_2", name: "Sam Junior" },
-                      rsvpQuestionAnswer: { answer: "I'm 16 in high school, love chess" },
+                      answer: { text: "I'm 16 in high school, love chess" },
                     },
                   },
                 ],
@@ -239,6 +241,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       expect(polled.poll.rsvps[0]?.answeredScreeningQuestion).toBe(true);
       expect(polled.poll.rsvps[1]?.confirmedAdult18Plus).toBe(false);
     }
+    expect(pollQueries).toEqual([expect.stringMatching(/\banswer\s*\{\s*text\s*\}/)]);
     expect(calls).toEqual([MEETUP_GRAPHQL_ENDPOINT, MEETUP_GRAPHQL_ENDPOINT]);
 
     const gqlErrorFetch: typeof fetch = async () =>
@@ -251,6 +254,27 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       expect(failed.reason).toBe("graphql_error");
     }
   });
+
+  test("dispatchMeetupPollRsvps reports when the official event lookup returns null", async () => {
+    const result = await dispatchMeetupPollRsvps("missing-test-event", "oauth_tok_1", {
+      fetchImpl: async () => Response.json({ data: { event: null } }),
+    });
+
+    expect(result).toMatchObject({ ok: false, reason: "meetup_event_not_found", status: 200 });
+  });
+
+  test.each(["CANCELLED", "AUTOSCHED_CANCELLED", "CANCELLED_PERM"])(
+    "dispatchMeetupPollRsvps recognizes official cancellation status %s",
+    async (status) => {
+      const result = await dispatchMeetupPollRsvps("meetup_ev_42", "oauth_tok_1", {
+        fetchImpl: async () => Response.json({
+          data: { event: { id: "meetup_ev_42", status, rsvps: { edges: [] } } },
+        }),
+      });
+
+      expect(result).toMatchObject({ ok: true, poll: { cancelled: true, rsvps: [] } });
+    },
+  );
 
   test("meetupOAuthConfigFromEnv reads optional Meetup OAuth2 env variables cleanly", () => {
     expect(meetupOAuthConfigFromEnv({}).configured).toBe(false);

@@ -54,7 +54,7 @@ export function trackedGates(p: PeonMetrics[]): GateResult[] {
     { id: "over_cap", gate: "No member gets more proposals in a week (every proposal, all lanes) than its room rebuilt from the pack rules (slate cap or weekly capacity, and the proactive budget)", value: `${sum(m => m.market.overRoom)} member-weeks over; harness cap drops ${sum(m => m.dropped.cap ?? 0)}`, pass: sum(m => m.market.overRoom) === 0 && sum(m => m.dropped.cap ?? 0) === 0 },
     { id: "candidate_load", gate: "No matchable candidate-week has 4 or more proposals (0/1/2/3/4+, weekly capacity 3)", value: `${cand.join("/")} of ${candWeeks}; at capacity ${pct(sum(m => m.market.candidatesAtCap), candWeeks)}; matchable without a proposal ${pct(sum(m => m.market.candidatesUnserved), candWeeks)}`, pass: cand[4] === 0 },
     { id: "seat_load", gate: "Every matchable seat-week gets a proposal (seat-weeks at their slate cap, and without a proposal)", value: `${pct(sum(m => m.market.seatsAtCap), seatWeeks)} at cap, ${pct(unservedSeats, seatWeeks)} without (${unservedSeats} of ${seatWeeks} seat-weeks)`, pass: unservedSeats === 0 },
-    { id: "popular_seats", gate: "The most-wanted tenth of seats gets at most twice its share of slate room in proposals, per seed", value: popular, pass: p.every(m => m.market.popularProposalShare <= 2 * m.market.popularRoomShare) },
+    { id: "popular_seats", gate: "The most-wanted tenth of seats gets at most twice its share of slate room in proposals, per seed", value: popular, pass: p.length > 0 && p.every(m => m.market.seatWeeks > m.market.seatsUnserved && m.market.popularProposalShare <= 2 * m.market.popularRoomShare) },
   ];
 }
 

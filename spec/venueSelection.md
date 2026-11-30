@@ -341,6 +341,12 @@ pure def lawNoExternalSearchWhenSufficient(localQualifiedCount: int): bool =
 
 Require a pre-recommendation open check whenever the freshness age is negative or reaches the window limit.
 
+Send a Google Place ID only to Google Places and a Yelp business ID only to Yelp. A provider with no ID for the venue uses no request from the open-check budget.
+
+Use current coordinates and observed hours for provider recommendations. Discovery must preserve an existing quarantine. A later closure for the same provider ID can supersede an earlier open check. An open check cannot restore a quarantined venue.
+
+Live search keeps only provider IDs in the search cache. Use provider hours in the current check. Store the result for the requested start, mode, and required opening buffer. The result applies only while the catalog has the same open venue and provider IDs. Keep the catalog's first-party venue fields. Purge expired search and open-check cache entries on the normal retention pass.
+
 ```quint
 pure def needsPreRecommendOpenCheck(ageHours: int, isWeekendOrHoliday: bool): bool =
   val maxFreshHours = if (isWeekendOrHoliday) 6 else 24
