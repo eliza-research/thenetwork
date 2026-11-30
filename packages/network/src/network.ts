@@ -1084,6 +1084,7 @@ interface Opp {
   finalized?: boolean;
   /** Members whose no-show `finalize` counted: a late feedback answer does not count it again (SD-328). */
   noShowCounted?: MemberId[];
+  provisionalStrikeMembers?: MemberId[];
   /** Members whose probe reached them and expired without an answer (peon history: an employer who did not answer). */
   noAnswer?: MemberId[];
   /** Findings from receipt-backed attendance settlement. Older states may lack these marks. */
@@ -1474,6 +1475,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.venues = new VenueManager({ provider: opts.venueProvider });
     this.meetups = new MeetupCoordinator(this.meetupHost(), {
       onProvisionalNoShow: ev => {
+        const booking = this.opps.get(ev.oppId);
         for (const missingId of ev.missingMemberIds) {
           const mm = this.members.get(missingId);
           if (!mm) continue;
@@ -1481,6 +1483,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           mm.provisionalNoShow = true;
           mm.strikes = (mm.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
           mm.completedSinceNoShow = 0;
+          if (booking) (booking.provisionalStrikeMembers ??= []).push(missingId);
           this.dirty = true;
           this.ctx?.log("provisional_no_show", { oppId: ev.oppId, memberId: missingId, at: ev.at });
         }
@@ -2722,7 +2725,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       o.status.delete(id); delete o.explanations[id];
       // Every per-member map and list too (network-consent-16): only declinedIds may keep the id.
       for (const k of ["offered", "picks", "turnAt", "sentAt", "bookedAt", "post", "feedbackPromptedAt", "lateArrivalReported", "settledAttendance", "seatProbeReplies"] as const) if (o[k]) delete (o[k] as Record<string, unknown>)[id];
-      for (const k of ["explicit", "confirmed", "bookedTold", "dayBeforeReminded", "deferLogged", "timeRetry", "noShowCounted", "noAnswer"] as const) if (o[k]) o[k] = o[k]!.filter(x => x !== id);
+      for (const k of ["explicit", "confirmed", "bookedTold", "dayBeforeReminded", "deferLogged", "timeRetry", "noShowCounted", "provisionalStrikeMembers", "noAnswer"] as const) if (o[k]) o[k] = o[k]!.filter(x => x !== id);
       if (o.post) for (const v of Object.values(o.post)) {
         v.named = v.named.filter(x => x !== id);
         if (v.missing) v.missing = v.missing.filter(x => x !== id);
@@ -6748,7 +6751,9 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!o.noShowCounted?.includes(m.id)) {
           const hadNoShow = m.noShows > 0 || (m.strikes ?? 0) > 0;
           m.noShows++;
-          m.strikes = (m.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
+          if (!o.provisionalStrikeMembers?.includes(m.id)) {
+            m.strikes = (m.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
+          }
         }
         m.completedSinceNoShow = 0;
       } else {
