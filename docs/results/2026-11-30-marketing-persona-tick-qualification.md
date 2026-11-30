@@ -44,6 +44,7 @@ Use a new output path in a private directory and a file with a single-line
 `SURPLUS_API_KEY` assignment. The test reads that assignment directly.
 
 ```sh
+test ! -e "$PRIVATE_RUN_DIR/receipt.json" &&
 env -i PATH="$PATH" HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" \
   LC_ALL=C NO_COLOR=1 REQUIRE_PG=1 LLM_MAX_RETRIES=0 \
   OBSERVATORY_PG_PORT="$DISPOSABLE_PG_PORT" OBSERVATORY_PG_DIR="$DISPOSABLE_PG_DIR" \
@@ -51,8 +52,12 @@ env -i PATH="$PATH" HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" \
   LT_MKT_02_RECEIPT="$PRIVATE_RUN_DIR/receipt.json" \
   node node_modules/vitest/vitest.mjs run --project integration --maxWorkers 1 \
   apps/marketing/test/marketing.integration.test.ts \
-  -t 'LT-MKT-02 live Surplus five-persona qualification'
+  -t 'LT-MKT-02 live Surplus five-persona qualification' &&
+test -s "$PRIVATE_RUN_DIR/receipt.json"
 ```
+
+The receipt check fails if Vitest skips the case because PostgreSQL tools
+are missing.
 
 The test allowed only the canonical Surplus completions endpoint. It set low
 reasoning effort, a 700-token completion limit and a 12,288-byte request
