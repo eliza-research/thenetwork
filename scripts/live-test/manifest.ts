@@ -1642,7 +1642,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
       "Use an authorized staging or local shared Postgres environment with a matching PLATFORM_HASH_KEY and dry-run delivery. Seed separate synthetic contacts, enrichment cache rows, and queued outreach for the three triggers.",
       "Capture receipts from POST /api/suppressions for a known verified test-member phone, POST /api/humans/:id/stop for a separate linked member, and an authenticated inbound STOP on a supported ingestion route (for example POST /api/webhooks/social/:platform for a handle-only contact).",
       "For each trigger verify the Marketing contact_suppression record, enrichment_cache purge, and queued outreach block. Verify the human is marked stopped for the human route.",
-      "For linked test members verify the canonical platform.suppression record and that the Main App blocks eligible outbound work before provider delivery. For an unlinked handle verify Marketing suppression without a guessed Platform identity.",
+      "For direct STOP on a current verified phone, verify the canonical platform.suppression record and the Main App outbound block before provider delivery. For a Human-ID STOP with a stale phone link or inbound STOP on an unlinked handle, verify local suppression without a Platform write for another person.",
       "Record a redacted receipt and database readback for each trigger, environment, and deployed revision. Run mark-manual with those evidence notes after all checks pass.",
     ],
   }),
