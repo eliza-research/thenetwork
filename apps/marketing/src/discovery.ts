@@ -1,4 +1,6 @@
 import { MEETUP_GRAPHQL_ENDPOINT } from "../../../packages/core/src/externalEvents.ts";
+import { findContactKinds } from "../../../packages/core/src/guard.ts";
+import { maskPii } from "../../../packages/core/src/pii.ts";
 import {
   evaluateComplianceGate,
 } from "../../../packages/core/src/pacing/compliance.ts";
@@ -100,6 +102,7 @@ export interface DiscoveryOptions {
   arxivQuery?: string;
   includeSources?: readonly DiscoverySource[];
   includeVipBdSources?: boolean;
+  includeLead?: (lead: DiscoveredLead) => boolean;
   env?: Record<string, string | undefined>;
 }
 
@@ -107,7 +110,7 @@ export const PUBLIC_DISCOVERY_ENDPOINTS = {
   nycDohmhVenues:
     "https://data.cityofnewyork.us/resource/43nn-pn8j.json?$limit=40&$where=grade='A'&$order=inspection_date%20DESC",
   nysSlaLicenses:
-    "https://data.ny.gov/resource/9s3h-dpkz.json?$limit=40&$where=county_name_desc='NEW%20YORK'%20OR%20county_name_desc='KINGS'",
+    "https://data.ny.gov/resource/9s3h-dpkz.json?$limit=40&$where=upper(premisescounty)%20in%20('NEW%20YORK','KINGS')",
   nysSlaNamedPrincipals:
     "https://data.ny.gov/resource/hrvs-fxs2.json?$limit=40&$where=county_name_desc='NEW%20YORK'%20OR%20county_name_desc='KINGS'",
   hnAlgoliaBase: "https://hn.algolia.com/api/v1/search",
@@ -138,6 +141,7 @@ const DEFAULT_CONCURRENCY = 4;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_LIMIT_PER_SOURCE = 50;
 const MAX_SUBREDDITS_OR_CHANNELS = 10;
+const UNSTRUCTURED_CONTACT_KINDS = new Set(["phone", "email", "email_spelled"]);
 
 export interface CityDiscoveryProfile {
   readonly code: string;
@@ -151,7 +155,7 @@ export interface CityDiscoveryProfile {
   readonly lumaUrl: string;
   readonly eventbriteUrl: string;
   readonly clinicalLocation: string;
-  readonly openAlexQuery: string;
+  readonly openAlexQuery: CityPack["discovery"]["openAlexQuery"];
   readonly openDataConnectors: readonly OpenDataConnectorSpec[];
   readonly neighborhoods: ReadonlyArray<{ label: string; patterns: readonly (string | RegExp)[] }>;
 }
@@ -277,6 +281,10 @@ function safeString(value: unknown): string {
   return "";
 }
 
+function scrubLeadDisplayText(text: string): string {
+  return findContactKinds(text, { kinds: UNSTRUCTURED_CONTACT_KINDS }).length ? maskPii(text) : text;
+}
+
 export function detectNeighborhood(text: string, city = "nyc"): string | undefined {
   const hay = text.toLowerCase();
   const profile = resolveCityProfile(city);
@@ -394,18 +402,22 @@ async function fetchText(
   accept: string,
   timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
 ): Promise<string> {
-  const res = await fetchImpl(url, {
-    method: "GET",
-    headers: {
-      "User-Agent": userAgent,
-      Accept: accept,
-    },
-    signal: AbortSignal.timeout(clampTimeout(timeoutMs)),
-  });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} ${res.statusText}`);
+  const signal = AbortSignal.timeout(clampTimeout(timeoutMs));
+  try {
+    const res = await fetchImpl(url, {
+      method: "GET",
+      headers: {
+        "User-Agent": userAgent,
+        Accept: accept,
+      },
+      signal,
+    });
+    if (!res.ok) throw new SourceFetchError(url, `HTTP ${res.status}`);
+    return await readResponseTextBounded(res);
+  } catch (error) {
+    if (signal.aborted) throw new SourceFetchError(url, "Source request timed out");
+    throw error;
   }
-  return readResponseTextBounded(res);
 }
 
 async function fetchJson<T>(
@@ -421,7 +433,11 @@ async function fetchJson<T>(
     "application/json, text/plain;q=0.9",
     timeoutMs,
   );
-  return JSON.parse(text) as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new SourceFetchError(url, "Invalid JSON response");
+  }
 }
 
 class SourceFetchError extends Error {
@@ -431,6 +447,10 @@ class SourceFetchError extends Error {
     this.name = "SourceFetchError";
     this.url = url;
   }
+}
+
+function sourceErrorMessage(error: unknown): string {
+  return error instanceof SourceFetchError ? error.message : "Source request failed";
 }
 
 async function mapSettledWithConcurrency<T, R>(
@@ -590,7 +610,7 @@ export async function fetchCityOpenDataVenues(
           profile.code,
         );
       } catch (err) {
-        throw new SourceFetchError(url, err instanceof Error ? err.message : String(err));
+        throw new SourceFetchError(url, sourceErrorMessage(err));
       }
     },
   );
@@ -613,7 +633,7 @@ export async function fetchCityOpenDataVenues(
       errors.push({
         source,
         url: reason instanceof SourceFetchError ? reason.url : connector.urlTemplate,
-        message: reason instanceof Error ? reason.message : String(reason),
+        message: sourceErrorMessage(reason),
       });
     }
   }
@@ -688,6 +708,15 @@ export function parseNycOpenDataVenues(
 }
 
 export interface NysSlaRow {
+  licensepermitid?: string;
+  legacyserialnumber?: string;
+  premisescounty?: string;
+  dba?: string;
+  legalname?: string;
+  actualaddressofpremises?: string;
+  zipcode?: string;
+  description?: string;
+  class?: string;
   license_serial_number?: string;
   dba_name?: string;
   premises_name?: string;
@@ -709,24 +738,32 @@ export function parseNysSlaVenues(
 ): DiscoveredLead[] {
   const out: DiscoveredLead[] = [];
   for (const row of rows) {
-    const name = cleanText(row.dba_name || row.premises_name, 120);
+    const name = cleanText(row.dba || row.dba_name || row.premises_name || row.legalname, 120);
     if (!name) continue;
+    const zip = row.zipcode ?? row.zip;
     const addr = cleanText(
-      [row.actual_address_of_premises_address1, row.city, row.zip].filter(Boolean).join(" "),
+      [row.actualaddressofpremises ?? row.actual_address_of_premises_address1, row.city, zip].filter(Boolean).join(" "),
       160,
     );
-    const method = cleanText(row.method_of_operation || row.license_type_code, 80);
+    const licenseClass = row.class || row.license_type_code;
+    const method = cleanText(row.description || row.method_of_operation || licenseClass, 80);
     const combined = `${name} ${addr} ${method}`;
     const neighborhood = detectNeighborhood(combined, city);
-    const isOnPremises = /(op|bar|tavern|lounge|restaurant|club|wine)/i.test(method);
+    const isOnPremises = !/\boff[\s-]+premises?\b/i.test(method) &&
+      (licenseClass?.toUpperCase() === "OP" || /\b(op|on[\s-]+premises?|bar|tavern|lounge|restaurant|club|wine)\b/i.test(method));
     const vertical = inferVerticalFromText(combined, isOnPremises ? "slop" : "ntwrk");
     const desires = resolveDesireTagging(combined, vertical, ["soulmate_dating", "bespoke_irl_experience"]);
-    const key = row.license_serial_number
-      ? `sla:${row.license_serial_number}`
-      : `sla:${slugPart(name)}:${slugPart(row.zip ?? "")}`;
+    const serial = row.legacyserialnumber || row.license_serial_number;
+    const permit = row.licensepermitid;
+    const key = serial || permit || `${slugPart(name)}:${slugPart(zip ?? "")}`;
+    const sourceUrl = permit
+      ? `https://data.ny.gov/resource/9s3h-dpkz.json?licensepermitid=${encodeURIComponent(permit)}`
+      : serial
+        ? `https://data.ny.gov/resource/9s3h-dpkz.json?legacyserialnumber=${encodeURIComponent(serial)}`
+        : PUBLIC_DISCOVERY_ENDPOINTS.nysSlaLicenses;
 
     out.push({
-      dedupeKey: `nys_sla:${key}`,
+      dedupeKey: `nys_sla:sla:${key}`,
       city,
       neighborhood,
       vertical,
@@ -734,16 +771,14 @@ export function parseNysSlaVenues(
       source: "nys_sla",
       title: name,
       summary: cleanText(`NYS SLA Licensed Venue (${method || "On-Premises"}) — ${addr}`),
-      sourceUrl: row.license_serial_number
-        ? `https://data.ny.gov/resource/9s3h-dpkz.json?license_serial_number=${encodeURIComponent(row.license_serial_number)}`
-        : PUBLIC_DISCOVERY_ENDPOINTS.nysSlaLicenses,
+      sourceUrl,
       contactHint: null,
       score: clampScore(60 + (isOnPremises ? 20 : 0) + (neighborhood ? 10 : 0)),
       discoveredAt,
       desireLane: desires.desireLane,
       desireLanes: desires.desireLanes,
-      tags: ["nys-sla", "bar-venue", ...(row.license_type_code ? [slugPart(row.license_type_code)] : [])],
-      rawMeta: { serial: row.license_serial_number, county: row.county_name_desc, zip: row.zip },
+      tags: ["nys-sla", "bar-venue", ...(licenseClass ? [slugPart(licenseClass)] : [])],
+      rawMeta: { serial, county: row.premisescounty ?? row.county_name_desc, zip },
     });
   }
   return out;
@@ -827,8 +862,9 @@ export async function fetchNysSlaVenues(
   const discoveredAt = readClockIso(opts.clock);
   const limit = clampLimit(opts.limitPerSource, 25);
   const ua = opts.userAgent ?? DEFAULT_USER_AGENT;
-  const url = `https://data.ny.gov/resource/9s3h-dpkz.json?$limit=${limit}&$where=county_name_desc='NEW%20YORK'%20OR%20county_name_desc='KINGS'`;
-  const rows = await fetchJson<NysSlaRow[]>(fetchImpl, url, ua, opts.timeoutMs);
+  const url = new URL(PUBLIC_DISCOVERY_ENDPOINTS.nysSlaLicenses);
+  url.searchParams.set("$limit", String(limit));
+  const rows = await fetchJson<NysSlaRow[]>(fetchImpl, url.toString(), ua, opts.timeoutMs);
   return parseNysSlaVenues(Array.isArray(rows) ? rows : [], discoveredAt, city);
 }
 
@@ -989,7 +1025,7 @@ export async function fetchGithubNycBuilders(
   const discoveredAt = readClockIso(opts.clock);
   const profile = resolveCityProfile(opts.city);
   const limit = clampLimit(opts.limitPerSource, 20);
-  const q = opts.githubQuery ?? `location:${profile.githubLocation} followers:>25`;
+  const q = opts.githubQuery ?? profile.githubLocation;
   const url = `${PUBLIC_DISCOVERY_ENDPOINTS.githubUsersBase}?q=${encodeURIComponent(q)}&per_page=${limit}`;
   const data = await fetchJson<GithubUserSearchResponse>(
     fetchImpl,
@@ -1161,7 +1197,7 @@ export async function fetchRedditNycFeeds(
         const json = await fetchJson<RedditListingResponse>(fetchImpl, url, ua, opts.timeoutMs);
         return { url, items: parseRedditFeed(json, discoveredAt, profile.code) };
       } catch (err) {
-        throw new SourceFetchError(url, err instanceof Error ? err.message : String(err));
+        throw new SourceFetchError(url, sourceErrorMessage(err));
       }
     },
   );
@@ -1174,7 +1210,7 @@ export async function fetchRedditNycFeeds(
       errors.push({
         source: "reddit",
         url: reason instanceof SourceFetchError ? reason.url : PUBLIC_DISCOVERY_ENDPOINTS.redditBase,
-        message: reason instanceof Error ? reason.message : String(reason),
+        message: sourceErrorMessage(reason),
       });
     }
   }
@@ -1273,7 +1309,7 @@ export async function fetchYoutubeChannelRss(
         );
         return { url, items: parseYoutubeRss(xml, discoveredAt, profile.code) };
       } catch (err) {
-        throw new SourceFetchError(url, err instanceof Error ? err.message : String(err));
+        throw new SourceFetchError(url, sourceErrorMessage(err));
       }
     },
   );
@@ -1286,7 +1322,7 @@ export async function fetchYoutubeChannelRss(
       errors.push({
         source: "youtube_rss",
         url: reason instanceof SourceFetchError ? reason.url : PUBLIC_DISCOVERY_ENDPOINTS.youtubeRssBase,
-        message: reason instanceof Error ? reason.message : String(reason),
+        message: sourceErrorMessage(reason),
       });
     }
   }
@@ -1698,7 +1734,7 @@ export async function fetchPartifulEvents(
         const html = await fetchText(fetchImpl, url, ua, "text/html, application/json;q=0.9", opts.timeoutMs);
         return parsePartifulEvents(html, url, discoveredAt, profile.code);
       } catch (err) {
-        throw new SourceFetchError(url, err instanceof Error ? err.message : String(err));
+        throw new SourceFetchError(url, sourceErrorMessage(err));
       }
     },
   );
@@ -1711,7 +1747,7 @@ export async function fetchPartifulEvents(
       errors.push({
         source: "partiful",
         url: reason instanceof SourceFetchError ? reason.url : PUBLIC_DISCOVERY_ENDPOINTS.partifulBase,
-        message: reason instanceof Error ? reason.message : String(reason),
+        message: sourceErrorMessage(reason),
       });
     }
   }
@@ -1745,11 +1781,13 @@ export function parseSecFormDFilings(
   for (const hit of payload.hits?.hits ?? []) {
     const src = hit._source;
     if (!src) continue;
-    const entityName = cleanText(src.display_names?.[0] ?? src.entity, 140);
+    const filingName = cleanText(src.display_names?.[0] ?? src.entity, 140);
+    const cik = cleanText(src.ciks?.[0], 20);
+    const suffix = ` (CIK ${cik})`;
+    const entityName = cik && filingName.endsWith(suffix) ? filingName.slice(0, -suffix.length) : filingName;
     if (!entityName) continue;
     const loc = cleanText(src.biz_locations?.[0], 100);
     const adsh = cleanText(src.adsh ?? hit._id, 64);
-    const cik = cleanText(src.ciks?.[0], 20);
     const sourceUrl = cik
       ? `https://www.sec.gov/edgar/browse/?CIK=${encodeURIComponent(cik)}`
       : PUBLIC_DISCOVERY_ENDPOINTS.secFormDSearchBase;
@@ -1857,7 +1895,11 @@ export async function fetchOpenAlexResearchers(
   const discoveredAt = readClockIso(opts.clock);
   const profile = resolveCityProfile(opts.city);
   const limit = clampLimit(opts.limitPerSource, 15);
-  const url = `${PUBLIC_DISCOVERY_ENDPOINTS.openAlexAuthorsBase}?search=${encodeURIComponent(profile.openAlexQuery)}&per-page=${limit}&sort=cited_by_count:desc`;
+  const query = profile.openAlexQuery;
+  const params = new URLSearchParams({ "per-page": String(limit), sort: "cited_by_count:desc" });
+  if (typeof query === "string") params.set("search", query);
+  else params.set("filter", `last_known_institutions.id:${query.join("|")}`);
+  const url = `${PUBLIC_DISCOVERY_ENDPOINTS.openAlexAuthorsBase}?${params}`;
   const data = await fetchJson<OpenAlexAuthorsResponse>(
     fetchImpl,
     url,
@@ -1963,9 +2005,10 @@ export function parseClinicalTrialsPis(
     const idMod = study.protocolSection?.identificationModule;
     const official = study.protocolSection?.contactsLocationsModule?.overallOfficials?.[0];
     const nctId = cleanText(idMod?.nctId, 32);
-    const piName = cleanText(official?.name, 100);
+    const officialName = cleanText(official?.name, 100);
+    const piName = findContactKinds(officialName, { kinds: UNSTRUCTURED_CONTACT_KINDS }).length ? "" : officialName;
     const title = cleanText(idMod?.briefTitle, 140);
-    const org = cleanText(official?.affiliation ?? idMod?.organization?.fullName, 120);
+    const org = scrubLeadDisplayText(cleanText(official?.affiliation ?? idMod?.organization?.fullName, 120));
     if (!piName && !title) continue;
     const desires = resolveDesireTagging(`${piName} ${title} ${org}`, "ntwrk", ["mentorship_mastery", "elite_serendipity"]);
 
@@ -2207,16 +2250,26 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
       errors.push({
         source: job.source,
         url: job.url,
-        message: res.reason instanceof Error ? res.reason.message : String(res.reason),
+        message: sourceErrorMessage(res.reason),
       });
     }
   }
 
-  const leads = deduplicateAndRankLeads(collected);
+  const limit = opts.limitPerSource === undefined ? undefined : clampLimit(opts.limitPerSource, MAX_LIMIT_PER_SOURCE);
   const sourceCounts: Partial<Record<DiscoverySource, number>> = {};
-  for (const lead of leads) {
-    sourceCounts[lead.source] = (sourceCounts[lead.source] ?? 0) + 1;
-  }
+  const leads = deduplicateAndRankLeads(collected)
+    .filter(lead => {
+      if (opts.includeLead && !opts.includeLead(lead)) return false;
+      const count = sourceCounts[lead.source] ?? 0;
+      if (limit !== undefined && count >= limit) return false;
+      sourceCounts[lead.source] = count + 1;
+      return true;
+    })
+    .map(lead => ({
+      ...lead,
+      title: scrubLeadDisplayText(lead.title),
+      summary: scrubLeadDisplayText(lead.summary),
+    }));
 
   return {
     city,
