@@ -181,7 +181,7 @@ import { lowestAge } from "../../platform/src/age.ts";
 import { allNeighborhoods, findCityNeighborhood, meetingSpot, nearbyVenues, NEIGHBORHOOD, NEIGHBORHOODS, neighborhood, travelMinutes, travelMinutesInCity, VENUES, venuesForCity, type Venue } from "./geo.ts";
 import { isPanicHaltedState, RelayDesk, withdrawsSwap, type RelayAsk, type RelayCallOptions, type RelayHost, type RelayMatch, type RelayMember, type RelayOutcome, type RelayState } from "./relay.ts";
 import { VenueManager, type ExternalVenueProvider, type VenueManagerState } from "./venue-manager.ts";
-import { evaluateMeetupPhase, MeetupCoordinator, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
+import { evaluateMeetupPhase, MeetupCoordinator, noShowPingDeliveryKey, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
 import type { RelayRecord } from "../../engine/src/relay.ts";
 import { APPEARANCE_PREFIX, appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
 import { datingFactsOf, datingStatementOf, type DatingFacts } from "../../engine/src/packs/slop/profile.ts";
@@ -11816,6 +11816,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         const sent = this.send(m, body, { type: msgType, proposalId: opts.meetupId }, sendKind, {
           about,
           noDefer: opts.kind === "pre_brief" || opts.kind === "no_show_ping",
+          ...(opts.kind === "no_show_ping" ? { key: noShowPingDeliveryKey(opts.meetupId, to, opp?.scheduleRevision) } : {}),
           ...(opts.kind === "backup_pivot" ? { hook: { t: "meetup_pivot" as const, oppId: opts.meetupId, venueId: meetup?.activeVenueId ?? "" } } : {}),
           ...(opts.kind === "waiting_notice" ? { hook: { t: "waiting_notice" as const, oppId: opts.meetupId } } : {}),
           ...(opts.kind === "arrival_relay" ? { hook: { t: "arrival_relay" as const, oppId: opts.meetupId, venueId: meetup?.activeVenueId ?? "" } } : {}),
