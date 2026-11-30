@@ -319,6 +319,21 @@ pure def lawNoNumberOrPhotoWithAMinor(teenPair: bool): bool = not(relayKindAllow
 pure def lawAdultRelayUnchanged(textItem: bool, teenPair: bool): bool = relayKindAllowed(textItem, true, teenPair)
 ```
 
+### A signed text relay to a current reviewed teen match opens the turn
+
+When a minor explicitly asks to relay text on a signed member turn, open the turn only when the relay resolves to a current reviewed teen pair. The open turn makes no delivery decision. The relay service still applies its normal text, age, consent and safety checks. A request for number or photo sharing cannot use this path.
+
+```quint
+pure def teenTextRelayTurnOpens(signed: bool, text: bool, reviewedCurrent: bool): bool =
+  signed and text and reviewedCurrent
+
+pure def lawTeenRelayTurnNeedsCurrentReview(signed: bool, text: bool): bool =
+  not(teenTextRelayTurnOpens(signed, text, false))
+
+pure def lawTeenRelayTurnNeedsSignedText(reviewedCurrent: bool): bool =
+  not(teenTextRelayTurnOpens(false, true, reviewedCurrent)) and not(teenTextRelayTurnOpens(true, false, reviewedCurrent))
+```
+
 ### A minor stays single-player unless a teen introduction is open to them
 
 A minor is a teen friend candidate only when staff have not stopped teen introductions, the app offers teen friendship, the minor is teen ready, and the minor is 13 to 17 on the earliest day and at most 18 on the latest day. Every other minor is single-player exactly as before. An adult is never single-player because of age. Changed (owner decision D1 of 2026-11-22): `teenIntros` is now true unless staff stopped teen introductions, and `teenApp` is now true on ntwrk.party as well as on friends.help.

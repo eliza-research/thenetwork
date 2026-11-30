@@ -138,7 +138,7 @@ import {
 } from "../../core/src/generated/safetyCase.ts";
 import {
   friendsVerifyPasses, groupAgeAllowed, minorSignalOpens, rosterHasMinor, teenFriendCandidate, teenFriendRole, teenIntroShape, teenPartnerAge, teenPlaceAllowed, teenReady, teenRosterMaximum,
-  teenPairReservationBlocks, teenRosterSizeAllowed, type AgeSide,
+  teenPairReservationBlocks, teenRosterSizeAllowed, teenTextRelayTurnOpens, type AgeSide,
 } from "../../core/src/generated/friendIntroAge.ts";
 import { laneOffered, teenFriendApp, teenFriendCategory, teenFriendLane, teenGenerator, teenGroupPlanApp, type MatchLane } from "../../core/src/generated/matchLane.ts";
 import { ageOnDay } from "../../core/src/generated/memberAge.ts";
@@ -182,7 +182,7 @@ import { allNeighborhoods, findCityNeighborhood, meetingSpot, nearbyVenues, NEIG
 import { isPanicHaltedState, RelayDesk, withdrawsSwap, type RelayAsk, type RelayCallOptions, type RelayHost, type RelayMatch, type RelayMember, type RelayOutcome, type RelayState } from "./relay.ts";
 import { VenueManager, type ExternalVenueProvider, type VenueManagerState } from "./venue-manager.ts";
 import { evaluateMeetupPhase, MeetupCoordinator, noShowPingDeliveryKey, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
-import type { RelayRecord } from "../../engine/src/relay.ts";
+import { parseRelayRequest, type RelayRecord } from "../../engine/src/relay.ts";
 import { APPEARANCE_PREFIX, appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
 import { datingFactsOf, datingStatementOf, type DatingFacts } from "../../engine/src/packs/slop/profile.ts";
 import { mutuallyOpen } from "../../core/src/generated/mutualOpenness.ts";
@@ -2279,6 +2279,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       return this.invite(m, friend);
     }
     if (aw?.kind === "growth") m.awaiting = undefined; // they moved on; don't swallow what they said
+    const signed = this.memberReply && !msg.reaction && msg.signedReceivedAt !== undefined;
+    if (m.minor && c.kind === "other" && signed) {
+      const request = parseRelayRequest(body);
+      const match = request.kind === "text" ? this.relayMatch(m.id, undefined, request.targetName) : undefined;
+      const item = match && this.opps.get(match.id);
+      if (teenTextRelayTurnOpens(signed, request.kind === "text", !!item && reviewApproved(item.review) && this.teenItemCurrent(item.id))) {
+        return "open" as const;
+      }
+    }
     return this.requestIntake(m, aw, c, body, c.kind === "plans_request" || (c.kind === "people_request" && c.directPeopleAsk === true));
   }
 
