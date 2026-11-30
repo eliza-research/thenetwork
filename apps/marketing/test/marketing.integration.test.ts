@@ -3390,7 +3390,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           valueDelivered: true, explicitPositiveSignal: true,
         });
         expect(score.status, transition).toBe(200);
-        const scored: { candidate: { id: string } } = await score.json();
+        const scored = (await score.json()) as { candidate: { id: string } };
         expect(scored).toMatchObject({ qualified: true, candidate: { contactHash: digest, inviteAttempts: 0 } });
 
         switch (transition) {
