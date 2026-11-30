@@ -847,6 +847,27 @@ const LA_SPEC: CitySpec = {
       hobbies: ["tea", "reading", "quiet_chat"], cuisineTags: ["japanese", "matcha", "tea", "dessert"],
       personaPriors: { romantic: { alpha: 9, beta: 2 }, foodie: { alpha: 9, beta: 2 } },
     }),
+    seedVenue({
+      id: "la-original-farmers-market", name: "The Original Farmers Market", city: "la", neighborhood: "West Hollywood / Fairfax",
+      address: "6333 W 3rd St, Los Angeles, CA 90036", lat: 34.0721, lng: -118.3602, category: "food_hall",
+      priceTier: 1, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, servesVegetarian: true, servesVegan: true,
+      halalFriendly: true, glutenFreeFriendly: true, severeAllergenSafe: true, isSmokeFree: true,
+      wheelchairAccessible: true, separateChecks: true, walkInGroupCapacity: 15, openEventEligible: true, reservationRequired: false,
+      noiseLevel: "lively", liveMusicAtNight: false, indoor: true, outdoor: true, weatherSensitive: false,
+      arrivalLandmark: "Under the green Clock Tower at the West 3rd St & Fairfax Ave entrance",
+      hours: [
+        { weekday: 0, openMin: 9 * 60, closeMin: 21 * 60 },
+        { weekday: 1, openMin: 9 * 60, closeMin: 21 * 60 },
+        { weekday: 2, openMin: 9 * 60, closeMin: 21 * 60 },
+        { weekday: 3, openMin: 9 * 60, closeMin: 21 * 60 },
+        { weekday: 4, openMin: 9 * 60, closeMin: 21 * 60 },
+        { weekday: 5, openMin: 10 * 60, closeMin: 21 * 60 },
+        { weekday: 6, openMin: 10 * 60, closeMin: 19 * 60 },
+      ],
+      yelpRating: 4.5, safetyScore: 10, transitScore: 4,
+      cuisineTags: ["food_hall", "american", "tacos", "bakery", "coffee"],
+      personaPriors: { foodie: { alpha: 10, beta: 1 }, social: { alpha: 9, beta: 2 } },
+    }),
   ],
 };
 
