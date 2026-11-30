@@ -728,8 +728,8 @@ interface MemberState {
   onlyWhenAsked: boolean;
   /** The one re-engagement after 30 days of silence was staged (reset by an inbound message). */
   reengaged: boolean;
-  /** An acknowledgement waiting to be folded into the next message. */
-  pendingAck?: { text: string; at: number };
+  /** An acknowledgement waiting to be folded into the next message. A booked confirmation names its booking. */
+  pendingAck?: { text: string; at: number; oppId?: string };
   /** Last time an engine run held a top-quartile item for this member while they were paused (D6). */
   heldHighAt?: number;
   /** When each initial invite went out (the cap counts these, founder decision 3). */
@@ -2153,7 +2153,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (confirms) {
           m.awaiting = undefined;
           this.confirmPlan(o, m.id, true);
-          this.ack(m, copy.bookedThanks, { direct: !whoQuestion && !checkIn });
+          this.ack(m, copy.bookedThanks, { direct: !whoQuestion && !checkIn, oppId: o.id });
           return;
         }
       }
@@ -10082,12 +10082,12 @@ export class ConsentNetwork implements NetworkUnderTest {
    * member within OUTREACH.ackFoldMs, or dropped. Standalone acks count on the channel's unanswered
    * streak and pause members (attention-budget results, 2026-10-07).
    */
-  private ack(m: MemberState, text: string, opts?: { direct?: boolean }) {
+  private ack(m: MemberState, text: string, opts?: { direct?: boolean; oppId?: string }) {
     if (opts?.direct && this.replyTo === m.id && this.memberReply) {
       if (this.sentThisTurn) return;
       if (this.send(m, text, { type: "info" }, "reply") === "sent") return;
     }
-    m.pendingAck = { text, at: this.now() };
+    m.pendingAck = { text, at: this.now(), ...(opts?.oppId ? { oppId: opts.oppId } : {}) };
   }
 
   /**
@@ -10136,6 +10136,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     // A pending acknowledgement rides on the next message we start; when we are answering something
     // new the member said, the conversation has moved on and the old ack is dropped.
     if (m.pendingAck && (reply || now - m.pendingAck.at > OUTREACH.ackFoldMs)) m.pendingAck = undefined;
+    // spec/opportunityLifecycle.md, "A closed booking releases its pending replies": a booked
+    // confirmation folds in only while its booking is still scheduled and the member still accepts it.
+    if (m.pendingAck?.oppId) {
+      const booked = this.opps.get(m.pendingAck.oppId);
+      if (!booked || !bookedReplyCurrent(opportunityLifecycle(booked), booked.status.get(m.id) === "yes")) m.pendingAck = undefined;
+    }
     const fns = this.hookFns(m, o.hook);
     const chk = this.checkRecipient(m.id, kind, { about: o.about, proactive, reply, ...(opportunity ? { opp: opportunity } : {}) });
     if (!chk.ok) return this.refuse(m.id, kind, chk.reason, fns);
