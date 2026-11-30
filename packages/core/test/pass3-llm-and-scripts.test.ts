@@ -1,8 +1,13 @@
 import { describe, expect, test } from "vitest";
 import {
   DAY,
+  DEFAULT_OPENAI_BASE_URL,
+  DEFAULT_SURPLUS_BASE_URL,
   HOUR,
+  LLMError,
   OpenAILLM,
+  cloudflareAiToken,
+  endpointsFor,
   buildAnonymizedMemberPitchScript,
   buildBotScamSkepticismScript,
   buildDatingOpenerScript,
@@ -35,7 +40,9 @@ import { JudgeCache, passMessages } from "../../engine/src/judgeCommon.ts";
 import { resolveConfig } from "../../engine/src/config.ts";
 import { buildWorld } from "../../engine/src/world.ts";
 import { buildDeepContext } from "../../engine/src/packs/network/judgeContext.ts";
-import { extractSlopProfile } from "../../engine/src/packs/slop/extract.ts";
+import { extractSlopProfile, extractSlopProfileLLM } from "../../engine/src/packs/slop/extract.ts";
+import { WorkersAIClefRater } from "../../engine/src/packs/slop/clef.ts";
+import { clefRelayClassifierFromEnv, estimateRelayClefTokens } from "../../engine/src/relayClef.ts";
 import type { Candidate, EngineInput } from "../../engine/src/types.ts";
 
 describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
@@ -175,6 +182,66 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
     expect(calls[1]!.messages[3]!.content).toContain("verdict must be a string");
     expect(calls[1]!.opts?.reasoningEffort).toBe("low");
     expect(calls[1]!.opts?.promptCacheKey).toBe("repair_prefix_v1");
+  });
+
+  test("tryChatJson anchors the deadline once on first preflight without double-reading the clock", async () => {
+    let now = 1_000;
+    let clockReads = 0;
+    const tickingClock = {
+      now() {
+        clockReads += 1;
+        return ++now;
+      },
+    };
+    const deadlines: Array<number | undefined> = [];
+    const llm: LLM = {
+      async chat(_messages, opts) {
+        deadlines.push(opts?.deadlineMs);
+        if (deadlines.length === 1) {
+          now += 249;
+          return "{\"ok\": 123}";
+        }
+        return "{\"ok\": true}";
+      },
+    };
+    const parse = (raw: unknown) => {
+      const obj = raw as { ok?: unknown };
+      if (obj?.ok !== true) throw new Error("expected ok=true");
+      return { ok: true as const };
+    };
+    const baseMessages: ChatMessage[] = [{ role: "user", content: "check" }];
+
+    const res = await tryChatJson(llm, baseMessages, parse, {
+      attempts: 2,
+      deadlineMs: 30_000,
+      clock: tickingClock,
+    });
+    expect(res).toEqual({ ok: true, value: { ok: true }, attempts: 2 });
+    expect(deadlines).toEqual([30_000, 29_750]);
+    expect(clockReads).toBe(2);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    const beforeAbortReads = clockReads;
+    const abortedRes = await tryChatJson(llm, baseMessages, parse, {
+      attempts: 1,
+      deadlineMs: 30_000,
+      signal: aborted.signal,
+      clock: tickingClock,
+    });
+    expect(abortedRes).toMatchObject({ ok: false, stopped: true, attempts: 0 });
+    expect(clockReads).toBe(beforeAbortReads);
+
+    let hookClock = 5_000;
+    const expiredRes = await tryChatJson(llm, baseMessages, parse, {
+      attempts: 1,
+      deadlineMs: 1_000,
+      clock: { now: () => hookClock },
+      beforeAttempt: () => {
+        hookClock += 1_500;
+      },
+    });
+    expect(expiredRes).toMatchObject({ ok: false, stopped: true, attempts: 0 });
   });
 
   test("rerankTopVenuesWithLLM caches canonicalized inputs per LLM and re-validates leak guards on hit", async () => {
@@ -622,5 +689,325 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(cityTzLabel("la")).toBe("Pacific time");
     expect(cityTzLabel("chicago")).toBe("Central time");
     expect(cityTzLabel("miami")).toBe("Eastern time");
+  });
+
+  test("empty OPENAI_BASE_URL / SURPLUS_BASE_URL fall back to default URLs without throwing ERR_INVALID_URL", async () => {
+    const eps = endpointsFor("surplus", {
+      SURPLUS_API_KEY: "s-key",
+      SURPLUS_BASE_URL: "   ",
+      OPENAI_API_KEY: "o-key",
+      OPENAI_BASE_URL: "",
+    });
+    expect(eps).toEqual([
+      { baseUrl: DEFAULT_SURPLUS_BASE_URL, apiKey: "s-key" },
+      { baseUrl: DEFAULT_OPENAI_BASE_URL, apiKey: "o-key" },
+    ]);
+
+    const urls: string[] = [];
+    const client = new OpenAILLM(
+      "o-key",
+      "gpt-6-luna",
+      "",
+      {
+        fetch: async url => {
+          urls.push(url);
+          return new Response(
+            JSON.stringify({
+              model: "gpt-6-luna",
+              choices: [{ finish_reason: "stop", message: { content: "ok" } }],
+              usage: { prompt_tokens: 10, completion_tokens: 2 },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        },
+      },
+      [{ baseUrl: "   ", apiKey: "fb-key" }]
+    );
+
+    const out = await client.chat([{ role: "user", content: "hi" }]);
+    expect(out).toBe("ok");
+    expect(urls).toEqual([`${DEFAULT_OPENAI_BASE_URL}/chat/completions`]);
+  });
+
+  test("HTTP 429 insufficient_quota and credit_balance_exhausted fail fast in 1 attempt instead of 5", async () => {
+    for (const bodyText of [
+      JSON.stringify({ error: { code: "insufficient_quota", message: "You exceeded your current quota." } }),
+      JSON.stringify({ error: { code: "credit_balance_exhausted", message: "Credit balance exhausted." } }),
+    ]) {
+      let attempts = 0;
+      const client = new OpenAILLM("o-key", "gpt-6-luna", "https://api.openai.com/v1", {
+        maxRetries: 4,
+        retryBaseMs: 1,
+        fetch: async () => {
+          attempts++;
+          return new Response(bodyText, { status: 429, headers: { "content-type": "application/json" } });
+        },
+      });
+      await expect(client.chat([{ role: "user", content: "ping" }])).rejects.toThrow(LLMError);
+      expect(attempts).toBe(1);
+    }
+
+    let transientAttempts = 0;
+    const transientClient = new OpenAILLM("o-key", "gpt-6-luna", "https://api.openai.com/v1", {
+      maxRetries: 2,
+      retryBaseMs: 1,
+      fetch: async () => {
+        transientAttempts++;
+        if (transientAttempts < 2) {
+          return new Response(JSON.stringify({ error: { code: "rate_limit_exceeded" } }), { status: 429 });
+        }
+        return new Response(
+          JSON.stringify({
+            model: "gpt-6-luna",
+            choices: [{ finish_reason: "stop", message: { content: "recovered" } }],
+            usage: { prompt_tokens: 5, completion_tokens: 1 },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+    expect(await transientClient.chat([{ role: "user", content: "ping" }])).toBe("recovered");
+    expect(transientAttempts).toBe(2);
+  });
+
+  test("CLOUDFLARE_API_TOKEN fallback works when CLOUDFLARE_AI_TOKEN is unset or empty, and estimateRelayClefTokens is calibrated", async () => {
+    expect(cloudflareAiToken({ CLOUDFLARE_API_TOKEN: " api-tok " })).toBe("api-tok");
+    expect(cloudflareAiToken({ CLOUDFLARE_AI_TOKEN: "   ", CLOUDFLARE_API_TOKEN: "api-tok" })).toBe("api-tok");
+    expect(cloudflareAiToken({ CLOUDFLARE_AI_TOKEN: "ai-tok", CLOUDFLARE_API_TOKEN: "api-tok" })).toBe("ai-tok");
+    expect(cloudflareAiToken({ CLOUDFLARE_AI_TOKEN: "", CLOUDFLARE_API_TOKEN: "" })).toBeUndefined();
+
+    const rater = WorkersAIClefRater.fromEnv({
+      CLOUDFLARE_AI_TOKEN: "",
+      CLOUDFLARE_API_TOKEN: "fallback-token",
+      CLOUDFLARE_ACCOUNT_ID: "acct-123",
+    });
+    expect(rater.id).toContain("clef-");
+
+    let seenAuth = "";
+    const hook = clefRelayClassifierFromEnv(
+      { CLOUDFLARE_API_TOKEN: "fallback-token", CLOUDFLARE_ACCOUNT_ID: "acct-123" },
+      {
+        fetch: async (_url, init) => {
+          seenAuth = init.headers.Authorization ?? "";
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              result: {
+                answers: { ordinary: { noul: 0.99 } },
+                usage: { input_tokens: 2250 },
+              },
+            }),
+          };
+        },
+      }
+    );
+    const out = await hook({ kind: "text", text: "See you at 7!" });
+    expect(out.unavailable).toBeFalsy();
+    expect(seenAuth).toBe("Bearer fallback-token");
+
+    const est = estimateRelayClefTokens("See you at 7!", []);
+    expect(est).toBeGreaterThanOrEqual(2100);
+    expect(est).toBeLessThanOrEqual(2500);
+  });
+
+  test("extractSlopProfileLLM blocks interjection gender, partly-trans seeks, bare decade ageRange, malformed zip, and false city distance", async () => {
+    const pInterj = await extractSlopProfileLLM(["man, this is a lot of questions"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ gender: { value: "man", quote: "man" } }),
+      },
+    });
+    expect(pInterj.gender).toBeUndefined();
+
+    const pTrans = await extractSlopProfileLLM(["i'm a woman looking for women and trans men"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ seeks: { value: ["man", "woman"], quote: "women and trans men" } }),
+      },
+    });
+    expect(pTrans.gender?.value).toBe("woman");
+    expect(pTrans.transOpenness?.value).toBe("open");
+    expect(pTrans.seeks).toBeUndefined();
+
+    const pDecade = await extractSlopProfileLLM(["30s"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ ageRange: { value: [30, 39], quote: "30s" } }),
+      },
+    });
+    expect(pDecade.ageRange).toBeUndefined();
+
+    const pZip = await extractSlopProfileLLM([{ text: "1,11211", asked: "location" }], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ location: { value: { zip: "11211" }, quote: "11211" } }),
+      },
+    });
+    expect(pZip.location).toBeUndefined();
+
+    const pBrooklyn = await extractSlopProfileLLM([{ text: "brooklyn only", asked: "distance" }], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ distance: { value: { mode: "city" }, quote: "brooklyn only" } }),
+      },
+    });
+    expect(pBrooklyn.distance).toBeUndefined();
+
+    const pWalking = await extractSlopProfileLLM([{ text: "walking distance ideally", asked: "distance" }], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ distance: { value: { mode: "city" }, quote: "walking distance ideally" } }),
+      },
+    });
+    expect(pWalking.distance).toBeUndefined();
+  });
+
+  test("extractSlopProfileLLM rejects degenerate [n, n] ageRange and gender/seeks cross-inference while preserving explicit statements", async () => {
+    const pLoneAge = await extractSlopProfileLLM([{ text: "30", asked: "ageRange" }], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ ageRange: { value: [30, 30], quote: "30" } }),
+      },
+    });
+    expect(pLoneAge.ageRange).toBeUndefined();
+
+    const pSeekingSingleAge = await extractSlopProfileLLM(["looking for F 28"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ ageRange: { value: [28, 28], quote: "28" } }),
+      },
+    });
+    expect(pSeekingSingleAge.seeks?.value).toEqual(["woman"]);
+    expect(pSeekingSingleAge.ageRange).toBeUndefined();
+
+    const pExactAge = await extractSlopProfileLLM([{ text: "only 30", asked: "ageRange" }], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ ageRange: { value: [30, 30], quote: "only 30" } }),
+      },
+    });
+    expect(pExactAge.ageRange?.value).toEqual([30, 30]);
+
+    const pExactAge2 = await extractSlopProfileLLM(["looking for someone exactly 30"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ ageRange: { value: [30, 30], quote: "exactly 30" } }),
+      },
+    });
+    expect(pExactAge2.ageRange?.value).toEqual([30, 30]);
+
+    const pGenderFromSeeks = await extractSlopProfileLLM(["looking for women"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ gender: { value: "man", quote: "looking for women" } }),
+      },
+    });
+    expect(pGenderFromSeeks.seeks?.value).toEqual(["woman"]);
+    expect(pGenderFromSeeks.gender).toBeUndefined();
+
+    const pGenderFromSeeksWord = await extractSlopProfileLLM(["seeking men 30-40"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ gender: { value: "woman", quote: "men" } }),
+      },
+    });
+    expect(pGenderFromSeeksWord.seeks?.value).toEqual(["man"]);
+    expect(pGenderFromSeeksWord.gender).toBeUndefined();
+
+    const pSeeksFromSelf = await extractSlopProfileLLM(["I'm a woman"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ seeks: { value: ["man"], quote: "I'm a woman" } }),
+      },
+    });
+    expect(pSeeksFromSelf.gender?.value).toBe("woman");
+    expect(pSeeksFromSelf.seeks).toBeUndefined();
+
+    const pSeeksFromGuyHere = await extractSlopProfileLLM(["guy here"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ seeks: { value: ["woman"], quote: "guy here" } }),
+      },
+    });
+    expect(pSeeksFromGuyHere.gender?.value).toBe("man");
+    expect(pSeeksFromGuyHere.seeks).toBeUndefined();
+
+    const pValidFellas = await extractSlopProfileLLM(["into fellas mostly"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ seeks: { value: ["man"], quote: "into fellas" } }),
+      },
+    });
+    expect(pValidFellas.seeks?.value).toEqual(["man"]);
+
+    const pValidTypoSelf = await extractSlopProfileLLM(["im a guyy looking for womn"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ gender: { value: "man", quote: "im a guyy" } }),
+      },
+    });
+    expect(pValidTypoSelf.gender?.value).toBe("man");
+    expect(pValidTypoSelf.seeks?.value).toEqual(["woman"]);
+
+    const pValidGirlfriend = await extractSlopProfileLLM(["looking for a girlfriend!! im a girl too lol"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ seeks: { value: ["woman"], quote: "looking for a girlfriend" } }),
+      },
+    });
+    expect(pValidGirlfriend.gender?.value).toBe("woman");
+    expect(pValidGirlfriend.seeks?.value).toEqual(["woman"]);
+
+    const pAskedSeeksSingular = await extractSlopProfileLLM([{ text: "a guy", asked: "seeks" }], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ gender: { value: "man", quote: "a guy" } }),
+      },
+    });
+    expect(pAskedSeeksSingular.seeks?.value).toEqual(["man"]);
+    expect(pAskedSeeksSingular.gender).toBeUndefined();
+
+    const pGuysOnly = await extractSlopProfileLLM(["guys only"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ gender: { value: "man", quote: "guys only" } }),
+      },
+    });
+    expect(pGuysOnly.seeks?.value).toEqual(["man"]);
+    expect(pGuysOnly.gender).toBeUndefined();
+
+    const pCommute = await extractSlopProfileLLM(["my commute is 5 miles"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ distance: { value: { mode: "radius", miles: 5 }, quote: "5 miles" } }),
+      },
+    });
+    expect(pCommute.distance).toBeUndefined();
+
+    const pRunMiles = await extractSlopProfileLLM(["i run 10 miles on weekends"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ distance: { value: { mode: "radius", miles: 10 }, quote: "10 miles" } }),
+      },
+    });
+    expect(pRunMiles.distance).toBeUndefined();
+
+    const pOwnDecade = await extractSlopProfileLLM(["I'm in my late 20s"], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ ageRange: { value: [27, 29], quote: "in my late 20s" } }),
+      },
+    });
+    expect(pOwnDecade.ageRange).toBeUndefined();
+
+    const pBoth = await extractSlopProfileLLM([{ text: "both", asked: "seeks" }], undefined, {
+      llm: {
+        enabled: true,
+        reader: async () => ({ seeks: { value: ["man", "woman"], quote: "both" } }),
+      },
+    });
+    expect(pBoth.seeks).toBeUndefined();
   });
 });

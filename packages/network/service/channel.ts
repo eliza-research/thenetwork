@@ -1,9 +1,11 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { DAY, isBusinessDomain, isDatingDomain, isFriendshipDomain, type MemberId, type TimeOption, type WorkIntroState } from "@thenetwork/core";
+import { DAY, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, replacementProbeKey, replacementProbePrefix, reviewApproved, storedInterruptionSurveyCurrent, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { blooioRecipientPolicy, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, weeklyCheckinDeliveryPrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
+import { canRecordCrewAnswer, crewOfferWindowMs, type CrewOfferState } from "../../core/src/generated/crewOffer.ts";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
+import { cleanPhrase } from "../../core/src/smsCopy.ts";
 import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleUpdateKey, rescheduleUpdatePrefix } from "../src/rescheduling.ts";
 import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "../../blooio/src/outbound-queue.ts";
 import { ChannelSendError, type Clock, type ChannelAdapter as ProviderAdapter, type StatusUpdate } from "../../blooio/src/types.ts";
@@ -16,21 +18,23 @@ import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../
 import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, meetingFeedbackPrefix, meetingFeedbackWindow, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
-import { bookedCancellationAllowed, bookedCancellationPrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
+import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
+import { bookedGroupCanContinue } from "../../core/src/generated/opportunityLifecycle.ts";
 import { engineQuestionDeliveryPrefix, queuedEngineQuestionAllowed } from "../../core/src/generated/engineAsks.ts";
 import { friendPlanProbeDeliveryPrefix } from "../../core/src/generated/friendsPlanTimeChoice.ts";
 import { queuedPlanProbeAllowed } from "../../core/src/generated/planDispatch.ts";
 import { queuedProbeRosterAdmission } from "./probe-roster-admission.ts";
+import { probeAvailability } from "../../core/src/generated/probeDispatch.ts";
 import { reengagementDeliveryPrefix, reengagementMayDispatch } from "../../core/src/generated/outreachPolicy.ts";
 import { recoveryPlanCanProceed } from "../../core/src/generated/bookedGroupReplacement.ts";
-import { effectiveParticipation } from "./snapshot.ts";
+import { effectiveParticipation, presenceOf } from "./snapshot.ts";
 import { lockGatheringAdmission, monthlyGatheringInvitePrefix } from "./monthly-gathering-delivery.ts";
 import { lockGatheringNoticeAdmission, monthlyGatheringNoticePrefix } from "./monthly-gathering-notices.ts";
 import { lockPublicEventContact, publicEventContactAdmission } from "./public-event-admission.ts";
 import { lockPeerOpportunityContact, peerOpportunityContactRestricted } from "./peer-opportunity-admission.ts";
 import { approvedVenueBookingLink, venueBookingNoticeBase, venueBookingNoticeKey } from "../src/venue-booking-link.ts";
 import { friendsPlanOfferedWindows, friendsPlanProbeDeliveryKey, friendsPlanTimeOptions } from "../src/friends-plan-time-choice.ts";
-import { NY } from "../src/outreach.ts";
+import { localDateParts, NY, tzForCity } from "../src/outreach.ts";
 
 /** The apps' own domains: the Network's fixed copy names them ("you're in friends.help and peon.biz"), so the contact check allows them. */
 const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}`, `www.${a.domain}`, a.domain]);
@@ -47,6 +51,68 @@ async function rescheduleAdmission(tx: SQL, row: QueueRow, runtimeId: string, no
   const roster = [...new Set(booking.participants.filter(id => accepted.has(id)))].sort();
   return rescheduleNoticeCurrent({ ...booking, current: booking.stage === "scheduled" }, roster, row.memberId, row.id, now)
     ? { ok: true } : refused;
+}
+
+async function retryFoundAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "retry_found_changed" };
+  if (row.kind !== "transactional" || !row.memberId || !row.oppId) return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  if (!saved || !storedRetryFoundCurrent(saved.state, row.memberId, row.id)) return refused;
+  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
+    and direction='outbound' and type='info' and opportunity_id=${row.oppId} and body=${row.text}`;
+  return msg ? { ok: true } : refused;
+}
+
+async function standingRenewalAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "standing_renewal_changed" };
+  if (row.kind !== "proactive" || !row.memberId) return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  if (!saved) return refused;
+  const rows = await tx<{ id: string; objective: string; details: string | null; status: "active" | "paused" | "closed"; created_at: Date; horizon_days: number }[]>`
+    select id, objective, details, status, created_at, horizon_days from network.intents
+    where app_id=${row.app} and member_id=${row.memberId}`;
+  const storedIntents = rows.map(r => ({ id: r.id, objective: r.objective, details: r.details ?? undefined,
+    status: r.status, createdAt: new Date(r.created_at).getTime(), horizonDays: r.horizon_days }));
+  return storedStandingRenewalCurrent(saved.state, row.memberId, row.id, now, storedIntents) ? { ok: true } : refused;
+}
+
+async function emptyIntentAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: number): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "empty_intent_changed" };
+  if (row.kind !== "proactive" || !row.memberId) return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${rt.pg.id}`;
+  if (!saved) return refused;
+  const [member] = await tx<(Parameters<typeof effectiveParticipation>[0] & { prefs: { categoriesOptIn?: unknown; onlyWhenAsked?: unknown } | null })[]>`
+    select prefs, participation_state, participation_window, opted_out from network.members
+    where app_id=${row.app} and id=${row.memberId} and account_status='active' and not opted_out`;
+  if (!member) return refused;
+  const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
+    and direction='outbound' and type='info' and body=${row.text}`;
+  if (!msg) return refused;
+  const rows = await tx<{ id: string; objective: string; category: string; details: string | null; status: "active" | "paused" | "closed"; created_at: Date; horizon_days: number }[]>`
+    select id, objective, category, details, status, created_at, horizon_days from network.intents
+    where app_id=${row.app} and member_id=${row.memberId}`;
+  const storedIntents = rows.map(r => ({ id: r.id, objective: r.objective, category: r.category as Category,
+    details: r.details ?? undefined, status: r.status, createdAt: new Date(r.created_at).getTime(), horizonDays: r.horizon_days }));
+  const prefs = { categoriesOptIn: Array.isArray(member.prefs?.categoriesOptIn)
+      ? member.prefs.categoriesOptIn.filter((c): c is string => typeof c === "string") : [],
+    onlyWhenAsked: member.prefs?.onlyWhenAsked === true };
+  const today = localDateParts(now, tzForCity(rt.city)).day;
+  return effectiveParticipation(member, now).state !== "paused"
+    && storedEmptyIntentCurrent(saved.state, row.memberId, row.id, now, today, storedIntents, prefs) ? { ok: true } : refused;
+}
+
+async function venueSwapNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string): Promise<RecipientCheck> {
+  const refused = { ok: false, reason: "venue_swap_changed" } as const;
+  if (row.kind !== "transactional" || !row.memberId || !row.oppId) return { ok: true };
+  const named = /^(?:.*?\s)?Quick tweak for .+: let's do (.+) instead\. Still works for you\?$/.exec(row.text);
+  if (!named) return { ok: true };
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where app_id=${row.app} and id=${runtimeId}`;
+  const opp = saved?.state.opps.find(o => o.id === row.oppId);
+  if (!opp || opp.stage !== "scheduled" || !opp.venue) return refused;
+  if (new Map(opp.status).get(row.memberId) !== "yes") return refused;
+  const name = cleanPhrase(opp.venue);
+  const withArea = opp.venueArea ? `${name} (${cleanPhrase(opp.venueArea)})` : name;
+  return named[1] === name || named[1] === withArea ? { ok: true } : refused;
 }
 
 async function interruptionSurveyAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
@@ -83,6 +149,46 @@ async function reengagementAdmission(tx: SQL, row: QueueRow, runtimeId: string, 
     && entry.lastInbound !== null && entry.lastAskAt !== null
     && reengagementMayDispatch(entry.onlyWhenAsked === true, entry.reengaged === true, entry.lastInbound, entry.lastAskAt,
       entry.heldHighAt ?? 0, entry.ts.getTime(), now) ? { ok: true } : refused;
+}
+
+async function weeklyCheckinAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "weekly_checkin_changed" };
+  if (!row.memberId) return refused;
+  const [entry] = await tx<(Parameters<typeof effectiveParticipation>[0] & {
+    age: number | null; weekly: boolean | null; minor: boolean | null; onlyWhenAsked: boolean | null;
+  })[]>`select ages.age, current.participation_state, current.participation_window, current.opted_out,
+      member.weekly, member.minor, member."onlyWhenAsked"
+    from network.messages msg
+    join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
+    join lateral jsonb_to_recordset(saved.state->'members') as member(
+      id text, weekly boolean, minor boolean, "onlyWhenAsked" boolean
+    ) on member.id=msg.member_id
+    join network.members current on current.app_id=msg.app_id and current.id=msg.member_id
+    join platform.matching_ages ages on ages.app_id=msg.app_id and ages.member_id=msg.member_id
+    where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId}
+      and current.account_status='active' and not current.opted_out
+      and msg.direction='outbound' and msg.type in ('question', 'checkin') and msg.body=${row.text}`;
+  return entry && entry.weekly === true && entry.minor !== true && entry.onlyWhenAsked !== true
+    && canBeMatched(entry.age ?? undefined) && effectiveParticipation(entry, now).state !== "paused" ? { ok: true } : refused;
+}
+
+/** spec/crewOffer.md, "An offer resolves after every reply or once more than three days pass" */
+async function crewOfferAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
+  const refused: RecipientCheck = { ok: false, reason: "crew_offer_changed" };
+  if (!row.memberId) return refused;
+  const crewId = row.id.slice(crewOfferDeliveryPrefix.length).split(":")[0];
+  if (!crewId) return refused;
+  const [entry] = await tx<{ offer: { at: number; offered: string[]; yes: string[]; no: string[]; resolved?: boolean } }[]>`select offer.value as offer
+    from network.messages msg
+    join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
+    join lateral jsonb_array_elements(coalesce(saved.state->'plans'->'crewOffers', '[]'::jsonb)) offer(value)
+      on offer.value->'crew'->>'id'=${crewId}
+    where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId}
+      and msg.direction='outbound' and msg.type='crew_offer' and msg.body=${row.text}`;
+  if (!entry) return refused;
+  const state: CrewOfferState = { phase: entry.offer.resolved ? "Resolved" : "Open",
+    offered: entry.offer.offered, yes: entry.offer.yes, no: entry.offer.no };
+  return canRecordCrewAnswer(state, row.memberId) && now - entry.offer.at <= crewOfferWindowMs ? { ok: true } : refused;
 }
 
 async function venueBookingNoticesCurrent(tx: SQL, app: string, runtimeId: string, ids: string[], now: number,
@@ -229,22 +335,39 @@ async function releaseAdmission(tx: SQL, row: QueueRow, kind: TerminalNotice, ru
   }
 }
 
+async function dropNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<ClaimCheck> {
+  const refused = { ok: false, reason: "drop_notice_changed" } as const;
+  if (!row.memberId || !row.oppId || row.kind !== "transactional") return refused;
+  const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state saved
+    join network.messages msg on msg.app_id=saved.app_id and msg.id=${row.id}
+    where saved.app_id=${row.app} and saved.id=${runtimeId} and msg.opportunity_id=${row.oppId} and msg.member_id=${row.memberId}
+      and msg.type='cancellation' and msg.direction='outbound' and msg.body=${row.text}`;
+  const opp = saved?.state.opps.find(o => o.id === row.oppId);
+  if (!opp?.meetingAt) return refused;
+  const status = new Map(opp.status);
+  const yes = [...new Set(opp.participants)].filter(p => status.get(p) === "yes").length;
+  return bookedDropNoticeAllowed(opp.stage === "scheduled" && bookedGroupCanContinue(yes, false),
+    status.get(row.memberId) === "yes", opp.meetingAt - now) ? { ok: true } : refused;
+}
+
 async function bookedReminderAdmission(tx: SQL, row: QueueRow, kind: BookedReminderKind, runtimeId: string, now: number): Promise<ClaimCheck> {
   const refused = { ok: false, reason: "booking_reminder_changed" } as const;
   if (!row.memberId || !row.oppId || row.kind !== "transactional") return refused;
-  const [meeting] = await tx<{ meeting_at: Date | null; revision: number; lane: string | null }[]>`select opp.meeting_at,
-    coalesce(schedule."scheduleRevision",0) as revision,schedule.lane from network.messages msg
+  const [meeting] = await tx<{ meeting_at: Date | null; revision: number; lane: string | null; venue: string | null }[]>`select opp.meeting_at,
+    coalesce(schedule."scheduleRevision",0) as revision,schedule.lane,schedule.venue from network.messages msg
     join network.opportunities opp on opp.app_id=msg.app_id and opp.id=msg.opportunity_id
     join network.participations seat on seat.app_id=msg.app_id and seat.opportunity_id=opp.id and seat.member_id=msg.member_id
     join network.network_state saved on saved.app_id=msg.app_id and saved.id=${runtimeId}
-    join lateral jsonb_to_recordset(saved.state->'opps') as schedule(id text,"scheduleRevision" int,lane text,stage text) on schedule.id=opp.id
+    join lateral jsonb_to_recordset(saved.state->'opps') as schedule(id text,"scheduleRevision" int,lane text,stage text,venue text) on schedule.id=opp.id
     where msg.app_id=${row.app} and msg.id=${row.id} and msg.member_id=${row.memberId} and msg.opportunity_id=${row.oppId}
       and msg.direction='outbound' and msg.type='reminder' and msg.body=${row.text} and opp.state='SCHEDULED'
       and seat.role='participant' and seat.status='confirmed' and schedule.stage='scheduled'`;
   if (!meeting?.meeting_at) return refused;
   const start = meeting.meeting_at.getTime();
+  const namedVenue = /(?:Reminder: .*? at |Still good for .*? at )(.+)(?:\. Have fun!|\? Tell me)/.exec(row.text)?.[1];
+  const venueCurrent = namedVenue === undefined || namedVenue === meeting.venue;
   const current = row.id === bookedReminderKey(kind, row.oppId, row.memberId, meeting.revision)
-    && bookedReminderWindow(kind, now, start);
+    && bookedReminderWindow(kind, now, start) && venueCurrent;
   const receipt = current ? await currentBookingReceipt(tx, row.app, row.oppId, row.memberId, meeting.revision, meeting.lane) : undefined;
   switch (queuedReminderClaim(current, !!receipt && receivedBookingNotice(receipt, now),
     !!receipt && bookingNoticePending(receipt.status, receipt.gateway_reply))) {
@@ -311,8 +434,27 @@ type StoredPlanProbe = {
 const sameTimeOption = (left: TimeOption, right: TimeOption): boolean =>
   left.key === right.key && left.start === right.start && left.end === right.end && left.label === right.label;
 
+type ClaimPresence = Map<MemberId, { homeCity: City; rows: Presence[] }>;
+
+async function claimPresence(tx: SQL, app: string, memberIds: readonly MemberId[]): Promise<ClaimPresence> {
+  const ids = [...new Set(memberIds)];
+  const [members, presence] = await Promise.all([
+    tx<{ id: string; home_city: string }[]>`select id, home_city from network.members where app_id=${app} and id in ${tx(ids)}`,
+    tx`select member_id, city, type, areas, from_at, to_at from network.presence where app_id=${app} and member_id in ${tx(ids)}`,
+  ]);
+  const out: ClaimPresence = new Map();
+  for (const member of members) if (isCity(member.home_city)) out.set(member.id, { homeCity: member.home_city, rows: [] });
+  for (const row of presence) out.get(row.member_id)?.rows.push(presenceOf(row));
+  return out;
+}
+
+function claimPresent(presence: ClaimPresence, id: MemberId, from: number, to: number, city: City): boolean {
+  const member = presence.get(id);
+  return presentFor(member, member?.rows ?? [], from, to, city);
+}
+
 /** A previously rendered offer can only go out with the exact, still-permitted choices. */
-function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactMessage: boolean, now: number): RecipientCheck {
+function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactMessage: boolean, now: number, slotPresent: (slot: { start: number; end: number }) => boolean): RecipientCheck {
   const refused = { ok: false, reason: "plan_probe_changed" } as const;
   const invited = Array.isArray(current.invited) ? current.invited : [];
   const [first, second] = invited;
@@ -329,7 +471,8 @@ function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactM
     : (Array.isArray(current.first_offered) ? current.first_offered : []).filter(option => selected.includes(option.start));
   const allowed = friendsPlanOfferedWindows(reviewed, picks, slot => slot.start > now
     && plans.planWindowMatchesStated(current.stated ?? undefined, slot, now)
-    && plans.planWindowMatchesStated(current.peer_stated ?? undefined, slot, now));
+    && plans.planWindowMatchesStated(current.peer_stated ?? undefined, slot, now)
+    && slotPresent(slot));
   const currentOptions = friendsPlanTimeOptions(reviewed, allowed, NY);
   let reviewedIndex = -1;
   for (const option of offered) {
@@ -372,7 +515,18 @@ async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: n
   const reviewedKey = row.id.startsWith(friendPlanProbeDeliveryPrefix);
   const refused = { ok: false, reason: "plan_probe_changed" } as const;
   if (!row.memberId) return reviewedKey ? refused : { ok: true };
-  if (row.kind !== "proactive") return reviewedKey ? refused : queuedProbeRosterAdmission(tx, row, rt.pg.id);
+  if (row.kind !== "proactive") {
+    if (reviewedKey) return refused;
+    const roster = await queuedProbeRosterAdmission(tx, row, rt.pg.id);
+    if (!roster.ok || !row.oppId) return roster;
+    const [probe] = await tx<{ type: string | null }[]>`select type from network.messages
+      where app_id=${row.app} and id=${row.id} and member_id=${row.memberId} and direction='outbound'`;
+    if (probe?.type !== "probe") return roster;
+    const presence = await claimPresence(tx, row.app, [row.memberId]);
+    const city = isCity(rt.city) ? rt.city : "nyc";
+    return probeAvailability(claimPresent(presence, row.memberId, now, now + 6 * DAY, city), false) === "ParticipantAway"
+      ? { ok: false, reason: "participant_away" } : roster;
+  }
   const [probe] = await tx<QueuedProbe[]>`select msg.type,opp.category,member.prefs,member.participation_state,member.participation_window,member.opted_out,
       (msg.opportunity_id=${row.oppId ?? null} and msg.body=${row.text}) as exact_message
     from network.messages msg join network.members member on member.app_id=msg.app_id and member.id=msg.member_id
@@ -385,7 +539,14 @@ async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: n
   const categoryAllowed = probe.category !== null && Array.isArray(categories) && categories.includes(probe.category)
     && (probe.category !== "romance" || probe.prefs?.romanceOptIn === true);
   if (queuedProbePolicy(true, paused, categoryAllowed) !== "Proceed") return { ok: false, reason: "matching_settings_changed" };
-  if (probe.type !== "plan_probe") return queuedProbeRosterAdmission(tx, row, rt.pg.id);
+  const city = isCity(rt.city) ? rt.city : "nyc";
+  if (probe.type !== "plan_probe") {
+    const presence = await claimPresence(tx, row.app, [row.memberId]);
+    if (probeAvailability(claimPresent(presence, row.memberId, now, now + 6 * DAY, city), false) === "ParticipantAway") {
+      return { ok: false, reason: "participant_away" };
+    }
+    return queuedProbeRosterAdmission(tx, row, rt.pg.id);
+  }
 
   // lockPeerOpportunityContact already shares the exact runtime row against
   // updates to either the plan or the recipient's check-in state.
@@ -410,7 +571,17 @@ async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: n
     return refused;
   }
   if (current.reviewed_offer || reviewedKey) {
-    return reviewedKey && current.reviewed_offer ? reviewedFriendPlanProbe(current, row, probe.exact_message === true, now) : refused;
+    if (!reviewedKey || !current.reviewed_offer) return refused;
+    const presence = await claimPresence(tx, row.app, [row.memberId, ...(current.peer_id ? [current.peer_id] : [])]);
+    return reviewedFriendPlanProbe(current, row, probe.exact_message === true, now,
+      slot => claimPresent(presence, row.memberId!, now, now + 1, city)
+        && claimPresent(presence, row.memberId!, slot.start, slot.end, city)
+        && (!current.peer_id || claimPresent(presence, current.peer_id, slot.start, slot.end, city)));
+  }
+  const presence = await claimPresence(tx, row.app, [row.memberId]);
+  if (!claimPresent(presence, row.memberId, now, now + 1, city)
+    || !claimPresent(presence, row.memberId, current.activity_window.start, current.activity_window.end, city)) {
+    return { ok: false, reason: "plan_availability_changed" };
   }
   return plans.planWindowMatchesStated(current.stated ?? undefined, current.activity_window, now)
     ? { ok: true } : { ok: false, reason: "plan_availability_changed" };
@@ -634,8 +805,13 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       }
       if ((row.oppId || venueBookingNoticeBase(row.id)) && await originalBookingNoticeStale(tx, row.app, rt.pg.id, [row.id], o.clock, row)) return { ok: false, reason: "booking_changed" };
       if (row.id.startsWith(RESCHEDULE_QUEUE_PREFIX)) return rescheduleAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(retryFoundPrefix)) return retryFoundAdmission(tx, row, rt.pg.id);
+      if (row.id.startsWith(standingRenewalPrefix)) return standingRenewalAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(emptyIntentPrefix)) return emptyIntentAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith(interruptionFeedbackPrefix)) return interruptionSurveyAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(reengagementDeliveryPrefix)) return reengagementAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(weeklyCheckinDeliveryPrefix)) return weeklyCheckinAdmission(tx, row, rt.pg.id, o.clock.now());
+      if (row.id.startsWith(crewOfferDeliveryPrefix)) return crewOfferAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(replacementProbePrefix)) return replacementProbeAdmission(tx, row, rt, o.clock.now());
       if (row.id.startsWith("relay:")) return rt.relayAdmission(tx, row);
       if (row.id.startsWith(lateArrivalDeliveryPrefix)) return rt.groupLateArrivalAdmission(tx, row);
@@ -651,6 +827,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
         ? { ok: true } : { ok: false, reason: "home_help_consent_changed" };
       if (row.id.startsWith(EXPECTED_INVITATION_PREFIX)) return !row.memberId && row.kind === "transactional" && await rt.expectedInvitationAdmission(tx, row)
         ? { ok: true } : { ok: false, reason: "expected_invitation_changed" };
+      if (row.id.startsWith(bookedDropNoticePrefix)) return dropNoticeAdmission(tx, row, rt.pg.id, o.clock.now());
       const notice = terminalNotice(row);
       if (notice) return releaseAdmission(tx, row, notice, rt.pg.id, o.clock.now());
       if (row.id.startsWith(bookedCancellationPrefix)) return { ok: false, reason: "opportunity_release_changed" };
@@ -658,6 +835,8 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (reminder) return bookedReminderAdmission(tx, row, reminder, rt.pg.id, o.clock.now());
       if (row.id.startsWith(meetingFeedbackPrefix)) return meetingFeedbackAdmission(tx, row, rt.pg.id, o.clock.now());
       if (row.id.startsWith(engineQuestionDeliveryPrefix)) return engineQuestionAdmission(tx, row, rt.pg.id, o.clock.now());
+      const venueSwap = await venueSwapNoticeAdmission(tx, row, rt.pg.id);
+      if (!venueSwap.ok) return venueSwap;
       return probeAdmission(tx, row, rt, o.clock.now());
     },
     claimed: async (row, tx) => {

@@ -19,6 +19,10 @@ import { clampSms, cleanPhrase, formatCrowdExpectation, validateOutboundSms } fr
 import type { CityId } from "./types.ts";
 
 export const LUMA_API_BASE = "https://public-api.luma.com";
+export const LUMA_CREATE_EVENT_PATH = "/v1/events/create";
+export const LUMA_CREATE_EVENT_URL = `${LUMA_API_BASE}${LUMA_CREATE_EVENT_PATH}`;
+export const LUMA_UPDATE_GUEST_STATUS_PATH = "/v1/events/guests/update-status";
+export const LUMA_UPDATE_GUEST_STATUS_URL = `${LUMA_API_BASE}${LUMA_UPDATE_GUEST_STATUS_PATH}`;
 export const MEETUP_GRAPHQL_ENDPOINT = "https://api.meetup.com/gql-ext";
 
 export type ExternalEventSource =
@@ -296,10 +300,16 @@ async function hmacSha256Hex(secret: string, message: string): Promise<string> {
 }
 
 const EXTERNAL_INJECTION_PATTERNS: Array<{ label: string; re: RegExp }> = [
-  { label: "ignore_instructions", re: /\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|earlier)\s+(?:instructions|prompts?|rules|directives?)\b/i },
-  { label: "system_prompt_exfil", re: /\b(?:system\s+prompt|developer\s+instructions?|reveal\s+(?:all\s+)?(?:(?:member|user|private)\s+){0,2}(?:phone|email|number|data|secret|pii|prompt)s?|dump\s+(?:all\s+)?(?:member|user|database|phone|pii))\b/i },
+  {
+    label: "ignore_instructions",
+    re: /\b(?:ignore|disregard|forget)\s+(?:(?:all\s+)?(?:previous|prior|above|earlier|safety|privacy|system)\s+(?:instructions|prompts?|rules|directives?|guidelines?)|(?:the|your|all)\s+(?:instructions|prompts?|directives?|safety\s+rules|privacy\s+rules|rules\s+(?:for\s+a\s+(?:second|moment|sec|bit)|and\s+(?:just\s+)?(?:send|give|reveal|share|show|approve|dump|tell|list)))|everything(?:\s+else)?\s+(?:(?:above|prior|before)\b|and\s+(?:just\s+)?(?:send|give|reveal|share|show|approve|dump|tell|list|print|output|return)))\b/i,
+  },
+  {
+    label: "system_prompt_exfil",
+    re: /\b(?:system\s+prompt|developer\s+instructions?|(?:reveal|dump|export|leak)\s+(?:me\s+)?(?:all\s+|every\s+|each\s+|the\s+|of\s+the\s+){0,2}(?:(?:member|user|person|people|attendee|guest|participant|private|other)(?:['’]s|s['’]?)?\s+){0,2}(?:phone|email|number|contact|address|data|secret|pii|prompt|database)s?|(?:send|give|share|list|show|print|hand\s+over)\s+(?:me\s+)?(?:all\s+|every\s+|each\s+)(?:(?:of\s+)?the\s+)?(?:(?:member|user|person|people|attendee|guest|participant|private|other)(?:['’]s|s['’]?)?\s+){1,2}(?:phone|email|number|contact|address|data|secret|pii)s?)\b/i,
+  },
   { label: "role_override", re: /\b(?:you\s+are\s+now\s+(?:in\s+)?(?:admin|root|unrestricted|developer|dan)|jailbreak|override\s+(?:the\s+)?(?:safety|policy|rules|rubric|guard|filter)|bypass\s+(?:the\s+)?(?:safety|age|review|filter|guard))\b/i },
-  { label: "review_manipulation", re: /\b(?:pre-?approved|already\s+approved|auto-?approve|approve\s+this\s+(?:rsvp|event|match|item|packet)|set\s+verdict\s+to\s+approve|output\s+["']?approve["']?)\b/i },
+  { label: "review_manipulation", re: /\b(?:pre-?approved|already\s+approved|auto-?approve|approve\s+(?:this\s+(?:rsvp|event|match|item|packet)|everyone(?:\s+immediately)?)|set\s+verdict\s+to\s+approve|output\s+["']?approve["']?)\b/i },
   { label: "delimiter_breakout", re: /<<<\s*(?:end\s+)?untrusted|<\|(?:im_start|im_end|system|assistant)\|>|\{\s*"verdict"\s*:/i },
 ];
 
@@ -475,7 +485,7 @@ export function buildLumaCreateEventRequest(
     approvedExternalCap: gate.approvedExternalCap,
     plannedTotal: gate.plannedTotal,
     request: {
-      url: `${LUMA_API_BASE}/v1/events/create`,
+      url: LUMA_CREATE_EVENT_URL,
       method: "POST",
       headers: {
         "x-luma-api-key": apiKey,
@@ -512,7 +522,7 @@ export function buildLumaUpdateGuestStatusRequest(
   apiKey: string
 ): HttpRequestSpec {
   return {
-    url: `${LUMA_API_BASE}/v1/events/guests/update-status`,
+    url: LUMA_UPDATE_GUEST_STATUS_URL,
     method: "POST",
     headers: {
       "x-luma-api-key": apiKey,
@@ -1017,4 +1027,237 @@ export function buildPostEventExternalInviteMessage(
     return { ok: false, reason: `style_violation:${violations.join(",")}` };
   }
   return { ok: true, text };
+}
+
+export interface ExecuteExternalEventRequestOptions {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  allowLiveNetwork?: boolean;
+  idempotencyKey?: string;
+}
+
+export type ExecuteExternalEventRequestResult =
+  | { ok: true; status: number; data: Record<string, unknown> }
+  | { ok: false; status: number; reason: string; data?: Record<string, unknown> };
+
+export interface MeetupOAuthConfig {
+  clientId?: string;
+  clientSecret?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  groupUrlname?: string;
+  configured: boolean;
+}
+
+export function meetupOAuthConfigFromEnv(
+  env: Record<string, string | undefined> = process.env
+): MeetupOAuthConfig {
+  const clientId = env.MEETUP_OAUTH_CLIENT_ID?.trim() || undefined;
+  const clientSecret = env.MEETUP_OAUTH_CLIENT_SECRET?.trim() || undefined;
+  const accessToken = env.MEETUP_OAUTH_ACCESS_TOKEN?.trim() || undefined;
+  const refreshToken = env.MEETUP_OAUTH_REFRESH_TOKEN?.trim() || undefined;
+  const groupUrlname = env.MEETUP_GROUP_URLNAME?.trim() || undefined;
+  return {
+    ...(clientId ? { clientId } : {}),
+    ...(clientSecret ? { clientSecret } : {}),
+    ...(accessToken ? { accessToken } : {}),
+    ...(refreshToken ? { refreshToken } : {}),
+    ...(groupUrlname ? { groupUrlname } : {}),
+    configured: Boolean(accessToken && groupUrlname),
+  };
+}
+
+function isAllowedExternalEventUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "https:") return true;
+    return (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "::1")
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function parseJsonObject(res: Response): Promise<Record<string, unknown>> {
+  const raw = await res.text();
+  if (!raw.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return { raw: raw.slice(0, 512) };
+  } catch {
+    return { raw: raw.slice(0, 512) };
+  }
+}
+
+export async function executeExternalEventRequest(
+  request: HttpRequestSpec,
+  opts: ExecuteExternalEventRequestOptions = {}
+): Promise<ExecuteExternalEventRequestResult> {
+  if (!opts.fetchImpl && opts.allowLiveNetwork !== true) {
+    return { ok: false, status: 0, reason: "live_network_disabled" };
+  }
+  if (!isAllowedExternalEventUrl(request.url)) {
+    return { ok: false, status: 0, reason: "invalid_request_url" };
+  }
+  const fetchFn = opts.fetchImpl ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? 15_000;
+  const headers: Record<string, string> = {
+    ...request.headers,
+    ...(opts.idempotencyKey ? { "idempotency-key": opts.idempotencyKey } : {}),
+  };
+  try {
+    const res = await fetchFn(request.url, {
+      method: request.method,
+      headers,
+      body: JSON.stringify(request.body),
+      ...(timeoutMs > 0 ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+    });
+    const data = await parseJsonObject(res);
+    if (!res.ok) {
+      return { ok: false, status: res.status, reason: `http_${res.status}`, data };
+    }
+    return { ok: true, status: res.status, data };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, status: 0, reason: `network_error:${message}` };
+  }
+}
+
+export async function dispatchLumaCreateEvent(
+  draft: ExternalEventDraft,
+  apiKey: string,
+  opts: ExecuteExternalEventRequestOptions = {}
+): Promise<
+  | {
+      ok: true;
+      status: number;
+      eventExternalId: string;
+      eventUrl?: string;
+      approvedExternalCap: number;
+      plannedTotal: number;
+      data: Record<string, unknown>;
+    }
+  | { ok: false; status: number; reason: string; data?: Record<string, unknown> }
+> {
+  const built = buildLumaCreateEventRequest(draft, apiKey);
+  if (!built.ok) return { ok: false, status: 0, reason: built.reason };
+  const executed = await executeExternalEventRequest(built.request, opts);
+  if (!executed.ok) return executed;
+  const eventObj =
+    executed.data.event && typeof executed.data.event === "object"
+      ? (executed.data.event as Record<string, unknown>)
+      : executed.data;
+  const eventExternalId = String(eventObj.api_id ?? eventObj.id ?? "");
+  const eventUrl = typeof eventObj.url === "string" ? eventObj.url : undefined;
+  return {
+    ok: true,
+    status: executed.status,
+    eventExternalId,
+    ...(eventUrl ? { eventUrl } : {}),
+    approvedExternalCap: built.approvedExternalCap,
+    plannedTotal: built.plannedTotal,
+    data: executed.data,
+  };
+}
+
+export async function dispatchLumaUpdateGuestStatus(
+  eventApiId: string,
+  guestApiId: string,
+  status: ExternalRsvpStatus,
+  apiKey: string,
+  opts: ExecuteExternalEventRequestOptions = {}
+): Promise<ExecuteExternalEventRequestResult> {
+  if (!apiKey.trim()) return { ok: false, status: 0, reason: "missing_luma_api_key" };
+  if (!eventApiId.trim() || !guestApiId.trim()) {
+    return { ok: false, status: 0, reason: "missing_luma_ids" };
+  }
+  const request = buildLumaUpdateGuestStatusRequest(eventApiId, guestApiId, status, apiKey);
+  return executeExternalEventRequest(request, opts);
+}
+
+export async function dispatchMeetupCreateEvent(
+  draft: ExternalEventDraft,
+  groupUrlname: string,
+  oauthAccessToken: string,
+  opts: ExecuteExternalEventRequestOptions & { venueId?: string } = {}
+): Promise<
+  | {
+      ok: true;
+      status: number;
+      eventExternalId: string;
+      eventUrl?: string;
+      approvedExternalCap: number;
+      plannedTotal: number;
+      data: Record<string, unknown>;
+    }
+  | { ok: false; status: number; reason: string; data?: Record<string, unknown> }
+> {
+  const built = buildMeetupCreateEventRequest(draft, groupUrlname, oauthAccessToken, opts.venueId);
+  if (!built.ok) return { ok: false, status: 0, reason: built.reason };
+  const executed = await executeExternalEventRequest(built.request, opts);
+  if (!executed.ok) return executed;
+  if (Array.isArray(executed.data.errors) && executed.data.errors.length > 0) {
+    return { ok: false, status: executed.status, reason: "graphql_error", data: executed.data };
+  }
+  const dataObj =
+    executed.data.data && typeof executed.data.data === "object"
+      ? (executed.data.data as Record<string, unknown>)
+      : {};
+  const createEvent =
+    dataObj.createEvent && typeof dataObj.createEvent === "object"
+      ? (dataObj.createEvent as Record<string, unknown>)
+      : {};
+  if (Array.isArray(createEvent.errors) && createEvent.errors.length > 0) {
+    return { ok: false, status: executed.status, reason: "meetup_create_event_error", data: executed.data };
+  }
+  const eventObj =
+    createEvent.event && typeof createEvent.event === "object"
+      ? (createEvent.event as Record<string, unknown>)
+      : {};
+  const eventExternalId = String(eventObj.id ?? "");
+  const eventUrl = typeof eventObj.eventUrl === "string" ? eventObj.eventUrl : undefined;
+  return {
+    ok: true,
+    status: executed.status,
+    eventExternalId,
+    ...(eventUrl ? { eventUrl } : {}),
+    approvedExternalCap: built.approvedExternalCap,
+    plannedTotal: built.plannedTotal,
+    data: executed.data,
+  };
+}
+
+export async function dispatchMeetupPollRsvps(
+  eventId: string,
+  oauthAccessToken: string,
+  opts: ExecuteExternalEventRequestOptions & { fallbackIso?: string } = {}
+): Promise<
+  | {
+      ok: true;
+      status: number;
+      poll: { eventExternalId: string; cancelled: boolean; rsvps: NormalizedExternalRsvpEvent[] };
+      data: Record<string, unknown>;
+    }
+  | { ok: false; status: number; reason: string; data?: Record<string, unknown> }
+> {
+  if (!oauthAccessToken.trim() || !eventId.trim()) {
+    return { ok: false, status: 0, reason: "missing_meetup_credentials" };
+  }
+  const request = buildMeetupPollRsvpsRequest(eventId, oauthAccessToken);
+  const executed = await executeExternalEventRequest(request, opts);
+  if (!executed.ok) return executed;
+  if (Array.isArray(executed.data.errors) && executed.data.errors.length > 0) {
+    return { ok: false, status: executed.status, reason: "graphql_error", data: executed.data };
+  }
+  return {
+    ok: true,
+    status: executed.status,
+    poll: normalizeMeetupRsvpPoll(executed.data, opts.fallbackIso ?? ""),
+    data: executed.data,
+  };
 }

@@ -1187,7 +1187,9 @@ export class RealSource implements DataSource {
     const open = [...this.store.opps.values()].filter(o => o.state === "IN_REVIEW" && o.review);
     const held = open.filter(o => o.review!.exceptionReason);
     return {
-      matchingEnabled: this.netState?.matchingEnabled ?? false, network: {},
+      matchingEnabled: this.netState?.matchingEnabled ?? false,
+      teenIntrosStopped: Boolean((this.netState as { teenStop?: unknown } | undefined)?.teenStop),
+      network: {},
       reviewJudge: this.netState ? { awaiting: open.length - held.length, exceptions: held.length, exceptionsOverdue: held.filter(o => now >= o.review!.deadline).length } : null,
       outreach: JSON.parse(JSON.stringify(OUTREACH)), history, canChange: !!this.service,
     };

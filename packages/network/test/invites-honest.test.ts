@@ -78,6 +78,56 @@ test("a join receipt survives the inviter's paused account and rides a reply", a
   expect(w.to("r", from).filter(message => /Maya just joined/.test(message.body))).toHaveLength(1);
 });
 
+// spec/outreachPolicy.md, "An eligible join receipt can ride on a current reply".
+test("a join receipt queued while the inviter is opted out still rides a reply after START", async () => {
+  const w = new Mini([{ id: "r", name: "Rae Kim", age: 30, area: "Greenpoint" }], { growth: true });
+  w.net.init({ ...w.ctx(), invite: (_inviter, first) => first.toLowerCase() });
+  await w.onboard("r");
+  await w.net.onInbound({ id: "stop-r", memberId: "r", body: "STOP", channel: "sms", ts: w.clock.now(), keyword: "STOP" });
+  w.add({ id: "maya", name: "Maya Lee", age: 30 });
+  w.members.find(member => member.id === "maya")!.invitedBy = "r";
+  expect(w.net.welcomeJoined("maya", "r")).toBe(true);
+  expect(w.to("r").filter(message => /Maya just joined/.test(message.body))).toEqual([]);
+  await w.net.onInbound({ id: "start-r", memberId: "r", body: "START", channel: "sms", ts: w.clock.now(), keyword: "START" });
+  await w.say("r", "Anything fun near Williamsburg this weekend?");
+  expect(w.to("r").filter(message => /Maya just joined/.test(message.body))).toHaveLength(1);
+  await w.say("r", "Anything fun near Williamsburg tonight?");
+  expect(w.to("r").filter(message => /Maya just joined/.test(message.body))).toHaveLength(1);
+});
+
+// spec/outreachPolicy.md, "An eligible join receipt can ride on a current reply".
+test("a verified cross-city join receipt queued while the inviter is opted out still rides a reply after START", async () => {
+  const w = new Mini([{ id: "rae", name: "Rae Kim", age: 30 }]);
+  w.net.init({ ...w.ctx(), verifiedJoinedInviteeName: (inviter, invitee) => inviter === "rae" && invitee === "foreign" ? "Orla" : undefined });
+  await w.onboard("rae");
+  await w.net.onInbound({ id: "stop-rae", memberId: "rae", body: "STOP", channel: "sms", ts: w.clock.now(), keyword: "STOP" });
+  w.net.announceVerifiedInviteJoin("rae", "foreign", w.clock.now());
+  expect(w.to("rae").filter(message => /Orla just joined/.test(message.body))).toEqual([]);
+  await w.net.onInbound({ id: "start-rae", memberId: "rae", body: "START", channel: "sms", ts: w.clock.now(), keyword: "START" });
+  await w.say("rae", "Anything fun near Williamsburg this weekend?");
+  expect(w.to("rae").filter(message => /Orla just joined/.test(message.body))).toHaveLength(1);
+  await w.say("rae", "Anything fun near Williamsburg tonight?");
+  expect(w.to("rae").filter(message => /Orla just joined/.test(message.body))).toHaveLength(1);
+});
+
+// spec/outreachPolicy.md, "An eligible join receipt can ride on a current reply".
+test("a late-attributed join receipt queued while the invitee is opted out still rides a reply after the invitee starts again", async () => {
+  const w = new Mini([{ id: "r", name: "Rae Kim", age: 30, area: "Greenpoint" }], { growth: true });
+  w.net.init({ ...w.ctx(), invite: (_inviter, first) => first.toLowerCase() });
+  await w.onboard("r");
+  w.add({ id: "maya", name: "Maya Lee", age: 30 });
+  await w.say("maya", "Hi, I'm joining!");
+  w.members.find(member => member.id === "maya")!.invitedBy = "r";
+  await w.net.onInbound({ id: "stop-maya", memberId: "maya", body: "STOP", channel: "sms", ts: w.clock.now(), keyword: "STOP" });
+  expect(w.net.welcomeJoined("maya", "r")).toBe(false);
+  expect(w.net.memberList().find(m => m.id === "r")?.pendingInviteJoins?.map(n => n.inviteeId)).toEqual(["maya"]);
+  await w.net.onInbound({ id: "start-maya", memberId: "maya", body: "START", channel: "sms", ts: w.clock.now(), keyword: "START" });
+  await w.say("r", "Anything fun near Williamsburg this weekend?");
+  expect(w.to("r").filter(message => /Maya just joined/.test(message.body))).toHaveLength(1);
+  await w.say("r", "Anything fun near Williamsburg tonight?");
+  expect(w.to("r").filter(message => /Maya just joined/.test(message.body))).toHaveLength(1);
+});
+
 // spec/memberInvitation.md, "Forward an invitation for someone I know".
 test("only a direct adult vouch gets an app-owned link and a new verified acceptance can tell its inviter", async () => {
   const token = "A".repeat(43);

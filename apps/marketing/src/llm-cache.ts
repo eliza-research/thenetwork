@@ -3,6 +3,7 @@ import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
 import { DEFAULT_MODEL, OPENAI_PRICES, priceFor } from "../../../packages/core/src/llm.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
 import { detectUnderageText, type UnderageDetectionResult } from "./constants.ts";
+import { isGlobalOptOutText } from "./policy.ts";
 import type { PersonaId, SubscriptionProvider } from "./types.ts";
 import { VIP_ARCHETYPE_KEYWORDS } from "./vip-engine.ts";
 
@@ -43,6 +44,7 @@ export interface PromptCacheOptions {
 }
 
 export interface LlmCostEstimateInput {
+  readonly provider?: SubscriptionProvider | (string & {});
   readonly model?: string;
   readonly inputTokens: number;
   readonly outputTokens: number;
@@ -119,8 +121,19 @@ export function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(trimmed.length / 4));
 }
 
+const SURPLUS_GPT6_LUNA_PRICE_SCALE = 0.28;
+
 export function estimateLlmCostMicros(input: LlmCostEstimateInput): number {
-  const p = priceFor(input.model ?? DEFAULT_MODEL) ?? FALLBACK_MODEL_PRICE;
+  const basePrice = priceFor(input.model ?? DEFAULT_MODEL) ?? FALLBACK_MODEL_PRICE;
+  const isSurplus =
+    typeof input.provider === "string" && input.provider.trim().toLowerCase() === "surplus";
+  const scale = isSurplus ? SURPLUS_GPT6_LUNA_PRICE_SCALE : 1;
+  const p = {
+    input: basePrice.input * scale,
+    cachedInput: basePrice.cachedInput * scale,
+    cacheWrite: basePrice.cacheWrite * scale,
+    output: basePrice.output * scale,
+  };
   const inputTokens = Math.max(0, Math.floor(input.inputTokens));
   const outputTokens = Math.max(0, Math.floor(input.outputTokens));
   const cachedTokens = Math.max(0, Math.min(inputTokens, Math.floor(input.cachedTokens ?? 0)));
@@ -280,6 +293,9 @@ const SCRIPT_FORBIDDEN_RULES: ReadonlyArray<{ readonly code: string; readonly re
   },
 ];
 
+const OPERATOR_PROMPT_LEAD_RE =
+  /^(?:draft|reply|write|compose|respond|explain|summarize|send|follow\s+up|create)\b/i;
+
 function stripPrefix(prompt: string, prefixRe: RegExp): string {
   return prompt.replace(prefixRe, "").trim();
 }
@@ -421,6 +437,26 @@ export function tryDeterministicRoute(
       costMicros: 0,
       costCents: 0,
     };
+  }
+
+  if (hint === "auto" && trimmed.length <= 160 && !OPERATOR_PROMPT_LEAD_RE.test(trimmed)) {
+    const reading = parseOptOut(trimmed);
+    const globalStop = isGlobalOptOutText(trimmed);
+    if (reading.match !== "none" || globalStop) {
+      const match = reading.match !== "none" ? reading.match : "exact";
+      const data = { optedOut: true, match, bareOptOut: true };
+      return {
+        handled: true,
+        rule: "opt_out_check",
+        outputText:
+          "Understood — I've marked you opted out and suppressed further messages (STOP honored).",
+        data,
+        inputTokens: 0,
+        outputTokens: 0,
+        costMicros: 0,
+        costCents: 0,
+      };
+    }
   }
 
   return null;

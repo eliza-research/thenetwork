@@ -41,6 +41,20 @@ pure def lawBookedCancellationNeedsPriorBooking(cancelled: bool, acceptedSeat: b
   bookedCancellationAllowed(cancelled, acceptedSeat, told, remainingMs) implies (cancelled and acceptedSeat and told)
 ```
 
+### A still-on drop notice needs a current seat in a continuing group
+
+Give a notice that a booked group continues after a participant drops one ID per opportunity, dropping participant and recipient. Before delivery, verify the exact stored notice, a scheduled booked plan that can still continue, and the recipient's accepted seat. The notice must arrive before the meeting start. A recipient who has since dropped, or a group that no longer continues, gets no still-on notice.
+
+```quint
+pure val bookedDropNoticePrefix = "booked-drop-notice:"
+
+pure def bookedDropNoticeAllowed(continuing: bool, acceptedSeat: bool, remainingMs: int): bool =
+  continuing and acceptedSeat and remainingMs > 0
+
+pure def lawBookedDropNoticeNeedsCurrentSeat(continuing: bool, acceptedSeat: bool, remainingMs: int): bool =
+  bookedDropNoticeAllowed(continuing, acceptedSeat, remainingMs) implies (continuing and acceptedSeat)
+```
+
 ### A queued match invitation still needs the member's current settings
 
 Before a proactive matching probe is claimed, read the current app's member settings and the opportunity's category inside the claim transaction. A pause or disallowed category stops the probe. A missing category cannot authorize a probe. Replies, compliance messages and logistics for existing plans keep their usual rules.

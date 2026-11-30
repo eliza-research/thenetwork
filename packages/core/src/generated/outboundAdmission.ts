@@ -12,6 +12,8 @@ export type ViewCheck = "ViewCurrent" | "ViewChanged";
 
 /** Story: Recheck a queued message at send time / A cancelled booking can notify a participant who received the booked plan (spec/outboundAdmission.md) */
 export const bookedCancellationPrefix: string = "booked-cancellation:";
+/** Story: Recheck a queued message at send time / A still-on drop notice needs a current seat in a continuing group (spec/outboundAdmission.md) */
+export const bookedDropNoticePrefix: string = "booked-drop-notice:";
 /** Story: Recheck a queued message at send time / Recheck blocks between the participants before contact (spec/outboundAdmission.md) */
 export const peerContactTypes: string[] = ["probe", "plan_probe", "scheduling", "proposal", "reminder"];
 /** Story: Recheck a queued message at send time / Recheck blocks between the participants before contact (spec/outboundAdmission.md) */
@@ -65,6 +67,19 @@ export function bookedCancellationAllowed(cancelled: boolean, acceptedSeat: bool
 export function lawBookedCancellationNeedsPriorBooking(cancelled: boolean, acceptedSeat: boolean, told: boolean, remainingMs: number): boolean {
   //@ ensures \result === true
   return !bookedCancellationAllowed(cancelled, acceptedSeat, told, remainingMs) || (cancelled && acceptedSeat && told);
+}
+
+/** Story: Recheck a queued message at send time / A still-on drop notice needs a current seat in a continuing group (spec/outboundAdmission.md) */
+//@ pure
+export function bookedDropNoticeAllowed(continuing: boolean, acceptedSeat: boolean, remainingMs: number): boolean {
+  return continuing && acceptedSeat && remainingMs > 0;
+}
+
+/** Story: Recheck a queued message at send time / A still-on drop notice needs a current seat in a continuing group (spec/outboundAdmission.md) */
+//@ pure
+export function lawBookedDropNoticeNeedsCurrentSeat(continuing: boolean, acceptedSeat: boolean, remainingMs: number): boolean {
+  //@ ensures \result === true
+  return !bookedDropNoticeAllowed(continuing, acceptedSeat, remainingMs) || (continuing && acceptedSeat);
 }
 
 /** Story: Recheck a queued message at send time / A queued match invitation still needs the member's current settings (spec/outboundAdmission.md) */

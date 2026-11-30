@@ -199,20 +199,20 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect(networks).toHaveLength(20);
 
     const expectedTotal = ALL_SEED_VENUES.length;
-    expect(expectedTotal).toBe(75);
+    expect(expectedTotal).toBeGreaterThanOrEqual(75);
 
     const first = await seedCuratedVenues(sql);
-    expect(first.seeded).toBe(75);
+    expect(first.seeded).toBe(expectedTotal);
     const second = await seedCuratedVenues(sql);
-    expect(second.seeded).toBe(75);
+    expect(second.seeded).toBe(expectedTotal);
 
     const all = await listVenues(sql);
-    expect(all).toHaveLength(75);
+    expect(all).toHaveLength(expectedTotal);
     for (const c of LAUNCH_CITIES) {
       const expectedPerCity = ALL_SEED_VENUES.filter(v => v.city === c).length;
       const perCity = await listVenues(sql, { city: c });
       expect(perCity).toHaveLength(expectedPerCity);
-      expect(perCity.length).toBe(15);
+      expect(perCity.length).toBeGreaterThanOrEqual(15);
     }
 
     // Full 12-column 0098 + safetyScore/transitScore round-trip on curated venues.

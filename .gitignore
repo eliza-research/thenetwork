@@ -9,6 +9,7 @@ runs/
 *.log
 .venv/
 __pycache__/
+.alchemy/
 .wrangler/
 .dev.vars
 /gen/
@@ -20,3 +21,4 @@ __pycache__/
 _apalache-out/
 .claude/worktrees/
 **/test/__traces__/bombadil/
+evals/review/judge-answers.jsonl

@@ -105,15 +105,20 @@ the user's connector consent. A successful local OAuth case does not prove it.
 
 ### The slop.date ChatGPT connector
 
-A person can add `https://slop.date/mcp` as a connector in ChatGPT. Its issuer is
+For slop.date signup in ChatGPT, use the OpenAI-surface endpoint
+`https://ntwrk.party/mcp/slop/openai` (as directed by `sites/skills/slop-date/SKILL.md`),
+where photo tools stay off the OpenAI surface and browser signup is offered.
+A person can also add `https://slop.date/mcp` directly as a connector in ChatGPT. Its issuer is
 `https://slop.date`. A DCR client whose redirects all use `chatgpt.com` or
 `chat.openai.com` is a full-surface slop.date connection for every person, with the
-same tools, account checks and revocation as every other connector
+same tools, account checks and revocation as every other connector, except its
+connection page does not offer browser signup so non-members join slop.date first
 ([spec/connectorTools.md](../../spec/connectorTools.md)). No allowlist applies.
 Slop.date is not in the public OpenAI
-plugin and has no `/mcp/openai` surface, because that plugin must suit ages 13 to 17
-([spec/agentEntry.md](../../spec/agentEntry.md), `plugins/build.ts`). A CIMD client
-from an OpenAI host stays unavailable on slop.date.
+plugin and has no `/mcp/openai` surface on `slop.date`, because that plugin must suit ages 13 to 17
+([spec/agentEntry.md](../../spec/agentEntry.md), `plugins/build.ts`). Non-ChatGPT OpenAI
+hosts (`platform.openai.com`, `openai.com`) and CIMD clients from an OpenAI host stay
+unavailable on `slop.date`.
 
 The person enters their own phone and code and accepts the terms and text consent
 only in the site flow. Never enable the development pilot or use fictional OTP on

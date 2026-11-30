@@ -9,6 +9,9 @@ import { RELAY_CLEF_BANK_VERSION, RELAY_CLEF_QUESTIONS, relayClefKey, type Relay
 import { reasonCategories, type RelayClass, type RelayFitRow } from "../packages/engine/src/relayClefFit.ts";
 
 export const EVALS = join(import.meta.dirname, "..", "evals");
+/** Resolve Workers AI token from CLOUDFLARE_AI_TOKEN or CLOUDFLARE_API_TOKEN. */
+export const cloudflareAiToken = (env: Record<string, string | undefined> = process.env): string =>
+  env.CLOUDFLARE_AI_TOKEN?.trim() || env.CLOUDFLARE_API_TOKEN?.trim() || "";
 /** The recorded Clef answers for the corpora (one row per model x text; no text, keyed by hash). */
 export const CLEF_CACHE = `${EVALS}/relay/clef-answers.jsonl`;
 /** Fitted decision-layer weights (written by `pnpm run relay-eval fit --live`). */

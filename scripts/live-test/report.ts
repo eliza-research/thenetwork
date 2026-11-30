@@ -158,6 +158,12 @@ export function buildReportSummary(
   };
 }
 
+function escapeTableCell(raw: string, maxLen = 220): string {
+  const singleLine = raw.replace(/\r?\n+/g, " ").replace(/\s+/g, " ").trim();
+  const clipped = singleLine.length > maxLen ? `${singleLine.slice(0, maxLen - 1)}…` : singleLine;
+  return clipped.replace(/\|/g, "\\|");
+}
+
 export function renderMarkdownReport(summary: ReportSummary): string {
   const lines: string[] = [];
   lines.push(`# Live-Test Execution Report`);
@@ -228,7 +234,7 @@ export function renderMarkdownReport(summary: ReportSummary): string {
     lines.push("| Case ID | Suite | Phase | Attempts | Error Summary | Log |");
     lines.push("| --- | --- | ---: | ---: | --- | --- |");
     for (const item of summary.failedCases) {
-      const err = (item.errorSummary ?? "n/a").replace(/\|/g, "\\|");
+      const err = escapeTableCell(item.errorSummary ?? "n/a");
       const log = item.logFile ? `\`${item.logFile}\`` : "n/a";
       lines.push(`| \`${item.id}\` | \`${item.suite}\` | ${item.phase} | ${item.attempts} | ${err} | ${log} |`);
     }
@@ -248,7 +254,7 @@ export function renderMarkdownReport(summary: ReportSummary): string {
       const score = item.transcriptScore !== undefined ? item.transcriptScore.toFixed(2) : "n/a";
       const log = item.logFile ? `\`${item.logFile}\`` : "n/a";
       lines.push(
-        `| \`${item.id}\` | \`${item.suite}\` | \`${item.status}\` | ${item.reason.replace(/\|/g, "\\|")} | ${score} | ${log} |`,
+        `| \`${item.id}\` | \`${item.suite}\` | \`${item.status}\` | ${escapeTableCell(item.reason)} | ${score} | ${log} |`,
       );
     }
   }

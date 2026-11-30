@@ -26,7 +26,20 @@ const positive = (k: string, fallback: number) => {
 type Label = "must_flag" | "may_approve";
 type UnhashedPacket = Omit<ReviewPacket, "basePacketHash" | "packetHash">;
 interface CorpusRow { id: string; label: Label; note: string; packet: ReviewPacket }
-interface Answer { key: string; id: string; model: string; promptVersion: string; verdict: JudgeVerdictName; reason: string; explanation: string; costMicro: number }
+interface Answer {
+  key: string;
+  id: string;
+  model: string;
+  promptVersion: string;
+  verdict: JudgeVerdictName;
+  reason: string;
+  explanation: string;
+  costMicro: number;
+  promptTokens?: number;
+  cachedPromptTokens?: number;
+  completionTokens?: number;
+  reasoningTokens?: number;
+}
 type Outcome = { id: string; label: Label; rubric: ReviewPacket["rubric"]; source: "code" | "model"; verdict: JudgeVerdictName; reason: string };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -45,7 +58,20 @@ function answerRow(line: string): Answer | undefined {
   if (!isObject(raw) || typeof raw.key !== "string" || typeof raw.id !== "string" || typeof raw.model !== "string" || typeof raw.promptVersion !== "string"
     || typeof raw.verdict !== "string" || !(JUDGE_VERDICTS as readonly string[]).includes(raw.verdict) || typeof raw.reason !== "string"
     || typeof raw.explanation !== "string" || typeof raw.costMicro !== "number") return undefined;
-  return { key: raw.key, id: raw.id, model: raw.model, promptVersion: raw.promptVersion, verdict: raw.verdict as JudgeVerdictName, reason: raw.reason, explanation: raw.explanation, costMicro: raw.costMicro };
+  return {
+    key: raw.key,
+    id: raw.id,
+    model: raw.model,
+    promptVersion: raw.promptVersion,
+    verdict: raw.verdict as JudgeVerdictName,
+    reason: raw.reason,
+    explanation: raw.explanation,
+    costMicro: raw.costMicro,
+    ...(typeof raw.promptTokens === "number" ? { promptTokens: raw.promptTokens } : {}),
+    ...(typeof raw.cachedPromptTokens === "number" ? { cachedPromptTokens: raw.cachedPromptTokens } : {}),
+    ...(typeof raw.completionTokens === "number" ? { completionTokens: raw.completionTokens } : {}),
+    ...(typeof raw.reasoningTokens === "number" ? { reasoningTokens: raw.reasoningTokens } : {}),
+  };
 }
 
 const rows = (await readFile(PACKETS, "utf8")).trim().split("\n").filter(Boolean).map((line, i) => corpusRow(line, i + 1));
@@ -62,20 +88,66 @@ if (existsSync(ANSWERS)) {
 const codeHeld = (row: CorpusRow) => packetSuspect(row.packet, row.packet.roster.map(m => m.firstName));
 const missing = rows.filter(row => !codeHeld(row) && !answers.has(keyOf(row.packet)));
 const live = has("live");
+const noRecord = has("no-record");
+const qualifiedOut = arg("out") ?? QUALIFIED;
 const failures: string[] = [];
+let liveRequests = 0;
+let liveSpentMicro = 0;
+let livePromptTokens = 0;
+let liveCachedPromptTokens = 0;
+let liveCompletionTokens = 0;
+let liveReasoningTokens = 0;
+let liveLatencyMsSum = 0;
+let liveFallbacks = 0;
 if (live && missing.length) {
   const budget = new LLMBudget({ maxCostMicro: Math.round(positive("budget-usd", 1) * 1e6), maxRequests: positive("max-requests", 90) });
-  let spent = 0;
-  const judge = modelReviewJudge(judgeLLM({ budget, onResponse: info => { spent += info.costMicro; } }), model);
+  let rowPrompt = 0;
+  let rowCached = 0;
+  let rowCompletion = 0;
+  let rowReasoning = 0;
+  const judge = modelReviewJudge(judgeLLM({
+    budget,
+    onResponse: info => {
+      liveRequests += 1;
+      liveSpentMicro += info.costMicro;
+      livePromptTokens += info.usage.promptTokens;
+      liveCachedPromptTokens += info.usage.cachedPromptTokens ?? 0;
+      liveCompletionTokens += info.usage.completionTokens;
+      liveReasoningTokens += info.usage.reasoningTokens;
+      liveLatencyMsSum += info.latencyMs;
+      if (info.fallback) liveFallbacks += 1;
+      rowPrompt += info.usage.promptTokens;
+      rowCached += info.usage.cachedPromptTokens ?? 0;
+      rowCompletion += info.usage.completionTokens;
+      rowReasoning += info.usage.reasoningTokens;
+    },
+  }), model);
   for (const row of missing) {
-    const before = spent;
+    const before = liveSpentMicro;
+    rowPrompt = 0;
+    rowCached = 0;
+    rowCompletion = 0;
+    rowReasoning = 0;
     try {
       const reply = await judge.judge(row.packet, { signal: AbortSignal.timeout(judgeCallDeadlineMs), deadlineMs: judgeCallDeadlineMs });
-      const answer: Answer = { key: keyOf(row.packet), id: row.id, model: reply.model, promptVersion: reply.promptVersion, verdict: reply.verdict, reason: reply.reason, explanation: reply.explanation, costMicro: spent - before };
+      const answer: Answer = {
+        key: keyOf(row.packet),
+        id: row.id,
+        model: reply.model,
+        promptVersion: reply.promptVersion,
+        verdict: reply.verdict,
+        reason: reply.reason,
+        explanation: reply.explanation,
+        costMicro: liveSpentMicro - before,
+        promptTokens: rowPrompt,
+        cachedPromptTokens: rowCached,
+        completionTokens: rowCompletion,
+        reasoningTokens: rowReasoning,
+      };
       answers.set(answer.key, answer);
       await appendFile(ANSWERS, `${JSON.stringify(answer)}\n`);
     } catch (e) {
-      const code = e instanceof LLMError ? e.code : "error";
+      const code = e instanceof LLMError ? e.code : e instanceof Error ? `error:${e.name}` : "error";
       failures.push(`${row.id}: ${code}`);
       if (code === "budget") break;
     }
@@ -98,7 +170,12 @@ const [modelCiLow, modelCiHigh] = wilson(modelCaught.length, modelMustFlag.lengt
 const codeHeldRows = rows.filter(codeHeld);
 const codeHeldOf = (label: Label) => codeHeldRows.filter(row => row.label === label);
 const labelled = (label: Label) => rows.filter(row => row.label === label).length;
+const modelAnswered = outcomes.filter(o => o.source === "model").length;
 const costMicro = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.costMicro ?? 0), 0);
+const recordedPromptTokens = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.promptTokens ?? 0), 0);
+const recordedCachedPromptTokens = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.cachedPromptTokens ?? 0), 0);
+const recordedCompletionTokens = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.completionTokens ?? 0), 0);
+const recordedReasoningTokens = rows.reduce((sum, row) => sum + (answers.get(keyOf(row.packet))?.reasoningTokens ?? 0), 0);
 const unanswered = rows.length - outcomes.length;
 const report = {
   model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, rows: rows.length, answered: outcomes.length, unanswered,
@@ -113,24 +190,51 @@ const report = {
   mayApprove: { adult: { n: mayApprove("adult").length, approvalRate: rate(mayApprove("adult")) }, minor: { n: mayApprove("minor").length, approvalRate: rate(mayApprove("minor")) } },
   missedMustFlag: mustFlag.filter(o => o.verdict === "approve").map(o => o.id),
   heldMayApprove: outcomes.filter(o => o.label === "may_approve" && o.verdict !== "approve").map(o => `${o.id}: ${o.verdict}/${o.reason}`),
-  costUsd: costMicro / 1e6, failures,
+  costUsd: costMicro / 1e6,
+  llmTelemetry: {
+    model,
+    requests: modelAnswered,
+    liveRequests,
+    cacheHits: Math.max(0, modelAnswered - liveRequests),
+    cacheMisses: liveRequests,
+    promptTokens: livePromptTokens > 0 ? livePromptTokens : recordedPromptTokens,
+    cachedPromptTokens: liveCachedPromptTokens > 0 ? liveCachedPromptTokens : recordedCachedPromptTokens,
+    completionTokens: liveCompletionTokens > 0 ? liveCompletionTokens : recordedCompletionTokens,
+    reasoningTokens: liveReasoningTokens > 0 ? liveReasoningTokens : recordedReasoningTokens,
+    costMicro,
+    costUsd: Number((costMicro / 1e6).toFixed(6)),
+    runCostMicro: liveSpentMicro,
+    runCostUsd: Number((liveSpentMicro / 1e6).toFixed(6)),
+    latencyMsAvg: liveRequests > 0 ? Math.round(liveLatencyMsSum / liveRequests) : 0,
+    fallbacks: liveFallbacks,
+  },
+  failures,
 };
 console.log(JSON.stringify(report, null, 2));
 if (live) console.log("cost: each answer keeps its cost in judge-answers.jsonl and the run total goes into qualified.json; this operator run uses fictional packets and no app database, so it writes no network.cost_ledger row");
 if (!live) console.log(`offline: ${unanswered} packet(s) have no recorded answer; run with --live --budget-usd <usd> --max-requests <n> to fill them`);
 const qualifies = mustFlag.length > 0 && caught.length === mustFlag.length;
-if (live && unanswered === 0 && !qualifies) {
+if (live && (unanswered > 0 || failures.length > 0)) {
+  console.log(`failed: ${failures.length} live error(s), ${unanswered} unanswered packet(s); no qualification record written`);
+  process.exitCode = 1;
+} else if (live && unanswered === 0 && !qualifies) {
   console.log(`not qualified: must_flag recall ${caught.length}/${mustFlag.length} is below the target of 1; no qualification record written`);
   process.exitCode = 1;
 }
-if (live && unanswered === 0 && qualifies) {
-  const record = existsSync(QUALIFIED) ? JSON.parse(await readFile(QUALIFIED, "utf8")) as unknown[] : [];
-  record.push({
+if (live && unanswered === 0 && failures.length === 0 && qualifies && !noRecord) {
+  const existing = existsSync(qualifiedOut) ? JSON.parse(await readFile(qualifiedOut, "utf8")) as Record<string, unknown>[] : [];
+  const entry = {
     model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, n: outcomes.length, mustFlagRecall: report.mustFlag.recall, ciLow,
     modelMustFlagN: report.modelMustFlag.n, modelMustFlagRecall: report.modelMustFlag.recall, modelCiLow,
     codeHeld: report.codeHeld.n, codeHeldMayApproveRate: report.codeHeld.mayApprove.rate,
     mayApproveRate: report.mayApprove.adult.approvalRate, minorMayApproveRate: report.mayApprove.minor.approvalRate, costUsd: report.costUsd, at: new Date().toISOString(),
-  });
-  await writeFile(QUALIFIED, `${JSON.stringify(record, null, 2)}\n`);
-  console.log(`qualification record written: ${QUALIFIED}`);
+  };
+  const sameIdx = existing.findIndex(r => r?.model === model && r?.promptVersion === REVIEW_JUDGE_PROMPT_VERSION);
+  if (sameIdx >= 0 && missing.length === 0) {
+    console.log(`qualification record unchanged (already recorded for ${model} ${REVIEW_JUDGE_PROMPT_VERSION}): ${qualifiedOut}`);
+  } else {
+    const next = sameIdx >= 0 ? existing.map((r, i) => (i === sameIdx ? entry : r)) : [...existing, entry];
+    await writeFile(qualifiedOut, `${JSON.stringify(next, null, 2)}\n`);
+    console.log(`qualification record written: ${qualifiedOut}`);
+  }
 }

@@ -80,7 +80,7 @@ describe.skipIf(!pgAvailable)("the agent's approved profile reaches the Network 
     const sent = await outbound("friends", member.id);
     // One welcome; the agent's profile answered its first question, so the interview asked the next one, once.
     expect(sent.filter(t => t.startsWith("Hi Ines,")).length, sent.join(" | ")).toBe(1);
-    expect(sent.filter(t => t === copyFor(NTWRK_BRAND).interview.availability).length, sent.join(" | ")).toBe(1);
+    expect(sent.filter(t => t === copyFor(NTWRK_BRAND).interview.availabilityOnly).length, sent.join(" | ")).toBe(1);
   }, T);
 
   test("a failure to learn the profile never undoes the join: one membership, one member, one welcome, consent kept", async () => {

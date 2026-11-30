@@ -22,6 +22,7 @@
 //       recall (contact + rating). Then rules + Clef from the recorded answers when the cache covers
 //       the file; otherwise Clef is reported as not measured. Aggregates and reason codes only.
 import { fileAt, writePath } from "../packages/core/src/runtime/files.ts";
+import { cloudflareAiToken } from "../packages/core/src/llm.ts";
 import { appendFile } from "node:fs/promises";
 import { CLEF_MODEL_IDS, type ClefModel } from "../packages/engine/src/packs/slop/clef.ts";
 import { clefRelayClassifier, DEFAULT_RELAY_CLEF_WEIGHTS, estimateRelayClefTokens, loadRelayClefWeights, RELAY_CLEF_BANK_VERSION, RELAY_CLEF_MODES, relayClefCost, relayClefKey, type RelayClefCacheRow, type RelayClefEvent, type RelayClefMode, type RelayClefWeights } from "../packages/engine/src/relayClef.ts";
@@ -69,12 +70,14 @@ if (missing.length && !live) {
   if (cmd === "fit" || !cache.size) process.exit(0);
 }
 if (cmd === "fit" && !live) { console.log("\nfit runs only with --live; the cache is complete, re-run with --live to fit."); process.exit(0); }
-if (cmd === "fit" && (!process.env.CLOUDFLARE_AI_TOKEN || !process.env.CLOUDFLARE_ACCOUNT_ID)) die("fit needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment");
+const cfToken = cloudflareAiToken(process.env);
+const cfAccountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || "";
+if (cmd === "fit" && (!cfToken || !cfAccountId)) die("fit needs CLOUDFLARE_AI_TOKEN (or CLOUDFLARE_API_TOKEN) and CLOUDFLARE_ACCOUNT_ID in the environment");
 
 let spentTokens = 0;
 if (live && missing.length) {
-  const token = process.env.CLOUDFLARE_AI_TOKEN, accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-  if (!token || !accountId) die("--live needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment");
+  const token = cfToken, accountId = cfAccountId;
+  if (!token || !accountId) die("--live needs CLOUDFLARE_AI_TOKEN (or CLOUDFLARE_API_TOKEN) and CLOUDFLARE_ACCOUNT_ID in the environment");
   const budget = num("budget-usd", 1);
   if (estUsd > budget) die(`estimate ${usd(estUsd)} is over --budget-usd ${budget}; raise it to run`);
   const events: RelayClefEvent[] = [];

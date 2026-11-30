@@ -1,3 +1,4 @@
+import { cloudflareAiToken } from "../../core/src/llm.ts";
 import { channelCredentialsMissing, channelSettingInvalid, minimumSecretLength, sendChannel, workersAiSetupMissing, type LineAndStaffProblems, type SendChannel } from "../../core/src/generated/bootPolicy.ts";
 import { parseTokenGrants } from "../../../apps/observatory/src/staff.ts";
 import { networkRoutePolicy } from "./route-authority.ts";
@@ -47,7 +48,7 @@ export function configuredChannel(e: Env, argv: readonly string[]): ChannelName 
 }
 
 export function workersAiProblem(deployed: boolean, production: boolean, e: Env): string | undefined {
-  return workersAiSetupMissing(deployed, production, Boolean(e.CLOUDFLARE_AI_TOKEN), Boolean(e.CLOUDFLARE_ACCOUNT_ID))
+  return workersAiSetupMissing(deployed, production, Boolean(cloudflareAiToken(e)), Boolean(e.CLOUDFLARE_ACCOUNT_ID?.trim()))
     ? (production ? "CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID (photo ratings and the relay classifier, which production needs)"
       : "CLOUDFLARE_ACCOUNT_ID with CLOUDFLARE_AI_TOKEN (photo ratings and the relay classifier)") : undefined;
 }

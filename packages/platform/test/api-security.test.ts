@@ -187,20 +187,30 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
 
   test("no enumeration: otp/start answers the same body for a known, an unknown and a held phone, in a similar time", async () => {
     const c = make(store);
-    const known = newPhone(), unknown = newPhone();
+    const knowns = [newPhone(), newPhone(), newPhone()];
+    const unknowns = [newPhone(), newPhone(), newPhone()];
     await c.call("slop", "POST", "/api/join", {}, {}); // no session: 401, nothing changes
-    await c.api.accounts.invite(APPS.ntwrk, known);
+    for (const k of knowns) await c.api.accounts.invite(APPS.ntwrk, k);
     const api = createPublicApi({ store, env: { PLATFORM_ENV: "dev" }, minStartMs: 120, minVerifyMs: 60, log: () => {}, otp: { name: "f", send: async () => ({ code: "123456" }) }, ipOf: () => `192.0.2.${++seq % 250}` });
     const time = async (phone: string, path = "/api/auth/otp/start", extra = {}) => {
       const t0 = performance.now();
       const r = (await api.fetch(new Request(`http://${HOST.slop}${path}`, { method: "POST", headers: { host: HOST.slop, "content-type": "application/json" }, body: JSON.stringify({ phone, ...extra }) })))!;
       return { body: await r.text(), status: r.status, ms: performance.now() - t0 };
     };
-    const a = await time(known), b = await time(unknown);
-    expect([a.status, a.body]).toEqual([b.status, b.body]);
-    expect(Math.min(a.ms, b.ms)).toBeGreaterThanOrEqual(115);
-    expect(Math.abs(a.ms - b.ms)).toBeLessThan(80);
-    const va = await time(known, "/api/auth/otp/verify", { code: "000000" }), vb = await time(unknown, "/api/auth/otp/verify", { code: "000000" });
+    const median = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]!;
+    await time(newPhone());
+    const knownSamples = [];
+    const unknownSamples = [];
+    for (let i = 0; i < knowns.length; i++) {
+      const a = await time(knowns[i]!);
+      const b = await time(unknowns[i]!);
+      expect([a.status, a.body]).toEqual([b.status, b.body]);
+      expect(Math.min(a.ms, b.ms)).toBeGreaterThanOrEqual(115);
+      knownSamples.push(a.ms);
+      unknownSamples.push(b.ms);
+    }
+    expect(Math.abs(median(knownSamples) - median(unknownSamples))).toBeLessThan(80);
+    const va = await time(knowns[0]!, "/api/auth/otp/verify", { code: "000000" }), vb = await time(unknowns[0]!, "/api/auth/otp/verify", { code: "000000" });
     expect([va.status, va.body]).toEqual([vb.status, vb.body]);
     expect(Math.min(va.ms, vb.ms)).toBeGreaterThanOrEqual(55);
   });

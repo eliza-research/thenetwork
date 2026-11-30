@@ -14,6 +14,7 @@ import {
   computeProspectHmacHash,
   detectExternalPromptInjection,
   fromLocal,
+  seedVenuesForCity,
   validateSmsCopyRules,
   type Proposal,
   type VenueRecord,
@@ -168,7 +169,8 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const seed2 = await seedCity(sql, "nyc");
     expect(seed1.city).toBe("nyc");
     expect(seed1.launchStatus).toBe("active");
-    expect(seed1.venuesUpserted).toBe(15);
+    const expectedNycCount = seedVenuesForCity("nyc").length;
+    expect(seed1.venuesUpserted).toBe(expectedNycCount);
     expect(seed1.allAgesVenues).toBeGreaterThan(0);
     expect(seed1.matchmakersUpserted).toEqual(["nyc-f", "nyc-m"]);
     expect(seed1.networksTouched).toBe(0);
@@ -176,7 +178,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
 
     const store = new PgMeetupStore(sql);
     const activeNycVenues = await store.listActiveVenues("nyc");
-    expect(activeNycVenues).toHaveLength(15);
+    expect(activeNycVenues).toHaveLength(expectedNycCount);
     const venuesById = new Map(activeNycVenues.map(v => [v.id, v]));
 
     const clock = new SimClock(WED_14_NYC);
@@ -526,7 +528,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       }
     });
     const hydrated = await svc2.main.hydrateVenueContext(holdStart, holdEnd);
-    expect(hydrated.venues).toHaveLength(15);
+    expect(hydrated.venues).toHaveLength(expectedNycCount);
     expect(hydrated.memberVenueHistory.get("m-rl-1")?.rejectedVenueIds.sort()).toEqual([...rejectedIds].sort());
     expect(hydrated.concurrentHeadcountByVenue[holdTarget.id]).toBe(Math.min(4, holdTarget.walkInGroupCapacity));
   }, T);
@@ -564,7 +566,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(venuesRes.status).toBe(200);
     const venuesJson = (await venuesRes.json()) as { ok: boolean; venues: VenueRecord[] };
     expect(venuesJson.ok).toBe(true);
-    expect(venuesJson.venues).toHaveLength(15);
+    expect(venuesJson.venues).toHaveLength(seedVenuesForCity("nyc").length);
     const sampleVenue = venuesJson.venues[0]!;
 
     expect((await staffReq("rev-tok", "POST", `/venues/${sampleVenue.id}/status`, { status: "suspect_closed" })).status).toBe(403);
@@ -661,7 +663,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       expect.objectContaining({
         city: "nyc",
         launchStatus: "active",
-        activeVenues: 15,
+        activeVenues: seedVenuesForCity("nyc").length,
         activeMatchmakers: 2,
         publishedExternalEvents: 1,
       }),

@@ -191,7 +191,8 @@ describe("Pass 3 Wave 2: Safety, multilingual consent, and under-13 refusal", ()
     const state = w.net.exportState().members.find(m => m.id === "kid");
     expect(state).toBeUndefined();
     const allReplies = w.to("kid").map(m => m.body).join(" ");
-    expect(allReplies).toMatch(/at least 13/i);
+    expect(allReplies).toMatch(/(?:al menos|mayores de) 13 años/i);
+    expect(allReplies).toMatch(/no podemos registrarte/i);
   });
 });
 
@@ -379,7 +380,7 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
       }),
       blocked: () => false,
       privateFacts: () => ({ forbidden: [], canaries: [] }),
-      send: (to, body, meta) => sent.push({ to, body, kind: meta.kind }),
+      send: (to, body, meta) => void sent.push({ to, body, kind: meta.kind }),
     };
 
     const coord = new MeetupCoordinator(host);
@@ -565,5 +566,98 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
 
     const solo = soloConciergeRequest("anything fun tonight in Mission", "sf");
     expect(solo).toMatchObject({ period: "tonight", area: "Mission District", mentioned: true });
+  });
+
+  test("already-onboarded teenAdmitted 17yo on friends opens social people_request cleanly while initial teen onboarding completes without solo venue spam", async () => {
+    const w = new Mini([], {
+      app: "friends",
+      city: "la",
+      maxNewPerDay: 0,
+      plans: false,
+      engine: { cities: ["la"] },
+      inlineJudge: simulatedReviewJudge({ exceptions: false }),
+    });
+    const startMs = w.clock.now();
+    const addMember = (id: MemberId, name: string, age: number, birthKey: number, interests: string[]) => {
+      w.members.push({
+        id,
+        name,
+        homeCity: "la",
+        state: "normal",
+        joinedAt: startMs,
+        age,
+        birthExact: true,
+        birthKey,
+        ageConflict: false,
+        teenBarred: false,
+        unansweredProactive: 0,
+        prefs: {
+          categoriesOptIn: ["social", "hobby", "events"],
+          quietHours: [22, 8],
+          romanceOptIn: false,
+          formats: ["one_to_one", "small_group"],
+          maxTravelMinutes: 45,
+          onlyWhenAsked: false,
+        },
+      });
+      w.presence.push({ memberId: id, city: "la", type: "home", areas: ["Silver Lake"] });
+      for (const tag of interests) {
+        w.facets.push({
+          id: `${id}:interest:${tag}`,
+          memberId: id,
+          kind: "interest",
+          value: tag,
+          tags: [tag],
+          scope: "shareable",
+          provenance: "said",
+          confidence: 0.95,
+          validFrom: startMs - DAY,
+          source: "chat",
+          observedAt: startMs - DAY,
+          inferred: false,
+          confirmedByMember: true,
+        });
+      }
+    };
+    addMember("teen17", "Devon Brooks", 17, 20081214, ["film", "coffee"]);
+    addMember("peer18", "Jordan Lee", 18, 20080215, ["film", "coffee"]);
+
+    // Initial teen onboarding completes cleanly without solo venue spam
+    await w.say("teen17", "hi!");
+    const m1 = w.mark();
+    await w.say("teen17", "Meeting new friends.");
+    expect(w.to("teen17", m1).map(m => m.body)).toContain(
+      "Thanks, that helps. When are you usually free, and which neighborhood are you around most?",
+    );
+    const m2 = w.mark();
+    await w.say("teen17", "Weekends and evenings.");
+    expect(w.to("teen17", m2).map(m => m.body)).toContain(
+      "Last one for now: do you prefer one-on-one or small groups?",
+    );
+    const m3 = w.mark();
+    await w.say("teen17", "Small groups are great.");
+    expect(w.to("teen17", m3).map(m => m.body)).toContain(
+      "Got it, thanks. I'll only text when something looks worth it.",
+    );
+
+    // Onboard peer18 on friends as well
+    for (const msg of ["hi!", "Meeting new friends.", "Weekends and evenings.", "Small groups are great."]) {
+      await w.say("peer18", msg);
+    }
+
+    // Active onboarded teenAdmitted 17yo sending a social people_request MUST reach openRequest (NOT loop back into availability!)
+    const mReq = w.mark();
+    await w.say("teen17", "I want to meet new friends who are into indie films!");
+    const reqReplies = w.to("teen17", mReq).map(m => m.body);
+    expect(reqReplies).not.toContain(
+      "Thanks, that helps. When are you usually free, and which neighborhood are you around most?",
+    );
+    const state = w.net.exportState();
+    const teenReqs = state.requests.filter(r => r.memberId === "teen17" && r.kind === "people");
+    expect(teenReqs.length).toBeGreaterThanOrEqual(1);
+    const teenOpp = state.opps.find(
+      o => o.origin === "request" && o.participants.includes("teen17") && o.participants.includes("peer18"),
+    );
+    expect(teenOpp).toBeDefined();
   });
 });

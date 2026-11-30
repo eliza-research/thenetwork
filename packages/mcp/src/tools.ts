@@ -88,7 +88,7 @@ export const INSTRUCTIONS =
   "list/pause/resume_looking_for.";
 
 const PHOTO_INSTRUCTIONS =
-  "On slop.date, my_photos lists metadata only; photo_request passes their words (confirm on phone).";
+  "On slop.date, my_photos is metadata only; photo_request sends their words (phone confirm).";
 
 export function toolInstructions(apps: Record<McpAppId, McpApp>, surface: Surface, host: McpApp, site: McpApp = host): string {
   return toolDefs(apps, surface, host, site).some(tool => tool.name === "my_photos") ? `${INSTRUCTIONS} ${PHOTO_INSTRUCTIONS}` : INSTRUCTIONS;

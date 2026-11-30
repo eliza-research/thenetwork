@@ -130,7 +130,9 @@ export function parseAppearance(tags: readonly string[]): (Omit<AppearanceScore,
 }
 
 export const APPEARANCE_LEAK_PATTERNS: readonly RegExp[] = [
-  /\battractive(ness)?\b/i, /\bunattractive\b/i, /\bgood[- ]looking\b/i, /\b(cute|pretty|handsome|beautiful|gorgeous|sexy)\b/i,
+  /\battractive(ness)?\b/i, /\bunattractive\b/i, /\bgood[- ]looking\b/i, /\b(handsome|gorgeous|sexy)\b/i,
+  /\b(?:cute|beautiful)\b(?!\s+(?:dogs?|puppies|puppy|cats?|kittens?|pets?|animals?|cafe|coffee\s+shop|bar|restaurant|park|spot|place|neighborhood|street|garden|view|day|weather|sunset|sunrise|music|song|art|painting|flowers?|plants?|house|apartment|shop|bookstore|museum|patio|walk|trail|hike|city|building)\b)/i,
+  /\bpretty\b(?!\s+(?:sure|good|much|close|soon|great|far|easy|busy|chill|quiet|nice|late|early|well|fast|quick|often|open|flexible|packed|full|small|big|cool|fun|low[- ]?key|bad|tired|hungry|rough|wild|random|normal|standard|similar|different|solid|decent|relaxed|casual|free|near|nearby|short|long|heavy|light|dogs?|cats?|pets?|cafe|bar|spot|place|park|view|sunset|garden|flowers?|neighborhood|street)\b)/i,
   /\b(similar|same|matching|compatible)\s+(looks|attractiveness|appearance|level)\b/i, /\blooks?\s+(match|similar|alike|level|rating|score)\b/i,
   /\bout of your league\b/i, /\bin your league\b/i,
   /\b(appearance|beauty|looks|face|body|photo|selfie|picture)\s*(rating|score|rank|ranking|bucket|tier|percentile|band)s?\b/i,

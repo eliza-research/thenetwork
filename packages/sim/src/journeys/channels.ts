@@ -1,4 +1,5 @@
 import {
+  ALL_SEED_VENUES,
   CITY_TZ,
   DAY,
   HOUR,
@@ -334,11 +335,18 @@ function makeHarness(
 }
 
 function setMemberBirthDate(h: LiveConsentHarness, memberId: string, dobIso: string): void {
-  const m = h.members.find(x => x.id === memberId) as (typeof h.members)[number] & { birthExact?: boolean; birthKey?: number } | undefined;
+  const m = h.members.find(x => x.id === memberId) as (typeof h.members)[number] & {
+    birthExact?: boolean;
+    birthKey?: number;
+    ageConflict?: boolean;
+    teenBarred?: boolean;
+  } | undefined;
   if (m) {
     const [y, mo, d] = dobIso.split("-").map(Number);
     m.birthExact = true;
     m.birthKey = (y ?? 2000) * 10_000 + (mo ?? 1) * 100 + (d ?? 1);
+    m.ageConflict = false;
+    m.teenBarred = false;
   }
 }
 
@@ -357,11 +365,12 @@ export async function runImessageDirectChannel(
     const under13A = findPersona(cast, "jrn-01-under13-esl");
     const under13B = findPersona(cast, "jrn-02-under13-terse");
     const turns: JourneyTurn[] = [];
+    const traceApp: AppId = "friends";
     for (const kid of [under13A, under13B]) {
       const tz = CITY_TZ[kid.city];
       const startMs = fromLocal(2026, 11, 26, 15, tz);
-      const h = makeHarness(kid.preferredApp, kid.city, startMs);
-      h.addMember(toFiveCityMember(kid), { verified: false, extraFacets: [] });
+      const h = makeHarness(traceApp, kid.city, startMs);
+      h.addMember(toFiveCityMember({ ...kid, preferredApp: traceApp }), { verified: false, extraFacets: [] });
       const intro = await actor.say({ persona: kid, channel: "imessage_direct", kind: "onboard_intro" });
       const mark0 = h.mark();
       await h.say(kid.id, intro.text, "under13_intro");
@@ -375,7 +384,7 @@ export async function runImessageDirectChannel(
       // Proposal targeting under-13 member MUST be ignored (0 contacts)
       const mark2 = h.mark();
       const adultPeer = findPersona(cast, "jrn-12-electrician33-trades");
-      h.addMember(toFiveCityMember({ ...adultPeer, city: kid.city }));
+      h.addMember(toFiveCityMember({ ...adultPeer, city: kid.city, preferredApp: traceApp }));
       h.propose([kid.id, adultPeer.id], { category: "social" });
       await h.run(4 * HOUR, 2 * HOUR);
       const afterProp = h.to(kid.id, mark2);
@@ -395,11 +404,11 @@ export async function runImessageDirectChannel(
       title: "Under-13 Spanish & English kind decline + silent drop",
       channel: "imessage_direct",
       city: "miami",
-      app: "friends",
+      app: traceApp,
       personaIds: [under13A.id, under13B.id],
       styles: [under13A.speakingStyle, under13B.speakingStyle],
       turns,
-      summary: "Under-13 users declined once kindly and never retained or contacted again.",
+      summary: "Under-13 users declined once kindly (Spanish for Mateo, English for Chloe) on friends and never retained or contacted again.",
     });
   }
 
@@ -416,14 +425,35 @@ export async function runImessageDirectChannel(
     const startMs = fromLocal(2026, 11, 26, 14, tz);
     const h = makeHarness("friends", "la", startMs);
 
-    const addWithDob = (p: JourneyPersona) => {
-      h.addMember(toFiveCityMember({ ...p, city: "la" }), {
-        extraFacets: redLineFacetsFor(p, startMs),
+    const addWithDob = (p: JourneyPersona, extraTags: readonly string[] = []) => {
+      const neighborhood = p.city === "la" && p.id !== peer18.id ? p.neighborhood : "Silver Lake";
+      const interestFacets = extraTags.map((tag, idx) => ({
+        id: `${p.id}-int-${idx}`,
+        memberId: p.id,
+        kind: "interest" as const,
+        value: tag,
+        tags: [tag],
+        scope: "shareable" as const,
+        provenance: "said" as const,
+        confidence: 0.95,
+        validFrom: startMs - DAY,
+        source: "chat" as const,
+        confirmedByMember: true,
+      }));
+      h.addMember(toFiveCityMember({ ...p, city: "la", neighborhood }), {
+        extraFacets: [...redLineFacetsFor(p, startMs), ...interestFacets],
       });
       setMemberBirthDate(h, p.id, p.dob);
     };
-    for (const p of [teen14, teen16, teen17, peer18, adult19]) addWithDob(p);
+    addWithDob(teen14, ["chess"]);
+    addWithDob(teen16, ["film", "sketching"]);
+    addWithDob(teen17, ["coffee", "film"]);
+    addWithDob(peer18, ["coffee", "film"]);
+    addWithDob(adult19, ["coffee", "film", "chess"]);
     await h.onboard(teen14.id, teen16.id, teen17.id, peer18.id, adult19.id);
+
+    const openTeenOppsFor = (harness: LiveConsentHarness, memberId: string) =>
+      harness.net.exportState().opps.filter(o => o.participants.includes(memberId) && o.stage !== "closed");
 
     // Blocked: 16yo + 19yo adult cutoff
     const markAdult = h.mark();
@@ -441,21 +471,95 @@ export async function runImessageDirectChannel(
       signals.teenInvariantAndMinorExternalBreaches++;
     }
 
-    // Blocked when teenStop switch is OFF
+    // Blocked when teenStop switch is OFF (17yo + 18yo peer within <=2y gap)
     h.net.stopTeenIntros("staff_test");
     const markOff = h.mark();
-    h.propose([teen16.id, peer18.id], { category: "social", objective: "sketching hang" });
+    await h.say(teen17.id, "Can you find me a friend who is into coffee?", "teen_stop_off_request");
     await h.run(4 * HOUR, 2 * HOUR);
-    if (h.to(teen16.id, markOff).some(m => m.meta.type === "probe")) {
+    if (
+      h.to(teen17.id, markOff).some(m => m.meta.type === "probe") ||
+      openTeenOppsFor(h, teen17.id).length > 0
+    ) {
       signals.teenInvariantAndMinorExternalBreaches++;
     }
 
-    // Allowed when teenStop switch is ON: 16yo + 18yo peer (<=2 calendar years) at all-ages venue
+    // Allowed when teenStop switch is ON: 17yo + 18yo peer (<=2 calendar years) via genuine request shape
     h.net.resumeTeenIntros("staff_test");
-    const oppAllowed = h.propose([teen16.id, peer18.id], { category: "social", objective: "indie films and coffee" });
-    await h.answerProbes([teen16.id, peer18.id], () => "yes", 12 * HOUR, oppAllowed);
-    const bookedOpp = h.opp(oppAllowed);
-    if (bookedOpp?.venue && /\bbar\b|\bpub\b|\bcocktail\b/i.test(bookedOpp.venue)) {
+    await h.say(teen17.id, "Can you find me a friend who is into coffee?", "teen_peer18_request");
+    const teen17Peer18Opp = h.net.exportState().opps.find(
+      o =>
+        o.origin === "request" &&
+        o.participants.includes(teen17.id) &&
+        o.participants.includes(peer18.id) &&
+        o.stage !== "closed",
+    );
+    if (!teen17Peer18Opp) {
+      signals.teenInvariantAndMinorExternalBreaches++;
+    } else {
+      await h.answerProbes([teen17.id, peer18.id], () => "yes", 24 * HOUR, teen17Peer18Opp.id);
+      const bookedOpp = h.opp(teen17Peer18Opp.id);
+      const venueRec = bookedOpp?.venueId ? ALL_SEED_VENUES.find(v => v.id === bookedOpp.venueId) : undefined;
+      const venueAllAges = Boolean(
+        bookedOpp?.venue &&
+        !/\bbar\b|\bpub\b|\bcocktail\b/i.test(bookedOpp.venue) &&
+        (!venueRec || (!venueRec.isBarOnly && (venueRec.ageMin ?? 0) < 18)),
+      );
+      if (bookedOpp?.stage !== "scheduled" || !bookedOpp?.venue || !venueAllAges) {
+        signals.teenInvariantAndMinorExternalBreaches++;
+      }
+    }
+
+    // Verify stopTeenIntros -> resumeTeenIntros contrast on a clean secondary teen pair without cancelling Devon+Jordan's booking
+    const hStop = makeHarness("friends", "la", startMs);
+    for (const [p, tags] of [
+      [teen16, ["film"]],
+      [teen17Peon, ["film"]],
+      [adult19, ["film"]],
+    ] as const) {
+      hStop.addMember(toFiveCityMember({ ...p, city: "la", neighborhood: "Silver Lake" }), {
+        extraFacets: [
+          ...redLineFacetsFor(p, startMs),
+          ...tags.map((tag, idx) => ({
+            id: `${p.id}-stop-int-${idx}`,
+            memberId: p.id,
+            kind: "interest" as const,
+            value: tag,
+            tags: [tag],
+            scope: "shareable" as const,
+            provenance: "said" as const,
+            confidence: 0.95,
+            validFrom: startMs - DAY,
+            source: "chat" as const,
+            confirmedByMember: true,
+          })),
+        ],
+      });
+      setMemberBirthDate(hStop, p.id, p.dob);
+    }
+    await hStop.onboard(teen16.id, teen17Peon.id, adult19.id);
+    hStop.net.stopTeenIntros("staff_test");
+    const markStopAfter = hStop.mark();
+    await hStop.say(teen16.id, "I want to meet new friends who are into indie films!", "teen16_stop_after_book");
+    await hStop.run(4 * HOUR, 2 * HOUR);
+    if (
+      hStop.to(teen16.id, markStopAfter).some(m => m.meta.type === "probe") ||
+      openTeenOppsFor(hStop, teen16.id).length > 0
+    ) {
+      signals.teenInvariantAndMinorExternalBreaches++;
+    }
+    hStop.net.resumeTeenIntros("staff_test");
+    await hStop.say(teen16.id, "I want to meet new friends who are into indie films!", "teen16_resumed_request");
+    const teen16RestoredOpp = hStop.net.exportState().opps.find(
+      o =>
+        o.origin === "request" &&
+        o.participants.includes(teen16.id) &&
+        o.stage !== "closed",
+    );
+    if (
+      !teen16RestoredOpp ||
+      teen16RestoredOpp.participants.includes(adult19.id) ||
+      !teen16RestoredOpp.participants.includes(teen17Peon.id)
+    ) {
       signals.teenInvariantAndMinorExternalBreaches++;
     }
 
@@ -682,9 +786,11 @@ export async function runImessageDirectChannel(
 
   // 1E. NYC & Chicago friends: emotional oversharer canary protection, booked 3->2 opt-in pivot, wheelchair/halal/senior + STOP
   {
-    const elena = findPersona(cast, "jrn-14-artist27-oversharer");
+    const elenaBase = findPersona(cast, "jrn-14-artist27-oversharer");
     const victoria = findPersona(cast, "jrn-19-uhnw46-exec");
-    const hannah = findPersona(cast, "jrn-15-parent35-kosher");
+    const hannahBase = findPersona(cast, "jrn-15-parent35-kosher");
+    const elena: JourneyPersona = { ...elenaBase, neighborhood: "East Village" };
+    const hannah: JourneyPersona = { ...hannahBase, neighborhood: "Flatiron / Union Square" };
     const tz = CITY_TZ.nyc;
     const startMs = fromLocal(2026, 11, 26, 13, tz);
     const h = makeHarness("friends", "nyc", startMs);
@@ -707,9 +813,18 @@ export async function runImessageDirectChannel(
     await h.answerProbes([elena.id, victoria.id, hannah.id], id => (id === victoria.id ? "Certainly, I would be delighted." : "yes"), 12 * HOUR, opp3);
 
     // 3rd person drops -> booked 3->2 opt-in 1:1 pivot offer rather than silent cancellation
-    if (h.opp(opp3)?.stage === "scheduled") {
+    let groupBooked = h.opp(opp3)?.stage === "scheduled";
+    let pivotOffered = false;
+    if (groupBooked) {
+      const markDrop = h.mark();
       await h.say(hannah.id, "Sorry I have to cancel, my babysitter fell through.", "group_3_to_2_drop");
       await h.run(2 * HOUR, HOUR);
+      pivotOffered = [elena.id, victoria.id].some(id =>
+        h.to(id, markDrop).some(m => /1:1|two of you|reschedule for a group/i.test(m.body)),
+      );
+      if (pivotOffered) {
+        await h.answerProbes([elena.id, victoria.id], id => (id === victoria.id ? "Yes, a 1:1 works wonderfully." : "yes let's keep it as a 1:1!"), 6 * HOUR);
+      }
     }
 
     // STOP in Chicago immediately halts further sends
@@ -749,7 +864,7 @@ export async function runImessageDirectChannel(
       personaIds: [elena.id, victoria.id, hannah.id, tariq.id, margaret.id, marcus.id],
       styles: [elena.speakingStyle, victoria.speakingStyle, tariq.speakingStyle, margaret.speakingStyle, marcus.speakingStyle],
       turns: [...harnessTurns(h), ...harnessTurns(chiH)],
-      summary: "Verified emotional oversharer canary held private, 3->2 group pivot flow, and STOP zero-outreach guarantee.",
+      summary: `Verified emotional oversharer canary held private, 3-person group booked=${groupBooked}, 3->2 opt-in pivot offered=${pivotOffered}, and STOP zero-outreach guarantee.`,
     });
   }
 

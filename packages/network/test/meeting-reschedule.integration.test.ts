@@ -9,7 +9,7 @@ import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
 import { PLAN_VENUES, planVenuesForCity } from "../src/plans.ts";
-import { describeBookingStart, localBookingStart, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey } from "../src/rescheduling.ts";
+import { describeBookingStart, localBookingStart, parseNaturalReschedule, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey } from "../src/rescheduling.ts";
 import { Mini, START } from "./mini.ts";
 
 const ids = ["a", "b", "c"];
@@ -97,6 +97,96 @@ test("decline and expiry keep the original booking and invalidate queued offers"
   expect(booking()).toMatchObject({ meetingAt: originalAt, stage: "scheduled" });
   expect(booking().reschedule).toBeUndefined();
   expect(w.log("meeting_rescheduled")).toEqual([]);
+});
+
+test.each(["no", "yes"] as const)("a newer day-of check-in %s answers the check-in, not an older open reschedule offer", async answer => {
+  const { w, id, booking, vote } = await bookedFixture();
+  w.clock.set(originalAt - 4 * HOUR);
+  await w.say("a", request);
+  await w.net.tick(w.clock.now());
+  const explicitYes = vote("b");
+  expect(booking().reschedule?.accepted).toEqual([]);
+
+  w.clock.set(originalAt - 3 * HOUR);
+  await w.net.tick(w.clock.now());
+  expect(w.net.memberList().find(m => m.id === "b")?.awaiting).toMatchObject({
+    kind: "booked", oppId: id, bookedCheckIn: { meetingAt: originalAt, revision: 0 },
+  });
+
+  await w.say("b", answer);
+  if (answer === "no") {
+    expect(booking().stage).toBe("closed");
+  } else {
+    expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt, reschedule: { accepted: [] } });
+    await w.say("b", explicitYes);
+    expect(booking().reschedule?.accepted).toEqual(["b"]);
+  }
+});
+
+test.each(["no", "yes"] as const)("a bare %s to a newer reschedule offer after a day-of check-in answers the offer and keeps the booking on no", async answer => {
+  const { w, id, booking, vote } = await bookedFixture();
+  w.clock.set(originalAt - 3 * HOUR);
+  await w.net.tick(w.clock.now());
+  expect(w.net.memberList().find(m => m.id === "b")?.awaiting).toMatchObject({
+    kind: "booked", oppId: id, bookedCheckIn: { meetingAt: originalAt, revision: 0 },
+  });
+
+  w.clock.set(originalAt - 2 * HOUR);
+  await w.say("a", request);
+  await w.run(HOUR);
+  vote("b");
+  expect(booking().reschedule?.accepted).toEqual([]);
+
+  await w.say("b", answer);
+  if (answer === "no") {
+    expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt });
+    expect(booking().reschedule).toBeUndefined();
+  } else {
+    expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt, reschedule: { accepted: ["b"] } });
+  }
+});
+
+test.each(["no", "yes"] as const)("a bare reschedule %s answers the offer while only the booking notice waits", async answer => {
+  const { w, id, booking, vote } = await bookedFixture();
+  expect(w.net.memberList().find(m => m.id === "b")?.awaiting).toMatchObject({ kind: "booked", oppId: id });
+  expect(w.net.memberList().find(m => m.id === "b")?.awaiting?.bookedCheckIn).toBeUndefined();
+
+  await w.say("a", request);
+  await w.run(HOUR);
+  vote("b");
+
+  await w.say("b", answer);
+  if (answer === "no") {
+    expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt });
+    expect(booking().reschedule).toBeUndefined();
+  } else {
+    expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt, reschedule: { accepted: ["b"] } });
+  }
+});
+
+test("a bare crew answer does not vote on an open reschedule offer", async () => {
+  const { w, id, booking, vote } = await bookedFixture();
+  await w.say("a", request);
+  await w.run(HOUR);
+  const explicitYes = vote("b");
+  const state = w.net.exportState();
+  const crewId = "crew-reschedule-fixture";
+  const at = w.clock.now();
+  state.plans!.crewOffers.push({
+    crew: {
+      id: crewId, activityId: "climbing", venueId: "mccarren-park", city: "nyc", members: ids,
+      cadenceDays: 7, hostRotation: ids, sessions: [], handedOff: false, slot: { start: originalAt },
+    },
+    planId: id, at, offered: ids, yes: [], no: [],
+  });
+  state.members.find(m => m.id === "b")!.awaiting = { kind: "crew", crewId, at };
+  w.net.importState(state);
+
+  await w.say("b", "no");
+  expect(booking()).toMatchObject({ stage: "scheduled", meetingAt: originalAt, reschedule: { accepted: [] } });
+  expect(w.net.exportState().plans!.crewOffers.find(offer => offer.crew.id === crewId)?.no).toEqual(["b"]);
+  await w.say("b", explicitYes);
+  expect(booking().reschedule?.accepted).toEqual(["b"]);
 });
 
 test("committed reschedule moves the arrival pre-brief, arrival relay, and no-show window to the new time", async () => {
@@ -300,3 +390,16 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
     await dropDb(url);
   }
 }, 120_000);
+
+test("a weekday-named reschedule lands on the named day, not one day later", () => {
+  const nowMs = Date.UTC(2026, 9, 5, 16);
+  const originalAt = Date.UTC(2026, 9, 7, 22);
+  expect(parseNaturalReschedule("move it to Friday", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 9, 22) });
+});
+test("naming today's weekday reschedules to next week, not tomorrow", () => {
+  const nowMs = Date.UTC(2026, 9, 5, 16);
+  const originalAt = Date.UTC(2026, 9, 7, 22);
+  expect(parseNaturalReschedule("move it to Monday", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 12, 22) });
+});

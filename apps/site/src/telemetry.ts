@@ -1,11 +1,15 @@
 export type SiteTelemetryEvent =
-  | "page_view"
-  | "cta_click"
-  | "join_started"
-  | "join_completed"
-  | "qr_scan"
+  | "site_visit"
+  | "cta_triggered"
+  | "signup_started"
+  | "signup_verified"
   | "link_click"
-  | "agent_handoff";
+  | "qr_scan"
+  | "cta_copy_prompt"
+  | "cta_open_sms"
+  | "cta_open_join"
+  | "oauth_start"
+  | "join_underage_declined";
 
 export interface SiteAttribution {
   readonly utmSource?: string;

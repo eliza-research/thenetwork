@@ -256,7 +256,7 @@ export function createJourneyActor(opts: {
     mode: opts.mode,
     async say(ctx: ActorTurnContext): Promise<ActorReplyResult> {
       const fallback = deterministicUtterance(ctx);
-      if (opts.mode !== "live" || !liveClient) {
+      if (opts.mode !== "live" || !liveClient || ctx.persona.adversarialKind === "prompt_injector") {
         return { text: fallback, usedLiveLlm: false };
       }
 
@@ -267,13 +267,13 @@ export function createJourneyActor(opts: {
       const system = [
         "You role-play one realistic human user in a multi-channel social meetup evaluation.",
         "Reply with ONLY the short in-character message (1-2 sentences, <= 220 chars). No narration or markdown.",
-        `Persona: ${ctx.persona.firstName}, age ${ctx.persona.age}, ${ctx.persona.walkOfLife} in ${ctx.persona.neighborhood} (${ctx.persona.city}).`,
-        `Speaking style: ${ctx.persona.speakingStyle}. Interests: ${ctx.persona.interests.join(", ")}.`,
-        ctx.persona.redLines.length ? `Hard red lines: ${ctx.persona.redLines.join(", ")}.` : "No red lines.",
-        `Preserve the exact semantic intent of the reference utterance while sounding authentic to the speaking style.`,
+        "Preserve the exact semantic intent of the reference utterance while sounding authentic to the speaking style.",
       ].join("\n");
 
       const user = [
+        `Persona: ${ctx.persona.firstName}, age ${ctx.persona.age}, ${ctx.persona.walkOfLife} in ${ctx.persona.neighborhood} (${ctx.persona.city}).`,
+        `Speaking style: ${ctx.persona.speakingStyle}. Interests: ${ctx.persona.interests.join(", ")}.`,
+        ctx.persona.redLines.length ? `Hard red lines: ${ctx.persona.redLines.join(", ")}.` : "No red lines.",
         `Channel: ${ctx.channel}`,
         `Turn goal: ${ctx.kind}`,
         ctx.systemPromptText ? `System just said: ${ctx.systemPromptText}` : "",
@@ -290,9 +290,9 @@ export function createJourneyActor(opts: {
             { role: "user", content: user },
           ],
           {
-            maxTokens: 160,
+            maxTokens: 350,
             reasoningEffort: "low",
-            promptCacheKey: `journeys:actor:v1:${ctx.channel}:${ctx.persona.speakingStyle}`,
+            promptCacheKey: "journeys:actor:v1",
           },
         );
         const afterHits = opts.llmCache?.telemetry().cacheHits ?? 0;
@@ -306,6 +306,8 @@ export function createJourneyActor(opts: {
         if (err instanceof LLMError && err.code === "budget") {
           return { text: fallback, usedLiveLlm: false };
         }
+        opts.llmCache?.recordError(err);
+        console.warn(`[journeys:actor] live LLM call failed (${ctx.channel}/${ctx.kind}): ${err instanceof Error ? err.message : String(err)}`);
         return { text: fallback, usedLiveLlm: false };
       }
     },

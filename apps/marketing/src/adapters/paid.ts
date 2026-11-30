@@ -21,8 +21,10 @@
 //     key(s) are set AND `MARKETING_LIVE_BILLING === "1"`.
 
 import { RealClock } from "../../../../packages/core/src/clock.ts";
+import { LUMA_CREATE_EVENT_URL } from "../../../../packages/core/src/externalEvents.ts";
 import { canAuthorizeSpend } from "../../../../packages/core/src/generated/marketingPolicy.ts";
 import {
+  checkLiveSendAllowlist,
   isLoopbackHttpUrl,
   resolveMockBaseUrl,
   type MarketingComplianceRuntime,
@@ -795,6 +797,44 @@ function buildAdapter<TInput>(
       return boundedReceipt;
     }
 
+    if (!mockActive) {
+      if (def.id === "email") {
+        const allow = checkLiveSendAllowlist("email", (input as { to?: string }).to, opts.env);
+        if (!allow.allowed) {
+          return {
+            ok: false,
+            adapterId: def.id,
+            provider: active.id,
+            mode: "blocked_policy",
+            authorized: false,
+            amountCents,
+            idempotencyKey: context.idempotencyKey,
+            externalRef: null,
+            reason: allow.reason ?? "live_allowlist_blocked",
+            data: null,
+            executedAt,
+          };
+        }
+      } else if (def.id === "sms_voice") {
+        const allow = checkLiveSendAllowlist("phone", (input as SmsVoiceInput).toE164, opts.env);
+        if (!allow.allowed) {
+          return {
+            ok: false,
+            adapterId: def.id,
+            provider: active.id,
+            mode: "blocked_policy",
+            authorized: false,
+            amountCents,
+            idempotencyKey: context.idempotencyKey,
+            externalRef: null,
+            reason: allow.reason ?? "live_allowlist_blocked",
+            data: null,
+            executedAt,
+          };
+        }
+      }
+    }
+
     const scopeKey = `paid:${def.id}:${active.id}`;
     if (opts.compliance) {
       const breakerCheck = opts.compliance.getBreaker(scopeKey).canDispatch();
@@ -946,7 +986,7 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
     {
       id: "smtp",
       label: "SMTP Relay",
-      requiredEnv: ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"],
+      requiredEnv: ["SMTP_HOST", "SMTP_USER", "SMTP_PASS", "SMTP_RELAY_URL"],
       endpoint: "smtp://configured-host",
     },
   ],
@@ -1004,6 +1044,7 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
           subject: input.subject,
           text: input.text,
           ...(input.html ? { html: input.html } : {}),
+          ...(input.headers ? { headers: input.headers } : {}),
         },
       );
       if (!res.ok) throw new Error(`AgentMail HTTP ${res.status}`);
@@ -1558,7 +1599,7 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
       id: "luma",
       label: "Luma Plus",
       requiredEnv: ["LUMA_API_KEY"],
-      endpoint: "https://api.lu.ma/public/v1/event/create",
+      endpoint: LUMA_CREATE_EVENT_URL,
     },
   ],
   estimateCostCents: () => 250,
@@ -1588,12 +1629,14 @@ const EVENTS_DEF: AdapterDefinition<EventsInput> = {
         name: input.name,
         start_at: input.startIso,
         end_at: input.endIso,
-        description: input.description,
+        description_md: input.description,
         geo_address_json: {
           city: input.city,
           description: input.venueName,
         },
-        ...(input.capacity !== undefined ? { max_capacity: input.capacity } : {}),
+        require_rsvp_approval: true,
+        show_guest_list: false,
+        ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
       },
     );
     if (!res.ok) throw new Error(`Luma HTTP ${res.status}`);

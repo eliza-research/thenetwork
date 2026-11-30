@@ -16,6 +16,7 @@ import {
   initial as photoChangeInitial, photoChangeStaleMs, photoHoldAllowed, ratingHoldAllowed, type PhotoChange, step as stepPhotoChange, unfinishedPhotoDue,
 } from "../../core/src/generated/photoRetention.ts";
 import { domainAllowsPhotos } from "../../core/src/generated/memberDomains.ts";
+import { cloudflareAiToken } from "../../core/src/llm.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { effectiveAgeAt } from "./age.ts";
 import { ageFloorColumns, ageStandingOf, PgPeopleStore } from "./pg-store.ts";
@@ -33,7 +34,7 @@ export async function photoRaterFromEnv(
   env: Record<string, string | undefined>,
   o: { fetch?: ClefRaterOptions["fetch"]; sleep?: (ms: number) => Promise<void>; log?: (s: string) => void; readFile?: (path: string) => Promise<string> } = {},
 ): Promise<{ rater?: AppearanceRater; status: RaterStatus; weights?: string; detail?: string }> {
-  if (!env.CLOUDFLARE_AI_TOKEN || !env.CLOUDFLARE_ACCOUNT_ID) return { status: "off_env", detail: "CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID are required" };
+  if (!cloudflareAiToken(env) || !env.CLOUDFLARE_ACCOUNT_ID?.trim()) return { status: "off_env", detail: "CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID are required" };
   let w: ClefWeights = DEFAULT_CLEF_WEIGHTS;
   if (env.CLEF_WEIGHTS_PATH) {
     try {

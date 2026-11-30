@@ -140,11 +140,12 @@ async function runStyleAndMultiCityJourney(
     const style = JOURNEY_STYLES[i]!;
     const p = samplePersonas[i % samplePersonas.length]!;
     const withStyle = { ...p, hidden: { ...p.hidden, style } };
-    const rendered = styled(withStyle, "Sounds good! Thursday at 6pm works great for me.", rng, true);
+    const rendered = styled(withStyle, "Sounds good! Friday at 6:30pm works great for me.", rng, true);
     const parsed = parseReply(rendered);
     const city = cities[i % cities.length]!;
     const tzLabel = timezoneLabel(city);
-    const offerText = ntwrkCopy.rescheduleOffer("Thu 18:00", "Fri 18:30", "ref-demo", tzLabel);
+    const offerText = ntwrkCopy.rescheduleOffer("Thu 6:00 PM", "Fri 6:30 PM", "ref-demo", tzLabel);
+    const singleOfferText = ntwrkCopy.rescheduleOffer("Thu 6:00 PM", "Fri 6:30 PM", "ref-demo", tzLabel, false);
     const noWrongTz = city === "nyc" || !offerText.includes("New York time");
     const natResched = parseNaturalReschedule("can we move it to Friday 6:30pm?", {
       nowMs,
@@ -152,10 +153,17 @@ async function runStyleAndMultiCityJourney(
       originalAt: fromLocal(2026, 11, 26, 18, CITY_TZ[city]),
     });
 
-    transcript.push(
-      { atMs: nowMs + i * 60_000, from: `Member(${style})`, to: "Eliza", channel: "imessage_sms", text: rendered, tag: style },
-      { atMs: nowMs + i * 60_000 + 10_000, from: "Eliza", to: `Member(${style})`, channel: "imessage_sms", text: offerText, tag: city },
-    );
+    if (i === 0 || i === 2) {
+      const confirmCopy =
+        style === "terse"
+          ? `Locked in — Friday 6:30 PM (${tzLabel}).`
+          : `Awesome, appreciate the quick reply — moved you to Friday 6:30 PM (${tzLabel}). See you then!`;
+      transcript.push(
+        { atMs: nowMs + i * 60_000, from: "Eliza", to: `Member(${style})`, channel: "imessage_sms", text: singleOfferText, tag: city },
+        { atMs: nowMs + i * 60_000 + 10_000, from: `Member(${style})`, to: "Eliza", channel: "imessage_sms", text: rendered, tag: style },
+        { atMs: nowMs + i * 60_000 + 20_000, from: "Eliza", to: `Member(${style})`, channel: "imessage_sms", text: confirmCopy, tag: city },
+      );
+    }
     styleChecks.push({
       name: `style_${style}`,
       pass: rendered.trim().length > 0 && parsed.answer !== "no" && noWrongTz && natResched?.kind === "request",
@@ -183,7 +191,7 @@ async function runStyleAndMultiCityJourney(
     joinedAt: nowMs - HOUR,
     unansweredProactive: 0,
   };
-  const net = new ConsentNetwork({ app: "ntwrk", seed, venues: ALL_SEED_VENUES });
+  const net = new ConsentNetwork({ app: "ntwrk", city: "sf", seed, venues: ALL_SEED_VENUES });
   const ctx: NetworkContext = {
     clock,
     send: (to, body, opts = {}) => {
@@ -217,15 +225,17 @@ async function runStyleAndMultiCityJourney(
     log: () => {},
   };
   net.init(ctx);
+  const inboundBody = "hey mostly looking for hiking and ceramics friends around Hayes Valley";
+  transcript.push({ atMs: clock.now() + 60_000, from: memberA.name, to: "Eliza", channel: "imessage_sms", text: inboundBody });
   await net.onInbound({
     id: "in-1",
     ts: clock.now() + 60_000,
     channel: "imessage",
     memberId: memberA.id,
-    body: "hey mostly looking for hiking and ceramic studio friends around Hayes Valley",
+    body: inboundBody,
   });
   for (const m of sent) {
-    transcript.push({ atMs: m.ts, from: "Eliza", to: memberA.id, channel: "imessage_sms", text: m.body });
+    transcript.push({ atMs: m.ts, from: "Eliza", to: memberA.name, channel: "imessage_sms", text: m.body });
   }
   styleChecks.push({
     name: "consent_network_live_turn",
@@ -256,7 +266,10 @@ function runAgeAndTeenPolicyJourney(cohortMembers: readonly JourneyPersona[]): J
   const teens = cohortMembers.filter(m => m.ageBracket === "teen_13_17");
   const teenA = teens[0]!;
   const senior = cohortMembers.find(m => m.ageBracket === "senior_55_75")!;
-  const allAgesVenue = ALL_SEED_VENUES.find(v => v.public && !v.isBarOnly && (v.ageMin ?? 0) === 0)!;
+  const allAgesVenue =
+    ALL_SEED_VENUES.find(
+      v => v.public && !v.isBarOnly && (v.ageMin ?? 0) === 0 && (v.hobbies?.includes("board_games") || v.category === "game_store" || v.category === "board_game_cafe"),
+    ) ?? ALL_SEED_VENUES.find(v => v.public && !v.isBarOnly && (v.ageMin ?? 0) === 0)!;
   const barVenue = ALL_SEED_VENUES.find(v => v.isBarOnly || (v.ageMin ?? 0) >= 21);
 
   const under13Declined = !canJoin(under13.age);
@@ -318,9 +331,17 @@ function runClarityBandsJourney(cohortMembers: readonly JourneyPersona[]): Journ
   for (let i = 0; i < samples.length; i++) {
     const s = samples[i]!;
     const reading = parseReply(s.text);
+    const replyText =
+      reading.answer === "unsure"
+        ? "Just to check: is that a yes or a no? Either is fine."
+        : reading.answer === "no"
+          ? "No problem at all — I'll pass on this week and check back another time."
+          : s.band === "high_bandwidth_nuanced"
+            ? "Sounds great — I've noted coffee near Hayes Valley on Thursday after 5pm and will confirm once the other side is in."
+            : "Sounds good — I've got you down for Thursday and will follow up once everyone confirms.";
     transcript.push(
       { atMs: JOURNEY_EPOCH + i * 20_000, from: `Member(${s.band})`, to: "Eliza", channel: "imessage_sms", text: s.text },
-      { atMs: JOURNEY_EPOCH + i * 20_000 + 5_000, from: "Eliza", to: `Member(${s.band})`, channel: "imessage_sms", text: reading.answer === "unsure" ? "Just to check: is that a yes or a no? Either is fine." : "Got it, thanks." },
+      { atMs: JOURNEY_EPOCH + i * 20_000 + 5_000, from: "Eliza", to: `Member(${s.band})`, channel: "imessage_sms", text: replyText },
     );
     checks.push({
       name: `clarity_${s.band}`,
@@ -618,14 +639,13 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
         maxCostMicro: Math.round((opts.maxCostUsd ?? 0.25) * 1_000_000),
         maxRequests: opts.maxRequests ?? 80,
       });
-      const clock = new SimClock(JOURNEY_EPOCH);
+      const cacheClock = new SimClock(JOURNEY_EPOCH);
       const hooks = {
         budget,
-        clock,
         onResponse: (info: ResponseInfo) => {
           telemetry.llmCalls += 1;
           telemetry.promptTokens += info.usage.promptTokens;
-          telemetry.cachedTokens += info.usage.cachedTokens ?? 0;
+          telemetry.cachedTokens += info.usage.cachedPromptTokens ?? info.usage.cachedTokens ?? 0;
           telemetry.cacheWriteTokens += info.usage.cacheWriteTokens ?? 0;
           telemetry.completionTokens += info.usage.completionTokens;
           telemetry.reasoningTokens += info.usage.reasoningTokens;
@@ -637,9 +657,10 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
       };
 
       const rawDefault: LLM = defaultLLM(hooks);
-      const cachedDefault = withLLMCache(rawDefault, { clock, maxEntries: 256, ttlMs: 3_600_000 });
+      const cachedDefault = withLLMCache(rawDefault, { clock: cacheClock, maxEntries: 256, ttlMs: 3_600_000 });
       const rawJudge: LLM = judgeLLM(hooks);
-      const cachedJudge = withLLMCache(rawJudge, { clock, maxEntries: 256, ttlMs: 3_600_000 });
+      const cachedJudge = withLLMCache(rawJudge, { clock: cacheClock, maxEntries: 256, ttlMs: 3_600_000 });
+      const llmErrors: string[] = [];
 
       // Exercise prompt caching with a short bounded voice rewrite + repeat hit check
       if (!budget.exhausted) {
@@ -648,10 +669,12 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
           { role: "user" as const, content: "Quick check: coffee near Hayes Valley Thursday at 5pm?" },
         ];
         try {
-          await cachedDefault.chat(probeMsgs, { maxTokens: 300, reasoningEffort: "low", promptCacheKey: "journey-voice-v1" });
-          await cachedDefault.chat(probeMsgs, { maxTokens: 300, reasoningEffort: "low", promptCacheKey: "journey-voice-v1" });
-        } catch {
-          // Budget or provider error handled cleanly below
+          await cachedDefault.chat(probeMsgs, { maxTokens: 320, reasoningEffort: "low", promptCacheKey: "journey-voice-v1" });
+          await cachedDefault.chat(probeMsgs, { maxTokens: 320, reasoningEffort: "low", promptCacheKey: "journey-voice-v1" });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          llmErrors.push(`voice_probe: ${msg}`);
+          console.warn(`[journeys:runner] live voice probe failed: ${msg}`);
         }
       }
 
@@ -663,9 +686,18 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
           const verdict = await scoreJourneyWithLLM(cachedJudge, outcome, privateFacts);
           outcome.llmRubric = verdict;
           llmGradedCount += 1;
-          if (verdict.pass) llmRubricPassCount += 1;
-        } catch {
-          break;
+          if (verdict.pass) {
+            llmRubricPassCount += 1;
+          } else {
+            console.warn(
+              `[journeys:rubric] FAIL ${outcome.id}: nat=${verdict.naturalness} fric=${verdict.frictionCount} help=${verdict.helpfulness} nonAnn=${verdict.nonAnnoyance} zeroLeak=${verdict.zeroLeak} issues=${JSON.stringify(verdict.issues)}`,
+            );
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          llmErrors.push(`${outcome.id}: ${msg}`);
+          console.warn(`[journeys:runner] live rubric grade failed for ${outcome.id}: ${msg}`);
+          if (budget.exhausted) break;
         }
       }
 
@@ -675,6 +707,12 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
       telemetry.llmCacheMisses = dStats.misses + jStats.misses;
       telemetry.llmCacheCoalesced = dStats.coalesced + jStats.coalesced;
       telemetry.budgetExhausted = budget.exhausted;
+
+      if (!budget.exhausted && (llmErrors.length > 0 || llmGradedCount === 0)) {
+        throw new Error(
+          `[journeys:runner] live LLM execution failed (graded=${llmGradedCount}/${sampleCount}, errors=${llmErrors.length}${llmErrors[0] ? `, first=${llmErrors[0]}` : ""})`,
+        );
+      }
     }
   }
 

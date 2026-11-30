@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Clock, MemberId } from "@thenetwork/core";
+import { cloudflareAiToken, type Clock, type MemberId } from "@thenetwork/core";
 import { RELAY_PATH, type RelaySendResponse } from "../../core/src/svc/contract.ts";
 import { svcVerify } from "../../core/src/svc/svc-auth.ts";
 import { isAppId, type AppId } from "../../platform/src/apps.ts";
@@ -115,7 +115,7 @@ export function relayClassifierFromEnv(
   cost?: CostLedger,
   opts: RelayClefCacheOptions & Pick<ClefRelayOptions, "fetch" | "clock"> = {},
 ): (app: AppId) => RelayClassifierHook {
-  if (!env.CLOUDFLARE_AI_TOKEN || !env.CLOUDFLARE_ACCOUNT_ID) {
+  if (!cloudflareAiToken(env) || !env.CLOUDFLARE_ACCOUNT_ID?.trim()) {
     log("relay classifier: Workers AI not configured; every relayed text is blocked");
     const closed: RelayClassifierHook = async () => { throw new Error("relay classifier not configured"); };
     return () => closed;

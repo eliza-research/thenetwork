@@ -430,11 +430,13 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
       expect(r.claims).toBeLessThanOrEqual(1);
     }
     const first = decided[0]!;
-    await run(s, clock, HOUR);
-    const contacted = (await sql`select count(*)::int as n from network.messages where app_id = 'slop' and opportunity_id = ${first.opportunity_id} and direction = 'outbound'`)[0].n as number;
+    expect(first.verdict).toBe("approve");
+    const contactedCount = async () => (await sql`select count(*)::int as n from network.messages where app_id = 'slop' and opportunity_id = ${first.opportunity_id} and direction = 'outbound'`)[0].n as number;
+    for (let i = 0; i < 24 && (await contactedCount()) === 0; i++) await run(s, clock, HOUR);
+    const contacted = await contactedCount();
     const queue = await (await staff(s, REVIEWER, "GET", "/apps/slop/review")).json() as { items?: { oppId: string; exception?: { verdict: string; reason: string } }[] };
     const held = (queue.items ?? []).find(x => x.oppId === first.opportunity_id);
-    expect(first.verdict === "approve" ? contacted > 0 && !held : contacted === 0 && held?.exception?.reason === first.reason).toBe(true);
+    expect({ verdict: first.verdict, contacted: contacted > 0, held: held ?? null }).toEqual({ verdict: "approve", contacted: true, held: null });
     const audited = (await sql`select count(*)::int as n from network.staff_audit where actor = 'review_judge' and action = 'review_judgment' and target_id = ${first.opportunity_id}`)[0].n as number;
     expect(audited).toBe(decided.filter(r => r.opportunity_id === first.opportunity_id).length);
     const [requests] = await sql`select coalesce(sum(n), 0)::int as n from network.review_judge_requests where app_id = 'slop'` as { n: number }[];

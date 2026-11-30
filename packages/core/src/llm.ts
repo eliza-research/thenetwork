@@ -251,6 +251,16 @@ const MAX_RETRY_AFTER_MS = 300_000;
 /** Budget doublings for empty or length-truncated replies (independent of HTTP retries). */
 const MAX_REGROWS = 2;
 
+const nonEmpty = (v: string | undefined, fallback: string): string => {
+  const s = v?.trim();
+  return s ? s : fallback;
+};
+const normalizeBaseUrl = (v: string | undefined, fallback: string): string =>
+  nonEmpty(v, fallback).replace(/\/+$/, "");
+const hostOf = (baseUrl: string): string => {
+  try { return new URL(baseUrl).host; } catch { return baseUrl || "llm"; }
+};
+
 const envInt = (name: string): number | undefined => {
   const v = process.env[name];
   if (v === undefined || v.trim() === "") return undefined;
@@ -283,6 +293,7 @@ const warned = new Set<string>();
 const warnOnce = (key: string, msg: string) => { if (!warned.has(key)) { warned.add(key); console.warn(msg); } };
 const realClock = new RealClock();
 const RETRYABLE_STATUS = (s: number) => s === 408 || s === 429 || s >= 500;
+const NON_TRANSIENT_QUOTA_ERROR = /insufficient_quota|credit_balance_exhausted/i;
 
 const LLM_SENSITIVE_KEYS = new Set([
   "authorization", "cookie", "password", "secret", "token", "apikey", "api_key",
@@ -343,7 +354,7 @@ async function chatCompletions(
   const callerSignals = [opts.signal, hooks.signal].filter((s): s is AbortSignal => !!s);
   const signal = callerSignals.length > 1 ? AbortSignal.any(callerSignals) : callerSignals[0];
   const eps = (opts.fallback ?? hooks.fallback ?? true) ? endpoints : endpoints.slice(0, 1);
-  const hosts = eps.map(ep => new URL(ep.baseUrl).host);
+  const hosts = eps.map(ep => hostOf(ep.baseUrl));
   let fellBack = false;
   let traceId: string | undefined;
   const emitTrajectory = (info: ResponseInfo) => {
@@ -466,7 +477,10 @@ async function chatCompletions(
       const why = `http ${res.status} (body ${text.length} chars)`;
       const errorBody = text.slice(0, 300);
       failed(res.status, why, { headers: res.headers, errorBody });
-      if (!RETRYABLE_STATUS(res.status)) throw new LLMError("http", `${host} ${why}`, { host, status: res.status, length: text.length }, errorBody);
+      const quotaExhausted = res.status === 429 && NON_TRANSIENT_QUOTA_ERROR.test(text);
+      if (!RETRYABLE_STATUS(res.status) || (quotaExhausted && e >= eps.length - 1)) {
+        throw new LLMError("http", `${host} ${why}`, { host, status: res.status, length: text.length }, errorBody);
+      }
       await retry("http", why, res.status, retryAfterOf(clock, res.headers), errorBody);
       continue;
     }
@@ -571,19 +585,33 @@ function canonicalJson(v: unknown): string {
   return `{${Object.keys(o).sort().filter(k => o[k] !== undefined).map(k => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(",")}}`;
 }
 
+export const DEFAULT_SURPLUS_BASE_URL = "https://api.surplusintelligence.ai/v1";
+export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
+
 /**
  * OpenAI-compatible chat client (OpenAI, Surplus Intelligence). Temperature is not sent (reasoning
  * models ignore it). `fallbacks` are tried in order on 429 / 5xx / network errors.
  */
 export class OpenAILLM implements LLM {
   readonly cacheId: string;
+  private apiKey: string;
+  private model: string;
+  private baseUrl: string;
+  private fallbacks: Endpoint[];
   constructor(
-    private apiKey = process.env.OPENAI_API_KEY ?? "",
-    private model = process.env.JUDGE_MODEL ?? "gpt-6-luna",
-    private baseUrl = process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1",
+    apiKey = process.env.OPENAI_API_KEY ?? "",
+    model = nonEmpty(process.env.JUDGE_MODEL, DEFAULT_MODEL),
+    baseUrl = normalizeBaseUrl(process.env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL),
     private hooks: ClientOptions = {},
-    private fallbacks: Endpoint[] = [],
+    fallbacks: Endpoint[] = [],
   ) {
+    this.apiKey = apiKey.trim();
+    this.model = nonEmpty(model, DEFAULT_MODEL);
+    this.baseUrl = normalizeBaseUrl(baseUrl, DEFAULT_OPENAI_BASE_URL);
+    this.fallbacks = fallbacks.map(f => ({
+      baseUrl: normalizeBaseUrl(f.baseUrl, DEFAULT_OPENAI_BASE_URL),
+      apiKey: f.apiKey.trim(),
+    }));
     if (!this.apiKey) throw new Error("API key missing for OpenAI-compatible client (see .env.example)");
     this.cacheId = canonicalJson({
       model: this.model,
@@ -614,12 +642,17 @@ export function parseProvider(name: string | undefined | null): Provider {
 }
 
 // Startup check: every default LLM use needs SURPLUS_API_KEY or OPENAI_API_KEY.
-if (typeof process !== "undefined" && process.env && !process.env.SURPLUS_API_KEY && !process.env.OPENAI_API_KEY)
+if (typeof process !== "undefined" && process.env && !process.env.SURPLUS_API_KEY?.trim() && !process.env.OPENAI_API_KEY?.trim())
   console.warn("[llm] Neither SURPLUS_API_KEY nor OPENAI_API_KEY is set: LLM calls will fail (see .env.example).");
 
 /** The project-wide default model (founder decision 2026-10-05: Surplus gpt-6-luna for everything). */
 export const DEFAULT_PROVIDER: Provider = "surplus";
 export const DEFAULT_MODEL = "gpt-6-luna";
+
+/** Workers AI bearer token: prefers CLOUDFLARE_AI_TOKEN, falls back to CLOUDFLARE_API_TOKEN (ignoring empty/whitespace). */
+export function cloudflareAiToken(env: Record<string, string | undefined> = process.env): string | undefined {
+  return env.CLOUDFLARE_AI_TOKEN?.trim() || env.CLOUDFLARE_API_TOKEN?.trim() || undefined;
+}
 
 /**
  * Endpoints with a key for a provider, in the order to try them. "surplus" is Surplus, then OpenAI:
@@ -629,8 +662,8 @@ export const DEFAULT_MODEL = "gpt-6-luna";
  */
 export function endpointsFor(providerName: Provider | string, env: Record<string, string | undefined> = process.env): Endpoint[] {
   const provider = parseProvider(providerName);
-  const surplus = { baseUrl: env.SURPLUS_BASE_URL ?? "https://api.surplusintelligence.ai/v1", apiKey: env.SURPLUS_API_KEY ?? "" };
-  const openai = { baseUrl: env.OPENAI_BASE_URL ?? "https://api.openai.com/v1", apiKey: env.OPENAI_API_KEY ?? "" };
+  const surplus = { baseUrl: normalizeBaseUrl(env.SURPLUS_BASE_URL, DEFAULT_SURPLUS_BASE_URL), apiKey: env.SURPLUS_API_KEY?.trim() ?? "" };
+  const openai = { baseUrl: normalizeBaseUrl(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL), apiKey: env.OPENAI_API_KEY?.trim() ?? "" };
   const order = provider === "surplus" ? [surplus, openai] : [openai];
   return order.filter(e => e.apiKey);
 }
@@ -660,10 +693,10 @@ export function llmFor(providerName: Provider | string, model: string, hooks: Cl
 
 /** Default LLM for any use per .env (DEFAULT_LLM_PROVIDER / DEFAULT_LLM_MODEL), default Surplus gpt-6-luna. */
 export function defaultLLM(hooks: ClientOptions = {}): LLM {
-  return llmFor(parseProvider(process.env.DEFAULT_LLM_PROVIDER || DEFAULT_PROVIDER), process.env.DEFAULT_LLM_MODEL ?? DEFAULT_MODEL, hooks);
+  return llmFor(parseProvider(process.env.DEFAULT_LLM_PROVIDER || DEFAULT_PROVIDER), nonEmpty(process.env.DEFAULT_LLM_MODEL, DEFAULT_MODEL), hooks);
 }
 
-export const judgeModelOf = (env: Record<string, string | undefined>): string => env.JUDGE_MODEL ?? DEFAULT_MODEL;
+export const judgeModelOf = (env: Record<string, string | undefined>): string => nonEmpty(env.JUDGE_MODEL, DEFAULT_MODEL);
 
 /** Judge LLM per .env (JUDGE_PROVIDER / JUDGE_MODEL), default Surplus gpt-6-luna. */
 export function judgeLLM(hooks: ClientOptions = {}): LLM {
@@ -672,7 +705,7 @@ export function judgeLLM(hooks: ClientOptions = {}): LLM {
 
 /** Recommender LLM (engine judge for top-K configurations) per .env (RECOMMENDER_PROVIDER / RECOMMENDER_MODEL), default Surplus gpt-6-luna. */
 export function recommenderLLM(hooks: ClientOptions = {}): LLM {
-  return llmFor(parseProvider(process.env.RECOMMENDER_PROVIDER || DEFAULT_PROVIDER), process.env.RECOMMENDER_MODEL ?? DEFAULT_MODEL, hooks);
+  return llmFor(parseProvider(process.env.RECOMMENDER_PROVIDER || DEFAULT_PROVIDER), nonEmpty(process.env.RECOMMENDER_MODEL, DEFAULT_MODEL), hooks);
 }
 
 export {

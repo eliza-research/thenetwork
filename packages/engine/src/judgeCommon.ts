@@ -130,11 +130,16 @@ function quantizeCacheValue(v: unknown, key?: string): unknown {
   return v;
 }
 
+const FENCED_USER_RE = /^<<<UNTRUSTED [^\n]+>>>\n([\s\S]*)\n<<<END UNTRUSTED [0-9a-f]+>>>$/;
+
 function normalizeCacheMessages(messages: ChatMessage[]): ChatMessage[] {
   return messages.map(m => {
-    if (m.role !== "user" || !m.content.startsWith("{")) return m;
+    if (m.role !== "user") return m;
+    const fenced = FENCED_USER_RE.exec(m.content);
+    const body = fenced ? fenced[1]! : m.content;
+    if (!body.startsWith("{")) return m;
     try {
-      const parsed = JSON.parse(m.content);
+      const parsed = JSON.parse(body);
       return { ...m, content: JSON.stringify(quantizeCacheValue(parsed)) };
     } catch {
       return m;
