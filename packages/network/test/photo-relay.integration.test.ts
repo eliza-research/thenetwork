@@ -1,4 +1,4 @@
-import {afterAll,beforeAll,expect,test} from "vitest";
+import {afterAll,beforeAll,expect,test,vi} from "vitest";
 import {serveHttp,type HttpServer} from "../../core/src/runtime/http.ts";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import {DAY,HOUR,MINUTE,SimClock} from "@thenetwork/core";
@@ -12,13 +12,15 @@ import {PHOTO_CONSENT,type PhotoStorage} from "../../platform/src/photos.ts";
 import {simulatedPhotoScreen} from "../../platform/src/photo-screen.ts";
 import {PhotoPages,PHOTO_PAGE_COOKIE} from "../../platform/src/photo-pages.ts";
 import {PgAudit} from "../../../apps/observatory/src/staff.ts";
+import {createServer} from "../../../apps/observatory/src/server.ts";
 import type {AuditEntry} from "../../../apps/observatory/src/types.ts";
 
 const secret="synthetic-photo-relay-signing-secret-20261122",start=Date.UTC(2026,10,22,17),clock=new SimClock(start);
 const staffToken="synthetic-photo-relay-safety-token-20261122",reviewerToken="synthetic-photo-relay-reviewer-token-20261122";
+const observatoryToken = "synthetic-held-photo-console-safety-token";
 const phones={ari:"+12125550301",maya:"+12125550302",jordan:"+12125550303",teo:"+12125550304",nia:"+12125550305",omar:"+12125550306",
   lee:"+12125550307",kim:"+12125550308",rosa:"+12125550309",tao:"+12125550310",sam:"+12125550311",una:"+12125550312",
-  vic:"+12125550313",wes:"+12125550314",patA:"+12125550315",patB:"+12125550316"} as const;
+  vic:"+12125550313",wes:"+12125550314",patA:"+12125550315",patB:"+12125550316",caleb:"+12125550317",dara:"+12125550318",tess:"+12125550319"} as const;
 type Who=keyof typeof phones;
 let url:string,sql:SQL,service:NetworkService,server:HttpServer,cloud:HttpServer,seq=0,storageReads=0,failPreviewAudit=false,screenMode:"clean"|"flagged"|"down"="clean",screenCalls=0;
 const people:Record<Who,{personId:string;memberId:string}>={} as never;
@@ -74,7 +76,7 @@ beforeAll(async()=>{
     return Response.json({ok:true,replayed:false,providerMessageIds:[`owned:${input.id}`],acceptedAt:new Date(clock.now()).toISOString(),history:true});
   }});
   const audit=new PgAudit(url);
-  service=new NetworkService({url,clock,photoStorage,tokens:`safety@slop:${staffToken},reviewer@slop:${reviewerToken}`,env:{PLATFORM_ENV:"dev",SERVICE_TURN_SECRET:secret},
+  service=new NetworkService({url,clock,photoStorage,tokens:`safety@slop:${staffToken},reviewer@slop:${reviewerToken}`,consoleToken:staffToken,env:{PLATFORM_ENV:"dev",SERVICE_TURN_SECRET:secret},
     audit:{kind:audit.kind,list:q=>audit.list(q),close:()=>audit.close(),write:async(entry:AuditEntry)=>{
       if(failPreviewAudit&&entry.action==="read_relay_photo"&&entry.detail?.phase==="requested")throw Error("synthetic preview audit write failure");
       await audit.write(entry);
@@ -374,9 +376,10 @@ test.skipIf(!pgAvailable)("a photo that the automatic check flags keeps the staf
   expect((await say("rosa","yes")).reply).toBe("Okay. I'll text you a private link after the check.");
   const [item]=await items(offer!.id);
   expect(item!.state).toBe("pending");
-  const preview=(token:string)=>fetch(new URL(`/relay/${item!.id}/photo?app=slop`,server.url),{headers:{authorization:`Bearer ${token}`}});
+  const staffHeaders=(token:string)=>({authorization:`Bearer ${token}`,"x-network-staff-id":"reviewer@example.test"});
+  const preview=(token:string)=>fetch(new URL(`/relay/${item!.id}/photo?app=slop`,server.url),{headers:staffHeaders(token)});
   const releaseWith=(token:string,photoReviewToken?:string)=>fetch(new URL(`/relay/${item!.id}/release?app=slop`,server.url),{method:"POST",
-    headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify({note:"Photo checked for consent and safety",...(photoReviewToken?{photoReviewToken}:{})})});
+    headers:{...staffHeaders(token),"content-type":"application/json"},body:JSON.stringify({note:"Photo checked for consent and safety",...(photoReviewToken?{photoReviewToken}:{})})});
   const unchanged=async()=>{
     expect(await items(offer!.id)).toEqual([{id:item!.id,state:"pending"}]);
     expect(await offers("ari","rosa")).toEqual([{id:offer!.id,phase:"reviewing"}]);
@@ -419,6 +422,112 @@ test.skipIf(!pgAvailable)("a photo that the automatic check flags keeps the staf
   expect(await messages("rosa",`photo-ready:${offer!.id}`)).toEqual([]);
   }finally{screenMode="clean";}
 },180_000);
+
+test.skipIf(!pgAvailable)("LT-OBS-07 held queues require a current photo preview for release and record decisions in PostgreSQL", async () => {
+  midday();
+  const consoleClock = vi.spyOn(Date, "now").mockImplementation(() => clock.now());
+  let observatory: Awaited<ReturnType<typeof createServer>> | undefined;
+  screenMode = "flagged";
+  try {
+    await join("tess", "Tess", 32);
+    await upload("tess", 3);
+    const flagged = async (who: "caleb" | "dara", name: string) => {
+      await join(who, name, 31);
+      await pair(`photo-tess-${who}`, "tess", who);
+      expect((await say("tess", `send ${name} photo 1`)).reply).toContain(`Send ${name} photo 1`);
+      expect((await say("tess", "yes")).reply).toContain(`I'll ask ${name} if they want it.`);
+      expect((await say(who, "yes")).reply).toBe("Okay. I'll text you a private link after the check.");
+      const [offer] = await offers("tess", who);
+      if (!offer) throw new Error("The synthetic recipient has no photo offer");
+      const [item] = await items(offer.id);
+      if (!item) throw new Error("The synthetic offer has no held photo");
+      expect(item.state).toBe("pending");
+      return { offer, item };
+    };
+    const approved = await flagged("caleb", "Caleb");
+    const declined = await flagged("dara", "Dara");
+    const leakId = "lt-obs-07-held-canary";
+    const runtime = service.runtimeFor("slop");
+    if (!runtime) throw new Error("The synthetic Slop runtime is unavailable");
+    await runtime.unitOfWork(() => runtime.system(people.caleb.memberId, leakId, "Your code is CANARY_TEST_77_x", "reply"));
+    const consoleServer = await createServer({
+      port: 0, hostname: "127.0.0.1", development: false, mode: "real", platformEnv: "dev",
+      tokens: `safety@slop:${observatoryToken}`, trustCfAccess: false, audit: { url }, peopleUrl: false, staffRolesUrl: false,
+      real: { url, pollMs: 3_600_000, service: { url: server.url.href, token: staffToken } },
+    });
+    observatory = consoleServer;
+    const request = (path: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      headers.set("authorization", `Bearer ${observatoryToken}`);
+      return fetch(new URL(path, consoleServer.url), { ...init, headers });
+    };
+    const decision = (queue: "leak" | "relay", id: string, result: "release" | "reject", reason: string) => request("/api/held?app=slop", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ queue, id, decision: result, reason, ...(result === "release" ? { photoReviewed: true } : {}) }),
+    });
+    const preview = (id: string) => request(`/api/held/${id}/photo?app=slop`, { headers: { "x-network-reason": "Review this selected synthetic photo" } });
+    const reason = "Inspected the selected synthetic item";
+    const queuedPhotos = await request("/api/held?app=slop&queue=relay");
+    expect(queuedPhotos.status).toBe(200);
+    expect(await queuedPhotos.json()).toMatchObject({ items: expect.arrayContaining([
+      expect.objectContaining({ id: approved.item.id, queue: "relay", kind: "photo" }),
+      expect.objectContaining({ id: declined.item.id, queue: "relay", kind: "photo" }),
+    ]) });
+    const queuedLeaks = await request("/api/held?app=slop&queue=leak");
+    expect(queuedLeaks.status).toBe(200);
+    expect(await queuedLeaks.json()).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ id: leakId, queue: "leak" })]) });
+    expect((await decision("leak", leakId, "reject", reason)).status).toBe(200);
+    expect(await sql`select status from platform.outbound where id = ${leakId}`).toEqual([{ status: "dropped_leak_review" }]);
+
+    const missing = await decision("relay", approved.item.id, "release", reason);
+    expect(missing.status).toBe(409);
+    expect(await missing.json()).toMatchObject({ code: "photo_preview_required" });
+    expect(await messages("caleb", `photo-ready:${approved.offer.id}`)).toEqual([]);
+    const shown = await preview(approved.item.id);
+    expect(shown.status).toBe(200);
+    expect(shown.headers.get("content-type")).toBe("image/jpeg");
+    expect(shown.headers.get("cache-control")).toBe("no-store");
+    expect(shown.headers.get("x-network-photo-review-token")).toBeNull();
+    expect(new Uint8Array(await shown.arrayBuffer())).toEqual(Uint8Array.from([255, 216, 255, 218, 0, 2, 3, 255, 217]));
+    clock.advance(5 * MINUTE);
+    const expired = await decision("relay", approved.item.id, "release", reason);
+    expect(expired.status).toBe(409);
+    expect(await expired.json()).toMatchObject({ code: "photo_preview_required" });
+    expect((await items(approved.offer.id)).map(item => item.state)).toEqual(["pending"]);
+    expect(await messages("caleb", `photo-ready:${approved.offer.id}`)).toEqual([]);
+    const refreshed = await preview(approved.item.id);
+    expect(refreshed.status).toBe(200);
+    await refreshed.arrayBuffer();
+    expect((await decision("relay", approved.item.id, "release", reason)).status).toBe(200);
+    expect((await items(approved.offer.id)).map(item => item.state)).toEqual(["approved"]);
+    expect(await messages("caleb", `photo-ready:${approved.offer.id}`)).toHaveLength(1);
+
+    const rejectedPreview = await preview(declined.item.id);
+    expect(rejectedPreview.status).toBe(200);
+    await rejectedPreview.arrayBuffer();
+    expect((await decision("relay", declined.item.id, "reject", "tiny")).status).toBe(400);
+    expect((await decision("relay", declined.item.id, "reject", reason)).status).toBe(200);
+    expect((await items(declined.offer.id)).map(item => item.state)).toEqual(["rejected"]);
+    expect(await messages("dara", `photo-ready:${declined.offer.id}`)).toEqual([]);
+
+    const rows = await sql<{ actor: string; action: string; target_id: string; phase: string; ok: boolean; reason: string | null }[]>`
+      select actor, action, target_id, detail->>'phase' as phase, ok, reason from network.staff_audit
+      where app_id = 'slop' and target_id in (${`relay:${approved.item.id}`}, ${`relay:${declined.item.id}`},
+        ${`leak:${leakId}`}, ${approved.item.id}, ${declined.item.id})
+        and action in ('held_release', 'held_reject', 'relay_release', 'relay_reject') order by id`;
+    expect(rows.map(({ action, phase, ok }) => [action, phase, ok])).toEqual([
+      ["held_reject", "requested", true], ["held_reject", "result", true],
+      ["held_release", "requested", true], ["relay_release", "requested", true], ["relay_release", "result", true], ["held_release", "result", true],
+      ["held_reject", "requested", true], ["relay_reject", "requested", true], ["relay_reject", "result", true], ["held_reject", "result", true],
+    ]);
+    expect(new Set(rows.map(row => row.actor)).size).toBe(1);
+    expect(rows.filter(row => row.phase === "requested").map(row => row.reason)).toEqual(Array(5).fill(reason));
+  } finally {
+    screenMode = "clean";
+    consoleClock.mockRestore();
+    await observatory?.stop();
+  }
+}, 180_000);
 
 test.skipIf(!pgAvailable)("a classifier outage releases nothing: the photo waits, is tried again after 1, 5, 15 and 60 minutes, and goes to staff after five tries",async()=>{
   midday();
