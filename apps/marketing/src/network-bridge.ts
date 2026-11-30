@@ -112,6 +112,7 @@ async function recordStop<T>(store: StopStore, record: (db: SQL | undefined, pro
 
 async function projectStop(bridge: NetworkCoreBridge | undefined, input: PlatformStopForwardInput | null, db: SQL | undefined, project: boolean) {
   if (!input) return "phone_unavailable";
+  if (!db && (!bridge || bridge instanceof NullNetworkCoreBridge)) return "local_only";
   if (project && await bridge?.forwardPlatformStop?.(input, db)) return "recorded";
   return "unavailable";
 }

@@ -833,6 +833,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             suppressed: true,
             contactHash: suppression.contactHash,
             cancelledOutreach: cancelledCount,
+            platformSuppression,
           });
         } catch (err) {
           return mapErrorToResponse(err);
