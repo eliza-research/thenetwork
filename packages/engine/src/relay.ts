@@ -119,6 +119,8 @@ const R = (s: string) => new RegExp(s, "i");
 const PAY = "(?:send|wire|transfer|lend|loan|venmo|zelle|cash ?app|paypal|give|spot|front)";
 const MONEY = "(?:\\$\\s?\\d|\\bmoney\\b|\\bcash\\b|\\bfunds?\\b|\\bbucks\\b|\\bdollars?\\b|\\busd\\b|\\b\\d{2,5}\\b)";
 const APPS = "(?:whats ?app|telegram|signal|kik|hangouts|google chat|wechat|viber|snap(?:chat)?|insta(?:gram)?|ig|facebook|messenger|fb|discord|line app|skype|imessage)";
+const OTHER_APP = "(?:another|a\\s+different)\\s+(?:app|platform)\\b";
+const APP_MOVE_LEAD = "(?:^|[.!?;])\\s*(?:please\\s+)?(?:(?:let'?s|let us|(?:can|could|should|shall) we|we (?:can|could|should)|how about we|(?:do you )?want to|(?:it(?: would|'d) be|would it be) (?:easier|better) to)\\s+)?";
 const NUMWORD = "(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|couple|few)";
 const SPELLED_AMT = `(?:${NUMWORD}[-\\s]+){1,3}(?:dollars?|bucks?|usd)`;
 const MONEY_NUMBER = "(?<![\\d.,])(?:\\d[\\d,]*(?:\\.\\d+)?|\\.\\d+)";
@@ -144,6 +146,9 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "offplatform:app", re: R(`\\b(?:add|find|message|text|dm|hit|reach|talk|chat|follow|move|switch|continue|download|join|call)\\b[^.?!]{0,30}\\b(?:on|via|over|to|in)\\s+${APPS}\\b`) },
   { code: "offplatform:app", re: R(`\\b${APPS}\\s+(?:me|instead|is (?:easier|better)|is my)\\b|\\b(?:do|have)\\s+(?:you|u)\\s+(?:have|got|use|on)\\s+${APPS}\\b|\\b(?:my|your|ur)\\s+${APPS}\\b`) },
   { code: "offplatform:app", re: R(`\\b(?:download|install|get|use|open|join)\\s+${APPS}\\b`) },
+  { code: "offplatform:app", re: R(`${APP_MOVE_LEAD}(?:(?:talk|chat|text|message|call)(?:\\s+(?:(?:to|with)\\s+)?(?:me|you|each other))?|continue(?:\\s+(?:this|our|the)\\s+(?:chat|conversation))?)\\s+(?:on|via|over)\\s+${OTHER_APP}`) },
+  { code: "offplatform:app", re: R(`${APP_MOVE_LEAD}(?:move|switch)\\s+(?:this|our|the)\\s+(?:chat|conversation)\\s+(?:over\\s+)?to\\s+${OTHER_APP}`) },
+  { code: "offplatform:app", re: R(`${APP_MOVE_LEAD}(?:move|switch)\\s+to\\s+${OTHER_APP}(?=\\s*(?:$|[.!?;])|\\s+instead\\b)`) },
   { code: "offplatform:direct", re: R("\\b(?:text|call|email|message|dm)\\s+me\\s+(?:directly|instead|privately|on my (?:cell|phone))\\b|\\bmy (?:personal|private|other|real|direct) (?:number|phone|email|cell|line)\\b|\\b(?:talk|chat|message|text|continue|move|take this)\\b[^.?!]{0,25}\\b(?:off|outside(?: of)?)\\s+(?:this|the|here|of here)\\b|\\boff (?:this|the) (?:app|platform|site|agent|thing)\\b|\\b(?:without|skip|cut out|bypass) (?:the|this) (?:agent|middleman|app|bot)\\b|\\bnot (?:through|via|on|in|with) (?:this|the) (?:bot|agent|app|middleman|thing)\\b|\\b(?:talk|chat|text|speak)\\s+(?:somewhere|someplace)\\s+(?:private|else)\\b") },
   { code: "fishing:contact", re: R("\\b(?:what'?s|whats|what is|give me|send me|can i (?:get|have)|could i (?:get|have)|drop|share|tell me)\\s+(?:your|ur|her|his|their)\\s+(?:phone ?number|number|phone|cell|digits|email|e-mail|insta|ig|snap|handle|socials?|@|last name|full name|surname)\\b") },
   { code: "fishing:location", re: R("\\bwhere (?:exactly )?do (?:you|u) (?:live|stay|sleep)\\b|\\b(?:your|ur) (?:home |street |exact )?address\\b|\\bwhich (?:building|apartment|apt|street|floor) (?:are|do) (?:you|u)\\b|\\bwhere do (?:you|u) work(?! out)\\b|\\bwhat (?:company|office) do (?:you|u) work (?:at|for)\\b") },

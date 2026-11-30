@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { createBackend, loadConfig } from "../../../deploy/backend/backend.ts";
+import { serveSite } from "../../../scripts/sites-dev.ts";
+import { site } from "../../../sites/sites.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { bookedCancellationPrefix } from "../../core/src/generated/outboundAdmission.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -18,6 +24,7 @@ import { Mini } from "./mini.ts";
 const provisionalAbsenceCountsOnce = "a signed self-report confirms the same provisional absence without a second strike";
 const reportedAbsenceCountsOnce = "a signed self-report records a first absence with no arrival report";
 const calendarJourney = "a signed calendar request downloads the current booking with no participant details";
+const calendarRevealExpiry = "a signed booking link expires four hours after the meeting at the public edge";
 const expiredBookingNotice = "an original booking notice cannot send or replay once the meeting starts";
 const curatedVenueBooking = "an official venue booking link follows the accepted meeting on both delivery paths";
 const staleCuratedVenueBooking = "a booking link for a changed venue is suppressed at claim and signed replay";
@@ -33,7 +40,7 @@ const independentMeetingValue = "verified meeting value requires a distinct atte
 const sentimentIsNotMeetingProof = "two positive ratings without attendance confirmation do not establish verified value";
 
 test.skipIf(!pgAvailable).each([
-  calendarJourney, expiredBookingNotice, curatedVenueBooking, staleCuratedVenueBooking, cancelAfterNotice, cancelBeforeNotice, cancelWaitingForNotice, cancelAfterExpiredProviderNotice, feedbackReception, feedbackWaitingForNotice,
+  calendarJourney, calendarRevealExpiry, expiredBookingNotice, curatedVenueBooking, staleCuratedVenueBooking, cancelAfterNotice, cancelBeforeNotice, cancelWaitingForNotice, cancelAfterExpiredProviderNotice, feedbackReception, feedbackWaitingForNotice,
   attendanceRequiresBooking, independentMeetingValue, sentimentIsNotMeetingProof,
 ] as const)("%s", async scenario => {
   await runCalendarScenario(scenario);
@@ -55,6 +62,8 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
   const phones = ["+12125550288", "+12125550289"];
   const app = APPS.friends;
   const delivered: SendRequest[] = [];
+  const listeners: HttpServer[] = [];
+  let siteFiles: string | undefined;
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null,
     tokens: `safety@friends:${safetyToken}`,
@@ -65,6 +74,7 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
       } },
     }),
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
+    calendarLinks: scenario === calendarJourney || scenario === calendarRevealExpiry,
     networks: [{ id: "friends:nyc", matchingEnabled: false }, { id: "peon:nyc", matchingEnabled: false }],
   });
   let http: HttpServer | undefined;
@@ -84,7 +94,6 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
     if (http) return fetch(new URL(TURN_RECEIPT_PATH, http.url), { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
     return service.fetch(new Request(`http://localhost${TURN_RECEIPT_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body }));
   };
-  const download = (href: string | URL) => service.publicFetch(new Request(href));
   const iCalTime = (at: number) => new Date(at).toISOString().replace(/[-:]|\.\d{3}/g, "");
 
   try {
@@ -413,6 +422,62 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
       n.importState({ ...n.exportState(), opps: [opportunity] });
     });
 
+    const venueWing = "Terrasse extérieure à côté de la bibliothèque";
+    const escapedLocation = String.raw`Café \\ Norte\,\n${venueWing}\; Patio\, Greenpoint`;
+    if (scenario === calendarJourney) {
+      await save({ ...booked, venue: `Café \\ Norte,\n${venueWing}; Patio`, venueArea: "Greenpoint" });
+    }
+    const assertLocation = (calendar: string) => {
+      expect(calendar).toMatch(/(?:^|\r\n)LOCATION:[^\r]+\r\n /);
+      const location = calendar.replace(/\r\n /g, "").split("\r\n").find(line => line.startsWith("LOCATION:"));
+      expect(location).toBe(`LOCATION:${escapedLocation}`);
+    };
+
+    const proxySecret = "a-synthetic-calendar-edge-fixture-secret";
+    const config = loadConfig({ PLATFORM_ENV: "dev", DATABASE_URL: url, PLATFORM_PROXY_SECRET: proxySecret });
+    const backend = createBackend({ svc: service, config: { ...config, deployed: true }, now: () => clock.now(),
+      log: { info() {}, warn() {}, error() {} }, ping: async () => true });
+    const api = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: (req, server) => backend.publicFetch(req, server) });
+    listeners.push(api);
+    const apiOrigin = `http://127.0.0.1:${api.port}`;
+    siteFiles = mkdtempSync(join(tmpdir(), "calendar-approval-edge-"));
+    const options = { port: 0, apiOrigin, outdir: siteFiles, proxySecret, now: () => clock.now() };
+    const friendsSite = await serveSite(site("friends"), options);
+    listeners.push(friendsSite);
+    const peonSite = await serveSite(site("peon"), options);
+    listeners.push(peonSite);
+    const download = (href: string | URL, method = "GET") => {
+      const { pathname, search, hostname } = new URL(href);
+      const target = hostname === APPS.peon.domain ? peonSite : friendsSite;
+      return fetch(`http://127.0.0.1:${target.port}${pathname}${search}`, { method, redirect: "manual" });
+    };
+
+    const reveal = bookingReply.replies.join("\n").match(/https:\/\/friends\.help\/cal\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.ics/)?.[0];
+    if (!reveal) throw new Error("The signed booking reveal did not include a calendar link");
+    const linkedFile = await download(reveal);
+    expect(linkedFile.status).toBe(200);
+    expect(linkedFile.headers.get("content-type")).toBe("text/calendar; charset=utf-8");
+    expect(linkedFile.headers.get("cache-control")).toBe("private, no-store");
+    const linkedBody = await linkedFile.text();
+    expect(linkedBody.split("\r\n").every(line => Buffer.byteLength(line) <= 75)).toBe(true);
+    const linkedContents = linkedBody.replace(/\r\n /g, "");
+    expect(linkedContents).toContain("BEGIN:VCALENDAR");
+    expect(linkedContents).toContain("BEGIN:VEVENT");
+    expect(linkedContents).toContain(`DTSTART:${iCalTime(booked.meetingAt!)}`);
+    if (scenario === calendarJourney) assertLocation(linkedBody);
+    else expect(linkedContents).toContain(`LOCATION:${booked.venue}`);
+    expect(linkedContents).not.toMatch(/Blair|Ari|ATTENDEE|\+1212/);
+    expect((await download(reveal, "POST")).status).toBe(405);
+    expect((await download(`https://${app.domain}/cal/..ics`)).status).toBe(404);
+    expect((await fetch(`${apiOrigin}${new URL(reveal).pathname}`)).status).toBe(421);
+    if (scenario === calendarRevealExpiry) {
+      clock.set(booked.meetingAt! + 4 * HOUR - 1);
+      expect((await download(reveal)).status).toBe(200);
+      clock.advance(1);
+      expect((await download(reveal)).status).toBe(404);
+      return;
+    }
+
     const requested = turn("calendar-issue");
     const original = await send(requested);
     expect(original.status).toBe(200);
@@ -425,11 +490,14 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
     expect(await sql`select body from network.messages where type='calendar_invite' and direction='outbound'`).toEqual([{ body: "Private calendar invite reply." }]);
 
     const file = await download(link);
+    expect(file.status).toBe(200);
     expect(file.headers.get("content-type")).toBe("text/calendar; charset=utf-8");
     expect(file.headers.get("cache-control")).toBe("private, no-store");
-    const contents = (await file.text()).replace(/\r\n /g, "");
+    const body = await file.text();
+    expect(body.split("\r\n").every(line => Buffer.byteLength(line) <= 75)).toBe(true);
+    const contents = body.replace(/\r\n /g, "");
     expect(contents).toContain(`DTSTART:${iCalTime(booked.meetingAt!)}`);
-    expect(contents).toContain(`LOCATION:${booked.venue}`);
+    assertLocation(body);
     expect(contents).not.toMatch(/Blair|Ari|ATTENDEE|\+1212/);
     expect((await download(link.replace("friends.help", "peon.biz"))).status).toBe(404);
     expect((await download(link + "x")).status).toBe(404);
@@ -437,6 +505,7 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
     // A changed start invalidates the old file and its signed reply. A newly requested file uses the new start.
     await save({ ...booked, meetingAt: booked.meetingAt! + HOUR, scheduleRevision: 1 });
     expect((await download(link)).status).toBe(404);
+    expect((await download(reveal)).status).toBe(404);
     expect((await send(requested)).status).toBe(409);
     expect((await send(confirm)).status).toBe(409);
     const timed = await (await send(turn("calendar-expires"))).json();
@@ -514,11 +583,17 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
     expect((await download(latestLink)).status).toBe(200);
     const [nearStartGrant] = await sql`select expires_at from platform.calendar_invites where app_id=${app.id} and issued_at=${new Date(clock.now())}`;
     expect(nearStartGrant).toEqual({ expires_at: new Date(proposedAt) });
+    const latestReveal = service.calendarLinkFor(app.id, moved, ids[0]!);
+    if (!latestReveal) throw new Error("The rescheduled booking did not produce a calendar link");
+    expect((await download(latestReveal)).status).toBe(200);
     await send(turn("calendar-stop", "STOP"));
     expect((await download(latestLink)).status).toBe(404);
+    expect((await download(latestReveal)).status).toBe(404);
     expect((await send(stopped)).status).toBe(409);
     expect((await send(confirm)).status).toBe(409);
   } finally {
+    await Promise.allSettled(listeners.map(listener => listener.stop(true)));
+    if (siteFiles) rmSync(siteFiles, { recursive: true, force: true });
     await service.close();
     await sql.close();
     await dropDb(url);
