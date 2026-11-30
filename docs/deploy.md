@@ -528,7 +528,7 @@ Two backups, so that one failure does not lose the data:
 
 ### 8.2 Restore
 
-`deploy/backup/restore.ts` restores a backup into a **new** database and checks every table's row count against the manifest. It refuses a database that exists, the live names (`railway`, `network`, `postgres`), and the source's own database on the source server. It downloads an encrypted backup and decrypts it with `BACKUP_ENCRYPTION_KEY` (a wrong key or a changed file stops it).
+`deploy/backup/restore.ts` restores a backup into a **new** database and compares the row counts in `network`, `platform`, `notify`, `oauth`, and `public` with the manifest. It refuses a database that exists, the live names (`railway`, `network`, `postgres`), and the source's own database on the source server. It downloads an encrypted backup and decrypts it with `BACKUP_ENCRYPTION_KEY` (a wrong key or a changed file stops it).
 
 A restore never changes a role or a privilege on the source server:
 
@@ -546,5 +546,5 @@ RESTORE_DATABASE_URL=... BACKUP_R2_ACCOUNT_ID=... BACKUP_R2_BUCKET=ntwrk-backups
 # or a backup on disk: --from <dir with manifest.json>
 ```
 
-Exit 0 and `"msg":"restore checked","mismatches":0`: every table has the row count of the backup. The drill procedure, and how to switch the service to a restored database, are in runbook-real.md section 8. `pnpm run sim` (block `ops`, tracked) runs the same backup and restore on the dev Postgres each time.
+Exit 0 and `"msg":"restore checked","mismatches":0` mean the checked table counts match the manifest. The drill procedure, and how to switch the service to a restored database, are in runbook-real.md section 8. `pnpm run sim` (block `ops`, tracked) runs the same backup and restore on the dev Postgres each time.
 

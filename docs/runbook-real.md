@@ -428,18 +428,18 @@ The jobs and their variables are in [deploy.md](deploy.md) sections 7 and 8. Thi
 | Railway volume backup | Railway → Postgres → Backups | Daily (Railway's schedule) | Railway's retention |
 | Logical dump (`deploy/backup/backup.ts`) | The private R2 bucket `ntwrk-backups`, `<BACKUP_PREFIX>/<UTC time>/` | Daily at 07:15 UTC (cron service `backup`) | 35 days (bucket lifecycle rule) |
 
-Each dump has `manifest.json`: the exact row count of every table, taken in the same snapshot as the dump.
+`manifest.json` records the exact row counts for tables in `network`, `platform`, `notify`, `oauth`, and `public`. The row count and dump use the same Postgres snapshot. The dump also contains tables outside those five schemas.
 
 ### 8.2 The restore drill (monthly, and before launch) **[CREDENTIALS]**
 
 Do this once before the first real member joins, then on the first working day of each month. Write the result in the incident log.
 
-**Caution:** the dump holds member data. Restore it only into a new scratch database on the Railway Postgres service (or a local cluster that only you can reach). Never into the live database. Never on a laptop that is not encrypted.
+**Caution:** the dump holds member data. Restore it only into a new scratch database on a disposable Postgres server that you can reach privately. Use an encrypted machine for the drill.
 
 1. Pick the newest backup. Railway → service `backup` → the last run's log shows `"msg":"backup uploaded"` with its `prefix`.
    - For `--r2 latest`, copy `BACKUP_PREFIX` from the `backup` service variables. The production service currently uses `prod`. If the variable is unset, use `postgres/<PLATFORM_ENV>` for the backup service's environment. To choose a specific dump, pass the full prefix from its upload log to `--r2`.
-   - The restore needs to reach the Postgres server. Either run it inside Railway (`railway ssh` into the `backup` service, which has the client tools), or turn on the Postgres TCP proxy for the drill and turn it off again after step 6 ([deploy.md](deploy.md) 2.1). Locally you need the Postgres client of the server's major version.
-2. Restore it into a new database with a dated name. Set `RESTORE_DATABASE_URL` to the owner login on the target server. Check the row counts.
+   - Use your existing private backup bucket credentials. Match the disposable server and client tools to the backup server's Postgres major version.
+2. Restore it into a new database with a dated name. Set `RESTORE_DATABASE_URL` to the owner login on the disposable server. For a local server, use its loopback address. Check the row counts.
 
    ```bash
    RESTORE_DATABASE_URL=... BACKUP_R2_ACCOUNT_ID=... BACKUP_R2_BUCKET=ntwrk-backups \
@@ -449,7 +449,7 @@ Do this once before the first real member joins, then on the first working day o
 
    The drill restores with `--no-owner --no-privileges` and never runs `roles.sql`, so it cannot change a role or a grant of the production server. Do not add `--roles` or `--keep-privileges` for a drill.
 
-3. Pass: the last line is `"msg":"restore checked"` with `"mismatches":0`, and the exit code is 0. Write down the backup time, the tables, the rows and the time the restore took.
+3. The drill passes when the last line is `"msg":"restore checked"` with `"mismatches":0` and the exit code is 0. Write down the backup time, the manifest table and row totals, and the time the restore took.
 4. Spot check in the scratch database: `select count(*) from platform.people;`, `select max(saved_at) from network.network_state;` (close to the backup time), `select id, applied_at from public.__migrations order by applied_at desc limit 3;` (the current migrations).
 5. Also restore the newest Railway volume backup once a quarter (Railway → Postgres → Backups → Restore, into a new service), and run the same spot checks.
 6. Drop the scratch database: `drop database restore_drill_<date>;`. Delete any downloaded file.
