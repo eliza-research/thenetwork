@@ -1220,6 +1220,7 @@ export const bookingNoticeReceiptKey = (oppId: string, memberId: MemberId, revis
 export type BookedReminderKind = typeof BOOKED_REMINDER_KINDS[number];
 export const replacementProbePrefix = "booked-group-replacement-probe:";
 export const weeklyCheckinDeliveryPrefix = "weekly-checkin:";
+export const crewOfferDeliveryPrefix = "crew-offer:";
 
 export function replacementProbeKey(oppId: string, memberId: MemberId): string {
   return `${replacementProbePrefix}${oppId}:${memberId}`;
@@ -10242,6 +10243,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const idPrefix = invitationJoins.length ? "invite-notice:"
       : kind === "reengage" ? reengagementDeliveryPrefix
       : kind === "checkin" ? weeklyCheckinDeliveryPrefix
+      : o.hook?.t === "crew_offer" ? `${crewOfferDeliveryPrefix}${o.hook.crewId}:`
       : o.hook?.t === "ask" && o.hook.engineQuestion ? engineQuestionDeliveryPrefix : "";
     const delivery = this.ctx.send(m.id, text, { meta, idempotencyKey: o.key ?? `${idPrefix}${m.id}:${++this.seq}`, reply });
     const hook = o.hook;
