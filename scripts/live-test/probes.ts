@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -1214,6 +1214,47 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const observatorySocketProbe: ProbeHandler = async ctx => {
+  const port = Number(ctx.env.OBSERVATORY_PG_PORT?.trim() || "54339");
+  if (!Number.isInteger(port) || port < 1 || port > 65_535 || port === 54_329) {
+    return { status: "blocked", summary: "Set OBSERVATORY_PG_PORT to a valid local Postgres port other than 54329.", safety: emptySafety() };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "live-test-observatory-socket-"));
+  const output = join(dir, "vitest.json");
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration",
+      "--reporter=default", "--reporter=json", "--outputFile.json", output,
+      "apps/observatory/test/staff.test.ts", "-t", "LT-OBS-03 Observatory live socket authority",
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      REQUIRE_PG: "1",
+      NO_COLOR: "1",
+    }, 180_000);
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
+    const passed = proc.exitCode === 0 && report?.success === true && testsPassed === 6;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "Six local Observatory WebSocket checks passed. Staged staff and socket evidence remains pending."
+        : `The named Observatory WebSocket checks did not pass (passed ${testsPassed} of 6): ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      checklist: ctx.caseDef.checklist,
+      needsScriptReview: !passed,
+      details: { evidenceScope: "local_observatory_websocket_postgres", testsPassed },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1300,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  observatory_socket_probe: observatorySocketProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

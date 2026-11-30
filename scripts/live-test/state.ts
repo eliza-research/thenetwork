@@ -209,8 +209,12 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  const stagedSocket = def.probeKey === "observatory_socket_probe" && outcome === "pass";
+  if (stagedSocket && !notes.trim()) {
+    throw new Error("LT-OBS-03 requires staged staff and WebSocket evidence in --notes.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
-  return recordCaseResult(
+  const checkpoint = recordCaseResult(
     state,
     def,
     {
@@ -222,11 +226,22 @@ export function markManualCase(
     },
     now,
   );
+  if (stagedSocket) checkpoint.manualEvidenceProbeKey = def.probeKey;
+  return checkpoint;
+}
+
+export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint?.id === "LT-OBS-03") {
+    if (checkpoint.status === "passed") return "pending";
+    if (checkpoint.status === "manual_passed" &&
+        (checkpoint.manualEvidenceProbeKey !== "observatory_socket_probe" || !checkpoint.manualNotes?.trim())) return "pending";
+  }
+  return checkpoint?.status;
 }
 
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!checkpoint) return false;
-  return checkpoint.status === "passed" || checkpoint.status === "manual_passed";
+  const status = effectiveCheckpointStatus(checkpoint);
+  return status === "passed" || status === "manual_passed";
 }
 
 export function selectRunnableCases(

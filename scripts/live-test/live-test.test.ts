@@ -41,6 +41,22 @@ import { PHASE_NUMBERS, PROBE_KEYS, SUITE_NAMES } from "./types.ts";
 
 const tempDirs: string[] = [];
 
+it("requires staged evidence after an Observatory WebSocket suite pass", () => {
+  const def = getCaseById("LT-OBS-03")!;
+  const state = createEmptyState();
+  const prior = recordCaseResult(state, def, { status: "passed", logFile: "general-suite.json" });
+  expect(buildReportSummary([def], state, "state.json").totals.pending).toBe(1);
+  expect(selectRunnableCases([def], state).run.map(item => item.id)).toEqual([def.id]);
+  expect(prior).toMatchObject({ status: "passed", logFile: "general-suite.json" });
+  recordCaseResult(state, def, { status: "manual_passed", manualNotes: "Historic override" });
+  expect(buildReportSummary([def], state, "state.json").totals.pending).toBe(1);
+  expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+  expect(() => markManualCase(state, def, "pass", " ")).toThrow("staged staff and WebSocket evidence");
+  markManualCase(state, def, "pass", "Staged test fixture receipt: 30s, 101, reuse 401, masked delta, close 4401 and 4403");
+  expect(buildReportSummary([def], state, "state.json").totals.manual_passed).toBe(1);
+  expect(selectRunnableCases([def], state).skipped.map(item => item.id)).toEqual([def.id]);
+});
+
 function makeTempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "live-test-unit-"));
   tempDirs.push(dir);

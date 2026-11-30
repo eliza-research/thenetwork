@@ -16,7 +16,7 @@ import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
 import { HIDDEN_MESSAGE } from "../src/sources/real.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { rowsFromGame, writeRows } from "../db/writer.ts";
-import type { AuditEntry, ConfigInfo, LabRun, MemberDetail, MemberTimeline, ObsState, OpportunityDetail, SafetyInfo, StaffUser } from "../src/types.ts";
+import type { AuditEntry, ConfigInfo, LabRun, MemberDetail, MemberTimeline, ObsDelta, ObsState, OpportunityDetail, SafetyInfo, StaffUser } from "../src/types.ts";
 import { webSocketUpgradeStatus } from "./websocket.ts";
 
 const T = 300_000;
@@ -628,10 +628,60 @@ function upgradeStatus(url: string, headers: Record<string, string> = {}): Promi
 async function wsTicket(base: string, jwt: string): Promise<string> {
   const r = await fetch(`${base}/api/ws-ticket`, { method: "POST", headers: { "cf-access-jwt-assertion": jwt, "content-type": "application/json" }, body: "{}" });
   expect(r.status).toBe(200);
-  return ((await r.json()) as { ticket: string }).ticket;
+  const reply = await r.json();
+  expect(reply).toMatchObject({ ticket: expect.any(String), expiresInMs: 30_000 });
+  return reply.ticket;
 }
 
-describe("live sockets are authorized again (OBS-04, OBS-05)", () => {
+describe("LT-OBS-03 Observatory live socket authority", () => {
+  test("the browser ticket opens once and live deltas use the viewer's role", async () => {
+    const k = await accessKeys();
+    const now = Math.floor(Date.now() / 1000);
+    const assertion = (email: string) => k.sign({ aud: [AUD], iss: ISS, email, iat: now - 30, exp: now + 3600, amr: ["mfa"] });
+    const srv = await createServer({
+      port: 0, development: false, trustCfAccess: true, roles: "analyst@example.org:analyst,reviewer@example.org:reviewer",
+      cfAccess: { team: "ntwrk", aud: AUD, fetch: k.fetch },
+      audit: { dir: join(dir, "audit-ws-ticket") }, lab: { dir: join(dir, "lab-ws-ticket") },
+      game: { seed: 1, personas: 24, pushMs: 50, tickMs: 3_600_000 },
+    });
+    try {
+      const [analyst, reviewer] = await Promise.all([assertion("analyst@example.org"), assertion("reviewer@example.org")]);
+      const [analystTicket, reviewerTicket] = await Promise.all([wsTicket(srv.url, analyst), wsTicket(srv.url, reviewer)]);
+      const path = `/ws?ticket=${analystTicket}`;
+      const ws = srv.url.replace("http", "ws");
+      const low = openSocket(ws + path, {});
+      const full = openSocket(`${ws}/ws?ticket=${reviewerTicket}`, {});
+      await Promise.all([low.open, full.open]);
+      expect(await upgradeStatus(srv.url + path)).toBe(401);
+      const step = await fetch(`${srv.url}/api/control`, {
+        method: "POST", headers: { "cf-access-jwt-assertion": reviewer, "content-type": "application/json" },
+        body: JSON.stringify({ type: "step", ms: DAY }),
+      });
+      expect(step.status).toBe(200);
+      const named = () => full.msgs.find(m => m.type === "delta" && m.delta.members?.some((member: { name?: string }) => member.name));
+      await expect.poll(() => Boolean(named())).toBe(true);
+      const delta: ObsDelta = named().delta;
+      const masking = (): ObsDelta | undefined => low.msgs.find(m => m.type === "delta" && m.delta.version === delta.version)?.delta;
+      await expect.poll(() => masking()?.members?.length).toBe(delta.members?.length);
+      expect(masking()?.members?.map(member => member.id)).toEqual(delta.members?.map(member => member.id));
+      for (const member of masking()?.members ?? []) {
+        expect(member.name).toMatch(/^Member /);
+        expect(member.name).not.toBe(delta.members?.find(full => full.id === member.id)?.name);
+        for (const field of ["age", "minor", "community", "occupation"]) expect(member).not.toHaveProperty(field);
+      }
+      low.ws.close();
+      full.ws.close();
+      const unused = await wsTicket(srv.url, analyst);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(Date.now() + 30_000);
+        expect(await upgradeStatus(`${srv.url}/ws?ticket=${unused}`)).toBe(401);
+      } finally {
+        vi.useRealTimers();
+      }
+    } finally { await srv.stop(); }
+  }, T);
+
   test("OBS-04: after a switch to real mode an engineer's socket is closed (4403) and gets no member; an admin's stays", async () => {
     const eng = long("eng-socket"), adm = long("adm-socket");
     const srv = await createServer({ port: 0, development: false, tokens: `engineer:${eng},admin:${adm}`, audit: { dir: join(dir, "audit-ws") }, lab: { dir: join(dir, "lab-ws") }, game: { seed: 1, pushMs: 50, tickMs: 3_600_000 }, real: { url: undefined, pollMs: 3_600_000, pushMs: 50, service: false } });

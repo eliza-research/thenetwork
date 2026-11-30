@@ -973,8 +973,12 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in apps/observatory/test/staff.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Restore the staged test staff role after verification.",
+    probeKey: "observatory_socket_probe",
+    checklist: [
+      "Record a staged 30-second ticket, one successful upgrade and refusal when the test browser retries the consumed ticket.",
+      "Compare analyst and reviewer live deltas and record close codes 4401 after session expiry and 4403 after removing the test role.",
+    ],
   }),
   def({
     id: "LT-OBS-04",
@@ -2271,6 +2275,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    observatory_socket_probe: 0,
     manual_checklist_probe: 0,
   };
 
