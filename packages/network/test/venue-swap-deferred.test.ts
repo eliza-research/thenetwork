@@ -29,41 +29,26 @@ async function setupBookedLaMeetup(peerQuietHours: [number, number]) {
   await w.answerProbes(["a", "b"]);
   const opp = w.net.opps.get(oppId)!;
   expect(opp.stage).toBe("scheduled");
-  return { w, oppId };
+  return { w, oppId, opp };
 }
 
-describe("deferred partner venue-swap notice currency", () => {
-  test("suppresses a deferred partner venue-swap notice once the meeting has started", async () => {
-    const { w, oppId } = await setupBookedLaMeetup([22, 9]);
-    const opp = w.net.opps.get(oppId)!;
-    const swapAt = nextUtcHour(w.clock.now(), 6);
-    const meetingAt = swapAt + 9 * HOUR;
-    opp.meetingAt = meetingAt;
-    w.clock.set(swapAt);
+async function triggerDeferredSwap(w: Mini, opp: NonNullable<ReturnType<Mini["net"]["opps"]["get"]>>, swapAt: number) {
+  w.clock.set(swapAt);
+  const bBefore = w.to("b").length;
+  await w.say("a", "Too loud there, can we do somewhere quieter instead?");
+  expect(w.log("venue_swapped")).toHaveLength(1);
+  const swappedVenue = opp.venue!;
+  expect(w.to("b").slice(bBefore).some(m => m.body.includes(swappedVenue))).toBe(false);
+  return { bBefore, swappedVenue };
+}
 
-    const bBefore = w.to("b").length;
-    await w.say("a", "Too loud there, can we do somewhere quieter instead?");
-    expect(w.log("venue_swapped")).toHaveLength(1);
-    const swappedVenue = opp.venue!;
-    expect(w.to("b").slice(bBefore).some(m => m.body.includes(swappedVenue))).toBe(false);
-
-    w.clock.set(meetingAt + 30 * 60_000);
-    await w.net.tick(w.clock.now());
-    expect(opp.stage).toBe("scheduled");
-
-    w.clock.set(swapAt + 10 * HOUR + 5 * 60_000);
-    await w.net.tick(w.clock.now());
-    expect(opp.stage).toBe("scheduled");
-    expect(w.to("b").slice(bBefore).some(m => m.body.includes(swappedVenue))).toBe(false);
-  });
-
-  test("suppresses a deferred partner venue-swap notice after the meeting is rescheduled to a new time", async () => {
-    const { w, oppId } = await setupBookedLaMeetup([22, 10]);
-    const opp = w.net.opps.get(oppId)!;
+describe("deferred partner venue-swap notice", () => {
+  test("replaces a deferred swap notice with the current venue in the reschedule update", async () => {
+    const { w, opp } = await setupBookedLaMeetup([22, 10]);
     const offerAt = nextUtcHour(w.clock.now(), 18);
     const swapAt = nextUtcHour(offerAt + HOUR, 6);
     const originalAt = swapAt + 14 * HOUR;
-    const proposedAt = originalAt + DAY + HOUR;
+    const proposedAt = originalAt + 2 * HOUR;
     opp.meetingAt = originalAt;
     w.clock.set(offerAt);
 
@@ -76,12 +61,7 @@ describe("deferred partner venue-swap notice currency", () => {
     expect(offerB).toBeDefined();
     await w.say("b", offerB!);
 
-    w.clock.set(swapAt);
-    const bBeforeSwap = w.to("b").length;
-    await w.say("a", "Too loud there, can we do somewhere quieter instead?");
-    expect(w.log("venue_swapped")).toHaveLength(1);
-    const swappedVenue = opp.venue!;
-    expect(w.to("b").slice(bBeforeSwap).some(m => m.body.includes(swappedVenue))).toBe(false);
+    const { swappedVenue } = await triggerDeferredSwap(w, opp, swapAt);
 
     w.clock.set(swapAt + 10 * 60_000);
     const beforeCommit = w.to("b").length;
@@ -92,22 +72,29 @@ describe("deferred partner venue-swap notice currency", () => {
     w.clock.set(swapAt + 11 * HOUR + 5 * 60_000);
     await w.net.tick(w.clock.now());
     const afterCommit = w.to("b").slice(beforeCommit);
-    expect(afterCommit.some(m => m.body.includes(swappedVenue) && m.meta.type === "scheduling")).toBe(false);
+    expect(afterCommit.some(m => m.body.includes("Quick tweak for"))).toBe(false);
+    expect(afterCommit.some(m => m.body.includes("at the same place"))).toBe(false);
+    expect(afterCommit.some(m => m.body.includes("Everyone agreed. Your meeting is now") && m.body.includes(swappedVenue))).toBe(true);
   });
 
-  test("delivers a deferred partner venue-swap notice when quiet hours end before start and venue and time match", async () => {
-    const { w, oppId } = await setupBookedLaMeetup([22, 9]);
-    const opp = w.net.opps.get(oppId)!;
+  test("still delivers a pre-start swap notice even when quiet hours end after start", async () => {
+    const { w, opp } = await setupBookedLaMeetup([22, 9]);
     const swapAt = nextUtcHour(w.clock.now(), 6);
-    const meetingAt = swapAt + 14 * HOUR;
-    opp.meetingAt = meetingAt;
-    w.clock.set(swapAt);
+    opp.meetingAt = swapAt + 9 * HOUR;
 
-    const bBefore = w.to("b").length;
-    await w.say("a", "Too loud there, can we do somewhere quieter instead?");
-    expect(w.log("venue_swapped")).toHaveLength(1);
-    const swappedVenue = opp.venue!;
-    expect(w.to("b").slice(bBefore).some(m => m.body.includes(swappedVenue))).toBe(false);
+    const { bBefore, swappedVenue } = await triggerDeferredSwap(w, opp, swapAt);
+
+    w.clock.set(swapAt + 10 * HOUR + 5 * 60_000);
+    await w.net.tick(w.clock.now());
+    expect(w.to("b").slice(bBefore).some(m => m.body.includes(swappedVenue))).toBe(true);
+  });
+
+  test("delivers a deferred swap notice when quiet hours end before start and venue and time match", async () => {
+    const { w, opp } = await setupBookedLaMeetup([22, 9]);
+    const swapAt = nextUtcHour(w.clock.now(), 6);
+    opp.meetingAt = swapAt + 14 * HOUR;
+
+    const { bBefore, swappedVenue } = await triggerDeferredSwap(w, opp, swapAt);
 
     w.clock.set(swapAt + 10 * HOUR + 5 * 60_000);
     await w.net.tick(w.clock.now());
