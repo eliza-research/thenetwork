@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   LIVE_TEST_MANIFEST,
+  MARKETING_STOP_CASE_ID,
   USER_CREDENTIAL_MANIFEST,
   getCaseById,
   manifestSummary,
@@ -358,11 +359,11 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         retryFailed,
       });
 
-      const { PROBE_REGISTRY, isMemoizableProbeKey } = await import("./probes.ts");
+      const { PROBE_REGISTRY, probeMemoKey } = await import("./probes.ts");
       const registry: Record<ProbeKey, ProbeHandler> = opts.probeRegistry
         ? { ...PROBE_REGISTRY, ...opts.probeRegistry }
         : PROBE_REGISTRY;
-      const probeMemo = new Map<ProbeKey, { originCaseId: string; result: ProbeResult }>();
+      const probeMemo = new Map<string, { originCaseId: string; result: ProbeResult }>();
       const executed: Array<{
         id: string;
         status: string;
@@ -396,8 +397,8 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           assertNotProductionMutation(env.LIVE_TEST_MARKETING_URL, def.mutating);
         }
 
-        const memoizable = isMemoizableProbeKey(def.probeKey);
-        const cached = memoizable ? probeMemo.get(def.probeKey) : undefined;
+        const memoKey = probeMemoKey(def);
+        const cached = memoKey ? probeMemo.get(memoKey) : undefined;
 
         if (!cached) {
           try {
@@ -456,9 +457,17 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
               },
             };
           }
-          if (memoizable) {
-            probeMemo.set(def.probeKey, { originCaseId: def.id, result });
+          if (memoKey) {
+            probeMemo.set(memoKey, { originCaseId: def.id, result });
           }
+        }
+
+        if (def.id === MARKETING_STOP_CASE_ID && result.status === "passed") {
+          result = {
+            ...result,
+            status: "manual_pending",
+            summary: `${result.summary}. Complete the STOP checklist and record the manual result with evidence.`,
+          };
         }
 
         const finishedAt = new Date().toISOString();

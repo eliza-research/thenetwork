@@ -872,6 +872,139 @@ describe("live-test review-eval telemetry rollup and report budget fidelity", ()
 });
 
 describe("live-test per-run shared probeKey memoization", () => {
+  it.each(["LT-MKT-01", "LT-MKT-08"])(
+    "runs separate Marketing HTTP, model, and settlement probes when HTTP begins with %s",
+    async (httpOriginId) => {
+      const calls: string[] = [];
+      const responses: Record<string, [number, string]> = {
+        "GET /healthz": [200, "{}"],
+        "GET /api/overview": [401, "{}"],
+        "GET /api/slop-cash/status": [200, '{"enabled":false}'],
+        "GET /api/playbooks/health": [200, "{}"],
+        "GET /api/core-pressure": [200, "{}"],
+        "POST /api/slop-cash/settle": [403, '{"code":"SLOP_CASH_DISABLED"}'],
+      };
+      const server = createServer((req, res) => {
+        const path = `${req.method} ${req.url}`;
+        calls.push(path);
+        const [status, body] = responses[path] ?? [404, ""];
+        if (status === 307) res.setHeader("Location", "/unexpected-settlement-target");
+        res.writeHead(status);
+        res.end(body);
+      });
+      await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+
+      try {
+        const dir = makeTempDir();
+        const output: string[] = [];
+        const modelCalls: string[] = [];
+        const env = {
+          LIVE_TEST_MARKETING_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+          MARKETING_OPERATOR_TOKEN: "local-test-token",
+          OPENAI_API_KEY: "local-unused-key",
+        };
+        const ids = ["LT-MKT-02", "LT-MKT-03", "LT-MKT-08", "LT-MKT-20", "LT-MKT-21"];
+        if (httpOriginId === "LT-MKT-01") ids.unshift(httpOriginId);
+        const code = await runCli({
+          argv: ["run", "--only", ids.join(","), "--skip-network", "--json"],
+          env,
+          cwd: dir,
+          stdout: line => output.push(line),
+          probeRegistry: {
+            marketing_live_probe: async ctx => {
+              if (ctx.caseDef.requiresMarketingUrl) return PROBE_REGISTRY.marketing_live_probe(ctx);
+              modelCalls.push(ctx.caseDef.id);
+              return {
+                status: "passed",
+                summary: "Synthetic model receipt",
+                telemetry: {
+                  ...summarizeLlmResponses([]),
+                  requests: 2,
+                  costUsd: 0.01,
+                  costMicro: 10_000,
+                },
+              };
+            },
+          },
+        });
+        const payload = JSON.parse(output.join("\n")) as {
+          budget: { spentUsd: number; requests: number };
+          executed: Array<{ id: string; status: string; logFile: string; memoizedFromCaseId?: string }>;
+        };
+        const cases = new Map(payload.executed.map(item => [item.id, item]));
+        expect(code).toBe(0);
+        expect.soft(modelCalls).toEqual(["LT-MKT-02"]);
+        expect.soft(payload.budget).toMatchObject({ requests: 2, spentUsd: 0.01 });
+        expect.soft(cases.get("LT-MKT-03")?.memoizedFromCaseId).toBe("LT-MKT-02");
+        expect.soft(cases.get("LT-MKT-08")?.status).toBe("manual_pending");
+        const stopLog = readCaseLog(cases.get("LT-MKT-08")!.logFile);
+        expect.soft(stopLog?.details?.checks ?? []).toHaveLength(5);
+        expect.soft(stopLog?.checklist?.join(" ") ?? "").toContain("/api/humans/:id/stop");
+        expect.soft(cases.get("LT-MKT-21")).toMatchObject({ status: "passed", memoizedFromCaseId: httpOriginId });
+        expect.soft(cases.get("LT-MKT-20")?.memoizedFromCaseId).toBeUndefined();
+        expect.soft(calls.filter(path => path === "GET /healthz")).toHaveLength(2);
+        expect.soft(calls.filter(path => path.startsWith("POST "))).toEqual(["POST /api/slop-cash/settle"]);
+
+        const settlementContext = {
+          caseDef: getCaseById("LT-MKT-20")!,
+          env,
+          cwd: dir,
+          remainingBudgetUsd: 1,
+          remainingRequests: 1,
+        };
+        responses["GET /api/slop-cash/status"] = [200, '{"enabled":true}'];
+        const enabled = await PROBE_REGISTRY.marketing_live_probe(settlementContext);
+        expect.soft(enabled.status).toBe("failed");
+        expect.soft(calls.filter(path => path.startsWith("POST "))).toEqual(["POST /api/slop-cash/settle"]);
+
+        responses["GET /api/slop-cash/status"] = [200, '{"enabled":false}'];
+        responses["POST /api/slop-cash/settle"] = [307, ""];
+        const redirected = await PROBE_REGISTRY.marketing_live_probe(settlementContext);
+        expect.soft(redirected.status).toBe("failed");
+        expect.soft(redirected.details?.checks).toEqual(expect.arrayContaining([
+          expect.objectContaining({ name: expect.stringMatching(/^POST .*settle/), ok: false, status: 307 }),
+        ]));
+        expect.soft(calls.filter(path => path.includes("unexpected-settlement-target"))).toEqual([]);
+      } finally {
+        await new Promise<void>(resolve => server.close(() => resolve()));
+      }
+    },
+  );
+
+  it("reports and resumes invalid legacy Marketing receipts while retaining valid evidence and spend", () => {
+    const state = createEmptyState();
+    const health = getCaseById("LT-MKT-01")!;
+    const model = getCaseById("LT-MKT-02")!;
+    const modelSibling = getCaseById("LT-MKT-03")!;
+    const stop = getCaseById("LT-MKT-08")!;
+    const settlement = getCaseById("LT-MKT-20")!;
+    const httpSibling = getCaseById("LT-MKT-21")!;
+    const cases = [health, model, modelSibling, stop, settlement, httpSibling];
+    recordCaseResult(state, health, { status: "passed" });
+    recordCaseResult(state, model, { status: "passed", requestsDelta: 2, costUsdDelta: 0.01 });
+    recordCaseResult(state, modelSibling, { status: "passed", memoizedFromCaseId: "LT-MKT-02" });
+    recordCaseResult(state, stop, { status: "passed", memoizedFromCaseId: "LT-MKT-01" });
+    recordCaseResult(state, settlement, { status: "passed", memoizedFromCaseId: "LT-MKT-01" });
+    recordCaseResult(state, httpSibling, { status: "passed", memoizedFromCaseId: "LT-MKT-02" });
+    const statePath = join(makeTempDir(), "legacy.json");
+    saveState(statePath, state);
+    const loaded = loadState(statePath);
+    expect.soft(buildReportSummary(cases, loaded, statePath).totals).toMatchObject({
+      passed: 3, pending: 2, manual_pending: 1,
+    });
+    expect.soft(selectRunnableCases(cases, loaded).run.map(def => def.id)).toEqual([
+      "LT-MKT-08", "LT-MKT-20", "LT-MKT-21",
+    ]);
+    expect(loaded.budget).toMatchObject({ requests: 2, spentUsd: 0.01 });
+
+    recordCaseResult(loaded, stop, { status: "manual_passed", manualNotes: "" });
+    expect(buildReportSummary(cases, loaded, statePath).totals.manual_pending).toBe(1);
+    expect(() => markManualCase(loaded, stop, "pass", "  ")).toThrow("requires evidence notes");
+    markManualCase(loaded, stop, "pass", "Reviewed all three synthetic STOP receipts");
+    expect(buildReportSummary(cases, loaded, statePath).totals.manual_passed).toBe(1);
+    expect(selectRunnableCases(cases, loaded).skipped.map(def => def.id)).toContain("LT-MKT-08");
+  });
+
   it("executes a shared suite probe once across 3 sibling cases while recording accurate pass/fail/telemetry logs", async () => {
     expect(MEMOIZABLE_PROBE_KEYS.size).toBe(9);
     expect(isMemoizableProbeKey("security_suite_probe")).toBe(true);

@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { marketingProbeVariant } from "./manifest.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -901,7 +902,8 @@ function resolveMarketingBearerToken(env: EnvMap): string | undefined {
 }
 
 const marketingLiveProbe: ProbeHandler = async ctx => {
-  if (ctx.caseDef.requiresMarketingUrl) {
+  const variant = marketingProbeVariant(ctx.caseDef);
+  if (variant !== "llm") {
     const mktUrl = ctx.env.LIVE_TEST_MARKETING_URL?.trim();
     if (!mktUrl) {
       return {
@@ -910,7 +912,7 @@ const marketingLiveProbe: ProbeHandler = async ctx => {
         safety: emptySafety(),
       };
     }
-    assertNotProductionMutation(mktUrl, ctx.caseDef.mutating || ctx.caseDef.id === "LT-MKT-20");
+    assertNotProductionMutation(mktUrl, ctx.caseDef.mutating || variant === "settlement");
     const origin = mktUrl.replace(/\/+$/, "");
     const token = resolveMarketingBearerToken(ctx.env);
     const checks: Array<{ name: string; ok: boolean; status: number; detail: string }> = [];
@@ -963,10 +965,11 @@ const marketingLiveProbe: ProbeHandler = async ctx => {
         detail: slopCashText.slice(0, 160),
       });
 
-      if (ctx.caseDef.id === "LT-MKT-20") {
+      if (variant === "settlement" && slopCashRes.status === 200 && slopCashDisabled) {
         assertNotProductionMutation(mktUrl, true);
         const settleRes = await fetch(`${origin}/api/slop-cash/settle`, {
           method: "POST",
+          redirect: "manual",
           headers,
           body: JSON.stringify({ payoutId: "live-test-probe", amountCents: 100 }),
           signal: AbortSignal.timeout(15_000),
@@ -1246,6 +1249,13 @@ export const MEMOIZABLE_PROBE_KEYS: ReadonlySet<ProbeKey> = new Set<ProbeKey>([
 
 export function isMemoizableProbeKey(probeKey: ProbeKey): boolean {
   return MEMOIZABLE_PROBE_KEYS.has(probeKey);
+}
+
+export function probeMemoKey(def: CaseDefinition): string | undefined {
+  if (!isMemoizableProbeKey(def.probeKey)) return undefined;
+  return def.probeKey === "marketing_live_probe"
+    ? `${def.probeKey}:${marketingProbeVariant(def)}`
+    : def.probeKey;
 }
 
 export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {

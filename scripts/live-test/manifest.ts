@@ -29,6 +29,13 @@ const CF_AI_TOKEN = "CLOUDFLARE_AI_TOKEN|CLOUDFLARE_API_TOKEN";
 const CF_AI = [CF_AI_TOKEN, "CLOUDFLARE_ACCOUNT_ID"] as const;
 const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"] as const;
 
+export const MARKETING_STOP_CASE_ID = "LT-MKT-08";
+
+export function marketingProbeVariant(caseDef: CaseDefinition): "llm" | "http" | "settlement" {
+  if (!caseDef.requiresMarketingUrl) return "llm";
+  return caseDef.id === "LT-MKT-20" ? "settlement" : "http";
+}
+
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   // ======================== CORE (LT-CORE-01 .. LT-CORE-34) ========================
   def({
@@ -1619,18 +1626,25 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "marketing_live_probe",
   }),
   def({
-    id: "LT-MKT-08",
+    id: MARKETING_STOP_CASE_ID,
     suite: "mkt",
-    title: "Marketing STOP -> Main App Gap Verification",
-    mode: "AUTO-LIVE",
+    title: "Marketing STOP -> Main App Suppression",
+    mode: "SEMI-AUTO",
     phase: 2,
     requiresEnv: ["LIVE_TEST_MARKETING_URL"],
     requiresPostgres: true,
     requiresMarketingUrl: true,
     estimatedMaxUsd: 0,
     mutating: true,
-    cleanupNote: "Remove test suppression row after verification.",
+    cleanupNote: "Remove only the seeded synthetic test rows after verification.",
     probeKey: "marketing_live_probe",
+    checklist: [
+      "Use an authorized staging or local shared Postgres environment with a matching PLATFORM_HASH_KEY and dry-run delivery. Seed separate synthetic contacts, enrichment cache rows, and queued outreach for the three triggers.",
+      "Capture receipts from POST /api/suppressions for a known verified test-member phone, POST /api/humans/:id/stop for a separate linked member, and an authenticated inbound STOP on a supported ingestion route (for example POST /api/webhooks/social/:platform for a handle-only contact).",
+      "For each trigger verify the Marketing contact_suppression record, enrichment_cache purge, and queued outreach block. Verify the human is marked stopped for the human route.",
+      "For linked test members verify the canonical platform.suppression record and that the Main App blocks eligible outbound work before provider delivery. For an unlinked handle verify Marketing suppression without a guessed Platform identity.",
+      "Record a redacted receipt and database readback for each trigger, environment, and deployed revision. Run mark-manual with those evidence notes after all checks pass.",
+    ],
   }),
   def({
     id: "LT-MKT-09",

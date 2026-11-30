@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { MARKETING_STOP_CASE_ID, getCaseById, marketingProbeVariant } from "./manifest.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import type {
   CaseCheckpoint,
@@ -209,6 +210,9 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  if (def.id === MARKETING_STOP_CASE_ID && outcome === "pass" && !notes.trim()) {
+    throw new Error(`${def.id} requires evidence notes for all three STOP triggers.`);
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -224,9 +228,31 @@ export function markManualCase(
   );
 }
 
+export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (!checkpoint) return undefined;
+  if (
+    checkpoint.id === MARKETING_STOP_CASE_ID &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" && !checkpoint.manualNotes?.trim()))
+  ) {
+    return "manual_pending";
+  }
+  if (checkpoint.status !== "manual_passed" && checkpoint.suite === "mkt" && checkpoint.memoizedFromCaseId) {
+    const target = getCaseById(checkpoint.id);
+    const source = getCaseById(checkpoint.memoizedFromCaseId);
+    if (
+      target?.probeKey === "marketing_live_probe" &&
+      source?.probeKey === "marketing_live_probe" &&
+      marketingProbeVariant(target) !== marketingProbeVariant(source)
+    ) {
+      return "pending";
+    }
+  }
+  return checkpoint.status;
+}
+
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!checkpoint) return false;
-  return checkpoint.status === "passed" || checkpoint.status === "manual_passed";
+  const status = effectiveCheckpointStatus(checkpoint);
+  return status === "passed" || status === "manual_passed";
 }
 
 export function selectRunnableCases(
@@ -253,7 +279,7 @@ export function selectRunnableCases(
   for (const def of filtered) {
     const existing = state.cases[def.id];
     if (opts.retryFailed) {
-      if (existing?.status === "failed") {
+      if (effectiveCheckpointStatus(existing) === "failed") {
         run.push(def);
       } else {
         skipped.push(def);
