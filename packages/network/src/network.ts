@@ -10627,6 +10627,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         valid: () => {
           const offer = this.crewOffers.find(c => c.crew.id === h.crewId && !c.resolved);
           return !!offer && now() - offer.at <= crewOfferWindowMs && canRecordCrewAnswer(crewOfferState(offer), m.id) && this.trust.ok(m.id)
+            && !this.reportHeld(m.id)
             && !offer.crew.members.some(id => id !== m.id && !this.pairAllowed(m.id, id))
             && this.recurrenceOk(this.opps.get(offer.planId), offer.crew.members);
         },
@@ -12816,16 +12817,59 @@ export function crewFormedDeliveryKey(crewId: string, memberId: MemberId): strin
   return `${crewFormedPrefix}${crewId}:${memberId}`;
 }
 
-export function storedCrewFormedCurrent(state: NetworkState, memberId: MemberId, id: string): boolean {
-  if (!id.startsWith(crewFormedPrefix) || state.declinedIds.includes(memberId)) return false;
-  const rest = id.slice(crewFormedPrefix.length);
+function parseCrewDeliveryId(prefix: string, memberId: MemberId, id: string): string | undefined {
+  if (!id.startsWith(prefix)) return undefined;
+  const rest = id.slice(prefix.length);
   const sep = rest.indexOf(":");
-  if (sep <= 0) return false;
-  const crewId = rest.slice(0, sep);
+  if (sep <= 0) return undefined;
   const tail = rest.slice(sep + 1);
-  const matchesMember = tail === memberId || (tail.startsWith(`${memberId}:`) && /^\d+$/.test(tail.slice(memberId.length + 1)));
-  if (!matchesMember) return false;
+  if (tail !== memberId && !(tail.startsWith(`${memberId}:`) && /^\d+$/.test(tail.slice(memberId.length + 1)))) return undefined;
+  return rest.slice(0, sep);
+}
+
+export function storedCrewFormedCurrent(state: NetworkState, memberId: MemberId, id: string): boolean {
+  if (state.declinedIds.includes(memberId)) return false;
+  const crewId = parseCrewDeliveryId(crewFormedPrefix, memberId, id);
+  if (!crewId) return false;
   return (state.plans?.crews ?? []).some(c => c.id === crewId && c.members.includes(memberId));
+}
+
+export function storedCrewOfferCurrent(state: NetworkState, memberId: MemberId, id: string, now: number): boolean {
+  if (state.declinedIds.includes(memberId)) return false;
+  const crewId = parseCrewDeliveryId(crewOfferDeliveryPrefix, memberId, id);
+  if (!crewId) return false;
+  const offer = (state.plans?.crewOffers ?? []).find(o => o.crew.id === crewId);
+  if (!offer || now - offer.at > crewOfferWindowMs) return false;
+  const offerState: CrewOfferState = {
+    phase: offer.resolved ? "Resolved" : "Open",
+    offered: offer.offered, yes: offer.yes, no: offer.no,
+  };
+  if (!canRecordCrewAnswer(offerState, memberId)) return false;
+  const recipient = state.members.find(x => x.id === memberId);
+  if (!recipient || recipient.optedOut || recipient.account) return false;
+  const trustLevel = (uid: MemberId) => state.trust?.find(r => r.id === uid)?.level ?? "ok";
+  if (trustLevel(memberId) !== "ok") return false;
+  if (pendingReportHold(state.reports ?? [], memberId, reporterId => trustLevel(reporterId) === "hold")) return false;
+  const restricted = new Set([...(state.blocks ?? []), ...(state.avoid ?? [])]);
+  if (offer.crew.members.some(other => other !== memberId && restricted.has(pairKey(memberId, other)))) return false;
+  const opps = new Map(state.opps.map(o => [o.id, o]));
+  const chain: OppJSON[] = [];
+  for (let at = opps.get(offer.planId); at && !chain.includes(at);) {
+    chain.push(at);
+    const src = at.replacementFor ?? at.fallbackOf ?? at.plan?.repeatOf;
+    at = src === undefined ? undefined : opps.get(src);
+  }
+  const asked = [...new Set([...offer.crew.members, ...chain.flatMap(s => s.contacted)])];
+  const day = earliestDayKeyOf(now);
+  const isKnownMinor = (uid: MemberId) => {
+    if (state.declinedIds.includes(uid)) return true;
+    const rec = state.members.find(x => x.id === uid);
+    if (!rec) return false;
+    const age = lowestAge(rec.age, statedAgeOn(rec, day));
+    return rec.minor === true || rec.minorSignal === true || rec.ageConflict === true
+      || rec.ageUnknown === true || rec.minorReported === true || !canBeMatched(age);
+  };
+  return recurrenceAllowed(asked, asked.filter(isKnownMinor), chain.some(s => s.minorKnew === true));
 }
 
 export const noneYetPrefix = "none-yet:";
