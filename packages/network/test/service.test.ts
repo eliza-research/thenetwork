@@ -3,20 +3,23 @@
 // default adapter is dry-run, and the Blooio adapter gets a fake provider. Skipped without Postgres.
 import { setTimeout as sleep } from "node:timers/promises";
 import { findExecutable } from "../../core/src/runtime/process.ts";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { existsSync } from "node:fs";
+import { serveHttp } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { DAY, DEFAULT_MODEL, HOUR, LLMBudget, MINUTE, SimClock, recommenderLLM } from "@thenetwork/core";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { GENERATOR_NAMES } from "../../engine/src/config.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
+import { CostLedger, PgCostSink } from "../service/cost.ts";
 import { importPublicEvents } from "../service/import-public-events.ts";
 import { NetworkService, WEBHOOK_PATH, type ServiceOptions } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
 import { START } from "./mini.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
+import type { ReviewItem } from "../src/network.ts";
 
 const T = 300_000;
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
@@ -33,19 +36,19 @@ const PEOPLE: Person[] = [
   { id: "a", name: "Ana Diaz", age: 30, wants: true }, { id: "b", name: "Ben Ito", age: 31, wants: true }, { id: "c", name: "Cy Moss", age: 29, wants: true },
   { id: "r", name: "Rae Kim", age: 33 }, { id: "u", name: "Uma Unknown", age: null },
 ];
-const phone = (id: string) => `+1212555${String(100 + PEOPLE.findIndex(p => p.id === id)).padStart(4, "0")}`;
+const phone = (id: string, people: readonly Person[] = PEOPLE) => `+1212555${String(100 + people.findIndex(p => p.id === id)).padStart(4, "0")}`;
 
 let sql: SQL;
 const open: NetworkService[] = [];
 
-/** A clean schema with the five members: rows in network.members, their phones, facets, wants and home area. */
-async function reset() {
+/** A clean schema with fixture members, their phones, facets, wants and home area. */
+async function reset(people: readonly Person[] = PEOPLE) {
   await applySchema(URL_, { reset: true, lockTimeout: "5s" });
   const joined = new Date(START - 30 * 24 * HOUR);
   const prefs = { categoriesOptIn: ["social", "hobby", "professional", "events", "growth", "help"], quietHours: [21, 9], romanceOptIn: false, formats: ["one_to_one", "small_group", "event"], maxTravelMinutes: 45, onlyWhenAsked: false };
-  for (const p of PEOPLE) {
+  for (const p of people) {
     await sql`insert into network.members (id, name, home_city, home_area, account_status, age, prefs, joined_at) values (${p.id}, ${p.name}, 'nyc', 'Greenpoint', 'active', ${p.age}, ${prefs}::jsonb, ${joined})`;
-    await sql`insert into network.channel_identities (member_id, channel, address, is_primary) values (${p.id}, 'imessage', ${phone(p.id)}, true)`;
+    await sql`insert into network.channel_identities (member_id, channel, address, is_primary) values (${p.id}, 'imessage', ${phone(p.id, people)}, true)`;
     await sql`insert into network.presence (member_id, city, type, areas) values (${p.id}, 'nyc', 'home', '{Greenpoint}')`;
     for (const [kind, tag] of [["interest", "climbing"], ["interest", "hiking"], ["skill", "belaying"]] as const) {
       await sql`insert into network.facets (id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
@@ -91,6 +94,103 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     await sql?.close();
     await admin(`drop database if exists ${DB} with (force)`).catch(() => {});
   });
+
+  // spec/runtimeUnit.md, "The engine runs on a snapshot outside the store lock"
+  // spec/automatedReview.md, "Staff approve only a held item and may reject any open item"
+  for (const favorite of ["b", "c"] as const) {
+    test(`the Engine Judge ranks both eligible NYC pairs and persists the recommendation for a-${favorite}`, async ({ onTestFinished }) => {
+      const people: Person[] = [
+        { ...PEOPLE[0]!, age: 30 },
+        { ...PEOPLE[1]!, age: 30, wants: false },
+        { ...PEOPLE[2]!, age: 30, wants: false },
+        ...Array.from({ length: 9 }, (_, n) => ({ id: `extra-${n}`, name: `Extra ${n}`, age: 32 })),
+      ];
+      await reset(people);
+      await sql`update network.members set prefs=prefs || ${{ categoriesOptIn: ["help"] }}::jsonb where id like 'extra-%'`;
+      const markers = [["a", "copper climbing"], ["b", "alpine pottery"], ["c", "forest cycling"]] as const;
+      for (const [id, marker] of markers) await sql`insert into network.facets
+        (id,member_id,kind,value,tags,privacy_scope,provenance,source,confidence,status,valid_from) values
+        (${id + ":judge-fixture"},${id},'interest',${marker},'{climbing}','matchable','said','chat',0.9,'confirmed',${new Date(START - DAY)})`;
+      const judged: string[] = [];
+      const provider = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: async request => {
+        if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/chat/completions") return new Response(null, { status: 404 });
+        const body = await request.json() as { model?: string; messages?: { role: string; content: string }[] };
+        const context = body.messages?.find(message => message.role === "user")?.content;
+        const counterparts = context ? markers.slice(1).filter(([, marker]) => context.includes(marker)) : [];
+        const [counterpart] = counterparts;
+        if (body.model !== DEFAULT_MODEL || !context?.includes(markers[0][1]) || counterparts.length !== 1 || !counterpart) {
+          return new Response(null, { status: 400 });
+        }
+        judged.push(counterpart[0]);
+        const points = counterpart[0] === favorite ? 5 : 2;
+        const reply = {
+          reasoning: "Both people described an interest in climbing.", cited_facts: [], fit: points, mutual_value: points,
+          capacity_realism: points, timing: points, social_comfort: points, red_flags: 1, certainty: 5,
+          dealbreaker: false, dealbreaker_reason: "", verdict: "yes", match_probability: points / 5,
+          why: { P1: "You share an interest in climbing.", P2: "You share an interest in climbing." },
+        };
+        return Response.json({
+          model: body.model, choices: [{ message: { content: JSON.stringify(reply) }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 1200, completion_tokens: 150, total_tokens: 1350 },
+        });
+      } });
+      onTestFinished(async () => { await provider.stop(true); vi.unstubAllEnvs(); });
+      const base = new URL("/v1", provider.url).toString();
+      vi.stubEnv("SURPLUS_API_KEY", "synthetic-engine-judge-key");
+      vi.stubEnv("SURPLUS_BASE_URL", base);
+      vi.stubEnv("OPENAI_BASE_URL", base);
+      vi.stubEnv("OPENAI_API_KEY", "");
+      vi.stubEnv("RECOMMENDER_PROVIDER", "surplus");
+      vi.stubEnv("RECOMMENDER_MODEL", DEFAULT_MODEL);
+      const clock = new SimClock(START);
+      const ledger = new CostLedger({ sink: new PgCostSink(sql), clock });
+      const s = service(clock, `rank-${favorite}`, {
+        env: { PLATFORM_ENV: "dev" }, notify: false, photoStorage: null, reviewJudge: holdEveryItem.judge,
+        engineJudge: recommenderLLM({ ...ledger.llmHooks("ntwrk", "engine_judge", { entityType: "run" }),
+          budget: new LLMBudget({ maxCostMicro: 100_000, maxRequests: 2 }) }),
+        network: { seed: 1, maxNewPerDay: 1, plans: false, growth: false, selective: false, engine: {
+          generators: Object.fromEntries(GENERATOR_NAMES.map(name => [name, name === "intent_to_capability"])),
+          floors: { fit: 0, mutualBenefit: 0, confidence: 0, judgeDimension: 0 }, retrieval: { minSim: 0 },
+          thresholds: { byState: { normal: 0 } },
+          judge: { topK: 10, groupTopK: 0, postSelection: false, pass2Context: "compact" },
+          selection: { maxProposalsPerCity: 1, exposureFloorShare: 0, exposureDebtWeight: 0 }, exploration: { rate: 0, maxShare: 0 },
+        } },
+      });
+      onTestFinished(async () => { await s.close(); });
+      await s.start();
+      for (const [id] of markers) for (const text of ONBOARD) await say(s, clock, id, text);
+      expect(await sql`select count(*)::int as n from network.members where app_id='ntwrk' and account_status='active'`).toEqual([{ n: 12 }]);
+      expect((await staff(s, "adm-tok", "POST", "/matching", { on: true })).status).toBe(200);
+      expect(await s.tick()).toBe(true);
+      await s.reviewJudgeTick();
+      const response = await staff(s, "rev-tok", "GET", "/review");
+      expect(response.status).toBe(200);
+      const queue = await response.json() as { items: ReviewItem[] };
+      const [ranked] = queue.items.filter(item => item.origin === "engine");
+      if (!ranked) throw new Error("Expected a stored recommendation");
+      const runnerUp = favorite === "b" ? "c" : "b";
+      expect(ranked.proposal.participants.toSorted()).toEqual(["a", favorite]);
+      expect(ranked.exception).toMatchObject({ verdict: "flag", reason: "other_concern" });
+      expect(JSON.stringify(ranked.proposal.explanations)).not.toMatch(/copper climbing|alpine pottery|forest cycling|\+1212555/);
+      expect(judged.toSorted()).toEqual(["b", "c"]);
+      const [proof] = await sql<{ judge: unknown; top: { score: number }[] }[]>`select r.summary->'matchingJudge' as judge, r.summary->'top' as top
+        from network.matching_runs r join network.opportunities o on o.run_id=r.id and o.app_id=r.app_id
+        where o.app_id='ntwrk' and o.id=${ranked.oppId}`;
+      expect(proof?.judge).toMatchObject({ calls: 2, verdicts: 2, judged: 1, selected: 1, failures: 0, model: DEFAULT_MODEL });
+      expect(proof?.top).toMatchObject([
+        { participants: ["a", favorite], selected: true, eligible: true },
+        { participants: ["a", runnerUp], selected: false, eligible: true },
+      ]);
+      expect(proof!.top[0]!.score).toBeGreaterThan(proof!.top[1]!.score);
+      const [syntheticUsage] = await sql<{ attempts: number; usd: number }[]>`select count(*)::int as attempts,sum(cost_usd)::float8 as usd from network.cost_ledger
+        where app_id='ntwrk' and kind='llm' and detail->>'purpose'='engine_judge'`;
+      expect(syntheticUsage?.attempts).toBe(2);
+      expect(syntheticUsage?.usd).toBeGreaterThan(0);
+      expect(await sql`select verdict,reason from network.review_judgments where app_id='ntwrk' and opportunity_id=${ranked.oppId}`)
+        .toEqual([{ verdict: "flag", reason: "other_concern" }]);
+      expect(await sql`select id from network.messages where opportunity_id=${ranked.oppId}`).toEqual([]);
+    }, T);
+  }
 
   test("inbound webhooks get dry-run replies; bad signatures, retries and strangers are refused; STOP and HELP are confirmed", async () => {
     await reset();
