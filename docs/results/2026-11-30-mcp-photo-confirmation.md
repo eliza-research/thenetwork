@@ -26,3 +26,5 @@ REQUIRE_PG=1 node node_modules/vitest/vitest.mjs run --configLoader runner \
 The two negative cases failed on the base and the timely control passed. All 23 tests passed at the fix revision with zero skips. `node scripts/spec-snapshots.ts --check` verified 284 generated TypeScript and VibeLang artifacts. Staged connector and physical carrier acceptance remain open.
 
 The root TypeScript compiler passed with the pinned Eliza v4 declarations. The exact receipt query passed on disposable PostgreSQL with the non-superuser `network_service` role and the Slop transaction scope. The Cloud delivery adapter maps the first provider receipt ID to the singular ID stored by the outbound queue at acceptance.
+
+The three connector cases now run in their own file. The original photo relay fixture remains available to the Slop photo pages draft. The connector, private storage and held-review revisions `9519bca18`, `5e47c0470` and `383f49f8e` composed into tree `6808e9f26bbc16fc7ded8a5e245a25b762823ef3`. All 77 tests across eight photo files passed on that tree, along with root TypeScript and 284 generated-artifact checks.
