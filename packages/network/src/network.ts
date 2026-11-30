@@ -153,7 +153,7 @@ import {
 } from "../../core/src/generated/automatedReview.ts";
 import {
   packetSuspect, REVIEW_JUDGE_REVIEWER, SIM_REVIEW_JUDGE, uncalledJudgment, VERDICT_NAME, VERDICT_OF_NAME,
-  type CodeCheck, type InlineReviewJudge, type JudgeReasonCode, type JudgeVerdictName, type ReviewJudgment, type ReviewPacket,
+  REVEAL_GOING_PLACEHOLDER, type CodeCheck, type InlineReviewJudge, type JudgeReasonCode, type JudgeVerdictName, type ReviewJudgment, type ReviewPacket,
   type ReviewPacketMember, type ReviewPacketProbe,
 } from "../../engine/src/reviewJudge.ts";
 import { earliestDayKeyOf, latestDayKeyOf } from "../../core/src/birth-date.ts";
@@ -374,7 +374,6 @@ export interface ReviewProbePreview {
 }
 export const REVEAL_PLACE_PLACEHOLDER = "[place chosen at booking]";
 export const REVEAL_TIME_PLACEHOLDER = "[time chosen at booking]";
-const REVEAL_GOING_PLACEHOLDER = "[the members who say yes]";
 export interface FraudItem {
   id: string; flag: GamingFlag; queuedAt: number; deadline: number;
   status: "review" | "confirmed" | "dismissed" | "expired";

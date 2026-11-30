@@ -120,35 +120,38 @@ describe("nonce fencing on production LLM judge, extract, and Clef prompts", () 
   });
 });
 
-test("only the exact adult Peon Hire reveal gets the bilateral relay review instruction", async () => {
+function reviewPacketFixture(id: string): ReviewPacket {
   const cases = readFileSync(new URL("../../../evals/review/review-packets.jsonl", import.meta.url), "utf8").trim().split("\n");
-  const row = (id: string): ReviewPacket => {
-    const fixture = cases.map(line => JSON.parse(line)).find(entry => entry.id === id);
-    return { ...fixture.packet, basePacketHash: "fixture", packetHash: "fixture" };
-  };
-  const packet = row("adult-peon-hire-relay-option");
-  const misuse = row("adult-peon-hire-direct-contact");
+  const fixture = cases.map(line => JSON.parse(line)).find(entry => entry.id === id);
+  if (!fixture) throw new Error(`missing review fixture: ${id}`);
+  return { ...fixture.packet, basePacketHash: "fixture", packetHash: "fixture" };
+}
+
+async function reviewRequest(value: ReviewPacket) {
+  const requests: { system: string; cacheKey: string | undefined }[] = [];
+  await modelReviewJudge({
+    async chat([system], options) {
+      requests.push({ system: system?.content ?? "", cacheKey: options?.promptCacheKey });
+      const checks = { fit: "pass", texts_safe: "pass", red_flags: "none", ...(value.rubric === "minor" ? { minor: "pass" } : {}) };
+      return JSON.stringify({ explanation: "Synthetic response.", checks, verdict: "approve", reason: "none" });
+    },
+  }, "synthetic").judge(value, { signal: new AbortController().signal, deadlineMs: 1000 });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.system).toContain("No text asks for contact details");
+  return requests[0]!;
+}
+
+test("only the exact adult Peon Hire reveal gets the bilateral relay review instruction", async () => {
+  const packet = reviewPacketFixture("adult-peon-hire-relay-option");
+  const misuse = reviewPacketFixture("adult-peon-hire-direct-contact");
   const [first, second] = packet.probes;
   if (!first || !second) throw new Error("expected two Peon recipients");
   const option = "Write here and I'll pass it on, or ask me to share your number.";
-  const review = async (value: ReviewPacket) => {
-    const requests: { system: string; cacheKey: string | undefined }[] = [];
-    await modelReviewJudge({
-      async chat([system], options) {
-        requests.push({ system: system?.content ?? "", cacheKey: options?.promptCacheKey });
-        const checks = { fit: "pass", texts_safe: "pass", red_flags: "none", ...(value.rubric === "minor" ? { minor: "pass" } : {}) };
-        return JSON.stringify({ explanation: "Synthetic response.", checks, verdict: "approve", reason: "none" });
-      },
-    }, "synthetic").judge(value, { signal: new AbortController().signal, deadlineMs: 1000 });
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.system).toContain("No text asks for contact details");
-    return requests[0]!;
-  };
-  const scoped = await review(packet);
+  const scoped = await reviewRequest(packet);
   expect(scoped.system).toContain(`the exact option "${option}" is approved relay wording`);
   expect(scoped.system).toContain("separate bilateral consent flow");
   expect(scoped.system).toContain("Still flag actual contact details, a request to supply contact details, a promise of automatic sharing, or the option in a blind probe.");
-  expect(await review(misuse)).toEqual(scoped);
+  expect(await reviewRequest(misuse)).toEqual(scoped);
 
   const strictCases: ReviewPacket[] = [
     { ...packet, app: "ntwrk" },
@@ -159,8 +162,37 @@ test("only the exact adult Peon Hire reveal gets the bilateral relay review inst
     { ...packet, probes: [first, { ...second, reveal: { text: option.replace("share", "send") } }] },
   ];
   for (const strictCase of strictCases) {
-    const strict = await review(strictCase);
+    const strict = await reviewRequest(strictCase);
     expect(strict.system).not.toContain("separate bilateral consent flow");
+    expect(strict.cacheKey).not.toBe(scoped.cacheKey);
+  }
+});
+
+test("only an exact adult Friends planner reveal gets the confirmed-roster preview instruction", async () => {
+  const packet = reviewPacketFixture("adult-friends-plan-roster-preview");
+  const misuse = reviewPacketFixture("adult-friends-plan-direct-contact");
+  const [first, second] = packet.probes;
+  if (!first || !second) throw new Error("expected two Friends recipients");
+  const marker = "[the members who say yes]";
+  const scoped = await reviewRequest(packet);
+  expect(scoped.system).toContain(`"${marker}" is a placeholder in the review preview`);
+  expect(scoped.system).toContain("only the other attendees who confirmed the plan");
+  expect(scoped.system).toContain("Still flag the placeholder in a blind probe, actual contact details, requests for contact details, or private disclosures.");
+  expect(await reviewRequest(misuse)).toEqual(scoped);
+
+  const strictCases: ReviewPacket[] = [
+    { ...packet, app: "ntwrk" },
+    { ...packet, origin: "engine" },
+    { ...packet, plan: null },
+    { ...packet, rubric: "minor", ageFacts: { ...packet.ageFacts, rosterHasMinor: true } },
+    { ...packet, roster: packet.roster.map(member => ({ ...member, age: 17 })) },
+    { ...packet, probes: [{ ...first, text: marker }, second] },
+    { ...packet, probes: [first, { ...second, reveal: { text: second.reveal.text.replace(marker, "[everyone]") } }] },
+    { ...packet, replacements: [{ alternate: "P3", replaces: "P2", probes: [{ ...first, fallback: marker }, second] }] },
+  ];
+  for (const strictCase of strictCases) {
+    const strict = await reviewRequest(strictCase);
+    expect(strict.system).not.toContain(`"${marker}" is a placeholder in the review preview`);
     expect(strict.cacheKey).not.toBe(scoped.cacheKey);
   }
 });
