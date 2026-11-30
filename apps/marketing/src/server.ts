@@ -410,6 +410,13 @@ function mapDaemonEventType(eventType: string): MarketingEventType {
   return "daemon";
 }
 
+function configuredDailyLlmLimit(value: string | undefined, fallback: number): number {
+  const configured = Number(value);
+  if (!Number.isFinite(configured) || configured === 0) return fallback;
+  const limit = Math.max(1, Math.floor(configured));
+  return Number.isSafeInteger(limit) ? limit : fallback;
+}
+
 export async function createMarketingServer(opts: MarketingServerOptions): Promise<{
   server: HttpServer;
   url: string;
@@ -427,6 +434,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   const port = opts.port ?? Number(env.MARKETING_PORT || env.PORT || DEFAULT_MARKETING_PORT);
   const hostname = opts.hostname ?? DEFAULT_MARKETING_HOST;
   const token = resolveBearerToken(opts.token, env.MARKETING_TOKEN);
+  const dailyTokenCap = configuredDailyLlmLimit(env.MARKETING_DAILY_TOKEN_CAP, DEFAULT_DAILY_TOKEN_CAP);
+  const dailyCostCapMicros = configuredDailyLlmLimit(env.MARKETING_DAILY_COST_CAP_MICROS, DEFAULT_DAILY_COST_CAP_MICROS);
 
   if (env.LEAK_LABEL_KEY && new TextEncoder().encode(env.LEAK_LABEL_KEY).length >= 32) {
     setLeakLabelKey(env.LEAK_LABEL_KEY);
@@ -459,6 +468,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     trajectoryWriter: analytics.trajectoryWriter,
     cliRunner: opts.cliRunner,
     dryRun: opts.cliRunner ? false : undefined,
+    dailyTokenCap,
+    dailyCostCapMicros,
   });
   const crowdsourcing = new CrowdsourcingEngine({
     store: opts.store,
@@ -529,10 +540,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       });
     },
   });
-
-  const dailyTokenCap = Number(env.MARKETING_DAILY_TOKEN_CAP) || DEFAULT_DAILY_TOKEN_CAP;
-  const dailyCostCapMicros =
-    Number(env.MARKETING_DAILY_COST_CAP_MICROS) || DEFAULT_DAILY_COST_CAP_MICROS;
 
   const buildCompliancePayload = async () => {
     const auditEntries = await opts.store.listOperatorAudit(25);

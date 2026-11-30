@@ -17,6 +17,8 @@ import { keyedHash } from "../../../packages/platform/src/phone.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import {
   AgentLifecycleManager,
+  DEFAULT_DAILY_COST_CAP_MICROS,
+  DEFAULT_DAILY_TOKEN_CAP,
   sanitizeCliEnv,
   type CliProcessRunner,
 } from "../src/agent-lifecycle.ts";
@@ -834,6 +836,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         ok: boolean;
         providerUsed: string;
         failedOverFrom: string | null;
+        failoverChain: string[];
+        promptHash: string;
         agent: { turnsUsedToday: number };
       }>("POST", `/api/agents/${chadwickId}/tick`, {
         campaignId: seededCampaignId,
@@ -844,6 +848,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(failoverTick.data.ok).toBe(true);
       expect(failoverTick.data.providerUsed).toBe("claude");
       expect(failoverTick.data.failedOverFrom).toBe("chatgpt");
+      expect(failoverTick.data.failoverChain).toEqual(["chatgpt", "claude"]);
+      expect(await store.listLlmTrajectories({ agentId: chadwickId })).toContainEqual(expect.objectContaining({
+        promptHash: failoverTick.data.promptHash, status: "fallback", failoverChain: "chatgpt->claude",
+      }));
       expect(failoverTick.data.agent.turnsUsedToday).toBe(2);
       failPrimaryCodex = false;
 
@@ -2605,6 +2613,115 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-06 applies configured limits and model failover through authenticated ticks", async () => {
+    const agent = await store.upsertAgent({
+      id: "agent-operator", personaId: "operator", displayName: "The Operator", appId: "ntwrk",
+      provider: "surplus", failoverProvider: null, authMode: "api", sessionRef: "api:surplus:local-budget-fixture",
+      sessionHealthy: true, dailyTurnCap: 80, turnsUsedToday: 0, cooldownUntil: null, status: "idle",
+    });
+    const requests: { endpoint: string; path: string; model: string | undefined }[] = [];
+    const modelServers: Awaited<ReturnType<typeof serveHttp>>[] = [];
+    const modelEndpoint = async (endpoint: string, body: Record<string, unknown>, status: number) => {
+      const server = await serveHttp({
+        hostname: "127.0.0.1", port: 0,
+        fetch: async req => {
+          const payload = (await req.json()) as { model?: string };
+          const path = new URL(req.url).pathname;
+          requests.push({ endpoint, path, model: payload.model });
+          return Response.json(body, { status });
+        },
+      });
+      modelServers.push(server);
+      return server;
+    };
+    try {
+      const primary = await modelEndpoint("surplus", { error: { code: "insufficient_quota", message: "Fixture quota reached" } }, 429);
+      const fallback = await modelEndpoint("openai", {
+        model: "gpt-6-luna",
+        choices: [{ message: { content: "The fictional coordination draft is ready." }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 25, completion_tokens: 8, buyer_cost_micro: 19 },
+      }, 200);
+      type FixtureRequest = (path: string, init?: RequestInit) => Promise<Response>;
+      const withServer = async (limits: Record<string, string>, run: (request: FixtureRequest) => Promise<void>) => {
+        const started = await createMarketingServer({
+          store, clock, port: 0, hostname: "127.0.0.1", token: "local-marketing-cap-fixture-token",
+          env: {
+            MARKETING_LIVE_AGENTS: "1",
+            SURPLUS_BASE_URL: new URL("/v1", primary.url).href,
+            OPENAI_BASE_URL: new URL("/v1", fallback.url).href,
+            SURPLUS_API_KEY: "unused-loopback-primary-placeholder",
+            OPENAI_API_KEY: "unused-loopback-fallback-placeholder",
+            MARKETING_SURPLUS_MODEL: "gpt-6-luna",
+            ...limits,
+          },
+        });
+        try {
+          await run((path, init) => fetch(new URL(path, started.url), {
+            ...init, headers: { authorization: `Bearer ${started.token}`, "content-type": "application/json" },
+          }));
+        } finally {
+          await started.stop();
+        }
+      };
+      const tick = (request: FixtureRequest, prompt: string, allowFailover = true) =>
+        request(`/api/agents/${agent.id}/tick`, {
+          method: "POST", body: JSON.stringify({ prompt, allowFailover }),
+        });
+      const trajectoryFor = async (promptHash: string) =>
+        (await store.listLlmTrajectories({ agentId: agent.id })).find(row => row.promptHash === promptHash);
+
+      for (const [limit, cap, value, reason] of [
+        ["MARKETING_DAILY_TOKEN_CAP", "dailyTokenCap", 100, "daily_token_cap_exceeded"],
+        ["MARKETING_DAILY_COST_CAP_MICROS", "dailyCostCapMicros", 1, "daily_cost_cap_exceeded"],
+      ] as const) {
+        await withServer({ [limit]: String(value) }, async request => {
+          const usage = await request("/api/llm/usage");
+          expect(usage.status).toBe(200);
+          expect(await usage.json()).toMatchObject({ caps: { [cap]: value } });
+          const blocked = await tick(request, `Draft a Brooklyn meetup handoff using the ${cap} fixture.`);
+          const result = await blocked.json() as { promptHash: string };
+          expect(blocked.status).toBe(403);
+          expect(result).toMatchObject({ ok: false, blockedReason: reason, inputTokens: 0, outputTokens: 0 });
+          expect(await trajectoryFor(result.promptHash)).toMatchObject({ status: "budget_blocked", costMicros: 0 });
+          expect(requests).toEqual([]);
+          expect((await store.getAgent(agent.id))?.turnsUsedToday).toBe(0);
+        });
+      }
+
+      await withServer({
+        MARKETING_DAILY_TOKEN_CAP: "Infinity",
+        MARKETING_DAILY_COST_CAP_MICROS: "Infinity",
+      }, async request => {
+        const usage = await request("/api/llm/usage");
+        expect(usage.status).toBe(200);
+        expect(await usage.json()).toMatchObject({
+          caps: { dailyTokenCap: DEFAULT_DAILY_TOKEN_CAP, dailyCostCapMicros: DEFAULT_DAILY_COST_CAP_MICROS },
+        });
+        const allowed = await tick(request, "Draft a fictional Queens workshop handoff for Thursday.");
+        const result = await allowed.json() as { promptHash: string };
+        const chain = `${primary.url.host}->${fallback.url.host}`;
+        expect(allowed.status).toBe(200);
+        expect(result).toMatchObject({
+          ok: true, model: "gpt-6-luna", attempts: 2, failoverChain: ["surplus", chain],
+          inputTokens: 25, outputTokens: 8, costMicros: 19,
+        });
+        expect(await trajectoryFor(result.promptHash)).toMatchObject({
+          status: "fallback", failoverChain: `surplus->${chain}`, costMicros: 19,
+        });
+        expect(requests).toEqual([
+          { endpoint: "surplus", path: "/v1/chat/completions", model: "gpt-6-luna" },
+          { endpoint: "openai", path: "/v1/chat/completions", model: "gpt-6-luna" },
+        ]);
+        const refused = await tick(request, "Draft a fictional Queens workshop handoff for Friday.", false);
+        expect(refused.status).toBe(403);
+        expect(await refused.json()).toMatchObject({ ok: false, blockedReason: "rate_limited", failoverChain: ["surplus"] });
+        expect(requests.map(row => row.endpoint)).toEqual(["surplus", "openai", "surplus"]);
+      });
+    } finally {
+      await Promise.all(modelServers.map(server => server.stop(true)));
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "21. Pass-3 Security Closures (B-01 BD PATCH, B-02 Video Lint Stage Gate, VIP Weak Hook 400) & Bandit T3 Attribution",
     async () => {
@@ -3150,6 +3267,108 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     },
     TEST_TIMEOUT,
   );
+
+  test.each([
+    { day: "2026-12-08", cap: "MARKETING_DAILY_TOKEN_CAP", value: "850", reason: "daily_token_cap_exceeded" },
+    { day: "2026-12-10", cap: "MARKETING_DAILY_COST_CAP_MICROS", value: "75", reason: "daily_cost_cap_exceeded" },
+  ])("LT-MKT-06 concurrent authenticated ticks share $cap across agents", async ({ day, cap, value, reason }) => {
+    let now = Date.parse(`${day}T23:59:50.000Z`);
+    const dayClock: Clock = { now: () => now };
+    const stores = [new PgMarketingStore(dbUrl, { clock: dayClock }), new PgMarketingStore(dbUrl, { clock: dayClock })];
+    const firstEntered = Promise.withResolvers<void>();
+    const finishFirst = Promise.withResolvers<void>();
+    const marketing: Awaited<ReturnType<typeof createMarketingServer>>[] = [];
+    let pendingFirst: Promise<Response> | undefined;
+    let requests = 0;
+    const provider = await serveHttp({
+      hostname: "127.0.0.1", port: 0,
+      fetch: async req => {
+        const payload = (await req.json()) as { model?: string };
+        expect(payload.model).toBe("gpt-6-luna");
+        requests += 1;
+        if (requests === 1) {
+          firstEntered.resolve();
+          await finishFirst.promise;
+        }
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [{ message: { content: "The fictional workshop draft is ready." }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 350, completion_tokens: 100, buyer_cost_micro: 45 },
+        });
+      },
+    });
+    try {
+      for (const fixtureStore of stores) {
+        marketing.push(await createMarketingServer({
+          store: fixtureStore, clock: dayClock, port: 0, hostname: "127.0.0.1", token: "local-concurrent-budget-fixture",
+          env: {
+            MARKETING_LIVE_AGENTS: "1",
+            SURPLUS_BASE_URL: new URL("/v1", provider.url).href,
+            SURPLUS_API_KEY: "unused-loopback-concurrency-placeholder",
+            MARKETING_SURPLUS_MODEL: "gpt-6-luna",
+            [cap]: value,
+          },
+        }));
+      }
+      const createAgent = (personaId: "operator" | "venn", appId: "ntwrk" | "friends") => stores[0].upsertAgent({
+        personaId, displayName: personaId, appId, provider: "surplus", failoverProvider: null, authMode: "api",
+        sessionRef: "api:surplus:local-concurrency-fixture", sessionHealthy: true, dailyTurnCap: 80,
+        turnsUsedToday: 0, cooldownUntil: null, status: "idle",
+      });
+      const first = await createAgent("operator", "ntwrk");
+      const competitor = await createAgent("venn", "friends");
+      const tick = (server: (typeof marketing)[number], agentId: string, prompt: string) =>
+        fetch(new URL(`/api/agents/${agentId}/tick`, server.url), {
+          method: "POST", headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+          body: JSON.stringify({ prompt, allowFailover: false }), signal: AbortSignal.timeout(8_000),
+        });
+      const firstPrompt = "Draft a fictional internal workshop handoff for next week.";
+      pendingFirst = tick(marketing[0], first.id, firstPrompt);
+      await Promise.race([firstEntered.promise, pendingFirst.then(response => {
+        throw new Error(`The first tick settled before reaching the model fixture: HTTP ${response.status}`);
+      })]);
+      expect(await stores[1].getDailyLlmUsage({ dayIso: day })).toMatchObject({ totalTokens: 0, costMicros: 0 });
+      const second = await tick(marketing[1], competitor.id, "Draft a fictional Queens workshop reminder for next week.");
+      const result = await second.json() as { promptHash: string };
+      const deterministic = await tick(marketing[1], competitor.id, "CHECK_STOP: stop emailing me");
+      expect(deterministic.status).toBe(200);
+      expect(await deterministic.json()).toMatchObject({ deterministicRule: "opt_out_check", costMicros: 0 });
+      const oldDayRequests = requests;
+      const competingTurns = (await stores[1].getAgent(competitor.id))?.turnsUsedToday;
+      let nextDay: string | undefined;
+      if (cap === "MARKETING_DAILY_TOKEN_CAP" && second.status === 403) {
+        now += 15_000;
+        nextDay = new Date(now).toISOString().slice(0, 10);
+        const afterMidnight = await tick(marketing[1], first.id, "Draft a separate fictional plan for tomorrow.");
+        expect(afterMidnight.status).toBe(200);
+      }
+      finishFirst.resolve();
+      const completed = await pendingFirst;
+      expect(completed.status).toBe(200);
+      const daily = await stores[1].getDailyLlmUsage({ dayIso: day });
+      expect({ competingHttp: second.status, providerRequests: oldDayRequests, totalTokens: daily.totalTokens, costMicros: daily.costMicros })
+        .toEqual({ competingHttp: 403, providerRequests: 1, totalTokens: 450, costMicros: 45 });
+      expect(result).toMatchObject({ ok: false, blockedReason: reason, inputTokens: 0, outputTokens: 0 });
+      expect(competingTurns).toBe(0);
+      expect((await stores[1].listLlmTrajectories({ agentId: competitor.id })).find(row => row.promptHash === result.promptHash))
+        .toMatchObject({ status: "budget_blocked", costMicros: 0 });
+      const cached = await tick(marketing[0], first.id, firstPrompt);
+      expect(cached.status).toBe(200);
+      expect(await cached.json()).toMatchObject({ cached: true, costMicros: 0 });
+      expect(requests).toBe(nextDay ? 2 : 1);
+      expect(await sql`select id from marketing.llm_budget_reservations where day in (${day}::date, ${nextDay ?? day}::date)`).toEqual([]);
+      if (nextDay) {
+        expect(await stores[1].getDailyLlmUsage({ dayIso: nextDay })).toMatchObject({ totalTokens: 450, costMicros: 45 });
+        expect(await stores[1].getAgent(first.id)).toMatchObject({ turnsUsedToday: 1, updatedAt: new Date(now).toISOString() });
+      }
+    } finally {
+      finishFirst.resolve();
+      await pendingFirst?.catch(() => {});
+      await Promise.all(marketing.map(server => server.stop()));
+      await Promise.all(stores.map(fixtureStore => fixtureStore.close()));
+      await provider.stop(true);
+    }
+  }, TEST_TIMEOUT);
 
   test(
     "26. Pass-4 Defect Regressions: D1 Local Quiet Hours, D2 Tier-3 Cold Cooldown, D4 >=14d VIP Follow-up, D7 leakCheckPass Accuracy, & Source Authority",

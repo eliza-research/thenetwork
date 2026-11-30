@@ -544,6 +544,14 @@ create index if not exists idx_llm_trajectories_agent_created
 create index if not exists idx_llm_trajectories_prompt_hash
   on marketing.llm_trajectories (prompt_hash);
 
+create table if not exists marketing.llm_budget_reservations (
+  id                    text primary key,
+  day                   date not null,
+  estimated_tokens      bigint not null check (estimated_tokens >= 0),
+  estimated_cost_micros bigint not null check (estimated_cost_micros >= 0)
+);
+create index if not exists idx_llm_budget_reservations_day on marketing.llm_budget_reservations (day);
+
 -- 19. Cross-Surface Contact Suppression Ledger (Pass 3)
 create table if not exists marketing.contact_suppression (
   contact_hash         text primary key check (length(btrim(contact_hash)) > 0),

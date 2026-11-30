@@ -27,11 +27,13 @@ import {
   deriveWarmupStage,
   evaluateAgentTurnPolicy,
   evaluateDeviceActionPolicy,
+  evaluateLlmBudget,
   evaluateOutreachPolicy,
   evaluateProofPolicy,
   isAdultReading,
   isDeviceLeaseHeldByOther,
   minAgeReading,
+  type LlmBudgetPolicyInput,
   platformPhoneHash,
 } from "./policy.ts";
 import {
@@ -558,11 +560,17 @@ export interface UpdateVideoAssetInput {
   ftcDisclosed?: boolean;
 }
 
-export interface ReserveAgentTurnResult {
-  reserved: boolean;
-  agent: MarketingAgent;
-  reason?: string;
+type LlmTurnEstimate = Omit<LlmBudgetPolicyInput, "tokensUsedToday" | "costMicrosToday">;
+
+export interface LlmBudgetReservation {
+  id: string;
+  admittedAt: string;
 }
+
+export type ReserveLlmTurnResult =
+  | { kind: "budget_blocked"; reason: string }
+  | { kind: "agent_blocked"; agent: MarketingAgent; reason?: string }
+  | { kind: "reserved"; agent: MarketingAgent; reservation: LlmBudgetReservation };
 
 export type RecordLlmTrajectoryStatus =
   | LlmTrajectoryStatus
@@ -917,8 +925,8 @@ export interface MarketingStore {
   hasMediaHash(mediaHash: string, excludeTaskId?: string): Promise<boolean>;
 
   // Pass-3 Contract 4 methods
-  reserveAgentTurn(agentId: string, nowIso: string): Promise<ReserveAgentTurnResult>;
-  recordLlmTrajectory(input: RecordLlmTrajectoryInput): Promise<LlmTrajectoryRecord>;
+  reserveLlmTurn(agentId: string, budget: LlmTurnEstimate): Promise<ReserveLlmTurnResult>;
+  recordLlmTrajectory(input: RecordLlmTrajectoryInput, reservation?: LlmBudgetReservation): Promise<LlmTrajectoryRecord>;
   listLlmTrajectories(filter?: {
     agentId?: string;
     campaignId?: string;
@@ -1382,6 +1390,7 @@ export class MemoryMarketingStore implements MarketingStore {
   private readonly videoAssets = new Map<string, VideoAsset>();
   private readonly antifraudClaims = new Map<string, AntiFraudClaim>();
   private readonly llmTrajectories: LlmTrajectoryRecord[] = [];
+  private readonly llmBudgetReservations = new Map<string, { day: string; tokens: number; costMicros: number }>();
   private readonly contactSuppressions = new Map<string, ContactSuppressionRecord>();
   private readonly contactTouchpoints: ContactTouchpoint[] = [];
   private readonly cityPackOverrides = new Map<string, CityPackOverride>();
@@ -3239,13 +3248,23 @@ export class MemoryMarketingStore implements MarketingStore {
 
   // ---- Pass-3 Contract 4 (Memory) ----
 
-  reserveAgentTurn(agentId: string, nowIso: string): Promise<ReserveAgentTurnResult> {
+  reserveLlmTurn(agentId: string, budget: LlmTurnEstimate): Promise<ReserveLlmTurnResult> {
+    const nowMs = this.clock.now();
+    const admittedAt = new Date(nowMs).toISOString();
+    const day = admittedAt.slice(0, 10);
+    let { totalTokens: tokensUsedToday, costMicros: costMicrosToday } = this.dailyLlmUsage({ dayIso: day });
+    for (const [id, pending] of this.llmBudgetReservations) {
+      if (pending.day < day) this.llmBudgetReservations.delete(id);
+      if (pending.day !== day) continue;
+      tokensUsedToday += pending.tokens;
+      costMicrosToday += pending.costMicros;
+    }
+    const decision = evaluateLlmBudget({ ...budget, tokensUsedToday, costMicrosToday });
+    if (!decision.allowed) return Promise.resolve({ kind: "budget_blocked", reason: decision.reason ?? "llm_budget_exceeded" });
     const existing = this.agents.get(agentId);
     if (!existing) return Promise.reject(new Error(`Agent not found: ${agentId}`));
-    const parsedMs = Date.parse(nowIso);
-    const nowMs = Number.isFinite(parsedMs) ? parsedMs : this.clock.now();
-    const effectiveIso = new Date(nowMs).toISOString();
-    const dayRolled = existing.updatedAt.slice(0, 10) < effectiveIso.slice(0, 10);
+    const dayRolled = existing.updatedAt.slice(0, 10) < day;
+    const updatedAt = existing.updatedAt > admittedAt ? existing.updatedAt : admittedAt;
     const candidate: MarketingAgent = dayRolled
       ? {
           ...existing,
@@ -3261,29 +3280,31 @@ export class MemoryMarketingStore implements MarketingStore {
         }
       : existing;
 
-    const decision = evaluateAgentTurnPolicy({
+    const turnPolicy = evaluateAgentTurnPolicy({
       agent: candidate,
       nowMs,
       targetStopped: false,
       lockdown: false,
     });
-    if (!decision.allowed) {
-      if (dayRolled) this.agents.set(agentId, { ...candidate, updatedAt: effectiveIso });
-      return Promise.resolve({ reserved: false, agent: { ...candidate }, reason: decision.reason });
+    if (!turnPolicy.allowed) {
+      if (dayRolled) this.agents.set(agentId, { ...candidate, updatedAt });
+      return Promise.resolve({ kind: "agent_blocked", agent: { ...candidate }, reason: turnPolicy.reason });
     }
     const updated: MarketingAgent = {
       ...candidate,
       turnsUsedToday: candidate.turnsUsedToday + 1,
-      updatedAt: effectiveIso,
+      updatedAt,
     };
     this.agents.set(agentId, updated);
-    return Promise.resolve({ reserved: true, agent: { ...updated } });
+    const id = this.idGen();
+    this.llmBudgetReservations.set(id, { day, tokens: budget.estimatedTokens, costMicros: budget.estimatedCostMicros });
+    return Promise.resolve({ kind: "reserved", agent: { ...updated }, reservation: { id, admittedAt } });
   }
 
-  recordLlmTrajectory(input: RecordLlmTrajectoryInput): Promise<LlmTrajectoryRecord> {
+  recordLlmTrajectory(input: RecordLlmTrajectoryInput, reservation?: LlmBudgetReservation): Promise<LlmTrajectoryRecord> {
     const normalized = normalizeTrajectoryStatus(input.status);
     const record: LlmTrajectoryRecord = {
-      id: input.id ?? this.idGen(),
+      id: reservation?.id ?? input.id ?? this.idGen(),
       agentId: input.agentId ?? null,
       campaignId: input.campaignId ?? null,
       provider: input.provider,
@@ -3297,9 +3318,10 @@ export class MemoryMarketingStore implements MarketingStore {
       status: normalized.status,
       failoverChain: input.failoverChain ?? null,
       leakBlocked: Boolean(input.leakBlocked || normalized.status === "leak_blocked"),
-      createdAt: isoNow(this.clock),
+      createdAt: reservation?.admittedAt ?? isoNow(this.clock),
     };
     this.llmTrajectories.push(record);
+    if (reservation) this.llmBudgetReservations.delete(reservation.id);
     if (this.llmTrajectories.length > MAX_MEMORY_APPEND_ITEMS) {
       this.llmTrajectories.splice(0, this.llmTrajectories.length - MAX_MEMORY_APPEND_ITEMS);
     }
@@ -3325,11 +3347,15 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve(filtered);
   }
 
-  getDailyLlmUsage(filter?: {
+  getDailyLlmUsage(filter?: { agentId?: string; campaignId?: string; dayIso?: string }): Promise<DailyLlmUsage> {
+    return Promise.resolve(this.dailyLlmUsage(filter));
+  }
+
+  private dailyLlmUsage(filter?: {
     agentId?: string;
     campaignId?: string;
     dayIso?: string;
-  }): Promise<DailyLlmUsage> {
+  }): DailyLlmUsage {
     const day = (filter?.dayIso ?? isoNow(this.clock)).slice(0, 10);
     let calls = 0;
     let cachedCalls = 0;
@@ -3350,7 +3376,7 @@ export class MemoryMarketingStore implements MarketingStore {
       if (t.leakBlocked || t.status === "leak_blocked") leakBlockedCalls += 1;
       if (t.status === "budget_blocked") budgetBlockedCalls += 1;
     }
-    return Promise.resolve({
+    return {
       day,
       calls,
       cachedCalls,
@@ -3360,7 +3386,7 @@ export class MemoryMarketingStore implements MarketingStore {
       costMicros,
       leakBlockedCalls,
       budgetBlockedCalls,
-    });
+    };
   }
 
   isContactSuppressed(contactHash: string): Promise<ContactSuppressionRecord | null> {
@@ -6988,18 +7014,34 @@ export class PgMarketingStore implements MarketingStore {
 
   // ---- Pass-3 Contract 4 (Postgres) ----
 
-  async reserveAgentTurn(agentId: string, nowIso: string): Promise<ReserveAgentTurnResult> {
-    const parsedMs = Date.parse(nowIso);
-    const nowMs = Number.isFinite(parsedMs) ? parsedMs : this.clock.now();
-    const nowDate = new Date(nowMs);
-    const dayStr = nowDate.toISOString().slice(0, 10);
-
+  reserveLlmTurn(agentId: string, budget: LlmTurnEstimate): Promise<ReserveLlmTurnResult> {
     return this.sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtextextended('marketing:llm-budget', 0))`;
+      const nowDate = new Date(this.clock.now());
+      const admittedAt = nowDate.toISOString();
+      const day = admittedAt.slice(0, 10);
+      const dayStart = new Date(`${day}T00:00:00.000Z`);
+      const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+      await tx`delete from marketing.llm_budget_reservations where day < ${day}::date`;
+      const usage = firstRow(await tx`
+        select coalesce(sum(tokens), 0) as tokens, coalesce(sum(cost_micros), 0) as cost_micros
+        from (
+          select input_tokens::bigint + output_tokens as tokens, cost_micros
+          from marketing.llm_trajectories where created_at >= ${dayStart} and created_at < ${dayEnd}
+          union all
+          select estimated_tokens as tokens, estimated_cost_micros as cost_micros
+          from marketing.llm_budget_reservations where day = ${day}::date
+        ) usage
+      `);
+      const decision = evaluateLlmBudget({
+        ...budget, tokensUsedToday: asNum(usage?.tokens), costMicrosToday: asNum(usage?.cost_micros),
+      });
+      if (!decision.allowed) return { kind: "budget_blocked", reason: decision.reason ?? "llm_budget_exceeded" };
       const rows = await tx`select * from marketing.agents where id = ${agentId} for update`;
       const ar = firstRow(rows);
       if (!ar) throw new Error(`Agent not found: ${agentId}`);
       const rawAgent = this.mapAgent(ar);
-      const dayRolled = rawAgent.updatedAt.slice(0, 10) < dayStr;
+      const dayRolled = rawAgent.updatedAt.slice(0, 10) < day;
       const candidate: MarketingAgent = dayRolled
         ? {
             ...rawAgent,
@@ -7015,25 +7057,25 @@ export class PgMarketingStore implements MarketingStore {
           }
         : rawAgent;
 
-      const decision = evaluateAgentTurnPolicy({
+      const turnPolicy = evaluateAgentTurnPolicy({
         agent: candidate,
-        nowMs,
+        nowMs: nowDate.getTime(),
         targetStopped: false,
         lockdown: false,
       });
 
-      if (!decision.allowed) {
+      if (!turnPolicy.allowed) {
         if (dayRolled) {
           await tx`
             update marketing.agents set
               turns_used_today = 0,
               status = ${candidate.status},
               cooldown_until = ${candidate.cooldownUntil ? new Date(candidate.cooldownUntil) : null},
-              updated_at = ${nowDate}
+              updated_at = greatest(updated_at, ${nowDate})
             where id = ${agentId}
           `;
         }
-        return { reserved: false, agent: candidate, reason: decision.reason };
+        return { kind: "agent_blocked", agent: candidate, reason: turnPolicy.reason };
       }
 
       const nextTurns = candidate.turnsUsedToday + 1;
@@ -7042,26 +7084,34 @@ export class PgMarketingStore implements MarketingStore {
           turns_used_today = ${nextTurns},
           status = ${candidate.status},
           cooldown_until = ${candidate.cooldownUntil ? new Date(candidate.cooldownUntil) : null},
-          updated_at = ${nowDate}
+          updated_at = greatest(updated_at, ${nowDate})
         where id = ${agentId}
           and (${dayRolled} or turns_used_today < daily_turn_cap)
         returning *
       `;
       const updatedRow = firstRow(updatedRows);
       if (!updatedRow) {
-        return { reserved: false, agent: candidate, reason: "daily_turn_cap_reached" };
+        return { kind: "agent_blocked", agent: candidate, reason: "daily_turn_cap_reached" };
       }
-      return { reserved: true, agent: this.mapAgent(updatedRow) };
+      const id = this.idGen();
+      await tx`
+        insert into marketing.llm_budget_reservations (id, day, estimated_tokens, estimated_cost_micros)
+        values (${id}, ${day}::date, ${budget.estimatedTokens}, ${budget.estimatedCostMicros})
+      `;
+      return { kind: "reserved", agent: this.mapAgent(updatedRow), reservation: { id, admittedAt } };
     });
   }
 
-  async recordLlmTrajectory(input: RecordLlmTrajectoryInput): Promise<LlmTrajectoryRecord> {
-    const id = input.id ?? this.idGen();
-    const now = new Date(this.clock.now());
+  async recordLlmTrajectory(input: RecordLlmTrajectoryInput, reservation?: LlmBudgetReservation): Promise<LlmTrajectoryRecord> {
+    const id = reservation?.id ?? input.id ?? this.idGen();
+    const createdAt = reservation ? new Date(reservation.admittedAt) : new Date(this.clock.now());
     const normalized = normalizeTrajectoryStatus(input.status);
     const cached = Boolean(input.cached || normalized.cached);
     const leakBlocked = Boolean(input.leakBlocked || normalized.status === "leak_blocked");
     const rows = await this.sql`
+      with settled as (
+        delete from marketing.llm_budget_reservations where id = ${reservation?.id ?? null}
+      )
       insert into marketing.llm_trajectories (
         id, agent_id, campaign_id, provider, model, prompt_hash,
         input_tokens, output_tokens, cached, cost_micros, latency_ms,
@@ -7074,7 +7124,7 @@ export class PgMarketingStore implements MarketingStore {
         ${cached},
         ${Math.max(0, Math.round(input.costMicros))},
         ${Math.max(0, Math.round(input.latencyMs ?? 0))},
-        ${normalized.status}, ${input.failoverChain ?? null}, ${leakBlocked}, ${now}
+        ${normalized.status}, ${input.failoverChain ?? null}, ${leakBlocked}, ${createdAt}
       ) returning *
     `;
     return this.mapLlmTrajectory(firstRow(rows)!);
