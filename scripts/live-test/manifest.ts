@@ -1202,7 +1202,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "manual_checklist_probe",
     checklist: [
       "Execute buildLumaCreateEventRequest against live Luma Plus API.",
-      "Verify require_rsvp_approval:true, show_guest_list:false, capacity<=15, and 2 questions; cancel event immediately.",
+      "Verify ticket approval, hidden guests, max_capacity <= 15, and two screening questions. Cancel the test event immediately.",
     ],
   }),
   def({

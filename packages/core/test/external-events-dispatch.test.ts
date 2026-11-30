@@ -51,8 +51,13 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     if (built.ok) {
       expect(built.request.url).toBe(LUMA_CREATE_EVENT_URL);
       expect(built.request.headers["x-luma-api-key"]).toBe("luma_key_1");
-      expect(built.request.body.require_rsvp_approval).toBe(true);
+      expect(built.request.body.ticket_types).toEqual([{ name: "Standard", type: "free", require_approval: true }]);
       expect(built.request.body.show_guest_list).toBe(false);
+      expect(built.request.body.geo_address_json).toEqual({ type: "manual", address: VALID_DRAFT.venueAddress });
+      expect(built.request.body.registration_questions).toEqual([
+        expect.objectContaining({ id: "adult_18_plus", question_type: "text", required: true }),
+        expect.objectContaining({ id: "interest_detail", question_type: "text", required: true }),
+      ]);
     }
     const statusReq = buildLumaUpdateGuestStatusRequest("evt_1", "gst_1", "approved", "luma_key_1");
     expect(statusReq.url).toBe(LUMA_UPDATE_GUEST_STATUS_URL);
@@ -85,7 +90,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       calls.push({ url, method: init?.method ?? "GET", headers, body });
       if (url === LUMA_CREATE_EVENT_URL) {
         return new Response(
-          JSON.stringify({ api_id: "evt_luma_99", url: "https://lu.ma/evt_luma_99" }),
+          JSON.stringify({ id: "evt_luma_99" }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
@@ -99,7 +104,6 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     expect(created.ok).toBe(true);
     if (created.ok) {
       expect(created.eventExternalId).toBe("evt_luma_99");
-      expect(created.eventUrl).toBe("https://lu.ma/evt_luma_99");
       expect(created.plannedTotal).toBe(13);
     }
 
@@ -110,12 +114,12 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]?.url).toBe(LUMA_CREATE_EVENT_URL);
     expect(calls[0]?.headers["idempotency-key"]).toBe("idem-luma-1");
-    expect(calls[0]?.body.capacity).toBe(13);
+    expect(calls[0]?.body.max_capacity).toBe(13);
     expect(calls[1]?.url).toBe(LUMA_UPDATE_GUEST_STATUS_URL);
     expect(calls[1]?.body).toEqual({
-      event_api_id: "evt_luma_99",
-      guest_api_id: "gst_7",
-      approval_status: "approved",
+      event_id: "evt_luma_99",
+      guest_id: "gst_7",
+      status: "approved",
     });
   });
 

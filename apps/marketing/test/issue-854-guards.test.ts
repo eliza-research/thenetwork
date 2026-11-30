@@ -31,7 +31,7 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
       const rawBody = typeof init?.body === "string" ? init.body : "{}";
       const body = JSON.parse(rawBody) as Record<string, unknown>;
       captured.push({ url, headers, body });
-      return Promise.resolve(new Response(JSON.stringify({ api_id: "evt_parity_1" }), { status: 200 }));
+      return Promise.resolve(new Response(JSON.stringify({ id: "evt_parity_1" }), { status: 200 }));
     };
 
     const registry = createPaidAdapterRegistry({
@@ -108,9 +108,10 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
       expect(captured[0]?.url).toBe(coreReq.request.url);
       expect(captured[0]?.headers["x-luma-api-key"]).toBe(coreReq.request.headers["x-luma-api-key"]);
       expect(captured[0]?.body.description_md).toBe("Small weekend coffee table.");
-      expect(captured[0]?.body.capacity).toBe(8);
-      expect(captured[0]?.body.max_capacity).toBeUndefined();
-      expect(captured[0]?.body.require_rsvp_approval).toBe(coreReq.request.body.require_rsvp_approval);
+      expect(captured[0]?.body.max_capacity).toBe(8);
+      expect(captured[0]?.body.timezone).toBe("America/New_York");
+      expect(captured[0]?.body.geo_address_json).toEqual({ type: "lookup", query: "Abraco, New York City" });
+      expect(captured[0]?.body.ticket_types).toEqual([{ name: "Standard", type: "free", require_approval: true }]);
       expect(captured[0]?.body.show_guest_list).toBe(coreReq.request.body.show_guest_list);
     }
   });

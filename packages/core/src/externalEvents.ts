@@ -462,6 +462,38 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
   return false;
 }
 
+export function buildLumaEventPayload(input: {
+  name: string;
+  startIso: string;
+  endIso: string;
+  timezone: string;
+  description: string;
+  location: { type: "manual"; address: string } | { type: "lookup"; query: string };
+  capacity?: number;
+  questions?: readonly ScreeningQuestionSpec[];
+}) {
+  return {
+    name: input.name,
+    start_at: input.startIso,
+    end_at: input.endIso,
+    timezone: input.timezone,
+    description_md: input.description,
+    geo_address_json: input.location,
+    can_register_for_multiple_tickets: false,
+    show_guest_list: false,
+    ticket_types: [{ name: "Standard", type: "free", require_approval: true }],
+    ...(input.capacity === undefined ? {} : { max_capacity: input.capacity }),
+    ...(input.questions === undefined ? {} : {
+      registration_questions: input.questions.map(({ id, label, required }) => ({
+        id,
+        label,
+        required,
+        question_type: "text",
+      })),
+    }),
+  };
+}
+
 export function buildLumaCreateEventRequest(
   draft: ExternalEventDraft,
   apiKey: string
@@ -491,26 +523,16 @@ export function buildLumaCreateEventRequest(
         "x-luma-api-key": apiKey,
         "content-type": "application/json",
       },
-      body: {
+      body: buildLumaEventPayload({
         name: draft.title,
-        start_at: draft.startIso,
-        end_at: draft.endIso,
+        startIso: draft.startIso,
+        endIso: draft.endIso,
         timezone: draft.timezone,
-        description_md: fullDescription,
-        geo_address_json: {
-          address: draft.venueAddress,
-          description: `${draft.venueName} — ${draft.venueAddress}`,
-        },
-        require_rsvp_approval: true,
-        show_guest_list: false,
+        description: fullDescription,
+        location: { type: "manual", address: draft.venueAddress },
         capacity: gate.plannedTotal,
-        registration_questions: questions.map(q => ({
-          id: q.id,
-          label: q.label,
-          required: q.required,
-          question_type: "text",
-        })),
-      },
+        questions,
+      }),
     },
   };
 }
@@ -529,9 +551,9 @@ export function buildLumaUpdateGuestStatusRequest(
       "content-type": "application/json",
     },
     body: {
-      event_api_id: eventApiId,
-      guest_api_id: guestApiId,
-      approval_status: status,
+      event_id: eventApiId,
+      guest_id: guestApiId,
+      status,
     },
   };
 }
