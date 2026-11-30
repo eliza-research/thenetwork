@@ -1234,7 +1234,7 @@ const observatoryCostProbe: ProbeHandler = async ctx => {
     ], ctx.cwd, {
       PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
       OBSERVATORY_PG_PORT: String(port), OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
-      NO_COLOR: "1", REQUIRE_PG: "1",
+      NO_COLOR: "1", REQUIRE_PG: "1", OBSERVATORY_COST_TEST_USE_EXISTING_PG: "1",
     });
     const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
     const testsPassed = typeof report?.numPassedTests === "number" ? report.numPassedTests : 0;
