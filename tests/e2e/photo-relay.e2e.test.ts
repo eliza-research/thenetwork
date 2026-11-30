@@ -176,6 +176,7 @@ test.skipIf(!pgAvailable).each([
     expect(toolData(listed)).toEqual({ app: "slop", text: expect.any(String),
       photos: [{ number: 1, name: null, addedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), sharedWith: [] }] });
     expect(JSON.stringify(listed.body)).not.toContain(upload.value.id);
+    expect(JSON.stringify(listed.body)).not.toMatch(/https?:|\/photos\/(?:check|view)|data:image\//i);
     const beforeProposal = st.clock.now() - 1;
     const proposed = await call("photo_request", { words: "send Maya my first photo" });
     expect(proposed.res.status).toBe(200);
