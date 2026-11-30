@@ -4194,23 +4194,15 @@ export class ConsentNetwork implements NetworkUnderTest {
         const deadline = standingIntentDeadline(intent);
         const searching = this.requests.some(r => r.memberId === m.id && r.kind === "people" && r.desireId === desire && !r.withdrawn && !r.closed);
         const refusedAt = m.renewalRefusedAt?.[key];
+        const queued = this.deferred.some(d => d.memberId === m.id && d.o.hook?.t === "standing_renewal"
+          && d.o.hook.key === key && d.o.hook.deadline === deadline);
         if (!standingRenewalAskDue(standingIntentPhaseAt(intent, now) === "IntentLive", searching, Math.ceil((deadline - now) / DAY),
-          m.renewalAsked?.[key] === deadline, refusedAt === undefined ? -1 : now - refusedAt)) continue;
+          m.renewalAsked?.[key] === deadline || queued, refusedAt === undefined ? -1 : now - refusedAt)) continue;
         if (!due || deadline < due.deadline) due = { key, deadline, objective: intent.objective };
       }
       if (!due) continue;
-      const asked = m.renewalAsked ?? {};
-      m.renewalAsked = { ...asked, [due.key]: due.deadline };
-      this.dirty = true;
-      const result = this.send(m, STANDING_COPY.renewal(this.standingSummaryText(due.objective, m.id), due.deadline, this.memberZone(m.id)), { type: "question", proactive: true }, "info",
+      this.send(m, STANDING_COPY.renewal(this.standingSummaryText(due.objective, m.id), due.deadline, this.memberZone(m.id)), { type: "question", proactive: true }, "info",
         { key: `standing-renewal:${m.id}:${due.key}:${due.deadline}`, hook: { t: "standing_renewal", key: due.key, deadline: due.deadline } });
-      if (result === "refused") {
-        m.renewalAsked = asked;
-        m.renewalRefusedAt = { ...m.renewalRefusedAt, [due.key]: now };
-      } else if (m.renewalRefusedAt?.[due.key] !== undefined) {
-        const { [due.key]: _, ...refused } = m.renewalRefusedAt;
-        m.renewalRefusedAt = refused;
-      }
     }
   }
 
@@ -4219,7 +4211,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const own = this.ownStandingIntents(m.id, now).find(x => x.key === key);
     const desire = key.startsWith("learned:") ? key.slice("learned:".length) : undefined;
     const searching = desire !== undefined && this.requests.some(r => r.memberId === m.id && r.kind === "people" && r.desireId === desire && !r.withdrawn && !r.closed);
-    return searching && m.renewalAsked?.[key] === deadline && !!own && standingIntentDeadline(own.intent) === deadline
+    return searching && m.renewalAsked?.[key] !== deadline && !!own && standingIntentDeadline(own.intent) === deadline
       && standingIntentPhaseAt(own.intent, now) === "IntentLive" && !m.optedOut && !m.minor && canBeMatched(this.ageOf(m));
   }
 
@@ -10455,7 +10447,19 @@ export class ConsentNetwork implements NetworkUnderTest {
       };
       case "standing_renewal": return {
         valid: () => this.standingRenewalCurrent(m, h.key, h.deadline),
-        onSent: () => { m.standingPending = { kind: "RenewalAsked", keys: [h.key], at: now() }; },
+        onSent: () => {
+          m.renewalAsked = { ...m.renewalAsked, [h.key]: h.deadline };
+          if (m.renewalRefusedAt?.[h.key] !== undefined) {
+            const { [h.key]: _, ...refused } = m.renewalRefusedAt;
+            m.renewalRefusedAt = refused;
+          }
+          m.standingPending = { kind: "RenewalAsked", keys: [h.key], at: now() };
+          this.dirty = true;
+        },
+        onRefused: () => {
+          m.renewalRefusedAt = { ...m.renewalRefusedAt, [h.key]: now() };
+          this.dirty = true;
+        },
       };
       case "empty_intent": return {
         valid: () => this.emptyIntentNoticeReady(m, h, now()),
