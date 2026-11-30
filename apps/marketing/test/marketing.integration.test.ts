@@ -1925,15 +1925,75 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(goodVideo.status).toBe(200);
       expect(goodVideo.data.lint.pass).toBe(true);
 
-      const newAsset = await api<{ asset: { id: string; stage: string } }>("POST", "/api/videos", {
+      const adultQuote = `I'm 25. A former teammate once said, "I'm 17."`;
+      const videoLint = (dialogue: string) =>
+        api<{ lint: { pass: boolean; errors: string[] } }>("POST", "/api/videos/lint", {
+          personaId: "sloane",
+          title: "SoHo Adult Dating Roast",
+          dialogue,
+          ftcDisclosureText: "#Ad",
+        });
+      const quotedAge = await videoLint(adultQuote);
+      expect(quotedAge.status).toBe(200);
+      expect(quotedAge.data.lint).toMatchObject({ pass: true, errors: [] });
+
+      for (const dialogue of ["I'm 17.", "I'm a high school junior.", "Turning 18 next month."]) {
+        const refused = await videoLint(dialogue);
+        expect(refused.status, dialogue).toBe(400);
+        expect(refused.data.lint.pass).toBe(false);
+        expect(refused.data.lint.errors, dialogue).toEqual([
+          expect.stringMatching(/^minor_targeting_violation:/),
+        ]);
+      }
+
+      const minorAsset = await api<{ asset: { id: string } }>("POST", "/api/videos", {
+        campaignId: seededCampaignId,
+        title: "SoHo Adult Dating Roast",
+        hook: "What people write in dating profiles",
+        script: "I'm 17.",
+        stage: "script",
+        ftcDisclosed: true,
+      });
+      expect(minorAsset.status).toBe(201);
+      const refusedRender = await api<{ code: string; lint: { errors: string[] } }>(
+        "POST",
+        `/api/videos/${minorAsset.data.asset.id}/stage`,
+        { stage: "voice_render" },
+      );
+      expect(refusedRender.status).toBe(400);
+      expect(refusedRender.data.code).toBe("VIDEO_LINT_FAILED");
+      expect(refusedRender.data.lint.errors).toEqual([
+        expect.stringMatching(/^minor_targeting_violation:/),
+      ]);
+      expect(await store.getVideoAsset(minorAsset.data.asset.id)).toMatchObject({
+        stage: "script",
+        videoUrl: null,
+      });
+
+      const adultDraft = {
         campaignId: seededCampaignId,
         title: "SoHo Adult Dating Roast",
         hook: "Why every NYC Hinge prompt says tacos",
-        script: "Clean 18+ script #Ad",
-        stage: "trend",
+        script: adultQuote,
         ftcDisclosed: true,
-      });
+      };
+      for (const stage of ["voice_render", "qa", "published", "measured", "killed"]) {
+        const id = `new-video-${stage}`;
+        const refused = await api<{ code: string }>("POST", "/api/videos", {
+          ...adultDraft,
+          id,
+          stage,
+        });
+        expect(refused.status, stage).toBe(400);
+        expect(refused.data.code).toBe("INVALID_ENUM");
+        expect(await store.getVideoAsset(id)).toBeNull();
+      }
+
+      const newAsset = await api<{ asset: { id: string; stage: string } }>(
+        "POST", "/api/videos", adultDraft,
+      );
       expect(newAsset.status).toBe(201);
+      expect(newAsset.data.asset.stage).toBe("trend");
       const toScript = await api<{ asset: { stage: string } }>(
         "POST",
         `/api/videos/${newAsset.data.asset.id}/stage`,
@@ -1941,6 +2001,17 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       );
       expect(toScript.status).toBe(200);
       expect(toScript.data.asset.stage).toBe("script");
+      const allowedRender = await api<{ asset: { stage: string } }>(
+        "POST",
+        `/api/videos/${newAsset.data.asset.id}/stage`,
+        { stage: "voice_render" },
+      );
+      expect(allowedRender.status).toBe(200);
+      expect(allowedRender.data.asset.stage).toBe("voice_render");
+      expect(await store.getVideoAsset(newAsset.data.asset.id)).toMatchObject({
+        stage: "voice_render",
+        videoUrl: null,
+      });
     },
     TEST_TIMEOUT,
   );
