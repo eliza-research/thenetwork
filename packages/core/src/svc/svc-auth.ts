@@ -95,10 +95,13 @@ export async function svcVerify(
 ): Promise<SvcVerify> {
   if (!secret || secret.length < SVC_MIN_SECRET)
     return { ok: false, reason: "no_secret" };
-  const ts = Number(req.headers.get(SVC_TS_HEADER));
-  const id = req.headers.get(SVC_ID_HEADER);
-  const sig = req.headers.get(SVC_SIG_HEADER);
-  if (!Number.isFinite(ts) || !id || !sig)
+  const rawTs = req.headers.get(SVC_TS_HEADER)?.trim();
+  const id = req.headers.get(SVC_ID_HEADER)?.trim();
+  const sig = req.headers.get(SVC_SIG_HEADER)?.trim();
+  if (!rawTs || !/^\d+$/.test(rawTs) || !id || !sig)
+    return { ok: false, reason: "missing" };
+  const ts = Number(rawTs);
+  if (!Number.isSafeInteger(ts))
     return { ok: false, reason: "missing" };
   const now = req.nowS ?? Math.floor(Date.now() / 1000);
   if (Math.abs(now - ts) > SVC_MAX_SKEW_S)
