@@ -708,13 +708,44 @@ function takeBackRef(ref: string[], ctx: ReaderContext): boolean {
   return NUMERAL.test(ref[0] ?? "") || hasMarker(ref, ctx);
 }
 
+function splitTakeBackRef(ref: string[], ctx: ReaderContext): boolean {
+  if (!takeBackRef(ref, ctx)) return false;
+  if (NUMERAL.test(ref[0] ?? "")) return ref.every(w => NUMERAL.test(w) || w === "," || w === "and" || w === "&");
+  if (namesOneLabel(ref, ctx)) return true;
+  const noun = ref.findIndex(w => NOUNS.has(w) || PLURALS.has(w) || /^#\d/.test(w));
+  if (noun >= 0) {
+    const after = ref.slice(noun + 1);
+    if (!after.length || ["of", "from", "on", "at", "in", "with"].includes(after[0]!)) return true;
+    return after.every(w => NUMERAL.test(w) || NOUNS.has(w) || PLURALS.has(w) || w === "one" || w === "ones" || w === "," || w === "and" || w === "&" || STOP.has(w) || RECENT_VERBS.has(w) || DAY_WORDS.has(w));
+  }
+  const one = ref.findIndex(w => w === "one" || w === "ones");
+  if (one <= 0) return false;
+  const part = readPart(numberLists(ref), scopeOf(ctx, null, false));
+  const unknownContent = part.content.length > 0 && !part.contentMatched && !part.content.every(w => RECENT_VERBS.has(w));
+  if (unknownContent) return false;
+  const demonstrative = ["this", "that", "these", "those"].includes(ref[one - 1]!) && ref.slice(one + 1).length === 0;
+  return part.masks.length > 0 || part.base !== null || part.content.some(w => RECENT_VERBS.has(w)) || demonstrative;
+}
+
+function splitFromTarget(tail: string[], ctx: ReaderContext): Target | null {
+  if (tail.length === 1 && ["all", "both", "everyone", "everybody"].includes(tail[0]!)) return { kind: "ask", recipients: 2 };
+  const found = targetAt(tail, 0, ctx, false);
+  return found !== null && found.len === tail.length ? found.target : null;
+}
+
 function takeBackOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const back = /^take back (.+)$/.exec(t);
-  const asked = photoWithdrawRequest(t) || /^(?:unsend|take back) (?:it|that|them|those|the photo|the photos)$/.test(t) || /^take (?:it|that|them) back$/.test(t)
-    || (back !== null && takeBackRef(wordsOf(back[1]!), ctx));
+  const core = t.replace(/^please,?\s+/, "").replace(/,?\s+please$/, "");
+  const back = /^take back (.+)$/.exec(core);
+  const split = /^take (.+) back(?: from (.+))?$/.exec(core);
+  const splitTarget = split && split[2] !== undefined ? splitFromTarget(wordsOf(split[2]), ctx) : null;
+  const splitValid = split !== null && splitTakeBackRef(wordsOf(split[1]!), ctx)
+    && (split[2] === undefined || splitTarget !== null);
+  const asked = photoWithdrawRequest(t) || /^(?:unsend|take back) (?:it|that|them|those|the photo|the photos)$/.test(core) || /^take (?:it|that|them) back$/.test(core)
+    || (back !== null && takeBackRef(wordsOf(back[1]!), ctx))
+    || splitValid;
   if (!asked) return null;
-  const words = wordsOf(t);
-  let target: Target | null = null;
+  const words = wordsOf(splitValid && split[2] !== undefined ? split[1]! : core);
+  let target: Target | null = splitValid ? splitTarget : null;
   const rest: string[] = [];
   for (let i = 0; i < words.length; i++) {
     const found: ReturnType<typeof targetAt> = target || ["all", "both", "everyone", "everybody"].includes(words[i]!) ? null : targetAt(words, i, ctx, false);

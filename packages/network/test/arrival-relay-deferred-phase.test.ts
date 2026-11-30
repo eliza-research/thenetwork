@@ -20,7 +20,6 @@ test("a deferred arrival relay is suppressed after the arrival phase closes", as
     const relays = () => w.sent.filter(m => m.to === "b" && m.meta.type === "relay").length;
     const deferredRelays = () => w.net.exportState().deferred.filter(d => d.memberId === "b" && d.kind === "relay").length;
 
-    // Ben's quiet hours cover the meeting start, so Ana's arrival update waits.
     const hour = new Date(at).getUTCHours();
     w.members.find(m => m.id === "b")!.prefs.quietHours = [hour - 5, hour + 2];
     w.clock.set(at - 10 * MINUTE);
@@ -28,7 +27,6 @@ test("a deferred arrival relay is suppressed after the arrival phase closes", as
     expect(relays()).toBe(0);
     expect(deferredRelays()).toBe(1);
 
-    // The window opens either inside the arrival phase or after it has closed.
     w.members.find(m => m.id === "b")!.prefs.quietHours = [23, 8];
     w.clock.set(mode === "open" ? at + 20 * MINUTE : at + 50 * MINUTE);
     await w.net.tick(w.clock.now());
@@ -58,7 +56,6 @@ test("a deferred early running-late relay survives pre-brief ticks and goes out 
   const relays = () => w.sent.filter(m => m.to === "b" && m.meta.type === "relay").length;
   const deferredRelays = () => w.net.exportState().deferred.filter(d => d.memberId === "b" && d.kind === "relay").length;
 
-  // Ben's quiet hours cover the early running-late notice, so the relay waits.
   const hour = new Date(at).getUTCHours();
   w.members.find(m => m.id === "b")!.prefs.quietHours = [hour - 5, hour + 2];
   w.clock.set(at - 50 * MINUTE);
@@ -66,13 +63,11 @@ test("a deferred early running-late relay survives pre-brief ticks and goes out 
   expect(relays()).toBe(0);
   expect(deferredRelays()).toBe(1);
 
-  // A tick still inside pre-brief must not drop the relay for good.
   w.clock.set(at - 40 * MINUTE);
   await w.net.tick(w.clock.now());
   expect(relays()).toBe(0);
   expect(deferredRelays()).toBe(1);
 
-  // The window opens before the arrival phase ends, so the relay goes out.
   w.members.find(m => m.id === "b")!.prefs.quietHours = [23, 8];
   w.clock.set(at - 10 * MINUTE);
   await w.net.tick(w.clock.now());
