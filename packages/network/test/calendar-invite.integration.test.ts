@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock, seedVenuesForCity } from "@thenetwork/core";
 import { createBackend, loadConfig } from "../../../deploy/backend/backend.ts";
 import { serveSite } from "../../../scripts/sites-dev.ts";
 import { site } from "../../../sites/sites.ts";
@@ -23,6 +23,7 @@ import { Mini } from "./mini.ts";
 
 const provisionalAbsenceCountsOnce = "a signed self-report confirms the same provisional absence without a second strike";
 const reportedAbsenceCountsOnce = "a signed self-report records a first absence with no arrival report";
+const catalogVenueFeedback = "a signed feedback reply updates the prior for an existing catalog venue outside the seed set";
 const calendarJourney = "a signed calendar request downloads the current booking with no participant details";
 const calendarRevealExpiry = "a signed booking link expires four hours after the meeting at the public edge";
 const expiredBookingNotice = "an original booking notice cannot send or replay once the meeting starts";
@@ -46,7 +47,7 @@ test.skipIf(!pgAvailable).each([
   await runCalendarScenario(scenario);
 }, 120_000);
 
-for (const scenario of [provisionalAbsenceCountsOnce, reportedAbsenceCountsOnce]) {
+for (const scenario of [provisionalAbsenceCountsOnce, reportedAbsenceCountsOnce, catalogVenueFeedback]) {
   test.skipIf(!pgAvailable)(scenario, ({ onTestFinished }) => runCalendarScenario(scenario, onTestFinished), 120_000);
 }
 
@@ -127,6 +128,18 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
     const ids = members.map(member => member.id);
     world.verify(...ids);
     await world.onboard(...ids);
+    const feedbackVenue = scenario === catalogVenueFeedback ? await rt.meetup.upsertVenue({
+      ...seedVenuesForCity("nyc")[0]!, id: "fixture-venue-feedback-cafe", name: "Fixture Feedback Cafe", neighborhood: "Greenpoint",
+      lat: 40.7304, lng: -73.9549, category: "coffee_shop", address: "100 Fixture Avenue", priceTier: 1,
+      isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, halalFriendly: true, ageMin: 0, allAges: true,
+      personaPriors: { default: { alpha: 4, beta: 3 } }, lastVerifiedAt: clock.now(),
+      hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMin: 0, closeMin: 1440 })),
+    }) : undefined;
+    if (feedbackVenue) {
+      expect(ALL_SEED_VENUES.some(venue => venue.id === feedbackVenue.id)).toBe(false);
+      expect(world.net.setMemberRedLines(ids[0]!, ["strict_sober", "halal"])).toEqual({ ok: true, redLines: ["halal", "strict_sober"] });
+      await sql`update platform.venues set status='closed_temporary' where city='nyc' and id<>${feedbackVenue.id}`;
+    }
     const id = world.propose(ids);
     expect(await world.runUntil(() => world.probed(ids[0]!), 2 * DAY)).toBe(true);
     await world.say(ids[0]!, "yes");
@@ -147,6 +160,28 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
     const bookedState = (await rt.pg.load())!;
     const booked = bookedState.opps.find(opp => opp.id === id && opp.stage === "scheduled")!;
     expect(booked.bookedTold).toEqual(expect.arrayContaining(ids));
+    if (feedbackVenue) {
+      expect(booked.venueId).toBe(feedbackVenue.id);
+      const futurePick = () => rt.readState(n => n.proposeTopOneVenueFor(ids, booked.meetingAt! + 7 * DAY, { venues: [feedbackVenue] }).current?.venue.id);
+      expect(await futurePick()).toBe(feedbackVenue.id);
+      expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
+      clock.set(booked.meetingAt! + 3 * HOUR);
+      await rt.tick();
+      await rt.deliver();
+      expect(await sql`select receipt.status from platform.outbound receipt
+        join network.messages message on message.app_id=receipt.app_id and message.id=receipt.id
+        where message.opportunity_id=${id} and message.type='feedback_request' and message.member_id=${ids[0]!}`)
+        .toEqual([{ status: "accepted" }]);
+      const reply = turn("catalog-venue-negative-feedback", "We both came, but the venue was too loud.");
+      expect((await send(reply)).status).toBe(200);
+      expect((await send(reply)).status).toBe(200);
+      const after = await rt.pg.load();
+      expect(after?.opps.find(item => item.id === id)?.feedbackFrom).toEqual([ids[0]!]);
+      expect(after?.venues?.venues.find(venue => venue.id === feedbackVenue.id)?.personaPriors.default).toEqual({ alpha: 4, beta: 5 });
+      expect(after?.venues?.rejected.find(([memberId]) => memberId === ids[0])?.[1]).toContain(feedbackVenue.id);
+      expect(await futurePick()).toBeUndefined();
+      return;
+    }
     if (testsAbsence) {
       // spec/qualityAndLeague.md, "Weighted strikes preserve first-no-show grace and decay after two clean attendances"
       // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
