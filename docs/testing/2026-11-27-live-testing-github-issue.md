@@ -73,7 +73,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] **P1** Reconcile Luma API base URL & payload drift (`packages/core/src/externalEvents.ts` `public-api.luma.com/v1/events/create` vs `apps/marketing/src/adapters/paid.ts` `api.lu.ma/public/v1/event/create`) during `LT-EXT-01`
 - [ ] **P1** Populate `google_place_id` / `yelp_id` (`externalPlaceId`) on curated seed venues (0/75 currently set) and instantiate `CompositeVenueProvider` in `NetworkService`
 - [ ] **P1** Wire automated outbound execution (or explicit job runner) for `buildLumaCreateEventRequest`, `buildLumaUpdateGuestStatusRequest`, `buildMeetupCreateEventRequest`, `buildMeetupPollRsvpsRequest`, plus Meetup OAuth2 env vars
-- [ ] **P1** Resolve ChatGPT DCR doc/behavior discrepancy on `https://slop.date/mcp` vs `https://ntwrk.party/mcp/slop/openai` and verify 518-char `toolInstructions` on `/mcp/slop/openai` (`LT-MCP-01`, `LT-MCP-06`)
+- [ ] **P1** Complete native Slop DCR and account readback on the direct and hub routes. Verify scope step-up and both OpenAI tool lists. Follow the [ChatGPT Web test](2026-11-27-live-testing-plan-and-manifest.md#lt-mcp-06-in-chatgpt-web).
 - [ ] **P1** Decide & implement Marketing -> Platform reverse STOP sync (currently one-way via `marketing.contact_fence`), inbound marketing webhooks (Resend/Twilio/Blooio/Stripe/Dub), `/api/*` rate limiter, and verify `ops.ntwrk.party` clickwrap routes (`LT-MKT-08`, `LT-MKT-26`)
 - [ ] **P2** Add Observatory web UI controls for `c.llm` telemetry, `POST /api/staff/teen-intros`, and `POST /api/staff/review/:id/stop` (REST APIs work today)
 - [ ] **P2** Replace placeholder `plugins/openai/assets/{icon,logo}.png` before ChatGPT plugin submission; align `docs/marketing/APOLLO-AND-OUTREACH-PLAYBOOK.md` cap numbers with `platform-playbooks.ts`
@@ -124,7 +124,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-MCP-03` `[SEMI-AUTO]` `[P1]` **Claude Web** full OAuth -> `prepare_signup` -> `finish_signup_url` -> immediate `submit_profile` (no reconnect)
 - [ ] `LT-MCP-04` `[SEMI-AUTO]` `[P1]` **Claude Code CLI** plugin validate/install + loopback `local_agent` + zero SMS double-ping
 - [ ] `LT-MCP-05` `[SEMI-AUTO]` `[P1]` **Codex CLI** direct Streamable HTTP MCP loopback (`local_agent`) + `get_context`/`submit_profile`/`set_availability`
-- [ ] `LT-MCP-06` `[MANUAL]` `[P1]` **ChatGPT Web** `/mcp/openai` & `/mcp/slop/openai` + `_meta["mcp/www_authenticate"]` scope step-up
+- [ ] `LT-MCP-06` `[MANUAL]` `[P1]` **ChatGPT Web** hub `/mcp/openai`, hub `/mcp/slop/openai`, and direct Slop `/mcp`. Verify native scope step-up and same-member readback.
 - [ ] `LT-MCP-07` `[MANUAL]` `[P1]` **Cursor IDE** (`/mcp/peon`) & **OpenClaw** (`/mcp/friends` + `/SKILL.md`) live client runs
 - [ ] `LT-MCP-08` `[AUTO-LIVE]` `[P1]` Scope gating matrix across all 15 MCP tools (`membership:read`, `profile:read`, `profile:write`, `photos:use`)
 - [ ] `LT-MCP-09` `[AUTO-LIVE]` `[P1]` Daily caps (5 profile writes -> `429 -31029`; 3 standing-intent toggles -> `daily_limit`; job post refused)
@@ -149,7 +149,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-SITE-10` `[AUTO-LIVE]` `[P1/P5]` Calendar `.ics` downloads via `/api/calendar/invite` AND `/cal/:token.ics` behind Pages + `deploy/backend`
 - [ ] `LT-SITE-11` `[SEMI-AUTO]` `[P1]` `slop.date` photo pages (`/photos/{add,check,mine,view}`), EXIF strip, private R2 & device-bound cookie
 - [ ] `LT-SITE-12` `[SEMI-AUTO]` `[P1]` `/home-help` private address submit, reveal & revoke flow
-- [ ] `LT-SITE-13` `[AUTO-LIVE]` `[P1/P5]` `/u/<T-XXXXXX>` update handoff edge route (`no-store`, `noindex`, `404` bad token, `405` POST)
+- [ ] `LT-SITE-13` `[AUTO-LIVE]` `[P2]` `/t/<T-XXXXXX>` update handoff edge route (filled assistant prompts, `no-store`, `noindex`, `404` for malformed reference, `405` for POST)
 - [ ] `LT-SITE-14` `[AUTO-LIVE]` `[P0/P1]` `plugins/build.ts --check` & zero `OPENAI_EXCLUDED` terms in `plugins/openai/**`
 
 ### Suite 4 (`obs`) — Observatory Staff Console (10 Cases)
@@ -250,7 +250,7 @@ pnpm run live-test -- status
 pnpm run live-test -- report
 
 # 5. Record MANUAL / SEMI-AUTO human checks
-pnpm run live-test -- mark-manual LT-MCP-06 --pass --notes "ChatGPT Web /mcp/openai + /mcp/slop/openai verified"
+pnpm run live-test -- mark-manual LT-MCP-06 --pass --notes "ChatGPT Web [version]. Hub routes and scope step-up verified. Direct Slop same-member DCR verified. [receipt]"
 
 # 6. After fixing a bug, prompt, or copy script from transcript review: retry ONLY failed cases
 pnpm run live-test -- run --retry-failed

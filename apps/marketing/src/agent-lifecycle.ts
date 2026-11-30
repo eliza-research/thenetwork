@@ -40,7 +40,7 @@ import {
   tryDeterministicRoute,
   type DeterministicTaskHint,
 } from "./llm-cache.ts";
-import type { NetworkCoreBridge } from "./network-bridge.ts";
+import { recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
   createMarketingLeakGuard,
   evaluateAgentTurnPolicy,
@@ -819,7 +819,7 @@ export class AgentLifecycleManager {
               reading.match !== "none" ? `opt_out_${reading.match}` : "opt_out_global_stop";
             if (targetHumanId) {
               if (persistedHuman) {
-                await this.store.markHumanStopped(targetHumanId, stopReason);
+                await recordHumanOptOut(this.store, { id: targetHumanId, reason: stopReason });
               } else {
                 await this.store.upsertHuman({
                   id: targetHumanId,
@@ -927,7 +927,7 @@ export class AgentLifecycleManager {
           const stopReason = `opt_out_${matchKind}`;
           const existingHuman = await this.store.getHuman(targetHumanId);
           if (existingHuman) {
-            await this.store.markHumanStopped(targetHumanId, stopReason);
+            await recordHumanOptOut(this.store, { id: targetHumanId, reason: stopReason });
           } else {
             await this.store.upsertHuman({
               id: targetHumanId,

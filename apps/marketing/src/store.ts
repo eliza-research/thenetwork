@@ -8,7 +8,8 @@ import { RealClock } from "../../../packages/core/src/clock.ts";
 import { warmupDailyCap } from "../../../packages/core/src/generated/marketingDevice.ts";
 import { isOssDevBounty } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { fileAt } from "../../../packages/core/src/runtime/files.ts";
-import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
+import { installPendingPlatformStopQueue } from "../../../packages/core/src/runtime/platform-suppression.ts";
+import { SQL, lockDatabaseMigrations } from "../../../packages/core/src/runtime/postgres.ts";
 import {
   DEFAULT_DAILY_CAP_CENTS,
   DEFAULT_DAILY_OUTREACH_CAP,
@@ -33,6 +34,7 @@ import {
   isDeviceLeaseHeldByOther,
   minAgeReading,
   type LlmBudgetPolicyInput,
+  platformPhoneHash,
 } from "./policy.ts";
 import {
   normalizeCityLaunchStage,
@@ -794,7 +796,8 @@ export interface MarketingStore {
   listHumans(
     filter?: { city?: string; role?: HumanRole; stopped?: boolean } & PaginationFilter,
   ): Promise<HumanPartner[]>;
-  markHumanStopped(id: string, reason: string): Promise<HumanPartner>;
+  runContactStop<T>(run: (db?: SQL) => Promise<T>): Promise<T>;
+  markHumanStopped(id: string, reason: string, db?: SQL): Promise<{ human: HumanPartner; platformPhoneHash: string | null }>;
   markHumanBanned(id: string, reason: string): Promise<HumanPartner>;
   recordHumanAge(id: string, age: number): Promise<HumanPartner>;
 
@@ -941,7 +944,7 @@ export interface MarketingStore {
     reason: string;
     sourceChannel: string;
     isMinor?: boolean;
-  }): Promise<ContactSuppressionRecord>;
+  }, db?: SQL): Promise<ContactSuppressionRecord>;
   getContactTouchpointStats(contactHash: string, nowMs: number): Promise<ContactTouchpointStats>;
   recordContactTouchpoint(input: {
     contactHash: string;
@@ -970,7 +973,7 @@ export interface MarketingStore {
     contactHashes?: readonly string[];
     contactEmail?: string | null;
     reason?: string;
-  }): Promise<number>;
+  }, db?: SQL): Promise<number>;
   incrementQrBatchStats(
     batchCode: string,
     delta: { scans?: number; verifiedSignups?: number },
@@ -1334,8 +1337,9 @@ export async function isGloballySuppressedPhoneHash(
         and p.proname = 'is_suppressed_phone_hash'
         and p.pronargs = 1
         and has_function_privilege(p.oid, 'EXECUTE')
-    ) as has_fn
+    ) as has_fn, exists (select 1 from marketing.contact_suppression where contact_hash = ${hash}) as locally_stopped
   `);
+  if (asBool(fnCheck?.locally_stopped)) return true;
   if (asBool(fnCheck?.has_fn)) {
     const res = firstRow(await sql`
       select platform.is_suppressed_phone_hash(${hash}) as suppressed
@@ -1371,6 +1375,7 @@ export class MemoryMarketingStore implements MarketingStore {
   private readonly channels = new Map<string, ChannelAccount>();
   private readonly humans = new Map<string, HumanPartner>();
   private readonly humanPhoneHashes = new Map<string, string>();
+  private readonly humanPlatformPhoneHashes = new Map<string, string>();
   private readonly tasks = new Map<string, MarketingTask>();
   private readonly proofs = new Map<string, ProofSubmission>();
   private readonly outreach = new Map<string, OutreachMessage>();
@@ -1962,6 +1967,11 @@ export class MemoryMarketingStore implements MarketingStore {
     };
     this.humans.set(human.id, human);
     const resolvedPhoneHash = resolveHumanPhoneHash(input, this.hashKey);
+    const platformHash = input.phoneE164 ? platformPhoneHash(input.phoneE164, this.hashKey ?? process.env.PLATFORM_HASH_KEY) : null;
+    if (platformHash) this.humanPlatformPhoneHashes.set(human.id, platformHash);
+    else if (resolvedPhoneHash && resolvedPhoneHash !== this.humanPhoneHashes.get(human.id)) {
+      this.humanPlatformPhoneHashes.delete(human.id);
+    }
     if (resolvedPhoneHash) {
       this.humanPhoneHashes.set(human.id, resolvedPhoneHash);
     }
@@ -1987,6 +1997,7 @@ export class MemoryMarketingStore implements MarketingStore {
   async isPhoneHashSuppressed(phoneHash: string): Promise<boolean> {
     const hash = phoneHash.trim();
     if (!hash) return false;
+    if (this.contactSuppressions.has(hash)) return true;
     if (this.externalSuppressedPhoneHashes.has(hash)) return true;
     if (this.isExternalPhoneHashSuppressed && (await this.isExternalPhoneHashSuppressed(hash))) {
       return true;
@@ -2011,12 +2022,21 @@ export class MemoryMarketingStore implements MarketingStore {
     return Promise.resolve(paginateArray(list, filter));
   }
 
-  markHumanStopped(id: string, reason: string): Promise<HumanPartner> {
+  runContactStop<T>(run: (db?: SQL) => Promise<T>): Promise<T> {
+    return run();
+  }
+
+  async markHumanStopped(id: string, reason: string) {
     const existing = this.humans.get(id);
-    if (!existing) return Promise.reject(new Error(`Human not found: ${id}`));
+    if (!existing) throw new Error(`Human not found: ${id}`);
     const next: HumanPartner = { ...existing, stopped: true, stopReason: reason };
     this.humans.set(id, next);
-    return Promise.resolve({ ...next });
+    const platformHash = this.humanPlatformPhoneHashes.get(id) ?? null;
+    const keys = new Set([next.handleOrEmailHmac, this.humanPhoneHashes.get(id), platformHash]);
+    for (const contactHash of keys) {
+      if (contactHash) await this.recordContactSuppression({ contactHash, reason, sourceChannel: next.channel });
+    }
+    return { human: { ...next }, platformPhoneHash: platformHash };
   }
 
   markHumanBanned(id: string, reason: string): Promise<HumanPartner> {
@@ -3228,7 +3248,7 @@ export class MemoryMarketingStore implements MarketingStore {
 
   // ---- Pass-3 Contract 4 (Memory) ----
 
-  async reserveLlmTurn(agentId: string, budget: LlmTurnEstimate): Promise<ReserveLlmTurnResult> {
+  reserveLlmTurn(agentId: string, budget: LlmTurnEstimate): Promise<ReserveLlmTurnResult> {
     const nowMs = this.clock.now();
     const admittedAt = new Date(nowMs).toISOString();
     const day = admittedAt.slice(0, 10);
@@ -3240,9 +3260,9 @@ export class MemoryMarketingStore implements MarketingStore {
       costMicrosToday += pending.costMicros;
     }
     const decision = evaluateLlmBudget({ ...budget, tokensUsedToday, costMicrosToday });
-    if (!decision.allowed) return { kind: "budget_blocked", reason: decision.reason ?? "llm_budget_exceeded" };
+    if (!decision.allowed) return Promise.resolve({ kind: "budget_blocked", reason: decision.reason ?? "llm_budget_exceeded" });
     const existing = this.agents.get(agentId);
-    if (!existing) throw new Error(`Agent not found: ${agentId}`);
+    if (!existing) return Promise.reject(new Error(`Agent not found: ${agentId}`));
     const dayRolled = existing.updatedAt.slice(0, 10) < day;
     const updatedAt = existing.updatedAt > admittedAt ? existing.updatedAt : admittedAt;
     const candidate: MarketingAgent = dayRolled
@@ -3268,7 +3288,7 @@ export class MemoryMarketingStore implements MarketingStore {
     });
     if (!turnPolicy.allowed) {
       if (dayRolled) this.agents.set(agentId, { ...candidate, updatedAt });
-      return { kind: "agent_blocked", agent: { ...candidate }, reason: turnPolicy.reason };
+      return Promise.resolve({ kind: "agent_blocked", agent: { ...candidate }, reason: turnPolicy.reason });
     }
     const updated: MarketingAgent = {
       ...candidate,
@@ -3278,7 +3298,7 @@ export class MemoryMarketingStore implements MarketingStore {
     this.agents.set(agentId, updated);
     const id = this.idGen();
     this.llmBudgetReservations.set(id, { day, tokens: budget.estimatedTokens, costMicros: budget.estimatedCostMicros });
-    return { kind: "reserved", agent: { ...updated }, reservation: { id, admittedAt } };
+    return Promise.resolve({ kind: "reserved", agent: { ...updated }, reservation: { id, admittedAt } });
   }
 
   recordLlmTrajectory(input: RecordLlmTrajectoryInput, reservation?: LlmBudgetReservation): Promise<LlmTrajectoryRecord> {
@@ -3569,9 +3589,11 @@ export class MemoryMarketingStore implements MarketingStore {
     if (hashes.size > 0 || normEmail) {
       for (const h of this.humans.values()) {
         const phoneHash = this.humanPhoneHashes.get(h.id);
+        const platformHash = this.humanPlatformPhoneHashes.get(h.id);
         if (
           hashes.has(h.handleOrEmailHmac) ||
           (phoneHash && hashes.has(phoneHash)) ||
+          (platformHash && hashes.has(platformHash)) ||
           (normEmail && h.contactEmail?.trim().toLowerCase() === normEmail)
         ) {
           targetIds.add(h.id);
@@ -4158,9 +4180,11 @@ export class PgMarketingStore implements MarketingStore {
 
   /** Apply apps/marketing/db/schema.sql (idempotent). */
   async migrate(): Promise<void> {
-    await this.sql.unsafe(
-      await fileAt(new URL("../db/schema.sql", import.meta.url)).text(),
-    );
+    await this.sql.begin(async tx => {
+      await lockDatabaseMigrations(tx);
+      await tx.unsafe(await fileAt(new URL("../db/schema.sql", import.meta.url)).text());
+      await installPendingPlatformStopQueue(tx);
+    });
   }
 
   private async dailySpentForCampaign(
@@ -5207,17 +5231,18 @@ export class PgMarketingStore implements MarketingStore {
     const incomingStopped = unstop ? false : Boolean(input.stopped);
     const incomingBanned = Boolean(input.banned);
     const phoneHash = resolveHumanPhoneHash(input, this.hashKey);
+    const platformHash = input.phoneE164 ? platformPhoneHash(input.phoneE164, this.hashKey ?? process.env.PLATFORM_HASH_KEY) : null;
     const meta = JSON.stringify({ channel: input.channel });
 
     // C-04: Atomic SQL ON CONFLICT preserves youngest age reading and STOP/ban fence.
     const rows = await this.sql`
       insert into marketing.humans (
-        id, contact_key, contact_email, display_name, role, source_channel, city, phone_hash,
+        id, contact_key, contact_email, display_name, role, source_channel, city, phone_hash, platform_phone_hash,
         age_years, age_verified, stopped, stop_reason, banned,
         daily_sends_today, last_contacted_at, metadata, created_at, updated_at
       ) values (
         ${id}, ${input.handleOrEmailHmac}, ${input.contactEmail ?? null}, ${input.displayLabel},
-        ${input.role}, ${input.channel}, ${input.city ?? "nyc"}, ${phoneHash},
+        ${input.role}, ${input.channel}, ${input.city ?? "nyc"}, ${phoneHash}, ${platformHash},
         ${incomingAge}, ${isAdultReading(incomingAge)},
         ${incomingStopped}, ${unstop ? null : (input.stopReason ?? null)}, ${incomingBanned},
         ${input.dailySendsToday ?? 0},
@@ -5230,6 +5255,11 @@ export class PgMarketingStore implements MarketingStore {
         role = excluded.role,
         city = excluded.city,
         phone_hash = coalesce(excluded.phone_hash, marketing.humans.phone_hash),
+        platform_phone_hash = case
+          when excluded.platform_phone_hash is not null then excluded.platform_phone_hash
+          when excluded.phone_hash is not null and excluded.phone_hash is distinct from marketing.humans.phone_hash then null
+          else marketing.humans.platform_phone_hash
+        end,
         age_years = case
           when marketing.humans.age_years is null then excluded.age_years
           when excluded.age_years is null then marketing.humans.age_years
@@ -5296,20 +5326,24 @@ export class PgMarketingStore implements MarketingStore {
     return allRows(rows).map((r) => this.mapHuman(r));
   }
 
-  async markHumanStopped(id: string, reason: string): Promise<HumanPartner> {
+  runContactStop<T>(run: (db?: SQL) => Promise<T>): Promise<T> {
+    return this.sql.begin(run);
+  }
+
+  async markHumanStopped(id: string, reason: string, db?: SQL): ReturnType<MarketingStore["markHumanStopped"]> {
+    if (!db) return this.sql.begin(tx => this.markHumanStopped(id, reason, tx));
     const now = new Date(this.clock.now());
-    const rows = await this.sql`
-      update marketing.humans set
-        stopped = true,
-        stop_reason = ${reason},
-        stopped_at = coalesce(stopped_at, ${now}),
-        updated_at = ${now}
-      where id = ${id}
-      returning *
-    `;
-    const r = firstRow(rows);
-    if (!r) throw new Error(`Human not found: ${id}`);
-    return this.mapHuman(r);
+    const row = firstRow(await db`update marketing.humans set
+      stopped = true, stop_reason = ${reason}, stopped_at = coalesce(stopped_at, ${now}), updated_at = ${now}
+      where id = ${id} returning *`);
+    if (!row) throw new Error(`Human not found: ${id}`);
+    const human = this.mapHuman(row);
+    const platformHash = asOptStr(row.platform_phone_hash);
+    const keys = new Set([human.handleOrEmailHmac, asOptStr(row.phone_hash), platformHash]);
+    for (const contactHash of keys) {
+      if (contactHash) await this.recordContactSuppression({ contactHash, reason, sourceChannel: human.channel }, db);
+    }
+    return { human, platformPhoneHash: platformHash };
   }
 
   async markHumanBanned(id: string, reason: string): Promise<HumanPartner> {
@@ -6980,7 +7014,7 @@ export class PgMarketingStore implements MarketingStore {
 
   // ---- Pass-3 Contract 4 (Postgres) ----
 
-  async reserveLlmTurn(agentId: string, budget: LlmTurnEstimate): Promise<ReserveLlmTurnResult> {
+  reserveLlmTurn(agentId: string, budget: LlmTurnEstimate): Promise<ReserveLlmTurnResult> {
     return this.sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtextextended('marketing:llm-budget', 0))`;
       const nowDate = new Date(this.clock.now());
@@ -7179,9 +7213,9 @@ export class PgMarketingStore implements MarketingStore {
     reason: string;
     sourceChannel: string;
     isMinor?: boolean;
-  }): Promise<ContactSuppressionRecord> {
+  }, db = this.sql): Promise<ContactSuppressionRecord> {
     const now = new Date(this.clock.now());
-    const rows = await this.sql`
+    const rows = await db`
       insert into marketing.contact_suppression (
         contact_hash, reason, source_channel, is_minor, suppressed_at
       ) values (
@@ -7194,7 +7228,7 @@ export class PgMarketingStore implements MarketingStore {
         is_minor = (marketing.contact_suppression.is_minor or excluded.is_minor)
       returning *
     `;
-    await this.sql`
+    await db`
       delete from marketing.enrichment_cache
       where contact_hash = ${input.contactHash}
     `;
@@ -7365,7 +7399,7 @@ export class PgMarketingStore implements MarketingStore {
     contactHashes?: readonly string[];
     contactEmail?: string | null;
     reason?: string;
-  }): Promise<number> {
+  }, db = this.sql): Promise<number> {
     const ids = new Set<string>(opts.humanIds ?? []);
     const hashes = new Set<string>();
     if (opts.contactHash) hashes.add(opts.contactHash);
@@ -7375,9 +7409,9 @@ export class PgMarketingStore implements MarketingStore {
     const normEmail = opts.contactEmail?.trim().toLowerCase() ?? null;
     if (hashes.size > 0 || normEmail) {
       const hashList = [...hashes];
-      const hr = await this.sql`
+      const hr = await db`
         select id from marketing.humans
-        where (cardinality(${hashList}::text[]) > 0 and (contact_key = any(${hashList}) or phone_hash = any(${hashList})))
+        where (cardinality(${hashList}::text[]) > 0 and (contact_key = any(${hashList}) or phone_hash = any(${hashList}) or platform_phone_hash = any(${hashList})))
            or (${normEmail}::text is not null and lower(contact_email) = ${normEmail})
       `;
       for (const row of allRows(hr)) {
@@ -7386,7 +7420,7 @@ export class PgMarketingStore implements MarketingStore {
       }
     }
     if (ids.size === 0) return 0;
-    const rows = await this.sql`
+    const rows = await db`
       update marketing.outreach_messages
       set status = 'blocked_stop'
       where status in ('queued', 'drafted', 'dry_run')

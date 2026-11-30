@@ -53,12 +53,14 @@ export class TwilioVerifyProvider implements OtpProvider {
   readonly name = "twilio_verify";
   private readonly auth: string;
   private readonly service: string;
+  private readonly useCustomFriendlyName: boolean;
   constructor(env: Env = process.env, private readonly fetchFn: typeof fetch = fetch, private readonly timeoutMs = 10_000) {
     const { OTP_PROVIDER, TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_VERIFY_SERVICE_SID: service } = env;
     if (OTP_PROVIDER !== "twilio") throw new Error("TwilioVerifyProvider needs OTP_PROVIDER=twilio");
     if (!sid || !token || !service) throw new Error("TwilioVerifyProvider needs TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID");
     this.auth = `Basic ${btoa(`${sid}:${token}`)}`;
     this.service = service;
+    this.useCustomFriendlyName = env.TWILIO_VERIFY_CUSTOM_FRIENDLY_NAME !== "0";
   }
   private async post(path: string, form: Record<string, string>) {
     const res = await this.fetchFn(`https://verify.twilio.com/v2/Services/${encodeURIComponent(this.service)}/${path}`, {
@@ -70,9 +72,9 @@ export class TwilioVerifyProvider implements OtpProvider {
     const body = (await res.json().catch(() => ({}))) as { status?: string; sid?: string };
     return { ok: res.ok, status: res.status, body };
   }
-  /** The text names the app the person asked on (CustomFriendlyName), never another one. */
   async send(e164: string, app: AppInfo) {
-    const r = await this.post("Verifications", { To: e164, Channel: "sms", CustomFriendlyName: app.name });
+    const form = { To: e164, Channel: "sms", ...(this.useCustomFriendlyName ? { CustomFriendlyName: app.name } : {}) };
+    const r = await this.post("Verifications", form);
     if (!r.ok) throw new Error(`twilio verify send failed (${r.status})`);
     return r.body.sid ? { ref: r.body.sid } : {};
   }

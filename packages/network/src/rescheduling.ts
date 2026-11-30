@@ -233,7 +233,7 @@ const SIMPLE_VOTE_YES = /^(?:yes|yeah|yep|yup|ya|sure|sounds?\s+good|works?(?:\s
 const SIMPLE_VOTE_NO = /^(?:no|nope|nah|can'?t(?:\s+make\s+it)?|cannot|doesn'?t\s+work|won'?t\s+work|keep\s+(?:the\s+)?original|decline|pass)[.!\s]*$/i;
 const NATURAL_RESCHEDULE_CUE = /\b(?:reschedule|re-schedule|move\s+(?:it|our|the|this)|push\s+(?:it|back|our|the)|shift\s+(?:it|our|the)|bump\s+(?:it|our|the)|change\s+(?:the\s+)?(?:time|day)|can\s+we\s+do|could\s+we\s+do|how\s+about|different\s+(?:time|day))\b/i;
 const RELATIVE_SHIFT_RX = /\b(?:(an?|one|\d{1,2})\s*(?:hours?|hrs?|hr)\b|(?:(\d{1,2})\s*(?:minutes?|mins?|min|m)\b))\s*(later|back|earlier)\b/i;
-const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)\b|\b(?:at\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
+const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
 const DAYPART_HOUR: [RegExp, number][] = [
   [/\b(?:morning|breakfast)\b/i, 10],
   [/\b(?:noon|lunch|midday)\b/i, 12],
@@ -242,6 +242,7 @@ const DAYPART_HOUR: [RegExp, number][] = [
 ];
 const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:next\s+)?(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat))\b/i;
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
+const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:next\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
 
 function parseClockHourMinute(text: string): { hour: number; minute: number } | undefined {
   const m = CLOCK_TIME_RX.exec(text);
@@ -301,7 +302,9 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   if (!hasCue) return undefined;
   if (opts.originalAt === undefined) return strict ? { kind: "format" } : undefined;
 
-  const iso = ISO_PROPOSED_RX.exec(text);
+  const targetText = TARGET_AFTER_TO_RX.exec(text)?.[0] ?? text;
+
+  const iso = ISO_PROPOSED_RX.exec(targetText);
   if (iso) {
     const hh = iso[2]!.padStart(2, "0");
     const proposedAt = exactLocalStart(`${iso[1]!} ${hh}:${iso[3]!}`, tz);
@@ -322,8 +325,8 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
     }
   }
 
-  const dayMatch = DAY_REF_RX.exec(text);
-  const clock = parseClockHourMinute(text);
+  const dayMatch = DAY_REF_RX.exec(targetText);
+  const clock = parseClockHourMinute(targetText);
   if (!dayMatch && !clock) return strict ? { kind: "format" } : undefined;
 
   const origLocal = localParts(opts.originalAt, tz);

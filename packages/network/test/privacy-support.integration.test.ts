@@ -18,6 +18,7 @@ import { createServiceMcp } from "../service/serve.ts";
 import { START } from "./mini.ts";
 import { backup } from "../../../deploy/backup/backup.ts";
 import { restore } from "../../../deploy/backup/restore.ts";
+import { backupCli, fakeBucket } from "../../../deploy/backup/test-fixture.ts";
 
 const T = 300_000;
 const RESTORED = `restore_privacy_${process.pid}`;
@@ -148,7 +149,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     expect(exported.body.exports!.slop!.network).toMatchObject({ member: { name: "Bea" } });
   }, T);
 
-  test("a restore keeps an erasure, a STOP, a leave and a ban made after the backup, and the backend replays them at start", async () => {
+  test("encrypted backup and restore CLIs keep post-backup erasure, STOP, leave and ban at backend start", async () => {
     await fresh();
     const clock = new SimClock(START);
     const { s } = service(clock);
@@ -171,9 +172,33 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
         values (${id}, 'slop', null, '+12125550190', ${newPhone()}, 'transactional', 'restore fixture', ${`fixture-${id}`}, 'UTC', ${status},
           ${new Date(clock.now() + 60 * MINUTE)}, ${new Date(clock.now())}, ${new Date(clock.now())})`;
     }
-    const dir = await mkdtemp(join(tmpdir(), "privacy-restore-"));
+    expect(await liveMembers(sql, erased.id)).toEqual([{ app_id: "slop", account_status: "active" }]);
+    expect(await s.accounts.optedIn("slop", stopping)).toBe(true);
+    expect(await s.accounts.banned(banning)).toBe(false);
+
+    const bucket = await fakeBucket("ntwrk-backups-replay");
+    const storage = {
+      ...bucket.env,
+      PLATFORM_ENV: "staging",
+      BACKUP_PREFIX: "postgres/core31",
+      BACKUP_ENCRYPTION_KEY: "synthetic-backup-encryption-key-for-privacy-replay",
+    };
     try {
-      await backup({ url: TEST_PG_URL, outDir: dir, roles: false });
+      const uploaded = await backupCli("backup", [], { ...storage, BACKUP_DATABASE_URL: TEST_PG_URL });
+      expect(uploaded.code, uploaded.logs).toBe(0);
+      const dump = uploaded.lines.find(line => line.msg === "dump");
+      expect(dump).toMatchObject({ tables: expect.any(Number), rows: expect.any(Number) });
+      const upload = uploaded.lines.find(line => line.msg === "backup uploaded");
+      expect(upload).toMatchObject({ prefix: expect.stringMatching(/^postgres\/core31\/\d{8}T\d{6}Z$/), files: 3, encrypted: true });
+      const prefix = String(upload?.prefix);
+      expect([...bucket.objects.keys()]).toEqual([
+        `${prefix}/db.dump.enc`, `${prefix}/roles.sql.enc`, `${prefix}/manifest.json`,
+      ]);
+      const encryptedDump = bucket.objects.get(`${prefix}/db.dump.enc`);
+      const encryptedRoles = bucket.objects.get(`${prefix}/roles.sql.enc`);
+      for (const encrypted of [encryptedDump, encryptedRoles]) {
+        expect(Buffer.from(encrypted ?? []).subarray(0, 8).toString()).toBe("NTBKENC1");
+      }
       await sql`update platform.outbound set status = 'sent', attempts = 1, sent_at = ${new Date(clock.now())}, updated_at = ${new Date(clock.now())},
         provider_message_id = 'restore_fixture_provider_id' where id = 'restore_text_sent'`;
       await sql`delete from platform.outbound where id = 'restore_text_gone'`;
@@ -197,14 +222,34 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       expect((await staff(s, "saf-tok", "/apps/slop/safety/ban", { memberId: bannedMember!.id, by: "person", note: "confirmed by staff" })).body).toEqual({ ok: true });
       await s.close();
 
-      await expect(restore({ serverUrl: ADMIN_URL, db: RESTORED, dir, keepPrivileges: true })).rejects.toThrow(/--replay/);
-      const restored = await restore({ serverUrl: ADMIN_URL, db: RESTORED, dir, replayFrom: TEST_PG_URL });
-      expect(restored.mismatches).toEqual([]);
-      expect(restored.privacy).toMatchObject({ erasures: 2, leaves: 1, stops: 2 });
-      expect(restored.privacy!.bans).toBeGreaterThan(0);
-      expect(restored.privacy!.textsEnded).toBeGreaterThanOrEqual(1);
-      const lost = await restore({ serverUrl: ADMIN_URL, db: RESTORED_LOST, dir, keepPrivileges: true, sourceLost: true });
-      expect(lost.texts!.textsEnded).toBeGreaterThanOrEqual(3);
+      const env = { ...storage, RESTORE_DATABASE_URL: ADMIN_URL, RESTORE_SOURCE_DATABASE_URL: TEST_PG_URL };
+      const args = ["--r2", "latest", "--db", RESTORED, "--keep-privileges"];
+      const noReplay = await backupCli("restore", args, env);
+      expect(noReplay).toMatchObject({ code: 1, lines: expect.arrayContaining([
+        expect.objectContaining({ msg: "restore failed", error: expect.stringContaining("a recovery needs --replay") }),
+      ]) });
+      const wrongKey = await backupCli("restore", [...args, "--replay"], {
+        ...env, BACKUP_ENCRYPTION_KEY: "synthetic-wrong-backup-encryption-key-for-privacy-replay",
+      });
+      expect(wrongKey).toMatchObject({ code: 1, lines: expect.arrayContaining([
+        expect.objectContaining({ msg: "restore failed", error: expect.stringContaining("is not the key this backup was made with") }),
+      ]) });
+      expect(await sql`select datname from pg_database where datname = ${RESTORED}`).toEqual([]);
+
+      const restored = await backupCli("restore", [...args, "--replay"], env);
+      expect(restored.code, restored.logs).toBe(0);
+      expect(restored.lines).toContainEqual(expect.objectContaining({ msg: "downloaded", prefix }));
+      expect(restored.lines).toContainEqual(expect.objectContaining({
+        msg: "restore checked", db: RESTORED, tables: dump?.tables, rows: dump?.rows, mismatches: 0,
+        privacyReplay: expect.objectContaining({ erasures: 2, leaves: 1, stops: 2, bans: 2, textsEnded: 1 }),
+      }));
+
+      const lost = await backupCli("restore", ["--r2", "latest", "--db", RESTORED_LOST, "--keep-privileges", "--source-lost"], env);
+      expect(lost.code, lost.logs).toBe(0);
+      expect(lost.lines).toContainEqual(expect.objectContaining({
+        msg: "restore checked", db: RESTORED_LOST, mismatches: 0,
+        restoredTexts: expect.objectContaining({ textsEnded: 5 }),
+      }));
       const lostSql = new SQL({ url: urlOf(RESTORED_LOST), max: 1 });
       try {
         expect(await lostSql`select id, status from platform.outbound where id like 'restore_text_%' order by id`).toEqual([
@@ -212,7 +257,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
           { id: "restore_text_released", status: "expired" }, { id: "restore_text_sent", status: "expired" }, { id: "restore_text_waiting", status: "expired" },
         ]);
       } finally { await lostSql.close(); }
-    } finally { await rm(dir, { recursive: true, force: true }); }
+    } finally { await bucket.stop(); }
 
     const { s: back } = service(clock, urlOf(RESTORED));
     const restoredSql = new SQL({ url: urlOf(RESTORED), max: 1 });
@@ -320,14 +365,13 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       expect(await owner`select count(*)::int as n from oauth.grants where person_id = ${erased.id}`).toEqual([{ n: 1 }]);
     } finally { await owner.close(); }
 
-    const port = 40000 + (process.pid % 10000);
     const login = (role: string) => Object.assign(new URL(urlOf(BOOTED)), { username: role }).toString();
     const inherited = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && k !== "DATABASE_URL" && k !== "PORT" &&
       !/^(PLATFORM_|NETWORK_|BLOOIO_|OTP_|TWILIO_|TURNSTILE_|LEAK_|SERVICE_|MIGRAT|NTWRK_|ALERT_|BACKEND_|STAFF_|SURPLUS_|OPENAI_|JUDGE_|RECOMMENDER_|DEFAULT_LLM_)/.test(k))) as Record<string, string>;
     const env: Record<string, string> = {
       ...inherited, NODE_ENV: "", PLATFORM_ENV: "staging", PLATFORM_DB_ENVIRONMENT_INIT: "1", MIGRATE_ON_BOOT: "0",
       DATABASE_URL: login(BOOT_ROLE), MIGRATION_DATABASE_URL: urlOf(BOOTED), NETWORK_PUBLIC_EVENTS_DATABASE_URL: login(`${BOOT_ROLE}_events`),
-      PORT: String(port), STAFF_PORT: String(port + 1), TICK_MS: "3600000", BUILD_ID: "privacy-boot",
+      PORT: "0", BACKEND_STAFF: "off", TICK_MS: "3600000", BUILD_ID: "privacy-boot",
       PLATFORM_HASH_KEY: "h".repeat(40), PLATFORM_SESSION_SECRET: "e".repeat(40), LEAK_LABEL_KEY: "l".repeat(40), PLATFORM_PROXY_SECRET: "p".repeat(40),
       TURNSTILE_SECRET_KEY: "fixture", TURNSTILE_SITE_KEY: "fixture-site", OTP_PROVIDER: "twilio", TWILIO_ACCOUNT_SID: "ACfixture",
       TWILIO_AUTH_TOKEN: "fixture", TWILIO_VERIFY_SERVICE_SID: "VAfixture", SERVICE_TURN_SECRET: "t".repeat(40),
@@ -336,23 +380,36 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       PHOTO_STORAGE: "r2", R2_ENDPOINT: "http://127.0.0.1:9", R2_BUCKET: "fixture", R2_ACCESS_KEY_ID: "fixture", R2_SECRET_ACCESS_KEY: "fixture",
     };
     const proc = spawnProcess([process.execPath, "--import", "tsx", `${import.meta.dirname}/../../../deploy/backend/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
-    const out = new Response(proc.stdout).text();
+    let output = "";
+    const decoder = new TextDecoder();
+    const out = proc.stdout!.pipeTo(new WritableStream<Uint8Array>({
+      write(chunk) { output += decoder.decode(chunk, { stream: true }); },
+      close() { output += decoder.decode(); },
+    }));
     const err = new Response(proc.stderr).text();
+    let exited = false;
+    const exit = proc.exited.finally(() => { exited = true; });
     const check = new SQL({ url: urlOf(BOOTED), max: 1 });
     try {
       let healthy = false;
-      for (let i = 0; i < 900 && !healthy; i++) {
+      for (let i = 0; i < 900 && !healthy && !exited; i++) {
         await sleep(100);
-        healthy = await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.status === 200, () => false);
+        const port = /"msg":"listening".*"port":"public","url":"http:\/\/0\.0\.0\.0:(\d+)"/.exec(output)?.[1];
+        if (port) healthy = await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.status === 200, () => false);
       }
-      if (!healthy) { proc.kill("SIGKILL"); throw new Error(`the backend did not become healthy:\n${(await out).split("\n").slice(-8).join("\n")}\n${await err}`); }
+      if (!healthy) {
+        proc.kill("SIGKILL");
+        await out;
+        throw new Error(`the backend did not become healthy:\n${output.split("\n").slice(-8).join("\n")}\n${await err}`);
+      }
       expect(await check`select count(*)::int as n from oauth.grants where person_id = ${erased.id}`).toEqual([{ n: 0 }]);
       expect(await check`select kind, outcome, replayed_at is not null as done from platform.privacy_replay where kind = 'erase'`).toEqual([{ kind: "erase", outcome: "applied", done: true }]);
     } finally {
       proc.kill("SIGTERM");
       await check.close();
     }
-    expect(await proc.exited).toBe(0);
-    expect(await out).toMatch(/"msg":"mcp".*"enabled":true/);
+    expect(await exit).toBe(0);
+    await out;
+    expect(output).toMatch(/"msg":"mcp".*"enabled":true/);
   }, T);
 });
