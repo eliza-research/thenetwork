@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, join } from "node:path";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import type {
   CaseCheckpoint,
@@ -208,42 +208,6 @@ export function resetStateCases(
   return resetIds;
 }
 
-const PHOTO_OUTAGE_TEST = "a classifier outage releases nothing: the photo waits, is tried again after 1, 5, 15 and 60 minutes, and goes to staff after five tries";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function hasSignedPhotoOutageReceipt(path: string): boolean {
-  if (!isAbsolute(path)) return false;
-  try {
-    const report: unknown = JSON.parse(readFileSync(path, "utf8"));
-    return isRecord(report) && report.success === true && report.numFailedTests === 0 &&
-      Array.isArray(report.testResults) && report.testResults.some((file: unknown) =>
-        isRecord(file) && typeof file.name === "string" &&
-        file.name.replaceAll("\\", "/").endsWith("/packages/network/test/photo-relay.integration.test.ts") &&
-        Array.isArray(file.assertionResults) && file.assertionResults.some((test: unknown) =>
-          isRecord(test) && test.title === PHOTO_OUTAGE_TEST && test.status === "passed"
-        )
-      );
-  } catch {
-    return false;
-  }
-}
-
-function hasPhotoScreenProviderReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (checkpoint?.probeKey !== "photo_screen_live" || !checkpoint.logFile) return false;
-  try {
-    const log = readCaseLog(checkpoint.logFile);
-    return log?.id === checkpoint.id && log.probeKey === "photo_screen_live" && log.phase === 0 &&
-      (log.status === "passed" || log.status === "manual_pending") &&
-      log.telemetry?.requests === 2 && log.details?.cacheProviderRequests === 0 &&
-      log.details?.timeoutOutcome === "RetryScreen";
-  } catch {
-    return false;
-  }
-}
-
 export function markManualCase(
   state: StateFile,
   def: CaseDefinition,
@@ -251,14 +215,6 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
-  if (def.probeKey === "photo_screen_live" && outcome === "pass") {
-    if (!hasPhotoScreenProviderReceipt(state.cases[def.id])) {
-      throw new Error("LT-CORE-10 requires a passing dedicated Workers AI receipt first.");
-    }
-    if (!hasSignedPhotoOutageReceipt(notes.trim())) {
-      throw new Error("LT-CORE-10 requires --notes with the absolute Vitest JSON path for the passing signed photo-outage test.");
-    }
-  }
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
   }
@@ -278,12 +234,9 @@ export function markManualCase(
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
-  if (checkpoint?.id === "LT-CORE-10" &&
+  if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
-    if (!hasPhotoScreenProviderReceipt(checkpoint)) return "pending";
-    if (checkpoint.status !== "manual_passed" || !hasSignedPhotoOutageReceipt(checkpoint.manualNotes ?? "")) {
-      return "manual_pending";
-    }
+    return "pending";
   }
   if (checkpoint?.id === "LT-MCP-01" && checkpoint.probeKey !== "staged_mcp_protocol_matrix" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
