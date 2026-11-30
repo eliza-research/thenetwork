@@ -911,8 +911,15 @@ export class NetworkRuntime {
       load: async () => {
         this.unit = newUnit();
         await this.refresh();
-        await this.hydrateVenueContext().catch(e => this.host.log(`[meetup] venue context hydration skipped (${this.id}): ${(e as Error).message}`));
         const state = await this.loadState(true);
+        const backupIds = [...new Set([
+          ...(state?.opps ?? []).flatMap(opp => opp.stage === "scheduled" && opp.backupVenueId ? [opp.backupVenueId] : []),
+          ...(state?.meetups?.meetups ?? []).flatMap(meetup => !meetup.closed && meetup.backupVenueId ? [meetup.backupVenueId] : []),
+        ])];
+        await this.hydrateVenueContext(undefined, undefined, backupIds).catch(e => {
+          this.net.setVenueRuntimeContext({ venueCatalog: null });
+          this.host.log(`[meetup] venue context hydration skipped (${this.id}): ${(e as Error).message}`);
+        });
         await this.scoped(tx => this.view.load(tx));
         this.net.setGatheringRepeatSources([]);
         if (state?.matchingEnabled && this.matchingAllowed && this.id === "ntwrk:nyc" && this.host.accountsFor) {
@@ -1104,7 +1111,7 @@ export class NetworkRuntime {
     }
   }
 
-  async hydrateVenueContext(windowStart?: number, windowEnd?: number): Promise<{
+  async hydrateVenueContext(windowStart?: number, windowEnd?: number, bookedBackupIds: readonly string[] = []): Promise<{
     venues: readonly VenueRecord[];
     memberVenueHistory: ReadonlyMap<MemberId, MemberVenueHistory>;
     concurrentHeadcountByVenue: Record<string, number>;
@@ -1113,10 +1120,11 @@ export class NetworkRuntime {
     const start = windowStart ?? now;
     const end = windowEnd ?? now + 4 * 3_600_000;
     const memberIds = this.snap?.members.map(m => m.id) ?? [];
-    const [venues, history] = await Promise.all([
-      this.meetup.listActiveVenues(this.city),
+    const [venueCatalog, history] = await Promise.all([
+      this.meetup.venueCatalogSnapshot(this.city, bookedBackupIds),
       memberIds.length ? this.meetup.listMemberVenueHistory(this.app.id, memberIds) : Promise.resolve(new Map<string, MemberVenueHistory>()),
     ]);
+    const venues = [...venueCatalog.values()].filter((venue): venue is VenueRecord => venue !== null);
     const headcounts = venues.length
       ? await this.meetup.activeVenueConcurrentHeadcounts(venues.map(v => v.id), start, end)
       : {};
@@ -1127,6 +1135,7 @@ export class NetworkRuntime {
     for (const [id, h] of history) mapped.set(id, { visited: h.visitedVenueIds, rejected: h.rejectedVenueIds });
     this.net.setVenueRuntimeContext({
       venues,
+      venueCatalog,
       memberVenueHistory: mapped,
       concurrentHeadcountByVenue: headcounts,
     });

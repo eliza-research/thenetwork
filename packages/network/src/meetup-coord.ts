@@ -68,6 +68,7 @@ export interface ProvisionalNoShowEvent {
 
 export interface MeetupCoordHost {
   venues: VenueManager;
+  backupVenueForPivot?(id: string): VenueRecord | undefined;
   party(meetupId: string, id: MemberId): MeetupPartyInfo | undefined;
   blocked(a: MemberId, b: MemberId): boolean;
   panicTriggered?(meetupId: string, senderId: MemberId, recipientId: MemberId): boolean;
@@ -573,7 +574,9 @@ export class MeetupCoordinator {
       if (evaluateVenueQuarantine(reportedClosed, reportedFull)) {
         this.host.venues.quarantineVenue(meetup.activeVenueId, senderId, nowMs);
       }
-      const backup = meetup.backupVenueId ? this.host.venues.getVenue(meetup.backupVenueId) : undefined;
+      const backupId = meetup.backupVenueId;
+      const backup = backupId ? (this.host.backupVenueForPivot
+        ? this.host.backupVenueForPivot(backupId) : this.host.venues.getVenue(backupId)) : undefined;
       const canPivot = canPivotBackup(
         reportedClosed,
         reportedFull,
@@ -584,6 +587,7 @@ export class MeetupCoordinator {
       );
       const primaryName = this.resolveVenue(meetup.activeVenueId, meetup).name;
       if (canPivot && backup) {
+        this.host.venues.upsertVenue(backup);
         this.useBackupVenue(meetup.meetupId, backup.id);
         const relayedTo: MemberId[] = [];
         const msg = formatBackupVenuePivot(primaryName, backup.name, reportedFull ? "full" : "closed", {

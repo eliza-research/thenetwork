@@ -632,6 +632,7 @@ export interface MemberVenueHistory {
 
 export interface VenueRuntimeContext {
   venues?: readonly VenueRecord[];
+  venueCatalog?: ReadonlyMap<string, VenueRecord | null> | null;
   memberVenueHistory?: ReadonlyMap<MemberId, MemberVenueHistory>;
   concurrentHeadcountByVenue?: Record<string, number>;
 }
@@ -11638,6 +11639,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const self = this;
     return {
       get venues() { return self.venues; },
+      backupVenueForPivot: id => this.backupVenueForPivot(id),
       get ratesPhotos() { return self.ratesPhotos; },
       party: (meetupId, id) => {
         const m = this.members.get(id);
@@ -11806,8 +11808,10 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   /** Hydrate active venues, member visit/rejection history, and cross-app concurrent headcounts from the service shell (zero SQL in ConsentNetwork). */
   setVenueRuntimeContext(ctx: VenueRuntimeContext): void {
+    const venueCatalog = ctx.venueCatalog === undefined ? this.venueRuntimeCtx.venueCatalog : ctx.venueCatalog;
     this.venueRuntimeCtx = {
       ...(ctx.venues !== undefined ? { venues: ctx.venues } : this.venueRuntimeCtx.venues !== undefined ? { venues: this.venueRuntimeCtx.venues } : {}),
+      ...(venueCatalog === undefined ? {} : { venueCatalog }),
       ...(ctx.memberVenueHistory !== undefined ? { memberVenueHistory: ctx.memberVenueHistory } : this.venueRuntimeCtx.memberVenueHistory !== undefined ? { memberVenueHistory: this.venueRuntimeCtx.memberVenueHistory } : {}),
       ...(ctx.concurrentHeadcountByVenue !== undefined ? { concurrentHeadcountByVenue: ctx.concurrentHeadcountByVenue } : this.venueRuntimeCtx.concurrentHeadcountByVenue !== undefined ? { concurrentHeadcountByVenue: this.venueRuntimeCtx.concurrentHeadcountByVenue } : {}),
     };
@@ -11894,7 +11898,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const pool = opts.venuePool
       ?? (this.venueRuntimeCtx.venues?.length ? this.venueRuntimeCtx.venues : undefined)
       ?? (liveVenues.length ? liveVenues : ALL_SEED_VENUES);
-    const backup = opp.backupVenueId ? pool.find(v => v.id === opp.backupVenueId) : undefined;
+    const backupId = opp.backupVenueId;
+    const backup = backupId ? this.backupVenueForPivot(backupId, pool.find(v => v.id === backupId)) : undefined;
     const hasVerifiedBackup = Boolean(backup && backup.status === "active");
     const shouldPivot = evaluateBackupPivotV2(
       reportedClosed,
@@ -11913,6 +11918,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.dirty = true;
     }
     return { shouldPivot, shouldQuarantine, ...(shouldPivot && backup ? { backupVenue: backup } : {}) };
+  }
+
+  private backupVenueForPivot(venueId: string, fallback?: VenueRecord): VenueRecord | undefined {
+    const catalog = this.venueRuntimeCtx.venueCatalog;
+    if (catalog === null) return undefined;
+    const current = catalog?.get(venueId);
+    const stored = this.venues.getVenue(venueId);
+    if (current === null || (stored && stored.status !== "active")) return undefined;
+    return current ?? fallback ?? stored;
   }
 
   private venuePoolForCity(city: CityId, explicit?: readonly VenueRecord[]): readonly VenueRecord[] {

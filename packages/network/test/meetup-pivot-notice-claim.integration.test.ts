@@ -21,6 +21,10 @@ test.skipIf(!pgAvailable).each([
   { name: "closed without a backup", report: "The cafe is closed today.", backup: "none", primaryStatus: "suspect_closed", closureReports: 1 },
   { name: "closed with a backup on the booking only", report: "The cafe is closed today.", backup: "booking", primaryStatus: "suspect_closed", closureReports: 1 },
   { name: "closed on an exact-age teen booking", report: "The cafe is closed today.", backup: "coordinator", primaryStatus: "active", closureReports: 0, teen: true },
+  { name: "backup closed in the catalog before a coordinator pivot", report: "The cafe is closed today.", backup: "coordinator", primaryStatus: "suspect_closed", closureReports: 1, catalogClosure: "before report" },
+  { name: "backup closed in the catalog before a booking fallback", report: "The cafe is closed today.", backup: "booking", primaryStatus: "suspect_closed", closureReports: 1, catalogClosure: "before report" },
+  { name: "backup closed in the catalog before a queued move is claimed", report: "The cafe is closed today.", backup: "coordinator", primaryStatus: "suspect_closed", closureReports: 1, catalogClosure: "after queue" },
+  { name: "backup closed in the catalog before a legacy queued move is claimed", report: "The cafe is closed today.", backup: "booking", primaryStatus: "suspect_closed", closureReports: 1, catalogClosure: "after queue" },
 ])("a signed venue report only affects the reported booking venue ($name)", async scenario => {
   const url = await migratedDb("meetup_pivot_authority");
   const clock = new SimClock(START_MS - 10 * MINUTE);
@@ -83,7 +87,7 @@ test.skipIf(!pgAvailable).each([
     const template = { ...seedVenuesForCity("nyc")[0]!, allAges: true, ageMin: 0, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true };
     const primary = { ...template, id: "fixture-primary-cafe", name: "Front Cafe", address: "101 Fixture Street", lastVerifiedAt: clock.now(), closureReports: 0 };
     const backup = { ...template, id: "fixture-backup-cafe", name: "Garden Cafe", address: "102 Fixture Street", lastVerifiedAt: clock.now(), closureReports: 0 };
-    const pivots = scenario.backup !== "none" && !scenario.teen;
+    const pivots = scenario.backup !== "none" && !scenario.teen && scenario.catalogClosure !== "before report";
     const current = pivots ? backup : primary;
     Object.assign(opp, { meetingAt: START_MS, venueId: primary.id, venue: primary.name, venueArea: primary.neighborhood,
       backupVenueId: scenario.backup === "none" ? undefined : backup.id });
@@ -100,6 +104,17 @@ test.skipIf(!pgAvailable).each([
     });
     expect(calls.filter(call => call.idempotencyKey.startsWith("tn:fixture-pivot-booking:"))).toHaveLength(2);
     if (scenario.teen) expect(await rt.readState(net => net.teenItemCurrent(oppId))).toBe(true);
+    if (scenario.catalogClosure) {
+      const hasActivePrimary = scenario.backup !== "booking" || scenario.catalogClosure === "after queue";
+      if (hasActivePrimary) await rt.meetup.upsertVenue(primary);
+      await rt.meetup.upsertVenue(backup);
+      if (scenario.catalogClosure === "before report") {
+        expect((await rt.meetup.updateVenueStatus(backup.id, "closed_permanent"))?.venue.status).toBe("closed_permanent");
+        expect((await rt.hydrateVenueContext()).venues.map(venue => venue.id)).toEqual(hasActivePrimary ? [primary.id] : []);
+      } else {
+        await adapter.queue.setLineSafety("review");
+      }
+    }
     const turn = async (messageId: string, from: string, receivedAt: number) => {
       const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, transport: "imessage", receivedAt, app: app.id, text: scenario.report } satisfies TurnRequest);
       const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
@@ -118,6 +133,20 @@ test.skipIf(!pgAvailable).each([
     expect(before?.venues?.venues.find(venue => venue.id === primary.id)).toMatchObject({ status: scenario.primaryStatus, closureReports: scenario.closureReports });
     if (scenario.teen) {
       expect(calls.filter(call => /^(?:Quick pivot:|Heads up:)/.test(call.text))).toEqual([]);
+      return;
+    }
+    if (scenario.catalogClosure === "after queue") {
+      const [queued] = await rt.scoped(tx => tx<{ id: string; status: string }[]>`select id, status from platform.outbound
+        where app_id = ${app.id} and member_id = ${ids[1]} and opportunity_id = ${oppId} and body like 'Quick pivot:%'`);
+      expect(queued?.status).toBe("retry_scheduled");
+      expect((await rt.meetup.updateVenueStatus(backup.id, "closed_permanent"))?.venue.status).toBe("closed_permanent");
+      const beforeClaim = calls.length;
+      await adapter.queue.setLineSafety(undefined);
+      clock.advance(4 * MINUTE);
+      await rt.scoped(tx => tx`update platform.outbound set next_attempt_at = ${new Date(clock.now())} where id = ${queued!.id}`);
+      await rt.deliver();
+      expect(await adapter.queue.statusOf(queued!.id)).toBe("suppressed_ineligible");
+      expect(calls.slice(beforeClaim).filter(call => call.text.startsWith("Quick pivot:"))).toEqual([]);
       return;
     }
     expect(calls.filter(call => call.to === phones[1] && /^(?:Quick pivot:|Heads up:)/.test(call.text)).map(call => call.text)).toEqual([
