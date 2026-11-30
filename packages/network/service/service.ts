@@ -4025,7 +4025,7 @@ export class NetworkService implements RuntimeHost {
     await this.audit.write({ ...base, at: this.clock.now(), ok: true, detail: { ...detail, network: rt.id, phase: "requested" } });
     const calendar = action === "review" && target.type === "opportunity" && (detail.decision === "approve" || detail.decision === "edit")
       ? { kind: "review" as const, opportunityId: target.id } : undefined;
-    const r = await rt.unitOfWork(fn, calendar);
+    const r = calendar ? await rt.reviewUnitOfWork(fn, calendar) : await rt.unitOfWork(fn);
     await this.audit.write({ ...base, at: this.clock.now(), ok: r.ok, detail: { ...detail, network: rt.id, phase: "result", ...(r.ok ? {} : { reason: r.reason }) } })
       .catch(e => this.log(`[audit] result row failed: ${(e as Error).message}`));
     return r;

@@ -395,7 +395,7 @@ export class ReviewJudgeWorker {
       });
     }
     for (const judgment of judgments) {
-      await rt.unitOfWork(n => n.recordJudgment(judgment),
+      await rt.reviewUnitOfWork(n => n.recordJudgment(judgment),
         judgment.verdict === "approve" ? { kind: "review", opportunityId: judgment.oppId } : undefined);
     }
   }
