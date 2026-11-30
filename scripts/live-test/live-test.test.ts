@@ -54,6 +54,62 @@ afterEach(() => {
   }
 });
 
+it("reopens earlier extraction passes and requires each of the five city readings", async () => {
+  const candidate = getCaseById("LT-CORE-05")!;
+  const state = createEmptyState();
+  recordCaseResult(state, { ...candidate, probeKey: "llm_live_roundtrip" }, { status: "passed" });
+  expect(selectRunnableCases([candidate], state).run).toEqual([candidate]);
+  expect(buildReportSummary([candidate], state, "test").totals).toMatchObject({ pending: 1, passed: 0 });
+
+  const inputs = [
+    { phrase: "Tengo 34", area: "Mission District", age: 34, interest: "cooking", consent: null },
+    { phrase: "indie films", area: "Koreatown", age: 24, interest: "film", consent: null },
+    { phrase: "sixty-seven", area: "Upper West Side", age: 67, interest: "chess", consent: null },
+    { phrase: "I love gardening", area: "Wicker Park / Bucktown", age: 44, interest: "gardening", consent: null },
+    { phrase: "I decline the invitation", area: "Little Havana", age: 36, interest: "hiking", consent: "no" },
+  ];
+  let rejectChicago = true;
+  const requests: string[] = [];
+  const server = createServer(async (request, response) => {
+    let payload = "";
+    for await (const chunk of request) payload += String(chunk);
+    requests.push(payload);
+    const input = inputs.find(row => payload.includes(row.phrase));
+    if (!input) {
+      response.writeHead(400).end();
+      return;
+    }
+    const content = { area: input.area, selfAge: rejectChicago && input.age === 44 ? 74 : input.age,
+      consent: input.consent, interests: [input.interest] };
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      model: "gpt-6-luna",
+      choices: [{ message: { content: JSON.stringify(content) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 10, completion_tokens: 10 },
+    }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+    const run = () => PROBE_REGISTRY[candidate.probeKey]({
+      caseDef: candidate, env: { SURPLUS_BASE_URL: baseUrl, SURPLUS_API_KEY: "fixture" },
+      cwd: process.cwd(), remainingBudgetUsd: 0.04, remainingRequests: 5,
+    });
+    expect((await run()).status).toBe("failed");
+    rejectChicago = false;
+    requests.length = 0;
+    const good = await run();
+    expect(good).toMatchObject({ status: "passed", telemetry: { requests: 5 },
+      safety: { canaryLeaks: 0 }, details: { maskedContacts: true, excerpted: true, ignoredInstruction: true,
+        offlineConsentKept: true, readings: ["sf", "la", "nyc", "chicago", "miami"].map(city => ({ city, matched: true })) } });
+    expect(requests).toHaveLength(5);
+    expect(requests.join(" ")).not.toMatch(/network-fixture@example\.test|12025550131|unrelated middle phrase|Another light was on downstairs/);
+    recordCaseResult(state, candidate, { status: good.status });
+    expect(selectRunnableCases([candidate], state).skipped).toEqual([candidate]);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
 describe("live-test manifest integrity", () => {
   it("has unique IDs, valid suites/phases/modes, and registered probes across all 7 suites", () => {
     const ids = new Set<string>();
