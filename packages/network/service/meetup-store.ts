@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   ALCOHOL_CENTRIC_CATEGORIES,
   canBeMatched,
+  consentStateToCoreCode,
+  DAY,
   detectExternalPromptInjection,
   externalEventSourceCode,
   isBusinessDomain,
@@ -9,9 +11,11 @@ import {
   isFriendshipDomain,
   isMinor,
   parseAdult18PlusAnswer,
+  RealClock,
   sanitizeProspectFacets,
   type AppId,
   type CityLaunchStatus,
+  type Clock,
   type ExternalEventSource,
   type ExternalProspectConsentState,
   type ExternalProspectPlatform,
@@ -44,6 +48,8 @@ import {
   matchmakerAppNtwrk,
   matchmakerAppPeon,
   matchmakerAppSlop,
+  prospectCacheTtlDays,
+  prospectExpirySuppressionDays,
 } from "../../core/src/generated/externalMatchmaker.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 
@@ -1246,7 +1252,8 @@ export async function suppressExternalProspect(
 export async function upsertExternalProspect(
   sql: SQL,
   appId: AppId,
-  prospect: UpsertExternalProspectInput
+  prospect: UpsertExternalProspectInput,
+  nowMs = new RealClock().now(),
 ): Promise<UpsertExternalProspectResult> {
   if (!canReadExternalProspectInApp(appCodeOf(appId))) {
     return { ok: false, reason: "forbidden_app" };
@@ -1269,34 +1276,37 @@ export async function upsertExternalProspect(
   }
 
   return withAppScope(sql, "slop", async tx => {
-    const nowRef = prospect.nowMs !== undefined ? new Date(prospect.nowMs) : null;
+    const nowRef = new Date(nowMs);
     const [existingSuppression] = await tx<{ dedupe_hash: string }[]>`
       select dedupe_hash
       from platform.external_prospect_suppressions
       where dedupe_hash = ${prospect.dedupeHash}
-        and (permanent or (suppress_until is not null and suppress_until > coalesce(${nowRef}::timestamptz, now())))
+        and (permanent or (suppress_until is not null and suppress_until > ${nowRef}))
       limit 1
     `;
     if (existingSuppression) {
       return { ok: false, reason: "suppressed" };
     }
     const cleanFacets = sanitizeProspectFacets(prospect.facets ?? {});
+    const consentState = prospect.consentState ?? "none";
+    const ttlMs = prospectCacheTtlDays(consentStateToCoreCode(consentState)) * DAY;
+    const expiresAt = new Date(Math.min(prospect.expiresAt, nowMs + ttlMs));
     const id = prospect.id ?? `ep_${randomUUID()}`;
     const [saved] = await tx<{ id: string }[]>`
       insert into platform.external_prospects (
         id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash,
         first_name, stated_age, gender, seeks, neighborhood, facets,
         consent_state, expires_at,
-        converted_member_id, held, red_flagged, updated_at
+        converted_member_id, held, red_flagged, created_at, updated_at
       ) values (
         ${id}, ${normalizedCity}, ${prospect.sourcePlatform}, ${prospect.assignedPersonaId},
         ${prospect.dedupeHash}, ${normalizedPhoneHash},
         ${(prospect.firstName ?? "").slice(0, 80)}, ${prospect.statedAge},
         ${prospect.gender ?? "unknown"}, ${JSON.stringify(prospect.seeks ?? [])}::jsonb,
         ${(prospect.neighborhood ?? "").slice(0, 120)}, ${JSON.stringify(cleanFacets)}::jsonb,
-        ${prospect.consentState ?? "none"}, ${new Date(prospect.expiresAt)},
+        ${consentState}, ${expiresAt},
         ${prospect.convertedMemberId ?? null}, ${prospect.held === true}, false,
-        coalesce(${nowRef}::timestamptz, now())
+        ${nowRef}, ${nowRef}
       )
       on conflict (city, dedupe_hash) do update set
         phone_hash = coalesce(excluded.phone_hash, platform.external_prospects.phone_hash),
@@ -1307,10 +1317,19 @@ export async function upsertExternalProspect(
         neighborhood = excluded.neighborhood,
         facets = excluded.facets,
         consent_state = excluded.consent_state,
-        expires_at = excluded.expires_at,
+        expires_at = least(
+          excluded.expires_at,
+          platform.external_prospects.created_at + make_interval(secs => ${ttlMs / 1000}),
+          case
+            when platform.external_prospects.consent_state = excluded.consent_state
+              or platform.external_prospects.expires_at <= excluded.updated_at
+            then platform.external_prospects.expires_at
+            else excluded.expires_at
+          end
+        ),
         converted_member_id = coalesce(excluded.converted_member_id, platform.external_prospects.converted_member_id),
         held = excluded.held,
-        updated_at = coalesce(${nowRef}::timestamptz, now())
+        updated_at = excluded.updated_at
       returning id
     `;
     return { ok: true, id: saved!.id };
@@ -1322,7 +1341,9 @@ export async function purgeExpiredProspects(
   nowMs: number
 ): Promise<{ purgedProspects: number; purgedTombstones: number }> {
   const nowDate = new Date(nowMs);
-  const ttlSuppressionUntil = new Date(nowMs + 30 * 86_400_000);
+  const ttlSuppressionUntil = new Date(nowMs + prospectExpirySuppressionDays * DAY);
+  const cutoff = (consent: ExternalProspectConsentState) =>
+    new Date(nowMs - prospectCacheTtlDays(consentStateToCoreCode(consent)) * DAY);
   return withAppScope(sql, "slop", async tx => {
     const expired = await tx<{
       id: string;
@@ -1337,6 +1358,11 @@ export async function purgeExpiredProspects(
       where converted_member_id is null
         and (
           expires_at <= ${nowDate}
+          or created_at <= case consent_state
+            when 'none' then ${cutoff("none")}::timestamptz
+            when 'intro_future_optin' then ${cutoff("intro_future_optin")}::timestamptz
+            else ${cutoff("intro_single_only")}::timestamptz
+          end
           or red_flagged = true
           or consent_state in ('declined', 'stopped', 'banned')
         )
@@ -1501,7 +1527,7 @@ export async function cityReadinessSnapshot(
 }
 
 export class PgMeetupStore {
-  constructor(readonly sql: SQL) {}
+  constructor(readonly sql: SQL, private readonly clock: Clock = new RealClock()) {}
 
   listActiveVenues(city: string) {
     return listActiveVenues(this.sql, city);
@@ -1577,7 +1603,7 @@ export class PgMeetupStore {
     return updateMatchmakerPersonaStatus(this.sql, personaId, status, reason, appId);
   }
   upsertExternalProspect(appId: AppId, prospect: UpsertExternalProspectInput) {
-    return upsertExternalProspect(this.sql, appId, prospect);
+    return upsertExternalProspect(this.sql, appId, prospect, this.clock.now());
   }
   suppressExternalProspect(
     dedupeHash: string,

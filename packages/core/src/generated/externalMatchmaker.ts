@@ -54,6 +54,8 @@ export const prospectConsentDeclined: number = 4;
 export const prospectConsentStopped: number = 5;
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
 export const prospectConsentBanned: number = 6;
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) */
+export const prospectExpirySuppressionDays: number = 30;
 
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
 //@ pure
@@ -149,6 +151,12 @@ export function lawNoColdReuseWithoutFutureOptInAndCooldown(consentState: number
   //@ ensures \result === true
   const local_9 = canReconsiderExternalProspect(({ consentState: consentState, cacheAgeDays: 40, daysSinceLastContact: daysSinceLastContact, recontactCount: recontactCount, statedAge: 29, optedOut: false, banned: false, redFlagged: false, personaMatchesLock: true, reviewApproved: true } as ReconsiderExternalProspectInput));
   return !local_9 || (consentState === prospectConsentFutureOptin && daysSinceLastContact >= 30 && recontactCount >= 0 && recontactCount < 2);
+}
+
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) */
+//@ pure
+export function prospectCacheTtlDays(consentState: number): number {
+  return consentState === prospectConsentNone ? 14 : (consentState === prospectConsentFutureOptin ? 60 : 30);
 }
 
 /** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) */

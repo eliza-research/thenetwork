@@ -25,6 +25,8 @@ import {
   prospectConsentSingleOnly,
   prospectConsentSmsLogistics,
   prospectConsentStopped,
+  prospectCacheTtlDays,
+  prospectExpirySuppressionDays,
   prospectRetentionDecision,
   routeMatchmakerPersona,
   shouldTriggerExternalSourcing,
@@ -663,7 +665,7 @@ export interface UpsertExternalProspectInput {
 }
 
 const DEFAULT_MAX_CACHE_ENTRIES = 10_000;
-const TTL_SUPPRESSION_COOLDOWN_MS = 30 * DAY_MS;
+const TTL_SUPPRESSION_COOLDOWN_MS = prospectExpirySuppressionDays * DAY_MS;
 
 function consentStateToTombstoneReason(
   state: ExternalProspectConsentState
@@ -838,12 +840,7 @@ export class ExternalProspectCache {
       return { ok: false, reason: "underage_detected", dedupeHash };
     }
 
-    const maxTtlDays =
-      input.consentState === "intro_future_optin"
-        ? 60
-        : input.consentState === "none"
-          ? 14
-          : 30;
+    const maxTtlDays = prospectCacheTtlDays(consentStateToCoreCode(input.consentState));
     const record: ExternalProspectRecord = {
       id: existing?.id ?? input.id,
       city,

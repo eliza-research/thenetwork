@@ -34,6 +34,7 @@ module external_matchmaker {
   pure val PROSPECTS = Set("p1", "p2", "p3")
   pure val APPS = Set("slop", "peon", "friends", "ntwrk")
   pure val DAILY_OUTBOUND_CAP = 4
+  pure val UNCONTACTED_TTL_DAYS = 14
   pure val STANDARD_TTL_DAYS = 30
   pure val OPTIN_TTL_DAYS = 60
   pure val RECONTACT_COOLDOWN_DAYS = 30
@@ -174,7 +175,8 @@ module external_matchmaker {
     else 0
 
   pure def maxTtlFor(consent: str): int =
-    if (consent == "intro_future_optin") OPTIN_TTL_DAYS else STANDARD_TTL_DAYS
+    if (consent == "none") UNCONTACTED_TTL_DAYS
+    else if (consent == "intro_future_optin") OPTIN_TTL_DAYS else STANDARD_TTL_DAYS
 
   pure def isPurgeReasonState(pr: Prospect): bool =
     pr.optedOut or pr.declined or pr.banned or pr.redFlagged or
@@ -442,7 +444,7 @@ module external_matchmaker {
       per.status == "active" or per.status == "degraded",
       per.dailyOutboundCount < effectiveOutboundCapFor(per.status),
       pr.cachedPiiPresent,
-      pr.cacheAgeDays <= STANDARD_TTL_DAYS,
+      pr.cacheAgeDays < maxTtlFor("sms_logistics_optin"),
       isAdult(pr.statedAge),
       not(pr.optedOut),
       not(pr.banned),
@@ -776,7 +778,7 @@ module external_matchmaker {
       val pr = prospects.get(p)
       val nextAge = if (pr.cachedPiiPresent) pr.cacheAgeDays + dt else pr.cacheAgeDays
       val nextSince = pr.daysSinceLastContact + dt
-      val expiredNow = pr.cachedPiiPresent and nextAge > maxTtlFor(pr.consentState)
+      val expiredNow = pr.cachedPiiPresent and nextAge >= maxTtlFor(pr.consentState)
       if (expiredNow) {
         ...pr,
         stage: if (pr.stage == "booked" or pr.stage == "completed") pr.stage else "closed",
@@ -921,7 +923,7 @@ module external_matchmaker {
   val prospectCacheBoundedAndPurgedOnOptOut =
     PROSPECTS.forall(p => {
       val pr = prospects.get(p)
-      (pr.cachedPiiPresent implies (pr.cacheAgeDays <= maxTtlFor(pr.consentState) and not(isPurgeReasonState(pr)))) and
+      (pr.cachedPiiPresent implies (pr.cacheAgeDays < maxTtlFor(pr.consentState) and not(isPurgeReasonState(pr)))) and
       ((pr.consentState == "stopped" or pr.consentState == "declined" or pr.consentState == "blocked" or
         pr.consentState == "deletion_requested" or pr.consentState == "underage" or
         pr.consentState == "red_flagged" or pr.consentState == "expired")
