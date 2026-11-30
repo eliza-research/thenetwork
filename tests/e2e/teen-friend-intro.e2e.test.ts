@@ -1,5 +1,6 @@
 import { HOUR, MINUTE } from "../../packages/core/src/clock.ts";
-import { RELAY_PATH, TURN_PATH, type RelaySendRequest, type RelaySendResponse, type TurnRequest, type TurnResponse } from "../../packages/core/src/svc/contract.ts";
+import { localParts } from "../../packages/core/src/time.ts";
+import { RELAY_PATH, TURN_PATH, TURN_RECEIPT_PATH, type RelaySendRequest, type RelaySendResponse, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../packages/core/src/svc/contract.ts";
 import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { SendRequest } from "../../packages/blooio/src/types.ts";
@@ -7,6 +8,7 @@ import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE, type ReviewPacket } from "../../packages/engine/src/reviewJudge.ts";
+import { VENUES } from "../../packages/network/src/geo.ts";
 import { Browser, newPhone, pgAvailable, signIn, startStack, TURN_SECRET, webJoin, type Stack } from "./harness.ts";
 
 const T = 240_000;
@@ -79,32 +81,134 @@ const pendingTeenItemsOf = (memberId: string) => runtimeOf("friends").readState(
 const switchRows = (network: string) => sql<{ ok: boolean; on: boolean }[]>`select ok, (detail->>'teenIntros')::boolean as on from network.staff_audit
   where target_id = ${`teen_intros_${network}`} and detail->>'phase' = 'result' order by at, id`;
 
+async function startTeenFixture() {
+  judgedPackets.length = 0;
+  carrier.length = 0;
+  classifications = 0;
+  st = await startStack({
+    relayClassifier: async () => { classifications++; return { flags: [], block: [] }; },
+    simulatedOutbound: { line: "+12125550199", provider: {
+      kind: "sim",
+      async send(req) {
+        expect(req.to).toMatch(/^\+121255501[0-9]{2}$/);
+        carrier.push(req);
+        return { providerMessageId: req.idempotencyKey, chatId: req.to, status: "sent", transport: "sim", historyRecorded: true };
+      },
+    } },
+    reviewJudge: { reviewer: SIM_REVIEW_JUDGE, judge: async packet => {
+      judgedPackets.push(packet);
+      return { verdict: "approve", reason: "none", explanation: "e2e judgment", model: "simulated", promptVersion: REVIEW_JUDGE_PROMPT_VERSION };
+    } },
+    staffTokens: `admin@friends:${ADMIN},admin@ntwrk:${ADMIN},admin@slop:${ADMIN},safety@friends:${SAFETY},safety@ntwrk:${SAFETY},reviewer@friends:${REVIEWER},safety@slop:${SLOP_SAFETY},safety@friends:${FRIENDS_SAFETY}`,
+  });
+  sql = new SQL({ url: st.url, max: 2 });
+  staffServer = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: req => st.svc.fetch(req) });
+}
+
+async function closeTeenFixture() {
+  await staffServer?.stop(true);
+  await sql?.close();
+  await st?.close();
+}
+
+describe.skipIf(!pgAvailable)("spec/friendIntroAge.md and spec/teenIntroSwitch.md on ntwrk", () => {
+  beforeAll(startTeenFixture, T);
+  afterAll(closeTeenFixture, T);
+
+  test("a fresh ntwrk Friend pair books a public daytime meeting after both signed assents", async () => {
+    const firstPhone = newPhone(), secondPhone = newPhone();
+    const rt = runtimeOf("ntwrk");
+    expect((await st.staff("/apps/ntwrk/matching", { on: false })).status).toBe(200);
+    for (const [phone, name, birthday] of [[firstPhone, "Lena", "2010-03-15"], [secondPhone, "Rhea", "2009-06-01"]] as const) {
+      expect((await st.staff("/apps/ntwrk/invite", { phone })).status).toBe(200);
+      expect((await birthdateJoin("ntwrk", phone, name, birthday, { homeCity: "nyc" })).status).toBe(200);
+      await signedTurn("ntwrk", phone, `signed-ntwrk-teen-area-${name}`, "Weekends mostly, I'm around Greenpoint. I like climbing and board games.");
+      await signedTurn("ntwrk", phone, `signed-ntwrk-teen-size-${name}`, "One-on-one is good.");
+    }
+    const firstId = await memberOf(firstPhone, "ntwrk"), secondId = await memberOf(secondPhone, "ntwrk");
+    const pair = [firstId, secondId].toSorted();
+    const request = "Can you help me make a few new friends in the city?";
+    expect(await signedTurn("ntwrk", secondPhone, "signed-ntwrk-teen-peer-request", request)).toMatchObject({ app: "ntwrk", memberId: secondId });
+    expect((await rt.pg.load())?.requests).toContainEqual(expect.objectContaining({ memberId: secondId, kind: "people", desireId: "new_friends" }));
+    const input = await rt.readState(net => net.packInput(st.clock.now()));
+    expect(input.members.filter(member => member.teenReady && pair.includes(member.id)).map(member => member.id).toSorted()).toEqual(pair);
+    expect(input.edges.some(edge => edge.type === "avoid" && pair.includes(edge.from) && pair.includes(edge.to))).toBe(false);
+
+    expect((await st.staff("/apps/ntwrk/matching", { on: true })).status).toBe(200);
+    st.clock.advance(4 * HOUR);
+    expect(await signedTurn("ntwrk", firstPhone, "signed-ntwrk-teen-request", request)).toMatchObject({ app: "ntwrk", memberId: firstId });
+    await rt.tick();
+    const state = await rt.pg.load();
+    expect(state?.requests).toContainEqual(expect.objectContaining({ memberId: firstId, kind: "people", category: "social" }));
+    const pending = state?.opps.filter(opp => opp.stage === "review" && opp.participants.includes(firstId));
+    expect(pending).toHaveLength(1);
+    const opp = pending![0]!;
+    expect(opp.category).toBe("social");
+    expect(opp.participants.toSorted()).toEqual(pair);
+    const stored = async () => (await rt.pg.load())?.opps.find(current => current.id === opp.id);
+    const messages = () => sql<{ member_id: string; type: string; body: string }[]>`select m.member_id, m.type, m.body from network.messages m
+      join platform.outbound o on o.app_id = m.app_id and o.id = m.id
+      where m.app_id = 'ntwrk' and m.opportunity_id = ${opp.id} and m.direction = 'outbound'
+        and o.status in ('sent', 'delivered') order by m.ts, m.id`;
+    expect(await messages()).toEqual([]);
+
+    await st.svc.reviewJudgeTick();
+    const packet = judgedPackets.find(candidate => candidate.oppId === opp.id);
+    expect(packet?.rubric).toBe("minor");
+    expect(packet?.roster.map(member => member.teen?.age).toSorted()).toEqual([16, 17]);
+    expect((await stored())?.review).toMatchObject({ decision: "approve", approver: "judge", reviewer: SIM_REVIEW_JUDGE });
+    st.clock.advance(HOUR);
+    await rt.tick();
+    expect((await stored())?.stage).toBe("probing");
+    const firstMessages = await messages();
+    expect(firstMessages.map(message => message.member_id)).toEqual([firstId]);
+    expect(firstMessages[0]?.body).not.toMatch(/\b(?:Lena|Rhea)\b/);
+
+    st.clock.advance(MINUTE);
+    const firstYes = await signedTurn("ntwrk", firstPhone, "signed-ntwrk-teen-first-yes", "Yes, Saturday at 10am works for me.");
+    expect(firstYes).toMatchObject({ outcome: "handled", app: "ntwrk", memberId: firstId });
+    if (firstYes.outcome !== "handled") throw new Error("Expected the requester assent to be handled");
+    expect(firstYes.replies.join("\n")).not.toMatch(/\b(?:Lena|Rhea)\b/);
+    await rt.tick();
+    expect(await stored()).toMatchObject({ stage: "probing", status: expect.arrayContaining([[firstId, "available"]]) });
+    const beforeSecondYes = await messages();
+    expect(beforeSecondYes.map(message => message.member_id)).toEqual([firstId, secondId]);
+    expect(beforeSecondYes.every(message => ["probe", "scheduling"].includes(message.type) && !/\b(?:Lena|Rhea)\b/.test(message.body))).toBe(true);
+
+    st.clock.advance(MINUTE);
+    const messageId = "signed-ntwrk-teen-second-yes";
+    const secondYes = await signedTurn("ntwrk", secondPhone, messageId, "Yes, Saturday at 10am works for me.");
+    expect(secondYes).toMatchObject({ outcome: "handled", app: "ntwrk", memberId: secondId, accountEligible: true });
+    if (secondYes.outcome !== "handled") throw new Error("Expected the peer assent to be handled");
+    await rt.tick();
+    const booked = await stored();
+    expect(booked).toMatchObject({ stage: "scheduled", participants: expect.arrayContaining(pair) });
+    expect(booked?.status.filter(([, status]) => status === "yes").map(([id]) => id).toSorted()).toEqual(pair);
+    expect(booked?.meetingAt).toBeGreaterThan(st.clock.now());
+    const meeting = localParts(booked!.meetingAt!, "America/New_York");
+    const startMinute = meeting.hour * 60 + meeting.minute;
+    expect(startMinute).toBeGreaterThanOrEqual(10 * 60);
+    expect(startMinute + 2 * 60).toBeLessThanOrEqual(19 * 60);
+    expect(VENUES.find(place => place.id === booked?.venueId)?.allAges).toBe(true);
+    expect(secondYes.replies.join("\n")).toMatch(/\bLena\b/);
+    expect(secondYes.replyIds).not.toHaveLength(0);
+    const ack: TurnReceiptRequest = { channel: "blooio", messageId, replyIds: secondYes.replyIds, outcome: "accepted",
+      providerMessageIds: secondYes.replyIds.map((_, index) => `simulated-ntwrk-teen-booking-${index}`), historyRecorded: true };
+    const body = JSON.stringify(ack);
+    const receipt = await fetch(new URL(TURN_RECEIPT_PATH, st.backendOrigin), { method: "POST", body,
+      headers: { "content-type": "application/json", ...await svcSign(TURN_SECRET,
+        { method: "POST", path: TURN_RECEIPT_PATH, id: `${messageId}:receipt`, body, nowS: Math.floor(st.clock.now() / 1000) }) } });
+    expect({ status: receipt.status, body: await receipt.json() }).toEqual({ status: 200, body: { ok: true, replayed: false } });
+    const reveals = (await messages()).filter(message => message.type === "proposal");
+    expect(reveals.map(message => message.member_id).toSorted()).toEqual(pair);
+    expect(reveals.find(message => message.member_id === firstId)?.body).toMatch(/\bRhea\b/);
+    expect(reveals.find(message => message.member_id === secondId)?.body).toMatch(/\bLena\b/);
+  }, T);
+});
+
 describe.skipIf(!pgAvailable)("spec/teenIntroSwitch.md and spec/friendIntroAge.md through HTTP (owner decision 2026-11-22, answers A2 to A5)", () => {
-  beforeAll(async () => {
-    st = await startStack({
-      relayClassifier: async () => { classifications++; return { flags: [], block: [] }; },
-      simulatedOutbound: { line: "+12125550199", provider: {
-        kind: "sim",
-        async send(req) {
-          expect(req.to).toMatch(/^\+121255501[0-9]{2}$/);
-          carrier.push(req);
-          return { providerMessageId: req.idempotencyKey, chatId: req.to, status: "sent", transport: "sim", historyRecorded: true };
-        },
-      } },
-      reviewJudge: { reviewer: SIM_REVIEW_JUDGE, judge: async packet => {
-        judgedPackets.push(packet);
-        return { verdict: "approve", reason: "none", explanation: "e2e judgment", model: "simulated", promptVersion: REVIEW_JUDGE_PROMPT_VERSION };
-      } },
-      staffTokens: `admin@friends:${ADMIN},admin@ntwrk:${ADMIN},admin@slop:${ADMIN},safety@friends:${SAFETY},safety@ntwrk:${SAFETY},reviewer@friends:${REVIEWER},safety@slop:${SLOP_SAFETY},safety@friends:${FRIENDS_SAFETY}`,
-    });
-    sql = new SQL({ url: st.url, max: 2 });
-    staffServer = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: req => st.svc.fetch(req) });
-  }, T);
-  afterAll(async () => {
-    await staffServer?.stop(true);
-    await sql?.close();
-    await st?.close();
-  }, T);
+  beforeAll(startTeenFixture, T);
+  afterAll(closeTeenFixture, T);
 
   test.each([
     { result: "books after both signed assents and relays only before staff stop", blockPeer: false, firstName: "Tess", peerName: "Uma" },
