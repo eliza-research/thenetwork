@@ -4100,7 +4100,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   }, TEST_TIMEOUT);
 
   test(
-    "LT-MKT-10 pauses manual ticks, daemon ticks and intake until the review backlog clears hysteresis",
+    "LT-MKT-10 pauses manual ticks, daemon ticks and intake for overdue review and restricted lines",
     async () => {
       const created = await api<{ campaign: { id: string } }>("POST", "/api/campaigns", {
         slug: "nyc-queue-pressure-fixture", name: "Queue pressure fixture", appId: "ntwrk",
@@ -4235,6 +4235,42 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect(await tickCampaign()).toMatchObject({ queuePressurePaused: false, customTickExecuted: true });
         await expectDaemonEvent("queue_pressure_resumed");
         expect((await pressure()).data.paused).toBe(false);
+
+        await sql`
+          insert into platform.line_safety (line, action, at)
+          values ('line-mkt-10-fixture', 'throttle', ${new Date(clock.now())})
+        `;
+        const restricted = await pressure();
+        expect(restricted.status).toBe(200);
+        expect(restricted.data.paused).toBe(true);
+        expect(restricted.data.signals).toContainEqual(expect.objectContaining({
+          appId: "ntwrk", city: "nyc", openReviewCount: 15, overdueReviewCount: 0,
+          lineRestricted: true, queuePressurePaused: true,
+        }));
+        await expectPromotionHeld();
+        expect(await tickCampaign()).toMatchObject({
+          queuePressurePaused: true, queuePressureReason: "platform_line_restricted",
+          banditArmsRebalanced: 0, customTickExecuted: false,
+        });
+        await expectDaemonEvent("queue_pressure_paused");
+        await expectManualHeld();
+
+        await sql`update network.review_items set decision = null where opportunity_id = 'lt-mkt-10-2'`;
+        await sql`update platform.line_safety set action = 'none' where line = 'line-mkt-10-fixture'`;
+        const lineCleared = await pressure();
+        expect(lineCleared.data.paused).toBe(true);
+        expect(lineCleared.data.signals).toContainEqual(expect.objectContaining({
+          appId: "ntwrk", city: "nyc", openReviewCount: 16, overdueReviewCount: 0,
+          lineRestricted: false, queuePressurePaused: false,
+        }));
+        await expectManualHeld();
+        await expectPromotionHeld();
+        expect(await tickCampaign()).toMatchObject({ queuePressurePaused: true, customTickExecuted: false });
+
+        await sql`update network.review_items set decision = 'reject' where opportunity_id = 'lt-mkt-10-2'`;
+        expect(await tickCampaign()).toMatchObject({ queuePressurePaused: false, customTickExecuted: true });
+        await expectDaemonEvent("queue_pressure_resumed");
+        expect((await pressure()).data.paused).toBe(false);
         const promoted = await promote();
         expect(promoted.status).toBe(200);
         expect(promoted.data).toMatchObject({ allowed: true, candidate: { inviteAttempts: 1 } });
@@ -4244,6 +4280,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect(await store.getCampaign(campaignId)).toMatchObject({ spentCents: 0, reservedCents: 0, billingArmed: false });
       } finally {
         await reader.cancel().catch(() => undefined);
+        await sql`delete from platform.line_safety where line = 'line-mkt-10-fixture'`;
         await sql`delete from network.opportunities where app_id = 'ntwrk' and id like 'lt-mkt-10-%'`;
       }
     },
