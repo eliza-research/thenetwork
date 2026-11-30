@@ -5,7 +5,7 @@
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type { LLM } from "../../../packages/core/src/llm.ts";
 import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
@@ -250,20 +250,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   let creatorTaskId = "";
   let creatorQrBatch = "";
 
-  beforeAll(async () => {
-    dbUrl = await createIsolatedMarketingDb();
-    sql = new SQL(dbUrl);
-    store = new PgMarketingStore(dbUrl, { clock, hashKey: TEST_PLATFORM_HASH_KEY });
-
-    deviceBridge = new DeviceBridge({
-      exec: mockDeviceExec,
-      findExecutable: (name) =>
-        name === "adb" || name === "xcrun" || name === "scrcpy" ? `/usr/local/bin/${name}` : null,
-      fetchFn: () => Promise.resolve(new Response("{}", { status: 503 })),
-      clock,
-      env: { MARKETING_LIVE_DEVICE: "0" },
-    });
-
+  async function startIntegrationServer() {
     const started = await createMarketingServer({
       store,
       clock,
@@ -288,6 +275,24 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     token = started.token;
     daemon = started.daemon;
     stopServer = started.stop;
+    return started;
+  }
+
+  beforeAll(async () => {
+    dbUrl = await createIsolatedMarketingDb();
+    sql = new SQL(dbUrl);
+    store = new PgMarketingStore(dbUrl, { clock, hashKey: TEST_PLATFORM_HASH_KEY });
+
+    deviceBridge = new DeviceBridge({
+      exec: mockDeviceExec,
+      findExecutable: (name) =>
+        name === "adb" || name === "xcrun" || name === "scrcpy" ? `/usr/local/bin/${name}` : null,
+      fetchFn: () => Promise.resolve(new Response("{}", { status: 503 })),
+      clock,
+      env: { MARKETING_LIVE_DEVICE: "0" },
+    });
+
+    await startIntegrationServer();
   }, TEST_TIMEOUT);
 
   afterAll(async () => {
@@ -364,23 +369,89 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     expect(await people.isSuppressed(legacyHash)).toBe(false);
     expect(await people.isSuppressed(legacyCanonicalHash)).toBe(false);
 
-    const retryPhone = "+12125550194";
-    const retryHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${retryPhone}`);
-    const retryInput = { phone: retryPhone, reason: "fixture_platform_stop_error", sourceChannel: "manual" };
-    await sql`alter table platform.suppression add constraint fixture_stop_write check (reason <> 'fixture_platform_stop_error')`;
+    expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+  }, TEST_TIMEOUT);
+
+  test("a failed Platform STOP persists with local cancellation and recovers after server restart", async () => {
+    const people = new PgPeopleStore(sql);
+    const phone = "+12125550194";
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${phone}`);
+    const legacyHash = keyedHash(TEST_PLATFORM_HASH_KEY, phone);
+    const reason = "Operator notes for a test recipient";
+    const replayReason = "marketing_stop";
+    const human = await store.upsertHuman({ handleOrEmailHmac: "retry-stop-fixture", phoneE164: phone,
+      displayLabel: "Retry STOP fixture", channel: "email", role: "applicant", city: "nyc" });
+    await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+      values ('retry-stop-fixture-outreach', ${human.id}, 'email', 'Fixture outreach', 'queued')`;
+    await sql`alter table platform.suppression add constraint fixture_stop_write
+      check (reason not in ('Operator notes for a test recipient', 'marketing_stop')) not valid`;
+
+    let requestedAt: Date;
     try {
-      const failed = await api("POST", "/api/suppressions", retryInput);
+      const before = currentNow;
+      const failed = await api("POST", `/api/humans/${human.id}/stop`, { reason });
       expect(failed.status).toBe(503);
-      expect(failed.data).toMatchObject({ ok: false, platformSuppression: "unavailable" });
-      expect(await store.isContactSuppressed(retryHash)).toMatchObject({ reason: retryInput.reason });
-      expect(await people.isSuppressed(retryHash)).toBe(false);
+      expect(failed.data).toMatchObject({ human: { id: human.id, stopped: true }, platformSuppression: "unavailable" });
+      expect(await store.isContactSuppressed(human.handleOrEmailHmac)).toMatchObject({ reason });
+      expect(await sql`select status from marketing.outreach_messages where id = 'retry-stop-fixture-outreach'`)
+        .toEqual([{ status: "blocked_stop" }]);
+      expect(await people.isSuppressed(phoneHash)).toBe(false);
+
+      const pending = await sql<{ phone_hash: string; reason: string; requested_at: Date }[]>`
+        select phone_hash, reason, requested_at from marketing.pending_platform_stops
+      `;
+      expect(pending).toEqual([{ phone_hash: phoneHash, reason: replayReason, requested_at: expect.any(Date) }]);
+      requestedAt = pending[0]!.requested_at;
+      expect(requestedAt.getTime()).toBeGreaterThan(before);
+      expect(requestedAt.getTime()).toBeLessThanOrEqual(currentNow);
+
+      const retry = await api("POST", "/api/suppressions", { phone, reason, sourceChannel: "manual" });
+      expect(retry.status).toBe(503);
+      expect(await sql`select phone_hash, reason, requested_at from marketing.pending_platform_stops`).toEqual(pending);
+
+      const unrelatedHash = keyedHash(TEST_PLATFORM_HASH_KEY, "phone:+12125550196");
+      const queuedAt = new Date(currentNow);
+      await sql`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+        values (${unrelatedHash}, 'operator_stop', ${queuedAt}, ${queuedAt})`;
+      const recovery = createNetworkCoreBridge({ sql, clock });
+      await expect(recovery.retryPendingPlatformStops?.()).rejects.toThrow("Platform STOP recovery deferred requests.");
+      expect(await people.isSuppressed(unrelatedHash)).toBe(true);
+      const [deferred] = await sql<{ phone_hash: string; retry_at: Date }[]>`
+        select phone_hash, retry_at from marketing.pending_platform_stops
+      `;
+      expect(deferred?.phone_hash).toBe(phoneHash);
+      expect(deferred?.retry_at.getTime()).toBeGreaterThan(currentNow);
+      await stopServer?.();
     } finally {
       await sql`alter table platform.suppression drop constraint fixture_stop_write`;
     }
-    const retried = await api("POST", "/api/suppressions", retryInput);
-    expect(retried.status).toBe(201);
-    expect(retried.data.platformSuppression).toBe("recorded");
-    expect(await people.isSuppressed(retryHash)).toBe(true);
+
+    currentNow += 60_000;
+    const restarted = await startIntegrationServer();
+    expect(restarted.daemon.getStatus().running).toBe(false);
+    await vi.waitFor(async () => {
+      expect(await sql`select phone_hash, reason, at from platform.suppression where phone_hash = ${phoneHash}`)
+        .toEqual([{ phone_hash: phoneHash, reason: replayReason, at: requestedAt }]);
+      expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+    }, { timeout: 10_000, interval: 25 });
+    expect(await people.isSuppressed(legacyHash)).toBe(false);
+
+    const enqueueDuplicate = async () => {
+      const now = new Date(currentNow);
+      await sql`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
+        values (${phoneHash}, 'operator_stop', ${now}, ${now})`;
+    };
+    await enqueueDuplicate();
+    const immediate = await api("POST", "/api/suppressions", { phone, reason, sourceChannel: "manual" });
+    expect(immediate.status).toBe(201);
+    expect(immediate.data.platformSuppression).toBe("recorded");
+    expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+
+    await enqueueDuplicate();
+    await restarted.bridge.retryPendingPlatformStops?.();
+    expect(await sql`select phone_hash, reason, at from platform.suppression where phone_hash = ${phoneHash}`)
+      .toEqual([{ phone_hash: phoneHash, reason: replayReason, at: requestedAt }]);
+    expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
   }, TEST_TIMEOUT);
 
   test(

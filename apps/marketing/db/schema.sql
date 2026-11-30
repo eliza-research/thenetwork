@@ -555,6 +555,15 @@ create table if not exists marketing.contact_suppression (
 create index if not exists idx_contact_suppression_minor
   on marketing.contact_suppression (is_minor) where is_minor = true;
 
+create table if not exists marketing.pending_platform_stops (
+  phone_hash    text primary key check (phone_hash ~ '^[0-9a-f]{64}$'),
+  reason        text not null check (reason in ('marketing_stop', 'marketing_minor_stop', 'operator_stop', 'rfc8058_unsubscribe')),
+  requested_at  timestamptz not null,
+  retry_at      timestamptz not null
+);
+create index if not exists marketing_pending_platform_stops_order_idx
+  on marketing.pending_platform_stops (retry_at, phone_hash);
+
 -- 20. Cross-Surface Contact Touchpoint Cooldown Ledger (Pass 3)
 create table if not exists marketing.contact_touchpoints (
   id                   text primary key default gen_random_uuid()::text,
