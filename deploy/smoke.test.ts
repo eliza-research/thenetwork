@@ -157,7 +157,9 @@ test("LT-SITE-01 requires and qualifies all staging authorities before testing r
 
     const partial = { slop: origins.slop };
     const preflight = await runPreflight([caseDef], { env: envFor(partial), skipNetworkChecks: true });
-    expect(preflight.cases[0]).toMatchObject({ classification: "blocked", reasons: ["Missing staging site origin for ntwrk."] });
+    expect(preflight.cases[0]).toMatchObject({ classification: "blocked", reasons: [
+      "Set STAGING_SITE_ORIGINS to four distinct, non-production HTTPS site origins with non-local hostnames.",
+    ] });
     expect((await run(partial)).status).toBe("blocked");
     expect((await run({ ...origins, slop: "https://slop-date.pages.dev" })).status).toBe("blocked");
     expect(server.requests).toEqual([]);
@@ -177,6 +179,15 @@ test("LT-SITE-01 requires and qualifies all staging authorities before testing r
     expect((await run(origins)).status).toBe("passed");
     expect(new Set(server.requests.map(request => request.app))).toEqual(new Set(APP_IDS));
     expect(server.requests.filter(request => request.method === "POST").map(request => request.app).sort()).toEqual(["friends", "ntwrk", "slop"]);
+
+    server.requests.length = 0;
+    server.faults.otpSlop = true;
+    expect(await run(NETWORK_FRESH_PERSON_SITES)).toMatchObject({
+      status: "failed", summary: "slop GET /api/auth/mode answers Cloud",
+    });
+    expect(server.requests.filter(request => request.path === "/api/auth/mode").map(request => request.app).sort())
+      .toEqual(["friends", "ntwrk", "peon", "slop"]);
+    expect(server.requests.some(request => request.app === "slop" && request.method === "POST")).toBe(false);
   } finally {
     fetchSpy.mockRestore();
     await server.close();

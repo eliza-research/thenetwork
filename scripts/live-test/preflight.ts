@@ -3,7 +3,7 @@ import {
   inspectSafetyStatus,
   isProductionDomainUrl,
   parseBudgetConfig,
-  requireStagingSites,
+  readStagingSites,
 } from "./safety.ts";
 import {
   PHASE_NUMBERS,
@@ -137,12 +137,9 @@ export async function runPreflight(
       key => !(key === "LIVE_TEST_BASE_URL" && effectiveBaseUrl),
     );
     const reasons: string[] = [];
-    if (def.probeKey === "site_deployment_probe" && missingEnv.length === 0) {
-      try {
-        requireStagingSites(env);
-      } catch (error) {
-        reasons.push(error instanceof Error ? error.message : String(error));
-      }
+    if ((def.probeKey === "staged_mcp_protocol_matrix" || def.probeKey === "site_deployment_probe") && missingEnv.length === 0) {
+      const sites = readStagingSites(env);
+      if (sites.kind === "blocked") reasons.push(sites.reason);
     }
 
     if (def.requiresBaseUrl && !effectiveBaseUrl) {

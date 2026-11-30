@@ -1,4 +1,5 @@
-import { APP_IDS, stagingSiteOrigins } from "../../packages/platform/src/apps.ts";
+import { isIP } from "node:net";
+import { APP_IDS, stagingSiteOrigins, type AppId } from "../../packages/platform/src/apps.ts";
 import type { BudgetState, EnvMap, PreflightSafetyStatus, RecipientKind } from "./types.ts";
 
 export type SafetyErrorCode =
@@ -139,6 +140,12 @@ export function assertSafeLiveSend(env: EnvMap = process.env): void {
   }
 }
 
+export function hasNonLocalHostname(origin: string): boolean {
+  const { hostname } = new URL(origin);
+  return hostname !== "localhost" && !hostname.endsWith(".localhost") &&
+    isIP(hostname.replace(/^\[|\]$/g, "")) === 0;
+}
+
 export function isProductionDomainUrl(url: string): boolean {
   let host: string;
   try {
@@ -165,14 +172,22 @@ export function assertNotProductionMutation(url: string, mutating: boolean): voi
   }
 }
 
-export function requireStagingSites(env: EnvMap) {
-  const origins = stagingSiteOrigins(env);
-  return APP_IDS.map(app => {
-    const origin = origins[app];
-    if (!origin) throw new Error(`Missing staging site origin for ${app}.`);
-    assertNotProductionMutation(origin, true);
-    return { app, origin };
-  });
+type StagingSites =
+  | { kind: "ready"; sites: readonly { app: AppId; origin: string }[] }
+  | { kind: "blocked"; reason: string };
+
+export function readStagingSites(env: EnvMap): StagingSites {
+  try {
+    const origins = stagingSiteOrigins(env);
+    const sites = APP_IDS.flatMap(app => {
+      const origin = origins[app];
+      return origin && !isProductionDomainUrl(origin) && hasNonLocalHostname(origin) ? [{ app, origin }] : [];
+    });
+    if (sites.length === APP_IDS.length) return { kind: "ready", sites };
+  } catch (error) {
+    return { kind: "blocked", reason: error instanceof Error ? error.message : "Invalid STAGING_SITE_ORIGINS" };
+  }
+  return { kind: "blocked", reason: "Set STAGING_SITE_ORIGINS to four distinct, non-production HTTPS site origins with non-local hostnames." };
 }
 
 export function parseBudgetConfig(

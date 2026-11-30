@@ -12,6 +12,15 @@ import { backupBucketFromEnv, backupKey, compareCounts, decryptFile, pgBin, reda
 
 interface RestoreResult { db: string; url: string; manifest: Manifest; mismatches: ReturnType<typeof compareCounts>; privacy?: PrivacyReplayResult; texts?: RestoredTextsResult; ms: number }
 
+async function checkReplaySource(sourceUrl: string): Promise<void> {
+  const source = new SQL({ url: sourceUrl, max: 1, connection: { application_name: "network-restore-preflight" } });
+  try {
+    await source`select current_database()`;
+  } catch (cause) {
+    throw new Error("cannot open the replay source before creating the scratch database: set RESTORE_SOURCE_DATABASE_URL to the original database", { cause });
+  } finally { await source.close(); }
+}
+
 export async function restore(o: { serverUrl: string; db: string; dir: string; keepPrivileges?: boolean; roles?: boolean; replayFrom?: string; sourceLost?: boolean; log?: (msg: string, f?: Record<string, unknown>) => void }): Promise<RestoreResult> {
   const t0 = performance.now();
   // spec/databaseRestore.md, "The target must be a valid scratch database name"
@@ -41,6 +50,7 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
     const [exists] = await admin`select 1 as x from pg_database where datname = ${o.db}`;
     state = step(state, { type: "checkTarget", targetExists: Boolean(exists) });
     if (state.phase !== "CreatingTarget") throw new Error(`database ${o.db} already exists: a restore only creates a new one`);
+    if (o.replayFrom) await checkReplaySource(o.replayFrom);
     await admin.unsafe(`create database "${o.db}"`);
     state = step(state, { type: "recordCreation" });
   } finally { await admin.close(); }

@@ -19,9 +19,11 @@ import {
   type LLM,
   type ResponseInfo,
 } from "../../packages/core/src/llm.ts";
+import { NETWORK_FRESH_PERSON_SITES } from "../../packages/core/src/svc/network-delegation.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
-import { assertNotProductionMutation, redactText, requireStagingSites } from "./safety.ts";
+import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
+import { assertNotProductionMutation, readStagingSites, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -745,15 +747,17 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
 const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
 
 const siteDeploymentProbe: ProbeHandler = async ctx => {
-  let sites: ReturnType<typeof requireStagingSites>;
-  try {
-    sites = requireStagingSites(ctx.env);
-  } catch (error) {
-    return { status: "blocked", summary: String(error), safety: emptySafety() };
+  const configuration = readStagingSites(ctx.env);
+  if (configuration.kind === "blocked") {
+    return { status: "blocked", summary: configuration.reason, safety: emptySafety() };
   }
 
-  const results = await Promise.all(sites.map(async ({ app, origin }) => {
-    const checks = await smoke(origin, app, { api: true, expectedAppDomain: new URL(origin).host });
+  const results = await Promise.all(configuration.sites.map(async ({ app, origin }) => {
+    const checks = await smoke(origin, app, {
+      api: true,
+      expectedAppDomain: new URL(origin).host,
+      cloudAuth: origin === NETWORK_FRESH_PERSON_SITES[app],
+    });
     if (app !== "peon" && checks.every(check => check.ok)) {
       const name = "POST /join is 405 with Allow: GET, HEAD";
       try {
@@ -788,7 +792,6 @@ const httpStagingProbe: ProbeHandler = async ctx => {
 
   const siteOrigin = (explicitSiteUrl || baseUrl || "").replace(/\/+$/, "");
   const backendOrigin = (explicitBackendUrl || baseUrl || "").replace(/\/+$/, "");
-
   if (!siteOrigin && !backendOrigin) {
     return {
       status: "blocked",
@@ -887,7 +890,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       name: "POST /mcp/openai zero-slop check",
       ok: openaiMcpRes.status === 200 && !hasSlopLeak,
       status: openaiMcpRes.status,
-      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : "Zero slop.date reference",
+      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : `status=${openaiMcpRes.status}`,
     });
 
     const calInvalid = await getCheck(siteOrigin, "cal_invalid", "/cal/invalid.ics");
@@ -1294,6 +1297,8 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
   site_deployment_probe: siteDeploymentProbe,
+  staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
+  chatgpt_connector_checklist: manualChecklistProbe,
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,

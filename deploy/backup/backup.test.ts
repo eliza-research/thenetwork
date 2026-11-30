@@ -2,7 +2,6 @@
 // S3-compatible stub in place of R2 (no real bucket, no network): the dump is encrypted before upload,
 // a public bucket is refused before anything is uploaded, a restore decrypts, restores with
 // --no-owner --no-privileges into a new database and never changes a role of the source server.
-import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,39 +12,13 @@ import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.
 import { backup, upload } from "./backup.ts";
 import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, type Manifest } from "./lib.ts";
 import { download, restore } from "./restore.ts";
+import { fakeBucket } from "./test-fixture.ts";
 
 const T = 180_000;
 const KEY = "k".repeat(24) + "-backup-test-key-0123";
 const CANARY = "PlainTextCanary4711";
 const ADMIN = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}/postgres`;
 const SCRATCH = `restore_test_${process.pid}`;
-
-/** A local S3-compatible bucket: PUT, GET, HEAD and DELETE by path (bucket/key). Signed requests always pass; an unsigned GET passes only when `public`. */
-async function fakeBucket(bucket: string) {
-  const objects = new Map<string, Uint8Array>();
-  const state = { public: false, unsignedStatus: 403, unsignedBody: "Unsigned request refused" };
-  const signed = (req: Request) => !!req.headers.get("authorization") || new URL(req.url).searchParams.has("X-Amz-Signature");
-  const server = await serveHttp({
-    port: 0, hostname: "127.0.0.1",
-    async fetch(req) {
-      const u = new URL(req.url);
-      const path = decodeURIComponent(u.pathname.slice(1));
-      if (!path.startsWith(`${bucket}/`)) return new Response("NoSuchBucket", { status: 404 });
-      const key = path.slice(bucket.length + 1);
-      if (req.method === "PUT") { if (!signed(req)) return new Response("AccessDenied", { status: 403 }); objects.set(key, new Uint8Array(await req.arrayBuffer())); return new Response(null, { status: 200, headers: { etag: '"x"' } }); }
-      if (req.method === "DELETE") { if (!signed(req)) return new Response("AccessDenied", { status: 403 }); objects.delete(key); return new Response(null, { status: 204 }); }
-      if (req.method === "GET" || req.method === "HEAD") {
-        if (!signed(req) && !state.public) return new Response(state.unsignedBody, { status: state.unsignedStatus });
-        const o = objects.get(key);
-        if (!o) return new Response("NoSuchKey", { status: 404 });
-        return new Response(req.method === "HEAD" ? null : Buffer.from(o), { status: 200, headers: { "content-length": String(o.length), etag: '"x"' } });
-      }
-      return new Response("NotImplemented", { status: 501 });
-    },
-  });
-  const env = { PLATFORM_ENV: "production", BACKUP_R2_ENDPOINT: `http://127.0.0.1:${server.port}`, BACKUP_R2_BUCKET: bucket, BACKUP_R2_ACCESS_KEY_ID: "test", BACKUP_R2_SECRET_ACCESS_KEY: "test-secret" };
-  return { objects, state, env, stop: () => server.stop(true) };
-}
 
 /** Role attributes and memberships on the server, keyed by role (other test processes may add their own roles meanwhile). */
 async function rolesOfServer(): Promise<Map<string, string>> {

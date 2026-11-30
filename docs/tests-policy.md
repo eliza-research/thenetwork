@@ -124,7 +124,7 @@ The original 2026-10-08 integration run against a private Postgres 16 cluster re
 - `packages/notify/test/notify.test.ts`
 - `apps/observatory/test/{scoring,scrub,web-escape,web-sinks}.test.ts`
 - `packages/platform/test/{apps,body,consent,env,otp,phone,safety,sessions,turnstile}.test.ts` (in-memory, `createPublicApi` with fakes; the Postgres and HTTP paths are in `api.test.ts`, `db.test.ts` and `api-security.test.ts`), `fixtures/opt-out.jsonl` (now in `evals/`)
-- The former plugin package's tests (mock runtime). The plugin moved upstream as `@elizaos/plugin-network` (elizaOS/eliza `plugins/plugin-network`), and its tests live there. This repo keeps only the contract mirror in `packages/core/src/svc/`.
+- The former plugin package's tests (mock runtime). The plugin lives upstream as `@elizaos/plugin-network` (`elizaOS/eliza` `packages/plugin-network`), pinned via `eliza.lock.json`. Its plugin tests run upstream; this repository checks pin and contract parity via `pnpm run check:mirror` and `packages/core/test/contract-mirror.test.ts`.
 - `packages/mcp/test/plugins.test.ts` (the plugin snapshots equal a fresh build: `node --import tsx --env-file-if-exists=.env plugins/build.ts --check` in CI does this)
 - `scripts/supply-chain.test.ts`, `scripts/wrangler.test.ts`, `scripts/synthetic/synthetic.test.ts` (static file checks)
 - `sites/test/skill.test.ts`

@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { bookedCancellationPrefix } from "../../core/src/generated/outboundAdmission.ts";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -14,6 +15,8 @@ import { PLAN_VENUES } from "../src/plans.ts";
 import { localBookingStart, rescheduleUpdateKey } from "../src/rescheduling.ts";
 import { Mini } from "./mini.ts";
 
+const provisionalAbsenceCountsOnce = "a signed self-report confirms the same provisional absence without a second strike";
+const reportedAbsenceCountsOnce = "a signed self-report records a first absence with no arrival report";
 const calendarJourney = "a signed calendar request downloads the current booking with no participant details";
 const expiredBookingNotice = "an original booking notice cannot send or replay once the meeting starts";
 const curatedVenueBooking = "an official venue booking link follows the accepted meeting on both delivery paths";
@@ -33,6 +36,14 @@ test.skipIf(!pgAvailable).each([
   calendarJourney, expiredBookingNotice, curatedVenueBooking, staleCuratedVenueBooking, cancelAfterNotice, cancelBeforeNotice, cancelWaitingForNotice, cancelAfterExpiredProviderNotice, feedbackReception, feedbackWaitingForNotice,
   attendanceRequiresBooking, independentMeetingValue, sentimentIsNotMeetingProof,
 ] as const)("%s", async scenario => {
+  await runCalendarScenario(scenario);
+}, 120_000);
+
+for (const scenario of [provisionalAbsenceCountsOnce, reportedAbsenceCountsOnce]) {
+  test.skipIf(!pgAvailable)(scenario, ({ onTestFinished }) => runCalendarScenario(scenario, onTestFinished), 120_000);
+}
+
+async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: () => Promise<void>) => void) {
   // spec/calendarInvite.md, "The member asks for one current booking"
   // spec/calendarInvite.md, "A calendar link follows the booked revision and the current owner"
   const url = await migratedDb("calendar_invite");
@@ -40,6 +51,7 @@ test.skipIf(!pgAvailable).each([
   const clock = new SimClock(Date.UTC(2026, 10, scenario === expiredBookingNotice ? 19 : 16, 16));
   const secret = "a-synthetic-calendar-invite-fixture-secret";
   const safetyToken = "calendar-invite-friends-safety-fixture";
+  const testsAbsence = scenario === provisionalAbsenceCountsOnce || scenario === reportedAbsenceCountsOnce;
   const phones = ["+12125550288", "+12125550289"];
   const app = APPS.friends;
   const delivered: SendRequest[] = [];
@@ -55,11 +67,13 @@ test.skipIf(!pgAvailable).each([
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
     networks: [{ id: "friends:nyc", matchingEnabled: false }, { id: "peon:nyc", matchingEnabled: false }],
   });
+  let http: HttpServer | undefined;
   const turn = (id: string, text = "calendar invite", from = phones[0]!): TurnRequest => ({ app: "friends", from, messageId: id,
     text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null });
   const send = async (input: TurnRequest) => {
     const body = JSON.stringify(input);
     const auth = await svcSign(secret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) });
+    if (http) return fetch(new URL(TURN_PATH, http.url), { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
     return service.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body }));
   };
   const acceptCollected = async (input: TurnRequest, replyIds: string[]) => {
@@ -67,6 +81,7 @@ test.skipIf(!pgAvailable).each([
       providerMessageIds: ["calendar-fixture-collected"], historyRecorded: true, outcome: "accepted" };
     const body = JSON.stringify(receipt);
     const auth = await svcSign(secret, { method: "POST", path: TURN_RECEIPT_PATH, id: `${input.messageId}:receipt`, body, nowS: Math.floor(clock.now() / 1000) });
+    if (http) return fetch(new URL(TURN_RECEIPT_PATH, http.url), { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
     return service.fetch(new Request(`http://localhost${TURN_RECEIPT_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body }));
   };
   const download = (href: string | URL) => service.publicFetch(new Request(href));
@@ -74,6 +89,11 @@ test.skipIf(!pgAvailable).each([
 
   try {
     await service.start();
+    if (onTestFinished) {
+      const listener = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
+      onTestFinished(() => listener.stop(true));
+      http = listener;
+    }
     const unknown = await send(turn("calendar-unknown", "calendar invite", "+12125550287"));
     expect(await unknown.json()).toMatchObject({ outcome: "handled", reason: "calendar_invite", replies: [] });
     const members = [];
@@ -118,6 +138,40 @@ test.skipIf(!pgAvailable).each([
     const bookedState = (await rt.pg.load())!;
     const booked = bookedState.opps.find(opp => opp.id === id && opp.stage === "scheduled")!;
     expect(booked.bookedTold).toEqual(expect.arrayContaining(ids));
+    if (testsAbsence) {
+      // spec/qualityAndLeague.md, "Weighted strikes preserve first-no-show grace and decay after two clean attendances"
+      // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
+      expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
+      const member = async () => (await rt.pg.load())?.members.find(saved => saved.id === ids[1]);
+      const tick = async (elapsed: number) => {
+        clock.set(booked.meetingAt! + elapsed);
+        await rt.tick();
+      };
+      if (scenario === provisionalAbsenceCountsOnce) {
+        clock.set(booked.meetingAt!);
+        expect((await send(turn("no-show-arrival", "I just arrived."))).status).toBe(200);
+        expect((await rt.pg.load())?.meetups?.meetups.find(meetup => meetup.meetupId === id)?.arrivedIds).toEqual([ids[0]]);
+        await tick(45 * MINUTE);
+        expect((await member())?.provisionalNoShow).toBeFalsy();
+        await tick(46 * MINUTE);
+        expect(await member()).toMatchObject({ noShows: 0, strikes: 2, provisionalNoShow: true });
+      }
+      await tick(3 * HOUR);
+      expect(await sql`select receipt.status from platform.outbound receipt
+        join network.messages message on message.app_id=receipt.app_id and message.id=receipt.id
+        where message.opportunity_id=${id} and message.type='feedback_request' and message.member_id=${ids[1]!}`)
+        .toEqual([{ status: "accepted" }]);
+      expect((await send(turn("no-show-self-report", "I couldn't make it.", phones[1]))).status).toBe(200);
+      expect((await rt.pg.load())?.opps.find(opportunity => opportunity.id === id)?.post?.[ids[1]!]).toMatchObject({ came: false });
+      expect(await member()).toMatchObject({ noShows: 1, strikes: 2 });
+      expect(await rt.unitOfWork(n => n.engineInput(clock.now()).reliability?.[ids[1]!])).toMatchObject({ noShows: 1, strikes: 2 });
+      await tick(4 * DAY + MINUTE);
+      expect(await member()).toMatchObject({ noShows: 1, strikes: 2 });
+      expect(await sql`select status from network.participations
+        where app_id='friends' and opportunity_id=${id} and member_id=${ids[1]!} and role='participant'`)
+        .toEqual([{ status: "no_show" }]);
+      return;
+    }
     if (usesCuratedVenue) {
       expect(booked).toMatchObject({ venueId: "brooklyn-museum", venue: "Brooklyn Museum", venueArea: "Prospect Heights" });
       expect(bookingReply.replies.filter((reply: string) => reply.includes(museumLink))).toEqual([
@@ -469,4 +523,4 @@ test.skipIf(!pgAvailable).each([
     await sql.close();
     await dropDb(url);
   }
-}, 120_000);
+}

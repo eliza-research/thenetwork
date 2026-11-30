@@ -15,7 +15,9 @@ import type { NetworkRuntime } from "./runtime.ts";
 import type { CostLedger } from "./cost.ts";
 import { PHOTO_RELAY_TEXT, type PhotoRelayAnswer, type PhotoRelayFinish } from "./photoRelayFlow.ts";
 
-import { routeEnvelopeAllowed, type NetworkRoutePolicy } from "./route-authority.ts";
+import { routeEnvelopeAllowed, sameNetworkAuthority, type NetworkRoutePolicy } from "./route-authority.ts";
+
+class RouteAuthorityExpiredError extends Error {}
 
 export { RELAY_PATH };
 export const RELAY_MAX_BODY_BYTES = 16 * 1024;
@@ -198,17 +200,26 @@ export async function relayEndpoint(d: RelayEndpointDeps, req: Request): Promise
   if (!auth.ok) return json({ error: auth.reason }, auth.reason === "no_secret" ? 503 : 401);
   let b: Record<string, unknown>;
   try { b = JSON.parse(raw); } catch { return json({ error: "invalid_request" }, 400); }
-  if (!routeEnvelopeAllowed(d.routePolicy, b?.networkAuthority, d.clock.now()) || d.routePolicy) return json({ error: "route_authority_invalid" }, 403);
+  if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "invalid_request" }, 400);
+  if (!routeEnvelopeAllowed(d.routePolicy, b.networkAuthority, d.clock.now())) return json({ error: "route_authority_invalid" }, 403);
+  const keys = b.networkAuthority !== undefined ? [...KEYS, "networkAuthority"] : KEYS;
   const id = (v: unknown, max: number) => typeof v === "string" && !!v.trim() && v.length <= max && !/[\r\n\u0000]/.test(v);
-  if (!b || typeof b !== "object" || Array.isArray(b) || Object.keys(b).length !== KEYS.length || Object.keys(b).some(k => !(KEYS as string[]).includes(k))
+  if (Object.keys(b).length !== keys.length || Object.keys(b).some(k => !keys.includes(k))
     || (b.channel !== "blooio" && b.channel !== "twilio") || !id(b.messageId, 512) || !isAppId(b.app) || !id(b.memberId, 256)
-    || auth.id !== `${b.messageId}:relay`) return json({ error: "invalid_request" }, 400);
+    || (auth.id !== b.messageId && auth.id !== `${b.messageId}:relay`)) return json({ error: "invalid_request" }, 400);
   if ((b.itemId !== null && !id(b.itemId, 200)) || typeof b.text !== "string" || !b.text.trim() || b.text.length > MAX_TEXT) return json({ error: "invalid_relay" }, 400);
   const app = b.app as AppId, memberId = b.memberId as string, text = b.text.trim(), itemId = b.itemId as string | null;
 
   const turnId = `msg:${b.channel}:${b.messageId}`;
-  const [original] = await d.sql`select sender_hash,response from platform.inbound where id=${turnId} and status='done'`;
-  if (!original || original.response?.outcome !== "open" || original.response.app !== app || original.response.memberId !== memberId) return json({ error: "turn_scope_invalid", retryable: false }, 403);
+  const [original] = await d.sql`select status,sender_hash,response,network_authority from platform.inbound where id=${turnId}`;
+  if (d.routePolicy) {
+    if (original) {
+      if (!sameNetworkAuthority(original.network_authority, d.routePolicy.authority)) return json({ error: "route_authority_invalid", retryable: false }, 403);
+    } else {
+      return json({ error: "route_admission_closed", retryable: false }, 403);
+    }
+  }
+  if (!original || original.status !== "done" || original.response?.outcome !== "open" || original.response.app !== app || original.response.memberId !== memberId) return json({ error: "turn_scope_invalid", retryable: false }, 403);
   const who = await d.accounts.byPhoneHash(original.sender_hash), rt = d.runtimeOfMember ? await d.runtimeOfMember(app, memberId) : d.runtimeFor(app);
   if (!who || !rt) return json({ error: "membership_unavailable", retryable: false }, 403);
   const authorized = async () => (await d.accounts.activeMembership(rt.app, { e164: who.e164, personId: who.person.id }))?.membership.memberId === memberId;
@@ -219,18 +230,24 @@ export async function relayEndpoint(d: RelayEndpointDeps, req: Request): Promise
   if (!source || typeof source.body !== "string" || source.body.trim() !== text || (itemId !== null && !offered.some(item => item?.id === itemId)))
     return json({ error: "relay_source_invalid", retryable: false }, 403);
 
-  const receipt = createHash("sha256").update(JSON.stringify([turnId, RELAY_PATH, auth.id])).digest("hex");
+  const receipt = createHash("sha256").update(JSON.stringify([turnId, RELAY_PATH, `${b.messageId}:relay`])).digest("hex");
   const digest = createHash("sha256").update(raw).digest("hex");
+  const assertLockedRoute = (value: unknown) => {
+    if (d.routePolicy && (!routeEnvelopeAllowed(d.routePolicy, value, d.clock.now())
+      || !sameNetworkAuthority(value, d.routePolicy.authority))) throw new RouteAuthorityExpiredError();
+  };
   const lock = async (tx: SQL) => {
     await tx`select id from platform.people where id=${who.person.id} and deleted_at is null for update`;
     await tx`select set_config('app.app_id',${app},true)`;
     await tx`select member_id from platform.memberships where person_id=${who.person.id} and app_id=${app} for update`;
-    const [turn] = await tx`select status,response,sender_hash,action_receipts from platform.inbound where id=${turnId} for update`;
+    const [turn] = await tx`select status,response,sender_hash,action_receipts,network_authority from platform.inbound where id=${turnId} for update`;
     if (!turn || turn.status !== "done" || turn.sender_hash !== original.sender_hash || turn.response?.outcome !== "open"
       || turn.response.app !== app || turn.response.memberId !== memberId || !await authorized()) throw new Error("Original turn authority changed");
+    assertLockedRoute(turn.network_authority);
     return turn;
   };
   const complete = async (tx: SQL, result: StoredRelay) => {
+    assertLockedRoute(b.networkAuthority);
     const saved = await tx`update platform.inbound set action_receipts=jsonb_set(action_receipts,array[${receipt}],${{ requestHash: digest, state: "completed", response: result }}::jsonb)
       where id=${turnId} and status='done' and action_receipts->${receipt}->>'requestHash'=${digest} and action_receipts->${receipt}->>'state'='processing' returning id`;
     if (!saved.length) throw new Error("Action ownership changed before completion");
@@ -248,9 +265,11 @@ export async function relayEndpoint(d: RelayEndpointDeps, req: Request): Promise
       await tx`update platform.inbound set action_receipts=jsonb_set(action_receipts,array[${receipt}],${{ requestHash: digest, state: "processing" }}::jsonb) where id=${turnId}`;
       return null;
     }) as StoredRelay | null | Response;
-  } catch { return json({ error: "membership_unavailable", retryable: false }, 403); }
+  } catch (error) {
+    if (error instanceof RouteAuthorityExpiredError) return json({ error: "route_authority_invalid", retryable: false }, 403);
+    return json({ error: "membership_unavailable", retryable: false }, 403);
+  }
   if (replay instanceof Response) return replay;
-  // A replay classifies and sends nothing: it reads the stored decision and the outbound row again.
   if (replay) {
     await rt.projectRecordedAges(memberId).catch(() => undefined);
     return json(await answer(d.sql, app, replay, true));
@@ -260,7 +279,13 @@ export async function relayEndpoint(d: RelayEndpointDeps, req: Request): Promise
     const request = parseRelayRequest(text);
     const threadId = itemId ?? await rt.readState(net => net.relayMatch(memberId as MemberId)?.id ?? null);
     const swapWithdrawn = withdrawsSwap(text);
-    if (swapWithdrawn && request.kind !== "text") await rt.unitOfWork(net => { net.relayCancelSwap(memberId as MemberId); });
+    if (swapWithdrawn && request.kind !== "text") {
+      assertLockedRoute(b.networkAuthority);
+      await rt.unitOfWork(net => {
+        net.relayCancelSwap(memberId as MemberId);
+        rt.unit.completeAction = async tx => { await lock(tx); assertLockedRoute(b.networkAuthority); };
+      });
+    }
     const photoStored = (photo: PhotoRelayAnswer): StoredRelay => ({ decision: photo.status === "unavailable" || photo.status === "blocked" ? "block" : "none", notice: photo.text });
     const share = request.kind === "contact_share";
     const photo = await d.photoRequest({
@@ -271,7 +296,13 @@ export async function relayEndpoint(d: RelayEndpointDeps, req: Request): Promise
     let result: StoredRelay;
     if (photo && !share) {
       result = photoStored(photo);
-      if (swapWithdrawn && request.kind === "text") await rt.unitOfWork(net => { net.relayCancelSwap(memberId as MemberId); });
+      if (swapWithdrawn && request.kind === "text") {
+        assertLockedRoute(b.networkAuthority);
+        await rt.unitOfWork(net => {
+          net.relayCancelSwap(memberId as MemberId);
+          rt.unit.completeAction = async tx => { await lock(tx); assertLockedRoute(b.networkAuthority); };
+        });
+      }
     } else if (request.kind === "photo") {
       result = photoStored({ status: "unavailable", text: PHOTO_RELAY_TEXT.unavailable });
       await d.sql.begin(async tx => { await lock(tx); await complete(tx, result); });
@@ -353,7 +384,8 @@ export async function relayEndpoint(d: RelayEndpointDeps, req: Request): Promise
     }
     if (request.kind === "text") await rt.projectRecordedAges(memberId).catch(() => undefined);
     return json(await answer(d.sql, app, result, false));
-  } catch {
+  } catch (error) {
+    if (error instanceof RouteAuthorityExpiredError) return json({ error: "route_authority_invalid", retryable: false }, 403);
     await d.sql`update platform.inbound set action_receipts=jsonb_set(action_receipts,array[${receipt}],${{ requestHash: digest, state: "unresolved" }}::jsonb)
       where id=${turnId} and status='done' and action_receipts->${receipt}->>'requestHash'=${digest} and action_receipts->${receipt}->>'state'='processing'`;
     return json({ error: "action_unresolved", retryable: false }, 409);

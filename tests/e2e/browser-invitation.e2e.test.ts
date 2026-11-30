@@ -99,7 +99,7 @@ browserTest("the built Peon join page keeps an invitation in the same verified a
     await page.getByLabel("First name").fill("Ari");
     await page.getByLabel("Birthday", { exact: true }).fill("1996-03-14");
   };
-  const agree = (page: any) => page.getByRole("checkbox").click();
+  const agree = (page: any) => page.locator('[data-consent-checkbox="true"]').click();
   const submit = (page: any) => page.getByRole("button", { name: "Join", exact: true }).click();
   const inviteUrl = (token: string) => `${origin}/join#invite=${token}`;
   try {
@@ -189,7 +189,7 @@ browserTest("the built Peon join page keeps an invitation in the same verified a
       await page.getByText("Something went wrong on our side. Please try again in a minute.").waitFor();
       expect(joins).toHaveLength(from + 1);
       expect(await page.getByLabel("First name").inputValue()).toBe("Ari");
-      expect(await page.getByRole("checkbox").getAttribute("aria-checked")).toBe("true");
+      expect(await page.locator('[data-consent-checkbox="true"]').getAttribute("aria-checked")).toBe("true");
       await submit(page);
       await step(page, "Done");
       expect(joins.slice(from)).toHaveLength(2);
@@ -219,7 +219,7 @@ browserTest("the built Peon join page keeps an invitation in the same verified a
       await page.getByText("Your account changed. Please check your details again.").waitFor();
       expect(await page.getByLabel("First name").inputValue()).toBe("");
       expect(await page.getByLabel("Birthday", { exact: true }).inputValue()).toBe("");
-      expect(await page.getByRole("checkbox").getAttribute("aria-checked")).toBe("false");
+      expect(await page.locator('[data-consent-checkbox="true"]').getAttribute("aria-checked")).toBe("false");
       expect(await store.getMembership(current.id, "peon")).toBeUndefined();
       expect(await store.consentEvents(reassigned, "peon")).toHaveLength(0);
       expect((await store.getPerson(current.id))?.lowestAge).toBe(35);

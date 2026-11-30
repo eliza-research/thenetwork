@@ -5,6 +5,7 @@ import {
   JoinView,
   type LegalText,
   LandingView,
+  LanesPageView,
   LegalDocument,
   NotFoundView,
   PageShell,
@@ -16,6 +17,7 @@ import {
   useHomeHelpPage,
   useJoin,
   useLanding,
+  useLanesPage,
   usePhonePage,
   usePhotosCheckPage,
   usePhotosMinePage,
@@ -72,6 +74,12 @@ export function App({ brand, view, site }: AppProps) {
       return (
         <PageShell brand={brand}>
           <PhoneChange site={site} />
+        </PageShell>
+      );
+    case "LanesPage":
+      return (
+        <PageShell brand={brand}>
+          <Lanes brand={brand} site={site} />
         </PageShell>
       );
     case "HomeHelpPage":
@@ -134,7 +142,7 @@ function Landing({ brand, site }: PartProps) {
  * @model spec/browserJoin.md
  */
 function Join({ brand, site }: PartProps) {
-  const join = useJoin({ siteKey: site.turnstileSiteKey, pageMinAge: site.minJoinAge, pageInviteOnly: brand.joinMode === "InviteOnly" });
+  const join = useJoin({ app: brand.app, siteKey: site.turnstileSiteKey, pageMinAge: site.minJoinAge, pageInviteOnly: brand.joinMode === "InviteOnly" });
   const viewSentRef = useRef(false);
   const doneSentRef = useRef(false);
   const underageSentRef = useRef(false);
@@ -161,6 +169,7 @@ function Join({ brand, site }: PartProps) {
   }, [brand.app, join.page.reason, join.page.screen]);
   return (
     <JoinView
+      app={brand.app}
       {...join}
       consentText={site.consentText}
       homeLabel={`Back to ${brand.name}`}
@@ -180,6 +189,14 @@ type StepPartProps = Pick<AppProps, "site">;
  */
 function PhoneChange({ site }: StepPartProps) {
   return <PhonePageView {...usePhonePage({ siteKey: site.turnstileSiteKey })} />;
+}
+
+/**
+ * The Network lanes page over the lanes page state of `useLanesPage`.
+ * @model spec/lanesPage.md
+ */
+function Lanes({ brand, site }: PartProps) {
+  return <LanesPageView app={brand.app} {...useLanesPage({ siteKey: site.turnstileSiteKey })} />;
 }
 
 /**
