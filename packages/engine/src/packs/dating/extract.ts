@@ -689,11 +689,13 @@ function readGoal(t: string, asked: OnboardField | undefined): Cand<Goal> | unde
     for (const m of all(/\b(?:long[- ]?term|ltr|something serious|someone serious|serious relationship|a relationship|relationship|real relationship|a partner|life partner|my person|marriage|to get married|wife|husband|settle down|settling down|something real|something lasting|commitment|committed|monogam(?:y|ous)|forever person)\b/, x)) {
       if (negated(x, m.index, 4)) continue;
       if (/\b(?:out of|ended|ending|left|leaving|after|my last|ex)\b/.test(x.slice(Math.max(0, m.index - 20), m.index))) continue;
-      if (!(WANT_CTX.test(x.slice(0, m.index)) || bare || /^\s*(?:something\s+|a\s+|an?\s+)?(?:long[- ]?term|ltr|serious|relationship|marriage)/.test(x))) continue;
+      const startPath = /^\s*(?:(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+)?(?:something\s+|a\s+|an?\s+)?(?:long[- ]?term|ltr|serious|relationship|marriage)/.test(x);
+      if (!(WANT_CTX.test(x.slice(0, m.index)) || bare || startPath)) continue;
+      if (startPath && !WANT_CTX.test(x.slice(0, m.index)) && !bare && !/^\s*(?:[,!.]\s*)?(?:instead|please|thanks|thank you)?\s*[.!]*$/.test(x.slice(m.index + m[0].length))) continue;
       best = cand<Goal>("long_term", s, m, 0.95);
     }
     for (const m of all(/\b(?:not sure(?: yet)?|unsure|idk(?: yet)?|don'?t know yet|dunno|open to (?:either|both|anything|whatever|whatever happens)|see where (?:it|things) go(?:es)?|go with the flow|undecided|either is fine|either way)\b/, x)) {
-      if (!(bare || /\b(?:casual|serious|relationship|long term|looking for|lookin for)\b/.test(s.text))) continue;
+      if (!(bare || (/^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+$/.test(x.slice(0, m.index)) && /^(?:open to (?:either|both|anything|whatever|whatever happens)|see where (?:it|things) go(?:es)?|go with the flow|undecided|either is fine|either way)$/.test(m[0])) || /\b(?:casual|serious|relationship|long term|looking for|lookin for)\b/.test(s.text))) continue;
       if (best && best.start >= s.start) continue;
       best = cand<Goal>("unsure", s, m, 0.85);
     }
