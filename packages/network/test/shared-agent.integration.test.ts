@@ -162,6 +162,7 @@ test("a signed quoted youth cue does not restrict the adult sender", async () =>
     return { floor: await service.accounts.lowestAge(phone, person), minor: member?.minor, signal: member?.minorSignal };
   };
   for (const [i, text] of [
+    'She said "I\'m 12."',
     "She said “I’m underage.”",
     'He said "She said ‘I’m in seventh grade.’"',
     "I overheard a conversation: she is 15.",
