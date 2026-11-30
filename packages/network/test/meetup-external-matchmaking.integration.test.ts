@@ -877,6 +877,9 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       city: "nyc",
       memberId: "m-prospect-invite-gate",
       assignedPersonaId: "nyc-m",
+      prospectDedupeHash: "prospect-invite-gate",
+      reviewItemId: "review-invite-gate",
+      bookedOpportunityId: "booked-invite-gate",
       state: "quality_gate",
       nowMs: clock.now(),
     } satisfies Parameters<PgMeetupStore["upsertSourcingTicket"]>[1];
@@ -901,11 +904,28 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       { state: "warm_invite" },
     ]);
     expect(await svc.meetup.upsertSourcingTicket("slop", {
-      ...ticket, state: "closed",
+      ...ticket, state: "closed", closedReason: "pilot_closed", assignedPersonaId: "nyc-f",
+      prospectDedupeHash: "other-prospect", reviewItemId: "other-review", bookedOpportunityId: "other-booking",
     })).toEqual({ ok: true, id: ticket.id });
-    expect(await sql`select state from platform.external_sourcing_tickets where id = ${ticket.id}`).toEqual([
-      { state: "closed" },
-    ]);
+    const readClosedTicket = () => sql`
+      select state, assigned_persona_id, prospect_dedupe_hash, review_item_id, booked_opportunity_id, closed_reason, updated_at
+      from platform.external_sourcing_tickets where id = ${ticket.id}
+    `;
+    const closedTicket = {
+      state: "closed", assigned_persona_id: ticket.assignedPersonaId,
+      prospect_dedupe_hash: ticket.prospectDedupeHash, review_item_id: ticket.reviewItemId,
+      booked_opportunity_id: ticket.bookedOpportunityId, closed_reason: "pilot_closed",
+      updated_at: new Date(ticket.nowMs),
+    };
+    expect(await readClosedTicket()).toEqual([closedTicket]);
+    expect.soft(await svc.meetup.upsertSourcingTicket("slop", ticket)).toEqual({
+      ok: false, reason: "invalid_transition",
+    });
+    clock.advance(HOUR);
+    expect(await svc.meetup.upsertSourcingTicket("slop", {
+      ...ticket, state: "closed", closedReason: "late_retry", nowMs: clock.now(),
+    })).toEqual({ ok: true, id: ticket.id });
+    expect(await readClosedTicket()).toEqual([closedTicket]);
   }, T);
 
   test("PgMeetupStore prospect lifecycle + svc.purge() TTL expiry + global suppression bridge with PgMarketingStore + kill-switch preserving off-app SMS + RelayDesk panic halt", async () => {

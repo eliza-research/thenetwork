@@ -249,7 +249,7 @@ export interface UpsertExternalProspectInput {
 export interface UpsertExternalProspectResult {
   ok: boolean;
   id?: string;
-  reason?: "forbidden_app" | "underage" | "suppressed" | "red_flagged";
+  reason?: "forbidden_app" | "underage" | "suppressed" | "red_flagged" | "expired";
 }
 
 export interface UpsertSourcingTicketInput {
@@ -1212,6 +1212,13 @@ export async function isPhoneHashSuppressed(sql: SQL, phoneHash: string | null |
   return row?.suppressed === true;
 }
 
+function withProspectWriteScope<T>(sql: SQL, run: (tx: SQL) => Promise<T>): Promise<T> {
+  return withAppScope(sql, "slop", async tx => {
+    await tx`select pg_advisory_xact_lock(hashtextextended('network:external-prospect-retention', 0))`;
+    return run(tx);
+  });
+}
+
 export async function suppressExternalProspect(
   sql: SQL,
   dedupeHash: string,
@@ -1223,7 +1230,7 @@ export async function suppressExternalProspect(
   const permanent = suppressUntil === undefined || suppressUntil === null;
   const normalizedCity = city.trim().toLowerCase();
   const normalizedPhoneHash = phoneHash?.trim() || null;
-  await withAppScope(sql, "slop", async tx => {
+  await withProspectWriteScope(sql, async tx => {
     await tx`
       insert into platform.external_prospect_suppressions
         (city, dedupe_hash, phone_hash, reason, suppress_until, permanent)
@@ -1249,6 +1256,16 @@ export async function suppressExternalProspect(
   });
 }
 
+function prospectConsentCutoff(tx: SQL, nowMs: number) {
+  const cutoff = (consent: ExternalProspectConsentState) =>
+    new Date(nowMs - prospectCacheTtlDays(consentStateToCoreCode(consent)) * DAY);
+  return tx`case platform.external_prospects.consent_state
+    when 'none' then ${cutoff("none")}::timestamptz
+    when 'intro_future_optin' then ${cutoff("intro_future_optin")}::timestamptz
+    else ${cutoff("intro_single_only")}::timestamptz
+  end`;
+}
+
 export async function upsertExternalProspect(
   sql: SQL,
   appId: AppId,
@@ -1271,11 +1288,10 @@ export async function upsertExternalProspect(
     await suppressExternalProspect(sql, prospect.dedupeHash, normalizedPhoneHash, normalizedCity, reason, null);
     return { ok: false, reason: prospect.redFlagged ? "red_flagged" : "suppressed" };
   }
-  if (normalizedPhoneHash && (await isPhoneHashSuppressed(sql, normalizedPhoneHash))) {
-    return { ok: false, reason: "suppressed" };
-  }
-
-  return withAppScope(sql, "slop", async tx => {
+  return withProspectWriteScope(sql, async tx => {
+    if (normalizedPhoneHash && await isPhoneHashSuppressed(tx, normalizedPhoneHash)) {
+      return { ok: false, reason: "suppressed" };
+    }
     const nowRef = new Date(nowMs);
     const [existingSuppression] = await tx<{ dedupe_hash: string }[]>`
       select dedupe_hash
@@ -1322,7 +1338,6 @@ export async function upsertExternalProspect(
           platform.external_prospects.created_at + make_interval(secs => ${ttlMs / 1000}),
           case
             when platform.external_prospects.consent_state = excluded.consent_state
-              or platform.external_prospects.expires_at <= excluded.updated_at
             then platform.external_prospects.expires_at
             else excluded.expires_at
           end
@@ -1330,9 +1345,14 @@ export async function upsertExternalProspect(
         converted_member_id = coalesce(excluded.converted_member_id, platform.external_prospects.converted_member_id),
         held = excluded.held,
         updated_at = excluded.updated_at
+      where platform.external_prospects.expires_at > excluded.updated_at
+        and platform.external_prospects.created_at > ${prospectConsentCutoff(tx, nowMs)}
       returning id
     `;
-    return { ok: true, id: saved!.id };
+    if (!saved) {
+      return { ok: false, reason: "expired" };
+    }
+    return { ok: true, id: saved.id };
   });
 }
 
@@ -1342,9 +1362,7 @@ export async function purgeExpiredProspects(
 ): Promise<{ purgedProspects: number; purgedTombstones: number }> {
   const nowDate = new Date(nowMs);
   const ttlSuppressionUntil = new Date(nowMs + prospectExpirySuppressionDays * DAY);
-  const cutoff = (consent: ExternalProspectConsentState) =>
-    new Date(nowMs - prospectCacheTtlDays(consentStateToCoreCode(consent)) * DAY);
-  return withAppScope(sql, "slop", async tx => {
+  return withProspectWriteScope(sql, async tx => {
     const expired = await tx<{
       id: string;
       city: string;
@@ -1358,11 +1376,7 @@ export async function purgeExpiredProspects(
       where converted_member_id is null
         and (
           expires_at <= ${nowDate}
-          or created_at <= case consent_state
-            when 'none' then ${cutoff("none")}::timestamptz
-            when 'intro_future_optin' then ${cutoff("intro_future_optin")}::timestamptz
-            else ${cutoff("intro_single_only")}::timestamptz
-          end
+          or created_at <= ${prospectConsentCutoff(tx, nowMs)}
           or red_flagged = true
           or consent_state in ('declined', 'stopped', 'banned')
         )
@@ -1448,10 +1462,21 @@ export async function upsertSourcingTicket(
         venue_id = coalesce(excluded.venue_id, platform.external_sourcing_tickets.venue_id),
         closed_reason = excluded.closed_reason,
         updated_at = coalesce(${nowRef}::timestamptz, now())
-      where platform.external_sourcing_tickets.state <> 'warm_invite' or excluded.state = 'closed'
+      where platform.external_sourcing_tickets.state not in ('warm_invite', 'closed')
       returning id
     `;
-    return row?.id;
+    if (row || ticket.state !== "closed") {
+      return row?.id;
+    }
+    const [closed] = await tx<{ id: string }[]>`
+      update platform.external_sourcing_tickets
+      set state = 'closed',
+        closed_reason = case when state = 'warm_invite' then ${ticket.closedReason ?? null} else closed_reason end,
+        updated_at = case when state = 'warm_invite' then coalesce(${nowRef}::timestamptz, now()) else updated_at end
+      where id = ${ticket.id} and state in ('warm_invite', 'closed')
+      returning id
+    `;
+    return closed?.id;
   });
   if (!savedId) {
     return { ok: false, reason: "invalid_transition" };
