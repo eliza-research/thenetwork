@@ -5585,7 +5585,12 @@ export class NetworkService implements RuntimeHost {
     const event = await this.meetup.findExternalEventByExternalId("luma", normalized.eventExternalId);
     if (!event) return json({ ok: false, error: "event_not_found" }, 404);
     if (normalized.kind === "cancellation") {
-      await this.sql`update platform.external_events set status = 'cancelled', updated_at = ${new Date(nowMs)} where id = ${event.id}`;
+      await this.sql`
+        update platform.external_events
+        set status = 'cancelled', updated_at = ${new Date(nowMs)}
+        where id = ${event.id} and platform = 'luma' and external_event_id = ${normalized.eventExternalId}
+          and status in ('draft', 'pending_review', 'published', 'active')
+      `;
       return json({ ok: true, kind: "cancellation", eventId: event.id });
     }
     const rt = this.runtimeFor(event.appId, event.city);

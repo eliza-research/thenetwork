@@ -938,11 +938,16 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       select guest_external_id, status from platform.external_event_rsvps where event_id = 'ev-http-nyc-1'
     `) as Array<{ guest_external_id: string; status: string }>;
     expect(persistedRsvps).toEqual([{ guest_external_id: "gst-http-adult-1", status: "declined" }]);
-    const cancelled = await postProviderLuma({ type: "event.canceled", data: { id: "evt-luma-http-1" } });
+    const cancellation = { type: "event.canceled", data: { id: "evt-luma-http-1" } };
+    const cancelled = await postProviderLuma(cancellation);
     expect(cancelled.status).toBe(200);
     expect(await cancelled.json()).toMatchObject({ ok: true, kind: "cancellation", eventId: "ev-http-nyc-1" });
-    const cancelledRows = await sql`select status from platform.external_events where id = 'ev-http-nyc-1'`;
+    const cancelledRows = await sql`select status, updated_at from platform.external_events where id = 'ev-http-nyc-1'`;
     expect(cancelledRows[0]?.status).toBe("cancelled");
+    clock.advance(MINUTE);
+    expect((await postProviderLuma(cancellation)).status).toBe(200);
+    expect.soft(await sql`select status, updated_at from platform.external_events where id = 'ev-http-nyc-1'`)
+      .toEqual(cancelledRows);
 
     // 6. T-24h quorum sweep cancels low-quorum published event while keeping quorum-met event.
     const t20Start = clock.now() + 20 * HOUR;
@@ -1051,10 +1056,17 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const sweep = await svc.runExternalEventT24QuorumHook(clock.now());
     expect(sweep.cancelledLowQuorum).toContain("ev-http-low-quorum");
     expect(sweep.kept).toContain("ev-http-quorum-ok");
-    const [lowRow] = (await sql`select status from platform.external_events where id = 'ev-http-low-quorum'`) as Array<{ status: string }>;
+    const [lowRow] = await sql<{ status: string; updated_at: Date }[]>`
+      select status, updated_at from platform.external_events where id = 'ev-http-low-quorum'
+    `;
     const [okRow] = (await sql`select status from platform.external_events where id = 'ev-http-quorum-ok'`) as Array<{ status: string }>;
     expect(lowRow!.status).toBe("cancelled_low_quorum");
     expect(okRow!.status).toBe("published");
+    clock.advance(MINUTE);
+    const cleanedUp = await postProviderLuma({ type: "event.canceled", data: { id: "evt-luma-low-q" } });
+    expect(cleanedUp.status).toBe(200);
+    expect.soft(await sql`select status, updated_at from platform.external_events where id = 'ev-http-low-quorum'`)
+      .toEqual([lowRow]);
     expect(providerReads.length).toBeGreaterThanOrEqual(quorumGuests.length * 2);
     for (const read of providerReads) {
       const endpoint = new URL(read.href);
