@@ -300,3 +300,139 @@ test("drawer resize modes, visual analytics sub-tabs, and mock traffic panel ren
     restore();
   }
 });
+
+test("Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSwitch, and CostPanel LLM telemetry use exact API contracts", async () => {
+  const calls: { method: string; path: string; body?: unknown }[] = [];
+  const api = await serveHttp({
+    hostname: "127.0.0.1", port: 0,
+    fetch: async req => {
+      const u = new URL(req.url);
+      const body = req.method === "POST" ? await req.json().catch(() => undefined) : undefined;
+      calls.push({ method: req.method, path: `${u.pathname}${u.search}`, ...(body !== undefined ? { body } : {}) });
+      if (u.pathname === "/api/staff/review/judged") {
+        return Response.json({
+          ok: true,
+          items: [{ oppId: "opp_live_9", revision: 2, verdict: "approve", reason: "none", rubric: "adult", decidedAt: NOW, model: "gpt-6-luna", promptVersion: "review-judge-v4", approver: "judge", decision: "approve", stage: "PROBING" }],
+        });
+      }
+      if (u.pathname === "/api/staff/review/opp_live_9/stop") {
+        return Response.json({ ok: true });
+      }
+      if (u.pathname === "/api/config") {
+        return Response.json({ matchingEnabled: true, teenIntrosStopped: true, reviewJudge: { awaiting: 0, exceptions: 0, exceptionsOverdue: 0 }, network: {}, outreach: {}, history: [], canChange: true });
+      }
+      if (u.pathname === "/api/staff/ops/cities") {
+        return Response.json({
+          ok: true,
+          cities: [{ city: "nyc", name: "New York", tz: "America/New_York", launchStatus: "live", activeVenues: 18, allAgesVenues: 6, activeMatchmakers: 3, suspendedMatchmakers: 0, publishedExternalEvents: 4, activeNetworks: ["ntwrk"] }],
+        });
+      }
+      if (u.pathname === "/api/staff/venues") {
+        return Response.json({
+          ok: true,
+          venues: [{ id: "v1", city: "nyc", neighborhood: "SoHo", name: "Cedar Roasters", address: "1 Main", lat: 40.7, lng: -74, category: "cafe", priceTier: 2, status: "active", groupScore: 0.9, dateScore: 0.9, visitCount: 5, overallLikes: 4, overallDislikes: 0, closureReports: 0, arrivalLandmark: "Red door", personaStats: {} }],
+        });
+      }
+      if (u.pathname === "/api/staff/venues/v1/status") {
+        return Response.json({ ok: true });
+      }
+      if (u.pathname === "/api/staff/external-events") {
+        return Response.json({
+          ok: true,
+          events: [{ id: "ev1", city: "nyc", title: "Sunday Chess", startAt: NOW + DAY, status: "pending_review", reviewApproved: false, allAges: true }],
+        });
+      }
+      if (u.pathname === "/api/ops/cost") {
+        return Response.json({
+          ok: true,
+          app: "ntwrk",
+          days: [{ day: "2026-11-25", total: 0.42, byKind: { llm: 0.42 } }],
+          today: { day: "2026-11-25", app: 0.42, shared: 0 },
+          budgets: [],
+          estimatedShare: 0,
+          quantities: { llm: 12 },
+          llm: { calls: 12, promptTokens: 4800, cachedPromptTokens: 2400, cacheWriteTokens: 0, completionTokens: 900, reasoningTokens: 310, cacheHitRate: 0.5, fallbacks: 1, regrows: 0, latencyMs: { avg: 850, p50: 780, p95: 1920, max: 2100 } },
+        });
+      }
+      return Response.json({ ok: true });
+    },
+  });
+  const window = new Window({ url: api.url.href });
+  const nativeFetch = globalThis.fetch;
+  const restore = installDom(window, {
+    window, document: window.document, navigator: window.navigator,
+    location: window.location, history: window.history,
+    localStorage: window.localStorage, sessionStorage: window.sessionStorage,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+    nativeFetch(typeof input === "string" ? new URL(input, api.url) : input, init)) as typeof fetch;
+  const box = window.document.createElement("div");
+  window.document.body.append(box);
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(box as unknown as HTMLElement);
+  const { store } = await import("../web/store.ts");
+  const { ReviewQueue } = await import("../web/review.tsx");
+  const { Config, TeenIntrosSwitch } = await import("../web/admin.tsx");
+  const { CostPanel } = await import("../web/ops.tsx");
+  const before = { app: store.app, mode: store.mode, me: store.me, env: store.env, clock: store.clock, members: new Map(store.members), opps: new Map(store.opps), ui: store.ui, selectedCity: store.selectedCity };
+  const wait = async (check: () => boolean, label: string) => {
+    for (let i = 0; i < 300; i++) { if (check()) return; await act(async () => { await sleep(5); }); }
+    throw new Error(`timed out waiting for ${label}: ${box.textContent?.slice(0, 300)}`);
+  };
+  try {
+    store.app = "ntwrk";
+    store.mode = "real";
+    store.selectedCity = "nyc";
+    store.me = { id: "admin", roles: ["admin", "reviewer", "safety", "analyst"], grants: [{ role: "admin", app: "*" }, { role: "reviewer", app: "*" }, { role: "safety", app: "*" }, { role: "analyst", app: "*" }], via: "token", apps: ["ntwrk", "slop", "friends"] };
+    store.env = { mode: "real", app: "ntwrk", label: "LOCAL DB", dataset: "pg", capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: true, staffActions: true } };
+    store.clock = { now: NOW, start: NOW - DAY, day: 1, playing: false, speed: 0, waitingForPlayer: false };
+    store.opps = new Map();
+    store.setUI({ focus: null, reviewView: "judged" });
+
+    await act(async () => { root.render(createElement(ReviewQueue)); });
+    await wait(() => (box.textContent ?? "").includes("opp_live_9") && (box.textContent ?? "").includes("gpt-6-luna"), "judged review row");
+    const stopBtn = [...box.querySelectorAll("button")].find(b => b.textContent === "Stop before reveal")!;
+    await act(async () => { stopBtn.click(); });
+    const reasonInput = box.querySelector('input[aria-label="Reason to stop before reveal"]') as unknown as HTMLInputElement;
+    expect(reasonInput).toBeTruthy();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(reasonInput, "Safety hold before reveal");
+      reasonInput.dispatchEvent(new window.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    const confirmStop = [...box.querySelectorAll("button")].find(b => b.textContent === "Confirm stop")!;
+    await act(async () => { confirmStop.click(); });
+    await wait(() => calls.some(c => c.path.startsWith("/api/staff/review/opp_live_9/stop")), "stop POST");
+    const stopCall = calls.find(c => c.path.startsWith("/api/staff/review/opp_live_9/stop"))!;
+    expect(stopCall.body).toEqual({ revision: 2, reason: "Safety hold before reveal" });
+
+    await act(async () => { root.render(createElement(TeenIntrosSwitch)); });
+    await wait(() => (box.textContent ?? "").includes("Stopped (single-player only)"), "real mode teenIntrosStopped");
+
+    await act(async () => { root.render(createElement(Config)); });
+    await wait(() => (box.textContent ?? "").includes("New York") && (box.textContent ?? "").includes("18"), "city ops row");
+    const venuesTab = [...box.querySelectorAll("button")].find(b => b.textContent === "Venues")!;
+    await act(async () => { venuesTab.click(); });
+    await wait(() => (box.textContent ?? "").includes("Cedar Roasters"), "venues row");
+    const pauseBtn = [...box.querySelectorAll("button")].find(b => b.textContent === "Pause")!;
+    await act(async () => { pauseBtn.click(); });
+    await wait(() => calls.some(c => c.path.startsWith("/api/staff/venues/v1/status")), "venue status POST");
+    const venueCall = calls.find(c => c.path.startsWith("/api/staff/venues/v1/status"))!;
+    expect((venueCall.body as { status: string }).status).toBe("closed_temporary");
+
+    const eventsTab = [...box.querySelectorAll("button")].find(b => b.textContent === "External events")!;
+    await act(async () => { eventsTab.click(); });
+    await wait(() => (box.textContent ?? "").includes("Sunday Chess") && (box.textContent ?? "").includes("pending review"), "external events row");
+
+    await act(async () => { root.render(createElement(CostPanel)); });
+    await wait(() => (box.textContent ?? "").includes("LLM calls") && (box.textContent ?? "").includes("p50 780ms") && (box.textContent ?? "").includes("310"), "cost panel llm telemetry");
+  } finally {
+    await act(async () => { root.unmount(); await sleep(30); });
+    Object.assign(store, before);
+    globalThis.fetch = nativeFetch;
+    await api.stop(true);
+    await window.happyDOM.close();
+    restore();
+  }
+});

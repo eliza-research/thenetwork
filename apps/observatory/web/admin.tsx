@@ -677,8 +677,20 @@ export function TeenIntrosSwitch() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (s.mode === "game" && s.game?.unified?.teenStop !== undefined) setStopped(!!s.game.unified.teenStop);
-  }, [s.mode, s.game?.unified?.teenStop]);
+    if (s.mode === "game" && s.game?.unified?.teenStop !== undefined) {
+      setStopped(!!s.game.unified.teenStop);
+      return;
+    }
+    if (s.mode === "real" && s.can("analyst")) {
+      let live = true;
+      void store.config().then(r => {
+        if (live && r.data && r.data.teenIntrosStopped !== undefined) {
+          setStopped(Boolean(r.data.teenIntrosStopped));
+        }
+      });
+      return () => { live = false; };
+    }
+  }, [s.mode, s.app, s.game?.unified?.teenStop]);
   if (!s.can("safety") || !s.canAct()) return null;
   const nextOn = stopped;
   const submit = async () => {
@@ -727,10 +739,10 @@ export function TeenIntrosSwitch() {
 
 const cityColumns: DataColumn[] = [
   { key: "city", label: "City" },
-  { key: "active", label: "Active", numeric: true },
-  { key: "venues", label: "Venues", numeric: true },
-  { key: "opps", label: "Open opps", numeric: true },
-  { key: "matching", label: "Matching" },
+  { key: "venues", label: "Active venues", numeric: true },
+  { key: "matchmakers", label: "Matchmakers", numeric: true },
+  { key: "events", label: "Published events", numeric: true },
+  { key: "status", label: "Launch status" },
 ];
 
 const venueColumns: DataColumn[] = [
@@ -750,15 +762,16 @@ const externalEventColumns: DataColumn[] = [
 function CityOpsConsole() {
   const s = useStore();
   const [sub, setSub] = useState<"cities" | "venues" | "events">("cities");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [venueStatus, setVenueStatus] = useState("all");
+  const [eventStatus, setEventStatus] = useState("all");
   const cityArg = s.selectedCity === "all" ? undefined : s.selectedCity;
   const citiesRes = useFetch<{ ok?: boolean; cities?: CityOpsRow[]; error?: string }>(() => store.staffCities(cityArg), `${s.app}|${cityArg}|cities`);
-  const venuesRes = useFetch<{ ok?: boolean; venues?: ObsVenue[]; error?: string }>(() => store.staffVenues(cityArg, statusFilter), `${s.app}|${cityArg}|${statusFilter}|venues`);
-  const eventsRes = useFetch<{ ok?: boolean; events?: ExternalEventRow[]; error?: string }>(() => store.staffExternalEvents(cityArg, statusFilter), `${s.app}|${cityArg}|${statusFilter}|events`);
+  const venuesRes = useFetch<{ ok?: boolean; venues?: ObsVenue[]; error?: string }>(() => store.staffVenues(cityArg, venueStatus), `${s.app}|${cityArg}|${venueStatus}|venues`);
+  const eventsRes = useFetch<{ ok?: boolean; events?: ExternalEventRow[]; error?: string }>(() => store.staffExternalEvents(cityArg, eventStatus), `${s.app}|${cityArg}|${eventStatus}|events`);
 
   const setVenue = async (id: string, status: string) => {
     const r = await store.updateVenueStatus(id, status, "Console venue status update");
-    if (r.data?.ok !== false && r.status === 200) { store.toast(`Venue updated to ${status}`, "good"); venuesRes.reload(); }
+    if (r.data?.ok !== false && r.status === 200) { store.toast(`Venue updated to ${humanize(status)}`, "good"); venuesRes.reload(); }
     else store.toast(r.error ?? r.data?.error ?? "Could not update venue", "bad");
   };
   const reviewEvent = async (id: string, decision: "approve" | "reject") => {
@@ -778,12 +791,24 @@ function CityOpsConsole() {
             onValueChange={v => setSub(v as "cities" | "venues" | "events")}
             options={[{ value: "cities", label: "Cities" }, { value: "venues", label: "Venues" }, { value: "events", label: "External events" }]}
           />
-          {sub !== "cities" && (
-            <Select className="h-8 w-32" aria-label="Status filter" value={statusFilter} onValueChange={setStatusFilter}>
+          {sub === "venues" && (
+            <Select className="h-8 w-40" aria-label="Venue status filter" value={venueStatus} onValueChange={setVenueStatus}>
               <SelectItem value="all">All statuses</SelectItem>
               <SelectItem value="active">Active</SelectItem>
-              <SelectItem value="pending">Pending</SelectItem>
-              <SelectItem value="paused">Paused</SelectItem>
+              <SelectItem value="suspect_closed">Suspect closed</SelectItem>
+              <SelectItem value="closed_temporary">Closed temporary</SelectItem>
+              <SelectItem value="closed_permanent">Closed permanent</SelectItem>
+            </Select>
+          )}
+          {sub === "events" && (
+            <Select className="h-8 w-40" aria-label="Event status filter" value={eventStatus} onValueChange={setEventStatus}>
+              <SelectItem value="all">All statuses</SelectItem>
+              <SelectItem value="pending_review">Pending review</SelectItem>
+              <SelectItem value="draft">Draft</SelectItem>
+              <SelectItem value="published">Published</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="completed">Completed</SelectItem>
+              <SelectItem value="cancelled">Cancelled</SelectItem>
             </Select>
           )}
         </div>
@@ -792,15 +817,22 @@ function CityOpsConsole() {
       {sub === "cities" && (
         <StatusRow view={panelView("ConfigPanel", answerOf(citiesRes, !!citiesRes.data?.cities), citiesRes.data?.cities?.length ?? 0)} error={citiesRes.error ?? citiesRes.data?.error} empty="No city ops rows.">
           <DataTable columns={cityColumns}>
-            {(citiesRes.data?.cities ?? []).map(c => (
-              <TableRow key={c.city}>
-                <DataCell>{c.name ?? c.city.toUpperCase()}</DataCell>
-                <DataCell numeric>{c.activeMembers !== undefined ? num(c.activeMembers) : "–"}</DataCell>
-                <DataCell numeric>{c.venuesActive !== undefined ? num(c.venuesActive) : "–"}</DataCell>
-                <DataCell numeric>{c.openOpps !== undefined ? num(c.openOpps) : "–"}</DataCell>
-                <DataCell><StatusMark tone={c.matchingEnabled ? "ok" : "warn"} label={c.matchingEnabled ? "on" : (c.status ?? "off")} showLabel /></DataCell>
-              </TableRow>
-            ))}
+            {(citiesRes.data?.cities ?? []).map(c => {
+              const venues = c.activeVenues ?? c.venuesActive;
+              const matchmakers = c.activeMatchmakers ?? c.activeMembers;
+              const events = c.publishedExternalEvents ?? c.openOpps;
+              const launch = c.launchStatus ?? c.status ?? (c.matchingEnabled ? "live" : "off");
+              const live = launch === "live" || launch === "launched" || launch === "active" || c.matchingEnabled === true;
+              return (
+                <TableRow key={c.city}>
+                  <DataCell>{c.name ?? c.city.toUpperCase()}</DataCell>
+                  <DataCell numeric title={c.allAgesVenues !== undefined ? `${c.allAgesVenues} all-ages` : undefined}>{venues !== undefined ? num(venues) : "–"}</DataCell>
+                  <DataCell numeric>{matchmakers !== undefined ? num(matchmakers) : "–"}</DataCell>
+                  <DataCell numeric>{events !== undefined ? num(events) : "–"}</DataCell>
+                  <DataCell><StatusMark tone={live ? "ok" : "warn"} label={humanize(launch)} showLabel /></DataCell>
+                </TableRow>
+              );
+            })}
           </DataTable>
         </StatusRow>
       )}
@@ -815,7 +847,7 @@ function CityOpsConsole() {
                 <DataCell>
                   <div className="flex items-center gap-1">
                     {v.status !== "active" && <Button variant="outline" size="sm" onClick={() => void setVenue(v.id, "active")}>Activate</Button>}
-                    {v.status === "active" && <Button variant="ghost" size="sm" onClick={() => void setVenue(v.id, "paused")}>Pause</Button>}
+                    {v.status === "active" && <Button variant="ghost" size="sm" onClick={() => void setVenue(v.id, "closed_temporary")}>Pause</Button>}
                   </div>
                 </DataCell>
               </TableRow>
@@ -826,22 +858,27 @@ function CityOpsConsole() {
       {sub === "events" && (
         <StatusRow view={panelView("ConfigPanel", answerOf(eventsRes, !!eventsRes.data?.events), eventsRes.data?.events?.length ?? 0)} error={eventsRes.error ?? eventsRes.data?.error} empty="No external events.">
           <DataTable columns={externalEventColumns}>
-            {(eventsRes.data?.events ?? []).slice(0, 60).map(ev => (
-              <TableRow key={ev.id}>
-                <DataCell>
-                  <span>{ev.title}</span>
-                  {ev.allAges && <span className="ml-2 text-xs text-ok">all-ages</span>}
-                </DataCell>
-                <DataCell muted>{ev.startsAt ? stamp(ev.startsAt) : "–"}</DataCell>
-                <DataCell><StatusMark tone={ev.status === "approved" ? "ok" : ev.status === "rejected" ? "destructive" : "warn"} label={humanize(ev.status)} showLabel /></DataCell>
-                <DataCell>
-                  <div className="flex items-center gap-1">
-                    {ev.status !== "approved" && <Button variant="outline" size="sm" onClick={() => void reviewEvent(ev.id, "approve")}>Approve</Button>}
-                    {ev.status !== "rejected" && <Button variant="ghost" size="sm" onClick={() => void reviewEvent(ev.id, "reject")}>Reject</Button>}
-                  </div>
-                </DataCell>
-              </TableRow>
-            ))}
+            {(eventsRes.data?.events ?? []).slice(0, 60).map(ev => {
+              const startMs = ev.startAt ?? ev.startsAt;
+              const isApproved = ev.reviewApproved === true || ev.status === "published" || ev.status === "active" || ev.status === "completed";
+              const isCancelled = ev.status.startsWith("cancelled");
+              return (
+                <TableRow key={ev.id}>
+                  <DataCell>
+                    <span>{ev.title}</span>
+                    {ev.allAges && <span className="ml-2 text-xs text-ok">all-ages</span>}
+                  </DataCell>
+                  <DataCell muted>{startMs ? stamp(startMs) : "–"}</DataCell>
+                  <DataCell><StatusMark tone={isApproved ? "ok" : isCancelled ? "destructive" : "warn"} label={humanize(ev.status)} showLabel /></DataCell>
+                  <DataCell>
+                    <div className="flex items-center gap-1">
+                      {!isApproved && !isCancelled && <Button variant="outline" size="sm" onClick={() => void reviewEvent(ev.id, "approve")}>Approve</Button>}
+                      {!isCancelled && <Button variant="ghost" size="sm" onClick={() => void reviewEvent(ev.id, "reject")}>Reject</Button>}
+                    </div>
+                  </DataCell>
+                </TableRow>
+              );
+            })}
           </DataTable>
         </StatusRow>
       )}
