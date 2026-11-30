@@ -27,6 +27,7 @@ export type ProbeKey =
   | "marketing_live_probe"
   | "e2e_connector_probe"
   | "security_suite_probe"
+  | "matchmaker_suspension_probe"
   | "manual_checklist_probe";
 
 export const PROBE_KEYS: readonly ProbeKey[] = [
@@ -40,6 +41,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "marketing_live_probe",
   "e2e_connector_probe",
   "security_suite_probe",
+  "matchmaker_suspension_probe",
   "manual_checklist_probe",
 ] as const;
 
@@ -144,6 +146,7 @@ export interface CaseCheckpoint {
   transcriptScore?: number;
   needsScriptReview?: boolean;
   manualNotes?: string;
+  manualEvidenceProbeKey?: ProbeKey;
   memoizedFromCaseId?: string;
 }
 
@@ -225,7 +228,7 @@ export interface PreflightReport {
     phase?: PhaseNumber;
   };
   infrastructure: {
-    postgresPort: number;
+    postgresPort: number | null;
     postgresReachable: boolean | "skipped";
     baseUrl?: string;
     baseUrlProductionBlocked: boolean;

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
 import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
@@ -20,6 +20,7 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { checkTcpPort, parseTestPostgresPort } from "./preflight.ts";
 import { assertNotProductionMutation, redactText } from "./safety.ts";
 import type {
   CaseDefinition,
@@ -1214,6 +1215,58 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const matchmakerSuspensionProbe: ProbeHandler = async ctx => {
+  const port = parseTestPostgresPort(ctx.env.OBSERVATORY_PG_PORT);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Start a disposable local Postgres fixture on a valid, non-reserved test port." };
+  }
+
+  const file = "packages/network/test/meetup-external-matchmaking.integration.test.ts";
+  const title = "LT-EXT-13 staff suspension closes only pre-SMS sourcing and preserves off-app tickets";
+  const dir = mkdtempSync(join(tmpdir(), "live-test-matchmaker-suspension-"));
+  const output = join(dir, "vitest.json");
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--reporter=default", "--reporter=json", "--outputFile.json", output,
+      "--project", "integration", "--maxWorkers", "1", file, "-t", `${title}$`,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      NO_COLOR: "1",
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const report = existsSync(output) ? extractJsonObject(readFileSync(output, "utf8")) : undefined;
+    const files: readonly unknown[] = Array.isArray(report?.testResults) ? report.testResults : [];
+    const [suite] = files;
+    const assertions: readonly unknown[] = files.length === 1 && suite !== null && typeof suite === "object" &&
+      "name" in suite && suite.name === resolve(ctx.cwd, file) && "assertionResults" in suite && Array.isArray(suite.assertionResults)
+      ? suite.assertionResults : [];
+    const matches = assertions.filter((assertion): assertion is { title: string; status?: unknown } =>
+      assertion !== null && typeof assertion === "object" && "title" in assertion && assertion.title === title);
+    const [selected] = matches;
+    const selectedPassed = matches.length === 1 && selected?.status === "passed";
+    const passed = selectedPassed && proc.exitCode === 0 && report?.success === true &&
+      report.numPassedTests === 1 && report.numFailedTests === 0;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "Staff suspension passed the exact local HTTP and Postgres test. Staged and member-visible failover evidence remains pending."
+        : `The named staff suspension case did not pass. ${failureExcerpt(proc.stderr, proc.stdout)}`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { evidenceScope: "local_http_postgres", testsPassed: selectedPassed ? 1 : 0, expectedTests: 1, stagedStatus: "pending" },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1259,5 +1312,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  matchmaker_suspension_probe: matchmakerSuspensionProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

@@ -1370,13 +1370,18 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     id: "LT-EXT-13",
     suite: "ext",
     title: "Staff Kill-Switch & Failover Preservation",
-    mode: "AUTO-LIVE",
+    mode: "SEMI-AUTO",
     phase: 0,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Covered in meetup-venues-external.pg.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The local test restores the persona and drops its database. Restore the staging test persona in a finally block.",
+    probeKey: "matchmaker_suspension_probe",
+    checklist: [
+      "On approved staging, verify that the Slop staff status route suspends a test persona at effective cap zero, closes pre-SMS tickets, and preserves opted-in tickets.",
+      "After approval for member-facing failover, verify that a test member who already received a probe sees the neutral failover notice. Confirm no notice goes to an unprobed member.",
+      "Record redacted staging staff and member-visible receipts with mark-manual LT-EXT-13 --pass --notes.",
+    ],
   }),
   def({
     id: "LT-EXT-14",
@@ -2271,6 +2276,7 @@ export function manifestSummary(): {
     marketing_live_probe: 0,
     e2e_connector_probe: 0,
     security_suite_probe: 0,
+    matchmaker_suspension_probe: 0,
     manual_checklist_probe: 0,
   };
 

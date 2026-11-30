@@ -203,6 +203,15 @@ describe("live-test fail-closed safety locks", () => {
 });
 
 describe("live-test preflight classification", () => {
+  it("blocks a reserved Postgres port before qualifying matchmaker suspension", async () => {
+    const suspension = getCaseById("LT-EXT-13")!;
+    const env = { OBSERVATORY_PG_PORT: "54329", NETWORK_DATABASE_URL: "postgres://unused.invalid/ignored" };
+    const result = await runPreflight([suspension], { env });
+    expect(result.infrastructure).toMatchObject({ postgresReachable: false, postgresPort: null });
+    expect(result.cases).toMatchObject([{ id: suspension.id, classification: "blocked" }]);
+    expect(isMemoizableProbeKey(suspension.probeKey)).toBe(false);
+  });
+
   it("classifies ready vs blocked with exact missingEnv without network calls", async () => {
     const emptyPreflight = await runPreflight(LIVE_TEST_MANIFEST, {
       env: {},
@@ -241,6 +250,40 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("reopens generic matchmaker suspension passes and requires staged evidence notes", async () => {
+    const suspension = getCaseById("LT-EXT-13")!;
+    const generic = getCaseById("LT-CORE-23")!;
+    const oldSuspension = { ...suspension, mode: "AUTO-LIVE", probeKey: "security_suite_probe" } as const;
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const state = createEmptyState();
+    const report = () => buildReportSummary([suspension, generic], state, statePath);
+
+    recordCaseResult(state, generic, { status: "passed" });
+    recordCaseResult(state, oldSuspension, { status: "passed", logFile: "old-security.json", memoizedFromCaseId: generic.id });
+    expect(report().totals).toMatchObject({ passed: 1, manual_pending: 1 });
+    expect(selectRunnableCases([suspension, generic], state).run).toEqual([suspension]);
+    expect(state.cases[suspension.id]).toMatchObject({ status: "passed", logFile: "old-security.json" });
+
+    markManualCase(state, oldSuspension, "pass", "Generic security suite passed");
+    expect(report().totals).toMatchObject({ manual_passed: 0, manual_pending: 1 });
+    expect(() => markManualCase(state, suspension, "pass", " ")).toThrow(/staged failover evidence/);
+
+    saveState(statePath, state);
+    const notes = "Staged staff and member-visible failover receipt";
+    const cliCode = await runCli({
+      argv: ["mark-manual", suspension.id, "--pass", "--notes", notes, "--state", statePath],
+      env: {}, cwd: dir, stdout: () => {}, stderr: () => {},
+    });
+    expect(cliCode).toBe(0);
+    const staged = loadState(statePath);
+    expect(staged.cases[suspension.id]).toMatchObject({ status: "manual_passed", manualNotes: notes });
+    expect(selectRunnableCases([suspension, generic], staged).run).toEqual([]);
+    expect(buildReportSummary([suspension, generic], staged, statePath).totals.manual_passed).toBe(1);
+    staged.cases[suspension.id]!.manualNotes = " ";
+    expect(buildReportSummary([suspension, generic], staged, statePath).totals.manual_pending).toBe(1);
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

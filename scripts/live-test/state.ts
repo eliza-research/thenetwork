@@ -209,24 +209,42 @@ export function markManualCase(
   notes: string,
   now: Date = new Date(),
 ): CaseCheckpoint {
+  const manualNotes = notes.trim();
+  const suspensionPass = def.probeKey === "matchmaker_suspension_probe" && outcome === "pass";
+  if (suspensionPass && !manualNotes) {
+    throw new Error("LT-EXT-13 requires --notes with staged failover evidence.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
-  return recordCaseResult(
+  const checkpoint = recordCaseResult(
     state,
     def,
     {
       status,
-      manualNotes: notes.trim(),
-      errorSummary: outcome === "fail" ? notes.trim() || "Marked failed manually" : undefined,
+      manualNotes,
+      errorSummary: outcome === "fail" ? manualNotes || "Marked failed manually" : undefined,
       needsScriptReview: outcome === "fail",
       incrementAttempt: true,
     },
     now,
   );
+  if (suspensionPass) checkpoint.manualEvidenceProbeKey = def.probeKey;
+  return checkpoint;
+}
+
+export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint?.id === "LT-EXT-13") {
+    const { status, manualEvidenceProbeKey, manualNotes } = checkpoint;
+    if (status === "passed" || (status === "manual_passed" &&
+        (manualEvidenceProbeKey !== "matchmaker_suspension_probe" || typeof manualNotes !== "string" || !manualNotes.trim()))) {
+      return "manual_pending";
+    }
+  }
+  return checkpoint?.status;
 }
 
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!checkpoint) return false;
-  return checkpoint.status === "passed" || checkpoint.status === "manual_passed";
+  const status = effectiveCheckpointStatus(checkpoint);
+  return status === "passed" || status === "manual_passed";
 }
 
 export function selectRunnableCases(
