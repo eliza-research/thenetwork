@@ -1932,7 +1932,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
     const pendingReply = m.awaiting;
     const eligibleReply = !c.pastAbsence || pendingReply?.kind === "feedback";
-    const aw = pendingReply?.kind === "interview" || eligibleReply ? pendingReply : undefined;
+    let aw = pendingReply?.kind === "interview" || eligibleReply ? pendingReply : undefined;
     const tz = this.cityTz();
     const upcomingBookings = this.memberReply && !msg.reaction
       ? [...this.opps.values()].filter(o => o.meetingAt !== undefined && upcomingCancellationEligible(
@@ -1955,7 +1955,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       && dayOfReplyAccepted(bookedPrompt.meetingAt === bookedCheckIn.meetingAt && (bookedPrompt.scheduleRevision ?? 0) === bookedCheckIn.revision,
         localDateParts(now, tz).day === localDateParts(bookedCheckIn.meetingAt, tz).day, bookedCheckIn.meetingAt - now)
       && dayOfCheckInAnswerCurrent(bookedCheckInAcceptedAt !== undefined, bookedCheckInAcceptedAt ?? 0, msg.signedReceivedAt ?? msg.ts, now);
-    const crewPrompt = aw?.kind === "crew" && aw.crewId ? this.crewOffers.find(offer => offer.crew.id === aw.crewId && !offer.resolved) : undefined;
+    const crewId = aw?.kind === "crew" ? aw.crewId : undefined;
+    const crewPrompt = crewId ? this.crewOffers.find(offer => offer.crew.id === crewId && !offer.resolved) : undefined;
     const crewReceipt = crewPrompt && aw?.crewOfferReceiptId ? this.ctx.initialInviteReceipt?.(aw.crewOfferReceiptId) : undefined;
     const crewAcceptedAt = this.ctx.initialInviteReceipt ? (crewReceipt?.kind === "accepted" ? crewReceipt.at : undefined) : aw?.at;
     const crewPromptCurrent = crewPrompt !== undefined && crewOfferReplyCurrent(this.memberReply && !msg.reaction, crewAcceptedAt !== undefined, crewPrompt.at,
@@ -1996,14 +1997,15 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     if (cancellation && (cancellation.localStart || cancelDay)
       && this.handleExplicitCancellation(m, cancellation, now, false, cancelDay)) return;
-    // spec/probeDispatch.md, "A reply or an expired deadline settles the probe": a reply that
-    // arrives after the response window settles nothing, even before the next tick runs.
     let probeExpiredNow = false;
     if (aw?.kind === "probe") {
       const o = this.opps.get(aw.oppId!);
       if (o && !o.plan && !o.seat && o.stage === "probing") {
         probeExpiredNow = this.expireProbeTurn(o, m.id, now, Math.min(msg.signedReceivedAt ?? msg.ts, now));
-        if (probeExpiredNow) this.advanceProbes(o);
+        if (probeExpiredNow) {
+          this.advanceProbes(o);
+          aw = m.awaiting;
+        }
       }
     }
     if (aw?.kind === "probe" && this.opps.get(aw.oppId!)?.plan) {
@@ -8756,23 +8758,16 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
   }
 
-  /**
-   * Settle one participant's probe turn whose response window has ended by `asOf` (the tick's
-   * clock, or a reply's arrival). True when the turn expired. The probe ends when its window
-   * ends, so the ended record carries the deadline, not the settlement time.
-   */
   private expireProbeTurn(o: Opp, p: MemberId, now: number, asOf: number): boolean {
     const current = participantProbe(o, p);
     const sent = o.sentAt?.[p];
     const deadline = probeExpiryDeadline(sent !== undefined, (sent ?? 0) + this.probeWindow(!!o.timeRetry?.includes(p)), (o.turnAt?.[p] ?? o.createdAt) + PROBE_WAIT);
-    // spec/probeDispatch.md, "A reply or an expired deadline settles the probe"
     const next = stepProbe(current, { type: "expireProbe", expired: probeExpired(asOf, deadline), timeQuestion: !!o.timeRetry?.includes(p) });
     if (next === current) return false;
     const m = this.members.get(p);
     if (next.phase === "Available") { if (m?.awaiting?.oppId === o.id) m.awaiting = undefined; storeProbe(o, p, next); return true; }
     if (sent !== undefined) this.expireInitialInvitation(o, p, deadline, now);
     if (current.told) { this.counters.probeExpired++; this.ctx.log("probe_answer", { oppId: o.id, memberId: p, yes: false, expired: true }); o.noAnswer = [...(o.noAnswer ?? []), p]; }
-    // spec/probeReply.md, "A late answer to an expired probe hears once that the invitation ended"
     if (m?.awaiting?.kind === "probe" && m.awaiting.oppId === o.id && sent !== undefined) {
       m.endedProbe = { oppId: o.id, sentAt: m.awaiting.at, endedAt: deadline, told: false, receiptId: m.awaiting.probeReceiptId,
         receiptKey: isGatheringRepeat(o) ? gatheringRepeatProbeKey(o.id, p, !!o.timeRetry?.includes(p)) : probeReplyReceiptKey(o.id, p, m.awaiting) };
