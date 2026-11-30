@@ -31,10 +31,20 @@ export function parseLumaRsvpCommand(input: unknown): LumaRsvpCommand | undefine
 
 type ReviewResult =
   | { ok: true; status: "reserved" | "approved" | "pending_approval" | "waitlist" | "declined" }
-  | { ok: true; status: "pending_approval" | "waitlist"; approved: false }
+  | { ok: true; status: "pending_approval" | "waitlist" | "declined"; approved: false }
   | { ok: false; reason: "not_found" | "not_reviewed" | "provider_unavailable" | "provider_already_approved" | "guest_ineligible" | "approval_binding_conflict" };
 
 type ReviewScope = { app: AppId; city: string; eventId: string };
+type WebhookNotification = "registration" | "decline";
+
+function awaitingLumaApproval(status: string | null): status is "pending_approval" | "waitlist" {
+  return status === "pending_approval" || status === "waitlist";
+}
+
+function canReadUnreviewed(status: string | null, notification: WebhookNotification | undefined): boolean {
+  return (notification === "registration" && status === "declined")
+    || (notification === "decline" && awaitingLumaApproval(status));
+}
 
 async function findReviewCandidate(tx: SQL, scope: ReviewScope, guestId: string, providerId: string | null, now: Date, lock: boolean) {
   const [candidate] = await tx<{
@@ -67,14 +77,15 @@ export async function reviewLumaRsvp(input: {
   now: () => number;
   readGuest: (eventId: string, guestId: string) => ReturnType<typeof readLumaGuest>;
   action: { kind: "prepare"; reviewer: string; verifiedPhone: string }
-    | { kind: "reconcile"; providerEventId?: string; providerRegistration?: boolean };
+    | { kind: "reconcile" }
+    | { kind: "webhook"; providerEventId: string; notification?: WebhookNotification };
 }): Promise<ReviewResult> {
   const { tx, accounts, scope, guestId, action } = input;
-  const expectedProviderId = action.kind === "reconcile" ? action.providerEventId ?? null : null;
-  const registration = action.kind === "reconcile" && action.providerRegistration === true;
+  const expectedProviderId = action.kind === "webhook" ? action.providerEventId : null;
+  const notification = action.kind === "webhook" ? action.notification : undefined;
   const before = await findReviewCandidate(tx, scope, guestId, expectedProviderId, new Date(input.now()), false);
   if (!before) return { ok: false, reason: "not_found" };
-  if (action.kind === "reconcile" && !before.luma_reviewed_at && (!registration || before.status !== "declined")) {
+  if (action.kind !== "prepare" && !before.luma_reviewed_at && !canReadUnreviewed(before.status, notification)) {
     return { ok: false, reason: "not_reviewed" };
   }
   if (before.stated_age === null) return { ok: false, reason: "not_found" };
@@ -90,10 +101,16 @@ export async function reviewLumaRsvp(input: {
   if (!row || row.stated_age === null || !row.status || !["approved", "pending_approval", "waitlist", "declined"].includes(row.status)) {
     return { ok: false, reason: "not_found" };
   }
-  const awaitingApproval = guest.status === "pending_approval" || guest.status === "waitlist";
-  const unreviewed = action.kind === "reconcile" && row.luma_reviewed_at === null;
-  if (unreviewed && (!registration || row.status !== "declined" || !awaitingApproval || !guest.screening.confirmedAdult18Plus)) {
-    return { ok: false, reason: "not_reviewed" };
+  const awaitingApproval = awaitingLumaApproval(guest.status);
+  const unreviewed = action.kind !== "prepare" && row.luma_reviewed_at === null;
+  if (unreviewed) {
+    if (!canReadUnreviewed(row.status, notification)) return { ok: false, reason: "not_reviewed" };
+    if (notification === "decline" && awaitingLumaApproval(row.status) && guest.status !== "declined") {
+      return { ok: true, status: row.status, approved: false };
+    }
+    if (notification === "registration" && (!awaitingApproval || !guest.screening.confirmedAdult18Plus)) {
+      return { ok: false, reason: "not_reviewed" };
+    }
   }
   if (guest.status === "declined") {
     await tx`
@@ -102,7 +119,7 @@ export async function reviewLumaRsvp(input: {
           luma_reviewed_at = null, luma_confirmed_at = null, updated_at = ${now}
       where event_id = ${row.id} and guest_external_id = ${guestId}
     `;
-    return { ok: true, status: "declined" };
+    return unreviewed ? { ok: true, status: "declined", approved: false } : { ok: true, status: "declined" };
   }
   if (action.kind === "prepare" && !awaitingApproval) {
     return { ok: false, reason: guest.status === "approved" ? "provider_already_approved" : "guest_ineligible" };

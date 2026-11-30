@@ -1112,8 +1112,28 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const beforeRegistrationRead = providerReads.length;
     await intakeGuest(quorumProviderId, decliningGuest);
     expect(providerReads).toHaveLength(beforeRegistrationRead + 1);
-    expect((await rsvpRows(quorumEventId)).find(row => row.guest_external_id === decliningGuest.id))
-      .toMatchObject({ status: "pending_approval", reserved: false, confirmed: false, luma_review_phone_hash: null });
+    const pendingRsvp = (await rsvpRows(quorumEventId)).find(row => row.guest_external_id === decliningGuest.id);
+    expect(pendingRsvp).toMatchObject({ status: "pending_approval", reserved: false, confirmed: false, luma_review_phone_hash: null });
+    const declineNotice = {
+      type: "guest.updated",
+      data: { ...adultPayload.data, id: decliningGuest.id, event: { id: quorumProviderId }, approval_status: "declined" },
+    };
+    const beforeDeclineRead = providerReads.length;
+    const staleUnreviewedDecline = await postProviderLuma(declineNotice);
+    expect(staleUnreviewedDecline.status).toBe(200);
+    expect(await staleUnreviewedDecline.json()).toMatchObject({ result: { ok: true, approved: false, status: "pending_approval" } });
+    expect(providerReads).toHaveLength(beforeDeclineRead + 1);
+    providerGuests.delete(decliningGuest.id);
+    const unavailableDecline = await postProviderLuma(declineNotice);
+    expect(unavailableDecline.status).toBe(503);
+    expect(await unavailableDecline.json()).toMatchObject({ ok: false, error: "provider_unavailable" });
+    expect((await rsvpRows(quorumEventId)).find(row => row.guest_external_id === decliningGuest.id)).toEqual(pendingRsvp);
+    providerGuests.set(decliningGuest.id, { eventId: quorumProviderId, phone: decliningGuest.phone, status: "declined" });
+    const currentUnreviewedDecline = await postProviderLuma(declineNotice);
+    expect(currentUnreviewedDecline.status).toBe(200);
+    expect(await currentUnreviewedDecline.json()).toMatchObject({ result: { ok: true, approved: false, status: "declined" } });
+    expect((await rsvpRows(quorumEventId)).find(row => row.guest_external_id === decliningGuest.id)).toEqual(declinedRsvp);
+    await intakeGuest(quorumProviderId, decliningGuest);
     await verifyReview(await reviewReq(quorumEventId, { action: "reconcile", guestId: decliningGuest.id }),
       409, { ok: false, reason: "not_reviewed" });
     await verifyReview(await prepareGuest(quorumEventId, decliningGuest), 200, { ok: true, status: "reserved" });

@@ -5595,8 +5595,10 @@ export class NetworkService implements RuntimeHost {
     }
     const rt = this.runtimeFor(event.appId, event.city);
     if (!rt) return json({ ok: false, error: "event_not_found" }, 404);
-    const review = await this.reviewExternalRsvp(rt, event.id, normalized.guestExternalId,
-      { kind: "reconcile", providerEventId: normalized.eventExternalId, providerRegistration: payload.type === "guest.registered" });
+    const notification = normalized.status === "declined" ? "decline" : payload.type === "guest.registered" ? "registration" : undefined;
+    const review = await this.reviewExternalRsvp(rt, event.id, normalized.guestExternalId, {
+      kind: "webhook", providerEventId: normalized.eventExternalId, ...(notification ? { notification } : {}),
+    });
     if (review.ok || review.reason === "guest_ineligible") {
       return json({ ok: true, kind: "rsvp", eventId: event.id, result: review });
     }
@@ -5613,6 +5615,7 @@ export class NetworkService implements RuntimeHost {
       providerStatus: normalized.status,
       nowMs,
     });
+    if (rsvpResult.reason === "provider_unavailable") return json({ ok: false, error: rsvpResult.reason }, 503);
     return json({ ok: true, kind: "rsvp", eventId: event.id, result: rsvpResult });
   }
 

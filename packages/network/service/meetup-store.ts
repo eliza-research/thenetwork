@@ -959,6 +959,7 @@ export async function recordExternalEventRsvp(
     statedAge <= 120 &&
     (rsvp.confirmedAdult18Plus ?? parseAdult18PlusAnswer(statedAge));
   const refused = rsvp.providerStatus === "declined";
+  const lumaDecline = rsvp.platform === "luma" && refused;
   const refusedReason = injection ? "prompt_injection" : "underage_or_unverified";
   const updatedAt = rsvp.nowMs !== undefined ? new Date(rsvp.nowMs) : null;
   if (!adultVerified && !refused) {
@@ -979,11 +980,16 @@ export async function recordExternalEventRsvp(
     if (event.status !== "published" && event.status !== "active") {
       return { ok: false, approved: false, status: "declined", reason: "event_not_open" };
     }
-    const [existing] = await tx<{ status: ExternalEventRsvpDbStatus; confirmed: boolean }[]>`
-      select status, luma_confirmed_at is not null as confirmed from platform.external_event_rsvps
+    const [existing] = await tx<{ status: ExternalEventRsvpDbStatus; reviewed: boolean; confirmed: boolean }[]>`
+      select status, luma_reviewed_at is not null as reviewed, luma_confirmed_at is not null as confirmed
+      from platform.external_event_rsvps
       where event_id = ${rsvp.eventId} and guest_external_id = ${rsvp.guestExternalId}
-        and (luma_reviewed_at is not null or status in ('approved', 'declined', 'attended', 'no_show', 'cancelled'))
+        and (luma_reviewed_at is not null or status in ('approved', 'declined', 'attended', 'no_show', 'cancelled')
+          or (${lumaDecline} and status in ('pending_approval', 'waitlist')))
     `;
+    if (lumaDecline && existing && !existing.reviewed && (existing.status === "pending_approval" || existing.status === "waitlist")) {
+      return { ok: false, approved: false, status: existing.status, reason: "provider_unavailable" };
+    }
     if (existing) return { ok: true, approved: existing.confirmed, status: existing.status };
     if (!adultVerified) {
       const [saved] = await tx`
