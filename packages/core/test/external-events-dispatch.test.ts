@@ -53,6 +53,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       expect(built.request.headers["x-luma-api-key"]).toBe("luma_key_1");
       expect(built.request.body.ticket_types).toEqual([{ name: "Standard", type: "free", require_approval: true }]);
       expect(built.request.body.show_guest_list).toBe(false);
+      expect(built.request.body.max_capacity).toBe(10);
       expect(built.request.body.geo_address_json).toEqual({ type: "manual", address: VALID_DRAFT.venueAddress });
       expect(built.request.body.registration_questions).toEqual([
         expect.objectContaining({ id: "adult_18_plus", question_type: "text", required: true }),
@@ -61,6 +62,11 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     }
     const statusReq = buildLumaUpdateGuestStatusRequest("evt_1", "gst_1", "approved", "luma_key_1");
     expect(statusReq.url).toBe(LUMA_UPDATE_GUEST_STATUS_URL);
+    const atCapacity = buildLumaCreateEventRequest({
+      ...VALID_DRAFT, confirmedNetworkTotal: VALID_DRAFT.venueWalkInCapacity,
+    }, "luma_key_1");
+    expect(atCapacity.ok).toBe(true);
+    if (atCapacity.ok) expect(atCapacity.request.body.registration_open).toBe(false);
   });
 
   test("executeExternalEventRequest fails closed when live network is not opted in and rejects non-https non-loopback URLs", async () => {
@@ -100,6 +106,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     const created = await dispatchLumaCreateEvent(VALID_DRAFT, "luma_secret_key", {
       fetchImpl: mockFetch,
       idempotencyKey: "idem-luma-1",
+      visibility: "private",
     });
     expect(created.ok).toBe(true);
     if (created.ok) {
@@ -114,13 +121,26 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]?.url).toBe(LUMA_CREATE_EVENT_URL);
     expect(calls[0]?.headers["idempotency-key"]).toBe("idem-luma-1");
-    expect(calls[0]?.body.max_capacity).toBe(13);
+    expect(calls[0]?.body.max_capacity).toBe(10);
+    expect(calls[0]?.body.visibility).toBe("private");
     expect(calls[1]?.url).toBe(LUMA_UPDATE_GUEST_STATUS_URL);
     expect(calls[1]?.body).toEqual({
       event_id: "evt_luma_99",
       guest_id: "gst_7",
       status: "approved",
     });
+  });
+
+  test("Luma create reports an unknown outcome until it receives a valid event ID", async () => {
+    for (const data of [{}, { id: 42 }, { id: " " }]) {
+      const fetchImpl = async () => Response.json(data);
+      const result = await dispatchLumaCreateEvent(VALID_DRAFT, "luma_secret_key", { fetchImpl });
+      expect(result).toMatchObject({ ok: false, status: 200, reason: "luma_create_outcome_unknown" });
+    }
+    const confirmed = await dispatchLumaCreateEvent(VALID_DRAFT, "luma_secret_key", {
+      fetchImpl: async () => Response.json({ event: { api_id: "evt_legacy", url: "https://lu.ma/test" } }),
+    });
+    expect(confirmed).toMatchObject({ ok: true, eventExternalId: "evt_legacy", eventUrl: "https://lu.ma/test" });
   });
 
   test("dispatchMeetupCreateEvent and dispatchMeetupPollRsvps handle success and GraphQL errors via injectable fetch", async () => {

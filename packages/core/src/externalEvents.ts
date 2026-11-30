@@ -21,6 +21,7 @@ import type { CityId } from "./types.ts";
 export const LUMA_API_BASE = "https://public-api.luma.com";
 export const LUMA_CREATE_EVENT_PATH = "/v1/events/create";
 export const LUMA_CREATE_EVENT_URL = `${LUMA_API_BASE}${LUMA_CREATE_EVENT_PATH}`;
+export const LUMA_CREATE_OUTCOME_UNKNOWN = "luma_create_outcome_unknown";
 export const LUMA_UPDATE_GUEST_STATUS_PATH = "/v1/events/guests/update-status";
 export const LUMA_UPDATE_GUEST_STATUS_URL = `${LUMA_API_BASE}${LUMA_UPDATE_GUEST_STATUS_PATH}`;
 export const MEETUP_GRAPHQL_ENDPOINT = "https://api.meetup.com/gql-ext";
@@ -469,6 +470,7 @@ export function buildLumaEventPayload(input: {
   timezone: string;
   description: string;
   location: { type: "manual"; address: string } | { type: "lookup"; query: string };
+  visibility?: "private";
   capacity?: number;
   questions?: readonly ScreeningQuestionSpec[];
 }) {
@@ -482,7 +484,10 @@ export function buildLumaEventPayload(input: {
     can_register_for_multiple_tickets: false,
     show_guest_list: false,
     ticket_types: [{ name: "Standard", type: "free", require_approval: true }],
-    ...(input.capacity === undefined ? {} : { max_capacity: input.capacity }),
+    ...(input.visibility === "private" ? { visibility: input.visibility } : {}),
+    ...(input.capacity === 0
+      ? { registration_open: false }
+      : input.capacity === undefined ? {} : { max_capacity: input.capacity }),
     ...(input.questions === undefined ? {} : {
       registration_questions: input.questions.map(({ id, label, required }) => ({
         id,
@@ -496,7 +501,8 @@ export function buildLumaEventPayload(input: {
 
 export function buildLumaCreateEventRequest(
   draft: ExternalEventDraft,
-  apiKey: string
+  apiKey: string,
+  opts: { visibility?: "private" } = {}
 ): { ok: true; request: HttpRequestSpec; approvedExternalCap: number; plannedTotal: number } | { ok: false; reason: string } {
   if (!apiKey.trim()) return { ok: false, reason: "missing_luma_api_key" };
   if (detectExternalPromptInjection(draft.title) || detectExternalPromptInjection(draft.description)) {
@@ -530,7 +536,8 @@ export function buildLumaCreateEventRequest(
         timezone: draft.timezone,
         description: fullDescription,
         location: { type: "manual", address: draft.venueAddress },
-        capacity: gate.plannedTotal,
+        visibility: opts.visibility,
+        capacity: gate.approvedExternalCap,
         questions,
       }),
     },
@@ -1166,21 +1173,31 @@ export async function dispatchLumaCreateEvent(
     }
   | { ok: false; status: number; reason: string; data?: Record<string, unknown> }
 > {
-  const built = buildLumaCreateEventRequest(draft, apiKey);
+  const built = buildLumaCreateEventRequest(draft, apiKey, opts);
   if (!built.ok) return { ok: false, status: 0, reason: built.reason };
+export function parseLumaCreatedEvent(data: Record<string, unknown>): { id: string; url?: string } | undefined {
+  const event = data.event;
+  const nested = event !== null && typeof event === "object" ? event : {};
+  const id = [
+    data.id,
+    data.api_id,
+    "id" in nested ? nested.id : undefined,
+    "api_id" in nested ? nested.api_id : undefined,
+  ].find((value): value is string => typeof value === "string" && value.trim().length > 0);
+  if (!id) return undefined;
+  const url = typeof data.url === "string" ? data.url : "url" in nested && typeof nested.url === "string" ? nested.url : undefined;
+  return { id: id.trim(), ...(url === undefined ? {} : { url }) };
+}
+
   const executed = await executeExternalEventRequest(built.request, opts);
   if (!executed.ok) return executed;
-  const eventObj =
-    executed.data.event && typeof executed.data.event === "object"
-      ? (executed.data.event as Record<string, unknown>)
-      : executed.data;
-  const eventExternalId = String(eventObj.api_id ?? eventObj.id ?? "");
-  const eventUrl = typeof eventObj.url === "string" ? eventObj.url : undefined;
+  const event = parseLumaCreatedEvent(executed.data);
+  if (!event) return { ok: false, status: executed.status, reason: LUMA_CREATE_OUTCOME_UNKNOWN };
   return {
     ok: true,
     status: executed.status,
-    eventExternalId,
-    ...(eventUrl ? { eventUrl } : {}),
+    eventExternalId: event.id,
+    ...(event.url ? { eventUrl: event.url } : {}),
     approvedExternalCap: built.approvedExternalCap,
     plannedTotal: built.plannedTotal,
     data: executed.data,
@@ -1192,7 +1209,7 @@ export async function dispatchLumaUpdateGuestStatus(
   guestApiId: string,
   status: ExternalRsvpStatus,
   apiKey: string,
-  opts: ExecuteExternalEventRequestOptions = {}
+  opts: ExecuteExternalEventRequestOptions & { visibility?: "private" } = {}
 ): Promise<ExecuteExternalEventRequestResult> {
   if (!apiKey.trim()) return { ok: false, status: 0, reason: "missing_luma_api_key" };
   if (!eventApiId.trim() || !guestApiId.trim()) {
