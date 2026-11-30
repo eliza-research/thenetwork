@@ -246,11 +246,9 @@ export interface UpsertExternalProspectInput {
   nowMs?: number;
 }
 
-export interface UpsertExternalProspectResult {
-  ok: boolean;
-  id?: string;
-  reason?: "forbidden_app" | "underage" | "suppressed" | "red_flagged" | "expired";
-}
+export type UpsertExternalProspectResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: "forbidden_app" | "underage" | "suppressed" | "red_flagged" | "expired" | "persona_lock_conflict" };
 
 export interface UpsertSourcingTicketInput {
   id: string;
@@ -1345,14 +1343,19 @@ export async function upsertExternalProspect(
         converted_member_id = coalesce(excluded.converted_member_id, platform.external_prospects.converted_member_id),
         held = excluded.held,
         updated_at = excluded.updated_at
-      where platform.external_prospects.expires_at > excluded.updated_at
+      where platform.external_prospects.assigned_persona_id = excluded.assigned_persona_id
+        and platform.external_prospects.expires_at > excluded.updated_at
         and platform.external_prospects.created_at > ${prospectConsentCutoff(tx, nowMs)}
       returning id
     `;
-    if (!saved) {
-      return { ok: false, reason: "expired" };
-    }
-    return { ok: true, id: saved.id };
+    if (saved) return { ok: true, id: saved.id };
+
+    const [locked] = await tx<{ assigned_persona_id: string }[]>`
+      select assigned_persona_id
+      from platform.external_prospects
+      where city = ${normalizedCity} and dedupe_hash = ${prospect.dedupeHash}
+    `;
+    return { ok: false, reason: locked && locked.assigned_persona_id !== prospect.assignedPersonaId ? "persona_lock_conflict" : "expired" };
   });
 }
 
