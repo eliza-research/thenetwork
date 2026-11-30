@@ -30,6 +30,9 @@ const CF_AI_TOKEN = "CLOUDFLARE_AI_TOKEN|CLOUDFLARE_API_TOKEN";
 const CF_AI = [CF_AI_TOKEN, "CLOUDFLARE_ACCOUNT_ID"] as const;
 const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"] as const;
 
+export const MARKETING_QUEUE_PRESSURE_CASE_ID = "LT-MKT-10";
+export const MARKETING_QUEUE_PRESSURE_TEST_NAME = "LT-MKT-10 pauses manual ticks, daemon ticks and intake for overdue review and restricted lines";
+
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   // ======================== CORE (LT-CORE-01 .. LT-CORE-34) ========================
   def({
@@ -1658,18 +1661,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "marketing_live_probe",
   }),
   def({
-    id: "LT-MKT-10",
+    id: MARKETING_QUEUE_PRESSURE_CASE_ID,
     suite: "mkt",
     title: "Queue Backpressure (supply_demand_k5)",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
+    phase: 3,
+    requiresEnv: [],
     requiresPostgres: true,
-    requiresMarketingUrl: true,
-    estimatedMaxUsd: 0,
-    mutating: true,
-    cleanupNote: "Clear seeded overdue review_item / line_safety test rows.",
-    probeKey: "marketing_live_probe",
+    cleanupNote: "Local fixtures drop their test database. Clear seeded staging review and line-safety rows after verification.",
+    probeKey: "marketing_queue_pressure_acceptance",
+    checklist: [
+      "On the staging revision, use shared Postgres and record the authenticated pressure endpoint and daemon pause event for overdue review pressure and a restricted test line.",
+      "Verify the daemon and authenticated manual tick skip work, with no spend or delivery. Verify eligible intake promotion returns 403 while paused.",
+      "Clear the trigger and verify the hold at 16 open reviews and resume at 15. Record the staging revision and redacted pause, resume, and intake receipts.",
+    ],
   }),
   def({
     id: "LT-MKT-11",

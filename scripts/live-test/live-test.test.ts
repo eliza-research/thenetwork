@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
 import { runCli } from "./cli.ts";
-import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
+import { LIVE_TEST_MANIFEST, MARKETING_QUEUE_PRESSURE_TEST_NAME, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
 import {
   MEMOIZABLE_PROBE_KEYS,
@@ -120,6 +120,70 @@ it("rejects a successful Vitest exit that lacks the named Marketing STOP passes"
   });
   expect(result).toMatchObject({ status: "failed", exitCode: 0, details: { verifiedTests: [] } });
   expect(result.details?.unverifiedTests).toContain(required);
+});
+
+it("LT-MKT-10 requires the exact Phase 3 queue-pressure receipt and staged notes", async () => {
+  const cwd = makeTempDir();
+  const statePath = join(cwd, "state.json");
+  const logDir = join(cwd, "logs");
+  const reportPath = join(cwd, "report.md");
+  const vitest = join(cwd, "node_modules/vitest");
+  mkdirSync(vitest, { recursive: true });
+  const file = join(cwd, "apps/marketing/test/marketing.integration.test.ts");
+  const def = getCaseById("LT-MKT-10")!;
+  const state = createEmptyState();
+  const legacy = { ...def, phase: 2 as const, probeKey: "marketing_live_probe" as const };
+  for (const status of ["passed", "manual_passed"] as const) {
+    recordCaseResult(state, legacy, { status, manualNotes: "A generic pressure endpoint returned 200" });
+    expect(buildReportSummary([def], state, statePath).totals).toMatchObject({ manual_pending: 1, passed: 0, manual_passed: 0 });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+  }
+  expect(def.phase).toBe(3);
+  expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+  saveState(statePath, state);
+  expect(() => markManualCase(state, def, "pass", "Staging receipt only")).toThrow("named local queue-pressure");
+
+  const writeFixture = (title: string, status: string) => {
+    const report = { testResults: [{ name: file, assertionResults: [{ title, status }] }] };
+    writeFileSync(join(vitest, "vitest.mjs"), `
+      import { writeFileSync } from "node:fs";
+      if (process.env.SURPLUS_API_KEY || process.env.OPENAI_API_KEY || process.env.NETWORK_DATABASE_URL ||
+        process.env.LIVE_TEST_MARKETING_URL || process.env.MARKETING_LIVE_SEND || process.env.MARKETING_LIVE_BILLING) process.exit(13);
+      const flag = process.argv.find(arg => arg.startsWith("--outputFile="));
+      writeFileSync(flag.slice("--outputFile=".length), ${JSON.stringify(JSON.stringify(report))});
+    `);
+  };
+  const run = () => runCli({
+    argv: ["run", "--only", def.id, "--phase", "3", "--skip-network", "--state", statePath, "--log-dir", logDir, "--out", reportPath],
+    env: {
+      OBSERVATORY_PG_PORT: "54339", LIVE_TEST_MARKETING_URL: "http://invalid.example.test",
+      NETWORK_DATABASE_URL: "postgres://invalid.example.test/db", SURPLUS_API_KEY: "must-not-forward", OPENAI_API_KEY: "must-not-forward",
+    },
+    cwd, stdout: () => {}, stderr: () => {},
+  });
+
+  writeFixture("unrelated Marketing health test", "passed");
+  expect(await run()).toBe(1);
+  expect(loadState(statePath).cases[def.id]?.status).toBe("failed");
+  expect(() => markManualCase(loadState(statePath), def, "pass", "Staging receipt only")).toThrow("named local queue-pressure");
+
+  writeFixture(MARKETING_QUEUE_PRESSURE_TEST_NAME, "passed");
+  expect(await run()).toBe(0);
+  const qualified = loadState(statePath);
+  const checkpoint = qualified.cases[def.id];
+  expect(checkpoint).toMatchObject({ status: "manual_pending", phase: 3, requests: 0, costUsd: 0 });
+  expect(readCaseLog(checkpoint!.logFile!)).toMatchObject({
+    status: "manual_pending", exitCode: 0, details: { verifiedTests: [MARKETING_QUEUE_PRESSURE_TEST_NAME], unverifiedTests: [] },
+  });
+  expect(() => markManualCase(qualified, def, "pass", " ")).toThrow("requires evidence notes");
+  markManualCase(qualified, def, "pass", "Fixture staging receipts for both pressure causes and recovery");
+  expect(selectRunnableCases([def], qualified).skipped).toEqual([def]);
+  expect(buildReportSummary([def], qualified, statePath).totals.manual_passed).toBe(1);
+  rmSync(checkpoint!.logFile!);
+  expect(selectRunnableCases([def], qualified).run).toEqual([def]);
+  expect(buildReportSummary([def], qualified, statePath).totals.manual_pending).toBe(1);
+  expect(qualified.cases[def.id]?.manualNotes).toBe("Fixture staging receipts for both pressure causes and recovery");
+  expect(() => markManualCase(qualified, def, "pass", "Staging receipts still available")).toThrow("named local queue-pressure");
 });
 
 describe("Partiful live-test operator kit", () => {
