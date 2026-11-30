@@ -10132,6 +10132,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     // A pending yes/no (a probe or a booked plan) is the open question: an ask now would make the
     // member's next answer ambiguous ("Free Tuesday evening" read as a yes to the probe).
     if (ask && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked")) return this.refuse(m.id, kind, "one_question", fns);
+    // spec/crewOffer.md, "A crew reply follows acceptance of its exact offer": the pending question must name this offer.
+    if (o.hook?.t === "crew_offer" && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked")) {
+      if (o.noDefer) return "deferred";
+      this.deferred.push({ memberId: m.id, body, meta, kind, o, timing: "logistics" });
+      this.counters.deferred++;
+      this.ctx.log("send_deferred", { memberId: m.id, kind, until: this.openAt(m, "logistics", now) });
+      return "deferred";
+    }
     const byTiming = o.gatheringRsvpLogistics || o.answersMemberAction ? "solicited" : this.classifyOutreach(m, meta, now);
     const survey = kind === "worthwhile" && !o.gatheringRsvpLogistics;
     const outreach = survey ? "unsolicited" : byTiming;
@@ -10372,7 +10380,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // Asks and notices that are not about an opportunity (growth, profiling, "none yet", the check-in)
     // never take the last slot of the state budget: it is kept for an opportunity.
     const x2 = meta as SimMeta & { plan?: { planId?: string } };
-    const aboutOpp = !!(x2.proposalId ?? x2.probe?.key ?? x2.plan?.planId) || meta.type === "probe" || meta.type === "plan_probe";
+    const aboutOpp = !!(x2.proposalId ?? x2.probe?.key ?? x2.plan?.planId) || meta.type === "probe" || meta.type === "plan_probe" || meta.type === "crew_offer";
     const invite = aboutOpp || kind === "reengage";
     if (lane === "state" && !invite && used + 1 >= b.n) return "prd_budget_reserved";
     return undefined;
