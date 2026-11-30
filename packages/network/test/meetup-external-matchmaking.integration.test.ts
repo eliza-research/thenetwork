@@ -13,9 +13,12 @@ import {
   TopOneSuggestionFlow,
   computeProspectHmacHash,
   detectExternalPromptInjection,
+  effectivePersonaOutboundCap,
   fromLocal,
+  personaStatusToCoreCode,
   seedVenuesForCity,
   validateSmsCopyRules,
+  type MatchmakerPersona,
   type Proposal,
   type VenueRecord,
 } from "@thenetwork/core";
@@ -1189,5 +1192,72 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const afterForgetState = desk.exportState();
     expect(Object.keys(afterForgetState).sort()).toEqual(["log", "swaps", "threads"]);
     expect("panics" in afterForgetState).toBe(false);
+  }, T);
+
+  test("LT-EXT-13 staff suspension closes only pre-SMS sourcing and preserves off-app tickets", async () => {
+    const clock = new SimClock(WED_14_NYC);
+    const svc = makeService(clock, "matchmaker-suspension", { networks: [{ id: "slop:nyc" }] });
+    await svc.start();
+    const http = await serveService(svc, { host: "127.0.0.1", port: 0, apiPort: 0, blooioWebhook: false, log: () => {} });
+    openServers.push(http);
+    const endpoint = `http://127.0.0.1:${http.server.port}/apps/slop/matchmakers/nyc-f/status`;
+    const changeStatus = (status: "active" | "suspended", reason: string, token = "saf-tok") => fetch(endpoint, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ status, reason }),
+    });
+
+    const tickets = [
+      { id: "suspend-scouting", state: "scouting" },
+      { id: "suspend-probed", state: "member_probed" },
+      { id: "suspend-opted-in", state: "prospect_sms_optin", offAppSmsOptedIn: true },
+      { id: "suspend-booked", state: "venue_verified_booked", offAppSmsOptedIn: true },
+      { id: "suspend-friends", state: "member_yes", offAppSmsOptedIn: true, appId: "friends" },
+      { id: "suspend-legacy-booked", state: "venue_verified_booked" },
+      { id: "suspend-completed", state: "completed", offAppSmsOptedIn: true },
+      { id: "suspend-closed", state: "closed", closedReason: "already_closed" },
+      { id: "suspend-sibling", state: "member_probed", assignedPersonaId: "nyc-m" },
+    ] as const;
+    for (const ticket of tickets) {
+      expect(await svc.meetup.upsertSourcingTicket("slop", {
+        city: "nyc", memberId: `fixture-${ticket.id}`, assignedPersonaId: "nyc-f", nowMs: clock.now(), ...ticket,
+      })).toEqual({ ok: true, id: ticket.id });
+    }
+    const readTickets = () => sql<{
+      id: string; state: string; off_app_sms_opted_in: boolean; closed_reason: string | null; updated_at: Date;
+    }[]>`
+      select id, state, off_app_sms_opted_in, closed_reason, updated_at from platform.external_sourcing_tickets
+      where id = any(${sql.array(tickets.map(ticket => ticket.id), "TEXT")}) order by id
+    `;
+    const original = await readTickets();
+    expect((await changeStatus("suspended", "fixture staff suspension", "rev-tok")).status).toBe(403);
+    expect(await readTickets()).toEqual(original);
+
+    try {
+      const response = await changeStatus("suspended", "fixture staff suspension");
+      expect(response.status).toBe(200);
+      const result = await response.json() as { persona: MatchmakerPersona; preservedOffAppTickets: number };
+      expect(result.preservedOffAppTickets).toBe(3);
+      expect(result.persona.status).toBe("suspended");
+      expect(result.persona.dailyOutboundCap).toBe(10);
+      expect(effectivePersonaOutboundCap(personaStatusToCoreCode(result.persona.status), result.persona.dailyOutboundCap)).toBe(0);
+
+      const updated = await readTickets();
+      const closedIds = new Set(["suspend-probed", "suspend-scouting"]);
+      expect(updated.filter(row => closedIds.has(row.id))).toMatchObject([
+        { id: "suspend-probed", state: "closed", closed_reason: expect.stringMatching(/^persona_suspended_tier1_failover:/) },
+        { id: "suspend-scouting", state: "closed", closed_reason: expect.stringMatching(/^persona_suspended_tier1_failover:/) },
+      ]);
+      expect(updated.filter(row => !closedIds.has(row.id))).toEqual(original.filter(row => !closedIds.has(row.id)));
+      const retry = await changeStatus("suspended", "fixture retry different reason");
+      expect(retry.status).toBe(200);
+      expect(await readTickets()).toEqual(updated);
+    } finally {
+      const restore = await changeStatus("active", "fixture cleanup");
+      expect(restore.status).toBe(200);
+      expect(await restore.json()).toMatchObject({ persona: { status: "active", dailyOutboundCap: 10 } });
+    }
+    expect((await readTickets()).filter(row => row.id === "suspend-probed" || row.id === "suspend-scouting").map(row => row.state))
+      .toEqual(["closed", "closed"]);
   }, T);
 });

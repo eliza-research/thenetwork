@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   ALCOHOL_CENTRIC_CATEGORIES,
+  OFF_APP_PRESERVED_SOURCING_STATES,
   canBeMatched,
   detectExternalPromptInjection,
   externalEventSourceCode,
@@ -1219,14 +1220,22 @@ export async function updateMatchmakerPersonaStatus(
     let preservedOffAppTickets = 0;
     if (status === "suspended") {
       await tx`select set_config('app.app_id', 'slop', true), set_config('app.current_app', 'slop', true)`;
-      const preserved = await tx<{ id: string }[]>`
-        select id
+      await tx`
+        update platform.external_sourcing_tickets
+        set state = 'closed', closed_reason = 'persona_suspended_tier1_failover:staff_kill_switch', updated_at = ${row.updated_at}
+        where assigned_persona_id = ${personaId}
+          and not off_app_sms_opted_in
+          and state <> 'closed'
+          and state <> all(${tx.array([...OFF_APP_PRESERVED_SOURCING_STATES], "TEXT")})
+      `;
+      const [preserved] = await tx<{ count: number }[]>`
+        select count(*)::int as count
         from platform.external_sourcing_tickets
         where assigned_persona_id = ${personaId}
           and off_app_sms_opted_in = true
           and state not in ('closed', 'completed')
       `;
-      preservedOffAppTickets = preserved.length;
+      preservedOffAppTickets = preserved?.count ?? 0;
     }
     return { persona: mapMatchmakerPersonaRow(row), preservedOffAppTickets };
   });
