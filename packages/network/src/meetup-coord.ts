@@ -537,10 +537,13 @@ export class MeetupCoordinator {
         if (evaluateVenueQuarantine(reportedClosed, reportedFull)) {
           this.host.venues.quarantineVenue(meetup.activeVenueId, senderId, nowMs);
         }
-        const backup = meetup.backupVenueId ? this.host.venues.getVenue(meetup.backupVenueId) : undefined;
+        const backup = meetup.backupVenueId
+          ? (this.host.backupVenueForPivot ? this.host.backupVenueForPivot(meetup.backupVenueId) : this.host.venues.getVenue(meetup.backupVenueId))
+          : undefined;
         const teenSafeBackup = !!backup && backup.status === "active" && backup.ageMin === 0 && !backup.isBarOnly;
-        const canPivot = evaluateBackupPivotV2(reportedClosed, reportedFull, teenSafeBackup, nowMs, meetup.startMs, meetup.pivoted);
+        const canPivot = canPivotBackup(reportedClosed, reportedFull, teenSafeBackup, nowMs, meetup.startMs, meetup.pivoted);
         if (canPivot && backup) {
+          this.host.venues.upsertVenue(backup);
           const primaryName = this.resolveVenue(meetup.primaryVenueId, meetup).name;
           this.applyBackupPivot(meetup.meetupId, backup);
           const relayedTo: MemberId[] = [];
@@ -653,7 +656,13 @@ export class MeetupCoordinator {
       for (const recipientId of meetup.confirmed) {
         const rec = this.host.party(meetup.meetupId, recipientId);
         if (!rec || rec.optedOut || !canBeMatched(rec.age)) continue;
-        if (recipientId !== senderId && this.host.blocked(senderId, recipientId)) continue;
+        if (
+          recipientId !== senderId &&
+          (this.host.blocked(senderId, recipientId) ||
+            this.host.panicTriggered?.(meetup.meetupId, senderId, recipientId))
+        ) {
+          continue;
+        }
         this.host.send(recipientId, noBackupMsg, { meetupId: meetup.meetupId, kind: "backup_pivot" });
         relayedTo.push(recipientId);
       }

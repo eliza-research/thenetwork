@@ -11806,7 +11806,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const self = this;
     return {
       get venues() { return self.venues; },
-      backupVenueForPivot: id => this.backupVenueForPivot(id),
+      backupVenueForPivot: id => this.backupVenueForPivot(id, this.venuePoolForCity(this.networkCity()).find(v => v.id === id)),
       get ratesPhotos() { return self.ratesPhotos; },
       party: (meetupId, id) => {
         const m = this.members.get(id);
@@ -12062,7 +12062,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     opts: { venuePool?: readonly VenueRecord[]; apply?: boolean } = {}
   ): { shouldPivot: boolean; shouldQuarantine: boolean; backupVenue?: VenueRecord } {
     const opp = this.opps.get(oppId);
-    if (!opp || opp.meetingAt === undefined) return { shouldPivot: false, shouldQuarantine: false };
+    if (!opp || opp.meetingAt === undefined || this.isOppPanicHalted(oppId, opp.participants)) return { shouldPivot: false, shouldQuarantine: false };
     const reportedClosed = Boolean(trigger.closed);
     const reportedFull = Boolean(trigger.full);
     const liveVenues = this.venues.listVenues();
@@ -12071,7 +12071,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       ?? (liveVenues.length ? liveVenues : ALL_SEED_VENUES);
     const backupId = opp.backupVenueId;
     const backup = backupId ? this.backupVenueForPivot(backupId, pool.find(v => v.id === backupId)) : undefined;
-    const hasVerifiedBackup = Boolean(backup && backup.status === "active");
+    const teenSafe = opp.teenRuleAt === undefined || (backup?.ageMin === 0 && !backup.isBarOnly);
+    const hasVerifiedBackup = Boolean(backup && backup.status === "active" && teenSafe);
     const shouldPivot = evaluateBackupPivotV2(
       reportedClosed,
       reportedFull,
@@ -12545,7 +12546,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     state: "venue_closed" | "venue_full",
   ): void {
     const opp = this.opps.get(oppId);
-    if (!opp || opp.meetingAt === undefined) return;
+    if (!opp || opp.meetingAt === undefined || this.isOppPanicHalted(oppId, opp.participants)) return;
     const oldVenueName = opp.venue ?? "the venue";
     const oldVenueId = opp.venueId;
     const res = this.checkBackupPivot(
@@ -12567,7 +12568,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const id of going) {
       const rec = this.members.get(id);
       if (!rec || rec.optedOut || rec.minor) continue;
-      if (id !== m.id && this.blocked(m.id, id)) continue;
+      if (id !== m.id && (this.blocked(m.id, id) || this.relayDesk.isPanicTriggered(id, oppId) || this.relayDesk.isPanicTriggered(m.id, oppId))) continue;
       this.send(rec, msg, { type: "venue_pivot", proposalId: oppId }, "info", {
         about: going.filter(p => p !== id),
         hook: { t: "meetup_pivot", oppId, venueId: backup.id },
