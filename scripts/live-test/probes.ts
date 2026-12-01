@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Option, Schema } from "effect";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
@@ -25,8 +25,10 @@ import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
+import { MARKETING_CACHE_TEST_NAME } from "./manifest.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { photoScreenLiveProbe } from "./photo-screen.ts";
+import { checkTcpPort, localPostgresPort } from "./preflight.ts";
 import { relayClefQualification } from "./relay-clef.ts";
 import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
 import type {
@@ -1322,6 +1324,58 @@ const e2eConnectorProbe: ProbeHandler = async ctx => {
   };
 };
 
+const readMarketingCacheTestReport = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+})));
+
+const marketingCacheAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return {
+      status: "blocked",
+      summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.",
+    };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-cache-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const testFile = "apps/marketing/test/marketing.integration.test.ts";
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `${MARKETING_CACHE_TEST_NAME}$`, testFile,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+    });
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readMarketingCacheTestReport(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolve(ctx.cwd, testFile))?.assertionResults;
+    const passed = assertions?.some(test => test.title === MARKETING_CACHE_TEST_NAME && test.status === "passed");
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The named Marketing HTTP and Postgres cache test passed. Record the staged live evidence before sign-off."
+        : `The named Marketing cache test did not pass (exit ${proc.exitCode}).`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      checklist: ctx.caseDef.checklist,
+      details: passed ? { verifiedTest: MARKETING_CACHE_TEST_NAME } : undefined,
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const securitySuiteProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess("pnpm", ["run", "security"], ctx.cwd, ctx.env, 600_000);
   const passed = proc.exitCode === 0;
@@ -1387,6 +1441,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
   chatgpt_connector_checklist: manualChecklistProbe,
   marketing_live_probe: marketingLiveProbe,
+  marketing_cache_acceptance: marketingCacheAcceptance,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,

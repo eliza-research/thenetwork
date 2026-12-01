@@ -65,7 +65,7 @@ async function runAdmin<T>(fn: (sql: SQL) => Promise<T>): Promise<T> {
 }
 
 async function createIsolatedMarketingDb(): Promise<string> {
-  await devPgUp();
+  if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY !== "1") await devPgUp();
   await runAdmin(async (sql) => {
     const exists = await sql`select 1 from pg_database where datname = ${TEST_DB_NAME}`;
     if (!exists.length) await sql.unsafe(`create database ${TEST_DB_NAME}`);

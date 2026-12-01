@@ -32,6 +32,7 @@ export type ProbeKey =
   | "staged_mcp_protocol_matrix"
   | "chatgpt_connector_checklist"
   | "marketing_live_probe"
+  | "marketing_cache_acceptance"
   | "e2e_connector_probe"
   | "security_suite_probe"
   | "manual_checklist_probe";
@@ -52,6 +53,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "staged_mcp_protocol_matrix",
   "chatgpt_connector_checklist",
   "marketing_live_probe",
+  "marketing_cache_acceptance",
   "e2e_connector_probe",
   "security_suite_probe",
   "manual_checklist_probe",
@@ -241,7 +243,7 @@ export interface PreflightReport {
     phase?: PhaseNumber;
   };
   infrastructure: {
-    postgresPort: number;
+    postgresPort?: number;
     postgresReachable: boolean | "skipped";
     baseUrl?: string;
     baseUrlProductionBlocked: boolean;
