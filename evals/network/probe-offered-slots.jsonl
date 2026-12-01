@@ -510,3 +510,14 @@
 {"text":"I work Thursday, 7 suits me","answer":"unclear","keys":[]}
 {"text":"I work Thursday 7 sounds perfect","answer":"unclear","keys":[]}
 {"text":"I work Thursday, Saturday 7 works","answer":"yes","keys":["b"]}
+{"text":"I'm in for Saturday, out for Sunday","answer":"yes","keys":["b"]}
+{"text":"I'm in for Sunday, out for Saturday","answer":"yes","keys":["c"]}
+{"text":"I'm in for Thursday, out for Saturday","answer":"yes","keys":["a"]}
+{"text":"I'm in for Saturday, out for Thursday","answer":"yes","keys":["b"]}
+{"text":"I'm in Saturday, out for Sunday","answer":"yes","keys":["b"]}
+{"text":"Saturday works, I'm out for Sunday","answer":"yes","keys":["b"]}
+{"text":"Count me in for Saturday, count me out for Sunday","answer":"yes","keys":["b"]}
+{"text":"Count me in for Sunday, count me out for Saturday","answer":"yes","keys":["c"]}
+{"text":"In for Saturday, out for Sunday","answer":"unclear","keys":[]}
+{"text":"Out for Sunday, in for Saturday","answer":"unclear","keys":[]}
+{"text":"We're in for Sunday, out for Saturday","answer":"unclear","keys":[]}

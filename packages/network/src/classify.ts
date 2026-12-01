@@ -1860,7 +1860,7 @@ const DIRECT_SHORT_DAY_REFUSAL = new RegExp(
 );
 const RESTATED_CLOCK_PART = new RegExp(String.raw`^(?:morning|afternoon|evening|night)(?:\s+(?:on\s+)?(?:${DAY_TOKEN}))?$`);
 
-const LEADING_TIME_REFUSAL = /(?:\b(?:i'?m|i am|im|we'?re|we are)\s+(?:not\s+(?:free|available)|busy|unavailable|booked(?:\s+up)?|slammed|swamped|out(?:\s+of\s+town)?|away|working)\s+(?:on\s+)?|\b(?:i'?m|i am|im|we'?re|we are)\s+at\s+work\s+(?:on\s+)?|\b(?:i|we)\s+(?:work|have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)))\s+(?:on\s+)?(?:(?:late|early)\s+)?|\bi\s+have\s+plans\s+(?:on\s+)?)$/;
+const LEADING_TIME_REFUSAL = /(?:\b(?:i'?m|i am|im|we'?re|we are)\s+(?:not\s+(?:free|available)|busy|unavailable|booked(?:\s+up)?|slammed|swamped|out(?:\s+of\s+town)?|away|working)\s+(?:(?:on|for)\s+)?|\b(?:i'?m|i am|im|we'?re|we are)\s+at\s+work\s+(?:on\s+)?|\b(?:i|we)\s+(?:work|have\s+(?:work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)))\s+(?:on\s+)?(?:(?:late|early)\s+)?|\bi\s+have\s+plans\s+(?:on\s+)?|\bcount\s+me\s+out\s+for\s+|^\s*out\s+for\s+)$/;
 const BARE_CLOCK_WORD = String.raw`(?:(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+o(?:'| )?clock)?|one\s+o(?:'| )?clock)`;
 const BARE_CLOCK = new RegExp(`\\b(?:${BARE_CLOCK_VALUE}|${BARE_CLOCK_WORD})\\b`);
 const BARE_CLOCK_GLOBAL = new RegExp(BARE_CLOCK.source, "g");
