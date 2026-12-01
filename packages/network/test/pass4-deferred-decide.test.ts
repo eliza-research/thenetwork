@@ -50,6 +50,15 @@ describe("Pass 4 [DECIDE-4]: 1-slot friends partner plan bare yes", () => {
       });
     }
   });
+
+  test("a relative day names the one offered window on that day", () => {
+    const wednesday = Date.UTC(2026, 9, 7, 17);
+    expect(parseFriendsPlanTimeReply("tomorrow works", [slotA, slotB], { now: wednesday, tz: "America/New_York" })).toEqual({
+      answer: "yes",
+      picks: [{ start: slotA.start, end: slotA.end }],
+    });
+    expect(parseFriendsPlanTimeReply("today works", [slotA, slotB], { now: wednesday, tz: "America/New_York" })).toEqual({ answer: "unclear", picks: [] });
+  });
 });
 
 describe("Pass 4 [DECIDE-4]: Symmetric parallel 1:1 probing vs requester wanter_first", () => {
