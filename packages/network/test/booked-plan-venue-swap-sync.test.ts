@@ -196,4 +196,69 @@ test("teen table venue swap stays in the all-ages plan catalog, notifies peers, 
   expect(w.net.teenItemCurrent(submitted)).toBe(true);
   expect(w.to("z17", joinMark).some(m => m.body.includes(opp.venue!))).toBe(true);
   expect(w.to("z17", joinMark).some(m => m.body.includes(teenPlace.venue.name))).toBe(false);
+  expect(w.net.venues.getVenue(opp.venueId!)).toBeUndefined();
+});
+
+test("teen table venue swap does not pass a wheelchair red line on catalog places without verified accessibility facts", async () => {
+  const teenPlace = (() => {
+    for (const venue of PLAN_VENUES) {
+      if (!venue.allAges || !venue.adultPlans) continue;
+      for (const activityId of venue.activities) {
+        if (!planCatalogPlace({ venueId: venue.id, activityId, city: "nyc" })) continue;
+        const peers = PLAN_VENUES.filter(v => v.id !== venue.id && planCatalogPlace({ venueId: v.id, activityId, city: "nyc" }));
+        if (peers.length >= 1) return { venue, activityId };
+      }
+    }
+    throw new Error("no multi-venue all-ages plan activity");
+  })();
+
+  const cast: ReadonlyArray<{ id: string; name: string; age: number; born: number }> = [
+    { id: "t16", name: "Tess Ruiz", age: 16, born: 20100315 },
+    { id: "t17", name: "Uma Park", age: 17, born: 20090601 },
+    { id: "t18", name: "Wes Hale", age: 18, born: 20080601 },
+  ];
+  const ids = cast.map(c => c.id);
+  const w = new Mini(
+    cast.map(c => ({ id: c.id, name: c.name, age: c.age, area: "Greenpoint", interests: ["climbing", "hiking"], skills: ["belaying"], wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }] })),
+    { app: "friends", city: "nyc", inlineJudge: holdEveryItem.inline, plans: false, pack: friendsPack },
+  );
+  for (const c of cast) {
+    Object.assign(w.members.find(m => m.id === c.id)!, { birthKey: c.born, birthExact: true, ageConflict: false, teenBarred: false });
+  }
+  await w.onboard(...ids);
+
+  const now = w.clock.now();
+  const saturday11 = Date.UTC(2026, 9, 10, 15);
+  const plan: plans.Plan = {
+    id: "teen_table_wheelchair_red_line",
+    city: "nyc",
+    activityId: teenPlace.activityId,
+    venueId: teenPlace.venue.id,
+    place: { name: teenPlace.venue.name, area: teenPlace.venue.area },
+    window: { start: saturday11, end: saturday11 + 2 * HOUR },
+    invited: ids,
+    alternates: [],
+    partner: false,
+    size: { min: 3, target: 3, max: 3 },
+    quorum: 3,
+    probeDeadline: START + 4 * DAY,
+    score: 0.6,
+    u: {},
+    familiar: {},
+    createdAt: START,
+    category: "social",
+  };
+  const submitted = submit(w, plan, now);
+  await w.net.tick(now);
+  expect(w.net.review(submitted, "approve", { reviewer: "sim_staff" })).toBe(true);
+  expect(await w.runUntil(() => ids.every(id => w.probed(id)), 3 * DAY)).toBe(true);
+
+  for (const id of ids) await w.say(id, "yes");
+  const opp = w.net.opps.get(submitted)!;
+  expect(opp.stage).toBe("scheduled");
+
+  await w.say("t16", "I need a wheelchair accessible place instead");
+  expect(w.log("venue_swapped")).toHaveLength(0);
+  expect(w.log("venue_pivot_exhausted")).toHaveLength(1);
+  expect(opp.venueId).toBe(teenPlace.venue.id);
 });

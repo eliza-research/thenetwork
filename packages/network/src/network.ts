@@ -12131,7 +12131,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           name: pv.name,
           city: planCity,
           neighborhood,
-          address: `${pv.name}, ${neighborhood}`,
+          address: "",
           lat: geo?.lat ?? 40.73,
           lng: geo?.lng ?? -73.99,
           category,
@@ -12143,18 +12143,18 @@ export class ConsentNetwork implements NetworkUnderTest {
           isBarOnly: false,
           alcoholOptional: true,
           isAlcoholCentric: false,
-          servesVegetarian: true,
-          servesVegan: true,
-          wheelchairAccessible: true,
-          separateChecks: true,
-          walkInGroupCapacity: 12,
+          servesVegetarian: false,
+          servesVegan: false,
+          wheelchairAccessible: false,
+          separateChecks: pv.priceTier === 0,
+          walkInGroupCapacity: pv.capacity ?? plan.size.max,
           reservationRequired: false,
           noiseLevel: geo?.kind === "market" || geo?.kind === "courts" || geo?.kind === "rec_center" ? "conversational" as const : "quiet" as const,
           liveMusicAtNight: false,
           indoor,
           outdoor,
           weatherSensitive: geo?.kind === "park" || geo?.kind === "waterfront" || geo?.kind === "courts",
-          arrivalLandmark: `Main entrance of ${pv.name}`,
+          arrivalLandmark: "",
           hours: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({
             weekday,
             openMin: (weekday >= 5 ? pv.hours.weekend[0] : pv.hours.weekday[0]) * 60,
@@ -12582,8 +12582,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       const next = pivoted.state.current.venue;
       this.syncBookedVenue(o, next);
       o.backupVenueId = pivoted.state.backup?.venue.id;
-      this.venues.upsertVenue(next);
-      if (pivoted.state.backup?.venue) this.venues.upsertVenue(pivoted.state.backup.venue);
+      if (next.address) this.venues.upsertVenue(next);
+      if (pivoted.state.backup?.venue.address) this.venues.upsertVenue(pivoted.state.backup.venue);
       this.meetups.registerMeetup({
         meetupId: o.id,
         app: this.app.id,
