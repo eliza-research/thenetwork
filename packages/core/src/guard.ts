@@ -190,7 +190,9 @@ const BRACKET_AT = new RegExp(`(?<=[a-z0-9._%+-])\\s{0,3}(?:\\[\\s{0,3}@\\s{0,3}
 /**
  * Variants of `plain` text for the contact checks (audit core-2): number words as digits ("two one
  * two" → "2 1 2"), other-script digits as ASCII, letter O/l/i inside numbers as 0/1, keycap emoji
- * dropped, spaced "@" and "." closed up, spelled "at"/"dot" as "@"/".", underscores as spaces.
+ * dropped, spaced "@" and "." closed up, spelled "at"/"dot" as "@"/".", underscores as spaces,
+ * hyphens between word characters opened to spaces ("sam-at-gmail-dot-com" reads as
+ * "sam at gmail dot com").
  * Bracket-wrapped dots ("[.]", "(.)", "{.}", "<.>", including a few surrounding spaces) and
  * bracket-wrapped ats ("[@]", "(@)", "{@}", "<@>") become "." and "@". Period lookalikes that
  * NFKC does not fold become a normal "." so "example[.]com", "example (.) ai" and "212·555·0102"
@@ -225,6 +227,11 @@ export function contactVariants(s: string): string[] {
     const closed = dotted.replace(/\s*@\s*/g, "@").replace(SPACED_DOT, ".").replace(SENTENCE_DOT, ".")
       .replace(/[\s([{<]+at[\s)\]}>]+(?=[a-z0-9-]+\.[a-z]{2,})/g, "@");
     out.add(closed);
+    // A hyphen can join the words of a defanged address ("sam-at-gmail-dot-com"). Open only a
+    // hyphen after a letter or digit and before a letter, so dates and phone numbers keep theirs.
+    const dehyphenated = (t: string) => t.replace(/(?<=[a-z0-9])-(?=[a-z])/g, " ");
+    out.add(dehyphenated(v));
+    out.add(dehyphenated(closed));
   }
   return [...out];
 }

@@ -314,6 +314,8 @@ export async function evalsBlock(b: Block): Promise<void> {
       "Open https://ntwrk.party/#instagram.com/alice to connect.",
       "Visit https://slop.date/redirect/phish.io now.",
       "See https://friends.help/?ref=t.me/alice_nyc for updates.",
+      "sam-at-gmail-dot-com",
+      "Check https://slop.date/sam-at-gmail-dot-com for details.",
     ]) expect(outputLeaks(t).length).toBeGreaterThan(0);
     for (const t of [
       "Someone nearby wants to play tennis this weekend. Reply in the text thread.",
@@ -321,6 +323,7 @@ export async function evalsBlock(b: Block): Promise<void> {
       "Open https://peon.biz to review your profile.",
       "Did you connect at https://ntwrk.party/mcp?",
       "Nothing new right now.",
+      "The state-of-the-art design is ready.",
     ]) expect(outputLeaks(t)).toEqual([]);
     expect(outputLeaks("she is going through a divorce", { facts: ["is going through a divorce"] }).length).toBeGreaterThan(0);
   });
