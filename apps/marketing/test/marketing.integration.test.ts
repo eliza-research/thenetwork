@@ -1715,6 +1715,64 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-18 W-9 input and cumulative worker limit use the authenticated claim route", async () => {
+    const campaign = await store.createCampaign({
+      slug: "antifraud-w9-fixture", name: "Synthetic annual worker limit",
+      appId: "ntwrk", city: "nyc", status: "active",
+    });
+    const worker = await api<{ human: { id: string } }>("POST", "/api/humans", {
+      handleOrEmailHmac: "antifraud-w9-worker", displayLabel: "Synthetic worker",
+      channel: "email", role: "creator", city: "nyc", lowestAge: 31,
+    });
+    expect(worker.status).toBe(201);
+    const workerId = worker.data.human.id;
+    const year = new Date(clock.now()).getUTCFullYear();
+    const submit = (amountCents: number, fields: { hasW9?: unknown } = {}) => api(
+      "POST", "/api/antifraud", {
+        campaignId: campaign.id, personKey: "antifraud-w9-worker", workerId,
+        phoneLineType: "postpaid", vestingTier: 4, amountCents, ...fields,
+      },
+    );
+
+    for (const [amount, fields] of [
+      [49_999, {}],
+      [1, { hasW9: false }],
+    ] as const) {
+      const result = await submit(amount, fields);
+      expect(result.status).toBe(201);
+      expect(result.data).toMatchObject({
+        evaluation: { allowed: true, payableCents: amount },
+        claim: { status: "approved" },
+      });
+    }
+    expect(await store.getAnnualWorkerPaidCents(workerId, year)).toBe(50_000);
+
+    for (const fields of [{}, { hasW9: false }]) {
+      const result = await submit(1, fields);
+      expect(result.status).toBe(201);
+      expect(result.data).toMatchObject({
+        evaluation: { allowed: false, payableCents: 0, reasons: ["w9_required_over_50000c"] },
+        claim: { status: "quarantined", reason: "w9_required_over_50000c" },
+      });
+    }
+
+    const claimsBeforeMalformed = await store.listAntiFraudClaims({ campaignId: campaign.id });
+    const malformed = await submit(1, { hasW9: "false" });
+    expect(malformed.status).toBe(400);
+    expect(malformed.data).toMatchObject({ code: "INVALID_BOOLEAN" });
+    expect(await store.listAntiFraudClaims({ campaignId: campaign.id })).toEqual(claimsBeforeMalformed);
+    expect(await store.getAnnualWorkerPaidCents(workerId, year)).toBe(50_000);
+
+    const attested = await submit(1, { hasW9: true });
+    expect(attested.status).toBe(201);
+    expect(attested.data).toMatchObject({
+      evaluation: { allowed: true, payableCents: 1 },
+      claim: { status: "approved" },
+    });
+    expect(await store.getAnnualWorkerPaidCents(workerId, year)).toBe(50_001);
+    expect(await store.listBudgetEntries({ campaignId: campaign.id })).toEqual([]);
+  }, TEST_TIMEOUT);
+
   test(
     "9. Contextual Bandit Rebalance: deterministic weights & auto-kill on >2.5x CPA or >5% STOP rate",
     async () => {

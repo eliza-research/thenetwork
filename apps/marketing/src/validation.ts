@@ -481,7 +481,7 @@ function optNumber(value: unknown, field: string, min?: number, max?: number): n
   return reqNumber(value, field, min, max);
 }
 
-function optBool(value: unknown, field: string): boolean | undefined {
+export function optBool(value: unknown, field: string): boolean | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "boolean") {
     throw new HttpValidationError(400, "INVALID_BOOLEAN", `${field} must be a boolean.`);

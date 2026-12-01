@@ -170,6 +170,7 @@ import {
 } from "./ui/index.ts";
 import {
   HttpValidationError,
+  optBool,
   parseAgentTick,
   parseApolloEnrich,
   parseApolloSearch,
@@ -2034,6 +2035,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         }
         if (method === "POST" && path === "/api/antifraud") {
           const raw = await readJsonBody(request);
+          const hasW9 = optBool(raw.hasW9, "hasW9") ?? false;
           const campaignId = typeof raw.campaignId === "string" && raw.campaignId.trim()
             ? raw.campaignId.trim()
             : (await opts.store.listCampaigns({ status: "active" }))[0]?.id ?? NYC_LAUNCH_CAMPAIGN.id;
@@ -2072,7 +2074,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             amountCents,
             priorLifetimeCents,
             annualWorkerCents,
-            hasW9: Boolean(raw.hasW9),
+            hasW9,
             mediaHash,
             knownMediaHashes,
             clusterId: typeof raw.clusterId === "string" ? raw.clusterId : null,
