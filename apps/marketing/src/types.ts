@@ -303,6 +303,8 @@ export interface DeviceNode {
   lastSeenAt: string;
 }
 
+export type DeviceOperatingTelemetry = Pick<DeviceNode, "batteryPct" | "tempC">;
+
 export interface ChannelAccount {
   id: string;
   agentId: string;

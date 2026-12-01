@@ -1795,9 +1795,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           if (!device) throw new HttpValidationError(404, "NOT_FOUND", `Device not found: ${id}`);
           const body = parseDeviceAction(await readJsonBody(request));
           if (
-            body.batteryPct !== undefined ||
-            body.tempC !== undefined ||
-            body.warmupDay !== undefined
+            !deviceBridge.isLiveDeviceEnabled() &&
+            (body.batteryPct !== undefined || body.tempC !== undefined || body.warmupDay !== undefined)
           ) {
             device = await opts.store.updateDeviceTelemetry(device.id, {
               batteryPct: body.batteryPct ?? device.batteryPct,
@@ -1817,8 +1816,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const context: DeviceActionContext = {
             ...recordInput,
             dryRun: body.dryRun,
-            reserveAction: async () => {
-              const receipt = await opts.store.recordDeviceAction(recordInput);
+            reserveAction: async (telemetry) => {
+              const receipt = await opts.store.recordDeviceAction({ ...recordInput, telemetry });
               reservation.device = receipt.device;
               return receipt;
             },

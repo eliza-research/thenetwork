@@ -36,6 +36,7 @@ import {
 import type {
   Clock,
   DeviceNode,
+  DeviceOperatingTelemetry,
   DevicePlatform,
   DeviceStatus,
   DeviceWarmupStage,
@@ -140,7 +141,7 @@ export interface DeviceActionContext {
   leaseHolder: string;
   lockdown: boolean;
   targetStopped: boolean;
-  reserveAction?: () => Promise<{ allowed: boolean; reason?: string }>;
+  reserveAction?: (telemetry: DeviceOperatingTelemetry | undefined) => Promise<{ allowed: boolean; reason?: string }>;
   dryRun?: boolean;
   wdaBaseUrl?: string;
   wdaSessionId?: string;
@@ -660,16 +661,7 @@ export function parsePymobiledeviceUsbmuxOutput(stdout: string): ScannedDevice[]
 }
 
 function normalizeAppleBatteryTempC(rawTemp: number): number | null {
-  if (!Number.isFinite(rawTemp)) return null;
-  // Apple IOPMPowerSource reports centi-degrees Celsius (e.g., 2950 => 29.5 C, 950 => 9.5 C).
-  if (rawTemp >= 500) {
-    return Math.round((rawTemp / 100) * 10) / 10;
-  }
-  // Deci-degrees Celsius fallback (e.g., 310 => 31.0 C).
-  if (rawTemp > 100) {
-    return Math.round((rawTemp / 10) * 10) / 10;
-  }
-  return Math.round(rawTemp * 10) / 10;
+  return Number.isFinite(rawTemp) ? rawTemp / 100 : null;
 }
 
 /** Parses `pymobiledevice3 diagnostics battery single` JSON or key-value output. */
@@ -1117,6 +1109,18 @@ export class DeviceBridge {
     };
   }
 
+  private async readHostBattery(device: DeviceNode) {
+    const android = device.platform === "android";
+    const result = await this.runCmd(android
+      ? ["adb", "-s", device.serialOrUdid, "shell", "dumpsys", "battery"]
+      : ["pymobiledevice3", "diagnostics", "battery", "single", "--udid", device.serialOrUdid]);
+    const source = android ? "adb_dumpsys" : "pymobiledevice3";
+    const readings = result.exitCode === 0
+      ? (android ? parseAdbBatteryOutput : parsePymobiledeviceBatteryOutput)(result.stdout)
+      : null;
+    return { source, readings, result } as const;
+  }
+
   /**
    * Polls real Android (`adb -s <serial> shell dumpsys battery`) or iOS
    * (`pymobiledevice3 diagnostics battery single` / WDA `/wda/batteryInfo`) telemetry
@@ -1148,110 +1152,32 @@ export class DeviceBridge {
       };
     }
 
-    if (device.platform === "android") {
-      const res = await this.runCmd([
-        "adb",
-        "-s",
-        device.serialOrUdid,
-        "shell",
-        "dumpsys",
-        "battery",
-      ]);
-
-      if (res.exitCode === 0) {
-        const parsed = parseAdbBatteryOutput(res.stdout);
-        if (parsed.batteryPct !== null) {
-          const batteryPct = parsed.batteryPct;
-          const tempC = parsed.tempC ?? device.tempC;
-          const batterySafe = deviceBatterySafe(batteryPct, tempC);
-          return {
-            deviceId: device.id,
-            serialOrUdid: device.serialOrUdid,
-            platform: device.platform,
-            reachable: true,
-            batteryPct,
-            tempC,
-            charging: parsed.charging,
-            batterySafe,
-            warmupDay: device.warmupDay,
-            warmupStage,
-            dailyActionCap,
-            recommendedStatus: deriveDeviceTelemetryStatus(
-              true,
-              batteryPct,
-              tempC,
-              device.status,
-            ),
-            polledAt,
-            source: "adb_dumpsys",
-            error: null,
-          };
-        }
-      }
-
-      const fallbackSafe = deviceBatterySafe(device.batteryPct, device.tempC);
+    const { source, readings, result } = await this.readHostBattery(device);
+    if (readings && readings.batteryPct !== null) {
+      const { batteryPct, charging } = readings;
+      const tempC = readings.tempC ?? device.tempC;
       return {
         deviceId: device.id,
         serialOrUdid: device.serialOrUdid,
         platform: device.platform,
-        reachable: false,
-        batteryPct: device.batteryPct,
-        tempC: device.tempC,
-        charging: null,
-        batterySafe: fallbackSafe,
+        reachable: true,
+        batteryPct,
+        tempC,
+        charging,
+        batterySafe: deviceBatterySafe(batteryPct, tempC),
         warmupDay: device.warmupDay,
         warmupStage,
         dailyActionCap,
-        recommendedStatus: "offline",
+        recommendedStatus: deriveDeviceTelemetryStatus(true, batteryPct, tempC, device.status),
         polledAt,
-        source: "cached_fallback",
-        error: res.stderr.trim() || `adb dumpsys battery failed (exit ${res.exitCode})`,
+        source,
+        error: null,
       };
     }
 
-    const pymdRes = await this.runCmd([
-      "pymobiledevice3",
-      "diagnostics",
-      "battery",
-      "single",
-      "--udid",
-      device.serialOrUdid,
-    ]);
-
-    if (pymdRes.exitCode === 0) {
-      const parsed = parsePymobiledeviceBatteryOutput(pymdRes.stdout);
-      if (parsed.batteryPct !== null) {
-        const batteryPct = parsed.batteryPct;
-        const tempC = parsed.tempC ?? device.tempC;
-        const batterySafe = deviceBatterySafe(batteryPct, tempC);
-        return {
-          deviceId: device.id,
-          serialOrUdid: device.serialOrUdid,
-          platform: device.platform,
-          reachable: true,
-          batteryPct,
-          tempC,
-          charging: parsed.charging,
-          batterySafe,
-          warmupDay: device.warmupDay,
-          warmupStage,
-          dailyActionCap,
-          recommendedStatus: deriveDeviceTelemetryStatus(
-            true,
-            batteryPct,
-            tempC,
-            device.status,
-          ),
-          polledAt,
-          source: "pymobiledevice3",
-          error: null,
-        };
-      }
-    }
-
     try {
-      const wdaStatus = await this.probeWdaStatus();
-      if (wdaStatus.reachable && wdaStatus.sessionId) {
+      const wdaStatus = source === "pymobiledevice3" ? await this.probeWdaStatus() : null;
+      if (wdaStatus?.reachable && wdaStatus.sessionId) {
         const wdaRes = await this.fetchFn(
           `${this.wdaBaseUrl}/session/${encodeURIComponent(wdaStatus.sessionId)}/wda/batteryInfo`,
           {
@@ -1318,8 +1244,9 @@ export class DeviceBridge {
       polledAt,
       source: "cached_fallback",
       error:
-        pymdRes.stderr.trim() ||
-        `iOS battery telemetry unavailable (pymobiledevice3 exit ${pymdRes.exitCode}, WDA unreachable)`,
+        result.stderr.trim() || (source === "adb_dumpsys"
+          ? `adb dumpsys battery failed (exit ${result.exitCode})`
+          : `iOS battery telemetry unavailable (pymobiledevice3 exit ${result.exitCode}, WDA unreachable)`),
     };
   }
 
@@ -1340,7 +1267,7 @@ export class DeviceBridge {
 
     const leasedByOther = isDeviceLeaseHeldByOther(device, context.leaseHolder, nowMs);
 
-    const safetyInput: DeviceActionInput = {
+    let safetyInput: DeviceActionInput = {
       deviceOnline: device.status === "online" || device.status === "leased",
       leasedByOther,
       batteryPct: device.batteryPct,
@@ -1419,7 +1346,7 @@ export class DeviceBridge {
       ? buildAndroidCommand(device.serialOrUdid, action).join(" ")
       : `${action.kind} -> ${wdaBase}`;
 
-    const policyDecision = evaluateDeviceActionPolicy({
+    const checkPolicy = (device: DeviceNode) => evaluateDeviceActionPolicy({
       device,
       leaseHolder: context.leaseHolder,
       nowMs,
@@ -1428,6 +1355,7 @@ export class DeviceBridge {
       challengeDetected: context.challengeDetected,
     });
 
+    let policyDecision = checkPolicy(device);
     if (policyDecision.needsTakeover) {
       return {
         ok: false,
@@ -1484,11 +1412,22 @@ export class DeviceBridge {
       safetyInput,
       executedAt,
     });
+    let telemetry: DeviceOperatingTelemetry | undefined;
+    if (liveAllowed) {
+      const battery = await this.readHostBattery(device).catch(() => null);
+      const readings = battery?.readings;
+      if (!readings || readings.batteryPct === null || readings.tempC === null) {
+        return refuse("fresh_device_telemetry_unavailable");
+      }
+      telemetry = { batteryPct: readings.batteryPct, tempC: readings.tempC };
+      safetyInput = { ...safetyInput, ...telemetry };
+      policyDecision = checkPolicy({ ...device, ...telemetry });
+    }
     if (!policyDecision.allowed) {
       return refuse(policyDecision.reason ?? "blocked by device safety core");
     }
     const reserve = async (): Promise<DeviceExecutionResult | undefined> => {
-      const reservation = await context.reserveAction?.();
+      const reservation = await context.reserveAction?.(telemetry);
       if (reservation?.allowed === false) {
         return refuse(reservation.reason ?? "device action reservation refused");
       }

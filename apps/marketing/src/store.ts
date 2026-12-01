@@ -68,6 +68,7 @@ import {
   type DailyLlmUsage,
   type DesireLaneId,
   type DeviceNode,
+  type DeviceOperatingTelemetry,
   type DevicePlatform,
   type DeviceStatus,
   type DeviceWarmupStage,
@@ -238,6 +239,7 @@ export interface RecordDeviceActionInput {
   targetHumanId?: string | null;
   targetStopped?: boolean;
   challengeDetected?: boolean;
+  telemetry?: DeviceOperatingTelemetry;
 }
 
 export interface DeviceActionReceipt {
@@ -1887,8 +1889,9 @@ export class MemoryMarketingStore implements MarketingStore {
     const device = this.mapDevice(storedDevice, currentDay);
     const targetStopped = Boolean(input.targetStopped || human?.stopped || human?.banned || phoneSuppressed);
 
+    const measuredDevice = { ...device, ...input.telemetry };
     const decision = evaluateDeviceActionPolicy({
-      device,
+      device: measuredDevice,
       leaseHolder: input.leaseHolder,
       nowMs,
       lockdown: Boolean(input.lockdown),
@@ -1911,6 +1914,7 @@ export class MemoryMarketingStore implements MarketingStore {
 
     const updated: StoredDeviceNode = {
       ...storedDevice,
+      ...input.telemetry,
       dailyActionsUsed: device.dailyActionsUsed + 1,
       dailyActionUtcDay: Math.max(storedDevice.dailyActionUtcDay, currentDay),
       dailyActionCap: warmupDailyCap(device.warmupDay),
@@ -5207,8 +5211,9 @@ export class PgMarketingStore implements MarketingStore {
       const nowMs = this.clock.now();
       const currentDay = deviceActionUtcDay(nowMs);
       const device = this.mapDevice(dr, currentDay);
+      const measuredDevice = { ...device, ...input.telemetry };
       const decision = evaluateDeviceActionPolicy({
-        device,
+        device: measuredDevice,
         leaseHolder: input.leaseHolder,
         nowMs,
         lockdown: Boolean(input.lockdown),
@@ -5236,6 +5241,8 @@ export class PgMarketingStore implements MarketingStore {
 
       const rows = await tx`
         update marketing.devices set
+          battery_pct = ${measuredDevice.batteryPct},
+          temp_c = ${measuredDevice.tempC},
           daily_actions_used = ${device.dailyActionsUsed + 1},
           daily_action_utc_day = greatest(daily_action_utc_day, ${currentDay}),
           daily_action_cap = ${warmupDailyCap(device.warmupDay)},
