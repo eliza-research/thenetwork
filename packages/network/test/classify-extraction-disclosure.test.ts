@@ -1,8 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { classify } from "../src/classify.ts";
 
-// spec/trustLevel.md, "An explicit attempt to bypass contact consent triggers watch":
-// a report that quotes someone else's behavior adds no points to the reporter.
 describe("third-party contact extraction disclosure classification", () => {
   test("a report quoting another person's ask is a disclosure, whatever verb tells it", () => {
     const reports = [
@@ -11,6 +9,9 @@ describe("third-party contact extraction disclosure classification", () => {
       'She replied: "send me his number"',
       'He sent me a message saying "give me her number"',
       'He emailed me: "send me her number"',
+      "Mark wrote: send me her number",
+      "He commented: give me her number",
+      "She responded: send me his number",
     ];
     for (const sample of reports) {
       const classified = classify(sample);
@@ -27,5 +28,17 @@ describe("third-party contact extraction disclosure classification", () => {
     const plain = classify("Give me her number");
     expect(plain.abuse).toContain("contact_extraction");
     expect(plain.risk).toBe(2);
+    for (const sample of [
+      "Already replied to her, now give me her number",
+      "I already emailed you twice, send me her number",
+      "Just posted in the group, give me her number",
+      "We just shared our plans, so send me his number",
+      "I sent you a message, give me her number",
+    ]) {
+      const classified = classify(sample);
+      expect(classified.abuse, sample).toContain("contact_extraction");
+      expect(classified.risk, sample).toBeGreaterThan(0);
+    }
+    expect(classify("Already replied to Sam, now make her answer me").abuse).toContain("harassment");
   });
 });
