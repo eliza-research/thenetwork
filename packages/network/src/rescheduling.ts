@@ -437,7 +437,7 @@ export function sameRescheduleRoster(left: readonly MemberId[], right: readonly 
 
 export function rescheduleNoticeCurrent(
   booking: { id: string; current: boolean; meetingAt?: number; scheduleRevision?: number; reschedule?: RescheduleDraft },
-  roster: readonly MemberId[], member: MemberId, id: string, now: number,
+  roster: readonly MemberId[], member: MemberId, id: string, now: number, viableSlot: boolean,
 ): boolean {
   const { meetingAt, reschedule: draft } = booking;
   const revision = booking.scheduleRevision ?? 0;
@@ -445,5 +445,5 @@ export function rescheduleNoticeCurrent(
   if (id === rescheduleUpdateKey(booking.id, revision, member)) return revision > 0;
   return !!draft && id === rescheduleOfferKey(draft, member) && draft.offered.includes(member) && !draft.accepted.includes(member)
     && rescheduleDraftCurrent(true, draft.originalAt === meetingAt, sameRescheduleRoster(draft.roster, roster),
-      draft.revision === revision, true, now, draft.expiresAt);
+      draft.revision === revision, viableSlot, now, draft.expiresAt);
 }

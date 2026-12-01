@@ -53,7 +53,7 @@ test("only each participant's own answer to the exact offer commits a changed ti
   expect(booking()).toMatchObject({ meetingAt: originalAt, reschedule: { accepted: [], roster: ids } });
   const draft = booking().reschedule!;
   const oldOfferKey = rescheduleOfferKey(draft, "c");
-  expect(rescheduleNoticeCurrent({ ...booking(), current: true }, ids, "c", oldOfferKey, w.clock.now())).toBe(true);
+  expect(rescheduleNoticeCurrent({ ...booking(), current: true }, ids, "c", oldOfferKey, w.clock.now(), true)).toBe(true);
   expect(w.net.rescheduleReplyCurrent("c", oldOfferKey)).toBe(true);
   expect(w.net.rescheduleReplyCurrent("b", oldOfferKey)).toBe(false);
 
@@ -70,13 +70,32 @@ test("only each participant's own answer to the exact offer commits a changed ti
   const committed = booking();
   expect(committed).toMatchObject({ meetingAt: proposedAt, scheduleRevision: 1, confirmed: ids });
   expect(committed.reschedule).toBeUndefined();
-  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", oldOfferKey, w.clock.now())).toBe(false);
+  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", oldOfferKey, w.clock.now(), true)).toBe(false);
   expect(w.net.rescheduleReplyCurrent("c", oldOfferKey)).toBe(false);
-  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", rescheduleUpdateKey(id, 1, "c"), w.clock.now())).toBe(true);
-  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", rescheduleUpdateKey(id, 0, "c"), w.clock.now())).toBe(false);
+  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", rescheduleUpdateKey(id, 1, "c"), w.clock.now(), true)).toBe(true);
+  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", rescheduleUpdateKey(id, 0, "c"), w.clock.now(), true)).toBe(false);
   expect(w.meetings.at(-1)).toMatchObject({ proposalId: id, at: proposedAt, previousAt: originalAt });
   await w.say("c", yes.c!);
   expect(w.log("meeting_rescheduled")).toHaveLength(1);
+});
+
+test("a reschedule offer stops being current when a participant books near the proposed time", async () => {
+  const { w, id, booking } = await bookedFixture();
+  await w.say("a", request);
+  await w.run(HOUR);
+  const draft = booking().reschedule!;
+  const offerKey = rescheduleOfferKey(draft, "c");
+  expect(w.net.rescheduleReplyCurrent("c", offerKey)).toBe(true);
+
+  const state = w.net.exportState();
+  const conflict = structuredClone(state.opps.find(item => item.id === id)!);
+  conflict.id = "booked-near-proposed";
+  conflict.meetingAt = proposedAt + HOUR;
+  conflict.reschedule = undefined;
+  state.opps.push(conflict);
+  w.net.importState(state);
+
+  expect(w.net.rescheduleReplyCurrent("c", offerKey)).toBe(false);
 });
 
 test("decline and expiry keep the original booking and invalidate queued offers", async () => {
@@ -93,7 +112,7 @@ test("decline and expiry keep the original booking and invalidate queued offers"
   await w.say("a", request);
   const draft = booking().reschedule!;
   const expired = { ...booking(), current: true };
-  expect(rescheduleNoticeCurrent(expired, ids, "a", rescheduleOfferKey(draft, "a"), draft.expiresAt)).toBe(false);
+  expect(rescheduleNoticeCurrent(expired, ids, "a", rescheduleOfferKey(draft, "a"), draft.expiresAt, true)).toBe(false);
   w.clock.set(draft.expiresAt);
   await w.net.tick(w.clock.now());
   expect(booking()).toMatchObject({ meetingAt: originalAt, stage: "scheduled" });
