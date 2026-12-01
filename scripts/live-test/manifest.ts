@@ -47,6 +47,16 @@ export const DEPLOY_EDGE_PROXY_TESTS = {
   ],
 } as const;
 
+export const CORE_SHARED_LINE_CASE_ID = "LT-CORE-29";
+export const CORE_SHARED_LINE_TESTS = {
+  "packages/network/test/shared-agent.integration.test.ts": [
+    "a signed shared-line reply to a live Friends probe stays in Friends when The Network wrote last",
+  ],
+  "packages/network/test/staff-audit-order.integration.test.ts": [
+    "with the audit sink down, no staff action runs; with it up, each action has a request row before it and a result row after it",
+  ],
+} as const;
+
 export const DEPLOY_LOG_REDACTION_CASE_ID = "LT-DEPLOY-09";
 export const DEPLOY_LOG_REDACTION_TESTS = {
   "tests/e2e/backend-log-redaction.e2e.test.ts": [
@@ -462,16 +472,21 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-CORE-29",
+    id: CORE_SHARED_LINE_CASE_ID,
     suite: "core",
-    title: "Multi-App Shared Line Disambiguation (route-authority)",
+    title: "Shared Line Routing and Stuck Turn Release",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 1,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in shared-agent security integration suite.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Drop the disposable databases. Remove staged test members and fixture records after the walkthrough.",
+    probeKey: "core_shared_line_acceptance",
+    checklist: [
+      "Run both named signed routing and audited staff release tests through local HTTP and disposable Postgres.",
+      "On staging, show a reply from one test member on both apps reaches an open Friends probe even when The Network wrote last. Compare the Network message and membership rows before and after.",
+      "With authorized staging admin access, record the separate stuck signed turn release, its unchanged unresolved status, and both audit rows.",
+    ],
   }),
   def({
     id: "LT-CORE-30",

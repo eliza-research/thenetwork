@@ -9,6 +9,8 @@ import { runCli } from "./cli.ts";
 import {
   DEPLOY_EDGE_PROXY_CASE_ID,
   DEPLOY_EDGE_PROXY_TESTS,
+  CORE_SHARED_LINE_CASE_ID,
+  CORE_SHARED_LINE_TESTS,
   DEPLOY_LOG_REDACTION_CASE_ID,
   DEPLOY_LOG_REDACTION_TESTS,
   LIVE_TEST_MANIFEST,
@@ -101,6 +103,7 @@ describe.each([
 });
 
 it.each([
+  { id: CORE_SHARED_LINE_CASE_ID, tests: CORE_SHARED_LINE_TESTS, label: "shared-line", stage: /staging admin access/, oldPhase: 0, oldProbe: "security_suite_probe" },
   { id: OBSERVATORY_COST_CASE_ID, tests: OBSERVATORY_COST_TESTS, label: "cost-dashboard", stage: /80% and 100%/, oldPhase: 1, oldProbe: "llm_live_roundtrip" },
   { id: OBSERVATORY_READ_LOGIN_CASE_ID, tests: OBSERVATORY_READ_LOGIN_TESTS, label: "read-login", stage: /Phase 5/, oldPhase: 0, oldProbe: "security_suite_probe" },
 ] as const)("$id requires the named Phase 1 checks and the deployed receipt", ({ id, tests, label, stage, oldPhase, oldProbe }) => {
@@ -122,7 +125,7 @@ it.each([
   const log = (verifiedTests: readonly string[], unverifiedTests: readonly string[]) => writeCaseLog(cwd, {
     id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
     startedAt: "2026-11-30T00:00:00Z", finishedAt: "2026-11-30T00:00:01Z", durationMs: 1_000,
-    status: "manual_pending", summary: "Local Observatory fixture", exitCode: 0,
+    status: "manual_pending", summary: "Named local fixture", exitCode: 0,
     safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
     details: { verifiedTests, unverifiedTests },
   });
@@ -1562,7 +1565,7 @@ describe("live-test per-run shared probeKey memoization", () => {
       argv: [
         "run",
         "--only",
-        "LT-CORE-23,LT-CORE-29,LT-CORE-30",
+        "LT-CORE-23,LT-CORE-30,LT-CORE-32",
         "--skip-network",
         "--state",
         passStatePath,
@@ -1614,8 +1617,8 @@ describe("live-test per-run shared probeKey memoization", () => {
 
     const passState = loadState(passStatePath);
     expect(passState.cases["LT-CORE-23"]?.memoizedFromCaseId).toBeUndefined();
-    expect(passState.cases["LT-CORE-29"]?.memoizedFromCaseId).toBe("LT-CORE-23");
     expect(passState.cases["LT-CORE-30"]?.memoizedFromCaseId).toBe("LT-CORE-23");
+    expect(passState.cases["LT-CORE-32"]?.memoizedFromCaseId).toBe("LT-CORE-23");
 
     const failDir = makeTempDir();
     const failStatePath = join(failDir, "state.json");
@@ -1627,7 +1630,7 @@ describe("live-test per-run shared probeKey memoization", () => {
       argv: [
         "run",
         "--only",
-        "LT-CORE-23,LT-CORE-29,LT-CORE-30",
+        "LT-CORE-23,LT-CORE-30,LT-CORE-32",
         "--skip-network",
         "--state",
         failStatePath,

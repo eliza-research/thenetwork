@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { SimClock } from "@thenetwork/core";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
 import { PgAudit } from "../../../apps/observatory/src/staff.ts";
@@ -13,11 +14,11 @@ const token = "synthetic-staff-audit-order-token-20261117";
 const phone = "+12125550231";
 const reassigned = "+12125550232";
 const secret = "synthetic-staff-audit-order-turn-secret-2026";
-let url: string, sql: SQL, service: NetworkService, auditDown = false, line = "";
+let url: string, sql: SQL, service: NetworkService, server: HttpServer, auditDown = false, line = "";
 
-const staff = (path: string, b: object) => service.fetch(new Request(`http://127.0.0.1${path}?app=friends`, {
+const staff = (path: string, b: object) => fetch(new URL(`${path}?app=friends`, server.url), {
   method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(b),
-}));
+});
 const parked = async () => (await sql`select status from platform.outbound where id='parked-1'`)[0]?.status;
 const turn = async () => (await sql`select status, sender_hash from platform.inbound where id='msg:blooio:stuck-1'`)[0];
 const hold = async (e164 = phone) => (await sql`select hold from platform.phone_identities where e164=${e164}`)[0]?.hold;
@@ -41,6 +42,7 @@ beforeAll(async () => {
       env: { PLATFORM_ENV: "dev" } }),
   });
   await service.start();
+  server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
   line = (service.runtimeFor("friends")!.adapter as CloudChannelAdapter).queue.line;
   const now = new Date(clock.now());
   await sql`insert into platform.outbound (id, app_id, line, kind, fingerprint, time_zone, status, next_attempt_at, created_at, updated_at, body, to_address, note)
@@ -56,6 +58,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
+  await server?.stop(true);
   await service?.close();
   await sql?.close();
   await dropTestDb();

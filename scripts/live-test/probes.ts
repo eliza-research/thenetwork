@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { configuredPostgresPort, validLocalPostgresPort } from "./preflight.ts";
 import {
   DEPLOY_EDGE_PROXY_TESTS,
+  CORE_SHARED_LINE_TESTS,
   DEPLOY_LOG_REDACTION_TESTS,
   MARKETING_CACHE_TEST_NAME,
   MARKETING_PLAYBOOKS_TEST_NAME,
@@ -1343,6 +1344,7 @@ function runLocalAcceptance(
       TMPDIR: ctx.env.TMPDIR,
       OBSERVATORY_PG_PORT: String(postgresPort),
       OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      LIVE_TEST_DROP_SIGNED_FIXTURE_DB: "1",
       REQUIRE_PG: "1",
     }, 600_000);
     const reports = proc.exitCode === 0 && existsSync(reportPath)
@@ -1427,6 +1429,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_playbooks_acceptance: async ctx => runLocalAcceptance(ctx, marketingPlaybooksTests),
   deploy_edge_proxy_acceptance: async ctx => runLocalAcceptance(ctx, DEPLOY_EDGE_PROXY_TESTS),
   deploy_log_redaction_acceptance: async ctx => runLocalAcceptance(ctx, DEPLOY_LOG_REDACTION_TESTS, "e2e"),
+  core_shared_line_acceptance: async ctx => runLocalAcceptance(ctx, CORE_SHARED_LINE_TESTS),
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,
 };
