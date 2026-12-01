@@ -8,6 +8,10 @@ describe("cofounder goal affirmation", () => {
       "I want a cofounder for my startup, not a side project",
       "I want a cofounder who never gives up",
       "Find me a cofounder who is not technical",
+      "I want a cofounder who knows sales, not marketing",
+      "I want a cofounder who can code, not just talk",
+      "I want a cofounder for my startup, not a part-time helper",
+      "I want a cofounder for my startup, not a one-time advisor",
     ]) {
       expect(classify(sample).cofounderAffirmed, sample).toBe(true);
     }
@@ -35,6 +39,12 @@ describe("cofounder goal affirmation", () => {
       "Find me a cofounder who knows sales, not now",
       "I want a cofounder for my startup, not a priority anymore",
       "I want a cofounder for my startup, not a good time though",
+      "I want a cofounder for my startup, not a must",
+      "I want a cofounder for my startup, not a real goal",
+      "I want a cofounder for my startup, not a focus for me",
+      "I want a cofounder for my startup, not a thing I need",
+      "I want a cofounder for my startup, not a good idea",
+      "I want a cofounder who knows sales, not a must",
     ]) {
       expect(classify(sample).cofounderAffirmed, sample).toBe(false);
     }
