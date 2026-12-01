@@ -19,7 +19,7 @@ export function profileReadRequest(
     .replace(/[.!?]+$/u, "");
   t = t
     .replace(
-      /[.;!?]\s*(?:please )?(?:leave it unchanged|keep it unchanged|do not change anything|do not edit it(?: or suggest matches)?|don't edit it(?: or suggest matches)?)$/u,
+      /(?:[.,;!?—–-]\s*|\s+and\s+|\s+)(?:please\s+)?(?:leave it unchanged|keep it unchanged|do not change anything|do not edit it(?: or suggest matches)?|don't edit it(?: or suggest matches)?)$/u,
       "",
     )
     .trim()
