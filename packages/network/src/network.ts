@@ -657,7 +657,7 @@ export function classifyVenueRejection(body: string): VenueRejectionReason {
 
 function withoutNegatedVenueComplaints(t: string): string {
   return t
-    .replace(/(?:\b\w+n['’]t|\bnot|\bnever|\bno)\s+(?:too\s+|very\s+|really\s+|so\s+|that\s+)?(?:far|loud|noisy|expensive|pricey|crowded|packed|fancy|stuffy|familiar)\b/g, " ")
+    .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:too\s+|very\s+|really\s+|so\s+|that\s+)?(?:far|loud|noisy|expensive|pricey|crowded|packed|fancy|stuffy|familiar)\b/g, " ")
     .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:been|gone|went)\s+there\b/g, " ");
 }
 

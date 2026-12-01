@@ -22,6 +22,8 @@ test.each([
   "that place isn't too pricey",
   "that spot is not too loud",
   "I haven't been there",
+  "I haven't been there, that place looks fun",
+  "I have not been there, that spot works",
 ])("negated venue complaint %s does not swap the booked venue", async text => {
   const { sim, oppId, meetingAt } = await bookPair();
   const originalVenueId = sim.net.opps.get(oppId)!.venueId;
@@ -33,10 +35,21 @@ test.each([
   expect(sim.log("venue_pivoted")).toEqual([]);
 });
 
+test("a negated venue complaint in the booked reply does not swap the booked venue", async () => {
+  const { sim, oppId } = await bookPair();
+  const originalVenueId = sim.net.opps.get(oppId)!.venueId;
+
+  await sim.say("v1", "that place is not too far");
+
+  expect(sim.net.opps.get(oppId)!.venueId).toBe(originalVenueId);
+  expect(sim.log("venue_pivoted")).toEqual([]);
+});
+
 test.each([
   "that place is too far, somewhere closer",
   "not too far, somewhere closer",
   "no, too far",
+  "no too far",
 ])("a real venue objection %s still swaps the booked venue", async text => {
   const { sim, oppId, meetingAt } = await bookPair();
   const originalVenueId = sim.net.opps.get(oppId)!.venueId;
