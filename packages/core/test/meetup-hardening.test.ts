@@ -56,6 +56,7 @@ import {
   type ExternalSourcingTicket,
   type LLM,
   type MemberVenuePrefs,
+  type UpsertExternalProspectInput,
 } from "../src/index.ts";
 import { resolveTimeZone } from "../../blooio/src/quiet-hours.ts";
 import { CONNECTION_ONTOLOGY_SPECS } from "../../engine/src/packs/network/ontology.ts";
@@ -681,6 +682,69 @@ describe("Pass 2 Core Meetup Hardening", () => {
 
     expect(clampSms("a".repeat(400), undefined, 360).length).toBeLessThanOrEqual(360);
     expect(styleViolations("Looks great.")).toEqual([]);
+  });
+
+  describe("cached external prospect retention", () => {
+    const prospect = {
+      id: "p-hard-cutoff",
+      city: "sf",
+      sourcePlatform: "hinge",
+      assignedPersona: new CityMatchmakerRegistry().getPersonaById("sf-f")!,
+      platformHandleKey: "hard-cutoff",
+      firstName: "Jordan",
+      statedAge: 30,
+      gender: "man",
+      seeks: ["woman"],
+      neighborhood: "SoMa",
+      rawFacets: { interest: "coffee" },
+      consentState: "none",
+      nowMs: Date.UTC(2026, 10, 20, 12),
+    } satisfies UpsertExternalProspectInput;
+
+    test.each([
+      { consentState: "none", days: 14 },
+      { consentState: "intro_single_only", days: 30 },
+      { consentState: "intro_future_optin", days: 60 },
+    ] as const)("keeps $consentState retries within the $days-day cutoff", async ({ consentState, days }) => {
+      const cache = new ExternalProspectCache(HMAC_SECRET);
+      const input = { ...prospect, consentState };
+      const first = await cache.upsertProspect(input);
+      if (!first.ok) throw new Error(first.reason);
+      const { dedupeHash } = first.record;
+      const cutoff = input.nowMs + days * DAY;
+
+      expect.soft(await cache.upsertProspect({ ...input, nowMs: cutoff - 1 })).toMatchObject({
+        ok: true, record: { expiresAtMs: cutoff },
+      });
+      expect.soft(cache.sweepExpired(cutoff - 1)).toEqual([]);
+      expect.soft(cache.sweepExpired(cutoff)).toEqual([dedupeHash]);
+      expect.soft(cache.getForApp("slop", dedupeHash)).toBeUndefined();
+      expect(cache.exportSnapshot().tombstones).toMatchObject([
+        { dedupeHash, reason: "expired", permanent: false, suppressUntilMs: cutoff + 30 * DAY },
+      ]);
+    });
+
+    test("changes the cutoff when consent changes before expiry and refuses revival at expiry", async () => {
+      const cutoff = prospect.nowMs + 14 * DAY;
+      const cache = new ExternalProspectCache(HMAC_SECRET);
+      const uncontacted = await cache.upsertProspect(prospect);
+      if (!uncontacted.ok) throw new Error(uncontacted.reason);
+      const snapshot = cache.exportSnapshot();
+      const optedIn = { ...prospect, consentState: "intro_future_optin" } satisfies UpsertExternalProspectInput;
+
+      expect.soft(await cache.upsertProspect({ ...optedIn, nowMs: cutoff - 1 })).toMatchObject({
+        ok: true, record: { expiresAtMs: prospect.nowMs + 60 * DAY },
+      });
+      const retryAtExpiry = ExternalProspectCache.fromSnapshot(snapshot, HMAC_SECRET, { nowMs: cutoff - 1 });
+      expect.soft(await retryAtExpiry.upsertProspect({ ...optedIn, nowMs: cutoff })).toMatchObject({ ok: false });
+      const restoredAtExpiry = ExternalProspectCache.fromSnapshot(snapshot, HMAC_SECRET, { nowMs: cutoff });
+      for (const expired of [retryAtExpiry, restoredAtExpiry]) {
+        expect.soft(expired.getForApp("slop", uncontacted.record.dedupeHash)).toBeUndefined();
+        expect(expired.exportSnapshot().tombstones).toMatchObject([
+          { reason: "expired", permanent: false, suppressUntilMs: cutoff + 30 * DAY },
+        ]);
+      }
+    });
   });
 
   test("slop/score.ts does not treat heavy_drinker as non-drinker and never lets overrides silence sobriety", () => {
