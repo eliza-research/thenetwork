@@ -10,3 +10,10 @@ where source = 'curated'
     'la-original-farmers-market',
     'mia-1800-lucky'
   );
+
+update platform.venues
+set live_music_at_night = true, updated_at = now()
+where source = 'curated'
+  and category = 'food_hall'
+  and id = 'mia-1800-lucky'
+  and not live_music_at_night;

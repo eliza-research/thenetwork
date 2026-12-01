@@ -1141,7 +1141,7 @@ const MIAMI_SPEC: CitySpec = {
       address: "143 NW 23rd St, Miami, FL 33127", lat: 25.7995, lng: -80.1980, category: "food_hall",
       priceTier: 2, isBarOnly: false, alcoholOptional: true, servesVegetarian: true, servesVegan: true,
       wheelchairAccessible: true, separateChecks: true, walkInGroupCapacity: 14, reservationRequired: false,
-      noiseLevel: "lively", liveMusicAtNight: false, indoor: true, outdoor: true, weatherSensitive: false,
+      noiseLevel: "lively", liveMusicAtNight: true, indoor: true, outdoor: true, weatherSensitive: false,
       arrivalLandmark: "Just past the record-shop entrance by the main indoor bar",
       hours: dailyHours(12 * 60, 24 * 60), yelpRating: 4.4, safetyScore: 9, transitScore: 3,
       halalFriendly: true, glutenFreeFriendly: true, openEventEligible: true,

@@ -348,13 +348,39 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
 
     const ids = sql.array(markets.map(([, id]) => id), "TEXT");
     await sql`update platform.venues set severe_allergen_safe = true where id = any(${ids})`;
-    const migration = await readFile(new URL("../../db/migrations/0111_curated_food_hall_allergy.sql", import.meta.url), "utf8");
+    const migration = await readFile(new URL("../../db/migrations/0111_curated_food_hall_attributes.sql", import.meta.url), "utf8");
     await sql.begin(tx => tx.unsafe(migration));
     expect(await marketsWithAllergy()).toEqual([]);
     const readState = () => sql`select id, severe_allergen_safe, updated_at from platform.venues where id = any(${ids}) order by id`;
     const migrated = await readState();
     expect(migrated).toHaveLength(markets.length);
     expect(migrated.every(row => row.severe_allergen_safe === false)).toBe(true);
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await readState()).toEqual(migrated);
+  }, T);
+
+  test("the curated Wynwood food hall ranks for daytime groups and refuses night music", async () => {
+    const venueId = "mia-1800-lucky";
+    const members = ["a", "b", "c"].map(memberId => adultPrefs({ memberId }));
+    await seedCuratedVenues(sql);
+    const qualifies = async (hour: number) => {
+      const at = fromLocal(2026, 11, 19, hour, timeZoneOf("miami"));
+      const catalog = await listActiveVenues(sql, "miami");
+      return rankVenuesForMatch(catalog, { city: "miami", memberAreas: [], members, startMs: at, mode: "group", app: "friends" }, at)
+        .some(result => result.venue.id === venueId);
+    };
+    expect(await qualifies(13)).toBe(true);
+    expect(await qualifies(21)).toBe(false);
+
+    await sql`update platform.venues set live_music_at_night = false where id = ${venueId}`;
+    expect(await qualifies(21)).toBe(true);
+    const migration = await readFile(new URL("../../db/migrations/0111_curated_food_hall_attributes.sql", import.meta.url), "utf8");
+    const readState = () => sql`select live_music_at_night, updated_at from platform.venues where id = ${venueId}`;
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await qualifies(13)).toBe(true);
+    expect(await qualifies(21)).toBe(false);
+    const migrated = await readState();
+    expect(migrated).toMatchObject([{ live_music_at_night: true }]);
     await sql.begin(tx => tx.unsafe(migration));
     expect(await readState()).toEqual(migrated);
   }, T);
