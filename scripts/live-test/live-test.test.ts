@@ -9,6 +9,8 @@ import { runCli } from "./cli.ts";
 import {
   LIVE_TEST_MANIFEST,
   MARKETING_CACHE_TEST_NAME,
+  MARKETING_PROMPT_PRIVACY_CASE_ID,
+  MARKETING_PROMPT_PRIVACY_TEST_NAME,
   MARKETING_QUEUE_PRESSURE_TEST_NAME,
   OBSERVATORY_COST_CASE_ID,
   OBSERVATORY_COST_TESTS,
@@ -174,6 +176,7 @@ it("rejects a successful Vitest exit that lacks the named Marketing STOP passes"
 it.each([
   { id: "LT-MKT-10", previousPhase: 2, testName: MARKETING_QUEUE_PRESSURE_TEST_NAME, label: "queue-pressure" },
   { id: "LT-MKT-05", previousPhase: 1, testName: MARKETING_CACHE_TEST_NAME, label: "cache-isolation" },
+  { id: MARKETING_PROMPT_PRIVACY_CASE_ID, previousPhase: 1, testName: MARKETING_PROMPT_PRIVACY_TEST_NAME, label: "prompt-privacy" },
 ] as const)("$id requires its exact Phase 3 local receipt and staged notes", async ({ id, previousPhase, testName, label }) => {
   const cwd = makeTempDir();
   const statePath = join(cwd, "state.json");

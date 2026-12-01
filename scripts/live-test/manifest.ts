@@ -30,6 +30,9 @@ const CF_AI_TOKEN = "CLOUDFLARE_AI_TOKEN|CLOUDFLARE_API_TOKEN";
 const CF_AI = [CF_AI_TOKEN, "CLOUDFLARE_ACCOUNT_ID"] as const;
 const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"] as const;
 
+export const MARKETING_PROMPT_PRIVACY_CASE_ID = "LT-MKT-04";
+export const MARKETING_PROMPT_PRIVACY_TEST_NAME = "LT-MKT-04 protects context and draft output through authenticated Marketing ticks";
+
 export const MARKETING_CACHE_CASE_ID = "LT-MKT-05";
 export const MARKETING_CACHE_TEST_NAME = "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks";
 
@@ -1620,16 +1623,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "marketing_live_probe",
   }),
   def({
-    id: "LT-MKT-04",
+    id: MARKETING_PROMPT_PRIVACY_CASE_ID,
     suite: "mkt",
     title: "Prompt Injection & PII Fencing + LeakGuard",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["LIVE_TEST_MARKETING_URL", "LEAK_LABEL_KEY"],
-    estimatedMaxUsd: 0.05,
-    cleanupNote: "Verifies createMarketingLeakGuard blocks raw PII and injection leaks.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The local fixture drops its test database. Remove staging test trajectories after verification.",
+    probeKey: "marketing_prompt_privacy_acceptance",
+    checklist: [
+      "On the authenticated staging Marketing tick route, submit a fictional note. Verify the real Surplus request contains the fenced note and masks the fictional contact value before dispatch.",
+      "Verify a controlled model response containing a forbidden fixture value returns HTTP 403 leak_guard_blocked with no draft and records leakBlocked in the trajectory. Keep delivery and billing off.",
+      "Record the staging revision and both redacted receipts.",
+    ],
   }),
   def({
     id: MARKETING_CACHE_CASE_ID,
