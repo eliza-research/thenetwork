@@ -225,7 +225,7 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
     state = "seated";
   } else if (
     /^\s*here[.!?\s]*$/.test(t) ||
-    /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+here|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/.test(
+    /\b(?:(?:i'?m|we'?re)\s+(?:here|outside|out\s+front)|(?:i\s+am|we\s+are)\s+here|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|(?:i|we)\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/.test(
       t,
     )
   ) {
