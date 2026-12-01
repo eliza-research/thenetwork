@@ -185,6 +185,28 @@ test("only a direct adult vouch gets an app-owned link and a new verified accept
   expect(noticeKeys).toEqual([expect.stringMatching(/^invite-notice:rae:/)]);
 });
 
+// spec/memberInvitation.md, "Forward an invitation for someone I know": a kinship word names the family relationship.
+test("a direct vouch naming a sister starts the invite draft as family", async () => {
+  const requests: MemberInviteRequest[] = [];
+  const w = new Mini([{ id: "rae", name: "Rae Kim", age: 30 }], {
+    memberInviteTurnAllowed: () => true,
+    issueMemberInvite: request => {
+      requests.push(request);
+      return { status: "issued", url: memberInvitationLink({ id: "ntwrk", domain: "ntwrk.party" }, "A".repeat(43)) };
+    },
+  });
+  await w.onboard("rae");
+  await w.say("rae", "Don't invite my sister Ana.");
+  await w.say("rae", "My sister Ana would love this.");
+  expect(w.to("rae").some(message => /How long and how well have you known Ana/.test(message.body))).toBe(false);
+  await w.say("rae", "Invite my sister Ana");
+  expect(w.to("rae").some(message => /How long and how well have you known Ana/.test(message.body))).toBe(true);
+  await w.say("rae", "5 years, well");
+  await w.say("rae", "CONFIRM INVITE");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({ inviterId: "rae", firstName: "Ana", relationship: "family", durationMonths: 60, depth: "well", disposition: "issue" });
+});
+
 test("confirmed weak, unusual or clustered vouches wait for review without storing the invitation conversation", async () => {
   const attempts: MemberInviteRequest[] = [], privateTurns: string[] = [];
   const reviewId = `mir_${"a".repeat(32)}`;
