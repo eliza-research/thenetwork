@@ -236,7 +236,24 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(minorRes.blockedReason).toBe("minor_policy");
   });
 
-  test("VenueManager.exportState is delta-only (< 1 KB fresh) and preserves round-trip parity for delta and legacy full snapshots", () => {
+    test("parseArrivalText reads first-person arrivals without 'just' or a singular subject", () => {
+    expect(parseArrivalText("I got here")?.state).toBe("arrived");
+    expect(parseArrivalText("we’re here")?.state).toBe("arrived");
+    expect(parseArrivalText("I walked in")?.state).toBe("arrived");
+    expect(parseArrivalText("we arrived")?.state).toBe("arrived");
+    expect(parseArrivalText("we got here")?.state).toBe("arrived");
+    expect(parseArrivalText("we’re outside")?.state).toBe("arrived");
+    expect(parseArrivalText("we are here")?.state).toBe("arrived");
+    expect(parseArrivalText("just got here")?.state).toBe("arrived");
+    expect(parseArrivalText("I’m here")?.state).toBe("arrived");
+    expect(parseArrivalText("has anyone arrived yet?")).toBeUndefined();
+    expect(parseArrivalText("he arrived")).toBeUndefined();
+    expect(parseArrivalText("they got here")).toBeUndefined();
+    expect(parseArrivalText("got here")).toBeUndefined();
+    expect(parseArrivalText("arrived")).toBeUndefined();
+  });
+
+test("VenueManager.exportState is delta-only (< 1 KB fresh) and preserves round-trip parity for delta and legacy full snapshots", () => {
     const fresh = new VenueManager();
     const freshJson = JSON.stringify(fresh.exportState());
     expect(freshJson.length).toBeLessThan(1024);
