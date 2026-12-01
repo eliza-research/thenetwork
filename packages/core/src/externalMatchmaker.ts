@@ -819,7 +819,7 @@ export class ExternalProspectCache {
 
     if (!Number.isInteger(input.statedAge) || !canBeMatched(input.statedAge)) {
       if (input.statedAge < ADULT_AGE) {
-        this.writeTombstone(dedupeHash, phoneHash, city, "underage", input.nowMs, true);
+        this.purgeWithSuppression(dedupeHash, "underage", input.nowMs, true, { phoneHash, city });
       }
       return { ok: false, reason: "underage_or_invalid_age", dedupeHash };
     }

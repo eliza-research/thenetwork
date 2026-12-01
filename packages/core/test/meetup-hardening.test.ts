@@ -745,6 +745,23 @@ describe("Pass 2 Core Meetup Hardening", () => {
         ]);
       }
     });
+
+    test("purges an existing prospect and keeps permanent suppression when they disclose a minor age", async () => {
+      const cache = new ExternalProspectCache(HMAC_SECRET);
+      const admitted = await cache.upsertProspect({ ...prospect, phoneE164: "+12025550163" });
+      if (!admitted.ok) throw new Error(admitted.reason);
+      const { dedupeHash, phoneHash } = admitted.record;
+      const disclosedAt = prospect.nowMs + HOUR;
+
+      expect(await cache.upsertProspect({ ...prospect, statedAge: 17, nowMs: disclosedAt })).toMatchObject({ ok: false });
+      expect.soft(cache.getForApp("slop", dedupeHash)).toBeUndefined();
+      const { prospects, tombstones } = cache.exportSnapshot();
+      expect.soft(prospects).toEqual([]);
+      expect.soft(tombstones).toMatchObject([
+        { dedupeHash, phoneHash, reason: "underage", suppressedAtMs: disclosedAt, permanent: true },
+      ]);
+      expect(cache.isSuppressed("different-prospect", phoneHash, disclosedAt + 61 * DAY)).toBe(true);
+    });
   });
 
   test("slop/score.ts does not treat heavy_drinker as non-drinker and never lets overrides silence sobriety", () => {
