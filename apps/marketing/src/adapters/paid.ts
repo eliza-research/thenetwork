@@ -671,7 +671,7 @@ function buildAdapter<TInput>(
     // C-03: Strictly bind outbound charge to authorized context.spend.amountCents.
     if (
       explicitChargeCents !== undefined &&
-      (!Number.isFinite(explicitChargeCents) || explicitChargeCents <= 0)
+      (!Number.isSafeInteger(explicitChargeCents) || explicitChargeCents <= 0)
     ) {
       return {
         ok: false,
@@ -682,7 +682,7 @@ function buildAdapter<TInput>(
         amountCents: 0,
         idempotencyKey: context.idempotencyKey,
         externalRef: null,
-        reason: "Explicit adapter charge amount must be a positive finite number.",
+        reason: "Explicit adapter charge must be a positive whole number of cents.",
         data: null,
         executedAt,
       };
@@ -690,8 +690,7 @@ function buildAdapter<TInput>(
 
     if (
       explicitChargeCents !== undefined &&
-      context.spend.amountCents > 0 &&
-      Math.round(explicitChargeCents) !== Math.round(context.spend.amountCents)
+      explicitChargeCents !== context.spend.amountCents
     ) {
       return {
         ok: false,
@@ -699,10 +698,10 @@ function buildAdapter<TInput>(
         provider: providerId,
         mode: "blocked_policy",
         authorized: false,
-        amountCents: Math.round(explicitChargeCents),
+        amountCents: explicitChargeCents,
         idempotencyKey: context.idempotencyKey,
         externalRef: null,
-        reason: `Charge mismatch blocked (C-03): input charge ${Math.round(explicitChargeCents)}c does not equal authorized spend ${Math.round(context.spend.amountCents)}c.`,
+        reason: `Charge mismatch blocked (C-03): input charge ${explicitChargeCents}c does not equal authorized spend ${context.spend.amountCents}c.`,
         data: null,
         executedAt,
       };
@@ -710,7 +709,7 @@ function buildAdapter<TInput>(
 
     const amountCents =
       explicitChargeCents !== undefined
-        ? Math.round(explicitChargeCents)
+        ? explicitChargeCents
         : context.spend.amountCents > 0
           ? Math.max(Math.round(context.spend.amountCents), estimatedCents)
           : estimatedCents;
