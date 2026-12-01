@@ -96,4 +96,42 @@ describe("parseNaturalReschedule relative duration shifts", () => {
       proposedAt: ORIGINAL_AT + 30 * MINUTE,
     });
   });
+
+  it("parses 'move it up <duration>' as an earlier shift", () => {
+    expect(
+      parseNaturalReschedule("move it up an hour", {
+        nowMs: NOW_MS,
+        tz: TZ,
+        originalAt: ORIGINAL_AT,
+      }),
+    ).toEqual({
+      kind: "request",
+      originalAt: ORIGINAL_AT,
+      proposedAt: ORIGINAL_AT - HOUR,
+    });
+
+    expect(
+      parseNaturalReschedule("can we push it up by 30 minutes?", {
+        nowMs: NOW_MS,
+        tz: TZ,
+        originalAt: ORIGINAL_AT,
+      }),
+    ).toEqual({
+      kind: "request",
+      originalAt: ORIGINAL_AT,
+      proposedAt: ORIGINAL_AT - 30 * MINUTE,
+    });
+
+    expect(
+      parseNaturalReschedule("move it up by 1 hour and 30 minutes", {
+        nowMs: NOW_MS,
+        tz: TZ,
+        originalAt: ORIGINAL_AT,
+      }),
+    ).toEqual({
+      kind: "request",
+      originalAt: ORIGINAL_AT,
+      proposedAt: ORIGINAL_AT - 90 * MINUTE,
+    });
+  });
 });
