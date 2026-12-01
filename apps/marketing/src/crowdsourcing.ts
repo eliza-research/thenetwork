@@ -45,6 +45,7 @@ import { checkLinkedHumanContactFence, recordHumanOptOut, type NetworkCoreBridge
 import { VETTED_NYC_AGENCIES } from "./nyc-seed.ts";
 import {
   createMarketingLeakGuard,
+  evaluateAntiFraudPayout,
   evaluateContactHygiene,
   evaluateOutreachPolicy,
   evaluateProofPolicy,
@@ -1189,6 +1190,45 @@ export class CrowdsourcingEngine {
         task: evaluation.task,
         approved: true,
         payoutAuthorized: false,
+      };
+    }
+
+    // Anti-fraud gate: proof approval rests on caller-supplied facts
+    // (counts, media hashes, flags), so money must also clear the
+    // anti-fraud policy evaluated from store-side worker history
+    // (phone line type, lifetime/annual caps, sybil quarantine).
+    // W-9 status is not stored anywhere in the marketing store, so it
+    // fails closed (false) above the annual threshold.
+    const workerClaims = human
+      ? await this.store.listAntiFraudClaims({ workerId: human.id, limit: 500 })
+      : [];
+    const latestClaim = [...workerClaims].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    )[0];
+    const antiFraudDecision = evaluateAntiFraudPayout({
+      tier: evaluation.task.tier,
+      amountCents: evaluation.task.amountCents,
+      phoneLineType: latestClaim?.phoneLineType ?? "unknown",
+      priorLifetimeCents: workerClaims
+        .filter((c) => c.status === "approved" || c.status === "vesting")
+        .reduce((sum, c) => sum + c.amountCents, 0),
+      annualWorkerCents: human
+        ? await this.store.getAnnualWorkerPaidCents(
+            human.id,
+            new Date(this.clock.now()).getUTCFullYear(),
+          )
+        : 0,
+      hasW9: false,
+      mediaDuplicate: duplicateMediaHash !== null,
+      clusterQuarantined: workerClaims.some((c) => c.status === "quarantined"),
+    });
+    if (!antiFraudDecision.allowed) {
+      return {
+        proof: evaluation.proof,
+        task: evaluation.task,
+        approved: true,
+        payoutAuthorized: false,
+        payoutError: `ANTIFRAUD_BLOCKED (${antiFraudDecision.reason ?? "antifraud_policy_blocked"}): payout rejected by anti-fraud policy.`,
       };
     }
 
