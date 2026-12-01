@@ -1,8 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { publicPlanLocation } from "../src/classify.ts";
 
-// spec/plansLocation.md: an unsupported place asks for a neighborhood; place
-// reading does not depend on letter case.
 describe("public plan place reading", () => {
   test("a lowercase unsupported neighborhood still counts as a place mention", () => {
     const unsupported = [
@@ -12,6 +10,16 @@ describe("public plan place reading", () => {
       "any plans in sheepshead bay",
       "any plans in elmhurst",
       "any plans in richmond hill",
+      "any plans in kensington this weekend?",
+      "any plans in kensington, brooklyn",
+      "any plans in far rockaway",
+      "any plans in city island",
+      "any plans in Far Rockaway",
+      "any plans in City Island",
+      "any plans in Sea Gate",
+      "any plans in Times Square",
+      "any plans in Spring Creek",
+      "any plans in Country Club",
     ];
     for (const sample of unsupported) {
       expect(publicPlanLocation(sample, false, "nyc"), sample).toEqual({ mentioned: true });
@@ -32,6 +40,20 @@ describe("public plan place reading", () => {
       "anything fun at the movies",
       "anything fun in the rain",
       "anything fun not in Williamsburg",
+      "anything happening in an hour",
+      "anything fun in ten minutes",
+      "anything fun at sunset",
+      "anything fun at sunrise",
+      "anything fun around christmas",
+      "anything fun around halloween",
+      "anything fun around lunchtime",
+      "anything fun by myself",
+      "anything fun near you",
+      "anything fun in jeans",
+      "anything fun in english",
+      "anything fun in nature",
+      "any events in tech",
+      "any meetups in crypto",
     ];
     for (const sample of unmentioned) {
       expect(publicPlanLocation(sample, false, "nyc"), sample).toEqual({ mentioned: false });
