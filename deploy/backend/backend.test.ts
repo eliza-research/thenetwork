@@ -1,12 +1,14 @@
 // The deployable backend (deploy/backend; docs/deploy.md): config, edge headers, routing, logs,
 // shutdown, and one boot of the real process against a database of its own on the dev cluster.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
 import { relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { spawnProcess } from "../../packages/core/src/runtime/process.ts";
+import { spawnProcess, spawnProcessSync } from "../../packages/core/src/runtime/process.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { afterAll, describe, expect, test } from "vitest";
+import { parse as parseToml } from "smol-toml";
 import { DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { dropDb, emptyDb, pgAvailable } from "../../packages/platform/test/pg.ts";
@@ -1075,6 +1077,53 @@ describe("ensureServiceLogin (first deploy)", () => {
 });
 
 describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
+  test("Railway watches the backend image inputs", () => {
+    const { build } = parseToml(readFileSync(resolve(import.meta.dirname, "railway.toml"), "utf8"));
+    if (!build || typeof build !== "object" || !("watchPatterns" in build)) throw new Error("Missing Railway build watch paths");
+    const { watchPatterns } = build;
+    if (!Array.isArray(watchPatterns) || !watchPatterns.every(pattern => typeof pattern === "string")) {
+      throw new Error("Railway build watch paths must be a list of strings");
+    }
+    const imageInputs = [
+      "apps/marketing/db/schema.sql",
+      "apps/observatory/package.json",
+      "apps/observatory/src/staff.ts",
+      "apps/observatory/tsconfig.json",
+      "apps/observatory/web/main.tsx",
+      "deploy/backend/Dockerfile",
+      "evals/relay/clef-relay-weights.json",
+      "evals/review/qualified.json",
+      "packages/network/package.json",
+      "pnpm-lock.yaml",
+      "tools/vibestack/vibestack/design/generate.ts",
+      "tools/vibestack/vibestack/design/project.ts",
+      "tools/vibestack/vibestack/design/tokens.ts",
+      "tools/vibestack/vibestack/run.ts",
+    ];
+    const otherChanges = [
+      "apps/observatory/test/apps.test.ts",
+      "deploy/backup/railway.toml",
+      "evals/review/judge-answers.jsonl",
+      "sites/peon.biz/wrangler.toml",
+      "tools/vibestack/vibestack/design/test/design.test.ts",
+    ];
+    const dir = mkdtempSync(resolve(tmpdir(), "network-railway-watch-"));
+    try {
+      const init = spawnProcessSync(["git", "init", "--quiet", "--template="], { cwd: dir });
+      if (!init.success) throw new Error(init.stderr.toString());
+      writeFileSync(resolve(dir, ".gitignore"), watchPatterns.join("\n") + "\n");
+      const check = spawnProcessSync([
+        "git", "-c", "core.excludesFile=", "check-ignore", "--no-index", "--", ...imageInputs, ...otherChanges,
+      ], { cwd: dir });
+      expect(check.stderr.toString()).toBe("");
+      const watched = new Set(check.stdout.toString().trim().split("\n"));
+      expect(imageInputs.filter(file => !watched.has(file))).toEqual([]);
+      expect(otherChanges.filter(file => watched.has(file))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("copies and un-ignores every SQL migration, runtime weights/eval JSON, and build helper", () => {
     const repoRoot = resolve(import.meta.dirname, "../..");
     const dockerfile = readFileSync(resolve(import.meta.dirname, "Dockerfile"), "utf8");

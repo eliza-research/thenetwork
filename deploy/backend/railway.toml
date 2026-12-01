@@ -6,7 +6,23 @@
 builder = "DOCKERFILE"
 dockerfilePath = "deploy/backend/Dockerfile"
 # Redeploy only when something the image contains changes.
-watchPatterns = ["packages/**", "apps/marketing/db/schema.sql", "deploy/backend/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json"]
+watchPatterns = [
+  "apps/marketing/db/schema.sql",
+  "apps/observatory/src/**",
+  "apps/observatory/web/**",
+  "deploy/backend/**",
+  "evals/relay/clef-relay-weights.json",
+  "evals/review/qualified.json",
+  "package.json",
+  "packages/**",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "tools/vibestack/vibestack/design/generate.ts",
+  "tools/vibestack/vibestack/design/project.ts",
+  "tools/vibestack/vibestack/design/tokens.ts",
+  "tools/vibestack/vibestack/run.ts",
+  "tsconfig.json",
+]
 
 [deploy]
 startCommand = "node --import tsx deploy/backend/server.ts"
