@@ -66,13 +66,14 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     });
     await source`drop table marketing.pending_platform_stops`;
     const legacy = await backup({ url: sourceUrl, outDir: legacyDir, roles: false });
-    expect(Object.hasOwn(legacy.manifest.rowCounts, "marketing.pending_platform_stops")).toBe(false);
+    expect(legacy.manifest.additionalRowCounts).not.toHaveProperty(["marketing.pending_platform_stops"]);
     await installPendingPlatformStopQueue(source);
 
     await source`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
       values (${oldStop}, 'operator_stop', ${backedUpAt}, ${backedUpAt}), (${keptStop}, 'marketing_stop', ${backedUpAt}, ${backedUpAt})`;
     snapshot = await pendingStops(source);
-    await backup({ url: sourceUrl, outDir: dir, roles: false });
+    const currentBackup = await backup({ url: sourceUrl, outDir: dir, roles: false });
+    expect(currentBackup.manifest.additionalRowCounts?.["marketing.pending_platform_stops"]).toBe(2);
 
     await people.unsuppress(oldStop);
     await source`update marketing.pending_platform_stops set retry_at = ${changedAt} where phone_hash = ${keptStop}`;
