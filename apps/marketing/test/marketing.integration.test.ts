@@ -1092,6 +1092,160 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-22 reserves the last warm-up action before dispatch across HTTP servers", async () => {
+    const device = await store.upsertDevice({
+      label: "Quota fixture Android",
+      platform: "android",
+      serialOrUdid: "QUOTAFIXTURE01",
+      batteryPct: 62,
+      tempC: 31,
+      warmupDay: 1,
+      dailyActionsUsed: 4,
+      status: "online",
+    });
+    const firstDispatched = Promise.withResolvers<void>();
+    const finishFirst = Promise.withResolvers<void>();
+    let dispatches = 0;
+    const exec: ExecFn = async () => {
+      dispatches += 1;
+      if (dispatches === 1) {
+        firstDispatched.resolve();
+        await finishFirst.promise;
+      }
+      return { exitCode: 0, stdout: "fixture action completed", stderr: "" };
+    };
+    const start = () => createMarketingServer({
+      store,
+      clock,
+      port: 0,
+      hostname: "127.0.0.1",
+      deviceBridge: new DeviceBridge({ clock, exec, env: { MARKETING_LIVE_DEVICE: "1" } }),
+      env: { MARKETING_LIVE_SEND: "0" },
+    });
+    const firstServer = await start();
+    try {
+      const secondServer = await start();
+      const dispatch = (server: typeof firstServer) =>
+        fetch(`${server.url}/api/devices/${device.id}/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` },
+          body: JSON.stringify({ action: { kind: "tap", x: 1, y: 1 }, leaseHolder: "fixture" }),
+          signal: AbortSignal.timeout(15_000),
+        });
+      const first = dispatch(firstServer);
+      try {
+        await Promise.race([
+          firstDispatched.promise,
+          first.then((response) => { throw new Error(`First action did not dispatch: ${response.status}`); }),
+        ]);
+        const second = await dispatch(secondServer);
+        const denied = await second.json();
+        finishFirst.resolve();
+        const accepted = await first;
+        expect({
+          dispatches,
+          firstStatus: accepted.status,
+          secondStatus: second.status,
+          secondExecuted: denied.executed,
+          storedActions: (await store.getDevice(device.id))?.dailyActionsUsed,
+        }).toEqual({
+          dispatches: 1,
+          firstStatus: 200,
+          secondStatus: 403,
+          secondExecuted: false,
+          storedActions: 5,
+        });
+        expect(denied.reason).toMatch(/warmup_cap_reached/);
+      } finally {
+        finishFirst.resolve();
+        await Promise.allSettled([first]);
+        await secondServer.stop();
+      }
+    } finally {
+      await firstServer.stop();
+    }
+  }, TEST_TIMEOUT);
+
+  test("LT-MKT-22 leaves quota available when WDA cannot open a session", async () => {
+    const device = await store.upsertDevice({
+      label: "Quota fixture iPhone",
+      platform: "ios",
+      serialOrUdid: "WDAQUOTAFIXTURE01",
+      batteryPct: 62,
+      tempC: 31,
+      warmupDay: 1,
+      dailyActionsUsed: 4,
+      status: "online",
+    });
+    let sessionReady = false;
+    let actions = 0;
+    let closedSessions = 0;
+    const wda = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const path = new URL(request.url).pathname;
+        if (path === "/status") return Response.json({});
+        if (path === "/session" && request.method === "POST") {
+          return sessionReady
+            ? Response.json({ sessionId: "fixture" })
+            : new Response(null, { status: 503 });
+        }
+        if (path === "/session/fixture/wda/tap/0" && request.method === "POST") {
+          actions += 1;
+          return Response.json({});
+        }
+        if (path === "/session/fixture" && request.method === "DELETE") {
+          closedSessions += 1;
+          return Response.json({});
+        }
+        return new Response(null, { status: 404 });
+      },
+    });
+    try {
+      const server = await createMarketingServer({
+        store,
+        clock,
+        port: 0,
+        hostname: "127.0.0.1",
+        deviceBridge: new DeviceBridge({
+          clock,
+          wdaBaseUrl: wda.url.origin,
+          env: { MARKETING_LIVE_DEVICE: "1" },
+        }),
+        env: { MARKETING_LIVE_SEND: "0" },
+      });
+      try {
+        const dispatch = () => fetch(`${server.url}/api/devices/${device.id}/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` },
+          body: JSON.stringify({ action: { kind: "wda_tap", x: 1, y: 1 }, leaseHolder: "fixture" }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const failed = await dispatch();
+        const failedBody = await failed.json();
+        expect({
+          status: failed.status,
+          executed: failedBody.executed,
+          storedActions: (await store.getDevice(device.id))?.dailyActionsUsed,
+          actions,
+        }).toEqual({ status: 403, executed: false, storedActions: 4, actions: 0 });
+        expect(failedBody.reason).toMatch(/session creation failed/);
+
+        sessionReady = true;
+        const accepted = await dispatch();
+        expect(accepted.status).toBe(200);
+        expect(await accepted.json()).toMatchObject({ executed: true, device: { dailyActionsUsed: 5 } });
+        expect(actions).toBe(1);
+        expect(closedSessions).toBe(1);
+      } finally {
+        await server.stop();
+      }
+    } finally {
+      await wda.stop();
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "LT-MKT-09 applicant screening records minor decisions in Postgres before hiring",
     async () => {

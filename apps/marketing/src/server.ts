@@ -1806,42 +1806,37 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             });
           }
           const leaseHolder = body.leaseHolder ?? "operator";
-          const context: DeviceActionContext = {
+          const recordInput = {
+            deviceId: device.id,
             leaseHolder,
             lockdown: Boolean(body.lockdown),
             targetStopped: Boolean(body.targetStopped),
-            dryRun: body.dryRun,
             challengeDetected: body.challengeDetected,
+          };
+          const reservation: { device?: DeviceNode } = {};
+          const context: DeviceActionContext = {
+            ...recordInput,
+            dryRun: body.dryRun,
+            reserveAction: async () => {
+              const receipt = await opts.store.recordDeviceAction(recordInput);
+              reservation.device = receipt.device;
+              return receipt;
+            },
           };
           const result = await deviceBridge.executeDeviceAction(
             device,
             body.action,
             context,
           );
+          const response = { ...result, device: reservation.device };
           if (!result.ok) {
             if (body.challengeDetected) {
-              await opts.store.recordDeviceAction({
-                deviceId: device.id,
-                leaseHolder,
-                lockdown: Boolean(body.lockdown),
-                targetStopped: Boolean(body.targetStopped),
-                challengeDetected: true,
-              });
+              await opts.store.recordDeviceAction(recordInput);
             }
-            return jsonResponse(result, 403);
-          }
-          const receipt = await opts.store.recordDeviceAction({
-            deviceId: device.id,
-            leaseHolder,
-            lockdown: Boolean(body.lockdown),
-            targetStopped: Boolean(body.targetStopped),
-            challengeDetected: Boolean(body.challengeDetected),
-          });
-          if (!receipt.allowed) {
-            return jsonResponse({ ...result, ok: false, reason: receipt.reason, device: receipt.device }, 403);
+            return jsonResponse(response, 403);
           }
           eventHub.publish("device", { action: "executed", id: device.id, kind: body.action.kind });
-          return jsonResponse({ ...result, device: receipt.device });
+          return jsonResponse(response);
         }
 
         // Humans & Hiring Packet

@@ -140,6 +140,7 @@ export interface DeviceActionContext {
   leaseHolder: string;
   lockdown: boolean;
   targetStopped: boolean;
+  reserveAction?: () => Promise<{ allowed: boolean; reason?: string }>;
   dryRun?: boolean;
   wdaBaseUrl?: string;
   wdaSessionId?: string;
@@ -1468,22 +1469,33 @@ export class DeviceBridge {
       };
     }
 
+    const refuse = (reason: string): DeviceExecutionResult => ({
+      ok: false,
+      executed: false,
+      dryRun: effectiveDryRun,
+      status: "blocked_safety",
+      deviceId: device.id,
+      serialOrUdid: device.serialOrUdid,
+      platform: device.platform,
+      action,
+      commandPreview,
+      output: null,
+      reason,
+      safetyInput,
+      executedAt,
+    });
     if (!policyDecision.allowed) {
-      return {
-        ok: false,
-        executed: false,
-        dryRun: effectiveDryRun,
-        status: "blocked_safety",
-        deviceId: device.id,
-        serialOrUdid: device.serialOrUdid,
-        platform: device.platform,
-        action,
-        commandPreview,
-        output: null,
-        reason: policyDecision.reason ?? "blocked by device safety core",
-        safetyInput,
-        executedAt,
-      };
+      return refuse(policyDecision.reason ?? "blocked by device safety core");
+    }
+    const reserve = async (): Promise<DeviceExecutionResult | undefined> => {
+      const reservation = await context.reserveAction?.();
+      if (reservation?.allowed === false) {
+        return refuse(reservation.reason ?? "device action reservation refused");
+      }
+    };
+    if (effectiveDryRun || isAndroidAction(action)) {
+      const refusal = await reserve();
+      if (refusal) return refusal;
     }
 
     if (effectiveDryRun) {
@@ -1552,6 +1564,7 @@ export class DeviceBridge {
       safetyInput,
       commandPreview,
       executedAt,
+      reserve,
     );
   }
 
@@ -1563,66 +1576,60 @@ export class DeviceBridge {
     safetyInput: DeviceActionInput,
     commandPreview: string,
     executedAt: string,
+    reserve: () => Promise<DeviceExecutionResult | undefined>,
   ): Promise<DeviceExecutionResult> {
+    const failed = (reason: string, executed: boolean, output: string | null = null): DeviceExecutionResult => ({
+      ok: false,
+      executed,
+      dryRun: false,
+      status: "failed",
+      deviceId: device.id,
+      serialOrUdid: device.serialOrUdid,
+      platform: device.platform,
+      action,
+      commandPreview,
+      output,
+      reason,
+      safetyInput,
+      executedAt,
+    });
+    const requestError = (error: unknown) =>
+      `WDA request error: ${error instanceof Error ? error.message : String(error)}`;
     let createdEphemeralSessionId: string | null = null;
     try {
       let sessionId = providedSessionId;
-      if (!sessionId) {
-        const status = await this.probeWdaStatus(wdaBase);
-        sessionId = status.sessionId;
-      }
-      if (!sessionId) {
-        const createRes = await this.fetchFn(`${wdaBase}/session`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ capabilities: {} }),
-          signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
-        });
-        if (!createRes.ok) {
-          return {
-            ok: false,
-            executed: true,
-            dryRun: false,
-            status: "failed",
-            deviceId: device.id,
-            serialOrUdid: device.serialOrUdid,
-            platform: device.platform,
-            action,
-            commandPreview,
-            output: null,
-            reason: `WDA session creation failed (HTTP ${createRes.status}).`,
-            safetyInput,
-            executedAt,
-          };
+      try {
+        if (!sessionId) {
+          const status = await this.probeWdaStatus(wdaBase);
+          sessionId = status.sessionId;
         }
-        const created = (await createRes.json()) as Record<string, unknown>;
-        sessionId =
-          typeof created["sessionId"] === "string"
-            ? created["sessionId"]
-            : created["value"] &&
-                typeof created["value"] === "object" &&
-                typeof (created["value"] as Record<string, unknown>)["sessionId"] === "string"
-              ? ((created["value"] as Record<string, unknown>)["sessionId"] as string)
-              : null;
-        createdEphemeralSessionId = sessionId;
+        if (!sessionId) {
+          const createRes = await this.fetchFn(`${wdaBase}/session`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ capabilities: {} }),
+            signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+          });
+          if (!createRes.ok) {
+            return failed(`WDA session creation failed (HTTP ${createRes.status}).`, false);
+          }
+          const created = (await createRes.json()) as Record<string, unknown>;
+          sessionId =
+            typeof created["sessionId"] === "string"
+              ? created["sessionId"]
+              : created["value"] &&
+                  typeof created["value"] === "object" &&
+                  typeof (created["value"] as Record<string, unknown>)["sessionId"] === "string"
+                ? ((created["value"] as Record<string, unknown>)["sessionId"] as string)
+                : null;
+          createdEphemeralSessionId = sessionId;
+        }
+      } catch (err) {
+        return failed(requestError(err), false);
       }
 
       if (!sessionId) {
-        return {
-          ok: false,
-          executed: true,
-          dryRun: false,
-          status: "failed",
-          deviceId: device.id,
-          serialOrUdid: device.serialOrUdid,
-          platform: device.platform,
-          action,
-          commandPreview,
-          output: null,
-          reason: "Unable to resolve WebDriverAgent sessionId.",
-          safetyInput,
-          executedAt,
-        };
+        return failed("Unable to resolve WebDriverAgent sessionId.", false);
       }
 
       const encodedSession = encodeURIComponent(sessionId);
@@ -1649,64 +1656,38 @@ export class DeviceBridge {
           break;
       }
 
-      const res = await this.fetchFn(endpoint, {
-        method,
-        headers: payload ? { "content-type": "application/json" } : undefined,
-        body: payload ? JSON.stringify(payload) : undefined,
-        signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
-      });
+      const refusal = await reserve();
+      if (refusal) return refusal;
 
-      const responseText = await res.text();
-      if (!res.ok) {
+      try {
+        const res = await this.fetchFn(endpoint, {
+          method,
+          headers: payload ? { "content-type": "application/json" } : undefined,
+          body: payload ? JSON.stringify(payload) : undefined,
+          signal: AbortSignal.timeout(DEFAULT_WDA_TIMEOUT_MS),
+        });
+        const responseText = await res.text();
+        if (!res.ok) {
+          return failed(`WDA ${action.kind} failed (HTTP ${res.status}).`, true, responseText || null);
+        }
         return {
-          ok: false,
+          ok: true,
           executed: true,
           dryRun: false,
-          status: "failed",
+          status: "completed",
           deviceId: device.id,
           serialOrUdid: device.serialOrUdid,
           platform: device.platform,
           action,
           commandPreview,
-          output: responseText || null,
-          reason: `WDA ${action.kind} failed (HTTP ${res.status}).`,
+          output: responseText.slice(0, 512) || "ok",
+          reason: "Executed on physical iOS device via WebDriverAgent.",
           safetyInput,
           executedAt,
         };
+      } catch (err) {
+        return failed(requestError(err), true);
       }
-
-      return {
-        ok: true,
-        executed: true,
-        dryRun: false,
-        status: "completed",
-        deviceId: device.id,
-        serialOrUdid: device.serialOrUdid,
-        platform: device.platform,
-        action,
-        commandPreview,
-        output: responseText.slice(0, 512) || "ok",
-        reason: "Executed on physical iOS device via WebDriverAgent.",
-        safetyInput,
-        executedAt,
-      };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return {
-        ok: false,
-        executed: true,
-        dryRun: false,
-        status: "failed",
-        deviceId: device.id,
-        serialOrUdid: device.serialOrUdid,
-        platform: device.platform,
-        action,
-        commandPreview,
-        output: null,
-        reason: `WDA request error: ${message}`,
-        safetyInput,
-        executedAt,
-      };
     } finally {
       if (createdEphemeralSessionId) {
         try {
