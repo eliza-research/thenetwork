@@ -1409,13 +1409,10 @@ export async function purgeExpiredProspects(
     }[]>`
       select id, city, dedupe_hash, phone_hash, consent_state, red_flagged
       from platform.external_prospects
-      where converted_member_id is null
-        and (
-          expires_at <= ${nowDate}
-          or created_at <= ${prospectConsentCutoff(tx, nowMs)}
-          or red_flagged = true
-          or consent_state in ('declined', 'stopped', 'banned')
-        )
+      where expires_at <= ${nowDate}
+        or created_at <= ${prospectConsentCutoff(tx, nowMs)}
+        or red_flagged = true
+        or consent_state in ('declined', 'stopped', 'banned')
     `;
     for (const row of expired) {
       const permanent = row.red_flagged || row.consent_state === "declined" || row.consent_state === "stopped" || row.consent_state === "banned";
