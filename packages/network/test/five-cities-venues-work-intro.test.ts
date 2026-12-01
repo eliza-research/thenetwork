@@ -297,7 +297,7 @@ describe("VenueManager intelligence", () => {
     expect(afterQuarantine.primary?.venue.id).not.toBe(targetId);
 
     // Organic mention grows the catalog
-    const added = vm.recordOrganicMention("sf", "Tartine Manufactory", "Mission", START);
+    const added = vm.recordOrganicMention("sf", "Tartine Manufactory", "Mission");
     expect(added.source).toBe("listing");
     expect(vm.getVenue(added.id)?.name).toBe("Tartine Manufactory");
 
@@ -310,28 +310,38 @@ describe("VenueManager intelligence", () => {
   });
 
   test.each(["new", "restored"] as const)(
-    "a %s venue mention alone cannot qualify for a wheelchair-accessible recommendation",
+    "a %s venue mention stays out of recommendations until independently verified",
     origin => {
       const at = Date.UTC(2026, 9, 8, 19);
       const namedVenue = feedbackOf("We showed up and the place was closed, so we went to Community Coffee instead.")
         .venue?.mentionedVenue;
       if (!namedVenue) throw new Error("The feedback did not name an alternate venue");
       const vm = new VenueManager({ seedVenues: [] });
-      const mentioned = vm.recordOrganicMention("sf", namedVenue, "Mission", at);
-      const verified: VenueRecord = { ...mentioned, id: "fixture-accessible-cafe", source: "curated", wheelchairAccessible: true };
-      vm.upsertVenue(verified);
+      const mentioned = vm.recordOrganicMention("sf", namedVenue, "Mission");
+      const hours = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 8 * 60, closeMin: 22 * 60 }));
+      const verified: VenueRecord = {
+        ...mentioned, id: "fixture-verified-cafe", source: "curated", hours, lastVerifiedAt: at,
+        wheelchairAccessible: true, alcoholOptional: true, servesVegetarian: true, servesVegan: true,
+        walkInGroupCapacity: 6, separateChecks: true,
+      };
       if (origin === "restored") {
-        const saved = vm.exportState();
         vm.importState({
-          ...saved,
-          venues: saved.venues.map(venue => venue.id === mentioned.id ? { ...venue, wheelchairAccessible: true } : venue),
+          ...vm.exportState(),
+          venues: [{ ...verified, id: mentioned.id, source: "listing" }],
         });
       }
-      const picks = (wheelchairNeeded: boolean) => vm.pickForMatch({
+      const picks = (strictPreferences: boolean) => vm.pickForMatch({
         city: "sf", mode: "solo", app: "friends", startMs: at, memberAreas: ["Mission"],
-        members: [{ ...mPrefs("m1"), wheelchairNeeded }],
+        members: [{
+          ...mPrefs("m1"), drinksAlcohol: !strictPreferences, vegetarian: strictPreferences,
+          vegan: strictPreferences, wheelchairNeeded: strictPreferences,
+        }],
       }, at).candidates.map(candidate => candidate.venue.id);
-      expect(picks(false)).toEqual(expect.arrayContaining([mentioned.id, verified.id]));
+      expect(vm.getVenue(mentioned.id)?.name).toBe(namedVenue);
+      expect(picks(false)).toEqual([]);
+      expect(picks(true)).toEqual([]);
+      vm.upsertVenue(verified);
+      expect(picks(false)).toEqual([verified.id]);
       expect(picks(true)).toEqual([verified.id]);
     },
   );
@@ -580,7 +590,9 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     expect(relays.find(s => s.to === "c")?.body).toContain("Ben");
   });
 
-  test("ConsentNetwork delivers pre_brief and backup_pivot containing curated public venue street addresses without guard_blocked", async () => {
+  test.each([
+    { name: "curated venue", verified: true }, { name: "unverified venue mention", verified: false },
+  ])("ConsentNetwork only briefs and pivots to verified backups ($name)", async ({ verified }) => {
     const w = new Mini([], { city: "sf", engine: { cities: ["sf"] }, arrivalBriefs: true });
     for (const [id, name, area] of [["s1", "Ana Diaz", "Mission"], ["s2", "Ben Ito", "Hayes Valley"]] as const) {
       w.members.push({
@@ -611,6 +623,19 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     expect(opp.stage).toBe("scheduled");
     expect(opp.meetingAt).toBeDefined();
     expect(opp.backupVenueId).toBeDefined();
+    const backup = ALL_SEED_VENUES.find(v => v.id === opp.backupVenueId);
+    if (!backup) throw new Error("The booking did not choose a curated backup");
+    const unverified = { ...backup, name: "Community Coffee", id: "org-sf-community-coffee", source: "listing" } satisfies VenueRecord;
+    if (!verified) {
+      const saved = structuredClone(w.net.exportState());
+      const booking = saved.opps.find(item => item.id === oppId);
+      const meetup = saved.meetups?.meetups.find(item => item.meetupId === oppId);
+      if (!booking || !meetup || !saved.venues) throw new Error("The booking was not persisted");
+      booking.backupVenueId = unverified.id;
+      meetup.backupVenueId = unverified.id;
+      saved.venues.venues.push(unverified);
+      w.net.importState(saved);
+    }
 
     // Advance into T-75m PreBrief window -> pre_brief delivered with venue street address and 0 guard_blocked
     const preBriefAt = opp.meetingAt! - 70 * MINUTE;
@@ -618,15 +643,18 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     await w.net.tick(w.clock.now());
     const briefs = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "reminder" && /Heads up for/i.test(s.body));
     expect(briefs).toHaveLength(2);
+    expect.soft(briefs.every(brief => brief.body.includes((verified ? backup : unverified).name))).toBe(verified);
     expect(w.log("guard_blocked")).toHaveLength(0);
 
     // Surprise closure in ActiveArrival -> backup_pivot delivered to both with backup venue street address and 0 guard_blocked
     w.clock.set(opp.meetingAt! - 15 * MINUTE);
     await w.say("s2", "On my way!");
     w.clock.set(opp.meetingAt! - 10 * MINUTE);
+    expect.soft(w.net.checkBackupPivot(oppId, { closed: true }, { apply: false }).shouldPivot).toBe(verified);
     await w.say("s1", "The cafe is closed today!");
     const pivots = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "venue_pivot" && /Quick pivot:/i.test(s.body));
-    expect(pivots).toHaveLength(2);
+    expect.soft(pivots).toHaveLength(verified ? 2 : 0);
+    expect.soft(w.net.opps.get(oppId)?.venueId).toBe(verified ? backup.id : opp.venueId);
     expect(pivots.every(s => networkTextCanProduceInboxItem(false, s.meta.type ?? ""))).toBe(true);
     expect(w.log("guard_blocked")).toHaveLength(0);
   });

@@ -24,7 +24,7 @@ import {
   ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, checkExternalEventT24Quorum, checkPublishExternalEvent,
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
   evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, isLaunchCity, isMinor,
-  isOwnCalendarIcsUrl, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
+  isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
   seedVenuesForCity, selectWorkIntroChannel, timeZoneOf, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
   type Category, type City, type CityId, type ContactExternalProspectInput, type DensityTier, type ExternalEventDraft, type ExternalQuorumDecision, type Facet, type Intent,
   type LaunchCity, type LeakOptions, type LLM, type MemberId, type MemberVenuePrefs, type NetworkEvent,
@@ -6788,7 +6788,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
     }
     if (f.venue?.mentionedVenue) {
-      this.venues.recordOrganicMention(this.networkCity(), f.venue.mentionedVenue, m.area ?? o.venueArea ?? "", now);
+      this.venues.recordOrganicMention(this.networkCity(), f.venue.mentionedVenue, m.area ?? o.venueArea ?? "");
     }
     const going = o.participants.filter(id => feedbackHistorySeat(o.status.get(id) ?? ""));
     const others = going.filter(id => id !== m.id);
@@ -12071,7 +12071,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       ?? (liveVenues.length ? liveVenues : ALL_SEED_VENUES);
     const backupId = opp.backupVenueId;
     const backup = backupId ? this.backupVenueForPivot(backupId, pool.find(v => v.id === backupId)) : undefined;
-    const hasVerifiedBackup = Boolean(backup && backup.status === "active");
+    const hasVerifiedBackup = Boolean(backup && backup.status === "active" && !isNameOnlyVenueListing(backup));
     const shouldPivot = evaluateBackupPivotV2(
       reportedClosed,
       reportedFull,

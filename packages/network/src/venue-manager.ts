@@ -5,6 +5,7 @@ import {
   defaultLocalSufficiencyThreshold,
   findNeighborhood,
   getCity,
+  isNameOnlyVenueListing,
   MINUTE,
   needsPreRecommendOpenCheck,
   pickPrimaryAndBackupVenue,
@@ -231,9 +232,12 @@ export class VenueManager {
   }
 
   private putCatalog(record: VenueRecord): VenueRecord {
-    const venue = record.wheelchairAccessible && record.source === "listing"
-      && record.id.startsWith(`org-${record.city}-`)
-      ? { ...record, wheelchairAccessible: false }
+    const venue = isNameOnlyVenueListing(record)
+      ? {
+          ...record, hours: [], lastVerifiedAt: 0, allAges: false, alcoholOptional: false,
+          servesVegetarian: false, servesVegan: false, wheelchairAccessible: false,
+          separateChecks: false, walkInGroupCapacity: 0,
+        }
       : record;
     this.catalog.set(venue.id, venue);
     this.markMutation(venue);
@@ -454,8 +458,6 @@ export class VenueManager {
     city: City,
     name: string,
     neighborhood: string,
-    nowMs: number,
-    partial: Partial<Omit<VenueRecord, "id" | "city" | "public">> = {},
   ): VenueRecord {
     const cleanName = name.trim();
     const lower = cleanName.toLowerCase();
@@ -467,43 +469,38 @@ export class VenueManager {
     const spec = getCity(city);
     const hood = findNeighborhood(city, neighborhood) ?? spec?.neighborhoods[0];
     const id = `org-${city}-${slugify(cleanName)}`;
-    const isBarOnly = partial.isBarOnly ?? false;
     const record: VenueRecord = {
       id,
       name: cleanName,
       city,
       neighborhood: hood?.name ?? neighborhood,
-      address: partial.address ?? `${hood?.name ?? neighborhood}, ${spec?.name ?? city}`,
-      lat: partial.lat ?? hood?.lat ?? spec?.center.lat ?? 0,
-      lng: partial.lng ?? hood?.lng ?? spec?.center.lng ?? 0,
-      category: partial.category ?? "coffee_shop",
+      address: `${hood?.name ?? neighborhood}, ${spec?.name ?? city}`,
+      lat: hood?.lat ?? spec?.center.lat ?? 0,
+      lng: hood?.lng ?? spec?.center.lng ?? 0,
+      category: "coffee_shop",
       public: true,
       status: "active",
-      priceTier: partial.priceTier ?? 2,
-      ageMin: partial.ageMin ?? (isBarOnly ? 21 : 0),
-      isBarOnly,
-      alcoholOptional: partial.alcoholOptional ?? !isBarOnly,
-      servesVegetarian: partial.servesVegetarian ?? true,
-      servesVegan: partial.servesVegan ?? true,
-      wheelchairAccessible: partial.wheelchairAccessible ?? false,
-      separateChecks: partial.separateChecks ?? true,
-      walkInGroupCapacity: partial.walkInGroupCapacity ?? 6,
-      reservationRequired: partial.reservationRequired ?? false,
-      noiseLevel: partial.noiseLevel ?? "conversational",
-      liveMusicAtNight: partial.liveMusicAtNight ?? false,
-      indoor: partial.indoor ?? true,
-      outdoor: partial.outdoor ?? false,
-      weatherSensitive: partial.weatherSensitive ?? false,
-      arrivalLandmark: partial.arrivalLandmark ?? `Inside the main entrance of ${cleanName}`,
-      hours:
-        partial.hours ??
-        [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 8 * 60, closeMin: 22 * 60 })),
-      source: partial.source ?? "listing",
-      lastVerifiedAt: partial.lastVerifiedAt ?? nowMs,
+      priceTier: 2,
+      allAges: false,
+      isBarOnly: false,
+      alcoholOptional: false,
+      servesVegetarian: false,
+      servesVegan: false,
+      wheelchairAccessible: false,
+      separateChecks: false,
+      walkInGroupCapacity: 0,
+      reservationRequired: false,
+      noiseLevel: "conversational",
+      liveMusicAtNight: false,
+      indoor: true,
+      outdoor: false,
+      weatherSensitive: false,
+      arrivalLandmark: "",
+      hours: [],
+      source: "listing",
+      lastVerifiedAt: 0,
       closureReports: 0,
-      safetyScore: partial.safetyScore ?? 8,
-      transitScore: partial.transitScore ?? 4,
-      personaPriors: partial.personaPriors ?? { default: { alpha: 6, beta: 2 } },
+      personaPriors: { default: { alpha: 6, beta: 2 } },
     };
     return cloneVenue(this.putCatalog(record));
   }
