@@ -627,6 +627,76 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       .toEqual([{ ok: false, reason: "event_not_open" }, { ok: false, reason: "event_not_open" }]);
   }, T);
 
+  test("T-24h quorum cancellation recovers the urgent anchor notice after a failed inbox write", async ({ onTestFinished }) => {
+    await seedCity(sql, "nyc");
+    const clock = new SimClock(WED_14_NYC);
+    await sql`create role anchor_notice_service_fixture login nosuperuser nobypassrls`;
+    await sql`grant network_service to anchor_notice_service_fixture`;
+    const serviceUrl = new URL(url);
+    serviceUrl.username = "anchor_notice_service_fixture";
+    const options = { url: serviceUrl.href, networks: [{ id: "friends:nyc" }], env: { PLATFORM_ENV: "dev", NETWORK_EXTERNAL_EVENTS: "1" } };
+    const svc = makeService(clock, "external-anchor-notice", options);
+    await svc.start();
+    const api = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: svc.fetch });
+    openServers.push(api);
+    const app = APPS.friends;
+    const phone = "+12125550172";
+    const joined = await svc.accounts.join(app, { e164: phone, personId: null }, {
+      firstName: "Ari", age: 30, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
+    });
+    if (!joined.ok) throw new Error("The synthetic anchor could not join");
+    const { memberId, personId } = joined.membership;
+    const id = "ev-anchor-notice-retry";
+    const subject = `ext_quorum:${id}`;
+    const title = "Synthetic community board game table";
+    const venue = seedVenuesForCity("nyc").find(venue => venue.category === "game_store" || venue.category === "board_game_cafe")!;
+    const cancelledAt = clock.now();
+    const startAt = cancelledAt + 20 * HOUR;
+    onTestFinished(async () => {
+      await sql`delete from notify.inbox_items where subject_id = ${subject}`;
+      await sql`delete from platform.external_events where id = ${id}`;
+    });
+    await svc.meetup.upsertExternalEvent({
+      id, city: "nyc", appId: app.id, source: "host_native", platform: "partiful", title,
+      venueId: venue.id, startAt, endAt: startAt + HOUR, anchorMemberId: memberId,
+      confirmedNetworkAnchors: 1, confirmedNetworkTotal: 2, approvedExternalCap: 4,
+      externalCrowdDisclosed: true, reviewApproved: false, status: "pending_review",
+    });
+    const published = await fetch(`http://127.0.0.1:${api.port}/apps/friends/external-events/${id}/review`, {
+      method: "POST", headers: { authorization: "Bearer rev-tok", "content-type": "application/json" },
+      body: JSON.stringify({ approved: true, publish: true }),
+    });
+    expect(published.status).toBe(200);
+    expect(await published.json()).toMatchObject({ ok: true, event: { status: "published" } });
+    const notices = () => sql`select person_id::text as person_id, app_id, urgency, summary, created_at, expires_at, notified_at
+      from notify.inbox_items where subject_id = ${subject} and event_type = 'external_event_quorum_cancel'`;
+    await sql`alter table notify.inbox_items add constraint anchor_quorum_inbox_fixture
+      check (subject_id <> 'ext_quorum:ev-anchor-notice-retry')`;
+    try {
+      expect((await svc.runExternalEventT24QuorumHook()).cancelledLowQuorum).toContain(id);
+      expect(await sql`select status from platform.external_events where id = ${id}`).toEqual([{ status: "cancelled_low_quorum" }]);
+      expect(await notices()).toEqual([]);
+    } finally {
+      await sql`alter table notify.inbox_items drop constraint anchor_quorum_inbox_fixture`;
+    }
+
+    clock.advance(MINUTE);
+    const restarted = makeService(clock, "external-anchor-notice-restart", options);
+    await restarted.start();
+    await Promise.all([restarted.runExternalEventT24QuorumHook(), svc.runExternalEventT24QuorumHook()]);
+    await restarted.runExternalEventT24QuorumHook();
+    expect(await notices()).toEqual([{
+      person_id: personId, app_id: "friends", urgency: "urgent",
+      summary: formatAnchorOrQuorumCancel("low_quorum", { activity: title }),
+      created_at: new Date(cancelledAt), expires_at: new Date(startAt), notified_at: null,
+    }]);
+
+    expect(await restarted.accounts.leave(app, { e164: phone, personId }, { expectedMemberId: memberId })).toBe(true);
+    expect(await notices()).toEqual([]);
+    await restarted.runExternalEventT24QuorumHook();
+    expect(await notices()).toEqual([]);
+  }, T);
+
   test("real HTTP staff routes (venues, external-events, matchmakers peon 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep", async () => {
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);

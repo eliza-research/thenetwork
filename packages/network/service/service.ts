@@ -159,7 +159,7 @@ import { parseBlooioWebhook, SIGNATURE_HEADER, verifyBlooioSignature } from "../
 import { normalizeAddress } from "../../blooio/src/phone.ts";
 import { gatewayReceiptMoves, recipientWindowHasher, type QueueRow, type RecipientWindowKey } from "../../blooio/src/outbound-queue.ts";
 import { resolveTimeZone } from "../../blooio/src/quiet-hours.ts";
-import { hasActiveLocalAgent, Notifier, parseSavedQuietHours, type Channel, type InboxItem, type NotifyStore, type OutboundSink, type Recipient, type Surface, type SurfacePrefs } from "../../notify/src/index.ts";
+import { dedupeKey, hasActiveLocalAgent, Notifier, parseSavedQuietHours, type Channel, type InboxItem, type NotifyStore, type OutboundSink, type Recipient, type Surface, type SurfacePrefs } from "../../notify/src/index.ts";
 import { PgNotifyStore } from "../../notify/src/pg-store.ts";
 import { type ConnectorUpdateOutcome, connectorUpdateMarkedSeen, connectorUpdateOutcome } from "../../core/src/generated/connectorTools.ts";
 import { passesOutputGate } from "../../mcp/src/leaks.ts";
@@ -1233,36 +1233,52 @@ export class NetworkService implements RuntimeHost {
 
   async runExternalEventT24QuorumHook(now = this.clock.now()): Promise<{ checked: number; cancelledNoAnchor: string[]; cancelledLowQuorum: string[]; kept: string[] }> {
     if (!this.externalEventsEnabled()) return { checked: 0, cancelledNoAnchor: [], cancelledLowQuorum: [], kept: [] };
-    const preCandidates = await this.sql<{
-      id: string; app_id: string; title: string; anchor_member_id: string | null; start_at: Date;
-    }[]>`select id, app_id, title, anchor_member_id, start_at
-      from platform.external_events
-      where status in ('published', 'active') and start_at > ${new Date(now)}`;
-    const byId = new Map(preCandidates.map(ev => [ev.id, ev]));
     const swept = await this.meetup.sweepExternalEventT24Quorum(now, tx => this.accountsFor(tx));
-    const cancelled: Array<{ id: string; reason: "anchor_drop" | "low_quorum" }> = [
-      ...swept.cancelledNoAnchor.map(id => ({ id, reason: "anchor_drop" as const })),
-      ...swept.cancelledLowQuorum.map(id => ({ id, reason: "low_quorum" as const })),
-    ];
-    for (const item of cancelled) {
-      const ev = byId.get(item.id);
-      if (!ev) continue;
-      this.log(`[external-events] T-24h quorum check ${ev.id} -> ${item.reason === "anchor_drop" ? "cancel_no_anchor" : "cancel_low_quorum"}`);
-      if (!this.notify || !ev.anchor_member_id || !isAppId(ev.app_id)) continue;
-      const rt = this.runtimeFor(ev.app_id);
+    for (const id of swept.cancelledNoAnchor) this.log(`[external-events] T-24h quorum check ${id} -> cancel_no_anchor`);
+    for (const id of swept.cancelledLowQuorum) this.log(`[external-events] T-24h quorum check ${id} -> cancel_low_quorum`);
+    const notify = this.notify;
+    if (!notify) return swept;
+
+    const events = await this.sql<{
+      id: string; app_id: string; title: string; anchor_member_id: string; start_at: Date; updated_at: Date;
+      status: "cancelled_no_anchor" | "cancelled_low_quorum";
+    }[]>`select id, app_id, title, anchor_member_id, start_at, updated_at, status from platform.external_events
+      where status in ('cancelled_no_anchor', 'cancelled_low_quorum')
+        and anchor_member_id is not null and start_at > ${new Date(now)}
+      order by start_at, id`;
+    for (const event of events) {
+      if (!isAppId(event.app_id)) continue;
+      const app = event.app_id;
+      const rt = this.runtimeFor(app);
       if (!rt) continue;
-      const [row] = await rt.scoped(tx => tx<{ person_id: string | null }[]>`select person_id::text as person_id from network.members where app_id=${ev.app_id} and id=${ev.anchor_member_id!}`);
-      if (!row?.person_id) continue;
-      const summary = formatAnchorOrQuorumCancel(item.reason, { activity: ev.title });
-      await this.notify.add({
-        personId: row.person_id,
-        app: ev.app_id,
-        eventType: "external_event_quorum_cancel",
-        subjectId: `ext_quorum:${ev.id}`,
-        urgency: "urgent",
-        summary,
-        expiresAt: ev.start_at.getTime(),
-      }, now).catch(e => this.log(`[external-events] quorum notice skipped (${ev.id}): ${(e as Error).message}`));
+      await rt.scoped(async tx => {
+        const [anchor] = await tx<{ person_id: string }[]>`select enrollment.person_id::text as person_id
+          from network.members member
+          join platform.memberships enrollment
+            on enrollment.app_id = member.app_id and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+          where member.app_id = ${app} and member.id = ${event.anchor_member_id}
+            and member.account_status <> 'removed' and enrollment.state <> 'removed'
+          for share of enrollment`;
+        if (!anchor) return;
+        const reason = event.status === "cancelled_no_anchor" ? "anchor_drop" : "low_quorum";
+        const notice = {
+          personId: anchor.person_id,
+          app,
+          eventType: "external_event_quorum_cancel",
+          subjectId: `ext_quorum:${event.id}`,
+          urgency: "urgent" as const,
+          summary: formatAnchorOrQuorumCancel(reason, { activity: event.title }),
+          expiresAt: event.start_at.getTime(),
+        };
+        if (notify.store instanceof PgNotifyStore) {
+          const exists = await tx`select 1 from notify.inbox_items where dedupe_key = ${dedupeKey(notice)}`;
+          if (exists.length) return;
+          const inbox = new Notifier(new PgNotifyStore(tx), { get: async () => undefined }, notify.cfg);
+          await inbox.add(notice, event.updated_at.getTime());
+        } else {
+          await notify.add(notice, event.updated_at.getTime());
+        }
+      }).catch(() => this.log(`[external-events] quorum notice waits for retry (${event.id})`));
     }
     return swept;
   }
