@@ -108,14 +108,21 @@ export async function checkLinkedHumanContactFence(
 
 export async function checkContactEmailFence(
   bridge: NetworkCoreBridge,
-  store: Pick<MarketingStore, "getHumanByHmac" | "getHumanPlatformPhoneHash">,
+  store: Pick<MarketingStore, "getHumanByHmac" | "listPlatformPhoneHashesForEmail">,
   contactHash: string,
   email: string | null,
 ): Promise<ContactFenceVerdict> {
   if (email) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const phones = await store.listPlatformPhoneHashesForEmail(normalizedEmail);
+    for (const phoneHash of phones) {
+      const verdict = await bridge.checkContactFence({ phoneHash });
+      if (!verdict.allowed) return { ...verdict, reason: "contact_fence_blocked" };
+    }
+    if (phones.length > 0) return bridge.checkContactFence({ email, contactHash });
     const human = await store.getHumanByHmac(contactHash);
-    if (human?.contactEmail?.trim().toLowerCase() === email.trim().toLowerCase()) {
-      return checkLinkedHumanContactFence(bridge, store, human);
+    if (human?.contactEmail?.trim().toLowerCase() === normalizedEmail) {
+      return bridge.checkContactFence({ email, contactHash });
     }
   }
   return bridge.checkContactFence({ email, handleHash: contactHash });

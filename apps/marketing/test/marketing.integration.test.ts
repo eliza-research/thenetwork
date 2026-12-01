@@ -3687,6 +3687,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       ["adult", "+12125550171"], ["stop", "+12125550172"], ["age_floor", "+12125550173"],
       ["ban", "+12125550174"], ["suppression", "+12125550175"], ["external", "+12125550176"],
       ["email_stop", "+12125550177"],
+      ["opaque_first", "+12125550178"], ["opaque_last", "+12125550179"],
     ] as const;
     let adultOutreachId = "";
     for (const [transition, phone] of transitions) {
@@ -3694,14 +3695,24 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const digest = accounts.phoneHash(phone);
       const email = `contact-fence-${transition}@example.test`;
       const emailHash = keyedHash(TEST_PLATFORM_HASH_KEY, `email:${email}`);
+      const opaque = transition === "opaque_first" || transition === "opaque_last";
+      const addAllowedDuplicate = () => store.upsertHuman({
+        handleOrEmailHmac: emailHash, displayLabel: "Eligible fictional duplicate",
+        phoneE164: transition === "opaque_first" ? "+12125550187" : "+12125550110",
+        contactEmail: email, channel: "linkedin", role: "applicant", city: "nyc", lowestAge: 31,
+      });
+      if (transition === "opaque_last") await addAllowedDuplicate();
       const registered = await api<{ human: { id: string } }>("POST", "/api/humans", {
-        handleOrEmailHmac: emailHash,
-        displayLabel: "Fictional contact", phoneE164: phone, contactEmail: email,
+        handleOrEmailHmac: opaque ? `opaque-contact-key-${transition}` : emailHash,
+        displayLabel: "Fictional contact", phoneE164: phone, contactEmail: opaque ? email.toUpperCase() : email,
         channel: "linkedin", role: "applicant", city: "nyc", lowestAge: 31,
       });
       expect(registered.status).toBe(201);
       const human = registered.data.human;
+      if (transition === "opaque_first") await addAllowedDuplicate();
       switch (transition) {
+        case "opaque_first":
+        case "opaque_last":
         case "stop":
           await accounts.stop(APPS.ntwrk, { e164: phone, personId: person.id }, "contact_fence_fixture");
           break;
@@ -3739,7 +3750,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         channel: "linkedin", tier: 2, bodyText: "Welcome to the fictional orientation.",
       });
       const permitted = transition === "adult";
-      const stop = transition === "stop" || transition === "external" || transition === "email_stop";
+      const stop = opaque || transition === "stop" || transition === "external" || transition === "email_stop";
       const expectedStatus = permitted ? "queued" : stop ? "blocked_stop" : "blocked_policy";
       expect.soft(tick.status, `${transition} agent tick`).toBe(permitted ? 200 : 403);
       expect.soft(tick.data.ok, `${transition} agent result`).toBe(permitted);
@@ -3763,6 +3774,26 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect.soft(apollo.data).toMatchObject({ ok: permitted, creditsSpent: 0 });
       if (!permitted) {
         expect.soft(vip.data).toMatchObject({ ok: false, blocked: true });
+        if (opaque) {
+          expect.soft(vip.data).toMatchObject({ reason: "contact_fence_blocked" });
+          expect.soft(apollo.data).toMatchObject({ blockedReason: "contact_fence_blocked" });
+          const apolloPersonId = `mkt-contact-fence-${transition}`;
+          const cacheKey = `apollo:match:${createHash("sha256").update(apolloPersonId).digest("hex")}`;
+          const now = clock.now();
+          await store.upsertEnrichmentCache({
+            cacheKey, provider: "apollo", operation: "people_match", contactHash: emailHash,
+            payload: { person: { workEmail: email } }, verifiedEmail: true, creditsSpent: 0,
+            fetchedAt: new Date(now).toISOString(), expiresAt: new Date(now + 3_600_000).toISOString(),
+          });
+          const cached = await api<unknown>("POST", "/api/apollo/enrich", {
+            campaignId: campaign.id, apolloPersonId, forceDryRun: true,
+          });
+          expect.soft(cached.status).toBe(403);
+          expect.soft(cached.data).toMatchObject({
+            cacheHit: true, person: null, creditsSpent: 0, blockedReason: "contact_fence_blocked",
+          });
+          expect.soft(await store.getEnrichmentCache(cacheKey, clock.now())).toBeNull();
+        }
         expect.soft(apollo.data).toMatchObject({ person: null });
         expect.soft(await sql`select id from marketing.apollo_credit_ledger where campaign_id = ${campaign.id}`).toEqual(creditsBefore);
         expect.soft(await sql`select surface from marketing.contact_touchpoints where contact_hash = ${emailHash}`).toEqual([]);
