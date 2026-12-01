@@ -196,7 +196,10 @@ test("bounded help holds a home request privately and refuses an out-of-scope ta
     "Find someone to help me with my resume at a cafe, I'll bring my son.",
     "Find someone to help me fix my bike on Saturday, I can bring my daughter along.",
     "Find someone to help me practice Spanish at the park while I walk my kids.",
-    "Find someone to help me move a couch Saturday while I take my kids to swim class."]) {
+    "Find someone to help me move a couch Saturday while I take my kids to swim class.",
+    "Find someone to help me with my resume at a cafe, I might bring my son.",
+    "Find someone to help me fix my bike on Saturday, I want to bring my daughter along.",
+    "Find someone to help me practice Spanish at the park, we may bring our kids."]) {
     await w.say("requester", request);
     expect(w.sent.at(-1)?.body).not.toContain("won't look for it");
   }

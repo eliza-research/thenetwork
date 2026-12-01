@@ -362,7 +362,7 @@ export const SAFETY_RISK_PATTERNS: readonly string[] = [
   // Care, transport or time alone with someone's child; a child's age may be written as digits or
   // words ("my 6 year old", "my 8yo", "15 y/o", "twelve-year-old").
   `\\b(watch(ing)?|sit(ting)?|mind(ing)?|look(ing)? after|care for|caring for|take care of|stay with|hang out with|pick(ing)? up|drop(ping)? off|tutor\\w*|mentor\\w*|teach\\w*|coach\\w*|alone with)\\b(\\W+\\w+){0,3}?\\W+(my|our|your|their|his|her)\\s+${CHILD}`,
-  `(?<!\\b(?:i|we)(?:'ll|'d)?\\s+)(?<!\\b(?:i|we)\\s+(?:can|could|will|would|shall|usually|often|always|sometimes|really)\\s+)\\b(take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`,
+  `(?<!\\b(?:i|we)(?:'ll|'d|'ve|'re)?(?:\\s+(?:can|could|will|would|shall|should|may|might|must|have|has|had|need|needs|want|wants|like|love|plan|plans|going|gonna|am|is|are|was|were|be|been|being|able|to|also|then|probably|really|usually|often|always|sometimes|just|still|actually|definitely|certainly|gladly|happily)\\b){0,4}?\\s+)\\b(take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`,
   "\\b(?:pick(?:ing)?\\s+" + CHILD_PICKUP + "\\s+up|drop(?:ping)?\\s+" + CHILD_PICKUP + "\\s+off)\\b",
   `\\b(my|our|your|their)\\s+${CHILD_COUNT}${CHILD}\\b(\\W+\\w+){0,4}?\\W+(a )?(ride|lift|sitter|nanny|tutor|mentor|coach)\\b`,
   `\\b(ride|rides|lift|sitter|nanny)\\s+(for|to)\\s+(my|our|your|their)\\s+${CHILD_COUNT}${CHILD}`,
