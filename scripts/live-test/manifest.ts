@@ -30,6 +30,12 @@ const CF_AI_TOKEN = "CLOUDFLARE_AI_TOKEN|CLOUDFLARE_API_TOKEN";
 const CF_AI = [CF_AI_TOKEN, "CLOUDFLARE_ACCOUNT_ID"] as const;
 const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"] as const;
 
+const calendarStageChecklist = [
+  "Local positive and expiry evidence is in merge 0408df5c1, packages/network/test/calendar-invite.integration.test.ts.",
+  "On an authorized private staging booking, verify both calendar downloads, the POST refusal, privacy and folding, and each expiry.",
+  "Keep tokens, links, request text and calendar bodies private. Supply only app, verificationPhase, pagesRevision, backendRevision, privateReceiptSha256, revealStatus, requestStatus, revealPostStatus, requestExpiryStatus, revealExpiryStatus, invalidation, invalidationStatus, privateCalendarHeaders, foldedVevent and noParticipantDetails as JSON --notes.",
+] as const;
+
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   // ======================== CORE (LT-CORE-01 .. LT-CORE-34) ========================
   def({
@@ -218,13 +224,14 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "core",
     title: "Booked Reveal & Dual .ics Calendar Invite Paths",
     mode: "AUTO-LIVE",
-    phase: 2,
+    phase: 1,
     requiresEnv: ["LIVE_TEST_BASE_URL"],
-    optionalEnv: ["NETWORK_CALENDAR_REVEAL_LINKS", "NETWORK_CALENDAR_FREE_BUSY_SECRET"],
+    optionalEnv: ["NETWORK_CALENDAR_REVEAL_LINKS"],
     requiresBaseUrl: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only probe against /cal/invalid.ics and staging health.",
-    probeKey: "http_staging_probe",
+    cleanupNote: "The negative probe creates no records. Remove the private staging booking after review.",
+    probeKey: "staged_calendar_negative_controls",
+    checklist: [...calendarStageChecklist, 'For LT-CORE-16, verify invalidation after reschedule. Record invalidation as "reschedule" and verificationPhase as 1 or 5.'],
   }),
   def({
     id: "LT-CORE-17",
@@ -876,12 +883,13 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "site",
     title: "Calendar .ics Downloads (/api/calendar/invite & /cal/:token.ics)",
     mode: "AUTO-LIVE",
-    phase: 2,
+    phase: 1,
     requiresEnv: ["LIVE_TEST_BASE_URL"],
     requiresBaseUrl: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only verification of /cal/invalid.ics -> 404 and valid .ics headers.",
-    probeKey: "http_staging_probe",
+    cleanupNote: "The negative probe creates no records. Remove the private staging booking after review.",
+    probeKey: "staged_calendar_negative_controls",
+    checklist: [...calendarStageChecklist, 'Verify through Pages and the backend again in Phase 5. Record invalidation as "cancel" and verificationPhase as 5.'],
   }),
   def({
     id: "LT-SITE-11",

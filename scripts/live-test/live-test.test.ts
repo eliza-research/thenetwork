@@ -38,7 +38,7 @@ import {
   selectRunnableCases,
   writeCaseLog,
 } from "./state.ts";
-import { PHASE_NUMBERS, PROBE_KEYS, SUITE_NAMES } from "./types.ts";
+import { PHASE_NUMBERS, PROBE_KEYS, SUITE_NAMES, type CaseLog } from "./types.ts";
 
 const tempDirs: string[] = [];
 
@@ -78,6 +78,92 @@ describe("Partiful live-test operator kit", () => {
     expect(kit.description).toContain("soft drinks");
     expect(`${kit.title} ${kit.description}`).not.toMatch(/b33r|happy hour|c0cktails/i);
     expect(existsSync(state)).toBe(false);
+  });
+});
+
+describe("staged calendar qualification", () => {
+  it("keeps both cases pending after successful unsigned checks", async () => {
+    const origin = "https://friends-stage.example.test";
+    const env = {
+      LIVE_TEST_SITE_URL: origin,
+      PLATFORM_ENV: "staging",
+      STAGING_SITE_ORIGINS: JSON.stringify({ friends: origin }),
+    };
+    const probeFetch = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const path = new URL(String(input)).pathname;
+      return ["/cal/invalid.ics", "/api/calendar/invite"].includes(path)
+        ? new Response("Unrecorded fixture text", { status: 404, headers: { "Cache-Control": "private, no-store" } })
+        : new Response("Unrelated healthy smoke", { status: 200 });
+    });
+    try {
+      for (const id of ["LT-CORE-16", "LT-SITE-10"]) {
+        const def = getCaseById(id)!;
+        expect(def).toMatchObject({ phase: 1, mode: "AUTO-LIVE" });
+        const result = await PROBE_REGISTRY[def.probeKey]({
+          caseDef: def, env, cwd: ".", remainingBudgetUsd: 0, remainingRequests: 0,
+        });
+        expect(result.status).toBe("manual_pending");
+        expect(JSON.stringify(result)).not.toContain("Unrecorded fixture text");
+        const wrongTarget = await PROBE_REGISTRY[def.probeKey]({
+          caseDef: def, env: { ...env, LIVE_TEST_SITE_URL: origin + "/private" }, cwd: ".", remainingBudgetUsd: 0, remainingRequests: 0,
+        });
+        expect(wrongTarget.status).toBe("blocked");
+      }
+      expect(probeFetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+        "/cal/invalid.ics", "/api/calendar/invite", "/cal/invalid.ics", "/api/calendar/invite",
+      ]);
+    } finally {
+      probeFetch.mockRestore();
+    }
+  });
+
+  it.each([
+    ["LT-CORE-16", "reschedule"],
+    ["LT-SITE-10", "cancel"],
+  ] as const)("requires a scoped positive receipt for %s and stores only its decoded fields", async (id, invalidation) => {
+    const def = getCaseById(id)!;
+    const state = createEmptyState();
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const receipt = {
+      app: "friends", verificationPhase: id === "LT-CORE-16" ? 1 : 5,
+      pagesRevision: "a".repeat(40), backendRevision: "b".repeat(40), privateReceiptSha256: "c".repeat(64),
+      revealStatus: 200, requestStatus: 200, revealPostStatus: 405, requestExpiryStatus: 404, revealExpiryStatus: 404,
+      invalidation, invalidationStatus: 404, privateCalendarHeaders: true, foldedVevent: true, noParticipantDetails: true,
+    };
+    recordCaseResult(state, { ...def, phase: 2, probeKey: "http_staging_probe" }, { status: "passed" });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(buildReportSummary([def], state, statePath).totals.passed).toBe(0);
+    expect(() => markManualCase(state, def, "pass", JSON.stringify(receipt))).toThrow("Run the calendar negative controls");
+
+    const negativeLog: CaseLog = {
+      id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-01T00:00:00Z", finishedAt: "2026-12-01T00:00:01Z", durationMs: 1000,
+      summary: "Calendar negative controls fixture", status: "manual_pending",
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: { app: "friends", invalidRevealStatus: 404, unsignedRequestStatus: 404, unsignedPrivateNoStore: true },
+    };
+    recordCaseResult(state, def, { status: "manual_pending", logFile: writeCaseLog(dir, negativeLog) });
+    expect(() => markManualCase(state, def, "pass", JSON.stringify({ ...receipt, app: "peon" }))).toThrow("redacted positive staged receipt");
+    expect(() => markManualCase(state, def, "pass", JSON.stringify({ ...receipt, requestStatus: 404 }))).toThrow("redacted positive staged receipt");
+    if (id === "LT-SITE-10") {
+      expect(() => markManualCase(state, def, "pass", JSON.stringify({ ...receipt, verificationPhase: 1 }))).toThrow("redacted positive staged receipt");
+    }
+    expect(() => markManualCase(state, def, "pass", JSON.stringify({ ...receipt, token: "SyntheticPrivateValue" }))).toThrow("redacted positive staged receipt");
+    expect(() => markManualCase(state, def, "fail", "SyntheticPrivateValue")).toThrow("without notes");
+
+    saveState(statePath, state);
+    const lines: string[] = [];
+    const notes = JSON.stringify(receipt).replace('"app":"friends"', '"app":"SyntheticPrivateValue","app":"friends"');
+    expect(await runCli({
+      argv: ["mark-manual", id, "--pass", "--notes", notes, "--state", statePath],
+      cwd: dir, env: {}, stdout: line => lines.push(line),
+    })).toBe(0);
+    expect(lines.join("\n")).not.toContain("SyntheticPrivateValue");
+    expect(readFileSync(statePath, "utf8")).not.toContain("SyntheticPrivateValue");
+    const completed = loadState(statePath);
+    expect(completed.cases[id]).toMatchObject({ status: "manual_passed", manualNotes: JSON.stringify(receipt) });
+    expect(selectRunnableCases([def], completed).skipped).toEqual([def]);
   });
 });
 

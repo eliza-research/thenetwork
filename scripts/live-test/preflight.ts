@@ -1,4 +1,5 @@
 import { createConnection } from "node:net";
+import { stagedCalendarTarget } from "./calendar.ts";
 import { readMcpStagingSites } from "./mcp-protocol.ts";
 import {
   inspectSafetyStatus,
@@ -138,6 +139,10 @@ export async function runPreflight(
       key => !(key === "LIVE_TEST_BASE_URL" && effectiveBaseUrl),
     );
     const reasons: string[] = [];
+    if (def.probeKey === "staged_calendar_negative_controls" && missingEnv.length === 0) {
+      const target = stagedCalendarTarget(env);
+      if (target.kind === "blocked") reasons.push(target.reason);
+    }
     if (def.probeKey === "staged_update_handoff_probe") {
       const target = selectStagedUpdateHandoffSite(env);
       if (target.kind === "blocked" && missingEnv.length === 0) reasons.push(target.reason);

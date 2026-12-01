@@ -25,6 +25,7 @@ export type ProbeKey =
   | "photo_screen_live"
   | "llm_live_roundtrip"
   | "http_staging_probe"
+  | "staged_calendar_negative_controls"
   | "staged_update_handoff_probe"
   | "staged_mcp_protocol_matrix"
   | "chatgpt_connector_checklist"
@@ -42,6 +43,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "photo_screen_live",
   "llm_live_roundtrip",
   "http_staging_probe",
+  "staged_calendar_negative_controls",
   "staged_update_handoff_probe",
   "staged_mcp_protocol_matrix",
   "chatgpt_connector_checklist",
