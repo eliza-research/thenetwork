@@ -1,0 +1,31 @@
+import { describe, expect, test } from "vitest";
+import { consentOf, parseProbeReply } from "../src/classify.ts";
+
+// spec/probeReply.md: a condition attached to the answer keeps the offer open.
+describe("consent exclusion conditions", () => {
+  test("a yes that excludes a person, purpose or place stays open", () => {
+    const conditioned = [
+      "Yes, but not with him",
+      "Yes, but not with a man",
+      "Sure, but not with her",
+      "Yes, but not alone with him",
+      "Yes, but not for dating",
+      "Yes, but not at his place",
+    ];
+    for (const sample of conditioned) {
+      expect(consentOf(sample), sample).toEqual({ answer: "unclear", why: "conditional" });
+    }
+  });
+
+  test("plain answers and time refusals keep their reading", () => {
+    expect(consentOf("Yes")).toEqual({ answer: "yes", why: "affirm" });
+    expect(consentOf("I'm not with him anymore. Yes!")).toEqual({ answer: "yes", why: "affirm" });
+    expect(consentOf("No, not with him")).toEqual({ answer: "no", why: "refusal" });
+    const options = [{ key: "thu", label: "Thursday" }, { key: "fri", label: "Friday" }];
+    const timed = parseProbeReply("Yes, but not Friday", options);
+    expect(timed.answer).toBe("yes");
+    expect(timed.keys).toEqual(["thu"]);
+    const person = parseProbeReply("Yes, but not with him", options);
+    expect(person).toEqual({ answer: "unclear", keys: [], why: "conditional" });
+  });
+});
