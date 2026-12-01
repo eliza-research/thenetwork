@@ -491,12 +491,13 @@ describe("simulation lab", () => {
     const script = join(dir, "fake-arm.mts");
     await writeFile(script, `import { setTimeout } from 'node:timers/promises'; await setTimeout(600); const seed = Number(process.argv[process.argv.indexOf("--seed") + 1]);
       if (seed === 3) { console.error("boom"); process.exit(2); }
+      const app = process.argv[process.argv.indexOf("--app") + 1];
       console.log("[llm] a log line before the results");
-      console.log(JSON.stringify({ results: [{ arm: "consent", proposalAllYesRate: 0.5, inviteAcceptRate: 0.4, meetingsHeld: seed }] }, null, 2));`);
+      console.log(JSON.stringify({ results: [{ arm: "consent", app, pack: seed === 5 ? "peon" : app, proposalAllYesRate: 0.5, inviteAcceptRate: 0.4, meetingsHeld: seed }] }, null, 2));`);
     expect(resultsOf(`{\n  "results": [\n    { "arm": "consent" }\n  ]\n}`)?.results).toHaveLength(1);
     expect(resultsOf("no json here")).toBeUndefined();
     const lab = new Lab({ dir: join(dir, "lab-fake"), script });
-    const run = await lab.start({ arms: ["consent"], seeds: [1, 2, 3, 4], days: 2 }, "tester");
+    const run = await lab.start({ arms: ["consent"], seeds: [1, 2, 3, 4, 5], days: 2 }, "tester");
     let peak = 0;
     // get() returns a status only after its save: no deadline here, so a loaded machine only makes it slower.
     let done = (await lab.get(run.id))!;
@@ -507,6 +508,7 @@ describe("simulation lab", () => {
     expect(peak).toBe(2);
     expect(done.status).toBe("failed"); // seed 3 failed
     expect(done.error).toContain("seed 3: exit 2");
+    expect(done.error).toContain("seed 5: child results do not match");
     expect(done.results.map(r => [r.seed, r.meetings, r.everyoneYes, r.judgeInvariants])).toEqual([[1, 1, 0.5, null], [2, 2, 0.5, null], [4, 4, 0.5, null]]);
     const saved = JSON.parse(await readFile(done.file, "utf8")) as LabRun;
     expect(saved).toEqual(done);

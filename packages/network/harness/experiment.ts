@@ -18,7 +18,7 @@
 import { confirmsProactiveDelivery, observedMembershipMs } from "../../core/src/generated/consolePanels.ts";
 import { simulatedMatchingMode } from "../../core/src/generated/simulationMatching.ts";
 import { fileAt } from "../../core/src/runtime/files.ts";
-import { gini } from "@thenetwork/core";
+import { gini, isAppId, type AppId } from "@thenetwork/core";
 export { gini };
 import { parseArgs } from "node:util";
 import { DAY } from "@thenetwork/core";
@@ -32,6 +32,9 @@ import { simulationSeed } from "../../sim/src/input.ts";
 import { friendFactory } from "./growth.ts";
 import { ConsentNetwork, type NetworkOptions } from "../src/network.ts";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
+import { networkPack } from "../../engine/src/packs/network/index.ts";
+import { APPS } from "../../platform/src/apps.ts";
+import { appWiring } from "../service/packs.ts";
 import { capitalWiring } from "../src/capital.ts";
 import { ParaphraseAgent } from "./paraphrase.ts";
 
@@ -105,37 +108,52 @@ export async function nycPersonas(dir = DATA_DIR): Promise<Persona[]> {
 
 const EXPERIMENT_ARMS = ["push_baseline", "push_v2", "consent"] as const;
 type ExperimentArm = typeof EXPERIMENT_ARMS[number];
+type ExperimentResult = ArmResult & { app: AppId; pack: string };
 
-export async function runArm(arm: ExperimentArm, o: { days: number; seed: number; cities?: import("@thenetwork/core").City[]; personas?: Persona[]; network?: NetworkOptions; liveAsks?: boolean; timeAware?: boolean; simPlans?: boolean; capital?: boolean; paraphrase?: boolean; onRecords?: (records: RunRecord[]) => void }): Promise<ArmResult> {
+export async function runArm(arm: ExperimentArm, o: { days: number; seed: number; cities?: import("@thenetwork/core").City[]; personas?: Persona[]; network?: NetworkOptions; liveAsks?: boolean; timeAware?: boolean; simPlans?: boolean; capital?: boolean; paraphrase?: boolean; onRecords?: (records: RunRecord[]) => void }): Promise<ExperimentResult> {
   const activeCities = o.cities && o.cities.length > 0 ? o.cities : ["nyc" as const];
-  const personas = o.personas ?? (activeCities.length === 1 && activeCities[0] === "nyc"
+  const app = typeof o.network?.app === "object" ? o.network.app : APPS[o.network?.app ?? "ntwrk"];
+  const wiring = appWiring(app.id, activeCities[0]);
+  const pack = o.network?.pack ?? wiring.pack ?? networkPack;
+  const population = o.personas ?? (activeCities.length === 1 && activeCities[0] === "nyc"
     ? await nycPersonas()
     : (await loadPersonas(DATA_DIR)).filter(p => activeCities.includes(p.homeCity)).map(p => { ensurePersonaStrata(p, "multi-v1"); return p; }));
+  const personas = app.id === "ntwrk" ? population : population.filter(p => p.public.claimedAge >= app.minJoinAge);
   const manifest = await fileAt(`${DATA_DIR}/manifest.json`).json();
   const start = manifest.snapshotNow as number;
   const cap = arm === "consent" && o.capital ? capitalWiring() : undefined;
   const consent = arm === "push_baseline" ? undefined : new ConsentNetwork({
-    seed: o.seed, inlineJudge: simulatedReviewJudge({ exceptions: false }), ...(arm === "push_v2" ? { probes: false, selective: false, growth: false, plans: false } : {}), ...o.network,
+    seed: o.seed, inlineJudge: simulatedReviewJudge({ exceptions: false }),
+    hooks: wiring.hooks, plansConfig: wiring.plansConfig, plans: wiring.plans,
+    ...(arm === "push_v2" ? { probes: false, selective: false, growth: false, plans: false } : {}), ...o.network,
     ...(cap ? { onLedger: cap.onLedger, capital: cap.capital } : {}),
-    engine: { cities: activeCities, ...o.network?.engine },
+    app, pack, engine: { ...wiring.engine, cities: activeCities, ...o.network?.engine },
   });
-  const simPlans = o.simPlans ?? (arm === "consent" && o.network?.plans !== false);
+  const simPlans = o.simPlans ?? (arm === "consent" && (o.network?.plans ?? wiring.plans) !== false);
   const matchingEnabled = simulatedMatchingMode(true, o.network?.matchingEnabled === false) === "SimulationMatchingOpen";
-  const network: NetworkUnderTest = consent ?? new StubNetwork({ seed: o.seed, randomIntros: false, matchingEnabled });
+  const network: NetworkUnderTest = consent ?? new StubNetwork({ seed: o.seed, randomIntros: false, matchingEnabled, agentName: app.brand.agentName });
+  const spawnFriend = friendFactory({ seed: o.seed });
   const records: RunRecord[] = [];
   const w = new World({
-    seed: o.seed, personas, days: o.days, start, app: consent?.app.id ?? "ntwrk", writeLog: false, network, agent: (a => (o.paraphrase ? new ParaphraseAgent(a) : a))(new PolicyPersonaAgent(start, { liveAsksOnly: o.liveAsks ?? false, ...(o.timeAware ? { timeAware: true } : {}), ...(simPlans ? { plans: true } : {}) })),
+    seed: o.seed, personas, days: o.days, start, app: consent?.app.id ?? app.id, writeLog: false, network, agent: (a => (o.paraphrase ? new ParaphraseAgent(a) : a))(new PolicyPersonaAgent(start, { liveAsksOnly: o.liveAsks ?? false, ...(o.timeAware ? { timeAware: true } : {}), ...(simPlans ? { plans: true } : {}) })),
     ...(o.timeAware ? { timeAware: true } : {}), ...(simPlans ? { plans: true } : {}),
-    engine: consent || !matchingEnabled ? undefined : wrapNycOnly(createEngine()), spawnFriend: friendFactory({ seed: o.seed }), onRecord: r => records.push(r),
+    engine: consent || !matchingEnabled ? undefined : wrapNycOnly(createEngine({ pack, engine: wiring.engine })),
+    spawnFriend: app.id === "ntwrk" ? spawnFriend : (...args) => {
+      const invitee = spawnFriend(...args);
+      return invitee && invitee.persona.public.claimedAge >= app.minJoinAge ? invitee : undefined;
+    },
+    onRecord: r => records.push(r),
   });
   await w.begin();
   await w.advanceTo(w.end);
   await w.complete();
+  const runApp = records.find(r => r.type === "run_start")?.config.app;
+  if (!isAppId(runApp) || runApp !== app.id) throw new Error("The simulated world did not run the selected app");
   const res = summarize(arm, o.days, records, w, consent);
   o.onRecords?.(records);
   if (o.paraphrase) res.paraphrase = true;
   if (consent) res.capital = { events: { ...consent.ledgerCounts }, ...(cap ? { entries: cap.ledger.all().length, rejected: cap.rejected(), fraudQueued: consent.fraudItems().length } : {}) };
-  return res;
+  return { ...res, app: runApp, pack: pack.id };
 }
 
 function wrapNycOnly(e: ReturnType<typeof createEngine>) {
@@ -293,13 +311,17 @@ export function planChecks(records: RunRecord[], consent: ConsentNetwork, person
 
 if (import.meta.main) {
   const { values: a } = parseArgs({ options: {
-    days: { type: "string", default: "21" }, seed: { type: "string", default: "1" }, only: { type: "string" },
+    days: { type: "string", default: "21" }, seed: { type: "string", default: "1" }, only: { type: "string" }, app: { type: "string", default: "ntwrk" },
     "live-asks": { type: "boolean", default: false }, "time-aware": { type: "boolean", default: false },
     "primed-met": { type: "string" }, "primed-partial": { type: "string" }, "primed-identity": { type: "string" }, "max-new": { type: "string" },
     plans: { type: "string", default: "on" }, "sim-plans": { type: "string" }, capital: { type: "boolean", default: false },
     paraphrase: { type: "boolean", default: false },
     "matching-off": { type: "boolean", default: false },
   } });
+  if (!isAppId(a.app)) {
+    console.error(`unknown experiment app: ${a.app}`);
+    process.exit(2);
+  }
   const seed = simulationSeed(a.seed);
   const selected = a.only === undefined ? EXPERIMENT_ARMS : a.only.split(",");
   const knownArm = (name: string): name is ExperimentArm => EXPERIMENT_ARMS.some(arm => arm === name);
@@ -310,10 +332,10 @@ if (import.meta.main) {
   if (a["primed-met"]) PRIMED_MODEL.met = Number(a["primed-met"]);
   if (a["primed-partial"]) PRIMED_MODEL.partial = Number(a["primed-partial"]);
   if (a["primed-identity"]) PRIMED_MODEL.identity = Number(a["primed-identity"]);
-  const out: ArmResult[] = [];
+  const out: ExperimentResult[] = [];
   for (const arm of selected) {
     const t0 = performance.now();
-    const network: NetworkOptions = { ...(a["max-new"] ? { maxNewPerDay: Number(a["max-new"]) } : {}), ...(a.plans === "off" ? { plans: false } : {}), ...(a["matching-off"] ? { matchingEnabled: false } : {}) };
+    const network: NetworkOptions = { app: a.app, ...(a["max-new"] ? { maxNewPerDay: Number(a["max-new"]) } : {}), ...(a.plans === "off" ? { plans: false } : {}), ...(a["matching-off"] ? { matchingEnabled: false } : {}) };
     const r = await runArm(arm, {
       days: Number(a.days), seed, liveAsks: a["live-asks"], timeAware: a["time-aware"], network, capital: a.capital, paraphrase: a.paraphrase,
       ...(a["sim-plans"] ? { simPlans: a["sim-plans"] === "on" } : {}),
