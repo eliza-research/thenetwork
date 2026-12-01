@@ -16,7 +16,7 @@ async function admin(q: string) {
 
 /** A fresh empty database `platform_test_<pid>_<name>`. Returns its URL. */
 export async function emptyDb(name: string): Promise<string> {
-  await devPgUp();
+  if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY !== "1") await devPgUp();
   const db = `platform_test_${process.pid}_${name}`;
   await admin(`drop database if exists ${db} with (force)`);
   await admin(`create database ${db}`);

@@ -16,7 +16,7 @@ import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
 import { turnWatchMetrics } from "../../packages/network/service/turn-watch.ts";
 import { runCli } from "./cli.ts";
-import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
+import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, VENUE_AUDIT_TESTS, getCaseById, manifestSummary } from "./manifest.ts";
 import { MARKETING_BUDGET_CHECKS, verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
 import {
@@ -1635,6 +1635,76 @@ describe("connector discovery preflight", () => {
     } finally {
       await new Promise<void>(resolve => backend.close(() => resolve()));
     }
+  });
+});
+
+describe("LT-EXT-17 venue audit checkpoint", () => {
+  it("reopens generic venue passes and requires both named Postgres results and venue evidence", async () => {
+    const venue = getCaseById("LT-EXT-17")!;
+    expect(venue).toMatchObject({ mode: "SEMI-AUTO", phase: 2, requiresPostgres: true });
+    expect(isMemoizableProbeKey(venue.probeKey)).toBe(false);
+    const state = createEmptyState();
+    const statePath = join(makeTempDir(), "state.json");
+    const previous = { ...venue, probeKey: "journey_eval_offline" } as const;
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(state, previous, { status, logFile: "generic.json", manualNotes: "Earlier evidence." });
+      saveState(statePath, state);
+      expect(selectRunnableCases([venue], loadState(statePath)).run).toEqual([venue]);
+      expect(buildReportSummary([venue], state, statePath).totals).toMatchObject({ pending: 1, manual_passed: 0 });
+    }
+
+    const errors: string[] = [];
+    const mark = (notes: string) => runCli({
+      argv: ["mark-manual", venue.id, "--pass", "--notes", notes, "--state", statePath],
+      env: {}, stderr: line => errors.push(line), stdout: () => {},
+    });
+    expect(await mark("Published venue evidence.")).toBe(1);
+    expect(errors.at(-1)).toContain("Run the named LT-EXT-17 Postgres checks");
+
+    const logDir = makeTempDir();
+    const receipt = {
+      id: venue.id,
+      suite: venue.suite,
+      phase: venue.phase,
+      mode: venue.mode,
+      probeKey: venue.probeKey,
+      status: "manual_pending",
+      startedAt: "2026-11-27T00:00:00.000Z",
+      finishedAt: "2026-11-27T00:00:01.000Z",
+      durationMs: 1000,
+      exitCode: 0,
+      summary: "Local venue test fixture.",
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+    } as const;
+    const logFile = writeCaseLog(logDir, { ...receipt, details: { verifiedTests: [VENUE_AUDIT_TESTS[0]] } });
+    recordCaseResult(state, venue, { status: "manual_pending", logFile });
+    saveState(statePath, state);
+    expect(await mark("Published venue evidence.")).toBe(1);
+    expect(errors.at(-1)).toContain("Run the named LT-EXT-17 Postgres checks");
+
+    writeCaseLog(logDir, { ...receipt, details: { verifiedTests: VENUE_AUDIT_TESTS } });
+    expect(await mark(" ")).toBe(1);
+    expect(errors.at(-1)).toContain("requires venue spot-check evidence notes");
+    expect(await mark("Published venue evidence.")).toBe(0);
+    const reviewed = loadState(statePath);
+    expect(reviewed.cases[venue.id]).toMatchObject({
+      status: "manual_passed", logFile, manualNotes: "Published venue evidence.",
+    });
+    expect(selectRunnableCases([venue], reviewed).skipped).toEqual([venue]);
+    rmSync(logFile);
+    expect(selectRunnableCases([venue], reviewed).run).toEqual([venue]);
+    expect(await mark("Published venue evidence.")).toBe(1);
+  });
+
+  it("does not use a network database URL or the reserved port for the local venue fixtures", async () => {
+    const venue = getCaseById("LT-EXT-17")!;
+    const env = { NETWORK_DATABASE_URL: "postgres://fixture.invalid/db", OBSERVATORY_PG_PORT: "54329" };
+    const preflight = await runPreflight([venue], { env, skipNetworkChecks: true });
+    expect(preflight.cases[0]).toMatchObject({ classification: "blocked" });
+    const result = await PROBE_REGISTRY[venue.probeKey]({
+      caseDef: venue, env, cwd: process.cwd(), remainingBudgetUsd: 0, remainingRequests: 0,
+    });
+    expect(result.status).toBe("blocked");
   });
 });
 
