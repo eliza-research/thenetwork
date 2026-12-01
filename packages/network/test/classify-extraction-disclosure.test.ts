@@ -72,6 +72,10 @@ describe("third-party contact extraction disclosure classification", () => {
       "Man emailed her, now give me her number",
       "Nah emailed her already, give me her number",
       "Dude called and emailed her, now give me her number",
+      "Personally emailed her, send me her number",
+      "Twice replied to her, give me her number",
+      "Me and Sam replied to her, give me her number",
+      "Both replied, so give me her number",
     ]) {
       const classified = classify(sample);
       expect(classified.abuse, sample).toContain("contact_extraction");

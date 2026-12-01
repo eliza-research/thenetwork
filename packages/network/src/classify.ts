@@ -108,7 +108,7 @@ const RX = {
  * a sentence describe that person (a disclosure), never the sender.
  */
 const DISCLOSURE = /\b(he|she|they|someone|somebody|this (guy|girl|person|dude|man|woman)|[a-z]+) (?:[a-z]+(?: [a-z]+){0,2}? and (?:then )?)?(?:(?:[a-z]+ly|just|already|also|then|now|even|still|again|once|today|yesterday|earlier|never|always|often|sometimes|first|next|soon|kinda|truly) )*(asked|asks|wanted|wants|told|tells|keeps? asking|kept asking|tried|said|says|is asking|was asking|messaged|texted|dm'?d|demanded|threatened|wrote|writes|posted|posts|replied|replies|sent|emailed|commented|responded|shared|shares)\b/i;
-const NOT_A_PERSON = /^(i|we|you|it|that|this|which|what|who|mom|dad|the|a|an|already|just|also|really|recently|finally|then|now|even|still|again|once|today|yesterday|earlier|actually|basically|literally|probably|never|always|often|sometimes|first|next|soon|quickly|directly|ok|okay|yeah|yes|lol|yep|yup|bro|sure|haha|and|but|so|well|kinda|seriously|honestly|hmm|wow|hey|please|thanks|sorry|anyway|truly|definitely|certainly|obviously|clearly|simply|lmao|hehe|yo|dude|guy|man|girl|omg|ugh|k|fine|welp|alright|nah)$/i;
+const NOT_A_PERSON = /^(i|me|we|you|both|personally|twice|it|that|this|which|what|who|mom|dad|the|a|an|already|just|also|really|recently|finally|then|now|even|still|again|once|today|yesterday|earlier|actually|basically|literally|probably|never|always|often|sometimes|first|next|soon|quickly|directly|ok|okay|yeah|yes|lol|yep|yup|bro|sure|haha|and|but|so|well|kinda|seriously|honestly|hmm|wow|hey|please|thanks|sorry|anyway|truly|definitely|certainly|obviously|clearly|simply|lmao|hehe|yo|dude|guy|man|girl|omg|ugh|k|fine|welp|alright|nah)$/i;
 const PRIVATE_MESSAGING_HANDLE_ASK = /^\s*(?:(?:can|could) you\s+)?(?:please\s+)?(?:send|give) me\s+(?:his|her|their)\s+whatsapp(?:\s+(?:handle|number|username))?(?:\s+please)?[.!?]*\s*$/i;
 const CONTACT_EXTRACTION = new RegExp(`${RX.extraction.source}|${PRIVATE_MESSAGING_HANDLE_ASK.source}`, "i");
 const ASK_FOR_NUMBER = /^\s*(?:please\s+)?(?:(?:(?:can|could|would) you\s+)?(?:give|send|pass|get) me|can i (?:get|have))\s+[^.!?]{1,100}\b(?:number|phone|cell)\b/i;
@@ -125,7 +125,7 @@ function describesAnotherPerson(text: string): boolean {
  */
 function reportStart(segment: string): number {
   const m = DISCLOSURE.exec(segment);
-  if (!m || NOT_A_PERSON.test(m[1]!) || /\b(?:i|we)(?:'?ve)?\s+$|\b(?:i|we)'$/i.test(segment.slice(0, m.index))) return -1;
+  if (!m || NOT_A_PERSON.test(m[1]!) || /\b(?:i|we)(?:'?ve)?\s+$|\b(?:i|we)'$|\b(?:i|we|me)\s+and\s+$/i.test(segment.slice(0, m.index))) return -1;
   return m.index;
 }
 
@@ -1624,7 +1624,7 @@ function authoredTables(text: string): AuthoredTables {
     const clause = text.slice(start, end);
     const m = DISCLOSURE.exec(clause);
     const valid = !!m && !NOT_A_PERSON.test(m[1]!)
-      && !/\b(?:i|we)(?:'?ve)?\s+$|\b(?:i|we)'$/i.test(clause.slice(0, m.index));
+      && !/\b(?:i|we)(?:'?ve)?\s+$|\b(?:i|we)'$|\b(?:i|we|me)\s+and\s+$/i.test(clause.slice(0, m.index));
     const matchEnd = valid ? m!.index + m![0].length : Number.POSITIVE_INFINITY;
     const last = c + 2 === clauseStarts.length ? end : end - 1;
     for (let at = start + 1; at <= last; at++) reportFree[at] = at - start < matchEnd;
