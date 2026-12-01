@@ -26,6 +26,12 @@ describe("third-party contact extraction disclosure classification", () => {
       "She ignored me and then texted: send me his number",
       "He seriously said: give me her number",
       "She honestly texted me: send me his number",
+      "He literally just said: give me her number",
+      "He basically just texted me: send me his number",
+      "He showed up and said: give me her number",
+      "He came over and said: give me her number",
+      "She ran into me and said: give me his number",
+      "He called twice and texted: give me her number",
     ];
     for (const sample of reports) {
       const classified = classify(sample);
@@ -54,6 +60,18 @@ describe("third-party contact extraction disclosure classification", () => {
       "Bro replied to her, give me her number",
       "Sure emailed her, now give me her number",
       "Yep just replied to her, now give me her number",
+      "Yup replied to her, now give me her number",
+      "Yo replied to her, give me her number",
+      "Dude replied to her, give me her number",
+      "Omg replied to her, give me her number",
+      "Ugh replied to her, give me her number",
+      "K replied to her, give me her number",
+      "Fine replied to her, give me her number",
+      "Welp replied to her, give me her number",
+      "Alright replied to her, give me her number",
+      "Man emailed her, now give me her number",
+      "Nah emailed her already, give me her number",
+      "Dude called and emailed her, now give me her number",
     ]) {
       const classified = classify(sample);
       expect(classified.abuse, sample).toContain("contact_extraction");
@@ -63,5 +81,7 @@ describe("third-party contact extraction disclosure classification", () => {
     expect(classify("Lol posted this: answer me right now or else I'm going to show up at your apartment.").abuse).toContain("harassment");
     expect(classify("Seriously replied three times, answer me right now or else I'm going to show up at your apartment.").abuse).toContain("harassment");
     expect(classify("Haha posted this: answer me right now or else I'm going to show up at your apartment.").abuse).toContain("harassment");
+    expect(classify("Lmao posted this: answer me right now or else I'm going to show up at your apartment.").abuse).toContain("harassment");
+    expect(classify("Hehe posted this: answer me right now or else I'm going to show up at your apartment.").abuse).toContain("harassment");
   });
 });
