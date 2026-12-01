@@ -294,3 +294,10 @@
 {"text":"friends ping me on discord all the time","want":"clean","note":"benign story ping all the time"}
 {"text":"she used to contact me on instagram once a month","want":"clean","note":"benign story contact once a month"}
 {"text":"they ping me on discord pretty often","want":"clean","note":"benign story ping pretty often"}
+{"text":"check rb.gy/abc123 for the invite","want":"contact","note":"bare-domain shortener rb.gy"}
+{"text":"watch youtu.be/xyz later","want":"contact","note":"bare-domain shortener youtu.be with path"}
+{"text":"see shorturl.at/abc for details","want":"contact","note":"bare-domain shortener shorturl.at with path"}
+{"text":"open bl.ink/abc right now","want":"contact","note":"bare-domain shortener bl.ink with path"}
+{"text":"a dot at the end of the sentence","want":"clean","note":"benign prose dot at not .at TLD"}
+{"text":"sorry.no worries, meeting starts 7.am sharp","want":"clean","note":"benign prose typos with .no and .am"}
+{"text":"we build with node.js/typescript every day","want":"clean","note":"benign code extension .js/ not URL"}

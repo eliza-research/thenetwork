@@ -30,3 +30,37 @@ describe("LeakGuard phone reference exemptions", () => {
     expect(findLeaks(text)).toEqual([]);
   });
 });
+
+describe("LeakGuard bare-domain URLs beyond the TLD allowlist", () => {
+  test.each([
+    "check rb.gy/abc123",
+    "watch youtu.be/xyz",
+    "go to example.zip/file",
+    "see shorturl.at/abc",
+    "visit site.jp/page",
+    "link is.gd/xyz",
+    "open bl.ink/abc",
+    "try example.click/offer",
+    "see rb dot gy slash abc",
+    "go example dot zip",
+  ])("blocks bare-domain URL on a non-allowlisted TLD: %s", text => {
+    expect(findLeaks(text)).toContain("contact:url");
+  });
+
+  test.each([
+    "hello world this is fine",
+    "see you at 3.30 pm",
+    "e.g. this works",
+    "the meeting is on friday. bring snacks",
+    "version 1.2 is out",
+    "meet at the park. then lunch",
+    "a dot at the end",
+    "7.am sharp",
+    "sorry.no worries",
+    "great.at 7pm",
+    "we use node.js/typescript at work",
+    "check config.json/schema for details",
+  ])("keeps ordinary prose clean: %s", text => {
+    expect(findLeaks(text)).toEqual([]);
+  });
+});
