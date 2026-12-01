@@ -117,3 +117,27 @@ test("contracted declines of meeting again read as no and contracted yes answers
     "didn't want the night to end we should meet again",
   ]) expect(feedbackOf(reply).again, reply).toBe(true);
 });
+
+test("negated bare negatives do not read as negative feedback", () => {
+  for (const reply of [
+    "It wasn't awkward at all. I would meet again.",
+    "It wasn't awkward at all, would meet again",
+    "It was never awkward. I'd meet again.",
+    "He wasn't rude at all. Would meet again.",
+    "It wasn't terrible. Let's meet again.",
+  ]) {
+    expect(feedbackOf(reply).sentiment, reply).not.toBe("negative");
+    expect(feedbackOf(reply).again, reply).toBe(true);
+  }
+  for (const reply of [
+    "It wasn't great",
+    "It was awkward",
+    "It was super awkward",
+    "No chemistry",
+    "Not much in common",
+    "It wasn't awkward but he was rude. Would meet again.",
+  ]) {
+    expect(feedbackOf(reply).sentiment, reply).toBe("negative");
+    expect(feedbackOf(reply).again, reply).toBe(false);
+  }
+});
