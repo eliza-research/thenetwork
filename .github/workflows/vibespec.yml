@@ -219,7 +219,8 @@ jobs:
               echo 'ready=true' >> "$GITHUB_OUTPUT"
               break
             fi
-            if [[ -n "$(timeout 5s gh api "$api/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '.jobs[] | select(.name == "generation" and .status == "completed") | .conclusion' || true)" ]]; then
+            generation_status="$(timeout 5s gh api "$api/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '.jobs[] | select(.name == "generation") | .status' || true)"
+            if [[ "$generation_status" == queued || "$generation_status" == completed ]]; then
               break
             fi
             sleep 5
