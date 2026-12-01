@@ -1390,16 +1390,16 @@ export async function isGloballySuppressedPhoneHash(
 // ============================================================================
 
 export class MemoryMarketingStore implements MarketingStore {
-  async claimFiatPayout(): Promise<FiatPayoutState> {
-    return { kind: "blocked", reason: "DURABLE_PAYOUT_STORE_REQUIRED" };
+  claimFiatPayout(): Promise<FiatPayoutState> {
+    return Promise.resolve({ kind: "blocked", reason: "DURABLE_PAYOUT_STORE_REQUIRED" });
   }
 
-  async readPendingFiatPayout(): Promise<null> {
-    return null;
+  readPendingFiatPayout(): Promise<null> {
+    return Promise.resolve(null);
   }
 
-  async finishFiatPayout(): Promise<FiatPayoutState> {
-    return { kind: "blocked", reason: "DURABLE_PAYOUT_STORE_REQUIRED" };
+  finishFiatPayout(): Promise<FiatPayoutState> {
+    return Promise.resolve({ kind: "blocked", reason: "DURABLE_PAYOUT_STORE_REQUIRED" });
   }
   readonly clock: Clock;
   private readonly idGen: () => string;

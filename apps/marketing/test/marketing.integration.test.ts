@@ -1434,22 +1434,22 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     };
     let providerRequests = 0;
     const paidAdapters = onlyProviderKeys ? createPaidAdapterRegistry({
-      env, clock, fetchFn: async () => {
+      env, clock, fetchFn: () => {
         providerRequests++;
-        throw new Error("The payout status fixture cannot contact providers.");
+        return Promise.reject(new Error("The payout status fixture cannot contact providers."));
       },
     }) : undefined;
     const fiatPayoutTransport: FiatPayoutTransport | undefined = mode === "unconfigured" ? undefined : {
-      dispatch: async (claim) => {
+      dispatch: (claim) => {
         providerRequests++;
-        if (mode === "unknown") throw new Error("Fixture lost the response");
-        if (mode === "no_effect") return { kind: mode, claim, externalRef: "tr_local_refusal" };
-        return {
+        if (mode === "unknown") return Promise.reject(new Error("Fixture lost the response"));
+        if (mode === "no_effect") return Promise.resolve({ kind: mode, claim, externalRef: "tr_local_refusal" });
+        return Promise.resolve({
           kind: "settled", claim: mode === "mismatch" ? { ...claim, fundingRef: "unmatched-treasury" } : claim,
           externalRef: receipt,
-        };
+        });
       },
-      lookup: async () => ({ kind: "unknown" }),
+      lookup: () => Promise.resolve({ kind: "unknown" }),
     };
     const fiatStore = mode === "unconfigured" || mode === "unsigned" ? store : await fixtureFiatStore(worker.id, mode !== "revoked");
     const listener = await createMarketingServer({
@@ -1479,11 +1479,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         spentCents: paid ? amountCents : 0, reservedCents: pending ? amountCents : 0,
       });
       expect((await store.getTask(task.id))?.status).toBe(status);
+      const blockedPayout: unknown = expect.stringMatching(/^FIAT_PAYOUT_/);
       for (const submission of submissions) {
         expect(submission).toMatchObject({
           status: paid || pending ? 201 : 403,
           body: { approved: true, payoutAuthorized: paid, task: { status },
-            ...(pending ? { payoutPending: true } : paid ? {} : { payoutError: expect.stringMatching(/^FIAT_PAYOUT_/) }) },
+            ...(pending ? { payoutPending: true } : paid ? {} : { payoutError: blockedPayout }) },
         });
       }
       if (mode === "w9-required") {
@@ -1505,18 +1506,17 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           "--import", "tsx", "apps/marketing/src/cli.ts", "status", "--db", dbUrl, "--json",
         ], { env: { PATH: process.env.PATH, ...env }, timeout: 30_000 });
         const cliStatus: unknown = JSON.parse(stdout);
-        const adapterStatuses = {
-          adapters: expect.arrayContaining([
-            expect.objectContaining({
-              id: "payouts", readiness: "blocked", activeProvider: null, liveBillingEnabled: true,
-              providers: expect.arrayContaining([
-                expect.objectContaining({ id: "stripe_connect", configured: true, missingEnv: [] }),
-                expect.objectContaining({ id: "tremendous", configured: true, missingEnv: [] }),
-              ]),
-            }),
-            expect.objectContaining({ id: "email", readiness: "ready", activeProvider: "resend" }),
-          ]),
-        };
+        const payoutProviders: unknown = expect.arrayContaining([
+          expect.objectContaining({ id: "stripe_connect", configured: true, missingEnv: [] }),
+          expect.objectContaining({ id: "tremendous", configured: true, missingEnv: [] }),
+        ]);
+        const adapters: unknown = expect.arrayContaining([
+          expect.objectContaining({
+            id: "payouts", readiness: "blocked", activeProvider: null, liveBillingEnabled: true, providers: payoutProviders,
+          }),
+          expect.objectContaining({ id: "email", readiness: "ready", activeProvider: "resend" }),
+        ]);
+        const adapterStatuses = { adapters };
         expect({
           adapters: await status("/api/adapters"),
           overview: await status("/api/overview"),
@@ -1564,7 +1564,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         await releaseReplies.promise;
         return { kind: "settled", claim, externalRef: `tr_local_single_dispatch_${received}` };
       },
-      lookup: async () => ({ kind: "unknown" }),
+      lookup: () => Promise.resolve({ kind: "unknown" }),
     };
     const listener = await createMarketingServer({
       store: fiatStore, clock, env, fiatPayoutTransport, deviceBridge, port: 0, hostname: "127.0.0.1", token: "local-proof-dispatch-fixture",
@@ -1617,7 +1617,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       releaseReplies.resolve();
       const responses = await Promise.all(submissions);
       const commits = await readCommits();
-      expect(commits).toEqual([{ amount_cents: 1_000, external_ref: expect.stringMatching(/^tr_local_single_dispatch_[12]$/) }]);
+      const receipt: unknown = expect.stringMatching(/^tr_local_single_dispatch_[12]$/);
+      expect(commits).toEqual([{ amount_cents: 1_000, external_ref: receipt }]);
       expect((await store.getCampaign(campaign.id))?.spentCents).toBe(1_000);
       expect((await store.getTask(task.id))?.status).toBe("paid");
       expect(providerKeys, `Intercepted calls=${providerKeys.length}, distinct correlations=${new Set(providerKeys).size}, verified proofs=${proofRows.length}, commits=${commits.length}, HTTP=${responses.map((response) => response.status).join(",")}`).toHaveLength(1);
@@ -4741,13 +4742,13 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     let posts = 0;
     let lookups = 0;
     const fiatPayoutTransport: FiatPayoutTransport = {
-      dispatch: async () => {
+      dispatch: () => {
         posts++;
-        throw new Error("Fixture accepted the request and lost the response.");
+        return Promise.reject(new Error("Fixture accepted the request and lost the response."));
       },
-      lookup: async (claim) => {
+      lookup: (claim) => {
         lookups++;
-        return { kind: "settled", claim, externalRef: "tr_local_recovered" };
+        return Promise.resolve({ kind: "settled", claim, externalRef: "tr_local_recovered" });
       },
     };
     const start = (serviceStore: PgMarketingStore) => createMarketingServer({
@@ -4763,7 +4764,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           payoutIdempotencyKey: evidence,
         }),
       });
-      return { status: response.status, body: await response.json() };
+      const body: unknown = await response.json();
+      return { status: response.status, body };
     };
     const listener = await start(fiatStore);
     try {
