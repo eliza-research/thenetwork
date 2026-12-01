@@ -3,6 +3,7 @@
 // wipe or lock each other. Each test file drops it in afterAll (dropTestDb). Tests skip when
 // Postgres is not installed.
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
@@ -38,4 +39,34 @@ export async function testDb(): Promise<string> {
 export async function dropTestDb(): Promise<void> {
   if (!pgAvailable) return;
   await admin(sql => sql.unsafe(`drop database if exists ${DB} with (force)`));
+}
+
+export async function createOwnedTestDb(options: { useExistingPostgres: boolean }): Promise<{ url: string; close(): Promise<void> }> {
+  if (!Number.isInteger(DEV_PG_PORT) || DEV_PG_PORT < 1 || DEV_PG_PORT > 65535 || DEV_PG_PORT === 54329) {
+    throw new Error("Use a local test Postgres port from 1 to 65535. Port 54329 is reserved.");
+  }
+  if (!options.useExistingPostgres) await devPgUp();
+
+  const user = encodeURIComponent(process.env.USER?.trim() || "postgres");
+  const server = `postgres://${user}@127.0.0.1:${DEV_PG_PORT}`;
+  const database = `network_test_${randomUUID().replaceAll("-", "")}`;
+  const url = `${server}/${database}`;
+  const connection = new SQL({ url: `${server}/postgres`, max: 1, connectionTimeout: 3, connection: { lock_timeout: "5s" } });
+  let created = false;
+  const close = async () => {
+    try {
+      if (created) await connection`drop database ${connection(database)} with (force)`;
+    } finally {
+      await connection.close();
+    }
+  };
+  try {
+    await connection`create database ${connection(database)} template template0`;
+    created = true;
+    await applySchema(url, { lockTimeout: "5s" });
+    return { url, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }

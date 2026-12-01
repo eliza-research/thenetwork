@@ -24,6 +24,8 @@ import {
   OBSERVATORY_COST_TESTS,
   OBSERVATORY_READ_LOGIN_CASE_ID,
   OBSERVATORY_READ_LOGIN_TESTS,
+  OBSERVATORY_TURN_WATCH_CASE_ID,
+  OBSERVATORY_TURN_WATCH_TESTS,
   USER_CREDENTIAL_MANIFEST,
   getCaseById,
   manifestSummary,
@@ -106,21 +108,22 @@ it.each([
   { id: CORE_SHARED_LINE_CASE_ID, tests: CORE_SHARED_LINE_TESTS, label: "shared-line", stage: /staging admin access/, oldPhase: 0, oldProbe: "security_suite_probe" },
   { id: OBSERVATORY_COST_CASE_ID, tests: OBSERVATORY_COST_TESTS, label: "cost-dashboard", stage: /80% and 100%/, oldPhase: 1, oldProbe: "llm_live_roundtrip" },
   { id: OBSERVATORY_READ_LOGIN_CASE_ID, tests: OBSERVATORY_READ_LOGIN_TESTS, label: "read-login", stage: /Phase 5/, oldPhase: 0, oldProbe: "security_suite_probe" },
+  { id: OBSERVATORY_TURN_WATCH_CASE_ID, tests: OBSERVATORY_TURN_WATCH_TESTS, label: "turn-watch", stage: /actor, target and app/, oldPhase: 0, oldProbe: "security_suite_probe" },
 ] as const)("$id requires the named Phase 1 checks and the deployed receipt", ({ id, tests, label, stage, oldPhase, oldProbe }) => {
   const cwd = makeTempDir();
   const state = createEmptyState();
   const def = getCaseById(id)!;
   const notes = "Fixture staging receipt at the recorded build";
   const required = Object.values(tests).flat();
-  expect(def).toMatchObject({ phase: 1, requiresPostgres: true, estimatedMaxUsd: 0, requiresEnv: [] });
-  expect(def.checklist?.at(-1)).toMatch(stage);
-  expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
   for (const status of ["passed", "manual_passed"] as const) {
     recordCaseResult(state, { ...def, phase: oldPhase, probeKey: oldProbe }, { status, manualNotes: "Generic prior evidence" });
     expect(selectRunnableCases([def], state).run).toEqual([def]);
     expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_pending: 1, passed: 0, manual_passed: 0 });
     expect(() => markManualCase(state, def, "pass", notes)).toThrow(`named local ${label}`);
   }
+  expect(def).toMatchObject({ phase: 1, requiresPostgres: true, estimatedMaxUsd: 0, requiresEnv: [] });
+  expect(def.checklist?.at(-1)).toMatch(stage);
+  expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
 
   const log = (verifiedTests: readonly string[], unverifiedTests: readonly string[]) => writeCaseLog(cwd, {
     id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,

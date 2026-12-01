@@ -7,7 +7,7 @@ import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest } from "../../packages/core/src/svc/contract.ts";
 import { DryRunAdapter } from "../../packages/network/service/channel.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
-import { dropTestDb, testDb } from "../../apps/observatory/test/pg.ts";
+import { createOwnedTestDb } from "../../apps/observatory/test/pg.ts";
 import { createServer as createObservatory } from "../../apps/observatory/src/server.ts";
 import type { AuditEntry } from "../../apps/observatory/src/types.ts";
 import { turnWatchMetrics } from "../../packages/network/service/turn-watch.ts";
@@ -19,6 +19,7 @@ const consoleToken = "synthetic-turn-watch-console-token";
 const clock = new SimClock(Date.UTC(2026, 10, 18, 16));
 const t0 = clock.now();
 let url: string, sql: SQL, service: NetworkService, server: HttpServer;
+let database: Awaited<ReturnType<typeof createOwnedTestDb>> | undefined;
 
 const turn = (id: string, from: string, text: string): TurnRequest => ({ messageId: id, from, text, channel: "blooio", to: null, transport: "imessage", receivedAt: clock.now() });
 const signed = async (path: string, id: string, body: string) =>
@@ -27,7 +28,8 @@ const post = (input: TurnRequest) => signed(TURN_PATH, input.messageId, JSON.str
 const receipt = (input: TurnReceiptRequest) => signed(TURN_RECEIPT_PATH, `${input.messageId}:receipt`, JSON.stringify(input));
 
 beforeAll(async () => {
-  url = await testDb();
+  database = await createOwnedTestDb({ useExistingPostgres: process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1" });
+  url = database.url;
   sql = new SQL({ url, max: 2 });
   service = new NetworkService({
     url, clock, photoStorage: null, instance: "ops-turn-watch",
@@ -40,8 +42,11 @@ beforeAll(async () => {
   server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: req => service.fetch(req) });
 }, 120_000);
 afterAll(async () => {
-  await server?.stop(true); await service?.close(); await sql?.close();
-  await dropTestDb();
+  try {
+    await server?.stop(true); await service?.close(); await sql?.close();
+  } finally {
+    await database?.close();
+  }
 });
 
 test("unconfirmed replies, unresolved turns and unknown deliveries alert once each, a possible STOP first and bad, with counts only", async () => {

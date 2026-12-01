@@ -80,6 +80,13 @@ export const OBSERVATORY_COST_TESTS = {
   ],
 } as const;
 
+export const OBSERVATORY_TURN_WATCH_CASE_ID = "LT-OBS-09";
+export const OBSERVATORY_TURN_WATCH_TESTS = {
+  "deploy/backend/ops-turn-watch.integration.test.ts": [
+    "a signed turn disappears from the watch once and repeated staff actions audit a refusal",
+  ],
+} as const;
+
 export const OBSERVATORY_READ_LOGIN_CASE_ID = "LT-OBS-10";
 export const OBSERVATORY_READ_LOGIN_TESTS = {
   "apps/observatory/test/real-login-check.test.ts": [
@@ -1133,16 +1140,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
   def({
-    id: "LT-OBS-09",
+    id: OBSERVATORY_TURN_WATCH_CASE_ID,
     suite: "obs",
     title: "Turn-Watch & Incident Controls",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 1,
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in apps/observatory/test/staff.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Remove the synthetic stuck turn from the staging fixture and preserve its redacted audit evidence.",
+    probeKey: "observatory_turn_watch_acceptance",
+    checklist: [
+      "Run the named local signed-inbound and Observatory HTTP/Postgres acceptance test.",
+      "In staging, use a synthetic interrupted turn. Verify aggregate-only watch output, app-admin refusal, global-admin resolution, repeat refusal, and an accepted next turn. Record the environment, build, and redacted audit results filtered by actor, target and app.",
+    ],
   }),
   def({
     id: OBSERVATORY_READ_LOGIN_CASE_ID,

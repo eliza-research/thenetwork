@@ -20,6 +20,8 @@ import {
   OBSERVATORY_COST_TESTS,
   OBSERVATORY_READ_LOGIN_CASE_ID,
   OBSERVATORY_READ_LOGIN_TESTS,
+  OBSERVATORY_TURN_WATCH_CASE_ID,
+  OBSERVATORY_TURN_WATCH_TESTS,
   getCaseById,
 } from "./manifest.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
@@ -346,6 +348,7 @@ const requiredLocalReceipts = new Map<string, { testNames: readonly string[]; la
   [MARKETING_PLAYBOOKS_CASE_ID, { testNames: [MARKETING_PLAYBOOKS_TEST_NAME], label: "playbooks" }],
   [OBSERVATORY_COST_CASE_ID, { testNames: Object.values(OBSERVATORY_COST_TESTS).flat(), label: "cost-dashboard" }],
   [OBSERVATORY_READ_LOGIN_CASE_ID, { testNames: Object.values(OBSERVATORY_READ_LOGIN_TESTS).flat(), label: "read-login" }],
+  [OBSERVATORY_TURN_WATCH_CASE_ID, { testNames: Object.values(OBSERVATORY_TURN_WATCH_TESTS).flat(), label: "turn-watch" }],
 ]);
 
 function hasNamedLocalAcceptanceReceipt(checkpoint: CaseCheckpoint | undefined, testNames: readonly string[]): boolean {

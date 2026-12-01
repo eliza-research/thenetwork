@@ -14,6 +14,7 @@ import {
   MARKETING_QUEUE_PRESSURE_TEST_NAME,
   OBSERVATORY_COST_TESTS,
   OBSERVATORY_READ_LOGIN_TESTS,
+  OBSERVATORY_TURN_WATCH_TESTS,
 } from "./manifest.ts";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
@@ -1345,6 +1346,7 @@ function runLocalAcceptance(
       OBSERVATORY_PG_PORT: String(postgresPort),
       OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
       LIVE_TEST_DROP_SIGNED_FIXTURE_DB: "1",
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
       REQUIRE_PG: "1",
     }, 600_000);
     const reports = proc.exitCode === 0 && existsSync(reportPath)
@@ -1422,6 +1424,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   observatory_rbac_acceptance: async ctx => runLocalAcceptance(ctx, observatoryRbacTests),
   observatory_cost_acceptance: async ctx => runLocalAcceptance(ctx, OBSERVATORY_COST_TESTS),
   observatory_read_login_acceptance: async ctx => runLocalAcceptance(ctx, OBSERVATORY_READ_LOGIN_TESTS),
+  observatory_turn_watch_acceptance: async ctx => runLocalAcceptance(ctx, OBSERVATORY_TURN_WATCH_TESTS),
   marketing_stop_acceptance: async ctx => runLocalAcceptance(ctx, marketingStopTests),
   marketing_queue_pressure_acceptance: async ctx => runLocalAcceptance(ctx, marketingQueuePressureTests),
   marketing_cache_acceptance: async ctx => runLocalAcceptance(ctx, marketingCacheTests),
