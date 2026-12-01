@@ -1088,13 +1088,12 @@ const VENUE_LIKED_RX = /\b(?:(?:loved|liked|great|amazing|awesome|cool|nice|good
 const VENUE_DISLIKED_RX = /\b(?:(?:hated|terrible|awful|horrible|worst)\s+(?:the\s+)?(?:place|spot|venue|bar|cafe|restaurant)|(?:the\s+)?(?:place|spot|venue|bar|cafe|restaurant)\s+(?:was|is)\s+(?:terrible|awful|horrible|bad|rough|meh|not\s+great|wasn'?t\s+great))\b/;
 const VENUE_MENTION_RX = /\b(?:went\s+to|checked\s+out|tried|met\s+at|loved|recommend)\s+([A-Z][A-Za-z0-9'&-]+(?:\s+[A-Z][A-Za-z0-9'&-]+){0,3})\b/;
 
-/** A match counts only when no negation ("wasn't crowded", "not too loud", "no long line") directly precedes it in its clause. */
 function unnegatedMatch(rx: RegExp, t: string): boolean {
   const global = new RegExp(rx.source, "g");
   for (let m = global.exec(t); m; m = global.exec(t)) {
     const clause = t.slice(Math.max(0, m.index - 40), m.index).split(/[.!?;]/).pop() ?? "";
     if (/\bnot\s+only\s+(?:\w+\s+)?$/.test(clause)) return true;
-    if (!/(?:\bnot|n['’]t|\bnever|\bno|\bhardly|\bbarely)\s+(?:\w+\s+){0,2}$/.test(clause)) return true;
+    if (!/(?:\bnot|n['’]t|\bnever|\bno|\bhardly|\bbarely)\s+(?:(?:too|very|really|so|that|all|at|long|a|an|the|quite)\s+){0,2}$/.test(clause)) return true;
   }
   return false;
 }

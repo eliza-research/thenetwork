@@ -18,6 +18,12 @@ test("negated venue issues are not recorded as issues", () => {
     "too expensive for what it was",
     "not only crowded, it was loud too",
     "no seating anywhere",
+    "no it was way too loud",
+    "can't believe how crowded it was, never again at that place",
+    "didn't realize how packed it gets",
+    "no joke super crowded",
+    "never been so crowded",
+    "couldn't hear anything",
   ]) {
     expect(venueFeedbackOf(reply).venueIssues.length, reply).toBeGreaterThan(0);
   }
