@@ -230,9 +230,14 @@ export class VenueManager {
     }
   }
 
-  private putCatalog(v: VenueRecord): void {
-    this.catalog.set(v.id, v);
-    this.markMutation(v);
+  private putCatalog(record: VenueRecord): VenueRecord {
+    const venue = record.wheelchairAccessible && record.source === "listing"
+      && record.id.startsWith(`org-${record.city}-`)
+      ? { ...record, wheelchairAccessible: false }
+      : record;
+    this.catalog.set(venue.id, venue);
+    this.markMutation(venue);
+    return venue;
   }
 
   count(city?: CityId): number {
@@ -480,7 +485,7 @@ export class VenueManager {
       alcoholOptional: partial.alcoholOptional ?? !isBarOnly,
       servesVegetarian: partial.servesVegetarian ?? true,
       servesVegan: partial.servesVegan ?? true,
-      wheelchairAccessible: partial.wheelchairAccessible ?? true,
+      wheelchairAccessible: partial.wheelchairAccessible ?? false,
       separateChecks: partial.separateChecks ?? true,
       walkInGroupCapacity: partial.walkInGroupCapacity ?? 6,
       reservationRequired: partial.reservationRequired ?? false,
@@ -500,8 +505,7 @@ export class VenueManager {
       transitScore: partial.transitScore ?? 4,
       personaPriors: partial.personaPriors ?? { default: { alpha: 6, beta: 2 } },
     };
-    this.putCatalog(record);
-    return cloneVenue(record);
+    return cloneVenue(this.putCatalog(record));
   }
 
   forgetMember(memberId: MemberId): void {

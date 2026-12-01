@@ -309,6 +309,33 @@ describe("VenueManager intelligence", () => {
     expect(restored.excludedIdsFor(["m1", "m2"]).has(secondId)).toBe(true);
   });
 
+  test.each(["new", "restored"] as const)(
+    "a %s venue mention alone cannot qualify for a wheelchair-accessible recommendation",
+    origin => {
+      const at = Date.UTC(2026, 9, 8, 19);
+      const namedVenue = feedbackOf("We showed up and the place was closed, so we went to Community Coffee instead.")
+        .venue?.mentionedVenue;
+      if (!namedVenue) throw new Error("The feedback did not name an alternate venue");
+      const vm = new VenueManager({ seedVenues: [] });
+      const mentioned = vm.recordOrganicMention("sf", namedVenue, "Mission", at);
+      const verified: VenueRecord = { ...mentioned, id: "fixture-accessible-cafe", source: "curated", wheelchairAccessible: true };
+      vm.upsertVenue(verified);
+      if (origin === "restored") {
+        const saved = vm.exportState();
+        vm.importState({
+          ...saved,
+          venues: saved.venues.map(venue => venue.id === mentioned.id ? { ...venue, wheelchairAccessible: true } : venue),
+        });
+      }
+      const picks = (wheelchairNeeded: boolean) => vm.pickForMatch({
+        city: "sf", mode: "solo", app: "friends", startMs: at, memberAreas: ["Mission"],
+        members: [{ ...mPrefs("m1"), wheelchairNeeded }],
+      }, at).candidates.map(candidate => candidate.venue.id);
+      expect(picks(false)).toEqual(expect.arrayContaining([mentioned.id, verified.id]));
+      expect(picks(true)).toEqual([verified.id]);
+    },
+  );
+
   test("obeys shouldFetchExternalVenues cutoff and pre-recommendation open check", async () => {
     let discoverCalls = 0;
     let statusCalls = 0;

@@ -159,3 +159,26 @@ All 16 default blocks (including `five-city` and all Postgres-backed blocks on `
 | `pipeline-slop` | 14 / 14 | PASS | 1 tracked; real Postgres `:54339` |
 | `audit` | 18 / 18 | PASS | Real Postgres `:54339` |
 | **Total** | **664 / 664** | **PASS** | **0 blocking failures** |
+
+## December 1 accessibility follow-up
+
+The feedback parser can add an alternate venue by name. At `129b47b5`, the
+normal ranker included that listing in a wheelchair-accessible request. It
+also included the listing after a reload of the saved catalog. The listing
+had no accessibility evidence.
+
+In both fixtures the updated ranker returns only the verified accessible
+venue for the wheelchair request. Both places remain eligible for the
+neutral request. The handwritten venue manager clears the unsupported flag
+on admission or restore. The generated eligibility rule stays the same.
+
+```sh
+node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache --project integration \
+  packages/network/test/five-cities-venues-work-intro.test.ts \
+  packages/network/test/pass2-safety-and-perf.test.ts \
+  packages/core/test/meetup-hardening.test.ts
+```
+
+All 36 cases passed. The new cases use synthetic feedback and the
+deterministic ranker without models or provider data. LT-EXT-17 still needs
+physical accessibility and age evidence for the curated venues.
