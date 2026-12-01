@@ -219,7 +219,7 @@ pure val statedAgeValues = Set(13, 17, 18, 29, 120, 121)
 pure val personaStatusValues = Set(0, 1, 2)
 pure val dailyOutboundCapValues = Set(0, 1, 4, 10)
 pure val consentStateValues = Set(0, 1, 2, 3, 4, 5, 6)
-pure val cacheAgeDaysValues = Set(-1, 0, 13, 14, 29, 30, 31, 59, 60, 61)
+pure val cacheAgeDaysValues = Set(-1, 0, 30, 31, 60, 61)
 
 pure def lawDegradedPersonaHalvesCapAndSuspendedHalts(personaStatus: int, dailyOutboundCap: int): bool =
   val cap = effectivePersonaOutboundCap(personaStatus, dailyOutboundCap)
@@ -414,9 +414,10 @@ pure def prospectRetentionDecision(req: ProspectRetentionInput): str =
   ) "purge_with_suppression"
   else "keep"
 
+pure val retentionAgeDaysValues = Set(-1, 0, 13, 14, 29, 30, 31, 59, 60, 61)
 pure val maxTtlDaysValues = Set(0, 14, 30, 60, 61)
 
-pure def lawStopUnderageOrExpiredPurgesWithSuppression(stopped: bool, underageDetected: bool, cacheAgeDays: int, maxTtlDays: int): bool =
+pure def lawStopUnderageOrExpiredPurgesWithSuppression(stopped: bool, underageDetected: bool, retentionAgeDays: int, maxTtlDays: int): bool =
   val decision = prospectRetentionDecision({
     stopped: stopped,
     declined: false,
@@ -425,12 +426,12 @@ pure def lawStopUnderageOrExpiredPurgesWithSuppression(stopped: bool, underageDe
     underageDetected: underageDetected,
     redFlagged: false,
     expired: false,
-    cacheAgeDays: cacheAgeDays,
+    cacheAgeDays: retentionAgeDays,
     maxTtlDays: maxTtlDays
   })
   and {
-    (stopped or underageDetected or cacheAgeDays < 0 or maxTtlDays <= 0 or maxTtlDays > 60 or cacheAgeDays >= maxTtlDays) implies decision == "purge_with_suppression",
-    decision == "keep" implies (not(stopped) and not(underageDetected) and cacheAgeDays >= 0 and maxTtlDays > 0 and maxTtlDays <= 60 and cacheAgeDays < maxTtlDays)
+    (stopped or underageDetected or retentionAgeDays < 0 or maxTtlDays <= 0 or maxTtlDays > 60 or retentionAgeDays >= maxTtlDays) implies decision == "purge_with_suppression",
+    decision == "keep" implies (not(stopped) and not(underageDetected) and retentionAgeDays >= 0 and maxTtlDays > 0 and maxTtlDays <= 60 and retentionAgeDays < maxTtlDays)
   }
 ```
 
