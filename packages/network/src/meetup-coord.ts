@@ -201,7 +201,7 @@ const historicalVenueLead = new RegExp(`^\\s*${historicalVenueTime}\\s*,?\\s*$`)
 const historicalVenueTail = new RegExp(`^\\s+${historicalVenueTime}`);
 
 const ARRIVAL_NEGATION = /^(?:\w+n't|not|never)$/;
-const ARRIVAL_NEGATION_ADVERBS = new Set(["yet", "quite", "really", "still", "just", "even"]);
+const ARRIVAL_NEGATION_ADVERBS = new Set(["yet", "quite", "really", "still", "just", "even", "actually"]);
 
 function arrivalCueNegated(t: string, index: number): boolean {
   const prefix = t.slice(0, index);
@@ -255,7 +255,7 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   ) {
     state = "met";
   } else if (
-    /\b(?:can'?t\s+(?:find|spot)|cant\s+(?:find|spot)|cannot\s+find|don'?t\s+see\s+(?:you|u|them|anyone)|dont\s+see\s+(?:you|u|them|anyone)|didn'?t\s+see\s+(?:you|u|them|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:found|spotted|seen|met)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
+    /\b(?:can'?t\s+(?:find|spot)|cant\s+(?:find|spot)|cannot\s+find|don'?t\s+see\s+(?:you|u|them|anyone)|dont\s+see\s+(?:you|u|them|anyone)|didn'?t\s+see\s+(?:you|u|them|anyone)|(?:haven'?t|hasn'?t|didn'?t)\s+(?:(?:actually|yet|really|still|just|even|quite)\s+)?(?:found|spotted|seen|met)\s+(?:them|him|her|you|everyone|anyone|each\s+other|up|the\s+group)|where\s+(?:are|r)\s+(?:you|u|y'?all|everyone)|looking\s+for\s+(?:you|u|them|everyone)|which\s+(?:entrance|table|door)|lost\s+trying\s+to\s+find)\b/.test(
       t,
     )
   ) {

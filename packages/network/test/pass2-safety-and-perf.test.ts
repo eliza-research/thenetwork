@@ -198,9 +198,19 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     // spec/meetupArrival.md: an arrival update reports what the member said; a negated cue is not an arrival, a meeting, or a closure.
     expect(parseArrivalText("haven't found them yet")?.state).toBe("cannot_find");
     expect(parseArrivalText("we haven't met up yet")?.state).toBe("cannot_find");
+    expect(parseArrivalText("still haven't found them")?.state).toBe("cannot_find");
+    expect(parseArrivalText("haven't yet found them")?.state).toBe("cannot_find");
+    expect(parseArrivalText("haven't actually found them")?.state).toBe("cannot_find");
+    expect(parseArrivalText("we haven't met before but I'm here")?.state).toBe("arrived");
+    expect(parseArrivalText("haven't seen this place before, I'm outside")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm not late, I'm here")?.state).toBe("arrived");
+    expect(parseArrivalText("can't wait, found them!")?.state).toBe("met");
     expect(parseArrivalText("haven't made it yet")).toBeUndefined();
     expect(parseArrivalText("it's not closed today")).toBeUndefined();
     expect(parseArrivalText("not at capacity")).toBeUndefined();
+    expect(parseArrivalText("nope, not seated yet")).toBeUndefined();
+    expect(parseArrivalText("I won't be late")).toBeUndefined();
+    expect(parseArrivalText("not on my way yet")).toBeUndefined();
     expect(parseArrivalText("found them")?.state).toBe("met");
     expect(parseArrivalText("it's not open")?.state).toBe("venue_closed");
 
