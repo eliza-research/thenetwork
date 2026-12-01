@@ -45,6 +45,14 @@ function outputValue(outputs: string, name: string): string {
   return line.slice(prefix.length);
 }
 
+function eventBudgets(expression: unknown) {
+  if (typeof expression === "string") {
+    const [, scheduled, normal] = /\bgithub\.event_name\s*==\s*'schedule'\s*&&\s*(\d+)\s*\|\|\s*(\d+)\s*\}\}$/.exec(expression) ?? [];
+    if (scheduled && normal) return { scheduled: Number(scheduled), normal: Number(normal) };
+  }
+  throw new Error("Expected workflow budgets for scheduled and normal runs");
+}
+
 test("only the full check prepares the pinned Eliza packages before formal verification", () => {
   const steps = jobSteps("full-check");
   const installIndex = steps.findIndex(step => step.get("run") === "pnpm install --frozen-lockfile");
@@ -60,6 +68,17 @@ test("only the full check prepares the pinned Eliza packages before formal verif
   for (const job of ["generation", "browser"]) {
     expect(jobSteps(job).some(step => step.get("run") === "pnpm eliza")).toBe(false);
   }
+});
+
+test.each(["scheduled", "normal"] as const)("the %s job leaves time for Eliza preparation, verification, and cleanup", profile => {
+  const steps = jobSteps("full-check");
+  const prepareMinutes = steps.find(step => step.get("run") === "pnpm eliza")?.get("timeout-minutes");
+  if (typeof prepareMinutes !== "number") throw new Error("Missing Eliza preparation timeout");
+  const deadline = steps.find(step => step.get("name") === "Start the full verification deadline");
+  const jobMinutes = eventBudgets(workflow.getIn(["jobs", "full-check", "timeout-minutes"]))[profile];
+  const verificationSeconds = eventBudgets(deadline?.getIn(["env", "BUDGET"]))[profile];
+  const setupAndCleanupSeconds = 3 * 60;
+  expect((jobMinutes - prepareMinutes) * 60).toBeGreaterThanOrEqual(verificationSeconds + setupAndCleanupSeconds);
 });
 
 test("a formal cache bypasses PR precompute only for the same completed simulation profile and inputs", () => {

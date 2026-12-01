@@ -50,7 +50,7 @@ jobs:
   full-check:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main'))
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'schedule' && 60 || 30 }}
+    timeout-minutes: ${{ github.event_name == 'schedule' && 75 || 45 }}
     concurrency:
       group: vibestack-full-check-${{ github.ref }}
       cancel-in-progress: false
