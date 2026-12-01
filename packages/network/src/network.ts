@@ -12097,6 +12097,78 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
   }
 
+  private swapVenuePoolFor(o: Opp, city: CityId): readonly VenueRecord[] {
+    const basePool = this.venuePoolForCity(city);
+    if (!o.plan || o.teenRuleAt === undefined) return basePool;
+    const plan = o.plan;
+    const planCity = isCity(plan.city) ? plan.city : city;
+    const baseById = new Map(basePool.map(v => [v.id, v]));
+    const geoById = new Map(VENUES.map(v => [v.id, v]));
+    return planVenuesForCity(planCity)
+      .filter(pv => planCatalogPlace({ venueId: pv.id, activityId: plan.activityId, city: planCity }))
+      .map(pv => {
+        const existing = baseById.get(pv.id);
+        if (existing) return existing;
+        const geo = geoById.get(pv.id);
+        const neighborhood = geo?.neighborhood ?? pv.area;
+        const outdoor = geo?.kind === "park" || geo?.kind === "waterfront" || geo?.kind === "plaza" || geo?.kind === "courts";
+        const indoor = geo?.kind !== "park" && geo?.kind !== "waterfront" && geo?.kind !== "courts";
+        const category = geo?.kind === "waterfront"
+          ? "waterfront_park"
+          : geo?.kind === "park" || geo?.kind === "plaza"
+            ? "park"
+            : geo?.kind === "museum"
+              ? "museum_gallery"
+              : geo?.kind === "library"
+                ? "bookstore_cafe"
+                : geo?.kind === "market"
+                  ? "food_hall"
+                  : geo?.kind === "cafe_district"
+                    ? "coffee_shop"
+                    : "community_space";
+        return {
+          id: pv.id,
+          name: pv.name,
+          city: planCity,
+          neighborhood,
+          address: `${pv.name}, ${neighborhood}`,
+          lat: geo?.lat ?? 40.73,
+          lng: geo?.lng ?? -73.99,
+          category,
+          public: true as const,
+          status: "active" as const,
+          priceTier: pv.priceTier,
+          ageMin: 0,
+          allAges: true,
+          isBarOnly: false,
+          alcoholOptional: true,
+          isAlcoholCentric: false,
+          servesVegetarian: true,
+          servesVegan: true,
+          wheelchairAccessible: true,
+          separateChecks: true,
+          walkInGroupCapacity: 12,
+          reservationRequired: false,
+          noiseLevel: geo?.kind === "market" || geo?.kind === "courts" || geo?.kind === "rec_center" ? "conversational" as const : "quiet" as const,
+          liveMusicAtNight: false,
+          indoor,
+          outdoor,
+          weatherSensitive: geo?.kind === "park" || geo?.kind === "waterfront" || geo?.kind === "courts",
+          arrivalLandmark: `Main entrance of ${pv.name}`,
+          hours: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({
+            weekday,
+            openMin: (weekday >= 5 ? pv.hours.weekend[0] : pv.hours.weekday[0]) * 60,
+            closeMin: (weekday >= 5 ? pv.hours.weekend[1] : pv.hours.weekday[1]) * 60,
+          })),
+          source: "curated" as const,
+          lastVerifiedAt: this.now(),
+          closureReports: 0,
+          hobbies: geo?.tags ?? [],
+          personaPriors: { default: { alpha: 8, beta: 2 } },
+        };
+      });
+  }
+
   private backupVenueForPivot(venueId: string, fallback?: VenueRecord): VenueRecord | undefined {
     const catalog = this.venueRuntimeCtx.venueCatalog;
     if (catalog === null) return undefined;
@@ -12464,7 +12536,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const city: CityId = this.opts.city ?? "nyc";
     const tz = o.meetingTimeZone ?? this.cityTz();
-    const pool = this.venuePoolForCity(city);
+    const pool = this.swapVenuePoolFor(o, city);
     const mode: "date" | "group" | "solo" | "professional" = isBusinessDomain(this.app.id) ? "professional" : going.length >= 3 ? "group" : "date";
     const oldVenueId = o.venueId;
     let state = o.venueSuggestion;
