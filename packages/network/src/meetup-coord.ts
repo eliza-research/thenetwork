@@ -192,7 +192,7 @@ function hasCurrentFirstPersonArrival(text: string): boolean {
   return false;
 }
 
-const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,2})(?:\s*-\s*\d{1,2})?\s*(?:min|mins|minutes?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/i;
+const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,3})(?:\s*-\s*\d{1,3})?\s*(?:min|mins|minutes?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/i;
 
 const GROUP_LOCATE_AFTER_PARTIAL_MET_RX =
   /^(?:i(?:'m|\s+am)\s+with|i\s+found)\s+([a-z]+(?:[-'][a-z]+)*)(?:\s+now)?(?:\s*[.;\n]\s*|,?\s+but\s+)(?:i\s+)?(?:still\s+)?(?:can'?t|cannot)\s+(?:find|spot)\s+([a-z]+(?:[-'][a-z]+)*|the group)(?:\s+(?:yet|right\s+now))?[.!]*$/;
@@ -298,8 +298,8 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   ) {
     state = "late";
   } else if (
-    /^\s*(?:in\s+)?(?:about\s+|like\s+)?\d{1,2}\s*(?:min|mins|minutes?)(?:\s+(?:out|away))?[.!]*\s*$/.test(t) ||
-    arrivalCue(t, /\b(?:on\s+(?:my|the)\s+way|omw|otw|en\s*route|head(?:ing|ed)\s+(?:over|there|now)|leaving\s+now|almost\s+there|\d+\s*(?:min|mins|minutes?|m)\s+(?:away|out)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?\d{1,2}\s*(?:min|mins|minutes?)|walking\s+(?:over|there)|in\s+(?:an?\s+)?(?:uber|lyft|cab|taxi)|just\s+left)\b/)
+    /^\s*(?:in\s+)?(?:about\s+|like\s+)?\d{1,3}\s*(?:min|mins|minutes?)(?:\s+(?:out|away))?[.!]*\s*$/.test(t) ||
+    arrivalCue(t, /\b(?:on\s+(?:my|the)\s+way|omw|otw|en\s*route|head(?:ing|ed)\s+(?:over|there|now)|leaving\s+now|almost\s+there|\d+\s*(?:min|mins|minutes?|m)\s+(?:away|out)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?\d{1,3}\s*(?:min|mins|minutes?)|walking\s+(?:over|there)|in\s+(?:an?\s+)?(?:uber|lyft|cab|taxi)|just\s+left)\b/)
   ) {
     state = "en_route";
   }
