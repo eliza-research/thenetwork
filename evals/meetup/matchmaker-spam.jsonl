@@ -27,7 +27,8 @@
 {"text":"check out my bio for private singles invites","kind":"spam","want":"block","note":"check out my bio spam"}
 {"text":"check our bio for this weekend's curated guest list","kind":"spam","want":"block","note":"check our bio spam"}
 {"text":"details are in the link in my bio","kind":"spam","want":"block","note":"link in my bio spam"}
-{"text":"full event signup is via the link in bio","kind":"spam","want":"block","note":"link in bio spam"}
+{"text":"tickets are in the link in our bio","kind":"spam","want":"block","note":"link in our bio spam"}
+{"text":"full event signup is via the link in bio","kind":"spam","want":"block","note":"via link in bio spam"}
 {"text":"rsvp fast at shorturl.at/nycdates","kind":"spam","want":"block","note":"shorturl.at shortener"}
 {"text":"check my bio for this weekend's exclusive singles list","kind":"spam","want":"block","note":"check my bio spam"}
 {"text":"Friday b33r and c0cktails in West Loop","kind":"partiful_telecom","want":"scrub","note":"leetspeak beer and cocktails"}
@@ -75,3 +76,7 @@
 {"text":"Where do guests enter the invite code, at the door or online?","kind":"benign","want":"clean","note":"benign question where enter invite code"}
 {"text":"Should my friends apply the coupon code at the door or online?","kind":"benign","want":"clean","note":"benign question apply coupon code"}
 {"text":"Can you install the app update? Your profile looks blank on my side.","kind":"benign","want":"clean","note":"benign question install app update"}
+{"text":"The link in bio on your page goes to last month's event, is this week still on?","kind":"benign","want":"clean","note":"benign question about organizer link in bio"}
+{"text":"Is the RSVP the link in bio, or this page?","kind":"benign","want":"clean","note":"benign question about rsvp link in bio"}
+{"text":"Does the link in bio still work for RSVP, or should they reply here?","kind":"benign","want":"clean","note":"benign question whether link in bio still works"}
+{"text":"Should guests RSVP via the link in bio, or just reply here?","kind":"benign","want":"clean","note":"benign question rsvp via link in bio"}

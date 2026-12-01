@@ -257,7 +257,8 @@ const URL_OR_BRAND_PATTERNS: RegExp[] = [
   /\breferral\s+code\b/i,
   /\bpromo\s+code\b/i,
   /\bcheck\s+(?:out\s+)?(?:my|our)\s+(?:link|bio)\b/i,
-  /\blink\s+in\s+(?:my\s+)?bio\b/i,
+  /\blink\s+in\s+(?:my|our)\s+bio\b/i,
+  /\bvia\s+(?:the\s+)?link\s+in\s+bio\b(?![^.!?\n]*\?)/i,
 ];
 
 const URL_AND_HANDLE_KINDS: ReadonlySet<string> = new Set(["url", "handle"]);
