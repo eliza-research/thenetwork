@@ -30,6 +30,7 @@ import type { VenueManager } from "./venue-manager.ts";
 const PRE_BRIEF_WIDE_START_MIN = -90;
 const LATE_NOTICE_EARLY_START_MIN = -60;
 
+export const arrivalDigestPrefix = "Arrival update: ";
 export const noShowPingDeliveryPrefix = "meetup-no-show:";
 export const noShowPingText = "Quick check: are you still able to make it? Let me know so I can update everyone.";
 
@@ -86,10 +87,10 @@ export interface MeetupCoordHost {
   send(
     to: MemberId,
     body: string,
-    meta: {
-      meetupId: string;
-      kind: "pre_brief" | "arrival_relay" | "arrival_ack" | "backup_pivot" | "no_show_ping" | "waiting_notice";
-    },
+    meta: { meetupId: string } & (
+      | { kind: "arrival_relay"; digest?: true }
+      | { kind: "pre_brief" | "arrival_ack" | "backup_pivot" | "no_show_ping" | "waiting_notice" }
+    ),
   ): "sent" | "deferred" | "refused" | void;
 }
 
@@ -832,13 +833,12 @@ export class MeetupCoordinator {
         const flushed = this.flushGroupDigest(meetup, nowMs);
         const held = (meetup.heldDigest ?? []).some(h => h.updates.includes(update));
         if (!sender.optedOut && (flushed.length > 0 || held)) {
-          const ack = held ? "Got it — I'll pass that along to the group shortly." : "Got it — I've updated the group.";
-          this.host.send(senderId, ack, { meetupId: meetup.meetupId, kind: "arrival_ack" });
+          this.host.send(senderId, copy.arrivalUpdateQueued, { meetupId: meetup.meetupId, kind: "arrival_ack" });
         }
         return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo: flushed, ...(held ? { queuedDigest: true } : {}) };
       }
       if (!sender.optedOut) {
-        this.host.send(senderId, "Got it — I'll pass that along to the group shortly.", { meetupId: meetup.meetupId, kind: "arrival_ack" });
+        this.host.send(senderId, copy.arrivalUpdateQueued, { meetupId: meetup.meetupId, kind: "arrival_ack" });
       }
       return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo: [], queuedDigest: true };
     }
@@ -898,9 +898,9 @@ export class MeetupCoordinator {
         if (ok) lines.push(line);
       }
       if (lines.length > 0) {
-        const digest = `Arrival update: ${lines.join(" ")}`;
-        const result = this.host.send(recipientId, digest, { meetupId: meetup.meetupId, kind: "arrival_relay" });
-        if (result === "refused") meetup.heldDigest.push({ memberId: recipientId, updates: batch });
+        const digest = `${arrivalDigestPrefix}${lines.join(" ")}`;
+        const result = this.host.send(recipientId, digest, { meetupId: meetup.meetupId, kind: "arrival_relay", digest: true });
+        if (result === "refused" || result === "deferred") meetup.heldDigest.push({ memberId: recipientId, updates: batch });
         else sentTo.push(recipientId);
       }
     }
