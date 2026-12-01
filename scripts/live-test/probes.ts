@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import * as Schema from "effect/Schema";
 import { configuredPostgresPort, validLocalPostgresPort } from "./preflight.ts";
 import {
+  DEPLOY_EDGE_PROXY_TESTS,
   DEPLOY_LOG_REDACTION_TESTS,
   MARKETING_CACHE_TEST_NAME,
   MARKETING_PLAYBOOKS_TEST_NAME,
@@ -1424,6 +1425,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_cache_acceptance: async ctx => runLocalAcceptance(ctx, marketingCacheTests),
   marketing_prompt_privacy_acceptance: async ctx => runLocalAcceptance(ctx, marketingPromptPrivacyTests),
   marketing_playbooks_acceptance: async ctx => runLocalAcceptance(ctx, marketingPlaybooksTests),
+  deploy_edge_proxy_acceptance: async ctx => runLocalAcceptance(ctx, DEPLOY_EDGE_PROXY_TESTS),
   deploy_log_redaction_acceptance: async ctx => runLocalAcceptance(ctx, DEPLOY_LOG_REDACTION_TESTS, "e2e"),
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,

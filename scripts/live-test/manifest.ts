@@ -33,6 +33,20 @@ const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVIC
 export const MARKETING_PLAYBOOKS_CASE_ID = "LT-MKT-13";
 export const MARKETING_PLAYBOOKS_TEST_NAME = "24. Pass-4 10-Platform Playbooks API (/api/playbooks/{:platform/draft,lint,health}) & Rolling-20 Circuit Breaker";
 
+export const DEPLOY_EDGE_PROXY_CASE_ID = "LT-DEPLOY-01";
+export const DEPLOY_EDGE_PROXY_TESTS = {
+  "deploy/router.test.ts": [
+    "strips spoofed proxy and IP headers and signs v1, method, path with query, host, ip, ts (the one platform contract)",
+  ],
+  "packages/platform/test/proxy.test.ts": [
+    "a signature verifies for the same request only; a stale, a future, a tampered or an unsigned one does not",
+  ],
+  "deploy/backend/backend.test.ts": [
+    "deployed, an unsigned request names no site: /api, /cal and /mcp answer 421 (audit: Host: slop.date was served as slop.date)",
+    "each site's Worker reaches its own app; a client's own proxy headers never count",
+  ],
+} as const;
+
 export const DEPLOY_LOG_REDACTION_CASE_ID = "LT-DEPLOY-09";
 export const DEPLOY_LOG_REDACTION_TESTS = {
   "tests/e2e/backend-log-redaction.e2e.test.ts": [
@@ -1135,16 +1149,19 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
 
   // ======================== DEPLOY (LT-DEPLOY-01 .. LT-DEPLOY-09) =================
   def({
-    id: "LT-DEPLOY-01",
+    id: DEPLOY_EDGE_PROXY_CASE_ID,
     suite: "deploy",
     title: "Edge Proxy Signing (verifyProxyHeaders) & Direct-Origin Rejection",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 5,
     requiresEnv: [],
-    optionalEnv: ["LIVE_TEST_BASE_URL"],
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in packages/platform/test/proxy.test.ts and deploy/router.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Local proxy fixtures and staging readback require no cleanup.",
+    probeKey: "deploy_edge_proxy_acceptance",
+    checklist: [
+      "Record the ordinary staging backend and Pages builds. Confirm anonymous direct GET /api/app and GET /mcp return 421 edge_required, and GET /api/app through Pages returns 200.",
+      "Record a signed edge verification receipt for the same staging release. Verify Pages discards inbound proxy and forwarding headers, signs the trusted visitor IP and site, and rejects expired signatures.",
+    ],
   }),
   def({
     id: "LT-DEPLOY-02",
