@@ -1378,6 +1378,72 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   );
 
   test.each([
+    { scenario: "billing-disarmed", live: false, vendor: null, paid: true, attempts: 1 },
+    { scenario: "provider-unconfigured", live: true, vendor: null, paid: false, attempts: 2 },
+    { scenario: "provider-refused", live: true, vendor: { status: 402, body: {} }, paid: false, attempts: 1 },
+    { scenario: "provider-missing-receipt", live: true, vendor: { status: 200, body: {} }, paid: false, attempts: 1 },
+    { scenario: "provider-confirmed", live: true, vendor: { status: 200, body: { id: "tr_local_proof" } }, paid: true, attempts: 1 },
+  ] as const)("LT-MKT-19 proof payout requires a confirmed live receipt ($scenario, spec/marketingPolicy.md)", async ({ scenario, live, vendor, paid, attempts }) => {
+    const campaign = await store.createCampaign({
+      slug: `proof-payout-receipt-${scenario}`, name: "Local proof payout receipt", appId: "ntwrk",
+      city: "nyc", billingArmed: true, status: "active",
+    });
+    const worker = await store.upsertHuman({
+      handleOrEmailHmac: `proof-payout-receipt:${scenario}`, displayLabel: "Local adult creator",
+      channel: "email", role: "creator", city: "nyc", lowestAge: 30,
+    });
+    const task = await store.createTask({
+      campaignId: campaign.id, tier: 4, taskKind: "creator_video", city: "nyc",
+      title: "Synthetic creator proof", briefText: "Local receipt control", vendorChannel: "creator_direct",
+      assigneeHumanId: worker.id, assigneeAgeYears: 30, amountCents: 1_000, payoutRail: "fiat_stripe", status: "hired",
+    });
+    const env = { MARKETING_LIVE_BILLING: live ? "1" : "0", ...(vendor ? { STRIPE_SECRET_KEY: "sk_test_synthetic_receipt_fixture" } : {}) };
+    let providerRequests = 0;
+    const paidAdapters = createPaidAdapterRegistry({
+      store, clock, env,
+      fetchFn: async (input, options) => {
+        providerRequests++;
+        expect(String(input)).toBe("https://api.stripe.com/v1/transfers");
+        expect(options?.method).toBe("POST");
+        if (!vendor) throw new Error("Unexpected provider request");
+        return Response.json(vendor.body, { status: vendor.status });
+      },
+    });
+    const listener = await createMarketingServer({
+      store, clock, env, paidAdapters, deviceBridge, port: 0, hostname: "127.0.0.1", token: "local-proof-receipt-fixture",
+    });
+    try {
+      const proof = {
+        taskId: task.id, proofKind: "creator_video", evidenceUrl: "https://www.youtube.com/watch?v=synthetic-local-proof",
+        ftcDisclosed: true, geoTimeValid: true, verifiedSignupsCount: 1, likenessReleaseOk: true, workerAge: 30,
+      };
+      const submissions: { status: number; body: unknown }[] = [];
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        const response = await fetch(`${listener.url}/api/proofs`, {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${listener.token}` },
+          body: JSON.stringify(proof),
+        });
+        submissions.push({ status: response.status, body: await response.json() });
+      }
+      expect(providerRequests).toBe(vendor ? 1 : 0);
+      const externalRef = vendor && "id" in vendor.body ? vendor.body.id : null;
+      expect(await sql`select amount_cents, external_ref from marketing.budget_ledger where task_id = ${task.id}`)
+        .toEqual(paid ? [{ amount_cents: 1_000, external_ref: externalRef }] : []);
+      expect((await store.getCampaign(campaign.id))?.spentCents).toBe(paid ? 1_000 : 0);
+      expect((await store.getTask(task.id))?.status).toBe(paid ? "paid" : "proof_verified");
+      for (const submission of submissions) {
+        expect(submission).toMatchObject({
+          status: paid ? 201 : 403,
+          body: { approved: true, payoutAuthorized: paid, task: { status: paid ? "paid" : "proof_verified" },
+            ...(paid ? {} : { payoutError: expect.stringContaining("PAYOUT_ADAPTER_FAILED") }) },
+        });
+      }
+    } finally {
+      await listener.stop();
+    }
+  }, TEST_TIMEOUT);
+
+  test.each([
     { source: "email", phone: null },
     { source: "intake-phone", phone: "+12125550161" },
     { source: "operator-phone", phone: "+12125550162" },
@@ -2439,7 +2505,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
             return new Response(JSON.stringify({ sid: "CA_VOICE_888" }), { status: 201 });
           }
           if (u.pathname.startsWith("/tremendous/")) {
-            return new Response(JSON.stringify({ order: { id: "ord_trem_55" } }), { status: 200 });
+            const order = body.includes("tremendous-missing-receipt") ? {} : { id: "ord_trem_55" };
+            return Response.json({ order });
           }
           return new Response(JSON.stringify({ ok: true }), { status: 200 });
         },
@@ -2590,16 +2657,17 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect(captured.some((c) => c.path.endsWith("/Calls.json"))).toBe(true);
 
         // 6. Tremendous payout with funding_source_id and reward.products
+        const tremInput = {
+          rail: "tremendous" as const,
+          recipientId: "u-trem",
+          recipientName: "Jordan",
+          recipientEmail: "jordan@example.com",
+          amountCents: 2_500,
+          memo: "SoHo shift payout",
+        };
         const tremRes = await reg.execute(
           "payouts",
-          {
-            rail: "tremendous",
-            recipientId: "u-trem",
-            recipientName: "Jordan",
-            recipientEmail: "jordan@example.com",
-            amountCents: 2_500,
-            memo: "SoHo shift payout",
-          },
+          tremInput,
           {
             campaignId: liveCamp.id,
             idempotencyKey: "live-trem-1",
@@ -2616,6 +2684,14 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         };
         expect(tremBody.payment?.funding_source_id).toBe("fs_nyc_01");
         expect(Array.isArray(tremBody.reward?.products)).toBe(true);
+        const incompleteKey = "tremendous-missing-receipt";
+        const incomplete = await reg.execute("payouts", tremInput, {
+          campaignId: liveCamp.id,
+          idempotencyKey: incompleteKey,
+          spend: spendAuthFromCampaign(liveCamp, 2_500, { tier: 4 }),
+        });
+        expect(await sql`select external_ref from marketing.budget_ledger where idempotency_key = ${incompleteKey}`).toEqual([]);
+        expect(incomplete).toMatchObject({ ok: false, externalRef: null });
       } finally {
         await mockVendorServer.stop();
       }

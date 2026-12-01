@@ -1211,39 +1211,36 @@ export class CrowdsourcingEngine {
           : "payout_stripe");
 
     let externalRef: string | null = null;
-    if (
-      this.paidAdapters &&
-      !useSlopCash &&
-      this.paidAdapters.isLiveBillingEnabled() &&
-      this.env.MARKETING_LIVE_BILLING === "1"
-    ) {
+    if (!useSlopCash && this.env.MARKETING_LIVE_BILLING === "1") {
       const payoutRail =
         evaluation.task.payoutRail === "fiat_tremendous" ? "tremendous" : "stripe_connect";
-      const receipt = await this.paidAdapters.execute(
-        "payouts",
-        {
-          recipientId: evaluation.task.assigneeHumanId ?? evaluation.task.id,
-          recipientName: human?.displayLabel ?? "Verified Contractor",
-          amountCents: evaluation.task.amountCents,
-          memo: `Verified proof payout for ${evaluation.task.title}`,
-          rail: payoutRail,
-        },
-        {
-          spend: spendAuthFromCampaign(campaign, evaluation.task.amountCents, {
-            tier: evaluation.task.tier === 4 ? 4 : 3,
-            useSlopCash: false,
-            env: this.env,
-          }),
-          idempotencyKey,
-        },
-      );
-      if (!receipt.ok) {
+      const receipt = this.paidAdapters?.isLiveBillingEnabled()
+        ? await this.paidAdapters.execute(
+            "payouts",
+            {
+              recipientId: evaluation.task.assigneeHumanId ?? evaluation.task.id,
+              recipientName: human?.displayLabel ?? "Verified Contractor",
+              amountCents: evaluation.task.amountCents,
+              memo: `Verified proof payout for ${evaluation.task.title}`,
+              rail: payoutRail,
+            },
+            {
+              spend: spendAuthFromCampaign(campaign, evaluation.task.amountCents, {
+                tier: evaluation.task.tier === 4 ? 4 : 3,
+                useSlopCash: false,
+                env: this.env,
+              }),
+              idempotencyKey,
+            },
+          )
+        : undefined;
+      if (!receipt?.ok || receipt.mode !== "live" || !receipt.externalRef?.trim()) {
         return {
           proof: evaluation.proof,
           task: evaluation.task,
           approved: true,
           payoutAuthorized: false,
-          payoutError: `PAYOUT_ADAPTER_FAILED: ${receipt.reason}`,
+          payoutError: `PAYOUT_ADAPTER_FAILED: ${receipt?.ok === false ? receipt.reason : "Live payout requires a confirmed provider receipt."}`,
         };
       }
       externalRef = receipt.externalRef;

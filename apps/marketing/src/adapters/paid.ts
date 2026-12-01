@@ -1842,7 +1842,8 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
       });
       const json = await parseJsonSafe(res);
       if (!res.ok) throw new Error(`Stripe Connect HTTP ${res.status}`);
-      const ref = typeof json["id"] === "string" ? json["id"] : null;
+      const ref = typeof json["id"] === "string" ? json["id"].trim() : "";
+      if (!ref) throw new Error("Stripe Connect payout receipt is missing a transfer ID.");
       return { externalRef: ref, data: json };
     }
 
@@ -1886,10 +1887,8 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
       res.json["order"] && typeof res.json["order"] === "object"
         ? (res.json["order"] as Record<string, unknown>)
         : res.json;
-    const ref =
-      typeof orderObj["id"] === "string"
-        ? orderObj["id"]
-        : `tremendous:${idempotencyKey}`;
+    const ref = typeof orderObj["id"] === "string" ? orderObj["id"].trim() : "";
+    if (!ref) throw new Error("Tremendous payout receipt is missing an order ID.");
     return { externalRef: ref, data: res.json };
   },
 };
