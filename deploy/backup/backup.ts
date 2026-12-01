@@ -10,12 +10,13 @@
 //  3. Dumps the roles without passwords (roles.sql; needs a superuser, else it is skipped with a warning).
 //  4. Checks that the bucket is not public (an unauthenticated GET of a probe object must be refused),
 //     encrypts db.dump and roles.sql (AES-256-GCM, BACKUP_ENCRYPTION_KEY; required unless PLATFORM_ENV=dev),
-//     uploads them and manifest.json to BACKUP_R2_BUCKET under <BACKUP_PREFIX>/<UTC time>/ and deletes the local copy.
+//     uploads them and manifest.json to BACKUP_R2_BUCKET under a unique backup run prefix and deletes the local copy.
 //  5. Calls BACKUP_HEARTBEAT_URL (optional, https) after the upload, so a missed or failed run raises the monitor's alert.
 // The dump holds member data (phone numbers, messages). The bucket must be private, its token scoped to
 // it alone, and a lifecycle rule deletes objects after 35 days (docs/deploy.md 8.1). Logs never hold a URL.
 // Without the encryption key nobody can read an uploaded dump: keep a copy of the key outside Railway.
 import { fileAt, writePath } from "../../packages/core/src/runtime/files.ts";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,7 +105,10 @@ if (import.meta.main) {
     try { key = backupKeyFromEnv(); } catch (e) { line("error", (e as Error).message); process.exit(1); }
     if (!key) line("warn", "PLATFORM_ENV=dev and no BACKUP_ENCRYPTION_KEY: the dump is uploaded unencrypted");
   }
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const startedAt = new Date();
+  const utcSecond = startedAt.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const milliseconds = String(startedAt.getUTCMilliseconds()).padStart(3, "0");
+  const stamp = `${utcSecond}_${milliseconds}_${randomUUID()}`;
   const dir = a.out ? join(a.out, stamp) : await mkdtemp(join(tmpdir(), "network-backup-"));
   try {
     const t0 = performance.now();
