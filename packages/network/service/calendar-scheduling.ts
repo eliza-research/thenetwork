@@ -18,7 +18,7 @@ const REQ_TIMEOUT_MS = 1500;
 const digest = (body: string) => createHash("sha256").update(body).digest("hex");
 
 export type CalendarSchedulingTarget = { kind: "tick" } | {
-  kind: "member"; memberId: MemberId; reschedule?: RescheduleCommand; namedReschedule?: { text: string; timeZone: string };
+  kind: "member"; memberId: MemberId; reschedule?: RescheduleCommand; namedReschedule?: { text: string; timeZone: string; receivedAt: number };
 } | { kind: "review"; opportunityId: string };
 
 function currentBookedSeat(opp: NetworkState["opps"][number], memberId: MemberId, now: number): boolean {
@@ -58,7 +58,9 @@ export function schedulingCalendarMembers(state: NetworkState, target: CalendarS
       const awaiting = state.members.find(member => member.id === memberId)?.awaiting?.kind;
       if (awaiting !== "probe" && awaiting !== "feedback" && awaiting !== "interview") {
         const bookings = state.opps.filter(opp => currentBookedSeat(opp, memberId, now));
-        const named = parseNamedRescheduleRequest(namedReschedule.text, now, namedReschedule.timeZone, bookings);
+        const named = parseNamedRescheduleRequest(namedReschedule.text, {
+          now, receivedAt: namedReschedule.receivedAt, tz: namedReschedule.timeZone, bookings,
+        });
         if (named) return rescheduleCalendarMembers(state, memberId, named, now);
       }
     }

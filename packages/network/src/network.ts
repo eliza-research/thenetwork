@@ -2003,7 +2003,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         ? parseRescheduleCommand(body, tz)
         : (aw?.kind === "probe" || aw?.kind === "feedback" || aw?.kind === "interview"
           ? undefined
-          : (parseNamedRescheduleRequest(body, now, tz, upcomingBookings)
+          : (parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz, bookings: upcomingBookings })
             ?? parseNaturalReschedule(body, { nowMs: now, tz, originalAt: singleOriginalAt, openRef: openOfferRef }))))
       : undefined;
     if (reschedule) return this.handleMeetingReschedule(m, reschedule, msg.id, msg.signedReceivedAt ?? msg.ts, now, !strictReschedule);

@@ -290,9 +290,12 @@ test("a member outside New York reschedules with the starts their booking messag
 });
 
 test.skipIf(!pgAvailable).each([
-  { name: "a service turn in a San Francisco runtime parses reschedule starts in Pacific time for calendar preloads", named: false },
-  { name: "signed named weekdays select the intended booking and require the other member's exact answer", named: true },
-])("$name", async ({ named }) => {
+  { name: "a service turn in a San Francisco runtime parses reschedule starts in Pacific time for calendar preloads", kind: "strict" },
+  { name: "signed named weekdays select the intended booking and require the other member's exact answer", kind: "named" },
+  { name: "a signed reschedule delayed past local midnight selects the booking from the receipt date (spec/meetingReschedule.md)", kind: "delayed" },
+] as const)("$name", async ({ kind }) => {
+  const named = kind !== "strict";
+  const delayed = kind === "delayed";
   const url = await migratedDb("network_reschedule_sf_service");
   const clock = new SimClock(START);
   const app = APPS.friends;
@@ -300,10 +303,10 @@ test.skipIf(!pgAvailable).each([
   const calendarSecret = "synthetic-sf-reschedule-calendar-secret";
   const safetyToken = "synthetic-sf-reschedule-safety-token";
   const connectionId = "22222222-2222-4222-8222-222222222222";
-  const phones = ["+14155550181", "+14155550182"] as const;
+  const phones = ["+14155550181", "+14155550182", "+14155550184"] as const;
   const tz = "America/Los_Angeles";
   const original = named ? fromLocal(2026, 10, 8, 18, tz) : originalAt;
-  const proposed = named ? fromLocal(2026, 10, 9, 19, tz) : proposedAt;
+  const proposed = named ? fromLocal(2026, 10, delayed ? 10 : 9, 19, tz) : proposedAt;
   const reads: CalendarPreloadRequest[] = [];
   let deliveries = 0;
   const service = new NetworkService({
@@ -339,8 +342,8 @@ test.skipIf(!pgAvailable).each([
     },
   });
   let listener: HttpServer | undefined;
-  const turn = async (id: string, text: string, from: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
+  const turn = async (id: string, text: string, from: string, receivedAt = clock.now()) => {
+    const input: TurnRequest = { app: app.id, from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt, to: null };
     const body = JSON.stringify(input);
     const auth = await svcSign(turnSecret, { method: "POST", path: TURN_PATH, id, body, nowS: Math.floor(clock.now() / 1000) });
     if (listener) return fetch(new URL(TURN_PATH, listener.url), { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body });
@@ -351,9 +354,9 @@ test.skipIf(!pgAvailable).each([
     await service.start();
     if (named) listener = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
     const members: { id: string; name: string; area: string }[] = [];
-    for (const [i, e164] of phones.entries()) {
-      const name = i === 0 ? "Ana Diaz" : "Ben Ito";
-      const area = i === 0 ? "Mission" : "Hayes Valley";
+    for (const [i, e164] of (delayed ? phones : phones.slice(0, 2)).entries()) {
+      const name = ["Ana Diaz", "Ben Ito", "Cora Chen"][i]!;
+      const area = ["Mission", "Hayes Valley", "Mission"][i]!;
       const joined = await service.accounts.join(app, { e164, personId: null }, {
         firstName: name.split(" ")[0]!, age: 30, homeCity: "sf", consent: { sms: true, wording: app.consent.text },
       });
@@ -369,7 +372,7 @@ test.skipIf(!pgAvailable).each([
       }
       members.push({ id, name, area });
     }
-    const [first, second] = members as [typeof members[number], typeof members[number]];
+    const [first, second, other] = members as [typeof members[number], typeof members[number], typeof members[number]?];
     const world = new Mini([], { app: app.id, city: "sf", engine: { cities: ["sf"] }, growth: false, plans: false });
     for (const m of members) {
       world.members.push({
@@ -380,8 +383,8 @@ test.skipIf(!pgAvailable).each([
       for (const tag of ["climbing", "hiking"]) world.facets.push({ id: `${m.id}:interest:${tag}`, memberId: m.id, kind: "interest", value: tag, tags: [tag], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: world.clock.now(), source: "chat", observedAt: world.clock.now(), inferred: false, confirmedByMember: true });
       world.intents.push({ id: `${m.id}:want:0`, memberId: m.id, objective: "find climbing partners", category: "hobby", horizonDays: 60, status: "active", createdAt: world.clock.now() });
     }
-    world.verify(first.id, second.id);
-    await world.onboard(first.id, second.id);
+    world.verify(...members.map(member => member.id));
+    await world.onboard(...members.map(member => member.id));
     const oppId = world.propose([first.id, second.id]);
     await world.answerProbes([first.id, second.id]);
     const fixture = world.net.exportState();
@@ -397,11 +400,34 @@ test.skipIf(!pgAvailable).each([
       });
       Object.assign(booked, { venueId: catalog.id, venue: catalog.name, venueArea: catalog.neighborhood });
     }
-    const unrelated = { ...booked, id: "unrelated-sf-booking", meetingAt: original + 2 * DAY };
+    const unrelated = { ...booked, id: "unrelated-sf-booking", meetingAt: original + (delayed ? DAY : 2 * DAY) };
+    if (other) {
+      unrelated.participants = [second.id, other.id];
+      unrelated.status = [[second.id, "yes"], [other.id, "yes"]];
+      unrelated.confirmed = unrelated.participants;
+    }
     await rt.unitOfWork(n => n.importState({ ...n.exportState(), members: fixture.members, opps: [booked, unrelated] }));
 
     expect((await turn("sf-calendar-enable", "CALENDAR", phones[0])).status).toBe(200);
+    if (delayed) expect((await turn("sf-other-calendar-enable", "CALENDAR", phones[2])).status).toBe(200);
     reads.length = 0;
+    if (delayed) {
+      const midnight = fromLocal(2026, 10, 8, 0, tz);
+      const receivedAt = midnight - 2 * MINUTE;
+      clock.set(midnight + 2 * MINUTE);
+      expect((await turn("sf-relative-reschedule-delayed", "move tomorrow to Saturday at 7", phones[1], receivedAt)).status).toBe(200);
+      const drafts = (await rt.pg.load())?.opps.flatMap(opp => opp.reschedule ? [{
+        id: opp.id, originalAt: opp.reschedule.originalAt, proposedAt: opp.reschedule.proposedAt,
+      }] : []);
+      expect(drafts).toEqual([{ id: oppId, originalAt: original, proposedAt: proposed }]);
+      expect(reads.map(read => read.memberId)).toEqual([first.id]);
+
+      reads.length = 0;
+      expect((await turn("sf-relative-reschedule-past", "move Friday to today at 11:59pm", phones[1], receivedAt)).status).toBe(200);
+      expect((await rt.pg.load())?.opps.find(item => item.id === unrelated.id)?.reschedule).toBeUndefined();
+      expect(reads).toEqual([]);
+      return;
+    }
     if (named) {
       const booking = async () => (await rt.pg.load())?.opps.find(item => item.id === oppId);
       expect((await turn("sf-reschedule-wrong-weekday", "move our meeting from Wednesday to Friday at 7", phones[1])).status).toBe(200);
