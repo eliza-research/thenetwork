@@ -1919,9 +1919,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           if (arrival.pivotedToVenueId) {
             const nextVenue = this.venues.getVenue(arrival.pivotedToVenueId);
             if (opp && nextVenue) {
-              opp.venueId = nextVenue.id;
-              opp.venue = nextVenue.name;
-              opp.venueArea = nextVenue.neighborhood;
+              this.syncBookedVenue(opp, nextVenue);
               opp.backupPivoted = true;
             }
           } else if (arrival.state === "venue_closed" || arrival.state === "venue_full") {
@@ -12083,12 +12081,20 @@ export class ConsentNetwork implements NetworkUnderTest {
     const shouldQuarantine = evaluateVenueQuarantine(reportedClosed, reportedFull);
     if (shouldPivot && backup && opts.apply !== false) {
       opp.backupPivoted = true;
-      opp.venueId = backup.id;
-      opp.venue = backup.name;
-      opp.venueArea = backup.neighborhood;
+      this.syncBookedVenue(opp, backup);
       this.dirty = true;
     }
     return { shouldPivot, shouldQuarantine, ...(shouldPivot && backup ? { backupVenue: backup } : {}) };
+  }
+
+  private syncBookedVenue(o: Opp, venue: Pick<VenueRecord, "id" | "name" | "neighborhood">) {
+    o.venueId = venue.id;
+    o.venue = venue.name;
+    o.venueArea = venue.neighborhood;
+    if (o.plan) {
+      o.plan = { ...o.plan, venueId: venue.id, place: { name: venue.name, ...(venue.neighborhood ? { area: venue.neighborhood } : {}) } };
+      if (o.planRun) o.planRun = { ...o.planRun, plan: o.plan };
+    }
   }
 
   private backupVenueForPivot(venueId: string, fallback?: VenueRecord): VenueRecord | undefined {
@@ -12502,9 +12508,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const when = whenPhrase(o.meetingAt, tz);
     if (pivoted.state.action === "propose_next" && pivoted.state.current) {
       const next = pivoted.state.current.venue;
-      o.venueId = next.id;
-      o.venue = next.name;
-      o.venueArea = next.neighborhood;
+      this.syncBookedVenue(o, next);
       o.backupVenueId = pivoted.state.backup?.venue.id;
       this.venues.upsertVenue(next);
       if (pivoted.state.backup?.venue) this.venues.upsertVenue(pivoted.state.backup.venue);
