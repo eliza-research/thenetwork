@@ -1443,6 +1443,88 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     }
   }, TEST_TIMEOUT);
 
+  test("LT-MKT-19 concurrent verified proofs dispatch at most one payout (spec/marketingPolicy.md)", async () => {
+    const campaign = await store.createCampaign({
+      slug: "proof-payout-single-dispatch", name: "Proof payout single dispatch", appId: "ntwrk",
+      city: "nyc", billingArmed: true, status: "active",
+    });
+    const worker = await store.upsertHuman({
+      handleOrEmailHmac: "proof-payout-single-dispatch", displayLabel: "Local adult creator",
+      channel: "email", role: "creator", city: "nyc", lowestAge: 30,
+    });
+    const task = await store.createTask({
+      campaignId: campaign.id, tier: 4, taskKind: "creator_video", city: "nyc",
+      title: "Synthetic creator proof", briefText: "Local single dispatch control", vendorChannel: "creator_direct",
+      assigneeHumanId: worker.id, assigneeAgeYears: 30, amountCents: 1_000, payoutRail: "fiat_stripe", status: "hired",
+    });
+    const firstDispatch = Promise.withResolvers<void>();
+    const secondDispatch = Promise.withResolvers<void>();
+    const releaseReplies = Promise.withResolvers<void>();
+    const providerKeys: string[] = [];
+    const env = { MARKETING_LIVE_BILLING: "1", STRIPE_SECRET_KEY: "sk_test_synthetic_dispatch_fixture" };
+    const paidAdapters = createPaidAdapterRegistry({
+      store, clock, env,
+      fetchFn: async (input, options) => {
+        expect(String(input)).toBe("https://api.stripe.com/v1/transfers");
+        expect(options?.method).toBe("POST");
+        const key = new Headers(options?.headers).get("idempotency-key");
+        if (!key) throw new Error("Fixture expected a payout correlation key");
+        const received = providerKeys.push(key);
+        if (received === 1) firstDispatch.resolve();
+        if (received === 2) secondDispatch.resolve();
+        await releaseReplies.promise;
+        return Response.json({ id: `tr_local_single_dispatch_${received}` });
+      },
+    });
+    const listener = await createMarketingServer({
+      store, clock, env, paidAdapters, deviceBridge, port: 0, hostname: "127.0.0.1", token: "local-proof-dispatch-fixture",
+    });
+    const submit = (proofLabel: string) => fetch(`${listener.url}/api/proofs`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${listener.token}` },
+      signal: AbortSignal.timeout(15_000),
+      body: JSON.stringify({
+        taskId: task.id, proofKind: "creator_video", evidenceUrl: `https://www.youtube.com/watch?v=proof-${proofLabel}`,
+        checkinMediaHashes: [`sha256-local-dispatch-${proofLabel}`],
+        ftcDisclosed: true, geoTimeValid: true, verifiedSignupsCount: 1, likenessReleaseOk: true, workerAge: 30,
+      }),
+    });
+    const submissions: Promise<Response>[] = [];
+    try {
+      const first = submit("first");
+      submissions.push(first);
+      await Promise.race([
+        firstDispatch.promise,
+        first.then((response) => { throw new Error(`Initial verified proof returned ${response.status} before dispatch`); }),
+      ]);
+      const second = submit("second");
+      submissions.push(second);
+      await Promise.race([secondDispatch.promise, second]);
+      const readCommits = () => sql`
+        select amount_cents, external_ref from marketing.budget_ledger
+        where task_id = ${task.id} and entry_type = 'commit'
+      `;
+      expect(await readCommits()).toEqual([]);
+      const proofRows = await sql`
+        select verifier_verdict, evidence_url from marketing.proofs where task_id = ${task.id} order by evidence_url
+      `;
+      expect(proofRows).toEqual([
+        { verifier_verdict: "verified", evidence_url: "https://www.youtube.com/watch?v=proof-first" },
+        { verifier_verdict: "verified", evidence_url: "https://www.youtube.com/watch?v=proof-second" },
+      ]);
+      releaseReplies.resolve();
+      const responses = await Promise.all(submissions);
+      const commits = await readCommits();
+      expect(commits).toEqual([{ amount_cents: 1_000, external_ref: expect.stringMatching(/^tr_local_single_dispatch_[12]$/) }]);
+      expect((await store.getCampaign(campaign.id))?.spentCents).toBe(1_000);
+      expect((await store.getTask(task.id))?.status).toBe("paid");
+      expect(providerKeys, `Intercepted calls=${providerKeys.length}, distinct correlations=${new Set(providerKeys).size}, verified proofs=${proofRows.length}, commits=${commits.length}, HTTP=${responses.map((response) => response.status).join(",")}`).toHaveLength(1);
+    } finally {
+      releaseReplies.resolve();
+      await Promise.allSettled(submissions);
+      await listener.stop();
+    }
+  }, TEST_TIMEOUT);
+
   test.each([
     { source: "email", phone: null },
     { source: "intake-phone", phone: "+12125550161" },
