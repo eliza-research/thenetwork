@@ -170,7 +170,9 @@ test("bounded help holds a home request privately and refuses an out-of-scope ta
     "Looking for someone to pick up my 2 kids after practice.", "Find someone to take my kids to school.",
     "Find someone to walk my kids to school.", "Find someone to bring my daughter home from practice.",
     "Find someone to fetch my son from daycare.", "Find someone to help take my two kids to school.",
-    "Find someone to help bring my daughter home from practice."];
+    "Find someone to help bring my daughter home from practice.",
+    "Find someone to help me get my kids to school; someone I want to take my kids to school.",
+    "Find someone to help that I need to take my kids to school on Mondays."];
   const declined: string[] = [];
   for (const request of unlabelled) {
     await w.say("requester", request);
@@ -199,7 +201,15 @@ test("bounded help holds a home request privately and refuses an out-of-scope ta
     "Find someone to help me move a couch Saturday while I take my kids to swim class.",
     "Find someone to help me with my resume at a cafe, I might bring my son.",
     "Find someone to help me fix my bike on Saturday, I want to bring my daughter along.",
-    "Find someone to help me practice Spanish at the park, we may bring our kids."]) {
+    "Find someone to help me practice Spanish at the park, we may bring our kids.",
+    "Find someone to help me with my resume at a cafe, I'll try to bring my son.",
+    "Find someone to help me with my resume at a cafe, I'll likely bring my son.",
+    "Find someone to help me with my resume at a cafe, I hope to bring my son.",
+    "Find someone to help me with my resume at a cafe, I'm going to bring my son.",
+    "Find someone to help me fix my bike on Saturday, my wife will bring our kids.",
+    "Find someone to help me with my resume at a cafe, I have to bring my son.",
+    "Find someone to help me with my resume at a cafe, I've got to bring my son.",
+    "Find someone to help me with my resume at a cafe, we're going to bring our kids."]) {
     await w.say("requester", request);
     expect(w.sent.at(-1)?.body).not.toContain("won't look for it");
   }
