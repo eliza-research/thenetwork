@@ -8966,30 +8966,33 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
   }
 
-  private interruptionSurveyReady(m: MemberState, now: number, receivedAt: number): boolean {
+  private interruptionSurveyAcceptedAt(m: MemberState, now: number, receivedAt: number): number | undefined {
     const survey = m.interruptionSurvey;
-    if (!survey || survey.sentAt === undefined) return false;
+    if (!survey || survey.sentAt === undefined) return undefined;
     const current = interruptionFeedbackCurrent(now - survey.sentAt,
       this.checkRecipient(m.id, "worthwhile", { reply: false }).ok && m.state !== "paused" && this.opps.has(survey.opportunityId));
     const receipt = this.ctx.initialInviteReceipt?.(interruptionFeedbackKey(this.app.id, m.id, survey.opportunityId));
     const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : survey.sentAt;
     const reachedMember = acceptedAt !== undefined && receivedAt >= acceptedAt;
-    return interruptionFeedbackReply(this.memberReply, true, current, reachedMember);
+    return interruptionFeedbackReply(this.memberReply, true, current, reachedMember) ? acceptedAt : undefined;
   }
 
-  private hasCurrentRescheduleOffer(m: MemberState, now: number, receivedAt: number): boolean {
+  private currentRescheduleOfferAcceptedAt(m: MemberState, now: number, receivedAt: number): number | undefined {
     const offers = [...this.opps.values()].filter(o => o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id) && this.currentReschedule(o, o.reschedule, now));
-    if (offers.length !== 1) return false;
+    if (offers.length !== 1) return undefined;
     const draft = offers[0]!.reschedule!;
     const receipt = this.ctx.initialInviteReceipt?.(rescheduleOfferKey(draft, m.id));
     const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : draft.deliveredAt?.[m.id];
-    return rescheduleAnswerAfterReceipt(acceptedAt !== undefined, acceptedAt ?? 0, receivedAt, now);
+    return rescheduleAnswerAfterReceipt(acceptedAt !== undefined, acceptedAt ?? 0, receivedAt, now) ? acceptedAt : undefined;
   }
 
   private plainInterruptionSurveyAnswer(m: MemberState, body: string, reaction: boolean, now: number, receivedAt: number): { worthwhile: boolean; app: string; code: string } | undefined {
     if (!this.memberReply || reaction || m.awaiting || m.pendingSafety || m.posting) return undefined;
     const survey = m.interruptionSurvey;
-    if (!survey || !this.interruptionSurveyReady(m, now, receivedAt) || this.hasCurrentRescheduleOffer(m, now, receivedAt)) return undefined;
+    const surveyAcceptedAt = this.interruptionSurveyAcceptedAt(m, now, receivedAt);
+    if (!survey || surveyAcceptedAt === undefined) return undefined;
+    const offerAcceptedAt = this.currentRescheduleOfferAcceptedAt(m, now, receivedAt);
+    if (offerAcceptedAt !== undefined && offerAcceptedAt > surveyAcceptedAt) return undefined;
     const trimmed = body.trim();
     if (!BARE_SURVEY_YES_NO_RE.test(trimmed)) return undefined;
     const yn = consentOf(trimmed).answer;
@@ -9000,7 +9003,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private recordInterruptionFeedback(m: MemberState, answer: { worthwhile: boolean; app: string; code: string }, now: number, receivedAt: number) {
     const survey = m.interruptionSurvey;
     if (!survey || survey.sentAt === undefined || answer.app !== this.app.id) return;
-    if (answer.code !== interruptionFeedbackCode(this.app.id, m.id, survey.opportunityId) || !this.interruptionSurveyReady(m, now, receivedAt)) return;
+    if (answer.code !== interruptionFeedbackCode(this.app.id, m.id, survey.opportunityId) || this.interruptionSurveyAcceptedAt(m, now, receivedAt) === undefined) return;
     m.interruptionSurvey = undefined;
     this.ctx.log("interruption_feedback", { worthwhile: answer.worthwhile });
     this.send(m, "Thanks for the feedback.", { type: "info" }, "reply");
