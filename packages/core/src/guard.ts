@@ -157,7 +157,6 @@ export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
   { name: "handle", re: new RegExp("\\b(?:" + SOCIAL_APPS + ")\\b\\s*(?:[:=]|is|handle|handle is|is at|at)?\\s*@?(?:[a-z0-9_.]*[_.\\d#][a-z0-9_.#]*[a-z0-9]|(?<=[:=@]\\s*)[a-z][a-z0-9]{2,29})") },
   { name: "handle", re: new RegExp("\\b(?:handle|username|user name|screen name|gamertag)\\s*(?:is\\b|[:=])\\s*" + HANDLE_VALUE) },
   { name: "handle", re: new RegExp("\\b(?:(?:find|add|follow|dm|message|hit) me(?: up)?|hmu) on (?:" + SOCIAL_APPS + ")[ \\t,;:]+(?:as )?" + SOCIAL_HANDLE_VALUE) },
-  { name: "handle", re: new RegExp("\\b(?:reach|ping|text|contact) me(?: up)? on (?:" + SOCIAL_APPS + ")[ \\t,;:]+(?:(?:as|at)[ \\t]+)?@?(?:[a-z0-9_.]*[_.\\d#][a-z0-9_.#]*[a-z0-9]|(?<=[:=@][ \\t]*)[a-z][a-z0-9]{2,29})") },
   { name: "handle", re: new RegExp("\\b(?:(?:my|your|his|her|our|their) (?:" + SOCIAL_APPS + ") is|(?:" + SOCIAL_APPS + ") me at)[ \\t]+" + SOCIAL_HANDLE_VALUE) },
   { name: "handle", re: new RegExp("\\b(?:search(?: for)?|look up|add|follow)\\s+" + HANDLE_VALUE + "\\s+on\\s+(?:" + SOCIAL_APPS + ")\\b") },
   { name: "handle", re: /\b(?:cashapp|cash app|cashtag)\b\s*(?:[:=]|is)?\s*\$[a-z][a-z0-9_]{1,19}/ },
