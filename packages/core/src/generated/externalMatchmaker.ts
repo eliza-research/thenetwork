@@ -167,10 +167,10 @@ export function prospectRetentionDecision(req: ProspectRetentionInput): string {
 
 /** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry (spec/externalMatchmaker.md) */
 //@ pure
-export function lawStopUnderageOrExpiredPurgesWithSuppression(stopped: boolean, underageDetected: boolean, cacheAgeDays: number, maxTtlDays: number): boolean {
+export function lawStopUnderageOrExpiredPurgesWithSuppression(stopped: boolean, underageDetected: boolean, retentionAgeDays: number, maxTtlDays: number): boolean {
   //@ ensures \result === true
-  const local_10 = prospectRetentionDecision(({ stopped: stopped, declined: false, blocked: false, deletionRequested: false, underageDetected: underageDetected, redFlagged: false, expired: false, cacheAgeDays: cacheAgeDays, maxTtlDays: maxTtlDays } as ProspectRetentionInput));
-  return (!(stopped || underageDetected || cacheAgeDays < 0 || maxTtlDays <= 0 || maxTtlDays > 60 || cacheAgeDays >= maxTtlDays) || local_10 === "purge_with_suppression") && (!(local_10 === "keep") || (!stopped && !underageDetected && cacheAgeDays >= 0 && maxTtlDays > 0 && maxTtlDays <= 60 && cacheAgeDays < maxTtlDays));
+  const local_10 = prospectRetentionDecision(({ stopped: stopped, declined: false, blocked: false, deletionRequested: false, underageDetected: underageDetected, redFlagged: false, expired: false, cacheAgeDays: retentionAgeDays, maxTtlDays: maxTtlDays } as ProspectRetentionInput));
+  return (!(stopped || underageDetected || retentionAgeDays < 0 || maxTtlDays <= 0 || maxTtlDays > 60 || retentionAgeDays >= maxTtlDays) || local_10 === "purge_with_suppression") && (!(local_10 === "keep") || (!stopped && !underageDetected && retentionAgeDays >= 0 && maxTtlDays > 0 && maxTtlDays <= 60 && retentionAgeDays < maxTtlDays));
 }
 
 /** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Invite an external prospect to the Network only after a positive attended meetup (spec/externalMatchmaker.md) */
