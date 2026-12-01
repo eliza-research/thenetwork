@@ -12,6 +12,7 @@ import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { startMockServices } from "../../../packages/mock-services/src/index.ts";
 import { PgPeopleStore } from "../../../packages/platform/src/pg-store.ts";
 import { keyedHash } from "../../../packages/platform/src/phone.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
@@ -23,6 +24,7 @@ import {
   type AgentTurnResult,
   type CliProcessRunner,
 } from "../src/agent-lifecycle.ts";
+import { classifyTwilioLookupLineType } from "../src/antifraud.ts";
 import type { BanditRebalanceResult } from "../src/bandit.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { DeviceBridge, type ExecFn } from "../src/devices/bridge.ts";
@@ -3887,6 +3889,82 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     },
     TEST_TIMEOUT,
   );
+
+  test("LT-MKT-18 Lookup uses the configured Twilio loopback and classifies claims", async () => {
+    const campaign = await store.createCampaign({
+      slug: "antifraud-lookup-fixture", name: "Synthetic carrier lookup", appId: "ntwrk",
+      city: "nyc", status: "active", billingArmed: true,
+    });
+    const spend = spendAuthFromCampaign(campaign, 2, { tier: 3 });
+    const lookupInput = { toE164: "+14155550000", action: "lookup", optedIn: false } as const;
+    const unexpectedFetch = vi.fn(async () => {
+      throw new Error("Unsupported fixture action attempted transport.");
+    });
+    const blooioOnly = createPaidAdapterRegistry({
+      env: { BLOOIO_API_KEY: "fixture-only", MARKETING_LIVE_BILLING: "1" },
+      fetchFn: unexpectedFetch,
+    });
+    for (const forceDryRun of [true, false]) {
+      const unavailable = await blooioOnly.execute("sms_voice", lookupInput, {
+        spend, idempotencyKey: `fixture-missing-twilio-lookup-${forceDryRun}`, forceDryRun,
+      });
+      expect.soft(unavailable).toMatchObject({
+        provider: "twilio", mode: "dry_run", reason: expect.stringContaining("'twilio'"),
+      });
+    }
+    const invalid = await blooioOnly.execute("sms_voice", { ...lookupInput, toE164: "invalid" }, {
+      spend, idempotencyKey: "fixture-invalid-lookup",
+    });
+    expect(invalid).toMatchObject({ ok: false, mode: "blocked_policy" });
+    expect(unexpectedFetch).not.toHaveBeenCalled();
+
+    const vendor = await startMockServices({ hostname: "127.0.0.1" });
+    const requests: string[] = [];
+    try {
+      const reg = createPaidAdapterRegistry({
+        env: { MARKETING_MOCK_BASE_URL: vendor.url },
+        fetchFn: async (url, init) => {
+          const destination = new URL(String(url));
+          if (destination.origin !== vendor.url) throw new Error("Lookup did not use the configured loopback origin.");
+          expect(init?.method).toBe("GET");
+          expect(init?.body).toBeUndefined();
+          expect(destination.searchParams.get("Fields")).toBe("line_type_intelligence,sms_pumping_risk");
+          requests.push(decodeURIComponent(destination.pathname));
+          return fetch(destination, init);
+        },
+      });
+      const cases = [
+        { phone: "+14155550000", expected: "voip", claims: [[1, 403]] },
+        { phone: "+14155550001", expected: "mvno", claims: [[200, 201], [201, 403]] },
+        { phone: "+14155550003", expected: "postpaid", claims: [[201, 201]] },
+      ] as const;
+      for (const { phone, expected, claims } of cases) {
+        const receipt = await reg.execute("sms_voice", { ...lookupInput, toE164: phone }, {
+          spend, idempotencyKey: `fixture-${expected}-lookup`,
+          preferredProvider: expected === "voip" ? undefined : "blooio",
+        });
+        expect(receipt, receipt.reason).toMatchObject({ ok: true, provider: "twilio", mode: "live", amountCents: 2 });
+        const { phoneLineType, blocked } = classifyTwilioLookupLineType(receipt.data);
+        expect(phoneLineType).toBe(expected);
+        expect(blocked).toBe(expected === "voip");
+        for (const [amountCents, status] of claims) {
+          const result = await api("POST", "/api/antifraud", {
+            campaignId: campaign.id, personKey: `fixture-${expected}-${amountCents}`,
+            phoneLineType, vestingTier: 4, amountCents,
+          });
+          expect(result.status).toBe(status);
+          expect(result.data).toMatchObject({
+            evaluation: { allowed: status === 201 },
+            claim: { phoneLineType, status: status === 201 ? "approved" : "rejected" },
+          });
+        }
+      }
+      expect(requests).toEqual(cases.map(({ phone }) => `/twilio/lookups/v2/PhoneNumbers/${phone}`));
+      expect(await store.listBudgetEntries({ campaignId: campaign.id })).toEqual([]);
+    } finally {
+      await vendor.stop();
+    }
+  }, TEST_TIMEOUT);
 
   test(
     "16. Pass-3 Cross-Schema Bridge RPCs: marketing.contact_fence & marketing.supply_demand_k5",

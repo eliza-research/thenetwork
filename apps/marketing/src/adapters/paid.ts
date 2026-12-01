@@ -604,10 +604,13 @@ function buildAdapter<TInput>(
       });
     }
 
-    const readiness = computeReadiness(providerStatuses, env);
+    const readiness = computeReadiness(
+      requiredProvider ? providerStatuses.filter(p => p.id === requiredProvider) : providerStatuses,
+      env,
+    );
     const reason =
       readiness === "missing_credentials"
-        ? `Dry-run receipt: no credentials configured for '${def.id}' (no network call made).`
+        ? `Dry-run receipt: no credentials configured for '${requiredProvider ?? def.id}' (no network call made).`
         : env["MARKETING_LIVE_BILLING"] !== "1"
           ? "Dry-run receipt: MARKETING_LIVE_BILLING is not '1' (no paid network call made)."
           : "Dry-run receipt requested by caller (no paid network call made).";
@@ -1128,6 +1131,7 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
   ],
   estimateCostCents: (input) =>
     input.action === "lookup" ? 2 : input.action === "voice" ? 15 : 5,
+  requiredProviderId: (input) => input.action === "lookup" ? "twilio" : undefined,
   validateInput: (input) => {
     if (!E164_RE.test(input.toE164)) {
       return `Phone number 'toE164' must be E.164 format (got '${input.toE164}').`;
@@ -1157,10 +1161,18 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
       const authHeader = `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`;
 
       if (input.action === "lookup") {
-        const url = `https://lookups.twilio.com/v2/PhoneNumbers/${encodeURIComponent(input.toE164)}?Fields=line_type_intelligence,sms_pumping_risk`;
-        const res = await fetchFn(url, {
+        const loopback = isLoopbackHttpUrl(provider.endpoint);
+        const url = new URL(loopback ? provider.endpoint : "https://lookups.twilio.com");
+        const pathPrefix = loopback
+          ? `${url.pathname.replace(/\/2010-04-01\/?$/, "").replace(/\/+$/, "")}/lookups`
+          : "";
+        url.pathname = `${pathPrefix}/v2/PhoneNumbers/${encodeURIComponent(input.toE164)}`;
+        url.search = "";
+        url.searchParams.set("Fields", "line_type_intelligence,sms_pumping_risk");
+        const res = await fetchFn(url.href, {
           method: "GET",
           headers: { authorization: authHeader },
+          redirect: "error",
           signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
         });
         const json = await parseJsonSafe(res);
