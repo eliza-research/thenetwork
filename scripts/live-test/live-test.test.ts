@@ -79,6 +79,55 @@ describe("Partiful live-test operator kit", () => {
     expect(`${kit.title} ${kit.description}`).not.toMatch(/b33r|happy hour|c0cktails/i);
     expect(existsSync(state)).toBe(false);
   });
+  it("attaches the host URL to the original private kit without touching the checkpoint", async () => {
+    const dir = makeTempDir();
+    const state = join(dir, "state.json");
+    const kitPath = join(dir, "kit.json");
+    const buildLines: string[] = [];
+    expect(await runCli({
+      argv: ["partiful-kit"],
+      env: {},
+      cwd: dir,
+      stdout: line => buildLines.push(line),
+    })).toBe(0);
+    writeFileSync(kitPath, buildLines.join("\n"));
+    const original = JSON.parse(readFileSync(kitPath, "utf8"));
+    const eventUrl = "https://partiful.com/e/DemoHostFixture";
+    const attach = async (url: string) => {
+      const output: string[] = [];
+      const errors: string[] = [];
+      const status = await runCli({
+        argv: ["partiful-attach", kitPath, url, "--state", state],
+        env: {},
+        cwd: dir,
+        stdout: line => output.push(line),
+        stderr: line => errors.push(line),
+      });
+      return { status, output, errors };
+    };
+
+    const attached = await attach(eventUrl);
+    expect(attached.status).toBe(0);
+    expect(JSON.parse(attached.output.join("\n"))).toEqual({
+      ...original,
+      tracking: { ...original.tracking, partifulUrl: eventUrl, status: "active" },
+    });
+    expect(await attach("https://partiful.example/e/DemoHostFixture")).toMatchObject({
+      status: 1, output: [], errors: [expect.stringContaining("invalid_partiful_url")],
+    });
+    writeFileSync(kitPath, JSON.stringify({
+      ...original,
+      requiredToggles: { ...original.requiredToggles, publicExplore: true },
+    }));
+    expect(await attach(eventUrl)).toMatchObject({
+      status: 1, output: [], errors: [expect.stringContaining("expected_private_partiful_fixture")],
+    });
+    writeFileSync(kitPath, JSON.stringify(original) + " ".repeat(17 * 1024));
+    expect(await attach(eventUrl)).toMatchObject({
+      status: 1, output: [], errors: [expect.stringContaining("expected_private_partiful_fixture")],
+    });
+    expect(existsSync(state)).toBe(false);
+  });
 });
 
 describe("LT-CORE-10 photo-screen qualification", () => {
