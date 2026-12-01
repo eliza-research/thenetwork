@@ -12,18 +12,24 @@ import {
 } from "../../core/src/generated/calendarFreeBusy.ts";
 import { rescheduleDraftCurrent } from "../../core/src/generated/meetingReschedule.ts";
 import { reviewApproved, storedCalendarOwnerOptedIn, type NetworkState } from "../src/network.ts";
-import { rescheduleMemberRef, sameRescheduleRoster, type RescheduleCommand } from "../src/rescheduling.ts";
+import { parseNamedRescheduleRequest, rescheduleMemberRef, sameRescheduleRoster, type RescheduleCommand } from "../src/rescheduling.ts";
 
 const REQ_TIMEOUT_MS = 1500;
 const digest = (body: string) => createHash("sha256").update(body).digest("hex");
 
-export type CalendarSchedulingTarget = { kind: "tick" } | { kind: "member"; memberId: MemberId; reschedule?: RescheduleCommand } | { kind: "review"; opportunityId: string };
+export type CalendarSchedulingTarget = { kind: "tick" } | {
+  kind: "member"; memberId: MemberId; reschedule?: RescheduleCommand; namedReschedule?: { text: string; timeZone: string };
+} | { kind: "review"; opportunityId: string };
+
+function currentBookedSeat(opp: NetworkState["opps"][number], memberId: MemberId, now: number): boolean {
+  return opp.stage === "scheduled" && (opp.meetingAt ?? 0) > now
+    && opp.participants.includes(memberId) && calendarDirectTurnReadsBooked(new Map(opp.status).get(memberId) ?? "", false, true);
+}
 
 function rescheduleCalendarMembers(state: NetworkState, memberId: MemberId, command: RescheduleCommand, now: number): MemberId[] {
   if (command.kind === "format" || (command.kind === "vote" && !command.accepted)) return [];
   const matches = state.opps.filter(opp => {
-    if (command.kind === "request") return opp.stage === "scheduled" && opp.meetingAt === command.originalAt && opp.meetingAt > now
-      && opp.participants.includes(memberId) && calendarDirectTurnReadsBooked(new Map(opp.status).get(memberId) ?? "", false, true);
+    if (command.kind === "request") return opp.meetingAt === command.originalAt && currentBookedSeat(opp, memberId, now);
     const draft = opp.reschedule;
     return !!draft && draft.offered.includes(memberId) && rescheduleMemberRef(draft, memberId) === command.ref;
   });
@@ -45,7 +51,18 @@ function rescheduleCalendarMembers(state: NetworkState, memberId: MemberId, comm
 
 /** Limit reads to seats whose reviewed scheduling can advance in this unit. */
 export function schedulingCalendarMembers(state: NetworkState, target: CalendarSchedulingTarget, now: number): MemberId[] {
-  if (target.kind === "member" && target.reschedule) return rescheduleCalendarMembers(state, target.memberId, target.reschedule, now);
+  if (target.kind === "member") {
+    const { memberId, reschedule, namedReschedule } = target;
+    if (reschedule) return rescheduleCalendarMembers(state, memberId, reschedule, now);
+    if (namedReschedule) {
+      const awaiting = state.members.find(member => member.id === memberId)?.awaiting?.kind;
+      if (awaiting !== "probe" && awaiting !== "feedback" && awaiting !== "interview") {
+        const bookings = state.opps.filter(opp => currentBookedSeat(opp, memberId, now));
+        const named = parseNamedRescheduleRequest(namedReschedule.text, now, namedReschedule.timeZone, bookings);
+        if (named) return rescheduleCalendarMembers(state, memberId, named, now);
+      }
+    }
+  }
   const ids = new Set<MemberId>();
   for (const opp of state.opps) {
     const related = target.kind === "member" ? opp.participants.includes(target.memberId)

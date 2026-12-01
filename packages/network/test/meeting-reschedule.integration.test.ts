@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
-import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { DAY, HOUR, MINUTE, SimClock, fromLocal, seedVenuesForCity } from "@thenetwork/core";
 import { calendarPreloadPath, calendarSource } from "../../core/src/generated/calendarFreeBusy.ts";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import type { CalendarPreloadRequest } from "../../core/src/svc/calendar-scheduling.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { PLAN_VENUES, planVenuesForCity } from "../src/plans.ts";
 import { describeBookingStart, localBookingStart, parseNaturalReschedule, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey } from "../src/rescheduling.ts";
@@ -287,7 +289,10 @@ test("a member outside New York reschedules with the starts their booking messag
   expect(offer).not.toContain("New York");
 });
 
-test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses reschedule starts in Pacific time for calendar preloads", async () => {
+test.skipIf(!pgAvailable).each([
+  { name: "a service turn in a San Francisco runtime parses reschedule starts in Pacific time for calendar preloads", named: false },
+  { name: "signed named weekdays select the intended booking and require the other member's exact answer", named: true },
+])("$name", async ({ named }) => {
   const url = await migratedDb("network_reschedule_sf_service");
   const clock = new SimClock(START);
   const app = APPS.friends;
@@ -296,7 +301,11 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
   const safetyToken = "synthetic-sf-reschedule-safety-token";
   const connectionId = "22222222-2222-4222-8222-222222222222";
   const phones = ["+14155550181", "+14155550182"] as const;
+  const tz = "America/Los_Angeles";
+  const original = named ? fromLocal(2026, 10, 8, 18, tz) : originalAt;
+  const proposed = named ? fromLocal(2026, 10, 9, 19, tz) : proposedAt;
   const reads: CalendarPreloadRequest[] = [];
+  let deliveries = 0;
   const service = new NetworkService({
     url, clock, photoStorage: null, log: () => {}, notify: false,
     tokens: `safety@friends:${safetyToken}`,
@@ -306,6 +315,11 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
       NETWORK_CLOUD_DELIVERY_ORIGIN: "https://calendar.invalid",
     },
     networks: [{ id: "friends:sf", matchingEnabled: false }],
+    ...(named ? { adapter: (_net, runtime) => new BlooioAdapter({ app: runtime.app.id, city: runtime.city, clock,
+      from: "+14155550183", env: {}, log: () => {}, provider: { kind: "sim", send: async () => ({
+        providerMessageId: `sf-reschedule-${++deliveries}`, status: "queued" as const,
+      }) },
+    }) } : {}),
     calendarFreeBusyFetch: async (destination, init) => {
       const req = new Request(destination, init);
       expect(req.url).toBe(`https://calendar.invalid${calendarPreloadPath}`);
@@ -324,15 +338,18 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
       return new Response(body, { headers });
     },
   });
+  let listener: HttpServer | undefined;
   const turn = async (id: string, text: string, from: string) => {
     const input: TurnRequest = { app: app.id, from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
     const body = JSON.stringify(input);
     const auth = await svcSign(turnSecret, { method: "POST", path: TURN_PATH, id, body, nowS: Math.floor(clock.now() / 1000) });
+    if (listener) return fetch(new URL(TURN_PATH, listener.url), { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body });
     return service.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body }));
   };
 
   try {
     await service.start();
+    if (named) listener = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
     const members: { id: string; name: string; area: string }[] = [];
     for (const [i, e164] of phones.entries()) {
       const name = i === 0 ? "Ana Diaz" : "Ben Ito";
@@ -370,14 +387,54 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
     const fixture = world.net.exportState();
     const booked = fixture.opps.find(item => item.id === oppId)!;
     const venue = planVenuesForCity("sf")[0]!;
-    Object.assign(booked, { meetingAt: originalAt, venue: venue.name, venueArea: venue.area });
-    const unrelated = { ...booked, id: "unrelated-sf-booking", meetingAt: originalAt + 2 * DAY };
     clock.set(world.clock.now());
     const rt = service.runtimes.get("friends:sf")!;
+    Object.assign(booked, { meetingAt: original, venue: venue.name, venueArea: venue.area });
+    if (named) {
+      const catalog = await rt.meetup.upsertVenue({ ...seedVenuesForCity("sf")[0]!,
+        id: "named-reschedule-fixture-cafe", name: "Named Reschedule Fixture Cafe",
+        hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMin: 0, closeMin: 1440 })),
+      });
+      Object.assign(booked, { venueId: catalog.id, venue: catalog.name, venueArea: catalog.neighborhood });
+    }
+    const unrelated = { ...booked, id: "unrelated-sf-booking", meetingAt: original + 2 * DAY };
     await rt.unitOfWork(n => n.importState({ ...n.exportState(), members: fixture.members, opps: [booked, unrelated] }));
 
     expect((await turn("sf-calendar-enable", "CALENDAR", phones[0])).status).toBe(200);
     reads.length = 0;
+    if (named) {
+      const booking = async () => (await rt.pg.load())?.opps.find(item => item.id === oppId);
+      expect((await turn("sf-reschedule-wrong-weekday", "move our meeting from Wednesday to Friday at 7", phones[1])).status).toBe(200);
+      expect((await booking())?.reschedule).toBeUndefined();
+      expect(reads).toEqual([]);
+
+      const offer = async (messageId: string) => {
+        expect((await turn(messageId, "move Thursday to Friday at 7", phones[1])).status).toBe(200);
+        const draft = (await booking())?.reschedule;
+        expect(draft).toMatchObject({ originalAt: original, proposedAt: proposed, accepted: [second.id] });
+        if (!draft) throw new Error("Expected a signed reschedule offer");
+        const key = rescheduleOfferKey(draft, first.id);
+        expect(await rt.scoped(tx => tx`select status from platform.outbound where app_id='friends' and member_id=${first.id} and id=${key}`))
+          .toEqual([{ status: "accepted" }]);
+      };
+
+      await offer("sf-reschedule-named");
+      expect(reads.map(r => r.memberId)).toEqual([first.id]);
+      expect(await booking()).toMatchObject({ meetingAt: original });
+      clock.advance(MINUTE);
+      expect((await turn("sf-reschedule-named-no", "no", phones[0])).status).toBe(200);
+      expect((await booking())?.reschedule).toBeUndefined();
+      expect(await booking()).toMatchObject({ meetingAt: original });
+
+      clock.advance(MINUTE);
+      await offer("sf-reschedule-named-again");
+      clock.advance(MINUTE);
+      expect((await turn("sf-reschedule-named-yes", "yes", phones[0])).status).toBe(200);
+      expect(await booking()).toMatchObject({ meetingAt: proposed, scheduleRevision: 1, venueId: booked.venueId });
+      expect((await booking())?.reschedule).toBeUndefined();
+      expect((await rt.pg.load())?.opps.find(item => item.id === unrelated.id)?.meetingAt).toBe(unrelated.meetingAt);
+      return;
+    }
     expect((await turn("sf-reschedule-ny-tz", request, phones[1])).status).toBe(200);
     expect(reads).toEqual([]);
 
@@ -386,6 +443,7 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
     expect(reads.map(r => r.memberId)).toEqual([first.id]);
     expect((await rt.pg.load())?.opps.find(item => item.id === oppId)?.reschedule).toMatchObject({ originalAt, proposedAt });
   } finally {
+    await listener?.stop(true);
     await service.close();
     await dropDb(url);
   }

@@ -106,7 +106,7 @@ function nextLocalOccurrence(
     const two = (n: number) => String(n).padStart(2, "0");
     const stamp = `${day.getUTCFullYear()}-${two(day.getUTCMonth() + 1)}-${two(day.getUTCDate())} ${two(clock.hour)}:${two(clock.minute)}`;
     const at = exactLocalStart(stamp, tz);
-    if (at !== undefined && at > minMs) return at;
+    if (at === undefined || at > minMs) return at;
   }
   return undefined;
 }
@@ -118,7 +118,7 @@ export function parseNaturalRescheduleRequest(
   tz: string = NY,
   bookings?: readonly { meetingAt?: number }[],
 ): Extract<RescheduleCommand, { kind: "request" }> | undefined {
-  const text = raw.trim().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, " ");
+  const text = naturalRescheduleText(raw);
   const withOrig = NATURAL_RESCHEDULE_WITH_ORIG.exec(text);
   const single = withOrig ? undefined : NATURAL_RESCHEDULE_SINGLE.exec(text);
   const match = withOrig ?? single;
@@ -172,6 +172,16 @@ export function parseNaturalRescheduleRequest(
   // Keep natural proposals within a reasonable 14-day horizon from originalAt/now.
   if (proposedAt > Math.max(now, originalAt) + 14 * DAY) return undefined;
   return { kind: "request", originalAt, proposedAt };
+}
+
+function naturalRescheduleText(raw: string): string {
+  return raw.trim().replace(/[‘’ʼ]/g, "'").replace(/\s+/g, " ");
+}
+
+export function parseNamedRescheduleRequest(raw: string, now: number, tz: string,
+  bookings: readonly { meetingAt?: number }[]): RescheduleCommand | undefined {
+  if (!NATURAL_RESCHEDULE_WITH_ORIG.test(naturalRescheduleText(raw))) return;
+  return parseNaturalRescheduleRequest(raw, now, tz, bookings) ?? { kind: "format" };
 }
 
 /** Accept a bare YES/NO reply when a member has exactly one pending reschedule offer. */
