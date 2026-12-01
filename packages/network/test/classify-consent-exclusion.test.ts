@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { consentOf, parseProbeReply } from "../src/classify.ts";
 
-// spec/probeReply.md: a condition attached to the answer keeps the offer open.
 describe("consent exclusion conditions", () => {
   test("a yes that excludes a person, purpose or place stays open", () => {
     const conditioned = [
@@ -11,6 +10,14 @@ describe("consent exclusion conditions", () => {
       "Yes, but not alone with him",
       "Yes, but not for dating",
       "Yes, but not at his place",
+      "Yes, just not with him",
+      "Yes, though not with him",
+      "Yes, not with him though",
+      "Yes, but without him",
+      "Yes, but not him",
+      "Yes but not w/ him",
+      "Yes, but not as a date",
+      "Sí, pero no con él",
     ];
     for (const sample of conditioned) {
       expect(consentOf(sample), sample).toEqual({ answer: "unclear", why: "conditional" });
