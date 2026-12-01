@@ -1092,8 +1092,9 @@ function unnegatedMatch(rx: RegExp, t: string): boolean {
   const global = new RegExp(rx.source, "g");
   for (let m = global.exec(t); m; m = global.exec(t)) {
     const clause = t.slice(Math.max(0, m.index - 40), m.index).split(/[.!?;]/).pop() ?? "";
-    if (/\bnot\s+only\s+(?:\w+\s+)?$/.test(clause)) return true;
-    if (!/(?:\bnot|n['’]t|\bnever|\bno|\bhardly|\bbarely)\s+(?:(?:too|very|really|so|that|all|at|long|a|an|the|quite)\s+){0,2}$/.test(clause)) return true;
+    const negated = /(?:\bnot|n['’]t|\bnever|\bno|\bhardly|\bbarely)\s+(?:(?:too|very|really|so|that|all|at|long|a|an|the|quite)\s+){0,2}$/.test(clause);
+    const bareNoDegree = /\bno\s+$/.test(clause) && /^(?:too|way|super|really|very|so|quite)\b/.test(m[0]);
+    if (!negated || bareNoDegree) return true;
   }
   return false;
 }

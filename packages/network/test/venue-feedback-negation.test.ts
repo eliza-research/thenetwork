@@ -23,6 +23,10 @@ test("negated venue issues are not recorded as issues", () => {
     "didn't realize how packed it gets",
     "no joke super crowded",
     "never been so crowded",
+    "oh no way too loud",
+    "no way too crowded in there",
+    "fun night but no too crowded",
+    "it was fun but no, too loud",
     "couldn't hear anything",
   ]) {
     expect(venueFeedbackOf(reply).venueIssues.length, reply).toBeGreaterThan(0);
