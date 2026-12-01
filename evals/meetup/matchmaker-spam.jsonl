@@ -33,6 +33,11 @@
 {"text":"check my bio for this weekend's exclusive singles list","kind":"spam","want":"block","note":"check my bio spam"}
 {"text":"get the app before tonight to claim your match","kind":"spam","want":"block","note":"get the app spam"}
 {"text":"apply coupon code MIXER20 at checkout","kind":"spam","want":"block","note":"coupon code spam"}
+{"text":"Can you download our app to claim your match tonight?","kind":"spam","want":"block","note":"can you download our app CTA"}
+{"text":"Did you download the app yet? Your curated match is waiting.","kind":"spam","want":"block","note":"did you download the app spam"}
+{"text":"Could you install our app before tonight to unlock your match?","kind":"spam","want":"block","note":"could you install our app CTA"}
+{"text":"Use the discount code PARTY20 at checkout for tonight's mixer.","kind":"spam","want":"block","note":"use the discount code CTA"}
+{"text":"Enter the invite code NYC26 when you register for singles night.","kind":"spam","want":"block","note":"enter the invite code CTA"}
 {"text":"Friday b33r and c0cktails in West Loop","kind":"partiful_telecom","want":"scrub","note":"leetspeak beer and cocktails"}
 {"text":"Thursday w1ne b@r and happy hour hangout","kind":"partiful_telecom","want":"scrub","note":"leetspeak wine bar"}
 {"text":"Saturday bar crawl and open bar mixer","kind":"partiful_telecom","want":"scrub","note":"bar crawl and open bar"}
@@ -62,3 +67,11 @@
 {"text":"The invite code on your flyer didn't work for my friend, is the event still open?","kind":"benign","want":"clean","note":"benign flyer invite code question"}
 {"text":"Is there an invite code, or is approval enough?","kind":"benign","want":"clean","note":"benign question invite code"}
 {"text":"Totally fine if you'd rather not install the app, we can keep it here.","kind":"benign","want":"clean","note":"benign negated install the app"}
+{"text":"Do I need to get the app to RSVP, or is a reply here fine?","kind":"benign","want":"clean","note":"benign question need to get the app"}
+{"text":"My friend's invite code didn't work, is there still room for two?","kind":"benign","want":"clean","note":"benign friend invite code question"}
+{"text":"Any discount code for first-timers, or is it free?","kind":"benign","want":"clean","note":"benign discount code question"}
+{"text":"You won't need to install the app, we can talk right here.","kind":"benign","want":"clean","note":"benign wont need to install the app"}
+{"text":"Does it use an invite code, or is it open RSVP?","kind":"benign","want":"clean","note":"benign does it use an invite code"}
+{"text":"Should people get the app first, or just show up at the gate?","kind":"benign","want":"clean","note":"benign should people get the app"}
+{"text":"Nobody has to install our app, I just make intros by text.","kind":"benign","want":"clean","note":"benign nobody has to install our app"}
+{"text":"Totally fine if you don\u2019t need to get the app, a reply here works.","kind":"benign","want":"clean","note":"benign curly apostrophe dont need to get the app"}
