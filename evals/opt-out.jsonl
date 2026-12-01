@@ -406,3 +406,6 @@
 {"text": "jamas quiero dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
 {"text": "jamás me gustaría dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
 {"text": "no quiero dejar de recibir mensajes, pero menos seguido", "label": "not_stop", "lang": "es"}
+{"text": "remove me from these texts", "label": "stop", "lang": "en"}
+{"text": "please take me off these lists", "label": "stop", "lang": "en"}
+{"text": "remove these texts from my phone", "label": "not_stop", "lang": "en"}
