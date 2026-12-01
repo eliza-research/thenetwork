@@ -47,6 +47,10 @@ const args = parseArgs({
   },
 }).values;
 
+for (const flag of ["concurrency", "llm-limit", "max-fresh"] as const) {
+  const raw = args[flag];
+  if (raw !== undefined && !(Number.isFinite(Number(raw)) && Number(raw) >= 0)) { console.error(`--${flag} must be a non-negative number, got "${raw}"`); process.exit(2); }
+}
 const NOW = SNAPSHOT_NOW;
 /**
  * Mean lifetime (days) of a hidden want before it lapses (generator 1.2.1). Bounded help asks

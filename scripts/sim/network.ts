@@ -736,11 +736,32 @@ export async function hiddenKeysLeakGate(b: Block): Promise<void> {
   });
 }
 
+export async function generatorNumericFlagsGate(b: Block): Promise<void> {
+  await b.run("synthetic generator: a non-numeric --concurrency, --llm-limit or --max-fresh is refused before anything is written", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const root = `${import.meta.dirname}/../..`;
+    const dir = fs.mkdtempSync(`${os.tmpdir()}/generator-flags-`);
+    try {
+      for (const flag of ["concurrency", "llm-limit", "max-fresh"]) {
+        const out = `${dir}/${flag}`;
+        const result = spawnProcessSync([
+          process.execPath, "--import", "tsx", "scripts/synthetic/generate.ts", "--no-llm", `--${flag}`, "abc", "--out", out,
+        ], { cwd: root, stdout: "pipe", stderr: "pipe" });
+        expect([flag, result.exitCode, fs.existsSync(out)]).toEqual([flag, 2, false]);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
 export async function networkBlock(b: Block, o: { quick: boolean }): Promise<void> {
   await scenarioRepetitionGate(b);
   await generatorDryRunGate(b);
   await engineReportMinorsGate(b);
   await hiddenKeysLeakGate(b);
+  await generatorNumericFlagsGate(b);
   await scenarioAttendanceEvidenceGates(b);
   await scenarioContactEvidenceGates(b);
   await inviteRootGate(b);
