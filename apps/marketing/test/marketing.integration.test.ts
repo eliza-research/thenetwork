@@ -1403,7 +1403,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     { scenario: "provider-missing-receipt", live: true, mode: "unknown", paid: false, pending: true },
     { scenario: "provider-mismatched-receipt", live: true, mode: "mismatch", paid: false, pending: true },
     { scenario: "provider-confirmed", live: true, mode: "settled", paid: true, pending: false },
-  ] as const)("LT-MKT-19 proof payout requires a confirmed live receipt ($scenario, spec/marketingPolicy.md)", async ({ scenario, live, mode, paid, pending }) => {
+    { scenario: "w9-threshold", live: true, mode: "settled", paid: true, pending: false, amountCents: 50_000 },
+    { scenario: "w9-required-above-threshold", live: true, mode: "w9-required", paid: false, pending: false, amountCents: 50_001 },
+  ] as const)("LT-MKT-19 proof payout requires a confirmed live receipt ($scenario, spec/marketingPolicy.md)", async (testCase) => {
+    const { scenario, live, mode, paid, pending } = testCase;
+    const amountCents = "amountCents" in testCase ? testCase.amountCents : 1_000;
+    const receipt = `tr_local_proof_${scenario}`;
     const campaign = await store.createCampaign({
       slug: `proof-payout-receipt-${scenario}`, name: "Local proof payout receipt", appId: "ntwrk",
       city: "nyc", billingArmed: mode !== "low-tier", riskDial: mode === "low-tier" ? "lockdown" : "conservative", status: "active",
@@ -1415,7 +1420,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const task = await store.createTask({
       campaignId: campaign.id, tier: mode === "low-tier" ? 2 : 4, taskKind: "creator_video", city: "nyc",
       title: "Synthetic creator proof", briefText: "Local receipt control", vendorChannel: "creator_direct",
-      assigneeHumanId: worker.id, assigneeAgeYears: 30, amountCents: 1_000, payoutRail: "fiat_stripe",
+      assigneeHumanId: worker.id, assigneeAgeYears: 30, amountCents, payoutRail: "fiat_stripe",
       status: mode === "legacy" ? "payout_queued" : "hired",
     });
     const onlyProviderKeys = live && mode === "unconfigured";
@@ -1441,7 +1446,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         if (mode === "no_effect") return { kind: mode, claim, externalRef: "tr_local_refusal" };
         return {
           kind: "settled", claim: mode === "mismatch" ? { ...claim, fundingRef: "unmatched-treasury" } : claim,
-          externalRef: "tr_local_proof",
+          externalRef: receipt,
         };
       },
       lookup: async () => ({ kind: "unknown" }),
@@ -1465,13 +1470,13 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         });
         submissions.push({ status: response.status, body: await response.json() });
       }
-      expect(providerRequests).toBe(["unconfigured", "revoked", "unsigned", "low-tier", "proof-kind", "legacy"].includes(mode) ? 0 : 1);
-      const externalRef = live ? "tr_local_proof" : null;
+      expect(providerRequests).toBe(["unconfigured", "revoked", "unsigned", "low-tier", "proof-kind", "legacy", "w9-required"].includes(mode) ? 0 : 1);
+      const externalRef = live ? receipt : null;
       const status = paid ? "paid" : pending || mode === "legacy" ? "payout_queued" : "proof_verified";
       expect(await sql`select amount_cents, external_ref from marketing.budget_ledger where task_id = ${task.id}`)
-        .toEqual(paid ? [{ amount_cents: 1_000, external_ref: externalRef }] : []);
+        .toEqual(paid ? [{ amount_cents: amountCents, external_ref: externalRef }] : []);
       expect(await store.getCampaign(campaign.id)).toMatchObject({
-        spentCents: paid ? 1_000 : 0, reservedCents: pending ? 1_000 : 0,
+        spentCents: paid ? amountCents : 0, reservedCents: pending ? amountCents : 0,
       });
       expect((await store.getTask(task.id))?.status).toBe(status);
       for (const submission of submissions) {
@@ -1480,6 +1485,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           body: { approved: true, payoutAuthorized: paid, task: { status },
             ...(pending ? { payoutPending: true } : paid ? {} : { payoutError: expect.stringMatching(/^FIAT_PAYOUT_/) }) },
         });
+      }
+      if (mode === "w9-required") {
+        for (const submission of submissions) {
+          expect(submission.body).toMatchObject({ payoutError: "FIAT_PAYOUT_W9_REQUIRED" });
+        }
+        expect(await sql`select state from marketing.fiat_payouts where task_id = ${task.id}`).toEqual([]);
       }
       if (onlyProviderKeys) {
         expect(submissions[0]?.body).toMatchObject({ payoutError: "FIAT_PAYOUT_TRANSPORT_UNVERIFIED" });

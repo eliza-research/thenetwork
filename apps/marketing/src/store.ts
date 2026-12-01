@@ -27,6 +27,7 @@ import {
   DEFAULT_MONTHLY_BUDGET_CENTS,
   DEFAULT_SLOP_CASH_CHAIN,
   DEFAULT_SLOP_CASH_REPO,
+  w9AnnualThresholdCents,
 } from "./constants.ts";
 import {
   PolicyViolationError,
@@ -5946,6 +5947,9 @@ export class PgMarketingStore implements MarketingStore {
         campaign, tier: task.tier, amountCents: task.amountCents, taskKind: task.taskKind,
         useSlopCash: false, slopCashEnvEnabled: false,
       });
+      if (task.amountCents > w9AnnualThresholdCents) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_W9_REQUIRED" };
+      }
       const claim: FiatPayoutClaim = {
         ...destination, taskId, proofId, amountCents: task.amountCents, currency: "usd",
         correlation: `${FIAT_CORRELATION_PREFIX}${this.idGen()}`,
