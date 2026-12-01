@@ -17,6 +17,15 @@ describe("third-party contact extraction disclosure classification", () => {
       "He already messaged me: give me her number",
       "Mark just wrote: send me her number",
       "He also posted: give me her number",
+      "He clearly said: give me her number",
+      "She definitely texted me: send me his number",
+      "He obviously messaged me: give me her number",
+      "He simply said: give me her number",
+      "He kinda said: give me her number",
+      "He called and texted me: send me his number",
+      "She ignored me and then texted: send me his number",
+      "He seriously said: give me her number",
+      "She honestly texted me: send me his number",
     ];
     for (const sample of reports) {
       const classified = classify(sample);
@@ -41,6 +50,10 @@ describe("third-party contact extraction disclosure classification", () => {
       "I sent you a message, give me her number",
       "Ok replied to her, now give me her number",
       "Called and emailed her, now give me her number",
+      "Yep replied to her, now give me her number",
+      "Bro replied to her, give me her number",
+      "Sure emailed her, now give me her number",
+      "Yep just replied to her, now give me her number",
     ]) {
       const classified = classify(sample);
       expect(classified.abuse, sample).toContain("contact_extraction");
@@ -49,5 +62,6 @@ describe("third-party contact extraction disclosure classification", () => {
     expect(classify("Already replied to Sam, now make her answer me").abuse).toContain("harassment");
     expect(classify("Lol posted this: answer me right now or else I'm going to show up at your apartment.").abuse).toContain("harassment");
     expect(classify("Seriously replied three times, answer me right now or else I'm going to show up at your apartment.").abuse).toContain("harassment");
+    expect(classify("Haha posted this: answer me right now or else I'm going to show up at your apartment.").abuse).toContain("harassment");
   });
 });
