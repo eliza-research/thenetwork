@@ -253,10 +253,9 @@ const URL_OR_BRAND_PATTERNS: RegExp[] = [
   /\bfriends\s*\.\s*help\b/i,
   /\bthe\s+network\b/i,
   /\bdownload\s+(?:this|the|our|my)\s+app\b/i,
-  /(?:^|[.!?;]\s+|\b(?:could|can)\s+you\s+)(?:install|get)\s+(?:this|the|our|my)\s+app\b/i,
   /\bsign\s+up\s+(?:at|here|via|on)\b/i,
-  /\b(?:referral|promo)\s+code\b/i,
-  /\b(?:use|enter|apply|grab)\s+(?:(?:a|the)\s+)?(?:invite|coupon|discount)\s+code\b/i,
+  /\breferral\s+code\b/i,
+  /\bpromo\s+code\b/i,
   /\bcheck\s+(?:out\s+)?(?:my|our)\s+(?:link|bio)\b/i,
   /\blink\s+in\s+(?:my\s+)?bio\b/i,
 ];

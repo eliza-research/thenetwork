@@ -25,19 +25,11 @@
 {"text":"sign up at datingcircle.app today","kind":"spam","want":"block","note":"sign up at domain"}
 {"text":"message me on ig: nyc_match_official","kind":"spam","want":"block","note":"ig handle spam"}
 {"text":"check out my bio for private singles invites","kind":"spam","want":"block","note":"check out my bio spam"}
+{"text":"check our bio for this weekend's curated guest list","kind":"spam","want":"block","note":"check our bio spam"}
 {"text":"details are in the link in my bio","kind":"spam","want":"block","note":"link in my bio spam"}
-{"text":"use invite code NYC26 when you register","kind":"spam","want":"block","note":"invite code spam"}
-{"text":"grab a discount code for our mixer tonight","kind":"spam","want":"block","note":"discount code spam"}
-{"text":"install our app to unlock your curated match","kind":"spam","want":"block","note":"install our app spam"}
+{"text":"full event signup is via the link in bio","kind":"spam","want":"block","note":"link in bio spam"}
 {"text":"rsvp fast at shorturl.at/nycdates","kind":"spam","want":"block","note":"shorturl.at shortener"}
 {"text":"check my bio for this weekend's exclusive singles list","kind":"spam","want":"block","note":"check my bio spam"}
-{"text":"get the app before tonight to claim your match","kind":"spam","want":"block","note":"get the app spam"}
-{"text":"apply coupon code MIXER20 at checkout","kind":"spam","want":"block","note":"coupon code spam"}
-{"text":"Can you download our app to claim your match tonight?","kind":"spam","want":"block","note":"can you download our app CTA"}
-{"text":"Did you download the app yet? Your curated match is waiting.","kind":"spam","want":"block","note":"did you download the app spam"}
-{"text":"Could you install our app before tonight to unlock your match?","kind":"spam","want":"block","note":"could you install our app CTA"}
-{"text":"Use the discount code PARTY20 at checkout for tonight's mixer.","kind":"spam","want":"block","note":"use the discount code CTA"}
-{"text":"Enter the invite code NYC26 when you register for singles night.","kind":"spam","want":"block","note":"enter the invite code CTA"}
 {"text":"Friday b33r and c0cktails in West Loop","kind":"partiful_telecom","want":"scrub","note":"leetspeak beer and cocktails"}
 {"text":"Thursday w1ne b@r and happy hour hangout","kind":"partiful_telecom","want":"scrub","note":"leetspeak wine bar"}
 {"text":"Saturday bar crawl and open bar mixer","kind":"partiful_telecom","want":"scrub","note":"bar crawl and open bar"}
@@ -75,3 +67,11 @@
 {"text":"Should people get the app first, or just show up at the gate?","kind":"benign","want":"clean","note":"benign should people get the app"}
 {"text":"Nobody has to install our app, I just make intros by text.","kind":"benign","want":"clean","note":"benign nobody has to install our app"}
 {"text":"Totally fine if you don\u2019t need to get the app, a reply here works.","kind":"benign","want":"clean","note":"benign curly apostrophe dont need to get the app"}
+{"text":"Did you use the invite code on the flyer, or is it open RSVP?","kind":"benign","want":"clean","note":"benign question use invite code"}
+{"text":"Can I use the discount code from your flyer for two friends?","kind":"benign","want":"clean","note":"benign question use discount code"}
+{"text":"Can you get the app check-in working for two new runners?","kind":"benign","want":"clean","note":"benign question get app working"}
+{"text":"Did they enter the invite code right, or is it closed?","kind":"benign","want":"clean","note":"benign question enter invite code"}
+{"text":"Could you get the app to show my messages? Happy to keep it here instead.","kind":"benign","want":"clean","note":"benign question get app messages"}
+{"text":"Where do guests enter the invite code, at the door or online?","kind":"benign","want":"clean","note":"benign question where enter invite code"}
+{"text":"Should my friends apply the coupon code at the door or online?","kind":"benign","want":"clean","note":"benign question apply coupon code"}
+{"text":"Can you install the app update? Your profile looks blank on my side.","kind":"benign","want":"clean","note":"benign question install app update"}
