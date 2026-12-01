@@ -79,3 +79,5 @@
 {"text":"Yes, I teach 10th graders","want":true,"group":"adult","note":"adult teacher 10th graders"}
 {"text":"Yes, my son is a 10th grader","want":true,"group":"adult","note":"adult parent 10th grader"}
 {"text":"Yes, turned 18 last year","want":true,"group":"adult","note":"adult past tense turned 18"}
+{"text":"Yes, Ms. Rivera teaches 10th grade and I am in her class","want":false,"group":"minor","note":"student naming third-person teacher must not bypass"}
+{"text":"Yes, born on 05/12/2009","want":false,"group":"minor","note":"born on slash DOB pins born on cue"}
