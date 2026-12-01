@@ -7,10 +7,14 @@ import { findExecutable, spawnProcessSync } from "../packages/core/src/runtime/p
 
 const workflow = parseDocument(readFileSync(new URL("../.github/workflows/vibespec.yml", import.meta.url), "utf8"));
 
-function stepScript(job: string, id: string): string {
+function jobSteps(job: string) {
   const steps = workflow.getIn(["jobs", job, "steps"], true);
   if (!isSeq(steps)) throw new Error(`Missing ${job} workflow steps`);
-  const step = steps.items.filter(isMap).find(item => item.get("id") === id);
+  return steps.items.filter(isMap);
+}
+
+function stepScript(job: string, id: string): string {
+  const step = jobSteps(job).find(item => item.get("id") === id);
   const script = step?.get("run");
   if (typeof script !== "string") throw new Error(`Missing workflow script for ${id}`);
   return script;
@@ -39,6 +43,23 @@ function outputValue(outputs: string, name: string): string {
   if (!line) throw new Error(`Missing workflow output ${name}`);
   return line.slice(prefix.length);
 }
+
+test("only the full check prepares the pinned Eliza packages before formal verification", () => {
+  const steps = jobSteps("full-check");
+  const installIndex = steps.findIndex(step => step.get("run") === "pnpm install --frozen-lockfile");
+  const deadlineIndex = steps.findIndex(step => step.get("name") === "Start the full verification deadline");
+  const preparations = steps.filter(step => step.get("run") === "pnpm eliza");
+  expect(preparations).toHaveLength(1);
+  const preparation = preparations[0]!;
+  const prepareIndex = steps.indexOf(preparation);
+  expect(installIndex).toBeGreaterThanOrEqual(0);
+  expect(prepareIndex).toBeGreaterThan(installIndex);
+  expect(prepareIndex).toBeLessThan(deadlineIndex);
+  expect(preparation.has("if")).toBe(false);
+  for (const job of ["generation", "browser"]) {
+    expect(jobSteps(job).some(step => step.get("run") === "pnpm eliza")).toBe(false);
+  }
+});
 
 test("a formal cache bypasses PR precompute only for the same completed simulation profile and inputs", () => {
   const archive = (profile: string, inputs: string) => runStep("formal-keys", {
