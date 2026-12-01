@@ -1,4 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { REVIEW_JUDGE_PROMPT_VERSION } from "../../packages/engine/src/reviewJudge.ts";
+import {
+  FRIENDS_SIGNED_PLAN_CASE,
+  FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
+  FRIENDS_SIGNED_PLAN_PROMPT,
+  FRIENDS_SIGNED_PLAN_TITLES,
+} from "./manifest.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isStagedCalendarCase, stagedCalendarReceipt } from "./calendar.ts";
@@ -303,6 +310,14 @@ export function markManualCase(
   if (def.probeKey === "nyc_pair_acceptance" && outcome === "pass") {
     throw new Error("LT-CORE-14 requires its dedicated signed service and model evidence.");
   }
+  if (def.id === FRIENDS_SIGNED_PLAN_CASE && outcome === "pass") {
+    if (!hasFriendsSignedQualification(state.cases[def.id])) {
+      throw new Error("LT-CORE-17 requires its three signed local test receipts and the current live Review Judge qualification.");
+    }
+    if (!referencesFriendsLiveReceipt(notes)) {
+      throw new Error("LT-CORE-17 requires the recorded live signed evidence URL in its notes.");
+    }
+  }
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
   }
@@ -422,6 +437,9 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
       (checkpoint.probeKey !== "signed_meetup_feedback_acceptance" || !checkpoint.manualNotes?.trim())))) {
     return "pending";
   }
+  if (checkpoint?.id === FRIENDS_SIGNED_PLAN_CASE && (checkpoint.status === "passed" ||
+    (checkpoint.status === "manual_passed" && (!hasFriendsSignedQualification(checkpoint) ||
+      !referencesFriendsLiveReceipt(checkpoint.manualNotes))))) return "pending";
   if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";
@@ -513,6 +531,26 @@ function hasDayOfCoordinationReceipt(checkpoint: CaseCheckpoint | undefined): bo
     const log = readCaseLog(checkpoint.logFile);
     return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey && log.status === "manual_pending" &&
       hasDayOfCoordinationTests(log.details?.verifiedTests);
+  } catch {
+    return false;
+  }
+}
+
+function referencesFriendsLiveReceipt(notes: string | undefined): boolean {
+  return notes?.trim().split(/\s+/).includes(FRIENDS_SIGNED_PLAN_LIVE_RECEIPT) ?? false;
+}
+
+function hasFriendsSignedQualification(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (REVIEW_JUDGE_PROMPT_VERSION !== FRIENDS_SIGNED_PLAN_PROMPT || !checkpoint?.logFile
+    || checkpoint.probeKey !== "friends_signed_plan_acceptance" || checkpoint.memoizedFromCaseId) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const tests = log?.details?.verifiedTests;
+    return log?.id === FRIENDS_SIGNED_PLAN_CASE && log.probeKey === checkpoint.probeKey
+      && log.phase === 0 && !log.memoizedFromCaseId && log.status === "manual_pending" && log.exitCode === 0
+      && Array.isArray(tests) && tests.length === FRIENDS_SIGNED_PLAN_TITLES.length
+      && FRIENDS_SIGNED_PLAN_TITLES.every((title, index) => tests[index] === title)
+      && log.details?.liveReceipt === FRIENDS_SIGNED_PLAN_LIVE_RECEIPT;
   } catch {
     return false;
   }

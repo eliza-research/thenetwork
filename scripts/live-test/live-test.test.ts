@@ -17,7 +17,15 @@ import { NetworkService } from "../../packages/network/service/service.ts";
 import { turnWatchMetrics } from "../../packages/network/service/turn-watch.ts";
 import { runCli } from "./cli.ts";
 import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
-import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, VENUE_AUDIT_TESTS, getCaseById, manifestSummary } from "./manifest.ts";
+import {
+  FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
+  FRIENDS_SIGNED_PLAN_TITLES,
+  LIVE_TEST_MANIFEST,
+  USER_CREDENTIAL_MANIFEST,
+  VENUE_AUDIT_TESTS,
+  getCaseById,
+  manifestSummary,
+} from "./manifest.ts";
 import { MARKETING_BUDGET_CHECKS, verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
 import {
@@ -728,6 +736,50 @@ describe("LT-OBS-06 Cost panel acceptance", () => {
     expect(absent.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("requires Postgres on 127.0.0.1")] });
     const available = await runPreflight([def], { env: {}, postgresReachableOverride: true });
     expect(available.cases[0]).toMatchObject({ classification: "ready", missingEnv: [] });
+  });
+});
+
+describe("LT-CORE-17 signed Friends qualification", () => {
+  it("reopens a generic journey pass and requires all three named local results and the recorded live receipt", () => {
+    const def = getCaseById("LT-CORE-17")!;
+    expect(def).toMatchObject({ phase: 0, mode: "AUTO-LIVE", probeKey: "friends_signed_plan_acceptance", requiresPostgres: true });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const state = createEmptyState();
+    recordCaseResult(state, { ...def, phase: 1, probeKey: "journey_eval_live" }, { status: "passed" });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(buildReportSummary([def], state, "state.json").totals.passed).toBe(0);
+    expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("requires its three signed local test receipts");
+
+    const dir = makeTempDir();
+    const log: CaseLog = {
+      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-01T00:00:00Z", finishedAt: "2026-12-01T00:01:00Z", durationMs: 60000,
+      status: "manual_pending", summary: "Synthetic receipt validation fixture", exitCode: 0,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+    };
+    const withDetails = (details: Record<string, unknown>) => recordCaseResult(state, def, {
+      status: "manual_pending",
+      logFile: writeCaseLog(dir, { ...log, details }),
+    });
+    withDetails({ verifiedTests: FRIENDS_SIGNED_PLAN_TITLES.slice(1), liveReceipt: FRIENDS_SIGNED_PLAN_LIVE_RECEIPT });
+    expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("requires its three signed local test receipts");
+    withDetails({ verifiedTests: FRIENDS_SIGNED_PLAN_TITLES });
+    expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
+    withDetails({ verifiedTests: FRIENDS_SIGNED_PLAN_TITLES, liveReceipt: FRIENDS_SIGNED_PLAN_LIVE_RECEIPT });
+    expect(() => markManualCase(state, def, "pass", "An unlinked assertion")).toThrow("requires the recorded live signed evidence URL");
+    expect(markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT).status).toBe("manual_passed");
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    expect(buildReportSummary([def], state, "state.json").totals.manual_passed).toBe(1);
+  });
+
+  it("blocks the reserved local Postgres selector", async () => {
+    const def = getCaseById("LT-CORE-17")!;
+    const result = await PROBE_REGISTRY[def.probeKey]({
+      caseDef: def, env: { OBSERVATORY_PG_PORT: "54329" }, cwd: ".", remainingBudgetUsd: 0, remainingRequests: 0,
+    });
+    expect(result).toMatchObject({ status: "blocked" });
+    const preflight = await runPreflight([def], { env: { OBSERVATORY_PG_PORT: "54329" } });
+    expect(preflight.cases[0]?.classification).toBe("blocked");
   });
 });
 

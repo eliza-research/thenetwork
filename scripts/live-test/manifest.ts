@@ -57,6 +57,17 @@ export const VENUE_AUDIT_TESTS = [
   "5 cities & 20 networks seeded; all curated venues seed cleanly and idempotently",
   "serving catalog honors red lines in each launch city",
 ] as const;
+
+export const FRIENDS_SIGNED_PLAN_CASE = "LT-CORE-17";
+export const FRIENDS_SIGNED_PLAN_TEST = "packages/network/test/booked-group-replacement.integration.test.ts";
+export const FRIENDS_SIGNED_PLAN_TITLES = [
+  "a reviewed Friends group keeps current admission (single offered slot)",
+  "a reviewed Friends group keeps current admission (group to pair opt-in)",
+  "a reviewed Friends group keeps current admission (open table seat cap)",
+] as const;
+export const FRIENDS_SIGNED_PLAN_PROMPT = "review-judge-v9";
+export const FRIENDS_SIGNED_PLAN_LIVE_RECEIPT = "https://github.com/lalalune/thenetwork-1/blob/d8b6389b1d125ae43605628b62b770d025a58b05/docs/results/2026-11-30-friends-review-roster.md#signed-friends-journeys";
+
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   // ======================== CORE (LT-CORE-01 .. LT-CORE-34) ========================
   def({
@@ -269,15 +280,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     checklist: [...calendarStageChecklist, 'For LT-CORE-16, verify invalidation after reschedule. Record invalidation as "reschedule" and verificationPhase as 1 or 5.'],
   }),
   def({
-    id: "LT-CORE-17",
+    id: FRIENDS_SIGNED_PLAN_CASE,
     suite: "core",
     title: "Group Plans: openTable:true, 3->2 Opt-In Pivot & friends 1-Slot Bare-yes",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    estimatedMaxUsd: 0.2,
-    cleanupNote: "Runs live multi-party group plan journeys.",
-    probeKey: "journey_eval_live",
+    phase: 0,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The signed Friends tests drop their fixture databases and use a recording carrier.",
+    probeKey: "friends_signed_plan_acceptance",
+    checklist: [
+      "Run the three named signed Friends HTTP and PostgreSQL tests with the held test judge.",
+      "Verify the live Surplus gpt-6-luna v9 approvals and delivery receipts for the same three journeys.",
+      `Record the qualified signed evidence with mark-manual LT-CORE-17 --pass --notes ${FRIENDS_SIGNED_PLAN_LIVE_RECEIPT}.`,
+    ],
   }),
   def({
     id: "LT-CORE-18",

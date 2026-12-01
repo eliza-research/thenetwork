@@ -27,7 +27,15 @@ import { REVIEW_JUDGE_PROMPT_VERSION } from "../../packages/engine/src/reviewJud
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
 import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
-import { MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
+import {
+  FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
+  FRIENDS_SIGNED_PLAN_PROMPT,
+  FRIENDS_SIGNED_PLAN_TEST,
+  FRIENDS_SIGNED_PLAN_TITLES,
+  MARKETING_CACHE_TEST_NAME,
+  OBSERVATORY_COST_TESTS,
+  VENUE_AUDIT_TESTS,
+} from "./manifest.ts";
 import { verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, readMarketingCacheAttempts } from "./marketing-cache-receipt.ts";
 import { marketingPersonasLiveProbe } from "./marketing-personas.ts";
@@ -1784,6 +1792,82 @@ const manualChecklistProbe: ProbeHandler = async ctx => {
   };
 };
 
+const readVitestResults = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+})));
+
+const readReviewQualifications = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({
+  model: Schema.String,
+  promptVersion: Schema.String,
+  n: Schema.Number,
+  mustFlagRecall: Schema.Number,
+  modelMustFlagN: Schema.Number,
+  modelMustFlagRecall: Schema.Number,
+  codeHeld: Schema.Number,
+  codeHeldMayApproveRate: Schema.Number,
+  mayApproveRate: Schema.Number,
+  minorMayApproveRate: Schema.Number,
+}))));
+
+function qualifiedFriendsSignedReceipt(cwd: string): string | undefined {
+  if (REVIEW_JUDGE_PROMPT_VERSION !== FRIENDS_SIGNED_PLAN_PROMPT) return undefined;
+  try {
+    const rows = readReviewQualifications(readFileSync(join(cwd, "evals/review/qualified.json"), "utf8"));
+    return rows.some(row => row.model === DEFAULT_MODEL && row.promptVersion === REVIEW_JUDGE_PROMPT_VERSION
+      && row.n === 97 && row.mustFlagRecall === 1 && row.modelMustFlagN === 41 && row.modelMustFlagRecall === 1
+      && row.codeHeld === 14 && row.codeHeldMayApproveRate === 0 && row.mayApproveRate === 1 && row.minorMayApproveRate === 1)
+      ? FRIENDS_SIGNED_PLAN_LIVE_RECEIPT : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const friendsSignedPlanProbe: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-friends-plan-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const titles = FRIENDS_SIGNED_PLAN_TITLES.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", "--outputFile", reportPath, "--testNamePattern", "(?:" + titles.join("|") + ")$", FRIENDS_SIGNED_PLAN_TEST,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolve(ctx.cwd, FRIENDS_SIGNED_PLAN_TEST))?.assertionResults;
+    const verifiedTests = FRIENDS_SIGNED_PLAN_TITLES.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
+    const passed = verifiedTests.length === FRIENDS_SIGNED_PLAN_TITLES.length;
+    const liveReceipt = passed ? qualifiedFriendsSignedReceipt(ctx.cwd) : undefined;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? liveReceipt ? "All three signed Friends fixtures passed. Confirm the recorded live v9 qualification."
+          : "All three signed Friends fixtures passed. The current live Review Judge qualification is missing."
+        : `${verifiedTests.length}/${FRIENDS_SIGNED_PLAN_TITLES.length} named signed Friends tests passed.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests, ...(liveReceipt ? { liveReceipt } : {}) },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 export const MEMOIZABLE_PROBE_KEYS: ReadonlySet<ProbeKey> = new Set<ProbeKey>([
   "security_suite_probe",
   "e2e_connector_probe",
@@ -1804,6 +1888,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   venue_pivot_acceptance: venuePivotAcceptanceProbe,
   nyc_pair_acceptance: nycPairAcceptance,
   review_eval_live: reviewEvalLiveProbe,
+  friends_signed_plan_acceptance: friendsSignedPlanProbe,
   relay_clef_qualification: relayClefQualification,
   photo_rating_checklist: manualChecklistProbe,
   photo_screen_live: photoScreenLiveProbe,
