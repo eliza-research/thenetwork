@@ -15,6 +15,7 @@ import {
   OBSERVATORY_COST_TESTS,
   OBSERVATORY_READ_LOGIN_TESTS,
   OBSERVATORY_TURN_WATCH_TESTS,
+  SITE_TURNSTILE_TESTS,
 } from "./manifest.ts";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
@@ -1433,6 +1434,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   deploy_edge_proxy_acceptance: async ctx => runLocalAcceptance(ctx, DEPLOY_EDGE_PROXY_TESTS),
   deploy_log_redaction_acceptance: async ctx => runLocalAcceptance(ctx, DEPLOY_LOG_REDACTION_TESTS, "e2e"),
   core_shared_line_acceptance: async ctx => runLocalAcceptance(ctx, CORE_SHARED_LINE_TESTS),
+  site_turnstile_acceptance: async ctx => runLocalAcceptance(ctx, SITE_TURNSTILE_TESTS),
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

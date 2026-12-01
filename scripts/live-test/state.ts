@@ -22,6 +22,8 @@ import {
   OBSERVATORY_READ_LOGIN_TESTS,
   OBSERVATORY_TURN_WATCH_CASE_ID,
   OBSERVATORY_TURN_WATCH_TESTS,
+  SITE_TURNSTILE_CASE_ID,
+  SITE_TURNSTILE_TESTS,
   getCaseById,
 } from "./manifest.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
@@ -341,6 +343,7 @@ export function selectRunnableCases(
 const requiredLocalReceipts = new Map<string, { testNames: readonly string[]; label: string }>([
   [DEPLOY_EDGE_PROXY_CASE_ID, { testNames: Object.values(DEPLOY_EDGE_PROXY_TESTS).flat(), label: "edge-proxy" }],
   [CORE_SHARED_LINE_CASE_ID, { testNames: Object.values(CORE_SHARED_LINE_TESTS).flat(), label: "shared-line" }],
+  [SITE_TURNSTILE_CASE_ID, { testNames: Object.values(SITE_TURNSTILE_TESTS).flat(), label: "Turnstile" }],
   [DEPLOY_LOG_REDACTION_CASE_ID, { testNames: Object.values(DEPLOY_LOG_REDACTION_TESTS).flat(), label: "log-redaction" }],
   [MARKETING_QUEUE_PRESSURE_CASE_ID, { testNames: [MARKETING_QUEUE_PRESSURE_TEST_NAME], label: "queue-pressure" }],
   [MARKETING_CACHE_CASE_ID, { testNames: [MARKETING_CACHE_TEST_NAME], label: "cache-isolation" }],

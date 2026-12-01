@@ -5,9 +5,12 @@ import { expect, test } from 'vitest';
 import { startStack, newPhone, webJoin, Browser, connectMcp, VERIFIER } from '../../../tests/e2e/harness.ts';
 import { createServiceMcp } from '../service/serve.ts';
 import { createPublicApi } from '../../platform/src/api.ts';
+import type { AppId } from "../../platform/src/apps.ts";
+import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
+import { PgOAuthStore } from "../../mcp/src/pg-store.ts";
 import { pkceS256 } from '../../mcp/src/util.ts';
 import { SQL } from '../../core/src/runtime/postgres.ts';
-import { proxySignature } from '../../platform/src/proxy.ts';
+import { proxySignature, signProxyHeaders } from '../../platform/src/proxy.ts';
 import { loadConfig, normalizeEdge } from '../../../deploy/backend/backend.ts';
 import { MINUTE, SimClock } from '@thenetwork/core';
 import { applySchema } from '../../db/dev-pg.ts';
@@ -92,6 +95,128 @@ test('staging authority keeps signed HTTP API and OAuth on its configured app or
 
  }finally{globalThis.fetch=originalFetch;await server?.stop(true);await (mcp?.store as any)?.close?.();await st.close()}
 },180000);
+
+// spec/authorizationPages.md, "The phone page sends a code or tells why it did not"
+test("LT-SITE-03 checks host-aware Turnstile and OTP timing over signed HTTP", async () => {
+  const stack = await startStack();
+  const originalFetch = globalThis.fetch;
+  const hosts = { ntwrk: "ntwrk-turnstile.example.test", peon: "peon-turnstile.example.test" };
+  const hostMap: Record<string, AppId> = { [hosts.ntwrk]: "ntwrk", [hosts.peon]: "peon" };
+  const origins = { ntwrk: `https://${hosts.ntwrk}`, peon: `https://${hosts.peon}` };
+  const env = {
+    PLATFORM_ENV: "staging", STAGING_SITE_ORIGINS: JSON.stringify(origins),
+    PLATFORM_PROXY_SECRET: secret, TURNSTILE_SITE_KEY: "fixture-widget", TURNSTILE_SECRET_KEY: "fixture-verifier",
+  };
+  const ip = "203.0.113.49";
+  const browser = new Browser();
+  let server: HttpServer | undefined;
+  let verifier: HttpServer | undefined;
+  let mcp: Awaited<ReturnType<typeof createServiceMcp>>;
+  let verifierCalls = 0;
+
+  try {
+    const localVerifier = await serveHttp({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+      expect(request.method).toBe("POST");
+      expect(new URL(request.url).pathname).toBe("/turnstile/v0/siteverify");
+      const fields = new URLSearchParams(await request.text());
+      expect(fields.get("secret")).toBe(env.TURNSTILE_SECRET_KEY);
+      expect(fields.get("remoteip")).toBe(ip);
+      const response = fields.get("response");
+      verifierCalls++;
+      return Response.json(response === hosts.ntwrk || response === hosts.peon
+        ? { success: true, hostname: response } : { success: false });
+    } });
+    verifier = localVerifier;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) !== "https://challenges.cloudflare.com/turnstile/v0/siteverify") {
+        throw new Error("Unexpected fetch in the local Turnstile fixture");
+      }
+      return originalFetch(new URL("/turnstile/v0/siteverify", localVerifier.url), { ...init, redirect: "error" });
+    };
+
+    const api = createPublicApi({
+      store: stack.svc.people, env, proxySecret: secret, hostMap, now: () => stack.clock.now(),
+      hashKey: "fixture-turnstile-hash-key", sessionSecret: "fixture-turnstile-session",
+      otp: stack.otp, turnstile: turnstileFromEnv(env),
+    });
+    Object.defineProperty(stack.svc, "publicApi", { value: api, configurable: true });
+    mcp = await createServiceMcp(stack.svc, { env, proxySecret: secret, databaseUrl: stack.url, migrate: false, log: () => {} });
+    expect(mcp).toBeDefined();
+    const routed = await serveHttp({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+      const edge = await normalizeEdge(request, secret, hostMap, stack.clock.now());
+      if (!edge.edge) return new Response(null, { status: 421 });
+      return await mcp?.fetch(edge.req) ?? await api.fetch(edge.req) ?? new Response(null, { status: 404 });
+    } });
+    server = routed;
+
+    const call = async (app: keyof typeof hosts, path: string, body?: string, form = false) => {
+      const method = body === undefined ? "GET" : "POST";
+      const signed = await signProxyHeaders(secret, { method, path, host: hosts[app], ip, ts: Math.floor(stack.clock.now() / 1000) });
+      const headers = new Headers({ ...signed, host: hosts[app], origin: origins[app] });
+      if (app === "ntwrk") headers.set("cookie", browser.header());
+      if (body !== undefined) headers.set("content-type", form ? "application/x-www-form-urlencoded" : "application/json");
+      const started = performance.now();
+      const response = await fetchWithHost(new URL(path, routed.url), { method, headers, body, signal: AbortSignal.timeout(8_000) });
+      if (app === "ntwrk") browser.take(response);
+      return { response, elapsedMs: performance.now() - started };
+    };
+    const redirect = "http://127.0.0.1:5299/callback";
+    const { response: registration } = await call("ntwrk", "/oauth/register", JSON.stringify({
+      client_name: "Local Turnstile fixture", redirect_uris: [redirect], token_endpoint_auth_method: "none",
+    }));
+    expect(registration.status).toBe(201);
+    const client = await registration.json() as { client_id: string };
+    const query = new URLSearchParams({
+      response_type: "code", client_id: client.client_id, redirect_uri: redirect,
+      code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", resource: origins.ntwrk + "/mcp",
+    });
+    const { response: opened } = await call("ntwrk", "/oauth/authorize?" + query.toString());
+    expect(opened.status).toBe(200);
+    expect(opened.headers.get("content-security-policy")).toContain("https://challenges.cloudflare.com");
+    const phoneView = await opened.text();
+    expect(phoneView).toContain(env.TURNSTILE_SITE_KEY);
+    const rid = /name="rid" value="([^"]+)"/.exec(phoneView)?.[1];
+    if (!rid) throw new Error("The local connector did not open the phone form");
+
+    for (const app of ["ntwrk", "peon"] as const) {
+      const phone = newPhone();
+      const isConnector = app === "ntwrk";
+      const path = isConnector ? "/oauth/authorize/phone" : "/api/auth/otp/start";
+      const otherHost = isConnector ? hosts.peon : hosts.ntwrk;
+      for (const [label, responseToken, accepted] of [
+        ["missing", undefined, false], ["invalid", "invalid-verifier-fixture", false],
+        ["wrong host", otherHost, false], ["same host", hosts[app], true],
+      ] as const) {
+        const sendsBefore = stack.otp.sent.length;
+        const callsBefore = verifierCalls;
+        const body = isConnector
+          ? new URLSearchParams({ rid, phone, ...(responseToken ? { "cf-turnstile-response": responseToken } : {}) }).toString()
+          : JSON.stringify({ phone, turnstileToken: responseToken });
+        const { response, elapsedMs } = await call(app, path, body, isConnector);
+        const detail = `${app}: ${label}`;
+        expect(response.status, detail).toBe(accepted ? 200 : 400);
+        if (isConnector) {
+          const html = await response.text();
+          expect(html, detail).toContain(accepted ? 'action="/oauth/authorize/code"' : "Please complete the check and try again.");
+        } else {
+          expect(await response.json(), detail).toEqual(accepted ? { ok: true } : { ok: false, error: "turnstile" });
+        }
+        if (accepted || !isConnector) expect(elapsedMs, detail).toBeGreaterThanOrEqual(700);
+        expect(verifierCalls - callsBefore, detail).toBe(responseToken ? 1 : 0);
+        expect(stack.otp.sent.length - sendsBefore, detail).toBe(accepted ? 1 : 0);
+      }
+    }
+    const { response: cancelled } = await call("ntwrk", "/oauth/authorize/cancel", new URLSearchParams({ rid }).toString(), true);
+    expect(cancelled.status).toBe(303);
+    await cancelled.body?.cancel();
+  } finally {
+    globalThis.fetch = originalFetch;
+    await server?.stop(true);
+    await verifier?.stop(true);
+    if (mcp?.store instanceof PgOAuthStore) await mcp.store.close();
+    await stack.close();
+  }
+}, 180_000);
 
 test('staging route authority enforces Eliza v4 networkAuthority on /internal/relay, /internal/updates, and /internal/set-state', async () => {
   const dbName = `staging_v4_route_${randomUUID().replaceAll('-', '')}`;

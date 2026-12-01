@@ -47,6 +47,13 @@ export const DEPLOY_EDGE_PROXY_TESTS = {
   ],
 } as const;
 
+export const SITE_TURNSTILE_CASE_ID = "LT-SITE-03";
+export const SITE_TURNSTILE_TESTS = {
+  "packages/network/test/staging-authority.integration.test.ts": [
+    "LT-SITE-03 checks host-aware Turnstile and OTP timing over signed HTTP",
+  ],
+} as const;
+
 export const CORE_SHARED_LINE_CASE_ID = "LT-CORE-29";
 export const CORE_SHARED_LINE_TESTS = {
   "packages/network/test/shared-agent.integration.test.ts": [
@@ -832,18 +839,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-SITE-03",
+    id: SITE_TURNSTILE_CASE_ID,
     suite: "site",
-    title: "Real Cloudflare Turnstile on AuthPhoneView & peon.biz/join",
+    title: "Cloudflare Turnstile on connector sign-in and Peon join",
     mode: "SEMI-AUTO",
-    phase: 3,
-    requiresEnv: ["LIVE_TEST_BASE_URL", "TURNSTILE_SITE_KEY"],
-    requiresBaseUrl: true,
+    phase: 1,
+    requiresEnv: [],
+    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only Turnstile widget verification.",
-    probeKey: "manual_checklist_probe",
+    cleanupNote: "Drop the local test database and cancel any approved staged flow.",
+    probeKey: "site_turnstile_acceptance",
     checklist: [
-      "Load /oauth/authorize and /join on staging hostname and verify Turnstile token minting.",
+      "Run the signed local connector and Peon OTP checks for missing, invalid, wrong-host and same-host Turnstile responses with a recording OTP adapter.",
+      "On the approved staging hosts, verify the widget renders under CSP, missing and invalid tokens return 400, and a token from another host is refused.",
+      "Record a real staging widget solve, code-entry view and the minimum 700 ms response time.",
     ],
   }),
   def({

@@ -26,6 +26,8 @@ import {
   OBSERVATORY_READ_LOGIN_TESTS,
   OBSERVATORY_TURN_WATCH_CASE_ID,
   OBSERVATORY_TURN_WATCH_TESTS,
+  SITE_TURNSTILE_CASE_ID,
+  SITE_TURNSTILE_TESTS,
   USER_CREDENTIAL_MANIFEST,
   getCaseById,
   manifestSummary,
@@ -105,6 +107,7 @@ describe.each([
 });
 
 it.each([
+  { id: SITE_TURNSTILE_CASE_ID, tests: SITE_TURNSTILE_TESTS, label: "Turnstile", stage: /staging widget solve/, oldPhase: 3, oldProbe: "manual_checklist_probe" },
   { id: CORE_SHARED_LINE_CASE_ID, tests: CORE_SHARED_LINE_TESTS, label: "shared-line", stage: /staging admin access/, oldPhase: 0, oldProbe: "security_suite_probe" },
   { id: OBSERVATORY_COST_CASE_ID, tests: OBSERVATORY_COST_TESTS, label: "cost-dashboard", stage: /80% and 100%/, oldPhase: 1, oldProbe: "llm_live_roundtrip" },
   { id: OBSERVATORY_READ_LOGIN_CASE_ID, tests: OBSERVATORY_READ_LOGIN_TESTS, label: "read-login", stage: /Phase 5/, oldPhase: 0, oldProbe: "security_suite_probe" },
