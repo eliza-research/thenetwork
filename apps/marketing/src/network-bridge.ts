@@ -731,7 +731,7 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
           ${unitCostUsd},
           ${entry.costUsd},
           ${entry.estimated ?? false},
-          ${detail}::text::jsonb
+          ${detail}
         )
         on conflict (id) do nothing
       `;

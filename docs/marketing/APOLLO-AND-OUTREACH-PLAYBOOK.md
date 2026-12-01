@@ -27,18 +27,21 @@ Implementation: `apps/marketing/src/adapters/apollo.ts` and `ENRICHMENT_DEF` (`"
    - Filters out minor and high-school cues before scoring.
    - Classifies each candidate into one of the 28 VIP archetypes (`classifyVipArchetypeOrNull`) and scores prestige (`scoreVipProspect`).
    - Caches results for **24 hours** (`APOLLO_SEARCH_CACHE_TTL_MS`) in a bounded 512-entry in-memory LRU and `marketing.enrichment_cache`.
-2. **Stage 2 — Gated Work-Email Match (`POST /people/match` & `GET /organizations/enrich`, 1 credit/match):**
+2. **Stage 2 — Gated Work-Email Match (`POST /people/match`) and optional Company Enrichment (`GET /organizations/enrich`):**
    - Authenticates strictly with the `x-api-key` HTTP header (`APOLLO_API_KEY`).
    - Hard-codes `reveal_personal_emails: false` and `reveal_phone_number: false` on every live payload.
+   - Reserves one credit before each live person or company request. Disables email and phone waterfall enrichment.
    - Accepts only verified business addresses (`email_status === "verified"`). Free consumer domains (`gmail.com`, `yahoo.com`, `icloud.com`, `outlook.com`, `proton.me`) and role addresses (`info@`, `sales@`, `support@`, `noreply@`) are rejected.
    - Caches match and organization payloads for **30 days** (`APOLLO_ENRICH_CACHE_TTL_MS`). Cache hits consume **0 credits**.
+   - Keeps dry-run and live caches separate. Earlier cache keys expire on their original schedule.
 
 ### Credit Governance, Caching, and Suppression Purge
 
-- **Formal credit gate:** Every credit request calls `evaluateApolloCredits()` -> Dafny-proved `canAuthorizeApolloCredits()`. Default caps are `50` credits/day (`DEFAULT_APOLLO_DAILY_CREDIT_CAP`), `1,000` credits/month (`DEFAULT_APOLLO_MONTHLY_CREDIT_CAP`), and `100` searches/day (`DEFAULT_APOLLO_DAILY_SEARCH_CAP`).
+- **Formal credit gate:** Every credit request calls `evaluateApolloCredits()` -> Dafny-proved `canAuthorizeApolloCredits()`. The default daily and monthly caps are 50 and 1,000. Set `APOLLO_DAILY_CREDIT_CAP` and `APOLLO_MONTHLY_CREDIT_CAP` on the Marketing process to change them. Zero or an invalid value disables paid enrichment for that window. The default search cap is 100 per day.
 - **Pre-credit and post-enrichment checks:** Minor cues, existing suppressions, and `contact_fence` blocks stop before any credit is spent. After Apollo returns an email, the adapter hashes it (`keyedContactHash("email", ...)`), re-checks `contact_suppression` and `contact_fence`, and immediately calls `purgeEnrichmentCacheByContactHash()` if blocked.
 - **Automatic cache purge on STOP:** `store.recordContactSuppression()` deletes all matching rows in `marketing.enrichment_cache`.
-- **Resilience and dry-run safety:** Live HTTP calls execute only when both `APOLLO_API_KEY` is set and `MARKETING_LIVE_BILLING === "1"`. Otherwise the adapter returns deterministic synthetic fixtures with `dryRun: true` and `0` credits spent. Live responses enforce a 2 MiB size limit (`APOLLO_MAX_RESPONSE_BYTES`) and bounded `429 Retry-After` retries. Every operation logs to `marketing.apollo_credit_ledger` and live costs write to the core cost ledger via `bridge.recordOperationalCost()`.
+- **Resilience and dry-run safety:** Live HTTP calls execute only when both `APOLLO_API_KEY` is set and `MARKETING_LIVE_BILLING === "1"`. Otherwise the adapter returns deterministic synthetic fixtures with `dryRun: true` and zero credits spent. Zero-credit searches use bounded `429 Retry-After` retries. Paid requests make one attempt per hold. A confirmed no-match or documented rate-limit refusal releases the credit. A timeout or unverified response leaves the hold in place across restarts and UTC windows.
+- **Receipts:** `GET /api/apollo/credits` reports held and settled credits separately. PostgreSQL publishes the verified cache and settled Marketing ledger row together. The Core ledger receives an estimated cost with the same hold ID. Check provider usage before clearing an unresolved hold.
 
 ### Endpoints and CLI
 

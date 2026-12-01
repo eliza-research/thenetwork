@@ -4889,6 +4889,239 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test.each([
+    { daily: "2", monthly: "3", expectedDaily: 2, expectedMonthly: 3 },
+    { daily: "0", monthly: "0", expectedDaily: 0, expectedMonthly: 0 },
+    { daily: "-1", monthly: "999999999999999999", expectedDaily: 0, expectedMonthly: 0 },
+  ])("LT-MKT-11 HTTP reports configured Apollo limits ($daily, $monthly)", async ({
+    daily, monthly, expectedDaily, expectedMonthly,
+  }) => {
+    const listener = await createMarketingServer({
+      store, clock, deviceBridge, hostname: "127.0.0.1", port: 0, token: "apollo-cap-fixture",
+      env: {
+        APOLLO_DAILY_CREDIT_CAP: daily,
+        APOLLO_MONTHLY_CREDIT_CAP: monthly,
+        MARKETING_LIVE_BILLING: "0",
+      },
+    });
+    try {
+      const response = await fetch(`${listener.url}/api/apollo/credits`, {
+        headers: { Authorization: `Bearer ${listener.token}` },
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        usage: { dailyCreditCap: expectedDaily, monthlyCreditCap: expectedMonthly, liveBillingEnabled: false },
+      });
+    } finally {
+      await listener.stop();
+    }
+  }, TEST_TIMEOUT);
+
+  test("LT-MKT-11 concurrent Marketing servers share the two-credit Apollo limit", async () => {
+    const campaign = await store.createCampaign({
+      slug: "apollo-credit-acceptance", name: "Local Apollo credit acceptance", appId: "ntwrk",
+      city: "nyc", billingArmed: true, status: "active",
+    });
+    const finish = Promise.withResolvers<void>();
+    const threeRequests = Promise.withResolvers<void>();
+    const sent: unknown[] = [];
+    const loopback = fetch;
+    const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).hostname !== "api.apollo.io") return loopback(request);
+      expect(new URL(request.url).pathname).toBe("/api/v1/people/match");
+      const body = await request.json();
+      sent.push(body);
+      if (sent.length === 3) threeRequests.resolve();
+      await finish.promise;
+      return Response.json({
+        person: {
+          id: body.id, name: "Local Founder", title: "Founder",
+          email: `${body.id}@example.test`, email_status: "verified",
+          organization: { name: "Local Business", primary_domain: "example.test" },
+        },
+      });
+    });
+    const listeners: Awaited<ReturnType<typeof createMarketingServer>>[] = [];
+    const stores: PgMarketingStore[] = [];
+    const requests: Promise<Response>[] = [];
+    try {
+      for (let i = 0; i < 2; i += 1) {
+        const processStore = new PgMarketingStore(dbUrl, { clock, hashKey: TEST_PLATFORM_HASH_KEY });
+        stores.push(processStore);
+        listeners.push(await createMarketingServer({
+          store: processStore, clock, deviceBridge, hostname: "127.0.0.1", port: 0, token: "apollo-concurrency-fixture",
+          env: {
+            PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY, APOLLO_API_KEY: "fixture-only",
+            APOLLO_DAILY_CREDIT_CAP: "2", APOLLO_MONTHLY_CREDIT_CAP: "3", MARKETING_LIVE_BILLING: "1",
+          },
+        }));
+      }
+      for (const [i, id] of ["local-a", "local-b", "local-c"].entries()) {
+        const listener = listeners[i % listeners.length]!;
+        requests.push(loopback(`${listener.url}/api/apollo/enrich`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${listener.token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ campaignId: campaign.id, apolloPersonId: id, city: "nyc" }),
+          signal: AbortSignal.timeout(10_000),
+        }));
+      }
+      await Promise.race([threeRequests.promise, ...requests]);
+      finish.resolve();
+      const responses = await Promise.all(requests);
+      const results = await Promise.all(responses.map(async response => ({ status: response.status, body: await response.json() })));
+      expect(sent).toHaveLength(2);
+      expect(sent).toEqual(Array.from({ length: 2 }, () => expect.objectContaining({
+        reveal_personal_emails: false, reveal_phone_number: false,
+      })));
+      expect(results.filter(result => result.status === 200)).toHaveLength(2);
+      expect(results.find(result => result.status === 400)?.body).toMatchObject({
+        blockedReason: "apollo_daily_credit_cap_exceeded", creditsSpent: 0,
+      });
+      const ledger = await sql`select credits, dry_run from marketing.apollo_credit_ledger
+        where campaign_id = ${campaign.id} and operation = 'people_match' and not cache_hit`;
+      expect(ledger).toEqual([{ credits: 1, dry_run: false }, { credits: 1, dry_run: false }]);
+      const costs = await sql`select quantity::int, detail->>'campaignId' as campaign, jsonb_typeof(detail) as shape
+        from network.cost_ledger where provider = 'apollo'`;
+      expect(costs).toEqual(Array.from({ length: 2 }, () => ({ quantity: 1, campaign: campaign.id, shape: "object" })));
+    } finally {
+      finish.resolve();
+      await Promise.allSettled(requests);
+      await Promise.allSettled(listeners.map(listener => listener.stop()));
+      await Promise.allSettled(stores.map(processStore => processStore.close()));
+      transport.mockRestore();
+    }
+  }, TEST_TIMEOUT);
+
+  test("LT-MKT-11 charges company enrichment and preserves only uncertain holds across restart and rollover", async () => {
+    let now = Date.UTC(2031, 0, 31, 23, 50);
+    const fixtureClock: Clock = { now: () => now };
+    const campaign = await store.createCampaign({
+      slug: "apollo-receipt-acceptance", name: "Local Apollo receipt acceptance", appId: "ntwrk",
+      city: "nyc", billingArmed: true, status: "active",
+    });
+    const loopback = fetch;
+    const sent: string[] = [];
+    const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      if (url.hostname !== "api.apollo.io") return loopback(request);
+      if (url.pathname === "/api/v1/organizations/enrich") {
+        sent.push("company");
+        return Response.json({ organization: { name: "Local Business", industry: "local test" } });
+      }
+      if (url.pathname === "/api/v1/mixed_people/api_search") {
+        sent.push("search");
+        return Response.json({ people: [] });
+      }
+      expect(url.pathname).toBe("/api/v1/people/match");
+      expect(url.searchParams.get("run_waterfall_email")).toBe("false");
+      expect(url.searchParams.get("run_waterfall_phone")).toBe("false");
+      const { id } = await request.json();
+      sent.push(id);
+      if (id === "rate-limit") {
+        return Response.json({ error_details: {
+          code: "USAGE.RATE_LIMIT.API_RATE_LIMIT_EXCEEDED",
+        } }, { status: 429 });
+      }
+      if (id === "uncertain") return Response.json({}, { status: 503 });
+      if (id === "no-match") return Response.json({ person: null });
+      return Response.json({ person: {
+        id, name: "Local Founder", title: "Founder", email: `${id}@example.test`, email_status: "verified",
+        organization: { name: "Local Business", primary_domain: "example.test" },
+      } });
+    });
+    const owned: { store: PgMarketingStore; server: Awaited<ReturnType<typeof createMarketingServer>> }[] = [];
+    async function start() {
+      const processStore = new PgMarketingStore(dbUrl, { clock: fixtureClock, hashKey: TEST_PLATFORM_HASH_KEY });
+      try {
+        const server = await createMarketingServer({
+          store: processStore, clock: fixtureClock, deviceBridge, hostname: "127.0.0.1", port: 0,
+          token: "apollo-receipt-fixture", env: {
+            PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY, APOLLO_API_KEY: "fixture-only",
+            APOLLO_DAILY_CREDIT_CAP: "2", APOLLO_MONTHLY_CREDIT_CAP: "2", MARKETING_LIVE_BILLING: "1",
+          },
+        });
+        owned.push({ store: processStore, server });
+        return server;
+      } catch (error) {
+        await processStore.close();
+        throw error;
+      }
+    }
+    async function request(server: Awaited<ReturnType<typeof start>>, path: string, body?: object) {
+      const response = await loopback(`${server.url}/api/apollo/${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { Authorization: `Bearer ${server.token}`, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      return { status: response.status, data: await response.json() };
+    }
+    const enrich = (server: Awaited<ReturnType<typeof start>>, id: string, opts = {}) =>
+      request(server, "enrich", { ...opts, campaignId: campaign.id, apolloPersonId: id, city: "nyc" });
+    try {
+      const first = await start();
+      expect(await enrich(first, "person-company", { forceDryRun: true })).toMatchObject({
+        status: 200, data: { dryRun: true, creditsSpent: 0 },
+      });
+      expect(sent).toEqual([]);
+      expect(await enrich(first, "person-company")).toMatchObject({
+        status: 200, data: { dryRun: false, cacheHit: false, creditsSpent: 1, person: {
+          workEmail: "person-company@example.test", organization: null,
+        } },
+      });
+      expect(await enrich(first, "person-company", { enrichOrg: true })).toMatchObject({
+        status: 200, data: { dryRun: false, cacheHit: false, creditsSpent: 1, person: {
+          workEmail: "person-company@example.test", organization: { name: "Local Business" },
+        } },
+      });
+      expect(await enrich(first, "person-company", { enrichOrg: true })).toMatchObject({
+        status: 200, data: { cacheHit: true, creditsSpent: 0 },
+      });
+      const search = { campaignId: campaign.id, city: "nyc", perPage: 1 };
+      expect(await request(first, "search", search)).toMatchObject({ status: 200, data: { creditsSpent: 0 } });
+      expect(await request(first, "search", search)).toMatchObject({ status: 200, data: { cacheHit: true, creditsSpent: 0 } });
+      expect(await enrich(first, "beyond-january")).toMatchObject({ status: 400, data: {
+        blockedReason: "apollo_daily_credit_cap_exceeded",
+      } });
+      expect(sent).toEqual(["person-company", "company", "search"]);
+      expect(await sql`select detail->>'operation' as operation, quantity::int
+        from network.cost_ledger where provider = 'apollo' and detail->>'campaignId' = ${campaign.id}
+        order by operation`).toEqual([
+        { operation: "org_enrich", quantity: 1 }, { operation: "people_match", quantity: 1 },
+      ]);
+      now = Date.UTC(2031, 1, 28, 23, 50);
+      expect(await enrich(first, "rate-limit")).toMatchObject({ status: 400, data: { blockedReason: "apollo_rate_limited" } });
+      expect(await request(first, "credits")).toMatchObject({ status: 200, data: { usage: { creditsHeld: 0 } } });
+      expect(await enrich(first, "uncertain")).toMatchObject({ status: 400 });
+      expect(await request(first, "credits")).toMatchObject({ status: 200, data: { usage: { creditsHeld: 1 } } });
+      const stopped = owned.pop()!;
+      try { await stopped.server.stop(); } finally { await stopped.store.close(); }
+      const restarted = await start();
+      now = Date.UTC(2031, 2, 1, 0, 0);
+      expect(await request(restarted, "credits")).toMatchObject({
+        status: 200, data: { usage: { creditsUsedToday: 0, creditsUsedMonth: 0, creditsHeld: 1 } },
+      });
+      expect(await enrich(restarted, "uncertain")).toMatchObject({ status: 400, data: {
+        blockedReason: "apollo_enrichment_pending",
+      } });
+      expect(await enrich(restarted, "no-match")).toMatchObject({
+        status: 200, data: { creditsSpent: 0, person: null },
+      });
+      expect(await enrich(restarted, "fresh")).toMatchObject({ status: 200, data: { creditsSpent: 1 } });
+      expect(await enrich(restarted, "beyond-march")).toMatchObject({ status: 400, data: {
+        blockedReason: "apollo_daily_credit_cap_exceeded",
+      } });
+      expect(sent).toEqual(["person-company", "company", "search", "rate-limit", "uncertain", "no-match", "fresh"]);
+    } finally {
+      await Promise.allSettled(owned.map(async ({ store: processStore, server }) => {
+        await server.stop();
+        await processStore.close();
+      }));
+      transport.mockRestore();
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "23. Pass-4 Apollo Enrichment API (/api/apollo/{search,enrich,credits}), D11 Cache Purge on Suppression, & VIP Pipeline/Send (D3/D4)",
     async () => {

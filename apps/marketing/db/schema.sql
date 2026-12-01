@@ -797,6 +797,16 @@ create table if not exists marketing.apollo_credit_ledger (
 create index if not exists idx_apollo_credit_ledger_created
   on marketing.apollo_credit_ledger (created_at desc);
 
+create table if not exists marketing.apollo_credit_holds (
+  id           text primary key,
+  campaign_id  text references marketing.campaigns (id) on delete set null,
+  operation    text not null check (operation in ('people_match', 'org_enrich')),
+  lookup_key   text not null,
+  cost_cents   integer not null check (cost_cents > 0),
+  created_at   timestamptz not null,
+  unique (operation, lookup_key)
+);
+
 create table if not exists marketing.platform_interactions (
   id                 text primary key default gen_random_uuid()::text,
   campaign_id        text references marketing.campaigns (id) on delete set null,

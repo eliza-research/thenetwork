@@ -775,6 +775,7 @@ export interface ApolloCreditUsageSummary {
   month: string;
   creditsUsedToday: number;
   creditsUsedMonth: number;
+  creditsHeld: number;
   searchCallsToday: number;
   cacheHitsToday: number;
   totalCallsToday: number;

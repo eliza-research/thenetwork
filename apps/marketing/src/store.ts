@@ -36,6 +36,7 @@ import {
   deriveDeviceTelemetryStatus,
   deriveWarmupStage,
   evaluateAgentTurnPolicy,
+  evaluateApolloCredits,
   evaluateDeviceActionPolicy,
   evaluateLlmBudget,
   evaluateOutreachPolicy,
@@ -767,6 +768,40 @@ interface RecordContactSuppressionInput {
   minorPhoneE164?: string | null;
 }
 
+interface ApolloCreditHoldInput {
+  campaignId: string | null;
+  operation: "people_match" | "org_enrich";
+  lookupKey: string;
+  costCents: number;
+  dailyCreditCap: number;
+  monthlyCreditCap: number;
+}
+
+type ApolloCreditAdmission =
+  | { kind: "held"; id: string }
+  | { kind: "cached"; entry: EnrichmentCacheEntry }
+  | { kind: "blocked"; reason: string };
+
+function apolloHoldDenied(
+  input: ApolloCreditHoldInput,
+  usage: ApolloCreditUsageSummary,
+  billingArmed: boolean,
+  lockdown: boolean,
+): string | null {
+  const decision = evaluateApolloCredits({
+    creditsUsedToday: usage.creditsUsedToday + usage.creditsHeld,
+    creditsUsedMonth: usage.creditsUsedMonth + usage.creditsHeld,
+    requestedCredits: 1,
+    dailyCreditCap: input.dailyCreditCap,
+    monthlyCreditCap: input.monthlyCreditCap,
+    billingArmed,
+    lockdown,
+    isSuppressed: false,
+    isKnownMinor: false,
+  });
+  return decision.allowed ? null : decision.reason ?? "apollo_credits_blocked";
+}
+
 export interface MarketingStore {
   readonly clock: Clock;
   close(): Promise<void>;
@@ -1015,6 +1050,8 @@ export interface MarketingStore {
     input: Omit<ApolloCreditLedgerEntry, "id" | "createdAt">,
   ): Promise<ApolloCreditLedgerEntry>;
   getApolloCreditUsage(nowMs: number): Promise<ApolloCreditUsageSummary>;
+  holdApolloCredit(input: ApolloCreditHoldInput): Promise<ApolloCreditAdmission>;
+  settleApolloCredit(id: string, credits: 0 | 1, cache?: EnrichmentCacheEntry): Promise<void>;
   recordPlatformInteraction(
     input: Omit<PlatformInteractionRecord, "id" | "createdAt">,
   ): Promise<PlatformInteractionRecord>;
@@ -1451,6 +1488,7 @@ export class MemoryMarketingStore implements MarketingStore {
   private readonly enrichmentCache = new Map<string, EnrichmentCacheEntry>();
   private readonly apolloCreditLedger: ApolloCreditLedgerEntry[] = [];
   private readonly apolloCreditByKey = new Map<string, ApolloCreditLedgerEntry>();
+  private readonly apolloCreditHolds = new Map<string, ApolloCreditHoldInput>();
   private readonly platformInteractions: PlatformInteractionRecord[] = [];
   private readonly intakeCandidates = new Map<string, IntakeCandidateRecord>();
   private readonly intakeByContactHash = new Map<string, string>();
@@ -3929,6 +3967,52 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   getApolloCreditUsage(nowMs: number): Promise<ApolloCreditUsageSummary> {
+    return Promise.resolve(this.apolloCreditUsage(nowMs));
+  }
+
+  holdApolloCredit(input: ApolloCreditHoldInput): Promise<ApolloCreditAdmission> {
+    const campaign = input.campaignId ? this.campaigns.get(input.campaignId) : null;
+    const lockdown = campaign?.riskDial === "lockdown" || campaign?.status === "paused";
+    const now = this.clock.now();
+    const cached = this.enrichmentCache.get(input.lookupKey);
+    if (!lockdown && cached && Date.parse(cached.expiresAt) > now) {
+      return Promise.resolve({ kind: "cached", entry: cached });
+    }
+    const denied = apolloHoldDenied(
+      input,
+      this.apolloCreditUsage(now),
+      !input.campaignId || campaign?.billingArmed === true,
+      lockdown,
+    );
+    if (denied) return Promise.resolve({ kind: "blocked", reason: denied });
+    for (const held of this.apolloCreditHolds.values()) {
+      if (held.operation === input.operation && held.lookupKey === input.lookupKey) {
+        return Promise.resolve({ kind: "blocked", reason: "apollo_enrichment_pending" });
+      }
+    }
+    const id = this.idGen();
+    this.apolloCreditHolds.set(id, input);
+    return Promise.resolve({ kind: "held", id });
+  }
+
+  async settleApolloCredit(id: string, credits: 0 | 1, cache?: EnrichmentCacheEntry): Promise<void> {
+    const held = this.apolloCreditHolds.get(id);
+    if (!held) return;
+    if (cache) await this.upsertEnrichmentCache(cache);
+    const receipt = this.recordApolloCredit({
+      campaignId: held.campaignId,
+      operation: held.operation,
+      credits,
+      costCents: credits * held.costCents,
+      cacheHit: false,
+      dryRun: false,
+      idempotencyKey: `apollo:settled:${id}`,
+    });
+    this.apolloCreditHolds.delete(id);
+    await receipt;
+  }
+
+  private apolloCreditUsage(nowMs: number): ApolloCreditUsageSummary {
     const dayPrefix = new Date(nowMs).toISOString().slice(0, 10);
     const monthPrefix = dayPrefix.slice(0, 7);
     let creditsUsedToday = 0;
@@ -3957,16 +4041,17 @@ export class MemoryMarketingStore implements MarketingStore {
       }
     }
 
-    return Promise.resolve({
+    return {
       day: dayPrefix,
       month: monthPrefix,
       creditsUsedToday,
       creditsUsedMonth,
+      creditsHeld: this.apolloCreditHolds.size,
       searchCallsToday,
       cacheHitsToday,
       totalCallsToday,
       cacheHitRate: totalCallsToday > 0 ? Number((cacheHitsToday / totalCallsToday).toFixed(4)) : 0,
-    });
+    };
   }
 
   recordPlatformInteraction(
@@ -7884,9 +7969,9 @@ export class PgMarketingStore implements MarketingStore {
     };
   }
 
-  async getEnrichmentCache(cacheKey: string, nowMs: number): Promise<EnrichmentCacheEntry | null> {
+  async getEnrichmentCache(cacheKey: string, nowMs: number, db = this.sql): Promise<EnrichmentCacheEntry | null> {
     const now = new Date(nowMs);
-    const rows = await this.sql`
+    const rows = await db`
       select * from marketing.enrichment_cache
       where cache_key = ${cacheKey}
         and expires_at > ${now}
@@ -7896,9 +7981,9 @@ export class PgMarketingStore implements MarketingStore {
     return r ? this.mapEnrichmentCache(r) : null;
   }
 
-  async upsertEnrichmentCache(entry: EnrichmentCacheEntry): Promise<EnrichmentCacheEntry> {
+  async upsertEnrichmentCache(entry: EnrichmentCacheEntry, db = this.sql): Promise<EnrichmentCacheEntry> {
     const payload = JSON.stringify(entry.payload);
-    const rows = await this.sql`
+    const rows = await db`
       insert into marketing.enrichment_cache (
         cache_key, provider, operation, contact_hash, payload,
         verified_email, credits_spent, fetched_at, expires_at
@@ -8066,9 +8151,10 @@ export class PgMarketingStore implements MarketingStore {
 
   async recordApolloCredit(
     input: Omit<ApolloCreditLedgerEntry, "id" | "createdAt">,
+    db = this.sql,
   ): Promise<ApolloCreditLedgerEntry> {
     const now = new Date(this.clock.now());
-    const rows = await this.sql`
+    const rows = await db`
       insert into marketing.apollo_credit_ledger (
         campaign_id, operation, credits, cost_cents, cache_hit, dry_run, idempotency_key, created_at
       ) values (
@@ -8083,16 +8169,67 @@ export class PgMarketingStore implements MarketingStore {
     return this.mapApolloCredit(firstRow(rows)!);
   }
 
-  async getApolloCreditUsage(nowMs: number): Promise<ApolloCreditUsageSummary> {
+  holdApolloCredit(input: ApolloCreditHoldInput): Promise<ApolloCreditAdmission> {
+    return this.sql.begin(async tx => {
+      await tx`select pg_advisory_xact_lock(hashtextextended('marketing:apollo-credit', 0))`;
+      const campaign = input.campaignId
+        ? firstRow(await tx`select billing_armed, risk_dial, status from marketing.campaigns
+            where id = ${input.campaignId} for share`)
+        : undefined;
+      const now = this.clock.now();
+      const lockdown = campaign?.risk_dial === "lockdown" || campaign?.status === "paused";
+      const cached = lockdown ? null : await this.getEnrichmentCache(input.lookupKey, now, tx);
+      if (cached) return { kind: "cached", entry: cached };
+      const denied = apolloHoldDenied(
+        input,
+        await this.getApolloCreditUsage(now, tx),
+        !input.campaignId || campaign?.billing_armed === true,
+        lockdown,
+      );
+      if (denied) return { kind: "blocked", reason: denied };
+      const id = this.idGen();
+      const held = await tx`
+        insert into marketing.apollo_credit_holds (id, campaign_id, operation, lookup_key, cost_cents, created_at)
+        values (${id}, ${input.campaignId}, ${input.operation}, ${input.lookupKey}, ${input.costCents}, ${new Date(now)})
+        on conflict (operation, lookup_key) do nothing
+        returning id
+      `;
+      return held.length ? { kind: "held", id } : { kind: "blocked", reason: "apollo_enrichment_pending" };
+    });
+  }
+
+  async settleApolloCredit(id: string, credits: 0 | 1, cache?: EnrichmentCacheEntry): Promise<void> {
+    await this.sql.begin(async tx => {
+      await tx`select pg_advisory_xact_lock(hashtextextended('marketing:apollo-credit', 0))`;
+      const held = firstRow(await tx`
+        delete from marketing.apollo_credit_holds where id = ${id}
+        returning campaign_id, operation, cost_cents
+      `);
+      if (!held) return;
+      if (cache) await this.upsertEnrichmentCache(cache, tx);
+      await this.recordApolloCredit({
+        campaignId: asStr(held.campaign_id) || null,
+        operation: held.operation === "org_enrich" ? "org_enrich" : "people_match",
+        credits,
+        costCents: credits * asNum(held.cost_cents),
+        cacheHit: false,
+        dryRun: false,
+        idempotencyKey: `apollo:settled:${id}`,
+      }, tx);
+    });
+  }
+
+  async getApolloCreditUsage(nowMs: number, db = this.sql): Promise<ApolloCreditUsageSummary> {
     const day = new Date(nowMs).toISOString().slice(0, 10);
     const month = day.slice(0, 7);
     const dayStart = new Date(`${day}T00:00:00.000Z`);
     const dayEnd = new Date(dayStart.getTime() + 86_400_000);
     const monthStart = new Date(`${month}-01T00:00:00.000Z`);
-    const rows = await this.sql`
+    const rows = await db`
       select
         coalesce(sum(credits) filter (where created_at >= ${dayStart} and created_at < ${dayEnd} and not dry_run and not cache_hit), 0)::int as daily_credits,
         coalesce(sum(credits) filter (where created_at >= ${monthStart} and created_at < ${dayEnd} and not dry_run and not cache_hit), 0)::int as monthly_credits,
+        (select count(*)::int from marketing.apollo_credit_holds) as held_credits,
         count(*) filter (where created_at >= ${dayStart} and created_at < ${dayEnd} and operation = 'people_search' and not cache_hit)::int as daily_searches,
         coalesce(sum(cost_cents) filter (where created_at >= ${dayStart} and created_at < ${dayEnd} and not dry_run and not cache_hit), 0)::int as daily_cost_cents,
         coalesce(sum(cost_cents) filter (where created_at >= ${monthStart} and created_at < ${dayEnd} and not dry_run and not cache_hit), 0)::int as monthly_cost_cents,
@@ -8109,6 +8246,7 @@ export class PgMarketingStore implements MarketingStore {
       month,
       creditsUsedToday: asNum(r?.daily_credits),
       creditsUsedMonth: asNum(r?.monthly_credits),
+      creditsHeld: asNum(r?.held_credits),
       searchCallsToday: asNum(r?.daily_searches),
       cacheHitsToday,
       totalCallsToday,

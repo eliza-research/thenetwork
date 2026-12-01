@@ -1722,7 +1722,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Keep dailyCreditCap<=2 and purge test prospect records.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Run Apollo search + enrich with dailyCreditCap=2 against test domain and verify cap enforcement.",
+      "Confirm dailyCreditCap=2 on the isolated Marketing server at GET /api/apollo/credits before issuing paid requests.",
+      "Use the approved test domain. Verify zero-credit search and cache hits, a correlated provider and ledger receipt for each paid lookup, and cap refusal before dispatch.",
     ],
   }),
   def({

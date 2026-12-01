@@ -116,7 +116,7 @@ Unlocks `LT-EXT-01`..`07`, `LT-EXT-16`..`24`, and `LT-CORE-07`.
 Unlocks `LT-MKT-01`..`26`. Run against an isolated Postgres database/schema with sandbox billing keys and strict allowlists.
 
 - **Marketing Core & Bridge**: `NETWORK_DATABASE_URL` (shared PG with `platform.*`, `network.*`, `marketing.*`), `PLATFORM_HASH_KEY` (same key as Phase 1!), `MARKETING_CONTACT_HASH_KEY`, `LEAK_LABEL_KEY`, `MARKETING_TOKEN`, `MARKETING_OPS_BASE_URL` (default `https://ops.ntwrk.party`).
-- **Apollo.io**: `APOLLO_API_KEY` (master API key with `mixed_people/api_search`, `people/match`, `organizations/enrich`; cap test runs to 2 credits/day).
+- **Apollo.io**: `APOLLO_API_KEY` (master API key with `mixed_people/api_search`, `people/match`, `organizations/enrich`). Set `APOLLO_DAILY_CREDIT_CAP=2` on the isolated Marketing server. Confirm the limit in `GET /api/apollo/credits` before enabling test billing.
 - **Email Sending + Warm Domain (SPF, DKIM, DMARC verified)**:
   - `RESEND_API_KEY` (and/or `AGENTMAIL_API_KEY` + `AGENTMAIL_INBOX_ID`, or `SMTP_HOST` + `SMTP_USER` + `SMTP_PASS` + `SMTP_RELAY_URL`)
   - `MARKETING_FROM_EMAIL` (separate sending domain recommended for cold VIP outreach)
@@ -259,6 +259,8 @@ Compiled directly from the codebase census (210 prod/script keys across 6 runtim
 | `MARKETING_{SURPLUS,CLAUDE,CHATGPT,GEMINI}_MODEL` | 3 | Optional | `gpt-6-luna` / defaults | Persona LLM model overrides |
 | `CLAUDE_CONFIG_DIR` / `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` / `CODEX_HOME` / `CODEX_CONFIG_DIR` / `GEMINI_CLI_HOME` / `GEMINI_CONFIG_DIR` | 3 | Optional | — | Sanitized CLI subprocess session passthroughs |
 | `APOLLO_API_KEY` | 3 | Required (Ph 3) | — | Apollo.io master API key (Stage 1 search = 0 cr; Stage 2 match = 1 cr) |
+| `APOLLO_DAILY_CREDIT_CAP` | 3 | Required for LT-MKT-11 | 50 | Set to `2` for the isolated test server. |
+| `APOLLO_MONTHLY_CREDIT_CAP` | 3 | Optional | 1000 | Monthly maximum for the same provider. |
 | `RESEND_API_KEY` | 3 | Required (Ph 3) | — | Resend dashboard; needs verified SPF/DKIM/DMARC domain |
 | `AGENTMAIL_API_KEY` / `AGENTMAIL_INBOX_ID` | 3 | Optional | — | Alternative email provider |
 | `SMTP_HOST` / `SMTP_USER` / `SMTP_PASS` / `SMTP_RELAY_URL` | 3 | Optional | — | SMTP email transport fallback |
