@@ -1,0 +1,133 @@
+import { expect, test } from "vitest";
+import { DAY, HOUR, MINUTE } from "@thenetwork/core";
+import { interruptionFeedbackKey } from "../src/interruption-feedback.ts";
+import { localBookingStart, rescheduleMemberRef, rescheduleOfferKey } from "../src/rescheduling.ts";
+import { Mini } from "./mini.ts";
+
+async function bookWithSurvey(opts: {
+  surveySentOffsetMs: number;
+  deliverSurvey: boolean;
+  deliverReschedule?: boolean;
+}) {
+  const sim = new Mini([
+    { id: "r1", name: "Rachel Cho", age: 30, area: "SoHo", interests: ["coffee", "books"], quietHours: [23, 7] },
+    { id: "r2", name: "Roman Diaz", age: 31, area: "SoHo", interests: ["coffee", "books"], quietHours: [23, 7] },
+  ], { app: "friends", city: "nyc", plans: false, growth: false, arrivalBriefs: false });
+
+  sim.verify("r1", "r2");
+  await sim.onboard("r1", "r2");
+  const oppId = sim.propose(["r1", "r2"]);
+  await sim.answerProbes(["r1", "r2"]);
+  expect(sim.net.opps.get(oppId)!.stage).toBe("scheduled");
+
+  const receipts = new Map<string, { kind: "accepted"; at: number } | { kind: "not_sent" }>();
+  const baseCtx = sim.ctx();
+  sim.net.init({
+    ...baseCtx,
+    initialInviteReceipt: key => receipts.get(key),
+  });
+
+  const originalAt = sim.net.opps.get(oppId)!.meetingAt!;
+  const proposedAt = originalAt + DAY;
+  await sim.say("r1", `RESCHEDULE ${localBookingStart(originalAt)} TO ${localBookingStart(proposedAt)}`);
+  await sim.run(HOUR);
+  const draft = sim.net.opps.get(oppId)!.reschedule!;
+  expect(draft.offered).toContain("r2");
+  receipts.set(rescheduleOfferKey(draft, "r1"), { kind: "accepted", at: sim.clock.now() });
+  sim.clock.advance(MINUTE);
+  await sim.say("r1", `RESCHEDULE YES ${rescheduleMemberRef(draft, "r1")}`);
+  expect(sim.net.opps.get(oppId)!.reschedule?.accepted).toEqual(["r1"]);
+
+  const now = sim.clock.now();
+  const surveySentAt = now - opts.surveySentOffsetMs;
+  const state = sim.net.exportState();
+  const r2 = state.members.find(m => m.id === "r2")!;
+  r2.interruptionSurvey = { opportunityId: oppId, answeredAt: surveySentAt - HOUR, sentAt: surveySentAt };
+  delete r2.awaiting;
+  sim.net.importState(state);
+
+  if (opts.deliverSurvey) {
+    receipts.set(interruptionFeedbackKey("friends", "r2", oppId), { kind: "accepted", at: surveySentAt });
+  }
+  if (opts.deliverReschedule !== false) {
+    receipts.set(rescheduleOfferKey(draft, "r2"), { kind: "accepted", at: now });
+  }
+  sim.clock.advance(MINUTE);
+  return { sim, oppId, proposedAt, receipts, surveySentAt };
+}
+
+test("expired interruption survey does not swallow a bare YES vote for an open reschedule offer", async () => {
+  const { sim, oppId, proposedAt } = await bookWithSurvey({
+    surveySentOffsetMs: 49 * HOUR,
+    deliverSurvey: true,
+  });
+
+  await sim.say("r2", "YES");
+
+  const opp = sim.net.opps.get(oppId)!;
+  expect(opp.meetingAt).toBe(proposedAt);
+  expect(opp.reschedule).toBeUndefined();
+  expect(sim.log("interruption_feedback")).toEqual([]);
+});
+
+test("undelivered interruption survey does not swallow a bare YES vote for an open reschedule offer", async () => {
+  const { sim, oppId, proposedAt } = await bookWithSurvey({
+    surveySentOffsetMs: 10 * MINUTE,
+    deliverSurvey: false,
+  });
+
+  await sim.say("r2", "YES");
+
+  const opp = sim.net.opps.get(oppId)!;
+  expect(opp.meetingAt).toBe(proposedAt);
+  expect(opp.reschedule).toBeUndefined();
+  expect(sim.log("interruption_feedback")).toEqual([]);
+});
+
+test("active interruption survey does not hijack a bare YES vote while a current reschedule offer is open", async () => {
+  const { sim, oppId, proposedAt } = await bookWithSurvey({
+    surveySentOffsetMs: 10 * MINUTE,
+    deliverSurvey: true,
+  });
+
+  const mark = sim.mark();
+  await sim.say("r2", "YES");
+
+  const opp = sim.net.opps.get(oppId)!;
+  expect(opp.meetingAt).toBe(proposedAt);
+  expect(opp.reschedule).toBeUndefined();
+  expect(sim.log("interruption_feedback")).toEqual([]);
+  expect(sim.to("r2", mark).some(m => m.body === "Thanks for the feedback.")).toBe(false);
+  expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeDefined();
+});
+
+test("current delivered interruption survey still accepts bare YES when no reschedule offer is open and checks signedReceivedAt", async () => {
+  const { sim, oppId, surveySentAt } = await bookWithSurvey({
+    surveySentOffsetMs: 10 * MINUTE,
+    deliverSurvey: true,
+    deliverReschedule: false,
+  });
+
+  await sim.net.onInbound({
+    id: "survey-before-receipt",
+    memberId: "r2",
+    body: "YES",
+    ts: sim.clock.now(),
+    signedReceivedAt: surveySentAt - MINUTE,
+    channel: "sms",
+  });
+  expect(sim.log("interruption_feedback")).toEqual([]);
+
+  const mark = sim.mark();
+  await sim.net.onInbound({
+    id: "survey-after-receipt",
+    memberId: "r2",
+    body: "YES",
+    ts: sim.clock.now(),
+    signedReceivedAt: surveySentAt + MINUTE,
+    channel: "sms",
+  });
+  expect(sim.log("interruption_feedback").map(l => l.detail.worthwhile)).toEqual([true]);
+  expect(sim.to("r2", mark).some(m => m.body === "Thanks for the feedback.")).toBe(true);
+  expect(sim.net.exportState().members.find(m => m.id === "r2")?.interruptionSurvey).toBeUndefined();
+});
