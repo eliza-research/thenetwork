@@ -1727,6 +1727,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const result = await agentManager.dispatchTurn(id, body.prompt, {
             campaignId: body.campaignId ?? null,
             targetContact,
+            untrustedContext: body.untrustedContext,
             lockdown: body.lockdown,
             allowFailover: body.allowFailover,
             dryRun: body.dryRun,

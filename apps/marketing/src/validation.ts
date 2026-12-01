@@ -656,6 +656,7 @@ export interface ParsedAgentTick {
   targetHumanId?: string | null;
   targetStopped?: boolean;
   lastMessageText?: string;
+  untrustedContext?: string;
   lockdown?: boolean;
   allowFailover?: boolean;
   dryRun?: boolean;
@@ -669,6 +670,7 @@ export function parseAgentTick(raw: unknown): ParsedAgentTick {
     targetHumanId: optNullableString(b.targetHumanId, "targetHumanId", 128),
     targetStopped: optBool(b.targetStopped, "targetStopped"),
     lastMessageText: optString(b.lastMessageText, "lastMessageText", 4000),
+    untrustedContext: optString(b.untrustedContext, "untrustedContext", 4000),
     lockdown: optBool(b.lockdown, "lockdown"),
     allowFailover: optBool(b.allowFailover, "allowFailover"),
     dryRun: optBool(b.dryRun, "dryRun"),
