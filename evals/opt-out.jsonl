@@ -327,3 +327,7 @@
 {"text": "stop calls from unknown numbers", "label": "not_stop", "lang": "en"}
 {"text": "no more phone calls, texts are fine", "label": "not_stop", "lang": "en"}
 {"text": "she said don't call me", "label": "not_stop", "lang": "en"}
+{"text": "I want to stop receiving these texts", "label": "stop", "lang": "en"}
+{"text": "How do I stop receiving these texts?", "label": "not_stop", "lang": "en"}
+{"text": "I stopped getting your texts yesterday", "label": "not_stop", "lang": "en"}
+{"text": "stop getting texts after 10pm", "label": "not_stop", "lang": "en"}
