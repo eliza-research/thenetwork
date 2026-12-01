@@ -58,6 +58,13 @@ describe("Pass 4 [DECIDE-4]: 1-slot friends partner plan bare yes", () => {
       picks: [{ start: slotA.start, end: slotA.end }],
     });
     expect(parseFriendsPlanTimeReply("today works", [slotA, slotB], { now: wednesday, tz: "America/New_York" })).toEqual({ answer: "unclear", picks: [] });
+    const wednesdayLate = Date.UTC(2026, 9, 8, 3, 58);
+    expect(parseFriendsPlanTimeReply("tomorrow works", [slotA, slotB], { now: wednesdayLate, tz: "America/New_York" })).toEqual({
+      answer: "yes",
+      picks: [{ start: slotA.start, end: slotA.end }],
+    });
+    const tuesdayLate = Date.UTC(2026, 9, 7, 3, 58);
+    expect(parseFriendsPlanTimeReply("tomorrow works", [slotA, slotB], { now: tuesdayLate, tz: "America/New_York" })).toEqual({ answer: "unclear", picks: [] });
   });
 });
 
