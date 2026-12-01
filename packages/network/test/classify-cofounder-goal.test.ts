@@ -1,8 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { classify } from "../src/classify.ts";
 
-// spec/cofounderIntent.md, "Save only the current member's own affirmative goal": a negation inside
-// the description of the wanted cofounder does not negate the member's own goal.
 describe("cofounder goal affirmation", () => {
   test("affirms an own goal whose cofounder description contains a negation", () => {
     for (const sample of [
@@ -22,6 +20,14 @@ describe("cofounder goal affirmation", () => {
       "I want a cofounder for my startup if we launch",
       "I want a cofounder unless things change",
       "My friend is looking for a cofounder",
+      "I want a cofounder for my startup, never mind",
+      "I want a cofounder for my startup but not right now",
+      "I need a cofounder for my startup, not anymore",
+      "I'm looking for a cofounder for my startup, not really",
+      "I would like to find a cofounder for my company, no longer though",
+      "I want a cofounder for my startup but I do not have time",
+      "Find me a cofounder for my startup, or not",
+      "I want a cofounder who is not technical, never mind",
     ]) {
       expect(classify(sample).cofounderAffirmed, sample).toBe(false);
     }
