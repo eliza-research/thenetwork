@@ -826,7 +826,7 @@ function cityLocationsFor(city: CityId): { names: [string, string][]; aliases: [
   return entry;
 }
 
-const unspecifiedPlanPlace = /^(?:(?:a|one|two|three|four|few|couple|several|\d+)\s|(?:person|general|particular|advance|mind|the|my|our|your|their|town|nyc|new york(?: city)?|sf|san francisco|la|los angeles|chicago|miami|this|next|today|tomorrow|tonight|noon|midnight|morning|afternoon|evening|weekend|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)/;
+const unspecifiedPlanPlace = /^(?:(?:a|one|two|three|four|few|couple|several|\d+)\s|(?:person|general|particular|advance|mind|the|my|our|your|their|town|nyc|new york(?: city)?|sf|san francisco|la|los angeles|chicago|miami|this|next|today|tomorrow|tonight|noon|midnight|morning|afternoon|evening|weekend|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|city|area|neighborhood|work|home|end|way|fact|time|least|most|far|total|full|part|turn|brief|private|public|secret|writing|action|progress|demand|need|bed|love|trouble|tears|pain|silence|return|short|first|last|me|here|there|back|moment|second|hour|day|night|week|month|year|season|spring|summer|fall|autumn|winter|while|bit|lot|half|whole|rest|best|worst|same|other|another|any|some|none|all|both|each|every|many|much|more|less|once|twice|again|out|up|down|off|over|under|mood|movies|movie|theater|theatre|show|concert|game|dinner|lunch|brunch|breakfast|coffee|drinks|chance|mistake|heart|name|times|length|peace|ease|war|risk|stake|play|sea|hand|large|random|odds|vain|jest|earnest|haste|anger|fear|shock|awe|despair|grief|doubt|debt|charge|control|order|shape|style|fashion|bloom|print|ink|spirit|theory|practice|reality|truth|essence|sum|conclusion|addition|contrast|comparison|response|reply|exchange|honor|memory|favor|support|defense|protest|celebration|past|future|present|meantime|dark|rain|snow|sun|shade|cold|heat|water|air|sky|woods|mountains|country|suburbs|bus|train|car|foot|bike|subway|ferry|plane|school|church|office|store|shop|mall|market|airport|hotel|hospital|gym|pool|bar|restaurant|cafe)\b)/;
 const vaguePlanArea = /^(?:the\s+)?(?:brooklyn|queens|manhattan|bronx|staten island|new jersey|jersey city|hoboken|forest hills)\b/;
 export const plansPlaceQuestion = "Which NYC neighborhood should I use? Ask again with the neighborhood name.";
 
@@ -877,7 +877,8 @@ export function publicPlanLocation(text: string, exactOrCity: boolean | CityId =
       || /\b(?:i|you|my|your|we|they|he|she|am|are|and|but|or|with|when|unless|if|stop|years?)\b/i.test(original))) continue;
     if (!withoutArticle || unspecifiedPlanPlace.test(withoutArticle)) continue;
     if (vaguePlanArea.test(phrase) || /^(?:the\s+)?\p{Lu}[\p{L}'’-]+/u.test(original)
-      || /\b(?:heights|station|park|garden|museum|library|district|square)\b/.test(withoutArticle)) mentioned = true;
+      || /\b(?:heights|station|park|garden|museum|library|district|square)\b/.test(withoutArticle)
+      || /^[a-z]+(?: [a-z]+){0,5}$/.test(withoutArticle)) mentioned = true;
   }
   return { mentioned };
 }
