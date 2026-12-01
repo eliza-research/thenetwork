@@ -182,6 +182,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   probeVoided: "That plan changed before you answered, so I didn't count your answer or share anything about you. If the new plan fits, I'll ask you about it.",
   reminder: (when: string, venue: string) => `Reminder: ${when} at ${venue}. Have fun! If something comes up, just tell me.`,
   dayOfCheckIn: (when: string, venue: string) => `Still good for ${when} at ${venue}? Tell me if you're running late or can't make it.`,
+  arrivalUpdateQueued: "I’ll pass along a short update where I can.",
   /** Someone dropped out of a booked plan. Never says who: the plan's change is the news, not the person (judge decliner_exposed). */
   dropNotice: (_first: string, keep: boolean) => keep
     ? `Quick update: one person can't make it now, sorry. The rest of you are still on.`

@@ -1636,7 +1636,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       });
       if (result !== "refused") queued = true;
     }
-    if (queued) this.send(member, "I’ll pass along a short update where I can.", { type: "confirmation" }, "reply");
+    if (queued) this.send(member, this.copy.arrivalUpdateQueued, { type: "confirmation" }, "reply");
     this.meetups.recordLateCheckIn(opp.id, member.id, now);
     return true;
   }

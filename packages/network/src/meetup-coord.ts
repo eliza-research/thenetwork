@@ -23,7 +23,7 @@ import {
 import { meetupPhase } from "../../core/src/generated/meetupCoordination.ts";
 import { RELAY_RULES } from "../../engine/src/relay.ts";
 import { appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
-import { whenPhrase } from "./copy.ts";
+import { copy, whenPhrase } from "./copy.ts";
 import { tzForCity } from "./outreach.ts";
 import type { VenueManager } from "./venue-manager.ts";
 
@@ -843,20 +843,17 @@ export class MeetupCoordinator {
       return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo: [], queuedDigest: true };
     }
 
+    const relayedTo: MemberId[] = [];
+    let deferred = false;
     for (const recipientId of allowedRecipients) {
-      this.host.send(recipientId, rendered, { meetupId: meetup.meetupId, kind: "arrival_relay" });
+      const result = this.host.send(recipientId, rendered, { meetupId: meetup.meetupId, kind: "arrival_relay" });
+      if (result === "deferred") deferred = true;
+      else if (result !== "refused") relayedTo.push(recipientId);
     }
-    if (!sender.optedOut && !locatingAfterPartialMet) {
-      const ack = parsed.state === "late"
-        ? "Got it — I let them know you're running late."
-        : parsed.state === "arrived" || parsed.state === "seated"
-          ? "Got it — I let them know you're there."
-          : parsed.state === "cannot_find"
-            ? "Got it — I let them know you're looking for them."
-            : "Got it — I've passed that along.";
-      this.host.send(senderId, ack, { meetupId: meetup.meetupId, kind: "arrival_ack" });
+    if (!sender.optedOut && !locatingAfterPartialMet && (relayedTo.length || deferred)) {
+      this.host.send(senderId, copy.arrivalUpdateQueued, { meetupId: meetup.meetupId, kind: "arrival_ack" });
     }
-    return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo: allowedRecipients };
+    return { handled: true, meetupId: meetup.meetupId, phase, state: parsed.state, relayedTo };
   }
 
   private flushGroupDigest(meetup: MeetupCoordRecord, nowMs: number): MemberId[] {

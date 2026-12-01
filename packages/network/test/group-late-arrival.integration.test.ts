@@ -171,6 +171,7 @@ test.skipIf(!pgAvailable).each([
   { size: 2, finish: "onsite-panic" },
   { size: 2, finish: "onsite-panic-unreceipted" },
   { size: 2, finish: "onsite-stale" },
+  { size: 3, finish: "onsite-looking" },
   { size: 4, finish: "group-met-partial" },
   { size: 4, finish: "group-met-roster" },
   { size: 4, finish: "group-met-reciprocal" },
@@ -229,7 +230,7 @@ test.skipIf(!pgAvailable).each([
     const meetingAt = opp.meetingAt!;
     expect(opp).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
     const rt = service.runtimes.get("friends:nyc")!;
-    clock.set(meetingAt - MINUTE);
+    clock.set(meetingAt - (finish === "onsite-looking" ? 21 : 1) * MINUTE);
     for (const phone of phones) await adapter.engaged(phone);
     await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id=${app.id}`;
     const bookingNotice = (index: number, bookedId = oppId) => {
@@ -369,6 +370,52 @@ test.skipIf(!pgAvailable).each([
       await rt.unitOfWork(net => {
         net.importState({ ...net.exportState(), meetups: state.meetups });
       });
+      if (finish === "onsite-looking") {
+        clock.set(meetingAt - 20 * MINUTE);
+        for (const [index, phone] of phones.entries()) {
+          const engagement = await turnAt(`synthetic-looking-engaged-${index}`, "Thanks!", phone);
+          expect(engagement.status).toBe(200);
+          await engagement.body?.cancel();
+        }
+        const messages = [
+          "I can’t find you. I'm near the front entrance.",
+          "I can't find you. I'm by the counter.",
+          "I can't find you. I'm outside by the window.",
+          "I can't find you. I'm near the lobby.",
+        ];
+        const lookForGroup = async (index: number, text: string) => {
+          const firstCall = calls.length;
+          const reply = await turnAt(`synthetic-looking-${index}`, text, phones[0]!);
+          expect(reply.status).toBe(200);
+          const body: { outcome: string; replies: string[] } = await reply.json();
+          await rt.deliver();
+          const notices = calls.slice(firstCall).filter(call => call.text.includes("is looking for you"));
+          return { outcome: body.outcome, replies: body.replies, notices };
+        };
+        const receipts = [];
+        for (const [index, text] of messages.entries()) {
+          clock.set(meetingAt + (-20 + 11 * index) * MINUTE);
+          receipts.push(await lookForGroup(index, text));
+        }
+        expect(receipts[0]?.notices.map(call => call.to).sort()).toEqual(phones.slice(1).sort());
+        expect(receipts[0]?.replies).toEqual([copy.arrivalUpdateQueued]);
+        const refused = receipts.at(-1)!;
+        expect(refused.outcome).toBe("handled");
+        expect(refused.notices).toEqual([]);
+        expect(refused.replies).toEqual([]);
+        expect(await sql`select id from network.messages where app_id=${app.id} and opportunity_id=${oppId}
+          and direction='outbound' and type='relay' and body like '%near the lobby%'`).toEqual([]);
+
+        clock.set(meetingAt + 24 * MINUTE);
+        const peerEngaged = await turnAt("synthetic-looking-one-peer-engaged", "Thanks!", phones[1]!);
+        expect(peerEngaged.status).toBe(200);
+        await peerEngaged.body?.cancel();
+        const mixed = await lookForGroup(messages.length, "I can't find you. I'm by the bench.");
+        expect({ outcome: mixed.outcome, replies: mixed.replies, recipients: mixed.notices.map(call => call.to) }).toEqual({
+          outcome: "handled", replies: [copy.arrivalUpdateQueued], recipients: [phones[1]],
+        });
+        return;
+      }
       const onset = meetingAt + 35 * MINUTE;
       clock.set(finish === "onsite-stale" ? meetingAt + 46 * MINUTE : onset);
       if ("firstPerson" in scenario && scenario.firstPerson) {
