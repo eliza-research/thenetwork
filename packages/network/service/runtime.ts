@@ -996,6 +996,7 @@ export class NetworkRuntime {
           if (u.bookingConsent?.confirmed) await this.checkBookingConsent(tx, u.bookingConsent);
           await this.writeUnit(tx, u);
           await this.view.saved(tx);
+          if (u.reliability.length) await this.writeReliability(tx, u.reliability);
         });
         this.invalidateSnapshotCache();
         if (u.recordedAges) this.recordedAges.push(...u.recordedAges);
@@ -1602,6 +1603,10 @@ export class NetworkRuntime {
     const accounts = this.host.accountsFor?.(tx);
     if (!accounts) return;
     const memberIds = [...new Set(changes.map(change => change.memberId))];
+    const personIds = [...new Set(changes.map(change => change.personId))].sort();
+    for (const personId of personIds) {
+      await tx`select pg_advisory_xact_lock(hashtextextended(${`person-reliability:${personId}`}, 0))`;
+    }
     const people = await tx<{ member_id: string; person_id: string; phone_hash: string }[]>`
       select m.id as member_id, p.id::text as person_id, p.phone_hash
       from network.members m
@@ -1609,20 +1614,36 @@ export class NetworkRuntime {
       join platform.memberships ms on ms.person_id = p.id and ms.app_id = m.app_id and ms.member_id = m.id
       where m.app_id = ${this.app.id} and m.id = any(${tx.array(memberIds, "TEXT")}) and m.account_status not in ('invited', 'removed')
         and p.deleted_at is null and p.phone_hash is not null and ms.state = 'active'
-        and exists (select 1 from platform.phone_identities ph where ph.person_id = p.id and ph.hold is null)
-      order by p.id for update of p`;
+        and exists (select 1 from platform.phone_identities ph where ph.person_id = p.id and ph.hold is null)`;
     const byMember = new Map(people.map(person => [person.member_id, person]));
+    const projection = new Map<MemberId, boolean>();
     for (const change of changes) {
       const owner = byMember.get(change.memberId);
-      if (owner?.person_id !== change.personId) continue;
+      if (owner?.person_id !== change.personId) {
+        if (!change.legacy) projection.set(change.memberId, false);
+        continue;
+      }
       const saved = await accounts.getMemberReliability(change.personId);
       const current: ReliabilityEvidence = { ...saved, noShows: 0, completedSinceLastNoShow: saved?.cleanStreak ?? 0 };
-      const before = change.legacy && (!saved || reliabilityEvidenceMoreRestrictive(change.legacy, current))
-        ? { ...current, ...change.legacy, strikes: change.legacy.strikes } : current;
+      const legacy = projection.has(change.memberId) ? undefined : change.legacy;
+      const before = legacy && (!saved || reliabilityEvidenceMoreRestrictive(legacy, current))
+        ? { ...current, ...legacy, strikes: legacy.strikes } : current;
       const next = recordReliabilityChange(before, change.kind);
       if (!saved && next.strikes === 0) continue;
       await accounts.upsertMemberReliability({ ...next, personId: change.personId, phoneHash: owner.phone_hash,
         strikes: next.strikes ?? 0, cleanStreak: next.completedSinceLastNoShow });
+      if (legacy) projection.set(change.memberId, true);
+    }
+    if (projection.size) {
+      await tx`update network.network_state s set state = jsonb_set(s.state, '{members}', (
+        select coalesce(jsonb_agg(
+          case when p.projected is null then member.value
+            else jsonb_set(member.value, '{reliabilityProjected}', p.projected) end
+          order by member.ordinality), '[]'::jsonb)
+        from jsonb_array_elements(s.state->'members') with ordinality as member(value, ordinality)
+        left join jsonb_each(${Object.fromEntries(projection)}::jsonb)
+          as p(member_id, projected) on p.member_id = member.value->>'id'
+      )) where s.id = ${this.pg.id}`;
     }
   }
 
@@ -1631,7 +1652,6 @@ export class NetworkRuntime {
     const app = this.app.id;
     await this.writeTeenPairAvoidance(tx, u.teenPairs);
     await u.memberCommand?.(tx);
-    if (u.reliability.length) await this.writeReliability(tx, u.reliability);
     if (u.ages.length) {
       const store = new PgPeopleStore(tx);
       const accounts = this.host.accounts;

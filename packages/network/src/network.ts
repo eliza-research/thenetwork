@@ -9927,9 +9927,8 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private projectReliability(m: MemberState, kind: ReliabilityChangeKind): void {
-    if (this.opts.onReliabilityChange?.({ memberId: m.id, kind, legacy: m.reliabilityProjected ? undefined : this.localReliability(m) })) {
-      m.reliabilityProjected = true;
-    }
+    const staged = this.opts.onReliabilityChange?.({ memberId: m.id, kind, legacy: m.reliabilityProjected ? undefined : this.localReliability(m) });
+    if (staged === false) m.reliabilityProjected = false;
   }
 
   engineInput(now: number): EngineInput {
