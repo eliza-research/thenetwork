@@ -28,10 +28,11 @@ import {
   seedVenuesForCity, selectWorkIntroChannel, timeZoneOf, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
   type Category, type City, type CityId, type ContactExternalProspectInput, type DensityTier, type ExternalEventDraft, type ExternalQuorumDecision, type Facet, type Intent,
   type LaunchCity, type LeakOptions, type LLM, type MemberId, type MemberVenuePrefs, type NetworkEvent,
-  type ParticipationState, type PivotFilterOptions, type Preferences, type Presence, type PrimaryBackupVenuePick, type Proposal,
+  type ParticipationState, type PivotFilterOptions, type Preferences, type Presence, type PrimaryBackupVenuePick, type Proposal, type ReliabilityEvidence,
   type ScoreComponents, type TopOneSuggestionState, type VampireTelemetry, type VenueFeedbackReport, type VenueLLMRerankResult, type VenueNoiseLevel, type VenuePriceTier, type VenueRecord,
   type VenueRejectionReason, type WorkIntroState, type WorldSnapshot,
 } from "@thenetwork/core";
+import { reliabilityEvidenceMoreRestrictive, type MemberReliabilityChange, type ReliabilityChangeKind } from "./member-reliability.ts";
 import {
   attention, classifyEmptyStateRemedy, CONTRIBUTOR_ROLES, DEFAULT_ATTENTION, existingFriendPlanPairValues, friendsKit, JudgeCache, localEmbed, networkPack, plans, resolveConfig, resolvePlans, seatFills, spendTierRank,
   type AskRecord, type EmptyStateRemedy, type EmptyStateRemedyOptions, type EngineAsk, type EngineConfigInput, type EngineDeps, type EngineInput, type EngineProposal, type FeedbackRecord, type InteractionRecord, type MatchingRunLog,
@@ -551,6 +552,7 @@ export interface NetworkOptions {
    * emitter, with a unique id and the Clock time, in time order. Optional: nothing changes without it.
    */
   onLedger?: (e: CapitalEvent) => void;
+  onReliabilityChange?: (change: MemberReliabilityChange) => boolean;
   /**
    * The NC levers, read at run time: vouch capacity at invite time, organizing reach for crew
    * sessions, the per-member effort overlay, and gaming flags for the review queue. Optional:
@@ -786,6 +788,7 @@ interface MemberState {
   lateCancels24h?: number;
   rescheduleChurn?: number;
   provisionalNoShow?: boolean;
+  reliabilityProjected?: boolean;
   pitchSignals?: number[];
   selfPromoReports?: { from: MemberId; at: number }[];
   /** Probes/questions/invitations we sent that wanted an answer, and how many got one. */
@@ -1453,8 +1456,8 @@ export class ConsentNetwork implements NetworkUnderTest {
   private readonly inlineJudge: InlineReviewJudge | undefined;
   readonly judgeReviewer: string;
   private flagged = new Map<string, { reason: JudgeReasonCode; at: number }>();
-  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onLedger" | "capital" | "plansConfig" | "understand" | "workIntroEmailOf" | "venueProvider" | "onVenueClosureReport" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder">>
-    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onLedger" | "capital" | "understand" | "workIntroEmailOf" | "venueProvider" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder">;
+  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onLedger" | "onReliabilityChange" | "capital" | "plansConfig" | "understand" | "workIntroEmailOf" | "venueProvider" | "onVenueClosureReport" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder">>
+    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onLedger" | "onReliabilityChange" | "capital" | "understand" | "workIntroEmailOf" | "venueProvider" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder">;
   private venueRuntimeCtx: VenueRuntimeContext = {};
   /** The categories this app may start opportunities in (ALLOWED_CATEGORIES). */
   readonly allowedCategories: ReadonlySet<Category>;
@@ -1474,7 +1477,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       minScore: opts.minScore ?? 0, minKnowledge: opts.minKnowledge ?? 2, minWantMet: opts.minWantMet ?? 0.8, minResponsiveness: opts.minResponsiveness ?? 0.6, runHour: opts.runHour ?? 9, growth: opts.growth ?? true,
       invitesPerMonth: opts.invitesPerMonth ?? defaultMemberInviteCapacity, maxGrowthAsksPerDay: opts.maxGrowthAsksPerDay ?? 8, onboardingRequests: opts.onboardingRequests ?? false,
       reviewSlaHours: opts.reviewSlaHours ?? 12, matchingEnabled: opts.matchingEnabled ?? true,
-      engine: opts.engine, onEngineRun: opts.onEngineRun, store: opts.store, onLedger: opts.onLedger, capital: opts.capital, plans: opts.plans ?? true,
+      engine: opts.engine, onEngineRun: opts.onEngineRun, store: opts.store, onLedger: opts.onLedger, onReliabilityChange: opts.onReliabilityChange, capital: opts.capital, plans: opts.plans ?? true,
       understand: opts.understand, workIntroEmailOf: opts.workIntroEmailOf, venueProvider: opts.venueProvider,
       arrivalBriefs: opts.arrivalBriefs ?? false,
       onAgeStated: opts.onAgeStated, onMinorSignal: opts.onMinorSignal, onTeenBar: opts.onTeenBar, onTeenPairAvoid: opts.onTeenPairAvoid, engineLLM: opts.engineLLM, refreshBookingVenueContext: opts.refreshBookingVenueContext, pack: opts.pack, hooks: opts.hooks, onPosting: opts.onPosting,
@@ -1498,6 +1501,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         for (const missingId of ev.missingMemberIds) {
           const mm = this.members.get(missingId);
           if (!mm) continue;
+          this.projectReliability(mm, "provisional_no_show");
           const hadNoShow = mm.noShows > 0 || (mm.strikes ?? 0) > 0;
           mm.provisionalNoShow = true;
           mm.strikes = (mm.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
@@ -6448,8 +6452,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     const where = venueRec?.arrivalLandmark ? `${whereBase} — ${venueRec.arrivalLandmark}` : whereBase;
     const when = whenPhrase(o.meetingAt, o.meetingTimeZone ?? this.cityTz());
     const { text: baseText, fallback: baseFallback } = this.revealCopy(o, id, others, where, when, unchangedRoster);
-    const effStrikes = reliabilityEffectiveStrikes(m.strikes ?? 0, m.completedSinceNoShow);
-    const relTier = reliabilityTier(effStrikes, !!m.provisionalNoShow);
+    const currentReliability = this.memberReliability(m, this.ctx.snapshot().reliability?.[id]);
+    const effStrikes = reliabilityEffectiveStrikes(currentReliability.strikes ?? 0, currentReliability.completedSinceLastNoShow);
+    const relTier = reliabilityTier(effStrikes, !!currentReliability.provisionalNoShow);
     const confirmSuffix = confirmBeforeCommitRequired(relTier) ? ` ${this.copy.confirmBeforeCommit(when, whereBase)}` : "";
     const text = baseText + confirmSuffix;
     const fallback = baseFallback + confirmSuffix;
@@ -6549,10 +6554,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!minorClose && o.meetingAt !== undefined && o.meetingAt > now && acceptedAndTold) {
       const leadMs = o.meetingAt - now;
       if (leadMs < 4 * HOUR) {
+        this.projectReliability(m, "late_cancel_4h");
         m.lateCancels4h = (m.lateCancels4h ?? 0) + 1;
         m.strikes = (m.strikes ?? 0) + lateCancel4hStrikes;
         m.completedSinceNoShow = 0;
       } else if (leadMs < 24 * HOUR) {
+        this.projectReliability(m, "late_cancel_24h");
         m.lateCancels24h = (m.lateCancels24h ?? 0) + 1;
         m.strikes = (m.strikes ?? 0) + lateCancel24hStrikes;
       }
@@ -6914,13 +6921,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (f.selfNoShow) {
         if (!o.noShowCounted?.includes(m.id)) {
           const hadNoShow = m.noShows > 0 || (m.strikes ?? 0) > 0;
-          m.noShows++;
           if (!o.provisionalStrikeMembers?.includes(m.id)) {
+            this.projectReliability(m, "confirmed_no_show");
             m.strikes = (m.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
           }
+          m.noShows++;
         }
         m.completedSinceNoShow = 0;
       } else {
+        this.projectReliability(m, "clean_attendance");
         m.completedSinceNoShow++;
         if (m.provisionalNoShow && m.completedSinceNoShow >= 2) m.provisionalNoShow = false;
       }
@@ -7364,7 +7373,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const { p, finding } of findings) {
       if (!finding.reliabilityNoShow) continue;
       const x = this.members.get(p);
-      if (x) { x.noShows++; x.completedSinceNoShow = 0; o.noShowCounted = [...(o.noShowCounted ?? []), p]; }
+      if (x) {
+        if (!o.provisionalStrikeMembers?.includes(p)) this.projectReliability(x, "confirmed_no_show");
+        x.noShows++;
+        x.completedSinceNoShow = 0;
+        o.noShowCounted = [...(o.noShowCounted ?? []), p];
+      }
     }
     // A request is fulfilled only when the requester and someone else attended (matching-e2e-7).
     if (o.requester && requestAttendanceSatisfied(present.includes(o.requester), present.some(p => p !== o.requester))) {
@@ -9896,6 +9910,28 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   /** The engine's input: the public snapshot plus everything the Network has learned and observed. */
+  private localReliability(m: MemberState): ReliabilityEvidence {
+    return { noShows: m.noShows, completedSinceLastNoShow: m.completedSinceNoShow,
+      ...(m.strikes !== undefined ? { strikes: m.strikes } : {}),
+      ...(m.lateCancels4h !== undefined ? { lateCancels4h: m.lateCancels4h } : {}),
+      ...(m.lateCancels24h !== undefined ? { lateCancels24h: m.lateCancels24h } : {}),
+      ...(m.rescheduleChurn !== undefined ? { rescheduleChurn: m.rescheduleChurn } : {}),
+      ...(m.provisionalNoShow !== undefined ? { provisionalNoShow: m.provisionalNoShow } : {}),
+    };
+  }
+
+  private memberReliability(m: MemberState, stored?: ReliabilityEvidence): ReliabilityEvidence {
+    const local = this.localReliability(m);
+    if (!stored || (!m.reliabilityProjected && reliabilityEvidenceMoreRestrictive(local, stored))) return local;
+    return { ...stored, noShows: m.noShows };
+  }
+
+  private projectReliability(m: MemberState, kind: ReliabilityChangeKind): void {
+    if (this.opts.onReliabilityChange?.({ memberId: m.id, kind, legacy: m.reliabilityProjected ? undefined : this.localReliability(m) })) {
+      m.reliabilityProjected = true;
+    }
+  }
+
   engineInput(now: number): EngineInput {
     now = Math.floor(now);
     const snap = this.controlledIntentSnapshot(this.ctx.snapshot());
@@ -9939,19 +9975,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...[...this.members.values()].filter(m => !this.trust.ok(m.id) || m.minor || m.minorSignal || this.reportHeld(m.id)).map(m => m.id),
       ...snap.members.filter(x => !this.members.has(x.id) && recordMinorSignalOpen(minorSignalOf(x))).map(x => x.id),
     ].map(memberId => ({ memberId, from: now - HOUR }));
-    const reliability = Object.fromEntries(
-      [...this.members.values()]
-        .filter(m => m.noShows > 0 || (m.strikes ?? 0) > 0 || m.provisionalNoShow)
-        .map(m => [m.id, {
-          noShows: m.noShows,
-          completedSinceLastNoShow: m.completedSinceNoShow,
-          ...(m.strikes !== undefined ? { strikes: m.strikes } : {}),
-          ...(m.lateCancels4h !== undefined ? { lateCancels4h: m.lateCancels4h } : {}),
-          ...(m.lateCancels24h !== undefined ? { lateCancels24h: m.lateCancels24h } : {}),
-          ...(m.rescheduleChurn !== undefined ? { rescheduleChurn: m.rescheduleChurn } : {}),
-          ...(m.provisionalNoShow !== undefined ? { provisionalNoShow: m.provisionalNoShow } : {}),
-        }]),
-    );
+    const reliability = { ...snap.reliability };
+    for (const member of this.members.values()) {
+      const stored = reliability[member.id];
+      if (stored || member.noShows > 0 || (member.strikes ?? 0) > 0 || member.provisionalNoShow) {
+        reliability[member.id] = this.memberReliability(member, stored);
+      }
+    }
     const vampireCutoff = now - 90 * DAY;
     const introsByMember = new Map<MemberId, number>();
     for (const o of this.opps.values()) {

@@ -241,6 +241,7 @@ export interface WorldSnapshot {
   teenIntros?: boolean;
   qualityByMember?: Record<MemberId, QualitySignals>;
   vampireByMember?: Record<MemberId, VampireTelemetry>;
+  reliability?: Record<MemberId, ReliabilityEvidence>;
 }
 
 // ---- Five-city registry, curated venues, arrival coordination, follow-ups and work intros ----

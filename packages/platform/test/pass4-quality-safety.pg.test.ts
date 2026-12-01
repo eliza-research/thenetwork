@@ -147,18 +147,19 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
       expect(qRow).toEqual({ active: true, reason: "safety_hold" });
       const sigRows = await svc.accounts.boundarySignalsForPhone(pHash, 0);
       expect(sigRows.length).toBe(3);
-      const relAfterDelete = await svc.accounts.getMemberReliability(oldPersonId, pHash);
+      const relAfterDelete = await svc.accounts.getMemberReliability(oldPersonId);
       expect(relAfterDelete?.strikes).toBe(5);
 
       clock.advance(60_000);
       const j2 = await svc.accounts.join(APPS.friends, { e164: phone, personId: null }, { firstName: "Casey", age: 31, consent: { sms: true, version: APPS.friends.consent.version } });
       expect(j2.ok).toBe(true);
       const newPersonId = (await svc.accounts.personFor(phone))!.id;
+      expect(newPersonId).toBe(oldPersonId);
       const newMemberId = (await svc.people.getMembership(newPersonId, "friends"))!.memberId;
 
       const relinkedSigs = await svc.accounts.boundarySignalsForPhone(pHash, 0);
       expect(relinkedSigs.every(s => s.subjectPersonId === newPersonId)).toBe(true);
-      const relinkedRel = await svc.accounts.getMemberReliability(newPersonId, pHash);
+      const relinkedRel = await svc.accounts.getMemberReliability(newPersonId);
       expect(relinkedRel?.personId).toBe(newPersonId);
       expect(relinkedRel?.strikes).toBe(5);
 
@@ -272,6 +273,48 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
         rescheduleChurn: 1,
         completedSinceLastNoShow: 1,
       });
+    } finally {
+      await svc.close();
+    }
+  }, T);
+
+  test("member reliability follows the verified person across a move and stays separate from new number owners", async () => {
+    // spec/qualityAndLeague.md, "Weighted strikes preserve first-no-show grace and decay after two clean attendances"
+    // spec/accountPrivacy.md, "Erasure follows the authorized person across a number change"
+    const clock = new SimClock(T0 + 80_000);
+    const svc = new NetworkService({ url, clock, env: { PLATFORM_ENV: "dev" },
+      networks: [{ id: "friends:nyc" }], notify: false, log: () => {} });
+    const oldPhone = "+12125550408", newPhone = "+12125550409";
+    const app = APPS.friends;
+    const join = async (e164: string) => {
+      const result = await svc.accounts.join(app, { e164, personId: null }, {
+        firstName: "Casey", age: 31, consent: { sms: true, version: app.consent.version },
+      });
+      if (!result.ok) throw new Error(`Fixture join refused: ${result.error}`);
+      return result.membership;
+    };
+    const snapshot = () => loadSnapshot(sql, clock.now(), { app: "friends" });
+    try {
+      await svc.start();
+      const original = await join(oldPhone);
+      await svc.accounts.upsertMemberReliability({ personId: original.personId,
+        phoneHash: svc.accounts.phoneHash(oldPhone), strikes: 5 });
+      const owner = { e164: oldPhone, personId: original.personId };
+      expect(await svc.accounts.startNumberChange(app, owner, newPhone, true, async () => true)).toEqual({ ok: true });
+      expect(await svc.accounts.confirmNumberChange(owner, async () => true)).toEqual({ ok: true, e164: newPhone, personId: original.personId });
+      expect((await snapshot()).reliability?.[original.memberId]).toMatchObject({ strikes: 5 });
+
+      const replacement = await join(oldPhone);
+      expect(replacement.personId).not.toBe(original.personId);
+      expect(await svc.accounts.getMemberReliability(replacement.personId)).toBeUndefined();
+      expect((await snapshot()).reliability?.[replacement.memberId]).toBeUndefined();
+
+      await people.setPhoneHold(newPhone, "recycled_number", clock.now());
+      expect(await svc.accounts.clearHold(newPhone, "new_owner")).toBe(true);
+      const recycled = await join(newPhone);
+      expect(recycled.personId).not.toBe(original.personId);
+      expect(await svc.accounts.getMemberReliability(recycled.personId)).toBeUndefined();
+      expect((await snapshot()).reliability?.[recycled.memberId]).toBeUndefined();
     } finally {
       await svc.close();
     }

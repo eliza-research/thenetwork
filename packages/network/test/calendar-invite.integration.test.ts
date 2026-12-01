@@ -225,6 +225,10 @@ async function runCalendarScenario(
     if (testsAbsence) {
       // spec/qualityAndLeague.md, "Weighted strikes preserve first-no-show grace and decay after two clean attendances"
       // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
+      const person = await service.accounts.personFor(phones[1]!);
+      if (!person) throw new Error("Fixture has no verified person");
+      const savedReliability = () => service.accounts.getMemberReliability(person.id);
+      expect(await savedReliability()).toBeUndefined();
       expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
       const member = async () => (await rt.pg.load())?.members.find(saved => saved.id === ids[1]);
       const tick = async (elapsed: number) => {
@@ -239,6 +243,7 @@ async function runCalendarScenario(
         expect((await member())?.provisionalNoShow).toBeFalsy();
         await tick(46 * MINUTE);
         expect(await member()).toMatchObject({ noShows: 0, strikes: 2, provisionalNoShow: true });
+        expect(await savedReliability()).toMatchObject({ personId: person.id, strikes: 2, provisionalNoShow: true });
       }
       await tick(3 * HOUR);
       expect(await sql`select receipt.status from platform.outbound receipt
@@ -249,11 +254,33 @@ async function runCalendarScenario(
       expect((await rt.pg.load())?.opps.find(opportunity => opportunity.id === id)?.post?.[ids[1]!]).toMatchObject({ came: false });
       expect(await member()).toMatchObject({ noShows: 1, strikes: 2 });
       expect(await rt.unitOfWork(n => n.engineInput(clock.now()).reliability?.[ids[1]!])).toMatchObject({ noShows: 1, strikes: 2 });
+      expect(await savedReliability()).toMatchObject({ personId: person.id, strikes: 2 });
       await tick(4 * DAY + MINUTE);
       expect(await member()).toMatchObject({ noShows: 1, strikes: 2 });
+      expect(await savedReliability()).toMatchObject({ personId: person.id, strikes: 2 });
       expect(await sql`select status from network.participations
         where app_id='friends' and opportunity_id=${id} and member_id=${ids[1]!} and role='participant'`)
         .toEqual([{ status: "no_show" }]);
+      const peon = await service.accounts.join(APPS.peon, { e164: phones[1]!, personId: person.id }, {
+        firstName: "Blair", age: 30, consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      if (!peon.ok) throw new Error(`Fixture Peon join refused: ${peon.error}`);
+      expect(peon.membership.memberId).not.toBe(ids[1]);
+      const peonRuntime = service.runtimes.get("peon:nyc")!;
+      expect(await peonRuntime.unitOfWork(n => n.engineInput(clock.now()).reliability?.[peon.membership.memberId]))
+        .toMatchObject({ strikes: 2 });
+      if (scenario === reportedAbsenceCountsOnce) {
+        await peonRuntime.unitOfWork(n => {
+          const saved = n.exportState();
+          const legacy = saved.members.find(member => member.id === peon.membership.memberId);
+          if (!legacy) throw new Error("Fixture has no saved Peon member");
+          legacy.noShows = 2;
+          legacy.strikes = 5;
+          n.importState(saved);
+        });
+        expect(await peonRuntime.unitOfWork(n => n.engineInput(clock.now()).reliability?.[peon.membership.memberId]))
+          .toMatchObject({ strikes: 5 });
+      }
       return;
     }
     if (usesCuratedVenue) {
