@@ -1418,8 +1418,22 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       assigneeHumanId: worker.id, assigneeAgeYears: 30, amountCents: 1_000, payoutRail: "fiat_stripe",
       status: mode === "legacy" ? "payout_queued" : "hired",
     });
-    const env = { MARKETING_LIVE_BILLING: live ? "1" : "0" };
+    const onlyProviderKeys = live && mode === "unconfigured";
+    const env = {
+      MARKETING_LIVE_BILLING: live ? "1" : "0",
+      ...(onlyProviderKeys ? {
+        STRIPE_SECRET_KEY: "sk_test_fixture_only",
+        TREMENDOUS_API_KEY: "TEST-fixture-only",
+        RESEND_API_KEY: "re_fixture_only",
+      } : {}),
+    };
     let providerRequests = 0;
+    const paidAdapters = onlyProviderKeys ? createPaidAdapterRegistry({
+      env, clock, fetchFn: async () => {
+        providerRequests++;
+        throw new Error("The payout status fixture cannot contact providers.");
+      },
+    }) : undefined;
     const fiatPayoutTransport: FiatPayoutTransport | undefined = mode === "unconfigured" ? undefined : {
       dispatch: async (claim) => {
         providerRequests++;
@@ -1434,7 +1448,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     };
     const fiatStore = mode === "unconfigured" || mode === "unsigned" ? store : await fixtureFiatStore(worker.id, mode !== "revoked");
     const listener = await createMarketingServer({
-      store: fiatStore, clock, env, fiatPayoutTransport, deviceBridge, port: 0, hostname: "127.0.0.1", token: "local-proof-receipt-fixture",
+      store: fiatStore, clock, env, paidAdapters, fiatPayoutTransport, deviceBridge, port: 0,
+      hostname: "127.0.0.1", token: "local-proof-receipt-fixture",
     });
     try {
       const proof = {
@@ -1465,6 +1480,44 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           body: { approved: true, payoutAuthorized: paid, task: { status },
             ...(pending ? { payoutPending: true } : paid ? {} : { payoutError: expect.stringMatching(/^FIAT_PAYOUT_/) }) },
         });
+      }
+      if (onlyProviderKeys) {
+        expect(submissions[0]?.body).toMatchObject({ payoutError: "FIAT_PAYOUT_TRANSPORT_UNVERIFIED" });
+        const status = async (path: string): Promise<unknown> => {
+          const response = await fetch(`${listener.url}${path}`, {
+            headers: { Authorization: `Bearer ${listener.token}` },
+          });
+          expect(response.status).toBe(200);
+          return response.json();
+        };
+        const { stdout } = await execFileAsync(process.execPath, [
+          "--import", "tsx", "apps/marketing/src/cli.ts", "status", "--db", dbUrl, "--json",
+        ], { env: { PATH: process.env.PATH, ...env }, timeout: 30_000 });
+        const cliStatus: unknown = JSON.parse(stdout);
+        const adapterStatuses = {
+          adapters: expect.arrayContaining([
+            expect.objectContaining({
+              id: "payouts", readiness: "blocked", activeProvider: null, liveBillingEnabled: true,
+              providers: expect.arrayContaining([
+                expect.objectContaining({ id: "stripe_connect", configured: true, missingEnv: [] }),
+                expect.objectContaining({ id: "tremendous", configured: true, missingEnv: [] }),
+              ]),
+            }),
+            expect.objectContaining({ id: "email", readiness: "ready", activeProvider: "resend" }),
+          ]),
+        };
+        expect({
+          adapters: await status("/api/adapters"),
+          overview: await status("/api/overview"),
+          operations: await status("/api/ops-summary"),
+          cli: cliStatus,
+        }).toMatchObject({
+          adapters: { ...adapterStatuses, liveBillingEnabled: true },
+          overview: adapterStatuses,
+          operations: { overview: adapterStatuses },
+          cli: { ...adapterStatuses, mode: "postgres" },
+        });
+        expect(providerRequests).toBe(0);
       }
     } finally {
       await listener.stop();
