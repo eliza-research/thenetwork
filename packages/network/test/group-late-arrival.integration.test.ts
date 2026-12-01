@@ -10,7 +10,7 @@ import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { lateArrivalNotice } from "../../core/src/generated/groupLateArrival.ts";
-import { lateArrivalDeliveryId, parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
+import { lateArrivalDeliveryId, parseLateArrivalDeliveryId, parseLateArrivalReport } from "../src/group-late-arrival.ts";
 import { storedLateArrivalCurrent } from "../src/network.ts";
 import { copy } from "../src/copy.ts";
 import { Mini, START } from "./mini.ts";
@@ -76,6 +76,28 @@ test("one exact signed report reaches only booked group recipients and survives 
   opp.scheduleRevision = 0;
   changed.members.find(m => m.id === "a")!.optedOut = true;
   expect(storedLateArrivalCurrent(changed, binding, world.clock.now(), deliveredBooking)).toBe(false);
+});
+
+test("a future-tense late warning reaches the booked group like a present-tense report", async () => {
+  const { world, oppId, meetingAt } = await booked();
+  const mark = world.mark();
+  world.clock.set(meetingAt - HOUR);
+  await expect(report(world, "signed:a:future", "I’ll be 10 minutes late")).resolves.toBe("handled");
+  const notices = lateNotices(world, mark);
+  expect(notices.map(notice => notice.to).sort()).toEqual(["b", "c"]);
+  expect(notices.every(notice => !notice.reply && notice.meta.proposalId === oppId)).toBe(true);
+});
+
+test("parseLateArrivalReport reads future-tense warnings, 'late by N min', and 3-digit ETAs", () => {
+  expect(parseLateArrivalReport("I’ll be 10 minutes late")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("I will be 10 minutes late")).toEqual({ isLate: true, etaMinutes: 10 });
+  expect(parseLateArrivalReport("I’m going to be 20 minutes late")).toEqual({ isLate: true, etaMinutes: 20 });
+  expect(parseLateArrivalReport("I’ll be late")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("sorry, running late by 20 min")).toEqual({ isLate: true, etaMinutes: 20 });
+  expect(parseLateArrivalReport("I’m running 120 minutes late")).toEqual({ isLate: true, etaMinutes: 90 });
+  expect(parseLateArrivalReport("I’m running late.")).toEqual({ isLate: true });
+  expect(parseLateArrivalReport("tell them I’m running late")).toEqual({ isLate: false });
+  expect(parseLateArrivalReport("I’ll be there in 10 minutes")).toEqual({ isLate: false });
 });
 
 test("a direct report with overlapping bookings leaves both groups untouched", async () => {
