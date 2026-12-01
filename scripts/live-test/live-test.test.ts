@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
 import { runCli } from "./cli.ts";
 import {
+  DEPLOY_LOG_REDACTION_CASE_ID,
+  DEPLOY_LOG_REDACTION_TESTS,
   LIVE_TEST_MANIFEST,
   MARKETING_CACHE_TEST_NAME,
   MARKETING_PLAYBOOKS_CASE_ID,
@@ -173,6 +175,59 @@ it("rejects a successful Vitest exit that lacks the named Marketing STOP passes"
   });
   expect(result).toMatchObject({ status: "failed", exitCode: 0, details: { verifiedTests: [] } });
   expect(result.details?.unverifiedTests).toContain(required);
+});
+
+it("requires named Phase 5 redaction E2E evidence before staging sign-off", async () => {
+  const cwd = makeTempDir();
+  const statePath = join(cwd, "state.json");
+  const def = getCaseById(DEPLOY_LOG_REDACTION_CASE_ID)!;
+  const state = createEmptyState();
+  const legacy = { ...def, phase: 0 as const, probeKey: "security_suite_probe" as const };
+  expect(def).toMatchObject({ phase: 5, mode: "AUTO-LIVE" });
+  expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+  for (const status of ["passed", "manual_passed"] as const) {
+    recordCaseResult(state, legacy, { status, manualNotes: "Generic security suite passed" });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(buildReportSummary([def], state, statePath).totals).toMatchObject({ manual_pending: 1, passed: 0, manual_passed: 0 });
+  }
+  expect(() => markManualCase(state, def, "pass", "Staging logs reviewed")).toThrow("named local log-redaction");
+  saveState(statePath, state);
+
+  const testFile = "tests/e2e/backend-log-redaction.e2e.test.ts";
+  const [title] = DEPLOY_LOG_REDACTION_TESTS[testFile];
+  const vitest = join(cwd, "node_modules/vitest");
+  mkdirSync(vitest, { recursive: true });
+  const fixturePath = join(cwd, "vitest-fixture.json");
+  writeFileSync(join(vitest, "vitest.mjs"), `
+    import { readFileSync, writeFileSync } from "node:fs";
+    const args = process.argv.slice(2);
+    if (args[args.indexOf("--project") + 1] !== "e2e" || !args.includes(${JSON.stringify(testFile)}) ||
+      process.env.NETWORK_DATABASE_URL || process.env.SURPLUS_API_KEY) process.exit(1);
+    const output = args.find(arg => arg.startsWith("--outputFile=")).slice("--outputFile=".length);
+    writeFileSync(output, readFileSync(${JSON.stringify(fixturePath)}));
+  `);
+  const run = (status: "passed" | "skipped") => {
+    writeFileSync(fixturePath, JSON.stringify({
+      testResults: [{ name: join(cwd, testFile), assertionResults: [{ title, status }] }],
+    }));
+    return runCli({
+      argv: ["run", "--only", def.id, "--phase", "5", "--skip-network", "--state", statePath,
+        "--log-dir", join(cwd, "logs"), "--out", join(cwd, "report.md")],
+      env: { NETWORK_DATABASE_URL: "postgres://unused.example.test/db", SURPLUS_API_KEY: "must-not-forward" },
+      cwd, stdout: () => {}, stderr: () => {},
+    });
+  };
+  expect(await run("skipped")).toBe(1);
+  expect(await run("passed")).toBe(0);
+  const qualified = loadState(statePath);
+  const checkpoint = qualified.cases[def.id];
+  expect(checkpoint).toMatchObject({ status: "manual_pending", phase: 5, costUsd: 0, requests: 0 });
+  expect(readCaseLog(checkpoint!.logFile!)).toMatchObject({
+    status: "manual_pending", exitCode: 0, details: { verifiedTests: [title], unverifiedTests: [] },
+  });
+  expect(() => markManualCase(qualified, def, "pass", " ")).toThrow("requires evidence notes");
+  markManualCase(qualified, def, "pass", "Fixture staging logs reviewed");
+  expect(selectRunnableCases([def], qualified).skipped).toEqual([def]);
 });
 
 it.each([

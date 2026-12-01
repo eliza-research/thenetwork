@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  DEPLOY_LOG_REDACTION_CASE_ID,
+  DEPLOY_LOG_REDACTION_TESTS,
   MARKETING_CACHE_CASE_ID,
   MARKETING_CACHE_TEST_NAME,
   MARKETING_PLAYBOOKS_CASE_ID,
@@ -331,6 +333,7 @@ export function selectRunnableCases(
 }
 
 const requiredLocalReceipts = new Map<string, { testNames: readonly string[]; label: string }>([
+  [DEPLOY_LOG_REDACTION_CASE_ID, { testNames: Object.values(DEPLOY_LOG_REDACTION_TESTS).flat(), label: "log-redaction" }],
   [MARKETING_QUEUE_PRESSURE_CASE_ID, { testNames: [MARKETING_QUEUE_PRESSURE_TEST_NAME], label: "queue-pressure" }],
   [MARKETING_CACHE_CASE_ID, { testNames: [MARKETING_CACHE_TEST_NAME], label: "cache-isolation" }],
   [MARKETING_PROMPT_PRIVACY_CASE_ID, { testNames: [MARKETING_PROMPT_PRIVACY_TEST_NAME], label: "prompt-privacy" }],

@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import * as Schema from "effect/Schema";
 import { configuredPostgresPort, validLocalPostgresPort } from "./preflight.ts";
 import {
+  DEPLOY_LOG_REDACTION_TESTS,
   MARKETING_CACHE_TEST_NAME,
   MARKETING_PLAYBOOKS_TEST_NAME,
   MARKETING_PROMPT_PRIVACY_TEST_NAME,
@@ -1315,7 +1316,11 @@ const readVitestResults = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.
   })),
 })));
 
-function runLocalAcceptance(ctx: ProbeContext, testsByFile: Readonly<Record<string, readonly string[]>>): ProbeResult {
+function runLocalAcceptance(
+  ctx: ProbeContext,
+  testsByFile: Readonly<Record<string, readonly string[]>>,
+  project: "integration" | "e2e" = "integration",
+): ProbeResult {
   const postgresPort = configuredPostgresPort(ctx.env);
   if (!validLocalPostgresPort(postgresPort)) {
     return { status: "blocked", summary: "Set OBSERVATORY_PG_PORT to a valid local test port other than the reserved port 54329." };
@@ -1328,7 +1333,7 @@ function runLocalAcceptance(ctx: ProbeContext, testsByFile: Readonly<Record<stri
     const titles = names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     const pattern = `(?:${titles.join("|")})$`;
     const proc = runSubprocess(process.execPath, [
-      "node_modules/vitest/vitest.mjs", "run", "--project", "integration", "--maxWorkers=1",
+      "node_modules/vitest/vitest.mjs", "run", "--project", project, "--maxWorkers=1",
       "--reporter=json", `--outputFile=${reportPath}`, "--testNamePattern", pattern, ...Object.keys(testsByFile),
     ], ctx.cwd, {
       PATH: ctx.env.PATH,
@@ -1419,6 +1424,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_cache_acceptance: async ctx => runLocalAcceptance(ctx, marketingCacheTests),
   marketing_prompt_privacy_acceptance: async ctx => runLocalAcceptance(ctx, marketingPromptPrivacyTests),
   marketing_playbooks_acceptance: async ctx => runLocalAcceptance(ctx, marketingPlaybooksTests),
+  deploy_log_redaction_acceptance: async ctx => runLocalAcceptance(ctx, DEPLOY_LOG_REDACTION_TESTS, "e2e"),
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

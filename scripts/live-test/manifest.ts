@@ -33,6 +33,13 @@ const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVIC
 export const MARKETING_PLAYBOOKS_CASE_ID = "LT-MKT-13";
 export const MARKETING_PLAYBOOKS_TEST_NAME = "24. Pass-4 10-Platform Playbooks API (/api/playbooks/{:platform/draft,lint,health}) & Rolling-20 Circuit Breaker";
 
+export const DEPLOY_LOG_REDACTION_CASE_ID = "LT-DEPLOY-09";
+export const DEPLOY_LOG_REDACTION_TESTS = {
+  "tests/e2e/backend-log-redaction.e2e.test.ts": [
+    "backend JSON logs keep operation diagnostics without OTP, OAuth, Blooio or signed turn data",
+  ],
+} as const;
+
 export const MARKETING_PROMPT_PRIVACY_CASE_ID = "LT-MKT-04";
 export const MARKETING_PROMPT_PRIVACY_TEST_NAME = "LT-MKT-04 protects context and draft output through authenticated Marketing ticks";
 
@@ -68,7 +75,7 @@ export const MARKETING_QUEUE_PRESSURE_CASE_ID = "LT-MKT-10";
 export const MARKETING_QUEUE_PRESSURE_TEST_NAME = "LT-MKT-10 pauses manual ticks, daemon ticks and intake for overdue review and restricted lines";
 
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
-  // ======================== CORE (LT-CORE-01 .. LT-CORE-34) ========================
+  // ======================== CORE (LT-CORE-01 .. LT-CORE-34) =================
   def({
     id: "LT-CORE-01",
     suite: "core",
@@ -519,7 +526,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "e2e_connector_probe",
   }),
 
-  // ======================== MCP (LT-MCP-01 .. LT-MCP-16) ========================
+  // ======================== MCP (LT-MCP-01 .. LT-MCP-16) =================
   def({
     id: "LT-MCP-01",
     suite: "mcp",
@@ -760,7 +767,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
 
-  // ======================== SITE (LT-SITE-01 .. LT-SITE-14) ========================
+  // ======================== SITE (LT-SITE-01 .. LT-SITE-14) =================
   def({
     id: "LT-SITE-01",
     suite: "site",
@@ -976,7 +983,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
 
-  // ======================== OBS (LT-OBS-01 .. LT-OBS-10) ========================
+  // ======================== OBS (LT-OBS-01 .. LT-OBS-10) =================
   def({
     id: "LT-OBS-01",
     suite: "obs",
@@ -1126,7 +1133,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
 
-  // ======================== DEPLOY (LT-DEPLOY-01 .. LT-DEPLOY-09) ========================
+  // ======================== DEPLOY (LT-DEPLOY-01 .. LT-DEPLOY-09) =================
   def({
     id: "LT-DEPLOY-01",
     suite: "deploy",
@@ -1233,18 +1240,22 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-DEPLOY-09",
+    id: DEPLOY_LOG_REDACTION_CASE_ID,
     suite: "deploy",
     title: "Redacted Structured Logging",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 5,
     requiresEnv: [],
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in deploy/backend/backend.test.ts and safety redactor tests.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The local redaction journey uses disposable Postgres and loopback requests.",
+    probeKey: "deploy_log_redaction_acceptance",
+    checklist: [
+      "Record the staging backend build and a redacted JSON stdout receipt from synthetic OTP, OAuth, Blooio, and signed Eliza calls.",
+      "Verify the logs retain operation diagnostics and contain zero raw phone numbers, OTP codes, Bearer tokens, cookies, and message bodies.",
+    ],
   }),
 
-  // ======================== EXT (LT-EXT-01 .. LT-EXT-24) ========================
+  // ======================== EXT (LT-EXT-01 .. LT-EXT-24) =================
   def({
     id: "LT-EXT-01",
     suite: "ext",
@@ -1587,7 +1598,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
 
-  // ======================== MKT (LT-MKT-01 .. LT-MKT-26) ========================
+  // ======================== MKT (LT-MKT-01 .. LT-MKT-26) =================
   def({
     id: "LT-MKT-01",
     suite: "mkt",
