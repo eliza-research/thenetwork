@@ -311,7 +311,7 @@ export function classify(body: string): Classified {
       ...out,
       kind: "cofounder_goal",
       cofounderAffirmed: (COFOUNDER_STATEMENT.test(low) || COFOUNDER_ASK.test(low)) && !COFOUNDER_CONDITIONAL.test(low)
-        && !NEG_WANT.test(low.replace(/\bwho\b[^.!?]*?(?=,?\s*(?:but\b|or not\b|never mind\b)|,\s*(?:not\b|no longer\b)|$)/, " ").replace(/, not (?:a side project|a part-time [^,.!?]*|a one-time [^,.!?]*|marketing\b[^,.!?]*|just talk\b[^,.!?]*)/, " ")),
+        && !NEG_WANT.test(low.replace(/\bwho\b[^.!?]*?(?=,?\s*(?:but\b|or not\b|never mind\b)|,\s*(?:not\b|no longer\b)|$)/, " ").replace(/, not (?:a side project|a part-time helper|a one-time advisor|an employee|a freelancer|a contractor|a hobby|an advisor|an investor|marketing|just talk|design)(?=[,.!?]|$)/, " ")),
     };
   }
   const directPeopleAsk = !x.negatedAsk && sents.some(s => RX.directPeopleAsk.test(normText(s.text)));
