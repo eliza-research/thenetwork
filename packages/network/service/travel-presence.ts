@@ -29,6 +29,7 @@ const NATURAL_TWO_MONTHS = new RegExp(
   "i",
 );
 const EMPTY_WINDOW: PresenceWindow = { from: 0, to: 0 };
+const OTHER_REQUEST = /[?;]|\b(?:and|but|so)\b/i;
 type TravelCommand = { city: City; dates?: { from: string; to: string; window: PresenceWindow } };
 
 function isoDate(year: number, month: number, day: number): string | undefined {
@@ -110,7 +111,8 @@ export function travelPresenceCommand(text: string, now?: number): TravelCommand
     return start === undefined || end === undefined ? { city } : { city, dates: { from, to, window: { from: start, to: end } } };
   }
   const natural = tail ? parseNaturalDates(tail, city, now) : undefined;
-  return natural ? { city, dates: natural } : { city };
+  if (natural) return { city, dates: natural };
+  return OTHER_REQUEST.test(tail) ? undefined : { city };
 }
 
 const CITY_RX = "(new york city|new york|nyc|san francisco|bay area|sf|los angeles|la|chicago|chi|miami|mia)";

@@ -513,6 +513,9 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(travel?.city).toBe("sf");
     expect(travel?.dates?.from).toBe("2026-05-10");
     expect(travel?.dates?.to).toBe("2026-05-15");
+    expect(travelPresenceCommand("I'm in SF and looking for a tennis partner", fromLocal(2026, 4, 1, 12, CITY_TZ.sf))).toBeUndefined();
+    expect(travelPresenceCommand("I'm in LA this week, who should I meet?", fromLocal(2026, 4, 1, 12, CITY_TZ.la))).toBeUndefined();
+    expect(travelPresenceCommand("I'm in NYC this weekend", fromLocal(2026, 4, 1, 12, CITY_TZ.nyc))).toEqual({ city: "nyc" });
 
     expect(participationCommand("quiet hours 10:30pm to 7:30am")).toEqual({ kind: "quiet", hours: [22.5, 7.5] });
     expect(participationCommand("don't text me after 10:30 pm")).toEqual({ kind: "quiet", start: 22.5 });
