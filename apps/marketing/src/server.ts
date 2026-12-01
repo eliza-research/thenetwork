@@ -2967,16 +2967,29 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     },
   });
 
-  let platformStopRetry: Promise<void> | undefined;
-  const retryPlatformStops = () => {
-    if (!serving || platformStopRetry) return;
-    platformStopRetry = bridge.retryPendingPlatformStops?.()
-      .catch(() => { process.emitWarning("Platform STOP recovery could not complete.", { code: "PLATFORM_STOP_RETRY" }); })
-      .finally(() => { platformStopRetry = undefined; });
+  const startProjectionRetry = (project: (() => Promise<void>) | undefined, message: string, code: string) => {
+    if (!project) return () => undefined;
+    let inFlight: Promise<void> | undefined;
+    const retry = () => {
+      if (!serving || inFlight) return;
+      inFlight = project()
+        .catch(() => { process.emitWarning(message, { code }); })
+        .finally(() => { inFlight = undefined; });
+    };
+    const timer = setInterval(retry, 30_000);
+    timer.unref();
+    retry();
+    return () => {
+      clearInterval(timer);
+      return inFlight;
+    };
   };
-  const platformStopTimer = bridge.retryPendingPlatformStops ? setInterval(retryPlatformStops, 30_000) : undefined;
-  platformStopTimer?.unref();
-  retryPlatformStops();
+  const stopPlatformRetry = startProjectionRetry(
+    bridge.retryPendingPlatformStops?.bind(bridge), "Platform STOP recovery could not complete.", "PLATFORM_STOP_RETRY",
+  );
+  const stopApolloCostRetry = startProjectionRetry(
+    bridge.projectPendingApolloCosts?.bind(bridge), "Apollo cost projection could not complete.", "APOLLO_COST_RETRY",
+  );
 
   const baseUrl = server.url.toString().replace(/\/$/, "");
   return {
@@ -2991,8 +3004,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     gameSession,
     stop: async () => {
       serving = false;
-      clearInterval(platformStopTimer);
-      await platformStopRetry;
+      await Promise.all([stopPlatformRetry(), stopApolloCostRetry()]);
       await daemon.stop();
       await gameSession.stop();
       await analytics.shutdown();

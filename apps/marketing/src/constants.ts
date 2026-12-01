@@ -234,6 +234,7 @@ export const DEFAULT_APOLLO_DAILY_CREDIT_CAP = 50;
 export const DEFAULT_APOLLO_MONTHLY_CREDIT_CAP = 1_000;
 export const DEFAULT_APOLLO_DAILY_SEARCH_CAP = 100;
 export const DEFAULT_APOLLO_CENTS_PER_CREDIT = 10;
+export const APOLLO_SETTLEMENT_KEY_PREFIX = "apollo:settled:";
 
 export const DEFAULT_SLOP_CASH_REPO = "eliza-research/thenetwork";
 export const DEFAULT_SLOP_CASH_CHAIN = "base" as const;

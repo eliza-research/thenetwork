@@ -607,14 +607,19 @@ export class ApolloEnrichmentAdapter {
   }
 
   private async commitPaidApollo(receipt: PaidApolloReceipt, cache?: EnrichmentCacheEntry): Promise<void> {
-    await this.store.settleApolloCredit(receipt.id, receipt.credits, cache);
+    const appId = receipt.appId === "all" ? "ntwrk" : receipt.appId;
+    await this.store.settleApolloCredit(receipt.id, receipt.credits, cache, appId);
     if (cache) this.lruSet(cache);
     if (receipt.credits && this.bridge) {
+      if (this.store.getSql() && this.bridge.projectPendingApolloCosts) {
+        await this.bridge.projectPendingApolloCosts(receipt.id).catch(() => {});
+        return;
+      }
       await this.bridge.recordOperationalCost({
         id: `mkt-apollo-${receipt.id}`,
         kind: "other",
         provider: "apollo",
-        appId: receipt.appId === "all" ? "ntwrk" : receipt.appId,
+        appId,
         quantity: receipt.credits,
         unitCostUsd: this.centsPerCredit / 100,
         costUsd: this.centsPerCredit / 100,

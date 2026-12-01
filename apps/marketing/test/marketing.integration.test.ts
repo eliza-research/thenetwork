@@ -5122,6 +5122,100 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     }
   }, TEST_TIMEOUT);
 
+  test("LT-MKT-11 recovers a failed Core cost write from its settled Apollo receipt without another provider call", async () => {
+    let now = Date.UTC(2032, 0, 31, 23, 50);
+    const fixtureClock: Clock = { now: () => now };
+    const { creditsHeld } = await store.getApolloCreditUsage(now);
+    const campaign = await store.createCampaign({
+      slug: "apollo-cost-recovery", name: "Local Apollo cost recovery", appId: "peon",
+      city: "nyc", billingArmed: true, status: "active",
+    });
+    const loopback = fetch;
+    let providerRequests = 0;
+    const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).hostname !== "api.apollo.io") return loopback(request);
+      expect(new URL(request.url).pathname).toBe("/api/v1/people/match");
+      providerRequests++;
+      return Response.json({
+        person: {
+          id: "local-projection", name: "Local Founder", title: "Founder",
+          email: "projection@example.test", email_status: "verified",
+        },
+      });
+    });
+    const env = {
+      PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY, APOLLO_API_KEY: "fixture-only",
+      APOLLO_DAILY_CREDIT_CAP: String(creditsHeld + 1), MARKETING_LIVE_BILLING: "1",
+    };
+    const listeners: Awaited<ReturnType<typeof createMarketingServer>>[] = [];
+    const stores: PgMarketingStore[] = [];
+    const open = async () => {
+      const pgStore = new PgMarketingStore(dbUrl, { clock: fixtureClock, hashKey: TEST_PLATFORM_HASH_KEY });
+      stores.push(pgStore);
+      const listener = await createMarketingServer({
+        store: pgStore, clock: fixtureClock, deviceBridge, env,
+        hostname: "127.0.0.1", port: 0, token: "apollo-cost-recovery-fixture",
+      });
+      listeners.push(listener);
+      return listener;
+    };
+    const enrich = (listener: Awaited<ReturnType<typeof createMarketingServer>>, apolloPersonId = "local-projection") => loopback(
+      `${listener.url}/api/apollo/enrich`, {
+        method: "POST", headers: { Authorization: `Bearer ${listener.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ campaignId: campaign.id, apolloPersonId, city: "nyc" }),
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    try {
+      await sql`
+        alter table network.cost_ledger add constraint fixture_apollo_cost_unavailable check (provider <> 'apollo') not valid
+      `;
+      const first = await open();
+      const result = await enrich(first);
+      expect(result.status).toBe(200);
+      expect(await result.json()).toMatchObject({ cacheHit: false, creditsSpent: 1 });
+      const [settled] = await sql<{ idempotency_key: string; credits: number; created_at: Date }[]>`
+        select idempotency_key, credits, created_at from marketing.apollo_credit_ledger
+        where campaign_id = ${campaign.id} and not cache_hit
+      `;
+      expect(settled?.credits).toBe(1);
+      if (!settled) throw new Error("Apollo settlement was not stored");
+      const projectionId = settled.idempotency_key.replace(/^apollo:settled:/, "mkt-apollo-");
+      const readCost = () => sql`
+        select app_id, day::text, at, quantity::int, detail from network.cost_ledger where id = ${projectionId}
+      `;
+      expect(await readCost()).toEqual([]);
+      const usage = await loopback(`${first.url}/api/apollo/credits`, {
+        headers: { Authorization: `Bearer ${first.token}` },
+      });
+      expect(usage.status).toBe(200);
+      expect(await usage.json()).toMatchObject({ usage: { creditsHeld, creditsUsedToday: 1 } });
+      const capped = await enrich(first, "local-projection-over-cap");
+      expect(capped.status).toBe(400);
+      expect(await capped.json()).toMatchObject({ blockedReason: "apollo_daily_credit_cap_exceeded" });
+      await first.stop();
+      await sql`alter table network.cost_ledger drop constraint fixture_apollo_cost_unavailable`;
+      now = Date.UTC(2032, 1, 1, 0, 10);
+
+      const restarted = await open();
+      await expect.poll(readCost, { timeout: 4_000 }).toEqual([{
+        app_id: "peon", day: "2032-01-31", at: settled.created_at, quantity: 1,
+        detail: { source: "apps/marketing", campaignId: campaign.id, operation: "people_match" },
+      }]);
+      const cached = await enrich(restarted);
+      expect(cached.status).toBe(200);
+      expect(await cached.json()).toMatchObject({ cacheHit: true, creditsSpent: 0 });
+      expect(providerRequests).toBe(1);
+      expect(await readCost()).toHaveLength(1);
+    } finally {
+      await Promise.allSettled(listeners.map(listener => listener.stop()));
+      await Promise.allSettled(stores.map(pgStore => pgStore.close()));
+      await sql`alter table network.cost_ledger drop constraint if exists fixture_apollo_cost_unavailable`;
+      transport.mockRestore();
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "23. Pass-4 Apollo Enrichment API (/api/apollo/{search,enrich,credits}), D11 Cache Purge on Suppression, & VIP Pipeline/Send (D3/D4)",
     async () => {
