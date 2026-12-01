@@ -255,7 +255,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(minorRes.blockedReason).toBe("minor_policy");
   });
 
-    test("parseArrivalText reads first-person arrivals without 'just' or a singular subject", () => {
+  test("parseArrivalText reads first-person arrivals without 'just' or a singular subject", () => {
     expect(parseArrivalText("I got here")?.state).toBe("arrived");
     expect(parseArrivalText("we’re here")?.state).toBe("arrived");
     expect(parseArrivalText("I walked in")?.state).toBe("arrived");
@@ -270,6 +270,15 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("they got here")).toBeUndefined();
     expect(parseArrivalText("got here")).toBeUndefined();
     expect(parseArrivalText("arrived")).toBeUndefined();
+  });
+
+  test("parseArrivalText keeps ETAs of 100+ minutes, clamped to 90", () => {
+    expect(parseArrivalText("I’ll be 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("I’m running 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("on my way, 120 min out")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("be there in 100 minutes")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("I’ll be 99 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("I’ll be 10 minutes late")).toEqual({ state: "late", etaMinutes: 10 });
   });
 
 test("VenueManager.exportState is delta-only (< 1 KB fresh) and preserves round-trip parity for delta and legacy full snapshots", () => {
