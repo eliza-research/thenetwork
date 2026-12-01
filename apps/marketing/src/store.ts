@@ -4,7 +4,7 @@
 // and implements full Memory + Pg CRUD across all 17 marketing.* tables.
 
 import { createHmac, randomUUID } from "node:crypto";
-import { RealClock } from "../../../packages/core/src/clock.ts";
+import { DAY, RealClock } from "../../../packages/core/src/clock.ts";
 import { warmupDailyCap } from "../../../packages/core/src/generated/marketingDevice.ts";
 import { isOssDevBounty } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { fileAt } from "../../../packages/core/src/runtime/files.ts";
@@ -1088,6 +1088,14 @@ function utcDayStartIso(clock: Clock): string {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString();
 }
 
+function deviceActionUtcDay(nowMs: number): number {
+  return Math.floor(nowMs / DAY);
+}
+
+function deviceActionsForDay(used: number, recordedDay: number, currentDay: number): number {
+  return recordedDay < currentDay ? 0 : used;
+}
+
 function defaultId(): string {
   return randomUUID();
 }
@@ -1375,6 +1383,8 @@ export async function isGloballySuppressedPhoneHash(
 // MemoryMarketingStore
 // ============================================================================
 
+type StoredDeviceNode = DeviceNode & { dailyActionUtcDay: number };
+
 export class MemoryMarketingStore implements MarketingStore {
   readonly clock: Clock;
   private readonly idGen: () => string;
@@ -1384,7 +1394,7 @@ export class MemoryMarketingStore implements MarketingStore {
 
   private readonly campaigns = new Map<string, Campaign>();
   private readonly agents = new Map<string, MarketingAgent>();
-  private readonly devices = new Map<string, DeviceNode>();
+  private readonly devices = new Map<string, StoredDeviceNode>();
   private readonly channels = new Map<string, ChannelAccount>();
   private readonly humans = new Map<string, HumanPartner>();
   private readonly humanPhoneHashes = new Map<string, string>();
@@ -1663,9 +1673,20 @@ export class MemoryMarketingStore implements MarketingStore {
     return this.consumeAgentTurn(input);
   }
 
+  private mapDevice(
+    { dailyActionUtcDay, ...device }: StoredDeviceNode,
+    currentDay = deviceActionUtcDay(this.clock.now()),
+  ): DeviceNode {
+    return {
+      ...device,
+      dailyActionsUsed: deviceActionsForDay(device.dailyActionsUsed, dailyActionUtcDay, currentDay),
+    };
+  }
+
   upsertDevice(input: UpsertDeviceInput): Promise<DeviceNode> {
-    const now = isoNow(this.clock);
-    let existing: DeviceNode | undefined;
+    const nowMs = this.clock.now();
+    const currentDay = deviceActionUtcDay(nowMs);
+    let existing: StoredDeviceNode | undefined;
     if (input.id) existing = this.devices.get(input.id);
     if (!existing) {
       for (const d of this.devices.values()) {
@@ -1676,10 +1697,13 @@ export class MemoryMarketingStore implements MarketingStore {
       }
     }
     const preserve = Boolean(input.preserveCounters && existing);
+    const replaceActions = !preserve
+      && input.dailyActionsUsed !== undefined
+      && currentDay >= (existing?.dailyActionUtcDay ?? currentDay);
     const warmupDay = preserve
       ? existing!.warmupDay
       : (input.warmupDay ?? existing?.warmupDay ?? 1);
-    const device: DeviceNode = {
+    const device: StoredDeviceNode = {
       id: existing?.id ?? input.id ?? this.idGen(),
       label: input.label,
       platform: input.platform,
@@ -1703,9 +1727,8 @@ export class MemoryMarketingStore implements MarketingStore {
       warmupStage: preserve
         ? existing!.warmupStage
         : (input.warmupStage ?? deriveWarmupStage(warmupDay)),
-      dailyActionsUsed: preserve
-        ? existing!.dailyActionsUsed
-        : (input.dailyActionsUsed ?? existing?.dailyActionsUsed ?? 0),
+      dailyActionsUsed: (replaceActions ? input.dailyActionsUsed : existing?.dailyActionsUsed) ?? 0,
+      dailyActionUtcDay: replaceActions ? currentDay : (existing?.dailyActionUtcDay ?? currentDay),
       dailyActionCap: preserve
         ? existing!.dailyActionCap
         : (input.dailyActionCap ?? warmupDailyCap(warmupDay)),
@@ -1724,21 +1747,22 @@ export class MemoryMarketingStore implements MarketingStore {
           ? "online"
           : existing!.status
         : (input.status ?? existing?.status ?? "online"),
-      lastSeenAt: now,
+      lastSeenAt: new Date(nowMs).toISOString(),
     };
     this.devices.set(device.id, device);
-    return Promise.resolve({ ...device });
+    return Promise.resolve(this.mapDevice(device, currentDay));
   }
 
   getDevice(id: string): Promise<DeviceNode | null> {
     const d = this.devices.get(id);
-    return Promise.resolve(d ? { ...d } : null);
+    return Promise.resolve(d ? this.mapDevice(d) : null);
   }
 
   listDevices(filter?: PaginationFilter): Promise<DeviceNode[]> {
+    const currentDay = deviceActionUtcDay(this.clock.now());
     const list = [...this.devices.values()]
       .sort((a, b) => a.label.localeCompare(b.label))
-      .map((d) => ({ ...d }));
+      .map((d) => this.mapDevice(d, currentDay));
     return Promise.resolve(paginateArray(list, filter));
   }
 
@@ -1761,7 +1785,7 @@ export class MemoryMarketingStore implements MarketingStore {
             requestedStatus,
             hasActiveLease,
           );
-    const next: DeviceNode = {
+    const next: StoredDeviceNode = {
       ...existing,
       batteryPct: update.batteryPct,
       tempC: update.tempC,
@@ -1772,7 +1796,7 @@ export class MemoryMarketingStore implements MarketingStore {
       lastSeenAt: isoNow(this.clock),
     };
     this.devices.set(id, next);
-    return Promise.resolve({ ...next });
+    return Promise.resolve(this.mapDevice(next, deviceActionUtcDay(nowMs)));
   }
 
   acquireDeviceLease(
@@ -1785,7 +1809,7 @@ export class MemoryMarketingStore implements MarketingStore {
     if (!existing) return Promise.reject(new Error(`Device not found: ${id}`));
     const nowMs = this.clock.now();
     const decision = evaluateDeviceActionPolicy({
-      device: existing,
+      device: this.mapDevice(existing, deviceActionUtcDay(nowMs)),
       leaseHolder,
       nowMs,
       lockdown: Boolean(opts.lockdown),
@@ -1801,7 +1825,7 @@ export class MemoryMarketingStore implements MarketingStore {
       );
     }
 
-    const next: DeviceNode = {
+    const next: StoredDeviceNode = {
       ...existing,
       leaseHolder,
       leaseExpiresAt: new Date(nowMs + Math.max(1_000, ttlMs)).toISOString(),
@@ -1809,7 +1833,7 @@ export class MemoryMarketingStore implements MarketingStore {
       lastSeenAt: isoNow(this.clock),
     };
     this.devices.set(id, next);
-    return Promise.resolve({ ...next });
+    return Promise.resolve(this.mapDevice(next, deviceActionUtcDay(nowMs)));
   }
 
   releaseDeviceLease(id: string, leaseHolder?: string): Promise<DeviceNode> {
@@ -1824,7 +1848,7 @@ export class MemoryMarketingStore implements MarketingStore {
         ),
       );
     }
-    const next: DeviceNode = {
+    const next: StoredDeviceNode = {
       ...existing,
       leaseHolder: null,
       leaseExpiresAt: null,
@@ -1832,7 +1856,7 @@ export class MemoryMarketingStore implements MarketingStore {
       lastSeenAt: isoNow(this.clock),
     };
     this.devices.set(id, next);
-    return Promise.resolve({ ...next });
+    return Promise.resolve(this.mapDevice(next));
   }
 
   sweepExpiredDeviceLeases(): Promise<number> {
@@ -1853,12 +1877,14 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   async recordDeviceAction(input: RecordDeviceActionInput): Promise<DeviceActionReceipt> {
-    const device = this.devices.get(input.deviceId);
-    if (!device) throw new Error(`Device not found: ${input.deviceId}`);
     const human = input.targetHumanId ? this.humans.get(input.targetHumanId) ?? null : null;
     const phoneHash = human ? this.humanPhoneHashes.get(human.id) ?? null : null;
     const phoneSuppressed = phoneHash ? await this.isPhoneHashSuppressed(phoneHash) : false;
+    const storedDevice = this.devices.get(input.deviceId);
+    if (!storedDevice) throw new Error(`Device not found: ${input.deviceId}`);
     const nowMs = this.clock.now();
+    const currentDay = deviceActionUtcDay(nowMs);
+    const device = this.mapDevice(storedDevice, currentDay);
     const targetStopped = Boolean(input.targetStopped || human?.stopped || human?.banned || phoneSuppressed);
 
     const decision = evaluateDeviceActionPolicy({
@@ -1871,26 +1897,27 @@ export class MemoryMarketingStore implements MarketingStore {
     });
 
     if (!decision.allowed) {
-      let current = device;
+      let current = storedDevice;
       if (input.challengeDetected && device.status !== "needs_takeover") {
-        current = { ...device, status: "needs_takeover", lastSeenAt: isoNow(this.clock) };
+        current = { ...storedDevice, status: "needs_takeover", lastSeenAt: new Date(nowMs).toISOString() };
         this.devices.set(device.id, current);
       }
       return Promise.resolve({
         allowed: false,
-        device: { ...current },
+        device: this.mapDevice(current, currentDay),
         reason: decision.reason,
       });
     }
 
-    const updated: DeviceNode = {
-      ...device,
+    const updated: StoredDeviceNode = {
+      ...storedDevice,
       dailyActionsUsed: device.dailyActionsUsed + 1,
+      dailyActionUtcDay: Math.max(storedDevice.dailyActionUtcDay, currentDay),
       dailyActionCap: warmupDailyCap(device.warmupDay),
-      lastSeenAt: isoNow(this.clock),
+      lastSeenAt: new Date(nowMs).toISOString(),
     };
     this.devices.set(updated.id, updated);
-    return Promise.resolve({ allowed: true, device: { ...updated } });
+    return Promise.resolve({ allowed: true, device: this.mapDevice(updated, currentDay) });
   }
 
   upsertChannelAccount(input: UpsertChannelAccountInput): Promise<ChannelAccount> {
@@ -3217,9 +3244,6 @@ export class MemoryMarketingStore implements MarketingStore {
         updatedAt: now,
       });
     }
-    for (const [id, d] of this.devices) {
-      this.devices.set(id, { ...d, dailyActionsUsed: 0 });
-    }
     for (const [id, ch] of this.channels) {
       this.channels.set(id, { ...ch, sentToday: 0 });
     }
@@ -3230,6 +3254,8 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   getOverview(campaignId?: string): Promise<MarketingOverview> {
+    const nowMs = this.clock.now();
+    const currentDay = deviceActionUtcDay(nowMs);
     const campaigns = campaignId
       ? [...this.campaigns.values()].filter((c) => c.id === campaignId)
       : [...this.campaigns.values()];
@@ -3255,10 +3281,10 @@ export class MemoryMarketingStore implements MarketingStore {
 
     return Promise.resolve(
       buildOverview(
-        isoNow(this.clock),
+        new Date(nowMs).toISOString(),
         campaigns,
         [...this.agents.values()],
-        [...this.devices.values()],
+        [...this.devices.values()].map((device) => this.mapDevice(device, currentDay)),
         [...this.humans.values()],
         tasks,
         proofs,
@@ -4295,7 +4321,7 @@ export class PgMarketingStore implements MarketingStore {
     };
   }
 
-  private mapDevice(r: Row): DeviceNode {
+  private mapDevice(r: Row, currentDay = deviceActionUtcDay(this.clock.now())): DeviceNode {
     const rawPlatform = asStr(r.platform, "android");
     const platform: DevicePlatform =
       rawPlatform === "macbook" || rawPlatform === "ios" ? rawPlatform : "android";
@@ -4312,7 +4338,11 @@ export class PgMarketingStore implements MarketingStore {
       tempC: asNum(r.temp_c, 30),
       warmupDay: asNum(r.warmup_day),
       warmupStage: asStr(r.warmup_stage, "birth_passive") as DeviceWarmupStage,
-      dailyActionsUsed: asNum(r.daily_actions_used),
+      dailyActionsUsed: deviceActionsForDay(
+        asNum(r.daily_actions_used),
+        asNum(r.daily_action_utc_day, currentDay),
+        currentDay,
+      ),
       dailyActionCap: asNum(r.daily_action_cap),
       leaseHolder: asOptStr(r.lease_holder),
       leaseExpiresAt: toIsoOrNull(r.lease_expires_at),
@@ -4958,6 +4988,7 @@ export class PgMarketingStore implements MarketingStore {
 
   async upsertDevice(input: UpsertDeviceInput): Promise<DeviceNode> {
     const now = new Date(this.clock.now());
+    const currentDay = deviceActionUtcDay(now.getTime());
     const id = input.id ?? this.idGen();
     const warmupDay = input.warmupDay ?? 1;
     const preserve = Boolean(input.preserveCounters);
@@ -4977,14 +5008,15 @@ export class PgMarketingStore implements MarketingStore {
       insert into marketing.devices (
         id, label, platform, host_machine, serial_or_udid, assigned_persona,
         sim_carrier, battery_pct, temp_c, warmup_day, warmup_stage,
-        daily_actions_used, daily_action_cap, lease_holder, lease_expires_at,
+        daily_actions_used, daily_action_utc_day, daily_action_cap, lease_holder, lease_expires_at,
         status, last_seen_at, created_at
       ) values (
         ${id}, ${input.label}, ${input.platform}, ${input.hostMachine ?? "local-macbook"},
         ${input.serialOrUdid}, ${input.assignedPersona ?? null}, ${input.simCarrier ?? null},
         ${input.batteryPct ?? 60}, ${input.tempC ?? 30}, ${warmupDay},
         ${input.warmupStage ?? deriveWarmupStage(warmupDay)},
-        ${input.dailyActionsUsed ?? 0}, ${input.dailyActionCap ?? warmupDailyCap(warmupDay)},
+        ${input.dailyActionsUsed ?? 0}, ${currentDay},
+        ${input.dailyActionCap ?? warmupDailyCap(warmupDay)},
         ${input.leaseHolder ?? null},
         ${input.leaseExpiresAt ? new Date(input.leaseExpiresAt) : null},
         ${input.status ?? "online"}, ${now}, ${now}
@@ -4999,7 +5031,12 @@ export class PgMarketingStore implements MarketingStore {
         temp_c = case when ${updateTemp} then excluded.temp_c else marketing.devices.temp_c end,
         warmup_day = case when ${updateWarmup} then excluded.warmup_day else marketing.devices.warmup_day end,
         warmup_stage = case when ${updateWarmup} then excluded.warmup_stage else marketing.devices.warmup_stage end,
-        daily_actions_used = case when ${updateActionsUsed} then excluded.daily_actions_used else marketing.devices.daily_actions_used end,
+        daily_actions_used = case
+          when ${updateActionsUsed} and excluded.daily_action_utc_day >= marketing.devices.daily_action_utc_day
+          then excluded.daily_actions_used else marketing.devices.daily_actions_used end,
+        daily_action_utc_day = case
+          when ${updateActionsUsed} then greatest(excluded.daily_action_utc_day, marketing.devices.daily_action_utc_day)
+          else marketing.devices.daily_action_utc_day end,
         daily_action_cap = case when ${updateActionCap} then excluded.daily_action_cap else marketing.devices.daily_action_cap end,
         lease_holder = case when ${updateLeaseHolder} then excluded.lease_holder else marketing.devices.lease_holder end,
         lease_expires_at = case when ${updateLeaseExpires} then excluded.lease_expires_at else marketing.devices.lease_expires_at end,
@@ -5027,7 +5064,8 @@ export class PgMarketingStore implements MarketingStore {
       order by label
       limit ${limit} offset ${offset}
     `;
-    return allRows(rows).map((r) => this.mapDevice(r));
+    const currentDay = deviceActionUtcDay(this.clock.now());
+    return allRows(rows).map((r) => this.mapDevice(r, currentDay));
   }
 
   async updateDeviceTelemetry(id: string, update: DeviceTelemetryUpdate): Promise<DeviceNode> {
@@ -5076,8 +5114,9 @@ export class PgMarketingStore implements MarketingStore {
     return this.sql.begin(async (tx) => {
       const dr = firstRow(await tx`select * from marketing.devices where id = ${id} for update`);
       if (!dr) throw new Error(`Device not found: ${id}`);
-      const device = this.mapDevice(dr);
       const nowMs = this.clock.now();
+      const currentDay = deviceActionUtcDay(nowMs);
+      const device = this.mapDevice(dr, currentDay);
       const decision = evaluateDeviceActionPolicy({
         device,
         leaseHolder,
@@ -5102,7 +5141,7 @@ export class PgMarketingStore implements MarketingStore {
         where id = ${id}
         returning *
       `;
-      return this.mapDevice(firstRow(rows)!);
+      return this.mapDevice(firstRow(rows)!, currentDay);
     });
   }
 
@@ -5153,7 +5192,6 @@ export class PgMarketingStore implements MarketingStore {
         await tx`select * from marketing.devices where id = ${input.deviceId} for update`,
       );
       if (!dr) throw new Error(`Device not found: ${input.deviceId}`);
-      const device = this.mapDevice(dr);
       let targetStopped = Boolean(input.targetStopped);
       if (input.targetHumanId) {
         const hr = firstRow(
@@ -5167,6 +5205,8 @@ export class PgMarketingStore implements MarketingStore {
       }
 
       const nowMs = this.clock.now();
+      const currentDay = deviceActionUtcDay(nowMs);
+      const device = this.mapDevice(dr, currentDay);
       const decision = evaluateDeviceActionPolicy({
         device,
         leaseHolder: input.leaseHolder,
@@ -5187,7 +5227,7 @@ export class PgMarketingStore implements MarketingStore {
           `;
           return {
             allowed: false,
-            device: this.mapDevice(firstRow(updatedRows)!),
+            device: this.mapDevice(firstRow(updatedRows)!, currentDay),
             reason: decision.reason,
           };
         }
@@ -5196,13 +5236,14 @@ export class PgMarketingStore implements MarketingStore {
 
       const rows = await tx`
         update marketing.devices set
-          daily_actions_used = daily_actions_used + 1,
+          daily_actions_used = ${device.dailyActionsUsed + 1},
+          daily_action_utc_day = greatest(daily_action_utc_day, ${currentDay}),
           daily_action_cap = ${warmupDailyCap(device.warmupDay)},
           last_seen_at = ${new Date(nowMs)}
         where id = ${input.deviceId}
         returning *
       `;
-      return { allowed: true, device: this.mapDevice(firstRow(rows)!) };
+      return { allowed: true, device: this.mapDevice(firstRow(rows)!, currentDay) };
     });
   }
 
@@ -6742,7 +6783,6 @@ export class PgMarketingStore implements MarketingStore {
             status = case when status in ('rate_limited', 'cooldown') then 'idle' else status end,
             updated_at = ${now}
       `;
-      await tx`update marketing.devices set daily_actions_used = 0`;
       await tx`update marketing.channels_and_accounts set posts_today = 0, updated_at = ${now}`;
       await tx`update marketing.humans set daily_sends_today = 0, updated_at = ${now}`;
     });
@@ -6816,7 +6856,9 @@ export class PgMarketingStore implements MarketingStore {
           count(*) filter (where status in ('online', 'leased'))::int as online,
           count(*) filter (where status = 'leased')::int as leased,
           count(*) filter (where status = 'needs_takeover')::int as needs_takeover,
-          coalesce(sum(daily_actions_used), 0)::int as actions_used_today
+          coalesce(sum(daily_actions_used)
+            filter (where daily_action_utc_day >= ${deviceActionUtcDay(dayStart.getTime())}), 0)::int
+            as actions_used_today
         from marketing.devices
       ),
       human_agg as (

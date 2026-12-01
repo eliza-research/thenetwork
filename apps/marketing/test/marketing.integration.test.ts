@@ -1166,6 +1166,63 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     }
   }, TEST_TIMEOUT);
 
+  test("LT-MKT-22 keeps new-day device reservations when a second daemon rolls over", async () => {
+    let now = Date.parse("2026-11-30T23:59:59Z");
+    const deviceClock: Clock = { now: () => now };
+    const firstStore = new PgMarketingStore(dbUrl, { clock: deviceClock });
+    const secondStore = new PgMarketingStore(dbUrl, { clock: deviceClock });
+    let dispatched = 0;
+    const exec: ExecFn = async () => {
+      dispatched += 1;
+      return { exitCode: 0, stdout: "synthetic action", stderr: "" };
+    };
+    const start = (deviceStore: PgMarketingStore) => createMarketingServer({
+      store: deviceStore, clock: deviceClock, port: 0, hostname: "127.0.0.1",
+      deviceBridge: new DeviceBridge({ clock: deviceClock, exec, env: { MARKETING_LIVE_DEVICE: "1" } }),
+      env: { MARKETING_LIVE_SEND: "0" },
+    });
+    const device = await firstStore.upsertDevice({
+      label: "UTC quota fixture", platform: "android", serialOrUdid: "UTCQUOTAFIXTURE",
+      batteryPct: 62, tempC: 31, warmupDay: 1, dailyActionsUsed: 5, status: "online",
+    });
+    const first = await start(firstStore);
+    try {
+      const second = await start(secondStore);
+      try {
+        const act = (server: typeof first) => fetch(`${server.url}/api/devices/${device.id}/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` },
+          body: JSON.stringify({ action: { kind: "tap", x: 1, y: 1 }, leaseHolder: "utc-fixture" }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        await first.daemon.tickNow();
+        await second.daemon.tickNow();
+        expect((await act(first)).status).toBe(403);
+        now += 2_000;
+        expect((await first.daemon.tickNow()).dailyResetExecuted).toBe(true);
+        for (let i = 0; i < 5; i += 1) expect((await act(first)).status).toBe(200);
+        expect((await firstStore.getDevice(device.id))?.dailyActionsUsed).toBe(5);
+        expect((await second.daemon.tickNow()).dailyResetExecuted).toBe(true);
+        const refused = await act(second);
+        expect({
+          status: refused.status,
+          dispatched,
+          used: (await secondStore.getDevice(device.id))?.dailyActionsUsed,
+        }).toEqual({ status: 403, dispatched: 5, used: 5 });
+        expect(await refused.json()).toMatchObject({ reason: expect.stringMatching(/^warmup_cap_reached\b/) });
+
+        now += 86_400_000;
+        expect((await secondStore.getDevice(device.id))?.dailyActionsUsed).toBe(0);
+        expect((await act(second)).status).toBe(200);
+        expect((await firstStore.getDevice(device.id))?.dailyActionsUsed).toBe(1);
+      } finally { await second.stop(); }
+    } finally {
+      await first.stop();
+      await Promise.all([firstStore.close(), secondStore.close()]);
+      await sql`delete from marketing.devices where id = ${device.id}`;
+    }
+  }, TEST_TIMEOUT);
+
   test("LT-MKT-22 leaves quota available when WDA cannot open a session", async () => {
     const device = await store.upsertDevice({
       label: "Quota fixture iPhone",

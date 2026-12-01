@@ -88,6 +88,8 @@ create table if not exists marketing.devices (
   last_seen_at         timestamptz not null default now(),
   created_at           timestamptz not null default now()
 );
+alter table marketing.devices add column if not exists daily_action_utc_day integer
+  not null default (floor(extract(epoch from now()) / 86400))::integer;
 create index if not exists marketing_devices_platform_status_idx
   on marketing.devices (platform, status);
 
