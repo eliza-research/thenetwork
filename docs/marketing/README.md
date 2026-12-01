@@ -78,6 +78,14 @@ pnpm exec vitest run --project integration apps/marketing/test/marketing.integra
 
 By default, all Tier 3 and Tier 4 paid adapters run in **safe dry-run mode** (`billingArmed = false`, `MARKETING_LIVE_BILLING=0`, `MARKETING_LIVE_SEND=0`, `MARKETING_LIVE_DEVICE=0`, `MARKETING_SLOP_CASH_ENABLED=0`). No external email, paid API call, print order, phone action, or payout executes until credentials are set and billing is explicitly armed.
 
+Live proof payouts also require a trusted, versioned worker destination and a transport that verifies settlement against the task's stored terms. The production entry point has neither binding. The authenticated proof route can approve evidence while leaving the payout blocked. Tests supply synthetic bindings and a transport with no external requests.
+
+One task can hold one fiat payout. Until its outcome is known, its hold counts against the campaign's available spend across daily resets. A repeat proof reports the stored state. A missing or unmatched receipt stays pending for readback. A negative lookup cannot release the hold.
+
+A budget release or refund can restore daily capacity when it identifies the original ledger entry charged to that window. An older or unattributed adjustment does not credit today's budget.
+
+Before arming payout dispatch, drain old Marketing processes and record the operator's cutover timestamp. Reconcile tasks that could have dispatched before that timestamp, including `proof_verified` tasks with no ledger row. Use provider records for exact transfer or order matches. Resolve the same gap across a restore's lost window before rearming payout dispatch. The current restore replays privacy records.
+
 ---
 
 ## 4-Tier Phased Implementation Map

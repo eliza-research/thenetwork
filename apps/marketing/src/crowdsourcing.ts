@@ -39,6 +39,7 @@ import {
   RENTAHUMAN_MCP_ENDPOINT,
   renderMarketingEmailTemplate,
 } from "./constants.ts";
+import type { FiatPayoutState, FiatPayoutTransport } from "./fiat-payout.ts";
 import { detectUnderageText } from "./llm-cache.ts";
 import { recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import { VETTED_NYC_AGENCIES } from "./nyc-seed.ts";
@@ -212,6 +213,7 @@ export interface SubmitProofResult {
   approved: boolean;
   rejectionReason?: string;
   payoutAuthorized: boolean;
+  payoutPending?: true;
   payoutError?: string;
   budgetEntry?: BudgetEntry;
   campaign?: Campaign;
@@ -223,6 +225,7 @@ export interface CrowdsourcingEngineOptions {
   env?: Record<string, string | undefined>;
   transport?: OutreachTransport;
   paidAdapters?: PaidAdapterRegistry;
+  fiatPayoutTransport?: FiatPayoutTransport;
   socialAdapters?: SocialAdapterRegistry;
   compliance?: MarketingComplianceRuntime;
   trajectoryWriter?: BufferedTrajectoryWriter;
@@ -277,6 +280,7 @@ export class CrowdsourcingEngine {
   private readonly env: Record<string, string | undefined>;
   private readonly transport?: OutreachTransport;
   private readonly paidAdapters?: PaidAdapterRegistry;
+  private readonly fiatPayoutTransport?: FiatPayoutTransport;
   private readonly socialAdapters?: SocialAdapterRegistry;
   private readonly compliance?: MarketingComplianceRuntime;
   private readonly trajectoryWriter?: BufferedTrajectoryWriter;
@@ -289,6 +293,7 @@ export class CrowdsourcingEngine {
     this.env = opts.env ?? process.env;
     this.transport = opts.transport;
     this.paidAdapters = opts.paidAdapters;
+    this.fiatPayoutTransport = opts.fiatPayoutTransport;
     this.socialAdapters = opts.socialAdapters;
     this.compliance = opts.compliance;
     this.trajectoryWriter = opts.trajectoryWriter;
@@ -1077,6 +1082,22 @@ export class CrowdsourcingEngine {
     };
   }
 
+  private async advanceFiatPayout(taskId: string, proofId: string): Promise<FiatPayoutState> {
+    if (!this.fiatPayoutTransport) return { kind: "blocked", reason: "FIAT_PAYOUT_TRANSPORT_UNVERIFIED" };
+    const admission = await this.store.claimFiatPayout({ taskId, proofId });
+    if (admission.kind !== "dispatch") return admission;
+    const outcome = await this.fiatPayoutTransport.dispatch(admission.claim).catch(() => ({ kind: "unknown" } as const));
+    return this.store.finishFiatPayout(admission.claim, outcome);
+  }
+
+  async reconcileFiatPayout(taskId: string): Promise<FiatPayoutState | null> {
+    if (!this.fiatPayoutTransport) return null;
+    const claim = await this.store.readPendingFiatPayout(taskId);
+    if (!claim) return null;
+    const outcome = await this.fiatPayoutTransport.lookup(claim).catch(() => ({ kind: "unknown" } as const));
+    return this.store.finishFiatPayout(claim, outcome);
+  }
+
   async submitAndEvaluateProof(input: SubmitProofInput): Promise<SubmitProofResult> {
     const task = await this.store.getTask(input.taskId);
     if (!task) throw new Error(`Task not found: ${input.taskId}`);
@@ -1177,6 +1198,33 @@ export class CrowdsourcingEngine {
     const slopCashEnvEnabled =
       input.slopCashEnvEnabled ?? this.env.MARKETING_SLOP_CASH_ENABLED === "1";
     const useSlopCash = evaluation.task.payoutRail === "slop_cash";
+    if (!useSlopCash && this.env.MARKETING_LIVE_BILLING === "1") {
+      try {
+        const payout = await this.advanceFiatPayout(evaluation.task.id, evaluation.proof.id);
+        if (payout.kind === "blocked") {
+          return {
+            proof: evaluation.proof, task: evaluation.task, approved: true,
+            payoutAuthorized: false, payoutError: payout.reason,
+          };
+        }
+        if (payout.kind === "pending") {
+          return { proof: evaluation.proof, task: payout.task, approved: true, payoutAuthorized: false, payoutPending: true };
+        }
+        return {
+          proof: evaluation.proof, task: payout.task, approved: true, payoutAuthorized: true,
+          budgetEntry: payout.entry, campaign: payout.campaign,
+        };
+      } catch (err) {
+        const currentTask = await this.store.getTask(evaluation.task.id) ?? evaluation.task;
+        if (currentTask.status === "payout_queued") {
+          return { proof: evaluation.proof, task: currentTask, approved: true, payoutAuthorized: false, payoutPending: true };
+        }
+        return {
+          proof: evaluation.proof, task: currentTask, approved: true, payoutAuthorized: false,
+          payoutError: isPolicyViolationLike(err) ? err.code : "FIAT_PAYOUT_UNAVAILABLE",
+        };
+      }
+    }
 
     const spendDecision = evaluateSpendAuth({
       campaign,
@@ -1210,47 +1258,10 @@ export class CrowdsourcingEngine {
           ? "payout_tremendous"
           : "payout_stripe");
 
-    let externalRef: string | null = null;
-    if (!useSlopCash && this.env.MARKETING_LIVE_BILLING === "1") {
-      const payoutRail =
-        evaluation.task.payoutRail === "fiat_tremendous" ? "tremendous" : "stripe_connect";
-      const receipt = this.paidAdapters?.isLiveBillingEnabled()
-        ? await this.paidAdapters.execute(
-            "payouts",
-            {
-              recipientId: evaluation.task.assigneeHumanId ?? evaluation.task.id,
-              recipientName: human?.displayLabel ?? "Verified Contractor",
-              amountCents: evaluation.task.amountCents,
-              memo: `Verified proof payout for ${evaluation.task.title}`,
-              rail: payoutRail,
-            },
-            {
-              spend: spendAuthFromCampaign(campaign, evaluation.task.amountCents, {
-                tier: evaluation.task.tier === 4 ? 4 : 3,
-                useSlopCash: false,
-                env: this.env,
-              }),
-              idempotencyKey,
-            },
-          )
-        : undefined;
-      if (!receipt?.ok || receipt.mode !== "live" || !receipt.externalRef?.trim()) {
-        return {
-          proof: evaluation.proof,
-          task: evaluation.task,
-          approved: true,
-          payoutAuthorized: false,
-          payoutError: `PAYOUT_ADAPTER_FAILED: ${receipt?.ok === false ? receipt.reason : "Live payout requires a confirmed provider receipt."}`,
-        };
-      }
-      externalRef = receipt.externalRef;
-    }
-
     try {
       const paid = await this.store.markTaskPaid(evaluation.task.id, {
         adapterId,
         idempotencyKey,
-        externalRef,
         slopCashEnvEnabled,
       });
       return {

@@ -30,6 +30,7 @@ import {
   spendAuthFromCampaign,
   type PaidAdapterRegistry,
 } from "./adapters/paid.ts";
+import type { FiatPayoutTransport } from "./fiat-payout.ts";
 import {
   SocialAdapterRegistry,
 } from "./adapters/social.ts";
@@ -231,6 +232,7 @@ export interface MarketingServerOptions {
   bridge?: NetworkCoreBridge;
   deviceBridge?: DeviceBridge;
   paidAdapters?: PaidAdapterRegistry;
+  fiatPayoutTransport?: FiatPayoutTransport;
   socialAdapters?: SocialAdapterRegistry;
   adAdapters?: AdAdapterRegistry;
   compliance?: MarketingComplianceRuntime;
@@ -476,6 +478,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     clock,
     env,
     paidAdapters,
+    fiatPayoutTransport: opts.fiatPayoutTransport,
     socialAdapters,
     compliance,
     trajectoryWriter: analytics.trajectoryWriter,
