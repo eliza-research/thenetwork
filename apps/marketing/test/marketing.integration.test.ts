@@ -2509,6 +2509,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect(mismatch.reason).toContain("C-03");
         expect(captured.length).toBe(0);
 
+        const rentAHumanWork = {
+          city: "nyc", title: "SoHo Shift", brief: "Synthetic flier delivery", neighborhood: "SoHo", shiftHours: 2,
+        };
         const approvedRentAHumanSpend = spendAuthFromCampaign(liveCamp, 5_900, { tier: 4 });
         for (const [label, amountCents, budgetCents] of [
           ["zero", 0, 5_900],
@@ -2516,10 +2519,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           ["nonfinite", Number.NaN, 5_900],
           ["fractional-authorization", 5_900.25, 5_900],
           ["fractional-charge", 5_900, 5_900.25],
+          ["below-worker-minimum", 50, 50],
+          ["minimum-worker-pay-without-full-fee", 117, 117],
         ] as const) {
           const receipt = await reg.execute(
             "rentahuman",
-            { city: "nyc", title: "SoHo Shift", brief: "Synthetic flier delivery", neighborhood: "SoHo", shiftHours: 2, budgetCents },
+            { ...rentAHumanWork, budgetCents },
             {
               campaignId: liveCamp.id,
               idempotencyKey: `mkt24-c03-${label}`,
@@ -2531,6 +2536,14 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         }
         expect(captured).toHaveLength(0);
         expect(await store.listBudgetEntries({ campaignId: liveCamp.id })).toEqual([]);
+
+        const minimumPreview = await reg.execute("rentahuman", { ...rentAHumanWork, budgetCents: 118 }, {
+          idempotencyKey: "mkt24-c03-minimum",
+          spend: spendAuthFromCampaign(liveCamp, 118, { tier: 4 }),
+          forceDryRun: true,
+        });
+        expect(minimumPreview).toMatchObject({ ok: true, mode: "dry_run", amountCents: 118 });
+        expect(captured).toHaveLength(0);
 
         // 2. Resend live email
         const em = await reg.execute(

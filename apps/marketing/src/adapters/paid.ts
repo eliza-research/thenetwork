@@ -30,7 +30,11 @@ import {
   resolveMockBaseUrl,
   type MarketingComplianceRuntime,
 } from "../compliance-runtime.ts";
-import { DEFAULT_APOLLO_CENTS_PER_CREDIT, RENTAHUMAN_MCP_ENDPOINT } from "../constants.ts";
+import {
+  DEFAULT_APOLLO_CENTS_PER_CREDIT,
+  RENTAHUMAN_BUYER_FEE_RATE,
+  RENTAHUMAN_MCP_ENDPOINT,
+} from "../constants.ts";
 import type { Campaign, Clock, FetchFn, ImplementationTier } from "../types.ts";
 
 export type { FetchFn };
@@ -290,6 +294,7 @@ export interface PaidAdapterRegistryOptions {
 }
 
 const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
+const RENTAHUMAN_MIN_ESCROW_CENTS = 100 + Math.round(100 * RENTAHUMAN_BUYER_FEE_RATE);
 const DEFAULT_TREMENDOUS_PRODUCTS = ["Q24BD9EZ332JT"];
 const E164_RE = /^\+[1-9]\d{6,14}$/;
 
@@ -1253,14 +1258,14 @@ const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
       endpoint: RENTAHUMAN_MCP_ENDPOINT,
     },
   ],
-  estimateCostCents: (input) => Math.max(100, Math.round(input.budgetCents)),
+  estimateCostCents: (input) => Math.max(0, Math.round(input.budgetCents)),
   explicitChargeCents: (input) => input.budgetCents,
   validateInput: (input) => {
     if (!input.title?.trim() || !input.brief?.trim()) {
       return "RentAHuman bounty requires title and brief.";
     }
-    if (!Number.isFinite(input.budgetCents) || input.budgetCents <= 0) {
-      return "RentAHuman bounty requires positive budgetCents.";
+    if (!Number.isSafeInteger(input.budgetCents) || input.budgetCents < RENTAHUMAN_MIN_ESCROW_CENTS) {
+      return `RentAHuman bounty budget must cover at least ${RENTAHUMAN_MIN_ESCROW_CENTS} cents for worker pay and fee.`;
     }
     return null;
   },
@@ -1276,8 +1281,8 @@ const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
     estimatedCents: amountCents,
   }),
   async dispatchLive(provider, input, authorizedAmountCents, idempotencyKey, env, fetchFn) {
-    const payoutCents = Math.max(100, Math.floor(authorizedAmountCents / 1.18));
-    const buyerFeeCents = Math.max(0, authorizedAmountCents - payoutCents);
+    const payoutCents = Math.floor(authorizedAmountCents / (1 + RENTAHUMAN_BUYER_FEE_RATE));
+    const buyerFeeCents = authorizedAmountCents - payoutCents;
     const res = await requestJson(
       fetchFn,
       "POST",
