@@ -168,6 +168,18 @@ describe("QSM ported network & core fixes", () => {
     await w.say("a", "Can you find me a climbing partner?");
     expect(w.to("a", m2).some(m => /couldn't find someone/.test(m.body))).toBe(true);
 
+    const closed = w.net.exportState();
+    closed.requests[0]!.closed = true;
+    closed.requests[0]!.noCount = 2;
+    closed.requests[0]!.outcome = "none";
+    closed.requests[0]!.toldNone = true;
+    w.net.importState(closed);
+    const m3 = w.mark();
+    w.clock.advance(2 * HOUR);
+    await w.say("a", "Can you find me a climbing partner?");
+    expect(w.net.exportState().requests).toHaveLength(2);
+    expect(w.to("a", m3).some(m => /couldn't find someone/.test(m.body))).toBe(true);
+
     // Move Ana to SF cleanly via temporary trip: onPlans returns open, and no NYC venue is named.
     w.presence.push({ memberId: "a", city: "sf", type: "temporary", areas: [], from: w.clock.now() - HOUR, to: w.clock.now() + 3 * DAY });
     w.net.importState(w.net.exportState());

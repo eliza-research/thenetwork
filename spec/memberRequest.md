@@ -31,8 +31,8 @@ type MemberRequestPhase =
 type MemberRequestFlow = { phase: MemberRequestPhase }
 pure val initial: MemberRequestFlow = { phase: RequestStarting }
 
-pure def sameStandingRequest(sameMember: bool, people: bool, sameWant: bool, withdrawn: bool, status: str): bool =
-  sameMember and people and sameWant and not(withdrawn) and status != "booked" and status != "fulfilled"
+pure def sameStandingRequest(sameMember: bool, people: bool, sameWant: bool, withdrawn: bool, closed: bool, status: str): bool =
+  sameMember and people and sameWant and not(withdrawn) and not(closed) and status != "booked" and status != "fulfilled"
 
 pure def requestInReuseWindow(probing: bool, age: int, interval: int): bool =
   probing or age < interval
