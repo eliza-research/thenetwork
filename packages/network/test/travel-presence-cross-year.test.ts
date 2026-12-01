@@ -27,4 +27,15 @@ describe("travelPresenceCommand cross-year natural dates with explicit end year"
     expect(inverted?.city).toBe("nyc");
     expect(inverted?.dates).toBeUndefined();
   });
+
+  it("asks for dates when a same-month range ends before it starts", () => {
+    const apr2026 = Date.UTC(2026, 3, 1, 16, 0, 0);
+    const reversed = travelPresenceCommand("I'll be in NYC June 10 to 5", apr2026);
+    expect(reversed?.city).toBe("nyc");
+    expect(reversed?.dates).toBeUndefined();
+
+    const sameMonth = travelPresenceCommand("I'll be in NYC June 10 to 14", apr2026);
+    expect(sameMonth?.dates?.from).toBe("2026-06-10");
+    expect(sameMonth?.dates?.to).toBe("2026-06-15");
+  });
 });
