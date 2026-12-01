@@ -36,6 +36,7 @@ import type { Clock, MarketingAutopilotDaemon } from "../src/index.ts";
 import { Accounts } from "../../../packages/platform/src/accounts.ts";
 import { APPS } from "../../../packages/platform/src/apps.ts";
 import { PgPeopleStore as PlatformPeopleStore } from "../../../packages/platform/src/pg-store.ts";
+import { createMockHandler } from "../../../packages/mock-services/src/index.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -1858,6 +1859,85 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     },
     TEST_TIMEOUT,
   );
+
+  test("LT-MKT-17 Dub creation and update require usable link receipts", async () => {
+    const campaign = await store.createCampaign({
+      slug: "bd-dub-fixture", name: "Synthetic venue QR", appId: "friends",
+      city: "nyc", status: "active", billingArmed: true,
+    });
+    const mock = createMockHandler();
+    const vendor = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request) => {
+        switch (request.headers.get("idempotency-key")) {
+          case "fixture-dub-missing-id":
+            return Response.json({ shortLink: "https://go.friends.help/fixture" });
+          case "fixture-dub-invalid-url":
+            return Response.json({ id: "dub_existing", shortLink: "not a URL" });
+          default:
+            return mock.fetch(request);
+        }
+      },
+    });
+    const origin = vendor.url.origin;
+    mock.setBaseUrl(origin);
+    const requests: string[] = [];
+    try {
+      const registry = createPaidAdapterRegistry({
+        clock,
+        store,
+        env: { MARKETING_MOCK_BASE_URL: origin },
+        fetchFn: async (url, init) => {
+          const destination = new URL(String(url));
+          if (destination.origin !== origin) throw new Error("Dub fixture refused non-loopback transport.");
+          requests.push(`${init?.method} ${destination.pathname}`);
+          return fetch(destination, { ...init, redirect: "error" });
+        },
+      });
+      const input = {
+        qrBatchCode: "BD-NYC-FIXTURE-001", domain: "go.friends.help", slug: "fixture-qr",
+        destinationUrl: "https://friends.help/r/synthetic-venue",
+      };
+      const context = {
+        campaignId: campaign.id,
+        spend: spendAuthFromCampaign(campaign, registry.estimateCostCents("qr_links", input), { tier: 3 }),
+      };
+      const created = await registry.execute("qr_links", input, { ...context, idempotencyKey: "fixture-dub-create" });
+      const linkId = created.data?.id;
+      expect(created).toMatchObject({
+        ok: true, mode: "live", externalRef: `${origin}/go/${input.slug}`,
+        data: { domain: input.domain, key: input.slug, destinationUrl: input.destinationUrl },
+      });
+      if (typeof linkId !== "string") throw new Error("Fixture Dub creation did not return an ID.");
+      const changed = { ...input, linkId, destinationUrl: "https://friends.help/r/synthetic-venue-new" };
+      const updated = await registry.execute("qr_links", changed, { ...context, idempotencyKey: "fixture-dub-patch" });
+      expect(updated).toMatchObject({
+        ok: true, mode: "live", externalRef: created.externalRef,
+        data: { id: linkId, destinationUrl: changed.destinationUrl },
+      });
+      for (const [incomplete, idempotencyKey] of [
+        [input, "fixture-dub-missing-id"],
+        [changed, "fixture-dub-invalid-url"],
+      ] as const) {
+        const receipt = await registry.execute("qr_links", incomplete, { ...context, idempotencyKey });
+        expect.soft(receipt).toMatchObject({ ok: false, mode: "live", externalRef: null });
+        expect.soft(receipt.reason).toContain("Dub.co link outcome is unknown");
+      }
+      expect(requests).toEqual([
+        "POST /ops/dub/links", `PATCH /ops/dub/links/${linkId}`,
+        "POST /ops/dub/links", `PATCH /ops/dub/links/${linkId}`,
+      ]);
+      const entries = await store.listBudgetEntries({ campaignId: campaign.id });
+      expect(entries.map(({ idempotencyKey, amountCents, entryType }) => ({ idempotencyKey, amountCents, entryType })))
+        .toEqual([
+          { idempotencyKey: "fixture-dub-patch", amountCents: 5, entryType: "commit" },
+          { idempotencyKey: "fixture-dub-create", amountCents: 5, entryType: "commit" },
+        ]);
+    } finally {
+      await vendor.stop();
+    }
+  }, TEST_TIMEOUT);
 
   test(
     "11. 28-Archetype VIP Engine (<75-word invite) & 5-Agent Video Factory (script linter + stage FSM)",
