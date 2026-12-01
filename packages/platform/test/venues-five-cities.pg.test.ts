@@ -253,7 +253,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect(ferry?.allAges).toBe(true);
     expect(ferry?.isAlcoholCentric).toBe(false);
     expect(ferry?.ageMin).toBe(0);
-    expect(ferry?.halalFriendly).toBe(true);
+    expect(ferry?.halalFriendly).toBe(false);
     expect(ferry?.glutenFreeFriendly).toBe(true);
     expect(ferry?.severeAllergenSafe).toBe(false);
     expect(ferry?.isSmokeFree).toBe(true);
@@ -355,6 +355,38 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     const migrated = await readState();
     expect(migrated).toHaveLength(markets.length);
     expect(migrated.every(row => row.severe_allergen_safe === false)).toBe(true);
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await readState()).toEqual(migrated);
+  }, T);
+
+  test("generic food hall listings without a verified kitchen refuse a halal request", async () => {
+    const markets = [["sf", "sf-ferry-building"], ["la", "la-grand-central-market"], ["miami", "mia-1800-lucky"]] as const;
+    await seedCuratedVenues(sql);
+    const qualifyingMarkets = async () => {
+      const eligible: string[] = [];
+      for (const [city, id] of markets) {
+        const at = fromLocal(2026, 11, 19, 13, timeZoneOf(city));
+        const catalog = await listActiveVenues(sql, city);
+        const request: VenueRankRequest = {
+          city, memberAreas: [], members: [adultPrefs()], startMs: at, mode: "solo", app: "friends",
+        };
+        expect(rankVenuesForMatch(catalog, request, at).some(result => result.venue.id === id), id).toBe(true);
+        const filtered = { ...request, members: [adultPrefs({ halal: true })] };
+        if (rankVenuesForMatch(catalog, filtered, at).some(result => result.venue.id === id)) eligible.push(id);
+      }
+      return eligible;
+    };
+    expect(await qualifyingMarkets()).toEqual([]);
+    const ids = sql.array(markets.map(([, id]) => id), "TEXT");
+    await sql`update platform.venues set halal_friendly = true where id = any(${ids})`;
+    expect(await qualifyingMarkets()).toEqual(markets.map(([, id]) => id));
+    const migration = await readFile(new URL("../../db/migrations/0111_curated_food_hall_attributes.sql", import.meta.url), "utf8");
+    const readState = () => sql`select id, halal_friendly, updated_at from platform.venues where id = any(${ids}) order by id`;
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await qualifyingMarkets()).toEqual([]);
+    const migrated = await readState();
+    expect(migrated).toHaveLength(markets.length);
+    expect(migrated.every(row => row.halal_friendly === false)).toBe(true);
     await sql.begin(tx => tx.unsafe(migration));
     expect(await readState()).toEqual(migrated);
   }, T);

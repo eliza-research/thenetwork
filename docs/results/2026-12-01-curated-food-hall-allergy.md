@@ -37,3 +37,27 @@ These are operator and local authority records consulted on December 1,
 | Los Angeles | Grand Central Market publishes public hours and street and parking addresses. Its accessibility page covers the website. Physical access at the selected indoor meeting point needs a venue-level check. [Operator visit guide](https://grandcentralmarket.com/visit-the-market/) · [Website accessibility](https://grandcentralmarket.com/accessibility/) |
 | Chicago | The market documents two approaches and promotes a Saturday program for children. The transit authority verifies accessibility at Ogilvie Transportation Center. The approach from the transit station to the specific market meeting point needs a venue-level check. [Market directions](https://frenchmarketchicago.com/about/) · [Market program](https://frenchmarketchicago.com/) · [Transit access guide](https://metra.com/sites/default/files/inline-files/ADA%20Riders%20Guide%20January%202023.pdf) |
 | Miami | The district confirms the 1-800-Lucky address and the evening program. Its operator accessibility page describes the website. Physical access and ordinary daytime admission for unaccompanied teens still need venue-level verification. [District listing](https://wynwoodmiami.com/businesses/1-800-lucky/) · [Website accessibility](https://1800lucky.com/accessibility-page-01) |
+
+## Halal requests need kitchen evidence
+
+The catalog record for each of these markets names the food hall. The
+published sources identify multiple kitchens and leave halal preparation
+unverified at the selected stall.
+
+- At the Ferry Building, the marketplace publishes its current tenant
+  directory. Foodwise documented halal chicken from the former outdoor
+  SF Chickenbox stall and subsequently confirmed the stall closed.
+  [Tenant directory](https://www.ferrybuildingmarketplace.com/shops_categories/restaurants-cafes/) · [Former stall](https://foodwise.org/articles/sf-chickenboxs-fried-chicken-sandwiches-are-a-love-letter-to-san-francisco/) · [Closure](https://foodwise.org/articles/sf-chickenbox-says-goodbye/)
+- At Grand Central Market, Ramen Hood identifies its stall and vegan menu.
+  Lucky Bird names its chicken supplier on the exact market menu. These
+  are menu claims for individual stalls. [Ramen Hood location](https://ramenhood.com/contact) · [Ramen Hood menu](https://ramenhood.com/menu-1) · [Lucky Bird menu](https://www.luckybirdla.com/menu-gcm)
+- At 1-800-Lucky, the operator publishes separate menus for the Wynwood
+  kitchens. The loaded menus give ingredients without a halal preparation
+  assurance. [Operator menus](https://1800lucky.com/miami-wynwood-1-800-lucky-food-menu-624067)
+
+All three hall records previously ranked for the Thursday 13:00 local
+halal request. With the seed and stored flag corrected, they are excluded
+by that request and still rank for the neutral request. Migration 0111
+touches only the three curated food halls. The PostgreSQL fixture restores
+the old flags, shows that the same requests rank again, then applies the
+migration twice and checks that the second run makes no further writes.

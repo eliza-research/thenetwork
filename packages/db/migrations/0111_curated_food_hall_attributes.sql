@@ -17,3 +17,10 @@ where source = 'curated'
   and category = 'food_hall'
   and id = 'mia-1800-lucky'
   and not live_music_at_night;
+
+update platform.venues
+set halal_friendly = false, updated_at = now()
+where source = 'curated'
+  and category = 'food_hall'
+  and halal_friendly
+  and id in ('sf-ferry-building', 'la-grand-central-market', 'mia-1800-lucky');
