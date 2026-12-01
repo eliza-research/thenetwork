@@ -10,6 +10,7 @@ watchPatterns = [
   "apps/marketing/db/schema.sql",
   "apps/observatory/src/**",
   "apps/observatory/web/**",
+  "apps/site/public/fonts/host-grotesk.woff2",
   "deploy/backend/**",
   "evals/relay/clef-relay-weights.json",
   "evals/review/qualified.json",

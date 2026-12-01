@@ -1090,6 +1090,7 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
       "apps/observatory/src/staff.ts",
       "apps/observatory/tsconfig.json",
       "apps/observatory/web/main.tsx",
+      "apps/site/public/fonts/host-grotesk.woff2",
       "deploy/backend/Dockerfile",
       "evals/relay/clef-relay-weights.json",
       "evals/review/qualified.json",
@@ -1145,6 +1146,7 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
 
     const requiredRuntimeFiles = [
       ...migrations().map(m => relative(repoRoot, m.file).replaceAll("\\", "/")),
+      "apps/site/public/fonts/host-grotesk.woff2",
       "evals/relay/clef-relay-weights.json",
       "evals/review/qualified.json",
     ];
