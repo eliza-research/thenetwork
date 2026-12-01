@@ -167,7 +167,9 @@ test("bounded help holds a home request privately and refuses an out-of-scope ta
   const unlabelled = ["Find someone to babysit my kid on Saturday.", "Find someone to watch my 6 year old on Saturday.",
     "Find someone to pick my two kids up from school.", "Find a climber to babysit my kid on Saturday.",
     "Find someone who likes climbing to watch my 6 year old on Saturday.", "Find someone to drive my kids to school.",
-    "Looking for someone to pick up my 2 kids after practice."];
+    "Looking for someone to pick up my 2 kids after practice.", "Find someone to take my kids to school.",
+    "Find someone to walk my kids to school.", "Find someone to bring my daughter home from practice.",
+    "Find someone to fetch my son from daycare."];
   const declined: string[] = [];
   for (const request of unlabelled) {
     await w.say("requester", request);
