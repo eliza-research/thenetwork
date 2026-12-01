@@ -195,6 +195,15 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
 
     expect(parseArrivalText("This place is completely packed, no tables left")?.state).toBe("venue_full");
 
+    // spec/meetupArrival.md: an arrival update reports what the member said; a negated cue is not an arrival, a meeting, or a closure.
+    expect(parseArrivalText("haven't found them yet")?.state).toBe("cannot_find");
+    expect(parseArrivalText("we haven't met up yet")?.state).toBe("cannot_find");
+    expect(parseArrivalText("haven't made it yet")).toBeUndefined();
+    expect(parseArrivalText("it's not closed today")).toBeUndefined();
+    expect(parseArrivalText("not at capacity")).toBeUndefined();
+    expect(parseArrivalText("found them")?.state).toBe("met");
+    expect(parseArrivalText("it's not open")?.state).toBe("venue_closed");
+
     // venue_full pivots to backup WITHOUT quarantining the primary venue
     const fullRes = coord.handleInbound("a", "The cafe is completely full, no tables left!", startMs - 10 * MINUTE);
     expect(fullRes.handled).toBe(true);
