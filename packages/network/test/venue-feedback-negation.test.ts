@@ -1,0 +1,26 @@
+import { expect, test } from "vitest";
+import { venueFeedbackOf } from "../src/classify.ts";
+
+test("negated venue issues are not recorded as issues", () => {
+  for (const reply of [
+    "the place wasn't crowded at all, we had a great time",
+    "it was not too loud, easy to talk",
+    "not too expensive for the area",
+    "there was no long line, we sat right down",
+  ]) {
+    const v = venueFeedbackOf(reply);
+    expect(v.venueIssues, reply).toEqual([]);
+    expect(v.venueSentiment, reply).not.toBe("disliked");
+  }
+  for (const reply of [
+    "super crowded and noisy",
+    "way too loud to talk",
+    "too expensive for what it was",
+    "not only crowded, it was loud too",
+    "no seating anywhere",
+  ]) {
+    expect(venueFeedbackOf(reply).venueIssues.length, reply).toBeGreaterThan(0);
+  }
+  expect(venueFeedbackOf("it was not a great place").venueSentiment).not.toBe("liked");
+  expect(venueFeedbackOf("loved the place").venueSentiment).toBe("liked");
+});
