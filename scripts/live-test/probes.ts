@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { configuredPostgresPort, validLocalPostgresPort } from "./preflight.ts";
 import {
   MARKETING_CACHE_TEST_NAME,
+  MARKETING_PLAYBOOKS_TEST_NAME,
   MARKETING_PROMPT_PRIVACY_TEST_NAME,
   MARKETING_QUEUE_PRESSURE_TEST_NAME,
   OBSERVATORY_COST_TESTS,
@@ -1303,6 +1304,10 @@ const marketingPromptPrivacyTests = {
   "apps/marketing/test/marketing.integration.test.ts": [MARKETING_PROMPT_PRIVACY_TEST_NAME],
 };
 
+const marketingPlaybooksTests = {
+  "apps/marketing/test/marketing.integration.test.ts": [MARKETING_PLAYBOOKS_TEST_NAME],
+};
+
 const readVitestResults = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
   testResults: Schema.Array(Schema.Struct({
     name: Schema.String,
@@ -1413,6 +1418,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_queue_pressure_acceptance: async ctx => runLocalAcceptance(ctx, marketingQueuePressureTests),
   marketing_cache_acceptance: async ctx => runLocalAcceptance(ctx, marketingCacheTests),
   marketing_prompt_privacy_acceptance: async ctx => runLocalAcceptance(ctx, marketingPromptPrivacyTests),
+  marketing_playbooks_acceptance: async ctx => runLocalAcceptance(ctx, marketingPlaybooksTests),
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

@@ -30,6 +30,9 @@ const CF_AI_TOKEN = "CLOUDFLARE_AI_TOKEN|CLOUDFLARE_API_TOKEN";
 const CF_AI = [CF_AI_TOKEN, "CLOUDFLARE_ACCOUNT_ID"] as const;
 const TWILIO = ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"] as const;
 
+export const MARKETING_PLAYBOOKS_CASE_ID = "LT-MKT-13";
+export const MARKETING_PLAYBOOKS_TEST_NAME = "24. Pass-4 10-Platform Playbooks API (/api/playbooks/{:platform/draft,lint,health}) & Rolling-20 Circuit Breaker";
+
 export const MARKETING_PROMPT_PRIVACY_CASE_ID = "LT-MKT-04";
 export const MARKETING_PROMPT_PRIVACY_TEST_NAME = "LT-MKT-04 protects context and draft output through authenticated Marketing ticks";
 
@@ -1759,16 +1762,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-MKT-13",
+    id: MARKETING_PLAYBOOKS_CASE_ID,
     suite: "mkt",
     title: "10-Platform Playbooks & Circuit Breaker",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
-    requiresMarketingUrl: true,
-    estimatedMaxUsd: 0,
-    cleanupNote: "Read-only playbook lint and draft validation.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The local test drops its database. Remove isolated staging outcome fixtures after verification.",
+    probeKey: "marketing_playbooks_acceptance",
+    checklist: [
+      "Use authenticated Marketing HTTP and isolated staging Postgres. Draft and lint one valid fixture on each of the ten platforms. Keep delivery off.",
+      "Verify first-touch unsolicited links are refused at score 40, Bumble BFF romance is refused at score 35, and Partiful rejects restricted text in both title and body.",
+      "In the isolated database, record two reported Reddit outcomes in a 20-entry window. Verify health reports suspended and an effective daily cap of zero. Record the staging revision and redacted results.",
+    ],
   }),
   def({
     id: "LT-MKT-14",

@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import {
   MARKETING_CACHE_CASE_ID,
   MARKETING_CACHE_TEST_NAME,
+  MARKETING_PLAYBOOKS_CASE_ID,
+  MARKETING_PLAYBOOKS_TEST_NAME,
   MARKETING_PROMPT_PRIVACY_CASE_ID,
   MARKETING_PROMPT_PRIVACY_TEST_NAME,
   MARKETING_QUEUE_PRESSURE_CASE_ID,
@@ -332,6 +334,7 @@ const requiredLocalReceipts = new Map<string, { testNames: readonly string[]; la
   [MARKETING_QUEUE_PRESSURE_CASE_ID, { testNames: [MARKETING_QUEUE_PRESSURE_TEST_NAME], label: "queue-pressure" }],
   [MARKETING_CACHE_CASE_ID, { testNames: [MARKETING_CACHE_TEST_NAME], label: "cache-isolation" }],
   [MARKETING_PROMPT_PRIVACY_CASE_ID, { testNames: [MARKETING_PROMPT_PRIVACY_TEST_NAME], label: "prompt-privacy" }],
+  [MARKETING_PLAYBOOKS_CASE_ID, { testNames: [MARKETING_PLAYBOOKS_TEST_NAME], label: "playbooks" }],
   [OBSERVATORY_COST_CASE_ID, { testNames: Object.values(OBSERVATORY_COST_TESTS).flat(), label: "cost-dashboard" }],
   [OBSERVATORY_READ_LOGIN_CASE_ID, { testNames: Object.values(OBSERVATORY_READ_LOGIN_TESTS).flat(), label: "read-login" }],
 ]);

@@ -37,6 +37,7 @@ export type ProbeKey =
   | "marketing_queue_pressure_acceptance"
   | "marketing_cache_acceptance"
   | "marketing_prompt_privacy_acceptance"
+  | "marketing_playbooks_acceptance"
   | "security_suite_probe"
   | "manual_checklist_probe";
 
@@ -61,6 +62,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "marketing_queue_pressure_acceptance",
   "marketing_cache_acceptance",
   "marketing_prompt_privacy_acceptance",
+  "marketing_playbooks_acceptance",
   "security_suite_probe",
   "manual_checklist_probe",
 ] as const;
@@ -73,6 +75,7 @@ export const LOCAL_ACCEPTANCE_PROBES: ReadonlySet<ProbeKey> = new Set([
   "marketing_queue_pressure_acceptance",
   "marketing_cache_acceptance",
   "marketing_prompt_privacy_acceptance",
+  "marketing_playbooks_acceptance",
 ]);
 
 export type CaseStatus =
