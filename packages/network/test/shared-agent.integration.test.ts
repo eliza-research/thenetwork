@@ -885,37 +885,50 @@ test("signed contribution history scopes verified acts to the current adult and 
   }
 }, 60_000);
 
-test.each([
-  { operation: "signed STOP", phone: "+12125550241", reason: "stopped" },
-  { operation: "account erasure", phone: "+12125550242", reason: "deletion_requested" },
-] as const)("$operation removes bound prospect data and keeps cross-schema suppression (spec/externalMatchmaker.md)", async ({ operation, phone, reason }) => {
-  const call = (path: string, body: unknown, cookie?: string) => fetchWithHost(new URL(path, server.url), {
-    method: "POST",
-    headers: { host: "localhost:5104", "content-type": "application/json", ...(cookie ? { cookie } : {}) },
-    body: JSON.stringify(body),
-  });
-  expect((await call("/api/auth/otp/start", { phone })).status).toBe(200);
-  const login = await call("/api/auth/otp/verify", { phone, code });
+const prospectApi = (path: string, body: unknown, cookie?: string) => fetchWithHost(new URL(path, server.url), {
+  method: "POST",
+  headers: { host: "localhost:5104", "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+  body: JSON.stringify(body),
+});
+
+async function prospectMemberSession(phone: string): Promise<string> {
+  expect((await prospectApi("/api/auth/otp/start", { phone })).status).toBe(200);
+  const login = await prospectApi("/api/auth/otp/verify", { phone, code });
   expect(login.status).toBe(200);
   const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
-  expect((await call("/api/join", { firstName: "Ari", age: 29, consent: { sms: true, wording: APPS.friends.consent.text } }, cookie)).status).toBe(200);
+  expect((await prospectApi("/api/join", { firstName: "Ari", age: 29, consent: { sms: true, wording: APPS.friends.consent.text } }, cookie)).status).toBe(200);
+  return cookie;
+}
 
-  const phoneHash = service.accounts.phoneHash(phone);
-  const dedupeHash = await computeProspectHmacHash("synthetic-prospect-dedupe-test-key", "hinge:" + operation);
+async function seedPhoneProspect(phone: string, alias: string) {
   const prospect = {
-    city: "nyc", sourcePlatform: "hinge", assignedPersonaId: "nyc-f", dedupeHash, phoneHash,
+    city: "nyc", sourcePlatform: "hinge", assignedPersonaId: "nyc-f",
+    dedupeHash: await computeProspectHmacHash("synthetic-prospect-dedupe-test-key", "hinge:" + alias),
+    phoneHash: service.accounts.phoneHash(phone),
     firstName: "Cached contact", statedAge: 29, facets: { interest: "coffee" }, expiresAt: clock.now() + DAY,
   } as const;
   expect(await service.meetup.upsertExternalProspect("slop", prospect)).toMatchObject({ ok: true });
+  return prospect;
+}
+
+test.each([
+  { operation: "signed STOP", phone: "+12125550241", reason: "stopped" },
+  { operation: "account erasure", phone: "+12125550242", reason: "deletion_requested" },
+  { operation: "unbound signed STOP", phone: "+12125550243", reason: "stopped" },
+] as const)("$operation removes bound prospect data and keeps cross-schema suppression (spec/externalMatchmaker.md)", async ({ operation, phone, reason }) => {
+  const cookie = operation !== "unbound signed STOP" ? await prospectMemberSession(phone) : undefined;
+  const prospect = await seedPhoneProspect(phone, operation);
+  const { phoneHash, dedupeHash } = prospect;
   expect(await sql`select first_name from platform.external_prospects where dedupe_hash = ${dedupeHash}`).toEqual([{ first_name: "Cached contact" }]);
   clock.advance(MINUTE);
 
-  if (operation === "signed STOP") {
-    const response = await post(turn("external-prospect-stop", phone, "STOP", "friends"));
+  if (operation !== "account erasure") {
+    const id = operation === "signed STOP" ? "external-prospect-stop" : "external-prospect-stop-unbound";
+    const response = await post(turn(id, phone, "STOP", "friends"));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ consent: { state: "opted_out", app: null, scope: "all" } });
   } else {
-    expect((await call("/api/me/delete", { scope: "all" }, cookie)).status).toBe(200);
+    expect((await prospectApi("/api/me/delete", { scope: "all" }, cookie)).status).toBe(200);
   }
 
   expect(await sql`select id from platform.external_prospects where dedupe_hash = ${dedupeHash}`).toHaveLength(0);
@@ -927,6 +940,54 @@ test.each([
   expect(await service.meetup.isPhoneHashSuppressed(phoneHash)).toBe(true);
   expect(await new PgMarketingStore(sql, { clock }).isPhoneHashSuppressed(phoneHash)).toBe(true);
   expect(await new PgNetworkCoreBridge({ sql, clock, env: {} }).checkContactFence({ phoneHash })).toMatchObject({ allowed: false });
+}, 60_000);
+
+test("app leave keeps the phone-bound prospect in its own scope", async () => {
+  const phone = "+12125550244";
+  const cookie = await prospectMemberSession(phone);
+  const { dedupeHash, phoneHash } = await seedPhoneProspect(phone, "app-leave");
+  expect((await prospectApi("/api/me/delete", { scope: "app" }, cookie)).status).toBe(200);
+  expect(await sql`select first_name from platform.external_prospects where dedupe_hash = ${dedupeHash}`)
+    .toEqual([{ first_name: "Cached contact" }]);
+  expect(await service.meetup.isPhoneHashSuppressed(phoneHash)).toBe(false);
+}, 60_000);
+
+test("a delayed signed STOP purges only earlier prospects and preserves a later carrier START", async () => {
+  const phone = "+12125550245";
+  await prospectMemberSession(phone);
+  const earlier = await seedPhoneProspect(phone, "before-stop");
+  const secondAlias = await seedPhoneProspect(phone, "same-phone-before-stop");
+  clock.advance(MINUTE);
+  const receivedAt = clock.now();
+  clock.advance(MINUTE);
+  const start = await post(turn("prospect-newer-start", phone, "START", "friends"));
+  expect(start.status).toBe(200);
+  expect(await start.json()).toMatchObject({ consent: { state: "opted_in", app: "friends", scope: "app" } });
+  const later = await seedPhoneProspect(phone, "after-stop");
+
+  const stop = await post({ ...turn("prospect-delayed-stop", phone, "STOP", "friends"), receivedAt });
+  expect(stop.status).toBe(200);
+  expect(await service.accounts.optedIn("friends", phone)).toBe(true);
+  expect(await sql`select at from platform.consent_events where e164 = ${phone} and app_id is null`).toEqual([{ at: new Date(receivedAt) }]);
+  expect(await sql`select dedupe_hash from platform.external_prospects where phone_hash = ${earlier.phoneHash}`)
+    .toEqual([{ dedupe_hash: later.dedupeHash }]);
+  expect(await sql`select dedupe_hash from platform.external_prospect_suppressions
+    where phone_hash = ${earlier.phoneHash} and permanent order by dedupe_hash`)
+    .toEqual([earlier.dedupeHash, secondAlias.dedupeHash].sort().map(dedupe_hash => ({ dedupe_hash })));
+}, 60_000);
+
+test("a delayed signed STOP retains a prospect whose current verified binding postdates the receipt", async () => {
+  const phone = "+12125550246";
+  const { dedupeHash, phoneHash } = await seedPhoneProspect(phone, "unknown-owner-at-receipt");
+  const receivedAt = clock.now();
+  clock.advance(MINUTE);
+  await prospectMemberSession(phone);
+  const stop = await post({ ...turn("prospect-older-than-binding", phone, "STOP", "friends"), receivedAt });
+  expect(stop.status).toBe(200);
+  expect(await stop.json()).toMatchObject({ consent: { state: "opted_out", app: null, scope: "all" } });
+  expect(await sql`select first_name from platform.external_prospects where dedupe_hash = ${dedupeHash}`)
+    .toEqual([{ first_name: "Cached contact" }]);
+  expect(await service.meetup.isPhoneHashSuppressed(phoneHash)).toBe(false);
 }, 60_000);
 
 test("canonical membership STOP is collected atomically and cannot drain to a provider on restart",async()=>{

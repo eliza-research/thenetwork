@@ -37,7 +37,7 @@ import { InvitationUnavailable, type ReferralJoin } from "./invite-links.ts";
 import type { SeedInvitationReferral } from "./seed-invitations.ts";
 import { keyedHash } from "./phone.ts";
 import { signupAccountView } from "./sessions.ts";
-import type { AppLeaveInput, Membership, PeopleStore, Person, PhoneIdentity, PhoneMethod, RecordedMemberAge, SignupBirth } from "./store.ts";
+import type { AppLeaveInput, CarrierStopEvidence, Membership, PeopleStore, Person, PhoneIdentity, PhoneMethod, RecordedMemberAge, SignupBirth } from "./store.ts";
 
 export const RECYCLED_AFTER_MS = 365 * 24 * 3_600_000;
 /** A started number change must be confirmed with the code from the new number within this time. */
@@ -1368,6 +1368,10 @@ export class Accounts {
 
   /** Record any consent event (keywords on a line, staff). `personId`: see PeopleStore.addConsent. */
   async recordConsent(e: ConsentEvent, personId?: string) { await this.store.addConsent(e, personId); }
+
+  async recordCarrierStop(e: ConsentEvent, evidence: Omit<CarrierStopEvidence, "phoneHash">): Promise<void> {
+    await (this.store.recordCarrierStop?.(e, { ...evidence, phoneHash: this.phoneHash(e.e164) }) ?? this.store.addConsent(e));
+  }
 
   /**
    * True if the number may get messages from this app now. A number that deleted everything has no

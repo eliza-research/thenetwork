@@ -14,7 +14,7 @@ import { unboundSessionEnds, unboundSessionTakesNewPerson } from "../../core/src
 import { APP_TO_DOMAIN, DOMAIN_IDS, type AppId, type DomainId } from "./apps.ts";
 import { resolveConsent, type ConsentEvent, type ConsentLast } from "./consent.ts";
 import { LONG_RATE_WINDOWS } from "./store.ts";
-import type { AgeFloorRecord, AppLeaveAdmission, AppLeaveInput, Ban, BirthRecord, HitResult, HitRule, MemberDomainRecord, Membership, OtpChallenge, PendingKind, PendingText, PeopleStore, Person, PhoneChange, PhoneHold, PhoneIdentity, PhoneMethod, PhoneMove, PhoneMoveResult, RateBucket, RateBucketRead, RecordedMemberAge, Session, SetMemberDomainInput, ShareGrant, SignupAge, SignupBirth, StaffBanProjection, TeenAgeFactsRow } from "./store.ts";
+import type { AgeFloorRecord, AppLeaveAdmission, AppLeaveInput, Ban, BirthRecord, CarrierStopEvidence, HitResult, HitRule, MemberDomainRecord, Membership, OtpChallenge, PendingKind, PendingText, PeopleStore, Person, PhoneChange, PhoneHold, PhoneIdentity, PhoneMethod, PhoneMove, PhoneMoveResult, RateBucket, RateBucketRead, RecordedMemberAge, Session, SetMemberDomainInput, ShareGrant, SignupAge, SignupBirth, StaffBanProjection, TeenAgeFactsRow } from "./store.ts";
 import { type AgeReading, type AgeStanding, ageWrite, createdFirstExact, createdReadings, effectiveAgeAt, floorAfterErasure, mergedFloors, movedPersonAge, verifiedBrowserBirthWrite, type TeenBarReason } from "./age.ts";
 
 type Row = Record<string, any>;
@@ -524,6 +524,30 @@ export class PgPeopleStore implements PeopleStore {
     });
   }
 
+  async recordCarrierStop(e: ConsentEvent, { phoneHash, receivedAt, signedSender }: CarrierStopEvidence): Promise<boolean> {
+    return this.sql.begin(async tx => {
+      const inserted = await this.insertConsent(e, tx);
+      if (!inserted || e.app !== null || e.state !== "opted_out") return inserted;
+
+      const before = await new PgPeopleStore(tx).findPhone(e.e164);
+      if (before) await lockPersonPhone(tx, before.personId);
+      else if (signedSender) await lockPhoneBinding(tx, e.e164);
+      else return inserted;
+
+      const [phoneRow] = await tx`select * from platform.phone_identities where e164 = ${e.e164} for share`;
+      const binding = phoneRow ? phone(phoneRow) : undefined;
+      if (binding?.personId !== before?.personId) return inserted;
+      if (binding) {
+        if (binding.hold !== null || binding.verifiedAt > receivedAt) return inserted;
+        const [owner] = await tx`select 1 from platform.people
+          where id = ${binding.personId}::uuid and phone_hash = ${phoneHash} and deleted_at is null`;
+        if (!owner) return inserted;
+      }
+      await tx`select platform.purge_bound_external_prospects(${phoneHash}, 'stopped', ${ts(receivedAt)})`;
+      return inserted;
+    });
+  }
+
   /** The age and the owner that authorize START must still hold when its consent event commits. */
   async recordCarrierStart(e: ConsentEvent & { app: AppId }, phoneHash: string): Promise<"recorded" | "under_age" | "held" | "superseded"> {
     return this.sql.begin(async tx => {
@@ -851,6 +875,7 @@ export class PgPeopleStore implements PeopleStore {
           const before = floorRow ? ageFloorOf(floorRow) : undefined;
           const erased = owner ? floorAfterErasure({ person: person(owner), floor: before, signup: await readSignupAge(tx, personId!) }, at) : undefined;
           if (hasAgeToPreserve(!!owner, erased !== undefined) && erased) await putAgeFloor(tx, hash, erased);
+          await tx`select platform.purge_bound_external_prospects(${hash}, 'deletion_requested', null)`;
         }
         await tx`update platform.inbound set status = 'unresolved', response = null, replies = '[]'::jsonb, action_receipts = '{}'::jsonb,
           receipt = null, receipt_hash = null, sender = null, event = null, sender_hash = null, member_id = null, app_id = null
