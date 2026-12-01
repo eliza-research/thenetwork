@@ -6,7 +6,9 @@ import {afterAll, beforeAll, expect, test, vi} from "vitest";
 import {createHash, randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import type { CapitalEvent } from "../../capital/src/index.ts";
-import {ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, fromLocal} from "@thenetwork/core";
+import {ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
+import { PgNetworkCoreBridge } from "../../../apps/marketing/src/network-bridge.ts";
+import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
 import {applySchema, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS, type AppInfo} from "../../platform/src/apps.ts";
 import {upsertVenue} from "../../platform/src/venue-store.ts";
@@ -881,6 +883,50 @@ test("signed contribution history scopes verified acts to the current adult and 
     await service.close();
     await start();
   }
+}, 60_000);
+
+test.each([
+  { operation: "signed STOP", phone: "+12125550241", reason: "stopped" },
+  { operation: "account erasure", phone: "+12125550242", reason: "deletion_requested" },
+] as const)("$operation removes bound prospect data and keeps cross-schema suppression (spec/externalMatchmaker.md)", async ({ operation, phone, reason }) => {
+  const call = (path: string, body: unknown, cookie?: string) => fetchWithHost(new URL(path, server.url), {
+    method: "POST",
+    headers: { host: "localhost:5104", "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify(body),
+  });
+  expect((await call("/api/auth/otp/start", { phone })).status).toBe(200);
+  const login = await call("/api/auth/otp/verify", { phone, code });
+  expect(login.status).toBe(200);
+  const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+  expect((await call("/api/join", { firstName: "Ari", age: 29, consent: { sms: true, wording: APPS.friends.consent.text } }, cookie)).status).toBe(200);
+
+  const phoneHash = service.accounts.phoneHash(phone);
+  const dedupeHash = await computeProspectHmacHash("synthetic-prospect-dedupe-test-key", "hinge:" + operation);
+  const prospect = {
+    city: "nyc", sourcePlatform: "hinge", assignedPersonaId: "nyc-f", dedupeHash, phoneHash,
+    firstName: "Cached contact", statedAge: 29, facets: { interest: "coffee" }, expiresAt: clock.now() + DAY,
+  } as const;
+  expect(await service.meetup.upsertExternalProspect("slop", prospect)).toMatchObject({ ok: true });
+  expect(await sql`select first_name from platform.external_prospects where dedupe_hash = ${dedupeHash}`).toEqual([{ first_name: "Cached contact" }]);
+  clock.advance(MINUTE);
+
+  if (operation === "signed STOP") {
+    const response = await post(turn("external-prospect-stop", phone, "STOP", "friends"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ consent: { state: "opted_out", app: null, scope: "all" } });
+  } else {
+    expect((await call("/api/me/delete", { scope: "all" }, cookie)).status).toBe(200);
+  }
+
+  expect(await sql`select id from platform.external_prospects where dedupe_hash = ${dedupeHash}`).toHaveLength(0);
+  expect(await sql`select dedupe_hash, phone_hash, reason, permanent, suppress_until from platform.external_prospect_suppressions
+    where dedupe_hash = ${dedupeHash}`).toEqual([
+    { dedupe_hash: dedupeHash, phone_hash: phoneHash, reason, permanent: true, suppress_until: null },
+  ]);
+  expect(await service.meetup.upsertExternalProspect("slop", { ...prospect, phoneHash: null })).toEqual({ ok: false, reason: "suppressed" });
+  expect(await service.meetup.isPhoneHashSuppressed(phoneHash)).toBe(true);
+  expect(await new PgMarketingStore(sql, { clock }).isPhoneHashSuppressed(phoneHash)).toBe(true);
+  expect(await new PgNetworkCoreBridge({ sql, clock, env: {} }).checkContactFence({ phoneHash })).toMatchObject({ allowed: false });
 }, 60_000);
 
 test("canonical membership STOP is collected atomically and cannot drain to a provider on restart",async()=>{
