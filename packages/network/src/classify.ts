@@ -959,6 +959,7 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
     }
   }
   for (const s of sentencesOf(t)) {
+    if (normalizedCity && normalizedCity !== "nyc") break;
     // The first neighborhood named as home in the sentence ("between Greenpoint and Williamsburg": Greenpoint).
     let best: { at: number; name: string } | undefined;
     for (const [rx, name] of ALL_AREA_ALIASES) {

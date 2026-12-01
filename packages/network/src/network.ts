@@ -2985,7 +2985,8 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private learnFrom(m: MemberState, body: string, reasons: readonly string[] = []) {
     this.learnAppTags(m, body, reasons);
-    const x = extractProfile(body);
+    const city = this.networkCity();
+    const x = extractProfile(body, city);
     const redLines = extractRedLineTags(body);
     const u = this.understood;
     if (u) {
@@ -3003,8 +3004,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       redLines.forEach(t => m.learned.redLines!.add(t));
     }
     x.desireIds.filter(t => !x.notWanted.includes(t)).forEach(t => { if (this.standingAddGate(m, { desireId: t, tags: [] }, false, true)) m.learned.desires.set(t, now); });
-    const city = this.networkCity();
-    if (x.area && (NEIGHBORHOOD.has(x.area) || findCityNeighborhood(x.area, city))) { m.learned.area = x.area; m.area = x.area; m.areaUnknown = false; }
+    if (x.area && findCityNeighborhood(x.area, city)) { m.learned.area = x.area; m.area = x.area; m.areaUnknown = false; }
     else if (x.areaUnknown && !m.area && !m.areaUnknown) { m.areaUnknown = true; this.ctx.log("area_unknown", { memberId: m.id }); }
     if (x.eveningsOpen !== undefined) m.learned.eveningsOpen = x.eveningsOpen;
     else if (
