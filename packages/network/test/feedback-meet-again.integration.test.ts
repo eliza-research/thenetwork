@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { DAY, HOUR } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
-import { feedbackOf } from "../src/classify.ts";
+import { feedbackOf, planAgainOf } from "../src/classify.ts";
 
 async function feedbackWorld(reply: string) {
   const w = new Mini([
@@ -44,6 +44,27 @@ test("feedback with a contraction about another clause still records would-meet-
   const { feedback, post } = await feedbackWorld("I can't make Saturday but would meet again");
   expect(feedback?.wouldMeetAgain).toBe(true);
   expect(post?.worthwhile).toBe(true);
+});
+
+test("gratitude alone does not record a meet-again yes", () => {
+  for (const reply of [
+    "thanks again",
+    "thank you again",
+    "great time, thanks again",
+    "thanks so much again",
+  ]) {
+    expect(feedbackOf(reply).again, reply).toBe(false);
+    expect(planAgainOf(reply), reply).toBe("unclear");
+  }
+  for (const reply of [
+    "thanks again, count me in",
+    "yes, thanks again",
+    "again",
+    "do it again",
+  ]) {
+    expect(feedbackOf(reply).again, reply).toBe(true);
+    expect(planAgainOf(reply), reply).toBe("yes");
+  }
 });
 
 test("contracted declines of meeting again read as no and contracted yes answers read as yes", () => {
