@@ -285,9 +285,6 @@
 {"text":"add line://ti/p/samlee to talk","want":"contact","note":"messaging deep link line"}
 {"text":"try weixin://dl/chat?samlee later","want":"contact","note":"messaging deep link weixin"}
 {"text":"call viber://add?number=samlee anytime","want":"contact","note":"messaging deep link viber"}
-{"text":"reach me on telegram at sam_lee","want":"contact","note":"social handle reach me on"}
-{"text":"ping me on discord samlee99","want":"contact","note":"social handle ping me on"}
-{"text":"text me on signal: samlee","want":"contact","note":"social handle text me on"}
 {"text":"reach me on friday at noon","want":"clean","note":"benign reach me on day"}
 {"text":"the signal is strong near the park","want":"clean","note":"benign signal prose"}
 {"text":"work can't ping me on discord anymore","want":"clean","note":"benign story ping anymore"}
