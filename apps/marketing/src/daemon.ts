@@ -1,4 +1,5 @@
 import { RealClock } from "../../../packages/core/src/clock.ts";
+import { stopRateExceedsCeiling } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { computeBanditAllocations, toAllocatorBanditArm } from "./bandit.ts";
 import { banditMaxStopRateBps, DEFAULT_OUTBOUND_BACKLOG_LIMIT, DEFAULT_REVIEW_BACKLOG_LIMIT } from "./constants.ts";
 import type { NetworkCoreBridge } from "./network-bridge.ts";
@@ -420,15 +421,9 @@ export class MarketingAutopilotDaemon {
     return report;
   }
 
-  private async computeCampaignStopRate(
-    campaign: Campaign,
-  ): Promise<{ sampleCount: number; stopRateBps: number }> {
+  private async readCampaignStopStats(campaign: Campaign): Promise<CampaignStopStats> {
     if (typeof this.store.getCampaignStopStats === "function") {
-      const stats = await this.store.getCampaignStopStats(campaign.id);
-      return {
-        sampleCount: stats.contactedHumans,
-        stopRateBps: stats.stopRateBps,
-      };
+      return this.store.getCampaignStopStats(campaign.id);
     }
 
     const [messages, humans] = await Promise.all([
@@ -447,7 +442,8 @@ export class MarketingAutopilotDaemon {
     const denominator = Math.max(sentOrBlocked.length, humans.length);
     const numerator = Math.max(stoppedMessages, stoppedHumans);
     return {
-      sampleCount: denominator,
+      contactedHumans: denominator,
+      stoppedHumans: numerator,
       stopRateBps: denominator > 0 ? Math.round((numerator / denominator) * 10_000) : 0,
     };
   }
@@ -467,16 +463,21 @@ export class MarketingAutopilotDaemon {
     const pressure = this.isQueuePaused(currentCampaign.city, currentCampaign.appId);
 
     try {
-      const stats = await this.computeCampaignStopRate(campaign);
-      if (stats.sampleCount >= this.minStopSamples) {
+      const stats = await this.readCampaignStopStats(campaign);
+      if (stats.contactedHumans >= this.minStopSamples) {
         stopRateBps = stats.stopRateBps;
-        if (stopRateBps > this.maxStopRateBps && currentCampaign.riskDial !== "lockdown") {
+        if (
+          currentCampaign.riskDial !== "lockdown" &&
+          stopRateExceedsCeiling(stats.contactedHumans, stats.stoppedHumans, this.maxStopRateBps)
+        ) {
           currentCampaign = await this.store.setRiskDial(campaign.id, "lockdown", false);
           stopSpikeTriggeredLockdown = true;
           this.emit("risk_dial_lockdown", {
             campaignId: campaign.id,
             slug: campaign.slug,
             stopRateBps,
+            contactedHumans: stats.contactedHumans,
+            stoppedHumans: stats.stoppedHumans,
             thresholdBps: this.maxStopRateBps,
           });
         }

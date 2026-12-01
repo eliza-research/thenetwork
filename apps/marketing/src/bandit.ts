@@ -1,3 +1,4 @@
+import { stopRateExceedsCeiling } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { Rng } from "../../../packages/core/src/rng.ts";
 import { getCityPack } from "./city-registry.ts";
 import { evaluateBanditArmEligibility } from "./policy.ts";
@@ -288,21 +289,23 @@ export function evaluateArmKillRules(
   }
 
   const stopRate = observedStopRate(arm);
-  const stopRateBps = Math.round(stopRate * 10_000);
   const maxStopRateBps = Math.round(policy.hardStopRateKill * 10_000);
   const maxAllowedCpa = Math.round(arm.targetCpaCents * policy.maxCpaMultiplierKill);
 
   if (arm.exposures >= policy.minExposuresBeforeStopKill) {
-    const stopEligibility = evaluateBanditArmEligibility({
+    const metricsEligibility = evaluateBanditArmEligibility({
       cpaCents: 0,
       maxCpaCents: maxAllowedCpa,
-      stopRateBps,
+      stopRateBps: 0,
       maxStopRateBps,
     });
-    if (!stopEligibility.eligible) {
+    if (
+      !metricsEligibility.eligible || !Number.isFinite(stopRate) || stopRate < 0 ||
+      stopRateExceedsCeiling(arm.exposures, arm.stopCount, maxStopRateBps)
+    ) {
       return {
         state: "halted_safety",
-        killReason: `stop_rate_exceeded (${(stopRate * 100).toFixed(2)}% > ${(policy.hardStopRateKill * 100).toFixed(1)}%)`,
+        killReason: `stop_rate_exceeded (${arm.stopCount}/${arm.exposures} contacts, limit ${maxStopRateBps} bps)`,
       };
     }
   }

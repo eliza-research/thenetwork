@@ -3564,6 +3564,74 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     }
   }, TEST_TIMEOUT);
 
+  test("LT-MKT-21 applies exact STOP ceilings to campaigns and bandit arms", async () => {
+    const atCeiling = await store.createCampaign({
+      slug: "stop-at-ceiling-fixture", name: "STOP ceiling control", appId: "ntwrk",
+      city: "nyc", status: "active", riskDial: "conservative", billingArmed: true,
+    });
+    const overCeiling = await store.createCampaign({
+      slug: "stop-over-ceiling-fixture", name: "STOP above ceiling control", appId: "ntwrk",
+      city: "nyc", status: "active", riskDial: "conservative", billingArmed: true,
+    });
+    const prefix = "lt-mkt21-stop-ratio-";
+    try {
+      const sentAt = new Date(clock.now());
+      const campaigns = [[atCeiling, 1020], [overCeiling, 1019]] as const;
+      await sql`
+        insert into marketing.humans (contact_key, display_name, role, source_channel)
+        select ${prefix} || ordinal, 'Synthetic STOP rate contact', 'applicant', 'email'
+        from generate_series(1, 1020) as ordinal
+      `;
+      for (const [campaign, cohort] of campaigns) {
+        await sql`
+          insert into marketing.outreach_messages (campaign_id, human_id, channel, body_text, status, sent_at)
+          select ${campaign.id}, h.id, 'email', 'Synthetic accepted outreach receipt', 'sent', ${sentAt}
+          from generate_series(1, ${cohort}) as ordinal
+          join marketing.humans h on h.contact_key = ${prefix} || ordinal
+        `;
+      }
+      await sql`
+        update marketing.humans
+        set stopped = true, stopped_at = ${new Date(clock.now() + 1000)}
+        where contact_key in (select ${prefix} || ordinal from generate_series(1, 51) as ordinal)
+      `;
+      for (const [campaign, cohort] of campaigns) {
+        expect(await store.getCampaignStopStats(campaign.id)).toEqual({
+          contactedHumans: cohort, stoppedHumans: 51, stopRateBps: 500,
+        });
+      }
+      const safeArm = await store.upsertBanditArm({
+        campaignId: atCeiling.id, armKey: "at-ceiling", label: "At ceiling",
+        track: "organic_play", totalContacts: 1020, stopEvents: 51,
+      });
+      const unsafeArm = await store.upsertBanditArm({
+        campaignId: atCeiling.id, armKey: "over-ceiling", label: "Over ceiling",
+        track: "organic_play", totalContacts: 1019, stopEvents: 51,
+      });
+      expect((await api("POST", "/api/bandit/rebalance", { campaignId: atCeiling.id, seed: 21 })).status).toBe(200);
+      expect.soft(await store.listBanditArms({ campaignId: atCeiling.id })).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: safeArm.id, status: "active" }),
+        expect.objectContaining({ id: unsafeArm.id, status: "killed", weight: 0 }),
+      ]));
+
+      const report = await daemon.tickNow();
+      expect.soft(report.errors).toEqual([]);
+      expect.soft(await store.getCampaign(atCeiling.id)).toMatchObject({
+        riskDial: "conservative", billingArmed: true,
+      });
+      expect.soft(await store.getCampaign(overCeiling.id)).toMatchObject({
+        riskDial: "lockdown", billingArmed: false,
+      });
+      expect.soft(report.campaignsProcessed).toContainEqual(expect.objectContaining({
+        campaignId: overCeiling.id, stopRateBps: 500, stopSpikeTriggeredLockdown: true,
+      }));
+    } finally {
+      await sql`delete from marketing.outreach_messages where campaign_id in (${atCeiling.id}, ${overCeiling.id})`;
+      await sql`delete from marketing.campaigns where id in (${atCeiling.id}, ${overCeiling.id})`;
+      await sql`delete from marketing.humans where contact_key like ${prefix + "%"}`;
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "24. Pass-4 10-Platform Playbooks API (/api/playbooks/{:platform/draft,lint,health}) & Rolling-20 Circuit Breaker",
     async () => {
