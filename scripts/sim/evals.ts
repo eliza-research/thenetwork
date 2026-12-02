@@ -96,6 +96,16 @@ export async function evalsBlock(b: Block): Promise<void> {
     b.gate(`consent replies ${file}: accuracy >= 97% (n ${lines.length})`, lines.length >= (file === "consent-replies.jsonl" ? 300 : 75) && ok / lines.length >= 0.97, pct(ok / lines.length));
     b.gate(`consent replies ${file}: no refusal or hedge read as yes`, notYesAsYes.length === 0, notYesAsYes.slice(0, 5).join(" | "));
   }
+  await b.run("consent replies: \"no way I'd miss it\" is a yes in both readers; \"no way\" with another verb stays a no", () => {
+    for (const t of ["No way I'd miss it", "no way i would miss this", "No way I'm missing it!", "there's no way we'd miss it", "no way i'll miss that", "No way I'd skip it"])
+      expect([t, parseProbeReply(t, OPTIONS).answer, parseReply(t).answer]).toEqual([t, "yes", "yes"]);
+    for (const t of ["No way", "No way I'm coming", "no way i'd come", "No way I can miss work", "No way. I'd miss it.", "No way I'm doing that"])
+      expect([t, parseProbeReply(t, OPTIONS).answer, parseReply(t).answer]).toEqual([t, "no", "no"]);
+    for (const t of ["No way she'd miss it", "No way my boss would miss it"]) {
+      expect(parseProbeReply(t, OPTIONS).answer).not.toBe("yes");
+      expect(parseReply(t).answer).not.toBe("yes");
+    }
+  });
 
   // spec/probeReply.md, "A suggested alternative needs a separate yes before asking for new times";
   // spec/probeReply.md, "A model reading cannot replace a definite or qualified answer"
