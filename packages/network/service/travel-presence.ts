@@ -104,14 +104,14 @@ export function travelPresenceCommand(text: string, now?: number): TravelCommand
   const city: City | undefined = isCity(resolved) ? resolved : undefined;
   if (!city) return;
   const tail = (declaration[2] ?? "").trim();
-  const dates = /^from ([1-9]\d{3}-\d{2}-\d{2}) (?:until|to) ([1-9]\d{3}-\d{2}-\d{2})$/i.exec(tail);
+  const request = OTHER_REQUEST.exec(tail);
+  const tripText = request ? tail.slice(0, request.index).trim() : tail;
+  const dates = /^from ([1-9]\d{3}-\d{2}-\d{2}) (?:until|to) ([1-9]\d{3}-\d{2}-\d{2})$/i.exec(tripText);
   if (dates) {
     const from = dates[1]!, to = dates[2]!;
     const start = localMidnight(from, city), end = localMidnight(to, city);
     return start === undefined || end === undefined ? { city } : { city, dates: { from, to, window: { from: start, to: end } } };
   }
-  const request = OTHER_REQUEST.exec(tail);
-  const tripText = request ? tail.slice(0, request.index).trim() : tail;
   const natural = tripText ? parseNaturalDates(tripText, city, now) : undefined;
   if (natural) return { city, dates: natural };
   return request ? undefined : { city };
