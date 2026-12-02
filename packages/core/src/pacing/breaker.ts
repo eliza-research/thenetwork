@@ -45,6 +45,7 @@ export interface BreakerSnapshot {
   readonly tripReason: string | null;
   readonly tripSignal: BreakerSignalKind | null;
   readonly requiresManualReset: boolean;
+  readonly pendingManualReset: { readonly signal: BreakerSignalKind; readonly reason: string } | null;
   readonly throttled: boolean;
   readonly consecutive5xx: number;
   readonly halfOpenSuccesses: number;
@@ -93,6 +94,7 @@ export class MultiSignalCircuitBreaker {
   private tripReason: string | null;
   private tripSignal: BreakerSignalKind | null;
   private requiresManualReset: boolean;
+  private pendingManualReset: { signal: BreakerSignalKind; reason: string } | null;
   private throttled: boolean;
   private consecutive5xx: number;
   private halfOpenSuccesses: number;
@@ -137,6 +139,7 @@ export class MultiSignalCircuitBreaker {
     this.tripReason = init?.tripReason ?? null;
     this.tripSignal = init?.tripSignal ?? null;
     this.requiresManualReset = init?.requiresManualReset ?? false;
+    this.pendingManualReset = init?.pendingManualReset ?? null;
     this.throttled = init?.throttled ?? false;
     this.consecutive5xx = init?.consecutive5xx ?? 0;
     this.halfOpenSuccesses = init?.halfOpenSuccesses ?? 0;
@@ -239,6 +242,20 @@ export class MultiSignalCircuitBreaker {
       }
       this.halfOpenSuccesses += 1;
       if (this.halfOpenSuccesses >= this.halfOpenProbesRequired) {
+        if (this.pendingManualReset !== null) {
+          const nowMs = this.clock.now();
+          const pending = this.pendingManualReset;
+          this.state = "open";
+          this.openedAtMs = nowMs;
+          this.cooldownUntilMs = nowMs + this.maxCooldownMs;
+          this.tripSignal = pending.signal;
+          this.tripReason = pending.reason;
+          this.requiresManualReset = true;
+          this.pendingManualReset = null;
+          this.halfOpenSuccesses = 0;
+          this.halfOpenProbeInFlight = false;
+          return this.snapshot();
+        }
         this.state = "closed";
         this.openedAtMs = null;
         this.cooldownUntilMs = null;
@@ -276,30 +293,38 @@ export class MultiSignalCircuitBreaker {
 
     const totalCompleted = Math.max(this.window.attempts, this.window.delivered);
     if (
-      this.state !== "open" &&
       totalCompleted >= this.minBounceSamples &&
       this.window.hardBounces / totalCompleted > this.hardBounceRateThreshold
     ) {
-      this.trip("hard_bounce", "hard_bounce_rate_exceeded", true);
-      return this.snapshot();
+      if (this.state !== "open") {
+        this.trip("hard_bounce", "hard_bounce_rate_exceeded", true);
+        return this.snapshot();
+      }
+      this.latchManualReset("hard_bounce", "hard_bounce_rate_exceeded");
     }
 
     if (totalCompleted >= this.minComplaintSamples) {
       const complaintRate = this.window.spamComplaints / totalCompleted;
-      if (this.state !== "open" && complaintRate >= this.spamComplaintOpenRate) {
-        this.trip("spam_complaint", "spam_complaint_hard_ceiling", true);
-        return this.snapshot();
+      if (complaintRate >= this.spamComplaintOpenRate) {
+        if (this.state !== "open") {
+          this.trip("spam_complaint", "spam_complaint_hard_ceiling", true);
+          return this.snapshot();
+        }
+        this.latchManualReset("spam_complaint", "spam_complaint_hard_ceiling");
       }
       if (complaintRate > this.spamComplaintWarnRate) {
         this.throttled = true;
       }
     }
 
-    if (this.state !== "open" && totalCompleted >= this.minStopSamples) {
+    if (totalCompleted >= this.minStopSamples) {
       const stopBps = Math.round((this.window.stops / totalCompleted) * 10_000);
       if (stopBps > this.stopRateBpsThreshold) {
-        this.trip("stop_rate", `stop_rate_${stopBps}_bps`, true);
-        return this.snapshot();
+        if (this.state !== "open") {
+          this.trip("stop_rate", `stop_rate_${stopBps}_bps`, true);
+          return this.snapshot();
+        }
+        this.latchManualReset("stop_rate", `stop_rate_${stopBps}_bps`);
       }
     }
 
@@ -340,6 +365,7 @@ export class MultiSignalCircuitBreaker {
         this.cooldownUntilMs = null;
         this.tripReason = null;
         this.tripSignal = null;
+        this.pendingManualReset = null;
         this.throttled = false;
       }
     }
@@ -354,6 +380,7 @@ export class MultiSignalCircuitBreaker {
     this.tripReason = null;
     this.tripSignal = null;
     this.requiresManualReset = false;
+    this.pendingManualReset = null;
     this.throttled = false;
     this.consecutive5xx = 0;
     this.halfOpenSuccesses = 0;
@@ -370,6 +397,11 @@ export class MultiSignalCircuitBreaker {
     return this.snapshot();
   }
 
+  private latchManualReset(signal: BreakerSignalKind, reason: string): void {
+    if (this.requiresManualReset || this.pendingManualReset !== null) return;
+    this.pendingManualReset = { signal, reason };
+  }
+
   private trip(signal: BreakerSignalKind, reason: string, manualReset: boolean): void {
     const nowMs = this.clock.now();
     this.tripCount += 1;
@@ -383,6 +415,7 @@ export class MultiSignalCircuitBreaker {
     this.tripSignal = signal;
     this.tripReason = reason;
     this.requiresManualReset = this.requiresManualReset || manualReset;
+    if (manualReset) this.pendingManualReset = null;
     this.throttled = true;
     this.halfOpenSuccesses = 0;
     this.halfOpenProbeInFlight = false;
@@ -398,6 +431,7 @@ export class MultiSignalCircuitBreaker {
       tripReason: this.tripReason,
       tripSignal: this.tripSignal,
       requiresManualReset: this.requiresManualReset,
+      pendingManualReset: this.pendingManualReset,
       throttled: this.throttled,
       consecutive5xx: this.consecutive5xx,
       halfOpenSuccesses: this.halfOpenSuccesses,
