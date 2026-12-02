@@ -613,13 +613,31 @@ function onlyTimeBoundedRefusal(clause: string, refuses: (value: string) => bool
 export type ClockBoundedRefusal = { kind: "save"; start?: number; end?: number } | { kind: "ask"; scoped: boolean };
 
 const BOUNDED_LEAD = "(?:(?:hey|hi|hello|please|pls|seriously|ok|okay|listen|look|lol|haha|lmao|jk) )*(?:just kidding )?(?:i (?:already |just )?(?:said|told you) )?";
-const BOUNDED_CLAUSE = new RegExp(`^${BOUNDED_LEAD}${BOUNDED_HEAD}\\s+(after|before)\\s+(${BOUNDED_TIME})\\b(.*)$`);
-const SECOND_BOUND = new RegExp(`^\\s*(?:(?:or|and)\\s+)?(?:${BOUNDED_LEAD}${BOUNDED_HEAD}\\s+)?(after|before)\\s+(${BOUNDED_TIME})\\b(.*)$`);
+const BOUNDED_ES_HEAD = "(?:(?:por favor|porfavor) )?(?:(?:ya )?no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees)|de(?:ja|je|jen) de (?:escribirme|mandarme|enviarme|textearme|contactarme))(?: (?:mas )?mensajes)?";
+const BOUNDED_REQUEST = `(?:${BOUNDED_LEAD}${BOUNDED_HEAD}|${BOUNDED_ES_HEAD})`;
+const BOUND_ES_DIRECTION = "(?:despues|antes) de las?";
+const BOUND_DIRECTION = `(after|before|${BOUND_ES_DIRECTION})`;
+const CLOCK_BOUND = `${BOUND_DIRECTION}\\s+(${BOUNDED_TIME})\\b(.*)$`;
+const BOUNDED_CLAUSE = new RegExp(`^${BOUNDED_REQUEST}\\s+${CLOCK_BOUND}`);
+const SECOND_BOUND = new RegExp(`^\\s*(?:(?:or|and|o|y)\\s+)?(?:${BOUNDED_REQUEST}\\s+)?${CLOCK_BOUND}`);
+const CLOCK_BOUNDED_ES = new RegExp(`^${BOUNDED_ES_HEAD} ${BOUND_ES_DIRECTION} ${BOUNDED_TIME}\\b`);
+const ES_COURTESY_SUFFIX = "(?: (?:por favor|porfavor|gracias))*";
+const TEMPORARY_ES = new RegExp(`^(?:${BOUNDED_ES_HEAD} por ahora|por ahora ${BOUNDED_ES_HEAD})${ES_COURTESY_SUFFIX}$`);
+const AMBIGUOUS_CLOCK_ES = new RegExp(`^${BOUNDED_ES_HEAD} ${BOUND_ES_DIRECTION} (?:[01]?\\d|2[0-3])${ES_COURTESY_SUFFIX}$`);
+const SPANISH_SCOPE_MARKER = new RegExp(`\\b(?:${BOUND_ES_DIRECTION}|por ahora)\\b`);
 const BOUNDED_DIRECT_REPORTER = /^i (?:already |just )?(?:said|told you)$/;
+const SPANISH_REPORTER_TAIL = /\b(?:dijo|dice|pidio|pregunto)(?: que)?$/;
 const BOUNDED_JOKE = /\b(?:lol|haha|lmao|jk|just kidding)\b/;
-const BOUNDED_COURTESY = /^(?:please|pls|thanks|thank you|ok|okay)(?: (?:please|pls|thanks|thank you|ok|okay))*$/;
+const BOUNDED_COURTESY_WORD = "(?:please|pls|thanks|thank you|ok|okay|por favor|porfavor|gracias)";
+const BOUNDED_COURTESY = new RegExp(`^${BOUNDED_COURTESY_WORD}(?: ${BOUNDED_COURTESY_WORD})*$`);
 const BOUNDED_SCOPED = /\b(?:tonight|today|tomorrow|weekends?|weekdays?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?)\b|\b(?:this|next) week\b|\bfor now\b/;
 const BOUNDED_CONDITIONAL = /\b(?:if|when|unless|maybe|sometimes|in case)\b/;
+
+function spanishRefusalScope(clause: string, previous?: string): "clock" | "temporary" | "ambiguous_clock" | undefined {
+  if (CLOCK_BOUNDED_ES.test(clause)) return "clock";
+  if (TEMPORARY_ES.test(clause) || (previous === "por ahora" && TEMPORARY_ES.test(`${previous} ${clause}`))) return "temporary";
+  return AMBIGUOUS_CLOCK_ES.test(clause) ? "ambiguous_clock" : undefined;
+}
 
 function boundedHour(time: string): { hour: number; whole: boolean } {
   const meridiem = /^(1[0-2]|[1-9])(?:\s*([0-5]\d))?\s*(am|pm)$/.exec(time.trim());
@@ -645,27 +663,43 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
   let found = false;
   let askWhole = false;
   let askScoped = false;
-  for (const sentence of text.match(/[^.!?\n]+[.!?\n]?/g) ?? []) {
-    if (sentence.trimEnd().endsWith("?") || /["“”]/.test(sentence)) continue;
+  let spanishScope = false;
+  for (const { text: sentence } of splitOptOutParts(text, OPT_OUT_SENTENCE)) {
+    if (sentence.trimEnd().endsWith("?") || /["“”«»]/.test(sentence)) continue;
     const clauses = sentence.split(/[,;]/).map(norm);
-    const boundedIndex = clauses.findIndex(clause => BOUNDED_CLAUSE.test(clause));
+    const scopes = clauses.map((clause, index) => spanishRefusalScope(clause, clauses[index - 1]));
+    const boundedIndex = clauses.findIndex((clause, index) => BOUNDED_CLAUSE.test(clause) || scopes[index] !== undefined);
     if (boundedIndex === -1) {
-      if (clauses.some(clause => boundedClauseRefuses(clause) && !/\b(?:said|says|told|asked)\b/.test(clause))) return undefined;
+      if (spanishScope && isStopKeyword(sentence)) return undefined;
+      if (clauses.some((clause, index) => boundedClauseRefuses(clause)
+        && !/\b(?:said|says|told|asked)\b/.test(clause)
+        && !SPANISH_REPORTER_TAIL.test(clauses[index - 1] ?? ""))) return undefined;
       continue;
     }
+    const spanishClock = scopes[boundedIndex] === "clock";
+    spanishScope ||= scopes[boundedIndex] !== undefined;
     for (const clause of clauses.slice(0, boundedIndex)) {
       if (!clause) continue;
       if (/\b(?:said|says|told|asked)\b/.test(clause) && !BOUNDED_DIRECT_REPORTER.test(clause)) return undefined;
       if (boundedClauseRefuses(clause)) return undefined;
-      if (BOUNDED_SCOPED.test(clause) || BOUNDED_CONDITIONAL.test(clause)) askScoped = true;
+      if (BOUNDED_SCOPED.test(clause) || BOUNDED_CONDITIONAL.test(clause) || (spanishClock && !BOUNDED_COURTESY.test(clause))) askScoped = true;
       if (BOUNDED_JOKE.test(clause)) askWhole = true;
     }
     found = true;
-    for (const clause of clauses.slice(boundedIndex)) {
-      const match = BOUNDED_CLAUSE.exec(clause);
+    for (const [index, clause] of clauses.slice(boundedIndex).entries()) {
+      const scope = scopes[boundedIndex + index];
+      if (scope === "temporary") {
+        askScoped = true;
+        continue;
+      }
+      if (scope === "ambiguous_clock") {
+        askWhole = true;
+        continue;
+      }
+      const match = BOUNDED_CLAUSE.exec(clause) ?? (spanishClock && index > 0 ? SECOND_BOUND.exec(clause) : null);
       if (!match) {
         if (boundedClauseRefuses(clause)) return undefined;
-        if (BOUNDED_SCOPED.test(clause) || BOUNDED_CONDITIONAL.test(clause)) askScoped = true;
+        if (BOUNDED_SCOPED.test(clause) || BOUNDED_CONDITIONAL.test(clause) || (spanishClock && !BOUNDED_COURTESY.test(clause))) askScoped = true;
         if (BOUNDED_JOKE.test(clause)) askWhole = true;
         continue;
       }
@@ -681,7 +715,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
       for (const [direction, time] of stated) {
         const { hour, whole } = boundedHour(time);
         if (!whole) askWhole = true;
-        const key = direction === "after" ? "start" : "end";
+        const key = direction === "after" || direction.startsWith("despues") ? "start" : "end";
         if (bounds[key] !== undefined && bounds[key] !== hour) askWhole = true;
         bounds[key] = hour;
       }
@@ -700,7 +734,8 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
 const NEGATED_OPT_OUT = /\b(?:(?:don't|dont|do not|never|won't|wont|can't|cant|cannot|not)\s+(?:want (?:you )?to\s+)?)\b(?:stop|quit|cease|unsubscribe|remove|delete|lose|opt)\b|\bstop (?:by|at|in|over|for|on by)\b/;
 const REPORTED_OR_INSTRUCTIONAL_STOP = /\b(?:said|says|told|asked) (?:me )?(?:to )?["']?(?:stop|quit|cease|unsubscribe|remove|delete|lose|opt out)\b|\bhow (?:do|can) i (?:stop|quit|cease|unsubscribe|remove|delete|lose|opt out)\b/;
 const REPORTED_BOUNDED_REFUSAL = new RegExp(`\\b(?:said|says|told|asked)\\b[^.!?]*\\b${BOUNDED_HEAD}\\s+(?:after|before)\\s+${BOUNDED_TIME}\\b`);
-const OPT_OUT_CLAUSE = /[,;.!?]+|\b(?:but|however|though|so)\b/iy;
+const OPT_OUT_SENTENCE = /[.!?\n]+/y;
+const OPT_OUT_CLAUSE = /[,;.!?\n]+|\b(?:but|however|though|so)\b/iy;
 const OPT_OUT_COORDINATION = /\band\b/i;
 const LEAVE_COURTESY = / (?:please|pls|thanks|thank you|now|right now|for now|asap|today|immediately)$/;
 
@@ -749,9 +784,16 @@ function isDirectReporter(clause: string): boolean {
   return /^i (?:(?:already|just) )?(?:said|told you)\b/.test(clause);
 }
 
-function splitOptOutParts(text: string): string[] {
-  const parts: string[] = [];
+interface OptOutPart {
+  text: string;
+  sentenceStart: boolean;
+  sentenceEnd: boolean;
+}
+
+function splitOptOutParts(text: string, separator = OPT_OUT_CLAUSE): OptOutPart[] {
+  const parts: OptOutPart[] = [];
   let start = 0;
+  let sentenceStart = true;
   let quoted = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
@@ -759,24 +801,26 @@ function splitOptOutParts(text: string): string[] {
       quoted = !quoted;
       continue;
     }
-    if (ch === "“") {
+    if (ch === "“" || ch === "«") {
       quoted = true;
       continue;
     }
-    if (ch === "”") {
+    if (ch === "”" || ch === "»") {
       quoted = false;
       continue;
     }
     if (quoted) continue;
-    OPT_OUT_CLAUSE.lastIndex = i;
-    const m = OPT_OUT_CLAUSE.exec(text);
+    separator.lastIndex = i;
+    const m = separator.exec(text);
     if (m) {
-      parts.push(text.slice(start, i));
+      const sentenceEnd = /[.!?\n]/.test(m[0]);
+      parts.push({ text: text.slice(start, i) + (m[0].includes("?") ? "?" : ""), sentenceStart, sentenceEnd });
+      sentenceStart = sentenceEnd;
       i += m[0].length - 1;
       start = i + 1;
     }
   }
-  parts.push(text.slice(start));
+  parts.push({ text: text.slice(start), sentenceStart, sentenceEnd: true });
   return parts;
 }
 
@@ -788,29 +832,37 @@ function optOutClauses(
   norm: (value: string) => string,
   startsStop: (clause: string) => boolean,
   isLeave: (part: string) => boolean = () => false,
-): string[] {
+): { text: string; exactStop: boolean }[] {
   const t = norm(text);
   const hasNegated = NEGATED_OPT_OUT.test(t);
   const hasReported = (REPORTED_OR_INSTRUCTIONAL_STOP.test(t) && !isDirectReportedStop(t))
     || (REPORTED_BOUNDED_REFUSAL.test(t) && !isDirectReporter(t));
-  if (!hasNegated && !hasReported) return [t];
+  const mayHaveSpanishScope = SPANISH_SCOPE_MARKER.test(t);
+  if (!hasNegated && !hasReported && !mayHaveSpanishScope) return [{ text: t, exactStop: false }];
   const parts = splitOptOutParts(text);
-  return parts.flatMap((part, i) => {
+  const normalized = parts.map(part => norm(part.text));
+  const scopes = mayHaveSpanishScope ? parts.map((part, index) =>
+    spanishRefusalScope(normalized[index]!, part.sentenceStart ? undefined : normalized[index - 1])) : [];
+  const hasSpanishScope = scopes.some(scope => scope !== undefined);
+  if (!hasNegated && !hasReported && !hasSpanishScope) return [{ text: t, exactStop: false }];
+  return parts.flatMap(({ text: part, sentenceStart, sentenceEnd }, i) => {
+    if (hasSpanishScope && !stopStatementIsDirect(part)) return [];
+    if (scopes[i] === "temporary" || scopes[i] === "ambiguous_clock") return [];
     if (isLeave(part)) return [];
     if (i > 0) {
-      const prev = norm(parts[i - 1]);
-      if (REPORTER_TAIL.test(prev) && !DIRECT_REPORTER_TAIL.test(prev)) return [];
+      const prev = normalized[i - 1]!;
+      if ((REPORTER_TAIL.test(prev) && !DIRECT_REPORTER_TAIL.test(prev)) || (hasSpanishScope && SPANISH_REPORTER_TAIL.test(prev))) return [];
     }
-    const clause = norm(part);
+    const clause = normalized[i]!;
     if (!clause) return [];
     if ((REPORTED_OR_INSTRUCTIONAL_STOP.test(clause) && !isDirectReportedStop(clause))
       || (REPORTED_BOUNDED_REFUSAL.test(clause) && !isDirectReporter(clause))) return [];
-    if (!NEGATED_OPT_OUT.test(clause)) return [clause];
+    if (!NEGATED_OPT_OUT.test(clause)) return [{ text: clause, exactStop: hasSpanishScope && sentenceStart && sentenceEnd && isStopKeyword(part) }];
     const [first, last, ...rest] = part.split(OPT_OUT_COORDINATION).map(norm);
     if (!first || !last || rest.length) return [];
     const result = coordinatedStopClause(readStopConjunct(first, startsStop), readStopConjunct(last, startsStop));
-    if (result === "FirstStops") return [first];
-    return result === "LastStops" ? [last] : [];
+    if (result === "FirstStops") return [{ text: first, exactStop: false }];
+    return result === "LastStops" ? [{ text: last, exactStop: false }] : [];
   });
 }
 
@@ -840,11 +892,11 @@ export function parseOptOut(text: string, o: { apps?: readonly string[] } = {}):
   })) return { match: "likely", scope: "app", lang };
   const clauses = optOutClauses(raw, norm, clause => readsTextRefusal(clause)
     || LIKELY_EN.exec(clause)?.index === 0 || LIKELY_ES.exec(clause)?.index === 0);
-  if (clauses.some(clause => clauseRefusalStops(clause, value => readsTextRefusal(value) || LIKELY_EN.test(value) || LIKELY_ES.test(value), raw))) return { match: "likely", scope: "all", lang };
+  if (clauses.some(clause => clause.exactStop || clauseRefusalStops(clause.text, value => readsTextRefusal(value) || LIKELY_EN.test(value) || LIKELY_ES.test(value), raw))) return { match: "likely", scope: "all", lang };
   const boundedOnly = clauses.length === 1
-    && onlyTimeBoundedRefusal(clauses[0]!, value => readsTextRefusal(value) || LIKELY_EN.test(value) || LIKELY_ES.test(value), raw);
-  if (!boundedOnly && clauses.length === 1 && clauses[0] === t && courtesyLang && !/\?\s*$/.test(raw.trim())) return { match: "likely", scope: "all", lang };
-  if (!boundedOnly && clauses.length === 1 && clauses[0] === t && (/^(?:stop|unsubscribe|para|basta)\b/.test(t) || /\b(?:stop|unsubscribe)$/.test(t)) && !/\?\s*$/.test(raw.trim())) return { match: "likely", scope: "all", lang };
+    && onlyTimeBoundedRefusal(clauses[0]!.text, value => readsTextRefusal(value) || LIKELY_EN.test(value) || LIKELY_ES.test(value), raw);
+  if (!boundedOnly && clauses.length === 1 && clauses[0]!.text === t && courtesyLang && !/\?\s*$/.test(raw.trim())) return { match: "likely", scope: "all", lang };
+  if (!boundedOnly && clauses.length === 1 && clauses[0]!.text === t && (/^(?:stop|unsubscribe|para|basta)\b/.test(t) || /\b(?:stop|unsubscribe)$/.test(t)) && !/\?\s*$/.test(raw.trim())) return { match: "likely", scope: "all", lang };
   return { match: "none", scope: "all", lang };
 }
 
@@ -868,6 +920,13 @@ export const KEYWORDS = {
   start: ["START", "UNSTOP", "SUBSCRIBE", "RESUME"],
   help: ["HELP", "INFO"],
 } as const;
+
+const EXACT_STOP_WORDS = new Set<string>([...KEYWORDS.stop, ...KEYWORDS.stopEs, ...KEYWORDS.stopAll, ...KEYWORDS.stopPolite]);
+
+function isStopKeyword(text: string): boolean {
+  const key = keywordKey(text);
+  return EXACT_STOP_WORDS.has(key) || stopCourtesyLanguage(key) !== undefined;
+}
 
 const STOP_TAIL = `(?:${KEYWORDS.stopTail.join("|")})`;
 const ONLY_STOP_COURTESY = new RegExp(`^${STOP_TAIL}(?: ${STOP_TAIL})*$`);
@@ -975,6 +1034,6 @@ export function optOutPhrase(text: string, isLeave: (text: string) => boolean = 
   const startsStop = (clause: string) => !isLeave(clause)
     && (readsTextRefusal(clause) || OPT_OUT_EN.some(r => r.exec(clause)?.index === 0) || OPT_OUT_ES.some(r => r.exec(clause)?.index === 0));
   return optOutClauses(text, norm, startsStop, isLeave).some(clause =>
-    clauseRefusalStops(clause, value => readsTextRefusal(value) || OPT_OUT_EN.some(r => r.test(value)) || OPT_OUT_ES.some(r => r.test(value)), text),
+    clause.exactStop || clauseRefusalStops(clause.text, value => readsTextRefusal(value) || OPT_OUT_EN.some(r => r.test(value)) || OPT_OUT_ES.some(r => r.test(value)), text),
   );
 }

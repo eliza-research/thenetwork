@@ -483,6 +483,46 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     expect(await sql`select 1 from marketing.pending_platform_stops`).toEqual([]);
   }, TEST_TIMEOUT);
 
+  test("Spanish formal signed Marketing opt-out preserves authored scope", async () => {
+    const cases = [
+      { key: "formal", text: "No me mande mensajes.", stopped: true },
+      { key: "negated", text: "Jamás deje de escribirme.", stopped: false },
+      { key: "clock", text: "No me mande mensajes después de las 10 pm.", stopped: false },
+      { key: "before-one", text: "No me mande mensajes antes de la 1 pm.", stopped: false },
+      { key: "more-messages", text: "No me mande más mensajes después de las 10 pm.", stopped: false },
+      { key: "temporary", text: "No me mande mensajes por ahora.", stopped: false },
+      { key: "temporary-first", text: "Por ahora, no me mande mensajes.", stopped: false },
+      { key: "ambiguous-clock", text: "No me mande mensajes después de las 10.", stopped: false },
+      { key: "independent-stop", text: "No me mande mensajes por ahora. STOP.", stopped: true },
+      { key: "independent-baja", text: "No me escriba antes de las 07:30. BAJA.", stopped: true },
+      { key: "reported-stop", text: "No me escriba antes de las 07:30. Mi amigo dijo, STOP.", stopped: false },
+    ];
+    const actual = [];
+    for (const { key, text } of cases) {
+      const handle = `@spanish-fixture-${key}`;
+      const hash = keyedContactHash("handle", `x:${handle}`, { PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY });
+      if (!hash) throw new Error("Fixture contact hash unavailable");
+      const human = await store.upsertHuman({
+        handleOrEmailHmac: hash, displayLabel: "Spanish consent fixture", channel: "x", role: "applicant", city: "nyc",
+      });
+      const outreachId = `spanish-outreach-${key}`;
+      await sql`insert into marketing.outreach_messages (id, human_id, channel, body_text, status)
+        values (${outreachId}, ${human.id}, 'x', 'Fixture outreach', 'queued')`;
+      const body = JSON.stringify({ handle, text });
+      const signature = createHmac("sha256", TEST_WEBHOOK_SECRET).update(body).digest("hex");
+      const response = await fetch(`${baseUrl}/api/webhooks/social/x`, {
+        method: "POST", headers: { "content-type": "application/json", "x-webhook-signature": signature }, body,
+      });
+      expect(response.status).toBe(200);
+      const result: unknown = await response.json();
+      const [outreach] = await sql<{ status: string }[]>`select status from marketing.outreach_messages where id=${outreachId}`;
+      actual.push({ key, result, suppressed: Boolean(await store.isContactSuppressed(hash)), status: outreach?.status });
+    }
+    expect(actual).toEqual(cases.map(({ key, stopped }) => ({
+      key, result: { ok: true, platform: "x", isStop: stopped }, suppressed: stopped, status: stopped ? "blocked_stop" : "queued",
+    })));
+  }, TEST_TIMEOUT);
+
   test("a failed Platform STOP persists with local cancellation and recovers after server restart", async () => {
     const people = new PgPeopleStore(sql);
     const phone = "+12125550194";
