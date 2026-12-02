@@ -126,7 +126,7 @@ export type ParsedArrival = {
   safeOutfitCue?: string;
   spotLandmark?: string;
 } & (
-  | { state: "met"; metScope: "whole_roster" | "reciprocal" | "partial" }
+  | { state: "met"; wholeRosterMet: boolean }
   | { state: Exclude<ArrivalState, "met"> }
 );
 
@@ -262,9 +262,8 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
     ...(spotLandmark ? { spotLandmark } : {}),
   };
   if (state !== "met") return { state, ...cue };
-  const wholeRoster = /^(?:(?:i|we)\s+found\s+everyone|found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together)[.!]*$/.test(t);
-  const reciprocal = /^(?:(?:we\s+)?found\s+each\s+other|we\s+met(?:\s+up)?|we(?:'re|\s+are)\s+together|met\s+up|sitting\s+together)[.!]*$/.test(t);
-  return { state, metScope: wholeRoster ? "whole_roster" : reciprocal ? "reciprocal" : "partial", ...cue };
+  const wholeRosterMet = /^(?:(?:(?:i|we)\s+)?found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together|we\s+all\s+found\s+each\s+other)[.!]*$/.test(t);
+  return { state, wholeRosterMet, ...cue };
 }
 
 function formatSingleUpdate(firstName: string, update: ArrivalUpdate): string {
@@ -666,8 +665,7 @@ export class MeetupCoordinator {
     }
 
     if (parsed.state === "met") {
-      const allMet = meetup.mode === "one_to_one" || parsed.metScope === "whole_roster"
-        || (parsed.metScope === "reciprocal" && meetup.confirmed.every(id => meetup.arrivedIds.includes(id)));
+      const allMet = meetup.mode === "one_to_one" || parsed.wholeRosterMet;
       const nextPhase = evaluateMeetupPhase(nowMs, meetup.startMs, allMet);
       if (nextPhase === "closed") {
         meetup.met = allMet;

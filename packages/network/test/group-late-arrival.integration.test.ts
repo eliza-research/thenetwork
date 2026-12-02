@@ -227,6 +227,14 @@ test.skipIf(!pgAvailable).each([
         : finish === "group-met-reciprocal" ? "Found each other."
           : "I'm with Ben now.";
       expect((await turnAt("synthetic-met", report, phones[0]!)).status).toBe(200);
+      if (finish === "group-met-reciprocal") {
+        const stillLooking = await currentMeetup();
+        expect(stillLooking).toMatchObject({ closed: false, met: false, arrivedIds: ids });
+        expect(stillLooking.pendingDigest).toHaveLength(ids.length);
+        expect((await turnAt("synthetic-whole-roster-met", "We all found each other.", phones[0]!)).status).toBe(200);
+        expect(await currentMeetup()).toMatchObject({ closed: true, met: true, pendingDigest: [] });
+        return;
+      }
       if (finish !== "group-met-partial") {
         expect(await currentMeetup()).toMatchObject({ closed: true, met: true });
         return;
