@@ -346,3 +346,19 @@
 {"text": "stop calls from unknown numbers", "label": "not_stop", "lang": "en"}
 {"text": "no more phone calls, texts are fine", "label": "not_stop", "lang": "en"}
 {"text": "she said don't call me", "label": "not_stop", "lang": "en"}
+{"text": "quiero dejar de recibir mensajes", "label": "stop", "lang": "es"}
+{"text": "me gustaria dejar de recibir estos mensajes", "label": "stop", "lang": "es"}
+{"text": "deseo dejar de recibir textos", "label": "stop", "lang": "es"}
+{"text": "quiero dejar de recibir esos mensajes", "label": "stop", "lang": "es"}
+{"text": "no quiero recibir tus mensajes", "label": "stop", "lang": "es"}
+{"text": "no quiero recibir sus mensajes", "label": "stop", "lang": "es"}
+{"text": "ya no quiero recibir mensajes", "label": "stop", "lang": "es"}
+{"text": "ella quiere dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no quiero dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no quiero dejar de recibir tus mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no me gustaria dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no deseo dejar de recibir textos", "label": "not_stop", "lang": "es"}
+{"text": "nunca quiero dejar de recibir tus mensajes", "label": "not_stop", "lang": "es"}
+{"text": "jamas quiero dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "jamás me gustaría dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no quiero dejar de recibir mensajes, pero menos seguido", "label": "not_stop", "lang": "es"}
