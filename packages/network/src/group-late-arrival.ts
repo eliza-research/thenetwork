@@ -19,8 +19,8 @@ export function isLateArrivalAdmitted(opts: { panicTriggered?: boolean; blocked?
   return !opts.panicTriggered && !opts.blocked;
 }
 
-const LATE_ARRIVAL_REPORT_RX = /^(?:(?:sorry[,!\s]+)?(?:(?:i['’]m|i am|im)\s+)?(?:running\s+(?:(?:about|like)\s+)?(?:(?:a\s+few|\d{1,2})\s*(?:min|mins|minutes?)\s+)?late|(?:about\s+|like\s+)?\d{1,2}\s*(?:min|mins|minutes?)\s+(?:late|behind))(?:\s*[,(-]?\s*(?:about\s+|like\s+|in\s+)?(\d{1,2})\s*(?:min|mins|minutes?)\s*\)?)?)[.!]*$/i;
-const LATE_ARRIVAL_ETA_RX = /\b(\d{1,2})\s*(?:min|mins|minutes?)\b/i;
+const LATE_ARRIVAL_REPORT_RX = /^(?:(?:sorry[,!\s]+)?(?:(?:i['’]m|i am|im)\s+)?(?:running\s+(?:(?:about|like)\s+)?(?:(?:a\s+few|\d{1,3})\s*(?:min|mins|minutes?)\s+)?late|(?:about\s+|like\s+)?\d{1,3}\s*(?:min|mins|minutes?)\s+(?:late|behind))(?:\s*[,(-]?\s*(?:about\s+|like\s+|in\s+)?(\d{1,3})\s*(?:min|mins|minutes?)\s*\)?)?)[.!]*$/i;
+const LATE_ARRIVAL_ETA_RX = /\b(\d{1,3})\s*(?:min|mins|minutes?)\b/i;
 
 /** Extract a bounded ETA in minutes from a direct late-arrival text, if present. */
 export function parseLateArrivalEtaMinutes(body: string): number | undefined {
