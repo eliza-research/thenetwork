@@ -166,7 +166,7 @@ import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAl
 import { allDesireById, DESIRES, desireById, INTERESTS, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
-import { ageAnswer, agesStated, availabilityTags, birthDateAnswer, birthDateStated, classify, counterTimeMentionAllowed, explicitlyBusyThisWeek, explicitRepeatRequest, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type Classified, type TimeOption } from "./classify.ts";
+import { ageAnswer, agesStated, availabilityTags, birthDateAnswer, birthDateStated, classify, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type Classified, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -2172,7 +2172,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         m.awaiting = undefined;
         return this.onProbeAnswer(m, aw.oppId!, true, [], body, priorCounterBody);
       }
-      const askForTimes = probeNeedsExplicitTimeChoice(options.length > 0, aw.timeChoice === true, legacyClarified, r.why === "slot");
+      const askForTimes = probeNeedsExplicitTimeChoice(options.length > 0, aw.timeChoice === true, legacyClarified, r.why === "slot" || counterTime === "clarify");
       if (askForTimes ? this.clarify(m, aw, c, copy.probeTimeClarify, true) : this.clarify(m, aw, c)) return;
     }
     if ((!pendingReply || probeExpiredNow) && m.endedProbe && this.lateProbeAnswer(m, m.endedProbe, msg, body, now)) return;
@@ -5781,8 +5781,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const lp = localParts(now, tz);
     const todayDow = (lp.weekday + 1) % 7;
     const exactRx = /\b(today|tonight|tomorrow|sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?)\b(?:\s+(?:around|at|after))?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/gi;
-    for (const match of text.matchAll(exactRx)) {
-      if (!counterTimeMentionAllowed(text, match.index, match.index + match[0].length)) continue;
+    const mentions = [...text.matchAll(exactRx)].map(match => ({ at: match.index, end: match.index + match[0].length, match }));
+    for (const { match } of counterTimeChoices(text, mentions)) {
       const dayToken = match[1]!.toLowerCase();
       let hour = Number(match[2]!);
       const min = match[3] ? Number(match[3]) : 0;

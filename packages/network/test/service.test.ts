@@ -338,12 +338,20 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     expect(h.lastTick.thisInstance).toEqual({ at: clock.now(), ran: true });
   }, T);
 
+  const fridayCounter = Date.UTC(2026, 9, 9, 22);
+  const sundayCounter = { start: Date.UTC(2026, 9, 11, 18), label: /Sunday.*2pm/i };
+  const thursdayCounter = { start: Date.UTC(2026, 9, 8, 23), label: /Thursday.*7pm/i };
   test.each([
-    { kind: "separate yes and a refused time", text: "Yes, I'm interested. Friday at 6pm won't work. How about Sunday at 2pm instead?", offersTime: true },
-    { kind: "another clear assent", text: "Absolutely. Friday at 6pm won't work. How about Sunday at 2pm instead?", offersTime: true },
-    { kind: "bare alternative", text: "How about Sunday at 2pm instead?", offersTime: false },
-    { kind: "refused offered times and a bare alternative", text: "Neither of those works. How about Sunday at 2pm instead?", offersTime: false },
-  ])("LT-CORE-14 requires exact consent for a counter time ($kind)", async ({ text, offersTime }) => {
+    { kind: "separate yes and a refused time", text: "Yes, I'm interested. Friday at 6pm won't work. How about Sunday at 2pm instead?", expected: [sundayCounter] },
+    { kind: "another clear assent", text: "Absolutely. Friday at 6pm won't work. How about Sunday at 2pm instead?", expected: [sundayCounter] },
+    { kind: "bare alternative", text: "How about Sunday at 2pm instead?", expected: [] },
+    { kind: "refused offered times and a bare alternative", text: "Neither of those works. How about Sunday at 2pm instead?", expected: [] },
+    { kind: "conditional alternative", text: "Yes if Sunday at 2pm instead.", expected: [] },
+    { kind: "joined refusal", text: "Yes. Friday at 6pm and Sunday at 2pm don't work. How about Thursday at 7pm instead?",
+      expected: [thursdayCounter], excluded: [fridayCounter, sundayCounter.start] },
+    { kind: "linked either refusal", text: "Absolutely. Friday at 6pm won't work. Sunday at 2pm either. How about Thursday at 7pm instead?",
+      expected: [thursdayCounter], excluded: [fridayCounter, sundayCounter.start] },
+  ])("LT-CORE-14 requires exact consent for a counter time ($kind)", async ({ text, expected, excluded }) => {
     await reset();
     await sql`update network.members set account_status = 'invited' where id not in ('a', 'b')`;
     const clock = new SimClock(START);
@@ -368,33 +376,54 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     await s.tick();
     const initialMessages = await messages();
     expect(initialMessages.map(row => [row.member_id, row.type])).toEqual([["a", "scheduling"]]);
-    expect(await say(s, clock, "a", "Either works")).toBe("handled");
+    expect(await say(s, clock, "a", "The first option works for me.")).toBe("handled");
     await s.tick();
     expect((await messages()).filter(row => row.member_id === "b").map(row => row.type)).toEqual(["probe"]);
+    const proposal = async () => (await s.pg.load())?.opps.find(row => row.id === oppId);
+    const offered = (await proposal())?.offered?.["b"] ?? [];
+    expect(offered).toHaveLength(1);
+    for (const start of excluded ?? []) expect(offered.map(option => option.start)).not.toContain(start);
     const firstCount = (await outbound("a")).length;
 
     const local = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => s.fetch(request) });
     try {
-      const { body, req } = signed(clock, phone("b"), text);
-      const response = await fetch(new URL(WEBHOOK_PATH, local.url), { method: "POST", headers: req().headers, body });
-      expect(response.status).toBe(200);
+      const submit = async (reply: string) => {
+        const { body, req } = signed(clock, phone("b"), reply);
+        const response = await fetch(new URL(WEBHOOK_PATH, local.url), { method: "POST", headers: req().headers, body });
+        expect(response.status).toBe(200);
+        clock.advance(MINUTE);
+      };
+      await submit(text);
+      const persisted = await proposal();
+      expect(persisted?.stage).toBe("probing");
+      const counterMessages = (await outbound("a")).slice(firstCount);
+      if (!expected.length) {
+        expect(counterMessages).toEqual([]);
+        expect(persisted?.counterProposed).toBeUndefined();
+        expect(persisted?.status).toContainEqual(["b", "probing"]);
+
+        await submit("Yes");
+        const stillProbing = await proposal();
+        expect(stillProbing?.stage).toBe("probing");
+        expect(stillProbing?.meetingAt).toBeUndefined();
+        expect(stillProbing?.status).toContainEqual(["b", "probing"]);
+        expect((await outbound("a")).slice(firstCount)).toEqual([]);
+
+        const [sole] = offered;
+        if (!sole) throw new Error("The probe did not offer a time");
+        await submit(`${sole.label} works for me.`);
+        expect(await proposal()).toMatchObject({ stage: "scheduled", meetingAt: sole.start });
+        return;
+      }
+      const starts = expected.map(slot => slot.start);
+      expect(persisted?.picks?.["b"]).toEqual(starts);
+      expect(persisted?.offered?.["a"]?.map(option => option.start)).toEqual(starts);
+      expect(counterMessages.map(row => row.type)).toEqual(["scheduling"]);
+      for (const slot of expected) expect(counterMessages[0]?.body).toMatch(slot.label);
+      expect([...await messages(), ...counterMessages].map(row => row.body).join("\n")).not.toMatch(/\b(?:Ana|Ben|Diaz|Ito)\b/);
     } finally {
       await local.stop(true);
     }
-    const persisted = (await s.pg.load())?.opps.find(row => row.id === oppId);
-    expect(persisted?.stage).toBe("probing");
-    const counterMessages = (await outbound("a")).slice(firstCount);
-    if (!offersTime) {
-      expect(counterMessages).toEqual([]);
-      expect(persisted?.counterProposed).toBeUndefined();
-      expect(persisted?.status).toContainEqual(["b", "probing"]);
-      return;
-    }
-    const sunday = Date.UTC(2026, 9, 11, 18);
-    expect(persisted?.picks?.["b"]).toEqual([sunday]);
-    expect(persisted?.offered?.["a"]?.map(option => option.start)).toEqual([sunday]);
-    expect(counterMessages).toEqual([expect.objectContaining({ type: "scheduling", body: expect.stringMatching(/Sunday.*2pm/i) })]);
-    expect([...await messages(), ...counterMessages].map(row => row.body).join("\n")).not.toMatch(/\b(?:Ana|Ben|Diaz|Ito)\b/);
   }, T);
 
   // spec/standingIntent.md, "Changed matching evidence starts another standing intent search"
