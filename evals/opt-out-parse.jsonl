@@ -72,4 +72,10 @@
 {"text": "She said, delete my number. I agree, delete my number", "match": "likely"}
 {"text": "my wife said, unsubscribe. unsubscribe me", "match": "likely"}
 {"text": "He told me, delete it. Delete my number", "match": "likely"}
-{"text":"I want to stop receiving these texts","match":"likely"}
+{"text": "I want to stop receiving these texts", "match": "likely"}
+{"text": "I want to quit getting these texts", "match": "likely"}
+{"text": "I want to cease receiving texts", "match": "likely"}
+{"text": "I want to stop receiving any more texts", "match": "likely"}
+{"text": "stop getting any texts", "match": "likely"}
+{"text": "I want to stop receiving all texts", "match": "likely"}
+{"text": "she wants to stop receiving texts", "match": "none"}

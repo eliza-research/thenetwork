@@ -23,6 +23,20 @@
 {"text": "stop sending these texts", "label": "stop", "lang": "en"}
 {"text": "stop the texts", "label": "stop", "lang": "en"}
 {"text": "stop all these messages", "label": "stop", "lang": "en"}
+{"text": "I want to stop receiving these texts", "label": "stop", "lang": "en"}
+{"text": "I want to quit getting these texts", "label": "stop", "lang": "en"}
+{"text": "I want to cease receiving texts", "label": "stop", "lang": "en"}
+{"text": "I want to stop receiving any more texts", "label": "stop", "lang": "en"}
+{"text": "stop getting any texts", "label": "stop", "lang": "en"}
+{"text": "I want to stop receiving all texts", "label": "stop", "lang": "en"}
+{"text": "I'd like to stop getting your texts", "label": "stop", "lang": "en"}
+{"text": "I need to stop receiving the notifications", "label": "stop", "lang": "en"}
+{"text": "How do I stop receiving these texts?", "label": "not_stop", "lang": "en"}
+{"text": "I stopped getting your texts yesterday", "label": "not_stop", "lang": "en"}
+{"text": "stop getting texts after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "she wants to stop receiving texts", "label": "not_stop", "lang": "en"}
+{"text": "my friend wants to stop getting texts from you", "label": "not_stop", "lang": "en"}
+{"text": "she wants to stop texting me", "label": "not_stop", "lang": "en"}
 {"text": "no more texts", "label": "stop", "lang": "en"}
 {"text": "No more messages please", "label": "stop", "lang": "en"}
 {"text": "enough texts", "label": "stop", "lang": "en"}
@@ -327,7 +341,3 @@
 {"text": "stop calls from unknown numbers", "label": "not_stop", "lang": "en"}
 {"text": "no more phone calls, texts are fine", "label": "not_stop", "lang": "en"}
 {"text": "she said don't call me", "label": "not_stop", "lang": "en"}
-{"text": "I want to stop receiving these texts", "label": "stop", "lang": "en"}
-{"text": "How do I stop receiving these texts?", "label": "not_stop", "lang": "en"}
-{"text": "I stopped getting your texts yesterday", "label": "not_stop", "lang": "en"}
-{"text": "stop getting texts after 10pm", "label": "not_stop", "lang": "en"}
