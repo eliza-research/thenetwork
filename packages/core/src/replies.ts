@@ -614,7 +614,7 @@ function onlyTimeBoundedRefusal(clause: string, refuses: (value: string) => bool
 export type ClockBoundedRefusal = { kind: "save"; start?: number; end?: number } | { kind: "ask"; scoped: boolean };
 
 const BOUNDED_LEAD = "(?:(?:hey|hi|hello|please|pls|seriously|ok|okay|listen|look|lol|haha|lmao|jk) )*(?:just kidding )?(?:i (?:already |just )?(?:said|told you) )?";
-const BOUNDED_ES_HEAD = "(?:(?:por favor|porfavor) )?(?:(?:ya )?no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees)|de(?:ja|je|jen) de (?:escribirme|mandarme|enviarme|textearme|contactarme))(?: (?:mas )?mensajes)?";
+const BOUNDED_ES_HEAD = `(?:(?:por favor|porfavor) )?(?:(?:(?:ya )?no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees)|de(?:ja|je|jen) de (?:escribirme|mandarme|enviarme|textearme|contactarme))(?: (?:mas )?mensajes)?|${STOP_RECEIVING_ES})`;
 const BOUNDED_REQUEST = `(?:${BOUNDED_LEAD}${BOUNDED_HEAD}|${BOUNDED_ES_HEAD})`;
 const BOUND_ES_DIRECTION = "(?:despues|antes) de las?";
 const BOUND_DIRECTION = `(after|before|${BOUND_ES_DIRECTION})`;
