@@ -25,4 +25,4 @@ ChatGPT and Claude import the skills when the plugin is submitted or installed, 
 
 This repository has no Codex plugin and no Codex test. Do not say that the OpenAI plugin supports Codex until a test shows it.
 
-The icons in `openai/assets/` are placeholders.
+The OpenAI package uses The Network’s `BrandMark` for its 128 × 128 composer icon and 512 × 512 logo. To update the PNGs after a brand change, run `pnpm run sites:build ntwrk` and use the default favicon linked in `sites/ntwrk.party/dist/index.html`. Render the same SVG at both sizes with transparent corners. Check that `openai/plugin.json` still names both files and increase the package version.
