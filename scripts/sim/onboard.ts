@@ -532,14 +532,28 @@ async function llmMergeGate(b: Block): Promise<void> {
       llm: { enabled: true, reader: scripted({ dealbreakers: { value: values, quote } }) },
     });
     const havingExclusion = "No kids, I won't date anyone who already has them";
+    const wantingExclusion = "I do not want any children, and dating someone who does is a dealbreaker";
     const linkedHaving = await linkedReader(`${havingExclusion}.`, ["has_kids", "wants_kids"], havingExclusion);
-    const linkedWanting = await linkedReader("I do not want any children, and dating someone who does is a dealbreaker.", ["wants_kids", "has_kids"]);
-    const linkedResults = [linkedHaving, linkedWanting].map(profile => profile.dealbreakers.map(field => field.value));
-    if (!same(linkedResults, [["has_kids"], ["wants_kids"]])) {
+    const linkedWanting = await linkedReader(`${wantingExclusion}.`, ["wants_kids", "has_kids"]);
+    const explicitHaving = await linkedReader("I want no children, and I won't date anyone who already has them.", ["has_kids", "wants_kids"]);
+    const linkedResults = [linkedHaving, linkedWanting, explicitHaving].map(profile => profile.dealbreakers.map(field => field.value));
+    if (!same(linkedResults, [["has_kids"], ["wants_kids"], ["has_kids"]])) {
       throw new Error(`lost or misread a pronoun-linked partner exclusion: ${JSON.stringify(linkedResults)}`);
     }
     if (linkedWanting.values.wantsKids?.value !== "no" || linkedWanting.values.wantsKids.source !== "rules") {
       throw new Error("changed the sender’s own stated child preference");
+    }
+    const ambiguousLinkedInputs = [
+      "I want no children; dating someone who does is a dealbreaker.",
+      "I have no kids, and dating someone who does is a dealbreaker.",
+      `${havingExclusion}?`,
+      `${wantingExclusion}?!`,
+    ];
+    const inferredLinkedExclusions = await Promise.all(ambiguousLinkedInputs.map(async text =>
+      (await linkedReader(text, ["has_kids", "wants_kids", "no_kids_ever"])).dealbreakers.map(field => field.value),
+    ));
+    if (inferredLinkedExclusions.some(values => values.length > 0)) {
+      throw new Error(`inferred a partner exclusion from ambiguous pronoun evidence: ${JSON.stringify(inferredLinkedExclusions)}`);
     }
     for (const [text, quote] of [
       ["No kids. I went to see the dogs. I won't date anyone who already has them."],

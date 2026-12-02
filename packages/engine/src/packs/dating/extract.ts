@@ -1389,6 +1389,7 @@ const CHILD_DEALBREAKERS = new Set<Dealbreaker>(["has_kids", "wants_kids", "no_k
 const CHILD_REFERENCE = /\b(?:kids?|children|parents?)\b/;
 const BARE_CHILD_TOPIC = /^(?:deal ?breakers?\s*:\s*)?(?:no\s+)?(?:kids|children)(?:\s+(?:yet|please))?$/;
 const OWN_CHILD_STATEMENT = /^i\s+(?:(have|want)\s+(?:(?:no|some)\s+)?|(?:don't|do not)\s+(have|want)\s+(?:any\s+)?)(?:kids|children)(?:\s+yet)?$/;
+const CHILD_OBJECT_NEGATION = /^i\s+(?:have|want)\s+no\b/;
 const EXCLUDES_PARTNER_WHO_HAS_THEM = /^(?:and\s+)?i\s+(?:won't|will not|wouldn't|would not|don't|do not)\s+date\s+(?:anyone|someone|anybody|somebody)\s+who\s+(?:already\s+)?has\s+them$/;
 const EXCLUDES_PARTNER_WHO_DOES = /^(?:and\s+)?dating\s+(?:anyone|someone|anybody|somebody)\s+who\s+does\s+is\s+a\s+deal ?breaker$/;
 
@@ -1396,7 +1397,7 @@ function linkedChildDealbreaker(childClause: string, exclusionClause: string): D
   const own = OWN_CHILD_STATEMENT.exec(childClause);
   if (!own && !BARE_CHILD_TOPIC.test(childClause)) return undefined;
   if (EXCLUDES_PARTNER_WHO_HAS_THEM.test(exclusionClause)) return "has_kids";
-  if (own && EXCLUDES_PARTNER_WHO_DOES.test(exclusionClause)) {
+  if (own && !CHILD_OBJECT_NEGATION.test(childClause) && EXCLUDES_PARTNER_WHO_DOES.test(exclusionClause)) {
     return (own[1] ?? own[2]) === "want" ? "wants_kids" : "has_kids";
   }
   return undefined;
@@ -1480,8 +1481,10 @@ function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: 
         clause => BARE_CHILD_TOPIC.test(clause) || OWN_CHILD_STATEMENT.test(clause),
       );
       const [childClause, exclusionClause] = clauses;
-      const wholeTurnQuote = t.trim().replace(/[.!]+$/, "") === normText(x.quote).trim().replace(/[.!]+$/, "");
-      const linkedExclusion = onlyAmbiguousChildClauses && wholeTurnQuote && clauses.length === 2 && childClause && exclusionClause
+      const turnText = t.trim();
+      const wholeDeclarativeQuote = !/\?[.!?]*$/.test(turnText)
+        && turnText.replace(/[.!]+$/, "") === normText(x.quote).trim().replace(/[.!]+$/, "");
+      const linkedExclusion = onlyAmbiguousChildClauses && wholeDeclarativeQuote && clauses.length === 2 && childClause && exclusionClause
         ? linkedChildDealbreaker(childClause, exclusionClause) : undefined;
       for (const d of x.value as Dealbreaker[]) {
         if (onlyAmbiguousChildClauses && CHILD_DEALBREAKERS.has(d) && d !== linkedExclusion) continue;
