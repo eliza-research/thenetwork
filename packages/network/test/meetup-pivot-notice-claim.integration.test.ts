@@ -154,7 +154,7 @@ test.skipIf(!pgAvailable).each([
     if (primaryInCatalog) {
       const catalogStatus = { status: scenario.primaryStatus, closureReports: scenario.closureReports };
       expect(await catalogPrimary()).toMatchObject(catalogStatus);
-      if (!scenario.teen && scenario.closureReports > 0 && !scenario.catalogClosure) {
+      if (!scenario.teen && (scenario.closureReports > 0 || pivots) && !scenario.catalogClosure) {
         const replay = await turn("synthetic-first-pivot-report", phones[0], receivedAt);
         expect(replay.status).toBe(200);
         expect(await catalogPrimary()).toMatchObject(catalogStatus);
@@ -183,6 +183,7 @@ test.skipIf(!pgAvailable).each([
     ]);
 
     if (pivots) {
+      expect(calls.filter(call => call.text.startsWith("Quick pivot:")).map(call => call.to).sort()).toEqual([...phones].sort());
       clock.advance(MINUTE);
       const sentBefore = calls.length;
       const repeat = await turn("synthetic-repeat-pivot-report", phones[1], receivedAt);

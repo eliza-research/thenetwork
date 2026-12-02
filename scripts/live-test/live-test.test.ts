@@ -216,6 +216,29 @@ describe("staged calendar qualification", () => {
   });
 });
 
+describe("LT-CORE-19 signed venue pivot qualification", () => {
+  it("reopens a generic journey receipt and requires the signed acceptance run", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const def = getCaseById("LT-CORE-19")!;
+    const state = createEmptyState();
+    recordCaseResult(state, { ...def, probeKey: "journey_eval_offline" }, { status: "passed" });
+    saveState(statePath, state);
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const errors: string[] = [];
+    const exitCode = await runCli({
+      argv: ["mark-manual", def.id, "--pass", "--notes", "Generic journey passed", "--state", statePath],
+      env: {},
+      cwd: dir,
+      stderr: line => errors.push(line),
+    });
+    expect(exitCode).toBe(1);
+    expect(errors).toEqual(["Run LT-CORE-19 to record the signed PostgreSQL acceptance result."]);
+    expect(selectRunnableCases([def], loadState(statePath)).run).toEqual([def]);
+  });
+});
+
 describe("LT-CORE-10 photo-screen qualification", () => {
   it("invalidates legacy clef_features_live checkpoints and passes photo_screen_live with safe, cache, contact, and timeout checks", async () => {
     const dir = makeTempDir();
@@ -555,7 +578,7 @@ describe("live-test preflight classification", () => {
     expect(core01.missingEnv).toContain("SURPLUS_API_KEY|OPENAI_API_KEY");
 
     const core19 = emptyPreflight.cases.find(c => c.id === "LT-CORE-19")!;
-    expect(core19.classification).toBe("ready");
+    expect(core19.classification).toBe("blocked");
     expect(core19.missingEnv).toEqual([]);
 
     const llmPreflight = await runPreflight(LIVE_TEST_MANIFEST, {
@@ -566,6 +589,7 @@ describe("live-test preflight classification", () => {
     const core01Ready = llmPreflight.cases.find(c => c.id === "LT-CORE-01")!;
     expect(core01Ready.classification).toBe("ready");
     expect(core01Ready.missingEnv).toEqual([]);
+    expect(llmPreflight.cases.find(c => c.id === "LT-CORE-19")?.classification).toBe("ready");
 
     const prodBlocked = await runPreflight(LIVE_TEST_MANIFEST, {
       env: { LIVE_TEST_BASE_URL: "https://ntwrk.party" },

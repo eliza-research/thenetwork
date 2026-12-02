@@ -386,6 +386,10 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         err("Specify exactly one of --pass or --fail.");
         return 1;
       }
+      if (passFlag && def.probeKey === "venue_pivot_acceptance") {
+        err("Run LT-CORE-19 to record the signed PostgreSQL acceptance result.");
+        return 1;
+      }
       const notes = getFlagValue(argv, "notes") ?? "";
       const budgetCfg = parseBudgetConfig(env, budgetOverrides);
       const state = loadState(statePath, existsSync(statePath) ? budgetOverrides : budgetCfg);

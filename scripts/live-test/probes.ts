@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Option, Schema } from "effect";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
 import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
@@ -1188,6 +1189,61 @@ function failureExcerpt(stderr: string, stdout: string, maxLen = 240): string {
   return (stderr.slice(-maxLen) || stdout.slice(-maxLen)).trim();
 }
 
+const signedVenuePivotReport = Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+}));
+
+const venuePivotAcceptanceProbe: ProbeHandler = async ctx => {
+  const evidenceDir = mkdtempSync(join(tmpdir(), "live-test-venue-pivot-"));
+  const outputPath = join(evidenceDir, "report.json");
+  const requiredScenarios = [
+    "closed",
+    "full",
+    "historical closure and current arrival",
+    "conditional closure and current arrival",
+    "closed on an exact-age teen booking",
+  ];
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration",
+      "packages/network/test/meetup-pivot-notice-claim.integration.test.ts",
+      "--reporter=json", `--outputFile=${outputPath}`,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+      REQUIRE_PG: "1",
+    });
+    const report = existsSync(outputPath)
+      ? Schema.decodeUnknownOption(signedVenuePivotReport)(readFileSync(outputPath, "utf8"))
+      : Option.none();
+    const assertions = Option.isSome(report) ? report.value.testResults.flatMap(file => file.assertionResults) : [];
+    const passedTitles = new Set(assertions.filter(test => test.status === "passed").map(test => test.title));
+    const missing = requiredScenarios.filter(name =>
+      !passedTitles.has(`a signed venue report only affects the reported booking venue (${name})`),
+    );
+    const passed = proc.exitCode === 0 && missing.length === 0;
+    return {
+      status: passed ? "passed" : "failed",
+      summary: passed
+        ? `Signed venue pivot and quarantine passed ${passedTitles.size} PostgreSQL cases.`
+        : `Signed venue pivot failed (exit ${proc.exitCode})${missing.length ? `, missing passes for: ${missing.join(", ")}` : ""}.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { passedScenarios: [...passedTitles], missingScenarios: missing, stderrTail: proc.stderr.slice(-1000) },
+    };
+  } finally {
+    rmSync(evidenceDir, { recursive: true, force: true });
+  }
+};
+
 const e2eConnectorProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess(
     "pnpm",
@@ -1269,6 +1325,7 @@ export function isMemoizableProbeKey(probeKey: ProbeKey): boolean {
 export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   journey_eval_live: ctx => runJourneyEval(ctx, true),
   journey_eval_offline: ctx => runJourneyEval(ctx, false),
+  venue_pivot_acceptance: venuePivotAcceptanceProbe,
   review_eval_live: reviewEvalLiveProbe,
   relay_clef_qualification: relayClefQualification,
   clef_features_live: clefFeaturesLiveProbe,
