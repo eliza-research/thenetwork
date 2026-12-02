@@ -1818,11 +1818,15 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         if (killed) expect.soft(decision, armKey).toMatchObject({ state: "auto_killed", bucket: "killed", nextShareBps: 0 });
         else expect.soft(["active", "scaled"], armKey).toContain(decision?.state);
       }
-      const stored = await sql`select arm_key, status, weight from marketing.bandit_arms
-        where campaign_id = ${campaign.id} order by arm_key`;
-      expect(stored).toEqual(arms.map(({ armKey, killed }) => ({
-        arm_key: armKey, status: killed ? "killed" : "active", weight: killed ? 0 : expect.any(Number),
-      })));
+      const stored = await sql<{ arm_key: string; status: string; weight: number }[]>`
+        select arm_key, status, weight from marketing.bandit_arms where campaign_id = ${campaign.id}`;
+      expect(stored).toHaveLength(arms.length);
+      for (const { armKey, killed } of arms) {
+        const row = stored.find(arm => arm.arm_key === armKey);
+        expect(row?.status, armKey).toBe(killed ? "killed" : "active");
+        if (killed) expect(row?.weight, armKey).toBe(0);
+        else expect(Number.isFinite(row?.weight), armKey).toBe(true);
+      }
     } finally {
       await sql`delete from marketing.campaigns where id = ${campaign.id}`;
     }
