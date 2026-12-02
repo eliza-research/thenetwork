@@ -102,7 +102,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-CORE-17` `[AUTO-LIVE]` `[P0]` Group plans: `openTable: true`, 3→2 opt-in pivot & `friends` 1-slot bare-`"yes"` acceptance
 - [ ] `LT-CORE-18` `[AUTO-LIVE]` `[P0]` Day-of coordination: `pre_brief`, arrival relay, 75s group digest & `sanitizeArrivalCue` PII scrub
 - [ ] `LT-CORE-19` `[AUTO-LIVE]` `[P0]` Day-of `venue_full` / `venue_closed` backup pivot & quarantine (adult + teen all-ages check)
-- [ ] `LT-CORE-20` `[AUTO-LIVE]` `[P0]` No-show ping and release, no provisional no-show at T+45m and a provisional record at the first eligible tick from T+46m, natural post-meetup feedback & `second_encounter` generation
+- [ ] `LT-CORE-20` `[AUTO-LIVE]` `[P0]` Signed no-show timing, private feedback, seeded venue priors and distinct `second_encounter` booking. Link the live repeat review and the staged `LT-EXT-23` delivery receipt after the local run.
 - [ ] `LT-CORE-21` `[SEMI-AUTO]` `[P1]` `slop.date` R2 photo upload, naming, consent relay, device-bound view link, `PHOTO LINK` rotation & take-back
 - [ ] `LT-CORE-22` `[AUTO-LIVE]` `[P0]` `peon.biz` employer verification, `POST /postings`, work intro & `POST /postings/:id/close`
 - [ ] `LT-CORE-23` `[AUTO-LIVE]` `[P0]` Emergency panic (`statesImmediateDanger`), arrival halt & staff safety hold/ban/lift/close

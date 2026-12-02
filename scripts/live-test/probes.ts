@@ -1698,6 +1698,74 @@ const observatoryCostAcceptance: ProbeHandler = async ctx => {
   }
 };
 
+const requiredMeetupFeedbackTests = {
+  "packages/network/test/meetup-no-show-claim.integration.test.ts": [
+    "a booked no-show ping follows the current arrival state (normal escalation timing)",
+    "a booked no-show ping follows the current arrival state (partner remains absent at in-window ret…)",
+    "a booked no-show ping follows the current arrival state (partner checked in before retry)",
+    "a booked no-show ping follows the current arrival state (arrival window ended before retry)",
+  ],
+  "packages/network/test/calendar-invite.integration.test.ts": [
+    "a signed self-report confirms the same provisional absence without a second strike",
+    "post-meeting feedback waits for a pending signed receipt of booking details",
+    "LT-CORE-20 applies signed negative feedback to a seeded venue prior",
+    "LT-CORE-20 books a distinct venue after bilateral signed feedback and review",
+    "LT-CORE-20 does not queue a repeat from only one signed consent",
+  ],
+};
+
+const signedMeetupFeedbackReport = Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+}));
+
+const signedMeetupFeedbackProbe: ProbeHandler = async ctx => {
+  const evidenceDir = mkdtempSync(join(tmpdir(), "live-test-meetup-feedback-"));
+  const outputPath = join(evidenceDir, "report.json");
+  const required = Object.entries(requiredMeetupFeedbackTests);
+  const titles = required.flatMap(([, names]) => names);
+  const testFilter = `^(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration", "--maxWorkers", "1",
+      ...required.map(([file]) => file), "--testNamePattern", testFilter, "--reporter=json", `--outputFile=${outputPath}`,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const report = existsSync(outputPath)
+      ? Schema.decodeUnknownOption(signedMeetupFeedbackReport)(readFileSync(outputPath, "utf8"))
+      : Option.none();
+    const files = Option.isSome(report) ? report.value.testResults : [];
+    const cwd = realpathSync(ctx.cwd);
+    const missing = required.flatMap(([file, names]) => {
+      const assertions = files.find(result => result.name === join(cwd, file))?.assertionResults ?? [];
+      return names.filter(title => !assertions.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = proc.exitCode === 0 && missing.length === 0;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `Signed meetup timing, feedback and repeat booking passed ${titles.length} PostgreSQL tests with simulated delivery and review. Record the remaining live evidence.`
+        : `Signed meetup acceptance failed (exit ${proc.exitCode})${missing.length ? `, missing passed tests: ${missing.join(", ")}` : ""}.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { passedTests: titles.filter(title => !missing.includes(title)), missingTests: missing, stderrTail: proc.stderr.slice(-1000) },
+    };
+  } finally {
+    rmSync(evidenceDir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1756,5 +1824,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   venue_catalog_audit: venueCatalogAudit,
+  signed_meetup_feedback_acceptance: signedMeetupFeedbackProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

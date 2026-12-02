@@ -42,6 +42,7 @@ export type ProbeKey =
   | "e2e_connector_probe"
   | "security_suite_probe"
   | "venue_catalog_audit"
+  | "signed_meetup_feedback_acceptance"
   | "manual_checklist_probe";
 
 export const PROBE_KEYS: readonly ProbeKey[] = [
@@ -70,6 +71,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "e2e_connector_probe",
   "security_suite_probe",
   "venue_catalog_audit",
+  "signed_meetup_feedback_acceptance",
   "manual_checklist_probe",
 ] as const;
 

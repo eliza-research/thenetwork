@@ -315,9 +315,14 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     mode: "AUTO-LIVE",
     phase: 0,
     requiresEnv: [],
+    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Offline post-meetup feedback and second_encounter trace.",
-    probeKey: "journey_eval_offline",
+    cleanupNote: "The signed tests remove their disposable test databases. Clean up approved staged test records under LT-EXT-23.",
+    probeKey: "signed_meetup_feedback_acceptance",
+    checklist: [
+      "Link the approved live review model’s result and distinct booking venue for two independently consenting synthetic adults on the candidate build.",
+      "Link the staged no-show timing and recipient delivery evidence recorded under LT-EXT-23.",
+    ],
   }),
   def({
     id: "LT-CORE-21",
