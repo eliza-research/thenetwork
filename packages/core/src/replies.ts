@@ -700,7 +700,16 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
 // A negated STOP applies to its own clause. It must not suppress another explicit STOP.
 const NEGATED_OPT_OUT = /\b(?:(?:don't|dont|do not|never|won't|wont|can't|cant|cannot|not)\s+(?:want (?:you )?to\s+)?)\b(?:stop|quit|cease|unsubscribe|remove|delete|lose|opt)\b|\bstop (?:by|at|in|over|for|on by)\b/;
 const REPORTED_OR_INSTRUCTIONAL_STOP = /\b(?:said|says|told|asked) (?:me )?(?:to )?["']?(?:stop|quit|cease|unsubscribe|remove|delete|lose|opt out)\b|\bhow (?:do|can) i (?:stop|quit|cease|unsubscribe|remove|delete|lose|opt out)\b/;
-const THIRD_PERSON_STOP_REQUEST = /\b(?:want|need|ask|tell)s (?:\w+ )?to (?:stop|quit|cease)\b/;
+const STOP_REQUEST_SUBJECT = /\b([\w']+ )?([\w']+ )?([\w']+) (?:want|need|ask|tell)s? (?:\w+ )?to (?:stop|quit|cease)\b/;
+const SPEAKER_OR_SERVICE = new Set(["i", "we", "you", "u", "it", "yall", "y'all", "your", "ur", "this", "that", "these", "those", "the"]);
+const THIRD_PARTY = new Set(["she", "he", "they"]);
+
+function isThirdPersonStopRequest(clause: string): boolean {
+  const subject = STOP_REQUEST_SUBJECT.exec(clause);
+  if (subject === null) return false;
+  const words = subject.slice(1, 4).filter((word): word is string => word !== undefined).map(word => word.trim());
+  return words.some(word => THIRD_PARTY.has(word)) || !words.some(word => SPEAKER_OR_SERVICE.has(word));
+}
 const REPORTED_BOUNDED_REFUSAL = new RegExp(`\\b(?:said|says|told|asked)\\b[^.!?]*\\b${BOUNDED_HEAD}\\s+(?:after|before)\\s+${BOUNDED_TIME}\\b`);
 const OPT_OUT_CLAUSE = /[,;.!?]+|\b(?:but|however|though|so)\b/iy;
 const OPT_OUT_COORDINATION = /\band\b/i;
@@ -794,7 +803,7 @@ function optOutClauses(
   const t = norm(text);
   const hasNegated = NEGATED_OPT_OUT.test(t);
   const hasReported = (REPORTED_OR_INSTRUCTIONAL_STOP.test(t) && !isDirectReportedStop(t))
-    || (REPORTED_BOUNDED_REFUSAL.test(t) && !isDirectReporter(t)) || THIRD_PERSON_STOP_REQUEST.test(t);
+    || (REPORTED_BOUNDED_REFUSAL.test(t) && !isDirectReporter(t)) || isThirdPersonStopRequest(t);
   if (!hasNegated && !hasReported) return [t];
   const parts = splitOptOutParts(text);
   return parts.flatMap((part, i) => {
@@ -806,7 +815,7 @@ function optOutClauses(
     const clause = norm(part);
     if (!clause) return [];
     if ((REPORTED_OR_INSTRUCTIONAL_STOP.test(clause) && !isDirectReportedStop(clause))
-      || (REPORTED_BOUNDED_REFUSAL.test(clause) && !isDirectReporter(clause)) || THIRD_PERSON_STOP_REQUEST.test(clause)) return [];
+      || (REPORTED_BOUNDED_REFUSAL.test(clause) && !isDirectReporter(clause)) || isThirdPersonStopRequest(clause)) return [];
     if (!NEGATED_OPT_OUT.test(clause)) return [clause];
     const [first, last, ...rest] = part.split(OPT_OUT_COORDINATION).map(norm);
     if (!first || !last || rest.length) return [];
