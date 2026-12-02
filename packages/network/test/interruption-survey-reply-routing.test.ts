@@ -157,7 +157,7 @@ test("current delivered interruption survey takes bare YES when two reschedule o
   const baseOpp = state.opps.find(o => o.id === oppId)!;
   const secondOpp = structuredClone(baseOpp);
   secondOpp.id = `${oppId}-second`;
-  secondOpp.reschedule!.id = `${baseOpp.reschedule!.id}-second`;
+  secondOpp.reschedule!.ref = `${baseOpp.reschedule!.ref}-second`;
   state.opps.push(secondOpp);
   sim.net.importState(state);
   receipts.set(rescheduleOfferKey(secondOpp.reschedule!, "r2"), { kind: "accepted", at: sim.clock.now() });
