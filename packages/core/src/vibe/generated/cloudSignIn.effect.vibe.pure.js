@@ -1,5 +1,6 @@
 // Generated from spec/cloudSignIn.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./cloudSignIn.js";
+import * as adapter_runtime from "./machine.js";
 /** Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app (spec/cloudSignIn.md) @throws {never} */
 export const initial = M.initial;
 /** Story: Use my Cloud identity to sign in to this app / The callback requires a live handoff for this app (spec/cloudSignIn.md) @throws {never} */
@@ -142,3 +143,5 @@ export function snapshot_cache_set_cloudSignIn(cache, key, raw, state) {
             cache.delete(oldest);
     }
 }
+/** @throws {never} */
+export function adapter_prove_cloudSignIn(state, event) { return adapter_runtime.prove("cloudSignIn", state, event); }

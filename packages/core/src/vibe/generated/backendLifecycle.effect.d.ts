@@ -1,10 +1,22 @@
 // Generated from spec/backendLifecycle.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import { Context, Effect, Layer, Stream } from "effect";
 export type * from "./backendLifecycle.ts";
+import type * as T from "./backendLifecycle.ts";
 import { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState } from "./backendLifecycle.effect.vibe.pure.js";
 export { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+/**
+ * A Schema for each type of gen/backendLifecycle.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export declare const Schemas: {
+    BackendPhase: adapter_codec.Codec<T.BackendPhase, T.BackendPhase, never, never>;
+    BackendLifecycle: adapter_codec.Codec<T.BackendLifecycle, T.BackendLifecycle, never, never>;
+    Event: adapter_codec.Codec<T.Event, T.Event, never, never>;
+};
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as T from "./backendLifecycle.ts";
+import type * as adapter_runtime from "./machine.ts";
 declare const Rejected_base: new <A extends Record<string, any> = {}>(args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P]; }>) => import("effect/Cause").YieldableError & {
     readonly _tag: "Rejected";
 } & Readonly<A>;
@@ -34,18 +46,18 @@ export declare class NotAState extends NotAState_base<{
 export declare function decodeEvent(input: unknown): Effect.Effect<T.Event, NotAnEvent>;
 /** `parseState`, failing where it returns undefined. */
 export declare function decodeState(input: unknown): Effect.Effect<T.BackendLifecycle, NotAState>;
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
-export declare function apply(current: T.BackendLifecycle, event: T.Event): Effect.Effect<T.BackendLifecycle, Rejected>;
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
+export declare function apply<E extends T.Event>(current: T.BackendLifecycle, event: E): Effect.Effect<adapter_runtime.Proven<T.BackendLifecycle, "backendLifecycle", E>, Rejected>;
 type Machine_shape = {
     /** The state the Machine was made with, or the last one an event sent to it led to; then each one an event sent to it leads to. */
     readonly changes: Stream.Stream<T.BackendLifecycle>;
     /** The state as it is kept now. */
     get(): Effect.Effect<T.BackendLifecycle>;
     /** An event already parsed. An optional source check runs under the writer immediately before saving. A value from outside goes through `receive`. */
-    send(event: T.Event, isCurrent?: 
+    send<E extends T.Event>(event: E, isCurrent?: 
     /** @throws {never} */
-    (state: T.BackendLifecycle) => boolean): Effect.Effect<T.BackendLifecycle, Rejected>;
-    receive(input: unknown): Effect.Effect<T.BackendLifecycle, NotAnEvent | Rejected>;
+    (state: T.BackendLifecycle) => boolean): Effect.Effect<adapter_runtime.Proven<T.BackendLifecycle, "backendLifecycle", E>, Rejected>;
+    receive(input: unknown): Effect.Effect<adapter_runtime.Proven<T.BackendLifecycle, "backendLifecycle", T.Event>, NotAnEvent | Rejected>;
 };
 declare const Machine_base: Context.ServiceClass<Machine, "thenetwork/spec/backendLifecycle.md#Machine", Machine_shape>;
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */

@@ -1,5 +1,6 @@
 // Generated from spec/webhookInbox.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./webhookInbox.js";
+import * as adapter_runtime from "./machine.js";
 /** Story: Handle my pending messages in order while prioritizing consent / Dedupe a received message and choose the next pending turn (spec/webhookInbox.md) @throws {never} */
 export const webhookScanLimit = M.webhookScanLimit;
 /** Story: Handle my pending messages in order while prioritizing consent / Completing a STOP clears earlier ordinary rows in the same write (spec/webhookInbox.md) @throws {never} */
@@ -116,3 +117,5 @@ export function snapshot_cache_set_webhookInbox(cache, key, raw, state) {
             cache.delete(oldest);
     }
 }
+/** @throws {never} */
+export function adapter_prove_webhookInbox(state, event) { return adapter_runtime.prove("webhookInbox", state, event); }

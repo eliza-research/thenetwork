@@ -7,8 +7,21 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, validHandoff, cloudClockSkewMs, cloudProofLifeMs, inv, liveBeforeDeadline, canCheckHandoff, checkHandoff, lawAnExpiredHandoffIsNeverLive, cloudIssuedAtWithinSkew, cloudProofLifeValid, cloudIdentityTimesValid, lawCloudProofLivesAtMostOneHour, lawOneHourProofIsAcceptedWhenIssued, lawCloudIdentityNeedsFutureExpiry, lawCloudIdentityNeedsPositiveIssueTime, cloudSessionStartedAt, lawSessionStartIsNeverFuture, canRecordExchange, recordExchange, canCheckIdentity, checkIdentity, lawStoredSessionEndsByIdentityExpiry, canCheckPhone, checkPhone, canRecordSession, recordSession, alwaysSessionRequiresAcceptedHandoff, sometimesSignsIn, sometimesRejectsCallback, sometimesDeniesSignIn, sometimesCloudUnavailable, failedCallbackReturnsToPage, callbackFailureCode, lawJoinAndConnectorFailuresStayJson, lawFailureCodeIsOneOfThree, enabled, step, parseEvent, parseState, snapshot_cloudSignIn, snapshot_in_cloudSignIn, snapshot_cache_set_cloudSignIn } from "./cloudSignIn.effect.vibe.pure.js";
+import { initial, validHandoff, cloudClockSkewMs, cloudProofLifeMs, inv, liveBeforeDeadline, canCheckHandoff, checkHandoff, lawAnExpiredHandoffIsNeverLive, cloudIssuedAtWithinSkew, cloudProofLifeValid, cloudIdentityTimesValid, lawCloudProofLivesAtMostOneHour, lawOneHourProofIsAcceptedWhenIssued, lawCloudIdentityNeedsFutureExpiry, lawCloudIdentityNeedsPositiveIssueTime, cloudSessionStartedAt, lawSessionStartIsNeverFuture, canRecordExchange, recordExchange, canCheckIdentity, checkIdentity, lawStoredSessionEndsByIdentityExpiry, canCheckPhone, checkPhone, canRecordSession, recordSession, alwaysSessionRequiresAcceptedHandoff, sometimesSignsIn, sometimesRejectsCallback, sometimesDeniesSignIn, sometimesCloudUnavailable, failedCallbackReturnsToPage, callbackFailureCode, lawJoinAndConnectorFailuresStayJson, lawFailureCodeIsOneOfThree, enabled, step, parseEvent, parseState, snapshot_cloudSignIn, snapshot_in_cloudSignIn, snapshot_cache_set_cloudSignIn, adapter_prove_cloudSignIn } from "./cloudSignIn.effect.vibe.pure.js";
 export { initial, validHandoff, cloudClockSkewMs, cloudProofLifeMs, inv, liveBeforeDeadline, canCheckHandoff, checkHandoff, lawAnExpiredHandoffIsNeverLive, cloudIssuedAtWithinSkew, cloudProofLifeValid, cloudIdentityTimesValid, lawCloudProofLivesAtMostOneHour, lawOneHourProofIsAcceptedWhenIssued, lawCloudIdentityNeedsFutureExpiry, lawCloudIdentityNeedsPositiveIssueTime, cloudSessionStartedAt, lawSessionStartIsNeverFuture, canRecordExchange, recordExchange, canCheckIdentity, checkIdentity, lawStoredSessionEndsByIdentityExpiry, canCheckPhone, checkPhone, canRecordSession, recordSession, alwaysSessionRequiresAcceptedHandoff, sometimesSignsIn, sometimesRejectsCallback, sometimesDeniesSignIn, sometimesCloudUnavailable, failedCallbackReturnsToPage, callbackFailureCode, lawJoinAndConnectorFailuresStayJson, lawFailureCodeIsOneOfThree, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
+const adapter_schema_SignInPhase = adapter_codec.Literals(["AwaitingHandoff", "AwaitingExchange", "AwaitingIdentity", "AwaitingPhone", "AwaitingSession", "SignedIn", "RejectCallback", "DenySignIn", "CloudUnavailable"]);
+const adapter_schema_SignIn = adapter_codec.Struct({ phase: adapter_schema_SignInPhase, handoffAccepted: adapter_codec.Boolean, exchangeAccepted: adapter_codec.Boolean, identityAccepted: adapter_codec.Boolean, phoneAllowed: adapter_codec.Boolean });
+const adapter_schema_HandoffFacts = adapter_codec.Struct({ bindingValid: adapter_codec.Boolean, pendingLive: adapter_codec.Boolean, codeWellFormed: adapter_codec.Boolean });
+const adapter_schema_CallbackPage = adapter_codec.Literals(["JoinReturn", "PhoneReturn", "HomeHelpReturn", "ConnectorReturn", "NoReturn"]);
+const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: adapter_codec.Literal("checkHandoff"), handoffFacts: adapter_schema_HandoffFacts }), adapter_codec.Struct({ type: adapter_codec.Literal("recordExchange"), exchangeAccepted: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("checkIdentity"), identityAvailable: adapter_codec.Boolean, identityValid: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("checkPhone"), phoneAllowed: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("recordSession") })]);
+/**
+ * A Schema for each type of gen/cloudSignIn.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export const Schemas = { SignInPhase: adapter_schema_SignInPhase, SignIn: adapter_schema_SignIn, HandoffFacts: adapter_schema_HandoffFacts, CallbackPage: adapter_schema_CallbackPage, Event: adapter_schema_Event };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */
@@ -47,12 +60,12 @@ export function decodeState(input) {
         return snapshot_cloudSignIn(parsed);
     });
 }
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
 export function apply(current, event) {
     return Effect_1.gen(function* apply() {
         if (!enabled(current, event))
             return yield* Effect_1.fail(new Rejected({ event, state: current }));
-        return step(current, event);
+        return adapter_prove_cloudSignIn(step(current, event), event);
     });
 }
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */

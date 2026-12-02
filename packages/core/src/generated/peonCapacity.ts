@@ -4,7 +4,7 @@
 /** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) */
 export type LedgerPhase = "Collecting" | "Published";
 /** Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening (spec/peonCapacity.md) */
-export interface SeatLedger { phase: LedgerPhase; occupied: string[] }
+export interface SeatLedger { phase: LedgerPhase; occupied: /* set */ string[] }
 
 /** One variant per transition in the spec. */
 export type Event =

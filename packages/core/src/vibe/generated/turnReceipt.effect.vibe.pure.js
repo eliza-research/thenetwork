@@ -1,5 +1,6 @@
 // Generated from spec/turnReceipt.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./turnReceipt.js";
+import * as adapter_runtime from "./machine.js";
 /** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) @throws {never} */
 export const initial = M.initial;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -118,3 +119,5 @@ export function snapshot_cache_set_turnReceipt(cache, key, raw, state) {
             cache.delete(oldest);
     }
 }
+/** @throws {never} */
+export function adapter_prove_turnReceipt(state, event) { return adapter_runtime.prove("turnReceipt", state, event); }

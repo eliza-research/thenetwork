@@ -1,5 +1,6 @@
 // Generated from spec/outboundReceipt.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./outboundReceipt.js";
+import * as adapter_runtime from "./machine.js";
 /** Story: Know whether a queued message reached the provider / A provider receipt advances through acceptance, send, delivery, and read (spec/outboundReceipt.md) @throws {never} */
 export const initial = M.initial;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -154,3 +155,5 @@ export function snapshot_cache_set_outboundReceipt(cache, key, raw, state) {
             cache.delete(oldest);
     }
 }
+/** @throws {never} */
+export function adapter_prove_outboundReceipt(state, event) { return adapter_runtime.prove("outboundReceipt", state, event); }

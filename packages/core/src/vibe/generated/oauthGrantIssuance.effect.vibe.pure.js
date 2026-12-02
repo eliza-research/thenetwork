@@ -1,5 +1,6 @@
 // Generated from spec/oauthGrantIssuance.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./oauthGrantIssuance.js";
+import * as adapter_runtime from "./machine.js";
 /** Story: Connect my agent after I approve access / An expired request cannot begin issuance (spec/oauthGrantIssuance.md) @throws {never} */
 export const initial = M.initial;
 /** Story: Connect my agent after I approve access / Locked approval must still match the owner and both deadlines (spec/oauthGrantIssuance.md) @throws {never} */
@@ -114,3 +115,5 @@ export function snapshot_cache_set_oauthGrantIssuance(cache, key, raw, state) {
             cache.delete(oldest);
     }
 }
+/** @throws {never} */
+export function adapter_prove_oauthGrantIssuance(state, event) { return adapter_runtime.prove("oauthGrantIssuance", state, event); }

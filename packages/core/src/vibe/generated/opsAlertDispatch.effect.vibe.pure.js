@@ -1,5 +1,6 @@
 // Generated from spec/opsAlertDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./opsAlertDispatch.js";
+import * as adapter_runtime from "./machine.js";
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) @throws {never} */
 export const alertPostWindowMs = M.alertPostWindowMs;
 /** Story: Receive useful operations alerts without duplicate notices / One batch consumes one attempt in the rolling hour (spec/opsAlertDispatch.md) @throws {never} */
@@ -182,3 +183,5 @@ export function snapshot_cache_set_opsAlertDispatch(cache, key, raw, state) {
             cache.delete(oldest);
     }
 }
+/** @throws {never} */
+export function adapter_prove_opsAlertDispatch(state, event) { return adapter_runtime.prove("opsAlertDispatch", state, event); }
