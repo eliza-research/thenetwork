@@ -2,16 +2,19 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { isMap, isSeq, parseDocument } from "yaml";
+import { isAlias, isMap, isSeq, parseDocument } from "yaml";
 import { findExecutable, spawnProcessSync } from "../packages/core/src/runtime/process.ts";
 
 const workflow = parseDocument(readFileSync(new URL("../.github/workflows/vibespec.yml", import.meta.url), "utf8"));
 
-function stepScript(job: string, id: string): string {
+function jobSteps(job: string) {
   const steps = workflow.getIn(["jobs", job, "steps"], true);
   if (!isSeq(steps)) throw new Error(`Missing ${job} workflow steps`);
-  const step = steps.items.filter(isMap).find(item => item.get("id") === id);
-  const script = step?.get("run");
+  return steps.items.map(step => isAlias(step) ? step.resolve(workflow) : step).filter(isMap);
+}
+
+function stepScript(job: string, id: string): string {
+  const script = jobSteps(job).find(step => step.get("id") === id)?.get("run");
   if (typeof script !== "string") throw new Error(`Missing workflow script for ${id}`);
   return script;
 }
@@ -40,6 +43,42 @@ function outputValue(outputs: string, name: string): string {
   return line.slice(prefix.length);
 }
 
+function eventBudgets(expression: unknown) {
+  if (typeof expression === "string") {
+    const [, scheduled, normal] = /\bgithub\.event_name\s*==\s*'schedule'\s*&&\s*(\d+)\s*\|\|\s*(\d+)\s*\}\}$/.exec(expression) ?? [];
+    if (scheduled && normal) return { scheduled: Number(scheduled), normal: Number(normal) };
+  }
+  throw new Error("Expected workflow budgets for scheduled and normal runs");
+}
+
+test("only the full check prepares the pinned Eliza packages before formal verification", () => {
+  const steps = jobSteps("full-check");
+  const installIndex = steps.findIndex(step => step.get("run") === "pnpm install --frozen-lockfile");
+  const deadlineIndex = steps.findIndex(step => step.get("name") === "Start the full verification deadline");
+  const preparations = steps.filter(step => step.get("run") === "pnpm eliza");
+  expect(preparations).toHaveLength(1);
+  const preparation = preparations[0]!;
+  const prepareIndex = steps.indexOf(preparation);
+  expect(installIndex).toBeGreaterThanOrEqual(0);
+  expect(prepareIndex).toBeGreaterThan(installIndex);
+  expect(prepareIndex).toBeLessThan(deadlineIndex);
+  expect(preparation.has("if")).toBe(false);
+  for (const job of ["generation", "browser"]) {
+    expect(jobSteps(job).some(step => step.get("run") === "pnpm eliza")).toBe(false);
+  }
+});
+
+test.each(["scheduled", "normal"] as const)("the %s job leaves time for Eliza preparation, verification, and cleanup", profile => {
+  const steps = jobSteps("full-check");
+  const prepareMinutes = steps.find(step => step.get("run") === "pnpm eliza")?.get("timeout-minutes");
+  if (typeof prepareMinutes !== "number") throw new Error("Missing Eliza preparation timeout");
+  const deadline = steps.find(step => step.get("name") === "Start the full verification deadline");
+  const jobMinutes = eventBudgets(workflow.getIn(["jobs", "full-check", "timeout-minutes"]))[profile];
+  const verificationSeconds = eventBudgets(deadline?.getIn(["env", "BUDGET"]))[profile];
+  const setupAndCleanupSeconds = 3 * 60;
+  expect((jobMinutes - prepareMinutes) * 60).toBeGreaterThanOrEqual(verificationSeconds + setupAndCleanupSeconds);
+});
+
 test("a formal cache bypasses PR precompute only for the same completed simulation profile and inputs", () => {
   const archive = (profile: string, inputs: string) => runStep("formal-keys", {
     RESTORE: "true", TOOLS: "Linux-X64-toolchain", PROFILE: profile, FORMAL_INPUTS: inputs,
@@ -59,6 +98,74 @@ test("a formal cache bypasses PR precompute only for the same completed simulati
   expect(precompute("")).toBe("enabled=true\n");
   expect(precompute(`${complete}1-1`)).toBe("");
   expect(precompute(`${complete}1-1`, "true")).toBe("enabled=true\n");
+});
+
+test.each(["full-check", "generation"])("%s reuses the previous PR checkpoint ahead of the old develop archive", job => {
+  const outputs = runStep("formal-keys", {
+    RESTORE: "true", TOOLS: "Linux-X64-toolchain", PROFILE: "normal", FORMAL_INPUTS: "current",
+  });
+  const mergedRef = "refs/pull/1144/merge";
+  const develop = "refs/heads/develop";
+  const checkpoint = {
+    ref: mergedRef, key: `${outputValue(outputs, "checkpoint")}46647698274-1`, createdAt: "2026-12-01T15:51:20Z",
+  };
+  const oldComplete = {
+    ref: develop, key: `${outputValue(outputs, "complete_v4")}previous-46262765331-1`, createdAt: "2026-11-29T13:15:15Z",
+  };
+  const earlierCheckpoint = {
+    ...checkpoint, key: `${outputValue(outputs, "checkpoint")}46500000000-1`, createdAt: "2026-12-01T10:00:00Z",
+  };
+  const currentComplete = {
+    ...oldComplete, key: `${outputValue(outputs, "complete")}46810000000-1`,
+  };
+  const currentRun = "46821006325";
+  const sameRun = { ...checkpoint, key: `${outputValue(outputs, "checkpoint")}${currentRun}-1` };
+  const legacy = { ...oldComplete, key: `${outputValue(outputs, "legacy")}previous` };
+  const expand = (value: string, attempt: string) => value
+    .replaceAll(/\$\{\{ steps\.formal-keys\.outputs\.(\w+) \}\}/g, (_match, name: string) => outputValue(outputs, name))
+    .replaceAll("${{ github.run_id }}", currentRun)
+    .replaceAll("${{ github.run_attempt }}", attempt);
+  const restore = (id: string, caches: (typeof checkpoint)[], attempt = "1") => {
+    const step = jobSteps(job).find(candidate => candidate.get("id") === id);
+    const primary = step?.getIn(["with", "key"]);
+    const fallback = step?.getIn(["with", "restore-keys"]);
+    if (typeof primary !== "string" || typeof fallback !== "string") throw new Error(`Missing cache lookup for ${id}`);
+    const keys = [primary, ...fallback.trim().split("\n")].map(key => expand(key, attempt));
+    for (const ref of [mergedRef, develop]) {
+      const branch = caches.filter(cache => cache.ref === ref)
+        .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
+      for (const key of keys) {
+        const selected = branch.find(cache => cache.key === key) ?? branch.find(cache => cache.key.startsWith(key));
+        if (selected) return selected.key;
+      }
+    }
+  };
+  const archives = [oldComplete, earlierCheckpoint, checkpoint];
+  const restoreForNewRun = (caches: (typeof checkpoint)[]) =>
+    restore("formal-complete", caches) ?? restore("formal-previous", caches) ?? restore("formal-legacy", caches);
+
+  expect(restore("formal-retry", [...archives, sameRun, currentComplete], "2")).toBe(sameRun.key);
+  expect(restoreForNewRun([...archives, currentComplete])).toBe(currentComplete.key);
+  const selected = restoreForNewRun(archives);
+  expect(selected).toBe(checkpoint.key);
+  expect(restoreForNewRun([legacy])).toBe(legacy.key);
+  expect(restoreForNewRun([oldComplete, { ...checkpoint, ref: "refs/pull/1199/merge" }])).toBe(oldComplete.key);
+  expect(runStep("shards", {
+    ENABLED: "true", COLD: "false", MATCHED: selected ?? "", COMPLETE: outputValue(outputs, "complete"),
+  })).toBe("enabled=true\n");
+});
+
+test("restored actions still require the complete check verdict", () => {
+  const bash = findExecutable("bash");
+  if (!bash) throw new Error("This test needs Bash on PATH");
+  const script = stepScript("full-check", "check");
+  const result = spawnProcessSync([bash, "--noprofile", "--norc", "-e", "-c", `
+date() { printf '10\n'; }
+timeout() { shift 2; "$@"; }
+pnpm() { [[ "$*" == "run check" ]] || return 99; return 1; }
+${script}
+`], { env: { FORMAL_DEADLINE: "60", PROFILE: "normal" } });
+  expect(result.exitCode, result.stderr.toString()).toBe(1);
 });
 
 test("generation publishes complete receipts after a precompute timeout and rejects other failures", () => {
