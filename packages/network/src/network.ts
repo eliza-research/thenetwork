@@ -12101,7 +12101,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const basePool = this.venuePoolForCity(city);
     if (!o.plan || o.teenRuleAt === undefined) return basePool;
     const plan = o.plan;
-    const planCity = isCity(plan.city) ? plan.city : city;
+    const planCity = isCity(plan.city) ? plan.city : isCity(city) ? city : this.networkCity();
     const baseById = new Map(basePool.map(v => [v.id, v]));
     const geoById = new Map(VENUES.map(v => [v.id, v]));
     return planVenuesForCity(planCity)
