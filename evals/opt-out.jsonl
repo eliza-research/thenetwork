@@ -409,3 +409,6 @@
 {"text": "remove me from these texts", "label": "stop", "lang": "en"}
 {"text": "please take me off these lists", "label": "stop", "lang": "en"}
 {"text": "remove these texts from my phone", "label": "not_stop", "lang": "en"}
+{"text": "remove me from those messages", "label": "stop", "lang": "en"}
+{"text": "remove me from that list", "label": "stop", "lang": "en"}
+{"text": "please remove me from all of these lists", "label": "stop", "lang": "en"}
