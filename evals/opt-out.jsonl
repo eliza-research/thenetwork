@@ -96,6 +96,14 @@
 {"text": "número equivocado", "label": "stop", "lang": "es"}
 {"text": "borren mi número", "label": "stop", "lang": "es"}
 {"text": "detener", "label": "stop", "lang": "es"}
+{"text": "quiero dejar de recibir mensajes", "label": "stop", "lang": "es"}
+{"text": "me gustaria dejar de recibir estos mensajes", "label": "stop", "lang": "es"}
+{"text": "deseo dejar de recibir textos", "label": "stop", "lang": "es"}
+{"text": "quiero dejar de recibir esos mensajes", "label": "stop", "lang": "es"}
+{"text": "no quiero recibir tus mensajes", "label": "stop", "lang": "es"}
+{"text": "no quiero recibir sus mensajes", "label": "stop", "lang": "es"}
+{"text": "ya no quiero recibir mensajes", "label": "stop", "lang": "es"}
+{"text": "ella quiere dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
 {"text": "cancel the date", "label": "not_stop", "lang": "en"}
 {"text": "I need to cancel our plans for Saturday", "label": "not_stop", "lang": "en"}
 {"text": "can you stop by at 7?", "label": "not_stop", "lang": "en"}

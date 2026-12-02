@@ -30,6 +30,15 @@
 {"text":"quiero darme de baja","match":"likely"}
 {"text":"no quiero mensajes","match":"likely"}
 {"text":"número equivocado","match":"likely"}
+{"text": "quiero dejar de recibir mensajes", "match": "likely"}
+{"text": "me gustaria dejar de recibir estos mensajes", "match": "likely"}
+{"text": "deseo dejar de recibir textos", "match": "likely"}
+{"text": "quiero dejar de recibir esos mensajes", "match": "likely"}
+{"text": "no quiero recibir tus mensajes", "match": "likely"}
+{"text": "no quiero recibir sus mensajes", "match": "likely"}
+{"text": "ya no quiero recibir mensajes", "match": "likely"}
+{"text": "no quiero recibir más mensajes", "match": "likely"}
+{"text": "ella quiere dejar de recibir mensajes", "match": "none"}
 {"text":"how do I stop these?","match":"none"}
 {"text":"my friend said stop by","match":"none"}
 {"text":"can't stop thinking about the hike!","match":"none"}
