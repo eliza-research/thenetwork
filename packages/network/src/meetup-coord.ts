@@ -633,7 +633,7 @@ export class MeetupCoordinator {
     if (!meetup.checkedInIds.includes(senderId)) meetup.checkedInIds.push(senderId);
     if ((parsed.state === "arrived" || parsed.state === "seated") && !meetup.arrivedIds.includes(senderId)) {
       meetup.arrivedIds.push(senderId);
-      if (meetup.firstArrivedAtMs === undefined) {
+      if (meetup.arrivedIds.length === 1 || meetup.firstArrivedAtMs === undefined) {
         meetup.firstArrivedAtMs = Math.max(meetup.startMs, nowMs);
       }
     }
