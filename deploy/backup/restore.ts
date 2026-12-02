@@ -41,7 +41,7 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
     const [exists] = await admin`select 1 as x from pg_database where datname = ${o.db}`;
     state = step(state, { type: "checkTarget", targetExists: Boolean(exists) });
     if (state.phase !== "CreatingTarget") throw new Error(`database ${o.db} already exists: a restore only creates a new one`);
-    if (o.replayFrom) await checkReplaySource(o.replayFrom, manifest.rowCounts["platform.outbound"] !== 0);
+    if (o.replayFrom) await checkReplaySource(o.replayFrom);
     await admin.unsafe(`create database "${o.db}"`);
     state = step(state, { type: "recordCreation" });
   } finally { await admin.close(); }

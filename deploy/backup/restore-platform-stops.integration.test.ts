@@ -24,6 +24,7 @@ const marketingHashKey = "restore-marketing-stop-fixture-hash-key";
 const reassignedPhone = "+12125550142";
 const reassignedHash = keyedHash(marketingHashKey, `phone:${reassignedPhone}`);
 const formerOwner = "313c4bf7-ddeb-4c37-92a7-952f62775311";
+const settledOutboundId = "restore-stop-settled-text";
 
 function pendingStops(db: SQL) {
   return db<{ phone_hash: string; reason: string; requested_at: Date; retry_at: Date }[]>`
@@ -78,9 +79,14 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
 
     await source`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
       values (${oldStop}, 'operator_stop', ${backedUpAt}, ${backedUpAt}), (${keptStop}, 'marketing_stop', ${backedUpAt}, ${backedUpAt})`;
+    await source`insert into platform.outbound (id, app_id, line, kind, fingerprint, time_zone, status,
+      next_attempt_at, created_at, updated_at, sent_at, provider_message_id)
+      values (${settledOutboundId}, 'slop', '+12125550100', 'reply', 'fixture', 'America/New_York', 'sent',
+        ${backedUpAt}, ${backedUpAt}, ${backedUpAt}, ${backedUpAt}, 'fixture-settled-receipt')`;
     snapshot = await pendingStops(source);
-    const currentBackup = await backup({ url: sourceUrl, outDir: dir, roles: false });
-    expect(currentBackup.manifest.additionalRowCounts?.["marketing.pending_platform_stops"]).toBe(2);
+    const snapshotBackup = await backup({ url: sourceUrl, outDir: dir, roles: false });
+    expect(snapshotBackup.manifest.additionalRowCounts?.["marketing.pending_platform_stops"]).toBe(2);
+    expect(snapshotBackup.manifest.rowCounts["platform.outbound"]).toBe(1);
 
     await people.unsuppress(oldStop);
     await source`update marketing.pending_platform_stops set retry_at = ${changedAt} where phone_hash = ${keptStop}`;
@@ -90,7 +96,7 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     await source.unsafe(`create role ${replayReader} login`);
     await source.unsafe(`grant execute on function pg_control_system() to ${replayReader}`);
     await source.unsafe(`grant usage on schema platform, marketing to ${replayReader}`);
-    await source.unsafe(`grant select on platform.consent_events, platform.bans, platform.suppression, platform.outbound,
+    await source.unsafe(`grant select on platform.consent_events, platform.bans, platform.suppression,
       platform.erasure_ledger, platform.memberships, platform.people, platform.phone_identities, marketing.pending_platform_stops to ${replayReader}`);
   }, timeout);
 
@@ -123,9 +129,13 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
   }, timeout);
 
   test("a real restore runs only source-current Marketing STOPs after checking the dump", async () => {
+    expect(await source`select has_table_privilege(${replayReader}::name, 'platform.outbound', 'select') as allowed`)
+      .toEqual([{ allowed: false }]);
     const recovered = await restoreTo("recovered", { replayFrom: readerUrl(), keepPrivileges: true });
     try {
       expect(await pendingStops(recovered)).toEqual(current);
+      expect(await recovered`select status, provider_message_id from platform.outbound where id = ${settledOutboundId}`)
+        .toEqual([{ status: "sent", provider_message_id: "fixture-settled-receipt" }]);
       const bridge = createNetworkCoreBridge({ sql: recovered, clock: { now: () => changedAt.getTime() + 1_000 } });
       await bridge.retryPendingPlatformStops?.();
       expect(await recovered`select phone_hash from platform.suppression order by phone_hash`)

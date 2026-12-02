@@ -62,7 +62,7 @@ async function phoneOwners(db: SQL, hashes: string[]): Promise<Map<string, strin
   return owners;
 }
 
-export async function checkReplaySource(sourceUrl: string, hasRestoredTexts: boolean): Promise<void> {
+export async function checkReplaySource(sourceUrl: string): Promise<void> {
   const source = new SQL({ url: sourceUrl, max: 1, connection: { application_name: "network-restore-preflight" } });
   try {
     await source.begin(async tx => {
@@ -73,7 +73,6 @@ export async function checkReplaySource(sourceUrl: string, hasRestoredTexts: boo
       await tx`select id, person_id from platform.erasure_ledger limit 0`;
       await tx`select person_id, app_id, member_id, state from platform.memberships limit 0`;
       await tx`select id, phone_hash from platform.people limit 0`;
-      if (hasRestoredTexts) await tx`select * from platform.outbound limit 0`;
       if (await hasPendingPlatformStopQueue(tx)) {
         await tx`select phone_hash, reason, requested_at, retry_at from marketing.pending_platform_stops limit 0`;
         const [queue] = await tx<{ pending: boolean }[]>`
