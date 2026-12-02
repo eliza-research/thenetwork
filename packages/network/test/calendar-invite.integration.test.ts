@@ -73,7 +73,9 @@ for (const wording of [
 
 const feedbackNegationCases = [
   { title: "direct negation preserves repeat consent", text: "It wasn't awkward at all. I would meet again.", sentiment: "neutral", repeatConsent: true },
+  { title: "just before direct negation preserves repeat consent", text: "It just wasn't awkward. I would meet again.", sentiment: "neutral", repeatConsent: true },
   { title: "contrasting criticism prevents repeat consent", text: "It wasn't awkward but rude. I would meet again.", sentiment: "negative", repeatConsent: false },
+  { title: "unpunctuated correction prevents repeat consent", text: "It wasn't awkward just rude. I would meet again.", sentiment: "negative", repeatConsent: false },
   { title: "additive criticism prevents repeat consent", text: "He wasn't just rude. I would meet again.", sentiment: "negative", repeatConsent: false },
 ] as const;
 

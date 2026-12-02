@@ -1172,10 +1172,13 @@ const NEGATIVE_FEEDBACK = /\b((was|is|it's|that's)?\s*(not|n't|wasn't|isn't)\s+(
 const BARE_NEGATIVE_FEEDBACK = /\b(?:awkward|terrible|rude|creepy|bummer|uncomfortable|cringe|(?:weird|bad|off) vibes?|felt off|kind of boring|kinda mid|pretty mid|was mid)/g;
 function negativeFeedback(t: string): boolean {
   if (NEGATIVE_FEEDBACK.test(t)) return true;
+  let negatedCueEnd: number | undefined;
   for (const m of t.matchAll(BARE_NEGATIVE_FEEDBACK)) {
+    if (negatedCueEnd !== undefined && /^\s+just\s+$/.test(t.slice(negatedCueEnd, m.index))) return true;
     const clause = t.slice(Math.max(0, m.index - 40), m.index).split(/[.!?;]|\bbut\b/).pop() ?? "";
     if (/(?:\bnot|n't)\s+(?:only|just)\s+(?:\w+\s+)?$/.test(clause)) return true;
     if (!/(?:\bnot|n['’]t|\bnever|\bno|\bhardly|\bbarely)\s+(?:\w+\s+){0,2}$/.test(clause)) return true;
+    negatedCueEnd = m.index + m[0].length;
   }
   return false;
 }
