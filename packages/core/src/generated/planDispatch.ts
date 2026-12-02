@@ -242,21 +242,21 @@ export function step(current: PlanDispatch, event: Event): PlanDispatch {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "checkSeat") { const r0 = Object.hasOwn(raw, "eligible") ? raw["eligible"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkSeat", eligible: p0 }; }
+    if (type === "checkPresence") { const r0 = Object.hasOwn(raw, "present") ? raw["present"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkPresence", present: p0 }; }
+    if (type === "checkAvailability") { const r0 = Object.hasOwn(raw, "statedAllows") ? raw["statedAllows"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "calendarAllows") ? raw["calendarAllows"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkAvailability", statedAllows: p0, calendarAllows: p1 }; }
+    if (type === "checkWindow") { const r0 = Object.hasOwn(raw, "busy") ? raw["busy"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "windowOpen") ? raw["windowOpen"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "awaitingAnswer") ? raw["awaitingAnswer"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "sentToday") ? raw["sentToday"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; return { type: "checkWindow", busy: p0, windowOpen: p1, awaitingAnswer: p2, sentToday: p3 }; }
+    if (type === "checkAllowance") { const r0 = Object.hasOwn(raw, "admitted") ? raw["admitted"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkAllowance", admitted: p0 }; }
+    if (type === "renderInvite") { const r0 = Object.hasOwn(raw, "usable") ? raw["usable"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "renderInvite", usable: p0 }; }
+    if (type === "recordSend") { const r0 = Object.hasOwn(raw, "sent") ? raw["sent"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordSend", sent: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "checkSeat" && typeof raw.eligible === "boolean") return { type: "checkSeat", eligible: raw.eligible };
-  if (raw.type === "checkPresence" && typeof raw.present === "boolean") return { type: "checkPresence", present: raw.present };
-  if (raw.type === "checkAvailability" && typeof raw.statedAllows === "boolean" && typeof raw.calendarAllows === "boolean") return { type: "checkAvailability", statedAllows: raw.statedAllows, calendarAllows: raw.calendarAllows };
-  if (raw.type === "checkWindow" && typeof raw.busy === "boolean" && typeof raw.windowOpen === "boolean" && typeof raw.awaitingAnswer === "boolean" && typeof raw.sentToday === "boolean") return { type: "checkWindow", busy: raw.busy, windowOpen: raw.windowOpen, awaitingAnswer: raw.awaitingAnswer, sentToday: raw.sentToday };
-  if (raw.type === "checkAllowance" && typeof raw.admitted === "boolean") return { type: "checkAllowance", admitted: raw.admitted };
-  if (raw.type === "renderInvite" && typeof raw.usable === "boolean") return { type: "renderInvite", usable: raw.usable };
-  if (raw.type === "recordSend" && typeof raw.sent === "boolean") return { type: "recordSend", sent: raw.sent };
-  return undefined;
 }
 
 /**
@@ -267,15 +267,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): PlanDispatch | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: PlanDispatch | undefined = ((v0: unknown): PlanDispatch | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CheckingSeat" || f0_r0 === "CheckingPresence" || f0_r0 === "CheckingAvailability" || f0_r0 === "CheckingWindow" || f0_r0 === "CheckingAllowance" || f0_r0 === "RenderingInvite" || f0_r0 === "SendingInvite" || f0_r0 === "InviteSent" || f0_r0 === "DeliveryNotConfirmed" || f0_r0 === "Deferred" || f0_r0 === "Unavailable") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "reason") ? o0["reason"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, reason: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "CheckingSeat" || raw.phase === "CheckingPresence" || raw.phase === "CheckingAvailability" || raw.phase === "CheckingWindow" || raw.phase === "CheckingAllowance" || raw.phase === "RenderingInvite" || raw.phase === "SendingInvite" || raw.phase === "InviteSent" || raw.phase === "DeliveryNotConfirmed" || raw.phase === "Deferred" || raw.phase === "Unavailable") && typeof raw.reason === "string" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: PlanDispatch = ({ phase: raw.phase, reason: raw.reason });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

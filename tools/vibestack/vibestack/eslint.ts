@@ -1,7 +1,9 @@
 import { existsSync, globSync, readFileSync, realpathSync } from "node:fs"
-import { dirname, join, matchesGlob, posix, relative, resolve, sep } from "node:path"
+import { createRequire } from "node:module"
+import { dirname, join, matchesGlob, posix, resolve, sep } from "node:path"
 import { designSystem } from "./design/eslint.ts"
 import { parseTokens } from "./design/tokens.ts"
+import { TOOL_IGNORE_DIRS } from "./skill-links.ts"
 
 interface SourcePos {
   readonly line: number
@@ -131,13 +133,7 @@ const TYPE_DECL_EXTENSIONS: readonly string[] = [".d.ts", ".d.mts", ".d.cts"]
 const DEFAULT_SCAN_EXCLUDES: readonly string[] = [
   "**/node_modules/**",
   "**/.git/**",
-  "**/dist/**",
-  "**/gen/**",
-  "**/.spec-cache/**",
-  "**/.cache/**",
-  "**/.turbo/**",
-  "**/.alchemy/**",
-  "**/.wrangler/**",
+  ...TOOL_IGNORE_DIRS.map((dir) => `**/${dir}/**`),
   "**/storybook-static/**",
   "**/test/fixtures/**",
 ]
@@ -150,6 +146,7 @@ function toPosix(filePath: string): string {
   return filePath.split(sep).join("/")
 }
 
+const canonicalDirCache = new Map<string, string>()
 function canonicalPath(targetPath: string): string {
   const abs = resolve(targetPath)
   if (existsSync(abs)) return realpathSync(abs)
@@ -161,7 +158,12 @@ function canonicalPath(targetPath: string): string {
     tail.unshift(current.slice(parent.length === 1 ? 1 : parent.length + 1))
     current = parent
   }
-  return join(realpathSync(current), ...tail)
+  let resolved = canonicalDirCache.get(current)
+  if (resolved === undefined) {
+    resolved = realpathSync(current)
+    canonicalDirCache.set(current, resolved)
+  }
+  return join(resolved, ...tail)
 }
 
 function relativePosixPath(canonicalRoot: string, cwd: string, filename: string): RelPath | undefined {
@@ -865,7 +867,7 @@ function createExportsRule(canonicalRoot: string, ratchet: ReadonlyMap<RelPath, 
         Program() {
           const manifest = context.sourceCode.parserServices?.manifest
           if (!manifest) return
-          const rel = relativePosixPath(canonicalRoot, context.cwd, context.filename)
+          const rel = ratchet.size > 0 ? relativePosixPath(canonicalRoot, context.cwd, context.filename) : undefined
           const allowed = rel ? ratchet.get(rel) : undefined
           for (const problem of checkManifestExports(manifest, allowed)) {
             context.report({ loc: problem.loc, message: problem.message })
@@ -880,7 +882,7 @@ function createNoSubpathImportsRule(index: WorkspaceIndex, ratchet: ReadonlyMap<
   return {
     meta: { type: "problem" as const, schema: [] },
     create(context: LintContext) {
-      const rel = relativePosixPath(index.root, context.cwd, context.filename)
+      const rel = ratchet.size > 0 ? relativePosixPath(index.root, context.cwd, context.filename) : undefined
       const allowed = rel ? ratchet.get(rel) : undefined
       const usedAllowed = new Set<SubpathSpecifier>()
 
@@ -998,6 +1000,16 @@ function findForbiddenInlineDisable(comments: readonly EslintComment[]): EslintC
   return undefined
 }
 
+function assertNoForbiddenInlineDisable(comments: readonly EslintComment[] | undefined): void {
+  const forbidden = findForbiddenInlineDisable(comments ?? [])
+  if (forbidden) {
+    throw Object.assign(
+      new SyntaxError("Inline eslint-disable cannot suppress barrel/* or omit rule names."),
+      { lineNumber: forbidden.loc.start.line, column: forbidden.loc.start.column + 1 },
+    )
+  }
+}
+
 function guardBarrelDisable(parser: EslintParser): EslintParser {
   if (protectedParsers.has(parser)) return parser
   const existing = guardedParsers.get(parser)
@@ -1010,13 +1022,7 @@ function guardBarrelDisable(parser: EslintParser): EslintParser {
     },
     parseForESLint(text: string, options?: unknown) {
       const parsed = parser.parseForESLint(text, options)
-      const forbidden = findForbiddenInlineDisable(parsed.ast.comments ?? [])
-      if (forbidden) {
-        throw Object.assign(
-          new SyntaxError("Inline eslint-disable cannot suppress barrel/* or omit rule names."),
-          { lineNumber: forbidden.loc.start.line, column: forbidden.loc.start.column + 1 },
-        )
-      }
+      assertNoForbiddenInlineDisable(parsed.ast.comments)
       return parsed
     },
   }
@@ -1039,11 +1045,42 @@ function isEslintParser(value: unknown): value is EslintParser {
   return typeof value === "object" && value !== null && "parseForESLint" in value && typeof value.parseForESLint === "function"
 }
 
-/**
- * Wraps an ESLint flat config to enforce barrel-only workspace exports (`barrel/exports` on workspace
- * `package.json` manifests) and barrel-only workspace imports (`barrel/no-subpath-imports` on JS/TS/VibeLang),
- * isolating `package.json` from non-manifest rules and blocking inline `eslint-disable` bypasses.
- */
+function createDefaultJsGuardedParser(root: string): EslintParser | undefined {
+  let espree: {
+    readonly version?: string
+    parse(text: string, options?: Record<string, unknown>): { readonly comments?: readonly EslintComment[]; readonly [key: string]: unknown }
+  } | undefined
+  for (const anchor of [join(root, "package.json"), import.meta.url]) {
+    try {
+      const eslintPkg = createRequire(anchor).resolve("eslint/package.json")
+      espree = createRequire(eslintPkg)("espree") as typeof espree
+      break
+    } catch {
+      continue
+    }
+  }
+  if (!espree) return undefined
+  const parser: EslintParser = {
+    meta: { name: "espree with barrel/inline", version: espree.version ?? "1.0.0" },
+    parseForESLint(text: string, options?: unknown) {
+      const opts = options && typeof options === "object" ? options as Record<string, unknown> : {}
+      const ast = espree.parse(text, {
+        ...opts,
+        ecmaVersion: opts.ecmaVersion ?? "latest",
+        sourceType: opts.sourceType ?? "module",
+        loc: true,
+        range: true,
+        comment: true,
+        tokens: true,
+      })
+      assertNoForbiddenInlineDisable(ast.comments)
+      return { ast }
+    },
+  }
+  protectedParsers.add(parser)
+  return parser
+}
+
 export function withWorkspaceBarrels<T extends FlatConfig = FlatConfig>(
   config: readonly T[],
   options: WorkspaceBarrelsOptions,
@@ -1077,6 +1114,19 @@ export function withWorkspaceBarrels<T extends FlatConfig = FlatConfig>(
     return next as T
   })
 
+  const defaultJsParser = createDefaultJsGuardedParser(root)
+  if (defaultJsParser) {
+    const firstNonIgnore = transformed.findIndex((entry) => !isGlobalIgnore(entry))
+    const defaultGuard = {
+      name: "vibestack/barrel-default-js-guard",
+      files: ["**/*.{js,mjs,cjs,jsx}"],
+      ignores: ["**/package.json"],
+      languageOptions: { parser: defaultJsParser },
+    } satisfies FlatConfig
+    if (firstNonIgnore < 0) transformed.push(defaultGuard as unknown as T)
+    else transformed.splice(firstNonIgnore, 0, defaultGuard as unknown as T)
+  }
+
   const importsEntry = {
     name: "vibestack/barrel-imports",
     files: ["**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,vibe,vibex}"],
@@ -1109,6 +1159,7 @@ export interface VibestackEslintPlugins {
   vibelang?: unknown
   react?: unknown
   reactHooks?: unknown
+  refresh?: unknown
   boundaries?: unknown
   tailwind?: unknown
 }
@@ -1130,20 +1181,12 @@ export interface VibestackConfigOptions {
 }
 
 const DEFAULT_IGNORES = [
-  "**/gen/",
-  "**/.vibe/",
-  "**/dist/",
-  "**/.cache/",
-  "**/.spec-cache/",
+  ...TOOL_IGNORE_DIRS.map((dir) => `**/${dir}/`),
   "**/generated/",
   "**/storybook-static/",
   "**/test/fixtures/",
   ".claude/",
   ".lemmascript/",
-  ".studio/",
-  ".turbo/",
-  "**/.alchemy/",
-  "**/.wrangler/",
   "_apalache-out/",
 ]
 
@@ -1151,11 +1194,11 @@ const STACK_REF = 'AGENTS.md, "The stack"'
 const WRITING_REF = 'AGENTS.md, "Writing code"'
 const BANNED_PACKAGES = ["redux", "react-redux", "zustand", "mobx", "jotai", "recoil", "valtio", "xstate", "vue", "svelte", "jest"]
 const BANNED_SCOPES = ["reduxjs", "angular", "xstate", "vue", "sveltejs", "jest"]
-const STACK_IMPORT_PATTERNS = [
+export const STACK_IMPORT_PATTERNS = [
   { regex: `^(?:@(?:${BANNED_SCOPES.join("|")})/|(?:${BANNED_PACKAGES.join("|")})(?:[/-]|$))`, message: `Not part of the stack: ${STACK_REF}.` },
 ]
 
-const CITATION_RE = String.raw`spec\/\S+\.md, "[^"]+"`
+const CITATION_RE = 'spec\\/\\S+\\.md, "(?:[^"]|"(?=[^\\s"\';),`])[^"]*")+"'
 const SUPPRESSIBLE_RE = String.raw`(?!code\/|barrel\/|no-console\b)[\w@/-]+`
 const CITED_RE = new RegExp(String.raw`^\s*${CITATION_RE}(?:; ${CITATION_RE})*\s*$`)
 const SUPPRESSION_RE = new RegExp(String.raw`^ eslint-disable(?:-next-line|-line)? ${SUPPRESSIBLE_RE}(?:, ${SUPPRESSIBLE_RE})* -- \S`)
@@ -1167,10 +1210,10 @@ const CODE_DIRECTIVES: Record<string, RegExp[]> = {
   Block: [CITED_RE, ...ALLOWED_INLINE_CONFIGS, /^\*(?:[\s*]*@(?:model|design) \S+)+[\s*]*$/, THROWS_DIRECTIVE_RE],
   Shebang: [/^/],
 }
-const ANY_INLINE_CONFIG_RE = /^\s*(?:eslint(?:-[a-z]+)*|exported|globals?)(?:\s|$)/
+const ANY_INLINE_CONFIG_RE = /^\s*(?:eslint(?:-[a-z]+)*|exported|globals?)(?:\s|$)/i
 
 function createGuardedParser(parser: EslintParser): EslintParser {
-  return {
+  const wrapped: EslintParser = {
     meta: { name: `${parser.meta?.name ?? "parser"} with code/inline`, version: parser.meta?.version ?? "1.0.0" },
     parseForESLint(text: string, options?: unknown) {
       const parsed = parser.parseForESLint(text, options)
@@ -1185,9 +1228,12 @@ function createGuardedParser(parser: EslintParser): EslintParser {
       return parsed
     },
   }
+  protectedParsers.add(wrapped)
+  return wrapped
 }
 
 function createCodePlugin(root: string) {
+  const canonicalRoot = canonicalPath(root)
   const withinFunction = (node: AstNode | undefined): boolean =>
     Boolean(node) && (/Function/.test(String(node?.type ?? "")) || withinFunction(node?.parent as AstNode | undefined))
   const isDocComment = (context: any, comment: any) =>
@@ -1195,12 +1241,16 @@ function createCodePlugin(root: string) {
     && !withinFunction(context.sourceCode.getNodeByRangeIndex(comment.range[0]))
   const leftSchema = { type: "object", additionalProperties: { type: "integer", minimum: 1 } }
   const reportIfExcess = (context: any, node: AstNode, found: any[], kind: "commented" | "scheduled") => {
-    const rel = relative(root, context.filename).split(sep).join("/")
     const limits = context.options[0]?.left as Record<string, number> | undefined
-    const allowed = limits && Object.hasOwn(limits, rel) ? limits[rel] : 0
+    if (!limits || Object.keys(limits).length === 0) {
+      for (const problem of found) context.report(problem)
+      return
+    }
+    const rel = relativePosixPath(canonicalRoot, context.cwd, context.filename)
+    const allowed = rel && Object.hasOwn(limits, rel) ? limits[rel] : 0
     if (found.length > allowed) {
       for (const problem of found) context.report(problem)
-    } else if (allowed > 0 && found.length < allowed) {
+    } else if (rel && allowed > 0 && found.length < allowed) {
       context.report({
         node,
         message: found.length === 0
@@ -1222,18 +1272,37 @@ function createCodePlugin(root: string) {
       }
     },
   }
-  const usesIdentifier = (names: RegExp) =>
-    `:matches(Identifier[name=${names}]:not(ImportSpecifier[imported.name=${names}] > Identifier.local):not(ObjectExpression > Property[computed=false][shorthand=false] > Identifier.key), MemberExpression[computed=true] > Literal.property[value=${names}])`
-  const schedulingSelectors: Record<string, string> = {
-    [usesIdentifier(/^use(?:Layout|Insertion)?Effect$/)]: `No effect hooks: shared state lives in the spec-backed Machine (${WRITING_REF}).`,
-    [usesIdentifier(/^(?:setTimeout|setInterval|setImmediate|queueMicrotask|requestAnimationFrame|requestIdleCallback)$/)]: `No timers: wait with Effect in VibeLang, or let the Machine say when (${WRITING_REF}).`,
-  }
+  const effectHookMsg = `No effect hooks: shared state lives in the spec-backed Machine (${WRITING_REF}).`
+  const timerMsg = `No timers: wait with Effect in VibeLang, or let the Machine say when (${WRITING_REF}).`
+  const bannedScheduling = new Map<string, string>([
+    ["useEffect", effectHookMsg],
+    ["useLayoutEffect", effectHookMsg],
+    ["useInsertionEffect", effectHookMsg],
+    ["setTimeout", timerMsg],
+    ["setInterval", timerMsg],
+    ["setImmediate", timerMsg],
+    ["queueMicrotask", timerMsg],
+    ["requestAnimationFrame", timerMsg],
+    ["requestIdleCallback", timerMsg],
+  ])
   const effectsRule = {
     meta: { type: "problem" as const, schema: [{ type: "object", properties: { left: leftSchema }, additionalProperties: false }] },
     create(context: any) {
       const found: any[] = []
       return {
-        ...Object.fromEntries(Object.entries(schedulingSelectors).map(([selector, message]) => [selector, (node: unknown) => found.push({ node, message })])),
+        Identifier(node: any) {
+          const message = bannedScheduling.get(node.name)
+          if (!message) return
+          const parent = node.parent
+          if (parent?.type === "ImportSpecifier" && parent.local === node && parent.imported?.name === node.name) return
+          if (parent?.type === "Property" && parent.key === node && !parent.computed && !parent.shorthand && parent.parent?.type === "ObjectExpression") return
+          found.push({ node, message })
+        },
+        MemberExpression(node: any) {
+          if (!node.computed || node.property?.type !== "Literal" || typeof node.property.value !== "string") return
+          const message = bannedScheduling.get(node.property.value)
+          if (message) found.push({ node: node.property, message })
+        },
         "Program:exit": (node: AstNode) => reportIfExcess(context, node, found, "scheduled"),
       }
     },
@@ -1360,12 +1429,25 @@ export function vibestackConfig(options: VibestackConfigOptions): FlatConfig[] {
     entries.push(...createReactEntries(plugins.react, plugins.reactHooks))
   }
 
+  if (plugins.refresh && own.length) {
+    entries.push(...scopeEntries(asConfigArray((plugins.refresh as any)?.configs?.vite), own, { ignores: ["**/test/**"] }))
+  }
+
   if (design && plugins.tailwind) {
     const tokensFile = join(root, design, "tokens.json")
     if (existsSync(tokensFile)) {
       const tokens = parseTokens(JSON.parse(readFileSync(tokensFile, "utf8")))
       const dsConfigs = designSystem({ tailwind: plugins.tailwind, tokens, entryPoint: join(root, design, "generated/theme.css") })
-      entries.push(...scopeEntries(dsConfigs as unknown as FlatConfig[], tsx, { settings: { "better-tailwindcss": { cwd: join(root, design) } } }))
+      const tsxOnly = tsx
+        .map((pattern) => pattern.replace(/\.\{ts,tsx\}$/, ".tsx"))
+        .filter((pattern) => !pattern.endsWith(".ts"))
+      for (const entry of dsConfigs as unknown as FlatConfig[]) {
+        const onlyTsx = Array.isArray(entry.files) && entry.files.length > 0
+          && entry.files.every((pattern) => typeof pattern === "string" && pattern.endsWith(".tsx"))
+        const scopedFiles = onlyTsx ? tsxOnly : tsx
+        if (scopedFiles.length === 0) continue
+        entries.push(...scopeEntries([entry], scopedFiles, onlyTsx ? {} : { settings: { "better-tailwindcss": { cwd: join(root, design) } } }))
+      }
     }
   }
 
@@ -1386,7 +1468,14 @@ export function vibestackConfig(options: VibestackConfigOptions): FlatConfig[] {
       entries.push({ files: own, ignores: ["**/*.{vibe,vibex}"], languageOptions: { parser: createGuardedParser(tsPlugin.parser) } })
     }
     if (vibeParser) {
-      entries.push({ files: own.map((pattern) => pattern.replace(/\/\*\*$/, "/**/*.{vibe,vibex}")), languageOptions: { parser: createGuardedParser(vibeParser) } })
+      const ownVibe = own.map((pattern) =>
+        pattern.endsWith("/**") ? `${pattern}/*.{vibe,vibex}`
+          : pattern.endsWith("/**/*") ? `${pattern}.{vibe,vibex}`
+          : /\.\{[^}]*\}$/.test(pattern) ? pattern.replace(/\.\{[^}]*\}$/, ".{vibe,vibex}")
+          : /\.[a-z]+$/i.test(pattern) ? pattern.replace(/\.[a-z]+$/i, ".{vibe,vibex}")
+          : `${pattern.replace(/\/+$/, "")}/**/*.{vibe,vibex}`,
+      )
+      entries.push({ files: ownVibe, languageOptions: { parser: createGuardedParser(vibeParser) } })
     }
     entries.push({ files: own, plugins: { code: codePlugin }, rules: { "no-console": "error", "code/comments": ["error", { left: commented }], "code/effects": ["error", { left: scheduled }] } })
     if (uiPackage) {

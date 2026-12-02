@@ -484,23 +484,23 @@ export function step(current: Enrollment, event: Event): Enrollment {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_MembershipFacts = (v: unknown): MembershipFacts | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "existingMember") ? o0["existingMember"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "inviteRequired") ? o0["inviteRequired"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "hasInvite") ? o0["hasInvite"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "referral") ? o0["referral"] : undefined; const f0_v3 = (f0_r3 === "NoReferral" || f0_r3 === "InvalidReferral" || f0_r3 === "VerifiedReferral") ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { existingMember: f0_v0, inviteRequired: f0_v1, hasInvite: f0_v2, referral: f0_v3 }; };
+    if (type === "checkAccountView") { const r0 = Object.hasOwn(raw, "viewMatches") ? raw["viewMatches"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkAccountView", viewMatches: p0 }; }
+    if (type === "decodeProfile") { const r0 = Object.hasOwn(raw, "decoded") ? raw["decoded"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "decodeProfile", decoded: p0 }; }
+    if (type === "confirmConsent") { const r0 = Object.hasOwn(raw, "consentMatches") ? raw["consentMatches"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "confirmConsent", consentMatches: p0 }; }
+    if (type === "checkEligibility") { const r0 = Object.hasOwn(raw, "eligible") ? raw["eligible"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkEligibility", eligible: p0 }; }
+    if (type === "checkMembership") { const r0 = Object.hasOwn(raw, "membershipFacts") ? raw["membershipFacts"] : undefined; const p0 = parse_MembershipFacts(r0); if (p0 === undefined) return undefined; return { type: "checkMembership", membershipFacts: p0 }; }
+    if (type === "checkJoinAge") { const r0 = Object.hasOwn(raw, "ageEligible") ? raw["ageEligible"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "memberMissing") ? raw["memberMissing"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkJoinAge", ageEligible: p0, memberMissing: p1 }; }
+    if (type === "finishRepair") { const r0 = Object.hasOwn(raw, "hookSucceeded") ? raw["hookSucceeded"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "finishRepair", hookSucceeded: p0 }; }
+    if (type === "finishJoin") { const r0 = Object.hasOwn(raw, "hookSucceeded") ? raw["hookSucceeded"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "finishJoin", hookSucceeded: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_MembershipFacts = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.existingMember === "boolean" && typeof v.inviteRequired === "boolean" && typeof v.hasInvite === "boolean" && (v.referral === "NoReferral" || v.referral === "InvalidReferral" || v.referral === "VerifiedReferral");
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "checkAccountView" && typeof raw.viewMatches === "boolean") return { type: "checkAccountView", viewMatches: raw.viewMatches };
-  if (raw.type === "decodeProfile" && typeof raw.decoded === "boolean") return { type: "decodeProfile", decoded: raw.decoded };
-  if (raw.type === "confirmConsent" && typeof raw.consentMatches === "boolean") return { type: "confirmConsent", consentMatches: raw.consentMatches };
-  if (raw.type === "checkEligibility" && typeof raw.eligible === "boolean") return { type: "checkEligibility", eligible: raw.eligible };
-  if (raw.type === "checkMembership" && is_MembershipFacts(raw.membershipFacts)) return { type: "checkMembership", membershipFacts: ({ existingMember: raw.membershipFacts.existingMember, inviteRequired: raw.membershipFacts.inviteRequired, hasInvite: raw.membershipFacts.hasInvite, referral: raw.membershipFacts.referral }) };
-  if (raw.type === "checkJoinAge" && typeof raw.ageEligible === "boolean" && typeof raw.memberMissing === "boolean") return { type: "checkJoinAge", ageEligible: raw.ageEligible, memberMissing: raw.memberMissing };
-  if (raw.type === "finishRepair" && typeof raw.hookSucceeded === "boolean") return { type: "finishRepair", hookSucceeded: raw.hookSucceeded };
-  if (raw.type === "finishJoin" && typeof raw.hookSucceeded === "boolean") return { type: "finishJoin", hookSucceeded: raw.hookSucceeded };
-  return undefined;
 }
 
 /**
@@ -511,15 +511,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): Enrollment | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: Enrollment | undefined = ((v0: unknown): Enrollment | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 10) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingAccountView" || f0_r0 === "AccountChanged" || f0_r0 === "AwaitingProfile" || f0_r0 === "InvalidProfile" || f0_r0 === "AwaitingConsent" || f0_r0 === "ConsentMismatch" || f0_r0 === "AwaitingEligibility" || f0_r0 === "NeedsReview" || f0_r0 === "AwaitingMembership" || f0_r0 === "NeedsInvite" || f0_r0 === "InvalidInvitation" || f0_r0 === "AwaitingAge" || f0_r0 === "BelowJoinAge" || f0_r0 === "ReturnExisting" || f0_r0 === "AwaitingRepair" || f0_r0 === "AwaitingPersistence" || f0_r0 === "Created" || f0_r0 === "JoinHookFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "viewChecked") ? o0["viewChecked"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "validProfile") ? o0["validProfile"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "currentConsent") ? o0["currentConsent"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "currentEligibility") ? o0["currentEligibility"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "rejoin") ? o0["rejoin"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "invited") ? o0["invited"] : undefined; const f0_v6 = typeof f0_r6 === "boolean" ? f0_r6 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "referred") ? o0["referred"] : undefined; const f0_v7 = typeof f0_r7 === "boolean" ? f0_r7 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "invalidReferral") ? o0["invalidReferral"] : undefined; const f0_v8 = typeof f0_r8 === "boolean" ? f0_r8 : undefined; if (f0_v8 === undefined) return undefined; const f0_r9 = Object.hasOwn(o0, "ageAllowed") ? o0["ageAllowed"] : undefined; const f0_v9 = typeof f0_r9 === "boolean" ? f0_r9 : undefined; if (f0_v9 === undefined) return undefined; return { phase: f0_v0, viewChecked: f0_v1, validProfile: f0_v2, currentConsent: f0_v3, currentEligibility: f0_v4, rejoin: f0_v5, invited: f0_v6, referred: f0_v7, invalidReferral: f0_v8, ageAllowed: f0_v9 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingAccountView" || raw.phase === "AccountChanged" || raw.phase === "AwaitingProfile" || raw.phase === "InvalidProfile" || raw.phase === "AwaitingConsent" || raw.phase === "ConsentMismatch" || raw.phase === "AwaitingEligibility" || raw.phase === "NeedsReview" || raw.phase === "AwaitingMembership" || raw.phase === "NeedsInvite" || raw.phase === "InvalidInvitation" || raw.phase === "AwaitingAge" || raw.phase === "BelowJoinAge" || raw.phase === "ReturnExisting" || raw.phase === "AwaitingRepair" || raw.phase === "AwaitingPersistence" || raw.phase === "Created" || raw.phase === "JoinHookFailed") && typeof raw.viewChecked === "boolean" && typeof raw.validProfile === "boolean" && typeof raw.currentConsent === "boolean" && typeof raw.currentEligibility === "boolean" && typeof raw.rejoin === "boolean" && typeof raw.invited === "boolean" && typeof raw.referred === "boolean" && typeof raw.invalidReferral === "boolean" && typeof raw.ageAllowed === "boolean" && Object.keys(raw).length === 10)) return undefined;
-  const parsed: Enrollment = ({ phase: raw.phase, viewChecked: raw.viewChecked, validProfile: raw.validProfile, currentConsent: raw.currentConsent, currentEligibility: raw.currentEligibility, rejoin: raw.rejoin, invited: raw.invited, referred: raw.referred, invalidReferral: raw.invalidReferral, ageAllowed: raw.ageAllowed });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

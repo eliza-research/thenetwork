@@ -188,17 +188,17 @@ export function step(current: ReviewRequest, event: Event): ReviewRequest {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "checkBatch") { const r0 = Object.hasOwn(raw, "pending") ? raw["pending"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "ownerMatches") ? raw["ownerMatches"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "batchIdValid") ? raw["batchIdValid"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "revision") ? raw["revision"] : undefined; const p3 = typeof r3 === "number" && Number.isSafeInteger(r3) ? r3 + 0 : undefined; if (p3 === undefined) return undefined; const r4 = Object.hasOwn(raw, "asOf") ? raw["asOf"] : undefined; const p4 = typeof r4 === "number" && Number.isSafeInteger(r4) ? r4 + 0 : undefined; if (p4 === undefined) return undefined; const r5 = Object.hasOwn(raw, "expiresAt") ? raw["expiresAt"] : undefined; const p5 = typeof r5 === "number" && Number.isSafeInteger(r5) ? r5 + 0 : undefined; if (p5 === undefined) return undefined; return { type: "checkBatch", pending: p0, ownerMatches: p1, batchIdValid: p2, revision: p3, asOf: p4, expiresAt: p5 }; }
+    if (type === "checkItems") { const r0 = Object.hasOwn(raw, "itemCount") ? raw["itemCount"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "distinctIds") ? raw["distinctIds"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "allItemsValid") ? raw["allItemsValid"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "checkItems", itemCount: p0, distinctIds: p1, allItemsValid: p2 }; }
+    if (type === "readCommand") { const r0 = Object.hasOwn(raw, "verb") ? raw["verb"] : undefined; const p0 = (r0 === "AcceptVerb" || r0 === "RejectVerb" || r0 === "EditVerb") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "tokenMatches") ? raw["tokenMatches"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "itemExists") ? raw["itemExists"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "scopeGiven") ? raw["scopeGiven"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; const r4 = Object.hasOwn(raw, "wordingGiven") ? raw["wordingGiven"] : undefined; const p4 = typeof r4 === "boolean" ? r4 : undefined; if (p4 === undefined) return undefined; const r5 = Object.hasOwn(raw, "wordingValid") ? raw["wordingValid"] : undefined; const p5 = typeof r5 === "boolean" ? r5 : undefined; if (p5 === undefined) return undefined; return { type: "readCommand", verb: p0, tokenMatches: p1, itemExists: p2, scopeGiven: p3, wordingGiven: p4, wordingValid: p5 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "checkBatch" && typeof raw.pending === "boolean" && typeof raw.ownerMatches === "boolean" && typeof raw.batchIdValid === "boolean" && Number.isSafeInteger(raw.revision) && Number.isSafeInteger(raw.asOf) && Number.isSafeInteger(raw.expiresAt)) return { type: "checkBatch", pending: raw.pending, ownerMatches: raw.ownerMatches, batchIdValid: raw.batchIdValid, revision: raw.revision, asOf: raw.asOf, expiresAt: raw.expiresAt };
-  if (raw.type === "checkItems" && Number.isSafeInteger(raw.itemCount) && typeof raw.distinctIds === "boolean" && typeof raw.allItemsValid === "boolean") return { type: "checkItems", itemCount: raw.itemCount, distinctIds: raw.distinctIds, allItemsValid: raw.allItemsValid };
-  if (raw.type === "readCommand" && (raw.verb === "AcceptVerb" || raw.verb === "RejectVerb" || raw.verb === "EditVerb") && typeof raw.tokenMatches === "boolean" && typeof raw.itemExists === "boolean" && typeof raw.scopeGiven === "boolean" && typeof raw.wordingGiven === "boolean" && typeof raw.wordingValid === "boolean") return { type: "readCommand", verb: raw.verb, tokenMatches: raw.tokenMatches, itemExists: raw.itemExists, scopeGiven: raw.scopeGiven, wordingGiven: raw.wordingGiven, wordingValid: raw.wordingValid };
-  return undefined;
 }
 
 /**
@@ -209,15 +209,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ReviewRequest | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ReviewRequest | undefined = ((v0: unknown): ReviewRequest | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unchecked" || f0_r0 === "NeedsItems" || f0_r0 === "BatchUnavailable" || f0_r0 === "ReadyToReview" || f0_r0 === "CommandRefused" || f0_r0 === "AcceptItem" || f0_r0 === "RejectItem" || f0_r0 === "PreviewEdit") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "metadataApproved") ? o0["metadataApproved"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "itemsApproved") ? o0["itemsApproved"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "commandBound") ? o0["commandBound"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, metadataApproved: f0_v1, itemsApproved: f0_v2, commandBound: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Unchecked" || raw.phase === "NeedsItems" || raw.phase === "BatchUnavailable" || raw.phase === "ReadyToReview" || raw.phase === "CommandRefused" || raw.phase === "AcceptItem" || raw.phase === "RejectItem" || raw.phase === "PreviewEdit") && typeof raw.metadataApproved === "boolean" && typeof raw.itemsApproved === "boolean" && typeof raw.commandBound === "boolean" && Object.keys(raw).length === 4)) return undefined;
-  const parsed: ReviewRequest = ({ phase: raw.phase, metadataApproved: raw.metadataApproved, itemsApproved: raw.itemsApproved, commandBound: raw.commandBound });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

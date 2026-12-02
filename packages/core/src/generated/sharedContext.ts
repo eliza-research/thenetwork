@@ -267,19 +267,19 @@ export function step(current: SharedContext, event: Event): SharedContext {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "checkAccount") { const r0 = Object.hasOwn(raw, "canReadAccount") ? raw["canReadAccount"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkAccount", canReadAccount: p0 }; }
+    if (type === "checkMembership") { const r0 = Object.hasOwn(raw, "exactMember") ? raw["exactMember"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkMembership", exactMember: p0 }; }
+    if (type === "checkMember") { const r0 = Object.hasOwn(raw, "memberAndModeExist") ? raw["memberAndModeExist"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkMember", memberAndModeExist: p0 }; }
+    if (type === "checkLabels") { const r0 = Object.hasOwn(raw, "labelsSafe") ? raw["labelsSafe"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkLabels", labelsSafe: p0 }; }
+    if (type === "checkFacets") { const r0 = Object.hasOwn(raw, "facetCount") ? raw["facetCount"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "oversized") ? raw["oversized"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkFacets", facetCount: p0, oversized: p1 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "checkAccount" && typeof raw.canReadAccount === "boolean") return { type: "checkAccount", canReadAccount: raw.canReadAccount };
-  if (raw.type === "checkMembership" && typeof raw.exactMember === "boolean") return { type: "checkMembership", exactMember: raw.exactMember };
-  if (raw.type === "checkMember" && typeof raw.memberAndModeExist === "boolean") return { type: "checkMember", memberAndModeExist: raw.memberAndModeExist };
-  if (raw.type === "checkLabels" && typeof raw.labelsSafe === "boolean") return { type: "checkLabels", labelsSafe: raw.labelsSafe };
-  if (raw.type === "checkFacets" && Number.isSafeInteger(raw.facetCount) && typeof raw.oversized === "boolean") return { type: "checkFacets", facetCount: raw.facetCount, oversized: raw.oversized };
-  return undefined;
 }
 
 /**
@@ -290,15 +290,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): SharedContext | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: SharedContext | undefined = ((v0: unknown): SharedContext | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CheckingAccount" || f0_r0 === "CheckingMembership" || f0_r0 === "CheckingMember" || f0_r0 === "CheckingLabels" || f0_r0 === "CheckingFacets" || f0_r0 === "ContextReady" || f0_r0 === "Withheld") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "CheckingAccount" || raw.phase === "CheckingMembership" || raw.phase === "CheckingMember" || raw.phase === "CheckingLabels" || raw.phase === "CheckingFacets" || raw.phase === "ContextReady" || raw.phase === "Withheld") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: SharedContext = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

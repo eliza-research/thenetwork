@@ -200,18 +200,18 @@ export function step(current: AssignmentRun, event: Event): AssignmentRun {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "configureAssignment") { const r0 = Object.hasOwn(raw, "totalRounds") ? raw["totalRounds"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "baseRounds") ? raw["baseRounds"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "configureAssignment", totalRounds: p0, baseRounds: p1 }; }
+    if (type === "openRound") return { type: "openRound" };
+    if (type === "closeRound") return { type: "closeRound" };
+    if (type === "reservePair") { const r0 = Object.hasOwn(raw, "pairKey") ? raw["pairKey"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "memberA") ? raw["memberA"] : undefined; const p1 = typeof r1 === "string" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "memberB") ? raw["memberB"] : undefined; const p2 = typeof r2 === "string" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "withinBackupDegree") ? raw["withinBackupDegree"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; return { type: "reservePair", pairKey: p0, memberA: p1, memberB: p2, withinBackupDegree: p3 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "configureAssignment" && Number.isSafeInteger(raw.totalRounds) && Number.isSafeInteger(raw.baseRounds)) return { type: "configureAssignment", totalRounds: raw.totalRounds, baseRounds: raw.baseRounds };
-  if (raw.type === "openRound") return { type: "openRound" };
-  if (raw.type === "closeRound") return { type: "closeRound" };
-  if (raw.type === "reservePair" && typeof raw.pairKey === "string" && typeof raw.memberA === "string" && typeof raw.memberB === "string" && typeof raw.withinBackupDegree === "boolean") return { type: "reservePair", pairKey: raw.pairKey, memberA: raw.memberA, memberB: raw.memberB, withinBackupDegree: raw.withinBackupDegree };
-  return undefined;
 }
 
 /**
@@ -222,15 +222,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): AssignmentRun | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: AssignmentRun | undefined = ((v0: unknown): AssignmentRun | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 8) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NotConfigured" || f0_r0 === "BetweenRounds" || f0_r0 === "InRound" || f0_r0 === "Finished") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "round") ? o0["round"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "totalRounds") ? o0["totalRounds"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "baseRounds") ? o0["baseRounds"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "proposed") ? o0["proposed"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "usedPairs") ? o0["usedPairs"] : undefined; const f0_v5 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = {}; for (const k1 of Object.keys(o1)) { if (!(k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[k1] = item1; } return out1 as Record<string, boolean>; })(f0_r5); if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "usedInRound") ? o0["usedInRound"] : undefined; const f0_v6 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = {}; for (const k1 of Object.keys(o1)) { if (!(k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[k1] = item1; } return out1 as Record<string, boolean>; })(f0_r6); if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "memberCounts") ? o0["memberCounts"] : undefined; const f0_v7 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = {}; for (const k1 of Object.keys(o1)) { if (!(k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[k1] = item1; } return out1 as Record<string, number>; })(f0_r7); if (f0_v7 === undefined) return undefined; return { phase: f0_v0, round: f0_v1, totalRounds: f0_v2, baseRounds: f0_v3, proposed: f0_v4, usedPairs: f0_v5, usedInRound: f0_v6, memberCounts: f0_v7 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "NotConfigured" || raw.phase === "BetweenRounds" || raw.phase === "InRound" || raw.phase === "Finished") && Number.isSafeInteger(raw.round) && Number.isSafeInteger(raw.totalRounds) && Number.isSafeInteger(raw.baseRounds) && Number.isSafeInteger(raw.proposed) && typeof raw.usedPairs === "object" && raw.usedPairs !== null && !Array.isArray(raw.usedPairs) && Object.entries(raw.usedPairs).every(([k1, x1]: [string, any]) => k1.startsWith("$") && typeof x1 === "boolean") && typeof raw.usedInRound === "object" && raw.usedInRound !== null && !Array.isArray(raw.usedInRound) && Object.entries(raw.usedInRound).every(([k1, x1]: [string, any]) => k1.startsWith("$") && typeof x1 === "boolean") && typeof raw.memberCounts === "object" && raw.memberCounts !== null && !Array.isArray(raw.memberCounts) && Object.entries(raw.memberCounts).every(([k1, x1]: [string, any]) => k1.startsWith("$") && Number.isSafeInteger(x1)) && Object.keys(raw).length === 8)) return undefined;
-  const parsed: AssignmentRun = ({ phase: raw.phase, round: raw.round, totalRounds: raw.totalRounds, baseRounds: raw.baseRounds, proposed: raw.proposed, usedPairs: Object.fromEntries(Object.entries(raw.usedPairs).map(([k1, x1]: [string, any]) => [k1, x1])), usedInRound: Object.fromEntries(Object.entries(raw.usedInRound).map(([k1, x1]: [string, any]) => [k1, x1])), memberCounts: Object.fromEntries(Object.entries(raw.memberCounts).map(([k1, x1]: [string, any]) => [k1, x1])) });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

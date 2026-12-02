@@ -159,24 +159,75 @@ export function step(current, event) {
  */
 //@ skip
 export function parseEvent(x) {
-    let raw;
     try {
-        raw = JSON.parse(JSON.stringify(x));
+        if (typeof x !== "object" || x === null || Array.isArray(x))
+            return undefined;
+        const raw = x;
+        const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+        if (type === "readToken") {
+            const r0 = Object.hasOwn(raw, "tokenPresent") ? raw["tokenPresent"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            const r1 = Object.hasOwn(raw, "tokenLength") ? raw["tokenLength"] : undefined;
+            const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined;
+            if (p1 === undefined)
+                return undefined;
+            return { type: "readToken", tokenPresent: p0, tokenLength: p1 };
+        }
+        if (type === "readRow") {
+            const r0 = Object.hasOwn(raw, "sameAppRow") ? raw["sameAppRow"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            const r1 = Object.hasOwn(raw, "expired") ? raw["expired"] : undefined;
+            const p1 = typeof r1 === "boolean" ? r1 : undefined;
+            if (p1 === undefined)
+                return undefined;
+            const r2 = Object.hasOwn(raw, "hasRevocation") ? raw["hasRevocation"] : undefined;
+            const p2 = typeof r2 === "boolean" ? r2 : undefined;
+            if (p2 === undefined)
+                return undefined;
+            const r3 = Object.hasOwn(raw, "revocationDue") ? raw["revocationDue"] : undefined;
+            const p3 = typeof r3 === "boolean" ? r3 : undefined;
+            if (p3 === undefined)
+                return undefined;
+            const r4 = Object.hasOwn(raw, "banned") ? raw["banned"] : undefined;
+            const p4 = typeof r4 === "boolean" ? r4 : undefined;
+            if (p4 === undefined)
+                return undefined;
+            const r5 = Object.hasOwn(raw, "rotationRequested") ? raw["rotationRequested"] : undefined;
+            const p5 = typeof r5 === "boolean" ? r5 : undefined;
+            if (p5 === undefined)
+                return undefined;
+            const r6 = Object.hasOwn(raw, "oldEnough") ? raw["oldEnough"] : undefined;
+            const p6 = typeof r6 === "boolean" ? r6 : undefined;
+            if (p6 === undefined)
+                return undefined;
+            const r7 = Object.hasOwn(raw, "at") ? raw["at"] : undefined;
+            const p7 = typeof r7 === "number" && Number.isSafeInteger(r7) ? r7 + 0 : undefined;
+            if (p7 === undefined)
+                return undefined;
+            return { type: "readRow", sameAppRow: p0, expired: p1, hasRevocation: p2, revocationDue: p3, banned: p4, rotationRequested: p5, oldEnough: p6, at: p7 };
+        }
+        if (type === "recordRevocation") {
+            const r0 = Object.hasOwn(raw, "rowLive") ? raw["rowLive"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            const r1 = Object.hasOwn(raw, "rotatedMeanwhile") ? raw["rotatedMeanwhile"] : undefined;
+            const p1 = typeof r1 === "boolean" ? r1 : undefined;
+            if (p1 === undefined)
+                return undefined;
+            return { type: "recordRevocation", rowLive: p0, rotatedMeanwhile: p1 };
+        }
+        if (type === "recordReplacement")
+            return { type: "recordReplacement" };
+        return undefined;
     }
     catch {
         return undefined;
     }
-    if (typeof raw !== "object" || raw === null)
-        return undefined;
-    if (raw.type === "readToken" && typeof raw.tokenPresent === "boolean" && Number.isSafeInteger(raw.tokenLength))
-        return { type: "readToken", tokenPresent: raw.tokenPresent, tokenLength: raw.tokenLength };
-    if (raw.type === "readRow" && typeof raw.sameAppRow === "boolean" && typeof raw.expired === "boolean" && typeof raw.hasRevocation === "boolean" && typeof raw.revocationDue === "boolean" && typeof raw.banned === "boolean" && typeof raw.rotationRequested === "boolean" && typeof raw.oldEnough === "boolean" && Number.isSafeInteger(raw.at))
-        return { type: "readRow", sameAppRow: raw.sameAppRow, expired: raw.expired, hasRevocation: raw.hasRevocation, revocationDue: raw.revocationDue, banned: raw.banned, rotationRequested: raw.rotationRequested, oldEnough: raw.oldEnough, at: raw.at };
-    if (raw.type === "recordRevocation" && typeof raw.rowLive === "boolean" && typeof raw.rotatedMeanwhile === "boolean")
-        return { type: "recordRevocation", rowLive: raw.rowLive, rotatedMeanwhile: raw.rotatedMeanwhile };
-    if (raw.type === "recordReplacement")
-        return { type: "recordReplacement" };
-    return undefined;
 }
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
@@ -186,17 +237,17 @@ export function parseEvent(x) {
  */
 //@ skip
 export function parseState(x) {
-    let raw;
     try {
-        raw = JSON.parse(JSON.stringify(x));
+        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
+            return undefined; const o0 = v0; if (Object.keys(o0).length !== 2)
+            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Beginning" || f0_r0 === "LookingUp" || f0_r0 === "Refused" || f0_r0 === "Usable" || f0_r0 === "RevokingOld" || f0_r0 === "IssuingReplacement" || f0_r0 === "Rotated") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; const f0_r1 = Object.hasOwn(o0, "revokeAt") ? o0["revokeAt"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined)
+            return undefined; return { phase: f0_v0, revokeAt: f0_v1 }; })(x);
+        return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {
         return undefined;
     }
-    if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Beginning" || raw.phase === "LookingUp" || raw.phase === "Refused" || raw.phase === "Usable" || raw.phase === "RevokingOld" || raw.phase === "IssuingReplacement" || raw.phase === "Rotated") && Number.isSafeInteger(raw.revokeAt) && Object.keys(raw).length === 2))
-        return undefined;
-    const parsed = ({ phase: raw.phase, revokeAt: raw.revokeAt });
-    return inv(parsed) ? parsed : undefined;
 }
 /** Proof obligation: the initial state satisfies every `always` rule. */
 export function initialHolds() {

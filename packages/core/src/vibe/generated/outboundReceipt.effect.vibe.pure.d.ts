@@ -96,3 +96,8 @@ export declare function parseState(x: unknown): ReceiptLifecycle | undefined;
 export declare function snapshot_outboundReceipt<A>(value: A): A;
 /** @throws {never} */
 export declare function snapshot_in_outboundReceipt<A>(value: A): A;
+/** @throws {never} */
+export declare function snapshot_cache_set_outboundReceipt<S>(cache: Map<string, {
+    readonly raw: string;
+    readonly state: S;
+}>, key: string, raw: string, state: S): void;

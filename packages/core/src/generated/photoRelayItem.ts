@@ -726,22 +726,22 @@ export function step(current: PhotoOffer, event: Event): PhotoOffer {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "askReceiver") { const r0 = Object.hasOwn(raw, "at") ? raw["at"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "askReceiver", at: p0 }; }
+    if (type === "answerYes") { const r0 = Object.hasOwn(raw, "at") ? raw["at"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "answerYes", at: p0 }; }
+    if (type === "answerNo") return { type: "answerNo" };
+    if (type === "lapseAnswer") { const r0 = Object.hasOwn(raw, "at") ? raw["at"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "lapseAnswer", at: p0 }; }
+    if (type === "settleReview") { const r0 = Object.hasOwn(raw, "approved") ? raw["approved"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "rejected") ? raw["rejected"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "timedOut") ? raw["timedOut"] : undefined; const p2 = typeof r2 === "number" && Number.isSafeInteger(r2) ? r2 + 0 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "total") ? raw["total"] : undefined; const p3 = typeof r3 === "number" && Number.isSafeInteger(r3) ? r3 + 0 : undefined; if (p3 === undefined) return undefined; return { type: "settleReview", approved: p0, rejected: p1, timedOut: p2, total: p3 }; }
+    if (type === "revokeOffer") { const r0 = Object.hasOwn(raw, "ownerMatches") ? raw["ownerMatches"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "revokeOffer", ownerMatches: p0 }; }
+    if (type === "endOffer") return { type: "endOffer" };
+    if (type === "reportOffer") { const r0 = Object.hasOwn(raw, "byReceiver") ? raw["byReceiver"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "reportOffer", byReceiver: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "askReceiver" && Number.isSafeInteger(raw.at)) return { type: "askReceiver", at: raw.at };
-  if (raw.type === "answerYes" && Number.isSafeInteger(raw.at)) return { type: "answerYes", at: raw.at };
-  if (raw.type === "answerNo") return { type: "answerNo" };
-  if (raw.type === "lapseAnswer" && Number.isSafeInteger(raw.at)) return { type: "lapseAnswer", at: raw.at };
-  if (raw.type === "settleReview" && Number.isSafeInteger(raw.approved) && Number.isSafeInteger(raw.rejected) && Number.isSafeInteger(raw.timedOut) && Number.isSafeInteger(raw.total)) return { type: "settleReview", approved: raw.approved, rejected: raw.rejected, timedOut: raw.timedOut, total: raw.total };
-  if (raw.type === "revokeOffer" && typeof raw.ownerMatches === "boolean") return { type: "revokeOffer", ownerMatches: raw.ownerMatches };
-  if (raw.type === "endOffer") return { type: "endOffer" };
-  if (raw.type === "reportOffer" && typeof raw.byReceiver === "boolean") return { type: "reportOffer", byReceiver: raw.byReceiver };
-  return undefined;
 }
 
 /**
@@ -752,15 +752,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): PhotoOffer | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: PhotoOffer | undefined = ((v0: unknown): PhotoOffer | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Asking" || f0_r0 === "Reviewing" || f0_r0 === "Ready" || f0_r0 === "Declined" || f0_r0 === "Lapsed" || f0_r0 === "Rejected" || f0_r0 === "CheckTimedOut" || f0_r0 === "Revoked" || f0_r0 === "Ended" || f0_r0 === "Reported") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "answerBy") ? o0["answerBy"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, answerBy: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Asking" || raw.phase === "Reviewing" || raw.phase === "Ready" || raw.phase === "Declined" || raw.phase === "Lapsed" || raw.phase === "Rejected" || raw.phase === "CheckTimedOut" || raw.phase === "Revoked" || raw.phase === "Ended" || raw.phase === "Reported") && Number.isSafeInteger(raw.answerBy) && Object.keys(raw).length === 2)) return undefined;
-  const parsed: PhotoOffer = ({ phase: raw.phase, answerBy: raw.answerBy });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

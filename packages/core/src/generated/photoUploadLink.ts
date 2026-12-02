@@ -174,17 +174,17 @@ export function step(current: PhotoUploadLink, event: Event): PhotoUploadLink {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_UploadLinkHolder = (v: unknown): UploadLinkHolder | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "takesPhotos") ? o0["takesPhotos"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "adult") ? o0["adult"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "banned") ? o0["banned"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "held") ? o0["held"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "liveMember") ? o0["liveMember"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; return { takesPhotos: f0_v0, adult: f0_v1, banned: f0_v2, held: f0_v3, liveMember: f0_v4 }; };
+    if (type === "issueUploadLink") { const r0 = Object.hasOwn(raw, "holder") ? raw["holder"] : undefined; const p0 = parse_UploadLinkHolder(r0); if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "at") ? raw["at"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "issueUploadLink", holder: p0, at: p1 }; }
+    if (type === "redeemUploadLink") { const r0 = Object.hasOwn(raw, "holder") ? raw["holder"] : undefined; const p0 = parse_UploadLinkHolder(r0); if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "sameApp") ? raw["sameApp"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "at") ? raw["at"] : undefined; const p2 = typeof r2 === "number" && Number.isSafeInteger(r2) ? r2 + 0 : undefined; if (p2 === undefined) return undefined; return { type: "redeemUploadLink", holder: p0, sameApp: p1, at: p2 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_UploadLinkHolder = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.takesPhotos === "boolean" && typeof v.adult === "boolean" && typeof v.banned === "boolean" && typeof v.held === "boolean" && typeof v.liveMember === "boolean";
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "issueUploadLink" && is_UploadLinkHolder(raw.holder) && Number.isSafeInteger(raw.at)) return { type: "issueUploadLink", holder: ({ takesPhotos: raw.holder.takesPhotos, adult: raw.holder.adult, banned: raw.holder.banned, held: raw.holder.held, liveMember: raw.holder.liveMember }), at: raw.at };
-  if (raw.type === "redeemUploadLink" && is_UploadLinkHolder(raw.holder) && typeof raw.sameApp === "boolean" && Number.isSafeInteger(raw.at)) return { type: "redeemUploadLink", holder: ({ takesPhotos: raw.holder.takesPhotos, adult: raw.holder.adult, banned: raw.holder.banned, held: raw.holder.held, liveMember: raw.holder.liveMember }), sameApp: raw.sameApp, at: raw.at };
-  return undefined;
 }
 
 /**
@@ -195,15 +195,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): PhotoUploadLink | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: PhotoUploadLink | undefined = ((v0: unknown): PhotoUploadLink | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "UploadLinkNone" || f0_r0 === "UploadLinkOpen" || f0_r0 === "UploadLinkSpent" || f0_r0 === "UploadLinkRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "issuedAt") ? o0["issuedAt"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "expiresAt") ? o0["expiresAt"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, issuedAt: f0_v1, expiresAt: f0_v2 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "UploadLinkNone" || raw.phase === "UploadLinkOpen" || raw.phase === "UploadLinkSpent" || raw.phase === "UploadLinkRefused") && Number.isSafeInteger(raw.issuedAt) && Number.isSafeInteger(raw.expiresAt) && Object.keys(raw).length === 3)) return undefined;
-  const parsed: PhotoUploadLink = ({ phase: raw.phase, issuedAt: raw.issuedAt, expiresAt: raw.expiresAt });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

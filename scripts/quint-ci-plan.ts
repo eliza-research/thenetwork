@@ -18,6 +18,7 @@ const sharedFiles = new Set([
   "tools/vibestack/package.json",
   "tools/vibestack/pnpm-lock.yaml",
   "tools/vibestack/pnpm-workspace.yaml",
+  "tools/vibestack/vibestack/run.ts",
   "tools/vibestack/vibestack/simulator.ts",
 ]);
 

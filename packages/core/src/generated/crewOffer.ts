@@ -205,20 +205,20 @@ export function step(current: CrewOfferState, event: Event): CrewOfferState {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "openOffer") { const r0 = Object.hasOwn(raw, "invitees") ? raw["invitees"] : undefined; const p0 = ((v0: unknown): string[] | undefined => { if (!Array.isArray(v0)) return undefined; const out0: string[] = new Array(v0.length); for (let i0 = 0; i0 < v0.length; i0++) { if (!(i0 in v0)) return undefined; const r0 = v0[i0]; const item0 = typeof r0 === "string" ? r0 : undefined; if (item0 === undefined) return undefined; out0[i0] = item0; } return out0; })(r0); if (p0 === undefined) return undefined; return { type: "openOffer", invitees: p0 }; }
+    if (type === "extendOffer") { const r0 = Object.hasOwn(raw, "memberId") ? raw["memberId"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "enjoyedPlan") ? raw["enjoyedPlan"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "extendOffer", memberId: p0, enjoyedPlan: p1 }; }
+    if (type === "recordCrewAnswer") { const r0 = Object.hasOwn(raw, "memberId") ? raw["memberId"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "accepted") ? raw["accepted"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "recordCrewAnswer", memberId: p0, accepted: p1 }; }
+    if (type === "finishCrewAnswers") return { type: "finishCrewAnswers" };
+    if (type === "expireCrewOffer") { const r0 = Object.hasOwn(raw, "elapsedMs") ? raw["elapsedMs"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "expireCrewOffer", elapsedMs: p0 }; }
+    if (type === "forgetCrewInvitee") { const r0 = Object.hasOwn(raw, "memberId") ? raw["memberId"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "forgetCrewInvitee", memberId: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "openOffer" && Array.isArray(raw.invitees) && raw.invitees.every((x0: any) => typeof x0 === "string")) return { type: "openOffer", invitees: raw.invitees.map((x0: any) => x0) };
-  if (raw.type === "extendOffer" && typeof raw.memberId === "string" && typeof raw.enjoyedPlan === "boolean") return { type: "extendOffer", memberId: raw.memberId, enjoyedPlan: raw.enjoyedPlan };
-  if (raw.type === "recordCrewAnswer" && typeof raw.memberId === "string" && typeof raw.accepted === "boolean") return { type: "recordCrewAnswer", memberId: raw.memberId, accepted: raw.accepted };
-  if (raw.type === "finishCrewAnswers") return { type: "finishCrewAnswers" };
-  if (raw.type === "expireCrewOffer" && Number.isSafeInteger(raw.elapsedMs)) return { type: "expireCrewOffer", elapsedMs: raw.elapsedMs };
-  if (raw.type === "forgetCrewInvitee" && typeof raw.memberId === "string") return { type: "forgetCrewInvitee", memberId: raw.memberId };
-  return undefined;
 }
 
 /**
@@ -229,15 +229,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): CrewOfferState | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: CrewOfferState | undefined = ((v0: unknown): CrewOfferState | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unopened" || f0_r0 === "Open" || f0_r0 === "Resolved") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "offered") ? o0["offered"] : undefined; const f0_v1 = ((v1: unknown): string[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: string[] = new Array(v1.length); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = typeof r1 === "string" ? r1 : undefined; if (item1 === undefined) return undefined; out1[i1] = item1; } return out1; })(f0_r1); if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "yes") ? o0["yes"] : undefined; const f0_v2 = ((v1: unknown): string[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: string[] = new Array(v1.length); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = typeof r1 === "string" ? r1 : undefined; if (item1 === undefined) return undefined; out1[i1] = item1; } return out1; })(f0_r2); if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "no") ? o0["no"] : undefined; const f0_v3 = ((v1: unknown): string[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: string[] = new Array(v1.length); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = typeof r1 === "string" ? r1 : undefined; if (item1 === undefined) return undefined; out1[i1] = item1; } return out1; })(f0_r3); if (f0_v3 === undefined) return undefined; return { phase: f0_v0, offered: f0_v1, yes: f0_v2, no: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Unopened" || raw.phase === "Open" || raw.phase === "Resolved") && Array.isArray(raw.offered) && raw.offered.every((x1: any) => typeof x1 === "string") && Array.isArray(raw.yes) && raw.yes.every((x1: any) => typeof x1 === "string") && Array.isArray(raw.no) && raw.no.every((x1: any) => typeof x1 === "string") && Object.keys(raw).length === 4)) return undefined;
-  const parsed: CrewOfferState = ({ phase: raw.phase, offered: raw.offered.map((x1: any) => x1), yes: raw.yes.map((x1: any) => x1), no: raw.no.map((x1: any) => x1) });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

@@ -282,17 +282,17 @@ export function step(current: RouteCheck, event: Event): RouteCheck {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_RouteFacts = (v: unknown): RouteFacts | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "appRoute") ? o0["appRoute"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "roleRestricted") ? o0["roleRestricted"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "mutating") ? o0["mutating"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "hasModeHeader") ? o0["hasModeHeader"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "matchesMode") ? o0["matchesMode"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; return { appRoute: f0_v0, roleRestricted: f0_v1, mutating: f0_v2, hasModeHeader: f0_v3, matchesMode: f0_v4 }; };
+    if (type === "authorizeRoute") { const r0 = Object.hasOwn(raw, "routeFacts") ? raw["routeFacts"] : undefined; const p0 = parse_RouteFacts(r0); if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "roles") ? raw["roles"] : undefined; const p1 = ((v0: unknown): string[] | undefined => { if (!Array.isArray(v0)) return undefined; const out0: string[] = new Array(v0.length); for (let i0 = 0; i0 < v0.length; i0++) { if (!(i0 in v0)) return undefined; const r0 = v0[i0]; const item0 = typeof r0 === "string" ? r0 : undefined; if (item0 === undefined) return undefined; out0[i0] = item0; } return out0; })(r1); if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "requiredRoles") ? raw["requiredRoles"] : undefined; const p2 = ((v0: unknown): string[] | undefined => { if (!Array.isArray(v0)) return undefined; const out0: string[] = new Array(v0.length); for (let i0 = 0; i0 < v0.length; i0++) { if (!(i0 in v0)) return undefined; const r0 = v0[i0]; const item0 = typeof r0 === "string" ? r0 : undefined; if (item0 === undefined) return undefined; out0[i0] = item0; } return out0; })(r2); if (p2 === undefined) return undefined; return { type: "authorizeRoute", routeFacts: p0, roles: p1, requiredRoles: p2 }; }
+    if (type === "enterHandler") return { type: "enterHandler" };
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_RouteFacts = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.appRoute === "boolean" && typeof v.roleRestricted === "boolean" && typeof v.mutating === "boolean" && typeof v.hasModeHeader === "boolean" && typeof v.matchesMode === "boolean";
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "authorizeRoute" && is_RouteFacts(raw.routeFacts) && Array.isArray(raw.roles) && raw.roles.every((x0: any) => typeof x0 === "string") && Array.isArray(raw.requiredRoles) && raw.requiredRoles.every((x0: any) => typeof x0 === "string")) return { type: "authorizeRoute", routeFacts: ({ appRoute: raw.routeFacts.appRoute, roleRestricted: raw.routeFacts.roleRestricted, mutating: raw.routeFacts.mutating, hasModeHeader: raw.routeFacts.hasModeHeader, matchesMode: raw.routeFacts.matchesMode }), roles: raw.roles.map((x0: any) => x0), requiredRoles: raw.requiredRoles.map((x0: any) => x0) };
-  if (raw.type === "enterHandler") return { type: "enterHandler" };
-  return undefined;
 }
 
 /**
@@ -303,15 +303,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): RouteCheck | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: RouteCheck | undefined = ((v0: unknown): RouteCheck | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "RouteUnchecked" || f0_r0 === "RouteAdmitted" || f0_r0 === "RouteRefused" || f0_r0 === "RouteRunning") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "decision") ? o0["decision"] : undefined; const f0_v1 = (f0_r1 === "NoAppRole" || f0_r1 === "AdmitRoute" || f0_r1 === "NeedsRole" || f0_r1 === "ModeChanged") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, decision: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "RouteUnchecked" || raw.phase === "RouteAdmitted" || raw.phase === "RouteRefused" || raw.phase === "RouteRunning") && (raw.decision === "NoAppRole" || raw.decision === "AdmitRoute" || raw.decision === "NeedsRole" || raw.decision === "ModeChanged") && Object.keys(raw).length === 2)) return undefined;
-  const parsed: RouteCheck = ({ phase: raw.phase, decision: raw.decision });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

@@ -415,22 +415,22 @@ export function step(current: PrivacyRequest, event: Event): PrivacyRequest {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "beginPrivacyRequest") { const r0 = Object.hasOwn(raw, "operation") ? raw["operation"] : undefined; const p0 = (r0 === "LeaveApp" || r0 === "DeleteAccount" || r0 === "ExportApp") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "beginPrivacyRequest", operation: p0 }; }
+    if (type === "recordLeaveConsent") { const r0 = Object.hasOwn(raw, "recorded") ? raw["recorded"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "membershipBound") ? raw["membershipBound"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "recordLeaveConsent", recorded: p0, membershipBound: p1 }; }
+    if (type === "recordAppForget") return { type: "recordAppForget" };
+    if (type === "checkErasureOwner") { const r0 = Object.hasOwn(raw, "authorityCurrent") ? raw["authorityCurrent"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkErasureOwner", authorityCurrent: p0 }; }
+    if (type === "recordAccountCleanup") return { type: "recordAccountCleanup" };
+    if (type === "recordAccountErasure") { const r0 = Object.hasOwn(raw, "committed") ? raw["committed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordAccountErasure", committed: p0 }; }
+    if (type === "checkAppExport") { const r0 = Object.hasOwn(raw, "membershipBound") ? raw["membershipBound"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkAppExport", membershipBound: p0 }; }
+    if (type === "recordConsentExport") return { type: "recordConsentExport" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "beginPrivacyRequest" && (raw.operation === "LeaveApp" || raw.operation === "DeleteAccount" || raw.operation === "ExportApp")) return { type: "beginPrivacyRequest", operation: raw.operation };
-  if (raw.type === "recordLeaveConsent" && typeof raw.recorded === "boolean" && typeof raw.membershipBound === "boolean") return { type: "recordLeaveConsent", recorded: raw.recorded, membershipBound: raw.membershipBound };
-  if (raw.type === "recordAppForget") return { type: "recordAppForget" };
-  if (raw.type === "checkErasureOwner" && typeof raw.authorityCurrent === "boolean") return { type: "checkErasureOwner", authorityCurrent: raw.authorityCurrent };
-  if (raw.type === "recordAccountCleanup") return { type: "recordAccountCleanup" };
-  if (raw.type === "recordAccountErasure" && typeof raw.committed === "boolean") return { type: "recordAccountErasure", committed: raw.committed };
-  if (raw.type === "checkAppExport" && typeof raw.membershipBound === "boolean") return { type: "checkAppExport", membershipBound: raw.membershipBound };
-  if (raw.type === "recordConsentExport") return { type: "recordConsentExport" };
-  return undefined;
 }
 
 /**
@@ -441,15 +441,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): PrivacyRequest | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: PrivacyRequest | undefined = ((v0: unknown): PrivacyRequest | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 7) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingOperation" || f0_r0 === "AwaitingLeaveConsent" || f0_r0 === "AwaitingAppForget" || f0_r0 === "AwaitingAccountOwner" || f0_r0 === "AwaitingAccountCleanup" || f0_r0 === "AwaitingAccountErasure" || f0_r0 === "AwaitingAppExport" || f0_r0 === "AwaitingConsentExport" || f0_r0 === "CompletePrivacyRequest" || f0_r0 === "RefusedPrivacyRequest") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "operation") ? o0["operation"] : undefined; const f0_v1 = (f0_r1 === "LeaveApp" || f0_r1 === "DeleteAccount" || f0_r1 === "ExportApp") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "optedOut") ? o0["optedOut"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "ownerChecked") ? o0["ownerChecked"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "cleanupDone") ? o0["cleanupDone"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "includeMembership") ? o0["includeMembership"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "membershipBound") ? o0["membershipBound"] : undefined; const f0_v6 = typeof f0_r6 === "boolean" ? f0_r6 : undefined; if (f0_v6 === undefined) return undefined; return { phase: f0_v0, operation: f0_v1, optedOut: f0_v2, ownerChecked: f0_v3, cleanupDone: f0_v4, includeMembership: f0_v5, membershipBound: f0_v6 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingOperation" || raw.phase === "AwaitingLeaveConsent" || raw.phase === "AwaitingAppForget" || raw.phase === "AwaitingAccountOwner" || raw.phase === "AwaitingAccountCleanup" || raw.phase === "AwaitingAccountErasure" || raw.phase === "AwaitingAppExport" || raw.phase === "AwaitingConsentExport" || raw.phase === "CompletePrivacyRequest" || raw.phase === "RefusedPrivacyRequest") && (raw.operation === "LeaveApp" || raw.operation === "DeleteAccount" || raw.operation === "ExportApp") && typeof raw.optedOut === "boolean" && typeof raw.ownerChecked === "boolean" && typeof raw.cleanupDone === "boolean" && typeof raw.includeMembership === "boolean" && typeof raw.membershipBound === "boolean" && Object.keys(raw).length === 7)) return undefined;
-  const parsed: PrivacyRequest = ({ phase: raw.phase, operation: raw.operation, optedOut: raw.optedOut, ownerChecked: raw.ownerChecked, cleanupDone: raw.cleanupDone, includeMembership: raw.includeMembership, membershipBound: raw.membershipBound });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

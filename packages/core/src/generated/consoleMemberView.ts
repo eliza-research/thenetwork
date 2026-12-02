@@ -194,17 +194,17 @@ export function step(current: DetailGate, event: Event): DetailGate {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "beginDetail") return { type: "beginDetail" };
+    if (type === "cancelDetails") return { type: "cancelDetails" };
+    if (type === "finishDetail") { const r0 = Object.hasOwn(raw, "readTicket") ? raw["readTicket"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "finishDetail", readTicket: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "beginDetail") return { type: "beginDetail" };
-  if (raw.type === "cancelDetails") return { type: "cancelDetails" };
-  if (raw.type === "finishDetail" && Number.isSafeInteger(raw.readTicket)) return { type: "finishDetail", readTicket: raw.readTicket };
-  return undefined;
 }
 
 /**
@@ -215,15 +215,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): DetailGate | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: DetailGate | undefined = ((v0: unknown): DetailGate | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "lastTicket") ? o0["lastTicket"] : undefined; const f0_v0 = typeof f0_r0 === "number" && Number.isSafeInteger(f0_r0) ? f0_r0 + 0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "closedThrough") ? o0["closedThrough"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { lastTicket: f0_v0, closedThrough: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && Number.isSafeInteger(raw.lastTicket) && Number.isSafeInteger(raw.closedThrough) && Object.keys(raw).length === 2)) return undefined;
-  const parsed: DetailGate = ({ lastTicket: raw.lastTicket, closedThrough: raw.closedThrough });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

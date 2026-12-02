@@ -205,19 +205,19 @@ export function step(current: RetryRun, event: Event): RetryRun {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "configure") { const r0 = Object.hasOwn(raw, "attemptLimit") ? raw["attemptLimit"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "unbounded") ? raw["unbounded"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "configure", attemptLimit: p0, unbounded: p1 }; }
+    if (type === "stopBeforeAttempt") return { type: "stopBeforeAttempt" };
+    if (type === "preflight") { const r0 = Object.hasOwn(raw, "cancelled") ? raw["cancelled"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "expired") ? raw["expired"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "preflight", cancelled: p0, expired: p1 }; }
+    if (type === "acceptReply") return { type: "acceptReply" };
+    if (type === "rejectReply") { const r0 = Object.hasOwn(raw, "terminal") ? raw["terminal"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "rejectReply", terminal: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "configure" && Number.isSafeInteger(raw.attemptLimit) && typeof raw.unbounded === "boolean") return { type: "configure", attemptLimit: raw.attemptLimit, unbounded: raw.unbounded };
-  if (raw.type === "stopBeforeAttempt") return { type: "stopBeforeAttempt" };
-  if (raw.type === "preflight" && typeof raw.cancelled === "boolean" && typeof raw.expired === "boolean") return { type: "preflight", cancelled: raw.cancelled, expired: raw.expired };
-  if (raw.type === "acceptReply") return { type: "acceptReply" };
-  if (raw.type === "rejectReply" && typeof raw.terminal === "boolean") return { type: "rejectReply", terminal: raw.terminal };
-  return undefined;
 }
 
 /**
@@ -228,15 +228,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): RetryRun | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: RetryRun | undefined = ((v0: unknown): RetryRun | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unconfigured" || f0_r0 === "Ready" || f0_r0 === "Requesting" || f0_r0 === "Accepted" || f0_r0 === "CallbackStopped" || f0_r0 === "Aborted" || f0_r0 === "Expired" || f0_r0 === "TerminalFailure" || f0_r0 === "Exhausted") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "attemptLimit") ? o0["attemptLimit"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "unbounded") ? o0["unbounded"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "attemptsStarted") ? o0["attemptsStarted"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, attemptLimit: f0_v1, unbounded: f0_v2, attemptsStarted: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Unconfigured" || raw.phase === "Ready" || raw.phase === "Requesting" || raw.phase === "Accepted" || raw.phase === "CallbackStopped" || raw.phase === "Aborted" || raw.phase === "Expired" || raw.phase === "TerminalFailure" || raw.phase === "Exhausted") && Number.isSafeInteger(raw.attemptLimit) && typeof raw.unbounded === "boolean" && Number.isSafeInteger(raw.attemptsStarted) && Object.keys(raw).length === 4)) return undefined;
-  const parsed: RetryRun = ({ phase: raw.phase, attemptLimit: raw.attemptLimit, unbounded: raw.unbounded, attemptsStarted: raw.attemptsStarted });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

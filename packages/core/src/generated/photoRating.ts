@@ -195,21 +195,21 @@ export function step(current: RatingAttempt, event: Event): RatingAttempt {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "screenSubject") { const r0 = Object.hasOwn(raw, "eligible") ? raw["eligible"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "screenSubject", eligible: p0 }; }
+    if (type === "supplyPhotos") { const r0 = Object.hasOwn(raw, "hasPhotos") ? raw["hasPhotos"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "supplyPhotos", hasPhotos: p0 }; }
+    if (type === "receiveScore") { const r0 = Object.hasOwn(raw, "hasScore") ? raw["hasScore"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "receiveScore", hasScore: p0 }; }
+    if (type === "checkReturnedScore") { const r0 = Object.hasOwn(raw, "eligible") ? raw["eligible"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkReturnedScore", eligible: p0 }; }
+    if (type === "recordScoreWrite") { const r0 = Object.hasOwn(raw, "committed") ? raw["committed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordScoreWrite", committed: p0 }; }
+    if (type === "checkWrittenScore") { const r0 = Object.hasOwn(raw, "eligible") ? raw["eligible"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkWrittenScore", eligible: p0 }; }
+    if (type === "recordScoreRemoval") return { type: "recordScoreRemoval" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "screenSubject" && typeof raw.eligible === "boolean") return { type: "screenSubject", eligible: raw.eligible };
-  if (raw.type === "supplyPhotos" && typeof raw.hasPhotos === "boolean") return { type: "supplyPhotos", hasPhotos: raw.hasPhotos };
-  if (raw.type === "receiveScore" && typeof raw.hasScore === "boolean") return { type: "receiveScore", hasScore: raw.hasScore };
-  if (raw.type === "checkReturnedScore" && typeof raw.eligible === "boolean") return { type: "checkReturnedScore", eligible: raw.eligible };
-  if (raw.type === "recordScoreWrite" && typeof raw.committed === "boolean") return { type: "recordScoreWrite", committed: raw.committed };
-  if (raw.type === "checkWrittenScore" && typeof raw.eligible === "boolean") return { type: "checkWrittenScore", eligible: raw.eligible };
-  if (raw.type === "recordScoreRemoval") return { type: "recordScoreRemoval" };
-  return undefined;
 }
 
 /**
@@ -220,15 +220,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): RatingAttempt | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: RatingAttempt | undefined = ((v0: unknown): RatingAttempt | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CheckingSubject" || f0_r0 === "ReadingPhotos" || f0_r0 === "AwaitingScore" || f0_r0 === "CheckingReturnedScore" || f0_r0 === "WritingScore" || f0_r0 === "CheckingWrittenScore" || f0_r0 === "RemovingScore" || f0_r0 === "RatingKept" || f0_r0 === "RatingEnded") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "CheckingSubject" || raw.phase === "ReadingPhotos" || raw.phase === "AwaitingScore" || raw.phase === "CheckingReturnedScore" || raw.phase === "WritingScore" || raw.phase === "CheckingWrittenScore" || raw.phase === "RemovingScore" || raw.phase === "RatingKept" || raw.phase === "RatingEnded") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: RatingAttempt = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */
