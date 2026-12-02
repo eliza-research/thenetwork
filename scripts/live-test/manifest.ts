@@ -1297,7 +1297,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Cancel and delete any approved test event immediately.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Use an organizer-authorized existing test event to check GraphQL RSVP readback, adult confirmation, interest, and cancellation status.",
+      "For each organizer-authorized existing test event, run pnpm run live-test -- meetup-rsvp-readback --event <id> --organizer-fixture.",
+      "Compare the aggregate receipt to the synthetic adult, interest and rejected answers and to a separate already-cancelled fixture.",
       "Before creating a test event, verify the provider can hide the guest list and require RSVP approval. Meetup currently documents that the full attendee list cannot be hidden. Keep create and cancel pending until an approved path meets both requirements.",
       "When an approved path is available, verify maxPlusOnes: 0 and the planned RSVP limit, then cancel and delete the test event immediately.",
     ],
