@@ -1386,7 +1386,7 @@ const FUTURE_IN_QUOTE = /\bin\s+(?:[2-9]|\d{2,}|two|three|four|five|six|seven|ei
 const FUTURE_IMMEDIATELY_AFTER = /^\s*,?\s*(?:y\.?o\.?\s*,?\s*)?(?:in\s+(?:[2-9]|\d{2,}|two|three|four|five|six|seven|eight|nine|ten)\s+years?\b|(?:and\s+a\s+)?quarter\s+years?\s+old\s+(?:tomorrow|next|in\s+))/i;
 
 const CHILD_DEALBREAKERS = new Set<Dealbreaker>(["has_kids", "wants_kids", "no_kids_ever"]);
-const CHILD_REFERENCE = /\b(?:kids?|children|parents?)\b/;
+const CHILD_REFERENCE = /\b(?:kids?|child(?:ren|[- ]?free)?|parents?)\b/;
 const BARE_CHILD_TOPIC = /^(?:deal ?breakers?\s*:\s*)?(?:no\s+)?(?:kids|children)(?:\s+(?:yet|please))?$/;
 const OWN_CHILD_STATEMENT = /^i\s+(?:(have|want)\s+(?:(?:no|some)\s+)?|(?:don't|do not)\s+(have|want)\s+(?:any\s+)?)(?:kids|children)(?:\s+yet)?$/;
 const CHILD_OBJECT_NEGATION = /^i\s+(?:have|want)\s+no\b/;
@@ -1486,7 +1486,7 @@ function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: 
     if (k === "dealbreakers") {
       const turnClauses = dealbreakerClauses(text);
       const quoteText = normText(x.quote).trim().replace(/[.!]+$/, "");
-      const requiresChildLink = onlyAmbiguousChildClauses(turnClauses) || onlyAmbiguousChildClauses(dealbreakerClauses(x.quote))
+      const requiresChildLink = onlyAmbiguousChildClauses(dealbreakerClauses(x.quote))
         || EXCLUDES_PARTNER_WHO_HAS_THEM.test(quoteText) || EXCLUDES_PARTNER_WHO_DOES.test(quoteText);
       const [childClause, exclusionClause] = turnClauses;
       const turnText = t.trim();

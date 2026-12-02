@@ -531,6 +531,16 @@ async function llmMergeGate(b: Block): Promise<void> {
     const linkedReader = (text: string, values: string[], quote = text) => extractSlopProfileLLM([{ text, asked: "dealbreakers" }], undefined, {
       llm: { enabled: true, reader: scripted({ dealbreakers: { value: values, quote } }) },
     });
+    for (const [text, quote] of [
+      ["I have no kids, and I won't date anyone who has a child.", "I won't date anyone who has a child."],
+      ["No kids, I only date childfree adults.", "I only date childfree adults."],
+      ["No kids, I only date child-free adults.", "No kids, I only date child-free adults."],
+    ] as const) {
+      const explicit = await linkedReader(text, ["has_kids"], quote);
+      if (!same(explicit.dealbreakers.map(field => field.value), ["has_kids"])) {
+        throw new Error(`lost an independently stated partner exclusion from "${quote}"`);
+      }
+    }
     const captureCases = [
       {
         text: "I have no kids, and dating someone who does is a dealbreaker.",
