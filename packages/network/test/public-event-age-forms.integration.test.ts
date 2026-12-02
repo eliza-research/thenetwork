@@ -63,7 +63,7 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
     { title: "Supper Club", tags: ["food", "Ages 21-35"] },
     { title: "Wine Tasting", tags: ["food", "Age 21 to 35"] },
     { title: "Vinyl Listening Room", tags: ["music", "Minimum age: 21"] },
-      { title: "Trivia Night", tags: ["games", "Min. age 21"] },
+  { title: "Trivia Night", tags: ["games", "Min. age 21"] },
     { title: "Rooftop Jazz — Over 21s only", tags: ["music"] },
     { title: "Late Lounge (21s and over)", tags: ["nightlife"] },
     { title: "Wine Tasting", tags: ["food", "No under-21s"] },
