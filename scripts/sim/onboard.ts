@@ -531,13 +531,44 @@ async function llmMergeGate(b: Block): Promise<void> {
     const linkedReader = (text: string, values: string[], quote = text) => extractSlopProfileLLM([{ text, asked: "dealbreakers" }], undefined, {
       llm: { enabled: true, reader: scripted({ dealbreakers: { value: values, quote } }) },
     });
+    const captureCases = [
+      {
+        text: "I have no kids, and dating someone who does is a dealbreaker.",
+        quote: "dating someone who does is a dealbreaker",
+        values: ["has_kids"],
+      },
+      {
+        text: "No kids, I won't date anyone who has them?",
+        quote: "I won't date anyone who has them",
+        values: ["has_kids"],
+      },
+      {
+        text: "No kids, I won't date anyone who already has them.",
+        quote: "I won't date anyone who already has them.",
+        values: ["has_kids"],
+      },
+      {
+        text: "I do not want any children, and dating someone who does is a dealbreaker.",
+        quote: "I do not want any children, and dating someone who does is a dealbreaker.",
+        values: ["no_kids_ever", "wants_kids"],
+      },
+    ];
+    const captureResults = await Promise.all(captureCases.map(async ({ text, quote, values }) =>
+      (await linkedReader(text, values, quote)).dealbreakers.map(field => field.value),
+    ));
+    if (!same(captureResults, [[], [], ["has_kids"], ["wants_kids"]])) {
+      throw new Error(`misread captured child dealbreaker quotes: ${JSON.stringify(captureResults)}`);
+    }
     const havingExclusion = "No kids, I won't date anyone who already has them";
     const wantingExclusion = "I do not want any children, and dating someone who does is a dealbreaker";
     const linkedHaving = await linkedReader(`${havingExclusion}.`, ["has_kids", "wants_kids"], havingExclusion);
     const linkedWanting = await linkedReader(`${wantingExclusion}.`, ["wants_kids", "has_kids"]);
+    const clippedWanting = await linkedReader(
+      `${wantingExclusion}.`, ["wants_kids", "has_kids"], "dating someone who does is a dealbreaker",
+    );
     const explicitHaving = await linkedReader("I want no children, and I won't date anyone who already has them.", ["has_kids", "wants_kids"]);
-    const linkedResults = [linkedHaving, linkedWanting, explicitHaving].map(profile => profile.dealbreakers.map(field => field.value));
-    if (!same(linkedResults, [["has_kids"], ["wants_kids"], ["has_kids"]])) {
+    const linkedResults = [linkedHaving, linkedWanting, clippedWanting, explicitHaving].map(profile => profile.dealbreakers.map(field => field.value));
+    if (!same(linkedResults, [["has_kids"], ["wants_kids"], ["wants_kids"], ["has_kids"]])) {
       throw new Error(`lost or misread a pronoun-linked partner exclusion: ${JSON.stringify(linkedResults)}`);
     }
     if (linkedWanting.values.wantsKids?.value !== "no" || linkedWanting.values.wantsKids.source !== "rules") {
@@ -560,6 +591,8 @@ async function llmMergeGate(b: Block): Promise<void> {
       ["I don't want any children, and dating someone who does is not a dealbreaker."],
       [`My cousin said, ${havingExclusion}.`, havingExclusion],
       [`${havingExclusion}, she said.`, havingExclusion],
+      ["My cousin said: no kids, I won't date anyone who already has them.", "I won't date anyone who already has them."],
+      ["No kids, I won't date anyone who already has them.", "No kids"],
     ] as const) {
       if ((await linkedReader(text, ["has_kids", "wants_kids"], quote)).dealbreakers.length !== 0) {
         throw new Error(`inferred a partner exclusion from "${text}"`);

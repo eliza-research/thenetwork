@@ -1393,6 +1393,17 @@ const CHILD_OBJECT_NEGATION = /^i\s+(?:have|want)\s+no\b/;
 const EXCLUDES_PARTNER_WHO_HAS_THEM = /^(?:and\s+)?i\s+(?:won't|will not|wouldn't|would not|don't|do not)\s+date\s+(?:anyone|someone|anybody|somebody)\s+who\s+(?:already\s+)?has\s+them$/;
 const EXCLUDES_PARTNER_WHO_DOES = /^(?:and\s+)?dating\s+(?:anyone|someone|anybody|somebody)\s+who\s+does\s+is\s+a\s+deal ?breaker$/;
 
+function dealbreakerClauses(text: string): string[] {
+  return text.split(/[,.!?;\n—–]|\s+-\s+/).map(clause => normText(clause).trim()).filter(Boolean);
+}
+
+function onlyAmbiguousChildClauses(clauses: readonly string[]): boolean {
+  const childClauses = clauses.filter(clause => CHILD_REFERENCE.test(clause));
+  return childClauses.length > 0 && childClauses.every(
+    clause => BARE_CHILD_TOPIC.test(clause) || OWN_CHILD_STATEMENT.test(clause),
+  );
+}
+
 function linkedChildDealbreaker(childClause: string, exclusionClause: string): Dealbreaker | undefined {
   const own = OWN_CHILD_STATEMENT.exec(childClause);
   if (!own && !BARE_CHILD_TOPIC.test(childClause)) return undefined;
@@ -1473,21 +1484,18 @@ function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: 
     }
     if (k === "goal") p.goal = mk(x.value as Goal, x.quote);
     if (k === "dealbreakers") {
-      const clauses = x.quote.split(/[,.!?;\n—–]|\s+-\s+/)
-        .map(clause => normText(clause).trim())
-        .filter(Boolean);
-      const childClauses = clauses.filter(clause => CHILD_REFERENCE.test(clause));
-      const onlyAmbiguousChildClauses = childClauses.length > 0 && childClauses.every(
-        clause => BARE_CHILD_TOPIC.test(clause) || OWN_CHILD_STATEMENT.test(clause),
-      );
-      const [childClause, exclusionClause] = clauses;
+      const turnClauses = dealbreakerClauses(text);
+      const quoteText = normText(x.quote).trim().replace(/[.!]+$/, "");
+      const requiresChildLink = onlyAmbiguousChildClauses(turnClauses) || onlyAmbiguousChildClauses(dealbreakerClauses(x.quote))
+        || EXCLUDES_PARTNER_WHO_HAS_THEM.test(quoteText) || EXCLUDES_PARTNER_WHO_DOES.test(quoteText);
+      const [childClause, exclusionClause] = turnClauses;
       const turnText = t.trim();
-      const wholeDeclarativeQuote = !/\?[.!?]*$/.test(turnText)
-        && turnText.replace(/[.!]+$/, "") === normText(x.quote).trim().replace(/[.!]+$/, "");
-      const linkedExclusion = onlyAmbiguousChildClauses && wholeDeclarativeQuote && clauses.length === 2 && childClause && exclusionClause
+      const linkedExclusion = requiresChildLink && !/\?[.!?]*$/.test(turnText)
+        && turnClauses.length === 2 && childClause && exclusionClause
+        && (quoteText === turnText.replace(/[.!]+$/, "") || quoteText === exclusionClause.replace(/^and\s+/, "") || quoteText === exclusionClause)
         ? linkedChildDealbreaker(childClause, exclusionClause) : undefined;
       for (const d of x.value as Dealbreaker[]) {
-        if (onlyAmbiguousChildClauses && CHILD_DEALBREAKERS.has(d) && d !== linkedExclusion) continue;
+        if (requiresChildLink && CHILD_DEALBREAKERS.has(d) && d !== linkedExclusion) continue;
         if (!p.dealbreakers.some(y => y.value === d)) p.dealbreakers.push(mk(d, x.quote));
       }
     }
