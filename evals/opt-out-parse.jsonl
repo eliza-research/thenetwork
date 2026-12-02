@@ -143,3 +143,17 @@
 {"text": "it needs to stop texting me", "match": "likely"}
 {"text": "we want to stop receiving these texts", "match": "likely"}
 {"text": "she wants to stop receiving texts", "match": "none"}
+{"text": "favor de no enviarme más mensajes", "match": "likely"}
+{"text": "favor de no enviarme mas mensajes", "match": "likely"}
+{"text": "Favor de no enviarme mensajes", "match": "likely"}
+{"text": "favor de no llamarme", "match": "likely"}
+{"text": "favor de no enviarme más mensajes por favor", "match": "likely"}
+{"text": "No, favor de no enviarme mensajes", "match": "likely"}
+{"text": "favor de enviarme la direccion", "match": "none"}
+{"text": "favor de llamarme el lunes", "match": "none"}
+{"text": "favor de no volver a llamarme", "match": "likely"}
+{"text": "favor de no enviarme nunca mas mensajes", "match": "likely"}
+{"text": "favor de no enviarme mensajes hoy", "match": "none"}
+{"text": "favor de no enviarme mensajes despues de las 10pm", "match": "none"}
+{"text": "favor de no enviarme el informe", "match": "none"}
+{"text": "mi jefe dijo favor de no llamarme", "match": "none"}

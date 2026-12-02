@@ -423,3 +423,36 @@
 {"text": "remove me from those messages", "label": "stop", "lang": "en"}
 {"text": "remove me from that list", "label": "stop", "lang": "en"}
 {"text": "please remove me from all of these lists", "label": "stop", "lang": "en"}
+{"text": "favor de no enviarme más mensajes", "label": "stop", "lang": "es"}
+{"text": "favor de no enviarme mas mensajes", "label": "stop", "lang": "es"}
+{"text": "Favor de no enviarme mensajes", "label": "stop", "lang": "es"}
+{"text": "FAVOR DE NO ENVIARME MAS MENSAJES", "label": "stop", "lang": "es"}
+{"text": "favor de no enviarme más", "label": "stop", "lang": "es"}
+{"text": "favor de no mandarme mensajes", "label": "stop", "lang": "es"}
+{"text": "favor de no escribirme", "label": "stop", "lang": "es"}
+{"text": "favor de no llamarme", "label": "stop", "lang": "es"}
+{"text": "favor de no molestarme", "label": "stop", "lang": "es"}
+{"text": "favor de no textearme", "label": "stop", "lang": "es"}
+{"text": "favor de no contactarme", "label": "stop", "lang": "es"}
+{"text": "favor de no enviarme más textos", "label": "stop", "lang": "es"}
+{"text": "favor de no llamarme nunca", "label": "stop", "lang": "es"}
+{"text": "favor de no enviarme más mensajes por favor", "label": "stop", "lang": "es"}
+{"text": "favor de no llamarme, gracias", "label": "stop", "lang": "es"}
+{"text": "No, favor de no enviarme mensajes", "label": "stop", "lang": "es"}
+{"text": "No. Favor de no enviarme mensajes.", "label": "stop", "lang": "es"}
+{"text": "favor de no enviarme nada", "label": "stop", "lang": "es"}
+{"text": "favor de no volver a llamarme", "label": "stop", "lang": "es"}
+{"text": "favor de no volver a enviarme mensajes", "label": "stop", "lang": "es"}
+{"text": "favor de no enviarme nunca mas mensajes", "label": "stop", "lang": "es"}
+{"text": "favor de no enviarme mensajes nunca mas", "label": "stop", "lang": "es"}
+{"text": "por favor, favor de no enviarme mensajes", "label": "stop", "lang": "es"}
+{"text": "favor de no enviarme mensajes hasta el lunes", "label": "not_stop", "lang": "es"}
+{"text": "favor de no enviarme mensajes los fines de semana", "label": "not_stop", "lang": "es"}
+{"text": "favor de no enviarme mensajes despues de las 10pm", "label": "not_stop", "lang": "es"}
+{"text": "favor de no enviarme el informe", "label": "not_stop", "lang": "es"}
+{"text": "favor de no enviarme mensajes de peon", "label": "not_stop", "lang": "es"}
+{"text": "favor de enviarme la direccion", "label": "not_stop", "lang": "es"}
+{"text": "favor de llamarme el lunes", "label": "not_stop", "lang": "es"}
+{"text": "favor de no llamarme todavia", "label": "not_stop", "lang": "es"}
+{"text": "mi jefe dijo favor de no llamarme", "label": "not_stop", "lang": "es"}
+{"text": "ella dijo favor de no enviarme mensajes", "label": "not_stop", "lang": "es"}

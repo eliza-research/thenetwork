@@ -601,7 +601,8 @@ export interface OptOutReading {
 const EXACT_EN = /^(?:stop|stopall|stop all|unsubscribe|cancel|end|quit|optout|opt out|opt-out|revoke)$/;
 const EXACT_ES = /^(?:para|parar|alto|baja|cancelar|detener|basta|no mas)$/;
 const STOP_RECEIVING_ES = "(?:(?<!\\b(?:no|nunca|jamas) )(?:quiero|me gustaria|deseo) dejar de recibir|no quiero recibir) (?:(?:estos|esos|tus|sus|mas) )?(?:mensajes|textos)";
-const LIKELY_ES = new RegExp(`\\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|(?<!\\b(?:no|nunca|jamas) )de(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|(?<!\\b(?:no|nunca|jamas) )deje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|darme de baja|dame de baja|me quiero dar de baja|quitame de|borrame de|sacame de|numero equivocado|${STOP_RECEIVING_ES})\\b`);
+const FAVOR_DE_NO_ES = "(?:por favor |porfavor )?favor de no (?:volver a )?(?:enviarme|mandarme|escribirme|textearme|contactarme|llamarme|molestarme)(?: (?:mas|nunca|jamas|mensajes|textos|llamadas|sms|nada))*(?: (?:por favor|porfavor|gracias|ya))*";
+const LIKELY_ES = new RegExp(`^(?:no\\.? )?${FAVOR_DE_NO_ES}$|\\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|(?<!\\b(?:no|nunca|jamas) )de(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|(?<!\\b(?:no|nunca|jamas) )deje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|darme de baja|dame de baja|me quiero dar de baja|quitame de|borrame de|sacame de|numero equivocado|${STOP_RECEIVING_ES})\\b`);
 const MSGS = "(?:texts?|texting|messages?|messaging|msgs?|sms|notifications?|spam)";
 const STOP_RECEIVING = `(?:stop|quit|cease) (?:receiving|getting) (?:(?:these|the|your|any|any more|all) )?${MSGS}`;
 const RECEIVING_REQUEST = `(?:(?:(?:i|we) (?:want|need) to|(?:i|we)(?:'d| would) like to) )?${STOP_RECEIVING}`;
@@ -632,7 +633,7 @@ function onlyTimeBoundedRefusal(clause: string, refuses: (value: string) => bool
 export type ClockBoundedRefusal = { kind: "save"; start?: number; end?: number } | { kind: "ask"; scoped: boolean };
 
 const BOUNDED_LEAD = "(?:(?:hey|hi|hello|please|pls|seriously|ok|okay|listen|look|lol|haha|lmao|jk) )*(?:just kidding )?(?:i (?:already |just )?(?:said|told you) )?";
-const BOUNDED_ES_HEAD = `(?:(?:por favor|porfavor) )?(?:(?:(?:ya )?no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees)|de(?:ja|je|jen) de (?:escribirme|mandarme|enviarme|textearme|contactarme))(?: (?:mas )?mensajes)?|${STOP_RECEIVING_ES})`;
+const BOUNDED_ES_HEAD = `(?:(?:por favor|porfavor) )?(?:(?:(?:ya )?no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees)|de(?:ja|je|jen) de (?:escribirme|mandarme|enviarme|textearme|contactarme))(?: (?:mas )?mensajes)?|${STOP_RECEIVING_ES}|${FAVOR_DE_NO_ES})`;
 const BOUNDED_REQUEST = `(?:${BOUNDED_LEAD}${BOUNDED_HEAD}|${BOUNDED_ES_HEAD})`;
 const BOUND_ES_DIRECTION = "(?:despues|antes) de las?";
 const BOUND_DIRECTION = `(after|before|${BOUND_ES_DIRECTION})`;
@@ -1087,6 +1088,7 @@ const OPT_OUT_ES: RegExp[] = [
   /^(?:por favor |porfavor )?(?:deja|dejen|deje) de (?:llamarme|molestarme)(?: (?:por favor|porfavor|gracias|ahora|ya))*$/,
   /\bno (?:me )?(?:envies|envie|envien|mandes|mande|manden|escribas|escriba|escriban|contactes|contacte) mas\b/,
   /^(?:por favor |porfavor )?no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|llames|llame|llamen)(?: (?:mas|nunca|jamas))?(?: (?:por favor|porfavor|gracias|ya))*$/,
+  new RegExp(`^(?:no )?${FAVOR_DE_NO_ES}$`),
   /\bno (?:me )?(?:envies|envie|envien|mandes|mande|manden) (?:mas )?mensajes\b/,
   /\bno quiero (?:recibir )?(?:mas )?mensajes\b/,
   new RegExp(`\\b${STOP_RECEIVING_ES}\\b`),
