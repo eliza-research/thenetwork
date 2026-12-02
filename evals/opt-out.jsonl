@@ -456,3 +456,26 @@
 {"text": "favor de no llamarme todavia", "label": "not_stop", "lang": "es"}
 {"text": "mi jefe dijo favor de no llamarme", "label": "not_stop", "lang": "es"}
 {"text": "ella dijo favor de no enviarme mensajes", "label": "not_stop", "lang": "es"}
+{"text": "saquenme de la lista", "label": "stop", "lang": "es"}
+{"text": "Sáquenme de la lista", "label": "stop", "lang": "es"}
+{"text": "por favor saquenme de la lista", "label": "stop", "lang": "es"}
+{"text": "saquenme de esta lista", "label": "stop", "lang": "es"}
+{"text": "saquenme de todas las listas", "label": "stop", "lang": "es"}
+{"text": "saquenme del grupo", "label": "stop", "lang": "es"}
+{"text": "saqueme de la lista", "label": "stop", "lang": "es"}
+{"text": "saqueme de la lista por favor", "label": "stop", "lang": "es"}
+{"text": "quitenme de la lista", "label": "stop", "lang": "es"}
+{"text": "quítenme de la lista", "label": "stop", "lang": "es"}
+{"text": "quiteme de la lista", "label": "stop", "lang": "es"}
+{"text": "borrenme de la lista", "label": "stop", "lang": "es"}
+{"text": "borreme de la lista", "label": "stop", "lang": "es"}
+{"text": "eliminenme de la lista", "label": "stop", "lang": "es"}
+{"text": "elimineme de la lista", "label": "stop", "lang": "es"}
+{"text": "eliminenme", "label": "stop", "lang": "es"}
+{"text": "no me saquen de la lista", "label": "not_stop", "lang": "es"}
+{"text": "no me quiten de la lista todavia", "label": "not_stop", "lang": "es"}
+{"text": "saque la basura", "label": "not_stop", "lang": "es"}
+{"text": "borre el archivo", "label": "not_stop", "lang": "es"}
+{"text": "elimine el archivo", "label": "not_stop", "lang": "es"}
+{"text": "como hago para que me saquen de la lista", "label": "not_stop", "lang": "es"}
+{"text": "me sacaron de la lista", "label": "not_stop", "lang": "es"}

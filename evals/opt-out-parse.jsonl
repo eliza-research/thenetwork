@@ -157,3 +157,16 @@
 {"text": "favor de no enviarme mensajes despues de las 10pm", "match": "none"}
 {"text": "favor de no enviarme el informe", "match": "none"}
 {"text": "mi jefe dijo favor de no llamarme", "match": "none"}
+{"text":"saquenme de la lista","match":"likely"}
+{"text":"Sáquenme de la lista","match":"likely"}
+{"text":"por favor saquenme de la lista","match":"likely"}
+{"text":"saqueme de la lista","match":"likely"}
+{"text":"quitenme de la lista","match":"likely"}
+{"text":"borrenme de la lista","match":"likely"}
+{"text":"eliminenme de la lista","match":"likely"}
+{"text":"elimineme de la lista","match":"likely"}
+{"text":"Elimíname","match":"likely"}
+{"text":"no me saquen de la lista","match":"none"}
+{"text":"saque la basura","match":"none"}
+{"text":"borre el archivo","match":"none"}
+{"text":"como hago para que me saquen de la lista","match":"none"}
