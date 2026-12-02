@@ -165,6 +165,7 @@ test.skipIf(!pgAvailable).each([
   { size: 3, finish: "deadline" },
   { size: 3, finish: "receipt" },
   { size: 2, finish: "sent" },
+  { size: 2, finish: "eta-context" },
   { size: 2, finish: "receipt" },
   { size: 2, finish: "panic" },
   { size: 2, finish: "onsite-panic" },
@@ -338,6 +339,25 @@ test.skipIf(!pgAvailable).each([
       const cues = calls.slice(before).filter(call => call.to !== phones[2] && call.text.includes("entrance"));
       expect(await currentMeetup()).toMatchObject({ met: false, closed: false, arrivedIds: [ids[2]] });
       expect(cues.map(cue => cue.to).sort()).toEqual([phones[0], phones[1], phones[3]]);
+      return;
+    }
+
+    if (finish === "eta-context") {
+      await receiveLastBooking();
+      await rt.unitOfWork(net => net.importState({ ...net.exportState(), meetups: state.meetups }));
+      const mark = calls.length;
+      const response = await turnAt("synthetic-mixed-arrival-eta", "I worked for 120 minutes. On my way, 10 minutes away.", phones[0]!);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ outcome: "handled" });
+      const saved = (await rt.pg.load())?.meetups?.meetups.find(meetup => meetup.meetupId === oppId);
+      expect(saved?.updates).toMatchObject([{ memberId: from, state: "en_route", etaMinutes: 10 }]);
+      const expected = "Ana is on the way (about 10 min out).";
+      await rt.deliver();
+      expect(calls.slice(mark)).toMatchObject([{ to: phones[1], text: expected }]);
+      expect(await sql`select outbound.body,outbound.status from platform.outbound outbound
+        join network.messages message on message.app_id=outbound.app_id and message.id=outbound.id
+        where message.app_id=${app.id} and message.member_id=${ids[1]!} and message.opportunity_id=${oppId} and message.type='relay'`)
+        .toEqual([{ body: expected, status: "sent" }]);
       return;
     }
 

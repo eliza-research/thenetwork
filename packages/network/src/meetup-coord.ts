@@ -192,7 +192,21 @@ function hasCurrentFirstPersonArrival(text: string): boolean {
   return false;
 }
 
-const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,3})(?:\s*-\s*\d{1,3})?\s*(?:min|mins|minutes?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/i;
+const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,3})(?:\s*-\s*(\d{1,3}))?\s*(?:min|mins|minutes?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/gi;
+const ETA_JOIN_RX = /^[\s,.;:!?-]*(?:by\s+)?/;
+
+function arrivalEtaMinutes(text: string, cue: RegExpExecArray | null): number | undefined {
+  const durations = [...text.matchAll(ETA_RX)];
+  let linked: RegExpMatchArray | undefined;
+  if (cue) {
+    const end = cue.index + cue[0].length;
+    const joinedEnd = end + (ETA_JOIN_RX.exec(text.slice(end))?.[0].length ?? 0);
+    linked = durations.find(match =>
+      match.index !== undefined && match.index <= joinedEnd && match.index + match[0].length > cue.index);
+  }
+  const eta = linked ?? durations.find(([, minutes, rangeEnd]) => minutes.length <= 2 && (!rangeEnd || rangeEnd.length <= 2));
+  return eta ? Math.min(90, Math.max(1, Number(eta[1]))) : undefined;
+}
 
 const GROUP_LOCATE_AFTER_PARTIAL_MET_RX =
   /^(?:i(?:'m|\s+am)\s+with|i\s+found)\s+([a-z]+(?:[-'][a-z]+)*)(?:\s+now)?(?:\s*[.;\n]\s*|,?\s+but\s+)(?:i\s+)?(?:still\s+)?(?:can'?t|cannot)\s+(?:find|spot)\s+([a-z]+(?:[-'][a-z]+)*|the group)(?:\s+(?:yet|right\s+now))?[.!]*$/;
@@ -248,14 +262,18 @@ function hasCurrentVenueCue(text: string, cue: RegExp): boolean {
   return false;
 }
 
-function arrivalCue(t: string, pattern: RegExp): boolean {
+function arrivalCueMatch(t: string, pattern: RegExp): RegExpExecArray | null {
   const global = new RegExp(pattern.source, "gi");
   let match: RegExpExecArray | null;
   while ((match = global.exec(t)) !== null) {
-    if (!arrivalCueNegated(t, match.index)) return true;
+    if (!arrivalCueNegated(t, match.index)) return match;
     if (match[0].length === 0) global.lastIndex++;
   }
-  return false;
+  return null;
+}
+
+function arrivalCue(t: string, pattern: RegExp): boolean {
+  return arrivalCueMatch(t, pattern) !== null;
 }
 
 export function parseArrivalText(body: string, lastNames: readonly string[] = []): ParsedArrival | undefined {
@@ -265,6 +283,7 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   const t = normalizeArrivalText(raw);
 
   let state: ArrivalState | undefined;
+  let etaCue: RegExpExecArray | null = null;
   if (
     hasCurrentVenueCue(t, /\b(?:it'?s|it is|(?:the\s+)?(?:place|spot|venue|cafe|coffee\s+shop|bar|restaurant|bakery|brewery|shop|store|park)\s+(?:is|was)|they(?:'re| are)?)\s+(?:permanently\s+|temporarily\s+)?(?:closed(?:\s+early|\s+today|\s+down)?|shut\s*down|shuttered|locked\s*up|boarded\s*up|not\s+open)\b|\b(?:closed\s+(?:for\s+a\s+private\s+event|early|today)|doors?\s+(?:are|is)\s+locked|sign\s+says\s+closed|boarded\s*up)\b/g)
   ) {
@@ -293,21 +312,16 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
     hasCurrentFirstPersonArrival(t)
   ) {
     state = "arrived";
-  } else if (
-    arrivalCue(t, /\b(?:runn?i?n?g?\s+(?:(?:about|like)\s+)?(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?(?:late|behind)|(?:gonna|going\s+to|gunna|will)\s+be\s+(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?late|be\s+(?:a\s+few\s+mins?\s+|\d+\s*(?:min|mins|minutes?)\s+)?late|late\s+by\s+\d+|\d+\s*(?:min|mins|minutes?|m)\s+(?:late|behind)|delayed|stuck\s+in\s+traffic|traffic\s+is\s+(?:bad|crazy|awful)|(?:train|subway|bus)\s+(?:is\s+)?(?:delayed|stuck)|sorry\s+i'?m\s+late)\b/)
-  ) {
-    state = "late";
-  } else if (
-    /^\s*(?:in\s+)?(?:about\s+|like\s+)?\d{1,3}\s*(?:min|mins|minutes?)(?:\s+(?:out|away))?[.!]*\s*$/.test(t) ||
-    arrivalCue(t, /\b(?:on\s+(?:my|the)\s+way|omw|otw|en\s*route|head(?:ing|ed)\s+(?:over|there|now)|leaving\s+now|almost\s+there|\d+\s*(?:min|mins|minutes?|m)\s+(?:away|out)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?\d{1,3}\s*(?:min|mins|minutes?)|walking\s+(?:over|there)|in\s+(?:an?\s+)?(?:uber|lyft|cab|taxi)|just\s+left)\b/)
-  ) {
-    state = "en_route";
+  } else {
+    const late = arrivalCueMatch(t, /\b(?:runn?i?n?g?\s+(?:(?:about|like)\s+)?(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?(?:late|behind)|(?:gonna|going\s+to|gunna|will)\s+be\s+(?:a\s+few\s+(?:min|mins|minutes?)\s+|\d+\s*(?:min|mins|minutes?|m)\s+)?late|be\s+(?:a\s+few\s+mins?\s+|\d+\s*(?:min|mins|minutes?)\s+)?late|late\s+by\s+\d+|\d+\s*(?:min|mins|minutes?|m)\s+(?:late|behind)|delayed|stuck\s+in\s+traffic|traffic\s+is\s+(?:bad|crazy|awful)|(?:train|subway|bus)\s+(?:is\s+)?(?:delayed|stuck)|sorry\s+i'?m\s+late)\b/);
+    etaCue = late ?? /^\s*(?:in\s+)?(?:about\s+|like\s+)?\d{1,3}\s*(?:min|mins|minutes?)(?:\s+(?:out|away))?[.!]*\s*$/.exec(t) ??
+      arrivalCueMatch(t, /\b(?:on\s+(?:my|the)\s+way|omw|otw|en\s*route|head(?:ing|ed)\s+(?:over|there|now)|leaving\s+now|almost\s+there|\d+\s*(?:min|mins|minutes?|m)\s+(?:away|out)|(?:be\s+there|arriving|getting\s+there)\s+in\s+(?:about\s+)?\d{1,3}\s*(?:min|mins|minutes?)|walking\s+(?:over|there)|in\s+(?:an?\s+)?(?:uber|lyft|cab|taxi)|just\s+left)\b/);
+    if (etaCue) state = late ? "late" : "en_route";
   }
 
   if (!state) return undefined;
 
-  const etaMatch = ETA_RX.exec(t);
-  const etaMinutes = etaMatch ? Math.min(90, Math.max(1, Number(etaMatch[1]))) : undefined;
+  const etaMinutes = arrivalEtaMinutes(t, etaCue);
   const outfitMatch = OUTFIT_RX.exec(cleanedRaw) ?? OUTFIT_UNCOLORED_RX.exec(cleanedRaw);
   const safeOutfitCue = outfitMatch ? sanitizeArrivalCue(outfitMatch[1]!, lastNames) : undefined;
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);

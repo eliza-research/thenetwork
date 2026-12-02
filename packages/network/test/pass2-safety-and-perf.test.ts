@@ -271,7 +271,6 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("got here")).toBeUndefined();
     expect(parseArrivalText("arrived")).toBeUndefined();
   });
-
   test("parseArrivalText keeps ETAs of 100+ minutes, clamped to 90", () => {
     expect(parseArrivalText("I’ll be 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
     expect(parseArrivalText("I’m running 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
@@ -281,7 +280,15 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("I’ll be 10 minutes late")).toEqual({ state: "late", etaMinutes: 10 });
   });
 
-test("VenueManager.exportState is delta-only (< 1 KB fresh) and preserves round-trip parity for delta and legacy full snapshots", () => {
+  test("parseArrivalText binds the duration to the recognized arrival cue", () => {
+    expect(parseArrivalText("I worked for 120 minutes. On my way, 10 minutes away.")).toEqual({ state: "en_route", etaMinutes: 10 });
+    expect(parseArrivalText("On my way, I worked for 120 minutes.")).toEqual({ state: "en_route" });
+    expect(parseArrivalText("I worked for 25 minutes. On my way, 10 minutes away.")).toEqual({ state: "en_route", etaMinutes: 10 });
+    expect(parseArrivalText("On my way. About 999 minutes.")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("I'm running 10-120 minutes late.")).toEqual({ state: "late", etaMinutes: 10 });
+  });
+
+  test("VenueManager.exportState is delta-only (< 1 KB fresh) and preserves round-trip parity for delta and legacy full snapshots", () => {
     const fresh = new VenueManager();
     const freshJson = JSON.stringify(fresh.exportState());
     expect(freshJson.length).toBeLessThan(1024);
