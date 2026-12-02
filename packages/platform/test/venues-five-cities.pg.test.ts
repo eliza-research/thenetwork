@@ -689,6 +689,64 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect(simProvider.verifyCalls).toBe(0);
   }, T);
 
+  test("venue open checks expire after six hours on local weekends and observed holidays", async () => {
+    const anchor = ALL_SEED_VENUES.find(venue => venue.id === "sf-sightglass-soma");
+    if (!anchor) throw new Error("Missing San Francisco venue fixture");
+    const nowCases: readonly {
+      date: readonly [number, number, number];
+      shortWindow: boolean;
+      hour?: number;
+      override?: boolean;
+    }[] = [
+      { date: [2026, 11, 19], shortWindow: false },
+      { date: [2026, 11, 26], shortWindow: true },
+      { date: [2026, 11, 28], shortWindow: true },
+      { date: [2026, 11, 27], hour: 18, shortWindow: false },
+      { date: [2026, 11, 19], override: true, shortWindow: true },
+      { date: [2026, 11, 26], override: false, shortWindow: false },
+      { date: [2026, 7, 3], shortWindow: true },
+      { date: [2027, 7, 5], shortWindow: true },
+      { date: [2027, 12, 31], shortWindow: true },
+    ];
+    const hours = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 7 * 60, closeMin: 22 * 60 }));
+    for (const { date, shortWindow, hour = 14, override } of nowCases) {
+      const nowMs = fromLocal(...date, hour, "America/Los_Angeles");
+      const lastVerifiedAt = nowMs - 8 * HOUR;
+      const id = `fixture-venue-window-${date.join("-")}`;
+      const request: VenueRankRequest = {
+        city: "sf", members: [adultPrefs()], memberAreas: [], startMs: nowMs, mode: "solo", isWeekendOrHoliday: override,
+      };
+      const provider = new SimulatedVenueProvider({});
+      const composite = new CompositeVenueProvider({ pool: sql, providers: [provider] });
+
+      try {
+        const venue = await upsertVenue(sql, { ...anchor, id, googlePlaceId: id, hours, lastVerifiedAt });
+        await recordVenueOpenCheck(sql, venue, request, lastVerifiedAt, lastVerifiedAt + 24 * HOUR);
+        const fromFuture = await readVenueOpenChecks(sql, [venue], request, lastVerifiedAt - 1);
+        const atSixHours = await readVenueOpenChecks(sql, [venue], request, lastVerifiedAt + 6 * HOUR);
+        const earlier = await readVenueOpenChecks(sql, [venue], request, lastVerifiedAt + 6 * HOUR - 1);
+        const recommendation = rankVenuesForMatch([venue], request, nowMs)[0];
+        const check = await composite.verifyVenueOpenBeforeRecommend(venue, { startMs: request.startMs, nowMs, isWeekendOrHoliday: override });
+        expect.soft({
+          fromFuture: fromFuture.has(id),
+          earlier: earlier.has(id),
+          atSixHours: atSixHours.has(id),
+          needsLiveCheck: recommendation?.needsOpenCheck,
+          providerCalls: check.providerCallsMade,
+        }, `${date.join("-")} at ${hour}, override ${override}`).toEqual({
+          fromFuture: false,
+          earlier: true,
+          atSixHours: !shortWindow,
+          needsLiveCheck: shortWindow,
+          providerCalls: shortWindow ? 1 : 0,
+        });
+      } finally {
+        await sql`delete from platform.venue_api_cache where cache_key like ${`venue-open:%${id}%`}`;
+        await sql`delete from platform.venues where id = ${id}`;
+      }
+    }
+  }, T);
+
   test("maxVerifyCalls cap (default 5) and unknown-status cooldown bound external verification calls", async () => {
     await seedCuratedVenues(sql);
     const nowMs = SAT_15_SF;

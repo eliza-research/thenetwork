@@ -3,8 +3,13 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import {
   ALL_SEED_VENUES,
   applyVenueFeedback,
+  cityTimezone,
   groupVenueRubricScore,
+  HOUR,
+  localParts,
   MINUTE,
+  venueOpenCheckFreshHours,
+  venueShortFreshnessDay,
   type AppId,
   type ArrivalState,
   type City,
@@ -672,6 +677,9 @@ function venueOpenCheckKey(venue: VenueRecord, request: VenueRankRequest): strin
 
 export async function readVenueOpenChecks(pool: SQL, venues: readonly VenueRecord[], request: VenueRankRequest, nowMs: number): Promise<Set<string>> {
   if (!venues.length) return new Set();
+  const tz = cityTimezone(request.city) ?? "America/New_York";
+  const isWeekendOrHoliday = request.isWeekendOrHoliday ?? venueShortFreshnessDay(localParts(request.startMs, tz));
+  const oldestAllowed = nowMs - venueOpenCheckFreshHours(isWeekendOrHoliday) * HOUR;
   const expected = venues.map(venue => {
     const { googlePlaceId, yelpId } = venueProviderIds(venue);
     return { id: venue.id, cache_key: venueOpenCheckKey(venue, request), verified_at: ts(venue.lastVerifiedAt),
@@ -682,6 +690,7 @@ export async function readVenueOpenChecks(pool: SQL, venues: readonly VenueRecor
     join platform.venue_api_cache checks on checks.cache_key = expected.cache_key
     join platform.venues venue on venue.id = expected.id
     where checks.provider = 'venue_open_check' and checks.expires_at > ${ts(nowMs)}
+      and checks.fetched_at > ${ts(oldestAllowed)} and checks.fetched_at <= ${ts(nowMs)}
       and venue.status = 'active' and (venue.geo_expires_at is null or venue.geo_expires_at > ${ts(nowMs)})
       and coalesce(venue.verified_open_at, venue.updated_at, venue.created_at) = expected.verified_at
       and venue.google_place_id is not distinct from expected.google_place_id

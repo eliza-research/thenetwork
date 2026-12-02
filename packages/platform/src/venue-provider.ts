@@ -13,6 +13,8 @@ import {
   needsPreRecommendOpenCheck,
   rankVenuesForMatch,
   shouldFetchExternalVenues,
+  venueOpenCheckFreshHours,
+  venueShortFreshnessDay,
   type AppId,
   type City,
   type CityId,
@@ -774,7 +776,7 @@ export class CompositeVenueProvider {
     const nowMs = this.resolveNow(opts.nowMs);
     const tz = getCity(venue.city)?.tz ?? cityTimezone(venue.city) ?? "America/New_York";
     const refMs = opts.startMs ?? nowMs;
-    const isWeekendOrHoliday = opts.isWeekendOrHoliday ?? (localParts(refMs, tz).weekday >= 5);
+    const isWeekendOrHoliday = opts.isWeekendOrHoliday ?? venueShortFreshnessDay(localParts(refMs, tz));
     const ageHours = Math.floor((nowMs - venue.lastVerifiedAt) / (60 * MINUTE));
 
     if (!opts.requireCurrentHours && !needsPreRecommendOpenCheck(ageHours, isWeekendOrHoliday)) {
@@ -833,7 +835,7 @@ export class CompositeVenueProvider {
     const discovery = await this.findAndRankVenues(request, nowMs, { ...opts, allowExternalSearch: !opts.requireFresh });
     const candidates = opts.requireFresh ? discovery.candidates.filter(candidate => hasFirstPartyVenueMetadata(candidate.venue)) : discovery.candidates;
     const tz = getCity(request.city)?.tz ?? cityTimezone(request.city) ?? "America/New_York";
-    const isWeekendOrHoliday = request.isWeekendOrHoliday ?? (localParts(request.startMs, tz).weekday >= 5);
+    const isWeekendOrHoliday = request.isWeekendOrHoliday ?? venueShortFreshnessDay(localParts(request.startMs, tz));
 
     let externalVerifyCalls = 0;
     const quarantinedIds: string[] = [];
@@ -859,7 +861,7 @@ export class CompositeVenueProvider {
       if (!refreshed) return undefined;
       if (opts.requireFresh && providerLinked) {
         if (!checked.verifiedViaProvider) return undefined;
-        await recordVenueOpenCheck(this.pool, checked.venue, request, nowMs, nowMs + (isWeekendOrHoliday ? 6 : 24) * HOUR);
+        await recordVenueOpenCheck(this.pool, checked.venue, request, nowMs, nowMs + venueOpenCheckFreshHours(isWeekendOrHoliday) * HOUR);
       }
       return refreshed;
     };

@@ -22,6 +22,7 @@ import {
   venueBudgetFitScore,
   venueHardEligible,
   venueRedLinesEligible,
+  venueShortFreshnessDay,
   type VenueRedLinesInput,
 } from "./generated/venueSelection.ts";
 import {
@@ -435,7 +436,7 @@ export function rankVenuesForMatch(
   const startParts = localParts(request.startMs, tz);
   const isNight = startParts.hour >= 19 || startParts.hour < 5;
   const isAfterDark = startParts.hour >= 19 || startParts.hour < 7;
-  const isWeekend = request.isWeekendOrHoliday ?? (startParts.weekday >= 5);
+  const isWeekendOrHoliday = request.isWeekendOrHoliday ?? venueShortFreshnessDay(startParts);
   const badWeatherOrAfterDark = request.badWeatherOrAfterDark ?? isAfterDark;
   const effectiveScope = request.domain ?? request.app;
   const isProfessional = request.mode === "professional" || (effectiveScope !== undefined && isBusinessDomain(effectiveScope));
@@ -594,7 +595,7 @@ export function rankVenuesForMatch(
     const budgetFitScore = venueBudgetFitScore(venue.priceTier, maxBudgetTier);
     const personaScore = computeVenuePersonaScore(venue, archetypes);
     const ageHours = Math.floor((nowMs - venue.lastVerifiedAt) / HOUR);
-    const needsOpenCheck = !hasCurrentOpenCheck && needsPreRecommendOpenCheck(ageHours, isWeekend);
+    const needsOpenCheck = !hasCurrentOpenCheck && needsPreRecommendOpenCheck(ageHours, isWeekendOrHoliday);
     const travelCost = fairMidpointCostScaled(maxTravelMin, meanTravelMin);
     const travelScore = Math.max(0, 100 - Math.round(travelCost / 5));
     const midpointBonus = midpoint && midpoint.neighborhood.name === venue.neighborhood ? 6 : 0;
