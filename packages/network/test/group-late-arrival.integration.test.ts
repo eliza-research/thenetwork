@@ -10,7 +10,7 @@ import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { lateArrivalNotice } from "../../core/src/generated/groupLateArrival.ts";
-import { lateArrivalDeliveryId, parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
+import { isLateArrivalReport, lateArrivalDeliveryId, parseLateArrivalDeliveryId, parseLateArrivalReport } from "../src/group-late-arrival.ts";
 import { storedLateArrivalCurrent } from "../src/network.ts";
 import { copy } from "../src/copy.ts";
 import { Mini, START } from "./mini.ts";
@@ -76,6 +76,16 @@ test("one exact signed report reaches only booked group recipients and survives 
   opp.scheduleRevision = 0;
   changed.members.find(m => m.id === "a")!.optedOut = true;
   expect(storedLateArrivalCurrent(changed, binding, world.clock.now(), deliveredBooking)).toBe(false);
+});
+
+test("an exact report with a three-digit ETA is a late-arrival report", () => {
+  expect(parseLateArrivalReport("running 100 minutes late")).toEqual({ isLate: true, etaMinutes: 90 });
+  expect(parseLateArrivalReport("100 minutes late")).toEqual({ isLate: true, etaMinutes: 90 });
+  expect(parseLateArrivalReport("I'm running late, 100 minutes")).toEqual({ isLate: true, etaMinutes: 90 });
+  expect(isLateArrivalReport("sorry, 120 min behind")).toBe(true);
+  expect(parseLateArrivalReport("running 99 minutes late")).toEqual({ isLate: true, etaMinutes: 90 });
+  expect(isLateArrivalReport("running 1000 minutes late")).toBe(false);
+  expect(isLateArrivalReport("tell them I'm running 100 minutes late")).toBe(false);
 });
 
 test("a direct report with overlapping bookings leaves both groups untouched", async () => {
