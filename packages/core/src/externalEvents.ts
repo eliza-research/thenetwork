@@ -357,8 +357,13 @@ const NEGATIVE_ANSWER_RE =
 const NON_AGE_AFTER_RE =
   /^\s*(?:am\b|pm\b|:\d|\/\d|(?:st|nd|rd|th)\b|min(?:s|utes?)?\b|hr(?:s)?\b|hours?\b|miles?\b|km\b|blocks?\b|dollars?\b|bucks?\b|decks?\b|cards?\b|games?\b|spots?\b|tickets?\b|seats?\b|friends?\b|people\b|persons?\b|players?\b|guests?\b|books?\b|cups?\b|years?\s+(?:ago|in|of)\b)/i;
 const NON_AGE_BEFORE_RE =
-  /(?:\$|#|@|\b(?:at|around|bringing|have|got|with|for|level|gen|edition|top|plus)\s*)$/i;
-const AGE_UNIT_AFTER_RE = /^\s*(?:y\/?o|y(?:ears?|rs?)?[\s-]*old|anos)\b/i;
+  /(?:\$|#|@|\b(?:at|bringing|with|for|level|gen|edition|top|plus)\s*)$/i;
+const ARRIVAL_AROUND_BEFORE_RE =
+  /\b(?:(?:be|get|getting|head(?:ing)?)\s+there|make\s+it|there|here|arriv(?:e|es|ing)|show(?:ing)?\s+up|com(?:e|ing)|see\s+(?:you|ya|y'all)|meet(?:ing)?|starts?|starting|begins?|beginning|leav(?:e|ing)|head(?:ing)?\s+over|(?:drop|stop|swing)(?:ping)?\s+by|by)\s+around\s*$/i;
+const COUNT_BEFORE_RE = /\b(?:have|got)\s*$/i;
+const COUNT_NOUN_AFTER_RE = /^\s*[a-z0-9$#]/i;
+const AGE_UNIT = "(?:y\\/?o|y(?:ears?|rs?)?(?:[\\s-]*old)?|anos)";
+const AGE_UNIT_AFTER_RE = new RegExp(`^\\s*${AGE_UNIT}\\b(?!\\s*(?:ago|in|of)\\b)`, "i");
 const TENGO_BEFORE_RE = /\btengo\s+$/i;
 
 export interface ParseAdult18PlusOptions {
@@ -415,7 +420,7 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
     if (canBeMatched(current) && !isMinor(current)) hasValidTurningAdult = true;
   }
 
-  for (const match of scanForBareNumbers.matchAll(/(?<![a-z0-9.])(\d{1,3})(\+?)(?=\s*(?:y\/?o|y(?:ears?|rs?)?[\s-]*old|anos)\b|(?![a-z0-9.]))/gi)) {
+  for (const match of scanForBareNumbers.matchAll(new RegExp(`(?<![a-z0-9.])(\\d{1,3})(\\+?)(?=\\s*(?:${AGE_UNIT}|ish)\\b|(?![a-z0-9]|\\.\\d))`, "gi"))) {
     const rawNum = Number(match[1]);
     const hasPlus = match[2] === "+";
     if (hasPlus) {
@@ -424,11 +429,16 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
     }
     const startIdx = match.index ?? 0;
     const endIdx = startIdx + match[0].length;
-    const before = scanForBareNumbers.slice(Math.max(0, startIdx - 20), startIdx);
+    const before = scanForBareNumbers.slice(Math.max(0, startIdx - 28), startIdx);
     const after = scanForBareNumbers.slice(endIdx, endIdx + 24);
     if (rawNum < 18) {
       if (AGE_UNIT_AFTER_RE.test(after) || TENGO_BEFORE_RE.test(before)) return false;
-      if (NON_AGE_AFTER_RE.test(after) || NON_AGE_BEFORE_RE.test(before)) continue;
+      if (
+        NON_AGE_AFTER_RE.test(after) ||
+        NON_AGE_BEFORE_RE.test(before) ||
+        (rawNum >= 1 && rawNum <= 12 && ARRIVAL_AROUND_BEFORE_RE.test(before)) ||
+        (COUNT_BEFORE_RE.test(before) && COUNT_NOUN_AFTER_RE.test(after))
+      ) continue;
       return false;
     }
   }
