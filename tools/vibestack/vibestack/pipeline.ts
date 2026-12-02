@@ -11,21 +11,21 @@ import { isDeepStrictEqual } from "node:util";
 import type { Model } from "./gen.ts";
 import { conformance, type Machine } from "./conform.ts";
 import { explore } from "./explore.ts";
-import { abandonedProof, ensuresOf, LIB_FILE, libraryFor, proofPaths, prove, type Offered, type Proof } from "./prove.ts";
-import { formatStamp, run, startAttached, tryLock } from "./run.ts";
+import { abandonedProof, ensuresOf, LIB_FILE, libraryFor, proofPaths, prove, referencedImports, type Offered, type Proof } from "./prove.ts";
+import { activePeerCount, findBin, formatStamp, registerActivePeer, run, startAttached, tryLock, writeWhole } from "./run.ts";
 import { cacheDirectory, loadConfig, type VibestackMode } from "./config.ts";
 import { doctor, formatDoctorReport } from "./doctor.ts";
 import { cleanCommand, worktreesCommand } from "./worktrees.ts";
 import { launchCreate, launchStudio, runCiCommand, runConformanceCommand, runExploreCommand, startPhaseTimings } from "./commands.ts";
 import { formatUpgradeResult, initProject, linkAgents, upgradeProject, type InitOptions } from "./upgrade.ts";
 import { readSpecs, badSpecName, specFiles, specName, isStd, located, type Spec } from "./parse.ts";
-import { citationLookup, pending, pendingKey, pendingContracts, acceptAllReviews, pendingSpecs, moved, showPending, showRecorded, ledgerFile, readReviewLock, writeLedger, type Pending, type Accepted, type ReviewLock } from "./review.ts";
-import { dafnyVersion, entry, recall, remembered, store, certifyInstallation, collectGarbage, explainMisses, isActionEntry, openCache, withStableInstallation, type Memory } from "./cache.ts";
+import { citationLookup, pending, pendingKey, pendingContracts, acceptAllReviews, changesLedger, reviewedLock, pendingSpecs, moved, showPending, showRecorded, ledgerFile, readReviewLock, writeLedger, type Pending, type Accepted, type ReviewLock } from "./review.ts";
+import { dafnyVersion, entry, installedProgram, isUnsure, recall, remembered, store, certifyInstallation, collectGarbage, explainMisses, isActionEntry, openCache, toolsCode, withStableInstallation, type Memory } from "./cache.ts";
 import { generated, keepLast, mirrorGen, publishGen, typecheckAll, proofUnits, proofFiles, strayProofFiles } from "./units.ts";
 import { simulation, type Simulation } from "./simulate.ts";
 import { runTasks } from "./tasks.ts";
 import { tests } from "./testing/check.ts";
-import { sha, indent, packageScripts, pruneSidecars, configuredSnapshot, watchStamp, testInputs, readSrc, codeDirs, codeDirOf, owner, specOwnerPaths, projectRoot, allDone, UNREAD, workspacePackages, fileDigestIfExists, withSpecDir, type Reported, type SrcFile, type WatchedPath } from "./util.ts";
+import { sha, digest, indent, packageScripts, pruneSidecars, configuredSnapshot, watchStamp, testInputs, readSrc, codeDirs, codeDirOf, owner, specOwnerPaths, projectRoot, allDone, UNREAD, workspacePackages, fileDigestIfExists, filesUnder, withSpecDir, SIMULATIONS, type Citation, type Reported, type SrcFile, type WatchedPath } from "./util.ts";
 import { profile, type TestProfile } from "./testing/profile.ts";
 
 export { readSpecs, parseSpec, expandListHelpers, type Spec, type Rule, type Story } from "./parse.ts";
@@ -56,8 +56,8 @@ const SOURCES_CHANGED = "sources changed while the check ran";
 /** Whether a check's review can be recorded: every stage but review passed, every story has rules and every rule has Quint. */
 export const acceptable = (results: Result[]) => results.every((r) => r.ok || r.stage === "review") && !results.some((r) => !r.ok && /story has no rules|not formalized/.test(r.detail));
 
-/** The one most useful thing to do after a check, given what it found and whether the project signs off with `accept`. */
-export function nextStep(results: Result[], { signOff }: { signOff: boolean }): string {
+/** The one most useful thing to do after a check, given what it found, whether the project signs off with `accept`, and whether the check was `--frozen`. */
+export function nextStep(results: Result[], { signOff, frozen = false }: { signOff: boolean; frozen?: boolean }): string {
   const first = results.find((r) => !r.ok && r.stage !== "review");
   const about = first?.where ? ` (${first.where})` : "";
   if (first) {
@@ -80,7 +80,8 @@ export function nextStep(results: Result[], { signOff }: { signOff: boolean }): 
   if (results.every((r) => r.ok)) return "all green";
   if (!acceptable(results)) return "write the rules and Quint the review items ask for, then run `pnpm check` again";
   if (results.some((r) => !r.ok && r.stage === "review" && r.summary.startsWith(SOURCES_CHANGED))) return "a file the check read changed while it ran: run `pnpm check` again once nothing is editing";
-  return signOff ? "read each review item above; when prose and Quint agree, the user runs `pnpm accept`" : "read each review item above, then run `pnpm check` again, which records it";
+  if (signOff) return "read each review item above; when prose and Quint agree, the user runs `pnpm accept`";
+  return frozen ? "the lock.json in this checkout does not hold the review above: run `pnpm check` without --frozen, which records it, and commit the lock.json it writes" : "read each review item above, then run `pnpm check` again, which records it";
 }
 
 /** Take the project's lock for one check, accept or gen at a time; returns what releases it. A lock left by a process that has ended is taken over. */
@@ -224,10 +225,11 @@ const checkRuns = globalThis as typeof globalThis & { [CHECK_RUN]?: number };
  * entry is keyed by the tools and all the inputs it was computed from, so only
  * what changed since the last check or accept runs again. Where the project's
  * `signOff` is false, every check records the review as "reviews" does, once
- * every other stage passes. Only one check or accept runs in a project at a
- * time; another is refused.
+ * every other stage passes, unless `accept` is "frozen": that check, the one CI
+ * runs, records nothing and fails wherever it would have changed the ledger.
+ * Only one check or accept runs in a project at a time; another is refused.
  */
-export async function check(root: string, accept: false | "reviews" | "unproved" = false, log?: (result: Result) => void, mode: TestProfile = "normal"): Promise<{ ok: boolean; results: Result[]; next: string; wrote: Map<string, string> }> {
+export async function check(root: string, accept: false | "frozen" | "reviews" | "unproved" = false, log?: (result: Result) => void, mode: TestProfile = "normal"): Promise<{ ok: boolean; results: Result[]; next: string; wrote: Map<string, string> }> {
   // The tests stage names the project that is checking: checking it again from its tests, or from an owner's, which are
   // below it, would wait on its lock or rewrite the gen/ those tests read.
   const fromTests = process.env.SPEC_TESTS ? path.relative(process.env.SPEC_TESTS, fs.realpathSync(root)) : undefined;
@@ -271,23 +273,27 @@ export async function check(root: string, accept: false | "reviews" | "unproved"
       fs.rmSync(loaded, { recursive: true, force: true });
       await checkLocked(root, accept, loaded, report, mode, wrote, confirmReported, phases?.start);
       confirmReported();
-      return { ok: results.every((r) => r.ok), results, next: nextStep(results, { signOff }), wrote };
+      return { ok: results.every((r) => r.ok), results, next: nextStep(results, { signOff, frozen: accept === "frozen" }), wrote };
     } finally {
       phases?.finish();
       fs.rmSync(loaded, { recursive: true, force: true });
     }
   };
+  const leavePeer = registerActivePeer();
   try {
     return await withStableInstallation(attempt);
   } finally {
+    leavePeer();
     release();
   }
 }
 
 /**
  * The proof stage, run while the simulations and the typechecks do: what it reports, in order, and the proposed ledger if it passes.
+ * gen/proof is its own (units.ts, `mirrorGen`): a unit's directory begins the stage without the directories an earlier
+ * check's tools ran in, and ends it with its final Dafny and the lemmas left to prove, written only where they changed.
  */
-async function proofStage(root: string, memory: Memory, specs: Spec[], models: Model[], srcFiles: SrcFile[], accepted: Record<string, Accepted | undefined>, accept: false | "reviews" | "unproved", stopped: AbortSignal): Promise<{ results: Result[]; ledger?: Record<string, Accepted> }> {
+async function proofStage(root: string, memory: Memory, specs: Spec[], models: Model[], srcFiles: SrcFile[], accepted: Record<string, Accepted | undefined>, accept: false | "frozen" | "reviews" | "unproved", stopped: AbortSignal, preReadProofs?: ReadonlyMap<string, string>, specDir = loadConfig(root).spec.dir): Promise<{ results: Result[]; ledger?: Record<string, Accepted> }> {
   const results: Result[] = [];
   const said = (ok: boolean, summary: string, detail = "", where?: string, rules: Result["rules"] = []) =>
     results.push({ ok, stage: "proof", summary, detail, ...(where ? { where } : {}), ...(rules.length ? { rules } : {}) });
@@ -296,7 +302,6 @@ async function proofStage(root: string, memory: Memory, specs: Spec[], models: M
   try {
     const ledger: Record<string, Accepted> = {};
     const units = proofUnits(root, models, srcFiles);
-    const specDir = loadConfig(root).spec.dir;
     for (const { file, emptySpec } of strayProofFiles(root, units, models))
       said(false, emptySpec ? `${file} has nothing to prove: ${emptySpec} defines no type or value; delete the proof file, or write in ${emptySpec} the rules it proves`
         : `${file} belongs to no proof unit: ${specDir}/<name>.proof.dfy belongs to ${specDir}/<name>.md, and src/<path>.proof.dfy to src/<path>.ts if that file contains //@`, "", file);
@@ -305,26 +310,36 @@ async function proofStage(root: string, memory: Memory, specs: Spec[], models: M
     const lib = fs.readFileSync(LIB_FILE, "utf8");
     const proved = new Map<string, Proof>();
     // Units are proved at the same time and reported in order. One with a proof file is offered the clauses of each
-    // `_ensures` lemma of the units it imports that those units proved in this run. While one of them is still being
-    // proved, it is proved meanwhile with all of them offered, and keeps that result only if they proved them all;
-    // otherwise it is proved again with the clauses they did prove.
+    // `_ensures` lemma of the units it imports that its proof file references and that those units proved in this run.
+    // While one of them is still being proved, it is proved meanwhile with all of them offered, and keeps that result
+    // only if they proved them all; otherwise it is proved again with the clauses they did prove.
     const running = new Map<string, Promise<Proof | undefined>>();
     const remembering = new Map<string, Promise<boolean>>();
     const proofTexts = new Map<string, string | undefined>();
+    let activeUnits = units.length;
+    const dafnyCores = () => Math.min(4, Math.max(1, Math.floor(os.availableParallelism() / Math.max(1, activeUnits))));
     for (const u of units) {
-      const proofPath = located(root, u.proofFile);
-      const proofText = fs.existsSync(proofPath) ? fs.readFileSync(proofPath, "utf8") : undefined;
+      const unitDir = path.join(root, proofPaths(u.unit).dir);
+      for (const earlierRun of fs.globSync("*/", { cwd: unitDir })) fs.rmSync(path.join(unitDir, earlierRun), { recursive: true, force: true });
+      const proofText = preReadProofs && !isStd(u.proofFile)
+        ? preReadProofs.get(u.proofFile)
+        : (() => {
+          const proofPath = located(root, u.proofFile);
+          return fs.existsSync(proofPath) ? fs.readFileSync(proofPath, "utf8") : undefined;
+        })();
       proofTexts.set(u.unit, proofText);
+      const usedImports = referencedImports(proofText, u.imports.lemmas);
+      const cacheUnit = usedImports.length ? { ...u, text: undefined } : { ...u, text: undefined, imports: undefined };
       let recalled!: (hit: boolean) => void;
       remembering.set(u.unit, new Promise((settle) => { recalled = settle; }));
-      const proving = (axioms: Offered[], discarded?: () => boolean, signal: AbortSignal = stopped) => remembered<Proof | typeof abandonedProof>({ ...proofMemory, actionSignal: signal }, entry(root, "prove", u.unit, { unit: JSON.stringify({ ...u, text: undefined }), proof: proofText ?? "", library: proofText === undefined ? "" : libraryFor(lib, proofText) ?? "", axioms: JSON.stringify(axioms) }),
+      const proving = (axioms: Offered[], discarded?: () => boolean, signal: AbortSignal = stopped) => remembered<Proof | typeof abandonedProof>({ ...proofMemory, actionSignal: signal }, entry(root, "prove", u.unit, { unit: JSON.stringify(cacheUnit), proof: proofText ?? "", library: proofText === undefined ? "" : libraryFor(lib, proofText) ?? "", axioms: JSON.stringify(axioms) }),
         (memory) => {
           recalled(false);
           if (signal.aborted) return abandonedProof;
-          return prove(memory, u, { proof: proofText === undefined ? undefined : { file: u.proofFile, text: proofText }, lib, axioms }, () => signal.aborted || !!discarded?.());
+          return prove(memory, u, { proof: proofText === undefined ? undefined : { file: u.proofFile, text: proofText }, lib, axioms }, () => signal.aborted || !!discarded?.(), dafnyCores);
         }, (p) => !signal.aborted && p !== abandonedProof && !p.errors.length);
       running.set(u.unit, (async () => {
-        const imports = proofText === undefined ? [] : u.imports.lemmas;
+        const imports = usedImports;
         const offered = imports.map(({ fn }) => ({ fn }));
         const settled = (await Promise.all(imports.map(({ from }) => remembering.get(from) ?? Promise.resolve(false)))).every(Boolean);
         let discarded = false;
@@ -365,7 +380,7 @@ async function proofStage(root: string, memory: Memory, specs: Spec[], models: M
         } finally {
           if (onStop) stopped.removeEventListener("abort", onStop);
         }
-      })().finally(() => recalled(true)));
+      })().finally(() => { activeUnits = Math.max(0, activeUnits - 1); recalled(true); }));
     }
     // Every unit finishes, whatever another one does, before anything is reported.
     await allDone(units.map((u) => running.get(u.unit)!));
@@ -479,7 +494,6 @@ function sameEntries(a: readonly [string, string][], b: readonly [string, string
  */
 async function typecheck(memory: Memory, root: string, dir: string, compiler: "vibelang" | "tsc" = "vibelang"): Promise<{ ok: boolean; out: string }> {
   const at = path.join(root, dir);
-  if (compiler === "vibelang") pruneSidecars(at);
   const contents = (files: string[]) => files.map((file): [string, string] => [path.relative(root, file), fileDigestIfExists(file)]);
   const matches = (saved: [string, string][]) => saved.every(([rel, expected]) => fileDigestIfExists(path.join(root, rel)) === expected);
   const stamps = (paths: readonly WatchedPath[]) => paths.map((entry): [string, string, boolean?] =>
@@ -496,6 +510,7 @@ async function typecheck(memory: Memory, root: string, dir: string, compiler: "v
     const snapshot = configuredSnapshot(at);
     if (sameEntries(passed.configured, contents(snapshot.files))) return { ok: true, out: "" };
   }
+  if (compiler === "vibelang") pruneSidecars(at);
   const r = await run(compiler, ["--noEmit", "--listFiles", "-p", "."], at);
   const lines = r.out.split("\n");
   const local = (line: string) => path.isAbsolute(line) && fs.existsSync(line);
@@ -535,7 +550,66 @@ function observePhases(root: string): { start: StartPhase; finish: () => void } 
   };
 }
 
-async function checkLocked(root: string, accept: false | "reviews" | "unproved", loaded: string, log: (result: Result) => void, mode: TestProfile, wrote: Map<string, string>, confirmReported: () => void, observe?: StartPhase) {
+function srcStampEntries(root: string, scanDirs: readonly string[]): [string, string][] {
+  return scanDirs
+    .flatMap((dir) => filesUnder(root, `${dir}src`))
+    .filter((f) => /\.(?:[mc]?ts|tsx|[mc]?jsx?|vibex?)$/.test(f) && !/\.d\.vibex?\.ts$/.test(f))
+    .map((f): [string, string] => {
+      const stat = fs.statSync(path.join(root, f), { bigint: true, throwIfNoEntry: false });
+      return [f, stat ? formatStamp(stat) : ""];
+    });
+}
+
+async function loadSpecDomain(root: string, loaded: string, name: string, staged: ReadonlyMap<string, string>, ready: { done: boolean }) {
+  const stageDir = path.join(loaded, ".stage");
+  if (!ready.done) {
+    fs.mkdirSync(loaded, { recursive: true });
+    fs.mkdirSync(stageDir, { recursive: true });
+    fs.writeFileSync(path.join(loaded, "package.json"), staged.get(path.join(root, "gen", "package.json")) ?? '{"type":"module"}\n');
+    ready.done = true;
+  }
+  const src = path.join(stageDir, `${name}.ts`);
+  const dst = path.join(loaded, `${name}.ts`);
+  fs.writeFileSync(src, staged.get(path.join(root, "gen", `${name}.ts`)) ?? fs.readFileSync(path.join(root, "gen", `${name}.ts`), "utf8"));
+  fs.copyFileSync(src, dst);
+  return import(pathToFileURL(dst).href);
+}
+
+interface GuardSnapshot {
+  specConfigKey: string;
+  specDigests: [string, string][];
+  proofDigests: [string, string][];
+  srcStamps: [string, string][];
+}
+
+function takeGuardSnapshot(root: string, config: ReturnType<typeof loadConfig>, dirs: readonly string[], proofTextsRead: ReadonlyMap<string, string>): GuardSnapshot {
+  return {
+    specConfigKey: JSON.stringify(config.spec),
+    specDigests: specFiles(root).map((file): [string, string] => [file, fileDigestIfExists(path.join(root, file))]),
+    proofDigests: [...proofTextsRead].map(([file, text]): [string, string] => [file, digest(text)]),
+    srcStamps: srcStampEntries(root, dirs),
+  };
+}
+
+function sourcesChanged(root: string, snap: GuardSnapshot, srcFiles: readonly SrcFile[]): boolean {
+  const specsChanged = JSON.stringify(loadConfig(root).spec) !== snap.specConfigKey
+    || !sameEntries(snap.specDigests, specFiles(root).map((file): [string, string] => [file, fileDigestIfExists(path.join(root, file))]));
+  const proofsChanged = !sameEntries(snap.proofDigests, proofFiles(root).map((file): [string, string] => [file, fileDigestIfExists(path.join(root, file))]));
+  const afterDirs = codeDirs(root);
+  const srcChanged = !sameEntries(snap.srcStamps, srcStampEntries(root, afterDirs)) && !isDeepStrictEqual(readSrc(root), srcFiles);
+  return specsChanged || srcChanged || proofsChanged;
+}
+
+/** What a recording check would change in the ledger on disk, which `check --frozen` refuses: the entries that differ, or undefined when it would write nothing. */
+function ledgerDrift(root: string, next: ReviewLock, lock: ReviewLock): string | undefined {
+  if (!changesLedger(root, next)) return undefined;
+  const differs = (now: Record<string, unknown>, was: Record<string, unknown>) =>
+    [...new Set([...Object.keys(now), ...Object.keys(was)])].filter((key) => JSON.stringify(now[key]) !== JSON.stringify(was[key]));
+  const entries = [...differs(next.specs, lock.specs), ...differs(next.contracts, lock.contracts), ...differs(next.unproved, lock.unproved)];
+  return entries.length ? entries.join("\n") : "the file is missing or laid out otherwise";
+}
+
+async function checkLocked(root: string, accept: false | "frozen" | "reviews" | "unproved", loaded: string, log: (result: Result) => void, mode: TestProfile, wrote: Map<string, string>, confirmReported: () => void, observe?: StartPhase) {
   const generated = observe?.("generation");
   const { seed } = profile(mode);
   let allOk = true;
@@ -547,83 +621,95 @@ async function checkLocked(root: string, accept: false | "reviews" | "unproved",
    * reads them as a check does, since each is keyed by everything that decides it; only a nightly check recomputes.
    */
   const memory: Memory = { root, fresh: mode === "nightly", used: new Set() };
-  /** Whether this run records the review once everything else passes: `accept`'s sign-off, or any check where the project needs none. */
-  const records = accept === "reviews" || !config.signOff;
+  /** Whether this run, but for `--frozen`, records the review once everything else passes: `accept`'s sign-off, or any check where the project needs none. */
+  const recordable = accept === "reviews" || !config.signOff;
+  const frozen = accept === "frozen";
+  const records = recordable && !frozen;
   /** Whether this run reads the sources again before it writes the ledger, to refuse a record of files that changed under it. */
-  const guards = records || !!accept;
+  const guards = records || accept === "unproved";
   let specs: Spec[];
   let srcFiles: SrcFile[];
-  const proofInputs = () => proofFiles(root).map((file) => [file, fs.readFileSync(path.join(root, file), "utf8")]);
-  let proofsRead: string[][] = [];
+  const proofTextsRead = new Map<string, string>();
+  let guardSnap: GuardSnapshot | undefined;
   let lock: ReviewLock;
   /** The scripts of the root and of each owner, by its prefix (util.ts, `codeDirs`). */
   let scripts: Map<string, Record<string, string>>;
+  let dirs: string[];
   try {
+    dirs = codeDirs(root);
     srcFiles = readSrc(root);
-    if (guards) proofsRead = proofInputs();
+    for (const file of proofFiles(root)) proofTextsRead.set(file, fs.readFileSync(path.join(root, file), "utf8"));
     specs = readSpecs(root);
     lock = readReviewLock(root);
-    scripts = new Map(codeDirs(root).map((dir) => [dir, packageScripts(path.join(root, dir))]));
+    scripts = new Map(dirs.map((dir) => [dir, packageScripts(path.join(root, dir))]));
+    if (guards) guardSnap = takeGuardSnapshot(root, config, dirs, proofTextsRead);
   } catch (e) {
     generated?.();
     report({ ok: false, stage: "model", summary: (e as Error).message, detail: "" });
     return;
   }
-  const dirs = [...scripts.keys()];
   const valid: Spec[] = [];
   const models: Model[] = [];
   const machines = new Map<string, Machine>();
   /** Each spec's simulation starts once its model is generated; they run at once and are reported in the specs' order. */
   const simulations: { spec: Spec; model: Model; domain: any; simulated: Promise<Simulation> }[] = [];
   const proofWork = new AbortController();
-  let loadedReady = false;
   let simulatedAll: EndPhase | undefined;
   let lastSimulation: number | undefined;
   const simulationSettled = observe && (() => { lastSimulation = performance.now(); });
 
-  for await (const { spec, model, error } of generating(memory, specs)) {
-    let domain: any;
-    try {
-      if (!model) throw error;
+  const staged = new Map<string, string>();
+  const failedSpecs: string[] = [];
+  const loadedReady = { done: false };
+  fs.rmSync(path.join(root, SIMULATIONS), { recursive: true, force: true });
+  try {
+    for await (const { spec, model, error } of generating(memory, specs, root, staged)) {
+      let domain: any;
+      let err: unknown = error;
+      if (model && !err) {
+        try { domain = await loadSpecDomain(root, loaded, spec.name, staged, loadedReady); } catch (e) { err = e; }
+      }
+      if (!model || err) {
+        if (err instanceof InstallationChanged) throw err;
+        failedSpecs.push(spec.name);
+        report({ ok: false, stage: "model", summary: `${spec.file} is not a valid model`, detail: indent((err as Error).message.trim()), where: spec.file });
+        skip(`always, sometimes and replay of ${spec.file}`, "it is not a valid model");
+        continue;
+      }
       models.push(model);
-      if (!loadedReady) {
-        fs.mkdirSync(loaded, { recursive: true });
-        fs.copyFileSync(path.join(root, "gen", "package.json"), path.join(loaded, "package.json"));
-        loadedReady = true;
-      }
-      fs.copyFileSync(path.join(root, "gen", `${spec.name}.ts`), path.join(loaded, `${spec.name}.ts`));
-      domain = await import(pathToFileURL(path.join(loaded, `${spec.name}.ts`)).href);
-    } catch (e) {
-      if (e instanceof InstallationChanged) {
-        await Promise.allSettled(simulations.map((s) => s.simulated));
-        throw e;
-      }
-      report({ ok: false, stage: "model", summary: `${spec.file} is not a valid model`, detail: indent((e as Error).message.trim()), where: spec.file });
-      skip(`always, sometimes and replay of ${spec.file}`, "it is not a valid model");
-      continue;
+      valid.push(spec);
+      const parts = [[model.transitions.length, "transitions"], [model.always.length, "always"], [model.steps.length, "step"], [model.leadsTo.length, "leadsTo"], [model.sometimes.length, "sometimes"], [model.laws.length, "laws"], [model.opaques.length, "opaque"]];
+      report({ ok: true, stage: "model", summary: `${spec.file}: ${parts.filter(([n]) => n).map((p) => p.join(" ")).join(", ") || "definitions only"}`, detail: "", where: spec.file });
+      if (!canSimulate(model)) continue;
+      if (observe && !simulations.length) simulatedAll = observe("simulation");
+      const simulated = simulation(memory, spec, specs, model, domain, seed).then((simulation) => {
+        if (simulation.said.some((result) => !result.ok && result.stage === "sometimes")) proofWork.abort();
+        return simulation;
+      }, (error) => {
+        proofWork.abort();
+        throw error;
+      });
+      // Report a rejected simulation in the same order as other results.
+      if (simulationSettled) void simulated.then(simulationSettled, simulationSettled);
+      else simulated.catch(() => {});
+      simulations.push({ spec, model, domain, simulated });
     }
-    valid.push(spec);
-    const parts = [[model.transitions.length, "transitions"], [model.always.length, "always"], [model.steps.length, "step"], [model.leadsTo.length, "leadsTo"], [model.sometimes.length, "sometimes"], [model.laws.length, "laws"], [model.opaques.length, "opaque"]];
-    report({ ok: true, stage: "model", summary: `${spec.file}: ${parts.filter(([n]) => n).map((p) => p.join(" ")).join(", ") || "definitions only"}`, detail: "", where: spec.file });
-    if (!canSimulate(model)) continue;
-    if (observe && !simulations.length) simulatedAll = observe("simulation");
-    const simulated = simulation(memory, spec, specs, model, domain, seed).then((simulation) => {
-      if (simulation.said.some((result) => !result.ok && result.stage === "sometimes")) proofWork.abort();
-      return simulation;
-    }, (error) => {
-      proofWork.abort();
-      throw error;
-    });
-    // Report a rejected simulation in the same order as other results.
-    if (simulationSettled) void simulated.then(simulationSettled, simulationSettled);
-    else simulated.catch(() => {});
-    simulations.push({ spec, model, domain, simulated });
+  } catch (e) {
+    await Promise.allSettled(simulations.map((s) => s.simulated));
+    throw e;
   }
+  publishGen(root, staged, false);
+  for (const name of failedSpecs) keepLast(root, name);
+  mirrorGen(root, specs, undefined, staged);
+  generated?.();
   /** A result about an owner's code names its package; the root's own reads as it always has. */
   const within = (dir: string, r: Result): Result => (dir ? { ...r, summary: `${dir.slice(0, -1)}: ${r.summary}`, where: dir.slice(0, -1) } : r);
   const result = ([ok, stage, summary, detail = "", where]: Reported): Result => ({ ok, stage, summary, detail: ok ? "" : detail, ...(where ? { where } : {}) });
   const restates = "a stage above failed, and their failures would only restate it";
   let ledger: Record<string, Accepted> | undefined;
+  let fullRun = false;
+  const collectedCitations: Citation[] = [];
+  let citationDirs = 0;
   // None is left writing into gen/ when the check goes on or returns.
   const running: Promise<unknown>[] = simulations.map((s) => s.simulated);
   if (simulatedAll) {
@@ -631,8 +717,6 @@ async function checkLocked(root: string, accept: false | "reviews" | "unproved",
     void Promise.allSettled(running).then(() => end(lastSimulation));
   }
   try {
-    mirrorGen(root, specs);
-    generated?.();
     // The typechecks and the proofs read only what generation wrote, so they run while the simulations do.
     // VibeLang's compiler checks `.vibe`, `.ts` and `.tsx` as one program.
     // Each of the root and the owners is a program of its own, checked against its own gen/.
@@ -643,7 +727,7 @@ async function checkLocked(root: string, accept: false | "reviews" | "unproved",
         : dirs.map(async (dir) => fs.existsSync(path.join(root, dir, "tsconfig.json")) ? typecheck(memory, root, dir, config.stages.types as "vibelang" | "tsc") : undefined);
       if (typed) void Promise.allSettled(typechecks).then(() => typed());
       const proved = observe?.("proof");
-      const proving = proofStage(root, memory, specs, models, srcFiles, lock.unproved, accept, proofWork.signal);
+      const proving = proofStage(root, memory, specs, models, srcFiles, lock.unproved, accept, proofWork.signal, proofTextsRead, config.spec.dir);
       if (proved) void proving.then(() => proved(), () => proved());
       return { typechecks, proving };
     })() : undefined;
@@ -688,8 +772,12 @@ async function checkLocked(root: string, accept: false | "reviews" | "unproved",
           skip("tests", "disabled by vibestack config");
         } else {
           const tested = observe?.("tests");
+          const maxWorkers = Math.max(1, Math.floor(os.availableParallelism() / Math.max(1, dirs.length * activePeerCount())));
           const allTestRows = await withSpecDir(config.spec.dir, () => allDone(dirs.map((dir) =>
-            tests(root, dir, specs, (key, ran, keep) => remembered(memory, entry(root, "tests", dir, { inputs: key }), ran, keep), mode, memory.fresh, config.stages.tests === "vitest"))));
+            tests(root, dir, specs, (key, ran, keep) => remembered(memory, entry(root, "tests", dir, { inputs: key }), ran, keep), mode, memory.fresh, config.stages.tests === "vitest", {
+              maxWorkers,
+              onCitations: (rows) => { citationDirs++; collectedCitations.push(...rows); },
+            }))));
           for (let i = 0; i < dirs.length; i++) for (const r of allTestRows[i]) report(within(dirs[i], result(r)));
           tested?.();
         }
@@ -708,11 +796,13 @@ async function checkLocked(root: string, accept: false | "reviews" | "unproved",
           explored?.();
         }
         // Every stage ran, so every entry still in use was read or written.
+        fullRun = true;
         if (memory.wrote || memory.fresh) collectGarbage(memory);
       }
     }
   } finally {
     await Promise.allSettled(running);
+    if (!fullRun && memory.wrote) collectGarbage(memory, true);
   }
 
   confirmReported();
@@ -721,19 +811,18 @@ async function checkLocked(root: string, accept: false | "reviews" | "unproved",
   // A spec that is not a valid model has nothing to reconcile yet. Everything is recorded at once, or nothing is.
   const reviewed = observe?.("review");
   const locks = new Map(specs.map((spec) => [spec.file, lock.specs[spec.file] ?? {}]));
-  const citedAt = citationLookup(root);
+  const citedAt = citationLookup(root, citationDirs === dirs.length ? collectedCitations : undefined);
   const todos = valid.filter((spec) => !isStd(spec.file)).map((spec) => ({ spec, todo: pending(root, spec, specs, locks, citedAt) }));
   const contractsToDo = pendingContracts(root, srcFiles, lock);
   const removedSpecs = pendingSpecs(root, specs, lock);
   const review = (ok: boolean, summary: string, detail = "", where?: string, rules: Result["rules"] = []) =>
     report({ ok, stage: "review", summary, detail, ...(where ? { where } : {}), ...(rules.length ? { rules } : {}) });
   /** What a check records without a sign-off stays in its output, to be read in the diff; `accept` shows it before. */
-  const recorded = (detail: string) => (accept ? "" : detail);
+  const recorded = (detail: string) => (accept === "reviews" ? "" : detail);
   const moves = todos.some(({ todo }) => todo.length) || contractsToDo.length > 0 || removedSpecs.length > 0 || JSON.stringify(ledger ?? lock.unproved) !== JSON.stringify(lock.unproved);
-  if (guards && (accept || moves)) {
+  if (guardSnap && (accept || moves)) {
     try {
-      if (JSON.stringify(readSpecs(root)) !== JSON.stringify(specs) || JSON.stringify(readSrc(root)) !== JSON.stringify(srcFiles)
-        || JSON.stringify(proofInputs()) !== JSON.stringify(proofsRead))
+      if (sourcesChanged(root, guardSnap, srcFiles))
         review(false, `${SOURCES_CHANGED}; nothing was recorded`, "      Run `pnpm check` again on the files now on disk.");
     } catch (e) {
       review(false, `${SOURCES_CHANGED}; nothing was recorded`, indent((e as Error).message));
@@ -756,9 +845,11 @@ async function checkLocked(root: string, accept: false | "reviews" | "unproved",
     if (recordExceptions || removed.length) report({ ok: true, stage: "proof", summary: `${path.relative(root, ledgerFile(root))}: ${added.length} added, ${removed.length} removed`,
       detail: [...added.map(line("+")), ...removed.map(line("-"))].join("\n") });
   }
-  const why = !records ? "then run `pnpm accept`" : !allOk ? "nothing was recorded: fix the stages above first" : "every story needs rules and every rule a quint block before anything can be recorded";
+  const ledgerPath = path.relative(root, ledgerFile(root));
+  const why = !recordable ? "then run `pnpm accept`" : !allOk ? "nothing was recorded: fix the stages above first"
+    : !formal ? "every story needs rules and every rule a quint block before anything can be recorded"
+    : `which a check with --frozen does not record: run \`pnpm check\` and commit ${ledgerPath}`;
   if (ledger && !record && accept !== "unproved") {
-    const ledgerPath = path.relative(root, ledgerFile(root));
     for (const [unit, was] of Object.entries(lock.unproved)) {
       const stillUnproved = new Set(ledger[unit]?.unproved);
       const obsolete = was.unproved.filter((x) => !stillUnproved.has(x));
@@ -786,6 +877,8 @@ async function checkLocked(root: string, accept: false | "reviews" | "unproved",
     else if (todo.length) review(false, `${src}: ${todo.length} contract(s) to reconcile, ${why}`, items(todo, "The contracts, in full"), src);
     else if (all) review(true, `${src}: the //@ contracts of all ${all} proved files reconciled`, "", src);
   }
+  const drift = frozen && recordable && allOk && formal ? ledgerDrift(root, reviewedLock(root, specs, srcFiles, { ...lock, unproved: ledger ?? lock.unproved }), lock) : undefined;
+  if (drift !== undefined) review(false, `${ledgerPath}: a check would rewrite it, ${why}`, indent(drift), ledgerPath);
   reviewed?.();
 }
 
@@ -875,13 +968,13 @@ function showMisses({ entries, misses, parts }: ReturnType<typeof explainMisses>
 
 /** Every command: what follows its name, and what it does. */
 const COMMANDS = [
-  ["check", "[<directory>] [--json] [--nightly] [--timings]", "run every stage; --json prints JSON lines; --nightly uses nightly profile; --timings prints phase durations"],
+  ["check", "[<directory>] [--json] [--nightly] [--frozen] [--timings]", "run every stage; --json prints JSON lines; --nightly uses nightly profile; --frozen records nothing and fails where the check would change spec/lock.json, as CI runs it; --timings prints phase durations"],
   ["watch", "[<directory>]", "write gen/ whenever spec/ changes, and check again whenever spec/, src/, test/ or tsconfig.json changes"],
   ["gen", "[<directory>] [--if-valid] or --owner <name> [<directory>] or --install [--skip-gen-on-pack] [//#task…]", "write gen/ from the spec; --install prepares a checkout"],
   ["accept", "[<directory>] [unproved] [--timings]", "sign off what was reviewed (with \"signOff\": true), or record the obligations that are simulated only; reruns only what changed since the last check; --timings prints phase durations"],
   ["new", "[<path>]", "fill an empty spec/index.md, or write a starter spec/<path>/index.md"],
   ["init", "[<directory>] [--mode vibelang|typescript|specs-only] [--exclude <dirs>] [--yes]", "set up Vibestack in a project"],
-  ["link", "[<directory>]", "create or refresh gitignored agent skill symlinks (postinstall-safe)"],
+  ["link", "[<directory>]", "create or refresh gitignored agent skill symlinks and the git hook that registers worktrees (postinstall-safe)"],
   ["upgrade", "[version] [--dry-run] [--from <path>] [--force]", "upgrade Vibestack, managed assets, and aligned toolchain pins"],
   ["doctor", "[<directory>] [--install-dafny]", "check Node, pnpm, Dafny 4.11 and its Z3, Quint, Chromium, skills, and manifest"],
   ["cache why", "[<directory>] [--json]", "say which part of each key changed where a result was produced again"],
@@ -894,7 +987,7 @@ const COMMANDS = [
   ["stories", "gen [--watch] [--check]", "generate component stories"],
   ["tokens", "build|check|apply", "build, check or change design tokens"],
   ["tasks", "[<task>…]", "run the workspace's tasks through Turborepo and its cache"],
-  ["worktrees", "[--json] | add <name> --purpose <text> [--base <ref>] | note <path> <purpose>", "list this repository's worktrees with their class, size and purpose, or add one or record why it exists"],
+  ["worktrees", "[--json] | add <name> --purpose <text> [--base <ref>] | note <path> <purpose> | hook uninstall", "list this repository's worktrees with their class, size and purpose, add one, record why it exists, or remove the hooks that register them"],
   ["clean", "[--json] [--apply] [--idle] [--orphans] [--machine] [--days <n>]", "show what stale worktrees and agent leftovers take; --apply removes them"],
   ["remote", "<command>", "run this repository's builds, tests, checks and dev servers on remote boxes; `remote help` lists its commands"],
 ];
@@ -1023,7 +1116,9 @@ async function watch(root: string) {
       checking = undefined;
     }
   };
+  let quietPolls = 0;
   const soon = () => {
+    quietPolls = 0;
     clearTimeout(timer);
     timer = setTimeout(settle, 200);
   };
@@ -1065,7 +1160,7 @@ async function watch(root: string) {
     const now: Scan = { files: new Map(), packages: new Map() };
     const walk = (dir: string, whole: boolean) => {
       for (const entry of read(dir)) {
-        if (UNREAD.test(entry.name) || (!whole && entry.name === "gen")) continue;
+        if (UNREAD.test(entry.name) || entry.name === "gen") continue;
         const at = path.join(root, dir, entry.name);
         if (!entry.isDirectory()) now.files.set(at, stamp(at));
         else if (whole) walk(path.join(dir, entry.name), true);
@@ -1098,8 +1193,10 @@ async function watch(root: string) {
   const poll = () => {
     const began = process.cpuUsage();
     if (reconcile()) soon();
+    else quietPolls = Math.min(quietPolls + 1, 6);
     const spent = process.cpuUsage(began);
-    setTimeout(poll, Math.max(1000, (spent.user + spent.system) / 20));
+    const baseDelay = Math.min(10_000, Math.round(1000 * Math.pow(1.5, quietPolls)));
+    setTimeout(poll, Math.max(baseDelay, (spent.user + spent.system) / 20));
   };
   const realRoot = (() => { try { return fs.realpathSync(root); } catch { return path.resolve(root); } })();
   const refreshWatches = () => {
@@ -1146,18 +1243,150 @@ async function generateFiles(root: string, output = root, ownerName?: string) {
       errors.push(`${spec.file}:\n${error.message}`);
     }
     if (errors.length) return { error: new Error(errors.join("\n")) };
-    return { specs, staged };
+    const quintId = ownerName ? undefined : specs.some((s) => s.qnt) ? installedProgram(root, "quint")?.id : "none";
+    return { specs, staged, quintId };
   });
   if (generated.error) throw generated.error;
-  return { specs: generated.specs, written: publishGen(output, generated.staged) };
+  return { specs: generated.specs, written: publishGen(output, generated.staged), quintId: generated.quintId };
+}
+
+interface GenManifest {
+  version: 1;
+  key: string;
+  outputs: { dir: string; entries: [string, string][] | null }[];
+}
+
+function snapshotGenDir(dir: string, skipRootExtras: boolean): [string, string][] | null {
+  if (!fs.existsSync(dir)) return null;
+  const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+  if (!stat?.isDirectory()) return null;
+  const names = fs.readdirSync(dir).filter((name) => !skipRootExtras || (name !== "traces" && name !== "proof")).sort();
+  return names.map((name): [string, string] => {
+    const s = fs.lstatSync(path.join(dir, name), { bigint: true });
+    return [name, `${s.isFile() ? "f" : "o"}:${formatStamp(s)}`];
+  });
+}
+
+function sameManifestOutputs(a: GenManifest["outputs"], b: GenManifest["outputs"]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].dir !== b[i].dir) return false;
+    const ae = a[i].entries;
+    const be = b[i].entries;
+    if (ae === null || be === null) { if (ae !== be) return false; continue; }
+    if (!sameEntries(ae, be)) return false;
+  }
+  return true;
+}
+
+function stampOf(file: string, follow = true): string {
+  const s = follow ? fs.statSync(file, { bigint: true, throwIfNoEntry: false }) : fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  return s ? formatStamp(s) : "";
+}
+
+function quintFastStamps(root: string): string[] | undefined {
+  const exe = findBin("quint", root);
+  if (!exe) return undefined;
+  const exeStamp = stampOf(exe, false);
+  if (!exeStamp) return undefined;
+  let realExe: string;
+  try { realExe = fs.realpathSync(exe); } catch { return undefined; }
+  const realStamp = stampOf(realExe, true);
+  if (!realStamp) return undefined;
+  const stamps = [
+    exe, exeStamp, realExe, realStamp,
+    process.execPath, process.version, process.platform, process.arch,
+    process.env.NODE_PATH ?? "", process.env.NODE_OPTIONS ?? "",
+    process.env.NODE_PRESERVE_SYMLINKS ?? "", process.env.NODE_PRESERVE_SYMLINKS_MAIN ?? "",
+  ];
+  const binDir = path.dirname(realExe);
+  const pkgPath = path.resolve(binDir, "..", "@informalsystems", "quint", "package.json");
+  let pkgDir: string | undefined;
+  if (fs.existsSync(pkgPath)) {
+    try { pkgDir = fs.realpathSync(path.dirname(pkgPath)); } catch { /* ignore */ }
+  }
+  if (!pkgDir) {
+    for (let dir = binDir; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+      const candidate = path.join(dir, "package.json");
+      if (!fs.existsSync(candidate)) continue;
+      try {
+        if (JSON.parse(fs.readFileSync(candidate, "utf8")).name === "@informalsystems/quint") { pkgDir = dir; break; }
+      } catch { /* ignore */ }
+    }
+  }
+  if (pkgDir) {
+    const manifestPath = path.join(pkgDir, "package.json");
+    stamps.push(manifestPath, stampOf(manifestPath));
+    try {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as { bin?: string | Record<string, string> };
+      const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.quint;
+      if (typeof bin === "string") {
+        const entry = path.resolve(pkgDir, bin);
+        stamps.push(entry, stampOf(entry));
+      }
+    } catch { /* ignore */ }
+    const cliCommands = path.join(pkgDir, "dist", "src", "cliCommands.js");
+    stamps.push(cliCommands, stampOf(cliCommands));
+  }
+  for (let dir = path.dirname(exe); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    const modYaml = path.basename(dir) === "node_modules" ? path.join(dir, ".modules.yaml") : path.join(dir, "node_modules", ".modules.yaml");
+    if (fs.existsSync(modYaml)) { stamps.push(modYaml, stampOf(modYaml)); break; }
+  }
+  for (let dir = path.resolve(root); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    const lock = path.join(dir, "pnpm-lock.yaml");
+    if (fs.existsSync(lock)) { stamps.push(lock, stampOf(lock)); break; }
+  }
+  return stamps;
+}
+
+function genManifestInputs(root: string): { key: string; dirs: string[] } | undefined {
+  const quintStamps = quintFastStamps(root);
+  if (!quintStamps) return undefined;
+  const config = loadConfig(root);
+  const files = specFiles(root);
+  if (!files.length) return undefined;
+  const specDigests = files.map((file): [string, string] => [file, fileDigestIfExists(path.join(root, file))]);
+  const dirs = codeDirs(root);
+  const ownerStamps = dirs.map((dir): [string, string] => [dir, stampOf(path.join(root, dir, "package.json"), true)]);
+  const stdDir = path.join(import.meta.dirname, "std");
+  const stdStamps = fs.existsSync(stdDir)
+    ? fs.readdirSync(stdDir).filter((f) => f.endsWith(".md")).sort().map((f): [string, string] => [f, stampOf(path.join(stdDir, f), true)])
+    : [];
+  const key = sha("gen-manifest-v1", toolsCode(), JSON.stringify(quintStamps), JSON.stringify(config.spec), JSON.stringify(specDigests), JSON.stringify(ownerStamps), JSON.stringify(stdStamps));
+  return { key, dirs };
 }
 
 /** gen/ written from the spec under the project's lock, the root's and each owner's: the files it changed or removed. */
 async function regenerate(root: string): Promise<string[]> {
   const release = lockProject(root);
   try {
-    const { specs, written } = await generateFiles(root);
-    return [...written, ...mirrorGen(root, specs)];
+    const manifestPath = path.join(cacheDirectory(root), "gen-manifest.json");
+    const before = !isUnsure() ? genManifestInputs(root) : undefined;
+    if (before) {
+      try {
+        const saved = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as Partial<GenManifest>;
+        if (saved.version === 1 && saved.key === before.key && Array.isArray(saved.outputs)) {
+          const actual = before.dirs.map((dir) => ({ dir, entries: snapshotGenDir(path.join(root, dir, "gen"), dir === "") }));
+          if (sameManifestOutputs(saved.outputs, actual)) return [];
+        }
+      } catch { /* manifest absent or unreadable */ }
+    }
+    const { specs, written, quintId } = await generateFiles(root);
+    const changed = [...written, ...mirrorGen(root, specs)];
+    if (before && quintId && !isUnsure()) {
+      try {
+        const after = genManifestInputs(root);
+        if (after && after.key === before.key) {
+          const manifest: GenManifest = {
+            version: 1,
+            key: after.key,
+            outputs: after.dirs.map((dir) => ({ dir, entries: snapshotGenDir(path.join(root, dir, "gen"), dir === "") })),
+          };
+          writeWhole(manifestPath, JSON.stringify(manifest));
+        }
+      } catch { /* best-effort manifest write */ }
+    }
+    return changed;
   } finally {
     release();
   }
@@ -1270,7 +1499,7 @@ export async function main(argv = process.argv.slice(2)) {
       return;
     }
     const options: Record<string, string[]> = {
-      check: ["--json", "--nightly", "--timings"],
+      check: ["--json", "--nightly", "--frozen", "--timings"],
       gen: ["--if-valid"],
       accept: ["unproved", "--timings"],
       watch: [],
@@ -1301,10 +1530,10 @@ export async function main(argv = process.argv.slice(2)) {
       }
     } else if (command === "accept" && takes([], ["--timings"]) && !loadConfig(root).signOff) {
       console.log("sign-off is off for this project: `pnpm check` records the review once every other stage passes, so there is nothing to accept. Set \"signOff\": true in the project's configuration (vibestack.json, or \"vibestack\" in package.json) to sign off each review with `pnpm accept`.");
-    } else if ((command === "check" && args.every((arg) => ["--json", "--nightly", "--timings"].includes(arg))) || (command === "accept" && takes([], ["unproved"], ["--timings"], ["unproved", "--timings"], ["--timings", "unproved"]))) {
+    } else if ((command === "check" && args.every((arg) => options.check.includes(arg))) || (command === "accept" && takes([], ["unproved"], ["--timings"], ["unproved", "--timings"], ["--timings", "unproved"]))) {
       const json = args.includes("--json");
       const timings = args.includes("--timings");
-      const accept = command === "check" ? false : args.includes("unproved") ? "unproved" : "reviews";
+      const accept = command === "check" ? args.includes("--frozen") && "frozen" : args.includes("unproved") ? "unproved" : "reviews";
       const finishTimings = timings ? startPhaseTimings() : undefined;
       try {
         const { ok, results, next, wrote } = await check(root, accept, (r) => console.log(json ? JSON.stringify(r) : show(r)), args.includes("--nightly") ? "nightly" : "normal");

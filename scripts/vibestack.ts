@@ -298,6 +298,9 @@ async function main([command, ...args]: string[]) {
       const { withFormalCache } = await import("../tools/vibestack/vibestack/formal.ts");
       return await withFormalCache(formalCache, () => checkConformance(project, module, false));
     }
+    if (studio && existsSync(join(root, "prototype"))) {
+      cpSync(join(root, "prototype"), join(project, "prototype"), { recursive: true });
+    }
     if (studio) console.log(`Studio is editing a copy at ${join(project, "spec")}. The repository’s spec/ remains authoritative.`);
     let previous = files;
     const watcher = command === "watch" ? watch(join(root, "spec"), { recursive: true }, () => {

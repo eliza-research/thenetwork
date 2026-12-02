@@ -4,7 +4,8 @@ import vibelang from "vibelang-vite";
 import { defineConfig } from "vitest/config";
 import type { Reporter } from "vitest/node";
 import type { PluginOption } from "vite";
-import { testInputs, testReceipt, writeWhole } from "../util.ts";
+import { escapeRegex } from "../run.ts";
+import { testInputs, testReceipt, workspacePackages, writeWhole } from "../util.ts";
 
 export interface Project {
   root: string;
@@ -32,6 +33,10 @@ function wantsBrowserProject(argv: readonly string[]): boolean {
   return false;
 }
 
+/** The built JavaScript of each workspace package `root` depends on: what Node loads as it does an installed package's. */
+const builtDependencies = (root: string) => workspacePackages(root).slice(1)
+  .map(({ directory }) => new RegExp(`^${escapeRegex(directory.split(path.sep).join("/"))}/dist/.*\\.[cm]?js$`));
+
 export const project = ({ root, tests = TESTS, plugins = [] }: Project): ReturnType<typeof defineConfig> =>
   defineConfig(async ({ mode }) => {
     const browser = wantsBrowserProject(process.argv) && fs.globSync(BROWSER, { cwd: root }).length > 0;
@@ -39,13 +44,23 @@ export const project = ({ root, tests = TESTS, plugins = [] }: Project): ReturnT
     let fingerprint: string | undefined, complete = false;
     let vitestCtx: { filenamePattern?: readonly string[] } | undefined;
     const scheduled = new Set<string>();
+    const underSpecCheck = (() => {
+      const checked = process.env.SPEC_TESTS;
+      if (!checked) return false;
+      try {
+        const rel = path.relative(fs.realpathSync(checked), fs.realpathSync(root));
+        return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+      } catch {
+        return false;
+      }
+    })();
     const record: Reporter = {
       onInit(ctx) {
         const config = ctx.config as typeof ctx.config & { _cliFilters?: readonly string[]; standalone?: boolean };
         vitestCtx = ctx as typeof ctx & { filenamePattern?: readonly string[] };
         if ((mode !== "test" && mode !== "nightly") || config.project.some((name) => name !== "node" && name !== "!browser")) return;
         fs.rmSync(receipt, { force: true });
-        if (config.allowOnly || config.watch || config.standalone || config.filters?.length || config._cliFilters?.length || vitestCtx.filenamePattern?.length
+        if (underSpecCheck || config.allowOnly || config.watch || config.standalone || config.filters?.length || config._cliFilters?.length || vitestCtx.filenamePattern?.length
           || config.testNamePattern || config.related?.length || config.changed || config.shard || config.cliExclude?.length || config.tagsFilter?.length) return;
         fingerprint = testInputs(root, selected);
       },
@@ -64,7 +79,8 @@ export const project = ({ root, tests = TESTS, plugins = [] }: Project): ReturnT
     const generatedTests = {
       name: "vibestack-generated-tests",
       async configureVitest() {
-        if (fs.existsSync(path.join(root, GENERATED)) || fs.globSync("src/**/*.{schema,contract}.{ts,vibe}", { cwd: root }).some((file) => !/(?:^|\/)test\/fixtures?\//.test(file.split(path.sep).join("/"))))
+        if (fs.existsSync(path.join(root, GENERATED)) || fs.globSync("gen/*.effect.vibe", { cwd: root }).length
+          || fs.globSync("src/**/*.{schema,contract}.{ts,vibe}", { cwd: root }).some((file) => !/(?:^|\/)test\/fixtures?\//.test(file.split(path.sep).join("/"))))
           await (await import("./generate.ts")).main(root);
       },
     };
@@ -73,7 +89,7 @@ export const project = ({ root, tests = TESTS, plugins = [] }: Project): ReturnT
       plugins: [vibelang(), ...plugins],
       resolve: { dedupe: ["vitest"] },
       test: {
-        server: { deps: { inline: ["@effect/vitest"] } },
+        server: { deps: { inline: ["@effect/vitest"], external: builtDependencies(root) } },
         reporters: ["default", record],
         allowOnly: false,
         passWithNoTests: true,
