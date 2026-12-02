@@ -103,6 +103,7 @@
 {"text": "no quiero recibir tus mensajes", "label": "stop", "lang": "es"}
 {"text": "no quiero recibir sus mensajes", "label": "stop", "lang": "es"}
 {"text": "ya no quiero recibir mensajes", "label": "stop", "lang": "es"}
+{"text": "No, quiero dejar de recibir mensajes", "label": "stop", "lang": "es"}
 {"text": "ella quiere dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
 {"text": "no quiero dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
 {"text": "no quiero dejar de recibir tus mensajes", "label": "not_stop", "lang": "es"}
@@ -112,6 +113,9 @@
 {"text": "jamas quiero dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
 {"text": "jamás me gustaría dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
 {"text": "no quiero dejar de recibir mensajes, pero menos seguido", "label": "not_stop", "lang": "es"}
+{"text": "yo tampoco quiero dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "ni quiero dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no se si quiero dejar de recibir mensajes", "label": "not_stop", "lang": "es"}
 {"text": "cancel the date", "label": "not_stop", "lang": "en"}
 {"text": "I need to cancel our plans for Saturday", "label": "not_stop", "lang": "en"}
 {"text": "can you stop by at 7?", "label": "not_stop", "lang": "en"}
