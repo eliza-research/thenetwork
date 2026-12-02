@@ -408,28 +408,28 @@ export function step(current: PhotoChange, event: Event): PhotoChange {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "beginUpload") { const r0 = Object.hasOwn(raw, "appAllowed") ? raw["appAllowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "consentCurrent") ? raw["consentCurrent"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "beginUpload", appAllowed: p0, consentCurrent: p1 }; }
+    if (type === "checkUploader") { const r0 = Object.hasOwn(raw, "eligible") ? raw["eligible"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkUploader", eligible: p0 }; }
+    if (type === "screenFile") { const r0 = Object.hasOwn(raw, "tooLarge") ? raw["tooLarge"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "typeKnown") ? raw["typeKnown"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "screenFile", tooLarge: p0, typeKnown: p1 }; }
+    if (type === "checkSlots") { const r0 = Object.hasOwn(raw, "available") ? raw["available"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkSlots", available: p0 }; }
+    if (type === "cleanImage") { const r0 = Object.hasOwn(raw, "cleaned") ? raw["cleaned"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "cleanImage", cleaned: p0 }; }
+    if (type === "reserveRow") { const r0 = Object.hasOwn(raw, "admitted") ? raw["admitted"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "reserveRow", admitted: p0 }; }
+    if (type === "recordUploadBytes") return { type: "recordUploadBytes" };
+    if (type === "recordUploadRow") { const r0 = Object.hasOwn(raw, "confirmed") ? raw["confirmed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordUploadRow", confirmed: p0 }; }
+    if (type === "recordUploadDiscard") return { type: "recordUploadDiscard" };
+    if (type === "finishRerate") return { type: "finishRerate" };
+    if (type === "beginRemoval") { const r0 = Object.hasOwn(raw, "owned") ? raw["owned"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "rerate") ? raw["rerate"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "beginRemoval", owned: p0, rerate: p1 }; }
+    if (type === "recordRatingClear") return { type: "recordRatingClear" };
+    if (type === "recordRemovedBytes") return { type: "recordRemovedBytes" };
+    if (type === "recordRemovedRow") return { type: "recordRemovedRow" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "beginUpload" && typeof raw.appAllowed === "boolean" && typeof raw.consentCurrent === "boolean") return { type: "beginUpload", appAllowed: raw.appAllowed, consentCurrent: raw.consentCurrent };
-  if (raw.type === "checkUploader" && typeof raw.eligible === "boolean") return { type: "checkUploader", eligible: raw.eligible };
-  if (raw.type === "screenFile" && typeof raw.tooLarge === "boolean" && typeof raw.typeKnown === "boolean") return { type: "screenFile", tooLarge: raw.tooLarge, typeKnown: raw.typeKnown };
-  if (raw.type === "checkSlots" && typeof raw.available === "boolean") return { type: "checkSlots", available: raw.available };
-  if (raw.type === "cleanImage" && typeof raw.cleaned === "boolean") return { type: "cleanImage", cleaned: raw.cleaned };
-  if (raw.type === "reserveRow" && typeof raw.admitted === "boolean") return { type: "reserveRow", admitted: raw.admitted };
-  if (raw.type === "recordUploadBytes") return { type: "recordUploadBytes" };
-  if (raw.type === "recordUploadRow" && typeof raw.confirmed === "boolean") return { type: "recordUploadRow", confirmed: raw.confirmed };
-  if (raw.type === "recordUploadDiscard") return { type: "recordUploadDiscard" };
-  if (raw.type === "finishRerate") return { type: "finishRerate" };
-  if (raw.type === "beginRemoval" && typeof raw.owned === "boolean" && typeof raw.rerate === "boolean") return { type: "beginRemoval", owned: raw.owned, rerate: raw.rerate };
-  if (raw.type === "recordRatingClear") return { type: "recordRatingClear" };
-  if (raw.type === "recordRemovedBytes") return { type: "recordRemovedBytes" };
-  if (raw.type === "recordRemovedRow") return { type: "recordRemovedRow" };
-  return undefined;
 }
 
 /**
@@ -440,15 +440,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): PhotoChange | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: PhotoChange | undefined = ((v0: unknown): PhotoChange | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ChoosingChange" || f0_r0 === "CheckingUploader" || f0_r0 === "ScreeningFile" || f0_r0 === "CheckingSlots" || f0_r0 === "CleaningImage" || f0_r0 === "ReservingRow" || f0_r0 === "WritingBytes" || f0_r0 === "WritingRow" || f0_r0 === "DiscardingUpload" || f0_r0 === "RemovingBytes" || f0_r0 === "ClearingRating" || f0_r0 === "RemovingRow" || f0_r0 === "Rerating" || f0_r0 === "ChangeFinished" || f0_r0 === "UnsupportedApp" || f0_r0 === "ConsentMissing" || f0_r0 === "SizeExceeded" || f0_r0 === "ChangeRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "rerateAfterRemoval") ? o0["rerateAfterRemoval"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, rerateAfterRemoval: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "ChoosingChange" || raw.phase === "CheckingUploader" || raw.phase === "ScreeningFile" || raw.phase === "CheckingSlots" || raw.phase === "CleaningImage" || raw.phase === "ReservingRow" || raw.phase === "WritingBytes" || raw.phase === "WritingRow" || raw.phase === "DiscardingUpload" || raw.phase === "RemovingBytes" || raw.phase === "ClearingRating" || raw.phase === "RemovingRow" || raw.phase === "Rerating" || raw.phase === "ChangeFinished" || raw.phase === "UnsupportedApp" || raw.phase === "ConsentMissing" || raw.phase === "SizeExceeded" || raw.phase === "ChangeRefused") && typeof raw.rerateAfterRemoval === "boolean" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: PhotoChange = ({ phase: raw.phase, rerateAfterRemoval: raw.rerateAfterRemoval });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

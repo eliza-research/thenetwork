@@ -234,20 +234,20 @@ export function step(current: ReviewedGroupJourney, event: Event): GroupStep {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "judgeGroup") { const r0 = Object.hasOwn(raw, "approved") ? raw["approved"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "judgeGroup", approved: p0 }; }
+    if (type === "staffDecideGroup") { const r0 = Object.hasOwn(raw, "approved") ? raw["approved"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "staffDecideGroup", approved: p0 }; }
+    if (type === "answerGroup") { const r0 = Object.hasOwn(raw, "hiker") ? raw["hiker"] : undefined; const p0 = (r0 === "FirstHiker" || r0 === "SecondHiker" || r0 === "ThirdHiker") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "agrees") ? raw["agrees"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "answerGroup", hiker: p0, agrees: p1 }; }
+    if (type === "expireGroup") return { type: "expireGroup" };
+    if (type === "withdrawFromGroup") { const r0 = Object.hasOwn(raw, "hiker") ? raw["hiker"] : undefined; const p0 = (r0 === "FirstHiker" || r0 === "SecondHiker" || r0 === "ThirdHiker") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "withdrawFromGroup", hiker: p0 }; }
+    if (type === "restartGroup") return { type: "restartGroup" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "judgeGroup" && typeof raw.approved === "boolean") return { type: "judgeGroup", approved: raw.approved };
-  if (raw.type === "staffDecideGroup" && typeof raw.approved === "boolean") return { type: "staffDecideGroup", approved: raw.approved };
-  if (raw.type === "answerGroup" && (raw.hiker === "FirstHiker" || raw.hiker === "SecondHiker" || raw.hiker === "ThirdHiker") && typeof raw.agrees === "boolean") return { type: "answerGroup", hiker: raw.hiker, agrees: raw.agrees };
-  if (raw.type === "expireGroup") return { type: "expireGroup" };
-  if (raw.type === "withdrawFromGroup" && (raw.hiker === "FirstHiker" || raw.hiker === "SecondHiker" || raw.hiker === "ThirdHiker")) return { type: "withdrawFromGroup", hiker: raw.hiker };
-  if (raw.type === "restartGroup") return { type: "restartGroup" };
-  return undefined;
 }
 
 /**
@@ -258,15 +258,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ReviewedGroupJourney | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ReviewedGroupJourney | undefined = ((v0: unknown): ReviewedGroupJourney | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 7) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingGroupJudge" || f0_r0 === "GroupHeldForStaff" || f0_r0 === "GroupInvited" || f0_r0 === "ReviewDenied" || f0_r0 === "GroupUnderfilled" || f0_r0 === "HikeBooked" || f0_r0 === "HikeCancelled") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "accepted") ? o0["accepted"] : undefined; const f0_v1 = ((v1: unknown): Hiker[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: Hiker[] = new Array(v1.length); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = (r1 === "FirstHiker" || r1 === "SecondHiker" || r1 === "ThirdHiker") ? r1 : undefined; if (item1 === undefined) return undefined; out1[i1] = item1; } return out1; })(f0_r1); if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "declined") ? o0["declined"] : undefined; const f0_v2 = ((v1: unknown): Hiker[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: Hiker[] = new Array(v1.length); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = (r1 === "FirstHiker" || r1 === "SecondHiker" || r1 === "ThirdHiker") ? r1 : undefined; if (item1 === undefined) return undefined; out1[i1] = item1; } return out1; })(f0_r2); if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "invites") ? o0["invites"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "meetings") ? o0["meetings"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "reveals") ? o0["reveals"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "cancellations") ? o0["cancellations"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; return { phase: f0_v0, accepted: f0_v1, declined: f0_v2, invites: f0_v3, meetings: f0_v4, reveals: f0_v5, cancellations: f0_v6 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingGroupJudge" || raw.phase === "GroupHeldForStaff" || raw.phase === "GroupInvited" || raw.phase === "ReviewDenied" || raw.phase === "GroupUnderfilled" || raw.phase === "HikeBooked" || raw.phase === "HikeCancelled") && Array.isArray(raw.accepted) && raw.accepted.every((x1: any) => (x1 === "FirstHiker" || x1 === "SecondHiker" || x1 === "ThirdHiker")) && Array.isArray(raw.declined) && raw.declined.every((x1: any) => (x1 === "FirstHiker" || x1 === "SecondHiker" || x1 === "ThirdHiker")) && Number.isSafeInteger(raw.invites) && Number.isSafeInteger(raw.meetings) && Number.isSafeInteger(raw.reveals) && Number.isSafeInteger(raw.cancellations) && Object.keys(raw).length === 7)) return undefined;
-  const parsed: ReviewedGroupJourney = ({ phase: raw.phase, accepted: raw.accepted.map((x1: any) => x1), declined: raw.declined.map((x1: any) => x1), invites: raw.invites, meetings: raw.meetings, reveals: raw.reveals, cancellations: raw.cancellations });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

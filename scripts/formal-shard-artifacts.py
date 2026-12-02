@@ -15,11 +15,8 @@ CACHE = Path(".spec-cache/formal")
 def info(file):
     if file.is_symlink() or not file.is_file():
         raise ValueError(f"Expected a regular action receipt: {file}")
-    digest = hashlib.sha256()
     with file.open("rb") as contents:
-        for block in iter(lambda: contents.read(128 * 1024), b""):
-            digest.update(block)
-    return {"bytes": file.stat().st_size, "sha256": digest.hexdigest()}
+        return {"bytes": file.stat().st_size, "sha256": hashlib.file_digest(contents, "sha256").hexdigest()}
 
 
 def identity():

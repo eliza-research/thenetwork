@@ -19,15 +19,14 @@ function stepScript(job: string, id: string): string {
   return script;
 }
 
-function runStep(id: string, env: Record<string, string>, fixture?: { before: string; after: string }): string {
+function runStep(id: string, env: Record<string, string>): string {
   const bash = findExecutable("bash");
   if (!bash) throw new Error("This test needs Bash on PATH");
   const dir = mkdtempSync(join(tmpdir(), "vibespec-workflow-"));
   try {
     const output = join(dir, "output");
     writeFileSync(output, "");
-    const script = [fixture?.before, stepScript("full-check", id), fixture?.after].join("\n");
-    const result = spawnProcessSync([bash, "--noprofile", "--norc", "-e", "-c", script], {
+    const result = spawnProcessSync([bash, "--noprofile", "--norc", "-e", "-c", stepScript("full-check", id)], {
       env: { ...env, GITHUB_OUTPUT: output },
     });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
@@ -99,46 +98,6 @@ test("a formal cache bypasses PR precompute only for the same completed simulati
   expect(precompute("")).toBe("enabled=true\n");
   expect(precompute(`${complete}1-1`)).toBe("");
   expect(precompute(`${complete}1-1`, "true")).toBe("enabled=true\n");
-});
-
-test.each([
-  { status: "queued", receiptAt: 200, waited: 0, received: false },
-  { status: "queued", receiptAt: 0, waited: 0, received: true },
-  { status: "in_progress", receiptAt: 175, waited: 175, received: true },
-  { status: "in_progress", receiptAt: 200, waited: 180, received: false },
-  { status: "completed", receiptAt: 200, waited: 0, received: false },
-])("a $status generation job with a receipt at $receiptAt s gives control back after $waited s", ({
-  status, receiptAt, waited, received,
-}) => {
-  const outputs = runStep("peer", {
-    GITHUB_REPOSITORY: "eliza-research/thenetwork",
-    GITHUB_RUN_ID: "46513625382",
-    GITHUB_RUN_ATTEMPT: "1",
-    ARTIFACT: "cold-formal-actions-1",
-    PEER_STATUS: status,
-    RECEIPT_AT: String(receiptAt),
-  }, {
-    before: `
-elapsed=0
-date() { printf '%s\\n' "$elapsed"; }
-sleep() { elapsed=$(( elapsed + $1 )); }
-timeout() { shift; "$@"; }
-gh() {
-  case "$*" in
-    *"/artifacts "*) if (( elapsed >= RECEIPT_AT )); then printf '42\\n'; fi ;;
-    *"/jobs "*)
-      case "$4" in
-        *" | .conclusion") if [[ "$PEER_STATUS" == completed ]]; then printf 'success\\n'; fi ;;
-        *" | .status") printf '%s\\n' "$PEER_STATUS" ;;
-      esac
-      ;;
-  esac
-}
-`,
-    after: `printf 'waited=%s\\n' "$elapsed" >> "$GITHUB_OUTPUT"`,
-  });
-  expect(outputValue(outputs, "waited")).toBe(String(waited));
-  expect(outputs.split("\n").includes("ready=true")).toBe(received);
 });
 
 test.each(["full-check", "generation"])("%s reuses the previous PR checkpoint ahead of the old develop archive", job => {

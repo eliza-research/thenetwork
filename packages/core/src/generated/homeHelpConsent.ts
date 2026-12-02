@@ -218,19 +218,19 @@ export function step(current: HomeHelpRecipientConsent, event: Event): HomeHelpR
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "stageNotice") { const r0 = Object.hasOwn(raw, "reviewedNow") ? raw["reviewedNow"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "stageNotice", reviewedNow: p0 }; }
+    if (type === "recordNoticeSent") { const r0 = Object.hasOwn(raw, "deliveryAllowed") ? raw["deliveryAllowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "exactReceipt") ? raw["exactReceipt"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "recordNoticeSent", deliveryAllowed: p0, exactReceipt: p1 }; }
+    if (type === "chooseHomeHelp") { const r0 = Object.hasOwn(raw, "responseAllowed") ? raw["responseAllowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "exactActor") ? raw["exactActor"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "wantsHelp") ? raw["wantsHelp"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "chooseHomeHelp", responseAllowed: p0, exactActor: p1, wantsHelp: p2 }; }
+    if (type === "withdrawHomeHelp") { const r0 = Object.hasOwn(raw, "exactActor") ? raw["exactActor"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "withdrawHomeHelp", exactActor: p0 }; }
+    if (type === "invalidateHomeHelp") { const r0 = Object.hasOwn(raw, "planInvalidated") ? raw["planInvalidated"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "invalidateHomeHelp", planInvalidated: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "stageNotice" && typeof raw.reviewedNow === "boolean") return { type: "stageNotice", reviewedNow: raw.reviewedNow };
-  if (raw.type === "recordNoticeSent" && typeof raw.deliveryAllowed === "boolean" && typeof raw.exactReceipt === "boolean") return { type: "recordNoticeSent", deliveryAllowed: raw.deliveryAllowed, exactReceipt: raw.exactReceipt };
-  if (raw.type === "chooseHomeHelp" && typeof raw.responseAllowed === "boolean" && typeof raw.exactActor === "boolean" && typeof raw.wantsHelp === "boolean") return { type: "chooseHomeHelp", responseAllowed: raw.responseAllowed, exactActor: raw.exactActor, wantsHelp: raw.wantsHelp };
-  if (raw.type === "withdrawHomeHelp" && typeof raw.exactActor === "boolean") return { type: "withdrawHomeHelp", exactActor: raw.exactActor };
-  if (raw.type === "invalidateHomeHelp" && typeof raw.planInvalidated === "boolean") return { type: "invalidateHomeHelp", planInvalidated: raw.planInvalidated };
-  return undefined;
 }
 
 /**
@@ -241,15 +241,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): HomeHelpRecipientConsent | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: HomeHelpRecipientConsent | undefined = ((v0: unknown): HomeHelpRecipientConsent | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unstaged" || f0_r0 === "Pending" || f0_r0 === "Sent" || f0_r0 === "Accepted" || f0_r0 === "Declined" || f0_r0 === "Withdrawn" || f0_r0 === "Cancelled") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Unstaged" || raw.phase === "Pending" || raw.phase === "Sent" || raw.phase === "Accepted" || raw.phase === "Declined" || raw.phase === "Withdrawn" || raw.phase === "Cancelled") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: HomeHelpRecipientConsent = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

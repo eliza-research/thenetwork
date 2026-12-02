@@ -58,3 +58,8 @@ export declare function parseState(x: unknown): WebhookTurn | undefined;
 export declare function snapshot_webhookInbox<A>(value: A): A;
 /** @throws {never} */
 export declare function snapshot_in_webhookInbox<A>(value: A): A;
+/** @throws {never} */
+export declare function snapshot_cache_set_webhookInbox<S>(cache: Map<string, {
+    readonly raw: string;
+    readonly state: S;
+}>, key: string, raw: string, state: S): void;

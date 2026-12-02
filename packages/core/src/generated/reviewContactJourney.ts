@@ -138,17 +138,17 @@ export function step(current: ReviewContactJourney, event: Event): ReviewContact
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "runServiceTick") return { type: "runServiceTick" };
+    if (type === "recordJudgment") { const r0 = Object.hasOwn(raw, "approve") ? raw["approve"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "atDeadline") ? raw["atDeadline"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "recordJudgment", approve: p0, atDeadline: p1 }; }
+    if (type === "staffDecideHeld") { const r0 = Object.hasOwn(raw, "approve") ? raw["approve"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "atDeadline") ? raw["atDeadline"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "staffDecideHeld", approve: p0, atDeadline: p1 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "runServiceTick") return { type: "runServiceTick" };
-  if (raw.type === "recordJudgment" && typeof raw.approve === "boolean" && typeof raw.atDeadline === "boolean") return { type: "recordJudgment", approve: raw.approve, atDeadline: raw.atDeadline };
-  if (raw.type === "staffDecideHeld" && typeof raw.approve === "boolean" && typeof raw.atDeadline === "boolean") return { type: "staffDecideHeld", approve: raw.approve, atDeadline: raw.atDeadline };
-  return undefined;
 }
 
 /**
@@ -159,15 +159,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ReviewContactJourney | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ReviewContactJourney | undefined = ((v0: unknown): ReviewContactJourney | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "review") ? o0["review"] : undefined; const f0_v0 = (f0_r0 === "AwaitingJudge" || f0_r0 === "JudgeApproved" || f0_r0 === "HeldForStaff" || f0_r0 === "StaffApproved" || f0_r0 === "ReviewerRejected" || f0_r0 === "ReviewExpired" || f0_r0 === "HeldExpired") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "probeCount") ? o0["probeCount"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { review: f0_v0, probeCount: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.review === "AwaitingJudge" || raw.review === "JudgeApproved" || raw.review === "HeldForStaff" || raw.review === "StaffApproved" || raw.review === "ReviewerRejected" || raw.review === "ReviewExpired" || raw.review === "HeldExpired") && Number.isSafeInteger(raw.probeCount) && Object.keys(raw).length === 2)) return undefined;
-  const parsed: ReviewContactJourney = ({ review: raw.review, probeCount: raw.probeCount });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

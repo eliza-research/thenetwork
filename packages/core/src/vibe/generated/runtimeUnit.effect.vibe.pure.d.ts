@@ -74,3 +74,8 @@ export declare function parseState(x: unknown): RuntimeUnit | undefined;
 export declare function snapshot_runtimeUnit<A>(value: A): A;
 /** @throws {never} */
 export declare function snapshot_in_runtimeUnit<A>(value: A): A;
+/** @throws {never} */
+export declare function snapshot_cache_set_runtimeUnit<S>(cache: Map<string, {
+    readonly raw: string;
+    readonly state: S;
+}>, key: string, raw: string, state: S): void;

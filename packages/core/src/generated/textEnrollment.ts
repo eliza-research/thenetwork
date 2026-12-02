@@ -745,22 +745,22 @@ export function step(current: TextJoin, event: Event): TextJoin {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_JoinAnswerFacts = (v: unknown): JoinAnswerFacts | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "hasAge") ? o0["hasAge"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "hasName") ? o0["hasName"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "invalidHome") ? o0["invalidHome"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "floorRefused") ? o0["floorRefused"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { hasAge: f0_v0, hasName: f0_v1, invalidHome: f0_v2, floorRefused: f0_v3 }; };
+    if (type === "checkJoinBan") { const r0 = Object.hasOwn(raw, "banned") ? raw["banned"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkJoinBan", banned: p0 }; }
+    if (type === "checkInvitation") { const r0 = Object.hasOwn(raw, "inviteOnly") ? raw["inviteOnly"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "invited") ? raw["invited"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "sharedNetwork") ? raw["sharedNetwork"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "hasAge") ? raw["hasAge"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; return { type: "checkInvitation", inviteOnly: p0, invited: p1, sharedNetwork: p2, hasAge: p3 }; }
+    if (type === "readJoinAnswer") { const r0 = Object.hasOwn(raw, "answerFacts") ? raw["answerFacts"] : undefined; const p0 = parse_JoinAnswerFacts(r0); if (p0 === undefined) return undefined; return { type: "readJoinAnswer", answerFacts: p0 }; }
+    if (type === "recordStatedAge") return { type: "recordStatedAge" };
+    if (type === "checkTextJoinAge") { const r0 = Object.hasOwn(raw, "ageAllowed") ? raw["ageAllowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkTextJoinAge", ageAllowed: p0 }; }
+    if (type === "recordTextMembership") { const r0 = Object.hasOwn(raw, "membershipActive") ? raw["membershipActive"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordTextMembership", membershipActive: p0 }; }
+    if (type === "recordWelcome") { const r0 = Object.hasOwn(raw, "hasOtherApp") ? raw["hasOtherApp"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "sharedNetwork") ? raw["sharedNetwork"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "invited") ? raw["invited"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "recordWelcome", hasOtherApp: p0, sharedNetwork: p1, invited: p2 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_JoinAnswerFacts = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.hasAge === "boolean" && typeof v.hasName === "boolean" && typeof v.invalidHome === "boolean" && typeof v.floorRefused === "boolean";
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "checkJoinBan" && typeof raw.banned === "boolean") return { type: "checkJoinBan", banned: raw.banned };
-  if (raw.type === "checkInvitation" && typeof raw.inviteOnly === "boolean" && typeof raw.invited === "boolean" && typeof raw.sharedNetwork === "boolean" && typeof raw.hasAge === "boolean") return { type: "checkInvitation", inviteOnly: raw.inviteOnly, invited: raw.invited, sharedNetwork: raw.sharedNetwork, hasAge: raw.hasAge };
-  if (raw.type === "readJoinAnswer" && is_JoinAnswerFacts(raw.answerFacts)) return { type: "readJoinAnswer", answerFacts: ({ hasAge: raw.answerFacts.hasAge, hasName: raw.answerFacts.hasName, invalidHome: raw.answerFacts.invalidHome, floorRefused: raw.answerFacts.floorRefused }) };
-  if (raw.type === "recordStatedAge") return { type: "recordStatedAge" };
-  if (raw.type === "checkTextJoinAge" && typeof raw.ageAllowed === "boolean") return { type: "checkTextJoinAge", ageAllowed: raw.ageAllowed };
-  if (raw.type === "recordTextMembership" && typeof raw.membershipActive === "boolean") return { type: "recordTextMembership", membershipActive: raw.membershipActive };
-  if (raw.type === "recordWelcome" && typeof raw.hasOtherApp === "boolean" && typeof raw.sharedNetwork === "boolean" && typeof raw.invited === "boolean") return { type: "recordWelcome", hasOtherApp: raw.hasOtherApp, sharedNetwork: raw.sharedNetwork, invited: raw.invited };
-  return undefined;
 }
 
 /**
@@ -771,15 +771,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): TextJoin | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: TextJoin | undefined = ((v0: unknown): TextJoin | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 7) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingBan" || f0_r0 === "JoinHeld" || f0_r0 === "AwaitingInvite" || f0_r0 === "InviteRequired" || f0_r0 === "AwaitingAnswer" || f0_r0 === "AskForAge" || f0_r0 === "AskForHome" || f0_r0 === "AwaitingJoinAge" || f0_r0 === "RefuseAge" || f0_r0 === "AskForName" || f0_r0 === "AwaitingMember" || f0_r0 === "AwaitingWelcome" || f0_r0 === "JoinedWaitlist" || f0_r0 === "JoinedWithShare" || f0_r0 === "JoinedWithLookingFor" || f0_r0 === "JoinedWithoutFollowUp" || f0_r0 === "AwaitingAgeRecord" || f0_r0 === "AwaitingInviteAgeRecord") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "ageAllowed") ? o0["ageAllowed"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "hasName") ? o0["hasName"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "invalidHome") ? o0["invalidHome"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "hasAge") ? o0["hasAge"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "ageRecorded") ? o0["ageRecorded"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "floorRefused") ? o0["floorRefused"] : undefined; const f0_v6 = typeof f0_r6 === "boolean" ? f0_r6 : undefined; if (f0_v6 === undefined) return undefined; return { phase: f0_v0, ageAllowed: f0_v1, hasName: f0_v2, invalidHome: f0_v3, hasAge: f0_v4, ageRecorded: f0_v5, floorRefused: f0_v6 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingBan" || raw.phase === "JoinHeld" || raw.phase === "AwaitingInvite" || raw.phase === "InviteRequired" || raw.phase === "AwaitingAnswer" || raw.phase === "AskForAge" || raw.phase === "AskForHome" || raw.phase === "AwaitingJoinAge" || raw.phase === "RefuseAge" || raw.phase === "AskForName" || raw.phase === "AwaitingMember" || raw.phase === "AwaitingWelcome" || raw.phase === "JoinedWaitlist" || raw.phase === "JoinedWithShare" || raw.phase === "JoinedWithLookingFor" || raw.phase === "JoinedWithoutFollowUp" || raw.phase === "AwaitingAgeRecord" || raw.phase === "AwaitingInviteAgeRecord") && typeof raw.ageAllowed === "boolean" && typeof raw.hasName === "boolean" && typeof raw.invalidHome === "boolean" && typeof raw.hasAge === "boolean" && typeof raw.ageRecorded === "boolean" && typeof raw.floorRefused === "boolean" && Object.keys(raw).length === 7)) return undefined;
-  const parsed: TextJoin = ({ phase: raw.phase, ageAllowed: raw.ageAllowed, hasName: raw.hasName, invalidHome: raw.invalidHome, hasAge: raw.hasAge, ageRecorded: raw.ageRecorded, floorRefused: raw.floorRefused });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

@@ -385,18 +385,18 @@ export function step(current: CandidateSearch, event: Event): CandidateSearch {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "beginSearch") { const r0 = Object.hasOwn(raw, "limit") ? raw["limit"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "budget") ? raw["budget"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "beginSearch", limit: p0, budget: p1 }; }
+    if (type === "checkCandidate") { const r0 = Object.hasOwn(raw, "value") ? raw["value"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "ordinal") ? raw["ordinal"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "checkCandidate", value: p0, ordinal: p1 }; }
+    if (type === "closeExact") { const r0 = Object.hasOwn(raw, "unseenBound") ? raw["unseenBound"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "closeExact", unseenBound: p0 }; }
+    if (type === "closeBudgeted") { const r0 = Object.hasOwn(raw, "unseenBound") ? raw["unseenBound"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "walkSpent") ? raw["walkSpent"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "touchedBound") ? raw["touchedBound"] : undefined; const p2 = typeof r2 === "number" && Number.isSafeInteger(r2) ? r2 + 0 : undefined; if (p2 === undefined) return undefined; return { type: "closeBudgeted", unseenBound: p0, walkSpent: p1, touchedBound: p2 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "beginSearch" && Number.isSafeInteger(raw.limit) && Number.isSafeInteger(raw.budget)) return { type: "beginSearch", limit: raw.limit, budget: raw.budget };
-  if (raw.type === "checkCandidate" && Number.isSafeInteger(raw.value) && Number.isSafeInteger(raw.ordinal)) return { type: "checkCandidate", value: raw.value, ordinal: raw.ordinal };
-  if (raw.type === "closeExact" && Number.isSafeInteger(raw.unseenBound)) return { type: "closeExact", unseenBound: raw.unseenBound };
-  if (raw.type === "closeBudgeted" && Number.isSafeInteger(raw.unseenBound) && typeof raw.walkSpent === "boolean" && Number.isSafeInteger(raw.touchedBound)) return { type: "closeBudgeted", unseenBound: raw.unseenBound, walkSpent: raw.walkSpent, touchedBound: raw.touchedBound };
-  return undefined;
 }
 
 /**
@@ -407,16 +407,13 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): CandidateSearch | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parse_RankedCandidate = (v: unknown): RankedCandidate | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "value") ? o0["value"] : undefined; const f0_v0 = typeof f0_r0 === "number" && Number.isSafeInteger(f0_r0) ? f0_r0 + 0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "ordinal") ? o0["ordinal"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { value: f0_v0, ordinal: f0_v1 }; };
+    const parsed: CandidateSearch | undefined = ((v0: unknown): CandidateSearch | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 8) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Idle" || f0_r0 === "Scanning" || f0_r0 === "Exact" || f0_r0 === "Budgeted") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "limit") ? o0["limit"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "budget") ? o0["budget"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "checks") ? o0["checks"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "kept") ? o0["kept"] : undefined; const f0_v4 = ((v1: unknown): RankedCandidate[] | undefined => { if (!Array.isArray(v1)) return undefined; const out1: RankedCandidate[] = new Array(v1.length); for (let i1 = 0; i1 < v1.length; i1++) { if (!(i1 in v1)) return undefined; const r1 = v1[i1]; const item1 = parse_RankedCandidate(r1); if (item1 === undefined) return undefined; out1[i1] = item1; } return out1; })(f0_r4); if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "bestDropped") ? o0["bestDropped"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "bestDroppedOrdinal") ? o0["bestDroppedOrdinal"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "unseenBound") ? o0["unseenBound"] : undefined; const f0_v7 = typeof f0_r7 === "number" && Number.isSafeInteger(f0_r7) ? f0_r7 + 0 : undefined; if (f0_v7 === undefined) return undefined; return { phase: f0_v0, limit: f0_v1, budget: f0_v2, checks: f0_v3, kept: f0_v4, bestDropped: f0_v5, bestDroppedOrdinal: f0_v6, unseenBound: f0_v7 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  const is_RankedCandidate = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && Number.isSafeInteger(v.value) && Number.isSafeInteger(v.ordinal) && Object.keys(v).length === 2;
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Idle" || raw.phase === "Scanning" || raw.phase === "Exact" || raw.phase === "Budgeted") && Number.isSafeInteger(raw.limit) && Number.isSafeInteger(raw.budget) && Number.isSafeInteger(raw.checks) && Array.isArray(raw.kept) && raw.kept.every((x1: any) => is_RankedCandidate(x1)) && Number.isSafeInteger(raw.bestDropped) && Number.isSafeInteger(raw.bestDroppedOrdinal) && Number.isSafeInteger(raw.unseenBound) && Object.keys(raw).length === 8)) return undefined;
-  const parsed: CandidateSearch = ({ phase: raw.phase, limit: raw.limit, budget: raw.budget, checks: raw.checks, kept: raw.kept.map((x1: any) => ({ value: x1.value, ordinal: x1.ordinal })), bestDropped: raw.bestDropped, bestDroppedOrdinal: raw.bestDroppedOrdinal, unseenBound: raw.unseenBound });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

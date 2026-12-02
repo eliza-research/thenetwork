@@ -327,20 +327,20 @@ export function step(current: ReceiptLifecycle, event: Event): ReceiptLifecycle 
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "recordAcceptance") { const r0 = Object.hasOwn(raw, "providerPhase") ? raw["providerPhase"] : undefined; const p0 = (r0 === "Sending" || r0 === "QueuedBeforeAcceptance" || r0 === "ProviderAccepted" || r0 === "ProviderSent" || r0 === "ProviderDelivered" || r0 === "ProviderRead" || r0 === "ProviderFailed" || r0 === "AcceptanceUnknown" || r0 === "AcceptanceExpired" || r0 === "RetryScheduled" || r0 === "WaitingForReply" || r0 === "ProviderBlocked" || r0 === "OutsideReceipt") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordAcceptance", providerPhase: p0 }; }
+    if (type === "applyReceipt") { const r0 = Object.hasOwn(raw, "providerPhase") ? raw["providerPhase"] : undefined; const p0 = (r0 === "Sending" || r0 === "QueuedBeforeAcceptance" || r0 === "ProviderAccepted" || r0 === "ProviderSent" || r0 === "ProviderDelivered" || r0 === "ProviderRead" || r0 === "ProviderFailed" || r0 === "AcceptanceUnknown" || r0 === "AcceptanceExpired" || r0 === "RetryScheduled" || r0 === "WaitingForReply" || r0 === "ProviderBlocked" || r0 === "OutsideReceipt") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "applyReceipt", providerPhase: p0 }; }
+    if (type === "holdUnrecordedReceipt") return { type: "holdUnrecordedReceipt" };
+    if (type === "confirmNeverAdmitted") { const r0 = Object.hasOwn(raw, "neverAdmitted") ? raw["neverAdmitted"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "confirmNeverAdmitted", neverAdmitted: p0 }; }
+    if (type === "expireUnknown") { const r0 = Object.hasOwn(raw, "pastLimit") ? raw["pastLimit"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "expireUnknown", pastLimit: p0 }; }
+    if (type === "recordProviderError") { const r0 = Object.hasOwn(raw, "failure") ? raw["failure"] : undefined; const p0 = (r0 === "UnknownResult" || r0 === "Retryable" || r0 === "NeedReply" || r0 === "BlockedNumber" || r0 === "TerminalError") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "hasAttemptsLeft") ? raw["hasAttemptsLeft"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "recordProviderError", failure: p0, hasAttemptsLeft: p1 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "recordAcceptance" && (raw.providerPhase === "Sending" || raw.providerPhase === "QueuedBeforeAcceptance" || raw.providerPhase === "ProviderAccepted" || raw.providerPhase === "ProviderSent" || raw.providerPhase === "ProviderDelivered" || raw.providerPhase === "ProviderRead" || raw.providerPhase === "ProviderFailed" || raw.providerPhase === "AcceptanceUnknown" || raw.providerPhase === "AcceptanceExpired" || raw.providerPhase === "RetryScheduled" || raw.providerPhase === "WaitingForReply" || raw.providerPhase === "ProviderBlocked" || raw.providerPhase === "OutsideReceipt")) return { type: "recordAcceptance", providerPhase: raw.providerPhase };
-  if (raw.type === "applyReceipt" && (raw.providerPhase === "Sending" || raw.providerPhase === "QueuedBeforeAcceptance" || raw.providerPhase === "ProviderAccepted" || raw.providerPhase === "ProviderSent" || raw.providerPhase === "ProviderDelivered" || raw.providerPhase === "ProviderRead" || raw.providerPhase === "ProviderFailed" || raw.providerPhase === "AcceptanceUnknown" || raw.providerPhase === "AcceptanceExpired" || raw.providerPhase === "RetryScheduled" || raw.providerPhase === "WaitingForReply" || raw.providerPhase === "ProviderBlocked" || raw.providerPhase === "OutsideReceipt")) return { type: "applyReceipt", providerPhase: raw.providerPhase };
-  if (raw.type === "holdUnrecordedReceipt") return { type: "holdUnrecordedReceipt" };
-  if (raw.type === "confirmNeverAdmitted" && typeof raw.neverAdmitted === "boolean") return { type: "confirmNeverAdmitted", neverAdmitted: raw.neverAdmitted };
-  if (raw.type === "expireUnknown" && typeof raw.pastLimit === "boolean") return { type: "expireUnknown", pastLimit: raw.pastLimit };
-  if (raw.type === "recordProviderError" && (raw.failure === "UnknownResult" || raw.failure === "Retryable" || raw.failure === "NeedReply" || raw.failure === "BlockedNumber" || raw.failure === "TerminalError") && typeof raw.hasAttemptsLeft === "boolean") return { type: "recordProviderError", failure: raw.failure, hasAttemptsLeft: raw.hasAttemptsLeft };
-  return undefined;
 }
 
 /**
@@ -351,15 +351,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ReceiptLifecycle | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ReceiptLifecycle | undefined = ((v0: unknown): ReceiptLifecycle | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Sending" || f0_r0 === "QueuedBeforeAcceptance" || f0_r0 === "ProviderAccepted" || f0_r0 === "ProviderSent" || f0_r0 === "ProviderDelivered" || f0_r0 === "ProviderRead" || f0_r0 === "ProviderFailed" || f0_r0 === "AcceptanceUnknown" || f0_r0 === "AcceptanceExpired" || f0_r0 === "RetryScheduled" || f0_r0 === "WaitingForReply" || f0_r0 === "ProviderBlocked" || f0_r0 === "OutsideReceipt") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Sending" || raw.phase === "QueuedBeforeAcceptance" || raw.phase === "ProviderAccepted" || raw.phase === "ProviderSent" || raw.phase === "ProviderDelivered" || raw.phase === "ProviderRead" || raw.phase === "ProviderFailed" || raw.phase === "AcceptanceUnknown" || raw.phase === "AcceptanceExpired" || raw.phase === "RetryScheduled" || raw.phase === "WaitingForReply" || raw.phase === "ProviderBlocked" || raw.phase === "OutsideReceipt") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: ReceiptLifecycle = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

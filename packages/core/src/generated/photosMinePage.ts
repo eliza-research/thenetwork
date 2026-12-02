@@ -596,22 +596,22 @@ export function step(current: PhotoHoldingsPage, event: Event): PhotoHoldingsPag
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_OpenAnswer = (v: unknown): OpenAnswer | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "kind") ? o0["kind"] : undefined; const f0_v0 = (f0_r0 === "OpenListed" || f0_r0 === "OpenUnavailable" || f0_r0 === "OpenTimedOut" || f0_r0 === "OpenOtherPhone" || f0_r0 === "OpenUnreachable" || f0_r0 === "OpenFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "photos") ? o0["photos"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "grants") ? o0["grants"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { kind: f0_v0, photos: f0_v1, grants: f0_v2 }; };
+    if (type === "openHoldingsPage") { const r0 = Object.hasOwn(raw, "tokenWellFormed") ? raw["tokenWellFormed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "openHoldingsPage", tokenWellFormed: p0 }; }
+    if (type === "answerOpen") { const r0 = Object.hasOwn(raw, "opened") ? raw["opened"] : undefined; const p0 = parse_OpenAnswer(r0); if (p0 === undefined) return undefined; return { type: "answerOpen", opened: p0 }; }
+    if (type === "retryOpen") return { type: "retryOpen" };
+    if (type === "answerImage") { const r0 = Object.hasOwn(raw, "imageAnswer") ? raw["imageAnswer"] : undefined; const p0 = (r0 === "ImageShown" || r0 === "ImageMissing" || r0 === "ImageTimedOut" || r0 === "ImageUnavailable" || r0 === "ImageOtherPhone") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "answerImage", imageAnswer: p0 }; }
+    if (type === "takeBack") return { type: "takeBack" };
+    if (type === "answerTakeBack") { const r0 = Object.hasOwn(raw, "takeBackAnswer") ? raw["takeBackAnswer"] : undefined; const p0 = (r0 === "TakeBackDone" || r0 === "TakeBackNothingOpen" || r0 === "TakeBackTimedOut" || r0 === "TakeBackUnavailable" || r0 === "TakeBackOtherPhone" || r0 === "TakeBackUnreachable" || r0 === "TakeBackFailed") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "answerTakeBack", takeBackAnswer: p0 }; }
+    if (type === "reopenAfterTakeBack") return { type: "reopenAfterTakeBack" };
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_OpenAnswer = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && (v.kind === "OpenListed" || v.kind === "OpenUnavailable" || v.kind === "OpenTimedOut" || v.kind === "OpenOtherPhone" || v.kind === "OpenUnreachable" || v.kind === "OpenFailed") && Number.isSafeInteger(v.photos) && Number.isSafeInteger(v.grants);
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "openHoldingsPage" && typeof raw.tokenWellFormed === "boolean") return { type: "openHoldingsPage", tokenWellFormed: raw.tokenWellFormed };
-  if (raw.type === "answerOpen" && is_OpenAnswer(raw.opened)) return { type: "answerOpen", opened: ({ kind: raw.opened.kind, photos: raw.opened.photos, grants: raw.opened.grants }) };
-  if (raw.type === "retryOpen") return { type: "retryOpen" };
-  if (raw.type === "answerImage" && (raw.imageAnswer === "ImageShown" || raw.imageAnswer === "ImageMissing" || raw.imageAnswer === "ImageTimedOut" || raw.imageAnswer === "ImageUnavailable" || raw.imageAnswer === "ImageOtherPhone")) return { type: "answerImage", imageAnswer: raw.imageAnswer };
-  if (raw.type === "takeBack") return { type: "takeBack" };
-  if (raw.type === "answerTakeBack" && (raw.takeBackAnswer === "TakeBackDone" || raw.takeBackAnswer === "TakeBackNothingOpen" || raw.takeBackAnswer === "TakeBackTimedOut" || raw.takeBackAnswer === "TakeBackUnavailable" || raw.takeBackAnswer === "TakeBackOtherPhone" || raw.takeBackAnswer === "TakeBackUnreachable" || raw.takeBackAnswer === "TakeBackFailed")) return { type: "answerTakeBack", takeBackAnswer: raw.takeBackAnswer };
-  if (raw.type === "reopenAfterTakeBack") return { type: "reopenAfterTakeBack" };
-  return undefined;
 }
 
 /**
@@ -622,15 +622,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): PhotoHoldingsPage | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: PhotoHoldingsPage | undefined = ((v0: unknown): PhotoHoldingsPage | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 7) return undefined; const f0_r0 = Object.hasOwn(o0, "screen") ? o0["screen"] : undefined; const f0_v0 = (f0_r0 === "HoldingsOpening" || f0_r0 === "HoldingsList" || f0_r0 === "HoldingsEmpty" || f0_r0 === "HoldingsTimedOut" || f0_r0 === "HoldingsUnavailable" || f0_r0 === "HoldingsOtherPhone" || f0_r0 === "HoldingsOpenFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "pending") ? o0["pending"] : undefined; const f0_v1 = (f0_r1 === "HoldingsIdle" || f0_r1 === "HoldingsReading" || f0_r1 === "HoldingsTakingBack") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "notice") ? o0["notice"] : undefined; const f0_v2 = (f0_r2 === "HoldingsNoNotice" || f0_r2 === "HoldingsUnreachable" || f0_r2 === "HoldingsFailed") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "linkHeld") ? o0["linkHeld"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "photos") ? o0["photos"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "grants") ? o0["grants"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "takenBack") ? o0["takenBack"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; return { screen: f0_v0, pending: f0_v1, notice: f0_v2, linkHeld: f0_v3, photos: f0_v4, grants: f0_v5, takenBack: f0_v6 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.screen === "HoldingsOpening" || raw.screen === "HoldingsList" || raw.screen === "HoldingsEmpty" || raw.screen === "HoldingsTimedOut" || raw.screen === "HoldingsUnavailable" || raw.screen === "HoldingsOtherPhone" || raw.screen === "HoldingsOpenFailed") && (raw.pending === "HoldingsIdle" || raw.pending === "HoldingsReading" || raw.pending === "HoldingsTakingBack") && (raw.notice === "HoldingsNoNotice" || raw.notice === "HoldingsUnreachable" || raw.notice === "HoldingsFailed") && typeof raw.linkHeld === "boolean" && Number.isSafeInteger(raw.photos) && Number.isSafeInteger(raw.grants) && Number.isSafeInteger(raw.takenBack) && Object.keys(raw).length === 7)) return undefined;
-  const parsed: PhotoHoldingsPage = ({ screen: raw.screen, pending: raw.pending, notice: raw.notice, linkHeld: raw.linkHeld, photos: raw.photos, grants: raw.grants, takenBack: raw.takenBack });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

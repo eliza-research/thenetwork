@@ -28,6 +28,20 @@ lemma PairValueWeightedTotalsBounded(terms: seq<UtilityTerm>, initialWeight: int
   }
 }
 
+lemma lawUtilityTermsBounded_ensures(hits: int, wanted: int, distance: int, costPerUnit: int)
+  ensures (lawUtilityTermsBounded(hits, wanted, distance, costPerUnit) == true)
+{
+  if wanted > 0 {
+    var counted := if hits < 0 then 0 else if hits > wanted then wanted else hits;
+    assert 0 <= counted <= wanted;
+    assert 0 <= pairValueScale * counted <= pairValueScale * wanted;
+    PairValueQuotientBounds(pairValueScale * counted, wanted, 0, pairValueScale);
+  }
+  var cost := if costPerUnit > 0 then costPerUnit else 0;
+  var span := if distance < 0 then 0 - distance else distance;
+  assert 0 <= cost * span;
+}
+
 lemma lawDirectedUtilityBounded_ensures(terms: seq<UtilityTerm>)
   ensures (lawDirectedUtilityBounded(terms) == true)
 {
