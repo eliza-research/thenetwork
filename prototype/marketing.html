@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en" data-brand="network">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Global Growth Command Center</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .mkt-shell {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--background);
+      color: var(--foreground);
+      font-size: 0.8125rem;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.5rem 1rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--card);
+      flex-wrap: wrap;
+    }
+    .simbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.4rem 1rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--muted);
+      flex-wrap: wrap;
+    }
+    .mkt-main {
+      width: 100%;
+      max-width: 80rem;
+      margin: 0 auto;
+      padding: 1rem;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+      gap: 0.875rem;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+      gap: 0.875rem;
+    }
+    .funnel-row {
+      display: grid;
+      grid-template-columns: 9rem 1fr 3.5rem;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.25rem 0;
+    }
+    .heatmap {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 3px;
+    }
+    .heat-cell {
+      aspect-ratio: 1 / 1;
+      border-radius: 3px;
+      background: var(--primary);
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: oklch(0 0 0 / 0.45);
+      display: grid;
+      place-items: center;
+      padding: 1rem;
+      z-index: 70;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 26rem;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border);
+      background: var(--popover);
+      color: var(--popover-foreground);
+      box-shadow: var(--shadow-lg);
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.875rem;
+    }
+    .mkt-footer {
+      border-top: 1px solid var(--border);
+      padding: 0.625rem 1rem;
+      font-size: 0.75rem;
+      color: var(--muted-foreground);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; }
+    .gate-center { display: grid; place-items: center; min-height: 100dvh; padding: 1rem; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="shared.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      const P = window.NetworkProto;
+
+      const state = {
+        authenticated: true,
+        brand: P.BRANDS.network,
+        workspace: "Command", // Command | Growth | Outreach | FieldTrust | FleetOps
+        scenario: "City Launch",
+        chaos: new Set(),
+        city: "nyc",
+        riskDial: "Balanced", // Conservative | Balanced | Blitz | Lockdown
+        billingArmed: true,
+        autopilotOn: true,
+        attribution: "First touch",
+        outreachSub: "Venues", // Venues | VIP | Video | Inbox
+        dtmfModalVenue: null,
+        dtmfPinIssued: false,
+        dtmfPin: "",
+        dtmfResult: "",
+        videoLintResult: {},
+        sybilScanned: false,
+        stopInput: "",
+        stopMinor: false,
+        stopList: [
+          { hash: "sha256:8f2a…91c4", minor: false, source: "Inbound STOP", date: "2026-12-01" },
+          { hash: "sha256:3c19…04e2", minor: true, source: "Safety minor fence", date: "2026-11-29" },
+        ],
+        venues: [
+          { id: "v1", name: "La Cabra East Village", city: "NYC", stage: "verified", offered: 420, maxVenue: 600, dtmf: true, contract: true },
+          { id: "v2", name: "Sightglass Coffee SoMa", city: "SF", stage: "outreach", offered: 350, maxVenue: 500, dtmf: false, contract: false },
+          { id: "v3", name: "Maru Coffee Arts District", city: "LA", stage: "prospect", offered: 300, maxVenue: 450, dtmf: false, contract: false },
+        ],
+        proofs: [
+          { id: "p1", creator: "@maya.nyc (27)", ftc: true, geo: true, release: true, signups: 14, status: "Pending" },
+          { id: "p2", creator: "@alex.bk (24)", ftc: false, geo: true, release: true, signups: 9, status: "Pending" },
+        ],
+        agents: [
+          { id: "ag1", name: "Scout · NYC", provider: "claude", turns: 42, cap: 80, paused: false, last: "Audited 6 coffee venues in West Village" },
+          { id: "ag2", name: "Creator Ops", provider: "chatgpt", turns: 28, cap: 60, paused: false, last: "Linted 3 short-form hooks (FTC #Ad pass)" },
+          { id: "ag3", name: "BD Caller", provider: "gemini", turns: 19, cap: 50, paused: false, last: "Issued DTMF verification PIN to Sightglass" },
+        ],
+        devices: [
+          { id: "dev-1", label: "iPhone 15 · NYC-01", battery: 68, temp: 34, dayCap: 25, used: 14, needsTakeover: false },
+          { id: "dev-2", label: "Pixel 9 · SF-02", battery: 44, temp: 39, dayCap: 12, used: 11, needsTakeover: true },
+        ],
+      };
+
+      function renderGate() {
+        return `<div class="gate-center" data-proto-id="mkt-auth-gate">
+          <div class="card" style="width:100%;max-width:26rem;display:flex;flex-direction:column;gap:1rem">
+            <div class="wordmark">${P.brandMarkSvg(state.brand.logo, 28)}<span>Global Growth Command Center</span></div>
+            <div class="field">
+              <label class="field-label" for="mkt-tok">Bearer token required</label>
+              <input id="mkt-tok" class="input mono" type="password" value="mkt_live_demo_token" placeholder="Paste MARKETING_TOKEN" />
+            </div>
+            <button type="button" class="btn btn-primary btn-md" data-mkt-connect data-proto-id="mkt-connect-btn">Connect</button>
+          </div>
+        </div>`;
+      }
+
+      function renderCommand() {
+        const lockdown = state.riskDial === "Lockdown";
+        const backpressure = state.chaos.has("Core Backlog") || state.chaos.has("Blooio Safety");
+        const funnel = [
+          ["Impressions", 48200, 100],
+          ["Skill / Page Visits", 6420, 72],
+          ["Phone Verified 18+", 1180, 48],
+          ["SMS Consent Opt-In", 940, 39],
+          ["First Intro Completed", 412, 22],
+        ];
+        return `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="mkt-ws-command">
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">$1,840</span><span class="kpi-delta">61% cap</span></div><div class="kpi-label">Spend Velocity (Daily)</div></div>
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">$14.20</span>${P.statusMarkHtml("ok", "≤$18 cap")}</div><div class="kpi-label">Blended CPA</div></div>
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">940</span><span class="kpi-delta">+18% WoW</span></div><div class="kpi-label">Verified 18+ Signups</div></div>
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-val">${backpressure ? "PAUSED" : "Healthy"}</span>${P.statusMarkHtml(backpressure ? "destructive" : "ok", backpressure ? "Backpressure" : "0 overdue")}</div><div class="kpi-label">Core Queue Pressure</div></div>
+          </div>
+
+          ${lockdown || backpressure ? `<div class="alert alert-destructive" data-proto-id="mkt-breaker-alert">Fail-closed breaker active: ${lockdown ? "Risk dial in Lockdown (Tier 3/4 spend blocked)." : "Core queue / Blooio safety backpressure paused paid intake."}</div>` : ""}
+
+          <div class="grid-2">
+            <div class="card card-compact">
+              <strong>Acquisition &amp; Consent Funnel (Adults 18–120)</strong>
+              <div style="margin-top:0.625rem">
+                ${funnel.map(([label, val, pct]) => `<div class="funnel-row">
+                  <span>${label}</span>
+                  <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+                  <span class="mono tabular" style="text-align:right">${val.toLocaleString()}</span>
+                </div>`).join("")}
+              </div>
+            </div>
+            <div class="card card-compact" style="display:flex;flex-direction:column;gap:0.625rem">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <strong>Bandit Allocation (STOP ≤ 5%)</strong>
+                <button type="button" class="btn btn-outline btn-sm" data-rebalance>Rebalance</button>
+              </div>
+              <table class="data-table"><thead><tr><th>Arm</th><th>Share</th><th>CPA</th><th>STOP</th></tr></thead><tbody>
+                <tr><td>Venue QR · NYC</td><td class="tabular">44%</td><td class="tabular">$11.80</td><td>${P.statusMarkHtml("ok", "1.4%")}</td></tr>
+                <tr><td>Creator Shorts</td><td class="tabular">34%</td><td class="tabular">$15.10</td><td>${P.statusMarkHtml("ok", "2.1%")}</td></tr>
+                <tr><td>VIP Salons</td><td class="tabular">22%</td><td class="tabular">$16.90</td><td>${P.statusMarkHtml("ok", "0.8%")}</td></tr>
+              </tbody></table>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="card card-compact" style="display:flex;flex-direction:column;gap:0.5rem" data-proto-id="mkt-city-readiness">
+              <strong>City Readiness (5 Launch Cities)</strong>
+              <select class="select" data-mkt-city>
+                ${[["nyc", "New York City · Live"], ["sf", "San Francisco · Live"], ["la", "Los Angeles · Live"], ["chicago", "Chicago · Warming"], ["miami", "Miami · Warming"]].map(([v, l]) => `<option value="${v}"${state.city === v ? " selected" : ""}>${l}</option>`).join("")}
+              </select>
+              <div class="muted">18+ Waitlist: 412 · Signed venues: 18</div>
+              <div class="chip-row">
+                <button type="button" class="btn btn-outline btn-sm">Seed ${state.city.toUpperCase()}</button>
+                <button type="button" class="btn btn-outline btn-sm">Discover Leads</button>
+              </div>
+            </div>
+            <div class="card card-compact" style="display:flex;flex-direction:column;gap:0.5rem">
+              <strong>LLM Burn &amp; Sim Digest</strong>
+              <div class="progress-track"><div class="progress-fill ok" style="width:46%"></div></div>
+              <div class="muted">$23.10 / $50.00 daily LLM budget</div>
+              <div><button type="button" class="btn btn-outline btn-sm">Dry-Run Sim</button></div>
+            </div>
+            <div class="card card-compact" style="display:flex;flex-direction:column;gap:0.5rem" data-proto-id="mkt-campaign-controls">
+              <strong>Campaign Controls</strong>
+              <div class="segments">
+                ${["Conservative", "Balanced", "Blitz", "Lockdown"].map((r) => `<button type="button" class="segment${state.riskDial === r ? " active" : ""}" data-risk="${r}">${r}</button>`).join("")}
+              </div>
+              <div class="chip-row">
+                <button type="button" class="btn ${state.billingArmed ? "btn-destructive" : "btn-primary"} btn-sm" data-toggle-billing data-proto-id="mkt-billing-btn">${state.billingArmed ? "Disarm Billing" : "Arm Billing"}</button>
+                <button type="button" class="btn btn-outline btn-sm" data-toggle-autopilot>${state.autopilotOn ? "Stop Autopilot" : "Start Autopilot"}</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      }
+
+      function renderGrowth() {
+        const heat = Array.from({ length: 48 }, (_, i) => (0.15 + ((i * 7) % 10) * 0.08).toFixed(2));
+        return `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="mkt-ws-growth">
+          <div class="card card-compact">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem">
+              <strong>Channel Attribution &amp; ROI</strong>
+              <div class="segments">${["First touch", "Last touch", "Linear"].map((m) => `<button type="button" class="segment${state.attribution === m ? " active" : ""}" data-attr="${m}">${m}</button>`).join("")}</div>
+            </div>
+            <table class="data-table" style="margin-top:0.5rem"><thead><tr><th>Channel</th><th>Spend</th><th>18+ Signups</th><th>CPA</th><th>D14 Retained</th><th>STOP</th></tr></thead><tbody>
+              <tr><td>Venue QR Cards</td><td class="tabular">$810</td><td class="tabular">68</td><td class="tabular">$11.91</td><td class="tabular">64%</td><td>${P.statusMarkHtml("ok", "1.2%")}</td></tr>
+              <tr><td>Creator Video</td><td class="tabular">$620</td><td class="tabular">41</td><td class="tabular">$15.12</td><td class="tabular">52%</td><td>${P.statusMarkHtml("ok", "2.4%")}</td></tr>
+              <tr><td>VIP Salons</td><td class="tabular">$410</td><td class="tabular">24</td><td class="tabular">$17.08</td><td class="tabular">79%</td><td>${P.statusMarkHtml("ok", "0.6%")}</td></tr>
+            </tbody></table>
+          </div>
+          <div class="grid-2">
+            <div class="card card-compact">
+              <strong>Outreach Timing Heatmap (non-quiet hours)</strong>
+              <div class="heatmap" style="margin-top:0.625rem">${heat.map((op) => `<div class="heat-cell" style="opacity:${op}"></div>`).join("")}</div>
+            </div>
+            <div class="card card-compact">
+              <strong>Desire-Lane Supply vs Demand (k-anonymity ≥ 5)</strong>
+              <table class="data-table" style="margin-top:0.5rem"><thead><tr><th>Lane</th><th>Supply</th><th>Demand</th><th>Status</th></tr></thead><tbody>
+                <tr><td>Dating (18+)</td><td class="tabular">384</td><td class="tabular">410</td><td>${P.statusMarkHtml("ok", "Balanced")}</td></tr>
+                <tr><td>Work (18+)</td><td class="tabular">271</td><td class="tabular">395</td><td>${P.statusMarkHtml("warn", "Supply gap")}</td></tr>
+                <tr><td>Friends (13+)</td><td class="tabular">198</td><td class="tabular">204</td><td>${P.statusMarkHtml("ok", "Balanced")}</td></tr>
+              </tbody></table>
+            </div>
+          </div>
+        </div>`;
+      }
+
+      function renderOutreach() {
+        return `<div style="display:flex;flex-direction:column;gap:0.875rem" data-proto-id="mkt-ws-outreach">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem">
+            <div class="segments">
+              ${[["Venues", "Venues & BD"], ["VIP", "VIP Salons"], ["Video", "Video Factory"], ["Inbox", "Outreach Inbox"]].map(([id, l]) => `<button type="button" class="segment${state.outreachSub === id ? " active" : ""}" data-outreach-sub="${id}">${l}</button>`).join("")}
+            </div>
+            <button type="button" class="btn btn-primary btn-sm">Dispatch Pending</button>
+          </div>
+          ${state.outreachSub === "Venues" ? `<div class="card card-compact" data-proto-id="mkt-venues-bd">
+            <strong>Venues &amp; BD Pipeline (offered ≤ maxVenue, DTMF callback + clickwrap contract)</strong>
+            <table class="data-table" style="margin-top:0.5rem"><thead><tr><th>Venue</th><th>City</th><th>Offer / Cap</th><th>DTMF</th><th>Contract</th><th>Action</th></tr></thead><tbody>
+              ${state.venues.map((v) => `<tr>
+                <td><strong>${P.escapeHtml(v.name)}</strong></td>
+                <td>${v.city}</td>
+                <td class="tabular">$${v.offered} / $${v.maxVenue}</td>
+                <td>${P.statusMarkHtml(v.dtmf ? "ok" : "warn", v.dtmf ? "Verified" : "Pending")}</td>
+                <td>${P.statusMarkHtml(v.contract ? "ok" : "neutral", v.contract ? "Signed" : "Draft")}</td>
+                <td>
+                  ${!v.dtmf ? `<button type="button" class="btn btn-outline btn-sm" data-open-dtmf="${v.id}" data-proto-id="dtmf-verify-${v.id}">DTMF Verify</button>` : `<span class="muted">Ready</span>`}
+                </td>
+              </tr>`).join("")}
+            </tbody></table>
+          </div>` : state.outreachSub === "Video" ? `<div class="card card-compact" data-proto-id="mkt-video-factory">
+            <strong>Video Factory · FTC #Ad Disclosure Lint</strong>
+            <div style="margin-top:0.625rem;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap">
+              <div><strong>NYC Founder Coffee Hook #12</strong> · 18.4k views · 61% 3s retention · ${P.statusMarkHtml("ok", "FTC #Ad")}</div>
+              <button type="button" class="btn btn-outline btn-sm" data-lint-video="vid1" data-proto-id="video-lint-btn">Lint Script</button>
+            </div>
+            ${state.videoLintResult.vid1 ? `<div class="alert alert-ok" style="margin-top:0.5rem">${P.escapeHtml(state.videoLintResult.vid1)}</div>` : ""}
+          </div>` : state.outreachSub === "VIP" ? `<div class="card card-compact">
+            <strong>VIP Salons</strong>
+            <p class="muted">Curated proof-of-work host invites for NYC, SF, and LA salons.</p>
+          </div>` : `<div class="card card-compact">
+            <strong>Outreach Inbox (≥14d cooldown · &lt;2 cold/30d · non-quiet hours)</strong>
+            <p class="muted">Zero unanswered breaches · Global STOP fence enforced before send.</p>
+          </div>`}
+        </div>`;
+      }
+
+      function renderFieldTrust() {
+        return `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="mkt-ws-fieldtrust">
+          <div class="alert alert-ok" data-proto-id="compliance-gate-strip"><strong>Fail-Closed ComplianceGate:</strong> Adults 18–120 only · VoIP blocked · Prepaid/MVNO ≤ $2 · Consumer lifetime ≤ $20 · W-9 required &gt; $500/yr</div>
+          <div class="card card-compact" data-proto-id="proof-review-queue">
+            <strong>Proof Review Queue (FTC + Geo/Time + Signed Likeness Release)</strong>
+            <table class="data-table" style="margin-top:0.5rem"><thead><tr><th>Creator</th><th>FTC #Ad</th><th>Geo/Time</th><th>Release</th><th>Signups</th><th>Action</th></tr></thead><tbody>
+              ${state.proofs.map((pr) => `<tr>
+                <td>${P.escapeHtml(pr.creator)}</td>
+                <td>${P.statusMarkHtml(pr.ftc ? "ok" : "destructive", pr.ftc ? "Present" : "Missing")}</td>
+                <td>${P.statusMarkHtml("ok", "Valid")}</td>
+                <td>${P.statusMarkHtml("ok", "Signed")}</td>
+                <td class="tabular">${pr.signups}</td>
+                <td>${pr.status === "Pending"
+                  ? `<div class="chip-row">
+                      <button type="button" class="btn btn-primary btn-sm" data-proof-act="${pr.id}:Verified" ${!pr.ftc ? "disabled" : ""}>Verify</button>
+                      <button type="button" class="btn btn-destructive btn-sm" data-proof-act="${pr.id}:Rejected">Reject</button>
+                    </div>`
+                  : P.statusMarkHtml(pr.status === "Verified" ? "ok" : "destructive", pr.status)}</td>
+              </tr>`).join("")}
+            </tbody></table>
+          </div>
+          <div class="grid-2">
+            <div class="card card-compact" data-proto-id="sybil-scanner">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <strong>Anti-Fraud &amp; Sybil Ring Detection</strong>
+                <button type="button" class="btn btn-outline btn-sm" data-scan-sybil data-proto-id="scan-sybil-btn">Scan Sybil Rings</button>
+              </div>
+              ${state.sybilScanned ? '<div class="alert alert-warn" style="margin-top:0.625rem">1 duplicate media hash quarantined · 2 VoIP payout claims auto-blocked.</div>' : '<p class="muted" style="margin-top:0.5rem">No unreviewed Sybil clusters.</p>'}
+            </div>
+            <div class="card card-compact" data-proto-id="stop-suppression-registry">
+              <strong>Global STOP Suppression Registry</strong>
+              <div style="display:flex;gap:0.4rem;margin:0.5rem 0;flex-wrap:wrap;align-items:center">
+                <input class="input" style="flex:1;min-width:10rem" placeholder="Phone number to suppress" value="${P.escapeHtml(state.stopInput)}" data-stop-input />
+                <label style="display:inline-flex;align-items:center;gap:0.25rem"><input type="checkbox" ${state.stopMinor ? "checked" : ""} data-stop-minor /> Minor</label>
+                <button type="button" class="btn btn-destructive btn-sm" data-add-stop data-proto-id="add-stop-btn">Add STOP</button>
+              </div>
+              <table class="data-table"><thead><tr><th>Hash</th><th>Minor</th><th>Source</th></tr></thead><tbody>
+                ${state.stopList.map((s) => `<tr><td class="mono">${P.escapeHtml(s.hash)}</td><td>${s.minor ? P.statusMarkHtml("destructive", "Yes") : "No"}</td><td>${P.escapeHtml(s.source)}</td></tr>`).join("")}
+              </tbody></table>
+            </div>
+          </div>
+        </div>`;
+      }
+
+      function renderFleetOps() {
+        return `<div style="display:flex;flex-direction:column;gap:1rem" data-proto-id="mkt-ws-fleetops">
+          <div class="grid-3">
+            ${state.agents.map((ag) => `<div class="card card-compact" style="display:flex;flex-direction:column;gap:0.5rem" data-proto-id="agent-card-${ag.id}">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <strong>${P.escapeHtml(ag.name)}</strong>
+                ${P.statusMarkHtml(ag.paused ? "warn" : "ok", ag.paused ? "Paused" : "Active")}
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:${Math.round((ag.turns / ag.cap) * 100)}%"></div></div>
+              <div class="muted tabular">${ag.turns}/${ag.cap} daily turns · ${ag.provider}</div>
+              <div class="muted" style="font-size:0.75rem">${P.escapeHtml(ag.last)}</div>
+              <div class="chip-row">
+                <button type="button" class="btn btn-outline btn-sm" data-tick-agent="${ag.id}">Tick</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-pause-agent="${ag.id}">${ag.paused ? "Resume" : "Pause"}</button>
+              </div>
+            </div>`).join("")}
+          </div>
+          <div class="card card-compact" data-proto-id="device-telemetry">
+            <strong>Device Telemetry (Battery 35–80% · Temp 0–41°C · Monotone Warm-Up 0/5/12/25/50/80)</strong>
+            <div class="grid-2" style="margin-top:0.625rem">
+              ${state.devices.map((d) => `<div class="card card-compact" style="display:flex;flex-direction:column;gap:0.4rem" data-proto-id="device-${d.id}">
+                <div style="display:flex;justify-content:space-between"><strong>${P.escapeHtml(d.label)}</strong>${P.statusMarkHtml(d.needsTakeover ? "destructive" : "ok", d.needsTakeover ? "CAPTCHA/2FA Halt" : "Online")}</div>
+                <div class="muted tabular">Battery ${d.battery}% · Temp ${d.temp}°C · Warm-up ${d.used}/${d.dayCap}</div>
+                ${d.needsTakeover ? `<div><button type="button" class="btn btn-primary btn-sm" data-resolve-takeover="${d.id}" data-proto-id="resolve-takeover-${d.id}">Resolve Takeover</button></div>` : ""}
+              </div>`).join("")}
+            </div>
+          </div>
+        </div>`;
+      }
+
+      function renderDtmfModal() {
+        const v = state.venues.find((x) => x.id === state.dtmfModalVenue);
+        if (!v) return "";
+        return `<div class="modal-backdrop" data-proto-id="dtmf-modal">
+          <div class="modal-card">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong>DTMF Callback Verification · ${P.escapeHtml(v.name)}</strong>
+              <button type="button" class="btn btn-ghost btn-sm" data-close-dtmf>Close</button>
+            </div>
+            <p class="muted" style="margin:0">Required by marketingPolicy.md before activating venue deals.</p>
+            <div class="chip-row">
+              <button type="button" class="btn btn-outline btn-sm" data-issue-pin>Call &amp; Issue 6-Digit PIN</button>
+              ${state.dtmfPinIssued ? P.statusMarkHtml("ok", "PIN issued: 482910") : ""}
+            </div>
+            ${state.dtmfPinIssued ? `<div class="field">
+              <label class="field-label">Enter verified 6-digit PIN</label>
+              <input class="input mono" maxlength="6" placeholder="482910" value="${P.escapeHtml(state.dtmfPin)}" data-dtmf-pin />
+            </div>
+            <button type="button" class="btn btn-primary btn-md" data-confirm-dtmf data-proto-id="dtmf-confirm-btn">Verify Venue Callback</button>` : ""}
+          </div>
+        </div>`;
+      }
+
+      function render() {
+        P.setBrand(state.brand.id);
+        const root = document.getElementById("app");
+        if (!state.authenticated) {
+          root.innerHTML = renderGate();
+          root.querySelector("[data-mkt-connect]")?.addEventListener("click", () => { state.authenticated = true; render(); dock.refresh(); });
+          return;
+        }
+
+        const ws = state.workspace;
+        const body = ws === "Command" ? renderCommand()
+          : ws === "Growth" ? renderGrowth()
+          : ws === "Outreach" ? renderOutreach()
+          : ws === "FieldTrust" ? renderFieldTrust()
+          : renderFleetOps();
+
+        root.innerHTML = `<div class="mkt-shell" data-proto-id="mkt-console">
+          <header class="topbar" data-proto-id="mkt-topbar">
+            <div class="chip-row">
+              <a class="wordmark" style="font-size:0.9375rem" href="index.html">
+                ${P.brandMarkSvg(state.brand.logo, 24)}
+                <span>Command Center</span>
+              </a>
+              <div class="segments" role="radiogroup" data-proto-id="mkt-ws-tabs">
+                ${[["Command", "Command"], ["Growth", "Growth & Analytics"], ["Outreach", "Outreach & Pipelines"], ["FieldTrust", "Field & Trust"], ["FleetOps", "Fleet & Ops"]].map(
+                  ([id, l]) => `<button type="button" class="segment${ws === id ? " active" : ""}" data-ws="${id}" data-proto-id="ws-${id.toLowerCase()}">${l}</button>`
+                ).join("")}
+              </div>
+            </div>
+            <div class="chip-row">
+              <select class="select" style="width:auto;height:1.875rem" data-top-brand>
+                ${Object.values(P.BRANDS).map((b) => `<option value="${b.id}"${state.brand.id === b.id ? " selected" : ""}>${b.domain}</option>`).join("")}
+              </select>
+              ${P.statusMarkHtml("ok", "Live SSE")}
+            </div>
+          </header>
+
+          <div class="simbar" data-proto-id="mkt-simbar">
+            <div class="chip-row">
+              <span class="muted">Scenario:</span>
+              <div class="segments">
+                ${["City Launch", "Viral Spike", "Platform Crackdown", "Cold Start"].map((sc) => `<button type="button" class="segment${state.scenario === sc ? " active" : ""}" data-scen="${sc}">${sc}</button>`).join("")}
+              </div>
+            </div>
+            <div class="chip-row">
+              <span class="muted">Chaos:</span>
+              ${["429 Spike", "STOP Storm", "Blooio Safety", "Core Backlog"].map((ch) => `<button type="button" class="proto-pill${state.chaos.has(ch) ? " active" : ""}" data-chaos="${ch}">${ch}</button>`).join("")}
+            </div>
+          </div>
+
+          <main class="mkt-main">${body}</main>
+
+          <footer class="mkt-footer" data-proto-id="mkt-footer">
+            <span>slop.cash settlement hook · Locked off (oss_dev_bounty only when enabled)</span>
+            <span>marketingPolicy.md &amp; marketingDevice.md invariants enforced</span>
+          </footer>
+          ${renderDtmfModal()}
+        </div>`;
+
+        bindEvents(root);
+      }
+
+      function bindEvents(root) {
+        root.querySelectorAll("[data-ws]").forEach((btn) => { btn.addEventListener("click", () => { state.workspace = btn.getAttribute("data-ws"); render(); }); });
+        root.querySelector("[data-top-brand]")?.addEventListener("change", (e) => { state.brand = P.setBrand(e.target.value); render(); dock.refresh(); });
+        root.querySelectorAll("[data-scen]").forEach((btn) => { btn.addEventListener("click", () => { state.scenario = btn.getAttribute("data-scen"); render(); }); });
+        root.querySelectorAll("[data-chaos]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const c = btn.getAttribute("data-chaos");
+            if (state.chaos.has(c)) state.chaos.delete(c); else state.chaos.add(c);
+            render();
+          });
+        });
+        root.querySelector("[data-mkt-city]")?.addEventListener("change", (e) => { state.city = e.target.value; render(); });
+        root.querySelectorAll("[data-risk]").forEach((btn) => { btn.addEventListener("click", () => { state.riskDial = btn.getAttribute("data-risk"); render(); }); });
+        root.querySelector("[data-toggle-billing]")?.addEventListener("click", () => { state.billingArmed = !state.billingArmed; render(); });
+        root.querySelector("[data-toggle-autopilot]")?.addEventListener("click", () => { state.autopilotOn = !state.autopilotOn; render(); });
+        root.querySelectorAll("[data-attr]").forEach((btn) => { btn.addEventListener("click", () => { state.attribution = btn.getAttribute("data-attr"); render(); }); });
+        root.querySelectorAll("[data-outreach-sub]").forEach((btn) => { btn.addEventListener("click", () => { state.outreachSub = btn.getAttribute("data-outreach-sub"); render(); }); });
+
+        root.querySelectorAll("[data-open-dtmf]").forEach((btn) => {
+          btn.addEventListener("click", () => { state.dtmfModalVenue = btn.getAttribute("data-open-dtmf"); state.dtmfPinIssued = false; state.dtmfPin = ""; render(); });
+        });
+        root.querySelector("[data-close-dtmf]")?.addEventListener("click", () => { state.dtmfModalVenue = null; render(); });
+        root.querySelector("[data-issue-pin]")?.addEventListener("click", () => { state.dtmfPinIssued = true; render(); });
+        root.querySelector("[data-dtmf-pin]")?.addEventListener("input", (e) => { state.dtmfPin = e.target.value; });
+        root.querySelector("[data-confirm-dtmf]")?.addEventListener("click", () => {
+          const v = state.venues.find((x) => x.id === state.dtmfModalVenue);
+          if (v) { v.dtmf = true; v.contract = true; v.stage = "verified"; }
+          state.dtmfModalVenue = null; render();
+        });
+        root.querySelectorAll("[data-lint-video]").forEach((btn) => {
+          btn.addEventListener("click", () => { state.videoLintResult[btn.getAttribute("data-lint-video")] = "PASS: FTC #Ad disclosure present in first 2s · 18+ only · zero prohibited claims."; render(); });
+        });
+        root.querySelectorAll("[data-proof-act]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const [id, st] = btn.getAttribute("data-proof-act").split(":");
+            const pr = state.proofs.find((x) => x.id === id);
+            if (pr) { pr.status = st; render(); }
+          });
+        });
+        root.querySelector("[data-scan-sybil]")?.addEventListener("click", () => { state.sybilScanned = true; render(); });
+        root.querySelector("[data-stop-input]")?.addEventListener("input", (e) => { state.stopInput = e.target.value; });
+        root.querySelector("[data-stop-minor]")?.addEventListener("change", (e) => { state.stopMinor = e.target.checked; });
+        root.querySelector("[data-add-stop]")?.addEventListener("click", () => {
+          if (!state.stopInput.trim()) return;
+          state.stopList.unshift({ hash: `sha256:${Math.abs(state.stopInput.length * 7919).toString(16)}…f9a1`, minor: state.stopMinor, source: "Manual suppression", date: "2026-12-02" });
+          state.stopInput = ""; state.stopMinor = false; render();
+        });
+        root.querySelectorAll("[data-tick-agent]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const ag = state.agents.find((x) => x.id === btn.getAttribute("data-tick-agent"));
+            if (ag && ag.turns < ag.cap) { ag.turns += 1; render(); }
+          });
+        });
+        root.querySelectorAll("[data-pause-agent]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const ag = state.agents.find((x) => x.id === btn.getAttribute("data-pause-agent"));
+            if (ag) { ag.paused = !ag.paused; render(); }
+          });
+        });
+        root.querySelectorAll("[data-resolve-takeover]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const d = state.devices.find((x) => x.id === btn.getAttribute("data-resolve-takeover"));
+            if (d) { d.needsTakeover = false; render(); }
+          });
+        });
+      }
+
+      const dock = P.mountProtoDock({
+        pageId: "marketing",
+        initialTheme: "light",
+        onBrandChange(b) { state.brand = b; render(); },
+        renderExtra() {
+          return `<div class="proto-group">
+            <div class="proto-group-label">Auth Gate</div>
+            <div class="proto-pills">
+              <button type="button" class="proto-pill${state.authenticated ? " active" : ""}" data-mkt-auth="1">Console</button>
+              <button type="button" class="proto-pill${!state.authenticated ? " active" : ""}" data-mkt-auth="0">Token Gate</button>
+            </div>
+          </div>`;
+        },
+        bindExtra(panel, refresh) {
+          panel.querySelectorAll("[data-mkt-auth]").forEach((btn) => {
+            btn.addEventListener("click", () => { state.authenticated = btn.getAttribute("data-mkt-auth") === "1"; render(); refresh(); });
+          });
+        },
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
