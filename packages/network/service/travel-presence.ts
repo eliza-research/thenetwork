@@ -89,7 +89,7 @@ function parseNaturalDates(tail: string, city: City, now?: number): TravelComman
   };
   let resolved = resolveForYear(explicitStartYear ?? baseYear);
   if (explicitStartYear === undefined && explicitEndYear === undefined && now !== undefined) {
-    const current = wrapsYear ? resolveForYear(baseYear - 1) : undefined;
+    const current = endMonth < startMonth ? resolveForYear(baseYear - 1) : undefined;
     if (current && current.window.to > now) resolved = current;
     else if (resolved && resolved.window.to <= now) resolved = resolveForYear(baseYear + 1);
   }
