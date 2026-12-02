@@ -95,6 +95,19 @@
 {"text": "Don't lose my number", "match": "none"}
 {"text": "She said to opt out", "match": "none"}
 {"text": "How do I lose my number from this list?", "match": "none"}
+{"text": "how does unsubscribe work?", "match": "none"}
+{"text": "what does opt out mean?", "match": "none"}
+{"text": "is unsubscribe the same as stop?", "match": "none"}
+{"text": "where do I unsubscribe?", "match": "none"}
+{"text": "where can I opt out?", "match": "none"}
+{"text": "which app can I opt out of?", "match": "none"}
+{"text": "should I text stop to unsubscribe?", "match": "none"}
+{"text": "if I unsubscribe can I rejoin?", "match": "none"}
+{"text": "if I opt out will I lose my matches?", "match": "none"}
+{"text": "do I have to unsubscribe to stop the emails?", "match": "none"}
+{"text": "can you unsubscribe me from everything?", "match": "likely"}
+{"text": "what does opt out mean? unsubscribe me", "match": "likely"}
+{"text": "should I say unsubscribe or stop texting me altogether?", "match": "likely"}
 {"text": "She said \"stop, delete my number\"", "match": "none"}
 {"text": "She said, \"delete my number\"", "match": "none"}
 {"text": "I asked to unsubscribe twice, unsubscribe me", "match": "likely"}

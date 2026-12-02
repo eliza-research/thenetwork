@@ -288,6 +288,26 @@
 {"text": "my wife said, unsubscribe. unsubscribe me", "label": "stop", "lang": "en"}
 {"text": "He told me, delete it. Delete my number", "label": "stop", "lang": "en"}
 {"text": "I asked to unsubscribe. Unsubscribe from slop", "label": "not_stop", "lang": "en"}
+{"text": "how does unsubscribe work?", "label": "not_stop", "lang": "en"}
+{"text": "what does opt out mean?", "label": "not_stop", "lang": "en"}
+{"text": "what's unsubscribe?", "label": "not_stop", "lang": "en"}
+{"text": "is unsubscribe the same as stop?", "label": "not_stop", "lang": "en"}
+{"text": "where do I unsubscribe?", "label": "not_stop", "lang": "en"}
+{"text": "where can I opt out?", "label": "not_stop", "lang": "en"}
+{"text": "which app can I opt out of?", "label": "not_stop", "lang": "en"}
+{"text": "should I text stop to unsubscribe?", "label": "not_stop", "lang": "en"}
+{"text": "if I unsubscribe can I rejoin?", "label": "not_stop", "lang": "en"}
+{"text": "if I opt out will I lose my matches?", "label": "not_stop", "lang": "en"}
+{"text": "do I have to unsubscribe to stop the emails?", "label": "not_stop", "lang": "en"}
+{"text": "where do I unsubscribe? just stop texting me", "label": "stop", "lang": "en"}
+{"text": "should I say unsubscribe or stop texting me altogether?", "label": "stop", "lang": "en"}
+{"text": "can you unsubscribe me from everything?", "label": "stop", "lang": "en"}
+{"text": "what the hell unsubscribe me now", "label": "stop", "lang": "en"}
+{"text": "how can you unsubscribe my phone?", "label": "stop", "lang": "en"}
+{"text": "are you going to unsubscribe my phone?", "label": "stop", "lang": "en"}
+{"text": "what is the best way to unsubscribe this phone from your lists?", "label": "stop", "lang": "en"}
+{"text": "is it too late to unsubscribe?", "label": "stop", "lang": "en"}
+{"text": "can I unsubscribe?", "label": "stop", "lang": "en"}
 {"text": "I want out of this", "label": "stop", "lang": "en"}
 {"text": "i want out of this list", "label": "stop", "lang": "en"}
 {"text": "I want out of the list", "label": "stop", "lang": "en"}
