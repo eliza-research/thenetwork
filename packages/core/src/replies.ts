@@ -502,15 +502,22 @@ const PLAN_REPEAT_COURTESY = /^\s*(?:no (?:worr(?:y|ies)|rush|pressure|problem|p
 const PLAN_REPEAT_CONTEXT = /^(?:(?:we (?:all|both)|i) (?:came|made it|showed up)|(?:it|that) was (?:great|fun|nice)|we clicked)$/;
 const PLAN_REPEAT_ANSWER = /^(?:(?:so )?(?:yes|yeah|yep|definitely|absolutely|for sure)(?: again)?|again for sure|count me in(?: for the next one| next time)?|sign me up|i'm down to do it again)$/;
 
+function explicitRepeatClause(clause: string): boolean {
+  const parts = clause.split(",").map(part => part.trim());
+  return EXPLICIT_REPEAT.test(clause) ||
+    (parts.length > 1 && PLAN_REPEAT_CONTEXT.test(parts[0]!) && EXPLICIT_REPEAT.test(parts.slice(1).join(", ")));
+}
+
 /** Read a first-person follow-up request in its own clause. */
 export function explicitRepeatRequest(body: string): boolean {
   const text = body.toLowerCase().replace(/[‘’ʼ]/g, "'");
-  return planAgainOf(text) === "yes" &&
-    text.replace(PLAN_REPEAT_COURTESY, "").split(/[.!?;]/).some(clause => {
-      const parts = clause.split(",").map(part => part.trim());
-      return EXPLICIT_REPEAT.test(clause.trim()) ||
-        (parts.length > 1 && PLAN_REPEAT_CONTEXT.test(parts[0]!) && EXPLICIT_REPEAT.test(parts.slice(1).join(", ")));
-    });
+  if (planAgainOf(text) !== "yes") return false;
+  const clauses = text.replace(PLAN_REPEAT_COURTESY, "").split(/[.!?;]/).map(clause => clause.trim()).filter(Boolean);
+  if (clauses.some(explicitRepeatClause)) return true;
+  if (text.includes("?")) return false;
+  const statement = clauses.pop() ?? "";
+  const request = statement.replace(/\bmeet them again$/, "meet again");
+  return request !== statement && clauses.every(clause => PLAN_REPEAT_CONTEXT.test(clause)) && explicitRepeatClause(request);
 }
 
 /** Idioms with a no-word that do not say no: "yes, no doubt", "no complaints", "wouldn't miss it". */
