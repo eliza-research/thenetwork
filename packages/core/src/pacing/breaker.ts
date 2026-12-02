@@ -228,45 +228,13 @@ export class MultiSignalCircuitBreaker {
     if (outcome.spamComplaint) this.window.spamComplaints += 1;
     if (outcome.stopped) this.window.stops += 1;
 
-    if (this.state === "half_open") {
-      this.halfOpenProbeInFlight = false;
-      if (isHttpFailure || outcome.hardBounce || outcome.spamComplaint) {
-        this.trip("http_error", "half_open_probe_failed", false);
-        return this.snapshot();
-      }
-      if (!outcome.ok || outcome.stopped) {
-        return this.snapshot();
-      }
-      this.halfOpenSuccesses += 1;
-      if (this.halfOpenSuccesses >= this.halfOpenProbesRequired) {
-        this.state = "closed";
-        this.openedAtMs = null;
-        this.cooldownUntilMs = null;
-        this.tripReason = null;
-        this.tripSignal = null;
-        this.tripCount = 0;
-        this.throttled = false;
-        this.halfOpenSuccesses = 0;
-        this.consecutive5xx = 0;
-        this.window = {
-          attempts: 0,
-          errors: 0,
-          delivered: 0,
-          hardBounces: 0,
-          spamComplaints: 0,
-          stops: 0,
-        };
-      }
-      return this.snapshot();
-    }
-
-    if (this.state !== "open" && this.consecutive5xx >= this.consecutiveServerErrors) {
+    if (this.state === "closed" && this.consecutive5xx >= this.consecutiveServerErrors) {
       this.trip("http_error", `consecutive_5xx_${this.consecutive5xx}`, false);
       return this.snapshot();
     }
 
     if (
-      this.state !== "open" &&
+      this.state === "closed" &&
       this.window.attempts >= this.minErrorSamples &&
       this.window.errors / this.window.attempts >= this.errorRateThreshold
     ) {
@@ -300,6 +268,38 @@ export class MultiSignalCircuitBreaker {
         this.latchDeliverySafety("stop_rate", `stop_rate_${stopBps}_bps`);
         return this.snapshot();
       }
+    }
+
+    if (this.state === "half_open") {
+      this.halfOpenProbeInFlight = false;
+      if (isHttpFailure || outcome.hardBounce || outcome.spamComplaint) {
+        this.trip("http_error", "half_open_probe_failed", false);
+        return this.snapshot();
+      }
+      if (!outcome.ok || outcome.stopped) {
+        return this.snapshot();
+      }
+      this.halfOpenSuccesses += 1;
+      if (this.halfOpenSuccesses >= this.halfOpenProbesRequired) {
+        this.state = "closed";
+        this.openedAtMs = null;
+        this.cooldownUntilMs = null;
+        this.tripReason = null;
+        this.tripSignal = null;
+        this.tripCount = 0;
+        this.throttled = false;
+        this.halfOpenSuccesses = 0;
+        this.consecutive5xx = 0;
+        this.window = {
+          attempts: 0,
+          errors: 0,
+          delivered: 0,
+          hardBounces: 0,
+          spamComplaints: 0,
+          stops: 0,
+        };
+      }
+      return this.snapshot();
     }
 
     return this.snapshot();
@@ -370,14 +370,17 @@ export class MultiSignalCircuitBreaker {
   }
 
   private latchDeliverySafety(signal: "hard_bounce" | "spam_complaint" | "stop_rate", reason: string): void {
-    if (this.state !== "open") {
+    if (this.state === "closed") {
       this.trip(signal, reason, true);
       return;
     }
     if (this.requiresManualReset) return;
+    this.state = "open";
     this.requiresManualReset = true;
     this.tripSignal = signal;
     this.tripReason = reason;
+    this.halfOpenSuccesses = 0;
+    this.halfOpenProbeInFlight = false;
   }
 
   private trip(signal: BreakerSignalKind, reason: string, manualReset: boolean): void {
