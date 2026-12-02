@@ -10,6 +10,7 @@ import {
   MINUTE,
   fromLocal,
   rankVenuesForMatch,
+  seedVenuesForCity,
   timeZoneOf,
   type City,
   type MemberVenuePrefs,
@@ -47,7 +48,7 @@ import {
 } from "../src/venue-provider.ts";
 import { checkArgs, toolDefs } from "../../mcp/src/tools.ts";
 import { defaultApps } from "../../mcp/src/apps.ts";
-import { listActiveVenues } from "../../network/service/meetup-store.ts";
+import { listActiveVenues, venueCatalogSnapshot } from "../../network/service/meetup-store.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 
 const T = 120_000;
@@ -197,6 +198,40 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
 
   afterAll(async () => {
     await sql?.close();
+  });
+
+  test("the former Williamsburg café is unavailable after seeding and migration", async () => {
+    const venueId = "nyc-devocion-williamsburg";
+    const visitAt = fromLocal(2026, 12, 1, 13, "America/New_York");
+    await seedCuratedVenues(sql);
+    const former = await getVenue(sql, venueId);
+    expect({
+      status: former?.status,
+      staticCandidate: seedVenuesForCity("nyc").some(venue => venue.id === venueId),
+      storedCandidate: (await listActiveVenues(sql, "nyc")).some(venue => venue.id === venueId),
+    }).toEqual({ status: "closed_permanent", staticCandidate: false, storedCandidate: false });
+    expect(former).toMatchObject({ address: "69 Grand St, Brooklyn, NY 11249", hours: [], openEventEligible: false });
+
+    await recordVenueVisit(sql, "friends", {
+      id: "former-williamsburg-cafe-visit", memberId: "williamsburg-cafe-member", venueId, visitedAt: visitAt,
+    });
+    await sql`
+      update platform.venues set status = 'active', open_event_eligible = true,
+        hours = '[{"weekday":1,"openMin":480,"closeMin":1140}]'::jsonb
+      where id = ${venueId}
+    `;
+    const before = await venueCatalogSnapshot(sql, "nyc", [venueId]);
+    expect(before.get(venueId)?.status).toBe("active");
+    const migration = await readFile(new URL("../../db/migrations/0113_retire_former_williamsburg_cafe.sql", import.meta.url), "utf8");
+    await sql.begin(tx => tx.unsafe(migration));
+    const after = await venueCatalogSnapshot(sql, "nyc", [venueId]);
+    expect(after.get(venueId)).toBeNull();
+    expect(after.get("nyc-threes-brewing")).toEqual(before.get("nyc-threes-brewing"));
+    expect(await listVisitedVenueIds(sql, "friends", ["williamsburg-cafe-member"])).toEqual([venueId]);
+    const retired = await sql`select status, address, hours, open_event_eligible, updated_at from platform.venues where id = ${venueId}`;
+    expect(retired).toMatchObject([{ status: "closed_permanent", address: former?.address, hours: [], open_event_eligible: false }]);
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await sql`select status, address, hours, open_event_eligible, updated_at from platform.venues where id = ${venueId}`).toEqual(retired);
   });
 
   test("5 cities & 20 networks seeded; all curated venues seed cleanly and idempotently", async () => {
