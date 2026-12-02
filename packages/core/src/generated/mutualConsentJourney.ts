@@ -159,17 +159,17 @@ export function step(current: MutualConsentJourney, event: Event): ConsentStep {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "replyToProbe") { const r0 = Object.hasOwn(raw, "byMember") ? raw["byMember"] : undefined; const p0 = (r0 === "Requester" || r0 === "Partner") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "answer") ? raw["answer"] : undefined; const p1 = (r1 === "ExplicitYes" || r1 === "QualifiedAnswer") ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "replyToProbe", byMember: p0, answer: p1 }; }
+    if (type === "reachLateSendWindow") return { type: "reachLateSendWindow" };
+    if (type === "recordBookingReceipt") return { type: "recordBookingReceipt" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "replyToProbe" && (raw.byMember === "Requester" || raw.byMember === "Partner") && (raw.answer === "ExplicitYes" || raw.answer === "QualifiedAnswer")) return { type: "replyToProbe", byMember: raw.byMember, answer: raw.answer };
-  if (raw.type === "reachLateSendWindow") return { type: "reachLateSendWindow" };
-  if (raw.type === "recordBookingReceipt") return { type: "recordBookingReceipt" };
-  return undefined;
 }
 
 /**
@@ -180,15 +180,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): MutualConsentJourney | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: MutualConsentJourney | undefined = ((v0: unknown): MutualConsentJourney | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 6) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "WaitingForRequester" || f0_r0 === "WaitingForPartnerWindow" || f0_r0 === "WaitingForPartner" || f0_r0 === "MeetingScheduled") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "partnerReplies") ? o0["partnerReplies"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "lateWindow") ? o0["lateWindow"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "partnerProbeCount") ? o0["partnerProbeCount"] : undefined; const f0_v3 = typeof f0_r3 === "number" && Number.isSafeInteger(f0_r3) ? f0_r3 + 0 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "bookingCount") ? o0["bookingCount"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "partnerBookingSent") ? o0["partnerBookingSent"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; return { phase: f0_v0, partnerReplies: f0_v1, lateWindow: f0_v2, partnerProbeCount: f0_v3, bookingCount: f0_v4, partnerBookingSent: f0_v5 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "WaitingForRequester" || raw.phase === "WaitingForPartnerWindow" || raw.phase === "WaitingForPartner" || raw.phase === "MeetingScheduled") && Number.isSafeInteger(raw.partnerReplies) && typeof raw.lateWindow === "boolean" && Number.isSafeInteger(raw.partnerProbeCount) && Number.isSafeInteger(raw.bookingCount) && typeof raw.partnerBookingSent === "boolean" && Object.keys(raw).length === 6)) return undefined;
-  const parsed: MutualConsentJourney = ({ phase: raw.phase, partnerReplies: raw.partnerReplies, lateWindow: raw.lateWindow, partnerProbeCount: raw.partnerProbeCount, bookingCount: raw.bookingCount, partnerBookingSent: raw.partnerBookingSent });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

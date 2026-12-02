@@ -169,28 +169,89 @@ export function step(current, event) {
  */
 //@ skip
 export function parseEvent(x) {
-    let raw;
     try {
-        raw = JSON.parse(JSON.stringify(x));
+        if (typeof x !== "object" || x === null || Array.isArray(x))
+            return undefined;
+        const raw = x;
+        const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+        if (type === "checkTurn") {
+            const r0 = Object.hasOwn(raw, "handled") ? raw["handled"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            return { type: "checkTurn", handled: p0 };
+        }
+        if (type === "checkAuthority") {
+            const r0 = Object.hasOwn(raw, "validAuthority") ? raw["validAuthority"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            return { type: "checkAuthority", validAuthority: p0 };
+        }
+        if (type === "readPrevious") {
+            const r0 = Object.hasOwn(raw, "identical") ? raw["identical"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            const r1 = Object.hasOwn(raw, "alreadyStored") ? raw["alreadyStored"] : undefined;
+            const p1 = typeof r1 === "boolean" ? r1 : undefined;
+            if (p1 === undefined)
+                return undefined;
+            const r2 = Object.hasOwn(raw, "previouslyUnknown") ? raw["previouslyUnknown"] : undefined;
+            const p2 = typeof r2 === "boolean" ? r2 : undefined;
+            if (p2 === undefined)
+                return undefined;
+            const r3 = Object.hasOwn(raw, "finalDelivery") ? raw["finalDelivery"] : undefined;
+            const p3 = typeof r3 === "boolean" ? r3 : undefined;
+            if (p3 === undefined)
+                return undefined;
+            return { type: "readPrevious", identical: p0, alreadyStored: p1, previouslyUnknown: p2, finalDelivery: p3 };
+        }
+        if (type === "checkScope") {
+            const r0 = Object.hasOwn(raw, "collectedReplies") ? raw["collectedReplies"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            const r1 = Object.hasOwn(raw, "orderedIdsMatch") ? raw["orderedIdsMatch"] : undefined;
+            const p1 = typeof r1 === "boolean" ? r1 : undefined;
+            if (p1 === undefined)
+                return undefined;
+            const r2 = Object.hasOwn(raw, "providerIds") ? raw["providerIds"] : undefined;
+            const p2 = typeof r2 === "boolean" ? r2 : undefined;
+            if (p2 === undefined)
+                return undefined;
+            const r3 = Object.hasOwn(raw, "history") ? raw["history"] : undefined;
+            const p3 = typeof r3 === "boolean" ? r3 : undefined;
+            if (p3 === undefined)
+                return undefined;
+            return { type: "checkScope", collectedReplies: p0, orderedIdsMatch: p1, providerIds: p2, history: p3 };
+        }
+        if (type === "checkDelivery") {
+            const r0 = Object.hasOwn(raw, "accepted") ? raw["accepted"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            const r1 = Object.hasOwn(raw, "providerIds") ? raw["providerIds"] : undefined;
+            const p1 = typeof r1 === "boolean" ? r1 : undefined;
+            if (p1 === undefined)
+                return undefined;
+            const r2 = Object.hasOwn(raw, "history") ? raw["history"] : undefined;
+            const p2 = typeof r2 === "boolean" ? r2 : undefined;
+            if (p2 === undefined)
+                return undefined;
+            const r3 = Object.hasOwn(raw, "accountFree") ? raw["accountFree"] : undefined;
+            const p3 = typeof r3 === "boolean" ? r3 : undefined;
+            if (p3 === undefined)
+                return undefined;
+            return { type: "checkDelivery", accepted: p0, providerIds: p1, history: p2, accountFree: p3 };
+        }
+        if (type === "recordReceipt")
+            return { type: "recordReceipt" };
+        return undefined;
     }
     catch {
         return undefined;
     }
-    if (typeof raw !== "object" || raw === null)
-        return undefined;
-    if (raw.type === "checkTurn" && typeof raw.handled === "boolean")
-        return { type: "checkTurn", handled: raw.handled };
-    if (raw.type === "checkAuthority" && typeof raw.validAuthority === "boolean")
-        return { type: "checkAuthority", validAuthority: raw.validAuthority };
-    if (raw.type === "readPrevious" && typeof raw.identical === "boolean" && typeof raw.alreadyStored === "boolean" && typeof raw.previouslyUnknown === "boolean" && typeof raw.finalDelivery === "boolean")
-        return { type: "readPrevious", identical: raw.identical, alreadyStored: raw.alreadyStored, previouslyUnknown: raw.previouslyUnknown, finalDelivery: raw.finalDelivery };
-    if (raw.type === "checkScope" && typeof raw.collectedReplies === "boolean" && typeof raw.orderedIdsMatch === "boolean" && typeof raw.providerIds === "boolean" && typeof raw.history === "boolean")
-        return { type: "checkScope", collectedReplies: raw.collectedReplies, orderedIdsMatch: raw.orderedIdsMatch, providerIds: raw.providerIds, history: raw.history };
-    if (raw.type === "checkDelivery" && typeof raw.accepted === "boolean" && typeof raw.providerIds === "boolean" && typeof raw.history === "boolean" && typeof raw.accountFree === "boolean")
-        return { type: "checkDelivery", accepted: raw.accepted, providerIds: raw.providerIds, history: raw.history, accountFree: raw.accountFree };
-    if (raw.type === "recordReceipt")
-        return { type: "recordReceipt" };
-    return undefined;
 }
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
@@ -200,17 +261,16 @@ export function parseEvent(x) {
  */
 //@ skip
 export function parseState(x) {
-    let raw;
     try {
-        raw = JSON.parse(JSON.stringify(x));
+        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
+            return undefined; const o0 = v0; if (Object.keys(o0).length !== 1)
+            return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ReadingTurn" || f0_r0 === "CheckingAuthority" || f0_r0 === "CheckingPrevious" || f0_r0 === "CheckingScope" || f0_r0 === "CheckingDelivery" || f0_r0 === "AwaitingEmptyWrite" || f0_r0 === "AwaitingReplyWrite" || f0_r0 === "Stored" || f0_r0 === "Replayed" || f0_r0 === "TurnUnavailable" || f0_r0 === "AuthorityInvalid" || f0_r0 === "Conflict" || f0_r0 === "ScopeInvalid" || f0_r0 === "DeliveryInvalid") ? f0_r0 : undefined; if (f0_v0 === undefined)
+            return undefined; return { phase: f0_v0 }; })(x);
+        return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {
         return undefined;
     }
-    if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "ReadingTurn" || raw.phase === "CheckingAuthority" || raw.phase === "CheckingPrevious" || raw.phase === "CheckingScope" || raw.phase === "CheckingDelivery" || raw.phase === "AwaitingEmptyWrite" || raw.phase === "AwaitingReplyWrite" || raw.phase === "Stored" || raw.phase === "Replayed" || raw.phase === "TurnUnavailable" || raw.phase === "AuthorityInvalid" || raw.phase === "Conflict" || raw.phase === "ScopeInvalid" || raw.phase === "DeliveryInvalid") && Object.keys(raw).length === 1))
-        return undefined;
-    const parsed = ({ phase: raw.phase });
-    return inv(parsed) ? parsed : undefined;
 }
 /** Proof obligation: the initial state satisfies every `always` rule. */
 export function initialHolds() {

@@ -445,19 +445,19 @@ export function step(current: OpportunityLifecycle, event: Event): OpportunityLi
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "startProbing") { const r0 = Object.hasOwn(raw, "approvalRecorded") ? raw["approvalRecorded"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "eligible") ? raw["eligible"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "startProbing", approvalRecorded: p0, eligible: p1 }; }
+    if (type === "reroll") { const r0 = Object.hasOwn(raw, "replacementFound") ? raw["replacementFound"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "reroll", replacementFound: p0 }; }
+    if (type === "book") { const r0 = Object.hasOwn(raw, "hasConsent") ? raw["hasConsent"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "book", hasConsent: p0 }; }
+    if (type === "complete") { const r0 = Object.hasOwn(raw, "feedbackDue") ? raw["feedbackDue"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "complete", feedbackDue: p0 }; }
+    if (type === "close") return { type: "close" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "startProbing" && typeof raw.approvalRecorded === "boolean" && typeof raw.eligible === "boolean") return { type: "startProbing", approvalRecorded: raw.approvalRecorded, eligible: raw.eligible };
-  if (raw.type === "reroll" && typeof raw.replacementFound === "boolean") return { type: "reroll", replacementFound: raw.replacementFound };
-  if (raw.type === "book" && typeof raw.hasConsent === "boolean") return { type: "book", hasConsent: raw.hasConsent };
-  if (raw.type === "complete" && typeof raw.feedbackDue === "boolean") return { type: "complete", feedbackDue: raw.feedbackDue };
-  if (raw.type === "close") return { type: "close" };
-  return undefined;
 }
 
 /**
@@ -468,15 +468,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): OpportunityLifecycle | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: OpportunityLifecycle | undefined = ((v0: unknown): OpportunityLifecycle | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "InReview" || f0_r0 === "Probing" || f0_r0 === "Scheduled" || f0_r0 === "Done" || f0_r0 === "Closed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "approved") ? o0["approved"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, approved: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "InReview" || raw.phase === "Probing" || raw.phase === "Scheduled" || raw.phase === "Done" || raw.phase === "Closed") && typeof raw.approved === "boolean" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: OpportunityLifecycle = ({ phase: raw.phase, approved: raw.approved });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

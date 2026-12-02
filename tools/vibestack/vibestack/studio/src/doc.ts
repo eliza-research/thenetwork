@@ -176,7 +176,7 @@ export function promptFor(m: Manifest | undefined, { skill, check }: { skill: st
   const head = [
     `Sync the specs: follow the sync skill in ${skill}, after reading AGENTS.md in full.`,
     m ? "I published these changes from Vibestack Studio; the full manifest, with what each asks of you, is in .studio/manifest.json." : "",
-    `Run \`${check}\` until only review items and obligations you could not prove are left, then stop and report as the skill says. Do not run accept, and do not edit .studio/.`,
+    `Run \`${check}\` until the only failures left are obligations you could not prove and the review items that wait on them or on a sign-off, then stop and report as the skill says. Do not run accept, and do not edit .studio/.`,
   ].filter(Boolean).join("\n");
   if (!m) return head;
   const lines = [

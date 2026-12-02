@@ -102,22 +102,37 @@ export function step(current, event) {
  */
 //@ skip
 export function parseEvent(x) {
-    let raw;
     try {
-        raw = JSON.parse(JSON.stringify(x));
+        if (typeof x !== "object" || x === null || Array.isArray(x))
+            return undefined;
+        const raw = x;
+        const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+        if (type === "checkAdmission") {
+            const r0 = Object.hasOwn(raw, "serving") ? raw["serving"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            return { type: "checkAdmission", serving: p0 };
+        }
+        if (type === "checkDatabase") {
+            const r0 = Object.hasOwn(raw, "reachable") ? raw["reachable"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            return { type: "checkDatabase", reachable: p0 };
+        }
+        if (type === "checkTicks") {
+            const r0 = Object.hasOwn(raw, "late") ? raw["late"] : undefined;
+            const p0 = typeof r0 === "boolean" ? r0 : undefined;
+            if (p0 === undefined)
+                return undefined;
+            return { type: "checkTicks", late: p0 };
+        }
+        return undefined;
     }
     catch {
         return undefined;
     }
-    if (typeof raw !== "object" || raw === null)
-        return undefined;
-    if (raw.type === "checkAdmission" && typeof raw.serving === "boolean")
-        return { type: "checkAdmission", serving: raw.serving };
-    if (raw.type === "checkDatabase" && typeof raw.reachable === "boolean")
-        return { type: "checkDatabase", reachable: raw.reachable };
-    if (raw.type === "checkTicks" && typeof raw.late === "boolean")
-        return { type: "checkTicks", late: raw.late };
-    return undefined;
 }
 /**
  * Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must
@@ -127,17 +142,34 @@ export function parseEvent(x) {
  */
 //@ skip
 export function parseState(x) {
-    let raw;
     try {
-        raw = JSON.parse(JSON.stringify(x));
+        const parsed = ((v0) => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0))
+            return undefined; const o0 = v0; const tag0 = Object.hasOwn(o0, "tag") ? o0.tag : undefined; if (tag0 === "CheckingAdmission") {
+            if (Object.keys(o0).length !== 1)
+                return undefined;
+            return { tag: "CheckingAdmission" };
+        } if (tag0 === "CheckingDatabase") {
+            if (Object.keys(o0).length !== 1)
+                return undefined;
+            return { tag: "CheckingDatabase" };
+        } if (tag0 === "CheckingTicks") {
+            if (Object.keys(o0).length !== 1)
+                return undefined;
+            return { tag: "CheckingTicks" };
+        } if (tag0 === "Reported") {
+            if (Object.keys(o0).length !== 2)
+                return undefined;
+            const a0_3_r0 = Object.hasOwn(o0, "status") ? o0["status"] : undefined;
+            const a0_3_v0 = (a0_3_r0 === "Ready" || a0_3_r0 === "Draining" || a0_3_r0 === "DatabaseDown" || a0_3_r0 === "TickLate") ? a0_3_r0 : undefined;
+            if (a0_3_v0 === undefined)
+                return undefined;
+            return { tag: "Reported", status: a0_3_v0 };
+        } return undefined; })(x);
+        return parsed !== undefined && inv(parsed) ? parsed : undefined;
     }
     catch {
         return undefined;
     }
-    if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.tag === "CheckingAdmission" && Object.keys(raw).length === 1 || raw.tag === "CheckingDatabase" && Object.keys(raw).length === 1 || raw.tag === "CheckingTicks" && Object.keys(raw).length === 1 || raw.tag === "Reported" && (raw.status === "Ready" || raw.status === "Draining" || raw.status === "DatabaseDown" || raw.status === "TickLate") && Object.keys(raw).length === 2)))
-        return undefined;
-    const parsed = (raw.tag === "CheckingAdmission" ? { tag: raw.tag } : raw.tag === "CheckingDatabase" ? { tag: raw.tag } : raw.tag === "CheckingTicks" ? { tag: raw.tag } : { tag: raw.tag, status: raw.status });
-    return inv(parsed) ? parsed : undefined;
 }
 /** Proof obligation: the initial state satisfies every `always` rule. */
 export function initialHolds() {

@@ -406,23 +406,23 @@ export function step(current: Restore, event: Event): Restore {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_ManifestFacts = (v: unknown): ManifestFacts | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "sourceKnown") ? o0["sourceKnown"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "sameServer") ? o0["sameServer"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "ownDatabase") ? o0["ownDatabase"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "rolesRequested") ? o0["rolesRequested"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "encrypted") ? o0["encrypted"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "dumpPresent") ? o0["dumpPresent"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "keepPrivileges") ? o0["keepPrivileges"] : undefined; const f0_v6 = typeof f0_r6 === "boolean" ? f0_r6 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "replaySource") ? o0["replaySource"] : undefined; const f0_v7 = typeof f0_r7 === "boolean" ? f0_r7 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "sourceLost") ? o0["sourceLost"] : undefined; const f0_v8 = typeof f0_r8 === "boolean" ? f0_r8 : undefined; if (f0_v8 === undefined) return undefined; return { sourceKnown: f0_v0, sameServer: f0_v1, ownDatabase: f0_v2, rolesRequested: f0_v3, encrypted: f0_v4, dumpPresent: f0_v5, keepPrivileges: f0_v6, replaySource: f0_v7, sourceLost: f0_v8 }; };
+    if (type === "checkName") { const r0 = Object.hasOwn(raw, "name") ? raw["name"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "validName") ? raw["validName"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkName", name: p0, validName: p1 }; }
+    if (type === "checkVersion") { const r0 = Object.hasOwn(raw, "versionOne") ? raw["versionOne"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkVersion", versionOne: p0 }; }
+    if (type === "checkManifest") { const r0 = Object.hasOwn(raw, "manifest") ? raw["manifest"] : undefined; const p0 = parse_ManifestFacts(r0); if (p0 === undefined) return undefined; return { type: "checkManifest", manifest: p0 }; }
+    if (type === "checkTarget") { const r0 = Object.hasOwn(raw, "targetExists") ? raw["targetExists"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkTarget", targetExists: p0 }; }
+    if (type === "recordCreation") return { type: "recordCreation" };
+    if (type === "recordDump") return { type: "recordDump" };
+    if (type === "recordCounts") { const r0 = Object.hasOwn(raw, "countsAgree") ? raw["countsAgree"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordCounts", countsAgree: p0 }; }
+    if (type === "recordPrivacyReplay") return { type: "recordPrivacyReplay" };
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_ManifestFacts = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.sourceKnown === "boolean" && typeof v.sameServer === "boolean" && typeof v.ownDatabase === "boolean" && typeof v.rolesRequested === "boolean" && typeof v.encrypted === "boolean" && typeof v.dumpPresent === "boolean" && typeof v.keepPrivileges === "boolean" && typeof v.replaySource === "boolean" && typeof v.sourceLost === "boolean";
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "checkName" && typeof raw.name === "string" && typeof raw.validName === "boolean") return { type: "checkName", name: raw.name, validName: raw.validName };
-  if (raw.type === "checkVersion" && typeof raw.versionOne === "boolean") return { type: "checkVersion", versionOne: raw.versionOne };
-  if (raw.type === "checkManifest" && is_ManifestFacts(raw.manifest)) return { type: "checkManifest", manifest: ({ sourceKnown: raw.manifest.sourceKnown, sameServer: raw.manifest.sameServer, ownDatabase: raw.manifest.ownDatabase, rolesRequested: raw.manifest.rolesRequested, encrypted: raw.manifest.encrypted, dumpPresent: raw.manifest.dumpPresent, keepPrivileges: raw.manifest.keepPrivileges, replaySource: raw.manifest.replaySource, sourceLost: raw.manifest.sourceLost }) };
-  if (raw.type === "checkTarget" && typeof raw.targetExists === "boolean") return { type: "checkTarget", targetExists: raw.targetExists };
-  if (raw.type === "recordCreation") return { type: "recordCreation" };
-  if (raw.type === "recordDump") return { type: "recordDump" };
-  if (raw.type === "recordCounts" && typeof raw.countsAgree === "boolean") return { type: "recordCounts", countsAgree: raw.countsAgree };
-  if (raw.type === "recordPrivacyReplay") return { type: "recordPrivacyReplay" };
-  return undefined;
 }
 
 /**
@@ -433,15 +433,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): Restore | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: Restore | undefined = ((v0: unknown): Restore | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 7) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Starting" || f0_r0 === "ReadingManifest" || f0_r0 === "CheckingSource" || f0_r0 === "CheckingTarget" || f0_r0 === "CreatingTarget" || f0_r0 === "RestoringDump" || f0_r0 === "CheckingCounts" || f0_r0 === "ReplayingPrivacy" || f0_r0 === "Finished" || f0_r0 === "Refused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "reason") ? o0["reason"] : undefined; const f0_v1 = (f0_r1 === "NoneYet" || f0_r1 === "InvalidTarget" || f0_r1 === "UnknownManifest" || f0_r1 === "OwnDatabase" || f0_r1 === "RolesOnSource" || f0_r1 === "NeedsDecryption" || f0_r1 === "TargetExists" || f0_r1 === "NeedsReplaySource") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "runRoles") ? o0["runRoles"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "keepPrivileges") ? o0["keepPrivileges"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "countsAgree") ? o0["countsAgree"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "replayPrivacy") ? o0["replayPrivacy"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "privacyReplayed") ? o0["privacyReplayed"] : undefined; const f0_v6 = typeof f0_r6 === "boolean" ? f0_r6 : undefined; if (f0_v6 === undefined) return undefined; return { phase: f0_v0, reason: f0_v1, runRoles: f0_v2, keepPrivileges: f0_v3, countsAgree: f0_v4, replayPrivacy: f0_v5, privacyReplayed: f0_v6 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Starting" || raw.phase === "ReadingManifest" || raw.phase === "CheckingSource" || raw.phase === "CheckingTarget" || raw.phase === "CreatingTarget" || raw.phase === "RestoringDump" || raw.phase === "CheckingCounts" || raw.phase === "ReplayingPrivacy" || raw.phase === "Finished" || raw.phase === "Refused") && (raw.reason === "NoneYet" || raw.reason === "InvalidTarget" || raw.reason === "UnknownManifest" || raw.reason === "OwnDatabase" || raw.reason === "RolesOnSource" || raw.reason === "NeedsDecryption" || raw.reason === "TargetExists" || raw.reason === "NeedsReplaySource") && typeof raw.runRoles === "boolean" && typeof raw.keepPrivileges === "boolean" && typeof raw.countsAgree === "boolean" && typeof raw.replayPrivacy === "boolean" && typeof raw.privacyReplayed === "boolean" && Object.keys(raw).length === 7)) return undefined;
-  const parsed: Restore = ({ phase: raw.phase, reason: raw.reason, runRoles: raw.runRoles, keepPrivileges: raw.keepPrivileges, countsAgree: raw.countsAgree, replayPrivacy: raw.replayPrivacy, privacyReplayed: raw.privacyReplayed });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

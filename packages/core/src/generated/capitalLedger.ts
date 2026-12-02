@@ -269,17 +269,17 @@ export function step(current: CapitalEventFlow, event: Event): CapitalEventFlow 
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "validateLedgerEvent") { const r0 = Object.hasOwn(raw, "valid") ? raw["valid"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "validateLedgerEvent", valid: p0 }; }
+    if (type === "checkLedgerSource") { const r0 = Object.hasOwn(raw, "duplicate") ? raw["duplicate"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "inOrder") ? raw["inOrder"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkLedgerSource", duplicate: p0, inOrder: p1 }; }
+    if (type === "recordLedgerAppend") return { type: "recordLedgerAppend" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "validateLedgerEvent" && typeof raw.valid === "boolean") return { type: "validateLedgerEvent", valid: raw.valid };
-  if (raw.type === "checkLedgerSource" && typeof raw.duplicate === "boolean" && typeof raw.inOrder === "boolean") return { type: "checkLedgerSource", duplicate: raw.duplicate, inOrder: raw.inOrder };
-  if (raw.type === "recordLedgerAppend") return { type: "recordLedgerAppend" };
-  return undefined;
 }
 
 /**
@@ -290,15 +290,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): CapitalEventFlow | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: CapitalEventFlow | undefined = ((v0: unknown): CapitalEventFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "CapitalEventStarting" || f0_r0 === "InvalidCapitalEvent" || f0_r0 === "InspectingCapitalEvent" || f0_r0 === "DuplicateCapitalEvent" || f0_r0 === "OutOfOrderCapitalEvent" || f0_r0 === "AppendingCapitalEvent" || f0_r0 === "ApplyingCapitalEvent") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "CapitalEventStarting" || raw.phase === "InvalidCapitalEvent" || raw.phase === "InspectingCapitalEvent" || raw.phase === "DuplicateCapitalEvent" || raw.phase === "OutOfOrderCapitalEvent" || raw.phase === "AppendingCapitalEvent" || raw.phase === "ApplyingCapitalEvent") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: CapitalEventFlow = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

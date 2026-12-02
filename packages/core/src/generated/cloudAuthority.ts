@@ -255,20 +255,20 @@ export function step(current: AuthorityCheck, event: Event): AuthorityCheck {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "useLocalSession") { const r0 = Object.hasOwn(raw, "cloudToken") ? raw["cloudToken"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "useLocalSession", cloudToken: p0 }; }
+    if (type === "checkSiteProof") { const r0 = Object.hasOwn(raw, "bindingValid") ? raw["bindingValid"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "proofLive") ? raw["proofLive"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "productionCloud") ? raw["productionCloud"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "cacheLive") ? raw["cacheLive"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; return { type: "checkSiteProof", bindingValid: p0, proofLive: p1, productionCloud: p2, cacheLive: p3 }; }
+    if (type === "finishCloudCheck") { const r0 = Object.hasOwn(raw, "answer") ? raw["answer"] : undefined; const p0 = (r0 === "CloudAccepted" || r0 === "CloudDenied" || r0 === "CloudUnavailable") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "proofLive") ? raw["proofLive"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "finishCloudCheck", answer: p0, proofLive: p1 }; }
+    if (type === "checkGrantEnvelope") { const r0 = Object.hasOwn(raw, "envelopeValid") ? raw["envelopeValid"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "grantLive") ? raw["grantLive"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkGrantEnvelope", envelopeValid: p0, grantLive: p1 }; }
+    if (type === "checkGrantDelegation") { const r0 = Object.hasOwn(raw, "delegationBound") ? raw["delegationBound"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkGrantDelegation", delegationBound: p0 }; }
+    if (type === "checkGrantOwner") { const r0 = Object.hasOwn(raw, "ownerCurrent") ? raw["ownerCurrent"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "phoneEligible") ? raw["phoneEligible"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkGrantOwner", ownerCurrent: p0, phoneEligible: p1 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "useLocalSession" && typeof raw.cloudToken === "boolean") return { type: "useLocalSession", cloudToken: raw.cloudToken };
-  if (raw.type === "checkSiteProof" && typeof raw.bindingValid === "boolean" && typeof raw.proofLive === "boolean" && typeof raw.productionCloud === "boolean" && typeof raw.cacheLive === "boolean") return { type: "checkSiteProof", bindingValid: raw.bindingValid, proofLive: raw.proofLive, productionCloud: raw.productionCloud, cacheLive: raw.cacheLive };
-  if (raw.type === "finishCloudCheck" && (raw.answer === "CloudAccepted" || raw.answer === "CloudDenied" || raw.answer === "CloudUnavailable") && typeof raw.proofLive === "boolean") return { type: "finishCloudCheck", answer: raw.answer, proofLive: raw.proofLive };
-  if (raw.type === "checkGrantEnvelope" && typeof raw.envelopeValid === "boolean" && typeof raw.grantLive === "boolean") return { type: "checkGrantEnvelope", envelopeValid: raw.envelopeValid, grantLive: raw.grantLive };
-  if (raw.type === "checkGrantDelegation" && typeof raw.delegationBound === "boolean") return { type: "checkGrantDelegation", delegationBound: raw.delegationBound };
-  if (raw.type === "checkGrantOwner" && typeof raw.ownerCurrent === "boolean" && typeof raw.phoneEligible === "boolean") return { type: "checkGrantOwner", ownerCurrent: raw.ownerCurrent, phoneEligible: raw.phoneEligible };
-  return undefined;
 }
 
 /**
@@ -279,15 +279,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): AuthorityCheck | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: AuthorityCheck | undefined = ((v0: unknown): AuthorityCheck | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingProof" || f0_r0 === "AwaitingDelegation" || f0_r0 === "AwaitingGrantOwner" || f0_r0 === "AwaitingCloud" || f0_r0 === "AuthorityValid" || f0_r0 === "AuthorityInvalid" || f0_r0 === "AuthorityUnavailable") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "fromCache") ? o0["fromCache"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, fromCache: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingProof" || raw.phase === "AwaitingDelegation" || raw.phase === "AwaitingGrantOwner" || raw.phase === "AwaitingCloud" || raw.phase === "AuthorityValid" || raw.phase === "AuthorityInvalid" || raw.phase === "AuthorityUnavailable") && typeof raw.fromCache === "boolean" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: AuthorityCheck = ({ phase: raw.phase, fromCache: raw.fromCache });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

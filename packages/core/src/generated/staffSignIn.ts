@@ -437,20 +437,20 @@ export function step(current: StaffSignIn, event: Event): StaffSignIn {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "openConsole") { const r0 = Object.hasOwn(raw, "tokenFound") ? raw["tokenFound"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "openConsole", tokenFound: p0 }; }
+    if (type === "answerIdentity") { const r0 = Object.hasOwn(raw, "answer") ? raw["answer"] : undefined; const p0 = (r0 === "IdentityAccepted" || r0 === "SignInNeeded" || r0 === "IdentityWithoutRole" || r0 === "SiteNotAllowed" || r0 === "ServerUnreachable") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "viaAccess") ? raw["viaAccess"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "secondFactorShown") ? raw["secondFactorShown"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "grants") ? raw["grants"] : undefined; const p3 = typeof r3 === "number" && Number.isSafeInteger(r3) ? r3 + 0 : undefined; if (p3 === undefined) return undefined; return { type: "answerIdentity", answer: p0, viaAccess: p1, secondFactorShown: p2, grants: p3 }; }
+    if (type === "submitToken") { const r0 = Object.hasOwn(raw, "tokenChars") ? raw["tokenChars"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "submitToken", tokenChars: p0 }; }
+    if (type === "signInAgain") return { type: "signInAgain" };
+    if (type === "retryCheck") return { type: "retryCheck" };
+    if (type === "endSession") { const r0 = Object.hasOwn(raw, "roleRemoved") ? raw["roleRemoved"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "endSession", roleRemoved: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "openConsole" && typeof raw.tokenFound === "boolean") return { type: "openConsole", tokenFound: raw.tokenFound };
-  if (raw.type === "answerIdentity" && (raw.answer === "IdentityAccepted" || raw.answer === "SignInNeeded" || raw.answer === "IdentityWithoutRole" || raw.answer === "SiteNotAllowed" || raw.answer === "ServerUnreachable") && typeof raw.viaAccess === "boolean" && typeof raw.secondFactorShown === "boolean" && Number.isSafeInteger(raw.grants)) return { type: "answerIdentity", answer: raw.answer, viaAccess: raw.viaAccess, secondFactorShown: raw.secondFactorShown, grants: raw.grants };
-  if (raw.type === "submitToken" && Number.isSafeInteger(raw.tokenChars)) return { type: "submitToken", tokenChars: raw.tokenChars };
-  if (raw.type === "signInAgain") return { type: "signInAgain" };
-  if (raw.type === "retryCheck") return { type: "retryCheck" };
-  if (raw.type === "endSession" && typeof raw.roleRemoved === "boolean") return { type: "endSession", roleRemoved: raw.roleRemoved };
-  return undefined;
 }
 
 /**
@@ -461,15 +461,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): StaffSignIn | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: StaffSignIn | undefined = ((v0: unknown): StaffSignIn | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 5) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Opening" || f0_r0 === "Checking" || f0_r0 === "AskingToken" || f0_r0 === "AskingAccess" || f0_r0 === "SignedIn" || f0_r0 === "NoStaffRole" || f0_r0 === "NeedsSecondFactor" || f0_r0 === "SiteRefused" || f0_r0 === "CheckFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "method") ? o0["method"] : undefined; const f0_v1 = (f0_r1 === "NoCredential" || f0_r1 === "TokenCredential" || f0_r1 === "AccessCredential") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "tokenInAddress") ? o0["tokenInAddress"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "secondFactor") ? o0["secondFactor"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "roleCount") ? o0["roleCount"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; return { phase: f0_v0, method: f0_v1, tokenInAddress: f0_v2, secondFactor: f0_v3, roleCount: f0_v4 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Opening" || raw.phase === "Checking" || raw.phase === "AskingToken" || raw.phase === "AskingAccess" || raw.phase === "SignedIn" || raw.phase === "NoStaffRole" || raw.phase === "NeedsSecondFactor" || raw.phase === "SiteRefused" || raw.phase === "CheckFailed") && (raw.method === "NoCredential" || raw.method === "TokenCredential" || raw.method === "AccessCredential") && typeof raw.tokenInAddress === "boolean" && typeof raw.secondFactor === "boolean" && Number.isSafeInteger(raw.roleCount) && Object.keys(raw).length === 5)) return undefined;
-  const parsed: StaffSignIn = ({ phase: raw.phase, method: raw.method, tokenInAddress: raw.tokenInAddress, secondFactor: raw.secondFactor, roleCount: raw.roleCount });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

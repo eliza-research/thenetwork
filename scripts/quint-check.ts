@@ -1,6 +1,7 @@
 // Tangled standalone Quint state machines keep the safety, reachability and trace checks from the
 // source branch. See spec/models/README.md for the Markdown source and command options.
 import { spawnProcess } from "../packages/core/src/runtime/process.ts";
+import { serve } from "../tools/vibestack/vibestack/run.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { availableParallelism, cpus, tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -10,6 +11,7 @@ export const MODEL_DIR = "spec/models";
 const OUTPUT_DIR = "runs/quint-models";
 const QUINT = join(ROOT, "tools/vibestack/node_modules/.bin/quint");
 const SIMULATOR = join(ROOT, "tools/vibestack/vibestack/simulator.ts");
+const SIMULATOR_OWNER = {};
 const SEED = "0x5eed";
 // Match the pinned Quint CLI's Rust default, independently of the runner's --jobs setting.
 const RUST_THREADS = String(cpus().length);
@@ -94,8 +96,11 @@ function scratchFor(text: string): string | undefined {
 
 async function compileModel(file: string, scratch: string): Promise<boolean> {
   try {
-    return (await command([process.execPath, SIMULATOR, "compile", join(ROOT, file),
-      "--main", basename(file, ".qnt")], scratch)).code === 0;
+    const r = await serve(SIMULATOR_OWNER, SIMULATOR, [], undefined, {
+      cwd: scratch,
+      args: ["compile", join(ROOT, file), "--main", basename(file, ".qnt")],
+    });
+    return r.status === 0 && !r.stopped;
   } catch {
     return false;
   }
@@ -104,11 +109,14 @@ async function compileModel(file: string, scratch: string): Promise<boolean> {
 async function compiledSimulation(file: string, sim: Simulation, scratch: string): Promise<"safe" | "violation" | undefined> {
   const trace = join(scratch, `${sim.invariant}.itf.json`);
   try {
-    const { code, out } = await command([process.execPath, SIMULATOR, "run", ...simulationArgs(join(ROOT, file), sim),
-      "--step", "step", "--n-traces", "1", "--n-threads", RUST_THREADS, "--out-itf", trace], scratch);
-    if (!statSync(trace).size) return;
-    if (code === 0) return "safe";
-    if (code === 1 && /invariant violated/i.test(out)) return "violation";
+    const r = await serve(SIMULATOR_OWNER, SIMULATOR, [], undefined, {
+      cwd: scratch,
+      args: ["run", ...simulationArgs(join(ROOT, file), sim),
+        "--step", "step", "--n-traces", "1", "--n-threads", RUST_THREADS, "--out-itf", trace],
+    });
+    if (r.stopped || !statSync(trace).size) return;
+    if (r.status === 0) return "safe";
+    if (r.status === 1 && /invariant violated/i.test(r.stdout + r.stderr)) return "violation";
   } catch {
     // Missing traces and evaluator errors need the legacy CLI.
   }
@@ -264,5 +272,5 @@ if (import.meta.main) {
   const failures = (await Promise.all(files.map((f) => checkModel(f, verify, typecheckOnly, safetyCap, run, streamProgress)))).flat();
   console.log(`\n${files.length} models, ${failures.length} failures, ${jobs} jobs, ${((performance.now() - t0) / 1000).toFixed(0)}s`);
   for (const f of failures) console.log(`  ${f}`);
-  process.exit(failures.length ? 1 : 0);
+  process.exitCode = failures.length ? 1 : 0;
 }

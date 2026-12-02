@@ -56,3 +56,8 @@ export declare function parseState(x: unknown): Issuance | undefined;
 export declare function snapshot_oauthGrantIssuance<A>(value: A): A;
 /** @throws {never} */
 export declare function snapshot_in_oauthGrantIssuance<A>(value: A): A;
+/** @throws {never} */
+export declare function snapshot_cache_set_oauthGrantIssuance<S>(cache: Map<string, {
+    readonly raw: string;
+    readonly state: S;
+}>, key: string, raw: string, state: S): void;

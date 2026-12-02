@@ -599,19 +599,19 @@ export function step(current: Landing, event: Event): Landing {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "mount") { const r0 = Object.hasOwn(raw, "device") ? raw["device"] : undefined; const p0 = (r0 === "NotDetected" || r0 === "Phone" || r0 === "MacDesktop" || r0 === "OtherDesktop") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "mount", device: p0 }; }
+    if (type === "pressCopy") { const r0 = Object.hasOwn(raw, "copied") ? raw["copied"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "pressCopy", copied: p0 }; }
+    if (type === "chooseAgent") { const r0 = Object.hasOwn(raw, "agent") ? raw["agent"] : undefined; const p0 = (r0 === "ChatGpt" || r0 === "Claude" || r0 === "Grok" || r0 === "Muse" || r0 === "Gemini" || r0 === "Perplexity" || r0 === "Cursor" || r0 === "OpenClaw" || r0 === "Hermes") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "copied") ? raw["copied"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "chooseAgent", agent: p0, copied: p1 }; }
+    if (type === "chooseMessages") { const r0 = Object.hasOwn(raw, "copied") ? raw["copied"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "chooseMessages", copied: p0 }; }
+    if (type === "settleMessages") { const r0 = Object.hasOwn(raw, "pageLeft") ? raw["pageLeft"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "settleMessages", pageLeft: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "mount" && (raw.device === "NotDetected" || raw.device === "Phone" || raw.device === "MacDesktop" || raw.device === "OtherDesktop")) return { type: "mount", device: raw.device };
-  if (raw.type === "pressCopy" && typeof raw.copied === "boolean") return { type: "pressCopy", copied: raw.copied };
-  if (raw.type === "chooseAgent" && (raw.agent === "ChatGpt" || raw.agent === "Claude" || raw.agent === "Grok" || raw.agent === "Muse" || raw.agent === "Gemini" || raw.agent === "Perplexity" || raw.agent === "Cursor" || raw.agent === "OpenClaw" || raw.agent === "Hermes") && typeof raw.copied === "boolean") return { type: "chooseAgent", agent: raw.agent, copied: raw.copied };
-  if (raw.type === "chooseMessages" && typeof raw.copied === "boolean") return { type: "chooseMessages", copied: raw.copied };
-  if (raw.type === "settleMessages" && typeof raw.pageLeft === "boolean") return { type: "settleMessages", pageLeft: raw.pageLeft };
-  return undefined;
 }
 
 /**
@@ -622,15 +622,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): Landing | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: Landing | undefined = ((v0: unknown): Landing | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 9) return undefined; const f0_r0 = Object.hasOwn(o0, "mounted") ? o0["mounted"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "device") ? o0["device"] : undefined; const f0_v1 = (f0_r1 === "NotDetected" || f0_r1 === "Phone" || f0_r1 === "MacDesktop" || f0_r1 === "OtherDesktop") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "copy") ? o0["copy"] : undefined; const f0_v2 = (f0_r2 === "CopyHidden" || f0_r2 === "CopyReady" || f0_r2 === "CopyCopied" || f0_r2 === "CopySelected") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "status") ? o0["status"] : undefined; const f0_v3 = (f0_r3 === "StatusEmpty" || f0_r3 === "AgentOpening" || f0_r3 === "PasteInAgent" || f0_r3 === "SendToAgentApp" || f0_r3 === "CopyByHand" || f0_r3 === "MessageCopied" || f0_r3 === "TextTheNumber") ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "messages") ? o0["messages"] : undefined; const f0_v4 = (f0_r4 === "MessagesIdle" || f0_r4 === "MessagesLinkFollowed" || f0_r4 === "MessagesWaiting" || f0_r4 === "MessagesOpened" || f0_r4 === "MessagesFallback") ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "messageCopied") ? o0["messageCopied"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "agentFollowed") ? o0["agentFollowed"] : undefined; const f0_v6 = typeof f0_r6 === "boolean" ? f0_r6 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "lastAgent") ? o0["lastAgent"] : undefined; const f0_v7 = (f0_r7 === "ChatGpt" || f0_r7 === "Claude" || f0_r7 === "Grok" || f0_r7 === "Muse" || f0_r7 === "Gemini" || f0_r7 === "Perplexity" || f0_r7 === "Cursor" || f0_r7 === "OpenClaw" || f0_r7 === "Hermes") ? f0_r7 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "statusAgent") ? o0["statusAgent"] : undefined; const f0_v8 = (f0_r8 === "ChatGpt" || f0_r8 === "Claude" || f0_r8 === "Grok" || f0_r8 === "Muse" || f0_r8 === "Gemini" || f0_r8 === "Perplexity" || f0_r8 === "Cursor" || f0_r8 === "OpenClaw" || f0_r8 === "Hermes") ? f0_r8 : undefined; if (f0_v8 === undefined) return undefined; return { mounted: f0_v0, device: f0_v1, copy: f0_v2, status: f0_v3, messages: f0_v4, messageCopied: f0_v5, agentFollowed: f0_v6, lastAgent: f0_v7, statusAgent: f0_v8 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && typeof raw.mounted === "boolean" && (raw.device === "NotDetected" || raw.device === "Phone" || raw.device === "MacDesktop" || raw.device === "OtherDesktop") && (raw.copy === "CopyHidden" || raw.copy === "CopyReady" || raw.copy === "CopyCopied" || raw.copy === "CopySelected") && (raw.status === "StatusEmpty" || raw.status === "AgentOpening" || raw.status === "PasteInAgent" || raw.status === "SendToAgentApp" || raw.status === "CopyByHand" || raw.status === "MessageCopied" || raw.status === "TextTheNumber") && (raw.messages === "MessagesIdle" || raw.messages === "MessagesLinkFollowed" || raw.messages === "MessagesWaiting" || raw.messages === "MessagesOpened" || raw.messages === "MessagesFallback") && typeof raw.messageCopied === "boolean" && typeof raw.agentFollowed === "boolean" && (raw.lastAgent === "ChatGpt" || raw.lastAgent === "Claude" || raw.lastAgent === "Grok" || raw.lastAgent === "Muse" || raw.lastAgent === "Gemini" || raw.lastAgent === "Perplexity" || raw.lastAgent === "Cursor" || raw.lastAgent === "OpenClaw" || raw.lastAgent === "Hermes") && (raw.statusAgent === "ChatGpt" || raw.statusAgent === "Claude" || raw.statusAgent === "Grok" || raw.statusAgent === "Muse" || raw.statusAgent === "Gemini" || raw.statusAgent === "Perplexity" || raw.statusAgent === "Cursor" || raw.statusAgent === "OpenClaw" || raw.statusAgent === "Hermes") && Object.keys(raw).length === 9)) return undefined;
-  const parsed: Landing = ({ mounted: raw.mounted, device: raw.device, copy: raw.copy, status: raw.status, messages: raw.messages, messageCopied: raw.messageCopied, agentFollowed: raw.agentFollowed, lastAgent: raw.lastAgent, statusAgent: raw.statusAgent });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

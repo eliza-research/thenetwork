@@ -281,20 +281,20 @@ export function step(current: DraftPreparation, event: Event): DraftPreparation 
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "observeConnection") { const r0 = Object.hasOwn(raw, "grantReady") ? raw["grantReady"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "observeConnection", grantReady: p0 }; }
+    if (type === "observeAge") { const r0 = Object.hasOwn(raw, "allowed") ? raw["allowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "observeAge", allowed: p0 }; }
+    if (type === "observeOwner") { const r0 = Object.hasOwn(raw, "ownerMatches") ? raw["ownerMatches"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "observeOwner", ownerMatches: p0 }; }
+    if (type === "observeMembership") { const r0 = Object.hasOwn(raw, "status") ? raw["status"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "observeMembership", status: p0 }; }
+    if (type === "observeWrite") { const r0 = Object.hasOwn(raw, "saved") ? raw["saved"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "observeWrite", saved: p0 }; }
+    if (type === "observeAgeAfterWrite") { const r0 = Object.hasOwn(raw, "allowed") ? raw["allowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "observeAgeAfterWrite", allowed: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "observeConnection" && typeof raw.grantReady === "boolean") return { type: "observeConnection", grantReady: raw.grantReady };
-  if (raw.type === "observeAge" && typeof raw.allowed === "boolean") return { type: "observeAge", allowed: raw.allowed };
-  if (raw.type === "observeOwner" && typeof raw.ownerMatches === "boolean") return { type: "observeOwner", ownerMatches: raw.ownerMatches };
-  if (raw.type === "observeMembership" && typeof raw.status === "string") return { type: "observeMembership", status: raw.status };
-  if (raw.type === "observeWrite" && typeof raw.saved === "boolean") return { type: "observeWrite", saved: raw.saved };
-  if (raw.type === "observeAgeAfterWrite" && typeof raw.allowed === "boolean") return { type: "observeAgeAfterWrite", allowed: raw.allowed };
-  return undefined;
 }
 
 /**
@@ -305,15 +305,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): DraftPreparation | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: DraftPreparation | undefined = ((v0: unknown): DraftPreparation | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ReadConnection" || f0_r0 === "CheckAge" || f0_r0 === "CheckOwner" || f0_r0 === "CheckMembership" || f0_r0 === "WriteDraft" || f0_r0 === "RecheckAge" || f0_r0 === "Prepared" || f0_r0 === "GrantRefused" || f0_r0 === "AgeRefused" || f0_r0 === "ExistingProfile" || f0_r0 === "WriteRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "ReadConnection" || raw.phase === "CheckAge" || raw.phase === "CheckOwner" || raw.phase === "CheckMembership" || raw.phase === "WriteDraft" || raw.phase === "RecheckAge" || raw.phase === "Prepared" || raw.phase === "GrantRefused" || raw.phase === "AgeRefused" || raw.phase === "ExistingProfile" || raw.phase === "WriteRefused") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: DraftPreparation = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

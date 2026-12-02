@@ -171,18 +171,18 @@ export function step(current: ReviewCtl, event: Event): ReviewCtl {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "bindCard") { const r0 = Object.hasOwn(raw, "cardKey") ? raw["cardKey"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "bindCard", cardKey: p0 }; }
+    if (type === "changeReviewMode") { const r0 = Object.hasOwn(raw, "requestedMode") ? raw["requestedMode"] : undefined; const p0 = (r0 === "IdleReview" || r0 === "RejectReview" || r0 === "EditReview" || r0 === "RerollReview") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "togglePanel") ? raw["togglePanel"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "changeReviewMode", requestedMode: p0, togglePanel: p1 }; }
+    if (type === "requireReviewNote") return { type: "requireReviewNote" };
+    if (type === "settleReview") { const r0 = Object.hasOwn(raw, "cardKey") ? raw["cardKey"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "revision") ? raw["revision"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "settleReview", cardKey: p0, revision: p1 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "bindCard" && typeof raw.cardKey === "string") return { type: "bindCard", cardKey: raw.cardKey };
-  if (raw.type === "changeReviewMode" && (raw.requestedMode === "IdleReview" || raw.requestedMode === "RejectReview" || raw.requestedMode === "EditReview" || raw.requestedMode === "RerollReview") && typeof raw.togglePanel === "boolean") return { type: "changeReviewMode", requestedMode: raw.requestedMode, togglePanel: raw.togglePanel };
-  if (raw.type === "requireReviewNote") return { type: "requireReviewNote" };
-  if (raw.type === "settleReview" && typeof raw.cardKey === "string" && Number.isSafeInteger(raw.revision)) return { type: "settleReview", cardKey: raw.cardKey, revision: raw.revision };
-  return undefined;
 }
 
 /**
@@ -193,15 +193,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ReviewCtl | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ReviewCtl | undefined = ((v0: unknown): ReviewCtl | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "cardKey") ? o0["cardKey"] : undefined; const f0_v0 = typeof f0_r0 === "string" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "revision") ? o0["revision"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "mode") ? o0["mode"] : undefined; const f0_v2 = (f0_r2 === "IdleReview" || f0_r2 === "RejectReview" || f0_r2 === "EditReview" || f0_r2 === "RerollReview") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "noteNeeded") ? o0["noteNeeded"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { cardKey: f0_v0, revision: f0_v1, mode: f0_v2, noteNeeded: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && typeof raw.cardKey === "string" && Number.isSafeInteger(raw.revision) && (raw.mode === "IdleReview" || raw.mode === "RejectReview" || raw.mode === "EditReview" || raw.mode === "RerollReview") && typeof raw.noteNeeded === "boolean" && Object.keys(raw).length === 4)) return undefined;
-  const parsed: ReviewCtl = ({ cardKey: raw.cardKey, revision: raw.revision, mode: raw.mode, noteNeeded: raw.noteNeeded });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */
