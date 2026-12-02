@@ -102,7 +102,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-CORE-17` `[AUTO-LIVE]` `[P0]` Group plans: `openTable: true`, 3→2 opt-in pivot & `friends` 1-slot bare-`"yes"` acceptance
 - [ ] `LT-CORE-18` `[AUTO-LIVE]` `[P0]` Day-of coordination: `pre_brief`, arrival relay, 75s group digest & `sanitizeArrivalCue` PII scrub
 - [ ] `LT-CORE-19` `[AUTO-LIVE]` `[P0]` Day-of `venue_full` / `venue_closed` backup pivot & quarantine (adult + teen all-ages check)
-- [ ] `LT-CORE-20` `[AUTO-LIVE]` `[P0]` No-show ping/release, natural post-meetup feedback & `second_encounter` generation
+- [ ] `LT-CORE-20` `[AUTO-LIVE]` `[P0]` No-show ping and release, no provisional no-show at T+45m and a provisional record at the first eligible tick from T+46m, natural post-meetup feedback & `second_encounter` generation
 - [ ] `LT-CORE-21` `[SEMI-AUTO]` `[P1]` `slop.date` R2 photo upload, naming, consent relay, device-bound view link, `PHOTO LINK` rotation & take-back
 - [ ] `LT-CORE-22` `[AUTO-LIVE]` `[P0]` `peon.biz` employer verification, `POST /postings`, work intro & `POST /postings/:id/close`
 - [ ] `LT-CORE-23` `[AUTO-LIVE]` `[P0]` Emergency panic (`statesImmediateDanger`), arrival halt & staff safety hold/ban/lift/close
@@ -198,7 +198,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-EXT-20` `[AUTO-LIVE]` `[P2]` Cross-app concurrent capacity holds (`platform.venue_concurrent_holds` advisory lock, release, expiry)
 - [ ] `LT-EXT-21` `[SEMI-AUTO]` `[P2]` Live T-75m pre-brief, arrival relay (early late, PII strip, 75s group digest), panic halt & teen `minor_policy`
 - [ ] `LT-EXT-22` `[SEMI-AUTO]` `[P2]` Day-of `venue_full` (0 quarantine) vs `venue_closed` (`suspect_closed` -> `closed_permanent`) backup pivot
-- [ ] `LT-EXT-23` `[SEMI-AUTO]` `[P2]` No-show escalation (T+12m / T+18m / T+45m `member_reliability`) & natural rescheduling + DST guard
+- [ ] `LT-EXT-23` `[SEMI-AUTO]` `[P2]` T+12m no-show ping, T+18m waiting notice, no provisional no-show at T+45m, and provisional `member_reliability` on the first tick at or after T+46m if someone arrived, the group has not met, and a confirmed participant is still missing. Natural rescheduling and DST guard.
 - [ ] `LT-EXT-24` `[AUTO-LIVE]` `[P2]` `PgMeetupStore` restart persistence (`0098`–`0102`), staff routes & `GET /ops/cities` readiness
 
 ### Suite 7 (`mkt`) — Marketing Engine (26 Cases)

@@ -1580,7 +1580,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   def({
     id: "LT-EXT-23",
     suite: "ext",
-    title: "No-Show Escalation (T+12m / T+18m / T+45m) & Natural Rescheduling",
+    title: "No-Show Escalation & Natural Rescheduling",
     mode: "SEMI-AUTO",
     phase: 4,
     requiresEnv: ["LIVE_TEST_ALLOWLIST_PHONES"],
@@ -1590,7 +1590,9 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Close test meetup record on staging.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Verify T+12m, T+18m, and T+45m no-show escalations and natural reschedule prompt across allowlisted SIMs.",
+      "Verify the T+12m no-show ping and T+18m waiting notice across allowlisted SIMs.",
+      "Verify no provisional no-show at T+45m. If someone arrived, the group has not met, and a confirmed participant is still missing, verify the provisional no-show on the first tick at or after T+46m.",
+      "Verify the natural reschedule prompt across allowlisted SIMs.",
     ],
   }),
   def({
