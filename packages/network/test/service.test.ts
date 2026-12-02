@@ -4,7 +4,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { findExecutable } from "../../core/src/runtime/process.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
+import { DEFAULT_MODEL, defaultLLM, judgeLLM, LLMBudget, type ClientOptions } from "../../core/src/llm.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
@@ -17,11 +18,17 @@ import { importPublicEvents } from "../service/import-public-events.ts";
 import { NetworkService, WEBHOOK_PATH, type ServiceOptions } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
 import { START } from "./mini.ts";
-import { holdEveryItem, simulatedReviewJudge, simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
+import { holdEveryItem, modelReviewJudge, simulatedReviewJudge, simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
 import { createBackend, jsonLogger, loadConfig } from "../../../deploy/backend/backend.ts";
 import { dayOf } from "../service/cost.ts";
 
 const T = 300_000;
+const core14Receipt = process.env.NETWORK_LT_CORE_14_RECEIPT;
+const core14BudgetUsd = Number(process.env.NETWORK_LT_CORE_14_BUDGET_USD ?? 0);
+if (core14Receipt && (!Number.isFinite(core14BudgetUsd) || core14BudgetUsd <= 0)) {
+  throw new Error("The live NYC pair fixture needs a finite positive budget");
+}
+const core14Budget = new LLMBudget({ maxRequests: 4, maxCostMicro: Math.floor(core14BudgetUsd * 1_000_000) });
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
 const DB = `network_service_test_${process.pid}`;
 const ADMIN_URL = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}/postgres`;
@@ -127,7 +134,7 @@ async function withEngineBudget(
 
 describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
   beforeAll(async () => {
-    await devPgUp();
+    if (!core14Receipt) await devPgUp();
     await admin(`drop database if exists ${DB} with (force)`);
     await admin(`create database ${DB}`);
     sql = new SQL({ url: URL_, max: 2 });
@@ -347,6 +354,8 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     { kind: "separate yes and a refused time", text: "Yes, I'm interested. Friday at 6pm won't work. How about Sunday at 2pm instead?", expected: [sundayCounter] },
     { kind: "another clear assent", text: "Absolutely. Friday at 6pm won't work. How about Sunday at 2pm instead?", expected: [sundayCounter] },
     { kind: "a sole offered time and a named counter question", text: "Yes. That time won’t work for me. Would Sunday at 2pm work?", expected: [sundayCounter] },
+    { kind: "an exact offered clock in the counter question", text: "Yes. Saturday at 10am won’t work for me. Would Sunday at 2pm work?", expected: [sundayCounter] },
+    { kind: "a different refused clock", text: "Yes. Saturday at 11am won’t work for me. Would Sunday at 2pm work?", expected: [], noNewOffer: true },
     { kind: "interest whose invitation is not established", text: "I’m interested in the climbing invitation! That time won’t work for me. Would Sunday at 2pm work?", expected: [] },
     { kind: "a yes to an unrelated action", text: "Yes to getting updates. That time won’t work for me. Would Sunday at 2pm work?", expected: [] },
     { kind: "unrelated first-person interest", text: "I’d love to get updates. That time won’t work for me. Would Sunday at 2pm work?", expected: [] },
@@ -441,6 +450,101 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     } finally {
       await local.stop(true);
     }
+  }, T);
+
+  test.each(["engine", "request"] as const)("LT-CORE-14 qualifies the reviewed NYC pair (%s)", async origin => {
+    await reset();
+    await sql`update network.members set account_status = 'invited' where id not in ('a', 'b')`;
+    await sql`update network.facets set privacy_scope = 'shareable' where id in ('a:interest:climbing', 'b:interest:climbing')`;
+    if (origin === "engine") await sql`update network.members set account_status = 'invited' where id = 'b'`;
+    const clock = new SimClock(START);
+    const record = (entry: Record<string, unknown>) => {
+      if (core14Receipt) appendFileSync(core14Receipt, JSON.stringify({ origin, ...entry }) + "\n");
+    };
+    const hooks = (purpose: "review" | "actor"): ClientOptions => ({
+      budget: core14Budget, fallback: false, maxRetries: 0, timeoutMs: 25_000,
+      onResponse: row => record({ purpose, provider: row.baseUrl.includes("surplusintelligence.ai") ? "surplus" : "openai",
+        model: row.model, status: row.status, costMicro: row.costMicro, promptTokens: row.usage.promptTokens, completionTokens: row.usage.completionTokens }),
+    });
+    const s = service(clock, `probe-order-${origin}`, {
+      reviewJudge: core14Receipt ? modelReviewJudge(judgeLLM(hooks("review")), DEFAULT_MODEL) : simulatedServiceJudge({ exceptions: false }),
+      env: { PLATFORM_ENV: "dev" },
+      network: { seed: 1, maxNewPerDay: origin === "request" ? 0 : 1, plans: false, growth: false, selective: false,
+        engine: { floors: { fit: 0, mutualBenefit: 0, confidence: 0 }, retrieval: { minSim: 0 }, thresholds: { byState: { normal: 0 } } },
+      },
+    });
+    expect((await staff(s, "adm-tok", "POST", "/matching", { on: true })).status).toBe(200);
+    for (const text of ONBOARD) await say(s, clock, "a", text);
+    if (origin === "engine") {
+      await s.main.tick();
+      await sql`update network.members set account_status = 'active' where id = 'b'`;
+    }
+    for (const text of ONBOARD) await say(s, clock, "b", text);
+    if (origin === "request") {
+      await say(s, clock, "a", "Anyone around who'd want to find a regular climbing partner? I'm near Greenpoint.");
+    } else {
+      await s.main.tick();
+    }
+    const [item] = await sql<{ opportunity_id: string }[]>`select opportunity_id from network.review_items
+      where app_id = 'ntwrk' and origin = ${origin} and decision is null`;
+    if (!item) throw new Error(`No review item for ${origin} pair`);
+    const opp = item.opportunity_id;
+    const messages = () => sql<{ member_id: string; type: string; body: string }[]>`select member_id, type, body from network.messages
+      where app_id = 'ntwrk' and opportunity_id = ${opp} and direction = 'outbound' order by ts, id`;
+    expect(await messages()).toEqual([]);
+
+    clock.set(START + 90 * MINUTE);
+    await s.reviewJudgeTick();
+    await s.tick();
+    const [judgment] = await sql<{ verdict: string; prompt_version: string; reviewer: string; model: string | null }[]>`
+      select verdict, prompt_version, reviewer, model from network.review_judgments
+      where app_id = 'ntwrk' and opportunity_id = ${opp}`;
+    expect(judgment).toBeDefined();
+    const verdict = judgment!.verdict;
+    const promptVersion = judgment!.prompt_version;
+    if (verdict !== "approve") {
+      expect(await messages()).toEqual([]);
+      record({ verdict, promptVersion, qualified: false });
+      expect(core14Receipt).toBeTruthy();
+      return;
+    }
+    if (core14Receipt) {
+      expect(judgment).toMatchObject({ reviewer: "review_judge", model: DEFAULT_MODEL });
+    }
+    const initialMessages = await messages();
+    expect(initialMessages).toHaveLength(1);
+    const [opening] = initialMessages;
+    if (!opening) throw new Error("The first participant did not receive a question");
+    const first = opening.member_id;
+    const other = first === "a" ? "b" : "a";
+    if (origin === "request") expect(first).toBe("a");
+    const initial = (await s.pg.load())!.opps.find(row => row.id === opp);
+    expect(initial?.status).toContainEqual([other, "queued"]);
+
+    expect(await say(s, clock, first, "The first option works for me.")).toBe("handled");
+    await s.tick();
+    expect((await messages()).filter(row => row.member_id === other).map(row => row.type)).toEqual(["probe"]);
+    const firstCount = (await outbound(first)).length;
+    const offered = (await s.pg.load())!.opps.find(row => row.id === opp)?.offered?.[other];
+    expect(offered).toHaveLength(1);
+    const reply = core14Receipt ? await defaultLLM(hooks("actor")).chat([
+      { role: "system", content: "Write a short SMS for a synthetic adult testing an anonymous climbing invitation. Start with a standalone Yes. Say the offered time won't work. Ask Would Sunday at 2pm work? Use three short sentences and no names or contact details." },
+      { role: "user", content: `You want to meet the other climber. Only ${offered![0]!.label} was offered. You cannot make that time, and you can meet on Sunday at 2pm. Write the reply.` },
+    ], { temperature: 0, maxTokens: 120, reasoningEffort: "low" })
+      : `Yes. ${offered![0]!.label} won’t work for me. Would Sunday at 2pm work?`;
+    expect(await say(s, clock, other, reply)).toBe("handled");
+    const counter = (await outbound(first)).slice(firstCount);
+    expect(counter).toEqual([expect.objectContaining({ type: "scheduling", body: expect.stringMatching(/Sunday.*2pm/i) })]);
+    const anonymous = (await messages()).map(row => row.body).join("\n");
+    expect(anonymous).toMatch(/climbing/i);
+    expect(anonymous).not.toMatch(/\b(?:Ana|Ben|Diaz|Ito|hiking|belaying)\b|212.?555.?0199/i);
+
+    await say(s, clock, first, "Yes. That time won’t work for me. Would Monday at 7pm work?");
+    expect((await outbound(other)).map(row => String(row.body)).join("\n")).not.toMatch(/Monday.*7pm/i);
+    const result = (await s.pg.load())!.opps.find(row => row.id === opp);
+    if (result?.stage !== "closed") await say(s, clock, first, "No thanks. I don't want to meet.");
+    expect((await s.pg.load())!.opps.find(row => row.id === opp)?.stage).toBe("closed");
+    record({ verdict, promptVersion, qualified: true });
   }, T);
 
   // spec/standingIntent.md, "Changed matching evidence starts another standing intent search"

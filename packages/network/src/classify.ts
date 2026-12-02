@@ -2252,10 +2252,10 @@ export function isProbeCounterTime(body: string, options: readonly TimeOption[] 
   return COUNTER_TIME_INTEREST_RX.test(t) || parsed.why === "slot" || parsed.answer === "unclear";
 }
 
-export function probeCounterTimeDecision(body: string, offeredCount: number, reading: ProbeReply): "unchanged" | "clarify" | "retry" {
-  if (!offeredCount || reading.answer === "no" || reading.keys.length > 0) return "unchanged";
+export function probeCounterTimeDecision(body: string, options: readonly TimeOption[], reading: ProbeReply): "unchanged" | "clarify" | "retry" {
+  if (!options.length || reading.answer === "no" || reading.keys.length > 0) return "unchanged";
   const text = normText(body);
-  const soleSlot = soleSlotCounterOpening(text, offeredCount);
+  const soleSlot = soleSlotCounterOpening(text, options);
   if (soleSlot !== undefined) return mayRetryCounter(true, SOLE_SLOT_COUNTER_ASSENT.test(soleSlot)) ? "retry" : "clarify";
   const alternative = COUNTER_TIME_ALT_RX.exec(text);
   if (!alternative) return "unchanged";
@@ -2267,7 +2267,7 @@ export function probeCounterTimeDecision(body: string, offeredCount: number, rea
     const clause = clauseAt(lead, cue.index, cue[0].length).trim();
     return COUNTER_STANDALONE_INTEREST_RX.test(clause) || parseProbeReply(clause).answer === "yes";
   });
-  return mayRetryCounter(offeredCount > 0, separateYes) ? "retry" : "clarify";
+  return mayRetryCounter(options.length > 0, separateYes) ? "retry" : "clarify";
 }
 
 export function counterTimeChoices<T extends ProbeSpan>(text: string, mentions: readonly T[]): T[] {
@@ -2292,12 +2292,22 @@ export function counterTimeChoices<T extends ProbeSpan>(text: string, mentions: 
 }
 
 const SOLE_SLOT_COUNTER_ASSENT = /^(?:yes|yes please|yeah|yep|sure|absolutely|definitely|of course|i'm in|i'm interested|i am interested|count me in)$/;
+const COUNTER_DAY_AND_CLOCK = String.raw`(?:${EXACT_COUNTER_DAY}) (?:at )?(?:[1-9]|1[0-2])(?::[0-5]\d)?\s*[ap]m`;
+const THIS_COUNTER_SLOT = /^(?:(?:that|this|the) (?:time|slot)|the offered (?:time|slot))$/;
 const SOLE_SLOT_COUNTER_TEXT = new RegExp(
-  `^([^.?!;\\n]+)[.!]\\s+(?:that|this|the) (?:time|slot) (?:won't|will not|doesn't|does not) work(?: for me)?[.!]\\s+would (?:${EXACT_COUNTER_DAY}) (?:at )?(?:[1-9]|1[0-2])(?::[0-5]\\d)?\\s*[ap]m work(?: for you)?\\?$`,
+  String.raw`^([^.?!;\n]+)[.!]\s+((?:that|this|the) (?:time|slot)|the offered (?:time|slot)|${COUNTER_DAY_AND_CLOCK}) (?:won't|will not|doesn't|does not) work(?: for me)?[.!]\s+would ${COUNTER_DAY_AND_CLOCK} work(?: for you)?\?$`,
 );
 
-function soleSlotCounterOpening(text: string, offeredCount: number): string | undefined {
-  return offeredCount === 1 ? SOLE_SLOT_COUNTER_TEXT.exec(text.trim())?.[1]?.trim() : undefined;
+function counterSlotLabel(text: string): string {
+  return normText(text).trim().replace(/\s+at\s+/g, " ").replace(/\s+([ap]m)\b/g, "$1");
+}
+
+function soleSlotCounterOpening(text: string, options: readonly TimeOption[]): string | undefined {
+  if (options.length !== 1) return;
+  const match = SOLE_SLOT_COUNTER_TEXT.exec(text.trim());
+  if (!match) return;
+  const refused = match[2]!;
+  if (THIS_COUNTER_SLOT.test(refused) || counterSlotLabel(refused) === counterSlotLabel(options[0]!.label)) return match[1]?.trim();
 }
 
 export function parseProbeReply(
@@ -2309,7 +2319,7 @@ export function parseProbeReply(
   const explicitTimesOnly = mode !== false;
   const clarifiedTimes = mode === "clarified";
   const normalized = normText(body);
-  const soleSlot = soleSlotCounterOpening(normalized, options.length);
+  const soleSlot = soleSlotCounterOpening(normalized, options);
   if (soleSlot !== undefined) {
     if (consentScan(soleSlot).answer === "no") return { answer: "no", keys: [], why: "refusal" };
     const yes = !explicitTimesOnly && mayRetryCounter(true, SOLE_SLOT_COUNTER_ASSENT.test(soleSlot));

@@ -2143,7 +2143,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       let r = gathering || timeChoice ? parsedAnswer : mergeConsent(parsedAnswer, this.understood, options);
       if (timeReading === "UseExplicitProbeTimes") r = explicit!;
       if (timeReading === "AwaitExplicitProbeTimes") r = { answer: "unclear", keys: [], why: "slot" };
-      const counterTime = probeCounterTimeDecision(body, options.length, parsedAnswer);
+      const counterTime = probeCounterTimeDecision(body, options, parsedAnswer);
       if (counterTime === "clarify" && r.answer === "yes" && !r.keys.length) {
         r = { answer: "unclear", keys: [], why: "counter" };
       }
