@@ -293,6 +293,9 @@ export function markManualCase(
     }
     if (!notes.trim()) throw new Error(`${def.id} requires evidence notes for its staging acceptance checklist.`);
   }
+  if (def.probeKey === "nyc_pair_acceptance" && outcome === "pass") {
+    throw new Error("LT-CORE-14 requires its dedicated signed service and model evidence.");
+  }
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
   }
@@ -388,6 +391,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
       (!checkpoint.manualNotes?.trim() || !hasObservatoryCostReceipt(checkpoint))))) {
     return "manual_pending";
+  }
+  if (checkpoint?.id === "LT-CORE-14" &&
+    (checkpoint.status === "manual_passed" || (checkpoint.status === "passed" &&
+      (checkpoint.probeKey !== "nyc_pair_acceptance" || checkpoint.memoizedFromCaseId !== undefined)))) {
+    return "pending";
   }
   if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
