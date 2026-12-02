@@ -7,7 +7,7 @@ import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
-import { BlooioAdapter } from "../service/channel.ts";
+import { BlooioAdapter, DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
 
@@ -17,6 +17,7 @@ const waitingNotice = /^Still haven't heard back from the others\./;
 
 test.skipIf(!pgAvailable).each([
   { name: "normal escalation timing", retryAt: null, checkIn: false, sentOnRetry: false },
+  { name: "app leave forgets recorded cue", retryAt: null, checkIn: false, sentOnRetry: false, leaveAfterArrival: true },
   { name: "partner remains absent at in-window retry", retryAt: 24, checkIn: false, sentOnRetry: true },
   { name: "partner checked in before retry", retryAt: 24, checkIn: true, sentOnRetry: false },
   { name: "arrival window ended before retry", retryAt: 46, checkIn: false, sentOnRetry: false },
@@ -27,7 +28,9 @@ test.skipIf(!pgAvailable).each([
   const app = APPS.friends;
   const runtimeId = "friends:nyc";
   const secret = "synthetic-signed-no-show-fixture-2026";
-  const phones = ["+12125550971", "+12125550972"] as const;
+  const phones = scenario.leaveAfterArrival
+    ? ["+12125550971", "+12125550972", "+12125550973", "+12125550974"]
+    : ["+12125550971", "+12125550972"];
   const attemptedPings: SendRequest[] = [];
   const delivered: SendRequest[] = [];
   const adapter = new BlooioAdapter({
@@ -47,7 +50,12 @@ test.skipIf(!pgAvailable).each([
     },
   });
   const service = new NetworkService({
-    url, clock, log: () => {}, photoStorage: null, adapter, networks: [{ id: runtimeId, matchingEnabled: false }],
+    url, clock, log: () => {}, photoStorage: null,
+    adapter: (_net, rt) => rt.id === runtimeId ? adapter : new DryRunAdapter(),
+    networks: [
+      { id: runtimeId, matchingEnabled: false },
+      ...(scenario.leaveAfterArrival ? [{ id: "peon:nyc", matchingEnabled: false }] : []),
+    ],
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, network: { plans: false, growth: false },
   });
   let http: HttpServer | undefined;
@@ -59,7 +67,7 @@ test.skipIf(!pgAvailable).each([
     const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
     const members: Spec[] = [];
     for (const [index, e164] of phones.entries()) {
-      const name = index === 0 ? "Ari" : "Bren";
+      const name = ["Ari", "Bren", "Cory", "Dale"][index]!;
       const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, consent: { sms: true, wording: app.consent.text } });
       if (!joined.ok) throw new Error("Fixture join refused");
       for (const check of ["age", "liveness"] as const) {
@@ -74,8 +82,12 @@ test.skipIf(!pgAvailable).each([
     fixture.clock.set(clock.now());
     fixture.verify(...ids);
     await fixture.onboard(...ids);
-    const oppId = fixture.propose(ids);
-    await fixture.answerProbes(ids);
+    const bookedPair = ids.slice(0, 2);
+    const oppId = fixture.propose(bookedPair);
+    await fixture.answerProbes(bookedPair);
+    const otherPair = ids.slice(2);
+    const otherOppId = scenario.leaveAfterArrival ? fixture.propose(otherPair) : undefined;
+    if (otherOppId) await fixture.answerProbes(otherPair);
     const saved = fixture.net.exportState();
     const opp = saved.opps.find(o => o.id === oppId);
     const meetup = saved.meetups?.meetups.find(m => m.meetupId === oppId);
@@ -102,8 +114,36 @@ test.skipIf(!pgAvailable).each([
     const waiting = () => delivered.filter(call => waitingNotice.test(call.text)).map(call => call.to);
     const absence = async () => (await rt.pg.load())?.members.find(member => member.id === ids[1]);
     clock.set(START);
-    await text("arrival-a", phones[0], "I just arrived.");
-    expect((await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId)?.arrivedIds).toEqual([ids[0]]);
+    await text("arrival-a", phones[0]!, scenario.leaveAfterArrival ? "I just arrived wearing a blue jacket." : "I just arrived.");
+    const arrived = (await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId);
+    expect(arrived?.arrivedIds).toEqual([ids[0]]);
+
+    if (scenario.leaveAfterArrival) {
+      const person = await service.accounts.personFor(phones[0]!);
+      if (!person) throw new Error("Fixture member has no verified phone owner");
+      const otherMembership = await service.accounts.join(APPS.peon, { e164: phones[0]!, personId: person.id },
+        { firstName: "Ari", age: 30, consent: { sms: true, wording: APPS.peon.consent.text } });
+      if (!otherMembership.ok || !arrived) throw new Error("Fixture memberships or recorded arrival are missing");
+      expect(arrived.updates).toEqual([expect.objectContaining({ memberId: ids[0], safeOutfitCue: "blue jacket" })]);
+
+      await text("app-leave-a", phones[0]!, "leave friends.help");
+      expect(await service.accounts.optedIn("friends", phones[0]!)).toBe(false);
+      expect(await service.accounts.optedIn("peon", phones[0]!)).toBe(true);
+      expect(await service.people.getMembership(person.id, "friends")).toMatchObject({ memberId: ids[0], state: "removed" });
+      expect(await service.people.getMembership(person.id, "peon")).toMatchObject({ memberId: otherMembership.membership.memberId, state: "active" });
+      const afterLeave = await rt.pg.load();
+      if (!afterLeave?.meetups) throw new Error("Fixture arrival state is missing");
+      expect(afterLeave.opps.some(item => item.id === oppId)).toBe(false);
+      expect(afterLeave.meetups.meetups.find(item => item.meetupId === otherOppId)?.participants).toEqual(otherPair);
+      expect(afterLeave.meetups.meetups.find(item => item.meetupId === oppId)).toBeUndefined();
+
+      const legacyOnLeave = { ...arrived, closed: true, arrivedIds: [], confirmed: [ids[1]!] };
+      await rt.pg.save({ ...afterLeave, meetups: { meetups: [...afterLeave.meetups.meetups, legacyOnLeave] } });
+      expect((await rt.pg.load())?.meetups?.meetups.find(item => item.meetupId === oppId)?.updates).toEqual(arrived.updates);
+      await tick(5);
+      expect((await rt.pg.load())?.meetups?.meetups.map(item => item.meetupId)).toEqual([otherOppId]);
+      return;
+    }
 
     await tick(11);
     expect(await pings()).toEqual([]);
@@ -128,7 +168,7 @@ test.skipIf(!pgAvailable).each([
     } else {
       if (scenario.checkIn) {
         clock.set(START + 14 * MINUTE);
-        await text("arrival-b", phones[1], "I just arrived.");
+        await text("arrival-b", phones[1]!, "I just arrived.");
         expect((await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId)?.checkedInIds).toEqual(ids);
         await tick(18);
         expect(waiting()).toEqual([]);
