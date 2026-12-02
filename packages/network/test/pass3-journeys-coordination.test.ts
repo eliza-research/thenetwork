@@ -331,14 +331,14 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
     expect(await w.runUntil(() => w.probed(second))).toBe(true);
 
     const secondMark = w.mark();
-    await w.say(second, "neither of those works, how about Sunday 2pm?");
+    await w.say(second, "Yes, I'm interested. Neither of those works. How about Sunday 2pm?");
     expect(w.log("counter_proposal_relayed").length).toBe(1);
     const relayedOpp = w.net.exportState().opps.find(o => o.id === oppId)!;
     expect(relayedOpp.counterProposed).toBe(true);
     expect(w.probed(first)).toBe(true);
     expect(w.to(first, secondMark).length).toBeGreaterThan(0);
 
-    await w.say(first, "neither works, how about Monday 7pm?");
+    await w.say(first, "Yes, I'm interested. Neither works. How about Monday 7pm?");
     expect(w.log("counter_proposal_relayed").length).toBe(1);
     const closedOpp = w.net.exportState().opps.find(o => o.id === oppId)!;
     expect(closedOpp.stage).toBe("closed");

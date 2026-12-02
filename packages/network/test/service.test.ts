@@ -17,7 +17,7 @@ import { importPublicEvents } from "../service/import-public-events.ts";
 import { NetworkService, WEBHOOK_PATH, type ServiceOptions } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
 import { START } from "./mini.ts";
-import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
+import { holdEveryItem, simulatedReviewJudge, simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
 import { createBackend, jsonLogger, loadConfig } from "../../../deploy/backend/backend.ts";
 import { dayOf } from "../service/cost.ts";
 
@@ -336,6 +336,65 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     const h = await (await staff(b, "ana-tok", "GET", "/health")).json();
     expect(h).toMatchObject({ ok: true, channel: "dry_run", reviewJudge: { awaiting: 0, exceptions: 1, exceptionsOverdue: 0 }, matchingEnabled: true, lockHolder: null });
     expect(h.lastTick.thisInstance).toEqual({ at: clock.now(), ran: true });
+  }, T);
+
+  test.each([
+    { kind: "separate yes and a refused time", text: "Yes, I'm interested. Friday at 6pm won't work. How about Sunday at 2pm instead?", offersTime: true },
+    { kind: "another clear assent", text: "Absolutely. Friday at 6pm won't work. How about Sunday at 2pm instead?", offersTime: true },
+    { kind: "bare alternative", text: "How about Sunday at 2pm instead?", offersTime: false },
+    { kind: "refused offered times and a bare alternative", text: "Neither of those works. How about Sunday at 2pm instead?", offersTime: false },
+  ])("LT-CORE-14 requires exact consent for a counter time ($kind)", async ({ text, offersTime }) => {
+    await reset();
+    await sql`update network.members set account_status = 'invited' where id not in ('a', 'b')`;
+    const clock = new SimClock(START);
+    const s = service(clock, "counter-time-consent", {
+      reviewJudge: simulatedServiceJudge({ exceptions: false }),
+      network: { seed: 1, maxNewPerDay: 0, plans: false, growth: false, selective: false,
+        engine: { floors: { fit: 0, mutualBenefit: 0, confidence: 0 }, retrieval: { minSim: 0 }, thresholds: { byState: { normal: 0 } } },
+      },
+    });
+    expect((await staff(s, "adm-tok", "POST", "/matching", { on: true })).status).toBe(200);
+    for (const id of ["a", "b"]) for (const line of ONBOARD) await say(s, clock, id, line);
+    await say(s, clock, "a", "Anyone around who'd want to find a regular climbing partner? I'm near Greenpoint.");
+    const [item] = await sql<{ opportunity_id: string }[]>`select opportunity_id from network.review_items
+      where app_id = 'ntwrk' and origin = 'request' and decision is null`;
+    if (!item) throw new Error("The requested pair did not reach review");
+    const oppId = item.opportunity_id;
+    const messages = () => sql<{ member_id: string; type: string; body: string }[]>`select member_id, type, body
+      from network.messages where app_id = 'ntwrk' and opportunity_id = ${oppId} and direction = 'outbound' order by ts, id`;
+    expect(await messages()).toEqual([]);
+    clock.set(START + 90 * MINUTE);
+    await s.reviewJudgeTick();
+    await s.tick();
+    const initialMessages = await messages();
+    expect(initialMessages.map(row => [row.member_id, row.type])).toEqual([["a", "scheduling"]]);
+    expect(await say(s, clock, "a", "Either works")).toBe("handled");
+    await s.tick();
+    expect((await messages()).filter(row => row.member_id === "b").map(row => row.type)).toEqual(["probe"]);
+    const firstCount = (await outbound("a")).length;
+
+    const local = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => s.fetch(request) });
+    try {
+      const { body, req } = signed(clock, phone("b"), text);
+      const response = await fetch(new URL(WEBHOOK_PATH, local.url), { method: "POST", headers: req().headers, body });
+      expect(response.status).toBe(200);
+    } finally {
+      await local.stop(true);
+    }
+    const persisted = (await s.pg.load())?.opps.find(row => row.id === oppId);
+    expect(persisted?.stage).toBe("probing");
+    const counterMessages = (await outbound("a")).slice(firstCount);
+    if (!offersTime) {
+      expect(counterMessages).toEqual([]);
+      expect(persisted?.counterProposed).toBeUndefined();
+      expect(persisted?.status).toContainEqual(["b", "probing"]);
+      return;
+    }
+    const sunday = Date.UTC(2026, 9, 11, 18);
+    expect(persisted?.picks?.["b"]).toEqual([sunday]);
+    expect(persisted?.offered?.["a"]?.map(option => option.start)).toEqual([sunday]);
+    expect(counterMessages).toEqual([expect.objectContaining({ type: "scheduling", body: expect.stringMatching(/Sunday.*2pm/i) })]);
+    expect([...await messages(), ...counterMessages].map(row => row.body).join("\n")).not.toMatch(/\b(?:Ana|Ben|Diaz|Ito)\b/);
   }, T);
 
   // spec/standingIntent.md, "Changed matching evidence starts another standing intent search"

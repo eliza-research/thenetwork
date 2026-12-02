@@ -1250,6 +1250,7 @@ const HARMLESS_NO = /\bno (?:problem|prob|probs|worries|worry|rush|pressure|bigg
 const POSITIVE_NO_YEAH = /\b(?:no|nah),?\s+yeah(?!\s*,?\s*(?:no|nah|nope)\b)\b/g;
 const POSITIVE_NO_WAY_MISS = new RegExp(SHARED_NO_WAY_MISS_RE.source, "g");
 const DOUBLE_NEG_MASK = new RegExp(SHARED_DOUBLE_NEGATIVE_RE.source, "g");
+const COUNTER_STANDALONE_INTEREST_RX = /^(?:i'?m |i am )?interested[.!]?\s*$/;
 
 /** A counter is a separate scheduling request. A yes inside that request does not answer the offer. */
 function consentScan(body: string): Consent & { separateYes?: boolean } {
@@ -1318,7 +1319,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
   if (counterAt < Infinity) {
     const lead = t.slice(0, counterAt);
     const boundary = Math.max(lead.lastIndexOf(","), lead.lastIndexOf("."), lead.lastIndexOf("!"), lead.lastIndexOf(";"));
-    const interest = /^(?:i'?m |i am )?interested[.!]?\s*$/.test(lead.slice(0, boundary));
+    const interest = COUNTER_STANDALONE_INTEREST_RX.test(lead.slice(0, boundary));
     return { answer: "counter", why: "counter", separateYes: (affirmAt < boundary || interest) && shared.answer !== "no" };
   }
   // A yes needs the shared reader (core parseReply, AGENTS decision 11) not to read a refusal or a hedge:
@@ -2228,6 +2229,7 @@ const SINGULAR_TIME_REJECTION_GLOBAL = new RegExp(SINGULAR_TIME_REJECTION.source
 const FOLLOWED_BY_DAY_TOKEN_RX = new RegExp(`^\\s+(?:(?:and|or)\\s+)?(?:${DAY_TOKEN})\\b`);
 const COUNTER_TIME_INTEREST_RX = /\b(?:interested|down|up for|love to|would like|sounds (?:good|great|fun)|yes|yeah|yep|sure|i'?m in|count me in)\b/i;
 const COUNTER_TIME_ALT_RX = /\b(?:next week|different (?:day|time|evening|weekend)|another (?:day|time|evening|weekend)|how about|what about|could we do|can we do|instead|better for me|works? better|other times?)\b/i;
+const COUNTER_ASSENT_CUES = new RegExp(`${AFFIRM_RX.source}|${COUNTER_TIME_INTEREST_RX.source}`, "g");
 
 /** True when a probe reply expresses interest while proposing an alternative day/time not among the offered slots. */
 export function isProbeCounterTime(body: string, options: readonly TimeOption[] = []): boolean {
@@ -2236,6 +2238,28 @@ export function isProbeCounterTime(body: string, options: readonly TimeOption[] 
   const parsed = parseProbeReply(body, options);
   if (parsed.answer === "yes" && parsed.keys.length > 0) return false;
   return COUNTER_TIME_INTEREST_RX.test(t) || parsed.why === "slot" || parsed.answer === "unclear";
+}
+
+export function probeCounterTimeDecision(body: string, offeredTimes: boolean, reading: ProbeReply): "unchanged" | "clarify" | "retry" {
+  if (!offeredTimes || reading.answer === "no" || reading.keys.length > 0) return "unchanged";
+  const text = normText(body);
+  const alternative = COUNTER_TIME_ALT_RX.exec(text);
+  if (!alternative) return "unchanged";
+  if (reading.why === "conditional" || reading.why === "hedged" || reading.why === "mixed"
+    || !authoredAt(text, alternative.index) || inConditionalClause(text, alternative.index)) return "clarify";
+  const lead = text.slice(0, alternative.index);
+  const separateYes = [...lead.matchAll(COUNTER_ASSENT_CUES)].some(cue => {
+    if (!authoredAt(text, cue.index) || inConditionalClause(text, cue.index)) return false;
+    const clause = clauseAt(lead, cue.index, cue[0].length).trim();
+    return COUNTER_STANDALONE_INTEREST_RX.test(clause) || parseProbeReply(clause).answer === "yes";
+  });
+  return mayRetryCounter(offeredTimes, separateYes) ? "retry" : "clarify";
+}
+
+export function counterTimeMentionAllowed(text: string, at: number, end: number): boolean {
+  return authoredAt(text, at) && !inConditionalClause(text, at)
+    && !namedExclusionAt(text, at) && !namedExclusionVerbFirstAt(text, at)
+    && !probeTimeIsRefused(text, at, end) && !refusalAfter(text, at, end);
 }
 
 export function parseProbeReply(
