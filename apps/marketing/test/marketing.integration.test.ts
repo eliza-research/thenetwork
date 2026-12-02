@@ -4373,6 +4373,117 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-12 a pre-dispatch VIP refusal does not start the cold cooldown", async () => {
+    currentNow = Date.UTC(2026, 10, 27, 18, 0, 0);
+    const campaign = await api<{ campaign: { id: string } }>("POST", "/api/campaigns", {
+      slug: "vip-cooldown-receipts",
+      name: "VIP cooldown receipts",
+      appId: "peon",
+      city: "nyc",
+      billingArmed: false,
+      status: "active",
+    });
+    expect(campaign.status).toBe(201);
+    const campaignId = campaign.data.campaign.id;
+    const originalDraft = "Hi Jo, could I introduce a peer who works on compaction? Reply STOP to opt out.";
+    const body = "Hi Jo, I liked your storage benchmark. Could I introduce a peer working on compaction? Reply STOP to opt out.";
+    const createProspect = async (email: string) => {
+      const result = await api<{ prospect: { id: string } }>("POST", "/api/vips", {
+        campaignId,
+        city: "nyc",
+        name: "Jo Fixture",
+        archetype: "senior_staff_engineer",
+        publicSource: "fixture-benchmark",
+        contactEmail: email,
+        inviteDraft: originalDraft,
+        status: "drafted",
+      });
+      expect(result.status).toBe(201);
+      return result.data.prospect.id;
+    };
+    const vipTouchCount = async () => firstRow<{ n: number }>(
+      await sql`select count(*)::int as n from marketing.contact_touchpoints
+        where campaign_id = ${campaignId} and surface = 'vip'`,
+    ).n;
+
+    let providerRequests = 0;
+    let upstreamStatus = 200;
+    const provider = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: req => {
+        if (req.method !== "POST" || new URL(req.url).pathname !== "/emails") {
+          return new Response(null, { status: 404 });
+        }
+        providerRequests += 1;
+        return Response.json({ id: "vip-loopback-receipt" }, { status: upstreamStatus });
+      },
+    });
+    const env = {
+      MARKETING_LIVE_BILLING: "1",
+      MARKETING_LIVE_SEND: "1",
+      RESEND_API_KEY: "synthetic-loopback-only",
+      PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY,
+    };
+    const paidAdapters = createPaidAdapterRegistry({
+      clock, store, env,
+      endpointOverrides: { resend: new URL("/emails", provider.url).href },
+    });
+    const vipServer = await createMarketingServer({
+      store, clock, env, paidAdapters, token, hostname: "127.0.0.1", port: 0,
+    }).catch(async error => {
+      await provider.stop();
+      throw error;
+    });
+    const send = (id: string, isFollowup = false) =>
+      fetch(`${vipServer.url}/api/vips/${id}/send`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ body, isFollowup }),
+      });
+
+    try {
+      const id = await createProspect("vip-accepted@example.test");
+      const blocked = await send(id);
+      expect(blocked.status).toBe(200);
+      expect(await blocked.json()).toMatchObject({
+        ok: false, mode: "blocked_policy", receipt: { authorized: false },
+      });
+      expect({
+        providerRequests, touches: await vipTouchCount(), prospect: await store.getVipProspect(id),
+      }).toMatchObject({
+        providerRequests: 0, touches: 0, prospect: { status: "drafted", inviteDraft: originalDraft },
+      });
+
+      const armed = await api("POST", `/api/campaigns/${campaignId}/risk-dial`, {
+        riskDial: "balanced", billingArmed: true,
+      });
+      expect(armed.status).toBe(200);
+      const accepted = await send(id);
+      expect(accepted.status).toBe(200);
+      expect(await accepted.json()).toMatchObject({
+        ok: true, mode: "live", prospect: { status: "invited", inviteDraft: body },
+      });
+      expect(await vipTouchCount()).toBe(1);
+      expect((await send(id, true)).status).toBe(403);
+      expect(providerRequests).toBe(1);
+
+      const uncertainId = await createProspect("vip-uncertain@example.test");
+      upstreamStatus = 503;
+      const uncertain = await send(uncertainId);
+      expect(uncertain.status).toBe(200);
+      expect(await uncertain.json()).toMatchObject({
+        ok: false, mode: "live", receipt: { authorized: true },
+      });
+      expect(await vipTouchCount()).toBe(2);
+      expect((await send(uncertainId, true)).status).toBe(403);
+      expect(providerRequests).toBe(2);
+    } finally {
+      await vipServer.stop();
+      await provider.stop();
+    }
+  }, TEST_TIMEOUT);
+
   test("LT-MKT-09 Apollo HTTP rejects minor disclosures and purges the contact cache", async () => {
     const cases = [
       { kind: "stated-age", disclosure: { statedAge: 16 } },
