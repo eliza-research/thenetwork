@@ -1388,7 +1388,19 @@ const FUTURE_IMMEDIATELY_AFTER = /^\s*,?\s*(?:y\.?o\.?\s*,?\s*)?(?:in\s+(?:[2-9]
 const CHILD_DEALBREAKERS = new Set<Dealbreaker>(["has_kids", "wants_kids", "no_kids_ever"]);
 const CHILD_REFERENCE = /\b(?:kids?|children|parents?)\b/;
 const BARE_CHILD_TOPIC = /^(?:deal ?breakers?\s*:\s*)?(?:no\s+)?(?:kids|children)(?:\s+(?:yet|please))?$/;
-const OWN_CHILD_STATEMENT = /^i\s+(?:(?:have|want)\s+(?:(?:no|some)\s+)?|(?:don't|do not)\s+(?:have|want)\s+(?:any\s+)?)(?:kids|children)(?:\s+yet)?$/;
+const OWN_CHILD_STATEMENT = /^i\s+(?:(have|want)\s+(?:(?:no|some)\s+)?|(?:don't|do not)\s+(have|want)\s+(?:any\s+)?)(?:kids|children)(?:\s+yet)?$/;
+const EXCLUDES_PARTNER_WHO_HAS_THEM = /^(?:and\s+)?i\s+(?:won't|will not|wouldn't|would not|don't|do not)\s+date\s+(?:anyone|someone|anybody|somebody)\s+who\s+(?:already\s+)?has\s+them$/;
+const EXCLUDES_PARTNER_WHO_DOES = /^(?:and\s+)?dating\s+(?:anyone|someone|anybody|somebody)\s+who\s+does\s+is\s+a\s+deal ?breaker$/;
+
+function linkedChildDealbreaker(childClause: string, exclusionClause: string): Dealbreaker | undefined {
+  const own = OWN_CHILD_STATEMENT.exec(childClause);
+  if (!own && !BARE_CHILD_TOPIC.test(childClause)) return undefined;
+  if (EXCLUDES_PARTNER_WHO_HAS_THEM.test(exclusionClause)) return "has_kids";
+  if (own && EXCLUDES_PARTNER_WHO_DOES.test(exclusionClause)) {
+    return (own[1] ?? own[2]) === "want" ? "wants_kids" : "has_kids";
+  }
+  return undefined;
+}
 
 function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: LlmField[], asked: OnboardField | undefined, market?: City): SlopOnboarding {
   const before = JSON.stringify(stripMeta(p0));
@@ -1460,14 +1472,19 @@ function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: 
     }
     if (k === "goal") p.goal = mk(x.value as Goal, x.quote);
     if (k === "dealbreakers") {
-      const childClauses = x.quote.split(/[,.!?;\n—–]|\s+-\s+/)
+      const clauses = x.quote.split(/[,.!?;\n—–]|\s+-\s+/)
         .map(clause => normText(clause).trim())
-        .filter(clause => CHILD_REFERENCE.test(clause));
+        .filter(Boolean);
+      const childClauses = clauses.filter(clause => CHILD_REFERENCE.test(clause));
       const onlyAmbiguousChildClauses = childClauses.length > 0 && childClauses.every(
         clause => BARE_CHILD_TOPIC.test(clause) || OWN_CHILD_STATEMENT.test(clause),
       );
+      const [childClause, exclusionClause] = clauses;
+      const wholeTurnQuote = t.trim().replace(/[.!]+$/, "") === normText(x.quote).trim().replace(/[.!]+$/, "");
+      const linkedExclusion = onlyAmbiguousChildClauses && wholeTurnQuote && clauses.length === 2 && childClause && exclusionClause
+        ? linkedChildDealbreaker(childClause, exclusionClause) : undefined;
       for (const d of x.value as Dealbreaker[]) {
-        if (onlyAmbiguousChildClauses && CHILD_DEALBREAKERS.has(d)) continue;
+        if (onlyAmbiguousChildClauses && CHILD_DEALBREAKERS.has(d) && d !== linkedExclusion) continue;
         if (!p.dealbreakers.some(y => y.value === d)) p.dealbreakers.push(mk(d, x.quote));
       }
     }

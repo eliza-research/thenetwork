@@ -528,6 +528,29 @@ async function llmMergeGate(b: Block): Promise<void> {
     if (!same(explicitAfterOwnValue.dealbreakers.map(field => field.value), ["has_kids"])) {
       throw new Error("lost a stated exclusion in a quote that also reports an own value");
     }
+    const linkedReader = (text: string, values: string[], quote = text) => extractSlopProfileLLM([{ text, asked: "dealbreakers" }], undefined, {
+      llm: { enabled: true, reader: scripted({ dealbreakers: { value: values, quote } }) },
+    });
+    const havingExclusion = "No kids, I won't date anyone who already has them";
+    const linkedHaving = await linkedReader(`${havingExclusion}.`, ["has_kids", "wants_kids"], havingExclusion);
+    const linkedWanting = await linkedReader("I do not want any children, and dating someone who does is a dealbreaker.", ["wants_kids", "has_kids"]);
+    const linkedResults = [linkedHaving, linkedWanting].map(profile => profile.dealbreakers.map(field => field.value));
+    if (!same(linkedResults, [["has_kids"], ["wants_kids"]])) {
+      throw new Error(`lost or misread a pronoun-linked partner exclusion: ${JSON.stringify(linkedResults)}`);
+    }
+    if (linkedWanting.values.wantsKids?.value !== "no" || linkedWanting.values.wantsKids.source !== "rules") {
+      throw new Error("changed the sender’s own stated child preference");
+    }
+    for (const [text, quote] of [
+      ["No kids. I went to see the dogs. I won't date anyone who already has them."],
+      ["I don't want any children, and dating someone who does is not a dealbreaker."],
+      [`My cousin said, ${havingExclusion}.`, havingExclusion],
+      [`${havingExclusion}, she said.`, havingExclusion],
+    ] as const) {
+      if ((await linkedReader(text, ["has_kids", "wants_kids"], quote)).dealbreakers.length !== 0) {
+        throw new Error(`inferred a partner exclusion from "${text}"`);
+      }
+    }
     for (const text of ["I do not have children", "I don't want any kids", "No kids — long-term preferred."]) {
       if ((await read(text)).dealbreakers.length !== 0) throw new Error(`inferred a dealbreaker from "${text}"`);
     }
