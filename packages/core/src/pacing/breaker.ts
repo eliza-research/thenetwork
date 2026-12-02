@@ -252,20 +252,6 @@ export class MultiSignalCircuitBreaker {
       }
       this.halfOpenSuccesses += 1;
       if (this.halfOpenSuccesses >= this.halfOpenProbesRequired) {
-        if (this.pendingManualReset !== null) {
-          const nowMs = this.clock.now();
-          const pending = this.pendingManualReset;
-          this.state = "open";
-          this.openedAtMs = nowMs;
-          this.cooldownUntilMs = nowMs + this.maxCooldownMs;
-          this.tripSignal = pending.signal;
-          this.tripReason = pending.reason;
-          this.requiresManualReset = true;
-          this.pendingManualReset = null;
-          this.halfOpenSuccesses = 0;
-          this.halfOpenProbeInFlight = false;
-          return this.snapshot();
-        }
         this.state = "closed";
         this.openedAtMs = null;
         this.cooldownUntilMs = null;
