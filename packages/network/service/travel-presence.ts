@@ -29,7 +29,7 @@ const NATURAL_TWO_MONTHS = new RegExp(
   "i",
 );
 const EMPTY_WINDOW: PresenceWindow = { from: 0, to: 0 };
-const OTHER_REQUEST = /[?;]|\b(?:and|but|so)\b/i;
+const OTHER_REQUEST = /(?:,|\b(?:and|but|so)\b)\s*(?:i(?:['’]m| am)?\s+)?(?:looking for|want|wanna|would love|need|anyone|any|who|where|what|is there|are there|can (?:you|someone|anyone)|could (?:you|someone|anyone)|let me know|lmk|recommend)\b/i;
 type TravelCommand = { city: City; dates?: { from: string; to: string; window: PresenceWindow } };
 
 function isoDate(year: number, month: number, day: number): string | undefined {
@@ -110,9 +110,11 @@ export function travelPresenceCommand(text: string, now?: number): TravelCommand
     const start = localMidnight(from, city), end = localMidnight(to, city);
     return start === undefined || end === undefined ? { city } : { city, dates: { from, to, window: { from: start, to: end } } };
   }
-  const natural = tail ? parseNaturalDates(tail, city, now) : undefined;
+  const request = OTHER_REQUEST.exec(tail);
+  const tripText = request ? tail.slice(0, request.index).trim() : tail;
+  const natural = tripText ? parseNaturalDates(tripText, city, now) : undefined;
   if (natural) return { city, dates: natural };
-  return OTHER_REQUEST.test(tail) ? undefined : { city };
+  return request ? undefined : { city };
 }
 
 const CITY_RX = "(new york city|new york|nyc|san francisco|bay area|sf|los angeles|la|chicago|chi|miami|mia)";
