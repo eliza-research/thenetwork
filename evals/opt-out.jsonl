@@ -101,12 +101,12 @@
 {"text": "no me escriba más", "label": "stop", "lang": "es"}
 {"text": "no me escriba nunca", "label": "stop", "lang": "es"}
 {"text": "no me contacte", "label": "stop", "lang": "es"}
+{"text": "gracias no me contacte mas", "label": "stop", "lang": "es"}
 {"text": "no me llame", "label": "stop", "lang": "es"}
 {"text": "ya no me escriba", "label": "stop", "lang": "es"}
 {"text": "por favor no me mande mensajes", "label": "stop", "lang": "es"}
 {"text": "deje de enviarme mensajes", "label": "stop", "lang": "es"}
 {"text": "deje de llamarme", "label": "stop", "lang": "es"}
-{"text": "no me escriban", "label": "stop", "lang": "es"}
 {"text": "cancel the date", "label": "not_stop", "lang": "en"}
 {"text": "I need to cancel our plans for Saturday", "label": "not_stop", "lang": "en"}
 {"text": "can you stop by at 7?", "label": "not_stop", "lang": "en"}

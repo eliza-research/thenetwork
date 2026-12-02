@@ -35,6 +35,7 @@
 {"text":"no me escriba más","match":"likely"}
 {"text":"no me escriba nunca","match":"likely"}
 {"text":"no me contacte","match":"likely"}
+{"text":"gracias no me contacte mas","match":"likely"}
 {"text":"no me llame","match":"likely"}
 {"text":"ya no me escriba","match":"likely"}
 {"text":"por favor no me mande mensajes","match":"likely"}
