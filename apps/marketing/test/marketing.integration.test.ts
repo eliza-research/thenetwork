@@ -2402,6 +2402,134 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-23 discovers Meetup city events through the official read-only contract", async () => {
+    const persistedDiscoveryCounts = () => sql`select
+      (select count(*) from marketing.humans) as humans,
+      (select count(*) from marketing.vip_prospects) as prospects`;
+    const before = await persistedDiscoveryCounts();
+    const unconfigured = await api("POST", "/api/discovery", { city: "nyc", includeSources: ["meetup"] });
+    expect(unconfigured.data).toMatchObject({ leads: [], sourceCounts: {}, errors: [] });
+    const providerToken = "synthetic-meetup-read-token";
+    const privateContact = "fixture-member@example.test";
+    const boundaryContact = "boundary-case@private-example.test";
+    const cases = ["events", "empty", "error", "malformed", "oversized"] as const;
+    let mode: typeof cases[number] = "events";
+    const captured: Array<{ authorization: string | null; body: unknown }> = [];
+    const fixture = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async request => {
+        if (request.method !== "POST" || new URL(request.url).pathname !== "/gql-ext") {
+          return new Response(null, { status: 404 });
+        }
+        const body: unknown = await request.json();
+        captured.push({ authorization: request.headers.get("authorization"), body });
+        if (mode === "malformed") return Response.json({ data: { eventSearch: {} } });
+        if (mode === "oversized") {
+          return new Response('{"data":{"eventSearch":{"edges":[]}}}' + " ".repeat(2 * 1024 * 1024));
+        }
+        if (mode === "empty") return Response.json({ data: { eventSearch: { edges: [] } } });
+        if (mode === "error") {
+          return Response.json({
+            data: { eventSearch: { edges: [] } },
+            errors: [{ message: "Read refused for " + privateContact + " " + providerToken }],
+          });
+        }
+        const edge = (id: string, totalCount: number) => ({ node: {
+          id,
+          title: "Fixture technology social",
+          eventUrl: "https://www.meetup.com/fixture/events/" + id + "/",
+          dateTime: "2026-12-07T19:00:00-05:00",
+          description: "Details ".repeat(22) + boundaryContact,
+          rsvps: { totalCount },
+          group: { name: "Fixture " + privateContact, urlname: "fixture" },
+          venue: { name: "Fixture Community Space" },
+        } });
+        return Response.json({ data: { eventSearch: { edges: [edge("10001", 3), edge("10002", 21)] } } });
+      },
+    });
+    const fixtureFetch: typeof fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.href !== "https://api.meetup.com/gql-ext") throw new Error("Unexpected discovery provider");
+      return fetch(new URL(url.pathname, fixture.url), init);
+    };
+    let instance: Awaited<ReturnType<typeof createMarketingServer>> | undefined;
+    try {
+      instance = await createMarketingServer({
+        store, clock, port: 0, hostname: "127.0.0.1", token, deviceBridge,
+        discoveryFetch: fixtureFetch, cliRunner: mockCliRunner,
+        env: { MEETUP_OAUTH_ACCESS_TOKEN: providerToken, MARKETING_LIVE_SEND: "0", MARKETING_LIVE_DEVICE: "0" },
+      });
+      const address = instance.url;
+      const postDiscovery = (includeSources: string[], auth?: string, city = "nyc") =>
+        fetch(new URL("/api/discovery", address), {
+          method: "POST",
+          headers: { "content-type": "application/json", ...(auth ? { authorization: "Bearer " + auth } : {}) },
+          body: JSON.stringify({ city, includeSources, limitPerSource: 1 }),
+        });
+      expect((await postDiscovery(["meetup"])).status).toBe(401);
+      expect((await postDiscovery([], token)).status).toBe(200);
+      expect(captured).toHaveLength(0);
+      const reply = await postDiscovery(["meetup"], token);
+      expect(reply.status).toBe(200);
+      const found: unknown = await reply.json();
+      expect(found).toMatchObject({
+        ok: true, city: "nyc", persistedCount: 0, errors: [], sourceCounts: { meetup: 1 },
+        leads: [{ city: "nyc", source: "meetup", sourceTrust: "official_api", score: 75,
+          dedupeKey: "meetup:nyc:10002", sourceUrl: "https://www.meetup.com/fixture/events/10002/",
+          rawMeta: { going: 21 } }],
+      });
+      expect(JSON.stringify(found)).not.toContain(privateContact);
+      expect(JSON.stringify(found)).not.toContain("boundary-case@private");
+      expect(captured).toHaveLength(1);
+      expect(captured[0]?.authorization).toBe("Bearer " + providerToken);
+      expect(captured[0]?.body).toMatchObject({
+        variables: { first: 1, filter: { lat: 40.7359, lon: -73.9911 } },
+      });
+      const requestBody = JSON.stringify(captured[0]?.body);
+      expect(requestBody).toMatch(/eventSearch[\s\S]+rsvps\(first: 1, filter: \{ rsvpStatus: YES \}\) \{ totalCount \}/u);
+      expect(requestBody).not.toMatch(/keywordSearch|\bgoing\b|\bmember\b/u);
+
+      const marketingCities = [
+        { code: "austin", city: "Austin", lat: 30.2672, lon: -97.7431, state: "TX", country: "US" },
+        { code: "london", city: "London", lat: 51.5074, lon: -0.1278, state: null, country: "UK" },
+      ];
+      for (const { code, ...filter } of marketingCities) {
+        const response = await postDiscovery(["meetup"], token, code);
+        expect(response.status).toBe(200);
+        const payload: unknown = await response.json();
+        expect(payload).toMatchObject({
+          city: code, sourceCounts: { meetup: 1 }, errors: [],
+          leads: [{ city: code, dedupeKey: "meetup:" + code + ":10002" }],
+        });
+        expect(captured.at(-1)?.body).toMatchObject({ variables: { filter } });
+      }
+
+      for (const [outcome, message] of [
+        ["empty", null],
+        ["error", "Meetup GraphQL request failed"],
+        ["malformed", "Invalid Meetup GraphQL response"],
+        ["oversized", "Meetup GraphQL response exceeded the byte limit"],
+      ] as const) {
+        mode = outcome;
+        const result = await postDiscovery(["meetup"], token);
+        expect(result.status).toBe(200);
+        const payload: unknown = await result.json();
+        expect(payload).toMatchObject({
+          leads: [], sourceCounts: {}, persistedCount: 0,
+          errors: message ? [{ source: "meetup", message }] : [],
+        });
+        expect(JSON.stringify(payload)).not.toContain(privateContact);
+        expect(JSON.stringify(payload)).not.toContain(providerToken);
+      }
+      expect(captured).toHaveLength(cases.length + marketingCities.length);
+      expect(await persistedDiscoveryCounts()).toEqual(before);
+    } finally {
+      await instance?.stop();
+      await fixture.stop(true);
+    }
+  }, TEST_TIMEOUT);
+
   test(
     "15. Live-Mode Paid Adapters against Real Ephemeral Local HTTP Server (Resend, RentAHuman, Dub PATCH, Twilio Voice, Tremendous, C-03)",
     async () => {
