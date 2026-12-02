@@ -133,6 +133,9 @@
 {"text": "no dejen de enviarme mensajes", "label": "not_stop", "lang": "es"}
 {"text": "no deja de enviarme mensajes", "label": "not_stop", "lang": "es"}
 {"text": "no dejes de escribirme", "label": "not_stop", "lang": "es"}
+{"text": "jamas deje de escribirme", "label": "not_stop", "lang": "es"}
+{"text": "jamas dejen de enviarme mensajes", "label": "not_stop", "lang": "es"}
+{"text": "jamás deja de mandarme mensajes", "label": "not_stop", "lang": "es"}
 {"text": "remove me", "label": "stop", "lang": "en"}
 {"text": "take me off", "label": "stop", "lang": "en"}
 {"text": "Please remove me", "label": "stop", "lang": "en"}

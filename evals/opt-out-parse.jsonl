@@ -62,6 +62,9 @@
 {"text":"no dejes de escribirme","match":"none"}
 {"text":"no dejen de enviarme mensajes","match":"none"}
 {"text":"no deja de enviarme mensajes","match":"none"}
+{"text":"jamas deje de escribirme","match":"none"}
+{"text":"jamas dejen de enviarme mensajes","match":"none"}
+{"text":"jamás deja de mandarme mensajes","match":"none"}
 {"text":"stop by later","match":"none"}
 {"text":"Stop it, I love this","match":"none"}
 {"text":"I'll stop at the store","match":"none"}
