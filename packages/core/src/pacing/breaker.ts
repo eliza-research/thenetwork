@@ -276,6 +276,7 @@ export class MultiSignalCircuitBreaker {
 
     const totalCompleted = Math.max(this.window.attempts, this.window.delivered);
     if (
+      this.state !== "open" &&
       totalCompleted >= this.minBounceSamples &&
       this.window.hardBounces / totalCompleted > this.hardBounceRateThreshold
     ) {
@@ -285,7 +286,7 @@ export class MultiSignalCircuitBreaker {
 
     if (totalCompleted >= this.minComplaintSamples) {
       const complaintRate = this.window.spamComplaints / totalCompleted;
-      if (complaintRate >= this.spamComplaintOpenRate) {
+      if (this.state !== "open" && complaintRate >= this.spamComplaintOpenRate) {
         this.trip("spam_complaint", "spam_complaint_hard_ceiling", true);
         return this.snapshot();
       }
@@ -294,7 +295,7 @@ export class MultiSignalCircuitBreaker {
       }
     }
 
-    if (totalCompleted >= this.minStopSamples) {
+    if (this.state !== "open" && totalCompleted >= this.minStopSamples) {
       const stopBps = Math.round((this.window.stops / totalCompleted) * 10_000);
       if (stopBps > this.stopRateBpsThreshold) {
         this.trip("stop_rate", `stop_rate_${stopBps}_bps`, true);
