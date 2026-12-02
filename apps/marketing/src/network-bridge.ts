@@ -41,6 +41,12 @@ export interface CostLedgerWriteInput {
   detail?: Record<string, unknown>;
 }
 
+const VENUE_CLOSURE_STATUSES = ["suspect_closed", "closed_temporary", "closed_permanent"];
+
+export function closureVenueNameKey(city: string, name: string): string {
+  return `${city.trim().toLowerCase()}:${name.trim().normalize("NFC").toLowerCase()}`;
+}
+
 export interface VenueClosureSignal {
   venueId: string;
   city: string;
@@ -424,6 +430,14 @@ interface VenueClosureRow {
   closure_reports: number;
 }
 
+type VenueClosureCatalogRow = VenueClosureRow | {
+  id: string;
+  city: string;
+  name: string;
+  status: null;
+  closure_reports: null;
+};
+
 export class PgNetworkCoreBridge implements NetworkCoreBridge {
   private readonly sql: SQL;
   private readonly clock: Clock;
@@ -675,15 +689,34 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
   async getVenueClosureSignals(city?: string | null): Promise<VenueClosureSignal[]> {
     const cityNorm = city?.trim().toLowerCase() || null;
     try {
-      const rows = (await this.sql`
-        select id, city, name, status, closure_reports
-        from platform.venues
-        where status in ('suspect_closed', 'closed_temporary', 'closed_permanent')
-          and (${cityNorm}::text is null or lower(city) = ${cityNorm})
-        order by closure_reports desc, id asc
-        limit 100
-      `) as VenueClosureRow[];
-      return rows.map((row) => ({
+      const reports: VenueClosureRow[] = [];
+      const nameCounts = new Map<string, number>();
+      const catalog = this.sql<VenueClosureCatalogRow[]>`
+        with reports as (
+          select id, city, name, status, closure_reports
+          from platform.venues
+          where status = any(${VENUE_CLOSURE_STATUSES}::text[])
+            and (${cityNorm}::text is null or lower(city) = ${cityNorm})
+          order by closure_reports desc, id asc
+          limit 100
+        )
+        select id, city, name, status, closure_reports from reports
+        union all
+        select sibling.id, sibling.city, sibling.name, null, null
+        from platform.venues as sibling
+        where sibling.city in (select city from reports)
+          and sibling.id not in (select id from reports)
+        order by closure_reports desc nulls last, id asc
+      `.cursor(100);
+      for await (const batch of catalog) {
+        for (const row of batch) {
+          const key = closureVenueNameKey(row.city, row.name);
+          const count = nameCounts.get(key);
+          if (row.status !== null) reports.push(row);
+          if (count !== undefined || row.status !== null) nameCounts.set(key, (count ?? 0) + 1);
+        }
+      }
+      return reports.filter(row => nameCounts.get(closureVenueNameKey(row.city, row.name)) === 1).map(row => ({
         venueId: row.id,
         city: row.city,
         name: row.name,

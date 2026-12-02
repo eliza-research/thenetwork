@@ -7,6 +7,7 @@ import {
 } from "./constants.ts";
 import {
   buildBdVenueCandidate,
+  closureVenueNameKey,
   type BdVenueCandidateOptions,
   type NetworkCoreBridge,
 } from "./network-bridge.ts";
@@ -597,12 +598,12 @@ export async function syncVenueClosuresFromBridge(
     limit: 500,
   });
   const closureMap = new Map(
-    closures.map((c) => [`${c.city.trim().toLowerCase()}:${c.name.trim().toLowerCase()}`, c]),
+    closures.map(c => [closureVenueNameKey(c.city, c.name), c]),
   );
   const flaggedDealIds: string[] = [];
   for (const deal of deals) {
     if (deal.stage === "closed_lost") continue;
-    const key = `${deal.city.trim().toLowerCase()}:${deal.venueName.trim().toLowerCase()}`;
+    const key = closureVenueNameKey(deal.city, deal.venueName);
     const signal = closureMap.get(key);
     if (!signal) continue;
     const tag = `[platform_venue_closure:${signal.status}:${signal.closureReports}]`;
