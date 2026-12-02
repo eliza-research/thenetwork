@@ -30,6 +30,26 @@
 {"text":"quiero darme de baja","match":"likely"}
 {"text":"no quiero mensajes","match":"likely"}
 {"text":"número equivocado","match":"likely"}
+{"text":"no me mande mensajes","match":"likely"}
+{"text":"no me mande más mensajes","match":"likely"}
+{"text":"no me escriba más","match":"likely"}
+{"text":"no me escriba nunca","match":"likely"}
+{"text":"no me contacte","match":"likely"}
+{"text":"no me llame","match":"likely"}
+{"text":"ya no me escriba","match":"likely"}
+{"text":"por favor no me mande mensajes","match":"likely"}
+{"text":"deje de enviarme mensajes","match":"likely"}
+{"text":"deje de escribirme","match":"likely"}
+{"text":"deje de llamarme","match":"likely"}
+{"text":"deje de textearme","match":"likely"}
+{"text":"deje de contactarme","match":"likely"}
+{"text":"deja de llamarme","match":"likely"}
+{"text":"deja de textearme","match":"likely"}
+{"text":"deja de contactarme","match":"likely"}
+{"text":"dejen de llamarme","match":"likely"}
+{"text":"le pido que deje de enviarme mensajes","match":"likely"}
+{"text":"no me escriban","match":"likely"}
+{"text":"no me textees","match":"likely"}
 {"text":"how do I stop these?","match":"none"}
 {"text":"my friend said stop by","match":"none"}
 {"text":"can't stop thinking about the hike!","match":"none"}
@@ -38,6 +58,10 @@
 {"text":"the bus stop on 5th","match":"none"}
 {"text":"don't stop","match":"none"}
 {"text":"dont stop","match":"none"}
+{"text":"no deje de escribirme","match":"none"}
+{"text":"no dejes de escribirme","match":"none"}
+{"text":"no dejen de enviarme mensajes","match":"none"}
+{"text":"no deja de enviarme mensajes","match":"none"}
 {"text":"stop by later","match":"none"}
 {"text":"Stop it, I love this","match":"none"}
 {"text":"I'll stop at the store","match":"none"}

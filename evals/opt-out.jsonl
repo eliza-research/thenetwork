@@ -96,6 +96,17 @@
 {"text": "número equivocado", "label": "stop", "lang": "es"}
 {"text": "borren mi número", "label": "stop", "lang": "es"}
 {"text": "detener", "label": "stop", "lang": "es"}
+{"text": "no me mande mensajes", "label": "stop", "lang": "es"}
+{"text": "no me mande más mensajes", "label": "stop", "lang": "es"}
+{"text": "no me escriba más", "label": "stop", "lang": "es"}
+{"text": "no me escriba nunca", "label": "stop", "lang": "es"}
+{"text": "no me contacte", "label": "stop", "lang": "es"}
+{"text": "no me llame", "label": "stop", "lang": "es"}
+{"text": "ya no me escriba", "label": "stop", "lang": "es"}
+{"text": "por favor no me mande mensajes", "label": "stop", "lang": "es"}
+{"text": "deje de enviarme mensajes", "label": "stop", "lang": "es"}
+{"text": "deje de llamarme", "label": "stop", "lang": "es"}
+{"text": "no me escriban", "label": "stop", "lang": "es"}
 {"text": "cancel the date", "label": "not_stop", "lang": "en"}
 {"text": "I need to cancel our plans for Saturday", "label": "not_stop", "lang": "en"}
 {"text": "can you stop by at 7?", "label": "not_stop", "lang": "en"}
@@ -117,6 +128,11 @@
 {"text": "voy para allá", "label": "not_stop", "lang": "es"}
 {"text": "no puedo el sábado", "label": "not_stop", "lang": "es"}
 {"text": "alto el volumen jaja", "label": "not_stop", "lang": "es"}
+{"text": "no deje de escribirme", "label": "not_stop", "lang": "es"}
+{"text": "nunca deje de escribirme", "label": "not_stop", "lang": "es"}
+{"text": "no dejen de enviarme mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no deja de enviarme mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no dejes de escribirme", "label": "not_stop", "lang": "es"}
 {"text": "remove me", "label": "stop", "lang": "en"}
 {"text": "take me off", "label": "stop", "lang": "en"}
 {"text": "Please remove me", "label": "stop", "lang": "en"}
