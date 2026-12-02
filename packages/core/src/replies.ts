@@ -701,14 +701,18 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
 const NEGATED_OPT_OUT = /\b(?:(?:don't|dont|do not|never|won't|wont|can't|cant|cannot|not)\s+(?:want (?:you )?to\s+)?)\b(?:stop|quit|cease|unsubscribe|remove|delete|lose|opt)\b|\bstop (?:by|at|in|over|for|on by)\b/;
 const REPORTED_OR_INSTRUCTIONAL_STOP = /\b(?:said|says|told|asked) (?:me )?(?:to )?["']?(?:stop|quit|cease|unsubscribe|remove|delete|lose|opt out)\b|\bhow (?:do|can) i (?:stop|quit|cease|unsubscribe|remove|delete|lose|opt out)\b/;
 const STOP_REQUEST_SUBJECT = /\b([\w']+ )?([\w']+ )?([\w']+) (?:want|need|ask|tell)s? (?:\w+ )?to (?:stop|quit|cease)\b/;
-const SPEAKER_OR_SERVICE = new Set(["i", "we", "you", "u", "it", "yall", "y'all", "your", "ur", "this", "that", "these", "those", "the"]);
 const THIRD_PARTY = new Set(["she", "he", "they"]);
+const THIRD_PARTY_POSSESSIVE = new Set(["my", "his", "her", "their", "our"]);
+const SPEAKER_OR_SERVICE = new Set(["i", "we", "you", "u", "it", "yall", "y'all", "your", "ur", "this", "that", "these", "those", "the"]);
+const STOPS_TEXTING_SPEAKER = /^\s+(?:\w+ )?(?:\w+ to )?(?:me|us)\b/;
 
 function isThirdPersonStopRequest(clause: string): boolean {
   const subject = STOP_REQUEST_SUBJECT.exec(clause);
   if (subject === null) return false;
   const words = subject.slice(1, 4).filter((word): word is string => word !== undefined).map(word => word.trim());
-  return words.some(word => THIRD_PARTY.has(word)) || !words.some(word => SPEAKER_OR_SERVICE.has(word));
+  if (words.some(word => THIRD_PARTY.has(word) || THIRD_PARTY_POSSESSIVE.has(word))) return true;
+  if (words.some(word => SPEAKER_OR_SERVICE.has(word))) return false;
+  return !STOPS_TEXTING_SPEAKER.test(clause.slice(subject.index + subject[0].length));
 }
 const REPORTED_BOUNDED_REFUSAL = new RegExp(`\\b(?:said|says|told|asked)\\b[^.!?]*\\b${BOUNDED_HEAD}\\s+(?:after|before)\\s+${BOUNDED_TIME}\\b`);
 const OPT_OUT_CLAUSE = /[,;.!?]+|\b(?:but|however|though|so)\b/iy;

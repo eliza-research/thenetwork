@@ -41,6 +41,8 @@
 {"text": "I think she wants to stop receiving texts", "label": "not_stop", "lang": "en"}
 {"text": "I think they want to stop receiving texts", "label": "not_stop", "lang": "en"}
 {"text": "I think my friend wants to stop getting your texts", "label": "not_stop", "lang": "en"}
+{"text": "sarah wants to stop receiving texts", "label": "not_stop", "lang": "en"}
+{"text": "his boss needs to stop texting me", "label": "not_stop", "lang": "en"}
 {"text": "your bot needs to stop texting me", "label": "stop", "lang": "en"}
 {"text": "this app needs to stop texting me", "label": "stop", "lang": "en"}
 {"text": "this stupid app needs to stop texting me", "label": "stop", "lang": "en"}
@@ -49,6 +51,9 @@
 {"text": "u need to stop texting me", "label": "stop", "lang": "en"}
 {"text": "y'all need to stop texting me", "label": "stop", "lang": "en"}
 {"text": "it needs to stop texting me", "label": "stop", "lang": "en"}
+{"text": "peon needs to stop texting me", "label": "stop", "lang": "en"}
+{"text": "someone needs to stop texting me", "label": "stop", "lang": "en"}
+{"text": "peon needs to stop sending messages to me", "label": "stop", "lang": "en"}
 {"text": "we want to stop receiving these texts", "label": "stop", "lang": "en"}
 {"text": "no more texts", "label": "stop", "lang": "en"}
 {"text": "No more messages please", "label": "stop", "lang": "en"}

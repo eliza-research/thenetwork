@@ -82,6 +82,8 @@
 {"text": "I think she wants to stop receiving texts", "match": "none"}
 {"text": "I think they want to stop receiving texts", "match": "none"}
 {"text": "I think my friend wants to stop getting your texts", "match": "none"}
+{"text": "sarah wants to stop receiving texts", "match": "none"}
+{"text": "his boss needs to stop texting me", "match": "none"}
 {"text": "your bot needs to stop texting me", "match": "likely"}
 {"text": "this app needs to stop texting me", "match": "likely"}
 {"text": "this stupid app needs to stop texting me", "match": "likely"}
@@ -90,5 +92,8 @@
 {"text": "u need to stop texting me", "match": "likely"}
 {"text": "y'all need to stop texting me", "match": "likely"}
 {"text": "it needs to stop texting me", "match": "likely"}
+{"text": "peon needs to stop texting me", "match": "likely"}
+{"text": "someone needs to stop texting me", "match": "likely"}
+{"text": "peon needs to stop sending messages to me", "match": "likely"}
 {"text": "we want to stop receiving these texts", "match": "likely"}
 {"text": "she wants to stop receiving texts", "match": "none"}
