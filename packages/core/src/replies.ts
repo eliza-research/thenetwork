@@ -603,7 +603,13 @@ const EXACT_ES = /^(?:para|parar|alto|baja|cancelar|detener|basta|no mas)$/;
 const STOP_RECEIVING_ES = "(?:(?<!\\b(?:no|nunca|jamas) )(?:quiero|me gustaria|deseo) dejar de recibir|no quiero recibir) (?:(?:estos|esos|tus|sus|mas) )?(?:mensajes|textos)";
 const FAVOR_DE_NO_ES = "(?:por favor |porfavor )?favor de no (?:volver a )?(?:enviarme|mandarme|escribirme|textearme|contactarme|llamarme|molestarme)(?: (?:mas|nunca|jamas|mensajes|textos|llamadas|sms|nada))*(?: (?:por favor|porfavor|gracias|ya))*";
 const REMOVE_ME_ES = "(?:elimina|borra|saca|quita|elimine|borre|saque|quite|eliminen|borren|saquen|quiten)me";
-const LIKELY_ES = new RegExp(`^(?:no\\.? )?${FAVOR_DE_NO_ES}$|\\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|(?<!\\b(?:no|nunca|jamas) )de(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|(?<!\\b(?:no|nunca|jamas) )deje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|darme de baja|dame de baja|me quiero dar de baja|${REMOVE_ME_ES}|numero equivocado|${STOP_RECEIVING_ES})\\b`);
+const ES_NEGATION = "no|nunca|jamas|tampoco|ni";
+const NOT_ES_NEGATED = `(?<!\\b(?:${ES_NEGATION})\\b.*)`;
+const UNSUBSCRIBE_ES = "(?:darme|dame|dar|denme|deme|de|que me den) de baja";
+const REMOVE_NUMBER_ES = "(?:eliminen|borren|elimine|borre) mi numero";
+const REMOVE_ACCOUNT_ES = "(?:(?:borra|elimina|cierra|borre|elimine|cierre|borren|eliminen|cierren) (?:mi|mis) (?:cuenta|datos|perfil|informacion)|quiero (?:borrar|eliminar|cerrar) (?:mi|mis) (?:cuenta|datos|perfil|informacion))";
+const ES_NEGATION_BEFORE_UNSUBSCRIBE = new RegExp(`\\b(?:${ES_NEGATION})\\b.*\\b(?:${UNSUBSCRIBE_ES}|${REMOVE_NUMBER_ES}|${REMOVE_ACCOUNT_ES})\\b`);
+const LIKELY_ES = new RegExp(`^(?:no\\.? )?${FAVOR_DE_NO_ES}$|\\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|(?<!\\b(?:no|nunca|jamas) )de(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|(?<!\\b(?:no|nunca|jamas) )deje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|${NOT_ES_NEGATED}\\b(?:${UNSUBSCRIBE_ES}|${REMOVE_NUMBER_ES})|${REMOVE_ME_ES}|numero equivocado|${STOP_RECEIVING_ES})\\b`);
 const MSGS = "(?:texts?|texting|messages?|messaging|msgs?|sms|notifications?|spam)";
 const STOP_RECEIVING = `(?:stop|quit|cease) (?:receiving|getting) (?:(?:these|the|your|any|any more|all) )?${MSGS}`;
 const RECEIVING_REQUEST = `(?:(?:(?:i|we) (?:want|need) to|(?:i|we)(?:'d| would) like to) )?${STOP_RECEIVING}`;
@@ -905,7 +911,7 @@ function optOutClauses(
   isLeave: (part: string) => boolean = () => false,
 ): { text: string; exactStop: boolean }[] {
   const t = norm(text);
-  const hasNegated = NEGATED_OPT_OUT.test(t);
+  const hasNegated = NEGATED_OPT_OUT.test(t) || ES_NEGATION_BEFORE_UNSUBSCRIBE.test(t);
   const hasReported = (REPORTED_OR_INSTRUCTIONAL_STOP.test(t) && !isDirectReportedStop(t))
     || (REPORTED_BOUNDED_REFUSAL.test(t) && !isDirectReporter(t)) || isThirdPersonStopRequest(t);
   const receiving = RECEIVING_MENTION.test(t);
@@ -1093,9 +1099,10 @@ const OPT_OUT_ES: RegExp[] = [
   /\bno (?:me )?(?:envies|envie|envien|mandes|mande|manden) (?:mas )?mensajes\b/,
   /\bno quiero (?:recibir )?(?:mas )?mensajes\b/,
   new RegExp(`\\b${STOP_RECEIVING_ES}\\b`),
-  /\b(?:darme|dame|dar|denme) de baja\b/,
-  new RegExp(`\\b(?:${REMOVE_ME_ES}|eliminen mi numero|borren mi numero)\\b`),
-  /^(?:por favor |porfavor )?(?:(?:borra|elimina|cierra|borren|eliminen|cierren) (?:mi|mis) (?:cuenta|datos|perfil|informacion)|quiero (?:borrar|eliminar|cerrar) (?:mi|mis) (?:cuenta|datos|perfil|informacion))(?: (?:por favor|porfavor|gracias|ahora|ya))*$/,
+  new RegExp(`${NOT_ES_NEGATED}\\b${UNSUBSCRIBE_ES}\\b`),
+  new RegExp(`\\b${REMOVE_ME_ES}\\b`),
+  new RegExp(`${NOT_ES_NEGATED}\\b${REMOVE_NUMBER_ES}\\b`),
+  new RegExp(`^(?:por favor |porfavor )?${REMOVE_ACCOUNT_ES}(?: (?:por favor|porfavor|gracias|ahora|ya))*$`),
   /\bya no me (?:escribas|escriba|escriban|envies|envie|mandes|mande)\b/,
   /\bno mas mensajes\b/,
   /\bnumero equivocado\b/,

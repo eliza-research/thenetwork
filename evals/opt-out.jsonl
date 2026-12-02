@@ -479,3 +479,35 @@
 {"text": "elimine el archivo", "label": "not_stop", "lang": "es"}
 {"text": "como hago para que me saquen de la lista", "label": "not_stop", "lang": "es"}
 {"text": "me sacaron de la lista", "label": "not_stop", "lang": "es"}
+{"text": "deme de baja", "label": "stop", "lang": "es"}
+{"text": "Deme de baja, por favor", "label": "stop", "lang": "es"}
+{"text": "déme de baja por favor", "label": "stop", "lang": "es"}
+{"text": "dé de baja mi número", "label": "stop", "lang": "es"}
+{"text": "quiero que me den de baja", "label": "stop", "lang": "es"}
+{"text": "No, deme de baja", "label": "stop", "lang": "es"}
+{"text": "gracias, deme de baja", "label": "stop", "lang": "es"}
+{"text": "elimine mi número", "label": "stop", "lang": "es"}
+{"text": "borre mi número", "label": "stop", "lang": "es"}
+{"text": "por favor borre mi numero", "label": "stop", "lang": "es"}
+{"text": "No, borre mi numero", "label": "stop", "lang": "es"}
+{"text": "borre mi cuenta", "label": "stop", "lang": "es"}
+{"text": "cierre mi cuenta", "label": "stop", "lang": "es"}
+{"text": "elimine mi cuenta", "label": "stop", "lang": "es"}
+{"text": "No, borre mi cuenta", "label": "stop", "lang": "es"}
+{"text": "No, borra mi cuenta", "label": "stop", "lang": "es"}
+{"text": "no se, quiero borrar mi cuenta", "label": "stop", "lang": "es"}
+{"text": "no quiero darme de baja", "label": "not_stop", "lang": "es"}
+{"text": "no me quiero dar de baja", "label": "not_stop", "lang": "es"}
+{"text": "tampoco quiero darme de baja", "label": "not_stop", "lang": "es"}
+{"text": "ni quiero darme de baja", "label": "not_stop", "lang": "es"}
+{"text": "no me den de baja", "label": "not_stop", "lang": "es"}
+{"text": "no quiero que me den de baja", "label": "not_stop", "lang": "es"}
+{"text": "no me de de baja", "label": "not_stop", "lang": "es"}
+{"text": "no borre mi numero", "label": "not_stop", "lang": "es"}
+{"text": "no borren mi numero", "label": "not_stop", "lang": "es"}
+{"text": "no eliminen mi numero", "label": "not_stop", "lang": "es"}
+{"text": "no quiero que eliminen mi numero", "label": "not_stop", "lang": "es"}
+{"text": "no borre mi cuenta", "label": "not_stop", "lang": "es"}
+{"text": "no cierre mi cuenta", "label": "not_stop", "lang": "es"}
+{"text": "borre la cuenta", "label": "not_stop", "lang": "es"}
+{"text": "cuando me den de baja", "label": "not_stop", "lang": "es"}
