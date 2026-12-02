@@ -11,7 +11,7 @@ REQUIRE_PG=1 node node_modules/vitest/vitest.mjs run --project integration \
   --maxWorkers=1 packages/network/test/service.test.ts -t 'LT-CORE-14 requires exact consent'
 ```
 
-The signed cases also check that a recurring weekday cannot authorize an approximate counter. The live sample included one held engine proposal and one approved requester proposal. Full live acceptance still needs a qualifying engine proposal and a completed requester counter. The generic journey result cannot certify this case. [Approved probe order](../../spec/product/stories.md#story-f11--consider-a-one-to-one-introduction) · [Counter rule](../../spec/probeReply.md#a-suggested-alternative-needs-a-separate-yes-before-asking-for-new-times)
+The signed cases also check that a recurring weekday cannot authorize an approximate counter. The live sample included one held engine proposal and one approved requester proposal. At that point, live acceptance still needed a qualifying engine proposal and a completed requester counter. The generic journey result cannot certify this case. [Approved probe order](../../spec/product/stories.md#story-f11--consider-a-one-to-one-introduction) · [Counter rule](../../spec/probeReply.md#a-suggested-alternative-needs-a-separate-yes-before-asking-for-new-times)
 
 ## Dedicated Phase 1 run
 

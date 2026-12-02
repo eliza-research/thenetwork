@@ -544,6 +544,10 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     const result = (await s.pg.load())!.opps.find(row => row.id === opp);
     if (result?.stage !== "closed") await say(s, clock, first, "No thanks. I don't want to meet.");
     expect((await s.pg.load())!.opps.find(row => row.id === opp)?.stage).toBe("closed");
+    const finalMessages = (await messages()).map(row => row.body).join("\n");
+    expect(finalMessages).not.toMatch(/\b(?:Ana|Ben|Diaz|Ito|hiking|belaying)\b/i);
+    const outgoingDigits = finalMessages.replace(/\D/g, "");
+    for (const id of ["a", "b"]) expect(outgoingDigits).not.toContain(phone(id).slice(-10));
     record({ verdict, promptVersion, qualified: true });
   }, T);
 
