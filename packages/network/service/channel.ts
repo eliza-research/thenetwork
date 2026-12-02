@@ -254,10 +254,12 @@ async function arrivalRelayAdmission(tx: SQL, row: QueueRow, runtimeId: string, 
   if (phase !== "pre_brief" && phase !== "active_arrival") return refused;
   const booking = saved?.state.opps.find(o => o.id === row.oppId);
   if (booking?.stage !== "scheduled" || booking.meetingAt !== meetup.startMs) return refused;
+  const revision = booking.scheduleRevision ?? 0;
   const createdPhase = evaluateMeetupPhase(row.createdAt, meetup.startMs);
-  if (parts.length === 5
-    ? parts[2] !== `r${booking.scheduleRevision ?? 0}`
-    : createdPhase !== "pre_brief" && createdPhase !== "active_arrival") return refused;
+  const current = parts.length === 5
+    ? parts[2] === `r${revision}`
+    : revision === 0 && (createdPhase === "pre_brief" || createdPhase === "active_arrival");
+  if (!current) return refused;
   const [msg] = await tx`select id from network.messages where app_id=${row.app} and id=${row.id} and member_id=${row.memberId}
     and opportunity_id=${row.oppId} and direction='outbound' and type='relay' and body=${row.text}`;
   return msg ? { ok: true } : refused;

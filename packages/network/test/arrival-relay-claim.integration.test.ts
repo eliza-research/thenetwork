@@ -23,6 +23,7 @@ test.skipIf(!pgAvailable).each([
   { name: "meetup met", kind: "transactional" as QueueRow["kind"], claimAt: START_MS + 15 * MINUTE, mutate: "met" as const, sent: false },
   { name: "venue pivoted", kind: "transactional" as QueueRow["kind"], claimAt: START_MS + 15 * MINUTE, mutate: "pivot" as const, sent: false },
   { name: "same-venue reschedule with an older queued row", kind: "transactional" as QueueRow["kind"], claimAt: START_MS + DAY + 15 * MINUTE, mutate: "reschedule" as const, sent: false },
+  { name: "legacy queued cue with overlapping booking windows", kind: "transactional" as QueueRow["kind"], claimAt: START_MS - 15 * MINUTE, mutate: "reschedule" as const, rescheduledStart: START_MS - 30 * MINUTE, sent: false },
   { name: "same-venue reschedule after a signed cue", claimAt: START_MS + DAY + 15 * MINUTE, mutate: "reschedule" as const, signedRevision: 0, sent: false },
   { name: "new signed cue after reschedule", claimAt: START_MS + 45 * MINUTE, mutate: "none" as const, signedRevision: 1, sent: true },
   { name: "member dropped", kind: "transactional" as QueueRow["kind"], claimAt: START_MS + 15 * MINUTE, mutate: "drop" as const, sent: false },
@@ -130,7 +131,7 @@ test.skipIf(!pgAvailable).each([
           } else if (scenario.mutate === "reschedule") {
             const currentBooking = current.opps.find(item => item.id === oppId)!;
             currentBooking.scheduleRevision = (currentBooking.scheduleRevision ?? 0) + 1;
-            currentBooking.meetingAt = START_MS + DAY;
+            currentBooking.meetingAt = scenario.rescheduledStart ?? START_MS + DAY;
             currentMeetup.startMs = currentBooking.meetingAt;
           } else if (scenario.mutate === "drop") {
             currentMeetup.confirmed = [ids[0]];
