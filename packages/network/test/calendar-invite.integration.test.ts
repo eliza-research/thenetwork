@@ -52,6 +52,11 @@ for (const scenario of [provisionalAbsenceCountsOnce, reportedAbsenceCountsOnce]
 
 for (const wording of [
   { name: "records an explicit request", text: "It was great. I would love to meet them again.", consent: true },
+  { name: "uses the delivered prompt after an independent positive description", text: "I had a good time. I would love to meet them again.", consent: true, sentiment: "neutral" as const },
+  { name: "uses the delivered prompt after comma-joined feedback", text: "I had a good time, I would love to meet them again.", consent: true, sentiment: "neutral" as const },
+  { name: "leaves a question on its earlier route", text: "I had a good time. I would love to meet again?", consent: false, sentiment: null },
+  { name: "leaves an unbound other person on the earlier route", text: "I had a good time. I would love to meet again. I mean my cousin.", consent: false, sentiment: null },
+  { name: "leaves a new people search on its earlier route", text: "I had a good time. Can you find me a new climbing partner?", consent: false, sentiment: null },
   { name: "keeps an explicit refusal", text: "It was great. I would not want to meet them again.", consent: false },
   { name: "keeps an uncertain reply", text: "It was great. I might want to meet them again.", consent: false },
   { name: "keeps unrelated use of again", text: "It was great. Thanks once again.", consent: false },
@@ -66,7 +71,7 @@ for (const wording of [
 }
 
 async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: () => Promise<void>) => void,
-  feedbackWording?: { text: string; consent: boolean }) {
+  feedbackWording?: { text: string; consent: boolean; sentiment?: "neutral" | null }) {
   // spec/calendarInvite.md, "The member asks for one current booking"
   // spec/calendarInvite.md, "A calendar link follows the booked revision and the current owner"
   const url = await migratedDb("calendar_invite");
@@ -287,7 +292,11 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
         expect((await send(answer)).status).toBe(200);
         expect((await send(answer)).status).toBe(200);
         const recorded = await feedbackData();
-        expect(recorded).toMatchObject([{ from: ids[1], about: ids[0], sentiment: "positive" }]);
+        if (feedbackWording?.sentiment === null) {
+          expect(recorded).toEqual([]);
+          return;
+        }
+        expect(recorded).toMatchObject([{ from: ids[1], about: ids[0], sentiment: feedbackWording?.sentiment ?? "positive" }]);
         expect(recorded[0]?.repeatConsent).toBe((feedbackWording?.consent ?? true) ? true : undefined);
         if (feedbackWording) return;
 
