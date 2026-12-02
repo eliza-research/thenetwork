@@ -39,6 +39,15 @@ export function noShowPingDeliveryKey(meetupId: string, memberId: MemberId, revi
   return `${noShowPingDeliveryPrefix}${encodeURIComponent(meetupId)}:${encodeURIComponent(memberId)}:${revision}`;
 }
 
+export function deferredNoShowPingKey(meetup: MeetupCoordRecord, memberId: MemberId, revision: number, nowMs: number): string | undefined {
+  if (meetup.closed || meetup.met || !meetup.noShowPingSent || meetup.waitingNotified || meetup.confirmed.length < 2
+    || !meetup.arrivedIds.length || !meetup.confirmed.includes(memberId) || meetup.checkedInIds.includes(memberId)
+    || evaluateMeetupPhase(nowMs, meetup.startMs, meetup.met) !== "active_arrival") return undefined;
+  const arrivedAt = meetup.firstArrivedAtMs ?? meetup.startMs;
+  if (evaluateNoShow(nowMs, arrivedAt, true, false, false, false) !== "ping_late") return undefined;
+  return `${noShowPingDeliveryKey(meetup.meetupId, memberId, revision)}:quiet:${encodeURIComponent(meetup.activeVenueId)}:${arrivedAt}`;
+}
+
 export function evaluateMeetupPhase(nowMs: number, startMs: number, allMet = false): MeetupPhase {
   if (allMet) return "closed";
   const deltaMin = Math.floor((nowMs - startMs) / MINUTE);

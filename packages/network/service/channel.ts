@@ -17,7 +17,7 @@ import { cofounderDeliveryIdPrefix } from "../../core/src/generated/cofounderDis
 import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../core/src/generated/meetingReschedule.ts";
 import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, meetingFeedbackPrefix, meetingFeedbackWindow, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
-import { evaluateMeetupPhase, noShowPingDeliveryKey, noShowPingDeliveryPrefix, noShowPingText } from "../src/meetup-coord.ts";
+import { deferredNoShowPingKey, evaluateMeetupPhase, noShowPingDeliveryKey, noShowPingDeliveryPrefix, noShowPingText } from "../src/meetup-coord.ts";
 import { isPanicHaltedState } from "../src/relay.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
@@ -242,6 +242,8 @@ async function noShowPingAdmission(tx: SQL, row: QueueRow, runtimeId: string, no
   const revision = opp.scheduleRevision ?? 0;
   const current = keyed
     ? row.id === noShowPingDeliveryKey(opp.id, row.memberId, revision)
+      || (opp.teenRuleAt === undefined && opp.status.some(([id, status]) => id === row.memberId && status === "yes")
+        && row.id === deferredNoShowPingKey(meetup, row.memberId, revision, now))
     : row.createdAt >= (meetup.firstArrivedAtMs ?? meetup.startMs) + noShowPingLateMin * MINUTE
       && evaluateMeetupPhase(row.createdAt, meetup.startMs) === "active_arrival";
   return current ? { ok: true } : refused;
