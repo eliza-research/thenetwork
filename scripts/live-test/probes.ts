@@ -25,13 +25,13 @@ import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
-import { MARKETING_CACHE_TEST_NAME } from "./manifest.ts";
+import { MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_TESTS } from "./manifest.ts";
 import { verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, readMarketingCacheAttempts } from "./marketing-cache-receipt.ts";
 import { marketingPersonasLiveProbe } from "./marketing-personas.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { photoScreenLiveProbe } from "./photo-screen.ts";
-import { checkTcpPort, localPostgresPort } from "./preflight.ts";
+import { checkTcpPort, configuredPostgresPort, localPostgresPort, validLocalPostgresPort } from "./preflight.ts";
 import { relayClefQualification } from "./relay-clef.ts";
 import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
 import type {
@@ -1428,6 +1428,57 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const readVitestResults = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+})));
+
+const observatoryCostAcceptance: ProbeHandler = async ctx => {
+  const port = configuredPostgresPort(ctx.env);
+  if (!validLocalPostgresPort(port)) {
+    return { status: "blocked", summary: "Set OBSERVATORY_PG_PORT to a valid local test port other than the reserved port 54329." };
+  }
+  if (!await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: `Local cost acceptance requires Postgres on 127.0.0.1:${port}.` };
+  }
+  const fixtureEnv = {
+    PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+    OBSERVATORY_PG_PORT: String(port), OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
+  };
+  const dir = mkdtempSync(join(tmpdir(), "network-live-cost-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const files = Object.entries(OBSERVATORY_COST_TESTS);
+    const titles = files.flatMap(([, tests]) => [...tests]);
+    const pattern = `(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", `--outputFile=${reportPath}`, "--testNamePattern", pattern, ...files.map(([file]) => file),
+    ], ctx.cwd, fixtureEnv, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const unverifiedTests = files.flatMap(([file, tests]) => {
+      const assertions = reports.find(report => report.name === resolve(ctx.cwd, file))?.assertionResults;
+      return tests.filter(title => !assertions?.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = unverifiedTests.length === 0;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `${titles.length} local Cost panel acceptance tests passed. Record the staging evidence to complete ${ctx.caseDef.id}.`
+        : `${unverifiedTests.length} of ${titles.length} required local tests lack a passing result. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests: titles.filter(title => !unverifiedTests.includes(title)), unverifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1475,6 +1526,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   staged_update_handoff_probe: updateHandoffProbe,
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
   chatgpt_connector_checklist: manualChecklistProbe,
+  observatory_cost_acceptance: observatoryCostAcceptance,
   marketing_live_probe: marketingLiveProbe,
   marketing_cache_acceptance: marketingCacheAcceptance,
   marketing_personas_live: marketingPersonasLiveProbe,

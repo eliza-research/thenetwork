@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { isStagedCalendarCase, stagedCalendarReceipt } from "./calendar.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
-import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME } from "./manifest.ts";
+import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS } from "./manifest.ts";
 import { hasMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
@@ -231,6 +231,24 @@ export function resetStateCases(
   return resetIds;
 }
 
+const observatoryCostTitles = Object.values(OBSERVATORY_COST_TESTS).flat();
+
+function hasObservatoryCostReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (!checkpoint?.logFile || checkpoint.probeKey !== "observatory_cost_acceptance" || checkpoint.memoizedFromCaseId) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const verified = log?.details?.verifiedTests;
+    const unverified = log?.details?.unverifiedTests;
+    return log?.id === OBSERVATORY_COST_CASE_ID && log.probeKey === checkpoint.probeKey && log.phase === 1 &&
+      !log.memoizedFromCaseId && log.status === "manual_pending" && log.exitCode === 0 &&
+      Array.isArray(verified) && verified.length === observatoryCostTitles.length &&
+      observatoryCostTitles.every((title, index) => verified[index] === title) &&
+      Array.isArray(unverified) && unverified.length === 0;
+  } catch {
+    return false;
+  }
+}
+
 export function markManualCase(
   state: StateFile,
   def: CaseDefinition,
@@ -253,6 +271,12 @@ export function markManualCase(
   }
   if (def.probeKey === "photo_rating_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-CORE-08 requires evidence notes for the fitted photo-rating, provider, and Postgres checks.");
+  }
+  if (def.id === OBSERVATORY_COST_CASE_ID && outcome === "pass") {
+    if (!hasObservatoryCostReceipt(state.cases[def.id])) {
+      throw new Error(`${def.id} requires its named local cost-dashboard acceptance receipt before staging sign-off.`);
+    }
+    if (!notes.trim()) throw new Error(`${def.id} requires evidence notes for its staging acceptance checklist.`);
   }
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
@@ -332,6 +356,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
       (!checkpoint.manualNotes?.trim() || !hasVerifiedMarketingBudgetReceipt(checkpoint))))) {
     return "pending";
+  }
+  if (checkpoint?.id === OBSERVATORY_COST_CASE_ID &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (!checkpoint.manualNotes?.trim() || !hasObservatoryCostReceipt(checkpoint))))) {
+    return "manual_pending";
   }
   if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {

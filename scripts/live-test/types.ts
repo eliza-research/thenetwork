@@ -31,6 +31,7 @@ export type ProbeKey =
   | "staged_update_handoff_probe"
   | "staged_mcp_protocol_matrix"
   | "chatgpt_connector_checklist"
+  | "observatory_cost_acceptance"
   | "marketing_live_probe"
   | "marketing_cache_acceptance"
   | "marketing_personas_live"
@@ -54,6 +55,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "staged_update_handoff_probe",
   "staged_mcp_protocol_matrix",
   "chatgpt_connector_checklist",
+  "observatory_cost_acceptance",
   "marketing_live_probe",
   "marketing_cache_acceptance",
   "marketing_personas_live",
