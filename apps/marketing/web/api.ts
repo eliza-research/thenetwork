@@ -150,8 +150,8 @@ export function createApiClient(getToken: () => string) {
     getVideos: () => request<{ assets: unknown[] }>("GET", "/api/videos?limit=100"),
     lintVideo: (payload: { id?: string; title: string; hookText: string; dialogue: string; ftcDisclosureText?: string | null }) =>
       request<{ lint: { pass: boolean; errors: string[]; warnings: string[] } }>("POST", "/api/videos/lint", payload),
-    advanceVideoStage: (id: string, stage: string) =>
-      request<Record<string, unknown>>("POST", `/api/videos/${encodeURIComponent(id)}/stage`, { stage }),
+    advanceVideoStage: (id: string, stage: string, qaApproved?: true) =>
+      request<Record<string, unknown>>("POST", `/api/videos/${encodeURIComponent(id)}/stage`, { stage, qaApproved }),
 
     getOutreach: () => request<{ messages: unknown[] }>("GET", "/api/outreach?limit=200"),
     queueOutreach: (payload: { campaignId: string; agentId: string; humanId: string; channel: string; tier: number; subject: string; bodyText: string }) =>

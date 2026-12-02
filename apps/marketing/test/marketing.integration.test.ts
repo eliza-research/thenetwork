@@ -2541,6 +2541,53 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test.each([
+    { approval: "missing", input: {} },
+    { approval: "invalid", input: { qaApproved: "true" } },
+  ])(
+    "LT-MKT-16 requires explicit video QA approval ($approval)",
+    async ({ approval, input }) => {
+      const campaign = await api<{ campaign: { id: string } }>("POST", "/api/campaigns", {
+        slug: `video-qa-${approval}`,
+        name: "Video QA fixture",
+        appId: "slop",
+      });
+      expect(campaign.status).toBe(201);
+      const videoUrl = "https://media.example.test/qa-fixture.mp4";
+      const created = await api<{ asset: { id: string } }>("POST", "/api/videos", {
+        campaignId: campaign.data.campaign.id,
+        title: "SoHo Comedy",
+        hook: "NYC dating profile prompts",
+        script: "Every dating profile says tacos and long walks, so we picked one for lunch.",
+        stage: "script",
+        videoUrl,
+        ftcDisclosed: true,
+      });
+      expect(created.status).toBe(201);
+      const id = created.data.asset.id;
+      const stagePath = `/api/videos/${id}/stage`;
+      expect((await api("POST", stagePath, { stage: "voice_render" })).status).toBe(200);
+      const tooEarly = await api("POST", stagePath, { stage: "published", qaApproved: true });
+      expect(tooEarly.status).toBe(403);
+      expect((await store.getVideoAsset(id))?.stage).toBe("voice_render");
+      expect((await api("POST", stagePath, { stage: "qa" })).status).toBe(200);
+
+      const refused = await api<{ check: { reason: string } }>("POST", stagePath, {
+        stage: "published", ...input,
+      });
+      expect(refused.status).toBe(403);
+      expect(refused.data.check.reason).toBe("safety_lint_and_qa_approval_required_before_publish");
+      expect((await store.getVideoAsset(id))?.stage).toBe("qa");
+      expect((await api("POST", stagePath, { stage: "published", qaApproved: false })).status).toBe(403);
+      expect((await store.getVideoAsset(id))?.stage).toBe("qa");
+
+      const published = await api("POST", stagePath, { stage: "published", qaApproved: true });
+      expect(published.status).toBe(200);
+      expect(await store.getVideoAsset(id)).toMatchObject({ stage: "published", videoUrl });
+    },
+    TEST_TIMEOUT,
+  );
+
   test(
     "12. Autopilot Daemon (UTC day rollover + STOP-spike lockdown breaker) & Live SSE /api/events",
     async () => {
