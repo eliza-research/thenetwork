@@ -2269,14 +2269,23 @@ export function probeCounterTimeDecision(body: string, offeredTimes: boolean, re
 
 export function counterTimeChoices<T extends ProbeSpan>(text: string, mentions: readonly T[]): T[] {
   const memberChoiceAt = (at: number) => authoredAt(text, at) && !inConditionalClause(text, at);
-  const authored = mentions.filter(mention => memberChoiceAt(mention.at));
-  const joined = joinedProbeRefusals(text, authored, memberChoiceAt);
-  const refused = new Set(authored.filter(({ at, end }) => namedExclusionAt(text, at) || namedExclusionVerbFirstAt(text, at)
+  const authoredClocks = mentions.filter(mention => memberChoiceAt(mention.at));
+  if (!authoredClocks.length) return [];
+  const describedTimes = completeProbeTimeMentions(text, true, memberChoiceAt, directProbeDayLists(text))
+    .filter(time => memberChoiceAt(time.at));
+  const clockScopes = authoredClocks.map(clock => ({
+    clock,
+    scope: describedTimes.find(time => time.at <= clock.at && clock.end <= time.end) ?? clock,
+  }));
+  const otherTimes = describedTimes.filter(time => !authoredClocks.some(clock => clock.at < time.end && time.at < clock.end));
+  const refusalScope = [...new Set<ProbeSpan>([...clockScopes.map(({ scope }) => scope), ...otherTimes])];
+  const joined = joinedProbeRefusals(text, refusalScope, memberChoiceAt);
+  const refused = new Set<ProbeSpan>(refusalScope.filter(({ at, end }) => namedExclusionAt(text, at) || namedExclusionVerbFirstAt(text, at)
     || probeTimeIsRefused(text, at, end) || refusalAfter(text, at, end)));
-  const open = (mention: T) => !joined.has(mention) && !refused.has(mention);
+  const open = (mention: ProbeSpan) => !joined.has(mention) && !refused.has(mention);
   const refusedElsewhere = joined.size > 0 || refused.size > 0;
-  return authored.filter(mention => open(mention)
-    && (!refusedElsewhere || eitherProbeRefusalAt(text, mention, authored, open) < 0));
+  return clockScopes.filter(({ scope }) => open(scope)
+    && (!refusedElsewhere || eitherProbeRefusalAt(text, scope, refusalScope, open) < 0)).map(({ clock }) => clock);
 }
 
 export function parseProbeReply(

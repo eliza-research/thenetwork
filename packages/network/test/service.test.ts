@@ -349,6 +349,10 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     { kind: "conditional alternative", text: "Yes if Sunday at 2pm instead.", expected: [] },
     { kind: "joined refusal", text: "Yes. Friday at 6pm and Sunday at 2pm don't work. How about Thursday at 7pm instead?",
       expected: [thursdayCounter], excluded: [fridayCounter, sundayCounter.start] },
+    { kind: "joined daypart refusal", text: "Yes. Friday at 6pm and Sunday afternoon don't work. How about Thursday at 7pm instead?",
+      expected: [thursdayCounter], excluded: [fridayCounter, sundayCounter.start] },
+    { kind: "restated clock and joined daypart refusal", text: "Yes. Friday at 6pm in the evening and Sunday afternoon don't work. How about Thursday at 7pm instead?",
+      expected: [thursdayCounter], excluded: [fridayCounter, sundayCounter.start] },
     { kind: "linked either refusal", text: "Absolutely. Friday at 6pm won't work. Sunday at 2pm either. How about Thursday at 7pm instead?",
       expected: [thursdayCounter], excluded: [fridayCounter, sundayCounter.start] },
   ])("LT-CORE-14 requires exact consent for a counter time ($kind)", async ({ text, expected, excluded }) => {
