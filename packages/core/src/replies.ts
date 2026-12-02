@@ -697,12 +697,14 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
     const clauses = sentence.split(/[,;]/).map(norm);
     const scopes = clauses.map((clause, index) => receivingScope(clause, clauses[index - 1], clauses[index + 1]));
     const spanishScopes = clauses.map((clause, index) => spanishRefusalScope(clause, clauses[index - 1]));
-    const boundedIndex = clauses.findIndex((clause, index) => BOUNDED_CLAUSE.test(clause) || scopes[index] !== undefined || spanishScopes[index] !== undefined);
+    const reported = clauses.map((_, index) => isIndirectReporter(clauses[index - 1] ?? ""));
+    const boundedIndex = clauses.findIndex((clause, index) => !reported[index]
+      && (BOUNDED_CLAUSE.test(clause) || scopes[index] !== undefined || spanishScopes[index] !== undefined));
     if (boundedIndex === -1) {
       if (hasScopedRefusal && isStopKeyword(sentence)) return undefined;
       if (clauses.some((clause, index) => boundedClauseRefuses(clause)
         && !/\b(?:said|says|told|asked)\b/.test(clause)
-        && !SPANISH_REPORTER_TAIL.test(clauses[index - 1] ?? ""))) return undefined;
+        && !reported[index])) return undefined;
       continue;
     }
     const receivingClock = scopes[boundedIndex]?.kind === "clock";
@@ -717,6 +719,7 @@ export function readClockBoundedRefusal(text: string): ClockBoundedRefusal | und
     }
     found = true;
     for (const [index, clause] of clauses.slice(boundedIndex).entries()) {
+      if (reported[boundedIndex + index]) continue;
       const scope = scopes[boundedIndex + index];
       if (index > 0 && scopes[boundedIndex + index - 1]?.combinesNext) continue;
       const kind = scope?.kind ?? spanishScopes[boundedIndex + index];
@@ -873,6 +876,10 @@ function splitOptOutParts(text: string, separator = OPT_OUT_CLAUSE): OptOutPart[
 const REPORTER_TAIL = /\b(?:said|says|told(?: me)?|asked(?: me)?)(?: to)?$/;
 const DIRECT_REPORTER_TAIL = /^i (?:(?:already|just) )?said$/;
 
+function isIndirectReporter(clause: string): boolean {
+  return SPANISH_REPORTER_TAIL.test(clause) || (REPORTER_TAIL.test(clause) && !BOUNDED_DIRECT_REPORTER.test(clause));
+}
+
 function optOutClauses(
   text: string,
   norm: (value: string) => string,
@@ -891,9 +898,12 @@ function optOutClauses(
   const spanishScopes = mayHaveSpanishScope ? parts.map((part, index) =>
     spanishRefusalScope(normalized[index]!, part.sentenceStart ? undefined : normalized[index - 1])) : [];
   const hasSpanishScope = spanishScopes.some(scope => scope !== undefined);
-  if (!hasNegated && !hasReported && !receiving && !hasSpanishScope) return [{ text: t, exactStop: false }];
+  if ((receiving || hasSpanishScope) && splitOptOutParts(text, OPT_OUT_SENTENCE)
+    .some(({ text: sentence, question }) => !question && stopStatementIsDirect(sentence) && isStopKeyword(sentence))) {
+    return [{ text: t, exactStop: true }];
+  }
   return parts.flatMap(({text: part, sentenceStart, sentenceEnd, question}, i) => {
-    if ((receiving || hasSpanishScope) && (question || !stopStatementIsDirect(part))) return [];
+    if ((receiving || mayHaveSpanishScope) && (question || !stopStatementIsDirect(part))) return [];
     if (spanishScopes[i] === "temporary" || spanishScopes[i] === "ambiguous_clock") return [];
     if (isLeave(part)) return [];
     const clause = normalized[i]!;
@@ -901,12 +911,13 @@ function optOutClauses(
       sentenceEnd ? undefined : normalized[i + 1])) return [];
     if (i > 0) {
       const prev = normalized[i - 1]!;
-      if ((REPORTER_TAIL.test(prev) && !DIRECT_REPORTER_TAIL.test(prev)) || (hasSpanishScope && SPANISH_REPORTER_TAIL.test(prev))) return [];
+      if ((REPORTER_TAIL.test(prev) && !DIRECT_REPORTER_TAIL.test(prev))
+        || (!sentenceStart && (receiving || mayHaveSpanishScope) && SPANISH_REPORTER_TAIL.test(prev))) return [];
     }
     if (!clause) return [];
     if ((REPORTED_OR_INSTRUCTIONAL_STOP.test(clause) && !isDirectReportedStop(clause))
       || (REPORTED_BOUNDED_REFUSAL.test(clause) && !isDirectReporter(clause)) || isThirdPersonStopRequest(clause)) return [];
-    if (!NEGATED_OPT_OUT.test(clause)) return [{text: clause, exactStop: (receiving || hasSpanishScope) && sentenceStart && sentenceEnd && isStopKeyword(part)}];
+    if (!NEGATED_OPT_OUT.test(clause)) return [{text: clause, exactStop: false}];
     const [first, last, ...rest] = part.split(OPT_OUT_COORDINATION).map(norm);
     if (!first || !last || rest.length) return [];
     const result = coordinatedStopClause(readStopConjunct(first, startsStop), readStopConjunct(last, startsStop));

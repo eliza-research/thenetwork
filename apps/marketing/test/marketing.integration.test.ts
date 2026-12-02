@@ -494,6 +494,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       { key: "we-for-now", text: "We want to stop receiving these messages for now.", stopped: false },
       { key: "reported", text: "My roommate wanted me to stop receiving these messages.", stopped: false },
       { key: "different-service", text: "My banking app wants me to stop receiving these messages.", stopped: false },
+      { key: "clock-stop-courtesy", text: "Please stop receiving these messages after 10 pm. STOP, please.", stopped: true },
+      { key: "clock-courtesy-question", text: "Please stop receiving these messages after 10 pm. STOP, please?", stopped: false },
       { key: "unbounded", text: "Please stop receiving these messages.", stopped: true },
       { key: "later-stop", text: "My roommate wanted me to stop receiving these messages. STOP.", stopped: true },
       { key: "later-question", text: "My roommate wanted me to stop receiving these messages. STOP?", stopped: false },
@@ -541,6 +543,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       { key: "ambiguous-clock", text: "No me mande mensajes después de las 10.", stopped: false },
       { key: "independent-stop", text: "No me mande mensajes por ahora. STOP.", stopped: true },
       { key: "independent-baja", text: "No me escriba antes de las 07:30. BAJA.", stopped: true },
+      { key: "es-stop-courtesy", text: "No me escriba antes de las 07:30. STOP, please.", stopped: true },
+      { key: "es-baja-courtesy", text: "No me escriba antes de las 07:30. BAJA, por favor.", stopped: false },
+      { key: "es-single-quoted", text: "‘No me escriba antes de las 07:30. STOP.’", stopped: false },
       { key: "reported-stop", text: "No me escriba antes de las 07:30. Mi amigo dijo, STOP.", stopped: false },
     ];
     const actual = [];
