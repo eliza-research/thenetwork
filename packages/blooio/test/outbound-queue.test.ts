@@ -157,9 +157,9 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     await a`insert into network.members (id,app_id,home_city,prefs) values (${memberId},'friends','nyc',${{ quietHours: [0, 0] }}::jsonb)`;
     await q.enqueue(a, [{ id: "quiet-claim-probe", memberId, to: "+12125553213", kind: "proactive", text: "Would you like to meet?", timeZone: NY }]);
     await q.drain();
-    const [row] = await a`select status,attempts,person_cap,lease_until,next_attempt_at from platform.outbound where id='quiet-claim-probe'`;
-    expect([row.status, row.attempts, row.person_cap, row.lease_until, new Date(row.next_attempt_at).getTime()])
-      .toEqual(["deferred_quiet_hours", 0, false, null, Date.UTC(2026, 9, 9, 12)]);
+    const [row] = await a`select status,attempts,person_cap,lease_until,next_attempt_at,quiet_held from platform.outbound where id='quiet-claim-probe'`;
+    expect([row.status, row.attempts, row.person_cap, row.lease_until, new Date(row.next_attempt_at).getTime(), row.quiet_held])
+      .toEqual(["deferred_quiet_hours", 0, false, null, Date.UTC(2026, 9, 9, 12), true]);
     expect(calls).toEqual([]);
     expect(claims).toEqual([]);
     expect(refunds).toEqual(["quiet-claim-probe"]);

@@ -30,6 +30,11 @@ test.skipIf(!pgAvailable).each([
   { name: "the venue pivots before the quiet window opened", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 15, pivot: true },
   { name: "quiet hours end at the waiting notice", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 18 },
   { name: "a temporarily refused quiet-hours ping cannot retry after escalation", retryAt: 24, checkIn: false, sentOnRetry: false, quietUntil: 15 },
+  { name: "queued ping turns quiet and wakes before escalation", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 15, quietAfterEnqueue: true },
+  { name: "queued ping turns quiet and wakes after escalation", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 20, quietAfterEnqueue: true },
+  { name: "queued ping turns quiet, attempts once and cannot retry after escalation", retryAt: 24, checkIn: false, sentOnRetry: false, quietUntil: 15, quietAfterEnqueue: true },
+  { name: "queued quiet ping cannot wake against a replacement venue", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 15, quietAfterEnqueue: true, pivot: true },
+  { name: "leaving clears the queued quiet ping's private context", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 15, quietAfterEnqueue: true, earlyTurn: "leave friends.help" },
 ])("a booked no-show ping follows the current arrival state ($name)", async scenario => {
   const url = await migratedDb("meetup_no_show_ping");
   const sql = new SQL(url);
@@ -61,6 +66,11 @@ test.skipIf(!pgAvailable).each([
       },
     },
   });
+  let drainQueue = true;
+  if (scenario.quietAfterEnqueue) {
+    const deliver = adapter.deliver.bind(adapter);
+    adapter.deliver = messages => drainQueue ? deliver(messages) : Promise.resolve([]);
+  }
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null,
     adapter: (_net, rt) => rt.id === runtimeId ? adapter : new DryRunAdapter(),
@@ -218,23 +228,44 @@ test.skipIf(!pgAvailable).each([
       return;
     }
 
-    if (scenario.quietUntil !== undefined) {
+    const setQuietHours = async () => {
       // spec/recipientEligibility.md, "Quiet hours hold every send that can wait"
       await text("quiet-b", secondPhone, "Set quiet hours from 3 pm to 4 pm");
       expect(await sql`select prefs->'quietHours' as quiet from network.members where app_id=${app.id} and id=${ids[1]!}`)
         .toEqual([{ quiet: [15, 16] }]);
-    }
+    };
+    if (scenario.quietUntil !== undefined && !scenario.quietAfterEnqueue) await setQuietHours();
     await tick(11);
     expect(await pings()).toEqual([]);
+    if (scenario.quietAfterEnqueue) drainQueue = false;
     await tick(12);
     if (scenario.quietUntil !== undefined) {
-      expect(await pings()).toEqual([]);
+      if (scenario.quietAfterEnqueue) {
+        const [pending] = await pings();
+        expect(pending).toMatchObject({ id: `meetup-no-show:${encodeURIComponent(oppId)}:${encodeURIComponent(ids[1]!)}:${opp.scheduleRevision ?? 0}`,
+          member_id: ids[1], status: "pending" });
+        const [context] = await sql<{ admission_context_hash: string | null }[]>`
+          select admission_context_hash from platform.outbound where id=${pending!.id}`;
+        expect(context?.admission_context_hash).toMatch(/^[0-9a-f]{64}$/);
+        clock.set(start + 13 * MINUTE);
+        await setQuietHours();
+        drainQueue = true;
+        await rt.deliver();
+        expect(await sql`select status,attempts,quiet_held from platform.outbound where id=${pending!.id}`)
+          .toEqual([{ status: "deferred_quiet_hours", attempts: 0, quiet_held: true }]);
+      } else expect(await pings()).toEqual([]);
       expect(attemptedPings).toEqual([]);
       if (scenario.earlyTurn) {
         clock.set(start + 13 * MINUTE);
         await text("changed-b", secondPhone, scenario.earlyTurn);
         if (scenario.earlyTurn === "STOP") {
           expect(await sql`select opted_out from network.members where app_id=${app.id} and id=${ids[1]!}`).toEqual([{ opted_out: true }]);
+        } else if (scenario.earlyTurn === "leave friends.help") {
+          expect(await sql`select status,admission_context_hash from platform.outbound where app_id=${app.id} and opportunity_id=${oppId}
+            and id like 'meetup-no-show:%'`).toEqual([{ status: "dropped_forgotten", admission_context_hash: null }]);
+          await tick(scenario.quietUntil);
+          expect(attemptedPings).toEqual([]);
+          return;
         } else {
           expect((await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId)?.checkedInIds).toEqual(ids);
         }
@@ -245,11 +276,13 @@ test.skipIf(!pgAvailable).each([
         const current = (await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId);
         expect(current).toMatchObject({ pivoted: true, activeVenueId: meetup.backupVenueId });
       }
+      if (scenario.quietUntil > 18) await tick(18);
       await tick(scenario.quietUntil);
-      if (scenario.quietUntil === 18) expect(waiting()).toEqual([firstPhone]);
-      if (scenario.earlyTurn || scenario.pivot || scenario.quietUntil === 18) {
+      if (scenario.quietUntil >= 18) expect(waiting()).toEqual([firstPhone]);
+      if (scenario.earlyTurn || scenario.pivot || scenario.quietUntil >= 18) {
         await tick(46);
-        expect(await pings()).toEqual([]);
+        if (scenario.quietAfterEnqueue) expect((await pings()).map(row => row.status)).toEqual(["suppressed_ineligible"]);
+        else expect(await pings()).toEqual([]);
         expect(attemptedPings).toEqual([]);
         return;
       }
@@ -257,6 +290,7 @@ test.skipIf(!pgAvailable).each([
     const [ping] = await pings();
     expect(ping).toMatchObject({ member_id: ids[1], status: scenario.retryAt === null ? "sent" : "retry_scheduled" });
     expect(attemptedPings.map(call => call.to)).toEqual([secondPhone]);
+    if (scenario.quietAfterEnqueue) expect(await sql`select quiet_held from platform.outbound where id=${ping!.id}`).toEqual([{ quiet_held: true }]);
 
     if (scenario.retryAt === null) {
       await tick(17);

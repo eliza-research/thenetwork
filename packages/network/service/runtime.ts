@@ -1915,7 +1915,7 @@ export class NetworkRuntime {
         community = null, occupation = null, bio = null, participation_window=null, prefs = '{}'::jsonb, unanswered_proactive = 0, joined_at = null, person_id = null where app_id = ${app} and id = ${id}`;
       if (personIds.has(id)) await tx`select notify.forget_data(${personIds.get(id)!},${app})`;
       // The persisted queue keeps no text or address of theirs; what still waits is never sent.
-      await tx`update platform.outbound set body = null, to_address = null, ended_at = coalesce(ended_at, ${new Date(this.clock.now())}),
+      await tx`update platform.outbound set body = null, to_address = null, admission_context_hash = null, ended_at = coalesce(ended_at, ${new Date(this.clock.now())}),
         status = case when status = any(${`{${WAITING_STATUSES.join(",")}}`}::text[]) then 'dropped_forgotten' else status end
         where app_id = ${app} and member_id = ${id}`;
     }
