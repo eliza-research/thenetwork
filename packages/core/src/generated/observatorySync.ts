@@ -156,19 +156,19 @@ export function step(current: ObservatorySync, event: Event): ObservatorySync {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "changeView") { const r0 = Object.hasOwn(raw, "appName") ? raw["appName"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "viewMode") ? raw["viewMode"] : undefined; const p1 = typeof r1 === "string" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "changeView", appName: p0, viewMode: p1 }; }
+    if (type === "startLoad") return { type: "startLoad" };
+    if (type === "publishSnapshot") { const r0 = Object.hasOwn(raw, "generation") ? raw["generation"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "appName") ? raw["appName"] : undefined; const p1 = typeof r1 === "string" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "viewMode") ? raw["viewMode"] : undefined; const p2 = typeof r2 === "string" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "version") ? raw["version"] : undefined; const p3 = typeof r3 === "number" && Number.isSafeInteger(r3) ? r3 + 0 : undefined; if (p3 === undefined) return undefined; return { type: "publishSnapshot", generation: p0, appName: p1, viewMode: p2, version: p3 }; }
+    if (type === "failLoad") { const r0 = Object.hasOwn(raw, "generation") ? raw["generation"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "failLoad", generation: p0 }; }
+    if (type === "acceptDelta") { const r0 = Object.hasOwn(raw, "version") ? raw["version"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "acceptDelta", version: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "changeView" && typeof raw.appName === "string" && typeof raw.viewMode === "string") return { type: "changeView", appName: raw.appName, viewMode: raw.viewMode };
-  if (raw.type === "startLoad") return { type: "startLoad" };
-  if (raw.type === "publishSnapshot" && Number.isSafeInteger(raw.generation) && typeof raw.appName === "string" && typeof raw.viewMode === "string" && Number.isSafeInteger(raw.version)) return { type: "publishSnapshot", generation: raw.generation, appName: raw.appName, viewMode: raw.viewMode, version: raw.version };
-  if (raw.type === "failLoad" && Number.isSafeInteger(raw.generation)) return { type: "failLoad", generation: raw.generation };
-  if (raw.type === "acceptDelta" && Number.isSafeInteger(raw.version)) return { type: "acceptDelta", version: raw.version };
-  return undefined;
 }
 
 /**
@@ -179,15 +179,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ObservatorySync | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ObservatorySync | undefined = ((v0: unknown): ObservatorySync | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 5) return undefined; const f0_r0 = Object.hasOwn(o0, "appName") ? o0["appName"] : undefined; const f0_v0 = typeof f0_r0 === "string" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "viewMode") ? o0["viewMode"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "generation") ? o0["generation"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v3 = (f0_r3 === "Unsynced" || f0_r3 === "Loading" || f0_r3 === "Live") ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "version") ? o0["version"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; return { appName: f0_v0, viewMode: f0_v1, generation: f0_v2, phase: f0_v3, version: f0_v4 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && typeof raw.appName === "string" && typeof raw.viewMode === "string" && Number.isSafeInteger(raw.generation) && (raw.phase === "Unsynced" || raw.phase === "Loading" || raw.phase === "Live") && Number.isSafeInteger(raw.version) && Object.keys(raw).length === 5)) return undefined;
-  const parsed: ObservatorySync = ({ appName: raw.appName, viewMode: raw.viewMode, generation: raw.generation, phase: raw.phase, version: raw.version });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

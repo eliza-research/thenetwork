@@ -121,15 +121,15 @@ export function step(current: ReceiptJourney, event: Event): ReceiptJourneyStep 
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "reportDelivery") { const r0 = Object.hasOwn(raw, "report") ? raw["report"] : undefined; const p0 = (r0 === "UnknownReport" || r0 === "AcceptedReport" || r0 === "AlternativeAcceptance" || r0 === "RejectedReport") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "reportDelivery", report: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "reportDelivery" && (raw.report === "UnknownReport" || raw.report === "AcceptedReport" || raw.report === "AlternativeAcceptance" || raw.report === "RejectedReport")) return { type: "reportDelivery", report: raw.report };
-  return undefined;
 }
 
 /**
@@ -140,15 +140,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ReceiptJourney | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ReceiptJourney | undefined = ((v0: unknown): ReceiptJourney | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "receipt") ? o0["receipt"] : undefined; const f0_v0 = ((v1: unknown): ReceiptObservation | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const tag1 = Object.hasOwn(o1, "tag") ? o1.tag : undefined; if (tag1 === "NoReceipt") { if (Object.keys(o1).length !== 1) return undefined; return { tag: "NoReceipt" }; } if (tag1 === "SavedReceipt") { if (Object.keys(o1).length !== 2) return undefined; const a1_1_r0 = Object.hasOwn(o1, "report") ? o1["report"] : undefined; const a1_1_v0 = (a1_1_r0 === "UnknownReport" || a1_1_r0 === "AcceptedReport" || a1_1_r0 === "AlternativeAcceptance" || a1_1_r0 === "RejectedReport") ? a1_1_r0 : undefined; if (a1_1_v0 === undefined) return undefined; return { tag: "SavedReceipt", report: a1_1_v0 }; } return undefined; })(f0_r0); if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "replyStatus") ? o0["replyStatus"] : undefined; const f0_v1 = typeof f0_r1 === "string" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { receipt: f0_v0, replyStatus: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && typeof raw.receipt === "object" && raw.receipt !== null && !Array.isArray(raw.receipt) && (raw.receipt.tag === "NoReceipt" && Object.keys(raw.receipt).length === 1 || raw.receipt.tag === "SavedReceipt" && (raw.receipt.report === "UnknownReport" || raw.receipt.report === "AcceptedReport" || raw.receipt.report === "AlternativeAcceptance" || raw.receipt.report === "RejectedReport") && Object.keys(raw.receipt).length === 2) && typeof raw.replyStatus === "string" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: ReceiptJourney = ({ receipt: (raw.receipt.tag === "NoReceipt" ? { tag: raw.receipt.tag } : { tag: raw.receipt.tag, report: raw.receipt.report }), replyStatus: raw.replyStatus });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

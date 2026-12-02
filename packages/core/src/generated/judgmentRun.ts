@@ -155,19 +155,19 @@ export function step(current: JudgmentRun, event: Event): JudgmentRun {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_PassOption = (v: unknown): PassOption | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "enabled") ? o0["enabled"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "limit") ? o0["limit"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "supported") ? o0["supported"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; return { enabled: f0_v0, limit: f0_v1, supported: f0_v2 }; };
+    if (type === "configureRun") { const r0 = Object.hasOwn(raw, "rubricOption") ? raw["rubricOption"] : undefined; const p0 = parse_PassOption(r0); if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "screenOption") ? raw["screenOption"] : undefined; const p1 = parse_PassOption(r1); if (p1 === undefined) return undefined; return { type: "configureRun", rubricOption: p0, screenOption: p1 }; }
+    if (type === "finishScreen") return { type: "finishScreen" };
+    if (type === "finishRubric") { const r0 = Object.hasOwn(raw, "deepOption") ? raw["deepOption"] : undefined; const p0 = parse_PassOption(r0); if (p0 === undefined) return undefined; return { type: "finishRubric", deepOption: p0 }; }
+    if (type === "finishDeepReview") return { type: "finishDeepReview" };
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_PassOption = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.enabled === "boolean" && Number.isSafeInteger(v.limit) && typeof v.supported === "boolean";
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "configureRun" && is_PassOption(raw.rubricOption) && is_PassOption(raw.screenOption)) return { type: "configureRun", rubricOption: ({ enabled: raw.rubricOption.enabled, limit: raw.rubricOption.limit, supported: raw.rubricOption.supported }), screenOption: ({ enabled: raw.screenOption.enabled, limit: raw.screenOption.limit, supported: raw.screenOption.supported }) };
-  if (raw.type === "finishScreen") return { type: "finishScreen" };
-  if (raw.type === "finishRubric" && is_PassOption(raw.deepOption)) return { type: "finishRubric", deepOption: ({ enabled: raw.deepOption.enabled, limit: raw.deepOption.limit, supported: raw.deepOption.supported }) };
-  if (raw.type === "finishDeepReview") return { type: "finishDeepReview" };
-  return undefined;
 }
 
 /**
@@ -178,15 +178,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): JudgmentRun | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: JudgmentRun | undefined = ((v0: unknown): JudgmentRun | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingSetup" || f0_r0 === "Screening" || f0_r0 === "Rubric" || f0_r0 === "DeepReview" || f0_r0 === "Complete") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "deepAllowed") ? o0["deepAllowed"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, deepAllowed: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingSetup" || raw.phase === "Screening" || raw.phase === "Rubric" || raw.phase === "DeepReview" || raw.phase === "Complete") && typeof raw.deepAllowed === "boolean" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: JudgmentRun = ({ phase: raw.phase, deepAllowed: raw.deepAllowed });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

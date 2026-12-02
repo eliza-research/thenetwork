@@ -503,21 +503,21 @@ export function step(current: AutomatedReview, event: Event): AutomatedReview {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "recordJudgment") { const r0 = Object.hasOwn(raw, "revision") ? raw["revision"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "verdict") ? raw["verdict"] : undefined; const p1 = (r1 === "JudgeApproves" || r1 === "JudgeFlags" || r1 === "JudgeUndecided" || r1 === "JudgeCannotRun") ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "packetCurrent") ? raw["packetCurrent"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "gatesPass") ? raw["gatesPass"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; const r4 = Object.hasOwn(raw, "late") ? raw["late"] : undefined; const p4 = typeof r4 === "boolean" ? r4 : undefined; if (p4 === undefined) return undefined; return { type: "recordJudgment", revision: p0, verdict: p1, packetCurrent: p2, gatesPass: p3, late: p4 }; }
+    if (type === "holdUnjudged") { const r0 = Object.hasOwn(raw, "waitedMs") ? raw["waitedMs"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "matchingOn") ? raw["matchingOn"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "holdUnjudged", waitedMs: p0, matchingOn: p1 }; }
+    if (type === "staffDecide") { const r0 = Object.hasOwn(raw, "revision") ? raw["revision"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "approve") ? raw["approve"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "gatesPass") ? raw["gatesPass"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "late") ? raw["late"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; return { type: "staffDecide", revision: p0, approve: p1, gatesPass: p2, late: p3 }; }
+    if (type === "staffReroll") { const r0 = Object.hasOwn(raw, "revision") ? raw["revision"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "late") ? raw["late"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "replacementFound") ? raw["replacementFound"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "staffReroll", revision: p0, late: p1, replacementFound: p2 }; }
+    if (type === "stopApproved") { const r0 = Object.hasOwn(raw, "revealed") ? raw["revealed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "stopApproved", revealed: p0 }; }
+    if (type === "expireReview") { const r0 = Object.hasOwn(raw, "late") ? raw["late"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "expireReview", late: p0 }; }
+    if (type === "closeReview") return { type: "closeReview" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "recordJudgment" && Number.isSafeInteger(raw.revision) && (raw.verdict === "JudgeApproves" || raw.verdict === "JudgeFlags" || raw.verdict === "JudgeUndecided" || raw.verdict === "JudgeCannotRun") && typeof raw.packetCurrent === "boolean" && typeof raw.gatesPass === "boolean" && typeof raw.late === "boolean") return { type: "recordJudgment", revision: raw.revision, verdict: raw.verdict, packetCurrent: raw.packetCurrent, gatesPass: raw.gatesPass, late: raw.late };
-  if (raw.type === "holdUnjudged" && Number.isSafeInteger(raw.waitedMs) && typeof raw.matchingOn === "boolean") return { type: "holdUnjudged", waitedMs: raw.waitedMs, matchingOn: raw.matchingOn };
-  if (raw.type === "staffDecide" && Number.isSafeInteger(raw.revision) && typeof raw.approve === "boolean" && typeof raw.gatesPass === "boolean" && typeof raw.late === "boolean") return { type: "staffDecide", revision: raw.revision, approve: raw.approve, gatesPass: raw.gatesPass, late: raw.late };
-  if (raw.type === "staffReroll" && Number.isSafeInteger(raw.revision) && typeof raw.late === "boolean" && typeof raw.replacementFound === "boolean") return { type: "staffReroll", revision: raw.revision, late: raw.late, replacementFound: raw.replacementFound };
-  if (raw.type === "stopApproved" && typeof raw.revealed === "boolean") return { type: "stopApproved", revealed: raw.revealed };
-  if (raw.type === "expireReview" && typeof raw.late === "boolean") return { type: "expireReview", late: raw.late };
-  if (raw.type === "closeReview") return { type: "closeReview" };
-  return undefined;
 }
 
 /**
@@ -528,15 +528,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): AutomatedReview | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: AutomatedReview | undefined = ((v0: unknown): AutomatedReview | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingJudge" || f0_r0 === "HeldForStaff" || f0_r0 === "ReviewApproved" || f0_r0 === "ReviewStopped" || f0_r0 === "ReviewRejected" || f0_r0 === "ReviewExpired" || f0_r0 === "ReviewInvalidated") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "revision") ? o0["revision"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "approver") ? o0["approver"] : undefined; const f0_v2 = (f0_r2 === "NoApprover" || f0_r2 === "JudgeApprover" || f0_r2 === "StaffApprover") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, revision: f0_v1, approver: f0_v2 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingJudge" || raw.phase === "HeldForStaff" || raw.phase === "ReviewApproved" || raw.phase === "ReviewStopped" || raw.phase === "ReviewRejected" || raw.phase === "ReviewExpired" || raw.phase === "ReviewInvalidated") && Number.isSafeInteger(raw.revision) && (raw.approver === "NoApprover" || raw.approver === "JudgeApprover" || raw.approver === "StaffApprover") && Object.keys(raw).length === 3)) return undefined;
-  const parsed: AutomatedReview = ({ phase: raw.phase, revision: raw.revision, approver: raw.approver });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

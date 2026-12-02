@@ -157,18 +157,18 @@ export function step(current: JudgmentAttempt, event: Event): JudgmentAttempt {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "readCache") { const r0 = Object.hasOwn(raw, "available") ? raw["available"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readCache", available: p0 }; }
+    if (type === "receiveVerdict") return { type: "receiveVerdict" };
+    if (type === "completeWrite") return { type: "completeWrite" };
+    if (type === "failAttempt") return { type: "failAttempt" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "readCache" && typeof raw.available === "boolean") return { type: "readCache", available: raw.available };
-  if (raw.type === "receiveVerdict") return { type: "receiveVerdict" };
-  if (raw.type === "completeWrite") return { type: "completeWrite" };
-  if (raw.type === "failAttempt") return { type: "failAttempt" };
-  return undefined;
 }
 
 /**
@@ -179,15 +179,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): JudgmentAttempt | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: JudgmentAttempt | undefined = ((v0: unknown): JudgmentAttempt | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "LookupCache" || f0_r0 === "ReuseVerdict" || f0_r0 === "RequestVerdict" || f0_r0 === "StoreVerdict" || f0_r0 === "NewVerdict" || f0_r0 === "AttemptFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "LookupCache" || raw.phase === "ReuseVerdict" || raw.phase === "RequestVerdict" || raw.phase === "StoreVerdict" || raw.phase === "NewVerdict" || raw.phase === "AttemptFailed") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: JudgmentAttempt = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

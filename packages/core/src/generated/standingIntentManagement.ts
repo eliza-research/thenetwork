@@ -409,16 +409,16 @@ export function step(current: IntentManagement, event: Event): IntentManagement 
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "authorizeIntentCommand") { const r0 = Object.hasOwn(raw, "allowed") ? raw["allowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "command") ? raw["command"] : undefined; const p1 = (r1 === "ListIntents" || r1 === "PauseIntent" || r1 === "CloseIntent" || r1 === "ResumeIntent" || r1 === "KeepIntent" || r1 === "UndoIntent") ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "authorizeIntentCommand", allowed: p0, command: p1 }; }
+    if (type === "chooseOwnedIntent") { const r0 = Object.hasOwn(raw, "matches") ? raw["matches"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "live") ? raw["live"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "paused") ? raw["paused"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "chooseOwnedIntent", matches: p0, live: p1, paused: p2 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "authorizeIntentCommand" && typeof raw.allowed === "boolean" && (raw.command === "ListIntents" || raw.command === "PauseIntent" || raw.command === "CloseIntent" || raw.command === "ResumeIntent" || raw.command === "KeepIntent" || raw.command === "UndoIntent")) return { type: "authorizeIntentCommand", allowed: raw.allowed, command: raw.command };
-  if (raw.type === "chooseOwnedIntent" && Number.isSafeInteger(raw.matches) && typeof raw.live === "boolean" && typeof raw.paused === "boolean") return { type: "chooseOwnedIntent", matches: raw.matches, live: raw.live, paused: raw.paused };
-  return undefined;
 }
 
 /**
@@ -429,15 +429,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): IntentManagement | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: IntentManagement | undefined = ((v0: unknown): IntentManagement | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingMember" || f0_r0 === "ShowIntents" || f0_r0 === "SelectIntent" || f0_r0 === "MemberRefused" || f0_r0 === "UnknownIntent" || f0_r0 === "AmbiguousIntent" || f0_r0 === "IntentUnchanged" || f0_r0 === "PauseSelected" || f0_r0 === "CloseSelected" || f0_r0 === "ResumeSelected" || f0_r0 === "KeepSelected" || f0_r0 === "UndoRequested") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "command") ? o0["command"] : undefined; const f0_v1 = (f0_r1 === "ListIntents" || f0_r1 === "PauseIntent" || f0_r1 === "CloseIntent" || f0_r1 === "ResumeIntent" || f0_r1 === "KeepIntent" || f0_r1 === "UndoIntent") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, command: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingMember" || raw.phase === "ShowIntents" || raw.phase === "SelectIntent" || raw.phase === "MemberRefused" || raw.phase === "UnknownIntent" || raw.phase === "AmbiguousIntent" || raw.phase === "IntentUnchanged" || raw.phase === "PauseSelected" || raw.phase === "CloseSelected" || raw.phase === "ResumeSelected" || raw.phase === "KeepSelected" || raw.phase === "UndoRequested") && (raw.command === "ListIntents" || raw.command === "PauseIntent" || raw.command === "CloseIntent" || raw.command === "ResumeIntent" || raw.command === "KeepIntent" || raw.command === "UndoIntent") && Object.keys(raw).length === 2)) return undefined;
-  const parsed: IntentManagement = ({ phase: raw.phase, command: raw.command });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

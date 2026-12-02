@@ -88,6 +88,9 @@
   "engines": {
     "node": "26.x"
   },
+  "vibestack": {
+    "signOff": true
+  },
   "dependencies": {
     "tsx": "4.23.15"
   }

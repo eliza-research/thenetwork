@@ -570,23 +570,23 @@ export function step(current: PhotosViewPage, event: Event): PhotosViewPage {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_ViewOpenAnswer = (v: unknown): ViewOpenAnswer | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "kind") ? o0["kind"] : undefined; const f0_v0 = (f0_r0 === "OpenShown" || f0_r0 === "OpenOtherDevice" || f0_r0 === "OpenGone" || f0_r0 === "OpenReplaced" || f0_r0 === "OpenUnreachable" || f0_r0 === "OpenFailed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "count") ? o0["count"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { kind: f0_v0, count: f0_v1 }; };
+    if (type === "openViewPage") { const r0 = Object.hasOwn(raw, "tokenWellFormed") ? raw["tokenWellFormed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "openViewPage", tokenWellFormed: p0 }; }
+    if (type === "tapToView") return { type: "tapToView" };
+    if (type === "answerViewOpen") { const r0 = Object.hasOwn(raw, "openAnswer") ? raw["openAnswer"] : undefined; const p0 = parse_ViewOpenAnswer(r0); if (p0 === undefined) return undefined; return { type: "answerViewOpen", openAnswer: p0 }; }
+    if (type === "answerViewImage") { const r0 = Object.hasOwn(raw, "image") ? raw["image"] : undefined; const p0 = (r0 === "ImageShown" || r0 === "ImageMissing" || r0 === "ImageOtherDevice" || r0 === "ImageGone" || r0 === "ImageReplaced" || r0 === "ImageUnreachable" || r0 === "ImageFailed") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "answerViewImage", image: p0 }; }
+    if (type === "askToReport") return { type: "askToReport" };
+    if (type === "keepViewing") return { type: "keepViewing" };
+    if (type === "sendReport") return { type: "sendReport" };
+    if (type === "answerReport") { const r0 = Object.hasOwn(raw, "report") ? raw["report"] : undefined; const p0 = (r0 === "ReportDone" || r0 === "ReportGone" || r0 === "ReportOtherDevice" || r0 === "ReportReplaced" || r0 === "ReportUnreachable" || r0 === "ReportFailed") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "answerReport", report: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_ViewOpenAnswer = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && (v.kind === "OpenShown" || v.kind === "OpenOtherDevice" || v.kind === "OpenGone" || v.kind === "OpenReplaced" || v.kind === "OpenUnreachable" || v.kind === "OpenFailed") && Number.isSafeInteger(v.count);
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "openViewPage" && typeof raw.tokenWellFormed === "boolean") return { type: "openViewPage", tokenWellFormed: raw.tokenWellFormed };
-  if (raw.type === "tapToView") return { type: "tapToView" };
-  if (raw.type === "answerViewOpen" && is_ViewOpenAnswer(raw.openAnswer)) return { type: "answerViewOpen", openAnswer: ({ kind: raw.openAnswer.kind, count: raw.openAnswer.count }) };
-  if (raw.type === "answerViewImage" && (raw.image === "ImageShown" || raw.image === "ImageMissing" || raw.image === "ImageOtherDevice" || raw.image === "ImageGone" || raw.image === "ImageReplaced" || raw.image === "ImageUnreachable" || raw.image === "ImageFailed")) return { type: "answerViewImage", image: raw.image };
-  if (raw.type === "askToReport") return { type: "askToReport" };
-  if (raw.type === "keepViewing") return { type: "keepViewing" };
-  if (raw.type === "sendReport") return { type: "sendReport" };
-  if (raw.type === "answerReport" && (raw.report === "ReportDone" || raw.report === "ReportGone" || raw.report === "ReportOtherDevice" || raw.report === "ReportReplaced" || raw.report === "ReportUnreachable" || raw.report === "ReportFailed")) return { type: "answerReport", report: raw.report };
-  return undefined;
 }
 
 /**
@@ -597,15 +597,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): PhotosViewPage | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: PhotosViewPage | undefined = ((v0: unknown): PhotosViewPage | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 9) return undefined; const f0_r0 = Object.hasOwn(o0, "screen") ? o0["screen"] : undefined; const f0_v0 = (f0_r0 === "ViewOpening" || f0_r0 === "ViewTap" || f0_r0 === "ViewShowing" || f0_r0 === "ViewConfirmReport" || f0_r0 === "ViewReported" || f0_r0 === "ViewOtherDevice" || f0_r0 === "ViewGone" || f0_r0 === "ViewReplaced") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "pending") ? o0["pending"] : undefined; const f0_v1 = (f0_r1 === "ViewIdle" || f0_r1 === "ViewOpeningLink" || f0_r1 === "ViewLoadingPhotos" || f0_r1 === "ViewReporting") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "error") ? o0["error"] : undefined; const f0_v2 = (f0_r2 === "ViewNoError" || f0_r2 === "ViewUnreachable" || f0_r2 === "ViewRequestFailed") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "linkHeld") ? o0["linkHeld"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "opened") ? o0["opened"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "count") ? o0["count"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "loaded") ? o0["loaded"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "missing") ? o0["missing"] : undefined; const f0_v7 = typeof f0_r7 === "number" && Number.isSafeInteger(f0_r7) ? f0_r7 + 0 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "reportLost") ? o0["reportLost"] : undefined; const f0_v8 = typeof f0_r8 === "boolean" ? f0_r8 : undefined; if (f0_v8 === undefined) return undefined; return { screen: f0_v0, pending: f0_v1, error: f0_v2, linkHeld: f0_v3, opened: f0_v4, count: f0_v5, loaded: f0_v6, missing: f0_v7, reportLost: f0_v8 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.screen === "ViewOpening" || raw.screen === "ViewTap" || raw.screen === "ViewShowing" || raw.screen === "ViewConfirmReport" || raw.screen === "ViewReported" || raw.screen === "ViewOtherDevice" || raw.screen === "ViewGone" || raw.screen === "ViewReplaced") && (raw.pending === "ViewIdle" || raw.pending === "ViewOpeningLink" || raw.pending === "ViewLoadingPhotos" || raw.pending === "ViewReporting") && (raw.error === "ViewNoError" || raw.error === "ViewUnreachable" || raw.error === "ViewRequestFailed") && typeof raw.linkHeld === "boolean" && typeof raw.opened === "boolean" && Number.isSafeInteger(raw.count) && Number.isSafeInteger(raw.loaded) && Number.isSafeInteger(raw.missing) && typeof raw.reportLost === "boolean" && Object.keys(raw).length === 9)) return undefined;
-  const parsed: PhotosViewPage = ({ screen: raw.screen, pending: raw.pending, error: raw.error, linkHeld: raw.linkHeld, opened: raw.opened, count: raw.count, loaded: raw.loaded, missing: raw.missing, reportLost: raw.reportLost });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

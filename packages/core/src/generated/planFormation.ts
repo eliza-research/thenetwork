@@ -277,16 +277,16 @@ export function step(current: CityPlanRun, event: Event): CityPlanRun {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "reservePlan") { const r0 = Object.hasOwn(raw, "invited") ? raw["invited"] : undefined; const p0 = ((v0: unknown): string[] | undefined => { if (!Array.isArray(v0)) return undefined; const out0: string[] = new Array(v0.length); for (let i0 = 0; i0 < v0.length; i0++) { if (!(i0 in v0)) return undefined; const r0 = v0[i0]; const item0 = typeof r0 === "string" ? r0 : undefined; if (item0 === undefined) return undefined; out0[i0] = item0; } return out0; })(r0); if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "limit") ? raw["limit"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "reservePlan", invited: p0, limit: p1 }; }
+    if (type === "publishPlans") return { type: "publishPlans" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "reservePlan" && Array.isArray(raw.invited) && raw.invited.every((x0: any) => typeof x0 === "string") && Number.isSafeInteger(raw.limit)) return { type: "reservePlan", invited: raw.invited.map((x0: any) => x0), limit: raw.limit };
-  if (raw.type === "publishPlans") return { type: "publishPlans" };
-  return undefined;
 }
 
 /**
@@ -297,15 +297,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): CityPlanRun | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: CityPlanRun | undefined = ((v0: unknown): CityPlanRun | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "ReservingPlans" || f0_r0 === "PlansPublished") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "count") ? o0["count"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "occupied") ? o0["occupied"] : undefined; const f0_v2 = ((v1: unknown): Record<string, boolean> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, boolean> = {}; for (const k1 of Object.keys(o1)) { if (!(k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "boolean" ? r1 : undefined; if (item1 === undefined) return undefined; out1[k1] = item1; } return out1 as Record<string, boolean>; })(f0_r2); if (f0_v2 === undefined) return undefined; return { phase: f0_v0, count: f0_v1, occupied: f0_v2 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "ReservingPlans" || raw.phase === "PlansPublished") && Number.isSafeInteger(raw.count) && typeof raw.occupied === "object" && raw.occupied !== null && !Array.isArray(raw.occupied) && Object.entries(raw.occupied).every(([k1, x1]: [string, any]) => k1.startsWith("$") && typeof x1 === "boolean") && Object.keys(raw).length === 3)) return undefined;
-  const parsed: CityPlanRun = ({ phase: raw.phase, count: raw.count, occupied: Object.fromEntries(Object.entries(raw.occupied).map(([k1, x1]: [string, any]) => [k1, x1])) });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

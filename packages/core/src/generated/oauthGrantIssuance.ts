@@ -186,20 +186,20 @@ export function step(current: Issuance, event: Event): Issuance {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_LockedApproval = (v: unknown): LockedApproval | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "ownerMatches") ? o0["ownerMatches"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "lockedRequestLive") ? o0["lockedRequestLive"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "pendingGrantLive") ? o0["pendingGrantLive"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; return { ownerMatches: f0_v0, lockedRequestLive: f0_v1, pendingGrantLive: f0_v2 }; };
+    if (type === "beginApproval") { const r0 = Object.hasOwn(raw, "requestLive") ? raw["requestLive"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "beginApproval", requestLive: p0 }; }
+    if (type === "checkGrantAuthority") { const r0 = Object.hasOwn(raw, "authority") ? raw["authority"] : undefined; const p0 = (r0 === "AuthorityValid" || r0 === "AuthorityInvalid" || r0 === "AuthorityUnavailable") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkGrantAuthority", authority: p0 }; }
+    if (type === "checkLockedApproval") { const r0 = Object.hasOwn(raw, "approval") ? raw["approval"] : undefined; const p0 = parse_LockedApproval(r0); if (p0 === undefined) return undefined; return { type: "checkLockedApproval", approval: p0 }; }
+    if (type === "recordCommit") { const r0 = Object.hasOwn(raw, "committed") ? raw["committed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordCommit", committed: p0 }; }
+    if (type === "recordStorageFailure") return { type: "recordStorageFailure" };
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_LockedApproval = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.ownerMatches === "boolean" && typeof v.lockedRequestLive === "boolean" && typeof v.pendingGrantLive === "boolean";
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "beginApproval" && typeof raw.requestLive === "boolean") return { type: "beginApproval", requestLive: raw.requestLive };
-  if (raw.type === "checkGrantAuthority" && (raw.authority === "AuthorityValid" || raw.authority === "AuthorityInvalid" || raw.authority === "AuthorityUnavailable")) return { type: "checkGrantAuthority", authority: raw.authority };
-  if (raw.type === "checkLockedApproval" && is_LockedApproval(raw.approval)) return { type: "checkLockedApproval", approval: ({ ownerMatches: raw.approval.ownerMatches, lockedRequestLive: raw.approval.lockedRequestLive, pendingGrantLive: raw.approval.pendingGrantLive }) };
-  if (raw.type === "recordCommit" && typeof raw.committed === "boolean") return { type: "recordCommit", committed: raw.committed };
-  if (raw.type === "recordStorageFailure") return { type: "recordStorageFailure" };
-  return undefined;
 }
 
 /**
@@ -210,15 +210,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): Issuance | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: Issuance | undefined = ((v0: unknown): Issuance | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 5) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "StartApproval" || f0_r0 === "AwaitingAuthority" || f0_r0 === "RetryAuthority" || f0_r0 === "DeniedAuthority" || f0_r0 === "ExpiredApproval" || f0_r0 === "AwaitingApproval" || f0_r0 === "AwaitingCommit" || f0_r0 === "RetryIssuance" || f0_r0 === "GrantIssued") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "authorityAccepted") ? o0["authorityAccepted"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "sameOwner") ? o0["sameOwner"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "requestLive") ? o0["requestLive"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "grantLive") ? o0["grantLive"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; return { phase: f0_v0, authorityAccepted: f0_v1, sameOwner: f0_v2, requestLive: f0_v3, grantLive: f0_v4 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "StartApproval" || raw.phase === "AwaitingAuthority" || raw.phase === "RetryAuthority" || raw.phase === "DeniedAuthority" || raw.phase === "ExpiredApproval" || raw.phase === "AwaitingApproval" || raw.phase === "AwaitingCommit" || raw.phase === "RetryIssuance" || raw.phase === "GrantIssued") && typeof raw.authorityAccepted === "boolean" && typeof raw.sameOwner === "boolean" && typeof raw.requestLive === "boolean" && typeof raw.grantLive === "boolean" && Object.keys(raw).length === 5)) return undefined;
-  const parsed: Issuance = ({ phase: raw.phase, authorityAccepted: raw.authorityAccepted, sameOwner: raw.sameOwner, requestLive: raw.requestLive, grantLive: raw.grantLive });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

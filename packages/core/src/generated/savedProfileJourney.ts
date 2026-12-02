@@ -118,16 +118,16 @@ export function step(current: ProfileMemberships, event: Event): ProfileTurn {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "readProfile") { const r0 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p0 = (r0 === "Slop" || r0 === "Friends") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "kind") ? raw["kind"] : undefined; const p1 = (r1 === "ReadOwn" || r1 === "ReadSomeoneElse" || r1 === "ReadOnOtherLine") ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "readProfile", app: p0, kind: p1 }; }
+    if (type === "leaveProfileApp") { const r0 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p0 = (r0 === "Slop" || r0 === "Friends") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "leaveProfileApp", app: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "readProfile" && (raw.app === "Slop" || raw.app === "Friends") && (raw.kind === "ReadOwn" || raw.kind === "ReadSomeoneElse" || raw.kind === "ReadOnOtherLine")) return { type: "readProfile", app: raw.app, kind: raw.kind };
-  if (raw.type === "leaveProfileApp" && (raw.app === "Slop" || raw.app === "Friends")) return { type: "leaveProfileApp", app: raw.app };
-  return undefined;
 }
 
 /**
@@ -138,15 +138,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ProfileMemberships | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ProfileMemberships | undefined = ((v0: unknown): ProfileMemberships | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "inSlop") ? o0["inSlop"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "inFriends") ? o0["inFriends"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { inSlop: f0_v0, inFriends: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && typeof raw.inSlop === "boolean" && typeof raw.inFriends === "boolean" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: ProfileMemberships = ({ inSlop: raw.inSlop, inFriends: raw.inFriends });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

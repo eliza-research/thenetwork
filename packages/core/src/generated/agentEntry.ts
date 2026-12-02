@@ -365,17 +365,17 @@ export function step(current: Entry, event: Event): Entry {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "arrive") { const r0 = Object.hasOwn(raw, "entryKind") ? raw["entryKind"] : undefined; const p0 = (r0 === "NoEntry" || r0 === "FromSite" || r0 === "FromClaudePlugin" || r0 === "FromOpenAiPlugin" || r0 === "FromSkillCatalog" || r0 === "FromUpdateLink") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p1 = (r1 === "Ntwrk" || r1 === "Slop" || r1 === "Peon" || r1 === "Friends") ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "arrive", entryKind: p0, app: p1 }; }
+    if (type === "resolveSkill") { const r0 = Object.hasOwn(raw, "wantsSignup") ? raw["wantsSignup"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "resolveSkill", wantsSignup: p0 }; }
+    if (type === "resolveUpdate") { const r0 = Object.hasOwn(raw, "connected") ? raw["connected"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "referenceOwn") ? raw["referenceOwn"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "resolveUpdate", connected: p0, referenceOwn: p1 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "arrive" && (raw.entryKind === "NoEntry" || raw.entryKind === "FromSite" || raw.entryKind === "FromClaudePlugin" || raw.entryKind === "FromOpenAiPlugin" || raw.entryKind === "FromSkillCatalog" || raw.entryKind === "FromUpdateLink") && (raw.app === "Ntwrk" || raw.app === "Slop" || raw.app === "Peon" || raw.app === "Friends")) return { type: "arrive", entryKind: raw.entryKind, app: raw.app };
-  if (raw.type === "resolveSkill" && typeof raw.wantsSignup === "boolean") return { type: "resolveSkill", wantsSignup: raw.wantsSignup };
-  if (raw.type === "resolveUpdate" && typeof raw.connected === "boolean" && typeof raw.referenceOwn === "boolean") return { type: "resolveUpdate", connected: raw.connected, referenceOwn: raw.referenceOwn };
-  return undefined;
 }
 
 /**
@@ -386,15 +386,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): Entry | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: Entry | undefined = ((v0: unknown): Entry | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NotArrived" || f0_r0 === "InAgent" || f0_r0 === "FollowingSkill" || f0_r0 === "Explaining" || f0_r0 === "UpdateShown" || f0_r0 === "NothingNewShown" || f0_r0 === "NeedsConnection" || f0_r0 === "EntryRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "entry") ? o0["entry"] : undefined; const f0_v1 = (f0_r1 === "NoEntry" || f0_r1 === "FromSite" || f0_r1 === "FromClaudePlugin" || f0_r1 === "FromOpenAiPlugin" || f0_r1 === "FromSkillCatalog" || f0_r1 === "FromUpdateLink") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "app") ? o0["app"] : undefined; const f0_v2 = (f0_r2 === "Ntwrk" || f0_r2 === "Slop" || f0_r2 === "Peon" || f0_r2 === "Friends") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "skill") ? o0["skill"] : undefined; const f0_v3 = typeof f0_r3 === "string" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, entry: f0_v1, app: f0_v2, skill: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "NotArrived" || raw.phase === "InAgent" || raw.phase === "FollowingSkill" || raw.phase === "Explaining" || raw.phase === "UpdateShown" || raw.phase === "NothingNewShown" || raw.phase === "NeedsConnection" || raw.phase === "EntryRefused") && (raw.entry === "NoEntry" || raw.entry === "FromSite" || raw.entry === "FromClaudePlugin" || raw.entry === "FromOpenAiPlugin" || raw.entry === "FromSkillCatalog" || raw.entry === "FromUpdateLink") && (raw.app === "Ntwrk" || raw.app === "Slop" || raw.app === "Peon" || raw.app === "Friends") && typeof raw.skill === "string" && Object.keys(raw).length === 4)) return undefined;
-  const parsed: Entry = ({ phase: raw.phase, entry: raw.entry, app: raw.app, skill: raw.skill });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

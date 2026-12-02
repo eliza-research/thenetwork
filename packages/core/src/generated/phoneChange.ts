@@ -375,25 +375,25 @@ export function step(current: PhoneChange, event: Event): PhoneChange {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "requestChallenge") { const r0 = Object.hasOwn(raw, "freshSignIn") ? raw["freshSignIn"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "sameNumber") ? raw["sameNumber"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "requestChallenge", freshSignIn: p0, sameNumber: p1 }; }
+    if (type === "beginConfirmation") return { type: "beginConfirmation" };
+    if (type === "checkCurrentPhone") { const r0 = Object.hasOwn(raw, "ownership") ? raw["ownership"] : undefined; const p0 = (r0 === "OwnedPhone" || r0 === "UnavailablePhone" || r0 === "WrongPerson") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkCurrentPhone", ownership: p0 }; }
+    if (type === "checkStartPolicy") { const r0 = Object.hasOwn(raw, "oldNumberAllowed") ? raw["oldNumberAllowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkStartPolicy", oldNumberAllowed: p0 }; }
+    if (type === "checkStartRate") { const r0 = Object.hasOwn(raw, "slotGranted") ? raw["slotGranted"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "startsBefore") ? raw["startsBefore"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "checkStartRate", slotGranted: p0, startsBefore: p1 }; }
+    if (type === "recordCodeSend") { const r0 = Object.hasOwn(raw, "sendAccepted") ? raw["sendAccepted"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordCodeSend", sendAccepted: p0 }; }
+    if (type === "recordPendingWrite") return { type: "recordPendingWrite" };
+    if (type === "readPending") { const r0 = Object.hasOwn(raw, "hasTarget") ? raw["hasTarget"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "elapsedMs") ? raw["elapsedMs"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "readPending", hasTarget: p0, elapsedMs: p1 }; }
+    if (type === "recordVerification") { const r0 = Object.hasOwn(raw, "otpVerified") ? raw["otpVerified"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordVerification", otpVerified: p0 }; }
+    if (type === "checkMovePolicy") { const r0 = Object.hasOwn(raw, "policy") ? raw["policy"] : undefined; const p0 = (r0 === "MoveAllowed" || r0 === "MoveBlocked" || r0 === "NumberTaken") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkMovePolicy", policy: p0 }; }
+    if (type === "recordMove") { const r0 = Object.hasOwn(raw, "moveResult") ? raw["moveResult"] : undefined; const p0 = (r0 === "MoveApplied" || r0 === "MoveNumberTaken" || r0 === "MoveMissingPhone" || r0 === "MoveBanned" || r0 === "MoveRequestStale") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordMove", moveResult: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "requestChallenge" && typeof raw.freshSignIn === "boolean" && typeof raw.sameNumber === "boolean") return { type: "requestChallenge", freshSignIn: raw.freshSignIn, sameNumber: raw.sameNumber };
-  if (raw.type === "beginConfirmation") return { type: "beginConfirmation" };
-  if (raw.type === "checkCurrentPhone" && (raw.ownership === "OwnedPhone" || raw.ownership === "UnavailablePhone" || raw.ownership === "WrongPerson")) return { type: "checkCurrentPhone", ownership: raw.ownership };
-  if (raw.type === "checkStartPolicy" && typeof raw.oldNumberAllowed === "boolean") return { type: "checkStartPolicy", oldNumberAllowed: raw.oldNumberAllowed };
-  if (raw.type === "checkStartRate" && typeof raw.slotGranted === "boolean" && Number.isSafeInteger(raw.startsBefore)) return { type: "checkStartRate", slotGranted: raw.slotGranted, startsBefore: raw.startsBefore };
-  if (raw.type === "recordCodeSend" && typeof raw.sendAccepted === "boolean") return { type: "recordCodeSend", sendAccepted: raw.sendAccepted };
-  if (raw.type === "recordPendingWrite") return { type: "recordPendingWrite" };
-  if (raw.type === "readPending" && typeof raw.hasTarget === "boolean" && Number.isSafeInteger(raw.elapsedMs)) return { type: "readPending", hasTarget: raw.hasTarget, elapsedMs: raw.elapsedMs };
-  if (raw.type === "recordVerification" && typeof raw.otpVerified === "boolean") return { type: "recordVerification", otpVerified: raw.otpVerified };
-  if (raw.type === "checkMovePolicy" && (raw.policy === "MoveAllowed" || raw.policy === "MoveBlocked" || raw.policy === "NumberTaken")) return { type: "checkMovePolicy", policy: raw.policy };
-  if (raw.type === "recordMove" && (raw.moveResult === "MoveApplied" || raw.moveResult === "MoveNumberTaken" || raw.moveResult === "MoveMissingPhone" || raw.moveResult === "MoveBanned" || raw.moveResult === "MoveRequestStale")) return { type: "recordMove", moveResult: raw.moveResult };
-  return undefined;
 }
 
 /**
@@ -404,15 +404,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): PhoneChange | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: PhoneChange | undefined = ((v0: unknown): PhoneChange | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Beginning" || f0_r0 === "CheckingStartOwner" || f0_r0 === "CheckingConfirmOwner" || f0_r0 === "CheckingStartPolicy" || f0_r0 === "AwaitingRateLimit" || f0_r0 === "AwaitingCodeSend" || f0_r0 === "AwaitingPendingWrite" || f0_r0 === "PendingRecorded" || f0_r0 === "AwaitingPendingRead" || f0_r0 === "AwaitingVerification" || f0_r0 === "AwaitingMovePolicy" || f0_r0 === "AwaitingMove" || f0_r0 === "Moved" || f0_r0 === "Refused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "failure") ? o0["failure"] : undefined; const f0_v1 = (f0_r1 === "NoFailure" || f0_r1 === "StaleSignIn" || f0_r1 === "SameNumber" || f0_r1 === "ReviewNeeded" || f0_r1 === "NoPerson" || f0_r1 === "RateLimited" || f0_r1 === "NoPendingChange" || f0_r1 === "InvalidCode" || f0_r1 === "NumberInUse") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "codeVerified") ? o0["codeVerified"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "moveAllowed") ? o0["moveAllowed"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, failure: f0_v1, codeVerified: f0_v2, moveAllowed: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Beginning" || raw.phase === "CheckingStartOwner" || raw.phase === "CheckingConfirmOwner" || raw.phase === "CheckingStartPolicy" || raw.phase === "AwaitingRateLimit" || raw.phase === "AwaitingCodeSend" || raw.phase === "AwaitingPendingWrite" || raw.phase === "PendingRecorded" || raw.phase === "AwaitingPendingRead" || raw.phase === "AwaitingVerification" || raw.phase === "AwaitingMovePolicy" || raw.phase === "AwaitingMove" || raw.phase === "Moved" || raw.phase === "Refused") && (raw.failure === "NoFailure" || raw.failure === "StaleSignIn" || raw.failure === "SameNumber" || raw.failure === "ReviewNeeded" || raw.failure === "NoPerson" || raw.failure === "RateLimited" || raw.failure === "NoPendingChange" || raw.failure === "InvalidCode" || raw.failure === "NumberInUse") && typeof raw.codeVerified === "boolean" && typeof raw.moveAllowed === "boolean" && Object.keys(raw).length === 4)) return undefined;
-  const parsed: PhoneChange = ({ phase: raw.phase, failure: raw.failure, codeVerified: raw.codeVerified, moveAllowed: raw.moveAllowed });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

@@ -232,19 +232,19 @@ export function step(current: DigestFlow, event: Event): DigestFlow {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "rereadItems") { const r0 = Object.hasOwn(raw, "plannedCount") ? raw["plannedCount"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "remainingCount") ? raw["remainingCount"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "recipientAvailable") ? raw["recipientAvailable"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "destinationChanged") ? raw["destinationChanged"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; return { type: "rereadItems", plannedCount: p0, remainingCount: p1, recipientAvailable: p2, destinationChanged: p3 }; }
+    if (type === "recordDigest") { const r0 = Object.hasOwn(raw, "recorded") ? raw["recorded"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordDigest", recorded: p0 }; }
+    if (type === "enqueueDigest") return { type: "enqueueDigest" };
+    if (type === "readQueuedDigest") { const r0 = Object.hasOwn(raw, "sameDigest") ? raw["sameDigest"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readQueuedDigest", sameDigest: p0 }; }
+    if (type === "revalidateQueuedItems") { const r0 = Object.hasOwn(raw, "allPresent") ? raw["allPresent"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "anyExpired") ? raw["anyExpired"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "anyUnseen") ? raw["anyUnseen"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "revalidateQueuedItems", allPresent: p0, anyExpired: p1, anyUnseen: p2 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "rereadItems" && Number.isSafeInteger(raw.plannedCount) && Number.isSafeInteger(raw.remainingCount) && typeof raw.recipientAvailable === "boolean" && typeof raw.destinationChanged === "boolean") return { type: "rereadItems", plannedCount: raw.plannedCount, remainingCount: raw.remainingCount, recipientAvailable: raw.recipientAvailable, destinationChanged: raw.destinationChanged };
-  if (raw.type === "recordDigest" && typeof raw.recorded === "boolean") return { type: "recordDigest", recorded: raw.recorded };
-  if (raw.type === "enqueueDigest") return { type: "enqueueDigest" };
-  if (raw.type === "readQueuedDigest" && typeof raw.sameDigest === "boolean") return { type: "readQueuedDigest", sameDigest: raw.sameDigest };
-  if (raw.type === "revalidateQueuedItems" && typeof raw.allPresent === "boolean" && typeof raw.anyExpired === "boolean" && typeof raw.anyUnseen === "boolean") return { type: "revalidateQueuedItems", allPresent: raw.allPresent, anyExpired: raw.anyExpired, anyUnseen: raw.anyUnseen };
-  return undefined;
 }
 
 /**
@@ -255,15 +255,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): DigestFlow | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: DigestFlow | undefined = ((v0: unknown): DigestFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "DigestStarting" || f0_r0 === "ReusingDigest" || f0_r0 === "RebuildingDigest" || f0_r0 === "EnqueueingDigest" || f0_r0 === "DigestQueued" || f0_r0 === "DigestCancelled" || f0_r0 === "ReadingQueuedItems" || f0_r0 === "QueuedDigestNeeded" || f0_r0 === "QueuedDigestObsolete") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "DigestStarting" || raw.phase === "ReusingDigest" || raw.phase === "RebuildingDigest" || raw.phase === "EnqueueingDigest" || raw.phase === "DigestQueued" || raw.phase === "DigestCancelled" || raw.phase === "ReadingQueuedItems" || raw.phase === "QueuedDigestNeeded" || raw.phase === "QueuedDigestObsolete") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: DigestFlow = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */
