@@ -2,6 +2,7 @@
 // hydrated red-line venue reveal & restart persistence, staff RBAC & signed Luma webhooks,
 // T-24h quorum sweep, external prospect lifecycle + svc.purge(), cross-system phone_hash
 // suppression bridge with apps/marketing, persona kill-switch, and RelayDesk panic exit.
+import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import {
   CITY_TZ,
@@ -23,16 +24,19 @@ import {
   type Proposal,
   type VenueRecord,
 } from "@thenetwork/core";
+import type { SendRequest } from "../../blooio/src/types.ts";
 import { PgMarketingStore, isGloballySuppressedPhoneHash } from "../../../apps/marketing/src/store.ts";
 import { createBackend, jsonLogger, loadConfig } from "../../../deploy/backend/backend.ts";
 import { seedCity } from "../../../scripts/city-seed.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { simulatedRelayClassifier } from "../../engine/src/relay.ts";
+import { deliveryIdFor } from "../../notify/src/scheduler.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { PgMeetupStore } from "../service/meetup-store.ts";
+import { BlooioAdapter } from "../service/channel.ts";
 import { serveService } from "../service/serve.ts";
 import { LUMA_WEBHOOK_PATH, NetworkService, type ServiceOptions } from "../service/service.ts";
 import {
@@ -627,15 +631,36 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       .toEqual([{ ok: false, reason: "event_not_open" }, { ok: false, reason: "event_not_open" }]);
   }, T);
 
-  test("T-24h quorum cancellation recovers the urgent anchor notice after a failed inbox write", async ({ onTestFinished }) => {
+  test("T-24h quorum cancellation recovers the urgent anchor notice after failed inbox and outbox writes", async ({ onTestFinished }) => {
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);
-    await sql`create role anchor_notice_service_fixture login nosuperuser nobypassrls`;
-    await sql`grant network_service to anchor_notice_service_fixture`;
+    const role = `fixture_anchor_${randomUUID().replaceAll("-", "")}`;
+    await sql`create role ${sql(role)} login nosuperuser nobypassrls`;
+    onTestFinished(async () => { await sql`drop role ${sql(role)}`; });
+    await sql`grant network_service to ${sql(role)}`;
     const serviceUrl = new URL(url);
-    serviceUrl.username = "anchor_notice_service_fixture";
-    const options = { url: serviceUrl.href, networks: [{ id: "friends:nyc" }], env: { PLATFORM_ENV: "dev", NETWORK_EXTERNAL_EVENTS: "1" } };
-    const svc = makeService(clock, "external-anchor-notice", options);
+    serviceUrl.username = role;
+    const calls: SendRequest[] = [];
+    const noticeCalls = () => calls.filter(call => call.idempotencyKey.startsWith("tn:ntf_"));
+    function startCandidate(instance: string) {
+      const adapter = new BlooioAdapter({
+        app: "friends", from: "+12125550171", clock, log: () => {}, provider: {
+          kind: "sim",
+          async send(request) {
+            calls.push(request);
+            return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
+          },
+        },
+      });
+      return {
+        adapter,
+        svc: makeService(clock, instance, {
+          url: serviceUrl.href, adapter, networks: [{ id: "friends:nyc" }],
+          env: { PLATFORM_ENV: "dev", NETWORK_EXTERNAL_EVENTS: "1" },
+        }),
+      };
+    }
+    const { svc, adapter } = startCandidate("external-anchor-notice");
     await svc.start();
     const api = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: svc.fetch });
     openServers.push(api);
@@ -646,6 +671,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     });
     if (!joined.ok) throw new Error("The synthetic anchor could not join");
     const { memberId, personId } = joined.membership;
+    await adapter.engaged(phone);
     const id = "ev-anchor-notice-retry";
     const subject = `ext_quorum:${id}`;
     const title = "Synthetic community board game table";
@@ -681,7 +707,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     }
 
     clock.advance(MINUTE);
-    const restarted = makeService(clock, "external-anchor-notice-restart", options);
+    const { svc: restarted } = startCandidate("external-anchor-notice-restart");
     await restarted.start();
     await Promise.all([restarted.runExternalEventT24QuorumHook(), svc.runExternalEventT24QuorumHook()]);
     await restarted.runExternalEventT24QuorumHook();
@@ -691,9 +717,64 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       created_at: new Date(cancelledAt), expires_at: new Date(startAt), notified_at: null,
     }]);
 
-    expect(await restarted.accounts.leave(app, { e164: phone, personId }, { expectedMemberId: memberId })).toBe(true);
+    clock.advance(restarted.notify!.cfg.urgentDelayMs);
+    const pending = (await restarted.notify!.store.unseen(personId, clock.now())).find(item => item.subjectId === subject)!;
+    const deliveryId = deliveryIdFor(personId, [pending.id]);
+    const outbound = () => sql`select q.id, q.status from platform.outbound q
+      join network.messages m on m.app_id = q.app_id and m.id = q.id
+      where m.app_id = 'friends' and m.member_id = ${memberId} and m.type = 'notify'`;
+    await sql`alter table platform.outbound add constraint anchor_quorum_outbox_fixture check (id !~ '^ntf_')`;
+    try {
+      await expect(restarted.notifyTick()).rejects.toThrow();
+      expect(await outbound()).toEqual([]);
+      expect(noticeCalls()).toHaveLength(0);
+    } finally {
+      await sql`alter table platform.outbound drop constraint anchor_quorum_outbox_fixture`;
+    }
+    const notifiedAfterFailure = (await notices())[0]!.notified_at !== null;
+    const countedAfterFailure = (await sql`select delivery_id from notify.deliveries where delivery_id = ${deliveryId}`).length;
+    await api.stop();
+    await svc.close();
+    await restarted.close();
+    const { svc: deliveryRestart } = startCandidate("external-anchor-delivery-restart");
+    const { svc: replica } = startCandidate("external-anchor-delivery-replica");
+    await Promise.all([deliveryRestart.start(), replica.start()]);
+    let releaseOverlap!: () => void;
+    const overlap = new Promise<void>(resolve => { releaseOverlap = resolve; });
+    let readers = 0;
+    for (const candidate of [deliveryRestart, replica]) {
+      const store = candidate.notify!.store;
+      const readItems = store.getItems.bind(store);
+      let firstRead = true;
+      store.getItems = async ids => {
+        const items = await readItems(ids);
+        if (firstRead && ids.includes(pending.id)) {
+          firstRead = false;
+          if (++readers === 2) releaseOverlap();
+          await overlap;
+        }
+        return items;
+      };
+    }
+    await Promise.all([deliveryRestart.notifyTick(), replica.notifyTick()]);
+    await deliveryRestart.notifyTick();
+    expect({
+      notifiedAfterFailure,
+      countedAfterFailure,
+      readers,
+      outbound: await outbound(),
+      sends: noticeCalls().map(call => ({ key: call.idempotencyKey, text: call.text })),
+    }).toEqual({
+      notifiedAfterFailure: false,
+      countedAfterFailure: 0,
+      readers: 2,
+      outbound: [{ id: deliveryId, status: "sent" }],
+      sends: [{ key: `tn:${deliveryId}`, text: formatAnchorOrQuorumCancel("low_quorum", { activity: title }) }],
+    });
+
+    expect(await deliveryRestart.accounts.leave(app, { e164: phone, personId }, { expectedMemberId: memberId })).toBe(true);
     expect(await notices()).toEqual([]);
-    await restarted.runExternalEventT24QuorumHook();
+    await deliveryRestart.runExternalEventT24QuorumHook();
     expect(await notices()).toEqual([]);
   }, T);
 

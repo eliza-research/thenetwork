@@ -1544,7 +1544,7 @@ export class NetworkService implements RuntimeHost {
       for (const r of rows) {
         const to = rt.addressOf(r.id);
         if (!to) continue;
-        this.notifyTargets.set(normalizeAddress(to), { rt, memberId: r.id });
+        this.notifyTargets.set(personId, { rt, memberId: r.id });
         const rawPrefs = r.prefs && typeof r.prefs === "object" ? r.prefs : {};
         const nested = rawPrefs.surfacePrefs && typeof rawPrefs.surfacePrefs === "object" ? rawPrefs.surfacePrefs as Record<string, unknown> : undefined;
         const rawChannel = nested?.channel ?? rawPrefs.notifyChannel ?? rawPrefs.channel;
@@ -1576,12 +1576,54 @@ export class NetworkService implements RuntimeHost {
    * The notify scheduler's own texts go out as a unit of work on the member's network, so delivery
    * applies the platform consent ledger, the member's opt-out and the person cap like every other send.
    */
-  private notifySink(): OutboundSink {
+  private notifySink(store: NotifyStore): OutboundSink {
     return {
-      enqueue: async x => {
-        const target = this.notifyTargets.get(normalizeAddress(x.to));
-        if (!target) { this.log(`[notify] no network member for a delivery (${x.idempotencyKey}): not sent`); return; }
-        await target.rt.unitOfWork(() => target.rt.system(target.memberId, x.idempotencyKey, x.text, x.kind, "notify"));
+      commit: async (plan, record, weeklyCap) => {
+        const target = this.notifyTargets.get(plan.personId);
+        if (!target) return false;
+        const { rt, memberId } = target;
+        const { deliveryId, to, text, personId } = plan;
+        const kind = plan.countsTowardCap ? "proactive" : "transactional";
+        const stageMessage = () => rt.system(memberId, deliveryId, text, kind, "notify");
+        if (!(store instanceof PgNotifyStore) || store.sql !== this.sql) {
+          if (!await store.recordDelivery(record, weeklyCap)) return false;
+          await rt.unitOfWork(stageMessage);
+          return true;
+        }
+
+        let recorded = false;
+        await rt.unitOfWork(() => {
+          rt.unit.memberCommand = async tx => {
+            if (rt.addressOf(memberId) !== to) return;
+            const [person] = await tx`select id from platform.people
+              where id = ${personId}::uuid and deleted_at is null and phone_hash = ${this.phoneKey(to)} for update`;
+            if (!person) return;
+            const [member] = await tx`select member.id from network.members member
+              join platform.memberships enrollment on enrollment.app_id = member.app_id
+                and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+              join platform.phone_identities phone on phone.person_id = member.person_id
+                and phone.e164 = ${to} and phone.hold is null
+              where member.app_id = ${rt.app.id} and member.id = ${memberId} and member.person_id = ${personId}::uuid
+                and not member.opted_out and member.account_status not in ('removed', 'invited')
+                and enrollment.state not in ('removed', 'invited')
+              for update of member for share of enrollment, phone`;
+            if (!member) return;
+            recorded = await store.recordDeliveryIn(tx, record, weeklyCap);
+            if (recorded) stageMessage();
+          };
+          rt.unit.completeAction = async tx => {
+            if (!recorded) return;
+            const [message] = await tx`select 1 from network.messages where app_id = ${rt.app.id}
+              and id = ${deliveryId} and member_id = ${memberId} and type = 'notify'`;
+            if (!message) throw new Error("The notification message was not persisted");
+            if (rt.adapter.enqueue) {
+              const [outbound] = await tx`select 1 from platform.outbound
+                where app_id = ${rt.app.id} and id = ${deliveryId} and member_id = ${memberId}`;
+              if (!outbound) throw new Error("The notification outbox row was not persisted");
+            }
+          };
+        });
+        return recorded;
       },
     };
   }
@@ -1627,7 +1669,7 @@ export class NetworkService implements RuntimeHost {
     if (!this.notify) return;
     const now = this.clock.now();
     await this.notify.sweep(now);
-    await this.notify.dispatch(now, this.notifySink());
+    await this.notify.dispatch(now, this.notifySink(this.notify.store));
   }
 
   async consentRefused(rt: NetworkRuntime, batch: Outbound[]): Promise<Set<string>> {
