@@ -3,7 +3,7 @@
 // default adapter is dry-run, and the Blooio adapter gets a fake provider. Skipped without Postgres.
 import { setTimeout as sleep } from "node:timers/promises";
 import { findExecutable } from "../../core/src/runtime/process.ts";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { existsSync } from "node:fs";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
@@ -132,8 +132,10 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     await admin(`create database ${DB}`);
     sql = new SQL({ url: URL_, max: 2 });
   }, T);
+  afterEach(async () => {
+    for (const s of open.splice(0)) await s.close();
+  }, T);
   afterAll(async () => {
-    for (const s of open) await s.close().catch(() => {});
     await sql?.close();
     await admin(`drop database if exists ${DB} with (force)`).catch(() => {});
   });
@@ -344,6 +346,11 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
   test.each([
     { kind: "separate yes and a refused time", text: "Yes, I'm interested. Friday at 6pm won't work. How about Sunday at 2pm instead?", expected: [sundayCounter] },
     { kind: "another clear assent", text: "Absolutely. Friday at 6pm won't work. How about Sunday at 2pm instead?", expected: [sundayCounter] },
+    { kind: "a sole offered time and a named counter question", text: "Yes. That time won’t work for me. Would Sunday at 2pm work?", expected: [sundayCounter] },
+    { kind: "interest whose invitation is not established", text: "I’m interested in the climbing invitation! That time won’t work for me. Would Sunday at 2pm work?", expected: [] },
+    { kind: "a yes to an unrelated action", text: "Yes to getting updates. That time won’t work for me. Would Sunday at 2pm work?", expected: [] },
+    { kind: "unrelated first-person interest", text: "I’d love to get updates. That time won’t work for me. Would Sunday at 2pm work?", expected: [] },
+    { kind: "a recurring day instead of one named day", text: "Yes. That time won’t work for me. Would Sundays at 2pm work?", expected: [], noNewOffer: true },
     { kind: "bare alternative", text: "How about Sunday at 2pm instead?", expected: [] },
     { kind: "refused offered times and a bare alternative", text: "Neither of those works. How about Sunday at 2pm instead?", expected: [] },
     { kind: "conditional alternative", text: "Yes if Sunday at 2pm instead.", expected: [] },
@@ -355,7 +362,7 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
       expected: [thursdayCounter], excluded: [fridayCounter, sundayCounter.start] },
     { kind: "linked either refusal", text: "Absolutely. Friday at 6pm won't work. Sunday at 2pm either. How about Thursday at 7pm instead?",
       expected: [thursdayCounter], excluded: [fridayCounter, sundayCounter.start] },
-  ])("LT-CORE-14 requires exact consent for a counter time ($kind)", async ({ text, expected, excluded }) => {
+  ])("LT-CORE-14 requires exact consent for a counter time ($kind)", async ({ text, expected, excluded, noNewOffer }) => {
     await reset();
     await sql`update network.members set account_status = 'invited' where id not in ('a', 'b')`;
     const clock = new SimClock(START);
@@ -399,8 +406,14 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
       };
       await submit(text);
       const persisted = await proposal();
-      expect(persisted?.stage).toBe("probing");
       const counterMessages = (await outbound("a")).slice(firstCount);
+      if (noNewOffer) {
+        expect(persisted?.stage).not.toBe("scheduled");
+        expect(persisted?.counterProposed).toBeUndefined();
+        expect(counterMessages.some(row => row.type === "scheduling")).toBe(false);
+        return;
+      }
+      expect(persisted?.stage).toBe("probing");
       if (!expected.length) {
         expect(counterMessages).toEqual([]);
         expect(persisted?.counterProposed).toBeUndefined();

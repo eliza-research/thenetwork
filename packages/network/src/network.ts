@@ -166,7 +166,7 @@ import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAl
 import { allDesireById, DESIRES, desireById, INTERESTS, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
-import { ageAnswer, agesStated, availabilityTags, birthDateAnswer, birthDateStated, classify, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type Classified, type TimeOption } from "./classify.ts";
+import { ageAnswer, agesStated, availabilityTags, birthDateAnswer, birthDateStated, classify, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type Classified, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -2143,7 +2143,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       let r = gathering || timeChoice ? parsedAnswer : mergeConsent(parsedAnswer, this.understood, options);
       if (timeReading === "UseExplicitProbeTimes") r = explicit!;
       if (timeReading === "AwaitExplicitProbeTimes") r = { answer: "unclear", keys: [], why: "slot" };
-      const counterTime = probeCounterTimeDecision(body, options.length > 0, parsedAnswer);
+      const counterTime = probeCounterTimeDecision(body, options.length, parsedAnswer);
       if (counterTime === "clarify" && r.answer === "yes" && !r.keys.length) {
         r = { answer: "unclear", keys: [], why: "counter" };
       }
@@ -5780,7 +5780,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const dayMap: Record<string, number> = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6 };
     const lp = localParts(now, tz);
     const todayDow = (lp.weekday + 1) % 7;
-    const exactRx = /\b(today|tonight|tomorrow|sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?)\b(?:\s+(?:around|at|after))?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/gi;
+    const exactRx = new RegExp(String.raw`\b(today|tonight|tomorrow|${EXACT_COUNTER_DAY})\b(?:\s+(?:around|at|after))?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b`, "gi");
     const mentions = [...text.matchAll(exactRx)].map(match => ({ at: match.index, end: match.index + match[0].length, match }));
     for (const { match } of counterTimeChoices(text, mentions)) {
       const dayToken = match[1]!.toLowerCase();

@@ -1375,6 +1375,7 @@ const EXCEPT_SPAN_TOKEN = new RegExp(
 const exceptSpanIsOnlyExcludedTimes = (span: string) =>
   span.replace(EXCEPT_SPAN_TOKEN, "").trim() === "";
 const DAY_TOKEN = DAY_NAMES.map(([label, abbreviation]) => `${label.toLowerCase()}s?|${abbreviation}`).join("|");
+export const EXACT_COUNTER_DAY = "sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?";
 const OFFERED_TIME_REJECTION = /\b(neither|none of (those|them|these|the times)|none (of those )?work|no(ne)? of those (times )?work|those (times )?(don'?t|do not|won'?t) work|can'?t do (those|either|any of)|not those times)\b/;
 const SINGULAR_TIME_REJECTION = /\b(?:the|that|this) time (?:is|'s|would be) (?:impossible(?!\s+to\b)|not possible|out(?: of the question)?(?=\s*(?:for (?:me|us)\b|[,;.!?\n]|$|\b(?:but|and|so|though|however)\b))|no good|bad)\b/;
 const BARE_GROUP_REJECTION = /\b(?:both|all) (?:days|times) (?:(?:don'?t|do not|won'?t|will not) work|(?:are|is) (?:out|bad|no good|unavailable))\b/;
@@ -2251,9 +2252,11 @@ export function isProbeCounterTime(body: string, options: readonly TimeOption[] 
   return COUNTER_TIME_INTEREST_RX.test(t) || parsed.why === "slot" || parsed.answer === "unclear";
 }
 
-export function probeCounterTimeDecision(body: string, offeredTimes: boolean, reading: ProbeReply): "unchanged" | "clarify" | "retry" {
-  if (!offeredTimes || reading.answer === "no" || reading.keys.length > 0) return "unchanged";
+export function probeCounterTimeDecision(body: string, offeredCount: number, reading: ProbeReply): "unchanged" | "clarify" | "retry" {
+  if (!offeredCount || reading.answer === "no" || reading.keys.length > 0) return "unchanged";
   const text = normText(body);
+  const soleSlot = soleSlotCounterOpening(text, offeredCount);
+  if (soleSlot !== undefined) return mayRetryCounter(true, SOLE_SLOT_COUNTER_ASSENT.test(soleSlot)) ? "retry" : "clarify";
   const alternative = COUNTER_TIME_ALT_RX.exec(text);
   if (!alternative) return "unchanged";
   if (reading.why === "conditional" || reading.why === "hedged" || reading.why === "mixed"
@@ -2264,7 +2267,7 @@ export function probeCounterTimeDecision(body: string, offeredTimes: boolean, re
     const clause = clauseAt(lead, cue.index, cue[0].length).trim();
     return COUNTER_STANDALONE_INTEREST_RX.test(clause) || parseProbeReply(clause).answer === "yes";
   });
-  return mayRetryCounter(offeredTimes, separateYes) ? "retry" : "clarify";
+  return mayRetryCounter(offeredCount > 0, separateYes) ? "retry" : "clarify";
 }
 
 export function counterTimeChoices<T extends ProbeSpan>(text: string, mentions: readonly T[]): T[] {
@@ -2288,6 +2291,15 @@ export function counterTimeChoices<T extends ProbeSpan>(text: string, mentions: 
     && (!refusedElsewhere || eitherProbeRefusalAt(text, scope, refusalScope, open) < 0)).map(({ clock }) => clock);
 }
 
+const SOLE_SLOT_COUNTER_ASSENT = /^(?:yes|yes please|yeah|yep|sure|absolutely|definitely|of course|i'm in|i'm interested|i am interested|count me in)$/;
+const SOLE_SLOT_COUNTER_TEXT = new RegExp(
+  `^([^.?!;\\n]+)[.!]\\s+(?:that|this|the) (?:time|slot) (?:won't|will not|doesn't|does not) work(?: for me)?[.!]\\s+would (?:${EXACT_COUNTER_DAY}) (?:at )?(?:[1-9]|1[0-2])(?::[0-5]\\d)?\\s*[ap]m work(?: for you)?\\?$`,
+);
+
+function soleSlotCounterOpening(text: string, offeredCount: number): string | undefined {
+  return offeredCount === 1 ? SOLE_SLOT_COUNTER_TEXT.exec(text.trim())?.[1]?.trim() : undefined;
+}
+
 export function parseProbeReply(
   body: string,
   options: readonly TimeOption[] = [],
@@ -2297,6 +2309,12 @@ export function parseProbeReply(
   const explicitTimesOnly = mode !== false;
   const clarifiedTimes = mode === "clarified";
   const normalized = normText(body);
+  const soleSlot = soleSlotCounterOpening(normalized, options.length);
+  if (soleSlot !== undefined) {
+    if (consentScan(soleSlot).answer === "no") return { answer: "no", keys: [], why: "refusal" };
+    const yes = !explicitTimesOnly && mayRetryCounter(true, SOLE_SLOT_COUNTER_ASSENT.test(soleSlot));
+    return { answer: yes ? "yes" : "unclear", keys: [], why: "counter" };
+  }
   const tz = ctx?.tz ?? "America/New_York";
   const resolveRelative = ctx?.now !== undefined && options.some(o => typeof o.start === "number");
   const relativeRewritten = (() => {
