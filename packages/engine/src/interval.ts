@@ -6,7 +6,7 @@ export function validityIncludes({ validFrom, validTo }: { validFrom?: number; v
 }
 
 export function union(ivs: Interval[]): Interval[] {
-  const s = [...ivs].sort((a, b) => a[0] - b[0]);
+  const s = ivs.filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a).sort((a, b) => a[0] - b[0]);
   const out: Interval[] = [];
   for (const iv of s) {
     const last = out[out.length - 1];
@@ -23,6 +23,7 @@ export function intersect(a: Interval[], b: Interval[]): Interval[] {
   return union(out);
 }
 export function subtract(a: Interval[], [s, e]: Interval): Interval[] {
+  if (!(e > s)) return a.map(([s1, e1]) => [s1, e1]);
   const out: Interval[] = [];
   for (const [s1, e1] of a) {
     if (e <= s1 || s >= e1) { out.push([s1, e1]); continue; }
