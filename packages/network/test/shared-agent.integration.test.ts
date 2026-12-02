@@ -935,6 +935,78 @@ const joinFriendsByText = async (phone: string, prefix: string) => {
   return {join, joined};
 };
 
+test("English receiving opt-out respects authored scope", async () => {
+  const cases = [
+    { key: "after", text: "Please stop receiving these messages after 10 pm.", stopped: false, hours: [22, 8] },
+    { key: "before", text: "Stop getting notifications before 7 am.", stopped: false, hours: [21, 7] },
+    { key: "for-now", text: "Please stop receiving these messages for now.", stopped: false },
+    { key: "for-now-first", text: "For now, please stop receiving these messages.", stopped: false },
+    { key: "for-now-comma", text: "Please stop receiving these messages, for now.", stopped: false },
+    { key: "clock-comma", text: "Please stop receiving these messages, after 10 pm.", stopped: false, hours: [22, 8] },
+    { key: "we-for-now", text: "We want to stop receiving these messages for now.", stopped: false },
+    { key: "reported", text: "My roommate wanted me to stop receiving these messages.", stopped: false },
+    { key: "reported-article", text: "The roommate wanted me to stop receiving these messages.", stopped: false },
+    { key: "different-service", text: "My banking app wants me to stop receiving these messages.", stopped: false },
+    { key: "unbounded", text: "Please stop receiving these messages.", stopped: true },
+    { key: "service", text: "Your bot needs to stop texting me.", stopped: true },
+    { key: "clock-stop", text: "Please stop receiving these messages after 10 pm. STOP.", stopped: true },
+    { key: "clock-baja", text: "Please stop receiving these messages after 10 pm. BAJA.", stopped: true },
+    { key: "temporary-stop", text: "Please stop receiving these messages for now. STOP.", stopped: true },
+    { key: "report-stop", text: "My roommate wanted me to stop receiving these messages. STOP.", stopped: true },
+    { key: "report-question", text: "My roommate wanted me to stop receiving these messages. STOP?", stopped: false },
+    { key: "clock-reported-stop", text: "Please stop receiving these messages after 10 pm. My roommate wanted me to say, STOP.", stopped: false },
+    { key: "clock-quoted", text: "“Please stop receiving these messages after 10 pm. STOP.”", stopped: false },
+    { key: "clock-single-quoted", text: "'Please stop receiving these messages after 10 pm. STOP.'", stopped: false },
+    { key: "receiving-question", text: "Please stop receiving these messages, will you?", stopped: false },
+  ];
+  const readHours = async (app: "friends" | "slop", memberId: string): Promise<number[]> => {
+    const [row] = await sql<{ hours: number[] }[]>`select prefs->'quietHours' as hours from network.members where app_id=${app} and id=${memberId}`;
+    return row?.hours ?? [];
+  };
+  const actual = [];
+  for (const [index, input] of cases.entries()) {
+    const phone = `+165055501${40 + index}`;
+    const enroll = async (app: "friends" | "slop") => {
+      const joined = await service.accounts.join(APPS[app], { e164: phone, personId: null }, {
+        firstName: "Noa", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS[app].consent.text },
+      });
+      if (!joined.ok) throw new Error("Fixture enrollment was refused");
+      return joined.membership.memberId;
+    };
+    const friends = await enroll("friends");
+    const slop = await enroll("slop");
+    clock.advance(MINUTE);
+    expect((await post(turn(`receiving-${input.key}-initial`, phone, "Quiet hours 9 pm to 8 am", "friends"))).status).toBe(200);
+    expect(await readHours("friends", friends)).toEqual([21, 8]);
+    const slopBefore = await readHours("slop", slop);
+
+    clock.advance(MINUTE);
+    const before = escaped;
+    const request = turn(`receiving-${input.key}`, phone, input.text, "friends");
+    const response = await post(request);
+    expect(response.status).toBe(200);
+    const result: unknown = await response.json();
+    if (input.hours) {
+      expect.soft(result, input.key).toMatchObject({ outcome: "handled", reason: "participation_controls",
+        replies: [`Quiet hours are ${input.hours[0]}:00 to 0${input.hours[1]}:00 local time for this app.`] });
+    }
+    if (input.stopped) {
+      expect.soft(result, input.key).toMatchObject({ outcome: "handled", replyKind: "compliance",
+        replies: [APPS.friends.brand.stop], consent: { state: "opted_out", scope: "all", app: null } });
+      expect(await (await post(request)).json()).toEqual(result);
+    }
+    const consents = await sql`select app_id from platform.consent_events where e164=${phone} and state='opted_out'`;
+    actual.push({ key: input.key, consents: Array.from(consents),
+      friendsOptedIn: await service.accounts.optedIn("friends", phone),
+      slopOptedIn: await service.accounts.optedIn("slop", phone), hours: await readHours("friends", friends) });
+    expect(await readHours("slop", slop)).toEqual(slopBefore);
+    expect(escaped).toBe(before);
+  }
+  expect(actual).toEqual(cases.map(({ key, stopped, hours }) => ({
+    key, consents: stopped ? [{ app_id: null }] : [], friendsOptedIn: !stopped, slopOptedIn: !stopped, hours: hours ?? [21, 8],
+  })));
+}, 60_000);
+
 test("Spanish formal signed opt-out respects authored scope", async () => {
   const cases = [
     { key: "formal-mande", text: "No me mande mensajes.", stopped: true },

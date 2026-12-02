@@ -117,3 +117,23 @@
 {"text": "jamas quiero dejar de recibir mensajes", "match": "none"}
 {"text": "jamás me gustaría dejar de recibir mensajes", "match": "none"}
 {"text": "no quiero dejar de recibir mensajes, pero menos seguido", "match": "none"}
+{"text": "I want to stop receiving these texts", "match": "likely"}
+{"text": "I want to quit getting these texts", "match": "likely"}
+{"text": "I want to cease receiving texts", "match": "likely"}
+{"text": "I want to stop receiving any more texts", "match": "likely"}
+{"text": "stop getting any texts", "match": "likely"}
+{"text": "I want to stop receiving all texts", "match": "likely"}
+{"text": "they want to stop receiving texts", "match": "none"}
+{"text": "I think she wants to stop receiving texts", "match": "none"}
+{"text": "I think they want to stop receiving texts", "match": "none"}
+{"text": "I think my friend wants to stop getting your texts", "match": "none"}
+{"text": "your bot needs to stop texting me", "match": "likely"}
+{"text": "this app needs to stop texting me", "match": "likely"}
+{"text": "this stupid app needs to stop texting me", "match": "likely"}
+{"text": "the network needs to stop sending me messages", "match": "likely"}
+{"text": "you need to stop texting me", "match": "likely"}
+{"text": "u need to stop texting me", "match": "likely"}
+{"text": "y'all need to stop texting me", "match": "likely"}
+{"text": "it needs to stop texting me", "match": "likely"}
+{"text": "we want to stop receiving these texts", "match": "likely"}
+{"text": "she wants to stop receiving texts", "match": "none"}
