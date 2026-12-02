@@ -550,7 +550,7 @@ async function gates(b: Block, w: World) {
     expect(nyHour(new Date(notes.restart.sentAt).getTime())).toBeGreaterThanOrEqual(9);
   });
 
-  await b.run("pipeline-slop: a ban in the middle of a relay thread: the queued text ends without reaching the banned match", () => {
+  const banPassed = await b.run("pipeline-slop: a ban in the middle of a relay thread: the queued text ends without reaching the banned match", () => {
     expect(notes.ban).toMatchObject({
       stage: "completed",
       first: { turn: "open", status: 200, decision: "pass" },
@@ -562,8 +562,11 @@ async function gates(b: Block, w: World) {
     expect(notes.ban.relay2).not.toBe("delivered");
     const ban = plan.ban!;
     expect(ban.relayId).toBeTruthy();
+    expect(String(byId.get(ban.relayId)?.status ?? "missing")).toMatch(NOT_SENT);
     expect(fake.calls.filter(c => c.req.idempotencyKey === `tn:${ban.relayId}`).map(c => c.outcome)).toEqual(["outage"]);
     const after = sentTo(ban.phone).filter(d => d.at >= ban.at);
     expect(after.map(d => d.key)).toEqual([]);
   });
+  if (banPassed && plan.ban) b.track("pipeline-slop: exact ban queue receipt", true,
+    `first=${notes.ban.firstDelivery.status}, outage=${notes.ban.secondDelivery.status}, final=${byId.get(plan.ban.relayId)?.status}`);
 }
