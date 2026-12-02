@@ -4,7 +4,8 @@ import {test,expect} from 'vitest';
 import {createPublicApi} from '../../platform/src/api.ts';
 import {MemoryPeopleStore} from '../../platform/src/store.ts';
 import {APPS} from '../../platform/src/apps.ts';
-import {NETWORK_FRESH_PERSON_SITES,networkTarget} from '../../core/src/svc/network-delegation.ts';
+import {serveHttp} from '../../core/src/runtime/http.ts';
+import {NETWORK_FRESH_PERSON_SITES,NETWORK_LOGIN_PATH,networkTarget} from '../../core/src/svc/network-delegation.ts';
 import {createMcpHandler} from '../src/handler.ts';
 import {platformHooks} from '../src/hooks.ts';
 import {MemoryOAuthStore} from '../src/store.ts';
@@ -12,16 +13,21 @@ import {defaultApps} from '../src/apps.ts';
 import {pkceS256} from '../src/util.ts';
 import {networkDelegationService,networkDelegationServiceRequest} from './fixtures/cloud-authorization-producer.ts';
 
-async function fixture({cloudAheadS=0,bearerIssuedOffsetS=-10}={}){
- let now=Date.UTC(2026,9,19,12),live=true,otp=0;
+const serviceSecret = 'synthetic-existing-network-authority-'.repeat(2);
+const fixedNow = Date.UTC(2026,9,19,12);
+
+async function fixture({cloudAheadS=0,bearerIssuedOffsetS=-10,exchangeFetch}:{cloudAheadS?:number;bearerIssuedOffsetS?:number;exchangeFetch?:(request:Request)=>Promise<Response>}={}){
+ let now=fixedNow,live=true,otp=0;
  let validationFailure:'none'|'timeout'|'5xx'|'malformed'|'malformed-identity'|'identity-mismatch'='none';
- const phone='+12125550162',secret='synthetic-existing-network-authority-'.repeat(2),rows=new Map<string,any>();
+ const phone='+12125550162',secret=serviceSecret,rows=new Map<string,any>();
  const cloudNow=()=>now+cloudAheadS*1000;
  const producer=networkDelegationService({secret,now:cloudNow,verifyBearer:async v=>v==='verified-fixture'?{userId:'fixture-steward',issuedAt:Math.floor(cloudNow()/1000)+bearerIssuedOffsetS,expiration:Math.floor(cloudNow()/1000)+3600}:null,
  primaryOwner:async()=>live?{userId:'11111111-1111-4111-8111-111111111111',organizationId:'22222222-2222-4222-8222-222222222222',stewardUserId:'fixture-steward',e164:phone,agentId:'personal:33333333-3333-4333-8333-333333333333',expiresAt:now+3600000}:undefined,
  blockedByLogout:async()=>false,insert:async r=>{rows.set(r.code_hash,r)},claim:async k=>{const r=rows.get(k);rows.delete(k);return r}});
  const transport=Object.assign(async(input:RequestInfo|URL,init?:RequestInit)=>{
-  const req=input instanceof Request?input:new Request(input,init),raw=await req.text(),b=JSON.parse(raw);
+  const req=input instanceof Request?input:new Request(input,init);
+  if(exchangeFetch&&req.url.endsWith('/exchange'))return exchangeFetch(req);
+  const raw=await req.text(),b=JSON.parse(raw);
   expect(await networkDelegationServiceRequest(req,secret,raw,now)).toBe(true);
   expect(req.headers.get('origin')).toBe(b.target.origin);
   if(req.url.endsWith('/validate')){
@@ -59,6 +65,48 @@ async function cloudCallback(f:Awaited<ReturnType<typeof fixture>>){
  const minted=await f.producer.mint('verified-fixture',networkTarget('ntwrk','fresh-person-20261015'),login.searchParams.get('challenge')!,login.searchParams.get('state')!);expect(minted).toBeDefined();
  const u=new URL(minted!.url);return f.request(u.pathname+u.search);
 }
+
+test('hosted Cloud callback distinguishes signed exchange unavailability from explicit refusal', async () => {
+ const exchangePath = `${NETWORK_LOGIN_PATH}/exchange`;
+ const acceptedRequests: number[] = [];
+ let cloudStatus = 503;
+ let explicitRefusal = true;
+ const cloud = await serveHttp({ hostname: '127.0.0.1', port: 0, fetch: async request => {
+  const raw = await request.text();
+  const target = networkTarget('ntwrk','fresh-person-20261015');
+  if (request.headers.get('origin') !== target.origin || !await networkDelegationServiceRequest(request, serviceSecret, raw, fixedNow)) {
+   return Response.json({ ok: false }, { status: 401 });
+  }
+  acceptedRequests.push(cloudStatus);
+  return Response.json(explicitRefusal ? { ok: false } : {}, { status: cloudStatus });
+ } });
+ try {
+  const exchangeFetch = async (request: Request) => {
+   expect(request.url).toBe(`https://api.eliza.app${exchangePath}`);
+   return fetch(new URL(exchangePath, cloud.url), { method: request.method, headers: request.headers, body: await request.text(), signal: request.signal, redirect: 'error' });
+  };
+  for (const [status, refusal, expected] of [[503,true,503],[429,true,503],[404,true,503],[403,false,503],[403,true,403]] as const) {
+   cloudStatus = status;
+   explicitRefusal = refusal;
+   const f = await fixture({ exchangeFetch });
+   const retainedCookies = new Map(f.jar);
+   expect(retainedCookies.delete('__Secure-cloud_pending')).toBe(true);
+   const requests = structuredClone(f.store.requests);
+   const callback = await cloudCallback(f);
+   expect(acceptedRequests.at(-1)).toBe(status);
+   expect(callback.status, `Cloud exchange status ${status}`).toBe(expected);
+   expect(callback.headers.getSetCookie()).toEqual([expect.stringMatching(/^__Secure-cloud_pending=;.*Max-Age=0/)]);
+   expect(f.jar).toEqual(retainedCookies);
+   expect(f.store.requests).toEqual(requests);
+   expect(f.store.grants.size).toBe(0);
+   expect(f.store.codes.size).toBe(0);
+   expect(f.getOtp()).toBe(0);
+  }
+  expect(acceptedRequests).toEqual([503,429,404,403,403]);
+ } finally {
+  await cloud.stop(true);
+ }
+});
 
 test('agent-originated Cloud OAuth returns to the same pending request and explicit consent without OTP or a portal',async()=>{
  const f=await fixture();expect(f.start.status).toBe(302);const before=structuredClone([...f.store.requests.values()][0]!);expect(f.getOtp()).toBe(0);
