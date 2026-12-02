@@ -1,13 +1,15 @@
 # Spec reference
 
 This is the Vibestack spec-language reference at revision
-[`ee410f3`](https://github.com/lalalune/vibestack/blob/ee410f362eb56748984b2d2bccabcc1d8f5d9ba5/SPEC.md).
+[`425424c`](https://github.com/lalalune/vibestack/blob/425424c333b97494b341f72f478898398aa10c3e/SPEC.md).
 Use [The Network command map](README.md#commands) when this reference uses
 standalone Vibestack commands. The Network keeps its product requirements in
 [`spec/product/`](spec/product/README.md) and the action-based Quint flow
 models in [`spec/models/`](spec/models/README.md). The compiler input contains
 the executable Vibestack rules. Application packages use the generated
-TypeScript published under `packages/core/src/generated/`.
+TypeScript published under `packages/core/src/generated/`. The Network sets
+`"vibestack": { "signOff": true }` in `package.json`, so product-owner sign-off
+via `pnpm run accept` remains required.
 
 The rest of this reference describes the standalone Vibestack layout.
 Paths starting with `vibestack/` refer to the pinned upstream checkout
@@ -32,7 +34,7 @@ with the reason.
 | `tests` | the package's [tests](AGENTS.md#tests) pass, each cites a story or rule the spec has and reaches past `gen/`, and its drivers import `gen/` as types only | a stage above failed |
 | `traces` | the application, through its drivers, `driver:` programs and recorded traces, agrees with the spec ([Conformance](#conformance)) | a stage above failed |
 | `explore` | Bombadil explores the package's page, served by its `start` or `dev` script, and the properties of `test/bombadil.ts`, or Bombadil's defaults, hold in every state it reaches ([Exploring the page](#exploring-the-page)) | a stage above failed; a `-` line on a platform Bombadil has no executable for |
-| `review` | every story, rule and contract changed since `spec/lock.json` was accepted ([Review](#review)) | never |
+| `review` | every story, rule and contract changed since `spec/lock.json` was recorded; without sign-off a check that passes everything else records it ([Review](#review)) | never |
 
 Type checks and proofs start when every model is valid. They run alongside
 the simulations. When a simulation fails, they finish before the check
@@ -268,7 +270,7 @@ It compiles the owner's Quint and the Quint it imports, and writes the same
 
 Projects with non-formal directories under `spec/` or custom package paths
 configure them in `vibestack.json` (or under `package.json#vibestack`, see
-[README.md, "Configuration"](https://github.com/lalalune/vibestack/blob/ee410f362eb56748984b2d2bccabcc1d8f5d9ba5/README.md#configuration)):
+[README.md, "Configuration"](https://github.com/lalalune/vibestack/blob/425424c333b97494b341f72f478898398aa10c3e/README.md#configuration)):
 
 - **`spec.exclude`**: subdirectories relative to `spec/` (for example
   `["models", "product"]`) ignored by formal parsing, generation, simulation,
@@ -458,9 +460,20 @@ the state marked.
 
 ### Review
 
-`pnpm accept` records a fingerprint of everything a person has
-reconciled; `review` lists what differs. Each status, and what it
-asks of the agent, is in the [`sync` skill](.agents/skills/sync/SKILL.md).
+`spec/lock.json` holds a fingerprint of everything reconciled; `review`
+lists what differs. Each status, and what it asks of the agent, is in the
+[`sync` skill](.agents/skills/sync/SKILL.md).
+
+Who records it is the project's `signOff` setting ([README.md,
+"Configuration"](https://github.com/lalalune/vibestack/blob/425424c333b97494b341f72f478898398aa10c3e/README.md#configuration)).
+Off, the default, every `check` records what moved once nothing else fails,
+and lists it, in full, under `review` as passing rows: the diff of
+`spec/lock.json` and of the specs is the record. On — which The Network sets
+in root `package.json` (`"vibestack": { "signOff": true }`) — each item fails
+`review` until a person reads it and runs `pnpm accept` (`pnpm run accept`),
+which checks again before it records anything, running only what changed
+since the last check; without it, `pnpm accept` only says that the check
+records the review.
 
 | What | Recorded in, under | Fingerprint of |
 |---|---|---|
@@ -486,14 +499,15 @@ keyed by source file, and `unproved` keyed by proof unit. Commit it with the
 specs.
 
 When an accepted simulated-only obligation proves or is removed, `review`
-lists its obsolete exception. `pnpm accept` removes obsolete exceptions
-when it records the spec and contract reviews. Only `pnpm accept unproved`
-can add exceptions.
+lists its obsolete exception. Recording the spec and contract reviews removes
+obsolete exceptions. Only `pnpm accept unproved` can add exceptions, with
+sign-off or without.
 
-Removed spec paths stay in review until their removal is accepted.
+Removed spec paths stay in review until their removal is recorded.
 
-Accept records everything or nothing: only when every other stage passes,
-every story has a rule and every rule has Quint.
+The review is recorded whole or not at all: only when every other stage
+passes, every story has a rule, every rule has Quint, and no source changed
+while the check ran.
 
 ## Using the generated code
 
@@ -568,7 +582,7 @@ the journeys and deterministic model-based paths), `steps`, `paths` (`"transitio
 by default, `"shortest"`, `"simple"`, or `false` to skip generated model paths) and
 `stateKey` (an optional state abstraction for path planning).
 The walks use the fixed normal or nightly profile
-([budgets](https://github.com/lalalune/vibestack/blob/ee410f362eb56748984b2d2bccabcc1d8f5d9ba5/CONTRIBUTING.md#seeds-and-budgets)). The passing summary reports how
+([budgets](https://github.com/lalalune/vibestack/blob/425424c333b97494b341f72f478898398aa10c3e/CONTRIBUTING.md#seeds-and-budgets)). The passing summary reports how
 many transitions the real application accepted and refused.
 
 - **A disagreement is saved.** A journey or walk that disagrees is shrunk
@@ -600,7 +614,7 @@ under `src/`.
   arm64 and on Apple silicon; elsewhere the stage prints a `-` line and CI
   explores the page.
 - **For a fixed time, from no seed.** The fixed profile's seconds, Chrome's
-  start included ([budgets](https://github.com/lalalune/vibestack/blob/ee410f362eb56748984b2d2bccabcc1d8f5d9ba5/CONTRIBUTING.md#seeds-and-budgets)). The
+  start included ([budgets](https://github.com/lalalune/vibestack/blob/425424c333b97494b341f72f478898398aa10c3e/CONTRIBUTING.md#seeds-and-budgets)). The
   actions are random, so two runs explore differently.
 - **`test/bombadil.ts` says what must hold.** It is an ES module Bombadil
   bundles itself. Re-export `@antithesishq/bombadil/browser/defaults` (no
@@ -620,8 +634,10 @@ under `src/`.
   installed Bombadil and the packages it loads, or the script: the package's
   files but its tests and their configuration, drivers, traces,
   counterexamples, contracts, proofs and `spec/`; each file and directory its
-  code or scripts name by a path; what each workspace package its code
-  imports, or its scripts run, exports; and the generated modules it imports,
+  code or scripts name by a path, inside the project or a workspace package
+  the page reads; what each workspace package its code
+  imports, or its scripts run, exports, or, where it exports nothing, what
+  it holds that git does not ignore or that its code names; and the generated modules it imports,
   or all of them where its code names none. A page that runs the tools, as
   Studio's does, reads the code of them all. The nightly check always
   explores afresh.
@@ -641,8 +657,13 @@ under `src/`.
   `.spec-cache/` under what it reads, the Quint of the spec and of everything
   it imports without its prose, comments and layout, and the Quint installed,
   so a change to the prose or to the tools that leaves the Quint alone runs no
-  Quint again; each run of Dafny on a proof, likewise, under the Dafny it
-  checks and the Dafny and Z3 installed. Each
+  Quint again. A typecheck is kept under the spec's own Quint and only the
+  signature of each spec it imports: its declarations without their bodies,
+  with the types and effects Quint inferred for them. An edit inside a body
+  that leaves the signature alone typechecks only the spec edited, and every
+  spec that imports it is still simulated and proved again. Each run of Dafny
+  on a proof, likewise, under the Dafny it checks and the Dafny and Z3
+  installed. Each
   simulation result, a failing one too (its seed is fixed), and each passing
   proof result is kept beside them, under a fingerprint of the spec's Quint
   without its comments, everything it imports and the versions of the tools
@@ -652,11 +673,14 @@ under `src/`.
   configurations it extends, every file outside `node_modules` the compile
   read, the lock file and the compiler's bytes. A cached test pass follows
   the files the tests read. Its inputs exclude Markdown under `spec/`, the
-  Quint copy and simulation traces under `gen/`, and the top-level guides.
-  Tests read the generated modules. Markdown fixtures that another
+  Quint copy and simulation traces under `gen/`, the review ledger
+  `spec/lock.json`, and the top-level guides.
+  Tests read the generated modules, so a prose edit, or a check recording it,
+  runs no test again. Markdown fixtures that another
   workspace package provides remain test inputs.
   A cached driver's pass also follows the events found by the simulator.
-  Failed tests and `driver:` programs run every time.
+  Failed tests and `driver:` programs run every time. A test or driver run
+  during which those files changed is not kept.
   The specs are simulated at once.
 - **The spec covers the rules, not the plumbing.** Chat, HTTP and storage stay
   hand-written around the generated core, as `vibestack/examples/dashboard/src/notify.vibe`

@@ -121,17 +121,17 @@ export function step(current: LineConsent, event: Event): Turn {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "textStop") { const r0 = Object.hasOwn(raw, "wording") ? raw["wording"] : undefined; const p0 = (r0 === "StopKeyword" || r0 === "StopTextsKeepCalls" || r0 === "QuitNow" || r0 === "EndPlease" || r0 === "StopTextsAnymore" || r0 === "SpanishCourtesyStop") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "textStop", wording: p0 }; }
+    if (type === "textOther") { const r0 = Object.hasOwn(raw, "other") ? raw["other"] : undefined; const p0 = (r0 === "CoordinatedNegation" || r0 === "AppNamedInClause" || r0 === "ReportedUnsubscribe" || r0 === "CancelPlease" || r0 === "TextsAboutOneCategory" || r0 === "TextsUntilAugust" || r0 === "SpanishCancelPlease" || r0 === "SpanishBajaNow") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "textOther", other: p0 }; }
+    if (type === "textStart") { const r0 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p0 = (r0 === "Slop" || r0 === "Friends") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "sentWithLastStop") ? raw["sentWithLastStop"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "textStart", app: p0, sentWithLastStop: p1 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "textStop" && (raw.wording === "StopKeyword" || raw.wording === "StopTextsKeepCalls" || raw.wording === "QuitNow" || raw.wording === "EndPlease" || raw.wording === "StopTextsAnymore" || raw.wording === "SpanishCourtesyStop")) return { type: "textStop", wording: raw.wording };
-  if (raw.type === "textOther" && (raw.other === "CoordinatedNegation" || raw.other === "AppNamedInClause" || raw.other === "ReportedUnsubscribe" || raw.other === "CancelPlease" || raw.other === "TextsAboutOneCategory" || raw.other === "TextsUntilAugust" || raw.other === "SpanishCancelPlease" || raw.other === "SpanishBajaNow")) return { type: "textOther", other: raw.other };
-  if (raw.type === "textStart" && (raw.app === "Slop" || raw.app === "Friends") && typeof raw.sentWithLastStop === "boolean") return { type: "textStart", app: raw.app, sentWithLastStop: raw.sentWithLastStop };
-  return undefined;
 }
 
 /**
@@ -142,15 +142,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): LineConsent | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: LineConsent | undefined = ((v0: unknown): LineConsent | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "slopMayText") ? o0["slopMayText"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "friendsMayText") ? o0["friendsMayText"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { slopMayText: f0_v0, friendsMayText: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && typeof raw.slopMayText === "boolean" && typeof raw.friendsMayText === "boolean" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: LineConsent = ({ slopMayText: raw.slopMayText, friendsMayText: raw.friendsMayText });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

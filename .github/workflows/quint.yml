@@ -9,6 +9,7 @@ on:
       - 'scripts/quint-ci-plan.ts'
       - 'packages/core/src/runtime/process.ts'
       - 'packages/core/src/runtime/streams.ts'
+      - 'tools/vibestack/vibestack/run.ts'
       - 'tools/vibestack/vibestack/simulator.ts'
       - 'tools/vibestack/package.json'
       - 'tools/vibestack/pnpm-lock.yaml'

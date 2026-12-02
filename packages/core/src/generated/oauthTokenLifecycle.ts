@@ -266,22 +266,22 @@ export function step(current: TokenFlow, event: Event): TokenFlow {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "readCode") { const r0 = Object.hasOwn(raw, "clientMatches") ? raw["clientMatches"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "used") ? raw["used"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "live") ? raw["live"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "readCode", clientMatches: p0, used: p1, live: p2 }; }
+    if (type === "readCodeBinding") { const r0 = Object.hasOwn(raw, "redirectMatches") ? raw["redirectMatches"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "verifierMatches") ? raw["verifierMatches"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "resourceMatches") ? raw["resourceMatches"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "readCodeBinding", redirectMatches: p0, verifierMatches: p1, resourceMatches: p2 }; }
+    if (type === "readRefresh") { const r0 = Object.hasOwn(raw, "refreshMatches") ? raw["refreshMatches"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readRefresh", refreshMatches: p0 }; }
+    if (type === "readGrant") { const r0 = Object.hasOwn(raw, "grantLive") ? raw["grantLive"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readGrant", grantLive: p0 }; }
+    if (type === "readAuthority") { const r0 = Object.hasOwn(raw, "credentialLive") ? raw["credentialLive"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "authority") ? raw["authority"] : undefined; const p1 = (r1 === "Current" || r1 === "Invalid" || r1 === "Unavailable") ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "readAuthority", credentialLive: p0, authority: p1 }; }
+    if (type === "readRefreshBinding") { const r0 = Object.hasOwn(raw, "scopeAllowed") ? raw["scopeAllowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "resourceMatches") ? raw["resourceMatches"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "bothLive") ? raw["bothLive"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "readRefreshBinding", scopeAllowed: p0, resourceMatches: p1, bothLive: p2 }; }
+    if (type === "readCodeExchange") { const r0 = Object.hasOwn(raw, "result") ? raw["result"] : undefined; const p0 = (r0 === "CodeNotCommitted" || r0 === "CodeAlreadyUsed" || r0 === "CodePairCommitted") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readCodeExchange", result: p0 }; }
+    if (type === "recordRotation") { const r0 = Object.hasOwn(raw, "result") ? raw["result"] : undefined; const p0 = (r0 === "RefreshNotCommitted" || r0 === "RefreshAlreadyUsed" || r0 === "RefreshPairCommitted") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordRotation", result: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "readCode" && typeof raw.clientMatches === "boolean" && typeof raw.used === "boolean" && typeof raw.live === "boolean") return { type: "readCode", clientMatches: raw.clientMatches, used: raw.used, live: raw.live };
-  if (raw.type === "readCodeBinding" && typeof raw.redirectMatches === "boolean" && typeof raw.verifierMatches === "boolean" && typeof raw.resourceMatches === "boolean") return { type: "readCodeBinding", redirectMatches: raw.redirectMatches, verifierMatches: raw.verifierMatches, resourceMatches: raw.resourceMatches };
-  if (raw.type === "readRefresh" && typeof raw.refreshMatches === "boolean") return { type: "readRefresh", refreshMatches: raw.refreshMatches };
-  if (raw.type === "readGrant" && typeof raw.grantLive === "boolean") return { type: "readGrant", grantLive: raw.grantLive };
-  if (raw.type === "readAuthority" && typeof raw.credentialLive === "boolean" && (raw.authority === "Current" || raw.authority === "Invalid" || raw.authority === "Unavailable")) return { type: "readAuthority", credentialLive: raw.credentialLive, authority: raw.authority };
-  if (raw.type === "readRefreshBinding" && typeof raw.scopeAllowed === "boolean" && typeof raw.resourceMatches === "boolean" && typeof raw.bothLive === "boolean") return { type: "readRefreshBinding", scopeAllowed: raw.scopeAllowed, resourceMatches: raw.resourceMatches, bothLive: raw.bothLive };
-  if (raw.type === "readCodeExchange" && (raw.result === "CodeNotCommitted" || raw.result === "CodeAlreadyUsed" || raw.result === "CodePairCommitted")) return { type: "readCodeExchange", result: raw.result };
-  if (raw.type === "recordRotation" && (raw.result === "RefreshNotCommitted" || raw.result === "RefreshAlreadyUsed" || raw.result === "RefreshPairCommitted")) return { type: "recordRotation", result: raw.result };
-  return undefined;
 }
 
 /**
@@ -292,15 +292,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): TokenFlow | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: TokenFlow | undefined = ((v0: unknown): TokenFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 3) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Beginning" || f0_r0 === "CheckingCodeBinding" || f0_r0 === "CheckingGrant" || f0_r0 === "CheckingAuthority" || f0_r0 === "CheckingRefreshBinding" || f0_r0 === "AwaitingConsumption" || f0_r0 === "AwaitingRotation" || f0_r0 === "TokensReady" || f0_r0 === "RevokeGrant" || f0_r0 === "Refused" || f0_r0 === "RetryAuthority") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "reason") ? o0["reason"] : undefined; const f0_v1 = (f0_r1 === "NoReason" || f0_r1 === "InvalidGrant" || f0_r1 === "CodeExpired" || f0_r1 === "RedirectMismatch" || f0_r1 === "VerifierMismatch" || f0_r1 === "InvalidScope" || f0_r1 === "InvalidTarget") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "refresh") ? o0["refresh"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; return { phase: f0_v0, reason: f0_v1, refresh: f0_v2 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Beginning" || raw.phase === "CheckingCodeBinding" || raw.phase === "CheckingGrant" || raw.phase === "CheckingAuthority" || raw.phase === "CheckingRefreshBinding" || raw.phase === "AwaitingConsumption" || raw.phase === "AwaitingRotation" || raw.phase === "TokensReady" || raw.phase === "RevokeGrant" || raw.phase === "Refused" || raw.phase === "RetryAuthority") && (raw.reason === "NoReason" || raw.reason === "InvalidGrant" || raw.reason === "CodeExpired" || raw.reason === "RedirectMismatch" || raw.reason === "VerifierMismatch" || raw.reason === "InvalidScope" || raw.reason === "InvalidTarget") && typeof raw.refresh === "boolean" && Object.keys(raw).length === 3)) return undefined;
-  const parsed: TokenFlow = ({ phase: raw.phase, reason: raw.reason, refresh: raw.refresh });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

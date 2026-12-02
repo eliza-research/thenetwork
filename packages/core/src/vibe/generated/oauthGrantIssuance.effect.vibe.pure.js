@@ -52,11 +52,14 @@ export function step(current, event) { return M.step(current, event); }
 export function parseEvent(x) { return M.parseEvent(x); }
 /** Turn an untrusted value, such as a state loaded from storage, into a state, or undefined if it is not one. It must have exactly the state's shape (no other fields, whole numbers that are safe integers, sets that hold nothing twice, maps as records whose keys carry the "$" every key carries here) and satisfy every `always` rule. The result is a fresh copy, so nothing the caller keeps can change it afterwards. @throws {never} */
 export function parseState(x) { return M.parseState(x); }
+const snapshot_frozen_oauthGrantIssuance = new WeakSet();
 /** @throws {never} */
 export function snapshot_oauthGrantIssuance(value) {
-    if (value === null || typeof value !== "object" || Object.isFrozen(value))
+    if (value === null || typeof value !== "object" || snapshot_frozen_oauthGrantIssuance.has(value))
         return value;
-    Object.freeze(value);
+    if (!Object.isFrozen(value))
+        Object.freeze(value);
+    snapshot_frozen_oauthGrantIssuance.add(value);
     if (Array.isArray(value)) {
         for (let i = 0; i < value.length; i++)
             snapshot_oauthGrantIssuance(value[i]);
@@ -67,18 +70,47 @@ export function snapshot_oauthGrantIssuance(value) {
     }
     return value;
 }
-/** @throws {never} */
-export function snapshot_in_oauthGrantIssuance(value) {
-    if (value === null || typeof value !== "object" || Object.isFrozen(value))
+function snapshot_copy_oauthGrantIssuance(value, seen) {
+    if (value === null || typeof value !== "object" || snapshot_frozen_oauthGrantIssuance.has(value))
         return value;
+    const existing = seen.get(value);
+    if (existing !== undefined)
+        return existing;
     if (Array.isArray(value)) {
         const copy = new Array(value.length);
+        seen.set(value, copy);
         for (let i = 0; i < value.length; i++)
-            copy[i] = snapshot_in_oauthGrantIssuance(value[i]);
-        return Object.freeze(copy);
+            copy[i] = snapshot_copy_oauthGrantIssuance(value[i], seen);
+        Object.freeze(copy);
+        snapshot_frozen_oauthGrantIssuance.add(copy);
+        return copy;
     }
     const copy = {};
-    for (const key of Object.keys(value))
-        copy[key] = snapshot_in_oauthGrantIssuance(value[key]);
-    return Object.freeze(copy);
+    seen.set(value, copy);
+    for (const key of Object.keys(value)) {
+        const item = snapshot_copy_oauthGrantIssuance(value[key], seen);
+        if (key === "__proto__")
+            Object.defineProperty(copy, key, { value: item, enumerable: true, configurable: true, writable: true });
+        else
+            copy[key] = item;
+    }
+    Object.freeze(copy);
+    snapshot_frozen_oauthGrantIssuance.add(copy);
+    return copy;
+}
+/** @throws {never} */
+export function snapshot_in_oauthGrantIssuance(value) {
+    if (value === null || typeof value !== "object" || snapshot_frozen_oauthGrantIssuance.has(value))
+        return value;
+    return snapshot_copy_oauthGrantIssuance(value, new WeakMap());
+}
+/** @throws {never} */
+export function snapshot_cache_set_oauthGrantIssuance(cache, key, raw, state) {
+    cache.delete(key);
+    cache.set(key, { raw, state });
+    if (cache.size > 128) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined)
+            cache.delete(oldest);
+    }
 }

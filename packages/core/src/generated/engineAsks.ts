@@ -189,17 +189,17 @@ export function step(current: AskRun, event: Event): AskRun {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "setAvailability") { const r0 = Object.hasOwn(raw, "configured") ? raw["configured"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "setAvailability", configured: p0 }; }
+    if (type === "reserveQuestion") { const r0 = Object.hasOwn(raw, "memberId") ? raw["memberId"] : undefined; const p0 = typeof r0 === "string" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "adult") ? raw["adult"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "supportedMarket") ? raw["supportedMarket"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "reserveQuestion", memberId: p0, adult: p1, supportedMarket: p2 }; }
+    if (type === "publishQuestions") return { type: "publishQuestions" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "setAvailability" && typeof raw.configured === "boolean") return { type: "setAvailability", configured: raw.configured };
-  if (raw.type === "reserveQuestion" && typeof raw.memberId === "string" && typeof raw.adult === "boolean" && typeof raw.supportedMarket === "boolean") return { type: "reserveQuestion", memberId: raw.memberId, adult: raw.adult, supportedMarket: raw.supportedMarket };
-  if (raw.type === "publishQuestions") return { type: "publishQuestions" };
-  return undefined;
 }
 
 /**
@@ -210,15 +210,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): AskRun | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: AskRun | undefined = ((v0: unknown): AskRun | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingOptions" || f0_r0 === "PlanningQuestions" || f0_r0 === "QuestionsPublished") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "counts") ? o0["counts"] : undefined; const f0_v1 = ((v1: unknown): Record<string, number> | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const out1: Record<string, number> = {}; for (const k1 of Object.keys(o1)) { if (!(k1.startsWith("$"))) return undefined; const r1 = o1[k1]; const item1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (item1 === undefined) return undefined; out1[k1] = item1; } return out1 as Record<string, number>; })(f0_r1); if (f0_v1 === undefined) return undefined; return { phase: f0_v0, counts: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingOptions" || raw.phase === "PlanningQuestions" || raw.phase === "QuestionsPublished") && typeof raw.counts === "object" && raw.counts !== null && !Array.isArray(raw.counts) && Object.entries(raw.counts).every(([k1, x1]: [string, any]) => k1.startsWith("$") && Number.isSafeInteger(x1)) && Object.keys(raw).length === 2)) return undefined;
-  const parsed: AskRun = ({ phase: raw.phase, counts: Object.fromEntries(Object.entries(raw.counts).map(([k1, x1]: [string, any]) => [k1, x1])) });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

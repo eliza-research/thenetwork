@@ -315,20 +315,20 @@ export function step(current: HomeHelpPlan, event: Event): HomeHelpPlan {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "submitHomeHelp") { const r0 = Object.hasOwn(raw, "draftAllowed") ? raw["draftAllowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "expiresAt") ? raw["expiresAt"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "submitHomeHelp", draftAllowed: p0, expiresAt: p1 }; }
+    if (type === "setHomeHelpRoster") { const r0 = Object.hasOwn(raw, "now") ? raw["now"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "revision") ? raw["revision"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "rosterKey") ? raw["rosterKey"] : undefined; const p2 = typeof r2 === "string" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "rosterAllowed") ? raw["rosterAllowed"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; return { type: "setHomeHelpRoster", now: p0, revision: p1, rosterKey: p2, rosterAllowed: p3 }; }
+    if (type === "reviseHomeHelp") { const r0 = Object.hasOwn(raw, "now") ? raw["now"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "revision") ? raw["revision"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "draftAllowed") ? raw["draftAllowed"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "expiresAt") ? raw["expiresAt"] : undefined; const p3 = typeof r3 === "number" && Number.isSafeInteger(r3) ? r3 + 0 : undefined; if (p3 === undefined) return undefined; return { type: "reviseHomeHelp", now: p0, revision: p1, draftAllowed: p2, expiresAt: p3 }; }
+    if (type === "approveHomeHelp") { const r0 = Object.hasOwn(raw, "now") ? raw["now"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "revision") ? raw["revision"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "rosterKey") ? raw["rosterKey"] : undefined; const p2 = typeof r2 === "string" ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "reviewerAuthorized") ? raw["reviewerAuthorized"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; const r4 = Object.hasOwn(raw, "rosterAllowed") ? raw["rosterAllowed"] : undefined; const p4 = typeof r4 === "boolean" ? r4 : undefined; if (p4 === undefined) return undefined; return { type: "approveHomeHelp", now: p0, revision: p1, rosterKey: p2, reviewerAuthorized: p3, rosterAllowed: p4 }; }
+    if (type === "closeHomeHelp") { const r0 = Object.hasOwn(raw, "now") ? raw["now"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "revision") ? raw["revision"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "authorized") ? raw["authorized"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "closeHomeHelp", now: p0, revision: p1, authorized: p2 }; }
+    if (type === "expireHomeHelp") { const r0 = Object.hasOwn(raw, "now") ? raw["now"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "expireHomeHelp", now: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "submitHomeHelp" && typeof raw.draftAllowed === "boolean" && Number.isSafeInteger(raw.expiresAt)) return { type: "submitHomeHelp", draftAllowed: raw.draftAllowed, expiresAt: raw.expiresAt };
-  if (raw.type === "setHomeHelpRoster" && Number.isSafeInteger(raw.now) && Number.isSafeInteger(raw.revision) && typeof raw.rosterKey === "string" && typeof raw.rosterAllowed === "boolean") return { type: "setHomeHelpRoster", now: raw.now, revision: raw.revision, rosterKey: raw.rosterKey, rosterAllowed: raw.rosterAllowed };
-  if (raw.type === "reviseHomeHelp" && Number.isSafeInteger(raw.now) && Number.isSafeInteger(raw.revision) && typeof raw.draftAllowed === "boolean" && Number.isSafeInteger(raw.expiresAt)) return { type: "reviseHomeHelp", now: raw.now, revision: raw.revision, draftAllowed: raw.draftAllowed, expiresAt: raw.expiresAt };
-  if (raw.type === "approveHomeHelp" && Number.isSafeInteger(raw.now) && Number.isSafeInteger(raw.revision) && typeof raw.rosterKey === "string" && typeof raw.reviewerAuthorized === "boolean" && typeof raw.rosterAllowed === "boolean") return { type: "approveHomeHelp", now: raw.now, revision: raw.revision, rosterKey: raw.rosterKey, reviewerAuthorized: raw.reviewerAuthorized, rosterAllowed: raw.rosterAllowed };
-  if (raw.type === "closeHomeHelp" && Number.isSafeInteger(raw.now) && Number.isSafeInteger(raw.revision) && typeof raw.authorized === "boolean") return { type: "closeHomeHelp", now: raw.now, revision: raw.revision, authorized: raw.authorized };
-  if (raw.type === "expireHomeHelp" && Number.isSafeInteger(raw.now)) return { type: "expireHomeHelp", now: raw.now };
-  return undefined;
 }
 
 /**
@@ -339,15 +339,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): HomeHelpPlan | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: HomeHelpPlan | undefined = ((v0: unknown): HomeHelpPlan | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "NotSubmitted" || f0_r0 === "AwaitingHelpers" || f0_r0 === "AwaitingReview" || f0_r0 === "Approved" || f0_r0 === "Closed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "revision") ? o0["revision"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "expiresAt") ? o0["expiresAt"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "rosterKey") ? o0["rosterKey"] : undefined; const f0_v3 = typeof f0_r3 === "string" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, revision: f0_v1, expiresAt: f0_v2, rosterKey: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "NotSubmitted" || raw.phase === "AwaitingHelpers" || raw.phase === "AwaitingReview" || raw.phase === "Approved" || raw.phase === "Closed") && Number.isSafeInteger(raw.revision) && Number.isSafeInteger(raw.expiresAt) && typeof raw.rosterKey === "string" && Object.keys(raw).length === 4)) return undefined;
-  const parsed: HomeHelpPlan = ({ phase: raw.phase, revision: raw.revision, expiresAt: raw.expiresAt, rosterKey: raw.rosterKey });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

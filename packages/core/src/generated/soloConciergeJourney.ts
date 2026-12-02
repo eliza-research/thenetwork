@@ -180,17 +180,17 @@ export function step(current: SoloConciergeJourney, event: Event): ConciergeStep
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "publishCatalog") { const r0 = Object.hasOwn(raw, "catalog") ? raw["catalog"] : undefined; const p0 = (r0 === "NoPublishedEvents" || r0 === "FullCatalog" || r0 === "ReducedCatalog") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "publishCatalog", catalog: p0 }; }
+    if (type === "askForIdeas") { const r0 = Object.hasOwn(raw, "who") ? raw["who"] : undefined; const p0 = (r0 === "AdultMember" || r0 === "YoungerMember") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "askForIdeas", who: p0 }; }
+    if (type === "retryIdeas") { const r0 = Object.hasOwn(raw, "who") ? raw["who"] : undefined; const p0 = (r0 === "AdultMember" || r0 === "YoungerMember") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "retryIdeas", who: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "publishCatalog" && (raw.catalog === "NoPublishedEvents" || raw.catalog === "FullCatalog" || raw.catalog === "ReducedCatalog")) return { type: "publishCatalog", catalog: raw.catalog };
-  if (raw.type === "askForIdeas" && (raw.who === "AdultMember" || raw.who === "YoungerMember")) return { type: "askForIdeas", who: raw.who };
-  if (raw.type === "retryIdeas" && (raw.who === "AdultMember" || raw.who === "YoungerMember")) return { type: "retryIdeas", who: raw.who };
-  return undefined;
 }
 
 /**
@@ -201,15 +201,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): SoloConciergeJourney | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: SoloConciergeJourney | undefined = ((v0: unknown): SoloConciergeJourney | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 6) return undefined; const f0_r0 = Object.hasOwn(o0, "catalog") ? o0["catalog"] : undefined; const f0_v0 = (f0_r0 === "NoPublishedEvents" || f0_r0 === "FullCatalog" || f0_r0 === "ReducedCatalog") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "adultAnswer") ? o0["adultAnswer"] : undefined; const f0_v1 = ((v1: unknown): CollectedAnswer | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const tag1 = Object.hasOwn(o1, "tag") ? o1.tag : undefined; if (tag1 === "NoAnswer") { if (Object.keys(o1).length !== 1) return undefined; return { tag: "NoAnswer" }; } if (tag1 === "Answered") { if (Object.keys(o1).length !== 2) return undefined; const a1_1_r0 = Object.hasOwn(o1, "listings") ? o1["listings"] : undefined; const a1_1_v0 = ((v2: unknown): PublicListing[] | undefined => { if (!Array.isArray(v2)) return undefined; const out2: PublicListing[] = new Array(v2.length); for (let i2 = 0; i2 < v2.length; i2++) { if (!(i2 in v2)) return undefined; const r2 = v2[i2]; const item2 = (r2 === "NatureWalk" || r2 === "ArtTour" || r2 === "HistoryTour") ? r2 : undefined; if (item2 === undefined) return undefined; out2[i2] = item2; } return out2; })(a1_1_r0); if (a1_1_v0 === undefined) return undefined; return { tag: "Answered", listings: a1_1_v0 }; } return undefined; })(f0_r1); if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "youngerAnswer") ? o0["youngerAnswer"] : undefined; const f0_v2 = ((v1: unknown): CollectedAnswer | undefined => { if (typeof v1 !== "object" || v1 === null || Array.isArray(v1)) return undefined; const o1 = v1 as Record<string, unknown>; const tag1 = Object.hasOwn(o1, "tag") ? o1.tag : undefined; if (tag1 === "NoAnswer") { if (Object.keys(o1).length !== 1) return undefined; return { tag: "NoAnswer" }; } if (tag1 === "Answered") { if (Object.keys(o1).length !== 2) return undefined; const a1_1_r0 = Object.hasOwn(o1, "listings") ? o1["listings"] : undefined; const a1_1_v0 = ((v2: unknown): PublicListing[] | undefined => { if (!Array.isArray(v2)) return undefined; const out2: PublicListing[] = new Array(v2.length); for (let i2 = 0; i2 < v2.length; i2++) { if (!(i2 in v2)) return undefined; const r2 = v2[i2]; const item2 = (r2 === "NatureWalk" || r2 === "ArtTour" || r2 === "HistoryTour") ? r2 : undefined; if (item2 === undefined) return undefined; out2[i2] = item2; } return out2; })(a1_1_r0); if (a1_1_v0 === undefined) return undefined; return { tag: "Answered", listings: a1_1_v0 }; } return undefined; })(f0_r2); if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "lastReplay") ? o0["lastReplay"] : undefined; const f0_v3 = (f0_r3 === "NoReplay" || f0_r3 === "ReplayedAnswer" || f0_r3 === "RefusedStaleAnswer") ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "requests") ? o0["requests"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "opportunities") ? o0["opportunities"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; return { catalog: f0_v0, adultAnswer: f0_v1, youngerAnswer: f0_v2, lastReplay: f0_v3, requests: f0_v4, opportunities: f0_v5 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.catalog === "NoPublishedEvents" || raw.catalog === "FullCatalog" || raw.catalog === "ReducedCatalog") && typeof raw.adultAnswer === "object" && raw.adultAnswer !== null && !Array.isArray(raw.adultAnswer) && (raw.adultAnswer.tag === "NoAnswer" && Object.keys(raw.adultAnswer).length === 1 || raw.adultAnswer.tag === "Answered" && Array.isArray(raw.adultAnswer.listings) && raw.adultAnswer.listings.every((x2: any) => (x2 === "NatureWalk" || x2 === "ArtTour" || x2 === "HistoryTour")) && Object.keys(raw.adultAnswer).length === 2) && typeof raw.youngerAnswer === "object" && raw.youngerAnswer !== null && !Array.isArray(raw.youngerAnswer) && (raw.youngerAnswer.tag === "NoAnswer" && Object.keys(raw.youngerAnswer).length === 1 || raw.youngerAnswer.tag === "Answered" && Array.isArray(raw.youngerAnswer.listings) && raw.youngerAnswer.listings.every((x2: any) => (x2 === "NatureWalk" || x2 === "ArtTour" || x2 === "HistoryTour")) && Object.keys(raw.youngerAnswer).length === 2) && (raw.lastReplay === "NoReplay" || raw.lastReplay === "ReplayedAnswer" || raw.lastReplay === "RefusedStaleAnswer") && Number.isSafeInteger(raw.requests) && Number.isSafeInteger(raw.opportunities) && Object.keys(raw).length === 6)) return undefined;
-  const parsed: SoloConciergeJourney = ({ catalog: raw.catalog, adultAnswer: (raw.adultAnswer.tag === "NoAnswer" ? { tag: raw.adultAnswer.tag } : { tag: raw.adultAnswer.tag, listings: raw.adultAnswer.listings.map((x2: any) => x2) }), youngerAnswer: (raw.youngerAnswer.tag === "NoAnswer" ? { tag: raw.youngerAnswer.tag } : { tag: raw.youngerAnswer.tag, listings: raw.youngerAnswer.listings.map((x2: any) => x2) }), lastReplay: raw.lastReplay, requests: raw.requests, opportunities: raw.opportunities });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

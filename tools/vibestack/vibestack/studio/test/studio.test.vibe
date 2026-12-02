@@ -1,12 +1,12 @@
 // Journeys through the studio's real server, filesystem and checks. The session's and the outline's rules are proved
 // by `pnpm check`; these cover what the proofs cannot see: HTTP, the files written, the jobs run, and the page's
 // modules as the browser loads them.
-import { assert, describe, it } from "@effect/vitest"
+import { afterAll, assert, describe, it } from "@effect/vitest"
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
-import { chromium } from "playwright"
+import { chromium, type Browser } from "playwright"
 import { ChildProcess } from "effect/process"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import { acceptReviews, readSpecs, type Result } from "../../pipeline.ts"
@@ -61,10 +61,19 @@ effect function studioOn(root: string) {
   return { ...page, url, settled }
 }
 
-/** A browser's page, closed with the scope, and a step on it. */
+let sharedBrowser: Promise<Browser> | undefined
+afterAll(async () => {
+  if (!sharedBrowser) return
+  const b = await sharedBrowser.catch(() => undefined)
+  sharedBrowser = undefined
+  await b?.close()
+})
+
+/** A browser's page in an isolated context, closed with the scope, and a step on it. */
 effect function browse(url: string) {
-  const browser = try acquireRelease(tryPromise(() => chromium.launch()), (b) => promise(() => b.close()))
-  const page = try tryPromise(() => browser.newPage())
+  const browser = try tryPromise(() => (sharedBrowser ??= chromium.launch()))
+  const context = try acquireRelease(tryPromise(() => browser.newContext()), (c) => promise(() => c.close()))
+  const page = try tryPromise(() => context.newPage())
   try tryPromise(() => page.goto(url))
   return { page, on: <A>(f: () => Promise<A>) => tryPromise(f) }
 }
@@ -172,7 +181,9 @@ describe.concurrent("Studio through its server, its files and a browser", () => 
   it.live('sign-off records the review and a disk write rechecks it (spec/index.md, "Story: Sign off"; spec/index.md, "Story: Check")', effect () => { provide services { try scoped(effect {
     const fs = try FileSystem.FileSystem
     const text = "# Door\n"
-    const root = try scratch({ "spec/door.md": text })
+    // The tests a check runs: the first run after `hold` is written holds the check until it is stopped.
+    const holding = "node -e \"const fs = require('node:fs'); if (fs.existsSync('hold')) { fs.rmSync('hold'); fs.writeFileSync('held', ''); setTimeout(() => {}, 600000) }\""
+    const root = try scratch({ "spec/door.md": text, "vibestack.json": JSON.stringify({ signOff: true }), "package.json": JSON.stringify({ name: "door", private: true, scripts: { test: holding } }) })
     const { post, project, settled } = try studioOn(root)
     const checking = (try post("check", {})).status
     const checked = try settled()
@@ -189,14 +200,34 @@ describe.concurrent("Studio through its server, its files and a browser", () => 
     try fs.writeFileString(`${root}/spec/door.md`, text)
     const touched = try until(project, (p) => p.session.job === "Checking", (p) => p.session)
     const rechecked = try settled()
+    // A check already running when the specs change starts again on them, so its verdict is about what is on disk now:
+    // the check held in its tests read the signed-off spec, and would hold the session for ten minutes.
+    try fs.writeFileString(`${root}/hold`, "")
+    const checkingAgain = (try post("check", {})).status
+    try until(effect () => try fs.exists(`${root}/held`), (held) => held, (held) => held)
+    try fs.writeFileString(`${root}/spec/door.md`, `${text}\nA door opens.\n`)
+    const restarted = try settled()
     try check(() => assert.deepStrictEqual(
       {
         signed: [signed, green.jobs.accept!.status, green.session.verdict, green.review, ledger],
         touched: [touched.session.verdict, rechecked.session.verdict, rechecked.check!.finished! > green.check!.finished!],
+        restarted: [checkingAgain, restarted.session.verdict, restarted.review.length > 0],
       },
-      { signed: [200, "passed", "Green", [], true], touched: ["Unknown", "Green", true] },
+      { signed: [200, "passed", "Green", [], true], touched: ["Unknown", "Green", true], restarted: [200, "Reviewable", true] },
     ))
-  }) } })
+
+    // spec/index.md, "Story: Sign off": without sign-off the check records the review itself, and no sign-off is offered.
+    const unsigned = try scratch({ "spec/door.md": text, "vibestack.json": "{}" })
+    const studio = try studioOn(unsigned)
+    const recheck = (try studio.post("check", {})).status
+    const recorded = try studio.settled()
+    const refused = (try studio.post("accept", {})).status
+    const recordedLedger = try fs.exists(`${unsigned}/spec/lock.json`)
+    try check(() => assert.deepStrictEqual(
+      [recheck, recorded.signOff, recorded.session.verdict, recorded.review, recordedLedger, refused],
+      [200, false, "Green", [], true, 409],
+    ))
+  }) } }, 7 * 120_000)
 
   it.live('the app runs beside a check, can be built, and a running check can be stopped (spec/index.md, "Story: Preview the app"; spec/index.md, "Story: Build the app"; spec/index.md, "Story: Check")', effect () => { provide services { try scoped(effect {
     const fs = try FileSystem.FileSystem
@@ -304,12 +335,9 @@ describe.concurrent("Studio through its server, its files and a browser", () => 
     })) }
     const root = try scratch({ "spec/door.md": try fs.readFileString(`${REPO_ROOT}/vibestack/fixtures/door.md`), "generated/stories/catalog.json": JSON.stringify(catalog), "design.md": "# Preview\n" })
     const { url } = try studioOn(root)
-    const browser = try acquireRelease(tryPromise(() => chromium.launch()), (b) => promise(() => b.close()))
-    const page = try tryPromise(() => browser.newPage())
-    const on = <A>(f: () => Promise<A>) => tryPromise(f)
-    try on(() => page.goto(url))
+    const { page, on } = try browse(url)
     try on(() => page.getByRole("button", { name: /^Components/ }).click())
-    const value = page.getByRole("spinbutton", { name: "amount", exact: true })
+    const value = try Effect.try(() => page.getByRole("spinbutton", { name: "amount", exact: true }))
     try on(() => value.waitFor())
     const values = [try on(() => value.inputValue())]
     // spec/components.md, "Choosing a story stays within its component and clears prop overrides"
@@ -354,13 +382,19 @@ describe.concurrent("Studio through its server, its files and a browser", () => 
     // The simulation loads the project's generated module, which only Studio's own program can: `spec studio`, as a person starts it.
     const child = try spawner.spawn(ChildProcess.make(NODE, [`${TOOLS}/spec.ts`, "studio", "--port", "0"], { cwd: root }))
     const line = try Stream.runHead(Stream.filter(Stream.splitLines(Stream.decodeText(child.stdout)), (l) => l.startsWith("studio: ")))
-    const { page, on } = try browse(Option.getOrThrow(line).match(/studio: (http:\/\/localhost:\d+)/)![1].replace("localhost", "127.0.0.1"))
+    const studioUrl = Option.getOrThrow(line).match(/studio: (http:\/\/localhost:\d+)/)![1].replace("localhost", "127.0.0.1")
+    const { page, on } = try browse(studioUrl)
     try on(() => page.getByRole("tab", { name: "Split", exact: true }).click())
     const shown = () => page.frameLocator("iframe").getByRole("status")
     const before = try on(() => shown().innerText())
     try on(() => page.getByRole("button", { name: "▶ setAlarm", exact: true }).click())
     try on(() => shown().filter({ hasText: "alarm on" }).waitFor({ timeout: 15_000 }))
-    try check(() => assert.deepStrictEqual({ generated, before }, { generated: 0, before: "alarm off" }))
+    const api = try client(studioUrl)
+    const previewInfo = (try api.get("/api/preview?project=.")).body as { url: string }
+    const previewApi = try client(previewInfo.url.replace(/\/$/, ""))
+    const traversal = (try previewApi.get("/@studio-preview/meta?file=../../package.json")).body as { metaFile: string | null }
+    const crossOrigin = (try previewApi.get("/@studio-preview/meta?file=src/DoorView.tsx", { origin: "https://evil.example" })).status
+    try check(() => assert.deepStrictEqual({ generated, before, traversal: traversal.metaFile, crossOrigin }, { generated: 0, before: "alarm off", traversal: null, crossOrigin: 403 }))
   }) } }, 120_000)
 
   // spec/index.md, "Story: Edit, then publish"
@@ -526,5 +560,26 @@ describe.concurrent("Studio through its server, its files and a browser", () => 
     for (const target of [invalid, path.join(invalid, "file-spec")]) failures.push(try Effect.flip(serve(repo, [target, "--port", "0"])))
     try check(() => assert.deepStrictEqual(failures.map((e) => (e as Error).message.replace(/^.*: /, "")),
       ["not an existing project directory", "not an existing project directory", "no spec/ directory; run `spec init` in the project first", "no spec/ directory; run `spec init` in the project first"]))
+
+    // `spec studio --open`, as `pnpm dev` starts it where its output is no terminal: the browser opens on the project,
+    // and `.studio/serving.json` names the address while Studio serves.
+    const opener = "#!/bin/sh\nprintf '%s' \"$1\" > \"$(dirname \"$0\")/opened\"\n"
+    const bin = try scratch({ "open": opener, "xdg-open": opener })
+    for (const name of ["open", "xdg-open"]) try fs.chmod(path.join(bin, name), 0o755)
+    const opening = try scratch({ "spec/index.md": "# Opened\n" })
+    const servingFile = path.join(opening, ".studio/serving.json")
+    const searched = try Config.String("PATH")
+    const served = try scoped(effect {
+      const child = try spawner.spawn(ChildProcess.make(NODE, [`${TOOLS}/spec.ts`, "studio", "--open", "--port", "0"], {
+        cwd: opening, extendEnv: true, env: { PATH: `${bin}:${searched}` },
+      }))
+      const line = try Stream.runHead(Stream.filter(Stream.splitLines(Stream.decodeText(child.stdout)), (l) => l.startsWith("studio: ")))
+      const url = Option.getOrThrow(line).slice("studio: ".length)
+      try until(() => fs.exists(path.join(bin, "opened")), (opened) => opened, (opened) => opened)
+      const serving = try fs.readFileString(servingFile)
+      return { url, opened: try fs.readFileString(path.join(bin, "opened")), serving: try Effect.try(() => JSON.parse(serving)) }
+    })
+    const left = try until(() => fs.exists(servingFile), (exists) => !exists, (exists) => exists)
+    try check(() => assert.deepStrictEqual({ opened: served.opened, serving: served.serving, left }, { opened: served.url, serving: { url: served.url }, left: false }))
   }) } })
 })

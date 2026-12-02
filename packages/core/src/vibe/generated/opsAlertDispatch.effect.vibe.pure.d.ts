@@ -124,3 +124,8 @@ export declare function parseState(x: unknown): AlertDispatch | undefined;
 export declare function snapshot_opsAlertDispatch<A>(value: A): A;
 /** @throws {never} */
 export declare function snapshot_in_opsAlertDispatch<A>(value: A): A;
+/** @throws {never} */
+export declare function snapshot_cache_set_opsAlertDispatch<S>(cache: Map<string, {
+    readonly raw: string;
+    readonly state: S;
+}>, key: string, raw: string, state: S): void;

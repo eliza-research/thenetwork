@@ -7,7 +7,7 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState, snapshot_backendLifecycle, snapshot_in_backendLifecycle } from "./backendLifecycle.effect.vibe.pure.js";
+import { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState, snapshot_backendLifecycle, snapshot_in_backendLifecycle, snapshot_cache_set_backendLifecycle } from "./backendLifecycle.effect.vibe.pure.js";
 export { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
@@ -131,33 +131,42 @@ export function stored(key, start = initial) {
             snapshot_cache_backendLifecycle.set(store, entries);
         }
         const cache = entries;
+        let loadedRaw = undefined;
         function load() {
             return Effect_1.gen(function* load() {
                 const found = yield* store.get(key);
                 if (found === undefined) {
+                    loadedRaw = undefined;
                     cache.delete(key);
                     return fallback;
                 }
                 const cached = cache.get(key);
-                if (cached !== undefined && cached.raw === found)
+                if (cached !== undefined && cached.raw === found) {
+                    loadedRaw = found;
+                    snapshot_cache_set_backendLifecycle(cache, key, found, cached.state);
                     return cached.state;
+                }
+                loadedRaw = undefined;
+                cache.delete(key);
                 const decoded = yield* decodeState(yield* Effect.try({ try: () => JSON.parse(found), catch: () => new NotAState({ input: found }) }));
-                cache.set(key, { raw: found, state: decoded });
+                loadedRaw = found;
+                snapshot_cache_set_backendLifecycle(cache, key, found, decoded);
                 return decoded;
             });
         }
         function keep(next) {
             return Effect_1.gen(function* keep() {
                 const cached = cache.get(key);
-                if (cached !== undefined && Object.is(cached.state, next))
+                if (loadedRaw !== undefined && cached !== undefined && cached.raw === loadedRaw && Object.is(cached.state, next))
                     return;
                 const raw = JSON.stringify(next);
-                if (cached !== undefined && cached.raw === raw) {
-                    cache.set(key, { raw, state: next });
+                if (loadedRaw !== undefined && loadedRaw === raw) {
+                    snapshot_cache_set_backendLifecycle(cache, key, raw, next);
                     return;
                 }
                 yield* orDie(store.set(key, raw));
-                cache.set(key, { raw, state: next });
+                loadedRaw = raw;
+                snapshot_cache_set_backendLifecycle(cache, key, raw, next);
             });
         }
         return yield* machineOver(load, keep);

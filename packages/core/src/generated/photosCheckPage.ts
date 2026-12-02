@@ -624,25 +624,25 @@ export function step(current: PhotoCheck, event: Event): PhotoCheck {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_CheckOpenAnswer = (v: unknown): CheckOpenAnswer | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "kind") ? o0["kind"] : undefined; const f0_v0 = (f0_r0 === "CheckOpenShown" || f0_r0 === "CheckOpenGone" || f0_r0 === "CheckOpenExpired" || f0_r0 === "CheckOpenOtherDevice" || f0_r0 === "CheckOpenInvalid" || f0_r0 === "CheckOpenUnreachable") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "photoCount") ? o0["photoCount"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "proposedCount") ? o0["proposedCount"] : undefined; const f0_v2 = typeof f0_r2 === "number" && Number.isSafeInteger(f0_r2) ? f0_r2 + 0 : undefined; if (f0_v2 === undefined) return undefined; return { kind: f0_v0, photoCount: f0_v1, proposedCount: f0_v2 }; };
+    const parse_CheckAnswer = (v: unknown): CheckAnswer | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "kind") ? o0["kind"] : undefined; const f0_v0 = (f0_r0 === "CheckOffered" || f0_r0 === "CheckProposed" || f0_r0 === "CheckChanged" || f0_r0 === "CheckLapsed" || f0_r0 === "CheckRefused" || f0_r0 === "CheckClosed" || f0_r0 === "CheckOtherDevice" || f0_r0 === "CheckInvalid" || f0_r0 === "CheckUnreachable") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "proposedCount") ? o0["proposedCount"] : undefined; const f0_v1 = typeof f0_r1 === "number" && Number.isSafeInteger(f0_r1) ? f0_r1 + 0 : undefined; if (f0_v1 === undefined) return undefined; return { kind: f0_v0, proposedCount: f0_v1 }; };
+    if (type === "readCheckLink") { const r0 = Object.hasOwn(raw, "tokenWellFormed") ? raw["tokenWellFormed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readCheckLink", tokenWellFormed: p0 }; }
+    if (type === "answerOpen") { const r0 = Object.hasOwn(raw, "opened") ? raw["opened"] : undefined; const p0 = parse_CheckOpenAnswer(r0); if (p0 === undefined) return undefined; return { type: "answerOpen", opened: p0 }; }
+    if (type === "retryOpen") return { type: "retryOpen" };
+    if (type === "seeProposal") { const r0 = Object.hasOwn(raw, "loaded") ? raw["loaded"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "seeProposal", loaded: p0 }; }
+    if (type === "sendProposal") return { type: "sendProposal" };
+    if (type === "showOthers") return { type: "showOthers" };
+    if (type === "pickPhotos") { const r0 = Object.hasOwn(raw, "picked") ? raw["picked"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; return { type: "pickPhotos", picked: p0 }; }
+    if (type === "choosePicked") return { type: "choosePicked" };
+    if (type === "answerCheck") { const r0 = Object.hasOwn(raw, "answer") ? raw["answer"] : undefined; const p0 = parse_CheckAnswer(r0); if (p0 === undefined) return undefined; return { type: "answerCheck", answer: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_CheckOpenAnswer = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && (v.kind === "CheckOpenShown" || v.kind === "CheckOpenGone" || v.kind === "CheckOpenExpired" || v.kind === "CheckOpenOtherDevice" || v.kind === "CheckOpenInvalid" || v.kind === "CheckOpenUnreachable") && Number.isSafeInteger(v.photoCount) && Number.isSafeInteger(v.proposedCount);
-  const is_CheckAnswer = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && (v.kind === "CheckOffered" || v.kind === "CheckProposed" || v.kind === "CheckChanged" || v.kind === "CheckLapsed" || v.kind === "CheckRefused" || v.kind === "CheckClosed" || v.kind === "CheckOtherDevice" || v.kind === "CheckInvalid" || v.kind === "CheckUnreachable") && Number.isSafeInteger(v.proposedCount);
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "readCheckLink" && typeof raw.tokenWellFormed === "boolean") return { type: "readCheckLink", tokenWellFormed: raw.tokenWellFormed };
-  if (raw.type === "answerOpen" && is_CheckOpenAnswer(raw.opened)) return { type: "answerOpen", opened: ({ kind: raw.opened.kind, photoCount: raw.opened.photoCount, proposedCount: raw.opened.proposedCount }) };
-  if (raw.type === "retryOpen") return { type: "retryOpen" };
-  if (raw.type === "seeProposal" && typeof raw.loaded === "boolean") return { type: "seeProposal", loaded: raw.loaded };
-  if (raw.type === "sendProposal") return { type: "sendProposal" };
-  if (raw.type === "showOthers") return { type: "showOthers" };
-  if (raw.type === "pickPhotos" && Number.isSafeInteger(raw.picked)) return { type: "pickPhotos", picked: raw.picked };
-  if (raw.type === "choosePicked") return { type: "choosePicked" };
-  if (raw.type === "answerCheck" && is_CheckAnswer(raw.answer)) return { type: "answerCheck", answer: ({ kind: raw.answer.kind, proposedCount: raw.answer.proposedCount }) };
-  return undefined;
 }
 
 /**
@@ -653,15 +653,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): PhotoCheck | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: PhotoCheck | undefined = ((v0: unknown): PhotoCheck | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 8) return undefined; const f0_r0 = Object.hasOwn(o0, "screen") ? o0["screen"] : undefined; const f0_v0 = (f0_r0 === "ProposalOpening" || f0_r0 === "ProposalBadLink" || f0_r0 === "ProposalOpenFailed" || f0_r0 === "ProposalShown" || f0_r0 === "ProposalPicking" || f0_r0 === "ProposalSent" || f0_r0 === "ProposalClosed" || f0_r0 === "ProposalLapsed" || f0_r0 === "ProposalChanged" || f0_r0 === "ProposalRefused" || f0_r0 === "ProposalOtherDevice") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "pending") ? o0["pending"] : undefined; const f0_v1 = (f0_r1 === "ProposalIdle" || f0_r1 === "ProposalLoading" || f0_r1 === "ProposalSending" || f0_r1 === "ProposalChoosing") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "error") ? o0["error"] : undefined; const f0_v2 = (f0_r2 === "ProposalNoError" || f0_r2 === "ProposalPickCount" || f0_r2 === "ProposalUnreachable" || f0_r2 === "ProposalRequestFailed") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "linkOpen") ? o0["linkOpen"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "photoCount") ? o0["photoCount"] : undefined; const f0_v4 = typeof f0_r4 === "number" && Number.isSafeInteger(f0_r4) ? f0_r4 + 0 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "proposedCount") ? o0["proposedCount"] : undefined; const f0_v5 = typeof f0_r5 === "number" && Number.isSafeInteger(f0_r5) ? f0_r5 + 0 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "picked") ? o0["picked"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "seen") ? o0["seen"] : undefined; const f0_v7 = typeof f0_r7 === "boolean" ? f0_r7 : undefined; if (f0_v7 === undefined) return undefined; return { screen: f0_v0, pending: f0_v1, error: f0_v2, linkOpen: f0_v3, photoCount: f0_v4, proposedCount: f0_v5, picked: f0_v6, seen: f0_v7 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.screen === "ProposalOpening" || raw.screen === "ProposalBadLink" || raw.screen === "ProposalOpenFailed" || raw.screen === "ProposalShown" || raw.screen === "ProposalPicking" || raw.screen === "ProposalSent" || raw.screen === "ProposalClosed" || raw.screen === "ProposalLapsed" || raw.screen === "ProposalChanged" || raw.screen === "ProposalRefused" || raw.screen === "ProposalOtherDevice") && (raw.pending === "ProposalIdle" || raw.pending === "ProposalLoading" || raw.pending === "ProposalSending" || raw.pending === "ProposalChoosing") && (raw.error === "ProposalNoError" || raw.error === "ProposalPickCount" || raw.error === "ProposalUnreachable" || raw.error === "ProposalRequestFailed") && typeof raw.linkOpen === "boolean" && Number.isSafeInteger(raw.photoCount) && Number.isSafeInteger(raw.proposedCount) && Number.isSafeInteger(raw.picked) && typeof raw.seen === "boolean" && Object.keys(raw).length === 8)) return undefined;
-  const parsed: PhotoCheck = ({ screen: raw.screen, pending: raw.pending, error: raw.error, linkOpen: raw.linkOpen, photoCount: raw.photoCount, proposedCount: raw.proposedCount, picked: raw.picked, seen: raw.seen });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

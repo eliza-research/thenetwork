@@ -340,23 +340,23 @@ export function step(current: BrowserFlow, event: Event): BrowserFlow {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "bindBrowser") { const r0 = Object.hasOwn(raw, "matchesDigest") ? raw["matchesDigest"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "bindBrowser", matchesDigest: p0 }; }
+    if (type === "readBrowserClient") { const r0 = Object.hasOwn(raw, "clientExists") ? raw["clientExists"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readBrowserClient", clientExists: p0 }; }
+    if (type === "chooseEntry") { const r0 = Object.hasOwn(raw, "session") ? raw["session"] : undefined; const p0 = (r0 === "SignedIn" || r0 === "SignedOut" || r0 === "SessionUnavailable") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "cloudRequired") ? raw["cloudRequired"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "chooseEntry", session: p0, cloudRequired: p1 }; }
+    if (type === "readBrowserForm") { const r0 = Object.hasOwn(raw, "page") ? raw["page"] : undefined; const p0 = (r0 === "PhonePage" || r0 === "CodePage" || r0 === "ConsentPage" || r0 === "SignupEnrollmentPending" || r0 === "EnrolledConsentPage") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "hasPhone") ? raw["hasPhone"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "form") ? raw["form"] : undefined; const p2 = (r2 === "PhoneForm" || r2 === "CodeForm" || r2 === "ResendCodeForm" || r2 === "ChangePhoneForm" || r2 === "ConsentForm" || r2 === "CancelForm" || r2 === "CloudReturn") ? r2 : undefined; if (p2 === undefined) return undefined; const r3 = Object.hasOwn(raw, "approve") ? raw["approve"] : undefined; const p3 = typeof r3 === "boolean" ? r3 : undefined; if (p3 === undefined) return undefined; return { type: "readBrowserForm", page: p0, hasPhone: p1, form: p2, approve: p3 }; }
+    if (type === "recordOtpSend") { const r0 = Object.hasOwn(raw, "sent") ? raw["sent"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordOtpSend", sent: p0 }; }
+    if (type === "recordOtpVerification") { const r0 = Object.hasOwn(raw, "verified") ? raw["verified"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordOtpVerification", verified: p0 }; }
+    if (type === "recordBrowserIdentity") { const r0 = Object.hasOwn(raw, "identity") ? raw["identity"] : undefined; const p0 = (r0 === "IdentityPermitted" || r0 === "IdentityRejected" || r0 === "IdentityUnavailable") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordBrowserIdentity", identity: p0 }; }
+    if (type === "readConsentOwner") { const r0 = Object.hasOwn(raw, "verdict") ? raw["verdict"] : undefined; const p0 = (r0 === "CheckAccepted" || r0 === "CheckRejected" || r0 === "CheckUnavailable") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readConsentOwner", verdict: p0 }; }
+    if (type === "readConsentAuthority") { const r0 = Object.hasOwn(raw, "verdict") ? raw["verdict"] : undefined; const p0 = (r0 === "CheckAccepted" || r0 === "CheckRejected" || r0 === "CheckUnavailable") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readConsentAuthority", verdict: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "bindBrowser" && typeof raw.matchesDigest === "boolean") return { type: "bindBrowser", matchesDigest: raw.matchesDigest };
-  if (raw.type === "readBrowserClient" && typeof raw.clientExists === "boolean") return { type: "readBrowserClient", clientExists: raw.clientExists };
-  if (raw.type === "chooseEntry" && (raw.session === "SignedIn" || raw.session === "SignedOut" || raw.session === "SessionUnavailable") && typeof raw.cloudRequired === "boolean") return { type: "chooseEntry", session: raw.session, cloudRequired: raw.cloudRequired };
-  if (raw.type === "readBrowserForm" && (raw.page === "PhonePage" || raw.page === "CodePage" || raw.page === "ConsentPage" || raw.page === "SignupEnrollmentPending" || raw.page === "EnrolledConsentPage") && typeof raw.hasPhone === "boolean" && (raw.form === "PhoneForm" || raw.form === "CodeForm" || raw.form === "ResendCodeForm" || raw.form === "ChangePhoneForm" || raw.form === "ConsentForm" || raw.form === "CancelForm" || raw.form === "CloudReturn") && typeof raw.approve === "boolean") return { type: "readBrowserForm", page: raw.page, hasPhone: raw.hasPhone, form: raw.form, approve: raw.approve };
-  if (raw.type === "recordOtpSend" && typeof raw.sent === "boolean") return { type: "recordOtpSend", sent: raw.sent };
-  if (raw.type === "recordOtpVerification" && typeof raw.verified === "boolean") return { type: "recordOtpVerification", verified: raw.verified };
-  if (raw.type === "recordBrowserIdentity" && (raw.identity === "IdentityPermitted" || raw.identity === "IdentityRejected" || raw.identity === "IdentityUnavailable")) return { type: "recordBrowserIdentity", identity: raw.identity };
-  if (raw.type === "readConsentOwner" && (raw.verdict === "CheckAccepted" || raw.verdict === "CheckRejected" || raw.verdict === "CheckUnavailable")) return { type: "readConsentOwner", verdict: raw.verdict };
-  if (raw.type === "readConsentAuthority" && (raw.verdict === "CheckAccepted" || raw.verdict === "CheckRejected" || raw.verdict === "CheckUnavailable")) return { type: "readConsentAuthority", verdict: raw.verdict };
-  return undefined;
 }
 
 /**
@@ -367,15 +367,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): BrowserFlow | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: BrowserFlow | undefined = ((v0: unknown): BrowserFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "BrowserStarting" || f0_r0 === "BrowserExpired" || f0_r0 === "CheckingClient" || f0_r0 === "BrowserBound" || f0_r0 === "ShowingPhone" || f0_r0 === "HandingOffToCloud" || f0_r0 === "StartingOtp" || f0_r0 === "ShowingCode" || f0_r0 === "VerifyingOtp" || f0_r0 === "RetryingOtp" || f0_r0 === "CheckingIdentity" || f0_r0 === "ShowingConsent" || f0_r0 === "IdentityDenied" || f0_r0 === "CheckingConsentOwner" || f0_r0 === "CheckingCloudGrant" || f0_r0 === "ConsentReady" || f0_r0 === "ConsentDeclined" || f0_r0 === "OwnerChanged" || f0_r0 === "CloudDenied" || f0_r0 === "SessionRetry" || f0_r0 === "AlreadyVerified") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "explicitlyApproved") ? o0["explicitlyApproved"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, explicitlyApproved: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "BrowserStarting" || raw.phase === "BrowserExpired" || raw.phase === "CheckingClient" || raw.phase === "BrowserBound" || raw.phase === "ShowingPhone" || raw.phase === "HandingOffToCloud" || raw.phase === "StartingOtp" || raw.phase === "ShowingCode" || raw.phase === "VerifyingOtp" || raw.phase === "RetryingOtp" || raw.phase === "CheckingIdentity" || raw.phase === "ShowingConsent" || raw.phase === "IdentityDenied" || raw.phase === "CheckingConsentOwner" || raw.phase === "CheckingCloudGrant" || raw.phase === "ConsentReady" || raw.phase === "ConsentDeclined" || raw.phase === "OwnerChanged" || raw.phase === "CloudDenied" || raw.phase === "SessionRetry" || raw.phase === "AlreadyVerified") && typeof raw.explicitlyApproved === "boolean" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: BrowserFlow = ({ phase: raw.phase, explicitlyApproved: raw.explicitlyApproved });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

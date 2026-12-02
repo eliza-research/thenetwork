@@ -267,20 +267,20 @@ export function step(current: SignIn, event: Event): SignIn {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    const parse_HandoffFacts = (v: unknown): HandoffFacts | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; const f0_r0 = Object.hasOwn(o0, "bindingValid") ? o0["bindingValid"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "pendingLive") ? o0["pendingLive"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "codeWellFormed") ? o0["codeWellFormed"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; return { bindingValid: f0_v0, pendingLive: f0_v1, codeWellFormed: f0_v2 }; };
+    if (type === "checkHandoff") { const r0 = Object.hasOwn(raw, "handoffFacts") ? raw["handoffFacts"] : undefined; const p0 = parse_HandoffFacts(r0); if (p0 === undefined) return undefined; return { type: "checkHandoff", handoffFacts: p0 }; }
+    if (type === "recordExchange") { const r0 = Object.hasOwn(raw, "exchangeAccepted") ? raw["exchangeAccepted"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordExchange", exchangeAccepted: p0 }; }
+    if (type === "checkIdentity") { const r0 = Object.hasOwn(raw, "identityAvailable") ? raw["identityAvailable"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "identityValid") ? raw["identityValid"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkIdentity", identityAvailable: p0, identityValid: p1 }; }
+    if (type === "checkPhone") { const r0 = Object.hasOwn(raw, "phoneAllowed") ? raw["phoneAllowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkPhone", phoneAllowed: p0 }; }
+    if (type === "recordSession") return { type: "recordSession" };
+    return undefined;
   } catch {
     return undefined;
   }
-  const is_HandoffFacts = (v: any): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && typeof v.bindingValid === "boolean" && typeof v.pendingLive === "boolean" && typeof v.codeWellFormed === "boolean";
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "checkHandoff" && is_HandoffFacts(raw.handoffFacts)) return { type: "checkHandoff", handoffFacts: ({ bindingValid: raw.handoffFacts.bindingValid, pendingLive: raw.handoffFacts.pendingLive, codeWellFormed: raw.handoffFacts.codeWellFormed }) };
-  if (raw.type === "recordExchange" && typeof raw.exchangeAccepted === "boolean") return { type: "recordExchange", exchangeAccepted: raw.exchangeAccepted };
-  if (raw.type === "checkIdentity" && typeof raw.identityAvailable === "boolean" && typeof raw.identityValid === "boolean") return { type: "checkIdentity", identityAvailable: raw.identityAvailable, identityValid: raw.identityValid };
-  if (raw.type === "checkPhone" && typeof raw.phoneAllowed === "boolean") return { type: "checkPhone", phoneAllowed: raw.phoneAllowed };
-  if (raw.type === "recordSession") return { type: "recordSession" };
-  return undefined;
 }
 
 /**
@@ -291,15 +291,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): SignIn | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: SignIn | undefined = ((v0: unknown): SignIn | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 5) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingHandoff" || f0_r0 === "AwaitingExchange" || f0_r0 === "AwaitingIdentity" || f0_r0 === "AwaitingPhone" || f0_r0 === "AwaitingSession" || f0_r0 === "SignedIn" || f0_r0 === "RejectCallback" || f0_r0 === "DenySignIn" || f0_r0 === "CloudUnavailable") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "handoffAccepted") ? o0["handoffAccepted"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "exchangeAccepted") ? o0["exchangeAccepted"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "identityAccepted") ? o0["identityAccepted"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "phoneAllowed") ? o0["phoneAllowed"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; return { phase: f0_v0, handoffAccepted: f0_v1, exchangeAccepted: f0_v2, identityAccepted: f0_v3, phoneAllowed: f0_v4 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingHandoff" || raw.phase === "AwaitingExchange" || raw.phase === "AwaitingIdentity" || raw.phase === "AwaitingPhone" || raw.phase === "AwaitingSession" || raw.phase === "SignedIn" || raw.phase === "RejectCallback" || raw.phase === "DenySignIn" || raw.phase === "CloudUnavailable") && typeof raw.handoffAccepted === "boolean" && typeof raw.exchangeAccepted === "boolean" && typeof raw.identityAccepted === "boolean" && typeof raw.phoneAllowed === "boolean" && Object.keys(raw).length === 5)) return undefined;
-  const parsed: SignIn = ({ phase: raw.phase, handoffAccepted: raw.handoffAccepted, exchangeAccepted: raw.exchangeAccepted, identityAccepted: raw.identityAccepted, phoneAllowed: raw.phoneAllowed });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

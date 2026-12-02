@@ -343,24 +343,24 @@ export function step(current: SourceFlow, event: Event): SourceFlow {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "startSourceCollection") { const r0 = Object.hasOwn(raw, "eligible") ? raw["eligible"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "claimed") ? raw["claimed"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "startSourceCollection", eligible: p0, claimed: p1 }; }
+    if (type === "readCollectionTurn") { const r0 = Object.hasOwn(raw, "matches") ? raw["matches"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readCollectionTurn", matches: p0 }; }
+    if (type === "readLiveSourceConsent") { const r0 = Object.hasOwn(raw, "allowed") ? raw["allowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "stillEligible") ? raw["stillEligible"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "readLiveSourceConsent", allowed: p0, stillEligible: p1 }; }
+    if (type === "readCollectionReceipt") { const r0 = Object.hasOwn(raw, "prior") ? raw["prior"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "matches") ? raw["matches"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "readCollectionReceipt", prior: p0, matches: p1 }; }
+    if (type === "checkCollectionReplay") { const r0 = Object.hasOwn(raw, "revision") ? raw["revision"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "sameCount") ? raw["sameCount"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "onlyPending") ? raw["onlyPending"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "checkCollectionReplay", revision: p0, sameCount: p1, onlyPending: p2 }; }
+    if (type === "checkCollectionSave") { const r0 = Object.hasOwn(raw, "receiptCount") ? raw["receiptCount"] : undefined; const p0 = typeof r0 === "number" && Number.isSafeInteger(r0) ? r0 + 0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "batchIdUnused") ? raw["batchIdUnused"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkCollectionSave", receiptCount: p0, batchIdUnused: p1 }; }
+    if (type === "startSourceCleanup") { const r0 = Object.hasOwn(raw, "authorized") ? raw["authorized"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "ownerWithdrawal") ? raw["ownerWithdrawal"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "startSourceCleanup", authorized: p0, ownerWithdrawal: p1 }; }
+    if (type === "readWithdrawalTurn") { const r0 = Object.hasOwn(raw, "matches") ? raw["matches"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readWithdrawalTurn", matches: p0 }; }
+    if (type === "readCleanupReceipt") { const r0 = Object.hasOwn(raw, "prior") ? raw["prior"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "matches") ? raw["matches"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "readCleanupReceipt", prior: p0, matches: p1 }; }
+    if (type === "confirmSourceCleanup") { const r0 = Object.hasOwn(raw, "authorized") ? raw["authorized"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "confirmSourceCleanup", authorized: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "startSourceCollection" && typeof raw.eligible === "boolean" && typeof raw.claimed === "boolean") return { type: "startSourceCollection", eligible: raw.eligible, claimed: raw.claimed };
-  if (raw.type === "readCollectionTurn" && typeof raw.matches === "boolean") return { type: "readCollectionTurn", matches: raw.matches };
-  if (raw.type === "readLiveSourceConsent" && typeof raw.allowed === "boolean" && typeof raw.stillEligible === "boolean") return { type: "readLiveSourceConsent", allowed: raw.allowed, stillEligible: raw.stillEligible };
-  if (raw.type === "readCollectionReceipt" && typeof raw.prior === "boolean" && typeof raw.matches === "boolean") return { type: "readCollectionReceipt", prior: raw.prior, matches: raw.matches };
-  if (raw.type === "checkCollectionReplay" && Number.isSafeInteger(raw.revision) && typeof raw.sameCount === "boolean" && typeof raw.onlyPending === "boolean") return { type: "checkCollectionReplay", revision: raw.revision, sameCount: raw.sameCount, onlyPending: raw.onlyPending };
-  if (raw.type === "checkCollectionSave" && Number.isSafeInteger(raw.receiptCount) && typeof raw.batchIdUnused === "boolean") return { type: "checkCollectionSave", receiptCount: raw.receiptCount, batchIdUnused: raw.batchIdUnused };
-  if (raw.type === "startSourceCleanup" && typeof raw.authorized === "boolean" && typeof raw.ownerWithdrawal === "boolean") return { type: "startSourceCleanup", authorized: raw.authorized, ownerWithdrawal: raw.ownerWithdrawal };
-  if (raw.type === "readWithdrawalTurn" && typeof raw.matches === "boolean") return { type: "readWithdrawalTurn", matches: raw.matches };
-  if (raw.type === "readCleanupReceipt" && typeof raw.prior === "boolean" && typeof raw.matches === "boolean") return { type: "readCleanupReceipt", prior: raw.prior, matches: raw.matches };
-  if (raw.type === "confirmSourceCleanup" && typeof raw.authorized === "boolean") return { type: "confirmSourceCleanup", authorized: raw.authorized };
-  return undefined;
 }
 
 /**
@@ -371,15 +371,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): SourceFlow | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: SourceFlow | undefined = ((v0: unknown): SourceFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "SourceInitial" || f0_r0 === "SourceDenied" || f0_r0 === "CheckingCollectionTurn" || f0_r0 === "CheckingLiveSources" || f0_r0 === "ReadingCollectionReceipt" || f0_r0 === "ReplayingCollection" || f0_r0 === "CollectionReadyToReplay" || f0_r0 === "SavingCollection" || f0_r0 === "CollectionReadyToSave" || f0_r0 === "CheckingWithdrawalTurn" || f0_r0 === "ReadingCleanupReceipt" || f0_r0 === "ReplayingCleanup" || f0_r0 === "ApplyingCleanup" || f0_r0 === "CleanupConfirmed") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "SourceInitial" || raw.phase === "SourceDenied" || raw.phase === "CheckingCollectionTurn" || raw.phase === "CheckingLiveSources" || raw.phase === "ReadingCollectionReceipt" || raw.phase === "ReplayingCollection" || raw.phase === "CollectionReadyToReplay" || raw.phase === "SavingCollection" || raw.phase === "CollectionReadyToSave" || raw.phase === "CheckingWithdrawalTurn" || raw.phase === "ReadingCleanupReceipt" || raw.phase === "ReplayingCleanup" || raw.phase === "ApplyingCleanup" || raw.phase === "CleanupConfirmed") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: SourceFlow = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

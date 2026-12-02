@@ -286,18 +286,18 @@ export function step(current: AcknowledgementFlow, event: Event): Acknowledgemen
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "selectInboxRead") { const r0 = Object.hasOwn(raw, "withToken") ? raw["withToken"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "selectInboxRead", withToken: p0 }; }
+    if (type === "resolveInboxReadToken") { const r0 = Object.hasOwn(raw, "valid") ? raw["valid"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "resolveInboxReadToken", valid: p0 }; }
+    if (type === "selectShownSubjects") { const r0 = Object.hasOwn(raw, "hasVisibleItems") ? raw["hasVisibleItems"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "selectShownSubjects", hasVisibleItems: p0 }; }
+    if (type === "recordInboxSeen") return { type: "recordInboxSeen" };
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "selectInboxRead" && typeof raw.withToken === "boolean") return { type: "selectInboxRead", withToken: raw.withToken };
-  if (raw.type === "resolveInboxReadToken" && typeof raw.valid === "boolean") return { type: "resolveInboxReadToken", valid: raw.valid };
-  if (raw.type === "selectShownSubjects" && typeof raw.hasVisibleItems === "boolean") return { type: "selectShownSubjects", hasVisibleItems: raw.hasVisibleItems };
-  if (raw.type === "recordInboxSeen") return { type: "recordInboxSeen" };
-  return undefined;
 }
 
 /**
@@ -308,15 +308,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): AcknowledgementFlow | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: AcknowledgementFlow | undefined = ((v0: unknown): AcknowledgementFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AcknowledgementStarting" || f0_r0 === "AwaitingReadToken" || f0_r0 === "MarkingInboxSeen" || f0_r0 === "InboxSeen" || f0_r0 === "NoInboxRead") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AcknowledgementStarting" || raw.phase === "AwaitingReadToken" || raw.phase === "MarkingInboxSeen" || raw.phase === "InboxSeen" || raw.phase === "NoInboxRead") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: AcknowledgementFlow = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

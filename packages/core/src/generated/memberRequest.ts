@@ -312,22 +312,22 @@ export function step(current: MemberRequestFlow, event: Event): MemberRequestFlo
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "checkRequestAdmission") { const r0 = Object.hasOwn(raw, "repeat") ? raw["repeat"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "categoryAllowed") ? raw["categoryAllowed"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "checkRequestAdmission", repeat: p0, categoryAllowed: p1 }; }
+    if (type === "routeRepeatedRequest") { const r0 = Object.hasOwn(raw, "quiet") ? raw["quiet"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "probing") ? raw["probing"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "matching") ? raw["matching"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "routeRepeatedRequest", quiet: p0, probing: p1, matching: p2 }; }
+    if (type === "routeNewRequest") { const r0 = Object.hasOwn(raw, "matching") ? raw["matching"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "eligible") ? raw["eligible"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "busy") ? raw["busy"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "routeNewRequest", matching: p0, eligible: p1, busy: p2 }; }
+    if (type === "applyRequestWithdrawal") { const r0 = Object.hasOwn(raw, "matched") ? raw["matched"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "applyRequestWithdrawal", matched: p0 }; }
+    if (type === "routeImmediateRequestRetry") { const r0 = Object.hasOwn(raw, "ready") ? raw["ready"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "routeImmediateRequestRetry", ready: p0 }; }
+    if (type === "considerScheduledRequestRetry") { const r0 = Object.hasOwn(raw, "due") ? raw["due"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "considerScheduledRequestRetry", due: p0 }; }
+    if (type === "routeScheduledRequestRetry") { const r0 = Object.hasOwn(raw, "eligible") ? raw["eligible"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "busy") ? raw["busy"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "routeScheduledRequestRetry", eligible: p0, busy: p1 }; }
+    if (type === "readRequestCandidates") { const r0 = Object.hasOwn(raw, "anyCandidate") ? raw["anyCandidate"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readRequestCandidates", anyCandidate: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "checkRequestAdmission" && typeof raw.repeat === "boolean" && typeof raw.categoryAllowed === "boolean") return { type: "checkRequestAdmission", repeat: raw.repeat, categoryAllowed: raw.categoryAllowed };
-  if (raw.type === "routeRepeatedRequest" && typeof raw.quiet === "boolean" && typeof raw.probing === "boolean" && typeof raw.matching === "boolean") return { type: "routeRepeatedRequest", quiet: raw.quiet, probing: raw.probing, matching: raw.matching };
-  if (raw.type === "routeNewRequest" && typeof raw.matching === "boolean" && typeof raw.eligible === "boolean" && typeof raw.busy === "boolean") return { type: "routeNewRequest", matching: raw.matching, eligible: raw.eligible, busy: raw.busy };
-  if (raw.type === "applyRequestWithdrawal" && typeof raw.matched === "boolean") return { type: "applyRequestWithdrawal", matched: raw.matched };
-  if (raw.type === "routeImmediateRequestRetry" && typeof raw.ready === "boolean") return { type: "routeImmediateRequestRetry", ready: raw.ready };
-  if (raw.type === "considerScheduledRequestRetry" && typeof raw.due === "boolean") return { type: "considerScheduledRequestRetry", due: raw.due };
-  if (raw.type === "routeScheduledRequestRetry" && typeof raw.eligible === "boolean" && typeof raw.busy === "boolean") return { type: "routeScheduledRequestRetry", eligible: raw.eligible, busy: raw.busy };
-  if (raw.type === "readRequestCandidates" && typeof raw.anyCandidate === "boolean") return { type: "readRequestCandidates", anyCandidate: raw.anyCandidate };
-  return undefined;
 }
 
 /**
@@ -338,15 +338,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): MemberRequestFlow | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: MemberRequestFlow | undefined = ((v0: unknown): MemberRequestFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 1) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "RequestStarting" || f0_r0 === "RequestRepeated" || f0_r0 === "RequestAdmitted" || f0_r0 === "RequestOutOfScope" || f0_r0 === "RequestQuietRepeat" || f0_r0 === "RequestAlreadyProbing" || f0_r0 === "RequestMatchingPaused" || f0_r0 === "CheckingImmediateRetry" || f0_r0 === "RequestOnHold" || f0_r0 === "RequestMemberBusy" || f0_r0 === "CheckingScheduledMember" || f0_r0 === "RequestDeferred" || f0_r0 === "RequestSearching" || f0_r0 === "RequestAwaitingReview" || f0_r0 === "RequestWithoutCandidate" || f0_r0 === "RequestWithdrawn" || f0_r0 === "RequestKept") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; return { phase: f0_v0 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "RequestStarting" || raw.phase === "RequestRepeated" || raw.phase === "RequestAdmitted" || raw.phase === "RequestOutOfScope" || raw.phase === "RequestQuietRepeat" || raw.phase === "RequestAlreadyProbing" || raw.phase === "RequestMatchingPaused" || raw.phase === "CheckingImmediateRetry" || raw.phase === "RequestOnHold" || raw.phase === "RequestMemberBusy" || raw.phase === "CheckingScheduledMember" || raw.phase === "RequestDeferred" || raw.phase === "RequestSearching" || raw.phase === "RequestAwaitingReview" || raw.phase === "RequestWithoutCandidate" || raw.phase === "RequestWithdrawn" || raw.phase === "RequestKept") && Object.keys(raw).length === 1)) return undefined;
-  const parsed: MemberRequestFlow = ({ phase: raw.phase });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

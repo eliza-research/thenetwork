@@ -365,29 +365,29 @@ export function step(current: ChallengeFlow, event: Event): ChallengeFlow {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "requestCode") return { type: "requestCode" };
+    if (type === "readSendAddress") { const r0 = Object.hasOwn(raw, "allowed") ? raw["allowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readSendAddress", allowed: p0 }; }
+    if (type === "readSendPhoneHour") { const r0 = Object.hasOwn(raw, "allowed") ? raw["allowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "gapLeft") ? raw["gapLeft"] : undefined; const p1 = typeof r1 === "number" && Number.isSafeInteger(r1) ? r1 + 0 : undefined; if (p1 === undefined) return undefined; return { type: "readSendPhoneHour", allowed: p0, gapLeft: p1 }; }
+    if (type === "readSendPhoneDay") { const r0 = Object.hasOwn(raw, "allowed") ? raw["allowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readSendPhoneDay", allowed: p0 }; }
+    if (type === "readSendGlobal") { const r0 = Object.hasOwn(raw, "allowed") ? raw["allowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readSendGlobal", allowed: p0 }; }
+    if (type === "recordSend") { const r0 = Object.hasOwn(raw, "providerAccepted") ? raw["providerAccepted"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordSend", providerAccepted: p0 }; }
+    if (type === "withholdSend") return { type: "withholdSend" };
+    if (type === "finishStart") return { type: "finishStart" };
+    if (type === "beginVerification") { const r0 = Object.hasOwn(raw, "codeWellFormed") ? raw["codeWellFormed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "beginVerification", codeWellFormed: p0 }; }
+    if (type === "readCheckAddress") { const r0 = Object.hasOwn(raw, "allowed") ? raw["allowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readCheckAddress", allowed: p0 }; }
+    if (type === "readCheckPhone") { const r0 = Object.hasOwn(raw, "allowed") ? raw["allowed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readCheckPhone", allowed: p0 }; }
+    if (type === "readChallenge") { const r0 = Object.hasOwn(raw, "matchingProvider") ? raw["matchingProvider"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "readChallenge", matchingProvider: p0 }; }
+    if (type === "claimAttempt") { const r0 = Object.hasOwn(raw, "claimed") ? raw["claimed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "claimAttempt", claimed: p0 }; }
+    if (type === "checkCode") { const r0 = Object.hasOwn(raw, "correct") ? raw["correct"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkCode", correct: p0 }; }
+    if (type === "consumeChallenge") { const r0 = Object.hasOwn(raw, "consumed") ? raw["consumed"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "consumeChallenge", consumed: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "requestCode") return { type: "requestCode" };
-  if (raw.type === "readSendAddress" && typeof raw.allowed === "boolean") return { type: "readSendAddress", allowed: raw.allowed };
-  if (raw.type === "readSendPhoneHour" && typeof raw.allowed === "boolean" && Number.isSafeInteger(raw.gapLeft)) return { type: "readSendPhoneHour", allowed: raw.allowed, gapLeft: raw.gapLeft };
-  if (raw.type === "readSendPhoneDay" && typeof raw.allowed === "boolean") return { type: "readSendPhoneDay", allowed: raw.allowed };
-  if (raw.type === "readSendGlobal" && typeof raw.allowed === "boolean") return { type: "readSendGlobal", allowed: raw.allowed };
-  if (raw.type === "recordSend" && typeof raw.providerAccepted === "boolean") return { type: "recordSend", providerAccepted: raw.providerAccepted };
-  if (raw.type === "withholdSend") return { type: "withholdSend" };
-  if (raw.type === "finishStart") return { type: "finishStart" };
-  if (raw.type === "beginVerification" && typeof raw.codeWellFormed === "boolean") return { type: "beginVerification", codeWellFormed: raw.codeWellFormed };
-  if (raw.type === "readCheckAddress" && typeof raw.allowed === "boolean") return { type: "readCheckAddress", allowed: raw.allowed };
-  if (raw.type === "readCheckPhone" && typeof raw.allowed === "boolean") return { type: "readCheckPhone", allowed: raw.allowed };
-  if (raw.type === "readChallenge" && typeof raw.matchingProvider === "boolean") return { type: "readChallenge", matchingProvider: raw.matchingProvider };
-  if (raw.type === "claimAttempt" && typeof raw.claimed === "boolean") return { type: "claimAttempt", claimed: raw.claimed };
-  if (raw.type === "checkCode" && typeof raw.correct === "boolean") return { type: "checkCode", correct: raw.correct };
-  if (raw.type === "consumeChallenge" && typeof raw.consumed === "boolean") return { type: "consumeChallenge", consumed: raw.consumed };
-  return undefined;
 }
 
 /**
@@ -398,15 +398,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): ChallengeFlow | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: ChallengeFlow | undefined = ((v0: unknown): ChallengeFlow | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Beginning" || f0_r0 === "SendAddress" || f0_r0 === "SendPhoneHour" || f0_r0 === "SendPhoneDay" || f0_r0 === "SendGlobal" || f0_r0 === "Sending" || f0_r0 === "RecordingChallenge" || f0_r0 === "StartComplete" || f0_r0 === "CheckAddress" || f0_r0 === "CheckPhone" || f0_r0 === "ReadingChallenge" || f0_r0 === "ClaimingAttempt" || f0_r0 === "CheckingCode" || f0_r0 === "ConsumingChallenge" || f0_r0 === "Verified" || f0_r0 === "Refused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "reason") ? o0["reason"] : undefined; const f0_v1 = (f0_r1 === "NoReason" || f0_r1 === "LimitedHour" || f0_r1 === "LimitedGap" || f0_r1 === "LimitedDay" || f0_r1 === "LimitedGlobal" || f0_r1 === "VerificationFailed") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, reason: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "Beginning" || raw.phase === "SendAddress" || raw.phase === "SendPhoneHour" || raw.phase === "SendPhoneDay" || raw.phase === "SendGlobal" || raw.phase === "Sending" || raw.phase === "RecordingChallenge" || raw.phase === "StartComplete" || raw.phase === "CheckAddress" || raw.phase === "CheckPhone" || raw.phase === "ReadingChallenge" || raw.phase === "ClaimingAttempt" || raw.phase === "CheckingCode" || raw.phase === "ConsumingChallenge" || raw.phase === "Verified" || raw.phase === "Refused") && (raw.reason === "NoReason" || raw.reason === "LimitedHour" || raw.reason === "LimitedGap" || raw.reason === "LimitedDay" || raw.reason === "LimitedGlobal" || raw.reason === "VerificationFailed") && Object.keys(raw).length === 2)) return undefined;
-  const parsed: ChallengeFlow = ({ phase: raw.phase, reason: raw.reason });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

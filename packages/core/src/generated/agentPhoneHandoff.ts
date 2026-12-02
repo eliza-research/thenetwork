@@ -209,20 +209,20 @@ export function step(current: PhoneHandoff, event: Event): PhoneHandoff {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "decideApproval") { const r0 = Object.hasOwn(raw, "decision") ? raw["decision"] : undefined; const p0 = (r0 === "ApproveExact" || r0 === "AskChanges" || r0 === "DeclineSignup") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "decideApproval", decision: p0 }; }
+    if (type === "offerHandoff") { const r0 = Object.hasOwn(raw, "linkAvailable") ? raw["linkAvailable"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "offerHandoff", linkAvailable: p0 }; }
+    if (type === "observeBrowser") return { type: "observeBrowser" };
+    if (type === "checkSiteStatus") { const r0 = Object.hasOwn(raw, "siteApp") ? raw["siteApp"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkSiteStatus", siteApp: p0 }; }
+    if (type === "submitProfile") { const r0 = Object.hasOwn(raw, "accepted") ? raw["accepted"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "submitProfile", accepted: p0 }; }
+    if (type === "confirmProfile") { const r0 = Object.hasOwn(raw, "stillLive") ? raw["stillLive"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "confirmProfile", stillLive: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "decideApproval" && (raw.decision === "ApproveExact" || raw.decision === "AskChanges" || raw.decision === "DeclineSignup")) return { type: "decideApproval", decision: raw.decision };
-  if (raw.type === "offerHandoff" && typeof raw.linkAvailable === "boolean") return { type: "offerHandoff", linkAvailable: raw.linkAvailable };
-  if (raw.type === "observeBrowser") return { type: "observeBrowser" };
-  if (raw.type === "checkSiteStatus" && typeof raw.siteApp === "boolean") return { type: "checkSiteStatus", siteApp: raw.siteApp };
-  if (raw.type === "submitProfile" && typeof raw.accepted === "boolean") return { type: "submitProfile", accepted: raw.accepted };
-  if (raw.type === "confirmProfile" && typeof raw.stillLive === "boolean") return { type: "confirmProfile", stillLive: raw.stillLive };
-  return undefined;
 }
 
 /**
@@ -233,15 +233,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): PhoneHandoff | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: PhoneHandoff | undefined = ((v0: unknown): PhoneHandoff | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 4) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "DraftingHandoff" || f0_r0 === "AwaitingPhoneConfirmation" || f0_r0 === "AwaitingSignupGrant" || f0_r0 === "ReadyForSignupProfile" || f0_r0 === "AwaitingSignupReadBack" || f0_r0 === "SignupProfileSaved" || f0_r0 === "SignupProfileUnconfirmed" || f0_r0 === "HandoffRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "approvedDraft") ? o0["approvedDraft"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "verifiedEnrollment") ? o0["verifiedEnrollment"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "matchingGrant") ? o0["matchingGrant"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; return { phase: f0_v0, approvedDraft: f0_v1, verifiedEnrollment: f0_v2, matchingGrant: f0_v3 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "DraftingHandoff" || raw.phase === "AwaitingPhoneConfirmation" || raw.phase === "AwaitingSignupGrant" || raw.phase === "ReadyForSignupProfile" || raw.phase === "AwaitingSignupReadBack" || raw.phase === "SignupProfileSaved" || raw.phase === "SignupProfileUnconfirmed" || raw.phase === "HandoffRefused") && typeof raw.approvedDraft === "boolean" && typeof raw.verifiedEnrollment === "boolean" && typeof raw.matchingGrant === "boolean" && Object.keys(raw).length === 4)) return undefined;
-  const parsed: PhoneHandoff = ({ phase: raw.phase, approvedDraft: raw.approvedDraft, verifiedEnrollment: raw.verifiedEnrollment, matchingGrant: raw.matchingGrant });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */

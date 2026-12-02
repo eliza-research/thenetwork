@@ -107,16 +107,16 @@ export function step(current: RelayLifecycle, event: Event): RelayLifecycle {
  */
 //@ skip
 export function parseEvent(x: unknown): Event | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
+    const raw = x as Record<string, unknown>;
+    const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
+    if (type === "recordVerdict") { const r0 = Object.hasOwn(raw, "verdict") ? raw["verdict"] : undefined; const p0 = (r0 === "Pass" || r0 === "Block") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordVerdict", verdict: p0 }; }
+    if (type === "recordDelivery") { const r0 = Object.hasOwn(raw, "delivery") ? raw["delivery"] : undefined; const p0 = (r0 === "Delivered" || r0 === "Queued" || r0 === "Refused") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "recordDelivery", delivery: p0 }; }
+    return undefined;
   } catch {
     return undefined;
   }
-  if (typeof raw !== "object" || raw === null) return undefined;
-  if (raw.type === "recordVerdict" && (raw.verdict === "Pass" || raw.verdict === "Block")) return { type: "recordVerdict", verdict: raw.verdict };
-  if (raw.type === "recordDelivery" && (raw.delivery === "Delivered" || raw.delivery === "Queued" || raw.delivery === "Refused")) return { type: "recordDelivery", delivery: raw.delivery };
-  return undefined;
 }
 
 /**
@@ -127,15 +127,12 @@ export function parseEvent(x: unknown): Event | undefined {
  */
 //@ skip
 export function parseState(x: unknown): RelayLifecycle | undefined {
-  let raw: any;
   try {
-    raw = JSON.parse(JSON.stringify(x));
+    const parsed: RelayLifecycle | undefined = ((v0: unknown): RelayLifecycle | undefined => { if (typeof v0 !== "object" || v0 === null || Array.isArray(v0)) return undefined; const o0 = v0 as Record<string, unknown>; if (Object.keys(o0).length !== 2) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "AwaitingVerdict" || f0_r0 === "Blocked" || f0_r0 === "ReadyToSend" || f0_r0 === "Sent" || f0_r0 === "Deferred" || f0_r0 === "SendRefused") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "cleared") ? o0["cleared"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; return { phase: f0_v0, cleared: f0_v1 }; })(x);
+    return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  if (!(typeof raw === "object" && raw !== null && !Array.isArray(raw) && (raw.phase === "AwaitingVerdict" || raw.phase === "Blocked" || raw.phase === "ReadyToSend" || raw.phase === "Sent" || raw.phase === "Deferred" || raw.phase === "SendRefused") && typeof raw.cleared === "boolean" && Object.keys(raw).length === 2)) return undefined;
-  const parsed: RelayLifecycle = ({ phase: raw.phase, cleared: raw.cleared });
-  return inv(parsed) ? parsed : undefined;
 }
 
 /** Proof obligation: the initial state satisfies every `always` rule. */
