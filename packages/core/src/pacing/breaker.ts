@@ -276,18 +276,17 @@ export class MultiSignalCircuitBreaker {
 
     const totalCompleted = Math.max(this.window.attempts, this.window.delivered);
     if (
-      this.state !== "open" &&
       totalCompleted >= this.minBounceSamples &&
       this.window.hardBounces / totalCompleted > this.hardBounceRateThreshold
     ) {
-      this.trip("hard_bounce", "hard_bounce_rate_exceeded", true);
+      this.latchDeliverySafety("hard_bounce", "hard_bounce_rate_exceeded");
       return this.snapshot();
     }
 
     if (totalCompleted >= this.minComplaintSamples) {
       const complaintRate = this.window.spamComplaints / totalCompleted;
-      if (this.state !== "open" && complaintRate >= this.spamComplaintOpenRate) {
-        this.trip("spam_complaint", "spam_complaint_hard_ceiling", true);
+      if (complaintRate >= this.spamComplaintOpenRate) {
+        this.latchDeliverySafety("spam_complaint", "spam_complaint_hard_ceiling");
         return this.snapshot();
       }
       if (complaintRate > this.spamComplaintWarnRate) {
@@ -295,10 +294,10 @@ export class MultiSignalCircuitBreaker {
       }
     }
 
-    if (this.state !== "open" && totalCompleted >= this.minStopSamples) {
+    if (totalCompleted >= this.minStopSamples) {
       const stopBps = Math.round((this.window.stops / totalCompleted) * 10_000);
       if (stopBps > this.stopRateBpsThreshold) {
-        this.trip("stop_rate", `stop_rate_${stopBps}_bps`, true);
+        this.latchDeliverySafety("stop_rate", `stop_rate_${stopBps}_bps`);
         return this.snapshot();
       }
     }
@@ -368,6 +367,17 @@ export class MultiSignalCircuitBreaker {
       stops: 0,
     };
     return this.snapshot();
+  }
+
+  private latchDeliverySafety(signal: "hard_bounce" | "spam_complaint" | "stop_rate", reason: string): void {
+    if (this.state !== "open") {
+      this.trip(signal, reason, true);
+      return;
+    }
+    if (this.requiresManualReset) return;
+    this.requiresManualReset = true;
+    this.tripSignal = signal;
+    this.tripReason = reason;
   }
 
   private trip(signal: BreakerSignalKind, reason: string, manualReset: boolean): void {

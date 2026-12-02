@@ -80,7 +80,7 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("closed");
   });
 
-  test("late hard bounces while already open do not escalate the http_error trip", () => {
+  test("late hard bounces require manual reset without re-tripping the outage", () => {
     const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
     const breaker = new MultiSignalCircuitBreaker({
       clock,
@@ -97,16 +97,20 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     expect(firstOpen.tripCount).toBe(1);
     expect(firstOpen.requiresManualReset).toBe(false);
 
+    clock.advance(10_000);
     for (let i = 0; i < 3; i++) breaker.recordDelivery({ ok: true, status: 200, hardBounce: true });
     const afterLateBounces = breaker.snapshot();
 
-    expect(afterLateBounces.tripCount).toBe(1);
-    expect(afterLateBounces.cooldownUntilMs).toBe(firstOpen.cooldownUntilMs);
-    expect(afterLateBounces.tripSignal).toBe("http_error");
-    expect(afterLateBounces.requiresManualReset).toBe(false);
+    expect(afterLateBounces).toMatchObject({
+      state: "open", openedAtMs: firstOpen.openedAtMs, tripCount: firstOpen.tripCount,
+      cooldownUntilMs: firstOpen.cooldownUntilMs, tripSignal: "hard_bounce", tripReason: "hard_bounce_rate_exceeded",
+      requiresManualReset: true, window: { hardBounces: 3 },
+    });
+    clock.advance(900_000);
+    expect(breaker.canDispatch()).toMatchObject({ allowed: false, state: "open", reason: "hard_bounce_rate_exceeded" });
   });
 
-  test("late spam complaints while already open do not escalate the http_error trip", () => {
+  test("late spam complaints require manual reset without re-tripping the outage", () => {
     const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
     const breaker = new MultiSignalCircuitBreaker({
       clock,
@@ -120,17 +124,21 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     const firstOpen = breaker.snapshot();
     expect(firstOpen.tripCount).toBe(1);
 
+    clock.advance(10_000);
     breaker.recordDelivery({ ok: true, status: 200, spamComplaint: true });
     breaker.recordDelivery({ ok: true, status: 200, spamComplaint: true });
     const afterLateComplaints = breaker.snapshot();
 
-    expect(afterLateComplaints.tripCount).toBe(1);
-    expect(afterLateComplaints.cooldownUntilMs).toBe(firstOpen.cooldownUntilMs);
-    expect(afterLateComplaints.tripSignal).toBe("http_error");
-    expect(afterLateComplaints.requiresManualReset).toBe(false);
+    expect(afterLateComplaints).toMatchObject({
+      state: "open", openedAtMs: firstOpen.openedAtMs, tripCount: firstOpen.tripCount,
+      cooldownUntilMs: firstOpen.cooldownUntilMs, tripSignal: "spam_complaint", tripReason: "spam_complaint_hard_ceiling",
+      requiresManualReset: true, window: { spamComplaints: 2 },
+    });
+    clock.advance(900_000);
+    expect(breaker.canDispatch()).toMatchObject({ allowed: false, state: "open", reason: "spam_complaint_hard_ceiling" });
   });
 
-  test("late stops while already open do not escalate the http_error trip", () => {
+  test("late stops retain the first manual reason and the original outage cooldown", () => {
     const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
     const breaker = new MultiSignalCircuitBreaker({
       clock,
@@ -144,13 +152,19 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     const firstOpen = breaker.snapshot();
     expect(firstOpen.tripCount).toBe(1);
 
+    clock.advance(10_000);
+    breaker.recordDelivery({ ok: true, status: 200, stopped: true });
+    clock.advance(10_000);
     breaker.recordDelivery({ ok: true, status: 200, stopped: true });
     const afterLateStop = breaker.snapshot();
 
-    expect(afterLateStop.tripCount).toBe(1);
-    expect(afterLateStop.cooldownUntilMs).toBe(firstOpen.cooldownUntilMs);
-    expect(afterLateStop.tripSignal).toBe("http_error");
-    expect(afterLateStop.requiresManualReset).toBe(false);
+    expect(afterLateStop).toMatchObject({
+      state: "open", openedAtMs: firstOpen.openedAtMs, tripCount: firstOpen.tripCount,
+      cooldownUntilMs: firstOpen.cooldownUntilMs, tripSignal: "stop_rate", tripReason: "stop_rate_500_bps",
+      requiresManualReset: true, window: { stops: 2 },
+    });
+    clock.advance(900_000);
+    expect(breaker.canDispatch()).toMatchObject({ allowed: false, state: "open", reason: "stop_rate_500_bps" });
   });
 
   test("queue_pressure toggling true then false after cooldown elapsed before canDispatch does not bypass half_open", () => {
