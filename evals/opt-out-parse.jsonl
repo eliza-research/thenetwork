@@ -39,6 +39,12 @@
 {"text": "ya no quiero recibir mensajes", "match": "likely"}
 {"text": "no quiero recibir más mensajes", "match": "likely"}
 {"text": "ella quiere dejar de recibir mensajes", "match": "none"}
+{"text": "no quiero dejar de recibir mensajes", "match": "none"}
+{"text": "no quiero dejar de recibir tus mensajes", "match": "none"}
+{"text": "no me gustaria dejar de recibir mensajes", "match": "none"}
+{"text": "no deseo dejar de recibir textos", "match": "none"}
+{"text": "nunca quiero dejar de recibir tus mensajes", "match": "none"}
+{"text": "no quiero dejar de recibir mensajes, pero menos seguido", "match": "none"}
 {"text":"how do I stop these?","match":"none"}
 {"text":"my friend said stop by","match":"none"}
 {"text":"can't stop thinking about the hike!","match":"none"}
