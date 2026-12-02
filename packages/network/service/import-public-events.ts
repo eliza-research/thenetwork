@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { DAY, RealClock, type Clock } from "@thenetwork/core";
 import { publicEventAllowed, publicEventDuplicateAllowed, publicEventPublicationNewer, publicEventScanComplete, publicEventScanMaxBytes, publicEventScanResponseAllowed, publicEventScanRowLimit } from "../../core/src/generated/publicEventCatalog.ts";
+import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { readCapped } from "../../platform/src/body.ts";
 import { km, NEIGHBORHOODS, VENUES } from "../src/geo.ts";
@@ -12,8 +13,21 @@ const offsetAt = (at: number) => nyOffsets.formatToParts(at).find(part => part.t
 const YOUTH = /\b(kids?|children|family|families|teens?|toddlers?|youth|junior|school-age|summer camps?)\b/iu;
 const ONLINE = /\b(virtual|online|webinar)\b/iu;
 const HOBBY = /\b(arts?|crafts?|dance|exercise|fitness|hiking|music|nature|sports?|yoga|pilates)\b/u;
+const MAX_AGE_EVIDENCE_DESCRIPTION_LENGTH = 4_096;
+const ALL_AGES_STATEMENT = /^open to all ages(?: and abilities)?\.$/iu;
+const AGE_CONDITION = /\b(?:ages?|aged|adults?|accompan\w+|children|families|guardians?|kids?|minors?|older|over|parents?|teens?|under|underage|younger|youth)\b/iu;
+const SOLO_AGE_DENIAL = /\b(?:not (?:open to |suitable for |for )?all ages|(?:adult|parent|guardian) must accompany|must be accompanied by (?:an? )?(?:adult|parent|guardian))\b/iu;
+const SOLO_MINIMUM_TO_ATTEND = /\bmust be (?:at least )?(\d{1,3}) to (?:attend|enter|participate|register)\b/giu;
+const SOLO_STANDALONE_MINIMUM = /^\d{1,3}\s*\+\.$/u;
+const SOLO_FRAMED_AGES = [
+  /\b(?:adults?[ -]only|for adults|(?:minimum|min\.?)\s+age\s*:?\s*\d{1,3})\b/giu,
+  /\b(?:ages?|aged|admission is|entry is)\s*:?\s*\d{1,3}\s*(?:(?:years?|yrs?)(?:\s+old)?\s+)?(?:\+|(?:and|or|&)\s*(?:older|up|over)\b)/giu,
+  /\bages?\s*:?\s*\d{1,3}\s*(?:[-–—]|\bto\b)\s*\d{1,3}\b/giu,
+];
 
-interface PublishedParkEvent {
+interface ParksSoloAgeEvidence { solo_all_ages: boolean | null; solo_minimum_age: number | null }
+
+interface PublishedParkEvent extends ParksSoloAgeEvidence {
   source_id: string; source_url: string; title: string; venue: string; area: string; latitude: number; longitude: number;
   starts_at: string; ends_at: string; category: "events" | "hobby"; tags: string[];
 }
@@ -30,6 +44,28 @@ function localTime(value: unknown): number | undefined {
 }
 
 const text = (value: unknown): string => typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
+function parksSoloAgeEvidence(value: unknown): ParksSoloAgeEvidence {
+  if (typeof value !== "string" || value.length > MAX_AGE_EVIDENCE_DESCRIPTION_LENGTH) {
+    return { solo_all_ages: null, solo_minimum_age: null };
+  }
+  const description = text(value).replaceAll("&nbsp;", " ");
+  const sentences = (description.match(/[^.!?]+[.!?]?/gu) ?? []).map(text);
+  const agePhrases = [
+    ...sentences.filter(sentence => SOLO_STANDALONE_MINIMUM.test(sentence)),
+    ...SOLO_FRAMED_AGES.flatMap(pattern => description.match(pattern) ?? []),
+  ];
+  const minimum = Math.max(0, ...agePhrases.map(title => listedEventMinimumAge({ title, tags: [] })),
+    ...Array.from(description.matchAll(SOLO_MINIMUM_TO_ATTEND), match => Number(match[1])));
+  if (minimum > 0 || SOLO_AGE_DENIAL.test(description)) {
+    return { solo_all_ages: false, solo_minimum_age: minimum || null };
+  }
+  const statement = sentences.findIndex(sentence => ALL_AGES_STATEMENT.test(sentence));
+  return {
+    solo_all_ages: statement < 0 ? null : sentences.every((sentence, index) => index === statement || !AGE_CONDITION.test(sentence)),
+    solo_minimum_age: null,
+  };
+}
+
 function listingLink(raw: unknown): string | undefined {
   if (!raw || typeof raw !== "object" || !("url" in raw) || typeof raw.url !== "string") return undefined;
   const url = URL.parse(raw.url);
@@ -62,14 +98,15 @@ function parkEvent(row: Record<string, unknown>, checkedAt: number): PublishedPa
     ?? NEIGHBORHOODS.reduce((a, b) => km(a, position) <= km(b, position) ? a : b).name;
   return {
     source_id: id, source_url: link, title, venue, area, latitude: lat, longitude: lng,
-    starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(), category: HOBBY.test(categories) ? "hobby" : "events", tags,
+    starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(), category: HOBBY.test(categories) ? "hobby" : "events",
+    tags, ...parksSoloAgeEvidence(row.description),
   };
 }
 export async function importPublicEvents(sql: SQL, clock: Clock, request: typeof fetch = fetch): Promise<{ published: boolean; events: number }> {
   const checkedAt = clock.now();
   const url = new URL(FEED);
   url.search = new URLSearchParams({
-    $select: "guid,link,title,location,parknames,starttime,endtime,categories,coordinates",
+    $select: "guid,link,title,location,parknames,starttime,endtime,categories,coordinates,description",
     $limit: String(publicEventScanRowLimit), $order: "guid",
   }).toString();
   const response = await request(url, { redirect: "error", signal: AbortSignal.timeout(15_000), headers: { accept: "application/json" } });
@@ -108,10 +145,10 @@ export async function importPublicEvents(sql: SQL, clock: Clock, request: typeof
     await tx`insert into network.public_event_imports (source, checked_at) values (${SOURCE}, ${new Date(checkedAt)})
       on conflict (source) do update set checked_at = excluded.checked_at`;
     await tx`delete from network.public_events where source = ${SOURCE}`;
-    if (events.size) await tx`insert into network.public_events (source, city, source_id, source_url, title, venue, area, latitude, longitude, starts_at, ends_at, category, tags)
-      select ${SOURCE}, 'nyc', p.source_id, p.source_url, p.title, p.venue, p.area, p.latitude, p.longitude, p.starts_at, p.ends_at, p.category, p.tags
+    if (events.size) await tx`insert into network.public_events (source, city, source_id, source_url, title, venue, area, latitude, longitude, starts_at, ends_at, category, tags, solo_all_ages, solo_minimum_age)
+      select ${SOURCE}, 'nyc', p.source_id, p.source_url, p.title, p.venue, p.area, p.latitude, p.longitude, p.starts_at, p.ends_at, p.category, p.tags, p.solo_all_ages, p.solo_minimum_age
       from jsonb_to_recordset(${tx.json([...events.values()])}::jsonb) as p(source_id text, source_url text, title text, venue text, area text,
-        latitude float8, longitude float8, starts_at timestamptz, ends_at timestamptz, category text, tags text[])`;
+        latitude float8, longitude float8, starts_at timestamptz, ends_at timestamptz, category text, tags text[], solo_all_ages boolean, solo_minimum_age smallint)`;
     return { published: true, events: events.size };
   });
 }

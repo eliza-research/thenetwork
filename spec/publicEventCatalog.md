@@ -8,7 +8,7 @@
 
 ### Use only an upcoming event from the allowed in-person supply
 
-Use the Parks listing when the link names the official Parks event, the time and location are known, and the feed does not label the event online or aimed at children. The listing is in the next fourteen days. Keep the title, venue, location, date, categories and source link. The shell rejects ambiguous local times and leaves out descriptions, contact details and registration information.
+Use the Parks listing when the link names the official Parks event, the time and location are known, and the feed does not label the event online or aimed at children. The listing is in the next fourteen days. Keep the title, venue, location, date, categories and source link. The shell rejects ambiguous local times and does not store descriptions, contact details or registration information. For a solo recommendation, the shell can also read explicit age evidence from an official Parks description. Save only the stated minimum age and whether it explicitly opens the event to all ages. Apply the higher minimum from the listing or description to each solo request. A standalone affirmative statement with no other age conditions can supply the all-ages label. A stated minimum age or conflicting age condition cannot supply it. Keep the existing category label when the description supplies no age evidence. The description-derived evidence does not enter the listing used for matching and booking.
 
 ```quint
 pure val publicEventHorizonDays = 14
