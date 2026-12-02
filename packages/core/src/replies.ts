@@ -584,8 +584,11 @@ export interface OptOutReading {
 
 const EXACT_EN = /^(?:stop|stopall|stop all|unsubscribe|cancel|end|quit|optout|opt out|opt-out|revoke)$/;
 const EXACT_ES = /^(?:para|parar|alto|baja|cancelar|detener|basta|no mas)$/;
+const ES_NEGATION = "no|nunca|jamas|tampoco|ni";
+const NOT_ES_NEGATED = `(?<!\\b(?:${ES_NEGATION})\\b.*)`;
+const ES_NEGATION_BEFORE_DEJAR = new RegExp(`\\b(?:${ES_NEGATION})\\b.*\\bdej\\w*\\b`);
 const LIKELY_EN = /\b(?:(?:stop|quit|cease) (?:texting|messaging|sending|contacting|writing|bothering)|don't (?:text|message|contact|send me)|do not (?:text|message|contact|send)|no more (?:texts|messages|msgs)|take me off|remove me|unsubscribe me|leave me alone|opt (?:me )?out|i want out|(?:delete|remove) my (?:number|account)|lose my number|wrong number|stop (?:it|this|pls|please)|please stop|pls stop|stop already)\b/;
-const LIKELY_ES = /\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|(?<!\b(?:no|nunca|jamas) )de(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|(?<!\b(?:no|nunca|jamas) )deje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|darme de baja|dame de baja|me quiero dar de baja|quitame de|borrame de|sacame de|numero equivocado)\b/;
+const LIKELY_ES = new RegExp(`\\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|${NOT_ES_NEGATED}\\bde(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|${NOT_ES_NEGATED}\\bdeje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|darme de baja|dame de baja|me quiero dar de baja|quitame de|borrame de|sacame de|numero equivocado)\\b`);
 const MSGS = "(?:texts?|texting|messages?|messaging|msgs?|sms|notifications?|spam)";
 const TEXT_REFUSAL = new RegExp(`^(?:please |pls )?i (?:don't|do not|dont) want (?:to (?:get|receive) )?(?:(these|your|any more|anymore|any|more|the|those) )?${MSGS}(?: (anymore|any more))?(?: (?:please|pls|thanks|thank you))?$`);
 
@@ -790,7 +793,7 @@ function optOutClauses(
   isLeave: (part: string) => boolean = () => false,
 ): string[] {
   const t = norm(text);
-  const hasNegated = NEGATED_OPT_OUT.test(t);
+  const hasNegated = NEGATED_OPT_OUT.test(t) || ES_NEGATION_BEFORE_DEJAR.test(t);
   const hasReported = (REPORTED_OR_INSTRUCTIONAL_STOP.test(t) && !isDirectReportedStop(t))
     || (REPORTED_BOUNDED_REFUSAL.test(t) && !isDirectReporter(t));
   if (!hasNegated && !hasReported) return [t];
@@ -947,7 +950,7 @@ const OPT_OUT_EN: RegExp[] = [
   /^(?:please |pls )?(?:remove|take) me(?: off| out)?(?: (?:the|your|this) list)?(?: please| pls)?$/,
 ];
 const OPT_OUT_ES: RegExp[] = [
-  /(?<!\b(?:no|nunca|jamas) )\b(?:deja|dejen|deje) de (?:enviarme|mandarme|escribirme|textearme|contactarme)\b/,
+  new RegExp(`${NOT_ES_NEGATED}\\b(?:deja|dejen|deje) de (?:enviarme|mandarme|escribirme|textearme|contactarme)\\b`),
   /^(?:por favor |porfavor )?(?:deja|dejen|deje) de (?:llamarme|molestarme)(?: (?:por favor|porfavor|gracias|ahora|ya))*$/,
   /\bno (?:me )?(?:envies|envie|envien|mandes|mande|manden|escribas|escriba|escriban|contactes|contacte) mas\b/,
   /^(?:por favor |porfavor )?no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|llames|llame|llamen)(?: (?:mas|nunca|jamas))?(?: (?:por favor|porfavor|gracias|ya))*$/,

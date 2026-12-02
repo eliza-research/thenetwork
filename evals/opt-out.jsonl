@@ -107,6 +107,10 @@
 {"text": "por favor no me mande mensajes", "label": "stop", "lang": "es"}
 {"text": "deje de enviarme mensajes", "label": "stop", "lang": "es"}
 {"text": "deje de llamarme", "label": "stop", "lang": "es"}
+{"text": "No, deja de enviarme mensajes", "label": "stop", "lang": "es"}
+{"text": "No, deje de enviarme mensajes", "label": "stop", "lang": "es"}
+{"text": "No. deje de escribirme.", "label": "stop", "lang": "es"}
+{"text": "no deje de escribirme, deje de llamarme", "label": "stop", "lang": "es"}
 {"text": "cancel the date", "label": "not_stop", "lang": "en"}
 {"text": "I need to cancel our plans for Saturday", "label": "not_stop", "lang": "en"}
 {"text": "can you stop by at 7?", "label": "not_stop", "lang": "en"}
@@ -136,6 +140,8 @@
 {"text": "jamas deje de escribirme", "label": "not_stop", "lang": "es"}
 {"text": "jamas dejen de enviarme mensajes", "label": "not_stop", "lang": "es"}
 {"text": "jamás deja de mandarme mensajes", "label": "not_stop", "lang": "es"}
+{"text": "no quiero que deje de escribirme", "label": "not_stop", "lang": "es"}
+{"text": "ni quiero que deje de escribirme", "label": "not_stop", "lang": "es"}
 {"text": "remove me", "label": "stop", "lang": "en"}
 {"text": "take me off", "label": "stop", "lang": "en"}
 {"text": "Please remove me", "label": "stop", "lang": "en"}
