@@ -1173,8 +1173,8 @@ const BARE_NEGATIVE_FEEDBACK = /\b(?:awkward|terrible|rude|creepy|bummer|uncomfo
 function negativeFeedback(t: string): boolean {
   if (NEGATIVE_FEEDBACK.test(t)) return true;
   for (const m of t.matchAll(BARE_NEGATIVE_FEEDBACK)) {
-    const clause = t.slice(Math.max(0, m.index - 40), m.index).split(/[.!?;]/).pop() ?? "";
-    if (/\bnot\s+only\s+(?:\w+\s+)?$/.test(clause)) return true;
+    const clause = t.slice(Math.max(0, m.index - 40), m.index).split(/[.!?;]|\bbut\b/).pop() ?? "";
+    if (/(?:\bnot|n't)\s+(?:only|just)\s+(?:\w+\s+)?$/.test(clause)) return true;
     if (!/(?:\bnot|n['’]t|\bnever|\bno|\bhardly|\bbarely)\s+(?:\w+\s+){0,2}$/.test(clause)) return true;
   }
   return false;
