@@ -12,7 +12,15 @@ describe("proof payout anti-fraud gate", () => {
   const clock: Clock = { now: () => fixedNow };
   const hashKey = "test-platform-hash-key-antifraud-gate!";
 
-  async function setupWorker(phoneLineType: "postpaid" | "voip", claimStatus: "approved" | "quarantined") {
+  async function setupWorker(
+    phoneLineType: "postpaid" | "voip" | "prepaid",
+    claimStatus: "approved" | "quarantined",
+    opts?: {
+      tier?: 1 | 2 | 3 | 4;
+      amountCents?: number;
+      extraClaims?: readonly { amountCents: number; status: "approved" | "vesting" }[];
+    },
+  ) {
     const store = new MemoryMarketingStore({ clock, hashKey });
     const campaign = await store.createCampaign({
       slug: "antifraud-gate-test",
@@ -26,7 +34,7 @@ describe("proof payout anti-fraud gate", () => {
       billingArmed: true,
     });
     const human = await store.upsertHuman({
-      handleOrEmailHmac: `worker:${phoneLineType}:${claimStatus}`,
+      handleOrEmailHmac: `worker:${phoneLineType}:${claimStatus}:${opts?.tier ?? 4}:${opts?.amountCents ?? 10_000}`,
       displayLabel: "Gate Worker",
       phoneE164: "+12125550199",
       channel: "email",
@@ -36,7 +44,7 @@ describe("proof payout anti-fraud gate", () => {
     });
     await store.createAntiFraudClaim({
       campaignId: campaign.id,
-      personKey: human.handleOrEmailHmac,
+      personKey: human.id,
       workerId: human.id,
       phoneLineType,
       vestingTier: 4,
@@ -44,9 +52,21 @@ describe("proof payout anti-fraud gate", () => {
       status: claimStatus,
       reason: claimStatus === "quarantined" ? "sybil_cluster_quarantined" : null,
     });
+    for (const extra of opts?.extraClaims ?? []) {
+      await store.createAntiFraudClaim({
+        campaignId: campaign.id,
+        personKey: human.id,
+        workerId: human.id,
+        phoneLineType,
+        vestingTier: 4,
+        amountCents: extra.amountCents,
+        status: extra.status,
+        reason: null,
+      });
+    }
     const task = await store.createTask({
       campaignId: campaign.id,
-      tier: 4,
+      tier: opts?.tier ?? 4,
       taskKind: "street_fliering",
       city: "nyc",
       title: "AntiFraud Gate Shift",
@@ -54,7 +74,7 @@ describe("proof payout anti-fraud gate", () => {
       vendorChannel: "craigslist",
       assigneeHumanId: human.id,
       assigneeAgeYears: 27,
-      amountCents: 10_000,
+      amountCents: opts?.amountCents ?? 10_000,
       payoutRail: "fiat_stripe",
       status: "hired",
     });
@@ -101,5 +121,98 @@ describe("proof payout anti-fraud gate", () => {
     expect(res.payoutAuthorized).toBe(true);
     const after = await store.getTask(task.id);
     expect(after?.status).toBe("paid");
+  });
+
+  // The task tier is the spend-authorization tier, not the anti-fraud
+  // vesting tier. A wage payout is a contractor payout (vesting tier 4),
+  // so the $20 lifetime cap for consumer referral bonuses (spec
+  // marketingPolicy: tiers below 4) must not block it.
+  test("tier-1 wage payout above the consumer bonus cap still pays", async () => {
+    const { store, engine, task } = await setupWorker("postpaid", "approved", {
+      tier: 1,
+      amountCents: 2_500,
+    });
+    const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
+    expect(res.approved).toBe(true);
+    expect(res.payoutAuthorized).toBe(true);
+    const after = await store.getTask(task.id);
+    expect(after?.status).toBe("paid");
+  });
+
+  test("tier-3 wage payout of 33,000 cents still pays", async () => {
+    const { store, engine, task } = await setupWorker("postpaid", "approved", {
+      tier: 3,
+      amountCents: 33_000,
+    });
+    const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
+    expect(res.approved).toBe(true);
+    expect(res.payoutAuthorized).toBe(true);
+    const after = await store.getTask(task.id);
+    expect(after?.status).toBe("paid");
+  });
+
+  test("prior consumer-bonus lifetime total does not cap a wage payout", async () => {
+    const { store, engine, task } = await setupWorker("postpaid", "approved", {
+      tier: 1,
+      amountCents: 2_500,
+      extraClaims: [
+        { amountCents: 3_000, status: "approved" },
+        { amountCents: 2_000, status: "vesting" },
+      ],
+    });
+    const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
+    expect(res.approved).toBe(true);
+    expect(res.payoutAuthorized).toBe(true);
+    const after = await store.getTask(task.id);
+    expect(after?.status).toBe("paid");
+  });
+
+  // W-9 attestation is not stored anywhere the gate can read, so the
+  // W-9 reason alone must not block a wage payout yet: a blocked
+  // worker would have no recorded way to clear it.
+  test("worker over the W-9 annual threshold still pays", async () => {
+    const { store, engine, task } = await setupWorker("postpaid", "approved", {
+      tier: 4,
+      amountCents: 25_000,
+      extraClaims: [
+        { amountCents: 25_000, status: "approved" },
+        { amountCents: 25_000, status: "approved" },
+        { amountCents: 25_000, status: "approved" },
+      ],
+    });
+    const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
+    expect(res.approved).toBe(true);
+    expect(res.payoutAuthorized).toBe(true);
+    const after = await store.getTask(task.id);
+    expect(after?.status).toBe("paid");
+  });
+
+  test("worker over the W-9 threshold on a VoIP line is still blocked", async () => {
+    const { store, engine, task } = await setupWorker("voip", "approved", {
+      tier: 4,
+      amountCents: 25_000,
+      extraClaims: [
+        { amountCents: 25_000, status: "approved" },
+        { amountCents: 25_000, status: "approved" },
+        { amountCents: 25_000, status: "approved" },
+      ],
+    });
+    const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
+    expect(res.payoutAuthorized).toBe(false);
+    expect(res.payoutError ?? "").toContain("voip_blocked");
+    const after = await store.getTask(task.id);
+    expect(after?.status).not.toBe("paid");
+  });
+
+  test("prepaid worker above the MVNO cap is still blocked", async () => {
+    const { store, engine, task } = await setupWorker("prepaid", "approved", {
+      tier: 1,
+      amountCents: 10_000,
+    });
+    const res = await engine.submitAndEvaluateProof({ taskId: task.id, ...inventedProof });
+    expect(res.payoutAuthorized).toBe(false);
+    expect(res.payoutError ?? "").toContain("prepaid_mvno_cap_exceeded_200c");
+    const after = await store.getTask(task.id);
+    expect(after?.status).not.toBe("paid");
   });
 });

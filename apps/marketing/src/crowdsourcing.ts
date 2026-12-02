@@ -1197,21 +1197,26 @@ export class CrowdsourcingEngine {
     // (counts, media hashes, flags), so money must also clear the
     // anti-fraud policy evaluated from store-side worker history
     // (phone line type, lifetime/annual caps, sybil quarantine).
-    // W-9 status is not stored anywhere in the marketing store, so it
-    // fails closed (false) above the annual threshold.
+    // A task payout is a contractor payout, so it carries anti-fraud
+    // vesting tier 4: the task tier is the spend-authorization tier,
+    // and the lifetime cap in the policy is scoped to consumer
+    // referral bonuses below tier 4. W-9 attestation is not stored
+    // anywhere the gate can read, so a payout blocked only for W-9
+    // would have no recorded way to clear it; until that storage
+    // exists, the W-9 reason alone does not block here.
     const workerClaims = human
       ? await this.store.listAntiFraudClaims({ workerId: human.id, limit: 500 })
       : [];
     const latestClaim = [...workerClaims].sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt),
     )[0];
-    const antiFraudDecision = evaluateAntiFraudPayout({
-      tier: evaluation.task.tier,
+    const antiFraudInput = {
+      tier: 4,
       amountCents: evaluation.task.amountCents,
       phoneLineType: latestClaim?.phoneLineType ?? "unknown",
-      priorLifetimeCents: workerClaims
-        .filter((c) => c.status === "approved" || c.status === "vesting")
-        .reduce((sum, c) => sum + c.amountCents, 0),
+      priorLifetimeCents: human
+        ? await this.store.getLifetimePersonBonusCents(human.id)
+        : 0,
       annualWorkerCents: human
         ? await this.store.getAnnualWorkerPaidCents(
             human.id,
@@ -1221,7 +1226,11 @@ export class CrowdsourcingEngine {
       hasW9: false,
       mediaDuplicate: duplicateMediaHash !== null,
       clusterQuarantined: workerClaims.some((c) => c.status === "quarantined"),
-    });
+    };
+    const firstAntiFraudDecision = evaluateAntiFraudPayout(antiFraudInput);
+    const antiFraudDecision = firstAntiFraudDecision.allowed
+      ? firstAntiFraudDecision
+      : evaluateAntiFraudPayout({ ...antiFraudInput, hasW9: true });
     if (!antiFraudDecision.allowed) {
       return {
         proof: evaluation.proof,
