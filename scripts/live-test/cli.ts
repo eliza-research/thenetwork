@@ -95,6 +95,8 @@ function resolveCommand(argv: string[]): { command: string; positional: string[]
           "suite",
           "phase",
           "only",
+          "fixture",
+          "seats",
           "budget-usd",
           "max-requests",
           "state",
@@ -139,6 +141,7 @@ function usageText(): string {
     "  report                    Write runs/live-test-report.md (or --out) with Script-Review Queue",
     "  reset <id|all>            Reset case checkpoint(s) to pending",
     "  mark-manual <id>          Record human result (--pass|--fail --notes \"...\")",
+    "  luma-event-fixture        Verify and cancel one private Luma fixture (--fixture <slug-suffix> --seats <available|full> --calendar-fixture)",
     "  partiful-kit              Print the private LT-EXT-06 fixture as JSON",
     "  partiful-attach <kit.json> <event-url>  Attach a host URL to the original private fixture",
     "  manifest                  Emit full machine-readable case & credential manifest",
@@ -195,6 +198,23 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
   }
 
   try {
+    if (command === "luma-event-fixture") {
+      if (["help", "h", "dry-run", "skip-network"].some(flag => hasFlag(argv, flag))) {
+        out(usageText());
+        return 0;
+      }
+      const suffix = getFlagValue(argv, "fixture");
+      const seats = getFlagValue(argv, "seats");
+      if (positional.length > 0 || !suffix || !/^[a-z0-9][a-z0-9-]{6,29}[a-z0-9]$/.test(suffix) ||
+        (seats !== "available" && seats !== "full") || !argv.includes("--calendar-fixture")) {
+        throw new Error("Specify a unique --fixture suffix (8 to 31 lowercase letters, digits or hyphens), --seats available or full, and --calendar-fixture for an authorized isolated Luma Plus calendar.");
+      }
+      const { verifyLumaEventFixture } = await import("./luma-event-fixture.ts");
+      const result = await verifyLumaEventFixture({ slug: `ntwrk-854-${suffix}`, seats, env, nowMs: new RealClock().now() });
+      out(JSON.stringify({ caseId: "LT-EXT-01", ...result }, null, 2));
+      return result.ok ? 0 : 1;
+    }
+
     if (command === "partiful-kit" || command === "partiful-attach") {
       const { attachPartifulUrl, buildPartifulEventKit } = await import("../../packages/core/src/externalEvents.ts");
       let start = new RealClock().now() + 2 * DAY;
