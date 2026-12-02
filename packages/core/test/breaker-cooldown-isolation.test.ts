@@ -153,7 +153,7 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     expect(afterLateStop.requiresManualReset).toBe(false);
   });
 
-  test("a spam complaint recorded while open is not lost when good probes close the breaker", () => {
+  test("a spam complaint recorded while open blocks dispatch until reset()", () => {
     const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
     const breaker = new MultiSignalCircuitBreaker({
       clock,
@@ -192,24 +192,51 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     });
 
     clock.advance(60_000);
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("half_open");
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("half_open");
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    const afterProbes = breaker.recordDelivery({ ok: true, status: 200 });
+    expect(breaker.canDispatch()).toMatchObject({
+      allowed: false,
+      state: "open",
+      reason: "spam_complaint_hard_ceiling",
+    });
+    expect(breaker.snapshot().state).toBe("open");
+    expect(breaker.snapshot().halfOpenSuccesses).toBe(0);
 
-    expect(afterProbes.state).toBe("open");
-    expect(afterProbes.requiresManualReset).toBe(true);
-    expect(afterProbes.tripSignal).toBe("spam_complaint");
-    expect(afterProbes.tripReason).toBe("spam_complaint_hard_ceiling");
-    expect(afterProbes.tripCount).toBe(1);
-    expect(afterProbes.pendingManualReset).toBeNull();
+    clock.advance(60_000);
     expect(breaker.canDispatch().allowed).toBe(false);
-    expect(breaker.canDispatch().reason).toBe("spam_complaint_hard_ceiling");
+
+    const afterReset = breaker.reset();
+    expect(afterReset.state).toBe("closed");
+    expect(afterReset.pendingManualReset).toBeNull();
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "closed" });
   });
 
-  test("a breach latched while open survives a failed half-open probe and still forces a manual reset", () => {
+  test("the breaker blocks the first canDispatch() after the cooldown when a breach is pending", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "resend:late-complaint-blocks-first-dispatch",
+      thresholds: { consecutiveServerErrors: 2, baseCooldownMs: 60_000 },
+    });
+
+    for (let i = 0; i < 200; i++) breaker.recordDelivery({ ok: true, status: 200 });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    breaker.recordDelivery({ ok: true, status: 200, spamComplaint: true });
+    expect(breaker.snapshot().pendingManualReset).toEqual({
+      signal: "spam_complaint",
+      reason: "spam_complaint_hard_ceiling",
+    });
+
+    clock.advance(60_000);
+    expect(breaker.canDispatch()).toMatchObject({
+      allowed: false,
+      state: "open",
+      reason: "spam_complaint_hard_ceiling",
+    });
+    expect(breaker.snapshot().state).toBe("open");
+    expect(breaker.snapshot().halfOpenSuccesses).toBe(0);
+  });
+
+  test("a breach latched while open survives time and further outcomes until reset()", () => {
     const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
     const breaker = new MultiSignalCircuitBreaker({
       clock,
@@ -228,30 +255,25 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
       reason: "spam_complaint_hard_ceiling",
     });
 
-    clock.advance(60_000);
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    const afterFailedProbe = breaker.recordDelivery({ ok: false, status: 503 });
-    expect(afterFailedProbe.state).toBe("open");
-    expect(afterFailedProbe.tripCount).toBe(2);
-    expect(afterFailedProbe.requiresManualReset).toBe(false);
-    expect(afterFailedProbe.pendingManualReset).toEqual({
+    clock.advance(120_000);
+    expect(breaker.canDispatch().allowed).toBe(false);
+
+    for (let i = 0; i < 5; i++) breaker.recordDelivery({ ok: true, status: 200 });
+    breaker.recordDelivery({ ok: true, status: 200, spamComplaint: true });
+    const afterMoreOutcomes = breaker.snapshot();
+    expect(afterMoreOutcomes.tripCount).toBe(1);
+    expect(afterMoreOutcomes.cooldownUntilMs).toBe(afterComplaint.cooldownUntilMs);
+    expect(afterMoreOutcomes.requiresManualReset).toBe(false);
+    expect(afterMoreOutcomes.pendingManualReset).toEqual({
       signal: "spam_complaint",
       reason: "spam_complaint_hard_ceiling",
     });
-
-    clock.advance(120_000);
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("half_open");
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("half_open");
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    const afterProbes = breaker.recordDelivery({ ok: true, status: 200 });
-
-    expect(afterProbes.state).toBe("open");
-    expect(afterProbes.requiresManualReset).toBe(true);
-    expect(afterProbes.tripSignal).toBe("spam_complaint");
-    expect(afterProbes.tripCount).toBe(2);
     expect(breaker.canDispatch().allowed).toBe(false);
+
+    const afterReset = breaker.reset();
+    expect(afterReset.state).toBe("closed");
+    expect(afterReset.pendingManualReset).toBeNull();
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "closed" });
   });
 
   test("a breach of each rate signal latches a pending manual reset while open", () => {
@@ -289,7 +311,7 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     expect(afterStop.pendingManualReset).toEqual({ signal: "stop_rate", reason: "stop_rate_500_bps" });
   });
 
-  test("clearing queue_pressure after a latched breach drops the latch with the closed episode", () => {
+  test("clearing queue_pressure after a latched breach keeps the breach until reset()", () => {
     const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
     const breaker = new MultiSignalCircuitBreaker({
       clock,
@@ -310,8 +332,25 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     });
 
     const afterClear = breaker.recordSafetySignal({ kind: "queue_pressure", active: false, reason: "backlog_normal" });
-    expect(afterClear.state).toBe("closed");
-    expect(afterClear.pendingManualReset).toBeNull();
+    expect(afterClear.state).toBe("open");
+    expect(afterClear.tripSignal).toBe("queue_pressure");
+    expect(afterClear.pendingManualReset).toEqual({
+      signal: "spam_complaint",
+      reason: "spam_complaint_hard_ceiling",
+    });
+    expect(breaker.canDispatch()).toMatchObject({
+      allowed: false,
+      state: "open",
+      reason: "spam_complaint_hard_ceiling",
+    });
+
+    clock.advance(60_000);
+    expect(breaker.canDispatch().allowed).toBe(false);
+
+    const afterReset = breaker.reset();
+    expect(afterReset.state).toBe("closed");
+    expect(afterReset.pendingManualReset).toBeNull();
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "closed" });
   });
 
   test("a manual safety trip while open consumes a pending manual-reset latch", () => {

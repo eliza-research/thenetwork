@@ -167,6 +167,16 @@ export class MultiSignalCircuitBreaker {
       };
     }
 
+    if (this.pendingManualReset !== null) {
+      return {
+        allowed: false,
+        state: this.state,
+        throttled: true,
+        waitMs: this.maxCooldownMs,
+        reason: this.pendingManualReset.reason,
+      };
+    }
+
     if (this.state === "closed") {
       return { allowed: true, state: "closed", throttled: this.throttled, waitMs: 0 };
     }
@@ -358,6 +368,7 @@ export class MultiSignalCircuitBreaker {
         this.tripSignal === signal.kind &&
         this.activeSafetySignals.size === 0 &&
         !this.requiresManualReset &&
+        this.pendingManualReset === null &&
         this.state === "open"
       ) {
         this.state = "closed";
@@ -365,7 +376,6 @@ export class MultiSignalCircuitBreaker {
         this.cooldownUntilMs = null;
         this.tripReason = null;
         this.tripSignal = null;
-        this.pendingManualReset = null;
         this.throttled = false;
       }
     }
