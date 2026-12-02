@@ -155,6 +155,7 @@ export class Notifier {
       const r = await this.directory.get(personId);
       if (!r) { holds.push({ personId, reason: "unknown_recipient" }); continue; }
       let items = (await this.store.unseen(personId, now)).filter(i => i.notifiedAt === undefined);
+      if (items.length === 0) continue;
       if (!r.proactiveAllowed) {
         items = items.filter(i => inboxItemAllowedForRecipient(i.urgency === "requested", r.proactiveAllowed));
         if (items.length === 0) { holds.push({ personId, reason: "proactive_off" }); continue; }
@@ -167,7 +168,9 @@ export class Notifier {
       const requested = items.filter(i => i.urgency === "requested");
       const budget = weeklyDigest(recent.length, this.cfg.weeklyCap, items.length, requested.length);
       if (budget === "HoldDigest") {
-        holds.push({ personId, reason: "weekly_cap", until: Math.min(...recent) + WEEK_MS });
+        const hold: Hold = { personId, reason: "weekly_cap" };
+        if (recent.length > 0) hold.until = Math.min(...recent) + WEEK_MS;
+        holds.push(hold);
         continue;
       }
       if (budget === "KeepRequested") items = requested;
