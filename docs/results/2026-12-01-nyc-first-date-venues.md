@@ -11,6 +11,14 @@ On December 1, 2026, we checked the public address or entrance, posted local vis
 
 The 54 records are a manual check of public sources. Field visits, booking trials and participant ratings are pending.
 
+## Table reservation link check
+
+On December 1 we opened the six venue-linked reservation routes in a signed-out browser. The test used two guests and December 9 at 19:00 New York time. It stopped at public search controls. Specific inventory and reservation completion remain unverified.
+
+- Four Resy venue pages loaded for the correct locations and accepted the guest count and search time. Availability lookups failed before the browser displayed a result.
+- Both OpenTable routes returned a browser HTTP/2 error. A separate public read showed the venue and party, date and time controls for Little Owl and the alternate Cafe Cluny page. The fresh browser could not apply the target date and time. [Little Owl](https://www.thelittleowlnyc.com/) · [Cafe Cluny FAQ](https://www.cafecluny.com/faq/)
+- Use Conwell’s table link for its evening cocktail hall. The daytime café is walk-in as posted. Café Sabarsky takes ordinary bookings for dinner. Cafe Cluny offers weekday breakfast and lunch plus nightly dinner reservations. Its weekend brunch is walk-in. Clinton St. Baking Co. requires a card and phone number for customers who choose to make a reservation. [Conwell Hall](https://conwellhall.com/) · [Café Sabarsky](https://www.neuegalerie.org/cafesabarsky) · [Cafe Cluny](https://www.cafecluny.com/faq/) · [Clinton St.](https://clintonstreetbaking.com/pages/reservations)
+
 ## Manhattan
 
 | Neighborhood | Venue and public meeting point | Posted local hours | Candidate daypart | Access and booking note | Sources |
