@@ -9,10 +9,16 @@
 //  - Anything else is trimmed and lowercased so it still compares consistently.
 
 const E164 = /^\+[1-9]\d{7,14}$/;
+const INVISIBLE_FORMAT = /\p{Cf}/gu;
+const UNICODE_DASH = /[\p{Pd}\u2212]/gu;
+
+function cleanAddress(raw: string): string {
+  return raw.normalize("NFKC").replace(INVISIBLE_FORMAT, "").trim();
+}
 
 /** E.164 form of a phone number, or null if `raw` is not a plausible phone number. */
 export function toE164(raw: string): string | null {
-  const s = raw.normalize("NFKC").trim();
+  const s = cleanAddress(raw).replace(UNICODE_DASH, "-");
   if (!s || s.includes("@") || /^chat:/i.test(s)) return null;
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
   const plus = s.startsWith("+") || s.startsWith("00");
@@ -33,13 +39,13 @@ export function isE164(s: string): boolean {
 
 /** Canonical key for any recipient address (phone, email, or chat:<id>). */
 export function normalizeAddress(raw: string): string {
-  const s = raw.normalize("NFKC").trim();
+  const s = cleanAddress(raw);
   if (/^chat:/i.test(s)) return `chat:${s.slice(5).trim()}`;
   if (s.includes("@")) return s.toLowerCase();
   const e164 = toE164(s);
   if (e164) return e164;
   // Not a valid E.164 number (e.g. a short test number): still strip formatting so variants compare equal.
-  if (/^[\d\s+().\-]+$/.test(s)) {
+  if (/^[\d\s+().\-]+$/.test(s.replace(UNICODE_DASH, "-"))) {
     const digits = s.replace(/\D/g, "");
     return digits ? `+${digits}` : s;
   }
