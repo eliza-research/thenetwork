@@ -40,7 +40,7 @@ Repo: <https://github.com/eliza-research/thenetwork> (public). Work from a fresh
 | DNS for slop.date and friends.help | Cloudflare account **Eliza Labs** (developer login). Domains move to shawmakesmagic after the 10-day transfer lock. Apex CNAMEs to `<project>.pages.dev` already exist. |
 | Backend and Postgres | Railway project **the-network** (id `02295109-b29e-4e2c-b0d2-a2f5e88bb9e9`): service `backend`, `Postgres`, environment `production`. The backend is **not** connected to GitHub: it is deployed with `railway up --service backend --environment production --ci` from a clean `git archive origin/main` export (linked with `railway link`), built from `deploy/backend/Dockerfile` (`RAILWAY_DOCKERFILE_PATH`). `BUILD_ID` is set to the deployed commit, so `/healthz` and `x-network-build` name it. Domain: `api.ntwrk.party` (custom) only; the generated `*.up.railway.app` domain was deleted on 2026-10-11. |
 | Observatory console (optional) | Railway service `observatory`, only behind Cloudflare Access |
-| Eliza Cloud (gateway, shared agent) | elizaOS/eliza (no longer a submodule here). The takeover branch is `spike/network-plugin`; ask the Eliza-side owner for its deploy path. |
+| Eliza Cloud (gateway, shared agent) | elizaOS/eliza. See the maintained v3 release paths in section 7. |
 | iMessage line | Blooio, one shared line. Its webhook must point at the **Eliza gateway**, and at nothing else. |
 | CI and deploys | GitHub Actions `ci.yml` and `deploy-sites.yml`. Environment `production` requires the founder's review and deploys only from `main`. |
 
@@ -109,7 +109,7 @@ The design is in `docs/design/eliza-conversation-layer.md`. Eliza v4 `@elizaos/p
 
 ```
 iMessage (Blooio, shared line)
-  → Eliza gateway (Railway; signed inbound, dedupe, consent fence)
+  → Eliza gateway (signed inbound, dedupe, consent fence)
       NETWORK_TAKEOVER=1 and the sender is allowed:
       → POST service /internal/turn  (signed, SERVICE_TURN_SECRET)
           handled → the service's replies, sent as one message; no model call
@@ -122,20 +122,21 @@ Network service sends → POST Eliza Cloud /api/internal/network/deliver (signed
                       → gateway /internal/deliver → Blooio, then appended to the member's agent history
 ```
 
-**Where things deploy (elizaOS/eliza GitHub Actions, manual dispatch, protected environments):**
-- **Gateway:** the "Deploy Gateway Webhook" workflow (`deploy-gateway-webhook.yml`) deploys to Railway: `gateway-webhook-stg-staging` and `gateway-webhook-production`.
-- **Cloud API (Workers):** `cloud-cf-deploy.yml` (wrangler).
-- **Both workflows refuse feature branches** for staging and production, and production deploys from `main`. So `spike/network-plugin` has to merge through a PR into elizaOS/eliza. That's a change to a shared upstream repo, so it needs the founder's approval.
+**Maintained v3 release paths in elizaOS/eliza** use the protected `staging-v3` and `main-v3` branches.
+
+- The **gateway** workflow publishes its own Cloudflare container and Worker. The gateway process reads the settings passed in `GATEWAY_RUNTIME_CONFIG`. [Gateway release workflow](https://github.com/elizaOS/eliza/blob/91ab72ffe1b0cb45d832cd2e0f7d26dc77ab4435/.github/workflows/deploy-gateway-webhook.yml#L397-L424) · [Runtime settings](https://github.com/elizaOS/eliza/blob/91ab72ffe1b0cb45d832cd2e0f7d26dc77ab4435/packages/cloud/services/gateway-container/cloudflare/worker.ts#L50-L90)
+- The **Cloud API** and Shared runtime deploy through `cloud-cf-deploy.yml` and its protected release workflow. [Cloud release branch check](https://github.com/elizaOS/eliza/blob/91ab72ffe1b0cb45d832cd2e0f7d26dc77ab4435/.github/workflows/cloud-cf-deploy.yml#L396-L405)
 
 **Environment variables:**
 
 | Where | Variable | Value |
 |---|---|---|
-| Gateway (Railway) | `NETWORK_TAKEOVER` | `1` turns it on; unset or `0` keeps the gateway's own path |
+| Gateway | `NETWORK_TAKEOVER` | `1` turns it on. Unset or `0` keeps the gateway's own path |
 | Gateway | `NETWORK_SERVICE_URL` | the service origin (Railway) |
 | Gateway | `SERVICE_TURN_SECRET` | 32+ random bytes; the same value on all three |
 | Gateway | `NETWORK_TAKEOVER_ALLOWLIST` | optional, comma-separated E.164 numbers; set only for the test-number step (section 7, step 2) |
-| Cloud API | `NETWORK_RELAY_ENABLED` | `1` registers the RELAY action (upstream #34661). Unset or `0` (the default): relay is off and the agent offers no relay. **[FOUNDER]** sets it only after the service's `/internal/relay` is deployed |
+| Cloud API | `NETWORK_RELAY_ENABLED` | `1` enables the RELAY action on the service-backed store and permits the Shared runtime to admit new approved photo deliveries. Leave it off until the founder approves activation after the service's `/internal/relay` is deployed |
+| Gateway | `NETWORK_RELAY_ENABLED` | The gateway needs its own `1` in `GATEWAY_RUNTIME_CONFIG` for new approved photo deliveries. This setting is part of the same founder-approved release |
 | Cloud API (Workers secret) | `NETWORK_SERVICE_URL`, `SERVICE_TURN_SECRET` | same values. Without them the Cloud ignores the gateway's turn context and its own invite gate applies |
 | Cloud API (existing) | `GATEWAY_INTERNAL_SECRET`, `ELIZA_APP_WEBHOOK_GATEWAY_URL`, binding `SHARED_RUNTIME_CONVERSATIONS` | already set for reminders. `/api/internal/network/deliver` uses them |
 | Service (Railway) | `SERVICE_TURN_SECRET` | the same value; required, the backend does not boot without it |
@@ -145,9 +146,12 @@ Network service sends → POST Eliza Cloud /api/internal/network/deliver (signed
 **Prerequisites, all of which must be true before go-live:**
 
 1. **Service.** `/internal/turn`, `/internal/turn-receipt`, `/internal/set-state`, `/internal/signals` and `/internal/updates` are served and signed (`deploy/backend/backend.ts`). `/internal/relay` is served too, on the upstream `RelaySendRequest`/`RelaySendResponse` contract, with `clefRelayClassifier` when the Workers AI token is set; production refuses to start without the Workers AI token and account, and in dev and staging without them the classifier cannot run, so every relayed text is blocked with the notice to try again (owner decision 2026-11-22, D18; packages/network/service/README.md). The shared-line adapter sends through `/api/internal/network/deliver`. Owner: platform.
-   - **Relay stays off upstream** until this endpoint is deployed on the production backend and the founder sets `NETWORK_RELAY_ENABLED=1` on the Cloud API. Without the flag the plugin does not register RELAY, so no member request reaches `/internal/relay`.
+   - Keep relay off until the Network endpoint is deployed in the target environment and the founder approves activation there. For approved photo delivery, record the active release revision and flag state on both surfaces. The readback needs only the flag state and revision.
+     - **Cloud API and Shared runtime.** A readback of `1` verifies that the active Cloud configuration permits the text RELAY action and admission of new approved photo deliveries. [Cloud member store](https://github.com/elizaOS/eliza/blob/91ab72ffe1b0cb45d832cd2e0f7d26dc77ab4435/packages/cloud/shared/src/lib/network/member-store.ts#L29-L35) · [Shared runtime delivery gate](https://github.com/elizaOS/eliza/blob/91ab72ffe1b0cb45d832cd2e0f7d26dc77ab4435/packages/cloud/api/src/shared-runtime-conversation.ts#L1918-L1946)
+     - **Gateway.** A separate readback of `1` verifies that the active gateway configuration permits new approved photo deliveries to pass its flag check before a dispatch claim. [Gateway delivery gate](https://github.com/elizaOS/eliza/blob/91ab72ffe1b0cb45d832cd2e0f7d26dc77ab4435/packages/cloud/services/gateway-webhook/src/internal-delivery.ts#L644-L695)
+   - Record actual delivery separately. A receipt for a previously accepted delivery can remain readable when the flag is off. [Gateway replay and receipt test](https://github.com/elizaOS/eliza/blob/91ab72ffe1b0cb45d832cd2e0f7d26dc77ab4435/packages/cloud/services/gateway-webhook/__tests__/approved-photo-delivery.integration.test.ts#L148-L169)
 2. **Plugin location (resolved 2026-10-09; updated for Eliza v4).** Founder decision: the plugin lives upstream as `@elizaos/plugin-network` (`elizaOS/eliza` `packages/plugin-network` on `develop`). `eliza.lock.json` pins the upstream commit, `pnpm eliza` links `.eliza`, and `pnpm run check:mirror` checks contract parity against `packages/core/src/svc/`.
-3. **Merge.** `spike/network-plugin` is merged into elizaOS/eliza through a PR (founder approval).
+3. **Merge.** Upstream source changes need founder approval and a reviewed PR.
 4. **One STOP owner.** The Blooio webhook for the shared line points only at the Eliza gateway. Remove the old `ovh-eliza` webhook, which needs Blooio account owner approval. The service doesn't consume Blooio webhooks for the shared line.
 5. **eliza.app as an entry.** The home page is `packages/app` in elizaOS/eliza; `scripts/check-homepage-public-readiness.ts` checks it.
    - The Eliza-side owner prepares the copy and CTA change as part of the same PR: Eliza is The Network's agent, with links to ntwrk.party and the apps.
