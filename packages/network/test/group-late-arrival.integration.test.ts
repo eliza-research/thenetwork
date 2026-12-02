@@ -120,6 +120,10 @@ test.skipIf(!pgAvailable).each([
   { size: 2, finish: "onsite-panic" },
   { size: 2, finish: "onsite-panic-unreceipted" },
   { size: 2, finish: "onsite-stale" },
+  { size: 4, finish: "group-met-partial" },
+  { size: 4, finish: "group-met-roster" },
+  { size: 4, finish: "group-met-reciprocal" },
+  { size: 2, finish: "pair-met" },
 ])("the signed arrival turn uses current booking authority for $size members ($finish)", async ({ size, finish }) => {
   const url = await migratedDb("group_late");
   const sql = new SQL(url);
@@ -143,8 +147,8 @@ test.skipIf(!pgAvailable).each([
     await service.start();
     signedServer = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
     const signedOrigin = signedServer.url;
-    const phones = ["+12125550281", "+12125550282", "+12125550283"].slice(0, size);
-    const names = ["Ana Diaz", "Ben Ito", "Cy Moss"].slice(0, size);
+    const phones = ["+12125550281", "+12125550282", "+12125550283", "+12125550284"].slice(0, size);
+    const names = ["Ana Diaz", "Ben Ito", "Cy Moss", "Dee Park"].slice(0, size);
     const members = [];
     for (const [index, e164] of phones.entries()) {
       const name = names[index]!;
@@ -196,14 +200,51 @@ test.skipIf(!pgAvailable).each([
     const notice = size === 2 ? pairNotice : lateArrivalNotice;
     const sentNotices = () => calls.filter(call => call.text === notice).map(call => call.to);
     expect(calls.filter(call => call.idempotencyKey.startsWith("tn:fixture-group-booking:"))).toHaveLength(size - 1);
-    expect((await reportAt("synthetic-late-missing-receipt")).status).toBe(200);
-    expect((await rt.pg.load())!.opps[0]?.lateArrivalReported).toBeUndefined();
-    expect(sentNotices()).toEqual([]);
     const receiveLastBooking = async () => {
       const lastBooking = await rt.unitOfWork(() => bookingNotice(size - 1));
       expect(await adapter.queue.statusOf(lastBooking)).toBe("sent");
       return lastBooking;
     };
+    if (finish.startsWith("group-met-") || finish === "pair-met") {
+      await receiveLastBooking();
+      await rt.unitOfWork(net => {
+        net.importState({ ...net.exportState(), meetups: state.meetups });
+      });
+      const currentMeetup = async () => {
+        const meetup = (await rt.pg.load())?.meetups?.meetups.find(item => item.meetupId === oppId);
+        if (!meetup) throw new Error("Expected the current booking");
+        return meetup;
+      };
+      clock.set(meetingAt + 5 * MINUTE);
+      expect(await currentMeetup()).toMatchObject({ closed: false, met: false, confirmed: ids, arrivedIds: [] });
+      if (finish === "group-met-reciprocal") {
+        for (const [index, phone] of phones.entries()) {
+          expect((await turnAt(`synthetic-group-arrived-${index}`, "I'm here.", phone)).status).toBe(200);
+        }
+        expect(await currentMeetup()).toMatchObject({ closed: false, met: false, arrivedIds: ids });
+      }
+      const report = finish === "group-met-roster" ? "Found everyone."
+        : finish === "group-met-reciprocal" ? "Found each other."
+          : "I'm with Ben now.";
+      expect((await turnAt("synthetic-met", report, phones[0]!)).status).toBe(200);
+      if (finish !== "group-met-partial") {
+        expect(await currentMeetup()).toMatchObject({ closed: true, met: true });
+        return;
+      }
+
+      const before = calls.length;
+      expect((await turnAt("synthetic-third-arrival", "I'm here by the entrance.", phones[2]!)).status).toBe(200);
+      clock.set(clock.now() + 76_000);
+      await rt.tick();
+      const cues = calls.slice(before).filter(call => call.to !== phones[2] && call.text.includes("entrance"));
+      expect(await currentMeetup()).toMatchObject({ met: false, closed: false, arrivedIds: [ids[2]] });
+      expect(cues.map(cue => cue.to).sort()).toEqual([phones[0], phones[1], phones[3]]);
+      return;
+    }
+
+    expect((await reportAt("synthetic-late-missing-receipt")).status).toBe(200);
+    expect((await rt.pg.load())!.opps[0]?.lateArrivalReported).toBeUndefined();
+    expect(sentNotices()).toEqual([]);
     if (finish.startsWith("onsite-")) {
       if (finish !== "onsite-panic-unreceipted") await receiveLastBooking();
       await rt.unitOfWork(net => {

@@ -121,12 +121,14 @@ export interface MeetupCoordRecord {
   lastDigestAt?: number;
 }
 
-export interface ParsedArrival {
-  state: ArrivalState;
+export type ParsedArrival = {
   etaMinutes?: number;
   safeOutfitCue?: string;
   spotLandmark?: string;
-}
+} & (
+  | { state: "met"; metScope: "whole_roster" | "reciprocal" | "partial" }
+  | { state: Exclude<ArrivalState, "met"> }
+);
 
 export interface ArrivalHandleResult {
   handled: boolean;
@@ -254,12 +256,15 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   const landmarkMatch = LANDMARK_RX.exec(cleanedRaw);
   const spotLandmark = landmarkMatch ? sanitizeArrivalCue(landmarkMatch[1]!, lastNames) : undefined;
 
-  return {
-    state,
+  const cue = {
     ...(etaMinutes !== undefined ? { etaMinutes } : {}),
     ...(safeOutfitCue ? { safeOutfitCue } : {}),
     ...(spotLandmark ? { spotLandmark } : {}),
   };
+  if (state !== "met") return { state, ...cue };
+  const wholeRoster = /^(?:(?:i|we)\s+found\s+everyone|found\s+everyone|(?:we(?:'re|\s+are)\s+)?all\s+here\s+together)[.!]*$/.test(t);
+  const reciprocal = /^(?:(?:we\s+)?found\s+each\s+other|we\s+met(?:\s+up)?|we(?:'re|\s+are)\s+together|met\s+up|sitting\s+together)[.!]*$/.test(t);
+  return { state, metScope: wholeRoster ? "whole_roster" : reciprocal ? "reciprocal" : "partial", ...cue };
 }
 
 function formatSingleUpdate(firstName: string, update: ArrivalUpdate): string {
@@ -661,11 +666,16 @@ export class MeetupCoordinator {
     }
 
     if (parsed.state === "met") {
-      meetup.met = true;
-      meetup.closed = true;
-      meetup.pendingDigest = [];
-      meetup.heldDigest = [];
-      return { handled: true, meetupId: meetup.meetupId, phase: "closed", state: "met", relayedTo: [] };
+      const allMet = meetup.mode === "one_to_one" || parsed.metScope === "whole_roster"
+        || (parsed.metScope === "reciprocal" && meetup.confirmed.every(id => meetup.arrivedIds.includes(id)));
+      const nextPhase = evaluateMeetupPhase(nowMs, meetup.startMs, allMet);
+      if (nextPhase === "closed") {
+        meetup.met = allMet;
+        meetup.closed = true;
+        meetup.pendingDigest = [];
+        meetup.heldDigest = [];
+      }
+      return { handled: true, meetupId: meetup.meetupId, phase: nextPhase, state: "met", relayedTo: [] };
     }
 
     const deltaMin = Math.floor((nowMs - meetup.startMs) / MINUTE);
