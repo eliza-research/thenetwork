@@ -221,7 +221,6 @@ export class MultiSignalCircuitBreaker {
       } else {
         this.consecutive5xx = 0;
       }
-      }
     } else if (outcome.ok) {
       this.window.delivered += 1;
       this.consecutive5xx = 0;
