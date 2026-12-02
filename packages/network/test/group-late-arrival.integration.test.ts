@@ -123,6 +123,8 @@ test.skipIf(!pgAvailable).each([
   { size: 4, finish: "group-met-partial" },
   { size: 4, finish: "group-met-roster" },
   { size: 4, finish: "group-met-reciprocal" },
+  { size: 4, finish: "group-met-mixed-locate" },
+  { size: 4, finish: "group-met-locate-control" },
   { size: 2, finish: "pair-met" },
 ])("the signed arrival turn uses current booking authority for $size members ($finish)", async ({ size, finish }) => {
   const url = await migratedDb("group_late");
@@ -217,6 +219,44 @@ test.skipIf(!pgAvailable).each([
       };
       clock.set(meetingAt + 5 * MINUTE);
       expect(await currentMeetup()).toMatchObject({ closed: false, met: false, confirmed: ids, arrivedIds: [] });
+      // spec/meetupArrival.md, "Arrival relays require confirmed adults, active arrival phase, and clean safety checks"
+      if (finish === "group-met-mixed-locate" || finish === "group-met-locate-control") {
+        if (finish === "group-met-mixed-locate") {
+          for (const [index, nonCurrent] of [
+            'Ben said "can’t find Dee" earlier. I’m with Ben now.',
+            "If I can't find Dee, I'll call. I'm with Ben now.",
+            'I’m with Ben now; Ben said "can’t find Dee".',
+            "I'm with Ben now; if I can't find Dee, I'll call.",
+            "I'm with Ben now; can't find parking.",
+            "I'm with family now; can't find Dee.",
+            "I'm with Ben now; can't find Ben.",
+          ].entries()) {
+            const before = calls.length;
+            const response = await turnAt(`synthetic-noncurrent-locate-${index}`, nonCurrent, phones[0]!);
+            expect(response.status).toBe(200);
+            expect(await response.json()).toMatchObject({ outcome: "handled", replies: [] });
+            expect(calls.slice(before)).toEqual([]);
+          }
+        }
+        const before = calls.length;
+        const locate = finish === "group-met-mixed-locate"
+          ? "I'm with Ben now; can't find Dee."
+          : "Can't find Dee.";
+        const response = await turnAt("synthetic-group-current-locate", locate, phones[0]!);
+        expect(response.status).toBe(200);
+        if (finish === "group-met-mixed-locate") {
+          expect(await response.json()).toMatchObject({ outcome: "handled", replies: [] });
+          expect(calls.slice(before).some(call => call.to === phones[0])).toBe(false);
+        }
+        expect(await currentMeetup()).toMatchObject({ closed: false, met: false, pendingDigest: [] });
+        const notices = calls.slice(before).filter(call => call.to !== phones[0]);
+        expect(notices.map(notice => notice.to).sort()).toEqual(phones.slice(1));
+        expect(notices.every(notice => /looking for/i.test(notice.text) && !/Ben|Dee|Diaz|Park/.test(notice.text))).toBe(true);
+        const savedRelay = await sql`select body from network.messages where app_id=${app.id} and opportunity_id=${oppId}
+          and direction='outbound' and type='relay' and body like '%is looking for%'`;
+        expect(savedRelay).toHaveLength(phones.length - 1);
+        return;
+      }
       if (finish === "group-met-reciprocal") {
         for (const [index, phone] of phones.entries()) {
           expect((await turnAt(`synthetic-group-arrived-${index}`, "I'm here.", phone)).status).toBe(200);

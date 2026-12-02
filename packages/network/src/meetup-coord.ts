@@ -170,6 +170,13 @@ const LANDMARK_RX =
 
 const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,2})(?:\s*-\s*\d{1,2})?\s*(?:min|mins|minutes?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/i;
 
+const GROUP_LOCATE_AFTER_PARTIAL_MET_RX =
+  /^(?:i(?:'m|\s+am)\s+with|i\s+found)\s+([a-z]+(?:[-'][a-z]+)*)(?:\s+now)?(?:\s*[.;\n]\s*|,?\s+but\s+)(?:i\s+)?(?:still\s+)?(?:can'?t|cannot)\s+(?:find|spot)\s+([a-z]+(?:[-'][a-z]+)*|the group)(?:\s+(?:yet|right\s+now))?[.!]*$/;
+
+function normalizeArrivalText(text: string): string {
+  return text.trim().toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+}
+
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -192,7 +199,7 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
   const raw = body.trim();
   if (!raw) return undefined;
   const cleanedRaw = sanitizeArrivalCue(raw, lastNames);
-  const t = raw.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
+  const t = normalizeArrivalText(raw);
 
   let state: ArrivalState | undefined;
   if (
@@ -456,6 +463,18 @@ export class MeetupCoordinator {
     return out;
   }
 
+  private locatesGroupAfterPartialMet(meetup: MeetupCoordRecord, senderId: MemberId, body: string): boolean {
+    const [, found, missing] = GROUP_LOCATE_AFTER_PARTIAL_MET_RX.exec(normalizeArrivalText(body)) ?? [];
+    if (!found || !missing || found === missing) return false;
+
+    const peerNames = meetup.confirmed.filter(id => id !== senderId).flatMap(id => {
+      const party = this.host.party(meetup.meetupId, id);
+      return party?.confirmed ? [normalizeArrivalText(party.firstName)] : [];
+    });
+    return peerNames.filter(name => name === found).length === 1
+      && (missing === "the group" || peerNames.filter(name => name === missing).length === 1);
+  }
+
   private buildSafetyGuards(): { rawGuard: LeakGuard; outGuard: LeakGuard } {
     const facts = this.host.privateFacts();
     return {
@@ -523,11 +542,15 @@ export class MeetupCoordinator {
       return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
     }
 
-    const parsed = parseArrivalText(body, this.lastNamesFor(meetup));
-    if (!parsed) return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
+    const arrival = parseArrivalText(body, this.lastNamesFor(meetup));
+    if (!arrival) return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
 
     const sender = this.host.party(meetup.meetupId, senderId);
     if (!sender || !sender.confirmed) return { handled: false, meetupId: meetup.meetupId, phase, relayedTo: [] };
+
+    const locatingAfterPartialMet = phase === "active_arrival" && meetup.mode === "group"
+      && arrival.state === "met" && !arrival.wholeRosterMet && this.locatesGroupAfterPartialMet(meetup, senderId, body);
+    const parsed: ParsedArrival = locatingAfterPartialMet ? { state: "cannot_find" } : arrival;
 
     if (meetup.pivoted && (parsed.state === "venue_closed" || parsed.state === "venue_full")) {
       return { handled: true, meetupId: meetup.meetupId, phase, relayedTo: [] };
@@ -759,7 +782,7 @@ export class MeetupCoordinator {
     for (const recipientId of allowedRecipients) {
       this.host.send(recipientId, rendered, { meetupId: meetup.meetupId, kind: "arrival_relay" });
     }
-    if (!sender.optedOut) {
+    if (!sender.optedOut && !locatingAfterPartialMet) {
       const ack = parsed.state === "late"
         ? "Got it — I let them know you're running late."
         : parsed.state === "arrived" || parsed.state === "seated"
