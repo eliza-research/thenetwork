@@ -26,7 +26,7 @@ On source `f534aebe`, the canonical runner returned `passed` for the engine and 
 | Engine | HTTP 200, approve | HTTP 200 | 32 micro-USD |
 | Request | HTTP 200, approve | HTTP 200 | 37 micro-USD |
 
-Both approvals used `review-judge-v8`. All four requests used Surplus Intelligence `gpt-6-luna`. The runner used no fallback, spent 69 micro-USD, and removed the test database. The result carries the dedicated `nyc_pair_acceptance` key. The runner tests verify that a generic checkpoint reopens and that a real hold stays incomplete. All 24 runner tests passed.
+Both approvals used `review-judge-v8`. All four requests used Surplus Intelligence `gpt-6-luna`. The runner used no fallback, spent 69 micro-USD, and removed the test database. The result carries the dedicated `nyc_pair_acceptance` key. The runner tests verify that a generic checkpoint reopens and that a real hold stays incomplete. All 24 runner tests passed. The same-input baseline failed three named-clock assertions on the previous serving code. The corrected signed suite passed all 18 selected cases. The dedicated run on `bb981220` also checked the actual two synthetic phone numbers across all outbound messages. Both origins passed again on four HTTP 200 model calls costing 215 micro-USD. The disposable database was removed.
 
 ```sh
 pnpm run live-test -- run --only LT-CORE-14 --budget-usd 0.25 --max-requests 4 \
