@@ -1,4 +1,4 @@
-import { apply, initial, noHistoryAllowed, receiptAccepted, receiptFinal, receiptMessageStatus, receiptReplyIdsMatch } from "./generated/turnReceipt.effect.js"
+import { type TurnReceipt, apply, initial, noHistoryAllowed, receiptAccepted, receiptFinal, receiptMessageStatus, receiptReplyIdsMatch } from "./generated/turnReceipt.effect.js"
 
 interface CompletedTurn {
   receipt_hash: string | null
@@ -64,7 +64,7 @@ export async function recordSignedTurnReceipt<Turn extends CompletedTurn>(input:
       if (previous.phase === "Replayed" || previous.phase === "Conflict") return previous.phase
 
       const orderedIdsMatch = receiptReplyIdsMatch(claim.replies.map(reply => reply.id), input.replyIds)
-      let ready = try apply(previous, {
+      let ready: TurnReceipt = try apply(previous, {
         type: "checkScope", collectedReplies: claim.replies.length > 0, orderedIdsMatch,
         providerIds: input.providerIds, history: input.history,
       })

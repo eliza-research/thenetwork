@@ -1,5 +1,6 @@
 // Generated from spec/notificationDispatch.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./notificationDispatch.js";
+import * as adapter_runtime from "./machine.js";
 /** Story: Get a pending inbox update only while it is relevant / Re-read the planned items before recording a digest (spec/notificationDispatch.md) @throws {never} */
 export const initial = M.initial;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -130,3 +131,5 @@ export function snapshot_cache_set_notificationDispatch(cache, key, raw, state) 
             cache.delete(oldest);
     }
 }
+/** @throws {never} */
+export function adapter_prove_notificationDispatch(state, event) { return adapter_runtime.prove("notificationDispatch", state, event); }

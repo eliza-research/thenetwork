@@ -7,8 +7,20 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, inv, receiptRank, canRecordAcceptance, recordAcceptance, canApplyReceipt, applyReceipt, stepReceiptsDoNotRegress, lawDeliveredIgnoresFailure, keepScrubbedRecipientCount, lawFailedReceiptHasNoScrubbedRecipientCount, lawScrubbedRecipientCountRequiresOpenWindow, canHoldUnrecordedReceipt, holdUnrecordedReceipt, stepUnrecordedReceiptWaits, canConfirmNeverAdmitted, confirmNeverAdmitted, canExpireUnknown, expireUnknown, sometimesCanCheckUnknown, sometimesCanRead, canRecordProviderError, recordProviderError, lawAnUnknownResultDoesNotRetry, returnsPersonSlot, lawUncertainSendKeepsSlot, acceptanceRecordsSend, acceptanceEndsRow, lawFailedAcceptanceRecordsNoSend, lawReceiptOwnerEndsNonMemberRow, keepAcceptedRecipientCount, lawReceiptOwnerAcceptanceKeepsRecipientCount, lawFailedAcceptanceHasNoRecipientCount, gatewayReplyPhase, gatewayReceiptApplies, gatewayReplySendTime, lawExpiredReplySendsAtCollection, lawReplySendTimeNotAfterReceipt, lawLateUnknownReceiptKeepsExpiredReply, lawGatewayReceiptNeverChangesAFinalReply, lawLateFinalReceiptEndsAnExpiredReply, lawExpiredGatewayReplyKeepsSlot, enabled, step, parseEvent, parseState, snapshot_outboundReceipt, snapshot_in_outboundReceipt, snapshot_cache_set_outboundReceipt } from "./outboundReceipt.effect.vibe.pure.js";
+import { initial, inv, receiptRank, canRecordAcceptance, recordAcceptance, canApplyReceipt, applyReceipt, stepReceiptsDoNotRegress, lawDeliveredIgnoresFailure, keepScrubbedRecipientCount, lawFailedReceiptHasNoScrubbedRecipientCount, lawScrubbedRecipientCountRequiresOpenWindow, canHoldUnrecordedReceipt, holdUnrecordedReceipt, stepUnrecordedReceiptWaits, canConfirmNeverAdmitted, confirmNeverAdmitted, canExpireUnknown, expireUnknown, sometimesCanCheckUnknown, sometimesCanRead, canRecordProviderError, recordProviderError, lawAnUnknownResultDoesNotRetry, returnsPersonSlot, lawUncertainSendKeepsSlot, acceptanceRecordsSend, acceptanceEndsRow, lawFailedAcceptanceRecordsNoSend, lawReceiptOwnerEndsNonMemberRow, keepAcceptedRecipientCount, lawReceiptOwnerAcceptanceKeepsRecipientCount, lawFailedAcceptanceHasNoRecipientCount, gatewayReplyPhase, gatewayReceiptApplies, gatewayReplySendTime, lawExpiredReplySendsAtCollection, lawReplySendTimeNotAfterReceipt, lawLateUnknownReceiptKeepsExpiredReply, lawGatewayReceiptNeverChangesAFinalReply, lawLateFinalReceiptEndsAnExpiredReply, lawExpiredGatewayReplyKeepsSlot, enabled, step, parseEvent, parseState, snapshot_outboundReceipt, snapshot_in_outboundReceipt, snapshot_cache_set_outboundReceipt, adapter_prove_outboundReceipt } from "./outboundReceipt.effect.vibe.pure.js";
 export { initial, inv, receiptRank, canRecordAcceptance, recordAcceptance, canApplyReceipt, applyReceipt, stepReceiptsDoNotRegress, lawDeliveredIgnoresFailure, keepScrubbedRecipientCount, lawFailedReceiptHasNoScrubbedRecipientCount, lawScrubbedRecipientCountRequiresOpenWindow, canHoldUnrecordedReceipt, holdUnrecordedReceipt, stepUnrecordedReceiptWaits, canConfirmNeverAdmitted, confirmNeverAdmitted, canExpireUnknown, expireUnknown, sometimesCanCheckUnknown, sometimesCanRead, canRecordProviderError, recordProviderError, lawAnUnknownResultDoesNotRetry, returnsPersonSlot, lawUncertainSendKeepsSlot, acceptanceRecordsSend, acceptanceEndsRow, lawFailedAcceptanceRecordsNoSend, lawReceiptOwnerEndsNonMemberRow, keepAcceptedRecipientCount, lawReceiptOwnerAcceptanceKeepsRecipientCount, lawFailedAcceptanceHasNoRecipientCount, gatewayReplyPhase, gatewayReceiptApplies, gatewayReplySendTime, lawExpiredReplySendsAtCollection, lawReplySendTimeNotAfterReceipt, lawLateUnknownReceiptKeepsExpiredReply, lawGatewayReceiptNeverChangesAFinalReply, lawLateFinalReceiptEndsAnExpiredReply, lawExpiredGatewayReplyKeepsSlot, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
+const adapter_schema_ReceiptPhase = adapter_codec.Literals(["Sending", "QueuedBeforeAcceptance", "ProviderAccepted", "ProviderSent", "ProviderDelivered", "ProviderRead", "ProviderFailed", "AcceptanceUnknown", "AcceptanceExpired", "RetryScheduled", "WaitingForReply", "ProviderBlocked", "OutsideReceipt"]);
+const adapter_schema_ReceiptLifecycle = adapter_codec.Struct({ phase: adapter_schema_ReceiptPhase });
+const adapter_schema_FailureKind = adapter_codec.Literals(["UnknownResult", "Retryable", "NeedReply", "BlockedNumber", "TerminalError"]);
+const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: adapter_codec.Literal("recordAcceptance"), providerPhase: adapter_schema_ReceiptPhase }), adapter_codec.Struct({ type: adapter_codec.Literal("applyReceipt"), providerPhase: adapter_schema_ReceiptPhase }), adapter_codec.Struct({ type: adapter_codec.Literal("holdUnrecordedReceipt") }), adapter_codec.Struct({ type: adapter_codec.Literal("confirmNeverAdmitted"), neverAdmitted: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("expireUnknown"), pastLimit: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("recordProviderError"), failure: adapter_schema_FailureKind, hasAttemptsLeft: adapter_codec.Boolean })]);
+/**
+ * A Schema for each type of gen/outboundReceipt.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export const Schemas = { ReceiptPhase: adapter_schema_ReceiptPhase, ReceiptLifecycle: adapter_schema_ReceiptLifecycle, FailureKind: adapter_schema_FailureKind, Event: adapter_schema_Event };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */
@@ -47,12 +59,12 @@ export function decodeState(input) {
         return snapshot_outboundReceipt(parsed);
     });
 }
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
 export function apply(current, event) {
     return Effect_1.gen(function* apply() {
         if (!enabled(current, event))
             return yield* Effect_1.fail(new Rejected({ event, state: current }));
-        return step(current, event);
+        return adapter_prove_outboundReceipt(step(current, event), event);
     });
 }
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */

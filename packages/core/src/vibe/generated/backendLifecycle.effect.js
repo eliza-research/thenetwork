@@ -7,8 +7,19 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState, snapshot_backendLifecycle, snapshot_in_backendLifecycle, snapshot_cache_set_backendLifecycle } from "./backendLifecycle.effect.vibe.pure.js";
+import { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState, snapshot_backendLifecycle, snapshot_in_backendLifecycle, snapshot_cache_set_backendLifecycle, adapter_prove_backendLifecycle } from "./backendLifecycle.effect.vibe.pure.js";
 export { initial, inv, backendAcceptsWork, canReserveTick, reserveTick, canReleaseTick, releaseTick, stepNewTicksRequireServing, canStartTimer, startTimer, sometimesTimerStarts, canBeginShutdown, beginShutdown, canRecordListenerDrain, recordListenerDrain, ticksReleased, canSettleWorkDrain, settleWorkDrain, canRecordBackendClose, recordBackendClose, shutdownWasClean, stepDrainNeverReopens, stepCleanDrainWaitsForListeners, stepCleanDrainHasNoTicks, sometimesClosesCleanly, sometimesClosesAfterGrace, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
+const adapter_schema_BackendPhase = adapter_codec.Literals(["Serving", "StoppingListeners", "WaitingForWork", "ClosingClean", "ClosingTimedOut", "ClosedClean", "ClosedTimedOut"]);
+const adapter_schema_BackendLifecycle = adapter_codec.Struct({ phase: adapter_schema_BackendPhase, ticking: adapter_codec.mutable(adapter_codec.UniqueArray(adapter_codec.String)), timerStarted: adapter_codec.Boolean, ticksFrom: adapter_int });
+const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: adapter_codec.Literal("reserveTick"), tickKey: adapter_codec.String }), adapter_codec.Struct({ type: adapter_codec.Literal("releaseTick"), tickKey: adapter_codec.String }), adapter_codec.Struct({ type: adapter_codec.Literal("startTimer"), at: adapter_int }), adapter_codec.Struct({ type: adapter_codec.Literal("beginShutdown") }), adapter_codec.Struct({ type: adapter_codec.Literal("recordListenerDrain") }), adapter_codec.Struct({ type: adapter_codec.Literal("settleWorkDrain"), timedOut: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("recordBackendClose") })]);
+/**
+ * A Schema for each type of gen/backendLifecycle.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export const Schemas = { BackendPhase: adapter_schema_BackendPhase, BackendLifecycle: adapter_schema_BackendLifecycle, Event: adapter_schema_Event };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */
@@ -47,12 +58,12 @@ export function decodeState(input) {
         return snapshot_backendLifecycle(parsed);
     });
 }
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
 export function apply(current, event) {
     return Effect_1.gen(function* apply() {
         if (!enabled(current, event))
             return yield* Effect_1.fail(new Rejected({ event, state: current }));
-        return step(current, event);
+        return adapter_prove_backendLifecycle(step(current, event), event);
     });
 }
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */

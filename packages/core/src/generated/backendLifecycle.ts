@@ -4,7 +4,7 @@
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
 export type BackendPhase = "Serving" | "StoppingListeners" | "WaitingForWork" | "ClosingClean" | "ClosingTimedOut" | "ClosedClean" | "ClosedTimedOut";
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) */
-export interface BackendLifecycle { phase: BackendPhase; ticking: string[]; timerStarted: boolean; ticksFrom: number }
+export interface BackendLifecycle { phase: BackendPhase; ticking: /* set */ string[]; timerStarted: boolean; ticksFrom: number }
 
 /** One variant per transition in the spec. */
 export type Event =

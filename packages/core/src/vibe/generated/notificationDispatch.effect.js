@@ -7,8 +7,19 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState, snapshot_notificationDispatch, snapshot_in_notificationDispatch, snapshot_cache_set_notificationDispatch } from "./notificationDispatch.effect.vibe.pure.js";
+import { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState, snapshot_notificationDispatch, snapshot_in_notificationDispatch, snapshot_cache_set_notificationDispatch, adapter_prove_notificationDispatch } from "./notificationDispatch.effect.vibe.pure.js";
 export { initial, inv, inboxItemStillPending, inboxItemExpired, inboxItemDigestible, lawExpiredItemLeavesTheDigest, inboxItemAllowedForRecipient, rereadCountsPossible, canRereadItems, rereadItems, lawMissingRecipientCancels, digestItemSetCanBeRecorded, digestWithinWeeklyCap, lawRecordedCountingDigestStaysUnderCap, canRecordDigest, recordDigest, canEnqueueDigest, enqueueDigest, stepQueueRequiresRecordedDigest, sometimesQueuesDigest, sometimesCancelsDigest, canReadQueuedDigest, readQueuedDigest, canRevalidateQueuedItems, revalidateQueuedItems, sometimesKeepsQueuedDigest, sometimesSuppressesQueuedDigest, queuedDigestClaimAllowed, lawUnreadableQueuedLinkCannotSend, lawForeignQueuedDigestCannotSend, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
+const adapter_schema_DigestPhase = adapter_codec.Literals(["DigestStarting", "ReusingDigest", "RebuildingDigest", "EnqueueingDigest", "DigestQueued", "DigestCancelled", "ReadingQueuedItems", "QueuedDigestNeeded", "QueuedDigestObsolete"]);
+const adapter_schema_DigestFlow = adapter_codec.Struct({ phase: adapter_schema_DigestPhase });
+const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: adapter_codec.Literal("rereadItems"), plannedCount: adapter_int, remainingCount: adapter_int, recipientAvailable: adapter_codec.Boolean, destinationChanged: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("recordDigest"), recorded: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("enqueueDigest") }), adapter_codec.Struct({ type: adapter_codec.Literal("readQueuedDigest"), sameDigest: adapter_codec.Boolean }), adapter_codec.Struct({ type: adapter_codec.Literal("revalidateQueuedItems"), allPresent: adapter_codec.Boolean, anyExpired: adapter_codec.Boolean, anyUnseen: adapter_codec.Boolean })]);
+/**
+ * A Schema for each type of gen/notificationDispatch.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export const Schemas = { DigestPhase: adapter_schema_DigestPhase, DigestFlow: adapter_schema_DigestFlow, Event: adapter_schema_Event };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */
@@ -47,12 +58,12 @@ export function decodeState(input) {
         return snapshot_notificationDispatch(parsed);
     });
 }
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
 export function apply(current, event) {
     return Effect_1.gen(function* apply() {
         if (!enabled(current, event))
             return yield* Effect_1.fail(new Rejected({ event, state: current }));
-        return step(current, event);
+        return adapter_prove_notificationDispatch(step(current, event), event);
     });
 }
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */

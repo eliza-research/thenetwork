@@ -7,8 +7,25 @@ import { orDie } from "effect/Effect";
 import { $schemaErrorMatcher, TaggedError } from "vibelang-runtime/internal";
 import * as Effect_1 from "effect/Effect";
 import * as runtime from "vibelang-runtime/internal";
-import { alertPostWindowMs, initial, metricsFreshMs, turnWatchComplianceAfterMs, turnWatchReplyAfterMs, turnWatchWindowMs, catalogStaleAfterMs, judgeCannotRunAlertAbove, judgeRateMinDecisions, judgeRateMarginBp, inv, countSendOutcome, reportedSmsTotal, lawPendingDeliveryHasNoOutcome, lawAnExactSmsZeroReplacesTheLegacyTotal, chooseFiringPlan, chooseMissingPlan, lawUnreadSourceKeepsEpisode, canPrepareDispatch, prepareDispatch, canRecordDelivery, recordDelivery, batchWasAttempted, batchWasAccepted, batchWasHeld, stepResultFollowsAttempt, sometimesHeld, sometimesAccepted, sometimesRejected, opsRoundDue, cachedOpsMetricsFresh, roundReport, turnWatchUnconfirmed, lawAcceptedReceiptConfirms, lawRejectedComplianceIsWatched, turnWatchPossibleCompliance, turnWatchAfterMs, turnWatchOverdue, lawComplianceIsWatchedSooner, lawFreshTurnIsNotOverdue, lawUnresolvedTurnStaysWatched, turnWatchAlertKey, turnWatchRaises, turnWatchLevel, turnWatchLeads, lawPossibleStopIsBad, lawTurnWatchKeysDiffer, catalogScanOverdue, lawRecentScanIsQuiet, lawMissedDayAndRetryAlerts, lawNewProcessWaitsForFirstScan, judgeDownRaises, judgeRateRaises, lawFewDecisionsAreQuiet, lawNoRecordIsQuiet, lawTenCannotRunIsQuiet, enabled, step, parseEvent, parseState, snapshot_opsAlertDispatch, snapshot_in_opsAlertDispatch, snapshot_cache_set_opsAlertDispatch } from "./opsAlertDispatch.effect.vibe.pure.js";
+import { alertPostWindowMs, initial, metricsFreshMs, turnWatchComplianceAfterMs, turnWatchReplyAfterMs, turnWatchWindowMs, catalogStaleAfterMs, judgeCannotRunAlertAbove, judgeRateMinDecisions, judgeRateMarginBp, inv, countSendOutcome, reportedSmsTotal, lawPendingDeliveryHasNoOutcome, lawAnExactSmsZeroReplacesTheLegacyTotal, chooseFiringPlan, chooseMissingPlan, lawUnreadSourceKeepsEpisode, canPrepareDispatch, prepareDispatch, canRecordDelivery, recordDelivery, batchWasAttempted, batchWasAccepted, batchWasHeld, stepResultFollowsAttempt, sometimesHeld, sometimesAccepted, sometimesRejected, opsRoundDue, cachedOpsMetricsFresh, roundReport, turnWatchUnconfirmed, lawAcceptedReceiptConfirms, lawRejectedComplianceIsWatched, turnWatchPossibleCompliance, turnWatchAfterMs, turnWatchOverdue, lawComplianceIsWatchedSooner, lawFreshTurnIsNotOverdue, lawUnresolvedTurnStaysWatched, turnWatchAlertKey, turnWatchRaises, turnWatchLevel, turnWatchLeads, lawPossibleStopIsBad, lawTurnWatchKeysDiffer, catalogScanOverdue, lawRecentScanIsQuiet, lawMissedDayAndRetryAlerts, lawNewProcessWaitsForFirstScan, judgeDownRaises, judgeRateRaises, lawFewDecisionsAreQuiet, lawNoRecordIsQuiet, lawTenCannotRunIsQuiet, enabled, step, parseEvent, parseState, snapshot_opsAlertDispatch, snapshot_in_opsAlertDispatch, snapshot_cache_set_opsAlertDispatch, adapter_prove_opsAlertDispatch } from "./opsAlertDispatch.effect.vibe.pure.js";
 export { alertPostWindowMs, initial, metricsFreshMs, turnWatchComplianceAfterMs, turnWatchReplyAfterMs, turnWatchWindowMs, catalogStaleAfterMs, judgeCannotRunAlertAbove, judgeRateMinDecisions, judgeRateMarginBp, inv, countSendOutcome, reportedSmsTotal, lawPendingDeliveryHasNoOutcome, lawAnExactSmsZeroReplacesTheLegacyTotal, chooseFiringPlan, chooseMissingPlan, lawUnreadSourceKeepsEpisode, canPrepareDispatch, prepareDispatch, canRecordDelivery, recordDelivery, batchWasAttempted, batchWasAccepted, batchWasHeld, stepResultFollowsAttempt, sometimesHeld, sometimesAccepted, sometimesRejected, opsRoundDue, cachedOpsMetricsFresh, roundReport, turnWatchUnconfirmed, lawAcceptedReceiptConfirms, lawRejectedComplianceIsWatched, turnWatchPossibleCompliance, turnWatchAfterMs, turnWatchOverdue, lawComplianceIsWatchedSooner, lawFreshTurnIsNotOverdue, lawUnresolvedTurnStaysWatched, turnWatchAlertKey, turnWatchRaises, turnWatchLevel, turnWatchLeads, lawPossibleStopIsBad, lawTurnWatchKeysDiffer, catalogScanOverdue, lawRecentScanIsQuiet, lawMissedDayAndRetryAlerts, lawNewProcessWaitsForFirstScan, judgeDownRaises, judgeRateRaises, lawFewDecisionsAreQuiet, lawNoRecordIsQuiet, lawTenCannotRunIsQuiet, enabled, step, parseEvent, parseState };
+import * as adapter_codec from "effect/Schema";
+const adapter_int = adapter_codec.Int.check(adapter_codec.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }));
+const adapter_schema_FiringPlan = adapter_codec.Literals(["StartAlert", "SendAgain", "UpdateOnly"]);
+const adapter_schema_FiringEvidence = adapter_codec.Struct({ episodeOpen: adapter_codec.Boolean, postedBefore: adapter_codec.Boolean, latestLevel: adapter_codec.String, sentLevel: adapter_codec.String, bumpOnCount: adapter_codec.Boolean, latestCount: adapter_int, sentCount: adapter_int, elapsedMs: adapter_int, repeatMs: adapter_int });
+const adapter_schema_MissingPlan = adapter_codec.Literals(["KeepEpisode", "CloseQuietly", "SendResolution"]);
+const adapter_schema_DispatchPhase = adapter_codec.Literals(["AwaitingNotices", "NoNotices", "HeldByLimit", "PostingNotices", "NoticesAccepted", "PostRejected"]);
+const adapter_schema_AlertDispatch = adapter_codec.Struct({ phase: adapter_schema_DispatchPhase });
+const adapter_schema_RoundReport = adapter_codec.Struct({ logSummary: adapter_codec.Boolean, logFailure: adapter_codec.Boolean, logLimit: adapter_codec.Boolean, pingHeartbeat: adapter_codec.Boolean });
+const adapter_schema_TurnWatchCondition = adapter_codec.Literals(["RepliesUnconfirmed", "TurnUnresolved", "DeliveryUnknown"]);
+const adapter_schema_TurnWatchReceipt = adapter_codec.Literals(["NoReceipt", "ReceiptUnknown", "ReceiptRejected", "ReceiptAccepted"]);
+const adapter_schema_Event = adapter_codec.Union([adapter_codec.Struct({ type: adapter_codec.Literal("prepareDispatch"), noticeCount: adapter_int, postsLastHour: adapter_int, hourlyLimit: adapter_int }), adapter_codec.Struct({ type: adapter_codec.Literal("recordDelivery"), accepted: adapter_codec.Boolean })]);
+/**
+ * A Schema for each type of gen/opsAlertDispatch.ts, by the type's name: a value of that type as `parseEvent` and `parseState`
+ * take one (whole numbers held exactly, sets that hold nothing twice), to decode, encode or generate. A state also
+ * satisfies every `always` rule, which only `decodeState` checks.
+ */
+export const Schemas = { FiringPlan: adapter_schema_FiringPlan, FiringEvidence: adapter_schema_FiringEvidence, MissingPlan: adapter_schema_MissingPlan, DispatchPhase: adapter_schema_DispatchPhase, AlertDispatch: adapter_schema_AlertDispatch, RoundReport: adapter_schema_RoundReport, TurnWatchCondition: adapter_schema_TurnWatchCondition, TurnWatchReceipt: adapter_schema_TurnWatchReceipt, Event: adapter_schema_Event };
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { PreventSchedulerYield } from "effect/References";
 /** The rules do not allow this event in this state. */
@@ -47,12 +64,12 @@ export function decodeState(input) {
         return snapshot_opsAlertDispatch(parsed);
     });
 }
-/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. */
+/** `step`, failing where `enabled` refuses the event instead of leaving the state unchanged. What it returns proves the event was accepted. */
 export function apply(current, event) {
     return Effect_1.gen(function* apply() {
         if (!enabled(current, event))
             return yield* Effect_1.fail(new Rejected({ event, state: current }));
-        return step(current, event);
+        return adapter_prove_opsAlertDispatch(step(current, event), event);
     });
 }
 /** The state, and the one way to change it: an event the rules allow, applied before the next is looked at. */

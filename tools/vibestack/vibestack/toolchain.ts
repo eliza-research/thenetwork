@@ -45,7 +45,9 @@ export function sameParsed(entries: readonly ParsedStamp[], follow: boolean): bo
 
 export const sameFiles = (files: Stamps, links: Stamps) => sameParsed(parseStamps(files), true) && sameParsed(parseStamps(links), false);
 
-export function cacheCredentials(env: NodeJS.ProcessEnv, args: string[], declared: string | undefined, credentials: { apiUrl: string; writeToken: string }): NodeJS.ProcessEnv {
+/** `credentials` is turbo-cache.json: a box's copy holds a `boxToken` in place of the machine's `writeToken`. */
+export function cacheCredentials(env: NodeJS.ProcessEnv, args: string[], declared: string | undefined, credentials: { apiUrl: string; writeToken?: string; boxToken?: string }): NodeJS.ProcessEnv {
+  const token = credentials.writeToken ?? credentials.boxToken;
   const options = args.slice(0, args.includes("--") ? args.indexOf("--") : args.length);
   const supplied = (name: string) => options.some((arg) => arg === name || arg.startsWith(`${name}=`));
   let endpoint = env.TURBO_API ?? declared;
@@ -53,8 +55,8 @@ export function cacheCredentials(env: NodeJS.ProcessEnv, args: string[], declare
     if (arg === "--api") endpoint = options[index + 1];
     else if (arg.startsWith("--api=")) endpoint = arg.slice("--api=".length);
   }
-  return { ...env, ...env.TURBO_TOKEN === undefined && !supplied("--token") && endpoint === credentials.apiUrl
-    ? { TURBO_API: credentials.apiUrl, TURBO_TOKEN: credentials.writeToken } : {} };
+  return { ...env, ...token !== undefined && env.TURBO_TOKEN === undefined && !supplied("--token") && endpoint === credentials.apiUrl
+    ? { TURBO_API: credentials.apiUrl, TURBO_TOKEN: token } : {} };
 }
 
 const packageVersions = new Map<string, { file: string; stamp: string; version: string }>();
@@ -76,19 +78,45 @@ export function packageVersion(dep: string): string {
   return dep;
 }
 
-function treeFiles(directory: string, layout?: Map<string, string>): string[] {
+export function parsedFromStat(file: string, stat: fs.BigIntStats | undefined): ParsedStamp {
+  return stat
+    ? [file, false, stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs]
+    : [file, true, 0n, 0n, 0n, 0n, 0n];
+}
+
+function recordStat(file: string, follow: boolean, target: Map<string, ParsedStamp>): string {
+  let stat: fs.BigIntStats | undefined;
+  try { stat = (follow ? fs.statSync : fs.lstatSync)(file, { bigint: true, throwIfNoEntry: false }); } catch { stat = undefined; }
+  target.set(file, parsedFromStat(file, stat));
+  return stat ? formatStamp(stat) : "";
+}
+
+function treeFiles(directory: string, layout?: Map<string, ParsedStamp>, layoutHash?: ReturnType<typeof createHash>): string[] {
+  const addLayout = (file: string, stat: fs.BigIntStats | undefined) => {
+    if (!layout || layout.has(file)) return;
+    layout.set(file, parsedFromStat(file, stat));
+    layoutHash?.update(`${file}\0${stat ? formatStamp(stat) : ""}\0`);
+  };
   if (layout) {
     const real = fs.realpathSync(directory);
-    layout.set(directory, fileStamp(directory, false));
-    if (real !== directory) layout.set(real, fileStamp(real, false));
+    addLayout(directory, fs.lstatSync(directory, { bigint: true, throwIfNoEntry: false }));
+    if (real !== directory) addLayout(real, fs.lstatSync(real, { bigint: true, throwIfNoEntry: false }));
   }
-  return fs.readdirSync(directory, { recursive: true, withFileTypes: true }).flatMap((entry) => {
+  const files: string[] = [];
+  for (const entry of fs.readdirSync(directory, { recursive: true, withFileTypes: true })) {
     const file = path.join(entry.parentPath, entry.name);
-    if (entry.isDirectory() || entry.isSymbolicLink()) layout?.set(file, fileStamp(file, false));
-    const linked = entry.isSymbolicLink() && fs.statSync(file, { bigint: true });
-    if (linked && linked.isDirectory()) layout?.set(fs.realpathSync(file), formatStamp(linked));
-    return entry.isFile() || (linked && linked.isFile()) ? [path.relative(directory, file).split(path.sep).join("/")] : [];
-  }).sort();
+    if (entry.isDirectory() || entry.isSymbolicLink()) {
+      if (layout) {
+        let lstat: fs.BigIntStats | undefined;
+        try { lstat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false }); } catch { lstat = undefined; }
+        addLayout(file, lstat);
+      }
+    }
+    const linked = entry.isSymbolicLink() ? fs.statSync(file, { bigint: true }) : false;
+    if (linked && linked.isDirectory() && layout) addLayout(fs.realpathSync(file), linked);
+    if (entry.isFile() || (linked && linked.isFile())) files.push(path.relative(directory, file).split(path.sep).join("/"));
+  }
+  return files.sort();
 }
 
 function treeDigest(directory: string, files = treeFiles(directory), stamps?: ReadonlyMap<string, string>, onCompute?: () => void) {
@@ -151,22 +179,33 @@ const dafnySaid = (version: string | undefined, stopped?: string, out = "") => {
 export function readDafnyInstallation(): DafnyInstall | { at: string; files?: undefined } {
   try {
     const { launcher, launchers, assemblies, runtime, selectedFiles } = dafnyInstallation();
-    const layout = new Map<string, string>();
+    const layout = new Map<string, ParsedStamp>();
+    const atHash = createHash("sha256");
     for (const file of selectedFiles) {
-      layout.set(file, fileStamp(file, false));
+      if (!layout.has(file)) atHash.update(`${file}\0${recordStat(file, false, layout)}\0`);
       for (let dir = path.dirname(file); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+        if (layout.has(dir)) continue;
         const stat = fs.lstatSync(dir, { bigint: true, throwIfNoEntry: false });
-        if (stat?.isSymbolicLink()) layout.set(dir, formatStamp(stat));
+        if (stat?.isSymbolicLink()) {
+          layout.set(dir, parsedFromStat(dir, stat));
+          atHash.update(`${dir}\0${formatStamp(stat)}\0`);
+        }
       }
     }
-    const trees = new Map<string, string[]>([assemblies, ...runtime].map((dir) => [dir, treeFiles(dir, layout)]));
+    const trees = new Map<string, string[]>([assemblies, ...runtime].map((dir) => [dir, treeFiles(dir, layout, atHash)]));
     const files = [...launchers, ...[...trees.entries()].flatMap(([dir, entries]) => entries.map((f) => path.join(dir, f)))];
     const stamps = new Map<string, string>();
+    const parsedStamps: ParsedStamp[] = [];
     try {
-      for (const file of files) stamps.set(file, formatStamp(fs.statSync(file, { bigint: true })));
-      const parsedStamps = parseStamps(stamps);
-      const parsedLayout = parseStamps(layout);
-      return { launchers, assemblies, runtime, trees, files, stamps, at: JSON.stringify([...layout, ...stamps]),
+      for (const file of files) {
+        const stat = fs.statSync(file, { bigint: true });
+        const formatted = formatStamp(stat);
+        stamps.set(file, formatted);
+        parsedStamps.push(parsedFromStat(file, stat));
+        atHash.update(`${file}\0${formatted}\0`);
+      }
+      const parsedLayout = [...layout.values()];
+      return { launchers, assemblies, runtime, trees, files, stamps, at: atHash.digest("hex"),
         unchanged: () => findDafny() === launcher && sameParsed(parsedStamps, true) && sameParsed(parsedLayout, false) };
     } catch (e) {
       return { at: (e as Error).message };
@@ -250,25 +289,33 @@ export async function findVibelangBinary(): Promise<string | null> {
   }
 }
 
-export async function toolchainFingerprint() {
+export interface ToolchainFingerprintOptions {
+  /** Include Dafny & Z3 (1,007-file walk). Defaults to true for full backward compatibility. */
+  formal?: boolean;
+}
+
+export async function toolchainFingerprint(options?: ToolchainFingerprintOptions) {
+  const includeFormal = options?.formal !== false;
   let installed: DafnyInstall | { at: string; files?: undefined } | undefined;
   let solverAt: string | undefined;
   const [z3, compiler] = await Promise.all([
-    resolveSolver((at) => { solverAt = at; }).catch((error: unknown) => {
-      if (error instanceof SolverUnavailable) return null;
-      throw error;
-    }),
+    includeFormal
+      ? resolveSolver((at) => { solverAt = at; }).catch((error: unknown) => {
+        if (error instanceof SolverUnavailable) return null;
+        throw error;
+      })
+      : Promise.resolve(null),
     findVibelangBinary(),
   ]);
   fs.accessSync(process.execPath, fs.constants.X_OK);
   if (compiler) fs.accessSync(compiler, fs.constants.X_OK);
   if (z3) fs.accessSync(z3.path, fs.constants.X_OK);
   let computedDafny = false;
-  const dafny = findDafny()
+  const dafny = includeFormal && findDafny()
     ? await readDafnyIdentity((installed = readDafnyInstallation()).files ? installed : undefined, () => { computedDafny = true; })
     : null;
-  if ((installed && (computedDafny || !installed.files) && (installed.files ? !installed.unchanged() : readDafnyInstallation().at !== installed.at))
-    || (solverAt !== undefined && solverStamp(solverCandidates()) !== solverAt)) {
+  if (includeFormal && ((installed && (computedDafny || !installed.files) && (installed.files ? !installed.unchanged() : readDafnyInstallation().at !== installed.at))
+    || (solverAt !== undefined && solverStamp(solverCandidates()) !== solverAt))) {
     throw new InstallationChanged();
   }
   return {

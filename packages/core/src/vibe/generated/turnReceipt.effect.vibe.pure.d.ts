@@ -1,4 +1,5 @@
 // Generated from spec/turnReceipt.md via Vibestack and VibeLang. Run pnpm run spec:sync.
+import * as adapter_runtime from "./machine.ts";
 import type { TurnReceipt, Event } from "./turnReceipt.ts";
 /** Story: Record the gateway's delivery result once / A receipt belongs to a completed handled turn under current authority (spec/turnReceipt.md) @throws {never} */
 export declare const initial: TurnReceipt;
@@ -65,3 +66,7 @@ export declare function snapshot_cache_set_turnReceipt<S>(cache: Map<string, {
     readonly raw: string;
     readonly state: S;
 }>, key: string, raw: string, state: S): void;
+/** @throws {never} */
+export declare function adapter_prove_turnReceipt<A, B extends {
+    readonly type: string;
+}>(state: A, event: B): adapter_runtime.Proven<A, "turnReceipt", B>;

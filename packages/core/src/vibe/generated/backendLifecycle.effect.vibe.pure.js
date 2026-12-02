@@ -1,5 +1,6 @@
 // Generated from spec/backendLifecycle.md via Vibestack and VibeLang. Run pnpm run spec:sync.
 import * as M from "./backendLifecycle.js";
+import * as adapter_runtime from "./machine.js";
 /** Story: Run one tick per worker at a time / Reserve each tick worker before starting its work (spec/backendLifecycle.md) @throws {never} */
 export const initial = M.initial;
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
@@ -122,3 +123,5 @@ export function snapshot_cache_set_backendLifecycle(cache, key, raw, state) {
             cache.delete(oldest);
     }
 }
+/** @throws {never} */
+export function adapter_prove_backendLifecycle(state, event) { return adapter_runtime.prove("backendLifecycle", state, event); }

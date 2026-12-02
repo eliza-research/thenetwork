@@ -203,7 +203,11 @@ to compare independent approaches before implementing. Use the
 decisions back to their rationale. Before building a feature, run the
 [`make-it-secure` skill](.agents/skills/make-it-secure/SKILL.md) (Phase A)
 to model threats and abuse vectors before writing spec transitions or shell
-code. Carry out authorized, reversible work.
+code. When working on a frontend or terminal UI, follow the
+[`make-a-prototype` skill](.agents/skills/make-a-prototype/SKILL.md) to keep
+interactive HTML prototypes in `prototype/` in sync with stories, specs, and
+`prototype/.notes.json` feedback, and review them in Vibe Studio
+(`pnpm run spec:studio`). Carry out authorized, reversible work.
 
 ## Loading skills
 
@@ -222,8 +226,10 @@ repository skill discovery can read these files directly.
 | [Shell](.agents/skills/shell/SKILL.md) | Designing an effectful boundary, including input decoding, storage, retries, and the Vibestack Machine adapter |
 | [Prove](.agents/skills/prove/SKILL.md) | Writing a proof file or a `//@` contract, or working on a failed proof |
 | [Design](.agents/skills/design/SKILL.md) | Making an approved change to anything a person sees |
+| [Make a prototype](.agents/skills/make-a-prototype/SKILL.md) | Building or updating interactive HTML prototypes in `prototype/`, synced with specs and `prototype/.notes.json` feedback in Vibe Studio |
 | [Alchemy](.agents/skills/alchemy/SKILL.md) | Configuring `alchemy.run.ts`, running local `workerd` dev/tests (`pnpm run dev:cf`, `pnpm run test:deploy`), deploying to Cloudflare, or writing deployment CI workflows |
 | [Worktrees](.agents/skills/worktrees/SKILL.md) | Creating a worktree for parallel work, cleaning up after a PR merges or at session end, or reclaiming disk space |
+| [Remote](.agents/skills/remote/SKILL.md) | Setting up, configuring, or debugging remote boxes (`vibestack-remote`, `vibestack.json` `remote`, `[remote]` output, or cloud containers) |
 | [Bug review](.agents/skills/bug-review/SKILL.md) | Finishing an application, feature, or non-trivial PR: parallel review for bugs, leaks, state/rendering issues, inefficiencies, and code smells past `pnpm run check` |
 | [Make it secure](.agents/skills/make-it-secure/SKILL.md) | Building a feature (Phase A threat and abuse modeling) and finishing it (Phase B security and abuse audit of specs, shells, UI, and deployments) |
 | [Make it faster](.agents/skills/make-it-faster/SKILL.md) | Optimizing after a major feature addition or milestone: measured runtime, React rendering, Worker/DO, bundle size, and build/check/test speedups |
