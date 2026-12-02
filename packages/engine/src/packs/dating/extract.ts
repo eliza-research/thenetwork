@@ -1385,6 +1385,11 @@ const MEASURE_IMMEDIATELY_AFTER = /^\s*(?:and\s+a\s+(?:half|quarter)\s+)?(?:mile
 const FUTURE_IN_QUOTE = /\bin\s+(?:[2-9]|\d{2,}|two|three|four|five|six|seven|eight|nine|ten)\s+years?\b|\bquarter\s+years?\s+old\s+(?:tomorrow|next|in\s+)/i;
 const FUTURE_IMMEDIATELY_AFTER = /^\s*,?\s*(?:y\.?o\.?\s*,?\s*)?(?:in\s+(?:[2-9]|\d{2,}|two|three|four|five|six|seven|eight|nine|ten)\s+years?\b|(?:and\s+a\s+)?quarter\s+years?\s+old\s+(?:tomorrow|next|in\s+))/i;
 
+const CHILD_DEALBREAKERS = new Set<Dealbreaker>(["has_kids", "wants_kids", "no_kids_ever"]);
+const CHILD_REFERENCE = /\b(?:kids?|children|parents?)\b/;
+const BARE_CHILD_TOPIC = /^(?:deal ?breakers?\s*:\s*)?(?:no\s+)?(?:kids|children)(?:\s+(?:yet|please))?$/;
+const OWN_CHILD_STATEMENT = /^i\s+(?:(?:have|want)\s+(?:(?:no|some)\s+)?|(?:don't|do not)\s+(?:have|want)\s+(?:any\s+)?)(?:kids|children)(?:\s+yet)?$/;
+
 function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: LlmField[], asked: OnboardField | undefined, market?: City): SlopOnboarding {
   const before = JSON.stringify(stripMeta(p0));
   const p = structuredClone(p0);
@@ -1454,7 +1459,18 @@ function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: 
       }
     }
     if (k === "goal") p.goal = mk(x.value as Goal, x.quote);
-    if (k === "dealbreakers") for (const d of x.value as Dealbreaker[]) if (!p.dealbreakers.some(y => y.value === d)) p.dealbreakers.push(mk(d, x.quote));
+    if (k === "dealbreakers") {
+      const childClauses = x.quote.split(/[,.!?;\n—–]|\s+-\s+/)
+        .map(clause => normText(clause).trim())
+        .filter(clause => CHILD_REFERENCE.test(clause));
+      const onlyAmbiguousChildClauses = childClauses.length > 0 && childClauses.every(
+        clause => BARE_CHILD_TOPIC.test(clause) || OWN_CHILD_STATEMENT.test(clause),
+      );
+      for (const d of x.value as Dealbreaker[]) {
+        if (onlyAmbiguousChildClauses && CHILD_DEALBREAKERS.has(d)) continue;
+        if (!p.dealbreakers.some(y => y.value === d)) p.dealbreakers.push(mk(d, x.quote));
+      }
+    }
     if (k === "interests") for (const i of x.value as string[]) if (!p.interests.some(y => y.value === i)) p.interests.push(mk(i, x.quote));
     if (k === "activities") for (const a of x.value as DateActivity[]) if (!p.activities.some(y => y.value === a)) p.activities.push(mk(a, x.quote));
   }

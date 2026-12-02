@@ -501,6 +501,45 @@ async function simGates(b: Block, o: { quick: boolean }, read: (text: string, as
 /** The LLM merge rules with a scripted reader (no model): off unless enabled, quotes required, never overrides, age only lowers. */
 async function llmMergeGate(b: Block): Promise<void> {
   const scripted = (reply: object) => llmSlopReader({ chat: async () => JSON.stringify(reply) });
+  await b.run("LLM hook: bare child references do not set a dealbreaker", async () => {
+    const dealbreaker = (quote: string) => scripted({ dealbreakers: { value: ["no_kids_ever"], quote } });
+    const read = (text: string, asked?: OnboardField, quote = text) => extractSlopProfileLLM([{ text, asked }], undefined, {
+      llm: { enabled: true, reader: dealbreaker(quote) },
+    });
+    for (const text of [
+      "no kids", "No children!", "I have no kids", "I don't want kids", "no kids yet", "Dealbreakers: no children please.",
+    ]) {
+      if ((await read(text)).dealbreakers.length !== 0) throw new Error(`inferred a dealbreaker from "${text}"`);
+    }
+    if ((await read("kids", "dealbreakers")).dealbreakers.length !== 0) {
+      throw new Error("inferred a direction from the child topic alone");
+    }
+    const combined = "No kids, vaping is a dealbreaker";
+    const withVaping = await extractSlopProfileLLM([combined], undefined, {
+      llm: { enabled: true, reader: scripted({ dealbreakers: { value: ["has_kids", "smoker"], quote: combined } }) },
+    });
+    if (!same(withVaping.dealbreakers.map(field => field.value), ["smoker"])) {
+      throw new Error("failed to keep a separate exclusion supported by a combined quote");
+    }
+    const twoChildClauses = "I have no kids, and I won't date a parent.";
+    const explicitAfterOwnValue = await extractSlopProfileLLM([twoChildClauses], undefined, {
+      llm: { enabled: true, reader: scripted({ dealbreakers: { value: ["has_kids"], quote: twoChildClauses } }) },
+    });
+    if (!same(explicitAfterOwnValue.dealbreakers.map(field => field.value), ["has_kids"])) {
+      throw new Error("lost a stated exclusion in a quote that also reports an own value");
+    }
+    for (const text of ["I do not have children", "I don't want any kids", "No kids — long-term preferred."]) {
+      if ((await read(text)).dealbreakers.length !== 0) throw new Error(`inferred a dealbreaker from "${text}"`);
+    }
+    const explicitRules = await read("no kids from a previous relationship", undefined, "no kids");
+    if (!same(explicitRules.dealbreakers.map(field => field.value), ["has_kids"])) {
+      throw new Error("lost an explicit rules-supported child preference");
+    }
+    const explicit = await read("People opposed to becoming parents are off the table for me.");
+    if (!explicit.dealbreakers.some(field => field.value === "no_kids_ever" && field.source === "llm")) {
+      throw new Error("lost an explicit reader-supported child preference");
+    }
+  });
   await b.run("LLM hook (scripted reader, no model): flag-gated, quoted, fills only gaps, age only marks a minor", async () => {
     const run = (text: string, reply: object, enabled = true) => extractSlopProfileLLM([text], undefined, { llm: { enabled, reader: scripted(reply) } });
     const filled = await run("into fellas mostly", { seeks: { value: ["man"], quote: "into fellas" } });
