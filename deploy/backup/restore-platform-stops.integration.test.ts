@@ -6,6 +6,7 @@ import { createNetworkCoreBridge, recordContactOptOut } from "../../apps/marketi
 import { PgMarketingStore } from "../../apps/marketing/src/store.ts";
 import { installPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
+import { migrate } from "../../packages/db/migrate.ts";
 import { PgPeopleStore } from "../../packages/platform/src/pg-store.ts";
 import { keyedHash } from "../../packages/platform/src/phone.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
@@ -227,3 +228,66 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     expect(await pendingStops(source)).toEqual(expectedPending);
   }, timeout);
 });
+
+test.skipIf(!pgAvailable)("a source-backed restore preserves outbound quiet holds before backend migration", async () => {
+  const sourceUrl = await migratedDb("restore_outbound_hold");
+  const source = new SQL(sourceUrl);
+  const dir = await mkdtemp(join(tmpdir(), "restore-outbound-hold-"));
+  const dbName = (schema: string) => `restore_outbound_hold_${process.pid}_${schema}`;
+  const targetUrl = (schema: string) => new URL(`/${dbName(schema)}`, sourceUrl).href;
+  const queued = "meetup-no-show:restore-booking:restore-missing:0";
+  const ordinary = "meetup-no-show:ordinary-booking:ordinary-missing:0";
+  const uncertain = "meetup-no-show:uncertain-booking:uncertain-missing:0";
+  const erased = "meetup-no-show:erased-booking:erased-missing:0";
+  const fields = (sql: SQL) => sql`select id, status, attempts, next_attempt_at, in_doubt, provider_message_id,
+    quiet_held, admission_context_hash, body, to_address from platform.outbound order by id`;
+  try {
+    for (const id of [queued, ordinary, uncertain, erased]) {
+      await source`insert into platform.outbound
+        (id, app_id, line, to_address, kind, body, fingerprint, time_zone, status, next_attempt_at, created_at, updated_at)
+        values (${id}, 'friends', '+12125550140', '+12125550143', 'transactional', 'Fixture text', ${id},
+          'America/New_York', 'pending', ${backedUpAt}, ${backedUpAt}, ${backedUpAt})`;
+    }
+    await source`update platform.outbound set quiet_held = true, admission_context_hash = ${"c".repeat(64)}
+      where id = ${erased}`;
+    await backup({ url: sourceUrl, outDir: join(dir, "current"), roles: false });
+    await source`alter table platform.outbound drop column quiet_held, drop column admission_context_hash`;
+    await source`delete from public.__migrations where id = '0114_outbound_quiet_hold'`;
+    await backup({ url: sourceUrl, outDir: join(dir, "legacy"), roles: false });
+    await migrate(sourceUrl);
+
+    await source`update platform.outbound set status = 'retry_scheduled', attempts = 1, next_attempt_at = ${changedAt},
+      quiet_held = id = ${queued}, admission_context_hash = ${"a".repeat(64)} where id in (${queued}, ${ordinary})`;
+    await source`update platform.outbound set status = 'unknown_acceptance', in_doubt = true, provider_message_id = 'fixture-receipt',
+      quiet_held = true, admission_context_hash = ${"b".repeat(64)} where id = ${uncertain}`;
+    await source`update platform.outbound set status = 'dropped_forgotten', body = null, to_address = null
+      where id = ${erased}`;
+    const current = await fields(source);
+
+    for (const schema of ["legacy", "current"]) {
+      const result = await restore({
+        serverUrl: new URL("/postgres", sourceUrl).href, db: dbName(schema), dir: join(dir, schema),
+        replayFrom: sourceUrl, keepPrivileges: true,
+      });
+      expect(result.mismatches).toEqual([]);
+      expect(result.privacy?.textsTaken).toBe(4);
+      const restored = new SQL(result.url);
+      try {
+        const expected = current.map(row => row.id === erased && schema === "current" ? { ...row, quiet_held: true } : row);
+        expect(await fields(restored)).toEqual(expected);
+        const applied = await migrate(result.url);
+        expect(applied.applied.includes("0114_outbound_quiet_hold")).toBe(schema === "legacy");
+        expect(await fields(restored)).toEqual(expected);
+      } finally {
+        await restored.close();
+      }
+    }
+    expect(await fields(source)).toEqual(current);
+  } finally {
+    await source.close();
+    await dropDb(sourceUrl);
+    await dropDb(targetUrl("legacy"));
+    await dropDb(targetUrl("current"));
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 180_000);
