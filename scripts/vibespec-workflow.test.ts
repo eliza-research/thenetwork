@@ -2,16 +2,19 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { isMap, isSeq, parseDocument } from "yaml";
+import { isAlias, isMap, isSeq, parseDocument } from "yaml";
 import { findExecutable, spawnProcessSync } from "../packages/core/src/runtime/process.ts";
 
 const workflow = parseDocument(readFileSync(new URL("../.github/workflows/vibespec.yml", import.meta.url), "utf8"));
 
-function stepScript(job: string, id: string): string {
+function jobSteps(job: string) {
   const steps = workflow.getIn(["jobs", job, "steps"], true);
   if (!isSeq(steps)) throw new Error(`Missing ${job} workflow steps`);
-  const step = steps.items.filter(isMap).find(item => item.get("id") === id);
-  const script = step?.get("run");
+  return steps.items.map(step => isAlias(step) ? step.resolve(workflow) : step).filter(isMap);
+}
+
+function stepScript(job: string, id: string): string {
+  const script = jobSteps(job).find(step => step.get("id") === id)?.get("run");
   if (typeof script !== "string") throw new Error(`Missing workflow script for ${id}`);
   return script;
 }
@@ -59,6 +62,74 @@ test("a formal cache bypasses PR precompute only for the same completed simulati
   expect(precompute("")).toBe("enabled=true\n");
   expect(precompute(`${complete}1-1`)).toBe("");
   expect(precompute(`${complete}1-1`, "true")).toBe("enabled=true\n");
+});
+
+test.each(["full-check", "generation"])("%s reuses the previous PR checkpoint ahead of the old develop archive", job => {
+  const outputs = runStep("formal-keys", {
+    RESTORE: "true", TOOLS: "Linux-X64-toolchain", PROFILE: "normal", FORMAL_INPUTS: "current",
+  });
+  const mergedRef = "refs/pull/1144/merge";
+  const develop = "refs/heads/develop";
+  const checkpoint = {
+    ref: mergedRef, key: `${outputValue(outputs, "checkpoint")}46647698274-1`, createdAt: "2026-12-01T15:51:20Z",
+  };
+  const oldComplete = {
+    ref: develop, key: `${outputValue(outputs, "complete_v4")}previous-46262765331-1`, createdAt: "2026-11-29T13:15:15Z",
+  };
+  const earlierCheckpoint = {
+    ...checkpoint, key: `${outputValue(outputs, "checkpoint")}46500000000-1`, createdAt: "2026-12-01T10:00:00Z",
+  };
+  const currentComplete = {
+    ...oldComplete, key: `${outputValue(outputs, "complete")}46810000000-1`,
+  };
+  const currentRun = "46821006325";
+  const sameRun = { ...checkpoint, key: `${outputValue(outputs, "checkpoint")}${currentRun}-1` };
+  const legacy = { ...oldComplete, key: `${outputValue(outputs, "legacy")}previous` };
+  const expand = (value: string, attempt: string) => value
+    .replaceAll(/\$\{\{ steps\.formal-keys\.outputs\.(\w+) \}\}/g, (_match, name: string) => outputValue(outputs, name))
+    .replaceAll("${{ github.run_id }}", currentRun)
+    .replaceAll("${{ github.run_attempt }}", attempt);
+  const restore = (id: string, caches: (typeof checkpoint)[], attempt = "1") => {
+    const step = jobSteps(job).find(candidate => candidate.get("id") === id);
+    const primary = step?.getIn(["with", "key"]);
+    const fallback = step?.getIn(["with", "restore-keys"]);
+    if (typeof primary !== "string" || typeof fallback !== "string") throw new Error(`Missing cache lookup for ${id}`);
+    const keys = [primary, ...fallback.trim().split("\n")].map(key => expand(key, attempt));
+    for (const ref of [mergedRef, develop]) {
+      const branch = caches.filter(cache => cache.ref === ref)
+        .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
+      for (const key of keys) {
+        const selected = branch.find(cache => cache.key === key) ?? branch.find(cache => cache.key.startsWith(key));
+        if (selected) return selected.key;
+      }
+    }
+  };
+  const archives = [oldComplete, earlierCheckpoint, checkpoint];
+  const restoreForNewRun = (caches: (typeof checkpoint)[]) =>
+    restore("formal-complete", caches) ?? restore("formal-previous", caches) ?? restore("formal-legacy", caches);
+
+  expect(restore("formal-retry", [...archives, sameRun, currentComplete], "2")).toBe(sameRun.key);
+  expect(restoreForNewRun([...archives, currentComplete])).toBe(currentComplete.key);
+  const selected = restoreForNewRun(archives);
+  expect(selected).toBe(checkpoint.key);
+  expect(restoreForNewRun([legacy])).toBe(legacy.key);
+  expect(restoreForNewRun([oldComplete, { ...checkpoint, ref: "refs/pull/1199/merge" }])).toBe(oldComplete.key);
+  expect(runStep("shards", {
+    ENABLED: "true", COLD: "false", MATCHED: selected ?? "", COMPLETE: outputValue(outputs, "complete"),
+  })).toBe("enabled=true\n");
+});
+
+test("restored actions still require the complete check verdict", () => {
+  const bash = findExecutable("bash");
+  if (!bash) throw new Error("This test needs Bash on PATH");
+  const script = stepScript("full-check", "check");
+  const result = spawnProcessSync([bash, "--noprofile", "--norc", "-e", "-c", `
+date() { printf '10\n'; }
+timeout() { shift 2; "$@"; }
+pnpm() { [[ "$*" == "run check" ]] || return 99; return 1; }
+${script}
+`], { env: { FORMAL_DEADLINE: "60", PROFILE: "normal" } });
+  expect(result.exitCode, result.stderr.toString()).toBe(1);
 });
 
 test("generation publishes complete receipts after a precompute timeout and rejects other failures", () => {
