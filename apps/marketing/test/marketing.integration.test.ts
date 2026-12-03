@@ -1857,6 +1857,52 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     });
   }
 
+  test("structured disclosure controls creator proof approval before fiat admission", async () => {
+    const campaign = await store.createCampaign({
+      slug: "structured-creator-disclosure", name: "Structured Creator Disclosure", appId: "ntwrk", city: "nyc",
+      status: "active", monthlyBudgetCents: 10_000, dailyCapCents: 10_000, maxTaskCents: 2_000, billingArmed: true,
+    });
+    const worker = await store.upsertHuman({
+      handleOrEmailHmac: "structured-disclosure-creator", displayLabel: "Synthetic Creator", channel: "email",
+      role: "creator", city: "nyc", lowestAge: 30,
+    });
+    const fiatStore = await fixtureFiatStore(worker.id);
+    const dispatch = vi.fn<FiatPayoutTransport["dispatch"]>(claim => Promise.resolve({
+      kind: "no_effect", claim, externalRef: `tr_local_disclosure_${claim.taskId}`,
+    }));
+    const engine = new CrowdsourcingEngine({
+      store: fiatStore, clock, env: { MARKETING_LIVE_BILLING: "1" },
+      fiatPayoutTransport: { dispatch, lookup: () => Promise.resolve({ kind: "unknown" }) },
+    });
+    const createTask = () => fiatStore.createTask({
+      campaignId: campaign.id, tier: 4, taskKind: "creator_video", city: "nyc", status: "hired",
+      title: "Synthetic Video Task", briefText: "Structured disclosure fixture", vendorChannel: "creator_direct",
+      assigneeHumanId: worker.id, assigneeAgeYears: 30, amountCents: 1_000, payoutRail: "fiat_stripe",
+    });
+    const blockedTask = await createTask();
+    const proof = {
+      taskId: blockedTask.id, proofKind: "creator_video", evidenceUrl: "https://www.youtube.com/watch?v=synthetic",
+      ftcDisclosed: true, geoTimeValid: true, shiftDone: true, likenessReleaseOk: true, workerAge: 30,
+      tripleFtc: { nativeCommercialToggle: false, visualOverlayAdTag: true, spokenDisclosure: true, captionOrTranscript: "#Ad synthetic caption" },
+    } as const;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await engine.submitAndEvaluateProof(proof)).toMatchObject({
+        approved: false, rejectionReason: "missing_ftc_disclosure", payoutAuthorized: false,
+        proof: { verdict: "rejected", ftcDisclosed: false },
+      });
+    }
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(await sql`select 1 from marketing.fiat_payouts where task_id = ${blockedTask.id}`).toEqual([]);
+    expect(await sql`select 1 from marketing.budget_ledger where task_id = ${blockedTask.id}`).toEqual([]);
+
+    const validTask = await createTask();
+    expect(await engine.submitAndEvaluateProof({
+      ...proof, taskId: validTask.id, tripleFtc: { ...proof.tripleFtc, nativeCommercialToggle: true },
+    })).toMatchObject({ approved: true, payoutAuthorized: false, payoutError: "FIAT_PAYOUT_NO_EFFECT" });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId: validTask.id }));
+    expect(await fiatStore.getCampaign(campaign.id)).toMatchObject({ spentCents: 0, reservedCents: 0 });
+  }, TEST_TIMEOUT);
+
   test.each([
     { scenario: "billing-disarmed", live: false, mode: "unconfigured", paid: true, pending: false },
     { scenario: "provider-unconfigured", live: true, mode: "unconfigured", paid: false, pending: false },
