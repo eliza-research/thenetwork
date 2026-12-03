@@ -351,6 +351,7 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
   const sundayCounter = { start: Date.UTC(2026, 9, 11, 18), label: /Sunday.*2pm/i };
   const thursdayCounter = { start: Date.UTC(2026, 9, 8, 23), label: /Thursday.*7pm/i };
   test.each([
+    { kind: "the requester declines the first time question", text: "No", expected: [], requesterDeclines: true },
     { kind: "separate yes and a refused time", text: "Yes, I'm interested. Friday at 6pm won't work. How about Sunday at 2pm instead?", expected: [sundayCounter] },
     { kind: "another clear assent", text: "Absolutely. Friday at 6pm won't work. How about Sunday at 2pm instead?", expected: [sundayCounter] },
     { kind: "a sole offered time and a named counter question", text: "Yes. That time won’t work for me. Would Sunday at 2pm work?", expected: [sundayCounter] },
@@ -371,7 +372,7 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
       expected: [thursdayCounter], excluded: [fridayCounter, sundayCounter.start] },
     { kind: "linked either refusal", text: "Absolutely. Friday at 6pm won't work. Sunday at 2pm either. How about Thursday at 7pm instead?",
       expected: [thursdayCounter], excluded: [fridayCounter, sundayCounter.start] },
-  ])("LT-CORE-14 requires exact consent for a counter time ($kind)", async ({ text, expected, excluded, noNewOffer }) => {
+  ])("LT-CORE-14 keeps request scheduling consent explicit ($kind)", async ({ text, expected, excluded, noNewOffer, requesterDeclines }) => {
     await reset();
     await sql`update network.members set account_status = 'invited' where id not in ('a', 'b')`;
     const clock = new SimClock(START);
@@ -396,6 +397,18 @@ describe.skipIf(!pgAvailable)("network service (Postgres)", () => {
     await s.tick();
     const initialMessages = await messages();
     expect(initialMessages.map(row => [row.member_id, row.type])).toEqual([["a", "scheduling"]]);
+    if (requesterDeclines) {
+      const opening = initialMessages[0]!.body;
+      expect(opening).toMatch(/Which works for you: .*\?/);
+      expect(opening).not.toMatch(/\b(?:Ana|Ben|Diaz|Ito)\b/);
+      const choice = /\b(no) is completely fine\b/i.exec(opening)?.[1];
+      expect(choice, "The requester's first time question must offer an easy decline").toBe(text);
+      expect(await say(s, clock, "a", text)).toBe("handled");
+      await s.tick();
+      expect((await s.pg.load())?.opps.find(row => row.id === oppId)?.stage).toBe("closed");
+      expect((await messages()).filter(row => row.member_id === "b")).toEqual([]);
+      return;
+    }
     expect(await say(s, clock, "a", "The first option works for me.")).toBe("handled");
     await s.tick();
     expect((await messages()).filter(row => row.member_id === "b").map(row => row.type)).toEqual(["probe"]);
