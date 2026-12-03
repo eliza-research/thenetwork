@@ -74,6 +74,8 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
     { title: "Supper Club", tags: ["food", "21-years-and-over"] },
     { title: "Wine Tasting", tags: ["food", "No under-21s"] },
     { title: "Supper Club", tags: ["food", "Must be 21 to enter"] },
+    { title: "Rooftop Jazz — 21 plus", tags: ["music"] },
+    { title: "Late Lounge (21-plus)", tags: ["nightlife"] },
   ]) {
     const minimum = listedEventMinimumAge(event);
     expect(minimum).toBe(21);
@@ -84,6 +86,7 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   expect(listedEventMinimumAge({ title: "Open Mic (18 & up)", tags: ["comedy"] })).toBe(18);
   expect(listedEventMinimumAge({ title: "Gallery Late", tags: ["art", "18 years of age and over"] })).toBe(18);
   expect(listedEventMinimumAge({ title: "Open Mic", tags: ["comedy", "Must be at least 18 years old to attend"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "Open Mic (18 plus)", tags: ["comedy"] })).toBe(18);
   expect(listedEventMinimumAge({ title: "18-and-over show", tags: ["music"] })).toBe(18);
   expect(listedEventMinimumAge({ title: "Salon For Adults", tags: ["books"] })).toBe(18);
   expect(listedEventMinimumAge({ title: "Mixer", tags: ["Ages 35-21"] })).toBe(0);
@@ -92,4 +95,10 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   expect(listedEventMinimumAge({ title: "10 to 12 Mile Trail Run", tags: ["running"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Over 21 people expected", tags: ["music"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "21 songs and over an hour of music", tags: ["music"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Community Dinner — $25 plus tax", tags: ["food"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Early Bird $18 plus tax", tags: ["art"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Tickets $30 plus fees", tags: ["music"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Street Fair with 50 plus vendors", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Craft Market with 21 plus vendors", tags: ["market"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Book Swap — 100 plus books", tags: ["books"] })).toBe(0);
 });
