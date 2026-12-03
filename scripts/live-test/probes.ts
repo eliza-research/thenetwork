@@ -25,6 +25,7 @@ import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
+import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
 import { MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
 import { verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, readMarketingCacheAttempts } from "./marketing-cache-receipt.ts";
@@ -1297,6 +1298,53 @@ const marketingBudgetAcceptance: ProbeHandler = async ctx => {
   }
 };
 
+const dayOfCoordinationProbe: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT (default 54339)." };
+  }
+  const env: EnvMap = {
+    PATH: ctx.env.PATH ?? process.env.PATH,
+    HOME: ctx.env.HOME ?? process.env.HOME,
+    USER: ctx.env.USER ?? process.env.USER,
+    TMPDIR: ctx.env.TMPDIR ?? process.env.TMPDIR,
+    OBSERVATORY_PG_PORT: String(port),
+    OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+    PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+    COREPACK_ENABLE_NETWORK: "0",
+    REQUIRE_PG: "1",
+  };
+  const dir = mkdtempSync(join(tmpdir(), "network-day-of-coordination-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const titles = DAY_OF_COORDINATION_TESTS.flatMap(test => [...test.titles])
+      .map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration",
+      ...DAY_OF_COORDINATION_TESTS.map(test => test.file),
+      "--testNamePattern", `(?:${titles.join("|")})$`,
+      "--reporter=json", "--outputFile", reportPath,
+    ], ctx.cwd, env);
+    const verifiedTests = proc.exitCode === 0 && existsSync(reportPath)
+      ? verifiedDayOfCoordinationTests(readFileSync(reportPath, "utf8"), ctx.cwd)
+      : [];
+    const passed = hasDayOfCoordinationTests(verifiedTests);
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "Named day-of coordination checks passed. The staged carrier walkthrough and F54 decision are pending."
+        : `Day-of coordination checks did not all pass. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      checklist: ctx.caseDef.checklist,
+      details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const e2eConnectorProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess(
     "pnpm",
@@ -1581,6 +1629,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
   chatgpt_connector_checklist: manualChecklistProbe,
   observatory_cost_acceptance: observatoryCostAcceptance,
+  day_of_coordination_probe: dayOfCoordinationProbe,
   marketing_live_probe: marketingLiveProbe,
   marketing_cache_acceptance: marketingCacheAcceptance,
   marketing_personas_live: marketingPersonasLiveProbe,
