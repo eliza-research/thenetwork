@@ -181,7 +181,7 @@ export async function runPreflight(
     }
 
     let classification: PreflightClassification;
-    if (def.mode === "MANUAL") {
+    if (def.mode === "MANUAL" || def.probeKey === "photo_rating_checklist") {
       classification = missingEnv.length > 0 || reasons.length > 0 ? "blocked" : "manual_pending";
     } else if (def.probeKey === "manual_checklist_probe" && def.mode === "SEMI-AUTO") {
       classification = missingEnv.length > 0 || reasons.length > 0 ? "blocked" : "manual_pending";

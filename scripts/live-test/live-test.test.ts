@@ -240,6 +240,68 @@ describe("LT-CORE-19 signed venue pivot qualification", () => {
   });
 });
 
+describe("LT-CORE-08 photo-rating evidence", () => {
+  it("reopens feature-extraction passes and saves a Phase 0 checklist without contacting the provider", async () => {
+    const dir = makeTempDir();
+    const state = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const oldReceipt = join(dir, "historical-features.json");
+    writeFileSync(oldReceipt, '{"featuresExtracted":1}\n');
+    const def = getCaseById("LT-CORE-08")!;
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const previous = createEmptyState();
+    const saved = recordCaseResult(previous, { ...def, phase: 2 }, {
+      status: "passed", logFile: oldReceipt, requestsDelta: 1, costUsdDelta: 0.001,
+    });
+    saved.probeKey = "clef_features_live";
+    saveState(state, previous);
+    const unchanged = readFileSync(state, "utf8");
+    const status: string[] = [];
+    expect(await runCli({ argv: ["status", "--state", state, "--json"], env: {}, stdout: line => status.push(line) })).toBe(0);
+    expect(JSON.parse(status.join("\n")).summary.byPhase[0]).toMatchObject({ passed: 0, manualPending: 1 });
+    expect(readFileSync(state, "utf8")).toBe(unchanged);
+    expect(selectRunnableCases([def], previous, { phase: 0 }).run).toEqual([def]);
+    saved.status = "manual_passed";
+    saved.manualNotes = "Features extracted";
+    saveState(state, previous);
+    expect(selectRunnableCases([def], previous, { phase: 0 }).run).toEqual([def]);
+
+    const lines: string[] = [];
+    const env = { CLOUDFLARE_AI_TOKEN: "synthetic", CLOUDFLARE_ACCOUNT_ID: "synthetic", CLEF_PHOTOS_DIR: dir,
+      CLEF_MANIFEST_PATH: join(dir, "manifest.jsonl"), CLEF_WEIGHTS_PATH: join(dir, "fitted-weights.json") };
+    const provider = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("No provider traffic in the checklist"));
+    try {
+      expect(await runCli({ argv: ["run", "--only", def.id, "--phase", "0", "--state", state, "--log-dir", logDir, "--skip-network", "--json"],
+        env, cwd: dir, stdout: line => lines.push(line) })).toBe(0);
+      expect(JSON.parse(lines.join("\n")).executed).toMatchObject([{ id: def.id, status: "manual_pending" }]);
+      const cp = loadState(state).cases[def.id]!;
+      expect(cp).toMatchObject({ status: "manual_pending", phase: 0, mode: "AUTO-LIVE", requests: 1, costUsd: 0.001 });
+      expect(cp.probeKey).toBe("photo_rating_checklist");
+      expect(provider).not.toHaveBeenCalled();
+      const log = readCaseLog(cp.logFile!);
+      expect(log?.checklist?.join("\n")).toMatch(/fitted[\s\S]+cost_ledger[\s\S]+gate\.one_adult[\s\S]+4 MiB/);
+      expect(log?.telemetry).toBeUndefined();
+      expect(readFileSync(oldReceipt, "utf8")).toBe('{"featuresExtracted":1}\n');
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
+  it("requires evidence notes for a reviewed result and resumes without repeating it", async () => {
+    const state = join(makeTempDir(), "state.json");
+    const errors: string[] = [];
+    const argv = ["mark-manual", "LT-CORE-08", "--pass", "--state", state];
+    expect(await runCli({ argv, env: {}, stderr: line => errors.push(line) })).toBe(1);
+    expect(errors.join("\n")).toContain("evidence notes");
+    expect(existsSync(state)).toBe(false);
+    const notes = "Reviewed fitted live photo-rating and Postgres evidence: local-receipt.json";
+    expect(await runCli({ argv: [...argv, "--notes", notes], env: {}, stdout: () => {} })).toBe(0);
+    const recorded = loadState(state);
+    expect(recorded.cases["LT-CORE-08"]).toMatchObject({ status: "manual_passed", probeKey: "photo_rating_checklist", manualNotes: notes });
+    expect(selectRunnableCases(LIVE_TEST_MANIFEST, recorded, { only: ["LT-CORE-08"], phase: 0 }).run).toEqual([]);
+  });
+});
+
 describe("LT-CORE-10 photo-screen qualification", () => {
   it("invalidates legacy clef_features_live checkpoints and passes photo_screen_live with safe, cache, contact, and timeout checks", async () => {
     const dir = makeTempDir();
@@ -249,9 +311,10 @@ describe("LT-CORE-10 photo-screen qualification", () => {
     expect(def).toMatchObject({ phase: 0, probeKey: "photo_screen_live" });
     expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
     const previous = createEmptyState();
-    recordCaseResult(previous, { ...def, phase: 2, probeKey: "clef_features_live" }, {
+    const saved = recordCaseResult(previous, { ...def, phase: 2 }, {
       status: "passed", requestsDelta: 1,
     });
+    saved.probeKey = "clef_features_live";
     saveState(statePath, previous);
     expect(selectRunnableCases([def], previous).run).toEqual([def]);
 
@@ -1409,7 +1472,7 @@ describe("live-test CLOUDFLARE_API_TOKEN fallback & CLEF dataset preflight", () 
 
     const core08 = pfMissingDataset.cases.find(item => item.id === "LT-CORE-08")!;
     expect(core08.classification).toBe("blocked");
-    expect(core08.missingEnv).toEqual(["CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH"]);
+    expect(core08.missingEnv).toEqual(["CLEF_PHOTOS_DIR", "CLEF_MANIFEST_PATH", "CLEF_WEIGHTS_PATH"]);
 
     const pfWithDataset = await runPreflight(LIVE_TEST_MANIFEST, {
       env: {
@@ -1417,12 +1480,16 @@ describe("live-test CLOUDFLARE_API_TOKEN fallback & CLEF dataset preflight", () 
         CLOUDFLARE_API_TOKEN: "cf-api-tok",
         CLEF_PHOTOS_DIR: "/tmp/synthetic-photos",
         CLEF_MANIFEST_PATH: "/tmp/synthetic-manifest.jsonl",
+        CLEF_WEIGHTS_PATH: "/tmp/fitted-synthetic-weights.json",
       },
       skipNetworkChecks: true,
       postgresReachableOverride: true,
     });
 
-    for (const id of ["LT-CORE-08", "LT-CORE-09", "LT-CORE-10"]) {
+    expect(pfWithDataset.cases.find(item => item.id === "LT-CORE-08")).toMatchObject({
+      phase: 0, mode: "AUTO-LIVE", classification: "manual_pending", missingEnv: [],
+    });
+    for (const id of ["LT-CORE-09", "LT-CORE-10"]) {
       const c = pfWithDataset.cases.find(item => item.id === id)!;
       expect(c.classification, `${id} should be ready`).toBe("ready");
       expect(c.missingEnv).toEqual([]);
@@ -1677,7 +1744,7 @@ describe("live-test review-eval telemetry rollup and report budget fidelity", ()
 
 describe("live-test per-run shared probeKey memoization", () => {
   it("executes a shared suite probe once across 3 sibling cases while recording accurate pass/fail/telemetry logs", async () => {
-    expect(MEMOIZABLE_PROBE_KEYS.size).toBe(8);
+    expect(MEMOIZABLE_PROBE_KEYS.size).toBe(7);
     expect(isMemoizableProbeKey("security_suite_probe")).toBe(true);
     expect(isMemoizableProbeKey("journey_eval_live")).toBe(true);
     expect(isMemoizableProbeKey("manual_checklist_probe")).toBe(false);
