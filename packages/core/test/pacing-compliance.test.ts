@@ -431,4 +431,41 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     expect(closed.suppressed).toBe(true);
     expect(closed.failClosed).toBe(true);
   });
+
+  test("preserves distinct non-global opt-out scopes for the same contact across suppress and mergeDelta", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 27, 12, 0, 0));
+    const keyV1 = { version: "v1", secret: "first-secret-key-at-least-32-bytes-long!" };
+    const syncA = new SuppressionSync({ clock, keys: [keyV1] });
+
+    syncA.suppress({
+      kind: "phone",
+      value: "+12125550199",
+      scope: "sms",
+      reason: "stop_keyword",
+      source: "sms_gateway",
+    });
+    clock.advance(MINUTE);
+    syncA.suppress({
+      kind: "phone",
+      value: "+12125550199",
+      scope: "email",
+      reason: "unsubscribe_link",
+      source: "email_gateway",
+    });
+
+    const smsHit = syncA.check({ kind: "phone", value: "+12125550199", scope: "sms" });
+    expect(smsHit.suppressed).toBe(true);
+    expect(smsHit.record?.scope).toBe("sms");
+
+    const emailHit = syncA.check({ kind: "phone", value: "+12125550199", scope: "email" });
+    expect(emailHit.suppressed).toBe(true);
+    expect(emailHit.record?.scope).toBe("email");
+
+    expect(syncA.check({ kind: "phone", value: "+12125550199", scope: "social" }).suppressed).toBe(false);
+
+    const syncB = new SuppressionSync({ clock, keys: [keyV1] });
+    expect(syncB.mergeDelta(syncA.exportDelta(0))).toBe(2);
+    expect(syncB.check({ kind: "phone", value: "+12125550199", scope: "sms" }).suppressed).toBe(true);
+    expect(syncB.check({ kind: "phone", value: "+12125550199", scope: "email" }).suppressed).toBe(true);
+  });
 });

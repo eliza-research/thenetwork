@@ -447,7 +447,7 @@ export function allVersionedContactHmacs(
 export class SuppressionSync {
   private readonly clock: Clock;
   private readonly keys: readonly VersionedHashKey[];
-  private readonly records = new Map<string, SuppressionRecord>();
+  private readonly records = new Map<string, Map<SuppressionScope, SuppressionRecord>>();
 
   constructor(opts: {
     readonly clock: Clock;
@@ -483,15 +483,18 @@ export class SuppressionSync {
       isMinor: input.isMinor === true,
       recordedAtMs: this.clock.now(),
     };
-    const existing = this.records.get(hash);
-    if (!existing || existing.scope !== "global" || record.isMinor) {
-      this.records.set(hash, {
-        ...record,
-        scope: existing?.scope === "global" || record.scope === "global" ? "global" : record.scope,
-        isMinor: existing?.isMinor === true || record.isMinor,
-      });
+    let byScope = this.records.get(hash);
+    if (!byScope) {
+      byScope = new Map<SuppressionScope, SuppressionRecord>();
+      this.records.set(hash, byScope);
     }
-    return this.records.get(hash) ?? record;
+    const existing = byScope.get(input.scope);
+    const merged: SuppressionRecord = {
+      ...record,
+      isMinor: existing?.isMinor === true || record.isMinor,
+    };
+    byScope.set(input.scope, merged);
+    return merged;
   }
 
   check(input: {
@@ -508,34 +511,49 @@ export class SuppressionSync {
       return { suppressed: true, failClosed: true };
     }
     for (const hash of hashes) {
-      const record = this.records.get(hash);
-      if (!record) continue;
-      if (
-        record.isMinor ||
-        record.scope === "global" ||
-        input.scope === undefined ||
-        record.scope === input.scope
-      ) {
-        return { suppressed: true, failClosed: false, record };
+      const byScope = this.records.get(hash);
+      if (!byScope) continue;
+      for (const record of byScope.values()) {
+        if (
+          record.isMinor ||
+          record.scope === "global" ||
+          input.scope === undefined ||
+          record.scope === input.scope
+        ) {
+          return { suppressed: true, failClosed: false, record };
+        }
       }
     }
     return { suppressed: false, failClosed: false };
   }
 
   exportDelta(sinceMs = 0): SuppressionRecord[] {
-    return [...this.records.values()]
-      .filter((r) => r.recordedAtMs >= sinceMs)
-      .sort((a, b) => a.recordedAtMs - b.recordedAtMs || a.hash.localeCompare(b.hash));
+    const out: SuppressionRecord[] = [];
+    for (const byScope of this.records.values()) {
+      for (const r of byScope.values()) {
+        if (r.recordedAtMs >= sinceMs) out.push(r);
+      }
+    }
+    return out.sort(
+      (a, b) =>
+        a.recordedAtMs - b.recordedAtMs ||
+        a.hash.localeCompare(b.hash) ||
+        a.scope.localeCompare(b.scope),
+    );
   }
 
   mergeDelta(incoming: readonly SuppressionRecord[]): number {
     let applied = 0;
     for (const rec of incoming) {
-      const prev = this.records.get(rec.hash);
-      if (!prev || rec.recordedAtMs > prev.recordedAtMs || rec.isMinor !== prev.isMinor || rec.scope === "global") {
-        this.records.set(rec.hash, {
+      let byScope = this.records.get(rec.hash);
+      if (!byScope) {
+        byScope = new Map<SuppressionScope, SuppressionRecord>();
+        this.records.set(rec.hash, byScope);
+      }
+      const prev = byScope.get(rec.scope);
+      if (!prev || rec.recordedAtMs > prev.recordedAtMs || rec.isMinor !== prev.isMinor) {
+        byScope.set(rec.scope, {
           ...rec,
-          scope: prev?.scope === "global" || rec.scope === "global" ? "global" : rec.scope,
           isMinor: prev?.isMinor === true || rec.isMinor,
           recordedAtMs: Math.max(prev?.recordedAtMs ?? 0, rec.recordedAtMs),
         });
