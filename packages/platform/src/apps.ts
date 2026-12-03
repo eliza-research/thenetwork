@@ -230,7 +230,7 @@ export function lookingForReading(text: string): LookingForReading {
   const clause = `(?: (?!(?:,|${stops}) )\\S+)*`;
   const butClause = `(?: (?!(?:,|${stops}|mostly|mainly|especially|particularly|primarily|ideally|preferably) )\\S+)*`;
   const list = `(?: , (?:or|nor)${clause})*`;
-  const after = "no|nope|nah|never|not really|no thanks|not for me";
+  const after = "(?:is|are) (?:a )?(?:hard )?no(?: for me)?|(?:is|are) not for me|isn't for me|aren't for me|no|nope|nah|never|not really|no thanks|not for me";
   const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) `).test(t);
   const mention = (words: string): LookingForMention =>
     refused(words) || new RegExp(` (?:${words}) (?:, )?(?:${after}) (?:,|$)`).test(t)
