@@ -662,7 +662,7 @@ test("signed solo concierge uses the trip city while the member is away", async 
     await trip(awayId, "chicago");
     clock.advance(2 * MINUTE);
     expect(await importPublicEvents(sql, clock, async () => Response.json([{
-      guid: "210", title: "Harbor nature walk", categories: "Nature | All ages", location: "McCarren Park", coordinates: "40.7206,-73.9518",
+      guid: "210", title: "Harbor nature walk", categories: "Nature | All ages", location: "Chelsea Market", coordinates: "40.7479,-74.0014",
       starttime: "2026-10-10T14:00:00", endtime: "2026-10-10T15:00:00",
       link: { url: "https://www.nycgovparks.org/events/2026/10/10/harbor-nature-walk-210" },
     }]))).toEqual({ published: true, events: 1 });
@@ -673,6 +673,15 @@ test("signed solo concierge uses the trip city while the member is away", async 
     expect(awayAnswer).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
     expect(awayAnswer.replies[0]).not.toContain("Harbor nature walk");
     expect(awayAnswer.replies[0]).not.toContain("NYC Parks");
+
+    const named = turn("visiting-named-solo-events", visitor, "Find events near Chelsea Market this weekend", "friends");
+    const namedResponse = await post(named);
+    expect(namedResponse.status).toBe(200);
+    expect((await namedResponse.json()).replies[0]).toContain("Harbor nature walk");
+    await sql`delete from network.presence where app_id='friends' and member_id=${visitorId} and type='temporary'`;
+    const afterTrip = await post(named);
+    expect(afterTrip.status).toBe(409);
+    expect(await afterTrip.json()).toEqual({ error: "turn_concierge_changed", retryable: false });
   } finally {
     await server.stop(true);
     await service.close();
@@ -712,6 +721,13 @@ test("signed solo concierge fallback spot uses the city at the requested start",
     expect(currentAnswer).toMatchObject({ outcome: "handled", app: "friends", reason: "solo_events" });
     expect(currentAnswer.replies[0]).not.toContain("NYC Parks");
     expect(currentAnswer.replies[0]).toContain("public spot to drop into");
+
+    const outsideTrip = await post(turn("future-trip-named-solo-events", later, "Find events near SoMa today", "friends"));
+    expect(outsideTrip.status).toBe(200);
+    expect((await outsideTrip.json()).replies[0]).toBe("Which NYC neighborhood should I use? Ask again with the neighborhood name.");
+    const unknownPlace = await post(turn("current-trip-unknown-solo-events", current, "Find events near Moon Harbor today", "friends"));
+    expect(unknownPlace.status).toBe(200);
+    expect((await unknownPlace.json()).replies[0]).toBe("Which San Francisco neighborhood should I use? Ask again with the neighborhood name.");
   } finally {
     await server.stop(true);
     await service.close();
@@ -751,7 +767,7 @@ test("signed solo concierge verifies linked venues across a minute boundary and 
     if (!joined.ok) throw new Error("Concierge provider fixture join failed");
     await sql`insert into network.presence (app_id, member_id, city, type, from_at, to_at)
       values ('friends', ${joined.membership.memberId}, 'sf', 'temporary', ${new Date(clock.now() - DAY)}, ${new Date(clock.now() + DAY)})`;
-    const input = turn("solo-provider-fallback", phone, "Find events", "friends");
+    const input = turn("solo-provider-fallback", phone, "Find events near SoMa today", "friends");
     const response = await post(input);
     expect(response.status).toBe(200);
     const reply = await response.json();
