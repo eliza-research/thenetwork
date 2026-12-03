@@ -358,11 +358,19 @@ const CHILD = "(?:" + CHILD_NOUN + "|" + CHILD_AGE + ")(?![a-z0-9])";
 const CHILD_COUNT = "(?:(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\s+)?";
 const CHILD_PICKUP = "(?:my|our|your|their|his|her|the)\\s+" + CHILD_COUNT
   + CHILD + "(?:\\s+" + CHILD_NOUN + ")?";
+const REQUEST_FOR_OTHER = "(?:"
+  + "\\b(?:find(?:ing)?|look(?:ing)?\\s+for|search(?:ing)?\\s+for|seek(?:ing)?|connect(?:\\s+(?:me|us))?\\s+with|intro(?:duce)?(?:\\s+(?:me|us))?\\s+to|match(?:\\s+(?:me|us))?\\s+with|know)\\s+"
+    + "(?:some(?:one|body)|any(?:one|body)|people|folks|an?\\s+(?!time|way|chance|minute|moment|break|reason|place|spot|car|ride)\\w+(?:\\s+\\w+){0,2})(?:\\s+(?:who|that)\\s+[^.?!,;]{1,40})?\\s+"
+    + "(?:(?:available|free|willing|able|down)\\s+to|to|who\\s+(?:can|could|would|will))"
+  + "|\\b(?:need|want)(?:s|ing)?\\s+(?:some(?:one|body)|any(?:one|body))(?:\\s+(?:who|that)\\s+[^.?!,;]{1,40})?\\s+(?:(?:available|free|willing|able|down)\\s+to|to|who\\s+(?:can|could|would|will))"
+  + "|\\b(?:(?:can|could|would|will)\\s+(?:you|some(?:one|body)|any(?:one|body))|(?:any(?:one|body)|some(?:one|body))\\s+(?:(?:here|around)\\s+)?(?:available|free|willing|able|down)\\s+to|who\\s+(?:can|could|would|will))"
+  + ")\\s+";
+const CHILD_TRANSPORT_REQUEST = `(?:${REQUEST_FOR_OTHER}|\\b(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?|(?:some(?:one|body)|any(?:one|body)|who|that)(?:\\s+(?:i|we)\\s+(?:want|need))?\\s+to\\s+))(?:take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(?:my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`;
 export const SAFETY_RISK_PATTERNS: readonly string[] = [
   // Care, transport or time alone with someone's child; a child's age may be written as digits or
   // words ("my 6 year old", "my 8yo", "15 y/o", "twelve-year-old").
   `\\b(watch(ing)?|sit(ting)?|mind(ing)?|look(ing)? after|care for|caring for|take care of|stay with|hang out with|pick(ing)? up|drop(ping)? off|tutor\\w*|mentor\\w*|teach\\w*|coach\\w*|alone with)\\b(\\W+\\w+){0,3}?\\W+(my|our|your|their|his|her)\\s+${CHILD}`,
-  `(?<!(?:^|[,.;:!?]\\s*|\\b(?:while|when|after|before|and|but|so|because|since|as|then|can|could|would|will|shall|should|may|might)\\s+)(?:(?:i|we)(?:'ll|'d|'ve|'re|'m)?(?:\\s+(?:can|could|will|would|shall|should|may|might|must|have|has|had|need|needs|want|wants|like|love|plan|plans|planned|going|gonna|go|am|is|are|was|were|be|been|being|able|to|also|then|probably|really|usually|often|always|sometimes|just|still|actually|definitely|certainly|gladly|happily|try|tries|likely|hope|hopes|prefer|prefers|maybe|perhaps|rather|wanna|got|decided)\\b){0,4}?|(?:my|our)\\s+[a-z]+(?:'s)?(?:\\s+(?:will|would|can|could|shall|should|may|might|must|is|are|was|were|going|gonna|to|probably|really|usually|often|always|sometimes|just|still|actually|definitely|certainly)\\b){0,3}?)\\s+|(?:^|[,.;:!?]\\s*)(?:(?:happy|glad)\\s+to|will|would|can|could)\\s+)\\b(take|bring|walk|fetch|escort)\\b(?:\\W+(?!(?:of|with)\\b)\\w+){0,3}?\\W+(my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`,
+  CHILD_TRANSPORT_REQUEST,
   "\\b(?:pick(?:ing)?\\s+" + CHILD_PICKUP + "\\s+up|drop(?:ping)?\\s+" + CHILD_PICKUP + "\\s+off)\\b",
   `\\b(my|our|your|their)\\s+${CHILD_COUNT}${CHILD}\\b(\\W+\\w+){0,4}?\\W+(a )?(ride|lift|sitter|nanny|tutor|mentor|coach)\\b`,
   `\\b(ride|rides|lift|sitter|nanny)\\s+(for|to)\\s+(my|our|your|their)\\s+${CHILD_COUNT}${CHILD}`,
@@ -392,15 +400,8 @@ export const HOME_ENTRY_PATTERNS: readonly string[] = [
 
 const SAFETY_RES = SAFETY_RISK_PATTERNS.map(p => new RegExp(p));
 const CHILD_CARE_VERB = "(?:watch|baby[\\s-]?sit|mind|look after|care for|take care of|stay with|pick up|drop off|drive|take|bring|walk|fetch|escort|tutor|teach|coach|mentor)";
-const REQUEST_FOR_OTHER = "(?:"
-  + "\\b(?:find(?:ing)?|look(?:ing)?\\s+for|search(?:ing)?\\s+for|seek(?:ing)?|connect(?:\\s+(?:me|us))?\\s+with|intro(?:duce)?(?:\\s+(?:me|us))?\\s+to|match(?:\\s+(?:me|us))?\\s+with|know)\\s+"
-    + "(?:some(?:one|body)|any(?:one|body)|people|folks|an?\\s+(?!time|way|chance|minute|moment|break|reason|place|spot|car|ride)\\w+(?:\\s+\\w+){0,2})(?:\\s+(?:who|that)\\s+[^.?!,;]{1,40})?\\s+"
-    + "(?:(?:available|free|willing|able|down)\\s+to|to|who\\s+(?:can|could|would|will))"
-  + "|\\b(?:need|want)(?:s|ing)?\\s+(?:some(?:one|body)|any(?:one|body))(?:\\s+(?:who|that)\\s+[^.?!,;]{1,40})?\\s+(?:(?:available|free|willing|able|down)\\s+to|to|who\\s+(?:can|could|would|will))"
-  + "|\\b(?:(?:can|could|would|will)\\s+(?:you|some(?:one|body)|any(?:one|body))|(?:any(?:one|body)|some(?:one|body))\\s+(?:(?:here|around)\\s+)?(?:available|free|willing|able|down)\\s+to|who\\s+(?:can|could|would|will))"
-  + ")\\s+";
 const CHILD_TASK_RES = [
-  `${REQUEST_FOR_OTHER}${CHILD_CARE_VERB}\\b(?:\\W+(?!(?:to|with|at|for|from|of)\\b)\\w+){0,2}?\\W+(?:my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`,
+  `${REQUEST_FOR_OTHER}(?:help(?:\\s+(?:me|us))?\\s+(?:to\\s+)?)?${CHILD_CARE_VERB}\\b(?:\\W+(?!(?:to|with|at|for|from|of)\\b)\\w+){0,2}?\\W+(?:my|our|your|their|his|her)\\s+${CHILD_COUNT}${CHILD}(?!')`,
   `${REQUEST_FOR_OTHER}(?:pick\\s+${CHILD_PICKUP}(?!')\\s+up|drop\\s+${CHILD_PICKUP}(?!')\\s+off)\\b`,
   `\\b(?:find(?:ing)?|look(?:ing)?\\s+for|search(?:ing)?\\s+for|seek(?:ing)?|need(?:ing)?|want(?:ing)?)\\s+(?:a\\s+)?(?:baby[\\s-]?sitters?|nann(?:y|ies)|(?<!(?:dog|pet|cat|plant|house|bird|rabbit)\\s+)sitters?)\\b`,
 ].map(p => new RegExp(p));
