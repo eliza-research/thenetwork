@@ -48,7 +48,7 @@ import {
   contextActiveItemCount, contextFacetEligible, contextFacetKept, contextFacetSizeLimit, contextItemLabel, contextMatchItemShown, contextMode, contextSinglePlayer,
   initial as initialContext, step as stepContext, type ContextMode,
 } from "../../core/src/generated/sharedContext.ts";
-import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, pendingSlopIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
+import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, pendingSlopIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, type ActionResult, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
 import { interruptionFeedbackKey } from "../src/interruption-feedback.ts";
 import { planProbeReceiptSlot, probeReplyReceiptKey } from "../src/network.ts";
 import { appTagFacet } from "../src/apphooks.ts";
@@ -80,7 +80,7 @@ import { teenFriendApp, teenFriendCategory } from "../../core/src/generated/matc
 import { personMinorSignalOpen } from "../../core/src/generated/safetyCase.ts";
 import { recordedChatAge } from "../../core/src/generated/memberAge.ts";
 import { profileAgeCounts } from "../../core/src/generated/siteEnrollment.ts";
-import { PgPeopleStore } from "../../platform/src/pg-store.ts";
+import { lockPersonPhone, PgPeopleStore } from "../../platform/src/pg-store.ts";
 import { atomicMemberReplyMatches, collectedReplyMayLeave } from "../../core/src/generated/signedInbox.ts";
 import type { RecordedMemberAge } from "../../platform/src/store.ts";
 import type { Accounts } from "../../platform/src/accounts.ts";
@@ -102,6 +102,15 @@ import {
 } from "./meetup-store.ts";
 
 type Row = Record<string, unknown>;
+type TeenPairAvoidance = Parameters<NonNullable<NetworkOptions["onTeenPairAvoid"]>>;
+type TeenPairApproval = NonNullable<TeenPairAvoidance[1]>;
+
+class TeenPairApprovalConflict extends Error {
+  constructor(readonly approval: TeenPairApproval) {
+    super("Teen pair approval is no longer current");
+  }
+}
+
 interface GatheringRepeatMessage { id: string; opportunity_id: string; type: string; body: string }
 interface HireContact { id: string; opportunity_id: string; type: "probe" | "proposal"; body: string }
 interface StoredSendReceipt {
@@ -154,7 +163,7 @@ export interface Unit {
   ages: StatedAge[];
   minorSignals: { memberId: MemberId; at: number }[];
   teenBars: { memberId: MemberId; reason: "older_than_stated"; at: number }[];
-  teenPairs: [MemberId, MemberId][];
+  teenPairs: TeenPairAvoidance[];
   recordedAges?: (RecordedMemberAge & { memberId: MemberId })[];
   venueVisits: { venueId: string; memberId: MemberId; opportunityId: string | null; visitedAt: number; sentiment?: string; issues?: string[]; closedReport?: boolean }[];
   venueClosureReport?: VenueFeedbackReport;
@@ -318,7 +327,7 @@ export class NetworkRuntime {
       },
       onMinorSignal: memberId => { this.unit.minorSignals.push({ memberId, at: this.clock.now() }); },
       onTeenBar: (memberId, reason) => { this.unit.teenBars.push({ memberId, reason, at: this.clock.now() }); },
-      onTeenPairAvoid: pairs => { this.unit.teenPairs.push(...pairs); },
+      onTeenPairAvoid: (pairs, approval) => { this.unit.teenPairs.push([pairs, approval]); },
       onVenueClosureReport: report => { this.unit.venueClosureReport = report; },
       // peon (#9): a posting the manager confirmed (or staff saved) is written with the unit (writeUnit).
       onPosting: p => { this.unit.postings.push(p); },
@@ -1191,7 +1200,7 @@ export class NetworkRuntime {
         return;
       }
       const [snapshot, names, legacy, platform, emails] = await Promise.all([
-        loadSnapshot(tx, now, { app, city: this.city, homeCities: homes, includeMaturedSignup: true }),
+        loadSnapshot(tx, now, { app, city: this.city, homeCities: homes, includeMaturedSignup: true, includeTeenPairClaims: true }),
         tx<(AgeRow & { id: string; invited_by: string; name: string | null })[]>`select i.id,i.invited_by,i.name,a.age as matching_age,
             ((i.age is null or p.id is null or p.lowest_age is null) and a.birth_date is null and not a.signup_age_observed) as age_missing, ${birthColumns(tx)}
           from network.members i join network.members v on v.app_id=i.app_id and v.id=i.invited_by
@@ -1446,9 +1455,54 @@ export class NetworkRuntime {
     }
   }
 
+  private async writeTeenPairAvoidance(tx: SQL, changes: readonly TeenPairAvoidance[]): Promise<void> {
+    if (!changes.length) return;
+    const app = this.app.id;
+    const members = [...new Set(changes.flatMap(([pairs]) => pairs.flat()))];
+    if (!members.length) return;
+    const before = await tx<{ id: MemberId; person_id: string }[]>`select id, person_id from network.members
+      where app_id=${app} and id in ${tx(members)} and person_id is not null`;
+    const people = [...new Set(before.map(row => row.person_id))].sort();
+    for (const id of people) await lockPersonPhone(tx, id);
+    const current = people.length ? await tx<{ id: MemberId; person_id: string; phone_hash: string; addresses: string[] }[]>`
+      select m.id, m.person_id, p.phone_hash, array_agg(ph.e164 order by ph.e164) as addresses from network.members m
+      join platform.people p on p.id=m.person_id and p.deleted_at is null and p.phone_hash is not null
+      join platform.phone_identities ph on ph.person_id=p.id and ph.hold is null
+      where m.app_id=${app} and m.id in ${tx(members)} and m.account_status not in ('invited', 'removed')
+        and m.person_id in ${tx(people)} group by m.id, m.person_id, p.phone_hash` : [];
+    const prior = new Map(before.map(row => [row.id, row.person_id]));
+    const accounts = this.host.accounts;
+    const byMember = new Map<MemberId, { hash: string; address: string }>();
+    if (accounts) for (const row of current) {
+      if (row.person_id !== prior.get(row.id)) continue;
+      const addresses = row.addresses.filter(address => accounts.phoneHash(address) === row.phone_hash);
+      if (addresses.length === 1 && addresses[0]) byMember.set(row.id, { hash: row.phone_hash, address: addresses[0] });
+    }
+    const at = new Date(this.clock.now());
+    for (const [pairs, approval] of changes) for (const [a, b] of pairs) {
+      const first = byMember.get(a), second = byMember.get(b);
+      if (!first || !second || first.hash === second.hash) {
+        if (approval) throw new TeenPairApprovalConflict(approval);
+        continue;
+      }
+      if (approval && (this.addressOf(a) !== first.address || this.addressOf(b) !== second.address)) {
+        throw new TeenPairApprovalConflict(approval);
+      }
+      const [low, high] = first.hash < second.hash ? [first.hash, second.hash] : [second.hash, first.hash];
+      const [inserted] = await tx`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at, origin_opportunity_id)
+        values (${low}, ${high}, ${at}, ${approval?.opportunityId ?? null})
+        on conflict (phone_hash_a, phone_hash_b) do nothing returning 1`;
+      if (inserted || !approval) continue;
+      const [claim] = await tx<{ origin_opportunity_id: string | null }[]>`select origin_opportunity_id from platform.teen_pair_avoid
+        where phone_hash_a=${low} and phone_hash_b=${high}`;
+      if (claim?.origin_opportunity_id !== approval.opportunityId) throw new TeenPairApprovalConflict(approval);
+    }
+  }
+
   /** Everything the unit produced, inside the save transaction (app.app_id is set). Rows that name a member not in this app's network.members are skipped. */
   private async writeUnit(tx: SQL, u: Unit) {
     const app = this.app.id;
+    await this.writeTeenPairAvoidance(tx, u.teenPairs);
     await u.memberCommand?.(tx);
     if (u.ages.length) {
       const store = new PgPeopleStore(tx);
@@ -1483,13 +1537,6 @@ export class NetworkRuntime {
       }
       await tx`delete from platform.teen_pool_holds where app_id=${app} and phone_hash = any(${tx.array(own, "TEXT")})
         and not (phone_hash = any(${tx.array(held, "TEXT")}))`;
-    }
-    for (const [a, b] of u.teenPairs) {
-      const first = hashOf(a), second = hashOf(b);
-      if (!first || !second || first === second) continue;
-      const [low, high] = first < second ? [first, second] : [second, first];
-      await tx`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at) values (${low}, ${high}, ${new Date(this.clock.now())})
-        on conflict (phone_hash_a, phone_hash_b) do nothing`;
     }
     for (const signal of u.minorSignals) {
       await tx`insert into platform.person_minor_signals (person_id, at)
@@ -1933,6 +1980,17 @@ export class NetworkRuntime {
     const out = await this.withSchedulingCalendar(scheduling, () => runStored(this.net, this.store, fn));
     await this.deliver().catch(e => this.host.log(`[deliver] delivery after a committed unit failed (${this.id}): ${(e as Error).message}`));
     return out;
+  }
+
+  async reviewUnitOfWork(fn: (n: ConsentNetwork) => ActionResult, scheduling?: Extract<CalendarSchedulingTarget, { kind: "review" }>): Promise<ActionResult> {
+    try {
+      return await this.unitOfWork(fn, scheduling);
+    } catch (error) {
+      if (!(error instanceof TeenPairApprovalConflict)) throw error;
+      const { opportunityId, revision } = error.approval;
+      this.invalidateSnapshotCache();
+      return this.unitOfWork(n => n.refuseTeenPairApproval(opportunityId, revision));
+    }
   }
 
   private async importStored(): Promise<void> {

@@ -372,6 +372,33 @@ export function lawTeenGroupsGetOnlyAllAges(allAges: boolean, adultPlans: boolea
   return teenActivityOffered(true, allAges, adultPlans) === allAges;
 }
 
+/** Story: Introduce a minor for friendship only to people close in age / Only the reviewed opportunity can continue past its own teen-pair reservation (spec/friendIntroAge.md) */
+//@ pure
+export function teenPairReservationBlocks(origin: string, continuing: string): boolean {
+  return origin === "" || origin !== continuing;
+}
+
+/** Story: Introduce a minor for friendship only to people close in age / Only the reviewed opportunity can continue past its own teen-pair reservation (spec/friendIntroAge.md) */
+//@ pure
+export function lawUnknownTeenPairOriginBlocks(continuing: string): boolean {
+  //@ ensures \result === true
+  return teenPairReservationBlocks("", continuing);
+}
+
+/** Story: Introduce a minor for friendship only to people close in age / Only the reviewed opportunity can continue past its own teen-pair reservation (spec/friendIntroAge.md) */
+//@ pure
+export function lawKnownTeenPairOriginContinues(origin: string): boolean {
+  //@ ensures \result === true
+  return !(origin !== "") || !teenPairReservationBlocks(origin, origin);
+}
+
+/** Story: Introduce a minor for friendship only to people close in age / Only the reviewed opportunity can continue past its own teen-pair reservation (spec/friendIntroAge.md) */
+//@ pure
+export function lawOnlyExactTeenPairOriginContinues(origin: string, continuing: string): boolean {
+  //@ ensures \result === true
+  return !(!teenPairReservationBlocks(origin, continuing)) || (origin !== "" && origin === continuing);
+}
+
 /** Story: Introduce a minor for friendship only to people close in age / A minor gets moderated text relay only (spec/friendIntroAge.md) */
 //@ pure
 export function relayKindAllowed(textItem: boolean, bothAdults: boolean, teenPair: boolean): boolean {
@@ -390,6 +417,26 @@ export function lawNoNumberOrPhotoWithAMinor(teenPair: boolean): boolean {
 export function lawAdultRelayUnchanged(textItem: boolean, teenPair: boolean): boolean {
   //@ ensures \result === true
   return relayKindAllowed(textItem, true, teenPair);
+}
+
+/** Story: Introduce a minor for friendship only to people close in age / A signed text relay to a current reviewed teen match opens the turn (spec/friendIntroAge.md) */
+//@ pure
+export function teenTextRelayTurnOpens(signed: boolean, text: boolean, reviewedCurrent: boolean): boolean {
+  return signed && text && reviewedCurrent;
+}
+
+/** Story: Introduce a minor for friendship only to people close in age / A signed text relay to a current reviewed teen match opens the turn (spec/friendIntroAge.md) */
+//@ pure
+export function lawTeenRelayTurnNeedsCurrentReview(signed: boolean, text: boolean): boolean {
+  //@ ensures \result === true
+  return !teenTextRelayTurnOpens(signed, text, false);
+}
+
+/** Story: Introduce a minor for friendship only to people close in age / A signed text relay to a current reviewed teen match opens the turn (spec/friendIntroAge.md) */
+//@ pure
+export function lawTeenRelayTurnNeedsSignedText(reviewedCurrent: boolean): boolean {
+  //@ ensures \result === true
+  return !teenTextRelayTurnOpens(false, true, reviewedCurrent) && !teenTextRelayTurnOpens(true, false, reviewedCurrent);
 }
 
 /** Story: Introduce a minor for friendship only to people close in age / A minor stays single-player unless a teen introduction is open to them (spec/friendIntroAge.md) */

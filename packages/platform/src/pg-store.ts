@@ -26,8 +26,12 @@ async function lockPhoneBinding(tx: SQL, e164: string): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtextextended(${`phone-binding:${e164}`}, 0))`;
 }
 
-async function lockPersonPhone(tx: SQL, personId: string): Promise<void> {
+export async function lockPersonPhone(tx: SQL, personId: string): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtextextended(${`person-phone-binding:${personId}`}, 0))`;
+}
+
+async function lockTeenPairIdentityChanges(tx: SQL): Promise<void> {
+  await tx`select pg_advisory_xact_lock(hashtextextended('teen-pair-identity-changes', 0))`;
 }
 
 async function lockAgeFloor(tx: SQL, phoneHash: string): Promise<void> {
@@ -865,6 +869,7 @@ export class PgPeopleStore implements PeopleStore {
       const target = binding?.e164 ?? (owner ? null : e164);
       const hash = owner?.phone_hash ?? (target === e164 ? phoneHash : null);
       if (target && hash) {
+        await lockTeenPairIdentityChanges(tx);
         if (releaseHeldPhone) {
           await clearPhoneSuppression(tx, hash);
           await tx`delete from platform.age_floor where phone_hash = ${hash}`;
@@ -948,8 +953,10 @@ export class PgPeopleStore implements PeopleStore {
       if (!old || old.hold !== null) return "no_phone";
       const [pending] = await tx<{ requested_at: Date }[]>`select requested_at from platform.phone_changes
         where id=${m.changeId}::uuid and person_id=${m.personId}::uuid and new_e164=${m.newE164} and confirmed_at is null for update`;
+      if (!pending) return "stale_request";
+      await lockTeenPairIdentityChanges(tx);
       const at = m.now();
-      if (!pending || !pendingWindowOpen(at - pending.requested_at.getTime())) return "stale_request";
+      if (!pendingWindowOpen(at - pending.requested_at.getTime())) return "stale_request";
       if (!lockedPhoneMoveAllowed(await this.isBanned(m.oldHash, m.personId, tx), await this.isBanned(m.newHash, null, tx))) return "banned";
       // The new number is checked again inside the transaction (a join or another change may have taken it).
       const [taken] = await tx`select 1 from platform.phone_identities where e164 = ${m.newE164}`;
@@ -972,12 +979,15 @@ export class PgPeopleStore implements PeopleStore {
       }
       await tx`insert into platform.teen_pool_bars (phone_hash, reason, at) select ${m.newHash}, reason, at from platform.teen_pool_bars
         where phone_hash = ${m.oldHash} on conflict (phone_hash) do nothing`;
-      await tx`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at)
-        select least(${m.newHash}::text, o.other), greatest(${m.newHash}::text, o.other), o.at from (
-          select case when phone_hash_a = ${m.oldHash} then phone_hash_b else phone_hash_a end as other, at
+      await tx`insert into platform.teen_pair_avoid as kept (phone_hash_a, phone_hash_b, at, origin_opportunity_id)
+        select least(${m.newHash}::text, o.other), greatest(${m.newHash}::text, o.other), o.at, o.origin_opportunity_id from (
+          select case when phone_hash_a = ${m.oldHash} then phone_hash_b else phone_hash_a end as other, at, origin_opportunity_id
           from platform.teen_pair_avoid where phone_hash_a = ${m.oldHash} or phone_hash_b = ${m.oldHash}) o
         where o.other <> ${m.newHash}
-        on conflict (phone_hash_a, phone_hash_b) do nothing`;
+        order by 1, 2
+        on conflict (phone_hash_a, phone_hash_b) do update set origin_opportunity_id = null
+        where kept.origin_opportunity_id is not null
+          and kept.origin_opportunity_id is distinct from excluded.origin_opportunity_id`;
       await tx`delete from platform.teen_pair_avoid where phone_hash_a = ${m.oldHash} or phone_hash_b = ${m.oldHash}`;
       const moved = movedPersonAge(await readAgeStanding(tx, m.personId, m.newHash, false), at);
       if (moved) {

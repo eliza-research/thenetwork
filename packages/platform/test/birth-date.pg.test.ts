@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { fileAt } from "../../core/src/runtime/files.ts";
+import { SQL } from "../../core/src/runtime/postgres.ts";
 import { Accounts, parseJoin } from "../src/accounts.ts";
 import { APPS } from "../src/apps.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
@@ -131,7 +132,8 @@ describe.skipIf(!pgAvailable)("birth dates and age readings (PostgreSQL)", () =>
     expect((await a.teenAgeFacts(person.id)).firstReadingExact).toBe(true);
     await a.barTeenPool(e164, "report", now);
     await store.sql`insert into platform.teen_pool_holds (phone_hash, app_id, at) values (${hash}, 'friends', ${new Date(now)})`;
-    await store.sql`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at) values (least(${hash}, 'pair-other-hash'), greatest(${hash}, 'pair-other-hash'), ${new Date(now)})`;
+    await store.sql`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at, origin_opportunity_id)
+      values (least(${hash}, 'pair-other-hash'), greatest(${hash}, 'pair-other-hash'), ${new Date(now)}, 'friends.erased')`;
     await store.sql`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at) values ('pair-kept-a', 'pair-kept-b', ${new Date(now)})`;
     expect(await a.deleteAll({ e164, personId: person.id })).toBe(true);
     const [gone] = await store.sql`select birth_date, birth_lower, birth_upper, birth_youngest, birth_first_exact, deleted_at from platform.people where id = ${person.id}::uuid`;
@@ -201,29 +203,84 @@ describe.skipIf(!pgAvailable)("birth dates and age readings (PostgreSQL)", () =>
     expect(await a.lowestAge(newNumber, moved)).toBe(17);
   });
 
-  test("phoneChange: a teen's cross-app avoid edges move to the new number and no row keeps the old number", async () => {
+  test("phoneChange: teen-pair avoidance and unambiguous provenance follow the new number", async () => {
     now = dayOf(20261122);
     const a = accounts(), oldNumber = phone(), newNumber = phone();
     const joined = await joinWith(a, oldNumber, { birthdate: "2010-03-15" });
     if (!joined.ok) throw new Error(`fixture join failed: ${joined.error}`);
     const owner = { e164: oldNumber, personId: joined.membership.personId };
     const oldHash = a.phoneHash(oldNumber), newHash = a.phoneHash(newNumber);
-    const edge = (x: string, y: string) => store.sql`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at)
-      values (least(${x}::text, ${y}::text), greatest(${x}::text, ${y}::text), ${new Date(now)})`;
-    const has = async (x: string, y: string) => (await store.sql`select 1 from platform.teen_pair_avoid
-      where phone_hash_a = least(${x}::text, ${y}::text) and phone_hash_b = greatest(${x}::text, ${y}::text)`).length === 1;
-    for (const other of ["avoid-declined-on-friends", "avoid-reported-on-ntwrk", "avoid-already-new"]) await edge(oldHash, other);
-    await edge(newHash, "avoid-already-new");
-    await edge("avoid-other-a", "avoid-other-b");
+    const edge = (x: string, y: string, origin: string | null) => store.sql`
+      insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at, origin_opportunity_id)
+      values (least(${x}::text, ${y}::text), greatest(${x}::text, ${y}::text), ${new Date(now)}, ${origin})`;
+    const movedEdges = () => store.sql<{ other: string; origin: string | null }[]>`
+      select case when phone_hash_a = ${newHash} then phone_hash_b else phone_hash_a end as other, origin_opportunity_id as origin
+      from platform.teen_pair_avoid where phone_hash_a = ${newHash} or phone_hash_b = ${newHash} order by other`;
+    await edge(oldHash, "avoid-different", "friends.first");
+    await edge(newHash, "avoid-different", "ntwrk.second");
+    await edge(oldHash, "avoid-new-legacy", "friends.first");
+    await edge(newHash, "avoid-new-legacy", null);
+    await edge(oldHash, "avoid-old-legacy", null);
+    await edge(newHash, "avoid-old-legacy", "friends.first");
+    await edge(oldHash, "avoid-same", "friends.same");
+    await edge(newHash, "avoid-same", "friends.same");
+    await edge(oldHash, "avoid-uncontested", "friends.first");
+    await edge("avoid-other-a", "avoid-other-b", "friends.other");
     expect(await a.startNumberChange(app, owner, newNumber, true, async () => true)).toEqual({ ok: true });
     expect(await a.confirmNumberChange(owner, async () => true)).toEqual({ ok: true, e164: newNumber, personId: owner.personId });
-    for (const other of ["avoid-declined-on-friends", "avoid-reported-on-ntwrk", "avoid-already-new"]) {
-      expect([other, await has(newHash, other)]).toEqual([other, true]);
-      expect([other, await has(oldHash, other)]).toEqual([other, false]);
-    }
     expect(await store.sql`select 1 from platform.teen_pair_avoid where phone_hash_a = ${oldHash} or phone_hash_b = ${oldHash}`).toEqual([]);
-    expect(await store.sql`select 1 from platform.teen_pair_avoid where phone_hash_a = ${newHash} or phone_hash_b = ${newHash}`).toHaveLength(3);
-    expect(await has("avoid-other-a", "avoid-other-b")).toBe(true);
+    expect(await movedEdges()).toEqual([
+      { other: "avoid-different", origin: null },
+      { other: "avoid-new-legacy", origin: null },
+      { other: "avoid-old-legacy", origin: null },
+      { other: "avoid-same", origin: "friends.same" },
+      { other: "avoid-uncontested", origin: "friends.first" },
+    ]);
+    expect(await store.sql`select origin_opportunity_id from platform.teen_pair_avoid
+      where phone_hash_a = 'avoid-other-a' and phone_hash_b = 'avoid-other-b'`).toEqual([{ origin_opportunity_id: "friends.other" }]);
+  });
+
+  test("phoneChange: two concurrent verified moves preserve the teen pair at both new numbers", async () => {
+    now = dayOf(20261122);
+    const a = accounts();
+    const changes = await Promise.all(["2010-03-15", "2009-11-01"].map(async birthdate => {
+      const oldNumber = phone(), newNumber = phone();
+      const joined = await joinWith(a, oldNumber, { birthdate });
+      if (!joined.ok) throw new Error(`Fixture join failed: ${joined.error}`);
+      const owner = { e164: oldNumber, personId: joined.membership.personId };
+      expect(await a.startNumberChange(app, owner, newNumber, true, async () => true)).toEqual({ ok: true });
+      return { owner, newNumber };
+    }));
+    const [oldLow, oldHigh] = changes.map(({ owner }) => a.phoneHash(owner.e164)).sort();
+    const [newLow, newHigh] = changes.map(({ newNumber }) => a.phoneHash(newNumber)).sort();
+    const reviewedAt = new Date(now - 60_000);
+    const origin = "friends.concurrent-pair-review";
+    await store.sql`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at, origin_opportunity_id)
+      values (${oldLow!}, ${oldHigh!}, ${reviewedAt}, ${origin})`;
+    const observer = new SQL({ url, max: 2 });
+    let moved: Promise<Awaited<ReturnType<Accounts["confirmNumberChange"]>>[]> | undefined;
+    try {
+      await observer.begin(async hold => {
+        const [row] = await hold<{ pid: number }[]>`select pg_backend_pid() as pid from platform.teen_pair_avoid
+          where phone_hash_a=${oldLow!} and phone_hash_b=${oldHigh!} for update`;
+        if (!row) throw new Error("Could not hold the original teen pair");
+        moved = Promise.all(changes.map(({ owner, newNumber }) => a.confirmNumberChange(owner,
+          async (verifiedApp, verifiedNumber) => verifiedApp === app.id && verifiedNumber === newNumber)));
+        void moved.catch(() => {});
+        await expect.poll(async () => (await observer<{ n: number }[]>`with recursive waiting(pid) as (
+          select pid from pg_stat_activity where datname=current_database() and ${row.pid}::int=any(pg_blocking_pids(pid))
+          union select a.pid from pg_stat_activity a join waiting w on w.pid=any(pg_blocking_pids(a.pid)) where a.datname=current_database()
+        ) select count(*)::int as n from waiting`)[0]?.n, { timeout: 7000 }).toBe(2);
+      });
+      expect(await moved).toEqual(changes.map(({ owner, newNumber }) => ({ ok: true, e164: newNumber, personId: owner.personId })));
+    } finally {
+      await moved?.catch(() => {});
+      await observer.close();
+    }
+    const hashes = [oldLow!, oldHigh!, newLow!, newHigh!];
+    expect(await store.sql`select phone_hash_a, phone_hash_b, at, origin_opportunity_id from platform.teen_pair_avoid
+      where phone_hash_a in ${store.sql(hashes)} or phone_hash_b in ${store.sql(hashes)}`)
+      .toEqual([{ phone_hash_a: newLow, phone_hash_b: newHigh, at: reviewedAt, origin_opportunity_id: origin }]);
   });
 
   test("runtimeUnit: a birth date recorded through accounts on a transaction handle commits with that transaction", async () => {
