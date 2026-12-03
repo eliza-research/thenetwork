@@ -692,7 +692,8 @@ function nameOf(t: string, original: string, ctx: ReaderContext): PhotoReading |
 }
 
 function deleteOf(t: string, original: string, ctx: ReaderContext): PhotoReading | null {
-  const m = /^(?:delete|remove) (.+)$/.exec(t);
+  const core = t.replace(/^please,?\s+/, "").replace(/,?\s+please$/, "");
+  const m = /^(?:delete|remove) (.+)$/.exec(core);
   if (!m) return null;
   const words = wordsOf(m[1]!);
   const toks = numberLists(words);
