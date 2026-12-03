@@ -1096,16 +1096,27 @@ const VENUE_LIKED_RX = /\b(?:(?:loved|liked|great|amazing|awesome|cool|nice|good
 const VENUE_DISLIKED_RX = /\b(?:(?:hated|terrible|awful|horrible|worst)\s+(?:the\s+)?(?:place|spot|venue|bar|cafe|restaurant)|(?:the\s+)?(?:place|spot|venue|bar|cafe|restaurant)\s+(?:was|is)\s+(?:terrible|awful|horrible|bad|rough|meh|not\s+great|wasn'?t\s+great))\b/;
 const VENUE_MENTION_RX = /\b(?:went\s+to|checked\s+out|tried|met\s+at|loved|recommend)\s+([A-Z][A-Za-z0-9'&-]+(?:\s+[A-Z][A-Za-z0-9'&-]+){0,3})\b/;
 
+function unnegatedMatch(rx: RegExp, t: string): boolean {
+  const global = new RegExp(rx.source, "g");
+  for (let m = global.exec(t); m; m = global.exec(t)) {
+    const clause = t.slice(Math.max(0, m.index - 40), m.index).split(/[.!?;]/).pop() ?? "";
+    const negated = /(?:\bnot|n['’]t|\bnever|\bno|\bhardly|\bbarely)\s+(?:(?:too|very|really|so|that|all|at|long|a|an|the|quite)\s+){0,2}$/.test(clause);
+    const bareNoDegree = /\bno\s+$/.test(clause) && /^(?:too|way|super|really|very|so|quite)\b/.test(m[0]);
+    if (!negated || bareNoDegree) return true;
+  }
+  return false;
+}
+
 export function venueFeedbackOf(body: string): VenueFeedbackExtracted {
   const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
   const venueClosed = VENUE_CLOSED_RX.test(t);
   const venueIssues: VenueIssue[] = [];
   for (const [rx, issue] of VENUE_ISSUE_RX) {
-    if (rx.test(t)) venueIssues.push(issue);
+    if (unnegatedMatch(rx, t)) venueIssues.push(issue);
   }
   const notInterested = VENUE_REJECT_RX.test(t);
   const disliked = venueClosed || venueIssues.length > 0 || notInterested || VENUE_DISLIKED_RX.test(t);
-  const liked = !disliked && VENUE_LIKED_RX.test(t);
+  const liked = !disliked && unnegatedMatch(VENUE_LIKED_RX, t);
   const mentionsPlace = /\b(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\b/.test(t);
   const venueSentiment: VenueFeedbackExtracted["venueSentiment"] =
     disliked ? "disliked" : liked ? "liked" : mentionsPlace ? "neutral" : undefined;
