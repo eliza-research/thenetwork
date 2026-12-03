@@ -1,7 +1,7 @@
 import { createConnection } from "node:net";
 import { isAbsolute } from "node:path";
 import { stagedCalendarTarget } from "./calendar.ts";
-import { FRIENDS_SIGNED_PLAN_CASE, TEEN_POLICY_CASE_ID } from "./manifest.ts";
+import { CORE_SHARED_LINE_CASE_ID, FRIENDS_SIGNED_PLAN_CASE, TEEN_POLICY_CASE_ID } from "./manifest.ts";
 import { parseMarketingPersonaPostgresPort } from "./marketing-personas-contract.ts";
 import { readMcpStagingSites } from "./mcp-protocol.ts";
 import {
@@ -108,7 +108,8 @@ export async function runPreflight(
       || c.probeKey === "venue_catalog_audit"
       || c.probeKey === "day_of_coordination_probe"
       || c.id === FRIENDS_SIGNED_PLAN_CASE
-      || c.id === TEEN_POLICY_CASE_ID);
+      || c.id === TEEN_POLICY_CASE_ID
+      || c.id === CORE_SHARED_LINE_CASE_ID);
   const localPostgresReachable = options.postgresReachableOverride ??
     (options.skipNetworkChecks || !needsLocalPostgres ? "skipped" :
       postgresPort !== undefined && await checkTcpPort("127.0.0.1", postgresPort));
@@ -211,7 +212,9 @@ export async function runPreflight(
         ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
         : "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT (default 54339).");
     } else if (def.requiresPostgres) {
-      const requiresLocalPostgres = def.id === FRIENDS_SIGNED_PLAN_CASE || def.id === TEEN_POLICY_CASE_ID;
+      const requiresLocalPostgres = def.id === FRIENDS_SIGNED_PLAN_CASE
+        || def.id === TEEN_POLICY_CASE_ID
+        || def.id === CORE_SHARED_LINE_CASE_ID;
       let casePostgresReachable = requiresLocalPostgres ? localPostgresReachable : postgresReachable;
       if (requiresLocalPostgres && options.postgresReachableOverride === undefined && postgresPort === undefined) {
         casePostgresReachable = false;

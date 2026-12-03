@@ -35,6 +35,8 @@ import {
   FRIENDS_SIGNED_PLAN_TITLES,
   MARKETING_CACHE_TEST_NAME,
   OBSERVATORY_COST_TESTS,
+  CORE_SHARED_LINE_TESTS,
+  CORE_SHARED_LINE_TEST_TITLES,
   TEEN_POLICY_TESTS,
   TEEN_POLICY_TEST_TITLES,
   VENUE_AUDIT_TESTS,
@@ -1714,6 +1716,49 @@ const observatoryCostAcceptance: ProbeHandler = async ctx => {
   }
 };
 
+const coreSharedLineAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT." };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-shared-line-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const files = Object.entries(CORE_SHARED_LINE_TESTS);
+    const pattern = `(?:${CORE_SHARED_LINE_TEST_TITLES.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", "--outputFile", reportPath, "--testNamePattern", pattern, ...files.map(([file]) => file),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), REQUIRE_PG: "1", LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
+    }, 600_000);
+    const report = proc.exitCode === 0 && existsSync(reportPath)
+      ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const results = Option.isSome(report) ? report.value.testResults : [];
+    const cwd = realpathSync(ctx.cwd);
+    const missingTests = files.flatMap(([file, titles]) => {
+      const assertions = results.find(result => result.name === join(cwd, file))?.assertionResults ?? [];
+      return titles.filter(title => !assertions.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = missingTests.length === 0;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "Both named shared-line PostgreSQL checks passed. The staging shared-line and audited staff walkthrough remains open."
+        : `Missing required shared-line results: ${missingTests.join("; ")}.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests: CORE_SHARED_LINE_TEST_TITLES.filter(title => !missingTests.includes(title)), missingTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const requiredMeetupFeedbackTests = {
   "packages/network/test/meetup-no-show-claim.integration.test.ts": [
     "a booked no-show ping follows the current arrival state (normal escalation timing)",
@@ -1940,5 +1985,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   venue_catalog_audit: venueCatalogAudit,
   signed_meetup_feedback_acceptance: signedMeetupFeedbackProbe,
   signed_teen_policy_acceptance: signedTeenPolicyProbe,
+  core_shared_line_acceptance: coreSharedLineAcceptance,
   manual_checklist_probe: manualChecklistProbe,
 };

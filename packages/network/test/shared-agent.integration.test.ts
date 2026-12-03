@@ -1466,6 +1466,47 @@ test("a bare Friends answer to the pending shared-line question enrolls the curr
 }, 60_000);
 
 // spec/textEnrollment.md, "A pending join routes only a possible join answer"
+test("a signed shared-line reply to a live Friends probe stays in Friends when The Network wrote last", async () => {
+  const phone = "+12125550172";
+  expect(await (await post(turn("shared-friends-priority-start", phone, "hello"))).json())
+    .toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });
+  expect(await (await post(turn("shared-friends-priority-join", phone, "Mara, 30"))).json())
+    .toMatchObject({ app: "ntwrk", reason: "joined" });
+  const person = await service.accounts.personFor(phone);
+  if (!person) throw new Error("Could not join The Network fixture");
+  const ntwrk = await service.people.getMembership(person.id, "ntwrk");
+  const friends = await service.accounts.join(APPS.friends, { e164: phone, personId: person.id }, {
+    firstName: "Mara", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+  });
+  if (!ntwrk || !friends.ok) throw new Error("Could not join both shared-line fixture apps");
+
+  const itemId = "shared-friends-priority-item";
+  const now = clock.now();
+  const offered = new Date(now - 2 * MINUTE);
+  const last = new Date(now - MINUTE);
+  await sql`insert into network.opportunities (app_id,id,kind,state,city,objective,created_at,updated_at)
+    values ('friends',${itemId},'intro','PROPOSED','nyc','Meet for coffee',${offered},${offered})`;
+  await sql`insert into network.messages (app_id,id,member_id,direction,channel,body,status,opportunity_id,type,ts)
+    values ('friends','shared-friends-priority-offer',${friends.membership.memberId},'outbound','imessage','Would you like to meet?','dry_run',${itemId},'probe',${offered}),
+      ('ntwrk','shared-friends-priority-last',${ntwrk.memberId},'outbound','imessage','How was your weekend?','dry_run',null,'info',${last})`;
+
+  const ntwrkMessages = () => sql`
+    select id, direction, status from network.messages
+    where app_id = 'ntwrk' and member_id = ${ntwrk.memberId} order by id
+  `;
+  const before = await ntwrkMessages();
+  const id = "shared-friends-priority-reply";
+  const response = await post(turn(id, phone, "Yes, please"));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ app: "friends", memberId: friends.membership.memberId });
+  expect(await sql`select app_id, member_id from network.messages where id = ${`in:blooio:${id}`}`).toEqual([
+    { app_id: "friends", member_id: friends.membership.memberId },
+  ]);
+  expect(await ntwrkMessages()).toEqual(before);
+  expect(await service.people.getMembership(person.id, "ntwrk")).toEqual(ntwrk);
+}, 60_000);
+
+// spec/textEnrollment.md, "A pending join routes only a possible join answer"
 test("an expired probe cannot route a signed shared-line reply away from the app that wrote last", async () => {
   const phone = "+12125550138";
   const created = await Promise.all([APPS.slop, APPS.friends].map(app => service.accounts.join(

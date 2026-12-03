@@ -43,6 +43,17 @@ const calendarStageChecklist = [
 export const MARKETING_CACHE_CASE_ID = "LT-MKT-05";
 export const MARKETING_CACHE_TEST_NAME = "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks";
 
+export const CORE_SHARED_LINE_CASE_ID = "LT-CORE-29";
+export const CORE_SHARED_LINE_TESTS = {
+  "packages/network/test/shared-agent.integration.test.ts": [
+    "a signed shared-line reply to a live Friends probe stays in Friends when The Network wrote last",
+  ],
+  "packages/network/test/staff-audit-order.integration.test.ts": [
+    "with the audit sink down, no staff action runs; with it up, each action has a request row before it and a result row after it",
+  ],
+} as const;
+export const CORE_SHARED_LINE_TEST_TITLES = Object.values(CORE_SHARED_LINE_TESTS).flat();
+
 export const OBSERVATORY_COST_CASE_ID = "LT-OBS-06";
 export const OBSERVATORY_COST_TESTS = {
   "apps/observatory/test/cost-total.test.ts": [
@@ -501,16 +512,19 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-CORE-29",
+    id: CORE_SHARED_LINE_CASE_ID,
     suite: "core",
     title: "Multi-App Shared Line Disambiguation (route-authority)",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 1,
     requiresEnv: [],
     requiresPostgres: true,
-    estimatedMaxUsd: 0,
-    cleanupNote: "Verified in shared-agent security integration suite.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The local checks remove their test databases. Remove approved staging test members after the walkthrough.",
+    probeKey: "core_shared_line_acceptance",
+    checklist: [
+      "On staging, route an allowlisted test phone's reply to its current Friends probe after a newer Network message. Confirm no Network message or membership write.",
+      "Record the audited admin release of a held sender, then verify the unresolved message remains refused on replay.",
+    ],
   }),
   def({
     id: "LT-CORE-30",

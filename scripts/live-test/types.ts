@@ -45,6 +45,7 @@ export type ProbeKey =
   | "venue_catalog_audit"
   | "signed_meetup_feedback_acceptance"
   | "signed_teen_policy_acceptance"
+  | "core_shared_line_acceptance"
   | "manual_checklist_probe";
 
 export const PROBE_KEYS: readonly ProbeKey[] = [
@@ -76,6 +77,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "venue_catalog_audit",
   "signed_meetup_feedback_acceptance",
   "signed_teen_policy_acceptance",
+  "core_shared_line_acceptance",
   "manual_checklist_probe",
 ] as const;
 
