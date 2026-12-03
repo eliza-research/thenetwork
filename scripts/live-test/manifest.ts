@@ -86,6 +86,12 @@ export const EXTERNAL_EVENT_REVIEW_TESTS = {
 } as const;
 export const EXTERNAL_EVENT_REVIEW_TEST_TITLES = Object.values(EXTERNAL_EVENT_REVIEW_TESTS).flat();
 
+export const MARKETING_PLAYBOOK_INTAKE_TEST_FILE = "apps/marketing/test/marketing.integration.test.ts";
+export const MARKETING_PLAYBOOK_INTAKE_TESTS: ReadonlyMap<string, string> = new Map([
+  ["LT-MKT-13", "24. Pass-4 10-Platform Playbooks API (/api/playbooks/{:platform/draft,lint,health}) & Rolling-20 Circuit Breaker"],
+  ["LT-MKT-14", "25. Pass-4 Quality Intake API (/api/intake/{score,:id/promote}), slop!=peon Air-Gap, Once-Only Invite & external_prospect_suppressions Fence"],
+]);
+
 export const OBSERVATORY_COST_CASE_ID = "LT-OBS-06";
 export const OBSERVATORY_COST_TESTS = {
   "apps/observatory/test/cost-total.test.ts": [
@@ -1946,24 +1952,32 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "mkt",
     title: "10-Platform Playbooks & Circuit Breaker",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
-    requiresMarketingUrl: true,
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only playbook lint and draft validation.",
-    probeKey: "marketing_live_probe",
+    cleanupNote: "Isolate and remove the staged synthetic playbook outcomes.",
+    probeKey: "marketing_playbook_intake_acceptance",
+    checklist: [
+      "On authorized staging, verify the authenticated draft and lint controls and the two-report breaker with zero effective cap.",
+      "Use synthetic fixtures and the redacted LT-MKT-13 JSON receipt from the live testing plan before sign-off.",
+    ],
   }),
   def({
     id: "LT-MKT-14",
     suite: "mkt",
     title: "Quality Intake Bridge & slop != peon Air-Gap",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
-    requiresMarketingUrl: true,
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only /api/intake/score verification.",
-    probeKey: "marketing_live_probe",
+    cleanupNote: "Remove the authorized staged synthetic intake rows.",
+    probeKey: "marketing_playbook_intake_acceptance",
+    checklist: [
+      "On authorized staging, verify low-quality refusals, the cross-brand refusal and the delivered-value and positive-signal gates.",
+      "Confirm one qualified promotion with the canonical app and skill URLs and a refused replay. Use the redacted LT-MKT-14 JSON receipt from the live testing plan before sign-off.",
+    ],
   }),
   def({
     id: "LT-MKT-15",

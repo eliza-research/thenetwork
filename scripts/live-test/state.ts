@@ -12,6 +12,7 @@ import {
   CORE_SHARED_LINE_TEST_TITLES,
   MARKETING_LOCKDOWN_CASE_ID,
   MARKETING_LOCKDOWN_TESTS,
+  MARKETING_PLAYBOOK_INTAKE_TESTS,
   MATCHMAKER_ROUTING_CASE_ID,
   MATCHMAKER_ROUTING_TEST,
   TEEN_POLICY_CASE_ID,
@@ -115,7 +116,11 @@ export function saveState(statePath: string, state: StateFile, now: Date = new D
 }
 
 export function caseLogRunId(caseId: string, runId: string): string | undefined {
-  return caseId === MARKETING_PERSONA_CASE_ID || caseId === SIGNED_VENUE_CASE_ID || caseId === BACKEND_HEALTH_CASE_ID || caseId === MATCHMAKER_ROUTING_CASE_ID ? runId : undefined;
+  return caseId === MARKETING_PERSONA_CASE_ID
+    || caseId === SIGNED_VENUE_CASE_ID
+    || caseId === BACKEND_HEALTH_CASE_ID
+    || caseId === MATCHMAKER_ROUTING_CASE_ID
+    || MARKETING_PLAYBOOK_INTAKE_TESTS.has(caseId) ? runId : undefined;
 }
 
 export function caseLogPath(logDir: string, caseId: string, runId?: string): string {
@@ -297,6 +302,58 @@ function hasMatchmakerRoutingReceipt(checkpoint: CaseCheckpoint): boolean {
 
 const observatoryCostTitles = Object.values(OBSERVATORY_COST_TESTS).flat();
 const observatoryReadLoginTitles = Object.values(OBSERVATORY_READ_LOGIN_TESTS).flat();
+
+const marketingReceiptFields = {
+  environment: Schema.Literal("staging"),
+  marketingRevision: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
+  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+};
+const readStagedPlaybookIntakeReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([
+  Schema.Struct({
+    ...marketingReceiptFields,
+    caseId: Schema.Literal("LT-MKT-13"),
+    draftLintPlatformCount: Schema.Literal(10),
+    firstTouchUrlRefused: Schema.Literal(true),
+    bffRomanceRefused: Schema.Literal(true),
+    partifulRestrictedContentRefused: Schema.Literal(true),
+    reportsRecorded: Schema.Literal(2),
+    status: Schema.Literal("suspended"),
+    reason: Schema.Literal("user_reports_circuit_breaker"),
+    effectiveDailyCap: Schema.Literal(0),
+  }),
+  Schema.Struct({
+    ...marketingReceiptFields,
+    caseId: Schema.Literal("LT-MKT-14"),
+    qualityControlsRefused: Schema.Literal(true),
+    adultQualityScore: Schema.Int.check(Schema.isBetween({ minimum: 70, maximum: 100 })),
+    missingValueRefused: Schema.Literal(true),
+    missingPositiveSignalRefused: Schema.Literal(true),
+    crossBrandRefused: Schema.Literal(true),
+    canonicalLinks: Schema.Literal(true),
+    inviteCount: Schema.Literal(1),
+    replayRefused: Schema.Literal(true),
+  }),
+])), { onExcessProperty: "error" });
+
+function stagedPlaybookIntakeNotes(caseId: string, notes: string): string | undefined {
+  const receipt = readStagedPlaybookIntakeReceipt(notes);
+  return Option.isSome(receipt) && receipt.value.caseId === caseId ? JSON.stringify(receipt.value) : undefined;
+}
+
+function hasMarketingPlaybookIntakeReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (checkpoint?.probeKey !== "marketing_playbook_intake_acceptance" || !checkpoint.logFile || checkpoint.memoizedFromCaseId) return false;
+  const title = MARKETING_PLAYBOOK_INTAKE_TESTS.get(checkpoint.id);
+  if (!title) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const tests = log?.details?.verifiedTests;
+    return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey && log.phase === 3 &&
+      log.status === "manual_pending" && log.exitCode === 0 && !log.memoizedFromCaseId && !log.telemetry &&
+      Array.isArray(tests) && tests.length === 1 && tests[0] === title;
+  } catch {
+    return false;
+  }
+}
 
 function hasObservatoryCostReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
   return hasObservatoryReceipt(checkpoint, OBSERVATORY_COST_CASE_ID, "observatory_cost_acceptance", observatoryCostTitles);
@@ -526,6 +583,15 @@ export function markManualCase(
     if (!receipt) throw new Error("Provide the redacted staging fault and recovery receipt from the checklist.");
     manualNotes = receipt;
   }
+  if (MARKETING_PLAYBOOK_INTAKE_TESTS.has(def.id) && outcome === "pass") {
+    const checkpoint = state.cases[def.id];
+    const receipt = stagedPlaybookIntakeNotes(def.id, manualNotes);
+    if (!checkpoint || (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed") ||
+        !hasMarketingPlaybookIntakeReceipt(checkpoint) || !receipt) {
+      throw new Error(`${def.id} requires its named local Marketing result and its redacted staged acceptance receipt.`);
+    }
+    manualNotes = receipt;
+  }
   if (def.probeKey === "staged_ops_metrics" && outcome === "pass" &&
       (!notes.trim() || !hasStagedOpsMetricsReceipt(state.cases[def.id]))) {
     throw new Error("LT-DEPLOY-05 requires the verified metrics read receipt and collector evidence notes.");
@@ -657,6 +723,14 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
   if (checkpoint?.id === MATCHMAKER_ROUTING_CASE_ID &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed" || checkpoint.status === "manual_pending")) {
     return hasMatchmakerRoutingReceipt(checkpoint) ? "manual_pending" : "pending";
+  }
+  if (checkpoint && MARKETING_PLAYBOOK_INTAKE_TESTS.has(checkpoint.id)) {
+    if (checkpoint.status === "passed") return "pending";
+    if (checkpoint.status === "manual_pending" || checkpoint.status === "manual_passed") {
+      if (!hasMarketingPlaybookIntakeReceipt(checkpoint)) return "pending";
+      if (checkpoint.status === "manual_passed" &&
+          !stagedPlaybookIntakeNotes(checkpoint.id, checkpoint.manualNotes ?? "")) return "manual_pending";
+    }
   }
   if (checkpoint?.id === OBSERVATORY_COST_CASE_ID &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
@@ -936,6 +1010,7 @@ export function selectRunnableCases(
       (def.id === EXTERNAL_EVENT_REVIEW_CASE_ID && effective === "manual_pending") ||
       (def.id === BACKEND_HEALTH_CASE_ID && effective === "manual_pending") ||
       (def.id === MATCHMAKER_ROUTING_CASE_ID && effective === "manual_pending") ||
+      (MARKETING_PLAYBOOK_INTAKE_TESTS.has(def.id) && effective === "manual_pending") ||
       (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
       (existing?.status === "manual_pending" && hasVerifiedMarketingBudgetReceipt(existing)) ||
       (def.probeKey === "marketing_personas_live" && effective === "manual_pending")) {

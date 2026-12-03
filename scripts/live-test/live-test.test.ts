@@ -38,6 +38,7 @@ import {
   FRIENDS_SIGNED_PLAN_TITLES,
   MARKETING_LOCKDOWN_CASE_ID,
   MARKETING_LOCKDOWN_TESTS,
+  MARKETING_PLAYBOOK_INTAKE_TESTS,
   LIVE_TEST_MANIFEST,
   MATCHMAKER_ROUTING_CASE_ID,
   MATCHMAKER_ROUTING_TEST,
@@ -1048,6 +1049,75 @@ describe("LT-EXT-10 matchmaker routing qualification", () => {
     expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("54329")] });
     const ready = await runPreflight([def], { env: {}, postgresReachableOverride: true });
     expect(ready.cases[0]).toMatchObject({ classification: "ready", missingEnv: [] });
+  });
+});
+
+describe("LT-MKT-13 and LT-MKT-14 Marketing acceptance", () => {
+  it.each([...MARKETING_PLAYBOOK_INTAKE_TESTS])("reopens generic %s passes and requires that case's local receipt", (id, title) => {
+    const dir = makeTempDir();
+    const def = getCaseById(id);
+    if (!def) throw new Error(`Missing ${id}`);
+    expect(def).toMatchObject({ phase: 3, probeKey: "marketing_playbook_intake_acceptance", requiresPostgres: true });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const state = createEmptyState();
+    const stageFields = { environment: "staging", marketingRevision: "a".repeat(40), privateReceiptSha256: "b".repeat(64) };
+    const playbook = {
+      ...stageFields, caseId: "LT-MKT-13", draftLintPlatformCount: 10,
+      firstTouchUrlRefused: true, bffRomanceRefused: true, partifulRestrictedContentRefused: true,
+      reportsRecorded: 2, status: "suspended", reason: "user_reports_circuit_breaker", effectiveDailyCap: 0,
+    };
+    const intake = {
+      ...stageFields, caseId: "LT-MKT-14", qualityControlsRefused: true, adultQualityScore: 70,
+      missingValueRefused: true, missingPositiveSignalRefused: true, crossBrandRefused: true,
+      canonicalLinks: true, inviteCount: 1, replayRefused: true,
+    };
+    const notes = JSON.stringify(id === playbook.caseId ? playbook : intake);
+    const otherNotes = JSON.stringify(id === playbook.caseId ? intake : playbook);
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(state, { ...def, phase: 2, probeKey: "marketing_live_probe" }, { status, manualNotes: "Earlier generic health check" });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ passed: 0, manual_passed: 0 });
+      expect(() => markManualCase(state, def, "pass", notes)).toThrow("requires its named local Marketing result");
+    }
+    const receipt = (test: string, runId: string) => writeCaseLog(dir, {
+      id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-01T00:00:00Z", finishedAt: "2026-12-01T00:00:01Z", durationMs: 1000,
+      status: "manual_pending", summary: "Synthetic Marketing receipt", exitCode: 0,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: { verifiedTests: [test] },
+    }, runId);
+    const wrongTitle = [...MARKETING_PLAYBOOK_INTAKE_TESTS.values()].find(value => value !== title);
+    if (!wrongTitle) throw new Error("Missing different Marketing test");
+    recordCaseResult(state, def, { status: "manual_pending", logFile: receipt(wrongTitle, state.runId) });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(() => markManualCase(state, def, "pass", notes)).toThrow("requires its named local Marketing result");
+
+    const logFile = receipt(title, state.runId);
+    const unrelatedFile = receipt(title, "other-run");
+    recordCaseResult(state, def, { status: "manual_pending", logFile });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    const incorrectOutcome = id === playbook.caseId ? { ...playbook, reason: "unrelated_suspension" } : { ...intake, inviteCount: 2 };
+    for (const invalid of [" ", "Staging passed", otherNotes, JSON.stringify({ ...stageFields, caseId: id }), JSON.stringify(incorrectOutcome)]) {
+      expect(() => markManualCase(state, def, "pass", invalid)).toThrow("staged acceptance receipt");
+    }
+    expect(markManualCase(state, def, "pass", notes)).toMatchObject({ status: "manual_passed" });
+    const manual = state.cases[id];
+    if (!manual) throw new Error(`Missing checkpoint ${id}`);
+    manual.manualNotes = otherNotes;
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ manual_pending: 1, manual_passed: 0 });
+
+    resetStateCases(state, id, dir);
+    expect(existsSync(logFile)).toBe(false);
+    expect(existsSync(unrelatedFile)).toBe(true);
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+  });
+
+  it("requires a dedicated local PostgreSQL port even when another database URL is configured", async () => {
+    const cases = LIVE_TEST_MANIFEST.filter(def => MARKETING_PLAYBOOK_INTAKE_TESTS.has(def.id));
+    const env = { NETWORK_DATABASE_URL: "postgres://db.example.invalid/example", OBSERVATORY_PG_PORT: "54329" };
+    const preflight = await runPreflight(cases, { env, skipNetworkChecks: true });
+    expect(preflight.cases.map(result => result.classification)).toEqual(["blocked", "blocked"]);
   });
 });
 
