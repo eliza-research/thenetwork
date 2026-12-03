@@ -86,6 +86,8 @@ test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the bo
     "I’ll be late",
     "sorry, running late by 20 min",
     "I’m running 120 minutes late",
+    "I’m running 10 minutes behind",
+    "I’m running behind",
   ]) {
     const { world, oppId, meetingAt } = await booked();
     const mark = world.mark();
