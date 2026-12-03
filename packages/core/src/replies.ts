@@ -1066,7 +1066,7 @@ const OPT_OUT_EN: RegExp[] = [
   /\bopt (?:me )?out\b/,
   new RegExp(`\\b(?:remove|take) ${ME} (?:off|from) (?:your|this|the|all|every|ur) (?:list|lists|texts?|messages|contacts)\\b`),
   /\b(?:remove|delete|lose) my (?:number|phone number|info|contact)\b/,
-  new RegExp(`^${ACCOUNT_REMOVAL_LEAD}(?:cancel|delete|remove|erase|close|deactivate|wipe) (?:all (?:of )?)?my (?:whole |entire )?(?:account|profile|data)${ACCOUNT_REMOVAL_TAIL}`),
+  new RegExp(`^${ACCOUNT_REMOVAL_LEAD}(?:cancel|delete|remove|erase|close|deactivate|wipe) (?:all (?:of )?)?my (?:whole |entire )?(?:account|profile|data|subscriptions?|memberships?)${ACCOUNT_REMOVAL_TAIL}`),
   /^(?:please |pls )?i (?:just )?want out(?: of (?:this|(?:this|the|your) list))?(?: (?:please|pls|now|already))*$/,
   new RegExp(`^${ACCOUNT_REMOVAL_LEAD}(?:delete|erase|remove|wipe) everything (?:about me|you have on me)${ACCOUNT_REMOVAL_TAIL}`),
   new RegExp(`^${ACCOUNT_REMOVAL_LEAD}(?:(?:forget|wipe) my (?:number|phone number|info|contact|details)|(?:delete|remove) my details)${ACCOUNT_REMOVAL_TAIL}`),

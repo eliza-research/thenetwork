@@ -78,6 +78,16 @@
 {"text": "cancel my account please", "label": "stop", "lang": "en"}
 {"text": "I want to cancel my account", "label": "stop", "lang": "en"}
 {"text": "cancel my profile", "label": "stop", "lang": "en"}
+{"text": "cancel my subscription", "label": "stop", "lang": "en"}
+{"text": "cancel my membership", "label": "stop", "lang": "en"}
+{"text": "please cancel my subscription", "label": "stop", "lang": "en"}
+{"text": "I want to cancel my membership", "label": "stop", "lang": "en"}
+{"text": "I'd like to cancel my subscription", "label": "stop", "lang": "en"}
+{"text": "cancel my subscription please", "label": "stop", "lang": "en"}
+{"text": "I need you to cancel my subscription", "label": "stop", "lang": "en"}
+{"text": "please cancel my membership now", "label": "stop", "lang": "en"}
+{"text": "cancel my subscriptions", "label": "stop", "lang": "en"}
+{"text": "cancel my memberships", "label": "stop", "lang": "en"}
 {"text": "don't delete my account", "label": "not_stop", "lang": "en"}
 {"text": "how do I delete my account?", "label": "not_stop", "lang": "en"}
 {"text": "I might delete my account", "label": "not_stop", "lang": "en"}
@@ -91,6 +101,13 @@
 {"text": "cancel my account on instagram", "label": "not_stop", "lang": "en"}
 {"text": "can you cancel my account?", "label": "not_stop", "lang": "en"}
 {"text": "She said cancel my account", "label": "not_stop", "lang": "en"}
+{"text": "don't cancel my subscription", "label": "not_stop", "lang": "en"}
+{"text": "how do I cancel my subscription?", "label": "not_stop", "lang": "en"}
+{"text": "I might cancel my membership", "label": "not_stop", "lang": "en"}
+{"text": "cancel my subscription on instagram", "label": "not_stop", "lang": "en"}
+{"text": "cancel my peon subscription", "label": "not_stop", "lang": "en"}
+{"text": "cancel my membership in the Friday group", "label": "not_stop", "lang": "en"}
+{"text": "She said cancel my subscription", "label": "not_stop", "lang": "en"}
 {"text": "I don't want these texts", "label": "stop", "lang": "en"}
 {"text": "i dont want any more messages", "label": "stop", "lang": "en"}
 {"text": "I do not want your messages", "label": "stop", "lang": "en"}
