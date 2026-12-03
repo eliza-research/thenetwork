@@ -79,6 +79,34 @@ describe("dating type answer", () => {
     }
   });
 
+  it("does not count a trait outside the cue's own object as a want", () => {
+    for (const [text, wants] of [
+      ["I go for anyone but homebody types", undefined],
+      ["I'm a homebody and I go for adventurous types.", [1, 0, 0, 0, 0]],
+      ["I'm adventurous and I prefer artsy people.", [0, 0, 1, 0, 0]],
+      ["I'm adventurous, I want artsy guys.", [0, 0, 1, 0, 0]],
+      ["I want adventurous people to travel with, I'm a homebody though.", [1, 0, 0, 0, 0]],
+      ["I prefer homebody people over adventurous ones.", [0, 0, 0, 0, 1]],
+      ["I want ambitious men, not homebody types.", [0, 0, 0, 1, 0]],
+      ["I want someone who is not a homebody.", undefined],
+      ["I prefer not to date smokers", undefined],
+      ["I don't go for jocks", undefined],
+      ["my friends go for artsy types but I don't", undefined],
+      ["I want adventurous friends, not a date", undefined],
+      ["I don't want artsy guys", undefined],
+      ["I never go for artsy types", undefined],
+      ["I'm not drawn to ambitious people", undefined],
+      ["my sister prefers artsy guys", undefined],
+      ["I want someone kind, not boring", undefined],
+      ["I'm drawn to the ocean", undefined],
+      ["I used to go for artsy guys but not anymore", undefined],
+    ] as const) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants?.value, text).toEqual(wants);
+      expect(p.typeSelf, text).toBeUndefined();
+    }
+  });
+
   it("does not store a type from a want without a taste word", () => {
     for (const text of [
       "I want someone to talk to.",

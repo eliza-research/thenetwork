@@ -935,6 +935,17 @@ const TYPE_SELF_CUE = /\b(?:friends (?:would )?(?:describe me|say i'?m|say i am|
 const QUOTED_SPAN = /"[^"]*"|(?<![a-z0-9])'[^']*'(?![a-z0-9])/g;
 const REPORTED_SPEECH = /\b(?:she|he|they|my (?:friend|sister|brother|roommate|mom|mum|dad|ex|coworker|cousin|bff))\s+(?:said|says|told)\b/;
 
+const TYPE_OBJECT_END = /\b(?:but|except|other than|over|though|i'?m|i am)\b/gi;
+
+function typeObjectEnd(text: string, from: number): number {
+  TYPE_OBJECT_END.lastIndex = from;
+  let m: RegExpExecArray | null;
+  while ((m = TYPE_OBJECT_END.exec(text)) !== null) {
+    if (m.index > from) return m.index;
+  }
+  return text.length;
+}
+
 function readTypeTraits(t: string): { typeWants?: Cand<number[]>; typeSelf?: Cand<number[]> } {
   const wantsDims = new Set<number>(), selfDims = new Set<number>();
   let wantsAt: Sentence | undefined, selfAt: Sentence | undefined;
@@ -942,10 +953,14 @@ function readTypeTraits(t: string): { typeWants?: Cand<number[]>; typeSelf?: Can
     const text = s.text.replace(QUOTED_SPAN, " ");
     if (/\bwhat if\b/.test(text)) continue;
     const self = TYPE_SELF_CUE.test(text) && !REPORTED_SPEECH.test(text);
-    const wants = !self && TYPE_WANTS_CUE.test(text) && !THIRD_PARTY.test(text);
+    const cue = !self ? TYPE_WANTS_CUE.exec(text) : null;
+    const wants = cue !== null && !THIRD_PARTY.test(text);
     if (!self && !wants) continue;
+    const spanStart = wants ? cue!.index : 0;
+    const spanEnd = wants ? typeObjectEnd(text, cue!.index) : text.length;
     TASTE_LEX.forEach((rx, i) => {
       for (const m of all(rx, text)) {
+        if (m.index < spanStart || m.index >= spanEnd) continue;
         if (negated(text, m.index, 4)) continue;
         (self ? selfDims : wantsDims).add(i);
       }
