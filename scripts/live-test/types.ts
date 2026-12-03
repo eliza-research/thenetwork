@@ -29,6 +29,7 @@ export type ProbeKey =
   | "signed_venue_rerank"
   | "llm_live_roundtrip"
   | "http_staging_probe"
+  | "backend_health_acceptance"
   | "staged_calendar_negative_controls"
   | "staged_ops_metrics"
   | "staged_update_handoff_probe"
@@ -66,6 +67,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "signed_venue_rerank",
   "llm_live_roundtrip",
   "http_staging_probe",
+  "backend_health_acceptance",
   "staged_calendar_negative_controls",
   "staged_ops_metrics",
   "staged_update_handoff_probe",
