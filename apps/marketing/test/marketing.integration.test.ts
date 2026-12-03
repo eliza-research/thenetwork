@@ -5769,7 +5769,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       expect(await sql`select count(*)::int as count from marketing.outreach_messages`).toEqual(initialOutreach);
       expect(attempts[0]?.requestHash).toEqual(attempts[1]?.requestHash);
       for (const [i, result] of [firstProvider, secondProvider].entries()) {
-        const attempt = attempts[i]!;
+        const attempt = attempts[i];
         expect(attempt).toMatchObject({ status: 200, model: DEFAULT_MODEL, providerReportedCost: true });
         expect(attempt.costMicros).toBeGreaterThan(0);
         expect(attempt.promptTokens).toBeGreaterThan(0);
@@ -5789,7 +5789,15 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         model: DEFAULT_MODEL, provider: "surplus", inputTokens: attempt.promptTokens, outputTokens: attempt.completionTokens,
         costMicros: attempt.costMicros, cached: false,
       })));
-      const costs = await sql`
+      const costs = await sql<{
+        id: string;
+        cost_micros: number;
+        quantity: number;
+        estimated: boolean;
+        model: string | null;
+        source: string | null;
+        detail_type: string;
+      }[]>`
         select id, round(cost_usd * 1000000)::int as cost_micros, quantity::int, estimated,
           detail ->> 'model' as model, detail ->> 'source' as source,
           jsonb_typeof(detail) as detail_type
