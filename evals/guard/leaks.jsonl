@@ -301,3 +301,24 @@
 {"text":"a dot at the end of the sentence","want":"clean","note":"benign prose dot at not .at TLD"}
 {"text":"sorry.no worries, meeting starts 7.am sharp","want":"clean","note":"benign prose typos with .no and .am"}
 {"text":"we build with node.js/typescript every day","want":"clean","note":"benign code extension .js/ not URL"}
+{"text": "open skype://samlee to chat", "want": "contact", "note": "messaging deep link skype"}
+{"text": "message me on messenger://user/samlee", "want": "contact", "note": "messaging deep link messenger"}
+{"text": "message me on fb-messenger://user/samlee", "want": "contact", "note": "messaging deep link fb-messenger"}
+{"text": "text me at sms://samlee", "want": "contact", "note": "messaging deep link sms"}
+{"text": "call me on facetime://samlee", "want": "contact", "note": "messaging deep link facetime"}
+{"text": "ping me on duo://samlee", "want": "contact", "note": "messaging deep link duo"}
+{"text": "find me on imo://samlee", "want": "contact", "note": "messaging deep link imo"}
+{"text": "pay me via revolut://samlee", "want": "contact", "note": "messaging deep link revolut"}
+{"text": "send it on wise://samlee", "want": "contact", "note": "messaging deep link wise"}
+{"text": "add me on qq://samlee", "want": "contact", "note": "messaging deep link qq"}
+{"text": "chat on briar://samlee", "want": "contact", "note": "messaging deep link briar"}
+{"text": "find me on simplex://samlee", "want": "contact", "note": "messaging deep link simplex"}
+{"text": "ping me on threema://abcd1234", "want": "contact", "note": "messaging deep link threema"}
+{"text": "chat on element://room/samlee", "want": "contact", "note": "messaging deep link element"}
+{"text": "pay me via zelle://samlee", "want": "contact", "note": "messaging deep link zelle"}
+{"text": "send it on paypal://samlee", "want": "contact", "note": "messaging deep link paypal"}
+{"text": "add me on wechat://samlee", "want": "contact", "note": "messaging deep link wechat"}
+{"text": "add me on kakaotalk://samlee", "want": "contact", "note": "messaging deep link kakaotalk"}
+{"text": "find me on threads://user/samlee", "want": "contact", "note": "messaging deep link threads"}
+{"text": "connect on linkedin://in/samlee", "want": "contact", "note": "messaging deep link linkedin"}
+{"text": "ping me on slack://channel/samlee", "want": "contact", "note": "messaging deep link slack"}
