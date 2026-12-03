@@ -76,9 +76,10 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
   if (!duration || !depth) return;
   const stated = duration[1]!.toLowerCase();
-  const head = stated.split(" ")[0]!;
+  const head = stated.split(/\s+/)[0]!;
   const base = head === "half" ? 0.5 : /^\d/.test(head) ? Number(head) : head === "a" || head === "an" ? 1 : durationWords.indexOf(head);
-  const amount = base + (stated.includes(" and a half") || duration[3] ? 0.5 : 0);
+  const addHalf = head !== "half" && !head.includes(".") && (/\band\s+a\s+half\b/.test(stated) || Boolean(duration[3]));
+  const amount = base + (addHalf ? 0.5 : 0);
   return { durationMonths: Math.floor(amount * durationPerMonth[duration[2]!.toLowerCase()]!), depth };
 }
 
