@@ -174,7 +174,7 @@ Rule (F24): a runner takes an item only when it is open, no runner holds an unex
 
 An item is done when its change was applied or was already in place. A phone on hold, a missing phone, or a refusal by the account path leaves the item open for a later start or staff replay. When an operation throws an unexpected error, release its claim and keep the error outcome until the item is done. A later refusal cannot replace that error outcome. The runner still tries independent items.
 
-Before it reports ready, the backend audits the replay and reports the items that stay open. An open unexpected error or an active claim blocks readiness. Other open refusals can stay for a later retry while the backend starts. Before this rule the queue ran only on a staff call, two calls could run one item twice, and a skipped item was marked done for good.
+Before it reports ready, the backend audits the replay and reports the items that stay open. An open unexpected error or an unresolved claim blocks readiness. An expired claim lets another runner take the item, but still blocks readiness until a runner saves a result and clears the claim. Other open refusals can stay for a later retry while the backend starts. Before this rule the queue ran only on a staff call, two calls could run one item twice, and a skipped item was marked done for good.
 
 ```quint
 type ReplayOutcome = ReplayApplied | ReplayAlreadyApplied | ReplayTargetHeld | ReplayTargetWithoutPhone | ReplayRefused | ReplayOperationFailed
@@ -188,7 +188,7 @@ pure def replayCanRecordResult(done: bool, exactClaim: bool): bool = not(done) a
 pure def replayItemDone(result: ReplayOutcome): bool = result == ReplayApplied or result == ReplayAlreadyApplied
 pure def replayKeepsOperationFailure(previous: str, result: ReplayOutcome): bool =
   previous == replayOperationFailureOutcome and not(replayItemDone(result))
-pure def replayReadyAfterBatch(unexpectedOpen: bool, activeClaim: bool): bool = not(unexpectedOpen or activeClaim)
+pure def replayReadyAfterBatch(unexpectedOpen: bool, unresolvedClaim: bool): bool = not(unexpectedOpen or unresolvedClaim)
 
 pure def lawOneRunnerPerItem(done: bool, earlierOpen: bool): bool = not(replayClaims(done, true, earlierOpen))
 pure def lawDoneItemRunsOnce(activeClaim: bool, earlierOpen: bool): bool = not(replayClaims(true, activeClaim, earlierOpen))
@@ -198,8 +198,8 @@ pure def lawSkippedItemStaysOpen(result: ReplayOutcome): bool =
   (result == ReplayTargetHeld or result == ReplayTargetWithoutPhone or result == ReplayRefused or result == ReplayOperationFailed) implies not(replayItemDone(result))
 pure def lawFailureStaysUntilDone(result: ReplayOutcome): bool =
   replayKeepsOperationFailure(replayOperationFailureOutcome, result) == not(replayItemDone(result))
-pure def lawAnOpenFailureBlocksReadiness(activeClaim: bool): bool = not(replayReadyAfterBatch(true, activeClaim))
-pure def lawAnActiveClaimBlocksReadiness(unexpectedOpen: bool): bool = not(replayReadyAfterBatch(unexpectedOpen, true))
+pure def lawAnOpenFailureBlocksReadiness(unresolvedClaim: bool): bool = not(replayReadyAfterBatch(true, unresolvedClaim))
+pure def lawAnUnresolvedClaimBlocksReadiness(unexpectedOpen: bool): bool = not(replayReadyAfterBatch(unexpectedOpen, true))
 pure def lawOrdinaryOpenRefusalsCanStart(result: ReplayOutcome): bool =
   (result == ReplayTargetHeld or result == ReplayTargetWithoutPhone or result == ReplayRefused) implies replayReadyAfterBatch(false, false)
 ```

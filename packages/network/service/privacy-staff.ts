@@ -159,7 +159,7 @@ export async function replayPrivacyAtStart(svc: NetworkService): Promise<void> {
     }
     return { ok: open === 0, detail: { replayed: items.length, open, blocking: !ready }, response: new Response(null, { status: ready ? 204 : 503 }) };
   });
-  if (!readiness.ok) throw new Error("refusing to start: privacy replay has unresolved operation failures or active claims");
+  if (!readiness.ok) throw new Error("refusing to start: privacy replay has unresolved operation failures or claims");
 }
 
 const CLAIM_MS = 10 * 60_000;
@@ -194,12 +194,12 @@ async function runPrivacyReplay(svc: NetworkService, user: StaffUser) {
       where id = ${row.id}::bigint and replayed_at is null and claimed_until = ${lease} returning id`;
     if (recorded) items.push({ kind: row.kind, outcome, done });
   }
-  const [{ open, unexpected_open, active_claim }] = await svc.sql<{ open: number; unexpected_open: boolean; active_claim: boolean }[]>`
+  const [{ open, unexpected_open, unresolved_claim }] = await svc.sql<{ open: number; unexpected_open: boolean; unresolved_claim: boolean }[]>`
     select count(*)::int as open,
       coalesce(bool_or(outcome = ${replayOperationFailureOutcome}), false) as unexpected_open,
-      coalesce(bool_or(claimed_until > ${new Date(svc.clock.now())}), false) as active_claim
+      coalesce(bool_or(claimed_until is not null), false) as unresolved_claim
     from platform.privacy_replay where replayed_at is null`;
-  return { items, open, ready: replayReadyAfterBatch(unexpected_open, active_claim) };
+  return { items, open, ready: replayReadyAfterBatch(unexpected_open, unresolved_claim) };
 }
 
 async function replayOne(svc: NetworkService, user: StaffUser, row: ReplayRow): Promise<[ReplayOutcome, string?]> {

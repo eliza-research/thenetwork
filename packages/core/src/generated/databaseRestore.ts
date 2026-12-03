@@ -325,8 +325,8 @@ export function replayKeepsOperationFailure(previous: string, result: ReplayOutc
 
 /** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
 //@ pure
-export function replayReadyAfterBatch(unexpectedOpen: boolean, activeClaim: boolean): boolean {
-  return !(unexpectedOpen || activeClaim);
+export function replayReadyAfterBatch(unexpectedOpen: boolean, unresolvedClaim: boolean): boolean {
+  return !(unexpectedOpen || unresolvedClaim);
 }
 
 /** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
@@ -373,14 +373,14 @@ export function lawFailureStaysUntilDone(result: ReplayOutcome): boolean {
 
 /** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
 //@ pure
-export function lawAnOpenFailureBlocksReadiness(activeClaim: boolean): boolean {
+export function lawAnOpenFailureBlocksReadiness(unresolvedClaim: boolean): boolean {
   //@ ensures \result === true
-  return !replayReadyAfterBatch(true, activeClaim);
+  return !replayReadyAfterBatch(true, unresolvedClaim);
 }
 
 /** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
 //@ pure
-export function lawAnActiveClaimBlocksReadiness(unexpectedOpen: boolean): boolean {
+export function lawAnUnresolvedClaimBlocksReadiness(unexpectedOpen: boolean): boolean {
   //@ ensures \result === true
   return !replayReadyAfterBatch(unexpectedOpen, true);
 }

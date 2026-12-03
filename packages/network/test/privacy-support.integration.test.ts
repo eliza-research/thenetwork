@@ -392,7 +392,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
         related: (await restored.people.getMembership(erased.id, "friends"))?.state,
         unrelated: (await restored.people.getMembership(stopped.id, "slop"))?.state,
       }).toEqual({
-        startup: "refusing to start: privacy replay has unresolved operation failures or active claims",
+        startup: "refusing to start: privacy replay has unresolved operation failures or claims",
         rows: [
           { kind: "erase", app_id: null, outcome: "refused:operation_failed", claimed: false, done: false },
           { kind: "stop", app_id: "friends", outcome: null, claimed: false, done: false },
@@ -407,7 +407,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       }));
 
       await sql`update platform.phone_identities set hold = 'recycled_number' where e164 = ${erasing}`;
-      await expect(restored.start()).rejects.toThrow("privacy replay has unresolved operation failures or active claims");
+      await expect(restored.start()).rejects.toThrow("privacy replay has unresolved operation failures or claims");
       expect(await remainingGrants()).toEqual([{ app_id: "peon" }]);
       expect((await replayRows())[0]).toMatchObject({ outcome: "refused:operation_failed", claimed: false, done: false });
       await sql`update platform.phone_identities set hold = null where e164 = ${erasing}`;
@@ -426,7 +426,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       let expiredRun: Awaited<typeof inFlight>;
       try {
         await Promise.race([entered, inFlight.then(() => { throw new Error("Replay finished without claiming the erasure"); })]);
-        await expect(restored.start()).rejects.toThrow("privacy replay has unresolved operation failures or active claims");
+        await expect(restored.start()).rejects.toThrow("privacy replay has unresolved operation failures or claims");
         expect(await remainingGrants()).toEqual([{ app_id: "peon" }]);
         expect((await replay()).body).toEqual({ ok: true, items: [] });
         expect((await restored.people.getMembership(erased.id, "friends"))?.state).toBe("active");
@@ -455,6 +455,44 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
         values ('erase', ${stopped.id}::uuid, ${new Date(clock.now())})`;
       await expect(restored.start()).resolves.toBeUndefined();
       expect(await replayRows()).toContainEqual({ kind: "erase", app_id: null, outcome: "held", claimed: false, done: false });
+    } finally {
+      if (mcp?.store instanceof PgOAuthStore) await mcp.store.close();
+    }
+  }, T);
+
+  test("startup stays blocked if a peer claim expires after the runner skips it", async () => {
+    // spec/databaseRestore.md, "The backend runs the queued replay at start, and each item by one runner until it holds"
+    await fresh();
+    const clock = new SimClock(START);
+    const { s: source } = service(clock);
+    const claimedPhone = newPhone(), independentPhone = newPhone();
+    await joinByText(source, clock, claimedPhone, "slop", "Kai");
+    await joinByText(source, clock, independentPhone, "slop", "Gia");
+    const claimed = (await source.accounts.personFor(claimedPhone))!;
+    const independent = (await source.accounts.personFor(independentPhone))!;
+    const at = new Date(clock.now()), lease = new Date(clock.now() + MINUTE);
+    await sql`insert into platform.privacy_replay (kind, person_id, queued_at, claimed_until) values
+      ('erase', ${claimed.id}::uuid, ${at}, ${lease}),
+      ('erase', ${independent.id}::uuid, ${at}, null)`;
+    await source.close();
+
+    const { s: restored } = service(clock);
+    restored.onEraseAccount(personId => { if (personId === independent.id) clock.advance(MINUTE); });
+    const mcp = await createServiceMcp(restored, {
+      env: { PLATFORM_ENV: "dev" }, databaseUrl: TEST_PG_URL, migrate: false, log: () => {},
+    });
+    try {
+      const startup = await restored.start().then(() => "ready", (error: Error) => error.message);
+      expect(clock.now()).toBe(lease.getTime());
+      expect(await restored.accounts.personFor(independentPhone)).toBeUndefined();
+      expect(await restored.accounts.personFor(claimedPhone)).toMatchObject({ id: claimed.id });
+      expect(await sql`select outcome, claimed_until from platform.privacy_replay where person_id = ${claimed.id}::uuid`)
+        .toEqual([{ outcome: null, claimed_until: lease }]);
+      expect(startup).toBe("refusing to start: privacy replay has unresolved operation failures or claims");
+
+      await expect(restored.start()).resolves.toBeUndefined();
+      expect(await restored.accounts.personFor(claimedPhone)).toBeUndefined();
+      expect(await sql`select count(*)::int as n from platform.privacy_replay where replayed_at is null`).toEqual([{ n: 0 }]);
     } finally {
       if (mcp?.store instanceof PgOAuthStore) await mcp.store.close();
     }
