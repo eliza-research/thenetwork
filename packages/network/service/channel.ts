@@ -45,6 +45,9 @@ const OWN_DOMAINS = Object.values(APPS).flatMap(a => [`https://${a.domain}`, `ww
 
 type TerminalNotice = "acceptance" | "booking";
 
+const bookedNear = (starts: number[] | null, at: number): boolean =>
+  Array.isArray(starts) && starts.some(start => Math.abs(start - at) < BOOKING_GAP);
+
 async function rescheduleAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused: RecipientCheck = { ok: false, reason: "reschedule_changed" };
   if (!row.memberId || !row.oppId || (row.kind !== "transactional" && row.kind !== "reply")) return refused;
@@ -54,10 +57,13 @@ async function rescheduleAdmission(tx: SQL, row: QueueRow, runtimeId: string, no
   const accepted = new Set(booking.status.filter(([, status]) => status === "yes").map(([id]) => id));
   const roster = [...new Set(booking.participants.filter(id => accepted.has(id)))].sort();
   const draft = booking.reschedule;
-  const bookedNearProposed = !!draft && row.id === rescheduleOfferKey(draft, row.memberId) && saved.state.opps.some(opp =>
-    opp.id !== booking.id && opp.stage === "scheduled" && opp.meetingAt !== undefined
-    && Math.abs(opp.meetingAt - draft.proposedAt) < BOOKING_GAP
-    && opp.status.some(([id, status]) => status === "yes" && roster.includes(id)));
+  const rosterBookedStarts = draft && row.id === rescheduleOfferKey(draft, row.memberId)
+    ? saved.state.opps
+        .filter(opp => opp.id !== booking.id && opp.stage === "scheduled" && opp.meetingAt !== undefined
+          && opp.status.some(([id, status]) => status === "yes" && roster.includes(id)))
+        .map(opp => opp.meetingAt!)
+    : null;
+  const bookedNearProposed = !!draft && bookedNear(rosterBookedStarts, draft.proposedAt);
   return rescheduleNoticeCurrent({ ...booking, current: booking.stage === "scheduled" }, roster, row.memberId, row.id, now, !bookedNearProposed)
     ? { ok: true } : refused;
 }
@@ -631,9 +637,6 @@ type StoredPlanProbe = {
 
 const sameTimeOption = (left: TimeOption, right: TimeOption): boolean =>
   left.key === right.key && left.start === right.start && left.end === right.end && left.label === right.label;
-
-const bookedNear = (starts: number[] | null, at: number): boolean =>
-  Array.isArray(starts) && starts.some(start => Math.abs(start - at) < BOOKING_GAP);
 
 type ClaimPresence = Map<MemberId, { homeCity: City; rows: Presence[] }>;
 

@@ -308,6 +308,96 @@ test("a member outside New York reschedules with the starts their booking messag
   expect(offer).not.toContain("New York");
 });
 
+test.skipIf(!pgAvailable).each([false, true])(
+  "a queued reschedule offer is suppressed at claim time when a participant books near the proposed time (conflict=%s)",
+  async hasConflict => {
+    const url = await migratedDb("network_reschedule_booked_near_claim");
+    const clock = new SimClock(START);
+    const app = APPS.friends;
+    const phones = ["+12125550781", "+12125550782"] as const;
+    const calls: string[] = [];
+    const adapter = new BlooioAdapter({ app: app.id, from: "+12125550780", clock, log: () => {}, provider: {
+      kind: "sim", send: async req => {
+        calls.push(req.idempotencyKey);
+        return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" };
+      },
+    } });
+    const service = new NetworkService({ url, clock, photoStorage: null, log: () => {}, notify: false, adapter,
+      networks: [{ id: "friends:nyc" }], env: { PLATFORM_ENV: "dev" }, network: { plans: false, growth: false } });
+    try {
+      await service.start();
+      const rt = service.runtimes.get("friends:nyc")!;
+      const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
+      const members: { id: string; name: string; e164: string }[] = [];
+      for (const [name, e164] of [["Ari", phones[0]], ["Bren", phones[1]]] as const) {
+        const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, consent: { sms: true, wording: app.consent.text } });
+        if (!joined.ok) throw new Error("Fixture join was refused");
+        for (const check of ["age", "liveness"] as const) {
+          expect(await service.verify(staff, rt, joined.membership.memberId, check, "pass", "fixture verification")).toEqual({ ok: true });
+        }
+        members.push({ id: joined.membership.memberId, name, e164 });
+        await adapter.engaged(e164);
+      }
+      const [first, second] = members as [typeof members[0], typeof members[0]];
+      const w = new Mini(members.map(({ id, name }) => ({
+        id, name, age: 30, area: "Greenpoint", interests: ["climbing", "hiking"],
+        skills: ["belaying"], wants: [{ objective: "find climbing partners", category: "hobby" as const }],
+      })), { app: app.id, plans: false });
+      w.verify(first.id, second.id);
+      await w.onboard(first.id, second.id);
+      const oppId = w.propose([first.id, second.id]);
+      await w.answerProbes([first.id, second.id]);
+      const seeded = w.net.exportState();
+      const booked = seeded.opps.find(item => item.id === oppId)!;
+      const venue = PLAN_VENUES.find(place => place.id === "mccarren-park")!;
+      Object.assign(booked, { meetingAt: originalAt, venue: venue.name, venueArea: venue.area });
+      w.net.importState(seeded);
+      await w.say(first.id, request);
+      const afterReq = w.net.exportState();
+      const withDraft = afterReq.opps.find(item => item.id === oppId)!;
+      const draft = withDraft.reschedule!;
+      expect(draft).toMatchObject({ originalAt, proposedAt });
+      const offerKey = rescheduleOfferKey(draft, second.id);
+      const offerBody = w.to(second.id).find(m => m.body.includes("Reply RESCHEDULE YES"))!.body;
+      clock.set(w.clock.now());
+
+      await adapter.queue.setLineSafety("review");
+      await rt.unitOfWork(net => {
+        net.importState({ ...net.exportState(), members: afterReq.members, opps: afterReq.opps });
+        rt.unit.sends.push({
+          id: offerKey, memberId: second.id, to: second.e164, body: offerBody,
+          kind: "transactional", type: "reschedule_offer", oppId, proactive: false, system: false, ts: clock.now(),
+        });
+      });
+      expect(await adapter.queue.statusOf(offerKey)).toBe("retry_scheduled");
+
+      clock.advance(HOUR);
+      if (hasConflict) {
+        await rt.unitOfWork(net => {
+          const current = net.exportState();
+          const conflict = structuredClone(current.opps.find(item => item.id === oppId)!);
+          conflict.id = "booked-near-proposed-queue";
+          conflict.meetingAt = proposedAt + HOUR;
+          conflict.reschedule = undefined;
+          current.opps.push(conflict);
+          net.importState(current);
+        });
+      }
+      await adapter.queue.setLineSafety(undefined);
+      clock.advance(HOUR);
+      await rt.deliver();
+      await rt.deliver();
+
+      expect(calls.filter(key => key === `tn:${offerKey}`)).toHaveLength(hasConflict ? 0 : 1);
+      expect(await adapter.queue.statusOf(offerKey)).toBe(hasConflict ? "suppressed_ineligible" : "sent");
+    } finally {
+      await service.close();
+      await dropDb(url);
+    }
+  },
+  120_000,
+);
+
 test.skipIf(!pgAvailable).each([
   { name: "a service turn in a San Francisco runtime parses reschedule starts in Pacific time for calendar preloads", kind: "strict" },
   { name: "signed named weekdays select the intended booking and require the other member's exact answer", kind: "named" },
