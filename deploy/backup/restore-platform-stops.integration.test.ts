@@ -24,6 +24,7 @@ const marketingHashKey = "restore-marketing-stop-fixture-hash-key";
 const reassignedPhone = "+12125550142";
 const reassignedHash = keyedHash(marketingHashKey, `phone:${reassignedPhone}`);
 const formerOwner = "313c4bf7-ddeb-4c37-92a7-952f62775311";
+const settledOutboundId = "restore-stop-settled-text";
 
 function pendingStops(db: SQL) {
   return db<{ phone_hash: string; reason: string; requested_at: Date; retry_at: Date }[]>`
@@ -34,6 +35,7 @@ function pendingStops(db: SQL) {
 describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
   const timeout = 180_000;
   const targets: string[] = [];
+  const replayReader = `restore_stop_reader_${process.pid}`;
   let sourceUrl: string;
   let source: SQL;
   let dir: string;
@@ -42,6 +44,11 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
   let current: Awaited<ReturnType<typeof pendingStops>>;
 
   const targetUrl = (name: string) => new URL(`/restore_stop_${process.pid}_${name}`, sourceUrl).href;
+  const readerUrl = (database = sourceUrl): string => {
+    const url = new URL(database);
+    url.username = replayReader;
+    return url.href;
+  };
   const restoreTo = async (name: string, options: { replayFrom?: string; sourceLost?: boolean; keepPrivileges?: boolean } = {}, fromDir = dir) => {
     const url = targetUrl(name);
     const db = new URL(url).pathname.slice(1);
@@ -72,18 +79,32 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
 
     await source`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
       values (${oldStop}, 'operator_stop', ${backedUpAt}, ${backedUpAt}), (${keptStop}, 'marketing_stop', ${backedUpAt}, ${backedUpAt})`;
+    await source`insert into platform.outbound (id, app_id, line, kind, fingerprint, time_zone, status,
+      next_attempt_at, created_at, updated_at, sent_at, provider_message_id)
+      values (${settledOutboundId}, 'slop', '+12125550100', 'reply', 'fixture', 'America/New_York', 'sent',
+        ${backedUpAt}, ${backedUpAt}, ${backedUpAt}, ${backedUpAt}, 'fixture-settled-receipt')`;
     snapshot = await pendingStops(source);
-    const currentBackup = await backup({ url: sourceUrl, outDir: dir, roles: false });
-    expect(currentBackup.manifest.additionalRowCounts?.["marketing.pending_platform_stops"]).toBe(2);
+    const snapshotBackup = await backup({ url: sourceUrl, outDir: dir, roles: false });
+    expect(snapshotBackup.manifest.additionalRowCounts?.["marketing.pending_platform_stops"]).toBe(2);
+    expect(snapshotBackup.manifest.rowCounts["platform.outbound"]).toBe(1);
 
     await people.unsuppress(oldStop);
     await source`update marketing.pending_platform_stops set retry_at = ${changedAt} where phone_hash = ${keptStop}`;
     await source`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
       values (${newStop}, 'rfc8058_unsubscribe', ${changedAt}, ${changedAt})`;
     current = await pendingStops(source);
+    await source.unsafe(`create role ${replayReader} login`);
+    await source.unsafe(`grant execute on function pg_control_system() to ${replayReader}`);
+    await source.unsafe(`grant usage on schema platform, marketing to ${replayReader}`);
+    await source.unsafe(`grant select on platform.consent_events, platform.bans, platform.suppression,
+      platform.erasure_ledger, platform.memberships, platform.people, platform.phone_identities, marketing.pending_platform_stops to ${replayReader}`);
   }, timeout);
 
   afterAll(async () => {
+    if (source) {
+      await source.unsafe(`drop owned by ${replayReader}`);
+      await source.unsafe(`drop role ${replayReader}`);
+    }
     await source?.close();
     for (const url of targets) await dropDb(url);
     if (sourceUrl) await dropDb(sourceUrl);
@@ -108,9 +129,13 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
   }, timeout);
 
   test("a real restore runs only source-current Marketing STOPs after checking the dump", async () => {
-    const recovered = await restoreTo("recovered", { replayFrom: sourceUrl, keepPrivileges: true });
+    expect(await source`select has_table_privilege(${replayReader}::name, 'platform.outbound', 'select') as allowed`)
+      .toEqual([{ allowed: false }]);
+    const recovered = await restoreTo("recovered", { replayFrom: readerUrl(), keepPrivileges: true });
     try {
       expect(await pendingStops(recovered)).toEqual(current);
+      expect(await recovered`select status, provider_message_id from platform.outbound where id = ${settledOutboundId}`)
+        .toEqual([{ status: "sent", provider_message_id: "fixture-settled-receipt" }]);
       const bridge = createNetworkCoreBridge({ sql: recovered, clock: { now: () => changedAt.getTime() + 1_000 } });
       await bridge.retryPendingPlatformStops?.();
       expect(await recovered`select phone_hash from platform.suppression order by phone_hash`)
@@ -119,6 +144,19 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     } finally { await recovered.close(); }
     expect(await pendingStops(source)).toEqual(current);
   }, timeout);
+
+  test.each(["platform.erasure_ledger", "marketing.pending_platform_stops"])(
+    "a replay source without read access to %s fails before checking target creation rights", async table => {
+      const db = new URL(targetUrl("missing_replay_grant")).pathname.slice(1);
+      const restricted = readerUrl();
+      await source.unsafe(`revoke select on ${table} from ${replayReader}`);
+      try {
+        await expect(restore({ serverUrl: restricted, db, dir, keepPrivileges: true, replayFrom: restricted }))
+          .rejects.toThrow(/verify the replay login can read its privacy records/);
+        expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
+      } finally { await source.unsafe(`grant select on ${table} to ${replayReader}`); }
+    }, timeout,
+  );
 
   test("a scratch drill keeps the snapshot STOPs after checking their row count", async () => {
     const drill = await restoreTo("drill");

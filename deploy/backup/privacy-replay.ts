@@ -62,6 +62,30 @@ async function phoneOwners(db: SQL, hashes: string[]): Promise<Map<string, strin
   return owners;
 }
 
+export async function checkReplaySource(sourceUrl: string): Promise<void> {
+  const source = new SQL({ url: sourceUrl, max: 1, connection: { application_name: "network-restore-preflight" } });
+  try {
+    await source.begin(async tx => {
+      await tx`set transaction isolation level repeatable read, read only`;
+      await tx`select * from platform.consent_events limit 0`;
+      await tx`select * from platform.bans limit 0`;
+      await tx`select * from platform.suppression limit 0`;
+      await tx`select id, person_id from platform.erasure_ledger limit 0`;
+      await tx`select person_id, app_id, member_id, state from platform.memberships limit 0`;
+      await tx`select id, phone_hash from platform.people limit 0`;
+      if (await hasPendingPlatformStopQueue(tx)) {
+        await tx`select phone_hash, reason, requested_at, retry_at from marketing.pending_platform_stops limit 0`;
+        const [queue] = await tx<{ pending: boolean }[]>`
+          select exists (select 1 from marketing.pending_platform_stops) as pending
+        `;
+        if (queue?.pending) await phoneOwners(tx, []);
+      }
+    });
+  } catch (cause) {
+    throw new Error("cannot open the replay source before creating the scratch database: set RESTORE_SOURCE_DATABASE_URL to the original database and verify the replay login can read its privacy records", { cause });
+  } finally { await source.close(); }
+}
+
 async function reconcilePendingPlatformStops(target: SQL, source: SQL): Promise<void> {
   const pending = await hasPendingPlatformStopQueue(source)
     ? await source<{ phone_hash: string; reason: string; requested_at: Date; retry_at: Date }[]>`
