@@ -30,6 +30,7 @@ import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowse
 import { adultAge, verifiedBrowserBirthMayBeKept } from "../../core/src/generated/memberAge.ts";
 import { canEnableDomain } from "../../core/src/generated/memberDomains.ts";
 import { canJoin, MIN_MEMBER_AGE, validAge } from "../../core/src/policy.ts";
+import { getTagNode, isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { type AgeReading, type AgeRecord, ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, joinBirthDateUsable, lowestAge, readingAge, signupEligibilityAt, type TeenBarReason } from "./age.ts";
 import { APP_TO_DOMAIN, availableDomainsForAge, defaultDomainsForBrand, DOMAIN_IDS, DOMAIN_TO_APP, isDomainId, resolveJoinDomains, toMemberDomain, type AppId, type AppInfo, type DomainId } from "./apps.ts";
 import { type ConsentEvent, resolveConsent } from "./consent.ts";
@@ -1014,6 +1015,50 @@ export class Accounts {
             modes: { jobsSeeking: false, jobsOffering: false, gigsSeeking: false, gigsOffering: false, cofounderOpen: false },
             at,
           });
+        }
+      }
+      const memberships = await this.store.memberships(personId);
+      for (const m of memberships) {
+        const profile = m.profile;
+        if (!profile || typeof profile !== "object") continue;
+        let changed = false;
+        const nextProfile: Record<string, unknown> = { ...profile };
+        if ("exchangeEnabled" in nextProfile) {
+          delete nextProfile.exchangeEnabled;
+          changed = true;
+        }
+        if ("workModes" in nextProfile) {
+          delete nextProfile.workModes;
+          changed = true;
+        }
+        const rawPrefs = nextProfile.lanesPreferences;
+        if (rawPrefs && typeof rawPrefs === "object" && !Array.isArray(rawPrefs)) {
+          const prefs = rawPrefs as { exchangeEnabled?: unknown; publicTags?: unknown };
+          const hadExchange = "exchangeEnabled" in prefs;
+          const prevTags = Array.isArray(prefs.publicTags) ? prefs.publicTags : [];
+          const nextTags = age < MIN_MEMBER_AGE
+            ? []
+            : prevTags.filter((tagId): tagId is string => {
+                if (typeof tagId !== "string") return false;
+                const node = getTagNode(tagId);
+                return Boolean(
+                  node &&
+                  !node.sensitive &&
+                  !node.adultSubstance &&
+                  !isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet]) &&
+                  node.teenAllowed &&
+                  node.allAgesSafe,
+                );
+              });
+          const tagsChanged =
+            nextTags.length !== prevTags.length || nextTags.some((t, idx) => t !== prevTags[idx]);
+          if (hadExchange || tagsChanged) {
+            nextProfile.lanesPreferences = { publicTags: nextTags };
+            changed = true;
+          }
+        }
+        if (changed) {
+          await this.store.putMembership({ ...m, profile: nextProfile });
         }
       }
     }

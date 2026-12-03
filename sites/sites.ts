@@ -8,6 +8,7 @@ import { dirname, join, relative } from "node:path";
 import { build as buildWorker, formatMessages } from "esbuild";
 import { parse as parseYaml } from "yaml";
 import { mcpUrlFor, skillsConfig } from "./skills.config.ts";
+import { isDevLoopbackAllowed } from "../packages/core/src/dev-loopback.ts";
 import { RUN_WORKER_FIRST } from "../deploy/router.ts";
 import { APPS, stagingSiteOrigins } from "../packages/platform/src/apps.ts";
 import { siteApp } from "../apps/site/prerender.ts";
@@ -59,7 +60,7 @@ export const SKILLS_DIR = join(here, "skills");
 export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 
 export function turnstileScriptUrl(env: Record<string, string | undefined> = process.env): string {
-  if ((env.PLATFORM_ENV ?? "").trim().toLowerCase() !== "dev") return "";
+  if (!isDevLoopbackAllowed(env)) return "";
   const raw = (env.TURNSTILE_SCRIPT_URL ?? "").trim();
   if (!raw) return "";
   try {

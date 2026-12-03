@@ -286,6 +286,16 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     match: (u) => u.hostname.toLowerCase() === "business-api.tiktok.com",
     rewrite: (u, base) => `${base}/ads/tiktok${suffix(u)}`,
   },
+  {
+    id: "ads_reddit",
+    match: (u) => u.hostname.toLowerCase() === "ads-api.reddit.com",
+    rewrite: (u, base) => `${base}/ads/reddit${suffix(u)}`,
+  },
+  {
+    id: "ads_x",
+    match: (u) => u.hostname.toLowerCase() === "ads-api.x.com",
+    rewrite: (u, base) => `${base}/ads/x${suffix(u)}`,
+  },
   // ---- Public ATS, Job Boards & Local Services ----
   {
     id: "ats_greenhouse",

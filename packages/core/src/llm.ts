@@ -17,6 +17,7 @@
 // Optional per-client hooks (ClientOptions) let callers such as evals add request params, observe
 // usage/cost and supply their own transport (e.g. a response cache) without patching global fetch.
 import { RealClock, type Clock } from "./clock.ts";
+import { isDevLoopbackAllowed, isLoopbackHostname, type DevLoopbackEnv } from "./dev-loopback.ts";
 import { findLeaks } from "./guard.ts";
 import { maskPii } from "./pii.ts";
 import type { TrajectoryApp, TrajectoryEntityType, TrajectorySpan } from "./trajectory/types.ts";
@@ -594,6 +595,62 @@ function canonicalJson(v: unknown): string {
 export const DEFAULT_SURPLUS_BASE_URL = "https://api.surplusintelligence.ai/v1";
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
+function llmLoopbackAllowed(env: DevLoopbackEnv): boolean {
+  if (isDevLoopbackAllowed(env)) return true;
+  const deployedValues = [env.PLATFORM_ENV, env.MARKETING_ENV, env.NETWORK_ENV, env.NODE_ENV]
+    .map(v => v?.trim().toLowerCase())
+    .filter((v): v is string => Boolean(v));
+  if (deployedValues.some(v => v === "production" || v === "prod" || v === "staging" || v === "stage")) {
+    return false;
+  }
+  if (env.NODE_ENV?.trim().toLowerCase() === "test") return true;
+  return (
+    deployedValues.length === 0 &&
+    typeof process !== "undefined" &&
+    process.env?.NODE_ENV?.trim().toLowerCase() === "test"
+  );
+}
+
+/**
+ * Validate an env-supplied LLM base URL override (`SURPLUS_BASE_URL` / `OPENAI_BASE_URL`).
+ * Allows only the default HTTPS host (default port, no credentials/query/hash) or a loopback
+ * twin URL in dev/test environments. Any other host or scheme falls back to `defaultUrl`.
+ */
+export function resolveLlmBaseUrl(
+  override: string | undefined,
+  defaultUrl: string,
+  env: DevLoopbackEnv = process.env,
+): string {
+  const trimmed = override?.trim();
+  if (!trimmed) return defaultUrl;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return defaultUrl;
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return defaultUrl;
+  }
+  const normalized = parsed.href.replace(/\/+$/, "");
+  const defaultHost = new URL(defaultUrl).hostname.toLowerCase();
+  if (
+    parsed.protocol === "https:" &&
+    parsed.port === "" &&
+    parsed.hostname.toLowerCase() === defaultHost
+  ) {
+    return normalized;
+  }
+  if (
+    (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+    isLoopbackHostname(parsed.hostname) &&
+    llmLoopbackAllowed(env)
+  ) {
+    return normalized;
+  }
+  return defaultUrl;
+}
+
 /**
  * OpenAI-compatible chat client (OpenAI, Surplus Intelligence). Temperature is not sent (reasoning
  * models ignore it). `fallbacks` are tried in order on 429 / 5xx / network errors.
@@ -607,7 +664,7 @@ export class OpenAILLM implements LLM {
   constructor(
     apiKey = process.env.OPENAI_API_KEY ?? "",
     model = nonEmpty(process.env.JUDGE_MODEL, DEFAULT_MODEL),
-    baseUrl = normalizeBaseUrl(process.env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL),
+    baseUrl = resolveLlmBaseUrl(process.env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL, process.env),
     private hooks: ClientOptions = {},
     fallbacks: Endpoint[] = [],
   ) {
@@ -668,8 +725,8 @@ export function cloudflareAiToken(env: Record<string, string | undefined> = proc
  */
 export function endpointsFor(providerName: Provider | string, env: Record<string, string | undefined> = process.env): Endpoint[] {
   const provider = parseProvider(providerName);
-  const surplus = { baseUrl: normalizeBaseUrl(env.SURPLUS_BASE_URL, DEFAULT_SURPLUS_BASE_URL), apiKey: env.SURPLUS_API_KEY?.trim() ?? "" };
-  const openai = { baseUrl: normalizeBaseUrl(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL), apiKey: env.OPENAI_API_KEY?.trim() ?? "" };
+  const surplus = { baseUrl: resolveLlmBaseUrl(env.SURPLUS_BASE_URL, DEFAULT_SURPLUS_BASE_URL, env), apiKey: env.SURPLUS_API_KEY?.trim() ?? "" };
+  const openai = { baseUrl: resolveLlmBaseUrl(env.OPENAI_BASE_URL, DEFAULT_OPENAI_BASE_URL, env), apiKey: env.OPENAI_API_KEY?.trim() ?? "" };
   const order = provider === "surplus" ? [surplus, openai] : [openai];
   return order.filter(e => e.apiKey);
 }

@@ -737,4 +737,61 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
     expect(seen).toHaveLength(6);
     expect(seen.every((s) => s.redirect === "error")).toBe(true);
   });
+
+  test("age downgrade below 18 scrubs lanesPreferences in Accounts and POST /api/me/domains filters minor tags under join lock", async () => {
+    const store = new MemoryPeopleStore();
+    const lockKeys: string[] = [];
+    const origWithLock = store.withLock.bind(store);
+    store.withLock = async <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+      lockKeys.push(key);
+      return origWithLock(key, fn);
+    };
+    const c = make(store);
+    const phone = newPhone();
+    await c.api.accounts.invite(APPS.ntwrk, phone);
+    const cookie = await c.login("ntwrk", phone);
+
+    const joinRes = await c.call("ntwrk", "POST", "/api/join", {
+      firstName: "Jordan",
+      age: 28,
+      consent: { sms: true, version: APPS.ntwrk.consent.version },
+      domains: ["friendship", "business"],
+    }, { cookie });
+    expect(joinRes.status).toBe(200);
+    const person = (await c.api.accounts.personFor(phone))!;
+    const personId = person.id;
+
+    // Save adult workModes, exchangeEnabled, and mixed publicTags via POST /api/me/domains under join lock
+    lockKeys.length = 0;
+    const adultUpdate = await c.call("ntwrk", "POST", "/api/me/domains", {
+      workModes: { gigsSeeking: true, cofounderOpen: true },
+      exchangeEnabled: true,
+      tags: ["interest:climbing", "gig_type:consulting_sprint"],
+    }, { cookie });
+    expect(adultUpdate.status).toBe(200);
+    expect(lockKeys).toContain(`join:${phone}`);
+
+    // Lower age to 16 directly via Accounts.recordAge -> lanesPreferences.exchangeEnabled and adult tags are scrubbed
+    await c.api.accounts.recordAge(phone, person, 16);
+    const afterDowngrade = (await store.memberships(personId)).find(m => m.app === "ntwrk");
+    expect(afterDowngrade?.profile.lanesPreferences).toEqual({ publicTags: ["interest:climbing"] });
+    expect((await store.getWorkModes(personId))?.gigsSeeking).toBe(false);
+
+    // Even if an adult/sensitive tag somehow remains in stored lanesPreferences, minor POST /api/me/domains filters it out
+    await store.putMembership({
+      ...afterDowngrade!,
+      profile: {
+        ...afterDowngrade!.profile,
+        lanesPreferences: { publicTags: ["interest:climbing", "gig_type:consulting_sprint", "nationality:mexican"] },
+      },
+    });
+    const minorUpdate = await c.call("ntwrk", "POST", "/api/me/domains", {
+      exchangeEnabled: false,
+    }, { cookie });
+    expect(minorUpdate.status).toBe(200);
+    expect(minorUpdate.body.tags).toEqual(["interest:climbing"]);
+    expect(minorUpdate.body.exchangeEnabled).toBeUndefined();
+    const persisted = (await store.memberships(personId)).find(m => m.app === "ntwrk");
+    expect(persisted?.profile.lanesPreferences).toEqual({ publicTags: ["interest:climbing"] });
+  });
 });
