@@ -272,6 +272,13 @@ export function markManualCase(
     (!notes.trim() || !hasVerifiedMarketingBudgetReceipt(state.cases[def.id]))) {
     throw new Error("LT-MKT-06 requires the authenticated local receipt and notes for the staged cap and real OpenAI fallback.");
   }
+  if (def.probeKey === "staged_ops_metrics" && outcome === "pass") {
+    const checkpoint = state.cases[def.id];
+    if (checkpoint?.probeKey !== def.probeKey ||
+        (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed") || !notes.trim()) {
+      throw new Error("LT-DEPLOY-05 requires the verified metrics read and collector evidence notes.");
+    }
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   if (def.probeKey === "marketing_personas_live" && outcome === "pass") {
     const previous = state.cases[def.id];
@@ -351,6 +358,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
   }
   if (checkpoint?.id === "LT-MCP-01" && checkpoint.probeKey !== "staged_mcp_protocol_matrix" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
+    return "pending";
+  }
+  if (checkpoint?.id === "LT-DEPLOY-05" &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (checkpoint.probeKey !== "staged_ops_metrics" || !checkpoint.manualNotes?.trim())))) {
     return "pending";
   }
   if (checkpoint?.id === "LT-MCP-06" &&

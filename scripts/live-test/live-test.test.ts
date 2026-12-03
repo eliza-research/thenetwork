@@ -7,7 +7,15 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
+import { createBackend, jsonLogger, loadConfig } from "../../deploy/backend/backend.ts";
+import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../deploy/backend/ops.ts";
+import { SimClock } from "../../packages/core/src/clock.ts";
+import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
+import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
+import { NetworkService } from "../../packages/network/service/service.ts";
+import { turnWatchMetrics } from "../../packages/network/service/turn-watch.ts";
 import { runCli } from "./cli.ts";
 import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
 import { MARKETING_BUDGET_CHECKS, verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
@@ -243,6 +251,81 @@ describe("LT-MKT-06 Marketing budget qualification", () => {
     expect(selectRunnableCases([def], state).run).toEqual([def]);
   });
 });
+
+it.skipIf(!pgAvailable)("LT-DEPLOY-05 verifies refused and authorized metrics on the same staging build", async () => {
+  const clock = new SimClock(Date.UTC(2026, 10, 27));
+  const token = "fixture-ops-metrics-token".padEnd(40, "x");
+  const build = "7".repeat(40);
+  const dir = makeTempDir();
+  const db = await testDb();
+  const sql = new SQL({ url: db, max: 2 });
+  const service = new NetworkService({ url: db, clock, networks: [{ id: "ntwrk:nyc" }], env: { PLATFORM_ENV: "dev" }, notify: false, log: () => {} });
+  let http: HttpServer | undefined;
+  try {
+    const local = loadConfig({ PLATFORM_ENV: "dev", BUILD_ID: build, DATABASE_URL: db, OPS_METRICS_TOKEN: token });
+    const config = { ...local, env: "staging" as const, ops: { ...local.ops, env: "staging" } };
+    const log = jsonLogger(() => {});
+    const ops = createOps({ config: config.ops, probes: () => [...service.runtimes.values()].map(runtimeProbe),
+      store: new PgAlertStore(sql), now: () => clock.now(), log, line: () => lineMetrics(sql),
+      turns: now => turnWatchMetrics(sql, now), catalog: now => catalogMetrics(sql, now), cost: service.cost });
+    const backend = createBackend({ svc: service, config, log, ops, now: () => clock.now(), ping: async () => { await sql`select 1`; return true; } });
+    await ops.tick();
+
+    const metricsRequests: Array<"anonymous" | "authorized"> = [];
+    let fault: "none" | "schema" | "build" | "anonymous" | "health" = "none";
+    http = await serveHttp({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+      const response = await backend.publicFetch(request);
+      const path = new URL(request.url).pathname;
+      if (path === "/healthz" && fault === "health") return Response.json({ ok: true }, { headers: response.headers });
+      if (path !== "/ops/metrics") return response;
+      const authorized = request.headers.has("authorization");
+      metricsRequests.push(authorized ? "authorized" : "anonymous");
+      if (!authorized && fault === "anonymous") return Response.json({ ok: true });
+      if (response.status !== 200) return response;
+      const body = await response.json();
+      return Response.json({ marker: "synthetic_ops_private_body", ...body,
+        ...(fault === "schema" ? { line: {} } : {}), ...(fault === "build" ? { build: "6".repeat(40) } : {}),
+      }, { headers: response.headers });
+    } });
+
+    const run = async (name: string, bearer = token) => {
+      const logDir = join(dir, name);
+      const state = join(logDir, "state.json");
+      metricsRequests.length = 0;
+      const code = await runCli({ argv: ["run", "--only", "LT-DEPLOY-05", "--skip-network", "--state", state, "--log-dir", logDir, "--json"],
+        env: { LIVE_TEST_BASE_URL: http!.url.origin, OPS_METRICS_TOKEN: bearer }, cwd: dir,
+        stdout: () => {}, stderr: () => {} });
+      const receipt = readCaseLog(join(logDir, "LT-DEPLOY-05.json"));
+      expect(receipt).toBeDefined();
+      expect(loadState(state).budget).toMatchObject({ requests: 0, spentUsd: 0 });
+      expect(JSON.stringify(receipt)).not.toContain(token);
+      expect(JSON.stringify(receipt)).not.toContain("synthetic_ops_private_body");
+      return { code, status: receipt?.status, details: receipt?.details };
+    };
+
+    expect.soft(await run("verified")).toMatchObject({ code: 0, status: "manual_pending", details: {
+      build, groups: ["networks", "line", "turns", "catalog", "cost", "alerts"],
+      checks: [{ status: 200, ok: true }, { status: 401, ok: true }, { status: 200, ok: true }],
+    } });
+    expect.soft(metricsRequests).toEqual(["anonymous", "authorized"]);
+    expect.soft(await run("wrong-token", `${token}wrong`)).toMatchObject({ code: 1, status: "failed" });
+    fault = "schema";
+    expect.soft(await run("wrong-schema")).toMatchObject({ code: 1, status: "failed" });
+    fault = "build";
+    expect.soft(await run("wrong-build")).toMatchObject({ code: 1, status: "failed" });
+    fault = "anonymous";
+    expect.soft(await run("public-metrics")).toMatchObject({ code: 1, status: "failed" });
+    expect.soft(metricsRequests).toEqual(["anonymous"]);
+    fault = "health";
+    expect.soft(await run("unverified-host")).toMatchObject({ code: 1, status: "failed" });
+    expect.soft(metricsRequests).toEqual([]);
+  } finally {
+    await http?.stop(true);
+    await service.close();
+    await sql.close();
+    await dropTestDb();
+  }
+}, 120_000);
 
 describe("Partiful live-test operator kit", () => {
   it("prints a private assisted kit without creating a live-test checkpoint", async () => {
@@ -977,6 +1060,17 @@ describe("live-test preflight classification", () => {
 });
 
 describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and report", () => {
+  it("reopens generic metrics passes and requires the named read and collector receipt before completion", () => {
+    const state = createEmptyState();
+    const metrics = getCaseById("LT-DEPLOY-05")!;
+    recordCaseResult(state, { ...metrics, probeKey: "http_staging_probe" }, { status: "passed" });
+    expect(buildReportSummary([metrics], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0 });
+    expect(() => markManualCase(state, metrics, "pass", "Fixture collector receipt")).toThrow("verified metrics read");
+    recordCaseResult(state, metrics, { status: "manual_pending" });
+    expect(() => markManualCase(state, metrics, "pass", "")).toThrow("collector evidence notes");
+    expect(markManualCase(state, metrics, "pass", "Fixture collector receipt").status).toBe("manual_passed");
+  });
+
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");

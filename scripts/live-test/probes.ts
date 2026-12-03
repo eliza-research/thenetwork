@@ -34,6 +34,7 @@ import { photoScreenLiveProbe } from "./photo-screen.ts";
 import { checkTcpPort, localPostgresPort } from "./preflight.ts";
 import { relayClefQualification } from "./relay-clef.ts";
 import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
+import { stagedOpsMetrics } from "./staged-ops-metrics.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -725,7 +726,7 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
   };
 };
 
-const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
+const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03"]);
 
 const updateHandoffProbe: ProbeHandler = async ctx => {
   const target = selectStagedUpdateHandoffSite(ctx.env);
@@ -1472,6 +1473,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
   staged_calendar_negative_controls: stagedCalendarNegativeProbe,
+  staged_ops_metrics: stagedOpsMetrics,
   staged_update_handoff_probe: updateHandoffProbe,
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
   chatgpt_connector_checklist: manualChecklistProbe,
