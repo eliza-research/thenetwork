@@ -1918,9 +1918,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           if (arrival.pivotedToVenueId) {
             const nextVenue = this.venues.getVenue(arrival.pivotedToVenueId);
             if (opp && nextVenue) {
-              opp.venueId = nextVenue.id;
-              opp.venue = nextVenue.name;
-              opp.venueArea = nextVenue.neighborhood;
+              this.syncBookedVenue(opp, nextVenue);
               opp.backupPivoted = true;
             }
           } else if (arrival.state === "venue_closed" || arrival.state === "venue_full") {
@@ -12143,12 +12141,92 @@ export class ConsentNetwork implements NetworkUnderTest {
     const shouldQuarantine = evaluateVenueQuarantine(reportedClosed, reportedFull);
     if (shouldPivot && backup && opts.apply !== false) {
       opp.backupPivoted = true;
-      opp.venueId = backup.id;
-      opp.venue = backup.name;
-      opp.venueArea = backup.neighborhood;
+      this.syncBookedVenue(opp, backup);
       this.dirty = true;
     }
     return { shouldPivot, shouldQuarantine, ...(shouldPivot && backup ? { backupVenue: backup } : {}) };
+  }
+
+  private syncBookedVenue(o: Opp, venue: Pick<VenueRecord, "id" | "name" | "neighborhood">) {
+    o.venueId = venue.id;
+    o.venue = venue.name;
+    o.venueArea = venue.neighborhood;
+    if (o.plan) {
+      o.plan = { ...o.plan, venueId: venue.id, place: { name: venue.name, ...(venue.neighborhood ? { area: venue.neighborhood } : {}) } };
+      if (o.planRun) o.planRun = { ...o.planRun, plan: o.plan };
+    }
+  }
+
+  private swapVenuePoolFor(o: Opp, city: CityId): readonly VenueRecord[] {
+    const basePool = this.venuePoolForCity(city);
+    if (!o.plan || o.teenRuleAt === undefined) return basePool;
+    const plan = o.plan;
+    const planCity = isCity(plan.city) ? plan.city : isCity(city) ? city : this.networkCity();
+    const baseById = new Map(basePool.map(v => [v.id, v]));
+    const geoById = new Map(VENUES.map(v => [v.id, v]));
+    return planVenuesForCity(planCity)
+      .filter(pv => planCatalogPlace({ venueId: pv.id, activityId: plan.activityId, city: planCity }))
+      .map(pv => {
+        const existing = baseById.get(pv.id);
+        if (existing) return existing;
+        const geo = geoById.get(pv.id);
+        const neighborhood = geo?.neighborhood ?? pv.area;
+        const outdoor = geo?.kind === "park" || geo?.kind === "waterfront" || geo?.kind === "plaza" || geo?.kind === "courts";
+        const indoor = geo?.kind !== "park" && geo?.kind !== "waterfront" && geo?.kind !== "courts";
+        const category = geo?.kind === "waterfront"
+          ? "waterfront_park"
+          : geo?.kind === "park" || geo?.kind === "plaza"
+            ? "park"
+            : geo?.kind === "museum"
+              ? "museum_gallery"
+              : geo?.kind === "library"
+                ? "bookstore_cafe"
+                : geo?.kind === "market"
+                  ? "food_hall"
+                  : geo?.kind === "cafe_district"
+                    ? "coffee_shop"
+                    : "community_space";
+        return {
+          id: pv.id,
+          name: pv.name,
+          city: planCity,
+          neighborhood,
+          address: "",
+          lat: geo?.lat ?? 40.73,
+          lng: geo?.lng ?? -73.99,
+          category,
+          public: true as const,
+          status: "active" as const,
+          priceTier: pv.priceTier,
+          ageMin: 0,
+          allAges: true,
+          isBarOnly: false,
+          alcoholOptional: true,
+          isAlcoholCentric: false,
+          servesVegetarian: false,
+          servesVegan: false,
+          wheelchairAccessible: false,
+          separateChecks: pv.priceTier === 0,
+          walkInGroupCapacity: pv.capacity ?? plan.size.max,
+          reservationRequired: false,
+          noiseLevel: geo?.kind === "market" || geo?.kind === "courts" || geo?.kind === "rec_center" ? "conversational" as const : "quiet" as const,
+          liveMusicAtNight: false,
+          indoor,
+          outdoor,
+          weatherSensitive: geo?.kind === "park" || geo?.kind === "waterfront" || geo?.kind === "courts",
+          arrivalLandmark: "",
+          hours: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({
+            weekday,
+            openMin: (weekday >= 5 ? pv.hours.weekend[0] : pv.hours.weekday[0]) * 60,
+            closeMin: (weekday >= 5 ? pv.hours.weekend[1] : pv.hours.weekday[1]) * 60,
+          })),
+          source: "curated" as const,
+          lastVerifiedAt: this.now(),
+          closureReports: 0,
+          hobbies: geo?.tags ?? [],
+          personaPriors: { default: { alpha: 8, beta: 2 } },
+        };
+      });
   }
 
   private backupVenueForPivot(venueId: string, fallback?: VenueRecord): VenueRecord | undefined {
@@ -12518,7 +12596,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const city: CityId = this.opts.city ?? "nyc";
     const tz = o.meetingTimeZone ?? this.cityTz();
-    const pool = this.venuePoolForCity(city);
+    const pool = this.swapVenuePoolFor(o, city);
     const mode: "date" | "group" | "solo" | "professional" = isBusinessDomain(this.app.id) ? "professional" : going.length >= 3 ? "group" : "date";
     const oldVenueId = o.venueId;
     let state = o.venueSuggestion;
@@ -12562,12 +12640,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     const when = whenPhrase(o.meetingAt, tz);
     if (pivoted.state.action === "propose_next" && pivoted.state.current) {
       const next = pivoted.state.current.venue;
-      o.venueId = next.id;
-      o.venue = next.name;
-      o.venueArea = next.neighborhood;
+      this.syncBookedVenue(o, next);
       o.backupVenueId = pivoted.state.backup?.venue.id;
-      this.venues.upsertVenue(next);
-      if (pivoted.state.backup?.venue) this.venues.upsertVenue(pivoted.state.backup.venue);
+      if (next.address) this.venues.upsertVenue(next);
+      if (pivoted.state.backup?.venue.address) this.venues.upsertVenue(pivoted.state.backup.venue);
       this.meetups.registerMeetup({
         meetupId: o.id,
         app: this.app.id,
