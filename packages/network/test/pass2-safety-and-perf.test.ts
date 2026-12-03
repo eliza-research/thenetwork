@@ -279,6 +279,24 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("got here")).toBeUndefined();
     expect(parseArrivalText("arrived")).toBeUndefined();
   });
+
+  test("parseArrivalText reads 'just'/'right' before here and outside as arrived", () => {
+    expect(parseArrivalText("I'm just here")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm right here")?.state).toBe("arrived");
+    expect(parseArrivalText("just here")?.state).toBe("arrived");
+    expect(parseArrivalText("right here")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm just outside")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm right outside")?.state).toBe("arrived");
+    expect(parseArrivalText("just outside")?.state).toBe("arrived");
+    expect(parseArrivalText("we're just here")?.state).toBe("arrived");
+    expect(parseArrivalText("we're right outside")?.state).toBe("arrived");
+    expect(parseArrivalText("we are just here")?.state).toBe("arrived");
+    expect(parseArrivalText("right here now")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm right here, come find me")?.state).toBe("arrived");
+    expect(parseArrivalText("I am not just here")).toBeUndefined();
+    expect(parseArrivalText("I'm just not here")).toBeUndefined();
+    expect(parseArrivalText("we're just not here")).toBeUndefined();
+  });
   test("parseArrivalText keeps ETAs of 100+ minutes, clamped to 90", () => {
     expect(parseArrivalText("I’ll be 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
     expect(parseArrivalText("I’m running 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
