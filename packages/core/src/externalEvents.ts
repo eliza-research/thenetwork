@@ -744,20 +744,24 @@ const MEETUP_CREATE_EVENT_MUTATION = `mutation CreateImpromptuEvent($input: Crea
   }
 }`;
 
-const MEETUP_POLL_RSVPS_QUERY = `query PollEventRsvps($eventId: ID!) {
+type MeetupRsvpProjection = "full" | "screening";
+
+function meetupPollRsvpsQuery(projection: MeetupRsvpProjection): string {
+  const identity = projection === "full" ? `
+          id
+          member {
+            id
+            name
+          }` : "";
+  return `query PollEventRsvps($eventId: ID!) {
   event(id: $eventId) {
     id
     status
     rsvps(first: 50) {
       edges {
         node {
-          id
           status
-          updated
-          member {
-            id
-            name
-          }
+          updated${identity}
           answer {
             text
           }
@@ -766,6 +770,7 @@ const MEETUP_POLL_RSVPS_QUERY = `query PollEventRsvps($eventId: ID!) {
     }
   }
 }`;
+}
 
 function isoDurationMinutes(startIso: string, endIso: string): string {
   const startMs = Date.parse(startIso);
@@ -835,7 +840,11 @@ export function buildMeetupCreateEventRequest(
   };
 }
 
-export function buildMeetupPollRsvpsRequest(eventId: string, oauthAccessToken: string): HttpRequestSpec {
+export function buildMeetupPollRsvpsRequest(
+  eventId: string,
+  oauthAccessToken: string,
+  projection: MeetupRsvpProjection = "full",
+): HttpRequestSpec {
   return {
     url: MEETUP_GRAPHQL_ENDPOINT,
     method: "POST",
@@ -844,7 +853,7 @@ export function buildMeetupPollRsvpsRequest(eventId: string, oauthAccessToken: s
       "content-type": "application/json",
     },
     body: {
-      query: MEETUP_POLL_RSVPS_QUERY,
+      query: meetupPollRsvpsQuery(projection),
       variables: { eventId },
     },
   };
@@ -1322,7 +1331,7 @@ export async function dispatchMeetupCreateEvent(
 export async function dispatchMeetupPollRsvps(
   eventId: string,
   oauthAccessToken: string,
-  opts: ExecuteExternalEventRequestOptions & { fallbackIso?: string } = {}
+  opts: ExecuteExternalEventRequestOptions & { fallbackIso?: string; projection?: MeetupRsvpProjection } = {}
 ): Promise<
   | {
       ok: true;
@@ -1335,7 +1344,7 @@ export async function dispatchMeetupPollRsvps(
   if (!oauthAccessToken.trim() || !eventId.trim()) {
     return { ok: false, status: 0, reason: "missing_meetup_credentials" };
   }
-  const request = buildMeetupPollRsvpsRequest(eventId, oauthAccessToken);
+  const request = buildMeetupPollRsvpsRequest(eventId, oauthAccessToken, opts.projection);
   const executed = await executeExternalEventRequest(request, opts);
   if (!executed.ok) return executed;
   if (Array.isArray(executed.data.errors) && executed.data.errors.length > 0) {

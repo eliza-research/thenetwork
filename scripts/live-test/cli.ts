@@ -97,6 +97,7 @@ function resolveCommand(argv: string[]): { command: string; positional: string[]
           "only",
           "fixture",
           "seats",
+          "event",
           "budget-usd",
           "max-requests",
           "state",
@@ -142,6 +143,7 @@ function usageText(): string {
     "  reset <id|all>            Reset case checkpoint(s) to pending",
     "  mark-manual <id>          Record human result (--pass|--fail --notes \"...\")",
     "  luma-event-fixture        Verify and cancel one private Luma fixture (--fixture <slug-suffix> --seats <available|full> --calendar-fixture)",
+    "  meetup-rsvp-readback      Read one Meetup test event (--event <id> --organizer-fixture)",
     "  partiful-kit              Print the private LT-EXT-06 fixture as JSON",
     "  partiful-attach <kit.json> <event-url>  Attach a host URL to the original private fixture",
     "  manifest                  Emit full machine-readable case & credential manifest",
@@ -212,6 +214,21 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
       const { verifyLumaEventFixture } = await import("./luma-event-fixture.ts");
       const result = await verifyLumaEventFixture({ slug: `ntwrk-854-${suffix}`, seats, env, nowMs: new RealClock().now() });
       out(JSON.stringify({ caseId: "LT-EXT-01", ...result }, null, 2));
+      return result.ok ? 0 : 1;
+    }
+
+    if (command === "meetup-rsvp-readback") {
+      if (["help", "h", "dry-run"].some(flag => hasFlag(argv, flag))) {
+        out(usageText());
+        return 0;
+      }
+      const eventId = getFlagValue(argv, "event")?.trim();
+      if (positional.length > 0 || !eventId || eventId.length > 200 || !hasFlag(argv, "organizer-fixture")) {
+        throw new Error("Specify --event with an existing isolated test event and --organizer-fixture with organizer authorization.");
+      }
+      const { readMeetupRsvpFixture } = await import("./meetup-rsvp-readback.ts");
+      const result = await readMeetupRsvpFixture(eventId, env, new Date(new RealClock().now()).toISOString());
+      out(JSON.stringify({ caseId: "LT-EXT-05", ...result }, null, 2));
       return result.ok ? 0 : 1;
     }
 
