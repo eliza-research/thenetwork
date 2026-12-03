@@ -182,7 +182,7 @@ import { lowestAge } from "../../platform/src/age.ts";
 import { allNeighborhoods, findCityNeighborhood, meetingSpot, nearbyVenues, NEIGHBORHOOD, NEIGHBORHOODS, neighborhood, travelMinutes, travelMinutesInCity, VENUES, venuesForCity, type Venue } from "./geo.ts";
 import { isPanicHaltedState, RelayDesk, withdrawsSwap, type RelayAsk, type RelayCallOptions, type RelayHost, type RelayMatch, type RelayMember, type RelayOutcome, type RelayState } from "./relay.ts";
 import { VenueManager, type ExternalVenueProvider, type VenueManagerState } from "./venue-manager.ts";
-import { arrivalDigestPrefix, evaluateMeetupPhase, MeetupCoordinator, noShowPingDeliveryKey, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
+import { arrivalDigestPrefix, deferredNoShowPingKey, evaluateMeetupPhase, MeetupCoordinator, noShowPingDeliveryKey, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
 import { parseRelayRequest, type RelayRecord } from "../../engine/src/relay.ts";
 import { APPEARANCE_PREFIX, appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
 import { datingFactsOf, datingStatementOf, type DatingFacts } from "../../engine/src/packs/slop/profile.ts";
@@ -1188,6 +1188,7 @@ type SendHook =
   | { t: "venue_swap"; oppId: string; venueId: string; meetingAt?: number }
   | { t: "meetup_pivot"; oppId: string; venueId: string }
   | { t: "waiting_notice"; oppId: string }
+  | { t: "no_show_ping"; oppId: string; key: string }
   | { t: "arrival_relay"; oppId: string; venueId: string; scheduleRevision?: number }
   | ({ t: "group_late" } & LateArrivalDelivery)
   | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true; queuedAt?: number; inboundCount?: number } | { t: "checkin" }
@@ -10478,7 +10479,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (streak && ((o.hook?.t !== "drop_notice" && o.hook?.t !== "meetup_pivot") || o.noDefer)) return this.refuse(m.id, kind, "conversation_streak", fns);
       if (streak || !this.timingOk(m, timing, now)) {
         if (o.noDefer) return "deferred";
-        this.deferred.push({ memberId: m.id, body, meta, kind, o, timing });
+        const options = o.hook?.t === "no_show_ping" ? { ...o, key: o.hook.key } : o;
+        this.deferred.push({ memberId: m.id, body, meta, kind, o: options, timing });
         this.counters.deferred++;
         this.ctx.log(streak ? "send_held" : "send_deferred", { memberId: m.id, kind, ...(streak ? { reason: "conversation_streak" } : { until: this.openAt(m, timing, now) }), ...(meta.proposalId ? { oppId: meta.proposalId } : {}) });
         return "deferred";
@@ -10757,6 +10759,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       };
       case "waiting_notice": return {
         valid: () => this.meetups.waitingNoticeCurrent(h.oppId, m.id, now()),
+      };
+      case "no_show_ping": return {
+        valid: () => {
+          const meetup = this.meetups.getMeetup(h.oppId);
+          return !!meetup && o?.stage === "scheduled" && o.meetingAt === meetup.startMs && o.status.get(m.id) === "yes"
+            && meetup.participants.every(id => this.adultMember(id))
+            && h.key === deferredNoShowPingKey(meetup, m.id, o.scheduleRevision ?? 0, now());
+        },
       };
       case "arrival_relay": return {
         valid: () => {
@@ -12018,10 +12028,13 @@ export class ConsentNetwork implements NetworkUnderTest {
           ? this.publicMeetupVenueAddress(opts.meetupId, body)
           : undefined;
         const meetup = this.meetups.getMeetup(opts.meetupId);
+        const deferredPing = opts.kind === "no_show_ping" && meetup && opp?.stage === "scheduled"
+          ? deferredNoShowPingKey(meetup, to, opp.scheduleRevision ?? 0, this.now()) : undefined;
         const sent = this.send(m, body, { type: msgType, proposalId: opts.meetupId }, sendKind, {
           about,
-          noDefer: opts.kind === "arrival_relay" ? opts.digest : opts.kind === "pre_brief" || opts.kind === "no_show_ping",
+          noDefer: opts.kind === "arrival_relay" ? opts.digest : opts.kind === "pre_brief" || (opts.kind === "no_show_ping" && !deferredPing),
           ...(opts.kind === "no_show_ping" ? { key: noShowPingDeliveryKey(opts.meetupId, to, opp?.scheduleRevision) } : {}),
+          ...(deferredPing ? { hook: { t: "no_show_ping" as const, oppId: opts.meetupId, key: deferredPing } } : {}),
           ...(opts.kind === "backup_pivot" ? { hook: { t: "meetup_pivot" as const, oppId: opts.meetupId, venueId: meetup?.activeVenueId ?? "" } } : {}),
           ...(opts.kind === "waiting_notice" ? { hook: { t: "waiting_notice" as const, oppId: opts.meetupId } } : {}),
           ...(opts.kind === "arrival_relay" ? { hook: { t: "arrival_relay" as const, oppId: opts.meetupId, venueId: meetup?.activeVenueId ?? "", scheduleRevision: opp?.scheduleRevision ?? 0 } } : {}),

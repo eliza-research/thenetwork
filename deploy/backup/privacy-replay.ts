@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { hasPendingPlatformStopQueue, installPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
 import { replaysErasure, replaysLeave, replaysSourceRow, replaysStop, restoredText, type RestoredTextStatus } from "../../packages/core/src/generated/databaseRestore.ts";
@@ -9,7 +10,29 @@ export interface PrivacyReplayResult extends RestoredTextsResult { consentEvents
 
 const SOURCE_TEXT_COLUMNS = ["status", "attempts", "next_attempt_at", "updated_at", "lease_owner", "lease_until", "in_doubt", "provider_message_id",
   "provider_message_ids", "chat_id", "transport", "new_conversation", "reengagement", "person_cap", "sent_at", "delivered_at", "read_at",
-  "ended_at", "last_error", "note", "history_recorded", "to_address", "body", "leak_released_by"].join(", ");
+  "ended_at", "last_error", "note", "history_recorded", "to_address", "body", "leak_released_by"];
+
+const REPLAY_QUIET_HOLD = `,
+  quiet_held = t.quiet_held or coalesce(s.quiet_held, false) or s.status = 'deferred_quiet_hours',
+  admission_context_hash = case
+    when s.body is null or s.to_address is null then null
+    when t.admission_context_hash is not null and s.admission_context_hash is not null
+      and t.admission_context_hash <> s.admission_context_hash then null
+    when $1::text::jsonb ? 'admission_context_hash' then s.admission_context_hash
+    when s.fingerprint = t.fingerprint then t.admission_context_hash
+    else null
+  end`;
+
+async function supportsQuietHoldReplay(tx: SQL, currentSource: boolean): Promise<boolean> {
+  const [{ ready }] = await tx<{ ready: boolean }[]>`select count(*) = 2 as ready from pg_attribute
+    where attrelid = 'platform.outbound'::regclass and not attisdropped
+      and attname in ('quiet_held', 'admission_context_hash')`;
+  if (!ready && currentSource) {
+    const migration = new URL("../../packages/db/migrations/0114_outbound_quiet_hold.sql", import.meta.url);
+    await tx.unsafe(await readFile(migration, "utf8"));
+  }
+  return ready || currentSource;
+}
 
 const PARKED = ["parked_leak_review"];
 const IN_DOUBT = [...GATEWAY_WAITING, "failed_unknown"];
@@ -27,16 +50,20 @@ async function settleRestoredTexts(tx: SQL, src: SQL | undefined, at: Date): Pro
   const unsettled = await tx`select id, status from platform.outbound where status = any(${UNSETTLED}::text[]) order by id` as { id: string; status: string }[];
   const ids = unsettled.map(r => r.id);
   const source = new Map((src && ids.length
-    ? await src`select id, to_jsonb(o)::text as row from platform.outbound o where id = any(${ids}::text[])` as { id: string; row: string }[]
-    : []).map(r => [r.id, r.row] as const));
+    ? await src<{ id: string; row: string; quiet_fields: boolean }[]>`select id, to_jsonb(o)::text as row,
+        to_jsonb(o) ? 'quiet_held' as quiet_fields from platform.outbound o where id = any(${ids}::text[])`
+    : []).map(row => [row.id, row] as const));
+  const replayQuietHold = source.size > 0 && await supportsQuietHoldReplay(tx, [...source.values()].some(row => row.quiet_fields));
   const ended: string[] = [];
   let textsTaken = 0;
   for (const { id, status } of unsettled) {
     const row = source.get(id);
     switch (restoredText(restoredTextStatus(status), src !== undefined, row !== undefined)) {
       case "TakeSourceText":
-        await tx.unsafe(`update platform.outbound t set (${SOURCE_TEXT_COLUMNS}) =
-          (select ${SOURCE_TEXT_COLUMNS} from jsonb_populate_record(null::platform.outbound, $1::text::jsonb)) where t.id = $2`, [row!, id]);
+        await tx.unsafe(`update platform.outbound t
+          set (${SOURCE_TEXT_COLUMNS.join(", ")}) = (${SOURCE_TEXT_COLUMNS.map(column => `s.${column}`).join(", ")})
+          ${replayQuietHold ? REPLAY_QUIET_HOLD : ""}
+          from jsonb_populate_record(null::platform.outbound, $1::text::jsonb) s where t.id = $2`, [row!.row, id]);
         textsTaken++;
         break;
       case "EndRestoredText": ended.push(id); break;

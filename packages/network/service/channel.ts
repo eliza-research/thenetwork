@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, MINUTE, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
@@ -17,7 +18,7 @@ import { cofounderDeliveryIdPrefix } from "../../core/src/generated/cofounderDis
 import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../core/src/generated/meetingReschedule.ts";
 import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, meetingFeedbackPrefix, meetingFeedbackWindow, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
 import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
-import { evaluateMeetupPhase, noShowPingDeliveryKey, noShowPingDeliveryPrefix, noShowPingText } from "../src/meetup-coord.ts";
+import { deferredNoShowPingKey, evaluateMeetupPhase, noShowPingDeliveryKey, noShowPingDeliveryPrefix, noShowPingText, type MeetupCoordRecord } from "../src/meetup-coord.ts";
 import { isPanicHaltedState } from "../src/relay.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
@@ -224,6 +225,10 @@ async function waitingNoticeAdmission(tx: SQL, row: QueueRow, runtimeId: string,
   return msg ? { ok: true } : refused;
 }
 
+function noShowPingContextHash(id: string, meetup: MeetupCoordRecord): string {
+  return createHash("sha256").update(JSON.stringify([id, meetup.startMs, meetup.activeVenueId, meetup.firstArrivedAtMs ?? meetup.startMs])).digest("hex");
+}
+
 async function noShowPingAdmission(tx: SQL, row: QueueRow, runtimeId: string, now: number): Promise<RecipientCheck> {
   const refused = { ok: false, reason: "no_show_ping_changed" } as const;
   const keyed = row.id.startsWith(noShowPingDeliveryPrefix);
@@ -240,10 +245,16 @@ async function noShowPingAdmission(tx: SQL, row: QueueRow, runtimeId: string, no
     || opp?.stage !== "scheduled" || opp.meetingAt !== meetup.startMs
     || evaluateMeetupPhase(now, meetup.startMs, meetup.met) !== "active_arrival") return refused;
   const revision = opp.scheduleRevision ?? 0;
-  const current = keyed
-    ? row.id === noShowPingDeliveryKey(opp.id, row.memberId, revision)
-    : row.createdAt >= (meetup.firstArrivedAtMs ?? meetup.startMs) + noShowPingLateMin * MINUTE
+  if (!keyed) {
+    const current = !row.quietHeld && row.createdAt >= (meetup.firstArrivedAtMs ?? meetup.startMs) + noShowPingLateMin * MINUTE
       && evaluateMeetupPhase(row.createdAt, meetup.startMs) === "active_arrival";
+    return current ? { ok: true } : refused;
+  }
+  const quietKey = opp.teenRuleAt === undefined && opp.status.some(([id, status]) => id === row.memberId && status === "yes")
+    ? deferredNoShowPingKey(meetup, row.memberId, revision, now) : undefined;
+  const current = row.id === quietKey
+    || (row.id === noShowPingDeliveryKey(opp.id, row.memberId, revision)
+      && (!row.quietHeld || (quietKey !== undefined && row.admissionContextHash === noShowPingContextHash(row.id, meetup))));
   return current ? { ok: true } : refused;
 }
 
@@ -1121,11 +1132,19 @@ export class BlooioAdapter implements ChannelAdapter {
     const go = msgs.filter(m => {
       return m.to ? true : (out.set(m.id, "failed_no_address"), false);
     });
-    await this.queue.enqueue(tx, go.map(m => ({
-      // A member the unit forgets gets the one decline as a text to a non-member: nothing about them is kept.
-      id: m.id, ...(forgotten.has(m.memberId) ? {} : { memberId: m.memberId }), to: m.to!, kind: m.kind, text: m.body,
-      ...(m.mediaUrls?.length ? { mediaUrls: m.mediaUrls } : {}), ...(m.oppId ? { oppId: m.oppId } : {}), city: this.city,
-    })));
+    await this.queue.enqueue(tx, go.map(m => {
+      const opp = m.oppId && m.id.startsWith(noShowPingDeliveryPrefix) ? this.rt?.net.opps.get(m.oppId) : undefined;
+      const meetup = opp && this.rt?.net.meetups.getMeetup(opp.id);
+      const admissionContextHash = meetup && opp?.stage === "scheduled" && opp.meetingAt === meetup.startMs
+        && m.id === noShowPingDeliveryKey(opp.id, m.memberId, opp.scheduleRevision)
+        ? noShowPingContextHash(m.id, meetup) : undefined;
+      return {
+        // A member the unit forgets gets the one decline as a text to a non-member: nothing about them is kept.
+        id: m.id, ...(forgotten.has(m.memberId) ? {} : { memberId: m.memberId }), to: m.to!, kind: m.kind, text: m.body,
+        ...(m.mediaUrls?.length ? { mediaUrls: m.mediaUrls } : {}), ...(m.oppId ? { oppId: m.oppId } : {}), city: this.city,
+        ...(admissionContextHash && !forgotten.has(m.memberId) ? { admissionContextHash } : {}),
+      };
+    }));
     return out;
   }
 

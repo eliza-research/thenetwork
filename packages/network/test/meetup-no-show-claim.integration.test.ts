@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, MINUTE, SimClock } from "@thenetwork/core";
+import { DAY, MINUTE, SimClock, seedVenuesForCity } from "@thenetwork/core";
 import { ChannelSendError, type SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -24,10 +24,22 @@ test.skipIf(!pgAvailable).each([
   { name: "partner remains absent at in-window retry", retryAt: 24, checkIn: false, sentOnRetry: true },
   { name: "partner checked in before retry", retryAt: 24, checkIn: true, sentOnRetry: false },
   { name: "arrival window ended before retry", retryAt: 46, checkIn: false, sentOnRetry: false },
+  { name: "quiet hours end before the waiting notice", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 15 },
+  { name: "quiet recipient checked in before the window opened", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 15, earlyTurn: "I just arrived." },
+  { name: "quiet recipient stopped before the window opened", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 15, earlyTurn: "STOP" },
+  { name: "the venue pivots before the quiet window opened", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 15, pivot: true },
+  { name: "quiet hours end at the waiting notice", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 18 },
+  { name: "a temporarily refused quiet-hours ping cannot retry after escalation", retryAt: 24, checkIn: false, sentOnRetry: false, quietUntil: 15 },
+  { name: "queued ping turns quiet and wakes before escalation", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 15, quietAfterEnqueue: true },
+  { name: "queued ping turns quiet and wakes after escalation", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 20, quietAfterEnqueue: true },
+  { name: "queued ping turns quiet, attempts once and cannot retry after escalation", retryAt: 24, checkIn: false, sentOnRetry: false, quietUntil: 15, quietAfterEnqueue: true },
+  { name: "queued quiet ping cannot wake against a replacement venue", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 15, quietAfterEnqueue: true, pivot: true },
+  { name: "leaving clears the queued quiet ping's private context", retryAt: null, checkIn: false, sentOnRetry: false, quietUntil: 15, quietAfterEnqueue: true, earlyTurn: "leave friends.help" },
 ])("a booked no-show ping follows the current arrival state ($name)", async scenario => {
   const url = await migratedDb("meetup_no_show_ping");
   const sql = new SQL(url);
-  const clock = new SimClock(START - 3 * DAY);
+  const start = START + (scenario.quietUntil === undefined ? 0 : (60 - scenario.quietUntil) * MINUTE);
+  const clock = new SimClock(start - 3 * DAY);
   const app = APPS.friends;
   const runtimeId = "friends:nyc";
   const secret = "synthetic-signed-no-show-fixture-2026";
@@ -45,7 +57,8 @@ test.skipIf(!pgAvailable).each([
         if (request.text === latePing) {
           attemptedPings.push(request);
           if (scenario.retryAt !== null && attemptedPings.length === 1) {
-            throw new ChannelSendError("Temporary fixture refusal", "retryable", 503, "fixture_retry", (scenario.retryAt - 12) * MINUTE);
+            const firstAttempt = scenario.quietUntil ?? 12;
+            throw new ChannelSendError("Temporary fixture refusal", "retryable", 503, "fixture_retry", (scenario.retryAt - firstAttempt) * MINUTE);
           }
         }
         delivered.push(request);
@@ -53,6 +66,11 @@ test.skipIf(!pgAvailable).each([
       },
     },
   });
+  let drainQueue = true;
+  if (scenario.quietAfterEnqueue) {
+    const deliver = adapter.deliver.bind(adapter);
+    adapter.deliver = messages => drainQueue ? deliver(messages) : Promise.resolve([]);
+  }
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null,
     adapter: (_net, rt) => rt.id === runtimeId ? adapter : new DryRunAdapter(),
@@ -96,8 +114,18 @@ test.skipIf(!pgAvailable).each([
     const opp = saved.opps.find(o => o.id === oppId);
     const meetup = saved.meetups?.meetups.find(m => m.meetupId === oppId);
     if (!opp || opp.stage !== "scheduled" || !meetup) throw new Error("Fixture appointment was not booked");
-    opp.meetingAt = START;
-    meetup.startMs = START;
+    opp.meetingAt = start;
+    meetup.startMs = start;
+    if (scenario.pivot) {
+      const template = { ...seedVenuesForCity("nyc")[0]!, lastVerifiedAt: clock.now(), closureReports: 0 };
+      const primary = { ...template, id: "late-ping-primary", name: "Front Cafe", address: "101 Fixture Street" };
+      const backup = { ...template, id: "late-ping-backup", name: "Garden Cafe", address: "102 Fixture Street" };
+      await service.meetup.upsertVenue(primary);
+      await service.meetup.upsertVenue(backup);
+      Object.assign(opp, { venueId: primary.id, venue: primary.name, venueArea: primary.neighborhood, backupVenueId: backup.id });
+      Object.assign(meetup, { primaryVenueId: primary.id, activeVenueId: primary.id, backupVenueId: backup.id,
+        venueName: primary.name, venueAddress: primary.address });
+    }
     await rt.unitOfWork(net => net.importState({ ...net.exportState(), members: saved.members, opps: saved.opps, meetups: saved.meetups }));
 
     const text = async (id: string, from: string, message: string) => {
@@ -110,14 +138,14 @@ test.skipIf(!pgAvailable).each([
       expect(await response.json()).toMatchObject({ outcome: "handled", app: app.id });
     };
     const tick = async (minute: number) => {
-      clock.set(START + minute * MINUTE);
+      clock.set(start + minute * MINUTE);
       await rt.tick();
     };
     const pings = () => sql<{ id: string; status: string; member_id: string }[]>`
       select id, status, member_id from platform.outbound where app_id=${app.id} and body=${latePing}`;
     const waiting = () => delivered.filter(call => waitingNotice.test(call.text)).map(call => call.to);
     const absence = async () => (await rt.pg.load())?.members.find(member => member.id === ids[1]);
-    clock.set(START);
+    clock.set(start);
     await text("arrival-a", firstPhone, scenario.leaveAfterArrival ? "I just arrived wearing a blue jacket." : "I just arrived.");
     const readMeetup = async () => (await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId);
     const arrived = await readMeetup();
@@ -200,12 +228,69 @@ test.skipIf(!pgAvailable).each([
       return;
     }
 
+    const setQuietHours = async () => {
+      // spec/recipientEligibility.md, "Quiet hours hold every send that can wait"
+      await text("quiet-b", secondPhone, "Set quiet hours from 3 pm to 4 pm");
+      expect(await sql`select prefs->'quietHours' as quiet from network.members where app_id=${app.id} and id=${ids[1]!}`)
+        .toEqual([{ quiet: [15, 16] }]);
+    };
+    if (scenario.quietUntil !== undefined && !scenario.quietAfterEnqueue) await setQuietHours();
     await tick(11);
     expect(await pings()).toEqual([]);
+    if (scenario.quietAfterEnqueue) drainQueue = false;
     await tick(12);
+    if (scenario.quietUntil !== undefined) {
+      if (scenario.quietAfterEnqueue) {
+        const [pending] = await pings();
+        expect(pending).toMatchObject({ id: `meetup-no-show:${encodeURIComponent(oppId)}:${encodeURIComponent(ids[1]!)}:${opp.scheduleRevision ?? 0}`,
+          member_id: ids[1], status: "pending" });
+        const [context] = await sql<{ admission_context_hash: string | null }[]>`
+          select admission_context_hash from platform.outbound where id=${pending!.id}`;
+        expect(context?.admission_context_hash).toMatch(/^[0-9a-f]{64}$/);
+        clock.set(start + 13 * MINUTE);
+        await setQuietHours();
+        drainQueue = true;
+        await rt.deliver();
+        expect(await sql`select status,attempts,quiet_held from platform.outbound where id=${pending!.id}`)
+          .toEqual([{ status: "deferred_quiet_hours", attempts: 0, quiet_held: true }]);
+      } else expect(await pings()).toEqual([]);
+      expect(attemptedPings).toEqual([]);
+      if (scenario.earlyTurn) {
+        clock.set(start + 13 * MINUTE);
+        await text("changed-b", secondPhone, scenario.earlyTurn);
+        if (scenario.earlyTurn === "STOP") {
+          expect(await sql`select opted_out from network.members where app_id=${app.id} and id=${ids[1]!}`).toEqual([{ opted_out: true }]);
+        } else if (scenario.earlyTurn === "leave friends.help") {
+          expect(await sql`select status,admission_context_hash from platform.outbound where app_id=${app.id} and opportunity_id=${oppId}
+            and id like 'meetup-no-show:%'`).toEqual([{ status: "dropped_forgotten", admission_context_hash: null }]);
+          await tick(scenario.quietUntil);
+          expect(attemptedPings).toEqual([]);
+          return;
+        } else {
+          expect((await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId)?.checkedInIds).toEqual(ids);
+        }
+      }
+      if (scenario.pivot) {
+        clock.set(start + 13 * MINUTE);
+        await text("venue-closed-a", firstPhone, "The cafe is closed today.");
+        const current = (await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId);
+        expect(current).toMatchObject({ pivoted: true, activeVenueId: meetup.backupVenueId });
+      }
+      if (scenario.quietUntil > 18) await tick(18);
+      await tick(scenario.quietUntil);
+      if (scenario.quietUntil >= 18) expect(waiting()).toEqual([firstPhone]);
+      if (scenario.earlyTurn || scenario.pivot || scenario.quietUntil >= 18) {
+        await tick(46);
+        if (scenario.quietAfterEnqueue) expect((await pings()).map(row => row.status)).toEqual(["suppressed_ineligible"]);
+        else expect(await pings()).toEqual([]);
+        expect(attemptedPings).toEqual([]);
+        return;
+      }
+    }
     const [ping] = await pings();
     expect(ping).toMatchObject({ member_id: ids[1], status: scenario.retryAt === null ? "sent" : "retry_scheduled" });
     expect(attemptedPings.map(call => call.to)).toEqual([secondPhone]);
+    if (scenario.quietAfterEnqueue) expect(await sql`select quiet_held from platform.outbound where id=${ping!.id}`).toEqual([{ quiet_held: true }]);
 
     if (scenario.retryAt === null) {
       await tick(17);
@@ -222,13 +307,13 @@ test.skipIf(!pgAvailable).each([
       expect(waiting()).toEqual([firstPhone]);
     } else {
       if (scenario.checkIn) {
-        clock.set(START + 14 * MINUTE);
+        clock.set(start + 14 * MINUTE);
         await text("arrival-b", secondPhone, "I just arrived.");
         expect((await rt.pg.load())?.meetups?.meetups.find(m => m.meetupId === oppId)?.checkedInIds).toEqual(ids);
         await tick(18);
         expect(waiting()).toEqual([]);
       }
-      clock.set(START + scenario.retryAt * MINUTE);
+      clock.set(start + scenario.retryAt * MINUTE);
       await rt.deliver();
       expect(await adapter.queue.statusOf(ping!.id)).toBe(scenario.sentOnRetry ? "sent" : "suppressed_ineligible");
       expect(attemptedPings).toHaveLength(scenario.sentOnRetry ? 2 : 1);
