@@ -672,7 +672,8 @@ export async function putCachedSearch(pool: SQL, entry: VenueCacheEntry): Promis
 
 function venueOpenCheckKey(venue: VenueRecord, request: VenueRankRequest): string {
   const ids = venueProviderIds(venue);
-  return `venue-open:${JSON.stringify([venue.id, ids.googlePlaceId, ids.yelpId, venue.lastVerifiedAt,
+  const prefix = ids.googlePlaceId ? "venue-open:dated:" : "venue-open:";
+  return `${prefix}${JSON.stringify([venue.id, ids.googlePlaceId, ids.yelpId, venue.lastVerifiedAt,
     Math.floor(request.startMs / MINUTE), request.mode, request.members.length >= 3])}`;
 }
 

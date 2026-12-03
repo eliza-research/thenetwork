@@ -6,6 +6,7 @@ import {
   MINUTE,
   defaultLocalSufficiencyThreshold,
   findNeighborhood,
+  fromLocal,
   getCity,
   isCity,
   localParts,
@@ -56,6 +57,7 @@ export interface VenueOpenStatusResult {
   status: "operational" | "closed_temporary" | "closed_permanent" | "unknown";
   isOpenNow?: boolean;
   hours?: VenueHoursSlot[];
+  hoursValidDuring?: { from: number; to: number };
   rating?: number;
   reviewCount?: number;
   checkedAt: number;
@@ -468,12 +470,18 @@ export class GooglePlacesProvider implements VenueExternalProvider {
     }
     const p = (await res.json()) as any;
     const status = mapGoogleStatus(p.businessStatus);
+    const tz = timeZoneOf(venue.city);
+    const { year, month, day } = localParts(nowMs, tz);
     return {
       venueId: venue.id,
       externalPlaceId: googlePlaceId,
       status,
       isOpenNow: typeof p.currentOpeningHours?.openNow === "boolean" ? p.currentOpeningHours.openNow : status === "operational",
       hours: p.currentOpeningHours ? parseGoogleHours(p.currentOpeningHours) : undefined,
+      hoursValidDuring: p.currentOpeningHours ? {
+        from: fromLocal(year, month, day, 0, tz),
+        to: fromLocal(year, month, day + 7, 0, tz),
+      } : undefined,
       checkedAt: nowMs,
     };
   }
@@ -806,6 +814,8 @@ export class CompositeVenueProvider {
       opts.signal?.throwIfAborted();
       providerCallsMade += 1;
       const check = await provider.verifyVenueOpen(venue, nowMs, opts.signal);
+      const hoursWindow = check.hoursValidDuring;
+      if (check.status === "operational" && hoursWindow && (refMs < hoursWindow.from || refMs >= hoursWindow.to)) continue;
       if (check.status === "unknown" || (check.status === "operational" && !check.hours?.length && (opts.requireCurrentHours || venue.hours.length === 0))) {
         this.unknownCooldownUntil.set(cooldownKey, nowMs + this.unknownCooldownMs);
         continue;
