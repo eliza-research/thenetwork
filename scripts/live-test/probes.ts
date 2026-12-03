@@ -27,6 +27,7 @@ import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
 import { MARKETING_CACHE_TEST_NAME } from "./manifest.ts";
 import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, readMarketingCacheAttempts } from "./marketing-cache-receipt.ts";
+import { marketingPersonasLiveProbe } from "./marketing-personas.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { photoScreenLiveProbe } from "./photo-screen.ts";
 import { checkTcpPort, localPostgresPort } from "./preflight.ts";
@@ -1423,6 +1424,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   chatgpt_connector_checklist: manualChecklistProbe,
   marketing_live_probe: marketingLiveProbe,
   marketing_cache_acceptance: marketingCacheAcceptance,
+  marketing_personas_live: marketingPersonasLiveProbe,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,

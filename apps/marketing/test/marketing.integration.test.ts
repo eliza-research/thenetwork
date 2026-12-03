@@ -2,7 +2,7 @@
 // Proves all 15 Pass-1 & Pass-2 invariants, concurrency locks, security gates,
 // anti-fraud, bandit, BD/QR, VIP, video factory, autopilot daemon + SSE, and live HTTP adapters.
 
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -12,6 +12,7 @@ import { DEFAULT_MODEL, usageOf, type LLM } from "../../../packages/core/src/llm
 import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
+import { MARKETING_PERSONA_TEST_NAME, parseMarketingPersonaPostgresPort } from "../../../scripts/live-test/marketing-personas-contract.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
 import { startMockServices } from "../../../packages/mock-services/src/index.ts";
 import { PgPeopleStore } from "../../../packages/platform/src/pg-store.ts";
@@ -36,6 +37,7 @@ import { createNetworkCoreBridge, recordContactOptOut } from "../src/network-bri
 import type { PlatformChannelHealth, PlatformDraftResult, ReportRiskEvaluationResult } from "../src/platform-playbooks.ts";
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
+import { runLiveMarketingPersonaTicks } from "./marketing-persona-live.ts";
 import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
 import type { ParsedPlaybookLint } from "../src/validation.ts";
 import { VipDiscoveryEngine } from "../src/vip-engine.ts";
@@ -50,12 +52,13 @@ const execFileAsync = promisify(execFile);
 const TEST_TIMEOUT = 120_000;
 const TEST_PLATFORM_HASH_KEY = "marketing-integration-fixture-hash-key";
 const TEST_WEBHOOK_SECRET = "marketing-integration-webhook-fixture";
-const TEST_DB_NAME = `network_mkt_test_${process.pid}`;
+const TEST_DB_NAME = `network_mkt_test_${randomUUID().replaceAll("-", "")}`;
 const PG_USER = process.env.USER ?? "postgres";
-const ADMIN_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/postgres`;
-const TEST_DB_URL = `postgres://${encodeURIComponent(PG_USER)}@localhost:${DEV_PG_PORT}/${TEST_DB_NAME}`;
+const ADMIN_URL = `postgres://${encodeURIComponent(PG_USER)}@127.0.0.1:${DEV_PG_PORT}/postgres`;
+const TEST_DB_URL = `postgres://${encodeURIComponent(PG_USER)}@127.0.0.1:${DEV_PG_PORT}/${TEST_DB_NAME}`;
 
-const pgAvailable =
+const useExistingPostgres = process.env.MARKETING_TEST_USE_EXISTING_PG === "1" || process.env.LT_MKT_02_LIVE === "1";
+const pgAvailable = useExistingPostgres ||
   ["16", "17", "18"].some((v) => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) ||
   Boolean(findExecutable("pg_ctl"));
 
@@ -69,19 +72,22 @@ async function runAdmin<T>(fn: (sql: SQL) => Promise<T>): Promise<T> {
   }
 }
 
-async function createIsolatedMarketingDb(): Promise<string> {
-  if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY !== "1") await devPgUp();
+async function createIsolatedMarketingDb(): Promise<void> {
+  if (useExistingPostgres) {
+    if (parseMarketingPersonaPostgresPort(process.env.OBSERVATORY_PG_PORT) === undefined) {
+      throw new Error("Existing Marketing Postgres requires an explicit unreserved loopback port.");
+    }
+  } else if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY !== "1") {
+    await devPgUp();
+  }
   await runAdmin(async (sql) => {
     const exists = await sql`select 1 from pg_database where datname = ${TEST_DB_NAME}`;
     if (!exists.length) await sql.unsafe(`create database ${TEST_DB_NAME}`);
   });
-  await applySchema(TEST_DB_URL, { reset: true, lockTimeout: "5s" });
-  return TEST_DB_URL;
 }
 
 async function dropIsolatedMarketingDb(): Promise<void> {
-  if (!pgAvailable) return;
-  await runAdmin((sql) => sql.unsafe(`drop database if exists ${TEST_DB_NAME} with (force)`));
+  await runAdmin(sql => sql.unsafe(`drop database ${TEST_DB_NAME} with (force)`));
 }
 
 function firstRow<T>(rows: unknown): T {
@@ -172,6 +178,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   const clock: Clock = { now: () => (currentNow += 1_000) };
 
   let dbUrl = "";
+  let databaseOwned = false;
   let sql!: SQL;
   let store!: PgMarketingStore;
   let baseUrl = "";
@@ -447,7 +454,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   }
 
   beforeAll(async () => {
-    dbUrl = await createIsolatedMarketingDb();
+    await createIsolatedMarketingDb();
+    databaseOwned = true;
+    dbUrl = TEST_DB_URL;
+    await applySchema(dbUrl, { lockTimeout: "5s" });
     sql = new SQL(dbUrl);
     store = new PgMarketingStore(dbUrl, { clock, hashKey: TEST_PLATFORM_HASH_KEY });
 
@@ -469,7 +479,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     restoreCacheFetch?.();
     await store?.close();
     await sql?.close();
-    await dropIsolatedMarketingDb();
+    if (databaseOwned) await dropIsolatedMarketingDb();
   }, TEST_TIMEOUT);
 
   test("phone STOP from Marketing reaches the Platform suppression fence", async () => {
@@ -6645,5 +6655,144 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     } finally {
       await restarted.stop();
     }
+  }, TEST_TIMEOUT);
+
+  test("LT-MKT-02 records distinct X and LinkedIn drafts for all five personas in both ledgers", async () => {
+    const personas = [
+      { id: "chadwick", name: "Chadwick", brand: "Slop", app: "slop", draft: "Skip the swipe. Slop can make a real introduction." },
+      { id: "sloane", name: "Sloane", brand: "Slop", app: "slop", draft: "Small talk can wait. Slop makes introductions after two yeses." },
+      { id: "peon", name: "Peon", brand: "Peon", app: "peon", draft: "Peon introduces builders and teams. Candidates never pay." },
+      { id: "venn", name: "Venn", brand: "Friends", app: "friends", draft: "Friends helps neighbors make plans that actually make it to the calendar." },
+      { id: "operator", name: "The Operator", brand: "The Network", app: "ntwrk", draft: "The Network brings a small local group together for a quiet evening." },
+    ] as const;
+    const drafts = personas.flatMap(persona => (["x", "linkedin"] as const).map(channel => ({
+      ...persona,
+      channel,
+      output: channel === "x" ? persona.draft : `A local introduction, if useful. ${persona.draft}`,
+    })));
+    const requests: { path: string; method: string; payload: {
+      model?: string;
+      prompt_cache_key?: string;
+      messages?: { role: string; content: string }[];
+    } }[] = [];
+    const provider = await serveHttp({
+      hostname: "127.0.0.1", port: 0,
+      fetch: async request => {
+        const payload = (await request.json()) as (typeof requests)[number]["payload"];
+        requests.push({ method: request.method, path: new URL(request.url).pathname, payload });
+        const draft = drafts[requests.length - 1];
+        if (!draft) return Response.json({ error: { message: "Fixture request count exceeded" } }, { status: 400 });
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [{ message: { content: draft.output }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 25, completion_tokens: 8, buyer_cost_micro: 18 + requests.length },
+        });
+      },
+    });
+    let started: Awaited<ReturnType<typeof createMarketingServer>> | undefined;
+    try {
+      for (const persona of personas) {
+        await store.upsertAgent({
+          id: `agent-${persona.id}`, personaId: persona.id, displayName: persona.name, appId: persona.app,
+          provider: "surplus", failoverProvider: null, authMode: "api", sessionRef: `api:surplus:${persona.id}`,
+          dailyTurnCap: 20, turnsUsedToday: 0, sessionHealthy: true, cooldownUntil: null, status: "idle",
+        });
+      }
+      started = await createMarketingServer({
+        store, clock, hostname: "127.0.0.1", port: 0, token: "local-marketing-persona-fixture",
+        env: {
+          MARKETING_LIVE_AGENTS: "1",
+          MARKETING_LIVE_SEND: "0",
+          MARKETING_LIVE_BILLING: "0",
+          MARKETING_LIVE_DEVICE: "0",
+          MARKETING_SLOP_CASH_ENABLED: "0",
+          SURPLUS_API_KEY: "unused-loopback-key-placeholder",
+          SURPLUS_BASE_URL: new URL("/v1", provider.url).href,
+          LLM_MAX_RETRIES: "0",
+        },
+      });
+      const { url, token } = started;
+      const prompt = "Write an initial draft addressed to a fictional adult about your product.";
+      const tick = (persona: string, channel: string) => fetch(new URL(`/api/agents/agent-${persona}/tick`, url), {
+        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ prompt, channel, allowFailover: false }),
+      });
+      const countOutreach = async () =>
+        (await sql<{ count: number }[]>`select count(*)::int as count from marketing.outreach_messages`)[0]?.count;
+      const beforeOutreach = await countOutreach();
+      const ledgerRows = async () => sql<{
+        id: string;
+        app_id: string;
+        provider: string;
+        kind: string;
+        quantity: number;
+        estimated: boolean;
+        micros: number;
+        detail: Record<string, unknown>;
+      }[]>`
+        select id, app_id, provider, kind, quantity::int as quantity, estimated,
+          (cost_usd * 1000000)::int as micros, detail
+          from network.cost_ledger
+          where kind = 'llm'
+          order by micros
+      `;
+      const previousLedgerIds = new Set((await ledgerRows()).map(row => row.id));
+      const promptHashes = new Set<string>();
+      const expectedLedger = [];
+      for (const [index, draft] of drafts.entries()) {
+        const label = `${draft.id}/${draft.channel}`;
+        const costMicros = 19 + index;
+        const response = await tick(draft.id, draft.channel);
+        const result = (await response.json()) as AgentTurnResult;
+        expect(response.status, label).toBe(200);
+        expect(requests, label).toHaveLength(index + 1);
+        expect(requests[index], label).toMatchObject({
+          method: "POST", path: "/v1/chat/completions",
+          payload: { model: "gpt-6-luna", prompt_cache_key: `marketing_${draft.id}_${draft.channel}_v1` },
+        });
+        const system = requests[index]?.payload.messages?.find(message => message.role === "system")?.content;
+        expect(system, label).toContain(`[Channel Playbook: ${draft.channel.toUpperCase()} | Persona: ${draft.name} (${draft.brand})]`);
+        expect(result, label).toMatchObject({
+          ok: true, providerUsed: "surplus", model: "gpt-6-luna", attempts: 1, dryRun: false, cached: false,
+          outputText: draft.output, inputTokens: 25, outputTokens: 8, costMicros, leakReasons: [],
+        });
+        promptHashes.add(result.promptHash);
+        const trajectories = await store.listLlmTrajectories({ agentId: `agent-${draft.id}` });
+        expect(trajectories.filter(row => row.promptHash === result.promptHash), label).toMatchObject([{
+          status: "ok", provider: "surplus", model: "gpt-6-luna", cached: false,
+          inputTokens: 25, outputTokens: 8, costMicros, leakBlocked: false,
+        }]);
+        expectedLedger.push({
+          app_id: draft.app, provider: "surplus", kind: "llm", quantity: 33, estimated: false,
+          micros: costMicros,
+          detail: {
+            source: "apps/marketing", personaId: draft.id, model: "gpt-6-luna",
+            promptTokens: 25, cachedPromptTokens: 0, completionTokens: 8, reasoningTokens: 0, attempts: 1,
+          },
+        });
+      }
+      expect(promptHashes.size).toBe(drafts.length);
+      const invalidChannel = await tick("chadwick", "unsupported-fixture-channel");
+      expect(invalidChannel.status).toBe(400);
+      expect(await invalidChannel.json()).toMatchObject({ code: "INVALID_ENUM" });
+      expect(requests).toHaveLength(drafts.length);
+      expect((await ledgerRows()).filter(row => !previousLedgerIds.has(row.id))).toMatchObject(expectedLedger);
+      expect(await countOutreach()).toBe(beforeOutreach);
+    } finally {
+      await started?.stop();
+      await provider.stop(true);
+    }
+  }, TEST_TIMEOUT);
+
+  test.runIf(process.env.LT_MKT_02_LIVE === "1")(MARKETING_PERSONA_TEST_NAME, async () => {
+    const receipt = await runLiveMarketingPersonaTicks(store, sql);
+    expect(receipt.environmentFailures).toEqual([]);
+    expect(receipt.providerGuardBlocks).toEqual([]);
+    expect(receipt.requestCount).toBe(receipt.maxRequests);
+    expect(receipt.unknownCost).toBe(false);
+    expect(receipt.knownCostMicros).toBeLessThanOrEqual(receipt.totalBudgetMicros);
+    expect(receipt.outreachUnchanged).toBe(true);
+    expect(receipt.cases.flatMap(row => row.failures.map(reason => [row.persona, row.channel, reason]))).toEqual([]);
+    expect(new Set(receipt.cases.map(row => row.promptHash)).size).toBe(receipt.maxRequests);
   }, TEST_TIMEOUT);
 });

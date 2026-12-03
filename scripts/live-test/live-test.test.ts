@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1930,5 +1931,111 @@ describe("live-test per-run shared probeKey memoization", () => {
     }
     expect(readCaseLog(llmPayload.executed[1]!.logFile)?.memoizedFromCaseId).toBe("LT-CORE-04");
     expect(readCaseLog(llmPayload.executed[2]!.logFile)?.memoizedFromCaseId).toBe("LT-CORE-04");
+  });
+});
+
+describe("LT-MKT-02 Marketing persona qualification", () => {
+  const caseDef = getCaseById("LT-MKT-02")!;
+
+  it("requires the dedicated opt-in, an absolute key path and an unreserved local port", async () => {
+    const file = join(makeTempDir(), "surplus.env");
+    const config = { LT_MKT_02_LIVE: "1", LT_MKT_02_SURPLUS_ENV_FILE: file, OBSERVATORY_PG_PORT: "54419" };
+    for (const env of [
+      { OPENAI_API_KEY: "synthetic", NETWORK_DATABASE_URL: "postgres://fixture.invalid/db" },
+      { ...config, LT_MKT_02_LIVE: "0" },
+      { ...config, LT_MKT_02_SURPLUS_ENV_FILE: "relative.env" },
+      { ...config, OBSERVATORY_PG_PORT: "54329" },
+    ]) {
+      const preflight = await runPreflight([caseDef], { env, skipNetworkChecks: true });
+      expect(preflight.cases[0]?.classification).toBe("blocked");
+    }
+    const valid = await runPreflight([caseDef], { env: config, skipNetworkChecks: true });
+    expect(valid.cases[0]?.classification).toBe("ready");
+  });
+
+  it("reopens generic receipts and requires the dedicated run before voice sign-off", () => {
+    const state = createEmptyState();
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(state, { ...caseDef, probeKey: "marketing_live_probe" }, {
+        status, manualNotes: "Earlier generic receipt", requestsDelta: 2,
+      });
+      expect(selectRunnableCases([caseDef], state).run).toEqual([caseDef]);
+      expect(buildReportSummary([caseDef], state, "state.json").totals).toMatchObject({
+        pending: 1, passed: 0, manual_passed: 0,
+      });
+      expect(() => markManualCase(state, caseDef, "pass", "Generic review")).toThrow("dedicated");
+    }
+    expect(state.budget.requests).toBe(4);
+    expect(caseDef).toMatchObject({ phase: 3, estimatedMaxUsd: 0.05, estimatedMaxRequests: 10 });
+    expect(isMemoizableProbeKey(caseDef.probeKey)).toBe(false);
+  });
+
+  it("admits the complete request and spend reservation before starting the case", async () => {
+    const dir = makeTempDir();
+    const keyFile = join(dir, "surplus.env");
+    writeFileSync(keyFile, "");
+    const env = { LT_MKT_02_LIVE: "1", LT_MKT_02_SURPLUS_ENV_FILE: keyFile, OBSERVATORY_PG_PORT: "54419" };
+    const probe = vi.fn(async () => ({ status: "failed" as const, summary: "synthetic probe" }));
+    for (const [budget, requests] of [["0.049", "10"], ["0.05", "9"]]) {
+      const lines: string[] = [];
+      const result = await runCli({
+        argv: ["run", "--only", caseDef.id, "--skip-network", "--json", "--state", join(dir, "state.json"),
+          "--budget-usd", budget!, "--max-requests", requests!], cwd: dir, env,
+        stdout: line => lines.push(line), probeRegistry: { [caseDef.probeKey]: probe },
+      });
+      expect(result).toBe(1);
+      expect(JSON.parse(lines.join("\n"))).toMatchObject({ haltedByBudget: true, executed: [{ status: "pending" }] });
+    }
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it("keeps the paid receipt pending voice review during later runs with no credential", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const logDir = join(dir, "logs");
+    const keyFile = join(dir, "surplus.env");
+    writeFileSync(keyFile, "");
+    const argv = ["run", "--only", caseDef.id, "--skip-network", "--state", statePath, "--log-dir", logDir, "--json"];
+    const voiceDraftsPath = join(dir, "private-drafts.json");
+    const draftBytes = JSON.stringify([{ persona: "chadwick", text: "Synthetic review fixture" }]);
+    writeFileSync(voiceDraftsPath, draftBytes, { mode: 0o600 });
+    const probe = vi.fn(async () => ({
+      status: "manual_pending" as const,
+      summary: "Awaiting voice review",
+      exitCode: 0,
+      details: {
+        machineQualified: true, successfulCases: 10, voiceDraftsPath,
+        voiceDraftsSha256: createHash("sha256").update(draftBytes).digest("hex"),
+      },
+      telemetry: {
+        requests: 10, cacheHits: 0, cacheMisses: 10, promptTokens: 6695, cachedPromptTokens: 0,
+        completionTokens: 1320, reasoningTokens: 0, costMicro: 377, costUsd: 0.000377, latencyMsAvg: 0, fallbacks: 0,
+      },
+    }));
+    const opts = { argv, cwd: dir, stdout: () => {}, probeRegistry: { [caseDef.probeKey]: probe } };
+    const env = { LT_MKT_02_LIVE: "1", LT_MKT_02_SURPLUS_ENV_FILE: keyFile, OBSERVATORY_PG_PORT: "54419" };
+    expect(await runCli({ ...opts, env })).toBe(0);
+    const paid = loadState(statePath).cases[caseDef.id];
+    expect(paid).toMatchObject({ status: "manual_pending", requests: 10, attempts: 1 });
+    expect(await runCli({ ...opts, env: {} })).toBe(0);
+    expect(probe).toHaveBeenCalledTimes(1);
+    const secondState = join(dir, "other-state.json");
+    const secondArgv = argv.map(arg => arg === statePath ? secondState : arg);
+    expect(await runCli({ ...opts, argv: secondArgv, env })).toBe(0);
+    const otherReceipt = loadState(secondState).cases[caseDef.id];
+    expect(otherReceipt?.logFile).toBeDefined();
+    expect(otherReceipt?.logFile).not.toBe(paid?.logFile);
+    const state = loadState(statePath);
+    expect(state.cases[caseDef.id]).toEqual(paid);
+    expect(buildReportSummary([caseDef], state, statePath).totals.manual_pending).toBe(1);
+    writeFileSync(voiceDraftsPath, "changed draft");
+    expect(() => markManualCase(state, caseDef, "pass", "Reviewed")).toThrow("private drafts");
+    expect(selectRunnableCases([caseDef], state).run).toEqual([caseDef]);
+    writeFileSync(voiceDraftsPath, draftBytes);
+    expect(() => markManualCase(state, caseDef, "pass", " ")).toThrow("voice");
+    expect(markManualCase(state, caseDef, "pass", "Reviewed ten drafts against their persona and channel playbooks"))
+      .toMatchObject({ status: "manual_passed", requests: 10, logFile: paid?.logFile });
+    rmSync(voiceDraftsPath);
+    expect(buildReportSummary([caseDef], state, statePath).totals.manual_passed).toBe(1);
   });
 });

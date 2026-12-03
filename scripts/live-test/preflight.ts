@@ -1,5 +1,7 @@
 import { createConnection } from "node:net";
+import { isAbsolute } from "node:path";
 import { stagedCalendarTarget } from "./calendar.ts";
+import { parseMarketingPersonaPostgresPort } from "./marketing-personas-contract.ts";
 import { readMcpStagingSites } from "./mcp-protocol.ts";
 import {
   inspectSafetyStatus,
@@ -31,6 +33,7 @@ export interface PreflightOptions {
 }
 
 export async function checkTcpPort(host: string, port: number, timeoutMs = 400): Promise<boolean> {
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || port === 54329) return false;
   return await new Promise<boolean>(resolve => {
     const socket = createConnection({ host, port });
     let settled = false;
@@ -135,6 +138,19 @@ export async function runPreflight(
     if (def.probeKey === "staged_calendar_negative_controls" && missingEnv.length === 0) {
       const target = stagedCalendarTarget(env);
       if (target.kind === "blocked") reasons.push(target.reason);
+    }
+    if (def.probeKey === "marketing_personas_live") {
+      const port = parseMarketingPersonaPostgresPort(env.OBSERVATORY_PG_PORT);
+      if (env.LT_MKT_02_LIVE !== "1") reasons.push("Set LT_MKT_02_LIVE=1 to opt in to the ten paid draft requests.");
+      if (env.LT_MKT_02_SURPLUS_ENV_FILE && !isAbsolute(env.LT_MKT_02_SURPLUS_ENV_FILE)) {
+        reasons.push("LT_MKT_02_SURPLUS_ENV_FILE must be an absolute path.");
+      }
+      if (port === undefined) {
+        reasons.push("Set OBSERVATORY_PG_PORT to an explicit local test port other than 54329.");
+      } else if (env.NETWORK_DATABASE_URL?.trim() && !options.skipNetworkChecks &&
+        options.postgresReachableOverride === undefined && !await checkTcpPort("127.0.0.1", port)) {
+        reasons.push(`The Marketing qualification requires Postgres on 127.0.0.1:${port}.`);
+      }
     }
     if (def.probeKey === "staged_update_handoff_probe") {
       const target = selectStagedUpdateHandoffSite(env);

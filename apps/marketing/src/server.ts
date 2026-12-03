@@ -1730,6 +1730,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               : null;
           const result = await agentManager.dispatchTurn(id, body.prompt, {
             campaignId: body.campaignId ?? null,
+            channel: body.channel,
             targetContact,
             untrustedContext: body.untrustedContext,
             lockdown: body.lockdown,

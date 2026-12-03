@@ -1337,9 +1337,9 @@ export class AgentLifecycleManager {
         exec.usageKnown === true,
         dryRun,
         {
-          inputTokens: actualInputTokens,
+          promptTokens: actualInputTokens,
           cachedPromptTokens: actualCachedPromptTokens,
-          outputTokens: actualOutputTokens,
+          completionTokens: actualOutputTokens,
           reasoningTokens: actualReasoningTokens,
           latencyMs,
           attempts: actualAttempts,
@@ -1419,9 +1419,9 @@ export class AgentLifecycleManager {
       exec.usageKnown === true,
       dryRun,
       {
-        inputTokens: actualInputTokens,
+        promptTokens: actualInputTokens,
         cachedPromptTokens: actualCachedPromptTokens,
-        outputTokens: actualOutputTokens,
+        completionTokens: actualOutputTokens,
         reasoningTokens: actualReasoningTokens,
         latencyMs,
         attempts: actualAttempts,
@@ -1642,9 +1642,9 @@ export class AgentLifecycleManager {
     usageKnown: boolean,
     dryRun: boolean,
     breakdown?: {
-      inputTokens: number;
+      promptTokens: number;
       cachedPromptTokens: number;
-      outputTokens: number;
+      completionTokens: number;
       reasoningTokens: number;
       latencyMs: number;
       attempts: number;
@@ -1662,7 +1662,7 @@ export class AgentLifecycleManager {
         detail: {
           personaId: agent.personaId,
           model,
-          ...(breakdown ?? {}),
+          ...breakdown,
         },
       })
       .catch(() => false);
