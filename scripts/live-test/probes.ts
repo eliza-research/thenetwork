@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { Option, Schema } from "effect";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
@@ -25,7 +25,7 @@ import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
-import { MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_TESTS } from "./manifest.ts";
+import { MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
 import { verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, readMarketingCacheAttempts } from "./marketing-cache-receipt.ts";
 import { marketingPersonasLiveProbe } from "./marketing-personas.ts";
@@ -1326,12 +1326,14 @@ const e2eConnectorProbe: ProbeHandler = async ctx => {
   };
 };
 
-const readMarketingCacheTestReport = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+const vitestReportSchema = Schema.fromJsonString(Schema.Struct({
   testResults: Schema.Array(Schema.Struct({
     name: Schema.String,
     assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
   })),
-})));
+}));
+const readMarketingCacheTestReport = Schema.decodeUnknownSync(vitestReportSchema);
+const decodeVitestReport = Schema.decodeUnknownOption(vitestReportSchema);
 
 const marketingCacheAcceptance: ProbeHandler = async ctx => {
   const port = localPostgresPort(ctx.env);
@@ -1407,6 +1409,56 @@ const marketingCacheAcceptance: ProbeHandler = async ctx => {
         ...(attempts.length ? { providerStatuses: attempts.map(attempt => attempt.status), sameRequestHash: attempts.length === 2 &&
           attempts[0]?.requestHash === attempts[1]?.requestHash } : {}),
       },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const venueCatalogAudit: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return {
+      status: "blocked",
+      summary: "The venue audit needs a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.",
+    };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-venue-audit-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const testFile = "packages/platform/test/venues-five-cities.pg.test.ts";
+    const pattern = VENUE_AUDIT_TESTS.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `(?:${pattern})$`, testFile,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: userInfo().username,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+    });
+    const report = existsSync(reportPath) ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const test = Option.isSome(report)
+      ? report.value.testResults.find(result => result.name === resolve(ctx.cwd, testFile))
+      : undefined;
+    const passedTests = test?.assertionResults.filter(assertion => assertion.status === "passed").map(assertion => assertion.title) ?? [];
+    const passed = proc.exitCode === 0 && passedTests.length === VENUE_AUDIT_TESTS.length &&
+      VENUE_AUDIT_TESTS.every(name => passedTests.includes(name));
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The named Postgres seed and red-line checks passed in all five cities. Record venue spot checks before sign-off."
+        : `The named Postgres venue checks did not pass (${passedTests.length}/${VENUE_AUDIT_TESTS.length}, exit ${proc.exitCode}). ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      checklist: ctx.caseDef.checklist,
+      details: { verifiedTests: passedTests },
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -1535,5 +1587,6 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_budget_acceptance: marketingBudgetAcceptance,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  venue_catalog_audit: venueCatalogAudit,
   manual_checklist_probe: manualChecklistProbe,
 };

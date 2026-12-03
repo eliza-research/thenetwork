@@ -53,6 +53,10 @@ export const OBSERVATORY_COST_TESTS = {
   ],
 } as const;
 
+export const VENUE_AUDIT_TESTS = [
+  "5 cities & 20 networks seeded; all curated venues seed cleanly and idempotently",
+  "serving catalog honors red lines in each launch city",
+] as const;
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   // ======================== CORE (LT-CORE-01 .. LT-CORE-34) ========================
   def({
@@ -1483,12 +1487,17 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     id: "LT-EXT-17",
     suite: "ext",
     title: "5-City Curated Venue Reality & Red-Line Audit",
-    mode: "AUTO-LIVE",
-    phase: 0,
+    mode: "SEMI-AUTO",
+    phase: 2,
     requiresEnv: [],
+    requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Read-only deterministic audit across all 5 city catalogs.",
-    probeKey: "journey_eval_offline",
+    cleanupNote: "The named tests use a disposable local Postgres database.",
+    probeKey: "venue_catalog_audit",
+    checklist: [
+      "Record the revision and the published addresses and hours of the top curated venues.",
+      "Record the physical access and admission spot checks. Use the venue's published policy or direct observation.",
+    ],
   }),
   def({
     id: "LT-EXT-18",

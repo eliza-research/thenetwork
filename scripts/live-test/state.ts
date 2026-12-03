@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { isStagedCalendarCase, stagedCalendarReceipt } from "./calendar.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
-import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS } from "./manifest.ts";
+import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
 import { hasMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
@@ -250,6 +250,20 @@ function hasObservatoryCostReceipt(checkpoint: CaseCheckpoint | undefined): bool
   }
 }
 
+function hasVenueAuditReceipt(checkpoint: CaseCheckpoint): boolean {
+  if (checkpoint.probeKey !== "venue_catalog_audit" || !checkpoint.logFile) return false;
+  try {
+    const receipt = readCaseLog(checkpoint.logFile);
+    const tests = receipt?.details?.verifiedTests;
+    return receipt?.id === checkpoint.id && receipt.probeKey === checkpoint.probeKey &&
+      receipt.phase === checkpoint.phase && receipt.status === "manual_pending" && receipt.exitCode === 0 &&
+      Array.isArray(tests) && tests.length === VENUE_AUDIT_TESTS.length &&
+      VENUE_AUDIT_TESTS.every(name => tests.includes(name));
+  } catch {
+    return false;
+  }
+}
+
 export function markManualCase(
   state: StateFile,
   def: CaseDefinition,
@@ -300,6 +314,14 @@ export function markManualCase(
   if (def.probeKey === "staged_ops_metrics" && outcome === "pass" &&
       (!notes.trim() || !hasStagedOpsMetricsReceipt(state.cases[def.id]))) {
     throw new Error("LT-DEPLOY-05 requires the verified metrics read receipt and collector evidence notes.");
+  }
+  if (def.probeKey === "venue_catalog_audit" && outcome === "pass") {
+    const checkpoint = state.cases[def.id];
+    if (!checkpoint || (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed") ||
+      !hasVenueAuditReceipt(checkpoint)) {
+      throw new Error("Run the named LT-EXT-17 Postgres checks before recording a manual pass.");
+    }
+    if (!notes.trim()) throw new Error("LT-EXT-17 requires venue spot-check evidence notes.");
   }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   if (def.probeKey === "marketing_personas_live" && outcome === "pass") {
@@ -390,6 +412,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
   if (checkpoint?.id === "LT-DEPLOY-05" &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
       (checkpoint.probeKey !== "staged_ops_metrics" || !checkpoint.manualNotes?.trim())))) {
+    return "pending";
+  }
+  if (checkpoint?.id === "LT-EXT-17" &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (!checkpoint.manualNotes?.trim() || !hasVenueAuditReceipt(checkpoint))))) {
     return "pending";
   }
   if (checkpoint?.id === "LT-MCP-06" &&
