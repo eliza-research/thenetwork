@@ -31,3 +31,13 @@ pnpm run spec:check-generated
 ```
 
 The receipt and test fixtures are hand-written. The importer, signed service and generated age rule produce the observed results. The check used synthetic member ages and made no model calls.
+
+## December 3 minimum age follow-up
+
+The official feed returned HTTP 200 at 08:34 UTC. It contained 616 rows. Six upcoming Senior Cardio Sculpt listings require participants to be 60 or older. The draft parser left all six minimums unset because the number was immediately followed by a plus sign. [Official NYC Parks feed](https://data.cityofnewyork.us/resource/w3wp-dpdi.json)
+
+The same 576,006 response bytes ran through the importer on the draft combined with develop `511529252` before and after the fix. The response SHA-256 is `f3d79854fb3923817bbc83b7479dfae7857814dd5584dfcc07714932a1777c68`. Both replays published 519 listings. The default listing reads had the same hash. Neither run published a second copy at the same check time. After the fix, the solo catalog stored the minimum age of 60 for all six listings.
+
+The signed service used the same event and time before and after the change. Before the fix, the member aged 20 received the class link. After the fix, that member still received an unrestricted event but did not receive the class link. The member aged 60 received the class link. The test created no match request or opportunity.
+
+The signed service and public event age suites passed all 56 tests with disposable PostgreSQL. Workspace TypeScript and all 286 generated artifact comparisons passed. The replay used captured bytes and made no model calls. The staged signed acceptance remains open.
