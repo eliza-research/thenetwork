@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
@@ -16,6 +16,7 @@ import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
 import { turnWatchMetrics } from "../../packages/network/service/turn-watch.ts";
 import { runCli } from "./cli.ts";
+import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
 import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, VENUE_AUDIT_TESTS, getCaseById, manifestSummary } from "./manifest.ts";
 import { MARKETING_BUDGET_CHECKS, verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
@@ -866,6 +867,52 @@ describe("LT-CORE-06 signed venue qualification", () => {
     expect(status).toBe(1);
     expect(signedProbe).not.toHaveBeenCalled();
     expect(JSON.parse(lines.join("\n"))).toMatchObject({ haltedByBudget: true, budget: { requests: 0, spentUsd: 0 } });
+  });
+});
+
+describe("LT-CORE-18 day-of coordination qualification", () => {
+  it("requires local Postgres even when a staging database URL is configured", async () => {
+    const def = getCaseById("LT-CORE-18")!;
+    const env = { NETWORK_DATABASE_URL: "postgres://db.example.test/network", OBSERVATORY_PG_PORT: "54329" };
+    const { cases } = await runPreflight([def], { env, skipNetworkChecks: true });
+    expect(cases).toMatchObject([{ classification: "blocked", missingEnv: [], estimatedMaxUsd: 0 }]);
+  });
+
+  it("verifies passed named tests in their own files before an operator can record live evidence", async () => {
+    const def = getCaseById("LT-CORE-18")!;
+    const dir = makeTempDir();
+    const logFile = join(dir, "arrival.json");
+    const state = createEmptyState();
+    recordCaseResult(state, { ...def, probeKey: "journey_eval_live" }, { status: "passed", memoizedFromCaseId: "LT-CORE-01" });
+    expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ pending: 1, passed: 0 });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const notes = "Synthetic operator evidence from the staged carrier and F54 owner review.";
+    expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local test receipt");
+
+    const testResults = DAY_OF_COORDINATION_TESTS.map(({ file, titles }) => ({
+      name: resolve(dir, file),
+      assertionResults: titles.map(title => ({ title, status: "passed" })),
+    }));
+    const report = () => JSON.stringify({ success: true, testResults });
+    const firstSuite = testResults[0]!;
+    const originalFile = firstSuite.name;
+    firstSuite.name = resolve(dir, "other.test.ts");
+    expect(hasDayOfCoordinationTests(verifiedDayOfCoordinationTests(report(), dir))).toBe(false);
+    firstSuite.name = originalFile;
+    firstSuite.assertionResults[0]!.status = "skipped";
+    const writeTestReceipt = () => {
+      writeFileSync(logFile, JSON.stringify({ id: def.id, probeKey: def.probeKey, status: "manual_pending",
+        details: { verifiedTests: verifiedDayOfCoordinationTests(report(), dir) } }));
+    };
+    writeTestReceipt();
+    recordCaseResult(state, def, { status: "manual_pending", logFile });
+    expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local test receipt");
+    firstSuite.assertionResults[0]!.status = "passed";
+    writeTestReceipt();
+    expect(() => markManualCase(state, def, "pass", "")).toThrow("evidence notes");
+    expect(markManualCase(state, def, "pass", notes)).toMatchObject({ status: "manual_passed", manualNotes: notes });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
   });
 });
 

@@ -104,7 +104,8 @@ export async function runPreflight(
       c.probeKey === "marketing_cache_acceptance"
       || c.probeKey === "marketing_budget_acceptance"
       || c.probeKey === "observatory_cost_acceptance"
-      || c.probeKey === "venue_catalog_audit");
+      || c.probeKey === "venue_catalog_audit"
+      || c.probeKey === "day_of_coordination_probe");
   const localPostgresReachable = options.postgresReachableOverride ??
     (options.skipNetworkChecks || !needsLocalPostgres ? "skipped" :
       postgresPort !== undefined && await checkTcpPort("127.0.0.1", postgresPort));
@@ -202,6 +203,10 @@ export async function runPreflight(
       }
     } else if (def.probeKey === "venue_catalog_audit" && (postgresPort === undefined || localPostgresReachable === false)) {
       reasons.push("The venue audit needs a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.");
+    } else if (def.probeKey === "day_of_coordination_probe" && (postgresPort === undefined || localPostgresReachable === false)) {
+      reasons.push(postgresPort === undefined
+        ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
+        : "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT (default 54339).");
     } else if (def.requiresPostgres && postgresReachable === false) {
       reasons.push(postgresPort === undefined
         ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."

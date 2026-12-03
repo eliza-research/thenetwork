@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isStagedCalendarCase, stagedCalendarReceipt } from "./calendar.ts";
+import { hasDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
 import { hasMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
@@ -323,6 +324,12 @@ export function markManualCase(
     }
     if (!notes.trim()) throw new Error("LT-EXT-17 requires venue spot-check evidence notes.");
   }
+  if (def.probeKey === "day_of_coordination_probe" && outcome === "pass") {
+    const checkpoint = state.cases[def.id];
+    if (!hasDayOfCoordinationReceipt(checkpoint) || !notes.trim()) {
+      throw new Error("LT-CORE-18 requires the named local test receipt and evidence notes for the staged carrier walkthrough and product owner's F54 decision.");
+    }
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   if (def.probeKey === "marketing_personas_live" && outcome === "pass") {
     const previous = state.cases[def.id];
@@ -428,6 +435,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     (checkpoint.status === "passed" && (checkpoint.probeKey !== "relay_clef_qualification" || checkpoint.memoizedFromCaseId)))) {
     return "pending";
   }
+  if (checkpoint?.id === "LT-CORE-18" &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (checkpoint.probeKey !== "day_of_coordination_probe" || !checkpoint.manualNotes?.trim())))) {
+    return "pending";
+  }
   return checkpoint?.status;
 }
 
@@ -464,6 +476,17 @@ function hasStagedOpsMetricsReceipt(checkpoint: CaseCheckpoint | undefined): boo
       (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed")) return false;
   try {
     return isVerifiedStagedOpsMetricsReceipt(readCaseLog(checkpoint.logFile));
+  } catch {
+    return false;
+  }
+}
+
+function hasDayOfCoordinationReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (checkpoint?.probeKey !== "day_of_coordination_probe" || !checkpoint.logFile || checkpoint.memoizedFromCaseId) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey && log.status === "manual_pending" &&
+      hasDayOfCoordinationTests(log.details?.verifiedTests);
   } catch {
     return false;
   }
