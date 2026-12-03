@@ -5777,6 +5777,19 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   platform: adPlatform,
                   externalCampaignId: externalId,
                 });
+          if (!result.ok) {
+            await opts.store.recordOperatorAudit({
+              actor: "operator",
+              action: action === "pause" ? "ad_campaign_pause_failed" : "ad_campaign_resume_failed",
+              targetType: "ad_campaign",
+              targetId: existing.id,
+              detail: { platform: existing.platform, status: existing.status, ok: false, reason: result.reason },
+            });
+            return jsonResponse(
+              { ok: false, campaign: existing, result, error: result.reason },
+              result.status >= 400 ? result.status : 502,
+            );
+          }
           const nextStatus = action === "pause" ? "paused" : "active";
           const campaign = await opts.store.updateAdCampaignStatus(existing.id, {
             status: nextStatus,
