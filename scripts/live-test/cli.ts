@@ -1,5 +1,6 @@
-import { existsSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { DAY, HOUR, RealClock } from "../../packages/core/src/clock.ts";
 import {
   LIVE_TEST_MANIFEST,
@@ -94,6 +95,9 @@ function resolveCommand(argv: string[]): { command: string; positional: string[]
           "suite",
           "phase",
           "only",
+          "fixture",
+          "seats",
+          "event",
           "budget-usd",
           "max-requests",
           "state",
@@ -138,7 +142,10 @@ function usageText(): string {
     "  report                    Write runs/live-test-report.md (or --out) with Script-Review Queue",
     "  reset <id|all>            Reset case checkpoint(s) to pending",
     "  mark-manual <id>          Record human result (--pass|--fail --notes \"...\")",
+    "  luma-event-fixture        Verify and cancel one private Luma fixture (--fixture <slug-suffix> --seats <available|full> --calendar-fixture)",
+    "  meetup-rsvp-readback      Read one Meetup test event (--event <id> --organizer-fixture)",
     "  partiful-kit              Print the private LT-EXT-06 fixture as JSON",
+    "  partiful-attach <kit.json> <event-url>  Attach a host URL to the original private fixture",
     "  manifest                  Emit full machine-readable case & credential manifest",
     "",
     "Options:",
@@ -154,6 +161,27 @@ function usageText(): string {
     "  --skip-network            Skip Postgres TCP probe during preflight",
     "  --json                    Structured JSON output",
   ].join("\n");
+}
+
+function readPrivatePartifulFixture(path: string): unknown {
+  const limit = 16 * 1024;
+  try {
+    const file = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const stat = fstatSync(file);
+      if (!stat.isFile() || stat.size === 0 || stat.size > limit) {
+        throw new Error("invalid_fixture_file");
+      }
+      const bytes = Buffer.alloc(stat.size + 1);
+      const count = readSync(file, bytes, 0, bytes.length, 0);
+      if (count !== stat.size) throw new Error("invalid_fixture_file");
+      return JSON.parse(bytes.toString("utf8", 0, count));
+    } finally {
+      closeSync(file);
+    }
+  } catch {
+    throw new Error("expected_private_partiful_fixture");
+  }
 }
 
 export async function runCli(opts: CliRunOptions): Promise<number> {
@@ -172,9 +200,56 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
   }
 
   try {
-    if (command === "partiful-kit") {
-      const { buildPartifulEventKit } = await import("../../packages/core/src/externalEvents.ts");
-      const start = new RealClock().now() + 2 * DAY;
+    if (command === "luma-event-fixture") {
+      if (["help", "h", "dry-run", "skip-network"].some(flag => hasFlag(argv, flag))) {
+        out(usageText());
+        return 0;
+      }
+      const suffix = getFlagValue(argv, "fixture");
+      const seats = getFlagValue(argv, "seats");
+      if (positional.length > 0 || !suffix || !/^[a-z0-9][a-z0-9-]{6,29}[a-z0-9]$/.test(suffix) ||
+        (seats !== "available" && seats !== "full") || !argv.includes("--calendar-fixture")) {
+        throw new Error("Specify a unique --fixture suffix (8 to 31 lowercase letters, digits or hyphens), --seats available or full, and --calendar-fixture for an authorized isolated Luma Plus calendar.");
+      }
+      const { verifyLumaEventFixture } = await import("./luma-event-fixture.ts");
+      const result = await verifyLumaEventFixture({ slug: `ntwrk-854-${suffix}`, seats, env, nowMs: new RealClock().now() });
+      out(JSON.stringify({ caseId: "LT-EXT-01", ...result }, null, 2));
+      return result.ok ? 0 : 1;
+    }
+
+    if (command === "meetup-rsvp-readback") {
+      if (["help", "h", "dry-run"].some(flag => hasFlag(argv, flag))) {
+        out(usageText());
+        return 0;
+      }
+      const eventId = getFlagValue(argv, "event")?.trim();
+      if (positional.length > 0 || !eventId || eventId.length > 200 || !hasFlag(argv, "organizer-fixture")) {
+        throw new Error("Specify --event with an existing isolated test event and --organizer-fixture with organizer authorization.");
+      }
+      const { readMeetupRsvpFixture } = await import("./meetup-rsvp-readback.ts");
+      const result = await readMeetupRsvpFixture(eventId, env, new Date(new RealClock().now()).toISOString());
+      out(JSON.stringify({ caseId: "LT-EXT-05", ...result }, null, 2));
+      return result.ok ? 0 : 1;
+    }
+
+    if (command === "partiful-kit" || command === "partiful-attach") {
+      const { attachPartifulUrl, buildPartifulEventKit } = await import("../../packages/core/src/externalEvents.ts");
+      let start = new RealClock().now() + 2 * DAY;
+      let original: unknown;
+      const [kitPath, eventUrl] = positional;
+      if (command === "partiful-attach") {
+        if (!kitPath || !eventUrl || positional.length !== 2) {
+          throw new Error("Usage: live-test partiful-attach <kit.json> <event-url>");
+        }
+        original = readPrivatePartifulFixture(resolve(cwd, kitPath));
+        if (!original || typeof original !== "object" || !("startIso" in original) || typeof original.startIso !== "string") {
+          throw new Error("expected_private_partiful_fixture");
+        }
+        start = Date.parse(original.startIso);
+        if (!Number.isFinite(new Date(start + 2 * HOUR).getTime())) {
+          throw new Error("expected_private_partiful_fixture");
+        }
+      }
       const built = buildPartifulEventKit({
         id: "lt-ext-06-private-partiful",
         city: "nyc",
@@ -202,7 +277,14 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         externalCrowdDisclosed: true,
       }, { visibility: "private" });
       if (!built.ok) throw new Error(built.reason);
-      out(JSON.stringify(built.kit, null, 2));
+      if (command === "partiful-attach" && eventUrl) {
+        if (!isDeepStrictEqual(original, built.kit)) throw new Error("expected_private_partiful_fixture");
+        const attached = attachPartifulUrl(built.kit, eventUrl);
+        if (!attached.ok) throw new Error(attached.reason);
+        out(JSON.stringify(attached.kit, null, 2));
+      } else {
+        out(JSON.stringify(built.kit, null, 2));
+      }
       return 0;
     }
 
@@ -252,7 +334,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           `[live-test preflight] total=${report.counts.total} ready=${report.counts.ready} blocked=${report.counts.blocked} manual_pending=${report.counts.manual_pending} estReadyMax=$${report.budget.estimatedReadyMaxUsd.toFixed(2)} (budget=$${report.budget.limitUsd.toFixed(2)}, maxReq=${report.budget.maxRequests})`,
         );
         out(
-          `  postgres(:${report.infrastructure.postgresPort})=${String(report.infrastructure.postgresReachable)} baseUrl=${report.infrastructure.baseUrl ?? "unset"} marketingUrl=${report.infrastructure.marketingUrl ?? "unset"}`,
+          `  postgres(${report.infrastructure.postgresPort === undefined ? "invalid port" : `:${report.infrastructure.postgresPort}`})=${String(report.infrastructure.postgresReachable)} baseUrl=${report.infrastructure.baseUrl ?? "unset"} marketingUrl=${report.infrastructure.marketingUrl ?? "unset"}`,
         );
         if (report.safety.safetyError) {
           out(`  SAFETY LOCK: ${report.safety.safetyError}`);
@@ -341,6 +423,10 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
         err("Specify exactly one of --pass or --fail.");
         return 1;
       }
+      if (passFlag && def.probeKey === "venue_pivot_acceptance") {
+        err("Run LT-CORE-19 to record the signed PostgreSQL acceptance result.");
+        return 1;
+      }
       const notes = getFlagValue(argv, "notes") ?? "";
       const budgetCfg = parseBudgetConfig(env, budgetOverrides);
       const state = loadState(statePath, existsSync(statePath) ? budgetOverrides : budgetCfg);
@@ -349,7 +435,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
       if (asJson) {
         out(JSON.stringify({ checkpoint: cp, statePath }, null, 2));
       } else {
-        out(`Recorded ${def.id} as ${cp.status} (${notes || "no notes"}).`);
+        out(`Recorded ${def.id} as ${cp.status} (${cp.manualNotes || "no notes"}).`);
       }
       return 0;
     }
@@ -437,11 +523,8 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
 
         if (!cached) {
           try {
-            if (def.estimatedMaxUsd > 0) {
-              assertWithinBudget(state.budget, def.estimatedMaxUsd, 1);
-            } else {
-              assertWithinBudget(state.budget, 0, 0);
-            }
+            const estimatedRequests = def.estimatedMaxRequests ?? (def.estimatedMaxUsd > 0 ? 1 : 0);
+            assertWithinBudget(state.budget, def.estimatedMaxUsd, estimatedRequests);
           } catch (e) {
             if (e instanceof LiveTestSafetyError && e.code === "budget_exceeded") {
               haltedByBudget = true;
@@ -463,8 +546,8 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           memoizedFromCaseId = cached.originCaseId;
         } else {
           try {
-            const remainingUsd = Math.max(0.01, state.budget.limitUsd - state.budget.spentUsd);
-            const remainingRequests = Math.max(1, state.budget.maxRequests - state.budget.requests);
+            const remainingUsd = Math.max(0, state.budget.limitUsd - state.budget.spentUsd);
+            const remainingRequests = Math.max(0, state.budget.maxRequests - state.budget.requests);
             result = await handler({
               caseDef: def,
               env,
@@ -534,7 +617,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
             : result.details,
         };
 
-        const logFile = writeCaseLog(logDir, log);
+        const logFile = writeCaseLog(logDir, log, def.probeKey === "marketing_personas_live" ? state.runId : undefined);
         const tokens =
           (log.telemetry?.promptTokens ?? 0) + (log.telemetry?.completionTokens ?? 0);
         recordCaseResult(state, def, {
@@ -548,8 +631,8 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           transcriptScore: log.transcriptScore,
           needsScriptReview: log.needsScriptReview,
           memoizedFromCaseId,
-          incrementAttempt: log.status !== "manual_pending",
-        });
+          incrementAttempt: log.status !== "manual_pending" || (log.telemetry?.requests ?? 0) > 0,
+        }, new Date(finishedAt));
         saveState(statePath, state);
 
         if (log.status === "failed") failedCount += 1;

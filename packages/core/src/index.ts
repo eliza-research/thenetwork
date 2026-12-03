@@ -32,6 +32,7 @@ export * from "./externalMatchmaker.ts";
 export {
   clampInt, fairMidpointCostScaled, fairMidpointNetCostScaled, groupVenueRubricScore, isValidMidpoint, isWithinTravelLimit,
   needsPreRecommendOpenCheck, nextVenueStatusOnReport, shouldFetchExternalVenues, venueBudgetFitScore, venueHardEligible, venueRedLinesEligible,
+  venueOpenCheckFreshHours, venueShortFreshnessDay,
   type GroupVenueRubricInput, type VenueHardEligibilityInput, type VenueRedLinesInput,
 } from "./generated/venueSelection.ts";
 export { maxRelaxStepMin } from "./generated/cityTravel.ts";

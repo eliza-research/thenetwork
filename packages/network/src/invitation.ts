@@ -24,10 +24,13 @@ export interface MemberInviteRequest extends MemberInviteEvidence {
 export type MemberInviteResult = { status: "issued"; url: string } | { status: "review"; reviewId?: string };
 
 const personalRelationships = {
-  friend: "friend", buddy: "friend", pal: "friend", coworker: "coworker", roommate: "roommate", cousin: "family",
+  friend: "friend", "best friend": "friend", buddy: "friend", pal: "friend", coworker: "coworker", roommate: "roommate",
+  cousin: "family", sister: "family", brother: "family", mother: "family", mom: "family", father: "family", dad: "family",
+  parent: "family", daughter: "family", son: "family", aunt: "family", uncle: "family", niece: "family", nephew: "family",
+  grandmother: "family", grandma: "family", grandfather: "family", grandpa: "family", wife: "family", husband: "family", spouse: "family",
 } as const satisfies Record<string, InviteRelationship>;
 
-const namedVouch = /\b[Mm]y (friend|buddy|pal|coworker|roommate|cousin) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
+const namedVouch = /\b[Mm]y (best friend|friend|buddy|pal|coworker|roommate|cousin|sister|brother|mother|mom|father|dad|parent|daughter|son|aunt|uncle|niece|nephew|grandmother|grandma|grandfather|grandpa|wife|husband|spouse) (\p{Lu}[\p{L}\p{M}'’-]{0,39})(?=$|[^\p{L}\p{M}'’-])/u;
 const requestBeforeVouch = /^(?:please\s+)?(?:invite|i (?:want|would like) to invite|i['’]d like to invite|(?:can|could|would) you (?:please )?invite|(?:please )?send me an invite link for)\s*$/i;
 const requestAfterVouch = /(?:^|,\s*|\band\s+)(?:can|could|would) you (?:please )?invite (?:them|her|him)\s*$/i;
 const restOfRequest = /^\s*(?:to (?:the network|join))?\s*(?:please)?\s*$/i;
@@ -56,7 +59,8 @@ const singleMeetingDepth = new RegExp(
   String.raw`\b(?:(?<!not )(?<!not just )(?<!not only )(?:met|spoken|talked|hung out)\b[^.!?;,\n]{0,30}(?<!more than )\bonce\b(?!${recurringAfterOnce})|(?:met|spoken|talked|hung out)(?: (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}))? (?:just |only )?(?<!\bat\s)(?:one|a single) time(?!\s+or\s+another\b))\b`,
   "iu",
 );
-const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say we(?:['’]?re| are) (?:very |super |that )?close))\b/iu;
+const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
+const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
@@ -68,7 +72,8 @@ const individualDepths = [
 export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefined {
   const text = body.normalize("NFKC");
   const duration = inviteDuration.exec(text);
-  const depth = individualDepths.find(([pattern]) => pattern.test(text))?.[1];
+  const depthText = text.replace(discourseFillerWell, "$1");
+  const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
   if (!duration || !depth) return;
   const stated = duration[1]!.toLowerCase();
   const amount = /^\d/.test(stated) ? Number(stated) : stated === "a" || stated === "an" ? 1 : durationWords.indexOf(stated);

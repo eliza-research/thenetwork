@@ -348,7 +348,7 @@ function isoYearOf(iso: string | undefined): number | undefined {
 }
 
 const MINOR_EXPLICIT_RE =
-  /\b(?:not\s+(?:yet\s+)?(?:18|an?\s+adult|of\s+age)|under\s*(?:18|age)|underage|minor|below\s*18|less\s+than\s*18|almost\s*18|nearly\s*18|turning\s*18|turn\s+18|be\s+18\s+(?:soon|next|in\b)|about\s+to\s+(?:be|turn)\s*18|high\s+school|middle\s+school|hs\s+(?:student|junior|senior|freshman|sophomore)|(?:\d{1,2}(?:st|nd|rd|th)|ninth|tenth|eleventh|twelfth)\s+grade|soy\s+menor|menor\s+de\s+edad|menos\s+de\s*18|no\s+tengo\s*18|no\s+soy\s+mayor|cumplo\s*18|por\s+cumplir\s*18|secundaria|preparatoria|prepa)\b/i;
+  /\b(?:not\s+(?:(?:quite|really|yet)\s+)*(?:18|eighteen|an?\s+adult|of\s+age)|under\s*(?:18|eighteen|age)|underage|minor|below\s*(?:18|eighteen)|less\s+than\s*(?:18|eighteen)|almost\s*(?:18|eighteen)|nearly\s*(?:18|eighteen)|turning\s*(?:18|eighteen)|turn\s+(?:18|eighteen)|be\s+(?:18|eighteen)\s+(?:soon|next|in\b)|about\s+to\s+(?:be|turn)\s*(?:18|eighteen)|high\s+school|middle\s+school|in\s+hs\b|hs\s+(?:student|junior|senior|freshman|sophomore)|(?<!\b(?:i(?:\s+am|'m)?\s+teach(?:ing)?|i(?:\s+have|'ve)?\s+taught|my\s+(?:son|daughter|kid|child)\s+is\s+a)\s+)(?:\d{1,2}(?:st|nd|rd|th)|ninth|tenth|eleventh|twelfth)\s+grade(?:rs?)?|soy\s+menor|menor\s+de\s+edad|menos\s+de\s*18|no\s+tengo\s*18|no\s+soy\s+mayor|cumplo\s*18|por\s+cumplir\s*18|secundaria|preparatoria|prepa)\b/i;
 const SPELLED_MINOR_AGE_RE =
   /\b(?:eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|trece|catorce|quince|dieciseis|diecisiete)\b|(?:^|[\s,.:;-])(?:one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:y(?:ears?|rs?)?[\s-]*old|y\/?o)\b|\btengo\s+(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieciseis|diecisiete)\b|\b(?:once|doce)\s*anos\b/i;
 const FRACTIONAL_MINOR_AGE_RE = /(?:^|[^\d.])(?:1[0-7]|[1-9])\.\d+(?!\d)/;
@@ -357,8 +357,13 @@ const NEGATIVE_ANSWER_RE =
 const NON_AGE_AFTER_RE =
   /^\s*(?:am\b|pm\b|:\d|\/\d|(?:st|nd|rd|th)\b|min(?:s|utes?)?\b|hr(?:s)?\b|hours?\b|miles?\b|km\b|blocks?\b|dollars?\b|bucks?\b|decks?\b|cards?\b|games?\b|spots?\b|tickets?\b|seats?\b|friends?\b|people\b|persons?\b|players?\b|guests?\b|books?\b|cups?\b|years?\s+(?:ago|in|of)\b)/i;
 const NON_AGE_BEFORE_RE =
-  /(?:\$|#|@|\b(?:at|around|bringing|have|got|with|for|level|gen|edition|top|plus)\s*)$/i;
-const AGE_UNIT_AFTER_RE = /^\s*(?:y\/?o|y(?:ears?|rs?)?[\s-]*old|anos)\b/i;
+  /(?:\$|#|@|\b(?:at|bringing|with|for|level|gen|edition|top|plus)\s*)$/i;
+const ARRIVAL_AROUND_BEFORE_RE =
+  /\b(?:(?:be|get|getting|head(?:ing)?)\s+there|make\s+it|there|here|arriv(?:e|es|ing)|show(?:ing)?\s+up|com(?:e|ing)|see\s+(?:you|ya|y'all)|meet(?:ing)?|starts?|starting|begins?|beginning|leav(?:e|ing)|head(?:ing)?\s+over|(?:drop|stop|swing)(?:ping)?\s+by|by)\s+around\s*$/i;
+const COUNT_BEFORE_RE = /\b(?:have|got)\s*$/i;
+const COUNT_NOUN_AFTER_RE = /^\s*[a-z0-9$#]/i;
+const AGE_UNIT = "(?:y\\/?o|y(?:ears?|rs?)?(?:[\\s-]*old)?|anos)";
+const AGE_UNIT_AFTER_RE = new RegExp(`^\\s*${AGE_UNIT}\\b(?!\\s*(?:ago|in|of)\\b)`, "i");
 const TENGO_BEFORE_RE = /\btengo\s+$/i;
 
 export interface ParseAdult18PlusOptions {
@@ -395,13 +400,17 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
 
   const nowYear = opts.nowYear ?? DEFAULT_ADULT_CHECK_YEAR;
   let hasValidBirthYear = false;
-  for (const match of s.matchAll(/\b(?:(?:born(?:\s+in)?|naci(?:do|da)?(?:\s+en)?)\s+|birth\s*year\s*[:=]?\s*)(19\d{2}|20\d{2})\b/gi)) {
-    const birthYear = Number(match[1]);
-    // Conservative without birth month/day: someone born in (nowYear - 18) may still be 17.
+  const BIRTH_DATE_RE =
+    /\b(?:(?:born(?:\s+(?:in|on))?|naci(?:do|da)?(?:\s+(?:en|el))?)\s+|(?:birth\s*(?:year|date)|dob|birthday|bday)\s*[:=]?\s*)(?:(19\d{2}|20\d{2})(?:[-/]\d{1,2}[-/]\d{1,2})?|\d{1,2}[-/]\d{1,2}[-/](19\d{2}|20\d{2}))\b/gi;
+  let scanForBareNumbers = s;
+  for (const match of s.matchAll(BIRTH_DATE_RE)) {
+    const birthYear = Number(match[1] ?? match[2]);
+    // Year-only, conservative: without Clock month/day precision, someone born in (nowYear - 18) may still be 17.
     const minAge = nowYear - birthYear - 1;
     if (birthYear > nowYear || minAge < 18) return false;
     if (canBeMatched(minAge) && !isMinor(minAge)) hasValidBirthYear = true;
   }
+  scanForBareNumbers = s.replace(BIRTH_DATE_RE, " ");
 
   let hasValidTurningAdult = false;
   for (const match of s.matchAll(/\b(?:turning|turn|almost|nearly|cumplo)\s+(\d{1,3})\b/gi)) {
@@ -411,7 +420,7 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
     if (canBeMatched(current) && !isMinor(current)) hasValidTurningAdult = true;
   }
 
-  for (const match of s.matchAll(/(?<![a-z0-9.])(\d{1,3})(\+?)(?=\s*(?:y\/?o|y(?:ears?|rs?)?[\s-]*old|anos)\b|(?![a-z0-9.]))/gi)) {
+  for (const match of scanForBareNumbers.matchAll(new RegExp(`(?<![a-z0-9.])(\\d{1,3})(\\+?)(?=\\s*(?:${AGE_UNIT}|ish)\\b|(?![a-z0-9]|\\.\\d))`, "gi"))) {
     const rawNum = Number(match[1]);
     const hasPlus = match[2] === "+";
     if (hasPlus) {
@@ -420,11 +429,16 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
     }
     const startIdx = match.index ?? 0;
     const endIdx = startIdx + match[0].length;
-    const before = s.slice(Math.max(0, startIdx - 20), startIdx);
-    const after = s.slice(endIdx, endIdx + 24);
+    const before = scanForBareNumbers.slice(Math.max(0, startIdx - 28), startIdx);
+    const after = scanForBareNumbers.slice(endIdx, endIdx + 24);
     if (rawNum < 18) {
       if (AGE_UNIT_AFTER_RE.test(after) || TENGO_BEFORE_RE.test(before)) return false;
-      if (NON_AGE_AFTER_RE.test(after) || NON_AGE_BEFORE_RE.test(before)) continue;
+      if (
+        NON_AGE_AFTER_RE.test(after) ||
+        NON_AGE_BEFORE_RE.test(before) ||
+        (rawNum >= 1 && rawNum <= 12 && ARRIVAL_AROUND_BEFORE_RE.test(before)) ||
+        (COUNT_BEFORE_RE.test(before) && COUNT_NOUN_AFTER_RE.test(after))
+      ) continue;
       return false;
     }
   }
@@ -730,20 +744,24 @@ const MEETUP_CREATE_EVENT_MUTATION = `mutation CreateImpromptuEvent($input: Crea
   }
 }`;
 
-const MEETUP_POLL_RSVPS_QUERY = `query PollEventRsvps($eventId: ID!) {
+type MeetupRsvpProjection = "full" | "screening";
+
+function meetupPollRsvpsQuery(projection: MeetupRsvpProjection): string {
+  const identity = projection === "full" ? `
+          id
+          member {
+            id
+            name
+          }` : "";
+  return `query PollEventRsvps($eventId: ID!) {
   event(id: $eventId) {
     id
     status
     rsvps(first: 50) {
       edges {
         node {
-          id
           status
-          updated
-          member {
-            id
-            name
-          }
+          updated${identity}
           answer {
             text
           }
@@ -752,6 +770,7 @@ const MEETUP_POLL_RSVPS_QUERY = `query PollEventRsvps($eventId: ID!) {
     }
   }
 }`;
+}
 
 function isoDurationMinutes(startIso: string, endIso: string): string {
   const startMs = Date.parse(startIso);
@@ -821,7 +840,11 @@ export function buildMeetupCreateEventRequest(
   };
 }
 
-export function buildMeetupPollRsvpsRequest(eventId: string, oauthAccessToken: string): HttpRequestSpec {
+export function buildMeetupPollRsvpsRequest(
+  eventId: string,
+  oauthAccessToken: string,
+  projection: MeetupRsvpProjection = "full",
+): HttpRequestSpec {
   return {
     url: MEETUP_GRAPHQL_ENDPOINT,
     method: "POST",
@@ -830,7 +853,7 @@ export function buildMeetupPollRsvpsRequest(eventId: string, oauthAccessToken: s
       "content-type": "application/json",
     },
     body: {
-      query: MEETUP_POLL_RSVPS_QUERY,
+      query: meetupPollRsvpsQuery(projection),
       variables: { eventId },
     },
   };
@@ -1308,7 +1331,7 @@ export async function dispatchMeetupCreateEvent(
 export async function dispatchMeetupPollRsvps(
   eventId: string,
   oauthAccessToken: string,
-  opts: ExecuteExternalEventRequestOptions & { fallbackIso?: string } = {}
+  opts: ExecuteExternalEventRequestOptions & { fallbackIso?: string; projection?: MeetupRsvpProjection } = {}
 ): Promise<
   | {
       ok: true;
@@ -1321,7 +1344,7 @@ export async function dispatchMeetupPollRsvps(
   if (!oauthAccessToken.trim() || !eventId.trim()) {
     return { ok: false, status: 0, reason: "missing_meetup_credentials" };
   }
-  const request = buildMeetupPollRsvpsRequest(eventId, oauthAccessToken);
+  const request = buildMeetupPollRsvpsRequest(eventId, oauthAccessToken, opts.projection);
   const executed = await executeExternalEventRequest(request, opts);
   if (!executed.ok) return executed;
   if (Array.isArray(executed.data.errors) && executed.data.errors.length > 0) {

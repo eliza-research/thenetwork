@@ -289,6 +289,24 @@ pure def lawTeenGroupsGetOnlyAllAges(allAges: bool, adultPlans: bool): bool = te
 pure val ageMinValues = Set(0, 12, 13, 14, 18, 21)
 ```
 
+### Only the reviewed opportunity can continue past its own teen-pair reservation
+
+An approved teen opportunity records each pair with a minor before contact. A different opportunity cannot use a reserved pair. The same reviewed opportunity can continue past its own reservation. A reservation with no recorded origin prevents use of the pair. A reservation gives no permission to pass a block, a report, an age rule, or the teen stop. Approving the roster and reserving every pair commit together. A staff rejection keeps the pair unavailable.
+
+```quint
+pure def teenPairReservationBlocks(origin: str, continuing: str): bool =
+  origin == "" or origin != continuing
+
+pure def lawUnknownTeenPairOriginBlocks(continuing: str): bool =
+  teenPairReservationBlocks("", continuing)
+
+pure def lawKnownTeenPairOriginContinues(origin: str): bool =
+  origin != "" implies not(teenPairReservationBlocks(origin, origin))
+
+pure def lawOnlyExactTeenPairOriginContinues(origin: str, continuing: str): bool =
+  not(teenPairReservationBlocks(origin, continuing)) implies (origin != "" and origin == continuing)
+```
+
 ### A minor gets moderated text relay only
 
 Two adults keep every relay kind. A minor gets a text item only, and only inside a teen pair that passes the pair rule at that moment. A phone number, a photo or any other item that is not text is never relayed from or to a minor. Changed (owner decision D1 of 2026-11-22): this rule is new; before, a minor had no relay of any kind, because a minor had no introductions.
@@ -299,6 +317,21 @@ pure def relayKindAllowed(textItem: bool, bothAdults: bool, teenPair: bool): boo
 pure def lawNoNumberOrPhotoWithAMinor(teenPair: bool): bool = not(relayKindAllowed(false, false, teenPair))
 
 pure def lawAdultRelayUnchanged(textItem: bool, teenPair: bool): bool = relayKindAllowed(textItem, true, teenPair)
+```
+
+### A signed text relay to a current reviewed teen match opens the turn
+
+When a minor explicitly asks to relay text on a signed member turn, open the turn only when the relay resolves to a current reviewed teen pair. The open turn makes no delivery decision. The relay service still applies its normal text, age, consent and safety checks. A request for number or photo sharing cannot use this path.
+
+```quint
+pure def teenTextRelayTurnOpens(signed: bool, text: bool, reviewedCurrent: bool): bool =
+  signed and text and reviewedCurrent
+
+pure def lawTeenRelayTurnNeedsCurrentReview(signed: bool, text: bool): bool =
+  not(teenTextRelayTurnOpens(signed, text, false))
+
+pure def lawTeenRelayTurnNeedsSignedText(reviewedCurrent: bool): bool =
+  not(teenTextRelayTurnOpens(false, true, reviewedCurrent)) and not(teenTextRelayTurnOpens(true, false, reviewedCurrent))
 ```
 
 ### A minor stays single-player unless a teen introduction is open to them

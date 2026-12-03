@@ -1,12 +1,14 @@
 // The deployable backend (deploy/backend; docs/deploy.md): config, edge headers, routing, logs,
 // shutdown, and one boot of the real process against a database of its own on the dev cluster.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
-import { relative, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { spawnProcess } from "../../packages/core/src/runtime/process.ts";
+import { spawnProcess, spawnProcessSync } from "../../packages/core/src/runtime/process.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
+import { parse as parseToml } from "smol-toml";
 import { DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { dropDb, emptyDb, pgAvailable } from "../../packages/platform/test/pg.ts";
@@ -332,7 +334,7 @@ describe("logs", () => {
     expect(o.level).toBe("info");
     expect(o.svc).toBe("t");
     expect(o.ms).toBe(12);
-    expect(lines[0]).not.toMatch(/555/);
+    expect(o.msg).toBe("inbound from [phone] and [phone] and [phone]");
     expect(lines[0]).not.toMatch(/secret message|t0k/);
     expect(o.text).toBeUndefined();
     expect(o.phone).toBeUndefined();
@@ -381,7 +383,7 @@ describe("logs", () => {
     expect(parsed.detail.self).toBe("[circular]");
     expect(parsed.items[0].phone).toBeUndefined();
     expect(parsed.items[0].msg).toBe("reach [phone]");
-    expect(lines[0]).not.toMatch(/555|nested-secret/);
+    expect(lines[0]).not.toContain("nested-secret");
 
     const orig = { log: console.log, info: console.info, warn: console.warn, error: console.error };
     try {
@@ -394,7 +396,7 @@ describe("logs", () => {
     expect(captured.level).toBe("error");
     expect(captured.msg).toContain("[circular]");
     expect(captured.msg).toContain("99");
-    expect(lines[1]).not.toMatch(/555|nested-secret/);
+    expect(captured.msg).not.toMatch(/555|nested-secret/);
   });
 });
 
@@ -615,7 +617,11 @@ describe("routing", () => {
     const r = await b.publicFetch(new Request("http://x/api/auth/otp/start?phone=%2B15550100123", { headers: await signed({ host: "slop.date", path: "/api/auth/otp/start?phone=%2B15550100123" }) }));
     expect(r.status).toBe(500);
     expect(await r.json()).toEqual({ ok: false, error: "internal_error" });
-    expect(lines.join("\n")).not.toMatch(/555|phone=/);
+    expect(lines.map(line => JSON.parse(line))).toEqual([
+      expect.objectContaining({ level: "error", msg: "request failed", route: "/api/auth/otp", error: "boom for [phone]" }),
+      expect.objectContaining({ level: "info", msg: "http", port: "public", route: "/api/auth/otp", status: 500 }),
+    ]);
+    expect(lines.join("\n")).not.toMatch(/15550100123|phone=/);
   });
 
   test("an unexpected error on the staff port returns 500 with build header and redacted error log", async () => {
@@ -623,12 +629,21 @@ describe("routing", () => {
     const { svc } = fakeService();
     svc.fetch = async () => { throw new Error("staff failure for +15550100123"); };
     const b = createBackend({ svc, config: cfg(), log: jsonLogger(s => lines.push(s)), ping: async () => true });
-    const r = await b.staffFetch(new Request("http://x/review/opp_1"));
-    expect(r.status).toBe(500);
-    expect(r.headers.get(BUILD_HEADER)).toBe("test-build");
-    expect(await r.json()).toEqual({ ok: false, error: "internal_error" });
-    expect(lines.join("\n")).toMatch(/"port":"staff"/);
-    expect(lines.join("\n")).not.toMatch(/555/);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T02:22:17.555Z"));
+    try {
+      const r = await b.staffFetch(new Request("http://x/review/opp_1"));
+      expect(r.status).toBe(500);
+      expect(r.headers.get(BUILD_HEADER)).toBe("test-build");
+      expect(await r.json()).toEqual({ ok: false, error: "internal_error" });
+      expect(lines.map(line => JSON.parse(line))).toEqual([
+        expect.objectContaining({ t: "2026-12-02T02:22:17.555Z", level: "error", msg: "request failed", port: "staff", route: "/review/:id", error: "staff failure for [phone]" }),
+        expect.objectContaining({ level: "info", msg: "http", port: "staff", route: "/review/:id", status: 500 }),
+      ]);
+      expect(lines.join("\n")).not.toContain("15550100123");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("/ops/metrics requires an explicit Bearer authorization prefix", async () => {
@@ -898,8 +913,28 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
         ok = await fetch(`http://127.0.0.1:${port}/healthz`).then(r => r.status === 200, () => false);
       }
       if (!ok) { proc.kill("SIGKILL"); throw new Error(`the backend did not become healthy:\n${(await out).split("\n").filter(l => !l.includes('"applied ')).slice(-5).join("\n")}\n${(await err).split("\n").slice(-5).join("\n")}`); }
-      const h = await fetch(`http://127.0.0.1:${port}/healthz`);
-      expect(h.headers.get(BUILD_HEADER)).toBe("boot-test");
+      const health = async () => {
+        const response = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(5000) });
+        return { status: response.status, build: response.headers.get(BUILD_HEADER), body: await response.json() };
+      };
+      const ready = { status: 200, build: "boot-test", body: { ok: true, build: "boot-test", env: "staging" } };
+      expect(await health()).toEqual(ready);
+      await monitor.unsafe(`alter role ${role} nologin`);
+      let unavailable: Awaited<ReturnType<typeof health>>;
+      try {
+        const stopped = await monitor<{ stopped: boolean }[]>`
+          select pg_terminate_backend(pid, 5000) as stopped from pg_stat_activity
+          where datname = current_database() and usename = ${role} and application_name = 'network-backend-health'
+        `;
+        expect(stopped).toEqual([{ stopped: true }]);
+        unavailable = await health();
+        expect(unavailable).toEqual({ status: 503, build: "boot-test", body: { ok: false, status: "database", build: "boot-test" } });
+      } finally {
+        await monitor.unsafe(`alter role ${role} login`);
+      }
+      await expect.poll(health, { timeout: 10_000 }).toEqual(ready);
+      expect(exited).toBeUndefined();
+      await annotate(JSON.stringify({ before: ready, fault: unavailable, recovered: ready }), "LT-DEPLOY-03");
       const hosts = Object.entries(DEFAULT_HOST_MAP).filter(([h]) => !h.includes(":") && !h.startsWith("www.") && !h.endsWith(".pages.dev"));
       expect(hosts.length).toBe(4);
       for (const [host, app] of hosts) {
@@ -1075,6 +1110,54 @@ describe("ensureServiceLogin (first deploy)", () => {
 });
 
 describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
+  test("Railway watches the backend image inputs", () => {
+    const { build } = parseToml(readFileSync(resolve(import.meta.dirname, "railway.toml"), "utf8"));
+    if (!build || typeof build !== "object" || !("watchPatterns" in build)) throw new Error("Missing Railway build watch paths");
+    const { watchPatterns } = build;
+    if (!Array.isArray(watchPatterns) || !watchPatterns.every(pattern => typeof pattern === "string")) {
+      throw new Error("Railway build watch paths must be a list of strings");
+    }
+    const imageInputs = [
+      "apps/marketing/db/schema.sql",
+      "apps/observatory/package.json",
+      "apps/observatory/src/staff.ts",
+      "apps/observatory/tsconfig.json",
+      "apps/observatory/web/main.tsx",
+      "apps/site/public/fonts/host-grotesk.woff2",
+      "deploy/backend/Dockerfile",
+      "evals/relay/clef-relay-weights.json",
+      "evals/review/qualified.json",
+      "packages/network/package.json",
+      "pnpm-lock.yaml",
+      "tools/vibestack/vibestack/design/generate.ts",
+      "tools/vibestack/vibestack/design/project.ts",
+      "tools/vibestack/vibestack/design/tokens.ts",
+      "tools/vibestack/vibestack/run.ts",
+    ];
+    const otherChanges = [
+      "apps/observatory/test/apps.test.ts",
+      "deploy/backup/railway.toml",
+      "evals/review/judge-answers.jsonl",
+      "sites/peon.biz/wrangler.toml",
+      "tools/vibestack/vibestack/design/test/design.test.ts",
+    ];
+    const dir = mkdtempSync(resolve(tmpdir(), "network-railway-watch-"));
+    try {
+      const init = spawnProcessSync(["git", "init", "--quiet", "--template="], { cwd: dir });
+      if (!init.success) throw new Error(init.stderr.toString());
+      writeFileSync(resolve(dir, ".gitignore"), watchPatterns.join("\n") + "\n");
+      const check = spawnProcessSync([
+        "git", "-c", "core.excludesFile=", "check-ignore", "--no-index", "--", ...imageInputs, ...otherChanges,
+      ], { cwd: dir });
+      expect(check.stderr.toString()).toBe("");
+      const watched = new Set(check.stdout.toString().trim().split("\n"));
+      expect(imageInputs.filter(file => !watched.has(file))).toEqual([]);
+      expect(otherChanges.filter(file => watched.has(file))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("copies and un-ignores every SQL migration, runtime weights/eval JSON, and build helper", () => {
     const repoRoot = resolve(import.meta.dirname, "../..");
     const dockerfile = readFileSync(resolve(import.meta.dirname, "Dockerfile"), "utf8");
@@ -1096,6 +1179,7 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
 
     const requiredRuntimeFiles = [
       ...migrations().map(m => relative(repoRoot, m.file).replaceAll("\\", "/")),
+      "apps/site/public/fonts/host-grotesk.woff2",
       "evals/relay/clef-relay-weights.json",
       "evals/review/qualified.json",
     ];
@@ -1112,5 +1196,83 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
       expect(coveredBy(rel, copiedSources), `${rel} must be COPY'd in deploy/backend/Dockerfile`).toBe(true);
       expect(coveredBy(rel, unignored), `${rel} must be un-ignored in deploy/backend/Dockerfile.dockerignore`).toBe(true);
     }
+  });
+
+  test("declares every external runtime import in its package's production dependencies (pnpm install --prod)", () => {
+    const repoRoot = resolve(import.meta.dirname, "../..");
+    const runtimeTrees = [
+      "deploy/backend",
+      "packages/core/src",
+      "packages/db",
+      "packages/platform/src",
+      "packages/network/src",
+      "packages/network/service",
+      "packages/mcp/src",
+      "packages/blooio/src",
+      "packages/engine/src",
+      "packages/notify/src",
+      "packages/oauth/src",
+      "apps/observatory/src",
+    ];
+    const importRe = /(?:import|export)\s+(?:type\s+)?(?:[^'"]*?\s+from\s+)?['"]([^'"\n]+)['"]|import\(\s*['"]([^'"\n]+)['"]\s*\)/g;
+    const typeOnlyRe = /^\s*(?:import|export)\s+type\b/;
+    const pkgCache = new Map<string, { file: string; name?: string; deps: Set<string> }>();
+    const readPkg = (dir: string): { file: string; name?: string; deps: Set<string> } => {
+      const cached = pkgCache.get(dir);
+      if (cached) return cached;
+      const candidate = resolve(dir, "package.json");
+      if (existsSync(candidate)) {
+        const parsed = JSON.parse(readFileSync(candidate, "utf8")) as { name?: string; dependencies?: Record<string, string> };
+        const info = { file: relative(repoRoot, candidate).replaceAll("\\", "/"), name: parsed.name, deps: new Set(Object.keys(parsed.dependencies ?? {})) };
+        pkgCache.set(dir, info);
+        return info;
+      }
+      if (dir === repoRoot) throw new Error("root package.json missing");
+      const parent = readPkg(dirname(dir));
+      pkgCache.set(dir, parent);
+      return parent;
+    };
+    const barePkg = (spec: string): string | undefined => {
+      if (spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("node:") || spec.startsWith("bun:")) return undefined;
+      if (spec.startsWith("@")) {
+        const parts = spec.split("/");
+        return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : spec;
+      }
+      return spec.split("/")[0];
+    };
+    const missing: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (["test", "tests", "fixtures", "node_modules", "dist"].includes(entry.name)) continue;
+          walk(full);
+          continue;
+        }
+        if (!/\.(?:ts|tsx|js|mjs)$/.test(entry.name)) continue;
+        if (/\.(?:test|spec|stories|d)\.(?:ts|tsx|js|mjs)$/.test(entry.name)) continue;
+        const pkg = readPkg(dirname(full));
+        const lines = readFileSync(full, "utf8").split("\n");
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i]!;
+          if (typeOnlyRe.test(line)) continue;
+          const trimmed = line.trim();
+          if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
+          for (const m of line.matchAll(importRe)) {
+            const spec = m[1] ?? m[2]!;
+            const dep = barePkg(spec);
+            if (!dep || dep === pkg.name) continue;
+            if (!pkg.deps.has(dep)) {
+              missing.push(`${relative(repoRoot, full).replaceAll("\\", "/")}:${i + 1} imports "${dep}" (not in ${pkg.file} dependencies)`);
+            }
+          }
+        }
+      }
+    };
+    for (const tree of runtimeTrees) {
+      const full = resolve(repoRoot, tree);
+      if (existsSync(full)) walk(full);
+    }
+    expect(missing).toEqual([]);
   });
 });

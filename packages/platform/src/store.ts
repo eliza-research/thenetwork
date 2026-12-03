@@ -16,6 +16,7 @@ import { type AgeReading, type AgeStanding, ageWrite, createdFirstExact, created
 
 export type PhoneMethod = "otp_sms" | "otp_whatsapp" | "inbound_message" | "staff";
 export type MembershipState = "invited" | "onboarding" | "active" | "paused" | "restricted" | "removed";
+export interface CarrierStopEvidence { phoneHash: string; receivedAt: number; signedSender: boolean }
 
 export interface BirthRecord { readings: BirthReadings; birthDate: number | null; firstExact: boolean | null }
 export interface Person { id: string; lowestAge: number | null; createdAt: number; deletedAt: number | null; birth: BirthRecord | null }
@@ -162,6 +163,7 @@ export interface PeopleStore {
    * on the person's current number.
    */
   addConsent(e: ConsentEvent, personId?: string): Promise<boolean>;
+  recordCarrierStop?(e: ConsentEvent, evidence: CarrierStopEvidence): Promise<boolean>;
   /** Check ownership and append an app opt-out before returning the membership selected for cleanup. */
   beginAppLeave(input: AppLeaveInput): Promise<AppLeaveAdmission>;
   /** The last event for (e164, app) and the last for (e164, every app). */

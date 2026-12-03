@@ -37,7 +37,7 @@ import { InvitationUnavailable, type ReferralJoin } from "./invite-links.ts";
 import type { SeedInvitationReferral } from "./seed-invitations.ts";
 import { keyedHash } from "./phone.ts";
 import { signupAccountView } from "./sessions.ts";
-import type { AppLeaveInput, Membership, PeopleStore, Person, PhoneIdentity, PhoneMethod, RecordedMemberAge, SignupBirth } from "./store.ts";
+import type { AppLeaveInput, CarrierStopEvidence, Membership, PeopleStore, Person, PhoneIdentity, PhoneMethod, RecordedMemberAge, SignupBirth } from "./store.ts";
 
 export const RECYCLED_AFTER_MS = 365 * 24 * 3_600_000;
 /** A started number change must be confirmed with the code from the new number within this time. */
@@ -250,7 +250,10 @@ const ATTRIBUTION_KEYS = new Set<keyof SignupAttribution>([
   "landingPath",
   "referrerHost",
 ]);
-const ATTRIBUTION_PII_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\+?\d[\d\s().-]{7,}\d/i;
+const ATTRIBUTION_EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const ATTRIBUTION_DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
+const attributionPiiLike = (value: string): boolean =>
+  ATTRIBUTION_EMAIL_RE.test(value) || (value.match(ATTRIBUTION_DIGIT_RUN_RE) ?? []).some(run => run.replace(/\D/g, "").length >= 10);
 const SAFE_LANDING_PATH_RE = /^\/[A-Za-z0-9._~/-]{0,127}$/;
 
 export function parseAttribution(raw: unknown): SignupAttribution | undefined | "invalid" {
@@ -263,7 +266,7 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
     if (typeof v !== "string") return "invalid";
     const trimmed = v.trim();
     if (!trimmed) continue;
-    if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || ATTRIBUTION_PII_RE.test(trimmed)) return "invalid";
+    if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || attributionPiiLike(trimmed)) return "invalid";
     if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes(".."))) return "invalid";
     out[k as keyof SignupAttribution] = trimmed;
   }
@@ -544,7 +547,6 @@ export class Accounts {
   private readonly memQuarantines = new Map<string, SafetyQuarantineRecord>();
   private readonly memBoundarySignals = new Map<string, StoredBoundarySignal>();
   private readonly memReliabilityByPerson = new Map<string, StoredMemberReliability>();
-  private readonly memReliabilityByPhone = new Map<string, StoredMemberReliability>();
   constructor(
     readonly store: PeopleStore,
     private readonly opts: { hashKey: string; now?: () => number; hooks?: AccountHooks; apps: (id: AppId) => AppInfo; sql?: SQL },
@@ -795,7 +797,6 @@ export class Accounts {
       updatedAt: at,
     };
     this.memReliabilityByPerson.set(rec.personId, rec);
-    this.memReliabilityByPhone.set(rec.phoneHash, rec);
     const sql = this.sql;
     if (!sql) return;
     try {
@@ -818,18 +819,12 @@ export class Accounts {
     }
   }
 
-  async getMemberReliability(personId: string, phoneHash?: string): Promise<StoredMemberReliability | undefined> {
+  async getMemberReliability(personId: string): Promise<StoredMemberReliability | undefined> {
     const sql = this.sql;
     if (sql) {
       try {
-        const rows = phoneHash
-          ? await sql<Record<string, any>[]>`
-              select * from platform.member_reliability
-              where person_id = ${personId} or phone_hash = ${phoneHash}
-              order by case when person_id = ${personId} then 0 else 1 end, updated_at desc limit 1`
-          : await sql<Record<string, any>[]>`
-              select * from platform.member_reliability where person_id = ${personId} limit 1`;
-        const r = rows[0];
+        const [r] = await sql<Record<string, any>[]>`
+          select * from platform.member_reliability where person_id = ${personId}`;
         if (!r) return undefined;
         return {
           personId: String(r.person_id), phoneHash: String(r.phone_hash),
@@ -843,16 +838,10 @@ export class Accounts {
         if (!isMissingRelation(e)) throw e;
       }
     }
-    return this.memReliabilityByPerson.get(personId) ?? (phoneHash ? this.memReliabilityByPhone.get(phoneHash) : undefined);
+    return this.memReliabilityByPerson.get(personId);
   }
 
   private async relinkPhoneSignalsOnRejoin(personId: string, phoneHash: string): Promise<void> {
-    const memRel = this.memReliabilityByPhone.get(phoneHash);
-    if (memRel && memRel.personId !== personId) {
-      const moved = { ...memRel, personId };
-      this.memReliabilityByPerson.set(personId, moved);
-      this.memReliabilityByPhone.set(phoneHash, moved);
-    }
     for (const [k, s] of this.memBoundarySignals) {
       if (s.subjectPhoneHash === phoneHash && s.subjectPersonId !== personId) {
         this.memBoundarySignals.set(k, { ...s, subjectPersonId: personId });
@@ -863,26 +852,6 @@ export class Accounts {
     try {
       await sql`update platform.person_boundary_signals set subject_person_id = ${personId}
         where subject_phone_hash = ${phoneHash} and subject_person_id is distinct from ${personId}`;
-    } catch (e) {
-      if (!isMissingRelation(e)) throw e;
-    }
-    try {
-      const [existing] = await sql<Record<string, any>[]>`select * from platform.member_reliability
-        where phone_hash = ${phoneHash} and person_id <> ${personId} order by updated_at desc limit 1`;
-      if (existing) {
-        await sql`insert into platform.member_reliability
-            (person_id, phone_hash, strikes, late_cancels_4h, late_cancels_24h, reschedule_churn, clean_streak, resolved_90d, completed_90d, provisional_no_show, updated_at)
-          values (${personId}, ${phoneHash}, ${Number(existing.strikes)}, ${Number(existing.late_cancels_4h)}, ${Number(existing.late_cancels_24h)},
-            ${Number(existing.reschedule_churn)}, ${Number(existing.clean_streak)}, ${Number(existing.resolved_90d)}, ${Number(existing.completed_90d)},
-            ${Boolean(existing.provisional_no_show)}, ${Number(existing.updated_at)})
-          on conflict (person_id) do update set
-            strikes = greatest(platform.member_reliability.strikes, excluded.strikes),
-            late_cancels_4h = greatest(platform.member_reliability.late_cancels_4h, excluded.late_cancels_4h),
-            late_cancels_24h = greatest(platform.member_reliability.late_cancels_24h, excluded.late_cancels_24h),
-            reschedule_churn = greatest(platform.member_reliability.reschedule_churn, excluded.reschedule_churn),
-            provisional_no_show = platform.member_reliability.provisional_no_show or excluded.provisional_no_show,
-            updated_at = greatest(platform.member_reliability.updated_at, excluded.updated_at)`;
-      }
     } catch (e) {
       if (!isMissingRelation(e)) throw e;
     }
@@ -1368,6 +1337,10 @@ export class Accounts {
 
   /** Record any consent event (keywords on a line, staff). `personId`: see PeopleStore.addConsent. */
   async recordConsent(e: ConsentEvent, personId?: string) { await this.store.addConsent(e, personId); }
+
+  async recordCarrierStop(e: ConsentEvent, evidence: Omit<CarrierStopEvidence, "phoneHash">): Promise<void> {
+    await (this.store.recordCarrierStop?.(e, { ...evidence, phoneHash: this.phoneHash(e.e164) }) ?? this.store.addConsent(e));
+  }
 
   /**
    * True if the number may get messages from this app now. A number that deleted everything has no

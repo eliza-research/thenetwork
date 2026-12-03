@@ -419,6 +419,9 @@ export function contactOrCode(text: string): boolean {
       if (/^\(?\d{5}\)?$/.test(run) && text.includes(run)) continue;
       const range = /^(\d{1,3})-(\d{1,3})$/.exec(run);
       if (range && Number(range[1]) >= 1 && Number(range[1]) <= Number(range[2]) && Number(range[2]) <= 120) continue;
+      const head = s.slice(0, m.index!), tail = s.slice(m.index! + run.length);
+      if (/^[0-5]\d\s*-\s*(?:[01]?\d|2[0-3])$/.test(run) && /(?<![\d:])(?:[01]?\d|2[0-3]):$/.test(head) && /^:[0-5]\d(?![\d:])/.test(tail)
+        && !CODE_CONTEXT_CUE.test(head.slice(-32)) && !CODE_CONTEXT_CUE.test(tail.slice(0, 24))) continue;
       const alone = !/\w/.test(s[m.index! - 1] ?? "") && !/\w/.test(s[m.index! + run.length] ?? "");
       if (alone && digits === 4 && /^\d{4}$/.test(run) && text.includes(run)) {
         const before = s.slice(Math.max(0, m.index! - 32), m.index!);

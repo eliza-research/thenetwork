@@ -543,7 +543,7 @@ function optNumber(value: unknown, field: string, min?: number, max?: number): n
   return reqNumber(value, field, min, max);
 }
 
-function optBool(value: unknown, field: string): boolean | undefined {
+export function optBool(value: unknown, field: string): boolean | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "boolean") {
     throw new HttpValidationError(400, "INVALID_BOOLEAN", `${field} must be a boolean.`);
@@ -733,9 +733,11 @@ export function parseCreateAgent(raw: unknown): ParsedCreateAgent {
 export interface ParsedAgentTick {
   prompt: string;
   campaignId?: string | null;
+  channel?: OutreachChannel;
   targetHumanId?: string | null;
   targetStopped?: boolean;
   lastMessageText?: string;
+  untrustedContext?: string;
   lockdown?: boolean;
   allowFailover?: boolean;
   dryRun?: boolean;
@@ -746,9 +748,11 @@ export function parseAgentTick(raw: unknown): ParsedAgentTick {
   return {
     prompt: optString(b.prompt, "prompt", 4000) ?? "Execute scheduled NYC growth coordination turn.",
     campaignId: optNullableString(b.campaignId, "campaignId", 128),
+    channel: optEnum(b.channel, "channel", OUTREACH_CHANNELS),
     targetHumanId: optNullableString(b.targetHumanId, "targetHumanId", 128),
     targetStopped: optBool(b.targetStopped, "targetStopped"),
     lastMessageText: optString(b.lastMessageText, "lastMessageText", 4000),
+    untrustedContext: optString(b.untrustedContext, "untrustedContext", 4000),
     lockdown: optBool(b.lockdown, "lockdown"),
     allowFailover: optBool(b.allowFailover, "allowFailover"),
     dryRun: optBool(b.dryRun, "dryRun"),

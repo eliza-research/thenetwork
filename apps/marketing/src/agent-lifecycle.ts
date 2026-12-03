@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { fenceUntrusted, UNTRUSTED_NOTE } from "../../../packages/core/src/fence.ts";
-import type { LeakGuard } from "../../../packages/core/src/guard.ts";
+import { findContactKinds, type LeakGuard } from "../../../packages/core/src/guard.ts";
 import { maskPii } from "../../../packages/core/src/pii.ts";
 import {
   DEFAULT_MODEL,
@@ -25,12 +25,14 @@ import {
   resolveRuntimeEnvironment,
 } from "./compliance-runtime.ts";
 import {
+  BRAND_SHORT_DOMAINS,
   buildSocialPlaybookBrief,
   CANONICAL_MARKETING_AGENTS,
   FALLBACK_PROVIDER_ORDER,
   isSocialPlaybookChannel,
   marketingAdultAge,
   marketingLeakAllowlist,
+  matchSocialObjection,
   type CanonicalAgentSpec,
 } from "./constants.ts";
 import { getDesireLane } from "./desire-lanes.ts";
@@ -43,7 +45,7 @@ import {
   tryDeterministicRoute,
   type DeterministicTaskHint,
 } from "./llm-cache.ts";
-import { recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
+import { checkLinkedHumanContactFence, recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
   createMarketingLeakGuard,
   evaluateAgentTurnPolicy,
@@ -395,6 +397,34 @@ export function resolveSystemPrompt(
     return `${base}\n\n${buildSocialPlaybookBrief(agent.personaId, opts.channel)}`;
   }
   return base;
+}
+
+const URL_CONTACT_KIND = new Set(["url"]);
+
+function checkModelDraft(
+  guard: LeakGuard,
+  text: string,
+  appId: MarketingAgent["appId"],
+  contact: HumanPartner | TargetContactRef | null,
+): string[] {
+  const sharedReasons = guard.check(text);
+  if (sharedReasons.includes("too_long") || !contact || !("lastMessageText" in contact)) return sharedReasons;
+
+  const objection = matchSocialObjection(contact.lastMessageText ?? "");
+  if (objection !== "are_you_ai" && objection !== "is_this_spam_or_scam" &&
+    objection !== "is_it_free" && objection !== "how_does_it_work" && objection !== "ready_to_join") return sharedReasons;
+
+  const contactAllow: string[] = [];
+  const host = BRAND_SHORT_DOMAINS[appId];
+  const content = objection === "ready_to_join" ? text.replace(/\S+/gu, token => {
+    const link = token.replace(/^[<([]+|[>.,!?;:)\]}]+$/gu, "").toLowerCase();
+    if (link !== host && link !== `https://${host}` && link !== `https://${host}/`) return token;
+    contactAllow.push(token);
+    return " ";
+  }) : text;
+  const reasons = contactAllow.length > 0 ? guard.check(text, { contactAllow }) : sharedReasons;
+  const unapprovedUrl = findContactKinds(content, { kinds: URL_CONTACT_KIND }).length > 0;
+  return unapprovedUrl && !reasons.includes("contact:url") ? [...reasons, "contact:url"] : reasons;
 }
 
 export function buildCliStdinPayload(systemPrompt: string, prompt: string): string {
@@ -809,19 +839,20 @@ export class AgentLifecycleManager {
     let targetPhoneHash: string | null = null;
     let targetStopped = false;
     let resolvedTargetContact: HumanPartner | TargetContactRef | null = opts.targetContact ?? null;
+    let persistedHuman: HumanPartner | null = null;
+    let persistedContactHash: string | null = null;
+    let persistedContactEmail: string | null = null;
 
     if (opts.targetContact) {
       if ("handleOrEmailHmac" in opts.targetContact) {
-        targetHumanId = opts.targetContact.id;
-        targetStopped = opts.targetContact.stopped || opts.targetContact.banned;
+        persistedHuman = opts.targetContact;
+        targetHumanId = persistedHuman.id;
+        targetStopped = persistedHuman.stopped || persistedHuman.banned;
       } else {
         targetHumanId = opts.targetContact.id ?? null;
         if (typeof opts.targetContact.phoneHash === "string" && opts.targetContact.phoneHash.trim()) {
           targetPhoneHash = opts.targetContact.phoneHash.trim();
         }
-        let persistedHuman: HumanPartner | null = null;
-        let persistedContactHash: string | null = null;
-        let persistedContactEmail: string | null = null;
         if (targetHumanId) {
           persistedHuman = await this.store.getHuman(targetHumanId);
           if (persistedHuman) {
@@ -892,6 +923,14 @@ export class AgentLifecycleManager {
           }
         }
       }
+      const lowestAge = persistedHuman?.lowestAge ?? null;
+      if (lowestAge !== null && lowestAge < marketingAdultAge) {
+        targetStopped = true;
+      }
+      if (!targetStopped && persistedHuman && this.bridge) {
+        const verdict = await checkLinkedHumanContactFence(this.bridge, this.store, persistedHuman);
+        targetStopped = !verdict.allowed;
+      }
       if (!targetPhoneHash && targetHumanId && this.store.getHumanPhoneHash) {
         targetPhoneHash = await this.store.getHumanPhoneHash(targetHumanId);
       }
@@ -928,7 +967,7 @@ export class AgentLifecycleManager {
         policyDecision.reason === "rate_limited" &&
         agent.sessionHealthy &&
         agent.turnsUsedToday < agent.dailyTurnCap;
-      const backup = this.pickBackupProvider(agent, triedProviders);
+      const backup = this.pickBackupProvider(agent, triedProviders, dryRun);
 
       if (onlyRateLimited && allowFailover && backup) {
         failedOverFrom = activeProvider;
@@ -1089,7 +1128,7 @@ export class AgentLifecycleManager {
     if (this.enablePromptCache && !opts.skipCache) {
       const cached = this.promptCache.get(cacheKey);
       if (cached) {
-        const leakReasons = this.leakGuard.check(cached.text);
+        const leakReasons = checkModelDraft(this.leakGuard, cached.text, agent.appId, resolvedTargetContact);
         if (leakReasons.length === 0) {
           await this.recordTrajectory({
             agentId: agent.id,
@@ -1223,6 +1262,7 @@ export class AgentLifecycleManager {
       const backup = this.pickBackupProvider(
         { ...agent, provider: activeProvider },
         triedProviders,
+        dryRun,
       );
       if (!backup) break;
       if (failedOverFrom === null) failedOverFrom = activeProvider;
@@ -1323,7 +1363,7 @@ export class AgentLifecycleManager {
       };
     }
 
-    const leakReasons = this.leakGuard.check(exec.text);
+    const leakReasons = checkModelDraft(this.leakGuard, exec.text, agent.appId, resolvedTargetContact);
     if (leakReasons.length > 0) {
       this.onSafetyEvent?.("canary_leak");
       await this.recordTrajectory({
@@ -1350,9 +1390,9 @@ export class AgentLifecycleManager {
         exec.usageKnown === true,
         dryRun,
         {
-          inputTokens: actualInputTokens,
+          promptTokens: actualInputTokens,
           cachedPromptTokens: actualCachedPromptTokens,
-          outputTokens: actualOutputTokens,
+          completionTokens: actualOutputTokens,
           reasoningTokens: actualReasoningTokens,
           latencyMs,
           attempts: actualAttempts,
@@ -1432,9 +1472,9 @@ export class AgentLifecycleManager {
       exec.usageKnown === true,
       dryRun,
       {
-        inputTokens: actualInputTokens,
+        promptTokens: actualInputTokens,
         cachedPromptTokens: actualCachedPromptTokens,
-        outputTokens: actualOutputTokens,
+        completionTokens: actualOutputTokens,
         reasoningTokens: actualReasoningTokens,
         latencyMs,
         attempts: actualAttempts,
@@ -1957,9 +1997,9 @@ export class AgentLifecycleManager {
     usageKnown: boolean,
     dryRun: boolean,
     breakdown?: {
-      inputTokens: number;
+      promptTokens: number;
       cachedPromptTokens: number;
-      outputTokens: number;
+      completionTokens: number;
       reasoningTokens: number;
       latencyMs: number;
       attempts: number;
@@ -1977,7 +2017,7 @@ export class AgentLifecycleManager {
         detail: {
           personaId: agent.personaId,
           model,
-          ...(breakdown ?? {}),
+          ...breakdown,
         },
       })
       .catch(() => false);
@@ -1986,20 +2026,15 @@ export class AgentLifecycleManager {
   private pickBackupProvider(
     agent: MarketingAgent,
     tried: ReadonlySet<SubscriptionProvider>,
+    dryRun: boolean,
   ): SubscriptionProvider | null {
-    if (
-      agent.failoverProvider &&
-      agent.failoverProvider !== agent.provider &&
-      !tried.has(agent.failoverProvider)
-    ) {
+    const canChooseSubscription = dryRun || agent.authMode === "cli" || agent.authMode === "browser" || this.oauthOrApiRunner !== undefined;
+    const eligible = (provider: SubscriptionProvider) =>
+      provider !== agent.provider && !tried.has(provider) && (provider === "surplus" || canChooseSubscription);
+    if (agent.failoverProvider && eligible(agent.failoverProvider)) {
       return agent.failoverProvider;
     }
-    for (const candidate of FALLBACK_PROVIDER_ORDER) {
-      if (candidate !== agent.provider && !tried.has(candidate)) {
-        return candidate;
-      }
-    }
-    return null;
+    return FALLBACK_PROVIDER_ORDER.find(eligible) ?? null;
   }
 
   private getOrCreateSurplusClient(model: string): LLM {

@@ -1371,6 +1371,7 @@ export function OutreachPipelinesWorkspace() {
             videos.map((asset) => {
               const lint = videoLints[asset.id];
               const next = nextVideoStage[asset.stage];
+              const approvesPublication = next === "published";
               return (
                 <div key={asset.id} className="flex flex-col gap-2 rounded-md border border-border bg-card p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1412,7 +1413,7 @@ export function OutreachPipelinesWorkspace() {
                             void (async () => {
                               setBusy(`vstage-${asset.id}`);
                               try {
-                                await marketingStore.api.advanceVideoStage(asset.id, next, { qaApproved: next === "published" });
+                                await marketingStore.api.advanceVideoStage(asset.id, next, approvesPublication ? { qaApproved: true } : undefined);
                                 marketingStore.pushToast("ok", `Advanced "${asset.title}" to ${humanize(next)}`);
                                 await marketingStore.loadWorkspaceData("outreach");
                               } catch (err) {
@@ -1423,7 +1424,7 @@ export function OutreachPipelinesWorkspace() {
                             })();
                           }}
                         >
-                          {`→ ${humanize(next)}`}
+                          {approvesPublication ? "Approve and mark published" : `→ ${humanize(next)}`}
                         </Button>
                       ) : null}
                     </div>

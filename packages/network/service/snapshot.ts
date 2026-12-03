@@ -165,6 +165,7 @@ async function optionalQuery<T>(run: () => Promise<T[]>): Promise<T[]> {
 }
 
 interface PairRow { from_id: string; to_id: string; created_at: Date }
+interface TeenPairRow extends PairRow { origin_opportunity_id: string | null }
 
 /** App isolation always applies. Runtime conversation ownership names homeCities; other readers may use physical city/presence scope. */
 export interface SnapshotScope { app: string; city?: string; homeCities?: readonly string[];
@@ -172,6 +173,7 @@ export interface SnapshotScope { app: string; city?: string; homeCities?: readon
   purpose?: "profile_review";
   /** Network runtime only. Adds a boolean for a cleared signup restriction. */
   includeMaturedSignup?: boolean;
+  includeTeenPairClaims?: boolean;
   /** Console roles read app-scoped views that omit raw birth_date and birth-range columns. */
   console?: boolean;
 }
@@ -197,6 +199,8 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
   const nowDate = new Date(now);
   const recentSince = new Date(now - 30 * DAY);
   const scoped = scope.homeCities !== undefined || scope.city !== undefined;
+  const includeTeenPairClaims = scope.includeTeenPairClaims === true && !scope.console;
+  const teenPairOrigin = includeTeenPairClaims ? sql`a.origin_opportunity_id` : sql`null::text`;
   const scopedCte = () => scope.homeCities !== undefined
     ? sql`with scoped_members as (
         select id from network.members
@@ -301,12 +305,12 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           order by o.created_at, o.id, p.member_id`,
     teenFriendApp(app)
       ? (scoped
-        ? sql<PairRow[]>`${scopedCte()}
-            select a.from_id, a.to_id, a.at as created_at from platform.teen_pair_avoid_members a
+        ? sql<TeenPairRow[]>`${scopedCte()}
+            select a.from_id, a.to_id, a.at as created_at, ${teenPairOrigin} as origin_opportunity_id from platform.teen_pair_avoid_members a
             join scoped_members sf on sf.id = a.from_id
             join scoped_members st on st.id = a.to_id
             where a.app_id = ${app} order by a.from_id, a.to_id`
-        : sql<PairRow[]>`select a.from_id, a.to_id, a.at as created_at from platform.teen_pair_avoid_members a
+        : sql<TeenPairRow[]>`select a.from_id, a.to_id, a.at as created_at, ${teenPairOrigin} as origin_opportunity_id from platform.teen_pair_avoid_members a
             where a.app_id = ${app} order by a.from_id, a.to_id`)
       : [],
     scope.console ? [] : optionalQuery(() => scoped
@@ -342,25 +346,21 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           order by m.id, s.kind, s.reporter_hash`),
     scope.console ? [] : optionalQuery(() => scoped
       ? sql<Record<string, any>[]>`${scopedCte()}
-          select distinct on (m.id) m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
+          select m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
             r.reschedule_churn, r.clean_streak, r.resolved_90d, r.completed_90d, r.provisional_no_show
           from network.members m
           join scoped_members sm on sm.id = m.id
-          left join platform.people p on p.id = m.person_id
-          join platform.member_reliability r
-            on (r.person_id = m.person_id::text or (p.phone_hash is not null and r.phone_hash = p.phone_hash))
+          join platform.member_reliability r on r.person_id = m.person_id::text
           where m.app_id = ${app} and (r.strikes > 0 or r.provisional_no_show = true)
-          order by m.id, r.strikes desc, r.updated_at desc`
+          order by m.id`
       : sql<Record<string, any>[]>`
-          select distinct on (m.id) m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
+          select m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
             r.reschedule_churn, r.clean_streak, r.resolved_90d, r.completed_90d, r.provisional_no_show
           from network.members m
-          left join platform.people p on p.id = m.person_id
-          join platform.member_reliability r
-            on (r.person_id = m.person_id::text or (p.phone_hash is not null and r.phone_hash = p.phone_hash))
+          join platform.member_reliability r on r.person_id = m.person_id::text
           where m.app_id = ${app} and m.account_status not in ('invited', 'removed')
             and (r.strikes > 0 or r.provisional_no_show = true)
-          order by m.id, r.strikes desc, r.updated_at desc`),
+          order by m.id`),
     scope.console ? [] : optionalQuery(() => scoped
       ? sql<{ member_id: string; line_type: string | null }[]>`${scopedCte()}
           select m.id as member_id, ms.profile->>'phoneLineType' as line_type
@@ -501,7 +501,8 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
         .map((r): Edge => ({ from: r.invited_by!, to: r.id, type: "invited_by", strength: 0.7, explicit: true, createdAt: ms(r.joined_at) ?? 0 }))),
       ...introducedEdges,
       ...teenAvoid.filter(e => keep(e.from_id) && keep(e.to_id))
-        .map((e): Edge => ({ from: e.from_id, to: e.to_id, type: "avoid", strength: 1, explicit: true, createdAt: ms(e.created_at) ?? 0 })),
+        .map((e): Edge => ({ from: e.from_id, to: e.to_id, type: "avoid", strength: 1, explicit: true, createdAt: ms(e.created_at) ?? 0,
+          ...(includeTeenPairClaims ? { teenPairClaim: { opportunityId: e.origin_opportunity_id } } : {}) })),
     ],
     recentProposals: (recent as any[]).map((o): Proposal => ({
       id: o.id, kind: o.kind, participants: (partsBy.get(o.id) ?? []).filter(p => p.role === "participant").map(p => p.member_id),

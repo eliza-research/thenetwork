@@ -28,6 +28,19 @@
 {"text":"not too young lol","asked":"ageRange","unset":["ageRange"]}
 {"text":"doesn't matter","asked":"ageRange","unset":["ageRange"]}
 {"text":"30","asked":"ageRange","unset":["ageRange"]}
+{"text":"5 lol","unset":["distance"]}
+{"text":"5 haha","unset":["distance"]}
+{"text":"201 haha","asked":"distance","unset":["distance"]}
+{"text":"she says 5 haha","asked":"distance","unset":["distance"]}
+{"text":"5 haha. no actually","asked":"distance","unset":["distance"]}
+{"text":"201 tbh","asked":"distance","unset":["distance"]}
+{"text":"my commute is 5 lol","asked":"distance","unset":["distance"]}
+{"text":"anwhere in the city","unset":["distance"]}
+{"text":"btween 18 and 26","unset":["ageRange"]}
+{"text":"my kids are btween 18 and 26","asked":"ageRange","unset":["ageRange"]}
+{"text":"btween 18 and 26. no actually","asked":"ageRange","unset":["ageRange"]}
+{"text":"5 lol. no actually","asked":"distance","unset":["distance"]}
+{"text":"anwhere in the city. no actually","asked":"distance","unset":["distance"]}
 {"text":"i'm in my 30s","unset":["ageRange"]}
 {"text":"in my late 20s, just moved here","unset":["ageRange"]}
 {"text":"open to whatever age","asked":"ageRange","unset":["ageRange"]}
@@ -44,6 +57,8 @@
 {"text":"bk","asked":"location","unset":["location"]}
 {"text":"i used to live in astoria","unset":["location"]}
 {"text":"i work in midtown","unset":["location"]}
+{"text":"I work in 10025","asked":"location","unset":["location"]}
+{"text":"I used to live in 10025","asked":"location","unset":["location"]}
 {"text":"grew up in park slope","unset":["location"]}
 {"text":"i'm 20 minutes from williamsburg","unset":["location"]}
 {"text":"went to a great dinner in the east village last week","unset":["location"]}

@@ -6,7 +6,7 @@ import {
   soloReplyHasRoom, soloEventAgeAllowed, soloEventCityAllowed, soloEventEligible, soloEventPrecedes,
 } from "../../core/src/generated/soloConcierge.ts";
 import { requestedAreaAllowsEvent, recommendationLocation } from "../../core/src/generated/plansLocation.ts";
-import { presenceWindowCovers, presenceWindowsOverlap, type PresenceWindow } from "../../core/src/generated/travelPresence.ts";
+import { presenceWindowContains, presenceWindowCovers, presenceWindowsOverlap, type PresenceWindow } from "../../core/src/generated/travelPresence.ts";
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import type { Accounts } from "../../platform/src/accounts.ts";
@@ -84,12 +84,6 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
   const { member } = binding;
   const app = owner.app.id, id = owner.memberId;
   const city = member.home_city || "nyc";
-  const resolvedPlace = request.placeText ? publicPlanLocation(request.placeText, true, city) : { area: request.area, mentioned: request.mentioned === true };
-  const requestedArea = resolvedPlace.area;
-  const placeMentioned = resolvedPlace.mentioned || request.mentioned === true;
-  if (recommendationLocation(requestedArea !== undefined, placeMentioned) === "AskForArea") {
-    return { kind: "reply", reply: { body: plansPlaceQuestionForCity(city), publicLinks: [] } };
-  }
   const [rawPresence, facets] = await Promise.all([
     tx`select member_id, city, type, from_at, to_at from network.presence where app_id=${app} and member_id=${id} and type='temporary'`,
     tx<{ kind: FacetKind; tags: string[]; value: string }[]>`select kind, tags, value from network.facets where app_id=${app} and member_id=${id}
@@ -102,8 +96,21 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
   });
   const horizon = { from: now, to: now + 8 * DAY };
   const cities = [...new Set([city, ...trips.filter(p => presenceWindowsOverlap(p.window, horizon)).map(p => p.city)])];
-  const events = (await Promise.all(cities.map(c => readPublicEvents(tx, now, c)))).flat();
   const requestedByCity = new Map(cities.map(c => [c, requestedWindow(request.period, now, timeZoneOf(c))]));
+  const homeRequested = requestedByCity.get(city)!;
+  const spotCity = trips.find(p => presenceWindowContains(p.window, homeRequested.from))?.city ?? city;
+  const { placeText } = request;
+  const placeCities = [spotCity, ...cities.filter(c => c !== spotCity)];
+  const namedPlace = placeText ? placeCities
+    .map(c => ({ city: c, area: publicPlanLocation(placeText, true, c).area }))
+    .find(p => p.area !== undefined && (p.city === city ||
+      trips.some(trip => trip.city === p.city && presenceWindowsOverlap(trip.window, requestedByCity.get(p.city)!))))
+    : request.area ? { city: spotCity, area: request.area } : undefined;
+  const placeMentioned = placeText !== undefined || request.mentioned === true;
+  if (recommendationLocation(namedPlace !== undefined, placeMentioned) === "AskForArea") {
+    return { kind: "reply", reply: { body: plansPlaceQuestionForCity(spotCity), publicLinks: [] } };
+  }
+  const events = (await Promise.all((namedPlace ? [namedPlace.city] : cities).map(c => readPublicEvents(tx, now, c, undefined, "solo")))).flat();
   const availabilityTags = facets.filter(f => f.kind === "availability_pattern").flatMap(f => f.tags);
   const availableByCity = new Map(cities.map(c => [c, statedWindows(availabilityTags, now, timeZoneOf(c))?.windows]));
   const interest = new Set(facets.filter(f => f.kind === "interest").flatMap(f => f.tags.map(like)).filter(Boolean));
@@ -114,7 +121,7 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
 
   for (const event of events) {
     if (!event.listing) continue;
-    if (!requestedAreaAllowsEvent(requestedArea !== undefined, event.area === requestedArea)) continue;
+    if (!requestedAreaAllowsEvent(namedPlace !== undefined, event.area === namedPlace?.area)) continue;
     const eventWindow = { from: event.start, to: event.end };
     const away = trips.some(p => p.city !== event.city && presenceWindowsOverlap(p.window, eventWindow));
     const visiting = trips.some(p => p.city === event.city && presenceWindowCovers(p.window, eventWindow));
@@ -131,8 +138,9 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
         minutes = estimateTravelMinutes(event.city, member.home_area, event.area);
       }
     }
-    const allAges = event.tags.some(tag => like(tag) === "all ages");
-    if (!soloEventAgeAllowed(age, listedEventMinimumAge(event), allAges)
+    const allAges = event.soloAllAges ?? event.tags.some(tag => like(tag) === "all ages");
+    const minimumAge = Math.max(listedEventMinimumAge(event), event.soloMinimumAge ?? 0);
+    if (!soloEventAgeAllowed(age, minimumAge, allAges)
       || !soloEventEligible(true, presenceWindowCovers(requested, eventWindow), present, !!available, scheduled, minutes !== undefined && limit !== undefined, minutes ?? 0, limit ?? 0)) continue;
     const fit = new Set(event.tags.map(like).filter(tag => interest.has(tag))).size;
     options.push({ event: { ...event, listing: event.listing }, fit, minutes, scheduled });
@@ -150,14 +158,20 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
   }
   if (picks.length) return { kind: "reply", reply: { body: picks.join("\n"), publicLinks } };
 
-  const homeRequested = requestedByCity.get(city)!;
-  const spotCity = trips.find(p => p.window.from <= homeRequested.from && homeRequested.from < p.window.to)?.city ?? city;
-  const requested = requestedByCity.get(spotCity) ?? homeRequested;
+  const fallbackCity = namedPlace?.city ?? spotCity;
+  const requested = requestedByCity.get(fallbackCity) ?? homeRequested;
   const requestedStart = receivedAt > 0 && receivedAt <= now && now - receivedAt <= MINUTE
-    ? requestedWindow(request.period, receivedAt, timeZoneOf(spotCity)).from : requested.from;
-  const emptyPrefix = spotCity === "nyc"
+    ? requestedWindow(request.period, receivedAt, timeZoneOf(fallbackCity)).from : requested.from;
+  const emptyPrefix = fallbackCity === "nyc"
     ? "I couldn't find any current NYC Parks listings that fit your request."
     : "I couldn't find any current public listings that fit your request.";
+  if (namedPlace) {
+    const present = trips.filter(trip => presenceWindowContains(trip.window, requestedStart));
+    if (!soloEventCityAllowed(fallbackCity === city, present.some(trip => trip.city === fallbackCity),
+      present.some(trip => trip.city !== fallbackCity))) {
+      return { kind: "reply", reply: { body: emptyPrefix, publicLinks: [] } };
+    }
+  }
   const savedRedLines = binding.membership.profile.redLines;
   const redLines = extractMemberRedLines(facets.filter(f => f.kind !== "availability_pattern"),
     Array.isArray(savedRedLines) ? savedRedLines.filter(tag => typeof tag === "string") : []);
@@ -173,8 +187,8 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
     hobbies: [...interest],
   };
   return { kind: "venue", emptyPrefix, request: {
-    city: spotCity,
-    memberAreas: requestedArea ? [requestedArea] : spotCity === city && member.home_area ? [member.home_area] : [],
+    city: fallbackCity,
+    memberAreas: namedPlace?.area ? [namedPlace.area] : fallbackCity === city && member.home_area ? [member.home_area] : [],
     members: [soloPrefs],
     startMs: requestedStart,
     mode: "solo",

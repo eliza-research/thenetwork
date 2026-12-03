@@ -50,6 +50,22 @@ describe("Pass 4 [DECIDE-4]: 1-slot friends partner plan bare yes", () => {
       });
     }
   });
+
+  test("a relative day names the one offered window on that day", () => {
+    const wednesday = Date.UTC(2026, 9, 7, 17);
+    expect(parseFriendsPlanTimeReply("tomorrow works", [slotA, slotB], { now: wednesday, tz: "America/New_York" })).toEqual({
+      answer: "yes",
+      picks: [{ start: slotA.start, end: slotA.end }],
+    });
+    expect(parseFriendsPlanTimeReply("today works", [slotA, slotB], { now: wednesday, tz: "America/New_York" })).toEqual({ answer: "unclear", picks: [] });
+    const wednesdayLate = Date.UTC(2026, 9, 8, 3, 58);
+    expect(parseFriendsPlanTimeReply("tomorrow works", [slotA, slotB], { now: wednesdayLate, tz: "America/New_York" })).toEqual({
+      answer: "yes",
+      picks: [{ start: slotA.start, end: slotA.end }],
+    });
+    const tuesdayLate = Date.UTC(2026, 9, 7, 3, 58);
+    expect(parseFriendsPlanTimeReply("tomorrow works", [slotA, slotB], { now: tuesdayLate, tz: "America/New_York" })).toEqual({ answer: "unclear", picks: [] });
+  });
 });
 
 describe("Pass 4 [DECIDE-4]: Symmetric parallel 1:1 probing vs requester wanter_first", () => {
@@ -280,7 +296,7 @@ describe("Pass 4 [DECIDE-3]: Pure ConsentNetwork availability/red-lines & expand
     const oppId = w.propose(["a", "b"], { category: "social", objective: "coffee meetup" });
     await w.answerProbes(["a", "b"]);
     const reveal = w.to("b").find(m => m.meta.proposalId === oppId && m.meta.booked)?.body ?? "";
-    expect(reveal).toContain(" at Devoción (Williamsburg) — Under the living plant wall");
+    expect(reveal).toContain(" at Qahwah House (Williamsburg) — At the Bedford Ave long wooden table");
   });
 
   test("networkTextCanProduceInboxItem projects reveal, pre_brief, venue_pivot, checkin, relay and excludes system: true", () => {

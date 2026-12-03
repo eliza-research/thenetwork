@@ -40,6 +40,18 @@ pure def lawStaffRevealNeedsCurrentSafety(sameView: bool, signInCurrent: bool, g
   not(staffRevealMayDisclose(sameView, false, signInCurrent, grantTimeLeftMs))
 ```
 
+### Revealed details require a fresh audit write
+
+Before each revealed member or timeline response, write the audit row for that read. If the write fails, refuse the read. A prior row in the repeat-read window cannot admit a new disclosure. A successful redacted member or timeline read can reuse its recent audit row as before.
+
+```quint
+pure def staffReadMayDedupe(successfulDetailRead: bool, revealed: bool): bool =
+  successfulDetailRead and not(revealed)
+
+pure def lawRevealedReadCannotDedupe(successfulDetailRead: bool): bool =
+  not(staffReadMayDedupe(successfulDetailRead, true))
+```
+
 ### The timeline shows recorded delivery and leak evidence for the exact message
 
 In real mode, show the current durable queue status and a normalized reason when the app, member and outbound message all match. The queue's staff read exposes no address, body, provider error or raw operator note. A leak stop, a staff release, and a body checked before a delivery attempt are separate outcomes. A check does not prove delivery. A pending row with no check evidence shows no leak result. Another message at the same time proves nothing about this message. When the queue has no matching evidence, show only the stored message status and separately recorded timeline events. A failed evidence read stops the detail read. A recorded leak stop withholds the prepared body, including from a member reveal, so only the authorized leak review can show it.

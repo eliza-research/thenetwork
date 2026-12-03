@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
-import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { DAY, HOUR, MINUTE, SimClock, fromLocal, seedVenuesForCity } from "@thenetwork/core";
 import { calendarPreloadPath, calendarSource } from "../../core/src/generated/calendarFreeBusy.ts";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import type { CalendarPreloadRequest } from "../../core/src/svc/calendar-scheduling.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { PLAN_VENUES, planVenuesForCity } from "../src/plans.ts";
 import { describeBookingStart, localBookingStart, parseNaturalReschedule, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey } from "../src/rescheduling.ts";
@@ -51,7 +53,7 @@ test("only each participant's own answer to the exact offer commits a changed ti
   expect(booking()).toMatchObject({ meetingAt: originalAt, reschedule: { accepted: [], roster: ids } });
   const draft = booking().reschedule!;
   const oldOfferKey = rescheduleOfferKey(draft, "c");
-  expect(rescheduleNoticeCurrent({ ...booking(), current: true }, ids, "c", oldOfferKey, w.clock.now())).toBe(true);
+  expect(rescheduleNoticeCurrent({ ...booking(), current: true }, ids, "c", oldOfferKey, w.clock.now(), true)).toBe(true);
   expect(w.net.rescheduleReplyCurrent("c", oldOfferKey)).toBe(true);
   expect(w.net.rescheduleReplyCurrent("b", oldOfferKey)).toBe(false);
 
@@ -68,13 +70,32 @@ test("only each participant's own answer to the exact offer commits a changed ti
   const committed = booking();
   expect(committed).toMatchObject({ meetingAt: proposedAt, scheduleRevision: 1, confirmed: ids });
   expect(committed.reschedule).toBeUndefined();
-  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", oldOfferKey, w.clock.now())).toBe(false);
+  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", oldOfferKey, w.clock.now(), true)).toBe(false);
   expect(w.net.rescheduleReplyCurrent("c", oldOfferKey)).toBe(false);
-  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", rescheduleUpdateKey(id, 1, "c"), w.clock.now())).toBe(true);
-  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", rescheduleUpdateKey(id, 0, "c"), w.clock.now())).toBe(false);
+  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", rescheduleUpdateKey(id, 1, "c"), w.clock.now(), true)).toBe(true);
+  expect(rescheduleNoticeCurrent({ ...committed, current: true }, ids, "c", rescheduleUpdateKey(id, 0, "c"), w.clock.now(), true)).toBe(false);
   expect(w.meetings.at(-1)).toMatchObject({ proposalId: id, at: proposedAt, previousAt: originalAt });
   await w.say("c", yes.c!);
   expect(w.log("meeting_rescheduled")).toHaveLength(1);
+});
+
+test("a reschedule offer stops being current when a participant books near the proposed time", async () => {
+  const { w, id, booking } = await bookedFixture();
+  await w.say("a", request);
+  await w.run(HOUR);
+  const draft = booking().reschedule!;
+  const offerKey = rescheduleOfferKey(draft, "c");
+  expect(w.net.rescheduleReplyCurrent("c", offerKey)).toBe(true);
+
+  const state = w.net.exportState();
+  const conflict = structuredClone(state.opps.find(item => item.id === id)!);
+  conflict.id = "booked-near-proposed";
+  conflict.meetingAt = proposedAt + HOUR;
+  conflict.reschedule = undefined;
+  state.opps.push(conflict);
+  w.net.importState(state);
+
+  expect(w.net.rescheduleReplyCurrent("c", offerKey)).toBe(false);
 });
 
 test("decline and expiry keep the original booking and invalidate queued offers", async () => {
@@ -91,7 +112,7 @@ test("decline and expiry keep the original booking and invalidate queued offers"
   await w.say("a", request);
   const draft = booking().reschedule!;
   const expired = { ...booking(), current: true };
-  expect(rescheduleNoticeCurrent(expired, ids, "a", rescheduleOfferKey(draft, "a"), draft.expiresAt)).toBe(false);
+  expect(rescheduleNoticeCurrent(expired, ids, "a", rescheduleOfferKey(draft, "a"), draft.expiresAt, true)).toBe(false);
   w.clock.set(draft.expiresAt);
   await w.net.tick(w.clock.now());
   expect(booking()).toMatchObject({ meetingAt: originalAt, stage: "scheduled" });
@@ -287,7 +308,103 @@ test("a member outside New York reschedules with the starts their booking messag
   expect(offer).not.toContain("New York");
 });
 
-test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses reschedule starts in Pacific time for calendar preloads", async () => {
+test.skipIf(!pgAvailable).each([false, true])(
+  "a queued reschedule offer is suppressed at claim time when a participant books near the proposed time (conflict=%s)",
+  async hasConflict => {
+    const url = await migratedDb("network_reschedule_booked_near_claim");
+    const clock = new SimClock(START);
+    const app = APPS.friends;
+    const phones = ["+12125550781", "+12125550782"] as const;
+    const calls: string[] = [];
+    const adapter = new BlooioAdapter({ app: app.id, from: "+12125550780", clock, log: () => {}, provider: {
+      kind: "sim", send: async req => {
+        calls.push(req.idempotencyKey);
+        return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" };
+      },
+    } });
+    const service = new NetworkService({ url, clock, photoStorage: null, log: () => {}, notify: false, adapter,
+      networks: [{ id: "friends:nyc" }], env: { PLATFORM_ENV: "dev" }, network: { plans: false, growth: false } });
+    try {
+      await service.start();
+      const rt = service.runtimes.get("friends:nyc")!;
+      const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
+      const members: { id: string; name: string; e164: string }[] = [];
+      for (const [name, e164] of [["Ari", phones[0]], ["Bren", phones[1]]] as const) {
+        const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, consent: { sms: true, wording: app.consent.text } });
+        if (!joined.ok) throw new Error("Fixture join was refused");
+        for (const check of ["age", "liveness"] as const) {
+          expect(await service.verify(staff, rt, joined.membership.memberId, check, "pass", "fixture verification")).toEqual({ ok: true });
+        }
+        members.push({ id: joined.membership.memberId, name, e164 });
+        await adapter.engaged(e164);
+      }
+      const [first, second] = members as [typeof members[0], typeof members[0]];
+      const w = new Mini(members.map(({ id, name }) => ({
+        id, name, age: 30, area: "Greenpoint", interests: ["climbing", "hiking"],
+        skills: ["belaying"], wants: [{ objective: "find climbing partners", category: "hobby" as const }],
+      })), { app: app.id, plans: false });
+      w.verify(first.id, second.id);
+      await w.onboard(first.id, second.id);
+      const oppId = w.propose([first.id, second.id]);
+      await w.answerProbes([first.id, second.id]);
+      const seeded = w.net.exportState();
+      const booked = seeded.opps.find(item => item.id === oppId)!;
+      const venue = PLAN_VENUES.find(place => place.id === "mccarren-park")!;
+      Object.assign(booked, { meetingAt: originalAt, venue: venue.name, venueArea: venue.area });
+      w.net.importState(seeded);
+      await w.say(first.id, request);
+      const afterReq = w.net.exportState();
+      const withDraft = afterReq.opps.find(item => item.id === oppId)!;
+      const draft = withDraft.reschedule!;
+      expect(draft).toMatchObject({ originalAt, proposedAt });
+      const offerKey = rescheduleOfferKey(draft, second.id);
+      const offerBody = w.to(second.id).find(m => m.body.includes("Reply RESCHEDULE YES"))!.body;
+      clock.set(w.clock.now());
+
+      await adapter.queue.setLineSafety("review");
+      await rt.unitOfWork(net => {
+        net.importState({ ...net.exportState(), members: afterReq.members, opps: afterReq.opps });
+        rt.unit.sends.push({
+          id: offerKey, memberId: second.id, to: second.e164, body: offerBody,
+          kind: "transactional", type: "reschedule_offer", oppId, proactive: false, system: false, ts: clock.now(),
+        });
+      });
+      expect(await adapter.queue.statusOf(offerKey)).toBe("retry_scheduled");
+
+      clock.advance(HOUR);
+      if (hasConflict) {
+        await rt.unitOfWork(net => {
+          const current = net.exportState();
+          const conflict = structuredClone(current.opps.find(item => item.id === oppId)!);
+          conflict.id = "booked-near-proposed-queue";
+          conflict.meetingAt = proposedAt + HOUR;
+          conflict.reschedule = undefined;
+          current.opps.push(conflict);
+          net.importState(current);
+        });
+      }
+      await adapter.queue.setLineSafety(undefined);
+      clock.advance(HOUR);
+      await rt.deliver();
+      await rt.deliver();
+
+      expect(calls.filter(key => key === `tn:${offerKey}`)).toHaveLength(hasConflict ? 0 : 1);
+      expect(await adapter.queue.statusOf(offerKey)).toBe(hasConflict ? "suppressed_ineligible" : "sent");
+    } finally {
+      await service.close();
+      await dropDb(url);
+    }
+  },
+  120_000,
+);
+
+test.skipIf(!pgAvailable).each([
+  { name: "a service turn in a San Francisco runtime parses reschedule starts in Pacific time for calendar preloads", kind: "strict" },
+  { name: "signed named weekdays select the intended booking and require the other member's exact answer", kind: "named" },
+  { name: "a signed reschedule delayed past local midnight selects the booking from the receipt date (spec/meetingReschedule.md)", kind: "delayed" },
+] as const)("$name", async ({ kind }) => {
+  const named = kind !== "strict";
+  const delayed = kind === "delayed";
   const url = await migratedDb("network_reschedule_sf_service");
   const clock = new SimClock(START);
   const app = APPS.friends;
@@ -295,8 +412,12 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
   const calendarSecret = "synthetic-sf-reschedule-calendar-secret";
   const safetyToken = "synthetic-sf-reschedule-safety-token";
   const connectionId = "22222222-2222-4222-8222-222222222222";
-  const phones = ["+14155550181", "+14155550182"] as const;
+  const phones = ["+14155550181", "+14155550182", "+14155550184"] as const;
+  const tz = "America/Los_Angeles";
+  const original = named ? fromLocal(2026, 10, 8, 18, tz) : originalAt;
+  const proposed = named ? fromLocal(2026, 10, delayed ? 10 : 9, 19, tz) : proposedAt;
   const reads: CalendarPreloadRequest[] = [];
+  let deliveries = 0;
   const service = new NetworkService({
     url, clock, photoStorage: null, log: () => {}, notify: false,
     tokens: `safety@friends:${safetyToken}`,
@@ -306,6 +427,11 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
       NETWORK_CLOUD_DELIVERY_ORIGIN: "https://calendar.invalid",
     },
     networks: [{ id: "friends:sf", matchingEnabled: false }],
+    ...(named ? { adapter: (_net, runtime) => new BlooioAdapter({ app: runtime.app.id, city: runtime.city, clock,
+      from: "+14155550183", env: {}, log: () => {}, provider: { kind: "sim", send: async () => ({
+        providerMessageId: `sf-reschedule-${++deliveries}`, status: "queued" as const,
+      }) },
+    }) } : {}),
     calendarFreeBusyFetch: async (destination, init) => {
       const req = new Request(destination, init);
       expect(req.url).toBe(`https://calendar.invalid${calendarPreloadPath}`);
@@ -324,19 +450,22 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
       return new Response(body, { headers });
     },
   });
-  const turn = async (id: string, text: string, from: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
+  let listener: HttpServer | undefined;
+  const turn = async (id: string, text: string, from: string, receivedAt = clock.now()) => {
+    const input: TurnRequest = { app: app.id, from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt, to: null };
     const body = JSON.stringify(input);
     const auth = await svcSign(turnSecret, { method: "POST", path: TURN_PATH, id, body, nowS: Math.floor(clock.now() / 1000) });
+    if (listener) return fetch(new URL(TURN_PATH, listener.url), { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body });
     return service.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body }));
   };
 
   try {
     await service.start();
+    if (named) listener = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
     const members: { id: string; name: string; area: string }[] = [];
-    for (const [i, e164] of phones.entries()) {
-      const name = i === 0 ? "Ana Diaz" : "Ben Ito";
-      const area = i === 0 ? "Mission" : "Hayes Valley";
+    for (const [i, e164] of (delayed ? phones : phones.slice(0, 2)).entries()) {
+      const name = ["Ana Diaz", "Ben Ito", "Cora Chen"][i]!;
+      const area = ["Mission", "Hayes Valley", "Mission"][i]!;
       const joined = await service.accounts.join(app, { e164, personId: null }, {
         firstName: name.split(" ")[0]!, age: 30, homeCity: "sf", consent: { sms: true, wording: app.consent.text },
       });
@@ -352,7 +481,7 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
       }
       members.push({ id, name, area });
     }
-    const [first, second] = members as [typeof members[number], typeof members[number]];
+    const [first, second, other] = members as [typeof members[number], typeof members[number], typeof members[number]?];
     const world = new Mini([], { app: app.id, city: "sf", engine: { cities: ["sf"] }, growth: false, plans: false });
     for (const m of members) {
       world.members.push({
@@ -363,21 +492,84 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
       for (const tag of ["climbing", "hiking"]) world.facets.push({ id: `${m.id}:interest:${tag}`, memberId: m.id, kind: "interest", value: tag, tags: [tag], scope: "matchable", provenance: "said", confidence: 0.9, validFrom: world.clock.now(), source: "chat", observedAt: world.clock.now(), inferred: false, confirmedByMember: true });
       world.intents.push({ id: `${m.id}:want:0`, memberId: m.id, objective: "find climbing partners", category: "hobby", horizonDays: 60, status: "active", createdAt: world.clock.now() });
     }
-    world.verify(first.id, second.id);
-    await world.onboard(first.id, second.id);
+    world.verify(...members.map(member => member.id));
+    await world.onboard(...members.map(member => member.id));
     const oppId = world.propose([first.id, second.id]);
     await world.answerProbes([first.id, second.id]);
     const fixture = world.net.exportState();
     const booked = fixture.opps.find(item => item.id === oppId)!;
     const venue = planVenuesForCity("sf")[0]!;
-    Object.assign(booked, { meetingAt: originalAt, venue: venue.name, venueArea: venue.area });
-    const unrelated = { ...booked, id: "unrelated-sf-booking", meetingAt: originalAt + 2 * DAY };
     clock.set(world.clock.now());
     const rt = service.runtimes.get("friends:sf")!;
+    Object.assign(booked, { meetingAt: original, venue: venue.name, venueArea: venue.area });
+    if (named) {
+      const catalog = await rt.meetup.upsertVenue({ ...seedVenuesForCity("sf")[0]!,
+        id: "named-reschedule-fixture-cafe", name: "Named Reschedule Fixture Cafe",
+        hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMin: 0, closeMin: 1440 })),
+      });
+      Object.assign(booked, { venueId: catalog.id, venue: catalog.name, venueArea: catalog.neighborhood });
+    }
+    const unrelated = { ...booked, id: "unrelated-sf-booking", meetingAt: original + (delayed ? DAY : 2 * DAY) };
+    if (other) {
+      unrelated.participants = [second.id, other.id];
+      unrelated.status = [[second.id, "yes"], [other.id, "yes"]];
+      unrelated.confirmed = unrelated.participants;
+    }
     await rt.unitOfWork(n => n.importState({ ...n.exportState(), members: fixture.members, opps: [booked, unrelated] }));
 
     expect((await turn("sf-calendar-enable", "CALENDAR", phones[0])).status).toBe(200);
+    if (delayed) expect((await turn("sf-other-calendar-enable", "CALENDAR", phones[2])).status).toBe(200);
     reads.length = 0;
+    if (delayed) {
+      const midnight = fromLocal(2026, 10, 8, 0, tz);
+      const receivedAt = midnight - 2 * MINUTE;
+      clock.set(midnight + 2 * MINUTE);
+      expect((await turn("sf-relative-reschedule-delayed", "move tomorrow to Saturday at 7", phones[1], receivedAt)).status).toBe(200);
+      const drafts = (await rt.pg.load())?.opps.flatMap(opp => opp.reschedule ? [{
+        id: opp.id, originalAt: opp.reschedule.originalAt, proposedAt: opp.reschedule.proposedAt,
+      }] : []);
+      expect(drafts).toEqual([{ id: oppId, originalAt: original, proposedAt: proposed }]);
+      expect(reads.map(read => read.memberId)).toEqual([first.id]);
+
+      reads.length = 0;
+      expect((await turn("sf-relative-reschedule-past", "move Friday to today at 11:59pm", phones[1], receivedAt)).status).toBe(200);
+      expect((await rt.pg.load())?.opps.find(item => item.id === unrelated.id)?.reschedule).toBeUndefined();
+      expect(reads).toEqual([]);
+      return;
+    }
+    if (named) {
+      const booking = async () => (await rt.pg.load())?.opps.find(item => item.id === oppId);
+      expect((await turn("sf-reschedule-wrong-weekday", "move our meeting from Wednesday to Friday at 7", phones[1])).status).toBe(200);
+      expect((await booking())?.reschedule).toBeUndefined();
+      expect(reads).toEqual([]);
+
+      const offer = async (messageId: string) => {
+        expect((await turn(messageId, "move Thursday to Friday at 7", phones[1])).status).toBe(200);
+        const draft = (await booking())?.reschedule;
+        expect(draft).toMatchObject({ originalAt: original, proposedAt: proposed, accepted: [second.id] });
+        if (!draft) throw new Error("Expected a signed reschedule offer");
+        const key = rescheduleOfferKey(draft, first.id);
+        expect(await rt.scoped(tx => tx`select status from platform.outbound where app_id='friends' and member_id=${first.id} and id=${key}`))
+          .toEqual([{ status: "accepted" }]);
+      };
+
+      await offer("sf-reschedule-named");
+      expect(reads.map(r => r.memberId)).toEqual([first.id]);
+      expect(await booking()).toMatchObject({ meetingAt: original });
+      clock.advance(MINUTE);
+      expect((await turn("sf-reschedule-named-no", "no", phones[0])).status).toBe(200);
+      expect((await booking())?.reschedule).toBeUndefined();
+      expect(await booking()).toMatchObject({ meetingAt: original });
+
+      clock.advance(MINUTE);
+      await offer("sf-reschedule-named-again");
+      clock.advance(MINUTE);
+      expect((await turn("sf-reschedule-named-yes", "yes", phones[0])).status).toBe(200);
+      expect(await booking()).toMatchObject({ meetingAt: proposed, scheduleRevision: 1, venueId: booked.venueId });
+      expect((await booking())?.reschedule).toBeUndefined();
+      expect((await rt.pg.load())?.opps.find(item => item.id === unrelated.id)?.meetingAt).toBe(unrelated.meetingAt);
+      return;
+    }
     expect((await turn("sf-reschedule-ny-tz", request, phones[1])).status).toBe(200);
     expect(reads).toEqual([]);
 
@@ -386,6 +578,7 @@ test.skipIf(!pgAvailable)("a service turn in a San Francisco runtime parses resc
     expect(reads.map(r => r.memberId)).toEqual([first.id]);
     expect((await rt.pg.load())?.opps.find(item => item.id === oppId)?.reschedule).toMatchObject({ originalAt, proposedAt });
   } finally {
+    await listener?.stop(true);
     await service.close();
     await dropDb(url);
   }
@@ -402,4 +595,22 @@ test("naming today's weekday reschedules to next week, not tomorrow", () => {
   const originalAt = Date.UTC(2026, 9, 7, 22);
   expect(parseNaturalReschedule("move it to Monday", { nowMs, tz: "America/New_York", originalAt }))
     .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 12, 22) });
+});
+
+test("a bare hour after the day is read as a 12-hour time, not dropped", () => {
+  const nowMs = Date.UTC(2026, 9, 5, 16);
+  const originalAt = Date.UTC(2026, 9, 7, 22);
+  expect(parseNaturalReschedule("move it to Saturday at 7", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 10, 23) });
+  expect(parseNaturalReschedule("move it to Saturday at 9", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 11, 1) });
+  expect(parseNaturalReschedule("move it to Saturday at 11", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 10, 15) });
+  expect(parseNaturalReschedule("move it to Friday 7", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 9, 23) });
+  const morningOriginal = Date.UTC(2026, 9, 7, 14);
+  expect(parseNaturalReschedule("move it to Saturday at 8", { nowMs, tz: "America/New_York", originalAt: morningOriginal }))
+    .toEqual({ kind: "request", originalAt: morningOriginal, proposedAt: Date.UTC(2026, 9, 10, 12) });
+  expect(parseNaturalReschedule("move it to Saturday at 7 or 8", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 10, 22) });
 });

@@ -59,7 +59,13 @@ export const MEDIA_HOST_ALLOWLIST = ["blooio.com", "backend.blooio.com", "api.bl
 export function isAllowedMediaUrl(value: string): boolean {
   try {
     const u = new URL(value);
-    return u.protocol === "https:" && MEDIA_HOST_ALLOWLIST.some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`));
+    return (
+      u.protocol === "https:" &&
+      !u.username &&
+      !u.password &&
+      u.port === "" &&
+      MEDIA_HOST_ALLOWLIST.some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`))
+    );
   } catch {
     return false;
   }

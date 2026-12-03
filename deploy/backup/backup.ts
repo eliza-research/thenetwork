@@ -10,17 +10,18 @@
 //  3. Dumps the roles without passwords (roles.sql; needs a superuser, else it is skipped with a warning).
 //  4. Checks that the bucket is not public (an unauthenticated GET of a probe object must be refused),
 //     encrypts db.dump and roles.sql (AES-256-GCM, BACKUP_ENCRYPTION_KEY; required unless PLATFORM_ENV=dev),
-//     uploads them and manifest.json to BACKUP_R2_BUCKET under <BACKUP_PREFIX>/<UTC time>/ and deletes the local copy.
+//     uploads them and manifest.json to BACKUP_R2_BUCKET under a unique backup run prefix and deletes the local copy.
 //  5. Calls BACKUP_HEARTBEAT_URL (optional, https) after the upload, so a missed or failed run raises the monitor's alert.
 // The dump holds member data (phone numbers, messages). The bucket must be private, its token scoped to
 // it alone, and a lifecycle rule deletes objects after 35 days (docs/deploy.md 8.1). Logs never hold a URL.
 // Without the encryption key nobody can read an uploaded dump: keep a copy of the key outside Railway.
 import { fileAt, writePath } from "../../packages/core/src/runtime/files.ts";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { assertBucketPrivate, backupBucketFromEnv, backupKeyFromEnv, encryptFile, pgBin, redactUrls, rowCounts, run, type BackupKey, type Manifest } from "./lib.ts";
+import { ADDITIONAL_COUNT_SCHEMAS, assertBucketPrivate, backupBucketFromEnv, backupKeyFromEnv, encryptFile, manifestCountSummary, pgBin, redactUrls, rowCounts, run, type BackupKey, type Manifest } from "./lib.ts";
 
 /** libpq environment for a URL: the password never appears in a process list. */
 export function pgEnv(url: string): Record<string, string> {
@@ -48,13 +49,15 @@ export async function backup(o: { url: string; outDir: string; roles?: boolean; 
     await sql.begin(async tx => {
       await tx`set transaction isolation level repeatable read, read only`;
       const [{ snap }] = await tx`select pg_export_snapshot() as snap` as { snap: string }[];
-      const counts = await rowCounts(tx as unknown as SQL);
+      const snapshot = tx as unknown as SQL;
+      const counts = await rowCounts(snapshot);
+      const additionalRowCounts = await rowCounts(snapshot, ADDITIONAL_COUNT_SCHEMAS);
       const [{ server_version }] = await tx`show server_version` as { server_version: string }[];
       const [{ system_id }] = await tx`select system_identifier::text as system_id from pg_control_system()` as { system_id: string }[];
       const version = (await run([pgBin("pg_dump"), "--version"])).trim();
       // The dump reads the exported snapshot while this transaction stays open.
       await run([pgBin("pg_dump"), "--format=custom", "--no-password", `--snapshot=${snap}`, `--file=${dump}`], { env });
-      manifest = { version: 1, createdAt: new Date().toISOString(), database: env.PGDATABASE!, serverVersion: server_version, pgDump: version, rowCounts: counts, files: { dump: "db.dump" }, source: { host: env.PGHOST!, port: env.PGPORT!, systemId: system_id } };
+      manifest = { version: 1, createdAt: new Date().toISOString(), database: env.PGDATABASE!, serverVersion: server_version, pgDump: version, rowCounts: counts, additionalRowCounts, files: { dump: "db.dump" }, source: { host: env.PGHOST!, port: env.PGPORT!, systemId: system_id } };
     });
   } finally { await sql.close(); }
   if (o.roles !== false) {
@@ -104,13 +107,15 @@ if (import.meta.main) {
     try { key = backupKeyFromEnv(); } catch (e) { line("error", (e as Error).message); process.exit(1); }
     if (!key) line("warn", "PLATFORM_ENV=dev and no BACKUP_ENCRYPTION_KEY: the dump is uploaded unencrypted");
   }
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const startedAt = new Date();
+  const utcSecond = startedAt.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const milliseconds = String(startedAt.getUTCMilliseconds()).padStart(3, "0");
+  const stamp = `${utcSecond}_${milliseconds}_${randomUUID()}`;
   const dir = a.out ? join(a.out, stamp) : await mkdtemp(join(tmpdir(), "network-backup-"));
   try {
     const t0 = performance.now();
     const r = await backup({ url, outDir: dir, log: (m, f) => line("warn", m, f) });
-    const rows = Object.values(r.manifest.rowCounts).reduce((s, n) => s + n, 0);
-    line("info", "dump", { bytes: r.bytes, tables: Object.keys(r.manifest.rowCounts).length, rows, server: r.manifest.serverVersion, ms: Math.round(performance.now() - t0) });
+    line("info", "dump", { bytes: r.bytes, ...manifestCountSummary(r.manifest), server: r.manifest.serverVersion, ms: Math.round(performance.now() - t0) });
     if (!a.local) {
       const prefix = `${(process.env.BACKUP_PREFIX ?? `postgres/${process.env.PLATFORM_ENV ?? "dev"}`).replace(/\/+$/, "")}/${stamp}`;
       const keys = await upload(dir, r.manifest, prefix, process.env, key);

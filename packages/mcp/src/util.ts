@@ -16,8 +16,8 @@ export function pkceS256(verifier: string): string {
 }
 /** RFC 7636 4.1: 43-128 characters of [A-Z a-z 0-9 - . _ ~]. */
 export const validVerifier = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9\-._~]{43,128}$/.test(v);
-/** A S256 challenge is 43 base64url characters. */
-export const validChallenge = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9\-_]{43}$/.test(v);
+/** A canonical S256 challenge is 43 base64url characters (32 bytes, 2 trailing zero bits). */
+export const validChallenge = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9\-_]{42}[AEIMQUYcgkosw048]$/.test(v);
 
 export const NO_STORE = { "cache-control": "no-store", pragma: "no-cache" };
 
@@ -29,8 +29,8 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<
 
 /** A form body (application/x-www-form-urlencoded), at most 16 KiB. Undefined when it is not one. */
 export async function readForm(req: Request, options?: { repeatableField: string }): Promise<URLSearchParams | undefined> {
-  const type = (req.headers.get("content-type") ?? "").toLowerCase();
-  if (!type.startsWith("application/x-www-form-urlencoded")) return undefined;
+  const mediaType = (req.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (mediaType !== "application/x-www-form-urlencoded") return undefined;
   const text = await readCappedText(req, 16_384);
   if (text === "too_large") return undefined;
   const form = new URLSearchParams(text);
@@ -66,4 +66,7 @@ export function cookieValue(header: string | null, name: string): string | undef
   return undefined;
 }
 
-export const isLoopbackHost = (hostname: string) => hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
+export const isLoopbackHost = (hostname: string) => {
+  const host = hostname.toLowerCase();
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+};

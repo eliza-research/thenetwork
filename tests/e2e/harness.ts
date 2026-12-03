@@ -22,7 +22,7 @@ import { NetworkService, WEBHOOK_PATH } from "../../packages/network/service/ser
 import { holdEveryItem, type ReviewJudge } from "../../packages/engine/src/reviewJudge.ts";
 import { type AppId, type AppInfo, DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import type { OtpProvider } from "../../packages/platform/src/otp.ts";
-import { LocalDiskPhotoStorage } from "../../packages/platform/src/photos.ts";
+import { LocalDiskPhotoStorage, type PhotoRater, type PhotoStorage } from "../../packages/platform/src/photos.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
 import { signBlooioPayload } from "../../packages/blooio/src/blooio/webhook.ts";
 import { serveSite } from "../../scripts/sites-dev.ts";
@@ -99,8 +99,11 @@ export async function startStack(o: {
   allFiveCities?: boolean;
   simulatedOutbound?: { provider: ChannelAdapter & { kind: "sim" }; line: string };
   reviewJudge?: ReviewJudge;
+  relayClassifier?: Parameters<typeof NetworkService.fromDatabase>[0]["relayClassifier"];
   staffTokens?: string;
   slopPhotoReviewer?: boolean;
+  photoStorage?: PhotoStorage;
+  photoRater?: PhotoRater;
   log?: Logger;
 } = {}): Promise<Stack> {
   const url = await migratedDb(`e2e_${++stackSequence}`);
@@ -129,12 +132,13 @@ export async function startStack(o: {
   const svc = await NetworkService.fromDatabase({
     url, clock, env, instance: "e2e", tokens: [`admin:${ADMIN_TOKEN},safety@slop:${SAFETY_TOKEN}`, ...(o.staffTokens ? [o.staffTokens] : [])].join(","), webhookSecret: WEBHOOK_SECRET,
     network: { seed: 1 }, log: write, reviewJudge: o.reviewJudge ?? holdEveryItem.judge,
+    ...(o.relayClassifier ? { relayClassifier: o.relayClassifier } : {}),
     // Every test browser is 127.0.0.1: the per-IP OTP limits (unit-tested in packages/platform) would stop the suite.
     publicApi: { otp, minStartMs: 0, minVerifyMs: 0, ipOf, hostMap, otpLimits: { perIpPerHour: 10_000, verifyPerIpPerHour: 10_000 } },
     adapter: (_net, rt) => outbound ? new BlooioAdapter({ clock, provider: outbound.provider, from: outbound.line,
       app: rt.app.id, city: rt.city, env, log: write }) : new DryRunAdapter(write),
     // Photos on (a local folder): the age gate is tested end to end, with an adult control.
-    photoStorage: new LocalDiskPhotoStorage(photoDir),
+    photoStorage: o.photoStorage ?? new LocalDiskPhotoStorage(photoDir), photoRater: o.photoRater,
   });
   await svc.start();
 

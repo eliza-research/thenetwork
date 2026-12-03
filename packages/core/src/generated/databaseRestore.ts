@@ -10,7 +10,7 @@ export interface Restore { phase: RestorePhase; reason: RestoreReason; runRoles:
 /** Story: Check a backup by restoring it into a new database / Manifest admission refuses source writes and unavailable dump files (spec/databaseRestore.md) */
 export interface ManifestFacts { sourceKnown: boolean; sameServer: boolean; ownDatabase: boolean; rolesRequested: boolean; encrypted: boolean; dumpPresent: boolean; keepPrivileges: boolean; replaySource: boolean; sourceLost: boolean }
 /** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
-export type ReplayOutcome = "ReplayApplied" | "ReplayAlreadyApplied" | "ReplayTargetHeld" | "ReplayTargetWithoutPhone" | "ReplayRefused";
+export type ReplayOutcome = "ReplayApplied" | "ReplayAlreadyApplied" | "ReplayTargetHeld" | "ReplayTargetWithoutPhone" | "ReplayRefused" | "ReplayOperationFailed";
 /** Story: Do not send a text again after a restore / A restored text that is not settled takes the source's outcome, or ends (spec/databaseRestore.md) */
 export type RestoredText = "KeepRestoredText" | "TakeSourceText" | "EndRestoredText";
 /** Story: Do not send a text again after a restore / A restored text that is not settled takes the source's outcome, or ends (spec/databaseRestore.md) */
@@ -33,6 +33,10 @@ export type Event =
 export const initial: Restore = { phase: "Starting", reason: "NoneYet", runRoles: false, keepPrivileges: false, countsAgree: false, replayPrivacy: false, privacyReplayed: false };
 /** Story: Check a backup by restoring it into a new database / The target must be a valid scratch database name (spec/databaseRestore.md) */
 export const liveNames: string[] = ["railway", "network", "postgres", "template0", "template1"];
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+export const replayKindOrder: string[] = ["erase", "leave", "stop", "ban"];
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+export const replayOperationFailureOutcome: string = "refused:operation_failed";
 
 /** Every `always` rule at once. Holds initially and after every transition. */
 //@ pure
@@ -197,6 +201,25 @@ export function sometimesFinishesAfterReplay(restore: Restore): boolean {
   return restore.phase === "Finished" && restore.privacyReplayed;
 }
 
+/** Story: Carry privacy changes made after the backup into the restored database / A managed point-in-time restore reads privacy changes from the original service (spec/databaseRestore.md) */
+//@ pure
+export function managedForkMatchesManifest(endpointMatches: boolean, systemIdMatches: boolean): boolean {
+  return endpointMatches && systemIdMatches;
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / A managed point-in-time restore reads privacy changes from the original service (spec/databaseRestore.md) */
+//@ pure
+export function managedReplayUsesOriginalReader(usesForkEndpoint: boolean, usesForkPostmaster: boolean): boolean {
+  return !(usesForkEndpoint || usesForkPostmaster);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / A managed point-in-time restore reads privacy changes from the original service (spec/databaseRestore.md) */
+//@ pure
+export function lawManagedReplayRequiresSeparateReader(usesForkEndpoint: boolean, usesForkPostmaster: boolean): boolean {
+  //@ ensures \result === true
+  return !managedReplayUsesOriginalReader(usesForkEndpoint, usesForkPostmaster) || (!usesForkEndpoint && !usesForkPostmaster);
+}
+
 /** Story: Carry privacy changes made after the backup into the restored database / A source row that the restored database lacks is replayed (spec/databaseRestore.md) */
 //@ pure
 export function replaysSourceRow(inRestored: boolean): boolean {
@@ -299,8 +322,14 @@ export function lawNoConnectorSchemaNoWait(openForgetItem: boolean, connectorHoo
 
 /** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
 //@ pure
-export function replayClaims(done: boolean, claimedByOther: boolean): boolean {
-  return !done && !claimedByOther;
+export function replayClaims(done: boolean, activeClaim: boolean, earlierOpen: boolean): boolean {
+  return !done && !activeClaim && !earlierOpen;
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+//@ pure
+export function replayCanRecordResult(done: boolean, exactClaim: boolean): boolean {
+  return !done && exactClaim;
 }
 
 /** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
@@ -311,23 +340,77 @@ export function replayItemDone(result: ReplayOutcome): boolean {
 
 /** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
 //@ pure
-export function lawOneRunnerPerItem(done: boolean): boolean {
-  //@ ensures \result === true
-  return !replayClaims(done, true);
+export function replayKeepsOperationFailure(previous: string, result: ReplayOutcome): boolean {
+  return previous === replayOperationFailureOutcome && !replayItemDone(result);
 }
 
 /** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
 //@ pure
-export function lawDoneItemRunsOnce(claimedByOther: boolean): boolean {
+export function replayReadyAfterBatch(unexpectedOpen: boolean, unresolvedClaim: boolean): boolean {
+  return !(unexpectedOpen || unresolvedClaim);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+//@ pure
+export function lawOneRunnerPerItem(done: boolean, earlierOpen: boolean): boolean {
   //@ ensures \result === true
-  return !replayClaims(true, claimedByOther);
+  return !replayClaims(done, true, earlierOpen);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+//@ pure
+export function lawDoneItemRunsOnce(activeClaim: boolean, earlierOpen: boolean): boolean {
+  //@ ensures \result === true
+  return !replayClaims(true, activeClaim, earlierOpen);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+//@ pure
+export function lawAnEarlierOpenItemPreventsClaim(done: boolean, activeClaim: boolean): boolean {
+  //@ ensures \result === true
+  return !replayClaims(done, activeClaim, true);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+//@ pure
+export function lawOldClaimCannotRecord(done: boolean): boolean {
+  //@ ensures \result === true
+  return !replayCanRecordResult(done, false);
 }
 
 /** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
 //@ pure
 export function lawSkippedItemStaysOpen(result: ReplayOutcome): boolean {
   //@ ensures \result === true
-  return !(result === "ReplayTargetHeld" || result === "ReplayTargetWithoutPhone" || result === "ReplayRefused") || !replayItemDone(result);
+  return !(result === "ReplayTargetHeld" || result === "ReplayTargetWithoutPhone" || result === "ReplayRefused" || result === "ReplayOperationFailed") || !replayItemDone(result);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+//@ pure
+export function lawFailureStaysUntilDone(result: ReplayOutcome): boolean {
+  //@ ensures \result === true
+  return replayKeepsOperationFailure(replayOperationFailureOutcome, result) === !replayItemDone(result);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+//@ pure
+export function lawAnOpenFailureBlocksReadiness(unresolvedClaim: boolean): boolean {
+  //@ ensures \result === true
+  return !replayReadyAfterBatch(true, unresolvedClaim);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+//@ pure
+export function lawAnUnresolvedClaimBlocksReadiness(unexpectedOpen: boolean): boolean {
+  //@ ensures \result === true
+  return !replayReadyAfterBatch(unexpectedOpen, true);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / The backend runs the queued replay at start, and each item by one runner until it holds (spec/databaseRestore.md) */
+//@ pure
+export function lawOrdinaryOpenRefusalsCanStart(result: ReplayOutcome): boolean {
+  //@ ensures \result === true
+  return !(result === "ReplayTargetHeld" || result === "ReplayTargetWithoutPhone" || result === "ReplayRefused") || replayReadyAfterBatch(false, false);
 }
 
 /** Story: Do not send a text again after a restore / A restored text that is not settled takes the source's outcome, or ends (spec/databaseRestore.md) */

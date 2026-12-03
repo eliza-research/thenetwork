@@ -30,6 +30,7 @@ import {
   spendAuthFromCampaign,
   type PaidAdapterRegistry,
 } from "./adapters/paid.ts";
+import type { FiatPayoutTransport } from "./fiat-payout.ts";
 import {
   SocialAdapterRegistry,
 } from "./adapters/social.ts";
@@ -188,6 +189,7 @@ import {
 } from "./ui/index.ts";
 import {
   HttpValidationError,
+  optBool,
   parseAgentTick,
   parseApolloEnrich,
   parseApolloSearch,
@@ -286,6 +288,7 @@ export interface MarketingServerOptions {
   bridge?: NetworkCoreBridge;
   deviceBridge?: DeviceBridge;
   paidAdapters?: PaidAdapterRegistry;
+  fiatPayoutTransport?: FiatPayoutTransport;
   socialAdapters?: SocialAdapterRegistry;
   adAdapters?: AdAdapterRegistry;
   compliance?: MarketingComplianceRuntime;
@@ -681,6 +684,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     clock,
     env,
     paidAdapters,
+    fiatPayoutTransport: opts.fiatPayoutTransport,
     socialAdapters,
     compliance,
     trajectoryWriter: analytics.trajectoryWriter,
@@ -2588,7 +2592,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               : null;
           const result = await agentManager.dispatchTurn(id, body.prompt, {
             campaignId: body.campaignId ?? null,
+            channel: body.channel,
             targetContact,
+            untrustedContext: body.untrustedContext,
             lockdown: body.lockdown,
             allowFailover: body.allowFailover,
             dryRun: body.dryRun,
@@ -2657,9 +2663,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           if (!device) throw new HttpValidationError(404, "NOT_FOUND", `Device not found: ${id}`);
           const body = parseDeviceAction(await readJsonBody(request));
           if (
-            body.batteryPct !== undefined ||
-            body.tempC !== undefined ||
-            body.warmupDay !== undefined
+            !deviceBridge.isLiveDeviceEnabled() &&
+            (body.batteryPct !== undefined || body.tempC !== undefined || body.warmupDay !== undefined)
           ) {
             device = await opts.store.updateDeviceTelemetry(device.id, {
               batteryPct: body.batteryPct ?? device.batteryPct,
@@ -2668,42 +2673,37 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             });
           }
           const leaseHolder = body.leaseHolder ?? "operator";
-          const context: DeviceActionContext = {
+          const recordInput = {
+            deviceId: device.id,
             leaseHolder,
             lockdown: Boolean(body.lockdown),
             targetStopped: Boolean(body.targetStopped),
-            dryRun: body.dryRun,
             challengeDetected: body.challengeDetected,
+          };
+          const reservation: { device?: DeviceNode } = {};
+          const context: DeviceActionContext = {
+            ...recordInput,
+            dryRun: body.dryRun,
+            reserveAction: async (telemetry) => {
+              const receipt = await opts.store.recordDeviceAction({ ...recordInput, telemetry });
+              reservation.device = receipt.device;
+              return receipt;
+            },
           };
           const result = await deviceBridge.executeDeviceAction(
             device,
             body.action,
             context,
           );
+          const response = { ...result, device: reservation.device };
           if (!result.ok) {
             if (body.challengeDetected) {
-              await opts.store.recordDeviceAction({
-                deviceId: device.id,
-                leaseHolder,
-                lockdown: Boolean(body.lockdown),
-                targetStopped: Boolean(body.targetStopped),
-                challengeDetected: true,
-              });
+              await opts.store.recordDeviceAction(recordInput);
             }
-            return jsonResponse(result, 403);
-          }
-          const receipt = await opts.store.recordDeviceAction({
-            deviceId: device.id,
-            leaseHolder,
-            lockdown: Boolean(body.lockdown),
-            targetStopped: Boolean(body.targetStopped),
-            challengeDetected: Boolean(body.challengeDetected),
-          });
-          if (!receipt.allowed) {
-            return jsonResponse({ ...result, ok: false, reason: receipt.reason, device: receipt.device }, 403);
+            return jsonResponse(response, 403);
           }
           eventHub.publish("device", { action: "executed", id: device.id, kind: body.action.kind });
-          return jsonResponse({ ...result, device: receipt.device });
+          return jsonResponse(response);
         }
 
         // Humans & Hiring Packet
@@ -3125,6 +3125,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         }
         if (method === "POST" && path === "/api/antifraud") {
           const raw = await readJsonBody(request);
+          const hasW9 = optBool(raw.hasW9, "hasW9") ?? false;
           const fallbackCampaignId =
             typeof raw.campaignId === "string" && raw.campaignId.trim()
               ? raw.campaignId.trim()
@@ -3159,7 +3160,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             amountCents,
             priorLifetimeCents,
             annualWorkerCents,
-            hasW9: Boolean(raw.hasW9),
+            hasW9,
             mediaHash,
             knownMediaHashes,
             clusterId: typeof raw.clusterId === "string" ? raw.clusterId : null,
@@ -3750,6 +3751,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 },
                 `vip:${prospect.id}:${body.isFollowup ? "followup" : "initial"}`,
               );
+          const sendResult = { ok: receipt.ok, mode: receipt.mode, receipt, risk };
+          if (receipt.mode === "blocked_policy") {
+            return jsonResponse({ ...sendResult, prospect });
+          }
           const fallbackAgents = await opts.store.listAgents({ limit: 10 });
           const fallbackAgentId =
             fallbackAgents.find((a) => a.personaId === "operator")?.id ?? fallbackAgents[0]?.id ?? "agent-operator";
@@ -3780,7 +3785,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             outreachStatus,
             receipt.externalRef ?? null,
           );
-          if (!isDraftOnly && receipt.ok && gate.contactHash) {
+          if (!isDraftOnly && (receipt.ok || receipt.authorized) && gate.contactHash) {
             await recordVipOutreachTouch(opts.store, {
               contactHash: gate.contactHash,
               campaignId: prospect.campaignId,
@@ -3814,12 +3819,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             mode: receipt.mode,
           });
           return jsonResponse({
-            ok: receipt.ok,
-            mode: receipt.mode,
+            ...sendResult,
             transport: "smtp",
-            receipt,
             outreach,
-            risk,
             prospect: updated,
           });
         }
@@ -4004,8 +4006,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             ok: result.ok,
             cacheHit: result.cacheHit,
           });
-          const status = result.ok ? 200 : result.blockedReason?.includes("minor") || result.blockedReason?.includes("suppressed") ? 403 : 400;
-          return jsonResponse(result, status);
+          const reason = result.blockedReason ?? "";
+          const forbidden = reason.includes("minor") || reason.includes("suppressed")
+            || reason.startsWith("platform_") || reason === "contact_fence_blocked";
+          return jsonResponse(result, result.ok ? 200 : forbidden ? 403 : 400);
         }
         if (method === "GET" && path === "/api/apollo/credits") {
           const usage = await apolloAdapter.getCreditUsage();
@@ -4834,16 +4838,29 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     },
   });
 
-  let platformStopRetry: Promise<void> | undefined;
-  const retryPlatformStops = () => {
-    if (!serving || platformStopRetry) return;
-    platformStopRetry = bridge.retryPendingPlatformStops?.()
-      .catch(() => { process.emitWarning("Platform STOP recovery could not complete.", { code: "PLATFORM_STOP_RETRY" }); })
-      .finally(() => { platformStopRetry = undefined; });
+  const startProjectionRetry = (project: (() => Promise<void>) | undefined, message: string, code: string) => {
+    if (!project) return () => undefined;
+    let inFlight: Promise<void> | undefined;
+    const retry = () => {
+      if (!serving || inFlight) return;
+      inFlight = project()
+        .catch(() => { process.emitWarning(message, { code }); })
+        .finally(() => { inFlight = undefined; });
+    };
+    const timer = setInterval(retry, 30_000);
+    timer.unref();
+    retry();
+    return () => {
+      clearInterval(timer);
+      return inFlight;
+    };
   };
-  const platformStopTimer = bridge.retryPendingPlatformStops ? setInterval(retryPlatformStops, 30_000) : undefined;
-  platformStopTimer?.unref();
-  retryPlatformStops();
+  const stopPlatformRetry = startProjectionRetry(
+    bridge.retryPendingPlatformStops?.bind(bridge), "Platform STOP recovery could not complete.", "PLATFORM_STOP_RETRY",
+  );
+  const stopApolloCostRetry = startProjectionRetry(
+    bridge.projectPendingApolloCosts?.bind(bridge), "Apollo cost projection could not complete.", "APOLLO_COST_RETRY",
+  );
 
   const baseUrl = server.url.toString().replace(/\/$/, "");
   if (!compliance.hasConfiguredPublicBaseUrl() && localBind && !isDeployedEnvironment(env)) {
@@ -4861,8 +4878,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     gameSession,
     stop: async () => {
       serving = false;
-      clearInterval(platformStopTimer);
-      await platformStopRetry;
+      await Promise.all([stopPlatformRetry(), stopApolloCostRetry()]);
       await compliance.persistState(opts.store).catch(() => undefined);
       await daemon.stop();
       await gameSession.stop();

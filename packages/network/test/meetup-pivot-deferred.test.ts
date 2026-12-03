@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { MINUTE } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
 
 async function deferredPivot() {
@@ -56,4 +57,37 @@ test("a deferred backup-pivot notice does not go out after the recipient drops o
   w.clock.set(Date.UTC(2026, 9, 6, 13, 40));
   await w.net.tick(w.clock.now());
   expect(pivotSends(w, beforeTick)).toEqual([]);
+});
+
+test.each(["answers", "silent"] as const)("a backup-pivot notice held by the conversation streak reaches the member after a reply, inside the arrival phase (%s)", async mode => {
+  const ids = ["a", "b"];
+  const w = new Mini(ids.map((id, i) => ({
+    id, name: ["Ana Diaz", "Ben Ito"][i]!, age: 30, area: "Greenpoint",
+    interests: ["climbing", "hiking"], skills: ["belaying"],
+  })), { plans: false, growth: false });
+  await w.onboard(...ids);
+  const id = w.propose(ids);
+  await w.answerProbes(ids);
+  const meetingAt = w.net.exportState().opps.find(item => item.id === id)!.meetingAt!;
+  const lastIn = w.mark();
+  expect(await w.runUntil(() => w.to("b", lastIn).some(s => s.body.startsWith("Still good for")), meetingAt - w.clock.now())).toBe(true);
+  const minutes = async (n: number) => { for (let i = 0; i < n; i++) { w.clock.advance(MINUTE); await w.net.tick(w.clock.now()); } };
+  await minutes(Math.ceil((meetingAt - 10 * MINUTE - w.clock.now()) / MINUTE));
+  expect(w.net.memberList().find(m => m.id === "b")?.outbound).toBe(3);
+  const backup = w.net.exportState().meetups!.meetups.find(item => item.meetupId === id)!.backupVenueId;
+  const before = w.mark();
+  await w.say("a", "the place is closed");
+  expect(w.net.exportState().meetups!.meetups.find(item => item.meetupId === id)!.activeVenueId).toBe(backup);
+  expect(w.to("b", before)).toEqual([]);
+  await minutes(2);
+  if (mode === "answers") await w.say("b", "ok");
+  await minutes(Math.ceil((meetingAt - w.clock.now()) / MINUTE) + 60);
+  const pivots = w.to("b", before).filter(s => s.meta.type === "venue_pivot");
+  if (mode === "silent") expect(pivots).toEqual([]);
+  else {
+    expect(pivots).toHaveLength(1);
+    expect(pivots[0]!.t).toBeLessThan(meetingAt);
+  }
+  expect(w.net.exportState().deferred.filter(d => d.memberId === "b" && d.o.hook?.t === "meetup_pivot")).toEqual([]);
+  expect(w.log("send_held").filter(l => l.detail.memberId === "b" && l.detail.reason === "conversation_streak")).toHaveLength(1);
 });

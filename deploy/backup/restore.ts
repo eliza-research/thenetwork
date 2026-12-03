@@ -5,41 +5,56 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { initial, shouldApplyRoles, step } from "../../packages/core/src/generated/databaseRestore.ts";
+import { initial, managedForkMatchesManifest, shouldApplyRoles, step } from "../../packages/core/src/generated/databaseRestore.ts";
 import { pgEnv } from "./backup.ts";
-import { replayPrivacy, settleRestoredWorkWithoutSource, type PrivacyReplayResult, type RestoredTextsResult } from "./privacy-replay.ts";
-import { backupBucketFromEnv, backupKey, compareCounts, decryptFile, pgBin, redactUrls, rowCounts, run, safeDbName, sameServer, withDatabase, type BackupKey, type Manifest } from "./lib.ts";
+import { checkReplaySource, replayPrivacy, settleRestoredWorkWithoutSource, type PrivacyReplayResult, type RestoredTextsResult } from "./privacy-replay.ts";
+import { ADDITIONAL_COUNT_SCHEMAS, backupBucketFromEnv, backupKey, compareCounts, decryptFile, manifestCountSummary, pgBin, redactUrls, rowCounts, run, safeDbName, sameServer, withDatabase, type BackupKey, type Manifest } from "./lib.ts";
 
 interface RestoreResult { db: string; url: string; manifest: Manifest; mismatches: ReturnType<typeof compareCounts>; privacy?: PrivacyReplayResult; texts?: RestoredTextsResult; ms: number }
 
-async function checkReplaySource(sourceUrl: string): Promise<void> {
-  const source = new SQL({ url: sourceUrl, max: 1, connection: { application_name: "network-restore-preflight" } });
-  try {
-    await source`select current_database()`;
-  } catch (cause) {
-    throw new Error("cannot open the replay source before creating the scratch database: set RESTORE_SOURCE_DATABASE_URL to the original database", { cause });
-  } finally { await source.close(); }
+const MANAGED_PITR_INVOCATION = "Use --managed-pitr with --from, --keep-privileges and --replay. Leave out --r2 and --roles.";
+
+function managedPitrUrl(raw: string): string {
+  const url = URL.parse(raw);
+  if (!url || !["postgres:", "postgresql:"].includes(url.protocol) || !url.hostname || /[,%]/.test(url.hostname) ||
+      url.pathname.length <= 1 || url.searchParams.has("host") || url.searchParams.has("port")) {
+    throw new Error("managed point-in-time recovery requires one host, port and database per URL without endpoint overrides");
+  }
+  if (!url.port) url.port = "5432";
+  return url.href;
 }
 
-export async function restore(o: { serverUrl: string; db: string; dir: string; keepPrivileges?: boolean; roles?: boolean; replayFrom?: string; sourceLost?: boolean; log?: (msg: string, f?: Record<string, unknown>) => void }): Promise<RestoreResult> {
+export async function restore(o: { serverUrl: string; db: string; dir: string; keepPrivileges?: boolean; roles?: boolean; replayFrom?: string; sourceLost?: boolean; managedPitr?: boolean; log?: (msg: string, f?: Record<string, unknown>) => void }): Promise<RestoreResult> {
   const t0 = performance.now();
+  if (o.managedPitr && (!o.keepPrivileges || !o.replayFrom || o.sourceLost || o.roles)) throw new Error(MANAGED_PITR_INVOCATION);
+  if (o.managedPitr && (process.env.PGHOSTADDR || process.env.PGSERVICE)) {
+    throw new Error("clear PGHOSTADDR and PGSERVICE before running managed point-in-time recovery");
+  }
+  const serverUrl = o.managedPitr ? managedPitrUrl(o.serverUrl) : o.serverUrl;
+  const replayFrom = o.managedPitr ? managedPitrUrl(o.replayFrom!) : o.replayFrom;
   // spec/databaseRestore.md, "The target must be a valid scratch database name"
   let state = step(initial, { type: "checkName", name: o.db, validName: safeDbName(o.db) });
   if (state.phase !== "ReadingManifest") throw new Error(`refusing to restore into "${o.db}": use a new scratch name such as restore_drill_<date>`);
   const manifest = JSON.parse(await fileAt(join(o.dir, "manifest.json")).text()) as Manifest;
   state = step(state, { type: "checkVersion", versionOne: manifest.version === 1 });
   if (state.phase !== "CheckingSource") throw new Error(`unknown manifest version ${manifest.version}`);
-  const target = pgEnv(withDatabase(o.serverUrl, o.db));
-  const admin = new SQL({ url: o.serverUrl, max: 1 });
+  const target = pgEnv(withDatabase(serverUrl, o.db));
+  const targetEndpoint = { host: target.PGHOST!, port: target.PGPORT! };
+  const managedFork = o.managedPitr ? targetEndpoint : undefined;
+  const admin = new SQL({ url: serverUrl, max: 1 });
   try {
     const [{ id }] = await admin`select system_identifier::text as id from pg_control_system()` as { id: string }[];
+    const archiveMatchesEndpoint = Boolean(manifest.source && sameServer(manifest.source, targetEndpoint));
+    if (managedFork && !managedForkMatchesManifest(archiveMatchesEndpoint, manifest.source?.systemId === undefined || manifest.source.systemId === id)) {
+      throw new Error("the backup manifest does not match the recovered service: verify the dump source and RESTORE_DATABASE_URL bindings");
+    }
     // spec/databaseRestore.md, "Manifest admission refuses source writes and unavailable dump files"
     state = step(state, { type: "checkManifest", manifest: {
       sourceKnown: Boolean(manifest.source),
-      sameServer: Boolean(manifest.source && (sameServer(manifest.source, { host: target.PGHOST!, port: target.PGPORT! }) || manifest.source.systemId === id)),
+      sameServer: archiveMatchesEndpoint || Boolean(manifest.source && manifest.source.systemId === id),
       ownDatabase: o.db === manifest.database, rolesRequested: Boolean(o.roles), keepPrivileges: Boolean(o.keepPrivileges),
       encrypted: Boolean(manifest.encryption), dumpPresent: Boolean(manifest.encryption && manifest.files?.dump && existsSync(join(o.dir, manifest.files.dump))),
-      replaySource: Boolean(o.replayFrom), sourceLost: Boolean(o.sourceLost),
+      replaySource: Boolean(replayFrom), sourceLost: Boolean(o.sourceLost),
     } });
     switch (state.reason) {
       case "OwnDatabase": throw new Error(`refusing to restore into the backup's own database "${o.db}" on its own server`);
@@ -50,11 +65,14 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
     const [exists] = await admin`select 1 as x from pg_database where datname = ${o.db}`;
     state = step(state, { type: "checkTarget", targetExists: Boolean(exists) });
     if (state.phase !== "CreatingTarget") throw new Error(`database ${o.db} already exists: a restore only creates a new one`);
-    if (o.replayFrom) await checkReplaySource(o.replayFrom);
+    if (replayFrom) {
+      const fork = managedFork ? { endpoint: managedFork, admin } : undefined;
+      await checkReplaySource(replayFrom, fork);
+    }
     await admin.unsafe(`create database "${o.db}"`);
     state = step(state, { type: "recordCreation" });
   } finally { await admin.close(); }
-  const url = withDatabase(o.serverUrl, o.db);
+  const url = withDatabase(serverUrl, o.db);
   const env = pgEnv(url);
   try {
     const rolesFile = manifest.files.roles && join(o.dir, manifest.files.roles);
@@ -65,13 +83,17 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
     await run([pgBin("pg_restore"), "--no-password", "--exit-on-error", ...privileges, `--dbname=${env.PGDATABASE}`, join(o.dir, manifest.files.dump)], { env });
     state = step(state, { type: "recordDump" });
     const sql = new SQL({ url, max: 1 });
-    let got: Record<string, number>;
-    try { got = await rowCounts(sql); } finally { await sql.close(); }
-    const mismatches = compareCounts(manifest.rowCounts, got);
+    let mismatches: RestoreResult["mismatches"];
+    try {
+      mismatches = compareCounts(manifest.rowCounts, await rowCounts(sql));
+      if (manifest.additionalRowCounts !== undefined) {
+        mismatches.push(...compareCounts(manifest.additionalRowCounts, await rowCounts(sql, ADDITIONAL_COUNT_SCHEMAS)));
+      }
+    } finally { await sql.close(); }
     state = step(state, { type: "recordCounts", countsAgree: mismatches.length === 0 });
     let privacy: PrivacyReplayResult | undefined;
     if (state.phase === "ReplayingPrivacy") {
-      privacy = await replayPrivacy({ sourceUrl: o.replayFrom!, targetUrl: url, queuedAt: new Date() });
+      privacy = await replayPrivacy({ sourceUrl: replayFrom!, targetUrl: url, queuedAt: new Date(), managedFork });
       state = step(state, { type: "recordPrivacyReplay" });
     }
     if (state.phase !== "Finished") throw new Error("restore did not complete the row-count check and the privacy replay");
@@ -79,7 +101,7 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
     return { db: o.db, url, manifest, mismatches, ...(privacy ? { privacy } : {}), ...(texts ? { texts } : {}), ms: Math.round(performance.now() - t0) };
   } catch (e) {
     // A failed restore drops the scratch database it made: it can hold part of the member data (SD-363).
-    const drop = new SQL({ url: o.serverUrl, max: 1 });
+    const drop = new SQL({ url: serverUrl, max: 1 });
     try { await drop.unsafe(`drop database if exists "${o.db}" with (force)`); }
     catch (d) { o.log?.(`the scratch database ${o.db} was not dropped: drop it by hand`, { error: redactUrls((d as Error).message) }); }
     finally { await drop.close(); }
@@ -123,20 +145,27 @@ export async function download(prefix: string, dir: string, env: Record<string, 
 
 if (import.meta.main) {
   const { parseArgs } = await import("node:util");
-  const { values: a } = parseArgs({ options: { from: { type: "string" }, r2: { type: "string" }, db: { type: "string" }, "keep-privileges": { type: "boolean", default: false }, roles: { type: "boolean", default: false }, replay: { type: "boolean", default: false }, "source-lost": { type: "boolean", default: false } } });
+  const { values: a } = parseArgs({ options: { from: { type: "string" }, r2: { type: "string" }, db: { type: "string" }, "keep-privileges": { type: "boolean", default: false }, roles: { type: "boolean", default: false }, replay: { type: "boolean", default: false }, "source-lost": { type: "boolean", default: false }, "managed-pitr": { type: "boolean", default: false } } });
   const line = (level: string, msg: string, f: Record<string, unknown> = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), level, msg, svc: "restore", ...f }));
+  if (a.replay && a["source-lost"]) {
+    line("error", "Choose either --replay or --source-lost.");
+    process.exit(2);
+  }
+  if (a["managed-pitr"] && (!a.from || a.r2 || !a["keep-privileges"] || !a.replay || a.roles)) {
+    line("error", MANAGED_PITR_INVOCATION);
+    process.exit(2);
+  }
   const serverUrl = process.env.RESTORE_DATABASE_URL;
   const replayFrom = a.replay ? process.env.RESTORE_SOURCE_DATABASE_URL : undefined;
-  if (!serverUrl || !a.db || (!a.from && !a.r2) || (a.replay && !replayFrom)) { line("error", "usage: RESTORE_DATABASE_URL=... [RESTORE_SOURCE_DATABASE_URL=...] restore.ts (--from <dir> | --r2 <prefix>|latest) --db <new scratch database> [--keep-privileges (--replay | --source-lost)] [--roles (another server only)]"); process.exit(2); }
+  if (!serverUrl || !a.db || (!a.from && !a.r2) || (a.replay && !replayFrom)) { line("error", "usage: RESTORE_DATABASE_URL=... [RESTORE_SOURCE_DATABASE_URL=...] restore.ts (--from <dir> | --r2 <prefix>|latest) --db <new scratch database> [--keep-privileges (--replay | --source-lost)] [--managed-pitr] [--roles (another server only)]"); process.exit(2); }
   const tmp = a.from ? undefined : await mkdtemp(join(tmpdir(), "network-restore-"));
   try {
     let dir = a.from!;
     if (tmp) { const p = await download(a.r2!, tmp); dir = tmp; line("info", "downloaded", { prefix: p }); }
-    const r = await restore({ serverUrl, db: a.db, dir, keepPrivileges: a["keep-privileges"], roles: a.roles, replayFrom, sourceLost: a["source-lost"], log: (m, f) => line("warn", m, f) });
+    const r = await restore({ serverUrl, db: a.db, dir, keepPrivileges: a["keep-privileges"], roles: a.roles, replayFrom, sourceLost: a["source-lost"], managedPitr: a["managed-pitr"], log: (m, f) => line("warn", m, f) });
     if (a["source-lost"]) line("warn", "source database stated lost: privacy changes after the backup were not replayed; record the lost window (docs/runbook-privacy.md section 3)", { backupAt: r.manifest.createdAt });
-    const rows = Object.values(r.manifest.rowCounts).reduce((s, n) => s + n, 0);
     line(r.mismatches.length ? "error" : "info", "restore checked", {
-      db: r.db, backupAt: r.manifest.createdAt, tables: Object.keys(r.manifest.rowCounts).length, rows, mismatches: r.mismatches.length, ms: r.ms,
+      db: r.db, backupAt: r.manifest.createdAt, ...manifestCountSummary(r.manifest), mismatches: r.mismatches.length, ms: r.ms,
       ...(r.privacy ? { privacyReplay: r.privacy } : {}),
       ...(r.texts ? { restoredTexts: r.texts } : {}),
       ...(r.mismatches.length ? { first: r.mismatches.slice(0, 10) } : {}),

@@ -697,7 +697,7 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
       { spend: spend(6_000), idempotencyKey: "wire-rah-err-1" },
     );
     expect(rahErr.ok).toBe(false);
-    expect(rahErr.reason).toContain("rejected");
+    expect(rahErr.reason).toMatch(/refusal|rejected/i);
   });
 
   test("7-City Discovery twins cover all cities and sources with ChaosEngine 429 resilience", async () => {

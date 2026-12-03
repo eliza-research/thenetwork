@@ -170,6 +170,20 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect(c.ages).toEqual([16]);
   });
 
+  test("POST /api/join keeps a dated campaign as attribution and refuses a phone number in it", async () => {
+    const attributions: unknown[] = [];
+    const c = make(store, { onJoin: ({ input }) => { attributions.push(input.attribution); } }), phone = newPhone();
+    const cookie = await login(c, "friends", phone);
+    const send = (attribution: Record<string, string>) =>
+      call(c, "friends", "POST", "/api/join", { firstName: "Ana", age: 29, consent: consentOf("friends"), attribution }, cookie);
+    expect(await send({ utmCampaign: "launch 212 555 0101" })).toMatchObject({ status: 400, body: { ok: false, error: "invalid" } });
+    expect(await send({ utmCampaign: "launch+12125550101" })).toMatchObject({ status: 400, body: { ok: false, error: "invalid" } });
+    expect(await c.api.accounts.personFor(phone)).toBeUndefined();
+    const dated = { utmSource: "ig", utmCampaign: "nyc-launch-2026-12-05", qrBatch: "2026.12.05" };
+    expect(await send(dated)).toMatchObject({ status: 200, body: { ok: true } });
+    expect(attributions).toEqual([{ ...dated, qrCode: "2026.12.05" }]);
+  });
+
   test("otp/start: the same status and body for a known and an unknown phone, and at least the minimum time", async () => {
     const c = make(store), known = newPhone(), unknown = newPhone();
     await join(c, "friends", await login(c, "friends", known), 30);

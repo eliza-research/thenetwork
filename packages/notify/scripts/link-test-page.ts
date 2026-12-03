@@ -13,9 +13,9 @@ const prompt = updatePrompt(token);
 const importPrompt = "Write a short profile of me for The Network. Use only what you know from our past chats.";
 const enc = encodeURIComponent;
 
-const rows: [string, string, string][] = [
+const rows: [string, string, string | null][] = [
   ["A1", "ChatGPT update, fill-only", assistantLink("chatgpt", prompt)],
-  ["A2", "ChatGPT update, ?q= (auto-sends on web)", `https://chatgpt.com/?q=${enc(prompt)}`],
+  ["A2", "ChatGPT update with ?q= is disabled because it sends automatically.", null],
   ["A3", "ChatGPT import prompt, fill-only", `https://chatgpt.com/?prompt=${enc(importPrompt)}`],
   ["B1", "Claude update", assistantLink("claude", prompt)],
   ["B2", "Claude import prompt", `https://claude.ai/new?q=${enc(importPrompt)}`],
@@ -28,11 +28,17 @@ const rows: [string, string, string][] = [
 ];
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const cases = rows.map(([id, label, href]) => {
+  const title = `<b>${id}</b> ${esc(label)}`;
+  return href === null
+    ? `<p>${title}</p>`
+    : `<a href="${esc(href)}">${title}<br><code>${esc(href)}</code></a>`;
+}).join("\n");
 const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Deeplink test</title>
 <style>body{font:16px system-ui;margin:16px;max-width:640px}a{display:block;padding:14px;margin:8px 0;border:1px solid #888;border-radius:10px;text-decoration:none}code{font-size:12px;word-break:break-all;color:#666}</style>
-<h1>Deeplink test</h1><p>Tap each link. For each, note: app or browser? prompt filled? sent without tapping Send?</p>
-${rows.map(([id, label, href]) => `<a href="${esc(href)}"><b>${id}</b> ${esc(label)}<br><code>${esc(href)}</code></a>`).join("\n")}
+<h1>Deeplink test</h1><p>Tap the enabled links. Record whether the link opens the app or browser, fills the prompt, or sends it automatically.</p>
+${cases}
 `;
 writeFileSync(out, html);
-console.log(`wrote ${out} (${rows.length} links)`);
+console.log(`wrote ${out} (${rows.length} cases)`);

@@ -122,7 +122,8 @@ export function foldedVariants(s: string): string[] {
   return [...new Set(textVariants(s).map(collapse))];
 }
 
-const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion";
+const TLDS = "com|co|io|ly|net|org|app|xyz|biz|me|link|gg|info|us|dev|ai|so|page|site|online|store|shop|club|live|tv|fm|to|cc|ca|uk|de|fr|es|it|nl|eu|au|in|mx|br|tech|life|world|blog|social|chat|zone|one|fun|art|bio|lol|wtf|vip|pro|nyc|la|sf|email|mail|cash|money|pay|bz|gl|im|is|ms|ws|fyi|space|website|top|icu|vercel|netlify|substack|onion|gy|gd|jp|ru|zip|click|cn|kr|tw|hk|sg|pl|cz|ua|tr|il|ae|ch|nz|se|dk|pt|gr|ie|fi";
+const FILE_EXTS = "js|ts|jsx|tsx|mjs|cjs|py|rb|rs|java|cpp|hpp|cs|php|sh|bash|zsh|css|scss|html|htm|xml|json|yaml|yml|toml|ini|cfg|conf|env|md|txt|csv|tsv|sql|svg|png|jpg|jpeg|gif|webp|pdf|docx?|xlsx?|pptx?|mp3|mp4|mov|wav|avi|mkv|tar|gz|bz2|rar|7z|dmg|exe|dll|bin|iso|apk|ipa|wasm|lock|log|bak|tmp|min|map|vue|svelte|astro";
 const PROVIDERS = "gmail|googlemail|yahoo|ymail|hotmail|outlook|icloud|protonmail|proton|aol|gmx|yandex|fastmail";
 // A dot glued to the previous word ("urbanism. Dev", "7. In", "Out. To") is sentence punctuation.
 // Those close only for TLDs that are not ordinary words. A space before the dot is defang spacing
@@ -150,7 +151,7 @@ export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
   // "123 Bedford Ave", "40 W 25th St" (a number, one to three words, a street suffix).
   // Not a time ("7 PM at St. Mary's Park") and no preposition in between.
   { name: "street_address", re: /\b\d{1,5}(?!\s*(?:am|pm|a\.m|p\.m|:\d))(?:\s+(?!(?:at|in|on|near|by|to|from)\b)[a-z0-9.]+){1,3}\s+(?:st|street|ave|avenue|rd|road|blvd|boulevard|ln|lane|dr|drive|ct|court|pl|place|ter|terrace|pkwy|parkway)\b/ },
-  { name: "url", re: new RegExp(`\\b(?:https?|hxxps?|h\\*\\*ps?):\\/\\/\\S+|\\bwww\\.\\S+|\\b[a-z0-9][a-z0-9-]*\\.(?:${TLDS})\\b(?:\\/\\S*)?`) },
+  { name: "url", re: new RegExp(`\\b(?:https?|hxxps?|h\\*\\*ps?|tg|telegram|whatsapp|signal|snapchat|instagram|discord|venmo|cashapp|kik|line|weixin|viber):\\/\\/\\S+|\\bwww\\.\\S+|\\b[a-z0-9][a-z0-9-]*\\.(?:${TLDS})\\b(?:\\/\\S*)?|\\b[a-z0-9][a-z0-9-]+\\.(?!(?:${FILE_EXTS})\\/)[a-z]{2,24}\\/\\S+`) },
   // "@samlee", "dm me@samlee" (an @ inside a word but not an email).
   { name: "handle", re: /(?:^|[^a-z0-9._%+-])@[a-z0-9_][a-z0-9_.]{1,29}|[a-z0-9]@[a-z0-9_]{2,30}(?![a-z0-9_]*\.[a-z])/ },
   // "ig: samlee_nyc", "my insta is samlee_nyc", "snap @sam", "discord sam#1234".
@@ -190,15 +191,20 @@ const BRACKET_AT = new RegExp(`(?<=[a-z0-9._%+-])\\s{0,3}(?:\\[\\s{0,3}@\\s{0,3}
 /**
  * Variants of `plain` text for the contact checks (audit core-2): number words as digits ("two one
  * two" → "2 1 2"), other-script digits as ASCII, letter O/l/i inside numbers as 0/1, keycap emoji
- * dropped, spaced "@" and "." closed up, spelled "at"/"dot" as "@"/".", underscores as spaces.
+ * dropped, spaced "@" and "." closed up, spelled "at"/"dot" as "@"/".", underscores as spaces,
+ * hyphens, tildes, slashes and pluses between word characters opened to spaces
+ * ("sam-at-gmail-dot-com" and "sam~at~gmail~dot~com" read as "sam at gmail dot com").
  * Bracket-wrapped dots ("[.]", "(.)", "{.}", "<.>", including a few surrounding spaces) and
  * bracket-wrapped ats ("[@]", "(@)", "{@}", "<@>") become "." and "@". Period lookalikes that
  * NFKC does not fold become a normal "." so "example[.]com", "example (.) ai" and "212·555·0102"
  * match the same patterns as "example.com".
  */
-export function contactVariants(s: string): string[] {
+export function contactVariants(s: string, allow: readonly string[] = []): string[] {
   const out = new Set<string>();
-  for (const p of plainVariants(s)) {
+  const allowed = allow.map(a => plain(a)).filter(Boolean);
+  for (const rawPlain of plainVariants(s)) {
+    let p = rawPlain;
+    for (const a of allowed) p = p.split(a).join(" ");
     let v = asciiDigits(p).replace(/⃣/g, "");
     PROSE_SEP_DOMAIN.lastIndex = 0;
     BRACKET_AT.lastIndex = 0;
@@ -225,6 +231,13 @@ export function contactVariants(s: string): string[] {
     const closed = dotted.replace(/\s*@\s*/g, "@").replace(SPACED_DOT, ".").replace(SENTENCE_DOT, ".")
       .replace(/[\s([{<]+at[\s)\]}>]+(?=[a-z0-9-]+\.[a-z]{2,})/g, "@");
     out.add(closed);
+    // A hyphen, tilde, slash or plus can join the words of a defanged address
+    // ("sam-at-gmail-dot-com", "sam~at~gmail~dot~com", "sam/at/gmail/dot/com",
+    // "sam+at+gmail+dot+com"). Open only a separator after a letter or digit and before a letter,
+    // so dates ("2026-12-01", "12/01/2026"), "C++" and phone numbers ("+1 ...") keep theirs.
+    const desep = (t: string) => t.replace(/(?<=[a-z0-9])[-~/+](?=[a-z])/g, " ");
+    out.add(desep(v));
+    out.add(desep(closed));
   }
   return [...out];
 }
@@ -236,7 +249,7 @@ export function findContactKinds(
   const found = new Set<string>();
   const allow = o.allow ?? [];
   const exempt = o.phoneExemptions ?? true;
-  for (const p of o.variants ?? contactVariants(text)) {
+  for (const p of o.variants ?? contactVariants(text, allow)) {
     let c = p;
     for (const a of allow) c = c.split(a).join(" ");
     for (const { name, re } of CONTACT_PATTERNS) {
@@ -666,7 +679,7 @@ export class LeakGuard {
     if (o.contacts ?? this.contacts) {
       const approved = o.contactAllow;
       const contactText = approved?.length ? text.replace(/\S+/gu, token => approved.includes(token) ? " " : token) : text;
-      const variants = approved?.length ? undefined : cachedContacts;
+      const variants = approved?.length || this.allow.length ? undefined : cachedContacts;
       for (const name of findContactKinds(contactText, { allow: this.allow, variants })) reasons.add(`contact:${name}`);
     }
     return [...reasons];

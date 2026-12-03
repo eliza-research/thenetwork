@@ -13,8 +13,8 @@ import { pipeline } from "node:stream/promises";
 import { ObjectStore } from "../../packages/core/src/runtime/object-store.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 
-/** Schemas whose tables the manifest counts (everything the migrations create). */
 export const SCHEMAS = ["network", "platform", "notify", "oauth", "public"];
+export const ADDITIONAL_COUNT_SCHEMAS = ["analytics", "marketing"];
 
 export interface Manifest {
   version: 1;
@@ -24,6 +24,7 @@ export interface Manifest {
   serverVersion: string;
   pgDump: string;
   rowCounts: Record<string, number>;
+  additionalRowCounts?: Record<string, number>;
   files: { dump: string; roles?: string };
   /**
    * The source server (host and port, never a login): a restore refuses this database on this server and never runs roles.sql here.
@@ -54,15 +55,20 @@ export async function run(cmd: string[], o: { env?: Record<string, string>; stdi
 /** Hide passwords in any postgres:// URL. */
 export const redactUrls = (s: string) => s.replace(/(postgres(?:ql)?:\/\/[^:/@\s]+):[^@\s]+@/g, "$1:***@");
 
-/** Exact row counts of every table in SCHEMAS (as `schema.table`), inside the given transaction or connection. */
-export async function rowCounts(q: SQL): Promise<Record<string, number>> {
-  const tables = await q`select schemaname as s, tablename as t from pg_tables where schemaname in ${q(SCHEMAS)} order by 1, 2` as { s: string; t: string }[];
+/** Exact row counts in the selected schemas (as `schema.table`), inside the given transaction or connection. */
+export async function rowCounts(q: SQL, schemas = SCHEMAS): Promise<Record<string, number>> {
+  const tables = await q`select schemaname as s, tablename as t from pg_tables where schemaname in ${q(schemas)} order by 1, 2` as { s: string; t: string }[];
   const out: Record<string, number> = {};
   for (const { s, t } of tables) {
     const [r] = await q.unsafe(`select count(*)::int as n from "${s.replace(/"/g, '""')}"."${t.replace(/"/g, '""')}"`);
     out[`${s}.${t}`] = Number(r?.n ?? 0);
   }
   return out;
+}
+
+export function manifestCountSummary(manifest: Manifest): { tables: number; rows: number } {
+  const counts = [...Object.values(manifest.rowCounts), ...Object.values(manifest.additionalRowCounts ?? {})];
+  return { tables: counts.length, rows: counts.reduce((total, count) => total + count, 0) };
 }
 
 /** The tables whose counts differ (or that one side lacks). Empty: the restore matches the manifest. */

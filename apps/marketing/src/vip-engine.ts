@@ -3,7 +3,7 @@ import { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { requireCityPack } from "./city-registry.ts";
 import { marketingLeakAllowlist } from "./constants.ts";
 import type { DesireLaneId } from "./desire-lanes.ts";
-import type { NetworkCoreBridge } from "./network-bridge.ts";
+import { checkContactEmailFence, type NetworkCoreBridge } from "./network-bridge.ts";
 import { evaluateReportRisk } from "./platform-playbooks.ts";
 import {
   evaluateContactHygiene,
@@ -715,10 +715,7 @@ export async function gateVipOutreach(input: VipSendGateInput): Promise<VipSendG
   let bridgeBanned = false;
   let bridgeReason: string | undefined;
   if (input.bridge) {
-    const verdict = await input.bridge.checkContactFence({
-      email: email || null,
-      handleHash: contactHash,
-    });
+    const verdict = await checkContactEmailFence(input.bridge, input.store, contactHash, email || null);
     if (!verdict.allowed) {
       bridgeMinor = verdict.knownMinor;
       bridgeStopped = verdict.globallyStopped;

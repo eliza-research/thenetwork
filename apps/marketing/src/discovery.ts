@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { MEETUP_GRAPHQL_ENDPOINT } from "../../../packages/core/src/externalEvents.ts";
+import { getCity } from "../../../packages/core/src/cities.ts";
+import { MEETUP_GRAPHQL_ENDPOINT, meetupOAuthConfigFromEnv } from "../../../packages/core/src/externalEvents.ts";
 import { findContactKinds } from "../../../packages/core/src/guard.ts";
 import { maskPii } from "../../../packages/core/src/pii.ts";
 import {
@@ -2252,10 +2253,13 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
       run: () => fetchPartifulEvents(opts.partifulUrls ?? [], { ...opts, city }),
     });
   }
-  if (enabled.has("meetup") && opts.meetupOAuthToken?.trim()) {
-    addSingle("meetup", PUBLIC_DISCOVERY_ENDPOINTS.meetupGraphqlEndpoint, () =>
-      fetchMeetupOfficialEvents({ ...opts, city }),
-    );
+  if (enabled.has("meetup")) {
+    const meetupOAuthToken = opts.meetupOAuthToken ?? meetupOAuthConfigFromEnv(effectiveEnv).accessToken;
+    if (meetupOAuthToken?.trim()) {
+      addSingle("meetup", PUBLIC_DISCOVERY_ENDPOINTS.meetupGraphqlEndpoint, () =>
+        fetchMeetupOfficialEvents({ ...opts, city, meetupOAuthToken }),
+      );
+    }
   }
   addSingle("sec_form_d", PUBLIC_DISCOVERY_ENDPOINTS.secFormDSearchBase, () =>
     fetchSecFormDVips({ ...opts, city }),
@@ -2334,55 +2338,72 @@ export function discoverVipAndBdLeads(
 }
 
 export interface MeetupGraphqlEdgeNode {
-  readonly id?: string;
-  readonly title?: string;
-  readonly eventUrl?: string;
-  readonly dateTime?: string;
+  readonly id: string;
+  readonly title: string;
+  readonly eventUrl: string;
+  readonly dateTime?: string | null;
   readonly description?: string;
-  readonly going?: number;
-  readonly group?: {
-    readonly name?: string;
-    readonly urlname?: string;
-    readonly city?: string;
-  };
-  readonly venue?: {
-    readonly name?: string;
-    readonly city?: string;
-  };
+  readonly rsvps?: { readonly totalCount: number };
+  readonly group?: { readonly name?: string; readonly urlname?: string } | null;
+  readonly venue?: { readonly name?: string } | null;
 }
 
 export interface MeetupGraphqlResponse {
-  readonly data?: {
-    readonly keywordSearch?: {
-      readonly edges?: ReadonlyArray<{ readonly node?: { readonly result?: MeetupGraphqlEdgeNode } }>;
+  readonly data: {
+    readonly eventSearch: {
+      readonly edges: ReadonlyArray<{ readonly node: MeetupGraphqlEdgeNode }>;
     };
   };
 }
 
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function meetupDisplayText(input: unknown, limit = 280): string {
+  return scrubLeadDisplayText(cleanText(input, MAX_RESPONSE_BYTES)).slice(0, limit);
+}
+
 export function parseMeetupGraphqlEvents(
-  payload: MeetupGraphqlResponse,
+  payload: unknown,
   discoveredAt: string,
   city = "nyc",
 ): DiscoveredLead[] {
-  const edges = payload.data?.keywordSearch?.edges ?? [];
+  const endpoint = PUBLIC_DISCOVERY_ENDPOINTS.meetupGraphqlEndpoint;
+  const invalidResponse = () => new SourceFetchError(endpoint, "Invalid Meetup GraphQL response");
+  if (!isJsonRecord(payload)) throw invalidResponse();
+  if (payload.errors !== undefined) {
+    if (!Array.isArray(payload.errors)) throw invalidResponse();
+    if (payload.errors.length > 0) throw new SourceFetchError(endpoint, "Meetup GraphQL request failed");
+  }
+  if (!isJsonRecord(payload.data) || !isJsonRecord(payload.data.eventSearch) ||
+    !Array.isArray(payload.data.eventSearch.edges)) throw invalidResponse();
+
   const profile = resolveCityProfile(city);
   const out: DiscoveredLead[] = [];
 
+  const edges: unknown[] = payload.data.eventSearch.edges;
   for (const edge of edges) {
-    const ev = edge.node?.result;
-    if (!ev?.title) continue;
-    const title = ev.title.trim();
-    const groupName = ev.group?.name?.trim() ?? "";
-    const venueName = ev.venue?.name?.trim() ?? "";
-    const summaryText = [groupName, venueName, ev.description?.slice(0, 200) ?? ""]
+    if (!isJsonRecord(edge) || !isJsonRecord(edge.node)) throw invalidResponse();
+    const ev = edge.node;
+    if (typeof ev.id !== "string" || !ev.id.trim() ||
+      typeof ev.title !== "string" || typeof ev.eventUrl !== "string") throw invalidResponse();
+    const title = meetupDisplayText(ev.title);
+    if (!title) continue;
+    const group = isJsonRecord(ev.group) ? ev.group : undefined;
+    const groupName = meetupDisplayText(group?.name);
+    const groupHandle = cleanText(group?.urlname, MAX_RESPONSE_BYTES);
+    const venueName = meetupDisplayText(isJsonRecord(ev.venue) ? ev.venue.name : undefined);
+    const summaryText = [groupName, venueName, meetupDisplayText(ev.description, 200)]
       .filter(Boolean)
       .join(" — ");
     const combined = `${title} ${summaryText}`;
     const desires = resolveDesireTagging(combined, "friends");
-    const going = typeof ev.going === "number" ? ev.going : 0;
-    const dedupeKey = `meetup:${profile.code}:${ev.id ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+    const count = isJsonRecord(ev.rsvps) ? ev.rsvps.totalCount : undefined;
+    const going = typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : 0;
+    const dateTime = typeof ev.dateTime === "string" && Number.isFinite(Date.parse(ev.dateTime)) ? ev.dateTime : null;
     out.push({
-      dedupeKey,
+      dedupeKey: `meetup:${profile.code}:${ev.id}`,
       source: "meetup",
       sourceTrust: "official_api",
       category: "event",
@@ -2390,24 +2411,19 @@ export function parseMeetupGraphqlEvents(
       city: profile.code,
       title,
       summary: summaryText || `Meetup event in ${profile.displayName}`,
-      sourceUrl: ev.eventUrl?.trim() || PUBLIC_DISCOVERY_ENDPOINTS.meetupGraphqlEndpoint,
+      sourceUrl: sanitizeHttpUrl(ev.eventUrl, endpoint),
       contactHint: groupName || null,
-      handleOrContact: ev.group?.urlname || undefined,
+      handleOrContact: groupHandle && groupHandle.length <= 280 &&
+        !findContactKinds(groupHandle, { kinds: UNSTRUCTURED_CONTACT_KINDS }).length
+        ? groupHandle : undefined,
       score: clampScore(68 + Math.min(20, Math.floor(going / 3))),
       discoveredAt,
       desireLane: desires.desireLane,
       desireLanes: desires.desireLanes,
       tags: ["meetup", "official-api", "event", profile.code],
-      rawMeta: {
-        meetupEventId: ev.id ?? null,
-        dateTime: ev.dateTime ?? null,
-        going,
-        groupName,
-        venueName,
-      },
+      rawMeta: { meetupEventId: ev.id, dateTime, going, groupName, venueName },
     });
   }
-
   return out;
 }
 
@@ -2419,56 +2435,72 @@ export async function fetchMeetupOfficialEvents(
 ): Promise<DiscoveredLead[]> {
   const token = opts.meetupOAuthToken?.trim();
   if (!token) return [];
+  const endpoint = PUBLIC_DISCOVERY_ENDPOINTS.meetupGraphqlEndpoint;
   const fetchImpl = opts.fetchImpl ?? fetch;
   const discoveredAt = readClockIso(opts.clock);
   const profile = resolveCityProfile(opts.city);
+  const center = requireCityPack(profile.code).discovery.meetupSearchCenter ?? getCity(profile.code)?.center;
+  if (!center) throw new SourceFetchError(endpoint, "Meetup search requires configured city coordinates");
   const limit = clampLimit(opts.limitPerSource, 15);
   const queryText = opts.meetupQuery?.trim() || `${profile.displayName} founders tech social`;
 
   const gqlQuery = `
-    query SearchEvents($query: String!, $first: Int!) {
-      keywordSearch(filter: { query: $query, source: EVENTS }, input: { first: $first }) {
+    query SearchEvents($filter: EventSearchFilter!, $first: Int!) {
+      eventSearch(filter: $filter, first: $first) {
         edges {
           node {
-            result {
-              ... on Event {
-                id
-                title
-                eventUrl
-                dateTime
-                description
-                going
-                group { name urlname city }
-                venue { name city }
-              }
-            }
+            id
+            title
+            eventUrl
+            dateTime
+            description
+            rsvps(first: 1, filter: { rsvpStatus: YES }) { totalCount }
+            group { name urlname }
+            venue { name }
           }
         }
       }
     }
   `;
 
-  const res = await fetchImpl(PUBLIC_DISCOVERY_ENDPOINTS.meetupGraphqlEndpoint, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${token}`,
-      "user-agent": opts.userAgent ?? DEFAULT_USER_AGENT,
-    },
-    body: JSON.stringify({
-      query: gqlQuery,
-      variables: { query: queryText, first: limit },
-    }),
-    signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS),
-  });
-  if (!res.ok) {
-    throw new Error(`Meetup GraphQL HTTP ${res.status}`);
+  const signal = AbortSignal.timeout(clampTimeout(opts.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS));
+  let text: string;
+  try {
+    const res = await fetchImpl(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+        "user-agent": opts.userAgent ?? DEFAULT_USER_AGENT,
+      },
+      body: JSON.stringify({
+        query: gqlQuery,
+        variables: {
+          filter: {
+            query: queryText, lat: center.lat, lon: center.lng, city: profile.displayName,
+            state: profile.stateCode, country: profile.countryCode,
+          },
+          first: limit,
+        },
+      }),
+      redirect: "error",
+      signal,
+    });
+    if (!res.ok) throw new SourceFetchError(endpoint, `HTTP ${res.status}`);
+    text = await readResponseTextBounded(res, MAX_RESPONSE_BYTES + 1);
+    if (Buffer.byteLength(text, "utf8") > MAX_RESPONSE_BYTES) {
+      throw new SourceFetchError(endpoint, "Meetup GraphQL response exceeded the byte limit");
+    }
+  } catch (error) {
+    if (signal.aborted) throw new SourceFetchError(endpoint, "Source request timed out");
+    throw error;
   }
-  const text = await res.text();
-  if (Buffer.byteLength(text, "utf8") > MAX_RESPONSE_BYTES) {
-    throw new Error(`Meetup GraphQL response exceeded ${MAX_RESPONSE_BYTES} byte limit`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new SourceFetchError(endpoint, "Invalid JSON response");
   }
-  const parsed = JSON.parse(text) as MeetupGraphqlResponse;
   return parseMeetupGraphqlEvents(parsed, discoveredAt, profile.code);
 }
 

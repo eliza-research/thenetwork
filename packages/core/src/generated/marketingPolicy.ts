@@ -201,6 +201,19 @@ export function lawBanditKillsHighCpaOrStopRate(cpaCents: number, maxCpaCents: n
   return !(cpaCents > maxCpaCents || stopRateBps > maxStopRateBps) || !banditArmEligible(cpaCents, maxCpaCents, stopRateBps, maxStopRateBps);
 }
 
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Campaigns and arms compare the exact STOP rate with the ceiling (spec/marketingPolicy.md) */
+//@ pure
+export function stopRateExceedsCeiling(contactedCount: number, stoppedCount: number, maxStopRateBps: number): boolean {
+  return contactedCount > 0 && exact_marketingPolicy(stoppedCount * 10000) > exact_marketingPolicy(contactedCount * maxStopRateBps);
+}
+
+/** Story: Enforce anti-fraud payout caps, BD deal bounds, and bandit eligibility / Campaigns and arms compare the exact STOP rate with the ceiling (spec/marketingPolicy.md) */
+//@ pure
+export function lawStopRateAtCeilingDoesNotTrigger(contactedCount: number, stoppedCount: number, maxStopRateBps: number): boolean {
+  //@ ensures \result === true
+  return !(exact_marketingPolicy(stoppedCount * 10000) === exact_marketingPolicy(contactedCount * maxStopRateBps)) || !stopRateExceedsCeiling(contactedCount, stoppedCount, maxStopRateBps);
+}
+
 /** Story: Enforce agent subscription caps and the global STOP fence / Agent turns and direct outreach stop immediately on STOP, ban, lockdown, or cap exhaustion (spec/marketingPolicy.md) */
 //@ pure
 export function canDispatchAgentTurn(agentPaused: boolean, rateLimited: boolean, sessionHealthy: boolean, turnsToday: number, dailyTurnCap: number, targetStopped: boolean, lockdown: boolean): boolean {

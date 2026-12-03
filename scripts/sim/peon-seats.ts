@@ -530,6 +530,17 @@ export async function peonSeatsBlock(b: Block): Promise<void> {
     const fixed = readPostingText("$40k-$50k", { draft: noPay.draft!, postings: [], newId: "p-3", storedPosting })!;
     expect(fixed.ready).toBe(true);
     expect(fixed.draft).toMatchObject({ id: "p-2", title: "barista", payMin: 40, payMax: 50 });
+    expect(parsePosting("We're hiring 3 baristas, $30k-$35k, onsite in Queens")).toMatchObject({ title: "baristas", openings: 3 });
+    expect(parsePosting("We're hiring two line cooks, $40k-$50k, onsite in Queens")).toMatchObject({ title: "line cooks", openings: 2 });
+    expect(parsePosting("We're hiring 60 cashiers, $30k-$35k, onsite in Queens")).toMatchObject({ title: "cashiers", openings: 60 });
+    expect(parsePosting("We're hiring two baristas, 3 openings, $30k-$35k, onsite in Queens")).toMatchObject({ openings: 3 });
+    expect(parsePosting("We're hiring 2 people, $30k-$35k, onsite in Queens").title).toBeUndefined();
+    expect(parsePosting("We're hiring 2 to 3 baristas, $30k-$35k, onsite in Queens").title).toBeUndefined();
+    expect(parsePosting("We're hiring 2 or 3 baristas, $30k-$35k, onsite in Queens").title).toBeUndefined();
+    for (const range of ["2 through 3", "2 thru 3", "2 up to 3", "2 and 3", "2 maybe 3"]) expect(parsePosting(`We're hiring ${range} baristas, $30k-$35k, onsite in Queens`).title).toBeUndefined();
+    expect(parsePosting("We're hiring 3 baristas x2, $30k-$35k, onsite in Queens")).toMatchObject({ title: "baristas", openings: 2 });
+    expect(parsePosting("We're hiring 3 baristas at $30k-$35k, onsite in Queens")).toMatchObject({ title: "baristas", openings: 3 });
+    expect(parsePosting("We're hiring one barista, $30k-$35k, onsite in Queens")).toMatchObject({ title: "barista", openings: 1 });
     // Not a posting command, no draft waiting: not about a posting (the turn goes on as usual).
     expect(readPostingText("Any jobs for me this week?", { postings: [], newId: "p-4", storedPosting })).toBeUndefined();
   });

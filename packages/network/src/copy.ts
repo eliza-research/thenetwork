@@ -182,6 +182,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   probeVoided: "That plan changed before you answered, so I didn't count your answer or share anything about you. If the new plan fits, I'll ask you about it.",
   reminder: (when: string, venue: string) => `Reminder: ${when} at ${venue}. Have fun! If something comes up, just tell me.`,
   dayOfCheckIn: (when: string, venue: string) => `Still good for ${when} at ${venue}? Tell me if you're running late or can't make it.`,
+  arrivalUpdateQueued: "I’ll pass along a short update where I can.",
   /** Someone dropped out of a booked plan. Never says who: the plan's change is the news, not the person (judge decliner_exposed). */
   dropNotice: (_first: string, keep: boolean) => keep
     ? `Quick update: one person can't make it now, sorry. The rest of you are still on.`
@@ -333,10 +334,12 @@ export function formatPartialGroupTwoPersonPivot(
 ): string {
   const w = cleanPhrase(when);
   const v = cleanPhrase(venue);
-  const act = opts.activity ? ` for ${cleanPhrase(opts.activity)}` : "";
+  const activity = cleanPhrase(opts.activity ?? "") || "a meetup";
+  const invitation = `Up for ${activity} one-on-one ${w} at ${v}?`;
+  const confirmation = "I'll confirm if you both say yes.";
   return clampSms(
-    `Quick update: someone can't make ${w}${act}, so it would just be two of you at ${v}. Want to keep it as a 1:1, or should I find another time for a group?`,
-    `Quick update: it's down to two of you for ${w} at ${v}. Want to keep it as a 1:1, or reschedule for a group?`
+    `${invitation} Reply yes if it works for you. ${confirmation}`,
+    `Up for a one-on-one meetup ${w} at ${v}? Reply yes. ${confirmation}`
   );
 }
 

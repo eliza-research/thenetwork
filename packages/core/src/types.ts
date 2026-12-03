@@ -160,6 +160,7 @@ export type EdgeType =
 export interface Edge {
   from: MemberId; to: MemberId; type: EdgeType; strength: number;
   explicit: boolean; createdAt: number;
+  teenPairClaim?: { readonly opportunityId: string | null };
 }
 export type OpportunityKind =
   | "intro" | "group" | "event_coattend" | "help" | "member_intro"
@@ -240,6 +241,7 @@ export interface WorldSnapshot {
   teenIntros?: boolean;
   qualityByMember?: Record<MemberId, QualitySignals>;
   vampireByMember?: Record<MemberId, VampireTelemetry>;
+  reliability?: Record<MemberId, ReliabilityEvidence>;
 }
 
 // ---- Five-city registry, curated venues, arrival coordination, follow-ups and work intros ----

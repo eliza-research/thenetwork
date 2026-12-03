@@ -268,13 +268,23 @@ export async function handleOpsRequest(
     }
 
     const bountyId = ctx.registry.nextId(ctx.state, "rah");
+    const totalEscrowUsd = numField(args, "total_escrow_usd", 0);
+    const explicitCents = numField(args, "budget_cents", 0) || numField(args, "budgetCents", 0);
+    const budgetCents = Math.max(
+      0,
+      explicitCents > 0
+        ? Math.round(explicitCents)
+        : totalEscrowUsd > 0
+          ? Math.round(totalEscrowUsd * 100)
+          : 5000,
+    );
     const bounty: RentAHumanBountyRecord = {
       bountyId,
       title: strField(args, "title", "Field Task"),
-      brief: strField(args, "brief"),
+      brief: strField(args, "description") || strField(args, "brief"),
       city: strField(args, "city", "nyc"),
       neighborhood: strField(args, "neighborhood", "West Village"),
-      budgetCents: Math.max(0, numField(args, "budget_cents", 5000)),
+      budgetCents,
       status: "open",
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
@@ -289,6 +299,15 @@ export async function handleOpsRequest(
         method,
         status: "open",
         created_at: new Date(nowMs).toISOString(),
+        structuredContent: {
+          bountyId,
+          status: "open",
+          isChargeUnread: false,
+          charge: {
+            amount: bounty.budgetCents,
+            currency: "usd",
+          },
+        },
       },
     };
     ctx.state.opsRecords.set(bountyId, { id: bountyId, provider: "rentahuman", kind: toolName, idempotencyKey, payload: body, createdAtMs: nowMs });

@@ -199,7 +199,7 @@ describe("staff roles, audit and PII reveal", () => {
     for (const t of Object.values(TOK)) expect(file.includes(t)).toBe(false);
   }, T);
 
-  test("audit: repeated reads of one member by one staff member within 60 s write one row (the first); a reveal starts a new one", async () => {
+  test("audit: repeated redacted reads within 60 s share a row and each revealed read writes a new row", async () => {
     const s = (await (await as(TOK.analyst, "/api/state")).json()) as ObsState;
     const m = s.members.filter(x => x.joined).at(-1)!;
     for (let i = 0; i < 3; i++) {
@@ -217,7 +217,9 @@ describe("staff roles, audit and PII reveal", () => {
     expect((await as(TOK.safety, `/api/member/${m.id}`)).status).toBe(200);
     expect((await as(TOK.safety, `/api/member/${m.id}`)).status).toBe(200);
     const mine = (await rows()).filter(e => e.actor === safetyId);
-    expect(mine.map(e => [e.action, !!(e.detail as { revealed?: boolean } | undefined)?.revealed])).toEqual([["read_member", true], ["read_timeline", false], ["read_member", false]]);
+    expect(mine.map(e => [e.action, !!(e.detail as { revealed?: boolean } | undefined)?.revealed])).toEqual([
+      ["read_member", true], ["read_member", true], ["read_timeline", false], ["read_member", false],
+    ]);
   }, T);
 
   test("safety console over HTTP and search", async () => {
@@ -350,6 +352,84 @@ describe("SSO and the production switch", () => {
     } finally { await sso.stop(); }
     // Not enabled: the headers mean nothing.
     expect((await fetch(base + "/api/me", { headers: { "cf-access-authenticated-user-email": "ana@example.org", "cf-access-jwt-assertion": await k.sign(claims("ana@example.org")) } })).status).toBe(401);
+  }, T);
+
+  test.skipIf(!pgAvailable)("real revealed reads stop during a PostgreSQL audit outage and expire at the grant deadline", async () => {
+    const url = await testDb();
+    const sql = new SQL(url);
+    const game = new GameSource({ seed: 1, judge: "hold-every-item", tickMs: 3_600_000, pushMs: 3_600_000 });
+    const role = `test_obs_reveal_audit_${process.pid}`;
+    const auditUrl = new URL(url);
+    auditUrl.username = role;
+    const canary = "synthetic private timeline canary";
+    let srv: ObservatoryServer | undefined;
+    let auditRoleCreated = false;
+    try {
+      await game.init();
+      await game.control({ type: "step", ms: DAY });
+      await writeRows(sql, rowsFromGame(game), { truncate: true });
+      const [message] = await sql<{ id: string; member_id: string }[]>`
+        select id, member_id from network.messages where app_id = 'ntwrk' and direction = 'inbound'
+        and not system order by ts, id limit 1`;
+      if (!message) throw new Error("A synthetic inbound message is required");
+      await sql`update network.messages set body = ${canary} where app_id = 'ntwrk' and id = ${message.id}`;
+      await sql.unsafe(`create role ${role} login`);
+      auditRoleCreated = true;
+      await sql.unsafe(`grant usage on schema network to ${role}`);
+      await sql.unsafe(`grant select, insert on network.staff_audit to ${role}`);
+      await sql.unsafe(`grant usage on sequence network.staff_audit_id_seq to ${role}`);
+      srv = await createServer({
+        port: 0, development: false, mode: "real", platformEnv: "dev", tokens: `safety:${TOK.safety}`,
+        real: { url, pollMs: 3_600_000, service: false }, audit: { url: auditUrl.href },
+      });
+      const request = (route: string, init: RequestInit = {}) => fetch(srv!.url + route, {
+        ...init, headers: { authorization: `Bearer ${TOK.safety}`, "content-type": "application/json" },
+      });
+      const memberPath = `/api/member/${encodeURIComponent(message.member_id)}`;
+      const timelinePath = `${memberPath}/timeline`;
+      const reveal = (reason: string) => request("/api/reveal", {
+        method: "POST", body: JSON.stringify({ memberId: message.member_id, reason, minutes: 15 }),
+      });
+      expect((await reveal("tiny")).status).toBe(400);
+      const grantResponse = await reveal("review the synthetic member report");
+      expect(grantResponse.status).toBe(200);
+      const grant = await grantResponse.json() as { at: number; until: number };
+      expect(grant.until - grant.at).toBe(15 * 60_000);
+
+      const detail = await (await request(memberPath)).json() as MemberDetail;
+      expect(detail.revealed?.until).toBe(grant.until);
+      expect(detail.staffAccess!.map(row => row.action)).toEqual(expect.arrayContaining(["reveal", "read_member"]));
+      expect(await (await request(timelinePath)).text()).toContain(canary);
+      await sql.unsafe(`revoke insert on network.staff_audit from ${role}`);
+      const duringOutage = await Promise.all([reveal("review during audit outage"), request(memberPath), request(timelinePath)]);
+      expect(duringOutage.map(response => response.status)).toEqual([503, 503, 503]);
+      for (const response of duringOutage) expect(await response.json()).toEqual({ error: "audit log unavailable: request refused" });
+
+      await sql.unsafe(`grant insert on network.staff_audit to ${role}`);
+      expect(await (await request(timelinePath)).text()).toContain(canary);
+      const clock = vi.spyOn(Date, "now").mockReturnValue(grant.until);
+      try {
+        const expired = await (await request(timelinePath)).json() as MemberTimeline;
+        expect(expired.revealed).toBeUndefined();
+        const inbound = expired.entries.filter(entry => entry.kind === "message" && entry.message.direction === "inbound");
+        expect(inbound.length).toBeGreaterThan(0);
+        expect(inbound.every(entry => entry.kind === "message" && entry.message.body === HIDDEN_MESSAGE)).toBe(true);
+        expect(await (await request("/api/reveal")).json()).toEqual([]);
+      } finally {
+        clock.mockRestore();
+      }
+    } finally {
+      const stopped = await Promise.allSettled([srv?.stop(), game.dispose()]);
+      try {
+        if (auditRoleCreated) {
+          await sql.unsafe(`drop owned by ${role}`);
+          await sql.unsafe(`drop role ${role}`);
+        }
+      } finally {
+        await sql.close().finally(dropTestDb);
+      }
+      for (const result of stopped) if (result.status === "rejected") throw result.reason;
+    }
   }, T);
 
   test.skipIf(!pgAvailable)("an in-flight reveal cannot publish after the current safety grant is removed", async () => {
@@ -491,12 +571,13 @@ describe("simulation lab", () => {
     const script = join(dir, "fake-arm.mts");
     await writeFile(script, `import { setTimeout } from 'node:timers/promises'; await setTimeout(600); const seed = Number(process.argv[process.argv.indexOf("--seed") + 1]);
       if (seed === 3) { console.error("boom"); process.exit(2); }
+      const app = process.argv[process.argv.indexOf("--app") + 1];
       console.log("[llm] a log line before the results");
-      console.log(JSON.stringify({ results: [{ arm: "consent", proposalAllYesRate: 0.5, inviteAcceptRate: 0.4, meetingsHeld: seed }] }, null, 2));`);
+      console.log(JSON.stringify({ results: [{ arm: "consent", app, pack: seed === 5 ? "peon" : app, proposalAllYesRate: 0.5, inviteAcceptRate: 0.4, meetingsHeld: seed }] }, null, 2));`);
     expect(resultsOf(`{\n  "results": [\n    { "arm": "consent" }\n  ]\n}`)?.results).toHaveLength(1);
     expect(resultsOf("no json here")).toBeUndefined();
     const lab = new Lab({ dir: join(dir, "lab-fake"), script });
-    const run = await lab.start({ arms: ["consent"], seeds: [1, 2, 3, 4], days: 2 }, "tester");
+    const run = await lab.start({ arms: ["consent"], seeds: [1, 2, 3, 4, 5], days: 2 }, "tester");
     let peak = 0;
     // get() returns a status only after its save: no deadline here, so a loaded machine only makes it slower.
     let done = (await lab.get(run.id))!;
@@ -507,6 +588,7 @@ describe("simulation lab", () => {
     expect(peak).toBe(2);
     expect(done.status).toBe("failed"); // seed 3 failed
     expect(done.error).toContain("seed 3: exit 2");
+    expect(done.error).toContain("seed 5: child results do not match");
     expect(done.results.map(r => [r.seed, r.meetings, r.everyoneYes, r.judgeInvariants])).toEqual([[1, 1, 0.5, null], [2, 2, 0.5, null], [4, 4, 0.5, null]]);
     const saved = JSON.parse(await readFile(done.file, "utf8")) as LabRun;
     expect(saved).toEqual(done);
@@ -655,16 +737,23 @@ describe("live sockets are authorized again (OBS-04, OBS-05)", () => {
 
   test("OBS-05: an SSO socket closes when the Access token expires (4401); tokens are refused when SSO is on", async () => {
     const k = await accessKeys();
-    const now = Math.floor(Date.now() / 1000);
-    const jwt = (email: string, exp: number) => k.sign({ aud: [AUD], iss: ISS, email, iat: now - 30, exp, type: "app", amr: ["mfa"] });
     const srv = await createServer({ port: 0, development: false, trustCfAccess: true, tokens: `admin:${long("static-admin")}`, roles: "ana@example.org:admin", cfAccess: { team: "ntwrk", aud: AUD, fetch: k.fetch }, audit: { dir: join(dir, "audit-ws2") }, lab: { dir: join(dir, "lab-ws2") }, game: { seed: 1, pushMs: 50, tickMs: 3_600_000 }, socketCheckMs: 100 });
+    vi.useFakeTimers({ toFake: ["Date"] });
     try {
+      const now = Math.floor(Date.now() / 1000);
+      const exp = now + 2;
       // A static token is refused while single sign-on is on (audit observatory-8).
       expect((await fetch(`${srv.url}/api/me`, { headers: { authorization: `Bearer ${long("static-admin")}` } })).status).toBe(401);
-      const s = openSocket(`${srv.url.replace("http", "ws")}/ws`, { "cf-access-jwt-assertion": await jwt("ana@example.org", now + 2) });
+      const jwt = await k.sign({ aud: [AUD], iss: ISS, email: "ana@example.org", iat: now - 30, exp, type: "app", amr: ["mfa"] });
+      const s = openSocket(`${srv.url.replace("http", "ws")}/ws`, { "cf-access-jwt-assertion": jwt });
       await s.open;
+      expect(s.closed()).toBeUndefined();
+      vi.setSystemTime(exp * 1000);
       expect(await within(s.done, 5000)).toBe(WS_EXPIRED);
-    } finally { await srv.stop(); }
+    } finally {
+      vi.useRealTimers();
+      await srv.stop();
+    }
   }, T);
 
   test("OBS-05: a WS ticket issued before expiry does not open a socket after the sign-in expires", async () => {

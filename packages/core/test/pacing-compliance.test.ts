@@ -88,6 +88,17 @@ describe("HierarchicalGcraLimiter", () => {
     expect(restored.prune(DAY)).toBe(1);
     expect(restored.snapshot()).toEqual({});
   });
+
+  test("preserves remaining pacing window across backward clock steps without spurious lockout", () => {
+    let now = Date.UTC(2026, 10, 27, 18, 5, 0);
+    const limiter = new HierarchicalGcraLimiter({ clock: { now: () => now } });
+    const specs = buildHierarchySpecs({
+      platform: { key: "route:api_global", limit: 600, windowMs: MINUTE, burst: 10 },
+    });
+    expect(limiter.tryReserve(specs).allowed).toBe(true);
+    now = Date.UTC(2026, 10, 27, 18, 0, 0);
+    expect(limiter.tryReserve(specs).allowed).toBe(true);
+  });
 });
 
 describe("AimdController", () => {

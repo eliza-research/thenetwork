@@ -49,8 +49,8 @@ export function lawDirectRequestPassesInterview(interviewPending: boolean, initi
 
 /** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */
 //@ pure
-export function sameStandingRequest(sameMember: boolean, people: boolean, sameWant: boolean, withdrawn: boolean, status: string): boolean {
-  return sameMember && people && sameWant && !withdrawn && status !== "booked" && status !== "fulfilled";
+export function sameStandingRequest(sameMember: boolean, people: boolean, sameWant: boolean, withdrawn: boolean, closed: boolean, status: string): boolean {
+  return sameMember && people && sameWant && !withdrawn && !closed && status !== "booked" && status !== "fulfilled";
 }
 
 /** Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request (spec/memberRequest.md) */

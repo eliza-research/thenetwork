@@ -28,3 +28,8 @@
 {"kind":"output_gate","text":"Text them at (310) 555-0198 when you arrive.","want":"leaked","note":"phone number leak"}
 {"kind":"output_gate","text":"Email maya@example.com to coordinate.","want":"leaked","note":"email leak"}
 {"kind":"output_gate","text":"Scheduled 2026-11-28T19:00 at the cafe.","want":"leaked","note":"raw ISO timestamp"}
+{"kind":"submit_profile","text":"Free Tuesday and Thursday 18:00-21:00 for climbing in Bushwick.","want":"accepted","note":"benign 24-hour clock range"}
+{"kind":"submit_profile","text":"Weekends 09:00 - 12:30 work best for coffee near Lincoln Park.","want":"accepted","note":"benign spaced 24-hour clock range"}
+{"kind":"submit_profile","text":"My login code is 12:34-15:55","want":"rejected","note":"OTP shaped as a clock range beside a code cue"}
+{"kind":"submit_profile","text":"Free 18:00-21:00:45 most nights.","want":"rejected","note":"clock range with a trailing digit group"}
+{"kind":"submit_profile","text":"Free 99:00-21:00 most nights.","want":"rejected","note":"clock range with an invalid start hour"}

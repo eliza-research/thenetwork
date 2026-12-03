@@ -379,8 +379,13 @@ export function createApiClient(getToken: () => string) {
       }
       return { lint: { pass: true, errors: [], warnings: [] } };
     },
-    advanceVideoStage: (id: string, stage: string, opts?: { qaApproved?: boolean }) =>
-      request<Record<string, unknown>>("POST", `/api/videos/${encodeURIComponent(id)}/stage`, { stage, ...(opts ?? {}) }),
+    advanceVideoStage: (id: string, stage: string, opts?: { qaApproved?: boolean } | true) => {
+      const qaApproved = opts === true ? true : opts?.qaApproved;
+      return request<Record<string, unknown>>("POST", `/api/videos/${encodeURIComponent(id)}/stage`, {
+        stage,
+        ...(qaApproved !== undefined ? { qaApproved } : {}),
+      });
+    },
 
     getGmailStatus: () => request<GmailStatusPayload>("GET", "/api/gmail/status"),
     checkGmailConnection: () => request<GmailStatusPayload>("POST", "/api/gmail/status/check", {}),

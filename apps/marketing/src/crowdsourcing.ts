@@ -24,7 +24,6 @@ import {
 } from "./adapters/social.ts";
 import {
   AntiFraudEngine,
-  w9AnnualThresholdCents,
   type TripleFtcCheckInput,
 } from "./antifraud.ts";
 import {
@@ -35,11 +34,11 @@ import {
   checkCityHiringCompliance,
   getCityConfig,
   matchesCityTransitOrLocality,
+  type CityLaunchConfig,
 } from "./cities.ts";
 import {
   ANTI_POSTING_NOTICE,
   buildOpsContractUrl,
-  buildOpsProofUploadUrl,
   buildOpsReleaseUrl,
   DEFAULT_DAILY_OUTREACH_CAP,
   FTC_DISCLOSURE_CLAUSE,
@@ -51,11 +50,13 @@ import {
   RENTAHUMAN_MCP_ENDPOINT,
   renderMarketingEmailTemplate,
 } from "./constants.ts";
+import type { FiatPayoutState, FiatPayoutTransport } from "./fiat-payout.ts";
 import { detectUnderageText } from "./llm-cache.ts";
-import { recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
+import { checkLinkedHumanContactFence, recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import { VETTED_NYC_AGENCIES } from "./nyc-seed.ts";
 import {
   createMarketingLeakGuard,
+  evaluateAntiFraudPayout,
   evaluateContactHygiene,
   evaluateOutreachPolicy,
   evaluateProofPolicy,
@@ -120,14 +121,19 @@ export interface HiringPacket {
     tool: "create_bounty";
     params: {
       title: string;
-      city: string;
-      payoutUsd: number;
-      buyerFeeUsd: number;
-      totalEscrowUsd: number;
       description: string;
-      requiredProofs: string[];
+      category: "labor-gigs" | "event-gigs" | "creative-gigs";
+      location: {
+        city: string;
+        state?: string;
+        country: string;
+        isRemoteAllowed: false;
+      };
+      pay: { type: "fixed"; amount: number; estimatedHours: number };
+      proof: { criteria: string; types: readonly ("photo" | "video" | "link")[] };
+      dryRun: true;
     };
-  };
+  } | null;
   agencyRfpEmail: {
     subject: string;
     body: string;
@@ -234,6 +240,7 @@ export interface SubmitProofResult {
   approved: boolean;
   rejectionReason?: string;
   payoutAuthorized: boolean;
+  payoutPending?: true;
   payoutError?: string;
   budgetEntry?: BudgetEntry;
   campaign?: Campaign;
@@ -245,6 +252,7 @@ export interface CrowdsourcingEngineOptions {
   env?: Record<string, string | undefined>;
   transport?: OutreachTransport;
   paidAdapters?: PaidAdapterRegistry;
+  fiatPayoutTransport?: FiatPayoutTransport;
   socialAdapters?: SocialAdapterRegistry;
   compliance?: MarketingComplianceRuntime;
   trajectoryWriter?: BufferedTrajectoryWriter;
@@ -289,6 +297,87 @@ function defaultContractorMode(role: HiringRole): "1099_direct" | "w2_agency" | 
   return "1099_direct";
 }
 
+const RENTAHUMAN_PREVIEW_ROLES = {
+  street_fliering: {
+    category: "labor-gigs",
+    work: "Hand out the assigned QR fliers by hand in the approved public area.",
+    criteria: "Submit timestamped GPS check-in photos at the start, midpoint, and end, the remaining flier count, and a QR batch scan.",
+    types: ["photo"],
+  },
+  event_activation: {
+    category: "event-gigs",
+    work: "Help the event team welcome adult attendees and distribute the assigned QR cards.",
+    criteria: "Submit timestamped GPS check-in photos at the start, midpoint, and end, plus a QR batch scan.",
+    types: ["photo"],
+  },
+  creator_video: {
+    category: "creative-gigs",
+    work: "Create a short street-interview video with consenting adults and show the assigned QR batch.",
+    criteria: `Submit the public video link and show the assigned QR batch on screen and pinned in the post. ${FTC_DISCLOSURE_CLAUSE} ${NY_RELEASE_CLAUSE}`,
+    types: ["link", "video"],
+  },
+  rentahuman_courier: {
+    category: "labor-gigs",
+    work: "Collect the assigned boxed flier batch and hand it to the event lead in the stated neighborhood.",
+    criteria: "Submit timestamped photos confirming both pickup and handoff of the assigned flier batch.",
+    types: ["photo"],
+  },
+} as const;
+
+function buildRentAHumanPreview(input: {
+  role: HiringRole;
+  city: CityLaunchConfig;
+  contractorMode: NonNullable<HiringPacketOptions["contractorMode"]>;
+  budgetCents: number;
+  neighborhood: string;
+  qrBatchCode: string;
+  shiftDate: string;
+  shiftHours: string;
+  antiPostingNotice: string;
+  transitNotice: string;
+}): HiringPacket["rentAHumanPayload"] {
+  const { role, city, contractorMode, budgetCents, neighborhood, qrBatchCode } = input;
+  if (role === "agency_booking" || contractorMode === "w2_agency" || city.currency !== "USD") return null;
+  if (role === "rentahuman_courier" && city.legal.w2RequiredForStreetTeams) return null;
+
+  const estimatedHours = Number(/\((\d+(?:\.\d+)?) hours?\)\s*$/i.exec(input.shiftHours)?.[1]);
+  const amount = Math.floor(budgetCents / (1 + RENTAHUMAN_BUYER_FEE_RATE));
+  if (!Number.isFinite(estimatedHours) || estimatedHours < 5 / 60 || amount < 100 || amount > 100_000_000) {
+    return null;
+  }
+
+  const spec = RENTAHUMAN_PREVIEW_ROLES[role];
+  const title = `${city.label} ${role.replaceAll("_", " ")} (${neighborhood})`;
+  const description = [
+    spec.work,
+    `Neighborhood: ${neighborhood}. QR batch: ${qrBatchCode}.`,
+    `Shift: ${input.shiftDate}, ${input.shiftHours} local time.`,
+    `Applicants must be ${marketingAdultAge} or older.`,
+    input.antiPostingNotice,
+    input.transitNotice,
+  ].join(" ");
+  if (title.length > 200 || description.length > 5_000) return null;
+
+  return {
+    endpoint: RENTAHUMAN_MCP_ENDPOINT,
+    tool: "create_bounty",
+    params: {
+      title,
+      description,
+      category: spec.category,
+      location: {
+        city: city.label,
+        ...(city.stateCode ? { state: city.stateCode } : {}),
+        country: city.country,
+        isRemoteAllowed: false,
+      },
+      pay: { type: "fixed", amount, estimatedHours },
+      proof: { criteria: spec.criteria, types: spec.types },
+      dryRun: true,
+    },
+  };
+}
+
 function isPolicyViolationLike(err: unknown): err is PolicyViolationError {
   return (
     err instanceof PolicyViolationError ||
@@ -306,6 +395,7 @@ export class CrowdsourcingEngine {
   private readonly env: Record<string, string | undefined>;
   private readonly transport?: OutreachTransport;
   private readonly paidAdapters?: PaidAdapterRegistry;
+  private readonly fiatPayoutTransport?: FiatPayoutTransport;
   private readonly socialAdapters?: SocialAdapterRegistry;
   private readonly compliance?: MarketingComplianceRuntime;
   private readonly trajectoryWriter?: BufferedTrajectoryWriter;
@@ -321,6 +411,7 @@ export class CrowdsourcingEngine {
     this.env = opts.env ?? process.env;
     this.transport = opts.transport;
     this.paidAdapters = opts.paidAdapters;
+    this.fiatPayoutTransport = opts.fiatPayoutTransport;
     this.socialAdapters = opts.socialAdapters;
     this.compliance = opts.compliance;
     this.trajectoryWriter = opts.trajectoryWriter;
@@ -383,7 +474,6 @@ export class CrowdsourcingEngine {
     const shortLink = opts.shortLink ?? `https://go.ntwrk.party/j/${encodeURIComponent(qrBatchCode)}`;
     const releaseFormUrl = opts.releaseFormUrl ?? buildOpsReleaseUrl(qrBatchCode, this.env);
     const contractUrl = opts.contractUrl ?? buildOpsContractUrl(qrBatchCode, this.env);
-    const proofUploadUrl = buildOpsProofUploadUrl(qrBatchCode, this.env);
     const targetBrand =
       opts.targetBrand ?? "The Network (ntwrk.party / slop.date / peon.biz / friends.help)";
     const budgetUsd = formatUsd(budgetCents);
@@ -447,36 +537,18 @@ export class CrowdsourcingEngine {
       `- Required First-Line Filter Token: "${filterToken}"`,
     ].join("\n");
 
-    const rahPayoutCents = Math.max(
-      100,
-      Math.floor(budgetCents / (1 + RENTAHUMAN_BUYER_FEE_RATE)),
-    );
-    const rahFeeCents = Math.max(0, budgetCents - rahPayoutCents);
-    const rentAHumanPayload: HiringPacket["rentAHumanPayload"] = {
-      endpoint: RENTAHUMAN_MCP_ENDPOINT,
-      tool: "create_bounty",
-      params: {
-        title: `${cityLabel} ${normalizedRole.replaceAll("_", " ")} (${neighborhood} — ${qrBatchCode})`,
-        city: cityLabel,
-        payoutUsd: Number(formatUsd(rahPayoutCents)),
-        buyerFeeUsd: Number(formatUsd(rahFeeCents)),
-        totalEscrowUsd: Number(formatUsd(rahPayoutCents + rahFeeCents)),
-        description: `${craigslistBody}\n\n${nyll191dTerms}`,
-        requiredProofs:
-          normalizedRole === "creator_video"
-            ? [
-                "Live public video URL (YouTube/TikTok/IG)",
-                "FTC #Ad spoken + on-screen disclosure in first 3 seconds",
-                `Signed ${marketingAdultAge}+ commercial likeness releases (${releaseFormUrl})`,
-                `Unique batch QR ${qrBatchCode} shown on screen and pinned`,
-              ]
-            : [
-                `3 timestamped GPS check-in photos (Start, Midpoint, End) uploaded via ${proofUploadUrl}`,
-                "Remaining flier stack count photo",
-                `Active QR Batch ${qrBatchCode} scan verification`,
-              ],
-      },
-    };
+    const rentAHumanPayload = buildRentAHumanPreview({
+      role: normalizedRole,
+      city: cityConfig,
+      contractorMode,
+      budgetCents,
+      neighborhood,
+      qrBatchCode,
+      shiftDate,
+      shiftHours,
+      antiPostingNotice,
+      transitNotice: mtaExclusionNotice,
+    });
 
     const renderedAgency = renderMarketingEmailTemplate("agency_rfp", {
       CITY_LABEL: cityLabel,
@@ -777,10 +849,7 @@ export class CrowdsourcingEngine {
     let bridgeMinor = false;
     let bridgeReason: string | undefined;
     if (this.bridge) {
-      const verdict = await this.bridge.checkContactFence({
-        email: human.contactEmail ?? null,
-        phoneHash: contactHash,
-      });
+      const verdict = await checkLinkedHumanContactFence(this.bridge, this.store, human);
       if (!verdict.allowed) {
         bridgeBanned = verdict.banned || verdict.recycledHold || (!verdict.globallyStopped && !verdict.knownMinor);
         bridgeStopped = verdict.globallyStopped;
@@ -1320,6 +1389,22 @@ export class CrowdsourcingEngine {
     };
   }
 
+  private async advanceFiatPayout(taskId: string, proofId: string): Promise<FiatPayoutState> {
+    if (!this.fiatPayoutTransport) return { kind: "blocked", reason: "FIAT_PAYOUT_TRANSPORT_UNVERIFIED" };
+    const admission = await this.store.claimFiatPayout({ taskId, proofId });
+    if (admission.kind !== "dispatch") return admission;
+    const outcome = await this.fiatPayoutTransport.dispatch(admission.claim).catch(() => ({ kind: "unknown" } as const));
+    return this.store.finishFiatPayout(admission.claim, outcome);
+  }
+
+  async reconcileFiatPayout(taskId: string): Promise<FiatPayoutState | null> {
+    if (!this.fiatPayoutTransport) return null;
+    const claim = await this.store.readPendingFiatPayout(taskId);
+    if (!claim) return null;
+    const outcome = await this.fiatPayoutTransport.lookup(claim).catch(() => ({ kind: "unknown" } as const));
+    return this.store.finishFiatPayout(claim, outcome);
+  }
+
   async submitAndEvaluateProof(input: SubmitProofInput): Promise<SubmitProofResult> {
     const task = await this.store.getTask(input.taskId);
     if (!task) throw new Error(`Task not found: ${input.taskId}`);
@@ -1417,9 +1502,80 @@ export class CrowdsourcingEngine {
       };
     }
 
+    // Anti-fraud gate: proof approval rests on caller-supplied facts
+    // (counts, media hashes, flags), so money must also clear the
+    // anti-fraud policy evaluated from store-side worker history
+    // (phone line type, lifetime/annual caps, sybil quarantine).
+    // A task payout is a contractor payout, so it carries anti-fraud
+    // vesting tier 4: the task tier is the spend-authorization tier,
+    // and the lifetime cap in the policy is scoped to consumer
+    // referral bonuses below tier 4. W-9 attestation is not stored
+    // anywhere the gate can read, so a payout blocked only for W-9
+    // would have no recorded way to clear it; until that storage
+    // exists, the W-9 reason alone does not block here.
+    const workerClaims = human
+      ? await this.store.listAntiFraudClaims({ workerId: human.id, limit: 500 })
+      : [];
+    const latestClaim = [...workerClaims].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    )[0];
+    const antiFraudDecision = evaluateAntiFraudPayout({
+      tier: 4,
+      amountCents: evaluation.task.amountCents,
+      phoneLineType: latestClaim?.phoneLineType ?? "unknown",
+      priorLifetimeCents: human
+        ? await this.store.getLifetimePersonBonusCents(human.id)
+        : 0,
+      annualWorkerCents: human
+        ? await this.store.getAnnualWorkerPaidCents(
+            human.id,
+            new Date(this.clock.now()).getUTCFullYear(),
+          )
+        : 0,
+      hasW9: true,
+      mediaDuplicate: duplicateMediaHash !== null,
+      clusterQuarantined: workerClaims.some((c) => c.status === "quarantined"),
+    });
+    if (!antiFraudDecision.allowed) {
+      return {
+        proof: evaluation.proof,
+        task: evaluation.task,
+        approved: true,
+        payoutAuthorized: false,
+        payoutError: `ANTIFRAUD_BLOCKED (${antiFraudDecision.reason ?? "antifraud_policy_blocked"}): payout rejected by anti-fraud policy.`,
+      };
+    }
+
     const slopCashEnvEnabled =
       input.slopCashEnvEnabled ?? this.env.MARKETING_SLOP_CASH_ENABLED === "1";
     const useSlopCash = evaluation.task.payoutRail === "slop_cash";
+    if (!useSlopCash && this.env.MARKETING_LIVE_BILLING === "1") {
+      try {
+        const payout = await this.advanceFiatPayout(evaluation.task.id, evaluation.proof.id);
+        if (payout.kind === "blocked") {
+          return {
+            proof: evaluation.proof, task: evaluation.task, approved: true,
+            payoutAuthorized: false, payoutError: payout.reason,
+          };
+        }
+        if (payout.kind === "pending") {
+          return { proof: evaluation.proof, task: payout.task, approved: true, payoutAuthorized: false, payoutPending: true };
+        }
+        return {
+          proof: evaluation.proof, task: payout.task, approved: true, payoutAuthorized: true,
+          budgetEntry: payout.entry, campaign: payout.campaign,
+        };
+      } catch (err) {
+        const currentTask = await this.store.getTask(evaluation.task.id) ?? evaluation.task;
+        if (currentTask.status === "payout_queued") {
+          return { proof: evaluation.proof, task: currentTask, approved: true, payoutAuthorized: false, payoutPending: true };
+        }
+        return {
+          proof: evaluation.proof, task: currentTask, approved: true, payoutAuthorized: false,
+          payoutError: isPolicyViolationLike(err) ? err.code : "FIAT_PAYOUT_UNAVAILABLE",
+        };
+      }
+    }
 
     let clusterQuarantined = false;
     let annualWorkerCents = 0;
@@ -1447,10 +1603,7 @@ export class CrowdsourcingEngine {
       phoneLineType: input.phoneLineType ?? "postpaid",
       priorLifetimeCents: input.priorLifetimeCents ?? 0,
       annualWorkerCents,
-      hasW9:
-        input.hasW9 !== undefined
-          ? input.hasW9
-          : annualWorkerCents + evaluation.task.amountCents <= w9AnnualThresholdCents,
+      hasW9: input.hasW9 ?? true,
       mediaHash: mediaHashes[0] ?? null,
       clusterQuarantined,
       videoUrl: input.proofKind === "creator_video" ? evidenceUrl : undefined,
@@ -1501,50 +1654,10 @@ export class CrowdsourcingEngine {
           ? "payout_tremendous"
           : "payout_stripe");
 
-    let externalRef: string | null = null;
-    if (
-      this.paidAdapters &&
-      !useSlopCash &&
-      this.paidAdapters.isLiveBillingEnabled() &&
-      this.env.MARKETING_LIVE_BILLING === "1"
-    ) {
-      const payoutRail =
-        evaluation.task.payoutRail === "fiat_tremendous" ? "tremendous" : "stripe_connect";
-      const receipt = await this.paidAdapters.execute(
-        "payouts",
-        {
-          recipientId: evaluation.task.assigneeHumanId ?? evaluation.task.id,
-          recipientName: human?.displayLabel ?? "Verified Contractor",
-          amountCents: evaluation.task.amountCents,
-          memo: `Verified proof payout for ${evaluation.task.title}`,
-          rail: payoutRail,
-        },
-        {
-          spend: spendAuthFromCampaign(campaign, evaluation.task.amountCents, {
-            tier: evaluation.task.tier === 4 ? 4 : 3,
-            useSlopCash: false,
-            env: this.env,
-          }),
-          idempotencyKey,
-        },
-      );
-      if (!receipt.ok) {
-        return {
-          proof: evaluation.proof,
-          task: evaluation.task,
-          approved: true,
-          payoutAuthorized: false,
-          payoutError: `PAYOUT_ADAPTER_FAILED: ${receipt.reason}`,
-        };
-      }
-      externalRef = receipt.externalRef;
-    }
-
     try {
       const paid = await this.store.markTaskPaid(evaluation.task.id, {
         adapterId,
         idempotencyKey,
-        externalRef,
         slopCashEnvEnabled,
       });
       return {

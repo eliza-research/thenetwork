@@ -90,4 +90,55 @@ describe("MultiSignalCircuitBreaker recovery and safety-signal isolation", () =>
     const afterOk = breaker.recordDelivery({ ok: true, status: 200 });
     expect(afterOk.state).toBe("closed");
   });
+
+  test.each([
+    { name: "HTTP 503", outcome: { ok: false, status: 503 } },
+    { name: "one hard bounce", outcome: { ok: true, status: 200, hardBounce: true } },
+    { name: "one spam complaint", outcome: { ok: true, status: 200, spamComplaint: true } },
+  ])("a below-threshold half-open $name backs off without requiring manual reset", ({ outcome }) => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12));
+    const breaker = new MultiSignalCircuitBreaker({ clock, scopeKey: "resend:probe-retry",
+      thresholds: { consecutiveServerErrors: 2, baseCooldownMs: 30_000 } });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    clock.advance(30_000);
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+
+    expect(breaker.recordDelivery(outcome)).toMatchObject({ state: "open", tripCount: 2, cooldownUntilMs: clock.now() + 60_000,
+      tripReason: "half_open_probe_failed", tripSignal: "http_error", requiresManualReset: false });
+    expect(breaker.canDispatch()).toMatchObject({ allowed: false, state: "open" });
+    clock.advance(60_000);
+    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+  });
+
+  test("a non-5xx answer between 5xx responses breaks the consecutive-5xx streak", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "twilio:line-3",
+      thresholds: { consecutiveServerErrors: 2, baseCooldownMs: 30_000 },
+    });
+
+    breaker.recordDelivery({ ok: false, status: 503 });
+    expect(breaker.snapshot().consecutive5xx).toBe(1);
+    const after400 = breaker.recordDelivery({ ok: false, status: 400 });
+    expect(after400.state).toBe("closed");
+    expect(after400.consecutive5xx).toBe(0);
+    const after503 = breaker.recordDelivery({ ok: false, status: 503 });
+    expect(after503.state).toBe("closed");
+    expect(after503.consecutive5xx).toBe(1);
+    const tripped = breaker.recordDelivery({ ok: false, status: 503 });
+    expect(tripped.state).toBe("open");
+    expect(tripped.tripReason).toBe("consecutive_5xx_2");
+
+    const rateBreaker = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "twilio:line-4",
+      thresholds: { consecutiveServerErrors: 2, baseCooldownMs: 30_000 },
+    });
+    rateBreaker.recordDelivery({ ok: false, status: 503 });
+    const after429 = rateBreaker.recordDelivery({ ok: false, status: 429 });
+    expect(after429.state).toBe("closed");
+    expect(after429.consecutive5xx).toBe(0);
+  });
 });

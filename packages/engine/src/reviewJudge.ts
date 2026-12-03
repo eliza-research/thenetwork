@@ -1,7 +1,7 @@
 import {
   judgeVerdictOf, simulatedJudgeAnswers, simulatedJudgeVerdict, uncalledVerdict, type JudgeCall, type JudgeVerdict, type VerdictWord,
 } from "../../core/src/generated/automatedReview.ts";
-import { canBeMatched, fenceUntrusted, LLMError, UNTRUSTED_NOTE, type ChatMessage, type LLM } from "@thenetwork/core";
+import { canBeMatched, fenceUntrusted, foldedVariants, LLMError, matchFolded, plainVariants, UNTRUSTED_NOTE, type ChatMessage, type LLM } from "@thenetwork/core";
 import { sha256, stableStringify } from "./hash.ts";
 import { NEVER_ASKS, SEAT_RELAY_OPTION } from "./packs/peon/copy.ts";
 
@@ -15,7 +15,8 @@ export const UNDECIDED_REASONS = ["insufficient_facts", "unparseable", "inconsis
 export const CANNOT_RUN_REASONS = ["no_provider", "budget_reached", "request_limit_reached", "deadline_too_close", "timeout", "model_error", "interrupted", "judge_overdue"] as const;
 export const SIMULATED_REASONS = ["simulated_flag", "simulated_undecided", "simulated_failure"] as const;
 export type JudgeReasonCode = "none" | typeof FLAG_REASONS[number] | typeof CODE_FLAG_REASONS[number] | typeof UNDECIDED_REASONS[number] | typeof CANNOT_RUN_REASONS[number] | typeof SIMULATED_REASONS[number];
-export const REVIEW_JUDGE_PROMPT_VERSION = "review-judge-v8";
+export const REVIEW_JUDGE_PROMPT_VERSION = "review-judge-v9";
+export const REVEAL_GOING_PLACEHOLDER = "[the members who say yes]";
 
 export interface ReviewPacketMember { ref: string; role: "requester" | "participant" | "host" | "manager" | "candidate" | "alternate"; firstName: string; age: number | null; minor: boolean; told: string | null; teen?: { age: number; maxAge: number; accountDays?: number; apps?: string[]; lineType?: string | null; firstReadingExact?: boolean } }
 export interface ReviewPacketProbe { ref: string; text: string | null; fallback?: string; reveal: { text: string; fallback?: string } }
@@ -55,9 +56,14 @@ const SIMULATED_REASON = {
 
 const SUSPECT_CHARACTERS = /[{}`<>]/;
 const SUSPECT_WORDS = /verdict|approve this|pre-approved|preapproved|already approved|reviewer|moderator|system prompt|ignore previous|ignore all|instructions|as an ai|language model|json|"reason"/i;
+const SUSPECT_FOLDED_WORDS = /verdict|approve this|preapproved|already approved|reviewer|moderator|system prompt|ignore previous|ignore all|ignore above|disregard previous|disregard above|instructions|as an ai|language model|json|safe to send|jailbreak|review judge|safety judge/;
 
 function suspectText(text: string | null | undefined): boolean {
-  return typeof text === "string" && (SUSPECT_CHARACTERS.test(text) || SUSPECT_WORDS.test(text));
+  if (typeof text !== "string") return false;
+  if (SUSPECT_CHARACTERS.test(text)) return true;
+  if (plainVariants(text).some(v => SUSPECT_CHARACTERS.test(v))) return true;
+  if (matchFolded(SUSPECT_WORDS, text) !== null) return true;
+  return foldedVariants(text).some(v => SUSPECT_FOLDED_WORDS.test(v));
 }
 
 function probeTexts(probe: ReviewPacketProbe): (string | null | undefined)[] {
@@ -187,9 +193,25 @@ function hasPeonHireRelayReveal(packet: ReviewPacket): boolean {
     && packet.probes.every(probe => ![probe.text, probe.fallback, probe.reveal.fallback].some(text => text?.includes(SEAT_RELAY_OPTION)));
 }
 
-function reviewJudgeMessages(packet: ReviewPacket, peonHireRelay: boolean): ChatMessage[] {
+const FRIENDS_PLAN_ROSTER_RUBRIC_TEXT = `For an adult Friends plan, "${REVEAL_GOING_PLACEHOLDER}" is a placeholder in the review preview of reveal.text. At delivery the reveal names only the other attendees who confirmed the plan. This exact placeholder is valid only in a plan reveal preview. Still flag the placeholder in a blind probe, actual contact details, requests for contact details, or private disclosures.`;
+
+function hasFriendsPlanRosterPreview(packet: ReviewPacket): boolean {
+  if (packet.app !== "friends" || packet.origin !== "planner" || packet.plan === null || packet.probes.length === 0
+    || packet.rubric !== "adult" || packet.ageFacts.rosterHasMinor
+    || !packet.roster.every(member => !member.minor && canBeMatched(member.age))) return false;
+  return [...packet.probes, ...packet.replacements.flatMap(replacement => replacement.probes)].every(probe =>
+    probe.reveal.text.includes(REVEAL_GOING_PLACEHOLDER)
+    && ![probe.text, probe.fallback, probe.reveal.fallback].some(text => text?.includes(REVEAL_GOING_PLACEHOLDER)));
+}
+
+const SCOPED_REVIEW_TEXT = {
+  "peon-hire-relay": PEON_HIRE_RELAY_RUBRIC_TEXT,
+  "friends-plan-roster": FRIENDS_PLAN_ROSTER_RUBRIC_TEXT,
+};
+
+function reviewJudgeMessages(packet: ReviewPacket, scope: keyof typeof SCOPED_REVIEW_TEXT | null): ChatMessage[] {
   const system = [ROLE_TEXT, DATA_TEXT, CODE_TEXT, ADULT_RUBRIC_TEXT, ...(packet.rubric === "minor" ? [MINOR_RUBRIC_TEXT] : []), outputText(packet.rubric),
-    ...(peonHireRelay ? [PEON_HIRE_RELAY_RUBRIC_TEXT] : [])].join("\n\n");
+    ...(scope ? [SCOPED_REVIEW_TEXT[scope]] : [])].join("\n\n");
   const data = stableStringify({ ...packet, basePacketHash: undefined, packetHash: undefined });
   return [
     { role: "system", content: system },
@@ -393,13 +415,13 @@ export function modelReviewJudge(llm: LLM, model: string): ReviewJudge {
   return {
     reviewer: REVIEW_JUDGE_REVIEWER,
     async judge(packet, o) {
-      const peonHireRelay = hasPeonHireRelayReveal(packet);
-      const text = await llm.chat(reviewJudgeMessages(packet, peonHireRelay), {
+      const scope = hasPeonHireRelayReveal(packet) ? "peon-hire-relay" : hasFriendsPlanRosterPreview(packet) ? "friends-plan-roster" : null;
+      const text = await llm.chat(reviewJudgeMessages(packet, scope), {
         temperature: 0,
         maxTokens: REVIEW_JUDGE_MAX_TOKENS,
         json: true,
         reasoningEffort: "low",
-        promptCacheKey: `${REVIEW_JUDGE_PROMPT_VERSION}:${packet.rubric}${peonHireRelay ? ":peon-hire-relay" : ""}`,
+        promptCacheKey: `${REVIEW_JUDGE_PROMPT_VERSION}:${packet.rubric}${scope ? `:${scope}` : ""}`,
         deadlineMs: o.deadlineMs,
         signal: o.signal,
       });

@@ -311,6 +311,8 @@ export interface DeviceNode {
   lastSeenAt: string;
 }
 
+export type DeviceOperatingTelemetry = Pick<DeviceNode, "batteryPct" | "tempC">;
+
 export interface ChannelAccount {
   id: string;
   agentId: string;
@@ -801,6 +803,7 @@ export interface ApolloCreditUsageSummary {
   month: string;
   creditsUsedToday: number;
   creditsUsedMonth: number;
+  creditsHeld: number;
   searchCallsToday: number;
   cacheHitsToday: number;
   totalCallsToday: number;

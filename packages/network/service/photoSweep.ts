@@ -27,7 +27,10 @@ export async function sweepPhotos(d: PhotoSweepDeps): Promise<void> {
       join network.members m on m.app_id = f.app_id and m.id = f.member_id
       where f.app_id = ${app} and f.id = m.id || ':verify:age' and 'verify:age:fail' = any(f.tags) and m.person_id is not null
         and exists (select 1 from platform.photos ph where ph.person_id = m.person_id and ph.app_id = ${app} and ph.deleted_at is null)
-      order by 1 limit ${SWEEP_LIMIT}`);
+      order by 1 limit ${SWEEP_LIMIT}`).catch((e: Error) => {
+      d.log(`[photos] sweep: failed age checks on ${app} wait for the next tick: ${e.message}`);
+      return [];
+    });
     failedChecks.push(...rows.map(r => ({ personId: r.person_id, app })));
   }
   await d.photos.sweep(failedChecks);

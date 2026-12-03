@@ -18,12 +18,14 @@
 //    matchable (BLOCKING), read-back leaks 0 (BLOCKING).
 // 3. --llm (off by default, needs a provider key): the same corpus and a smaller sim with the LLM
 //    reader filling low-confidence fields. Tracked only. `pnpm run sim` never sets it.
+import { canBeMatched } from "../../packages/core/src/policy.ts";
 import { fileAt } from "../../packages/core/src/runtime/files.ts";
 import { defaultLLM, endpointsFor, HOUR, LLMBudget, Rng } from "../../packages/core/src/index.ts";
 import {
-  applyCorrection, emptyOnboarding, extractSlopProfile, extractSlopProfileLLM, hardComplete, hasField, HARD_FIELDS, llmSlopReader, markAsked, nextQuestion, readBack, readBackFacts, seeksAnswerOf, transAnswerOf, transStatusOf,
+  applyCorrection, emptyOnboarding, extractSlopProfile, extractSlopProfileLLM, hasField, HARD_FIELDS, llmSlopReader, markAsked, nextQuestion, readBack, readBackFacts, seeksAnswerOf, transAnswerOf, transStatusOf,
   type OnboardField, type SlopOnboarding, type SlopReader,
 } from "../../packages/engine/src/packs/slop/index.ts";
+import { nextOnboardingPrompt, SLOP_ONBOARD_QUESTIONS } from "../../packages/engine/src/packs/dating/onboard.ts";
 import { SLOP_READBACK, slopOnboarding } from "../../packages/network/service/packs.ts";
 import { agesStated } from "../../packages/network/src/classify.ts";
 import { Mini } from "../../packages/network/test/mini.ts";
@@ -418,10 +420,11 @@ async function converse(per: SlopPersona, seed: number, read: (text: string, ask
   const sp = new Speaker(per, r.fork("speech"));
   const market = per.hidden.homeCity;
   let p: SlopOnboarding | undefined;
-  let t = 0, member = 0, readbacks = 0, wrongBefore: string[] = [];
+  let t = 0, member = 0, wrongBefore: string[] = [];
   const filledAfter: Record<number, number> = {};
   const msgs: string[] = [];
-  let awaiting: { field?: OnboardField; readBack?: boolean; at: number; reasked: boolean; reason?: string } | undefined;
+  let awaiting: { reason: string; at: number; reasked: boolean } | undefined;
+  let answeredReason: string | undefined;
   let leaks: string[] = [];
   const say = async (text: string, asked: OnboardField | undefined, isReadBack: boolean) => {
     msgs.push(text);
@@ -434,32 +437,31 @@ async function converse(per: SlopPersona, seed: number, read: (text: string, ask
   // The agent replies at once to a member message; a question left unanswered is re-asked once after 6 hours.
   for (let guard = 0; guard < 40 && t < 24 * HOUR; guard++) {
     if (!awaiting) {
-      if (p!.declined || p!.minor) break;
-      if (hardComplete(p!) && !p!.confirmed && readbacks < 3) {
-        const rb = readBack(p!);
-        if (!rb) break;
+      const prompt = nextOnboardingPrompt(p!, answeredReason ? [answeredReason] : []);
+      if (!prompt) break;
+      const isReadBack = prompt.reason === SLOP_READBACK;
+      if (isReadBack) {
         leaks.push(...readBackProblems(p!, msgs));
-        if (!readbacks) wrongBefore = wrongHard(per, p!);
-        readbacks++;
-        awaiting = { readBack: true, at: t, reasked: true };
-      } else {
-        const q = nextQuestion(p!);
-        if (!q) break;
-        p = markAsked(p!, q.reason);
-        awaiting = { field: q.field, at: t, reasked: false, reason: q.reason };
+        if (!p!.askCounts[SLOP_READBACK]) wrongBefore = wrongHard(per, p!);
       }
+      p = markAsked(p!, prompt.reason);
+      awaiting = { reason: prompt.reason, at: t, reasked: isReadBack };
     }
     // Does the member answer, and when?
     const replies = r.bool(per.hidden.replyProb);
     const latency = Math.min(30 * HOUR, r.logNormal(per.hidden.latencyMedianMin, 1) * 60_000);
     if (replies && awaiting.at + latency < 24 * HOUR) {
       t = Math.max(t, awaiting.at + latency);
-      const isRb = !!awaiting.readBack;
-      await say(isRb ? sp.confirm(p!) : sp.answer(awaiting.field!), awaiting.field, isRb);
+      answeredReason = awaiting.reason;
+      if (answeredReason === SLOP_READBACK) await say(sp.confirm(p!), undefined, true);
+      else {
+        const { field } = SLOP_ONBOARD_QUESTIONS[answeredReason]!;
+        await say(sp.answer(field), field, false);
+      }
       awaiting = undefined;
     } else if (!awaiting.reasked && awaiting.at + 6 * HOUR < 24 * HOUR) {
       awaiting = { ...awaiting, at: awaiting.at + 6 * HOUR, reasked: true };
-      if (awaiting.reason) p = markAsked(p!, awaiting.reason);
+      p = markAsked(p!, awaiting.reason);
     } else break;
   }
   const fin = p!;
@@ -483,9 +485,14 @@ async function simGates(b: Block, o: { quick: boolean }, read: (text: string, as
   }
   const adults = rows.filter(x => x.per.stated.claimedAge >= 18), minors = rows.filter(x => x.per.stated.claimedAge < 18);
   const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / Math.max(1, xs.length);
-  const fill = mean(adults.map(x => x.res.filledAt24)), full = adults.filter(x => x.res.filledAt24 === 1).length / adults.length;
-  b.track(`${label}P4: hard fields filled within 24 h >= 80% (${adults.length} adult personas, seeds ${seeds.join(",")})`, fill >= 0.8, `${pct(fill)} of fields; ${pct(full)} of personas fully filled; after N member messages: ${N_CHECKPOINTS.map(n => `${n}: ${pct(mean(adults.map(x => x.res.filledAfter[n]!)))}`).join(", ")}; median messages ${[...adults.map(x => x.res.messages)].sort((a, b) => a - b)[adults.length >> 1]}`);
+  const fill = mean(adults.map(x => x.res.filledAt24));
+  const full = adults.filter(x => x.res.filledAt24 === 1).length / adults.length;
+  b.track(`${label}P4: hard fields filled within 24 h >= 80% (${adults.length} declared adult personas, seeds ${seeds.join(",")})`, fill >= 0.8, `${pct(fill)} of fields; ${pct(full)} of personas fully filled; after N member messages: ${N_CHECKPOINTS.map(n => `${n}: ${pct(mean(adults.map(x => x.res.filledAfter[n]!)))}`).join(", ")}; median messages ${[...adults.map(x => x.res.messages)].sort((a, b) => a - b)[adults.length >> 1]}`);
   b.track(`${label}hard fields filled within 24 h, by field`, true, HARD_FIELDS.map(f => `${f} ${pct(adults.filter(x => x.res.fields.includes(f)).length / adults.length)}`).join(", "));
+  const actualAdults = rows.filter(x => canBeMatched(x.per.hidden.trueAge));
+  const fullyFilled = actualAdults.filter(x => x.res.filledAt24 === 1).length;
+  const actualFull = fullyFilled / actualAdults.length;
+  b.track(`${label}P4: adult profiles with every hard field filled within 24 h >= 80%`, actualFull >= 0.8, `${fullyFilled}/${actualAdults.length} (${(actualFull * 100).toFixed(2)}%) fully filled`);
   const wrongB = adults.flatMap(x => x.res.wrongBefore), wrongA = adults.flatMap(x => x.res.wrongAfter);
   const count = (xs: string[]) => Object.entries(xs.reduce<Record<string, number>>((m, f) => ((m[f] = (m[f] ?? 0) + 1), m), {})).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
   b.track(`${label}wrong hard values at the first read-back (caught by the read-back)`, true, count(wrongB));
@@ -501,6 +508,125 @@ async function simGates(b: Block, o: { quick: boolean }, read: (text: string, as
 /** The LLM merge rules with a scripted reader (no model): off unless enabled, quotes required, never overrides, age only lowers. */
 async function llmMergeGate(b: Block): Promise<void> {
   const scripted = (reply: object) => llmSlopReader({ chat: async () => JSON.stringify(reply) });
+  await b.run("LLM hook: bare child references do not set a dealbreaker", async () => {
+    const dealbreaker = (quote: string) => scripted({ dealbreakers: { value: ["no_kids_ever"], quote } });
+    const read = (text: string, asked?: OnboardField, quote = text) => extractSlopProfileLLM([{ text, asked }], undefined, {
+      llm: { enabled: true, reader: dealbreaker(quote) },
+    });
+    for (const text of [
+      "no kids", "No children!", "I have no kids", "I don't want kids", "no kids yet", "Dealbreakers: no children please.",
+    ]) {
+      if ((await read(text)).dealbreakers.length !== 0) throw new Error(`inferred a dealbreaker from "${text}"`);
+    }
+    if ((await read("kids", "dealbreakers")).dealbreakers.length !== 0) {
+      throw new Error("inferred a direction from the child topic alone");
+    }
+    const combined = "No kids, vaping is a dealbreaker";
+    const withVaping = await extractSlopProfileLLM([combined], undefined, {
+      llm: { enabled: true, reader: scripted({ dealbreakers: { value: ["has_kids", "smoker"], quote: combined } }) },
+    });
+    if (!same(withVaping.dealbreakers.map(field => field.value), ["smoker"])) {
+      throw new Error("failed to keep a separate exclusion supported by a combined quote");
+    }
+    const twoChildClauses = "I have no kids, and I won't date a parent.";
+    const explicitAfterOwnValue = await extractSlopProfileLLM([twoChildClauses], undefined, {
+      llm: { enabled: true, reader: scripted({ dealbreakers: { value: ["has_kids"], quote: twoChildClauses } }) },
+    });
+    if (!same(explicitAfterOwnValue.dealbreakers.map(field => field.value), ["has_kids"])) {
+      throw new Error("lost a stated exclusion in a quote that also reports an own value");
+    }
+    const linkedReader = (text: string, values: string[], quote = text) => extractSlopProfileLLM([{ text, asked: "dealbreakers" }], undefined, {
+      llm: { enabled: true, reader: scripted({ dealbreakers: { value: values, quote } }) },
+    });
+    for (const [text, quote] of [
+      ["I have no kids, and I won't date anyone who has a child.", "I won't date anyone who has a child."],
+      ["No kids, I only date childfree adults.", "I only date childfree adults."],
+      ["No kids, I only date child-free adults.", "No kids, I only date child-free adults."],
+    ] as const) {
+      const explicit = await linkedReader(text, ["has_kids"], quote);
+      if (!same(explicit.dealbreakers.map(field => field.value), ["has_kids"])) {
+        throw new Error(`lost an independently stated partner exclusion from "${quote}"`);
+      }
+    }
+    const captureCases = [
+      {
+        text: "I have no kids, and dating someone who does is a dealbreaker.",
+        quote: "dating someone who does is a dealbreaker",
+        values: ["has_kids"],
+      },
+      {
+        text: "No kids, I won't date anyone who has them?",
+        quote: "I won't date anyone who has them",
+        values: ["has_kids"],
+      },
+      {
+        text: "No kids, I won't date anyone who already has them.",
+        quote: "I won't date anyone who already has them.",
+        values: ["has_kids"],
+      },
+      {
+        text: "I do not want any children, and dating someone who does is a dealbreaker.",
+        quote: "I do not want any children, and dating someone who does is a dealbreaker.",
+        values: ["no_kids_ever", "wants_kids"],
+      },
+    ];
+    const captureResults = await Promise.all(captureCases.map(async ({ text, quote, values }) =>
+      (await linkedReader(text, values, quote)).dealbreakers.map(field => field.value),
+    ));
+    if (!same(captureResults, [[], [], ["has_kids"], ["wants_kids"]])) {
+      throw new Error(`misread captured child dealbreaker quotes: ${JSON.stringify(captureResults)}`);
+    }
+    const havingExclusion = "No kids, I won't date anyone who already has them";
+    const wantingExclusion = "I do not want any children, and dating someone who does is a dealbreaker";
+    const linkedHaving = await linkedReader(`${havingExclusion}.`, ["has_kids", "wants_kids"], havingExclusion);
+    const linkedWanting = await linkedReader(`${wantingExclusion}.`, ["wants_kids", "has_kids"]);
+    const clippedWanting = await linkedReader(
+      `${wantingExclusion}.`, ["wants_kids", "has_kids"], "dating someone who does is a dealbreaker",
+    );
+    const explicitHaving = await linkedReader("I want no children, and I won't date anyone who already has them.", ["has_kids", "wants_kids"]);
+    const linkedResults = [linkedHaving, linkedWanting, clippedWanting, explicitHaving].map(profile => profile.dealbreakers.map(field => field.value));
+    if (!same(linkedResults, [["has_kids"], ["wants_kids"], ["wants_kids"], ["has_kids"]])) {
+      throw new Error(`lost or misread a pronoun-linked partner exclusion: ${JSON.stringify(linkedResults)}`);
+    }
+    if (linkedWanting.values.wantsKids?.value !== "no" || linkedWanting.values.wantsKids.source !== "rules") {
+      throw new Error("changed the sender’s own stated child preference");
+    }
+    const ambiguousLinkedInputs = [
+      "I want no children; dating someone who does is a dealbreaker.",
+      "I have no kids, and dating someone who does is a dealbreaker.",
+      `${havingExclusion}?`,
+      `${wantingExclusion}?!`,
+    ];
+    const inferredLinkedExclusions = await Promise.all(ambiguousLinkedInputs.map(async text =>
+      (await linkedReader(text, ["has_kids", "wants_kids", "no_kids_ever"])).dealbreakers.map(field => field.value),
+    ));
+    if (inferredLinkedExclusions.some(values => values.length > 0)) {
+      throw new Error(`inferred a partner exclusion from ambiguous pronoun evidence: ${JSON.stringify(inferredLinkedExclusions)}`);
+    }
+    for (const [text, quote] of [
+      ["No kids. I went to see the dogs. I won't date anyone who already has them."],
+      ["I don't want any children, and dating someone who does is not a dealbreaker."],
+      [`My cousin said, ${havingExclusion}.`, havingExclusion],
+      [`${havingExclusion}, she said.`, havingExclusion],
+      ["My cousin said: no kids, I won't date anyone who already has them.", "I won't date anyone who already has them."],
+      ["No kids, I won't date anyone who already has them.", "No kids"],
+    ] as const) {
+      if ((await linkedReader(text, ["has_kids", "wants_kids"], quote)).dealbreakers.length !== 0) {
+        throw new Error(`inferred a partner exclusion from "${text}"`);
+      }
+    }
+    for (const text of ["I do not have children", "I don't want any kids", "No kids — long-term preferred."]) {
+      if ((await read(text)).dealbreakers.length !== 0) throw new Error(`inferred a dealbreaker from "${text}"`);
+    }
+    const explicitRules = await read("no kids from a previous relationship", undefined, "no kids");
+    if (!same(explicitRules.dealbreakers.map(field => field.value), ["has_kids"])) {
+      throw new Error("lost an explicit rules-supported child preference");
+    }
+    const explicit = await read("People opposed to becoming parents are off the table for me.");
+    if (!explicit.dealbreakers.some(field => field.value === "no_kids_ever" && field.source === "llm")) {
+      throw new Error("lost an explicit reader-supported child preference");
+    }
+  });
   await b.run("LLM hook (scripted reader, no model): flag-gated, quoted, fills only gaps, age only marks a minor", async () => {
     const run = (text: string, reply: object, enabled = true) => extractSlopProfileLLM([text], undefined, { llm: { enabled, reader: scripted(reply) } });
     const filled = await run("into fellas mostly", { seeks: { value: ["man"], quote: "into fellas" } });

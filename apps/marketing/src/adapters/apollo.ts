@@ -26,7 +26,7 @@ import {
   DEFAULT_APOLLO_MONTHLY_CREDIT_CAP,
   detectUnderageText,
 } from "../constants.ts";
-import type { NetworkCoreBridge } from "../network-bridge.ts";
+import { checkContactEmailFence, type NetworkCoreBridge } from "../network-bridge.ts";
 import {
   evaluateApolloCredits,
   keyedContactHash,
@@ -244,6 +244,26 @@ export interface ApolloAdapterOptions {
   readonly sleepFn?: (ms: number) => Promise<void>;
 }
 
+function configuredCreditCap(value: string | undefined, defaultCap: number): number {
+  const cap = value?.trim();
+  if (!cap) return defaultCap;
+  const parsed = Number(cap);
+  return /^\d+$/.test(cap) && Number.isSafeInteger(parsed) ? parsed : 0;
+}
+
+interface PaidApolloReceipt {
+  id: string;
+  credits: 0 | 1;
+  campaignId: string | null;
+  appId: Campaign["appId"];
+  operation: "people_match" | "org_enrich";
+}
+
+type PaidApolloResponse =
+  | { kind: "blocked"; reason: string }
+  | { kind: "cached"; entry: EnrichmentCacheEntry }
+  | { kind: "received"; record: Record<string, unknown> | null; receipt: PaidApolloReceipt };
+
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -435,8 +455,12 @@ export class ApolloEnrichmentAdapter {
     this.clock = opts.clock ?? opts.store.clock ?? new RealClock();
     this.fetchFn = opts.fetchFn ?? fetch;
     this.env = opts.env ?? process.env;
-    this.dailyCreditCap = Math.max(1, Math.round(opts.dailyCreditCap ?? DEFAULT_APOLLO_DAILY_CREDIT_CAP));
-    this.monthlyCreditCap = Math.max(1, Math.round(opts.monthlyCreditCap ?? DEFAULT_APOLLO_MONTHLY_CREDIT_CAP));
+    this.dailyCreditCap = Math.max(0, Math.round(
+      opts.dailyCreditCap ?? configuredCreditCap(this.env["APOLLO_DAILY_CREDIT_CAP"], DEFAULT_APOLLO_DAILY_CREDIT_CAP),
+    ));
+    this.monthlyCreditCap = Math.max(0, Math.round(
+      opts.monthlyCreditCap ?? configuredCreditCap(this.env["APOLLO_MONTHLY_CREDIT_CAP"], DEFAULT_APOLLO_MONTHLY_CREDIT_CAP),
+    ));
     this.dailySearchCap = Math.max(1, Math.round(opts.dailySearchCap ?? DEFAULT_APOLLO_DAILY_SEARCH_CAP));
     this.centsPerCredit = Math.max(1, Math.round(opts.centsPerCredit ?? DEFAULT_APOLLO_CENTS_PER_CREDIT));
     this.forceDryRun = Boolean(opts.forceDryRun);
@@ -509,12 +533,13 @@ export class ApolloEnrichmentAdapter {
     method: "GET" | "POST",
     path: string,
     body?: Record<string, unknown>,
+    retries = APOLLO_MAX_429_RETRIES,
   ): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
     const mockBase = resolveMockBaseUrl(this.env);
     const apiKey = this.env["APOLLO_API_KEY"]?.trim() || (mockBase ? "mock-apollo-key" : "");
     const url = `${this.resolveApiBaseUrl()}${path}`;
 
-    for (let attempt = 0; attempt <= APOLLO_MAX_429_RETRIES; attempt += 1) {
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
       const res = await this.fetchFn(url, {
         method,
         headers: {
@@ -523,9 +548,10 @@ export class ApolloEnrichmentAdapter {
           "cache-control": "no-cache",
         },
         body: body ? JSON.stringify(body) : undefined,
+        redirect: "error",
         signal: AbortSignal.timeout(APOLLO_HTTP_TIMEOUT_MS),
       });
-      if (res.status === 429 && attempt < APOLLO_MAX_429_RETRIES) {
+      if (res.status === 429 && attempt < retries) {
         const retryAfterRaw = res.headers?.get?.("retry-after");
         const retrySec = retryAfterRaw ? Number.parseInt(retryAfterRaw, 10) : NaN;
         const delayMs = Number.isFinite(retrySec) && retrySec > 0 ? Math.min(10_000, retrySec * 1_000) : 1_000 * (attempt + 1);
@@ -537,6 +563,78 @@ export class ApolloEnrichmentAdapter {
     }
 
     return { ok: false, status: 429, json: { error: "apollo_rate_limited" } };
+  }
+
+  private async requestPaidApollo(input: {
+    operation: "people_match" | "org_enrich";
+    cacheKey: string;
+    campaignId: string | null;
+    appId: Campaign["appId"];
+    method: "GET" | "POST";
+    path: string;
+    body?: Record<string, unknown>;
+  }): Promise<PaidApolloResponse> {
+    const held = await this.store.holdApolloCredit({
+      campaignId: input.campaignId,
+      operation: input.operation,
+      lookupKey: input.cacheKey,
+      costCents: this.centsPerCredit,
+      dailyCreditCap: this.dailyCreditCap,
+      monthlyCreditCap: this.monthlyCreditCap,
+    });
+    if (held.kind !== "held") return held;
+    let response: Awaited<ReturnType<ApolloEnrichmentAdapter["requestApollo"]>>;
+    try {
+      response = await this.requestApollo(input.method, input.path, input.body, 0);
+    } catch {
+      return { kind: "blocked", reason: "apollo_credit_receipt_unverified" };
+    }
+    if (!response.ok) {
+      const details = response.json.error_details;
+      if (response.status === 429 && details && typeof details === "object" && "code" in details &&
+        (details.code === "USAGE.RATE_LIMIT.API_RATE_LIMIT_EXCEEDED" ||
+          details.code === "USAGE.RATE_LIMIT.PLATFORM_RATE_LIMIT")) {
+        await this.store.settleApolloCredit(held.id, 0);
+        return { kind: "blocked", reason: "apollo_rate_limited" };
+      }
+      const endpoint = input.operation === "people_match" ? "match" : "org";
+      return { kind: "blocked", reason: `apollo:${endpoint}:credit_pending_http_${response.status}` };
+    }
+    const record = response.json[input.operation === "people_match" ? "person" : "organization"];
+    if (record !== null && (!record || typeof record !== "object" || Array.isArray(record))) {
+      return { kind: "blocked", reason: "apollo_credit_receipt_unverified" };
+    }
+    return {
+      kind: "received",
+      record: record as Record<string, unknown> | null,
+      receipt: {
+        id: held.id, credits: record === null ? 0 : 1, campaignId: input.campaignId,
+        appId: input.appId, operation: input.operation,
+      },
+    };
+  }
+
+  private async commitPaidApollo(receipt: PaidApolloReceipt, cache?: EnrichmentCacheEntry): Promise<void> {
+    const appId = receipt.appId === "all" ? "ntwrk" : receipt.appId;
+    await this.store.settleApolloCredit(receipt.id, receipt.credits, cache, appId);
+    if (cache) this.lruSet(cache);
+    if (receipt.credits && this.bridge) {
+      if (this.store.getSql() && this.bridge.projectPendingApolloCosts) {
+        await this.bridge.projectPendingApolloCosts(receipt.id).catch(() => {});
+        return;
+      }
+      await this.bridge.recordOperationalCost({
+        id: `mkt-apollo-${receipt.id}`,
+        kind: "other",
+        provider: "apollo",
+        appId,
+        quantity: receipt.credits,
+        unitCostUsd: this.centsPerCredit / 100,
+        costUsd: this.centsPerCredit / 100,
+        estimated: true,
+        detail: { campaignId: receipt.campaignId, operation: receipt.operation },
+      });
+    }
   }
 
   async getCreditUsage(): Promise<
@@ -600,7 +698,7 @@ export class ApolloEnrichmentAdapter {
       };
     }
 
-    const cacheKey = `apollo:search:${sha256Hex(
+    const cacheKey = `apollo:search:${live ? "live" : "dry"}:${sha256Hex(
       JSON.stringify({
         city,
         archetypeSlugs: input.archetypeSlugs ?? [],
@@ -798,17 +896,29 @@ export class ApolloEnrichmentAdapter {
     domain: string,
     opts: { readonly campaignId?: string; readonly forceDryRun?: boolean } = {},
   ): Promise<ApolloEnrichedOrg | null> {
+    return (await this.lookupOrganization(domain, opts)).organization;
+  }
+
+  private async lookupOrganization(
+    domain: string,
+    opts: { readonly campaignId?: string; readonly forceDryRun?: boolean },
+  ): Promise<{ organization: ApolloEnrichedOrg | null; credits: 0 | 1; cacheHit: boolean }> {
+    const noResult = { organization: null, credits: 0, cacheHit: false } as const;
     const cleanDomain = domain.trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0] ?? "";
-    if (!cleanDomain || !cleanDomain.includes(".")) return null;
+    if (!cleanDomain || !cleanDomain.includes(".")) return noResult;
 
     const nowMs = this.clock.now();
-    const cacheKey = `apollo:org:${cleanDomain}`;
+    const live = this.isLiveMode(opts.forceDryRun);
+    const cacheKey = `apollo:org:${live ? "live" : "dry"}:${cleanDomain}`;
+    const campaign = opts.campaignId ? await this.store.getCampaign(opts.campaignId) : null;
+    const allowed = this.creditGate(campaign, await this.store.getApolloCreditUsage(nowMs), 0, live);
+    if (!allowed.allowed) return noResult;
     const cached = await this.getCached(cacheKey, nowMs);
     if (cached) {
-      return cached.payload as unknown as ApolloEnrichedOrg;
+      return { organization: cached.payload as unknown as ApolloEnrichedOrg, credits: 0, cacheHit: true };
     }
 
-    const live = this.isLiveMode(opts.forceDryRun);
+    let receipt: PaidApolloReceipt | undefined;
     let org: ApolloEnrichedOrg;
     if (!live) {
       org = {
@@ -821,16 +931,21 @@ export class ApolloEnrichmentAdapter {
         shortDescription: `Synthetic dry-run organization profile for ${cleanDomain}`,
       };
     } else {
-      const res = await this.requestApollo(
-        "GET",
-        `/organizations/enrich?domain=${encodeURIComponent(cleanDomain)}`,
-      );
-      if (!res.ok) return null;
-      const o =
-        res.json["organization"] && typeof res.json["organization"] === "object"
-          ? (res.json["organization"] as Record<string, unknown>)
-          : null;
-      if (!o) return null;
+      const result = await this.requestPaidApollo({
+        operation: "org_enrich", cacheKey, campaignId: opts.campaignId ?? null,
+        appId: campaign?.appId ?? "ntwrk", method: "GET",
+        path: `/organizations/enrich?domain=${encodeURIComponent(cleanDomain)}`,
+      });
+      if (result.kind === "blocked") return noResult;
+      if (result.kind === "cached") {
+        return { organization: result.entry.payload as unknown as ApolloEnrichedOrg, credits: 0, cacheHit: true };
+      }
+      receipt = result.receipt;
+      if (!result.record) {
+        await this.commitPaidApollo(receipt);
+        return noResult;
+      }
+      const o = result.record;
       org = {
         name: typeof o["name"] === "string" ? o["name"] : cleanDomain,
         domain: cleanDomain,
@@ -842,27 +957,41 @@ export class ApolloEnrichmentAdapter {
       };
     }
 
-    await this.putCached({
+    const credits = receipt?.credits ?? 0;
+    const cache: EnrichmentCacheEntry = {
       cacheKey,
       provider: "apollo",
       operation: "org_enrich",
       contactHash: null,
       payload: org as unknown as Record<string, unknown>,
       verifiedEmail: false,
-      creditsSpent: 0,
+      creditsSpent: credits,
       fetchedAt: new Date(nowMs).toISOString(),
       expiresAt: new Date(nowMs + APOLLO_ENRICH_CACHE_TTL_MS).toISOString(),
-    });
-    await this.store.recordApolloCredit({
-      campaignId: opts.campaignId ?? null,
-      operation: "org_enrich",
-      credits: 0,
-      costCents: 0,
-      cacheHit: false,
-      dryRun: !live,
-      idempotencyKey: `apollo:org:${cleanDomain}:${nowMs}`,
-    });
-    return org;
+    };
+    if (receipt) await this.commitPaidApollo(receipt, cache);
+    else await this.putCached(cache);
+    if (!live) {
+      await this.store.recordApolloCredit({
+        campaignId: opts.campaignId ?? null,
+        operation: "org_enrich",
+        credits: 0,
+        costCents: 0,
+        cacheHit: false,
+        dryRun: true,
+        idempotencyKey: `apollo:org:${cleanDomain}:${nowMs}`,
+      });
+    }
+    return { organization: org, credits, cacheHit: false };
+  }
+
+  private async bridgeRefusal(contactHash: string, email: string | null): Promise<string | null> {
+    if (!this.bridge) return null;
+    const verdict = await checkContactEmailFence(this.bridge, this.store, contactHash, email);
+    if (verdict.allowed) return null;
+    this.lruPurgeContactHash(contactHash);
+    await this.store.purgeEnrichmentCacheByContactHash(contactHash);
+    return verdict.reason ?? "contact_fence_blocked";
   }
 
   async enrichPerson(input: ApolloEnrichInput): Promise<ApolloEnrichResult> {
@@ -914,37 +1043,25 @@ export class ApolloEnrichmentAdapter {
       };
     }
 
-    if (this.bridge) {
-      const preFence = await this.bridge.checkContactFence({
-        email: input.email ?? null,
-        handleHash: preContactHash,
-      });
-      if (!preFence.allowed) {
-        await this.store.recordContactSuppression({
-          contactHash: preContactHash,
-          reason: preFence.reason ?? "contact_fence_blocked",
-          sourceChannel: "apollo",
-          isMinor: preFence.knownMinor,
-        });
-        this.lruPurgeContactHash(preContactHash);
-        return {
-          ok: false,
-          dryRun: !live,
-          cacheHit: false,
-          creditsSpent: 0,
-          costCents: 0,
-          person: null,
-          contactHash: preContactHash,
-          blockedReason: preFence.reason ?? "contact_fence_blocked",
-        };
-      }
+    const preFenceReason = await this.bridgeRefusal(preContactHash, input.email ?? null);
+    if (preFenceReason) {
+      return {
+        ok: false,
+        dryRun: !live,
+        cacheHit: false,
+        creditsSpent: 0,
+        costCents: 0,
+        person: null,
+        contactHash: preContactHash,
+        blockedReason: preFenceReason,
+      };
     }
 
-    const cacheKey = `apollo:match:${sha256Hex(lookupIdentifier)}`;
+    const cacheKey = `apollo:match:${live ? "live" : "dry"}:${sha256Hex(lookupIdentifier)}`;
     const cached = await this.getCached(cacheKey, nowMs);
     const campaign = input.campaignId ? await this.store.getCampaign(input.campaignId) : null;
     const usage = await this.store.getApolloCreditUsage(nowMs);
-    const creditGate = this.creditGate(campaign, usage, cached ? 0 : 1, live);
+    const creditGate = this.creditGate(campaign, usage, 0, live);
     if (!creditGate.allowed) {
       return {
         ok: false,
@@ -957,7 +1074,7 @@ export class ApolloEnrichmentAdapter {
         blockedReason: creditGate.reason ?? "apollo_credits_blocked",
       };
     }
-    if (cached) {
+    const cachedResult = async (cached: EnrichmentCacheEntry): Promise<ApolloEnrichResult> => {
       const person = cached.payload["person"] as ApolloEnrichedPerson | null;
       const cachedHash = cached.contactHash ?? preContactHash;
       if (cachedHash) {
@@ -977,6 +1094,19 @@ export class ApolloEnrichmentAdapter {
           };
         }
       }
+      const cachedFenceReason = await this.bridgeRefusal(cachedHash, person?.workEmail ?? null);
+      if (cachedFenceReason) {
+        return {
+          ok: false,
+          dryRun: !live,
+          cacheHit: true,
+          creditsSpent: 0,
+          costCents: 0,
+          person: null,
+          contactHash: cachedHash,
+          blockedReason: cachedFenceReason,
+        };
+      }
       await this.store.recordApolloCredit({
         campaignId: input.campaignId ?? null,
         operation: "people_match",
@@ -986,18 +1116,23 @@ export class ApolloEnrichmentAdapter {
         dryRun: !live,
         idempotencyKey: `apollo:match:hit:${cacheKey}:${nowMs}`,
       });
+      const organization = input.enrichOrg && person?.domain && !person.organization
+        ? await this.lookupOrganization(person.domain, input)
+        : null;
       return {
         ok: true,
         dryRun: !live,
-        cacheHit: true,
-        creditsSpent: 0,
-        costCents: 0,
-        person,
+        cacheHit: organization?.cacheHit ?? true,
+        creditsSpent: organization?.credits ?? 0,
+        costCents: (organization?.credits ?? 0) * this.centsPerCredit,
+        person: person && organization?.organization ? { ...person, organization: organization.organization } : person,
         contactHash: cachedHash,
       };
-    }
+    };
+    if (cached) return cachedResult(cached);
 
     let rawPerson: Record<string, unknown> | null;
+    let receipt: PaidApolloReceipt | undefined;
     if (!live) {
       const first = input.firstName?.trim() || "Elena";
       const last = input.lastName?.trim() || "Vance";
@@ -1018,19 +1153,33 @@ export class ApolloEnrichmentAdapter {
         email_status: "verified",
         city: input.city ?? "nyc",
       };
-    } else {
-      const res = await this.requestApollo("POST", "/people/match", {
-        id: input.apolloPersonId,
-        first_name: input.firstName,
-        last_name: input.lastName,
-        organization_name: input.organizationName,
-        domain: input.domain,
-        linkedin_url: input.linkedinUrl,
-        email: input.email,
-        reveal_personal_emails: false,
-        reveal_phone_number: false,
+      await this.store.recordApolloCredit({
+        campaignId: input.campaignId ?? null,
+        operation: "people_match",
+        credits: 0,
+        costCents: 0,
+        cacheHit: false,
+        dryRun: true,
+        idempotencyKey: `apollo:match:${cacheKey}:${nowMs}`,
       });
-      if (!res.ok) {
+    } else {
+      const result = await this.requestPaidApollo({
+        operation: "people_match", cacheKey, campaignId: input.campaignId ?? null,
+        appId: campaign?.appId ?? "ntwrk", method: "POST",
+        path: "/people/match?run_waterfall_email=false&run_waterfall_phone=false",
+        body: {
+          id: input.apolloPersonId,
+          first_name: input.firstName,
+          last_name: input.lastName,
+          organization_name: input.organizationName,
+          domain: input.domain,
+          linkedin_url: input.linkedinUrl,
+          email: input.email,
+          reveal_personal_emails: false,
+          reveal_phone_number: false,
+        },
+      });
+      if (result.kind === "blocked") {
         return {
           ok: false,
           dryRun: false,
@@ -1039,46 +1188,19 @@ export class ApolloEnrichmentAdapter {
           costCents: 0,
           person: null,
           contactHash: preContactHash,
-          blockedReason: `apollo_match_http_${res.status}`,
+          blockedReason: result.reason,
         };
       }
-      rawPerson =
-        res.json["person"] && typeof res.json["person"] === "object"
-          ? (res.json["person"] as Record<string, unknown>)
-          : null;
+      if (result.kind === "cached") return cachedResult(result.entry);
+      rawPerson = result.record;
+      receipt = result.receipt;
     }
 
-    const creditsSpent = live ? 1 : 0;
+    const creditsSpent = receipt?.credits ?? 0;
     const costCents = creditsSpent * this.centsPerCredit;
-    const idempotencyKey = `apollo:match:${cacheKey}:${nowMs}`;
-
-    await this.store.recordApolloCredit({
-      campaignId: input.campaignId ?? null,
-      operation: "people_match",
-      credits: creditsSpent,
-      costCents,
-      cacheHit: false,
-      dryRun: !live,
-      idempotencyKey,
-    });
-    if (live && costCents > 0 && this.bridge) {
-      await this.bridge.recordOperationalCost({
-        kind: "other",
-        provider: "apollo",
-        appId: campaign && campaign.appId !== "all" ? campaign.appId : "ntwrk",
-        quantity: creditsSpent,
-        unitCostUsd: this.centsPerCredit / 100,
-        costUsd: costCents / 100,
-        estimated: true,
-        detail: {
-          campaignId: input.campaignId ?? null,
-          operation: "people_match",
-          cacheKeyPrefix: cacheKey.slice(0, 24),
-        },
-      });
-    }
 
     if (!rawPerson) {
+      if (receipt) await this.commitPaidApollo(receipt);
       return {
         ok: true,
         dryRun: !live,
@@ -1128,6 +1250,7 @@ export class ApolloEnrichmentAdapter {
       });
       this.lruPurgeContactHash(finalContactHash);
       await this.store.purgeEnrichmentCacheByContactHash(finalContactHash);
+      if (receipt) await this.commitPaidApollo(receipt);
       return {
         ok: false,
         dryRun: !live,
@@ -1145,6 +1268,7 @@ export class ApolloEnrichmentAdapter {
       if (postSuppressed) {
         this.lruPurgeContactHash(finalContactHash);
         await this.store.purgeEnrichmentCacheByContactHash(finalContactHash);
+        if (receipt) await this.commitPaidApollo(receipt);
         return {
           ok: false,
           dryRun: !live,
@@ -1156,41 +1280,27 @@ export class ApolloEnrichmentAdapter {
           blockedReason: postSuppressed.isMinor ? "apollo_minor_suppressed" : "apollo_contact_suppressed",
         };
       }
-      if (this.bridge) {
-        const postFence = await this.bridge.checkContactFence({
-          email: workEmail,
-          handleHash: finalContactHash,
-        });
-        if (!postFence.allowed) {
-          await this.store.recordContactSuppression({
-            contactHash: finalContactHash,
-            reason: postFence.reason ?? "contact_fence_blocked",
-            sourceChannel: "apollo",
-            isMinor: postFence.knownMinor,
-          });
-          this.lruPurgeContactHash(finalContactHash);
-          await this.store.purgeEnrichmentCacheByContactHash(finalContactHash);
-          return {
-            ok: false,
-            dryRun: !live,
-            cacheHit: false,
-            creditsSpent,
-            costCents,
-            person: null,
-            contactHash: finalContactHash,
-            blockedReason: postFence.reason ?? "contact_fence_blocked",
-          };
-        }
+      const postFenceReason = await this.bridgeRefusal(finalContactHash, workEmail);
+      if (postFenceReason) {
+        if (receipt) await this.commitPaidApollo(receipt);
+        return {
+          ok: false,
+          dryRun: !live,
+          cacheHit: false,
+          creditsSpent,
+          costCents,
+          person: null,
+          contactHash: finalContactHash,
+          blockedReason: postFenceReason,
+        };
       }
     }
 
-    const organization =
-      input.enrichOrg && domain
-        ? await this.enrichOrganization(domain, {
-            campaignId: input.campaignId,
-            forceDryRun: input.forceDryRun,
-          })
-        : null;
+    const organizationLookup = input.enrichOrg && domain
+      ? await this.lookupOrganization(domain, input)
+      : null;
+    const organization = organizationLookup?.organization ?? null;
+    const creditsTotal = creditsSpent + (organizationLookup?.credits ?? 0);
 
     const archetypeSlug =
       classifyVipArchetypeOrNull(
@@ -1212,7 +1322,7 @@ export class ApolloEnrichmentAdapter {
       organization,
     };
 
-    await this.putCached({
+    const cache: EnrichmentCacheEntry = {
       cacheKey,
       provider: "apollo",
       operation: "people_match",
@@ -1222,14 +1332,16 @@ export class ApolloEnrichmentAdapter {
       creditsSpent,
       fetchedAt: new Date(nowMs).toISOString(),
       expiresAt: new Date(nowMs + APOLLO_ENRICH_CACHE_TTL_MS).toISOString(),
-    });
+    };
+    if (receipt) await this.commitPaidApollo(receipt, cache);
+    else await this.putCached(cache);
 
     return {
       ok: true,
       dryRun: !live,
       cacheHit: false,
-      creditsSpent,
-      costCents,
+      creditsSpent: creditsTotal,
+      costCents: creditsTotal * this.centsPerCredit,
       person,
       contactHash: finalContactHash,
     };

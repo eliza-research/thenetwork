@@ -1,18 +1,21 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { km } from "../../core/src/geo.ts";
 import {
-  CITY_TZ,
-  cityTimezone,
   DAY,
   HOUR,
   MINUTE,
   defaultLocalSufficiencyThreshold,
   findNeighborhood,
+  fromLocal,
   getCity,
+  isCity,
   localParts,
   needsPreRecommendOpenCheck,
   rankVenuesForMatch,
   shouldFetchExternalVenues,
+  timeZoneOf,
+  venueOpenCheckFreshHours,
+  venueShortFreshnessDay,
   type AppId,
   type City,
   type CityId,
@@ -54,6 +57,7 @@ export interface VenueOpenStatusResult {
   status: "operational" | "closed_temporary" | "closed_permanent" | "unknown";
   isOpenNow?: boolean;
   hours?: VenueHoursSlot[];
+  hoursValidDuring?: { from: number; to: number };
   rating?: number;
   reviewCount?: number;
   checkedAt: number;
@@ -466,12 +470,18 @@ export class GooglePlacesProvider implements VenueExternalProvider {
     }
     const p = (await res.json()) as any;
     const status = mapGoogleStatus(p.businessStatus);
+    const tz = timeZoneOf(venue.city);
+    const { year, month, day } = localParts(nowMs, tz);
     return {
       venueId: venue.id,
       externalPlaceId: googlePlaceId,
       status,
       isOpenNow: typeof p.currentOpeningHours?.openNow === "boolean" ? p.currentOpeningHours.openNow : status === "operational",
       hours: p.currentOpeningHours ? parseGoogleHours(p.currentOpeningHours) : undefined,
+      hoursValidDuring: p.currentOpeningHours ? {
+        from: fromLocal(year, month, day, 0, tz),
+        to: fromLocal(year, month, day + 7, 0, tz),
+      } : undefined,
       checkedAt: nowMs,
     };
   }
@@ -772,9 +782,10 @@ export class CompositeVenueProvider {
       requireCurrentHours?: boolean; signal?: AbortSignal } = {},
   ): Promise<VerifyOpenResult> {
     const nowMs = this.resolveNow(opts.nowMs);
-    const tz = getCity(venue.city)?.tz ?? cityTimezone(venue.city) ?? "America/New_York";
     const refMs = opts.startMs ?? nowMs;
-    const isWeekendOrHoliday = opts.isWeekendOrHoliday ?? (localParts(refMs, tz).weekday >= 5);
+    const city = venue.city.trim().toLowerCase();
+    const isWeekendOrHoliday = opts.isWeekendOrHoliday
+      ?? venueShortFreshnessDay(localParts(refMs, timeZoneOf(city)), isCity(city));
     const ageHours = Math.floor((nowMs - venue.lastVerifiedAt) / (60 * MINUTE));
 
     if (!opts.requireCurrentHours && !needsPreRecommendOpenCheck(ageHours, isWeekendOrHoliday)) {
@@ -803,6 +814,8 @@ export class CompositeVenueProvider {
       opts.signal?.throwIfAborted();
       providerCallsMade += 1;
       const check = await provider.verifyVenueOpen(venue, nowMs, opts.signal);
+      const hoursWindow = check.hoursValidDuring;
+      if (check.status === "operational" && hoursWindow && (refMs < hoursWindow.from || refMs >= hoursWindow.to)) continue;
       if (check.status === "unknown" || (check.status === "operational" && !check.hours?.length && (opts.requireCurrentHours || venue.hours.length === 0))) {
         this.unknownCooldownUntil.set(cooldownKey, nowMs + this.unknownCooldownMs);
         continue;
@@ -832,8 +845,9 @@ export class CompositeVenueProvider {
     const verifyCap = Math.max(0, opts.maxVerifyCalls ?? this.maxVerifyCalls);
     const discovery = await this.findAndRankVenues(request, nowMs, { ...opts, allowExternalSearch: !opts.requireFresh });
     const candidates = opts.requireFresh ? discovery.candidates.filter(candidate => hasFirstPartyVenueMetadata(candidate.venue)) : discovery.candidates;
-    const tz = getCity(request.city)?.tz ?? cityTimezone(request.city) ?? "America/New_York";
-    const isWeekendOrHoliday = request.isWeekendOrHoliday ?? (localParts(request.startMs, tz).weekday >= 5);
+    const city = request.city.trim().toLowerCase();
+    const isWeekendOrHoliday = request.isWeekendOrHoliday
+      ?? venueShortFreshnessDay(localParts(request.startMs, timeZoneOf(city)), isCity(city));
 
     let externalVerifyCalls = 0;
     const quarantinedIds: string[] = [];
@@ -859,7 +873,7 @@ export class CompositeVenueProvider {
       if (!refreshed) return undefined;
       if (opts.requireFresh && providerLinked) {
         if (!checked.verifiedViaProvider) return undefined;
-        await recordVenueOpenCheck(this.pool, checked.venue, request, nowMs, nowMs + (isWeekendOrHoliday ? 6 : 24) * HOUR);
+        await recordVenueOpenCheck(this.pool, checked.venue, request, nowMs, nowMs + venueOpenCheckFreshHours(isWeekendOrHoliday) * HOUR);
       }
       return refreshed;
     };

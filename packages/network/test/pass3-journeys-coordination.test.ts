@@ -331,14 +331,14 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
     expect(await w.runUntil(() => w.probed(second))).toBe(true);
 
     const secondMark = w.mark();
-    await w.say(second, "neither of those works, how about Sunday 2pm?");
+    await w.say(second, "Yes, I'm interested. Neither of those works. How about Sunday 2pm?");
     expect(w.log("counter_proposal_relayed").length).toBe(1);
     const relayedOpp = w.net.exportState().opps.find(o => o.id === oppId)!;
     expect(relayedOpp.counterProposed).toBe(true);
     expect(w.probed(first)).toBe(true);
     expect(w.to(first, secondMark).length).toBeGreaterThan(0);
 
-    await w.say(first, "neither works, how about Monday 7pm?");
+    await w.say(first, "Yes, I'm interested. Neither works. How about Monday 7pm?");
     expect(w.log("counter_proposal_relayed").length).toBe(1);
     const closedOpp = w.net.exportState().opps.find(o => o.id === oppId)!;
     expect(closedOpp.stage).toBe("closed");
@@ -513,12 +513,40 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(travel?.city).toBe("sf");
     expect(travel?.dates?.from).toBe("2026-05-10");
     expect(travel?.dates?.to).toBe("2026-05-15");
+    const april = fromLocal(2026, 4, 1, 12, CITY_TZ.sf);
+    for (const request of [
+      "I'm in SF and looking for a tennis partner",
+      "I'm in LA this week, who should I meet?",
+      "I'm in NYC but want to meet people in SF",
+      "I'm in Miami so any beach volleyball folks?",
+    ]) expect(travelPresenceCommand(request, april)).toBeUndefined();
+    for (const [statement, city] of [
+      ["I'm in NYC this weekend", "nyc"],
+      ["I'm heading to LA tomorrow and staying till Sunday", "la"],
+      ["I'm in SF but only until Friday", "sf"],
+      ["I'm in NYC this weekend and next", "nyc"],
+      ["I'll be in NYC and LA next week", "nyc"],
+    ] as const) expect(travelPresenceCommand(statement, april)).toEqual({ city });
+    const datedWithRequest = travelPresenceCommand("I'm visiting SF May 10-14 and want to meet founders", april);
+    expect(datedWithRequest?.dates?.from).toBe("2026-05-10");
+    expect(datedWithRequest?.dates?.to).toBe("2026-05-15");
+    const exactWithRequest = travelPresenceCommand("I'll be in NYC from 2027-05-10 until 2027-05-15 and want to meet founders", april);
+    expect(exactWithRequest?.dates?.from).toBe("2027-05-10");
+    expect(exactWithRequest?.dates?.to).toBe("2027-05-15");
 
     expect(participationCommand("quiet hours 10:30pm to 7:30am")).toEqual({ kind: "quiet", hours: [22.5, 7.5] });
     expect(participationCommand("don't text me after 10:30 pm")).toEqual({ kind: "quiet", start: 22.5 });
     expect(participationCommand("don't text me before 7:30 am")).toEqual({ kind: "quiet", end: 7.5 });
     expect(participationCommand("don't text me after 22:30")).toEqual({ kind: "quiet", start: 22.5 });
     expect(participationCommand("pause me for a week")).toEqual({ kind: "mode", pause: true, durationDays: 7 });
+    expect(participationCommand("pause for five days")).toEqual({ kind: "mode", pause: true, durationDays: 5 });
+    expect(participationCommand("take a break for six weeks")).toEqual({ kind: "mode", pause: true, durationDays: 42 });
+    expect(participationCommand("pause matching for ten days")).toEqual({ kind: "mode", pause: true, durationDays: 10 });
+    expect(participationCommand("pause for twelve weeks")).toEqual({ kind: "mode", pause: true, durationDays: 84 });
+    expect(participationCommand("resume")).toEqual({ kind: "mode", pause: false });
+    expect(participationCommand("resume me")).toEqual({ kind: "mode", pause: false });
+    expect(participationCommand("can you look at my resume?")).toBeUndefined();
+    expect(participationCommand("she said resume")).toBeUndefined();
     expect(participationCommand("pause my texts until Monday")).toEqual({ kind: "mode", pause: true, untilWeekday: 0 });
     expect(participationCommand("pause matching until Friday")).toEqual({ kind: "mode", pause: true, untilWeekday: 4 });
     expect(participationCommand("take a break until tomorrow")).toEqual({ kind: "mode", pause: true, untilTomorrow: true });
@@ -541,6 +569,13 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
 
     expect(profileReadRequest("check my profile")).toBeDefined();
     expect(profileReadRequest("what's on my profile")).toBeDefined();
+    expect(profileReadRequest("show my Friends profile, do not change anything")?.decision.intent).toBe("NamedRead");
+    expect(profileReadRequest("show my Friends profile and do not change anything")?.decision.intent).toBe("NamedRead");
+    expect(profileReadRequest("show my Friends profile, change my job")).toBeUndefined();
+    expect(profileReadRequest("show me the profile you saved")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("show me the profile you have saved")?.decision.intent).toBe("OwnRead");
+    expect(profileReadRequest("show me the friends profile you saved")?.decision.intent).toBe("NamedRead");
+    expect(profileReadRequest("show me his profile")?.decision.intent).toBe("OtherProfile");
     const longProfile = savedProfileText(
       APPS.friends,
       {

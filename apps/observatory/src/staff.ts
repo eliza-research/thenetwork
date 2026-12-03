@@ -299,17 +299,23 @@ export interface AuditSink {
 export class FileAudit implements AuditSink {
   readonly kind = "file" as const;
   readonly file: string;
-  private ready?: Promise<unknown>;
+  private ready?: Promise<string | undefined>;
   private chain: Promise<void> = Promise.resolve();
   private warnedLines = new Set<number>();
-  constructor(dir = process.env.OBSERVATORY_AUDIT_DIR ?? join(REPO, "runs", "audit")) { this.file = join(dir, "audit.jsonl"); this.ready = mkdir(dir, { recursive: true }); }
+  constructor(private readonly dir = process.env.OBSERVATORY_AUDIT_DIR ?? join(REPO, "runs", "audit")) {
+    this.file = join(dir, "audit.jsonl");
+  }
   private warnLine(line: number, why: string) {
     if (this.warnedLines.has(line)) return;
     this.warnedLines.add(line);
     console.warn(`Observatory: audit file ${this.file} line ${line} skipped (${why})`);
   }
   write(e: AuditEntry): Promise<void> {
-    const next = this.chain.then(async () => { await this.ready; await appendFile(this.file, JSON.stringify(e) + "\n"); });
+    const next = this.chain.then(async () => {
+      this.ready ??= mkdir(this.dir, { recursive: true });
+      await this.ready;
+      await appendFile(this.file, JSON.stringify(e) + "\n");
+    });
     this.chain = next.catch(() => {});
     return next;
   }

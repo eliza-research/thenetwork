@@ -560,8 +560,16 @@ describe("Digital Twin wire contracts", () => {
     const rahCreate = await (await fetch(`${mock.url}/ops/rentahuman/api/mcp`, {
       method: "POST",
       headers: { "content-type": "application/json", "idempotency-key": "rah-1" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_bounty", arguments: { title: "Place 50 fliers" } } }),
-    })).json() as { result: { bounty_id: string } };
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_bounty", arguments: { title: "Place 50 fliers", total_escrow_usd: 125.5 } } }),
+    })).json() as {
+      result: {
+        bounty_id: string;
+        structuredContent: { bountyId: string; status: string; charge: { amount: number; currency: string } };
+      };
+    };
+    assert.equal(rahCreate.result.structuredContent.bountyId, rahCreate.result.bounty_id);
+    assert.equal(rahCreate.result.structuredContent.status, "open");
+    assert.deepEqual(rahCreate.result.structuredContent.charge, { amount: 12550, currency: "usd" });
     const rahConflict = await fetch(`${mock.url}/ops/rentahuman/api/mcp`, {
       method: "POST",
       headers: { "content-type": "application/json", "idempotency-key": "rah-1" },

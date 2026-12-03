@@ -17,7 +17,7 @@
 //                    the same checks run as for a text (an adult, active, opted-in peon member) and a closed
 //                    posting ends its open seat items at once. Each call writes network.staff_audit.
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { isBusinessDomain, type Facet, type Intent, type MemberId } from "@thenetwork/core";
+import { isBusinessDomain, isCity, listCities, resolveCity, type Facet, type Intent, type MemberId } from "@thenetwork/core";
 import { peonCompanyKey } from "../../engine/src/packs/peon/schema.ts";
 import { postingFacts, postingFromFacts, postingProblem, type JobPosting } from "../src/jobs.ts";
 import type { AuditEntry, StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
@@ -103,6 +103,15 @@ const skills = (v: unknown): { skill: string; level: number }[] | undefined => {
  * The staff API for peon postings: a handler for the service's staff router (after its auth, with the
  * app's runtime). Undefined: not a postings path (the router goes on). Only the peon network has postings.
  */
+const areaId = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+
+function cityOfArea(site: string) {
+  const id = areaId(site);
+  const owners = listCities().filter(c => c.neighborhoods.some(n => areaId(n.name) === id || (n.aliases ?? []).some(a => areaId(a) === id)));
+  if (owners.length === 1) return owners[0]!.id;
+  return resolveCity(site) ?? resolveCity(site.replace(/[_-]+/g, " "));
+}
+
 export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: string) => Promise<Response | undefined> {
   const { rt } = deps;
   const audit = (action: string, ok: boolean, targetId?: string, detail?: Record<string, unknown>) =>
@@ -161,11 +170,14 @@ export function jobPostingRoutes(deps: PostingRouteDeps): (req: Request, path: s
       if (!managerId || !ID.test(managerId) || !id || !must || !nice) return json({ ok: false, error: "invalid_posting" }, 400);
       const prev = await stored(id);
       if (prev && prev.managerId !== managerId) return json({ ok: false, reason: "not_owner" }, 409);
+      const site = str(b.area, 40), siteId = site ? areaId(site) : undefined, areaCity = site ? cityOfArea(site) : undefined;
+      const city = !site ? prev?.city : areaCity && isCity(areaCity) ? areaCity : siteId === prev?.area ? prev?.city : undefined;
       posting = {
         id, managerId, title: str(b.title, 80) ?? prev?.title ?? "", family: str(b.family, 48)?.toLowerCase().replace(/[^a-z0-9]+/g, "_") ?? prev?.family ?? (str(b.title, 80) ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_"),
         ...(Number.isInteger(b.seniority) ? { seniority: b.seniority } : prev?.seniority ? { seniority: prev.seniority } : {}),
         openings: b.openings ?? prev?.openings ?? 1, payMin: b.payMin ?? prev?.payMin, payMax: b.payMax ?? prev?.payMax,
         mode: b.mode ?? prev?.mode ?? "onsite", ...(str(b.area, 40) ?? prev?.area ? { area: (str(b.area, 40) ?? prev!.area)!.toLowerCase().replace(/[^a-z0-9]+/g, "_") } : {}),
+        ...(city ? { city } : {}),
         must: b.must === undefined && prev ? prev.must : must, nice: b.nice === undefined && prev ? prev.nice : nice.map(x => x.skill),
         ...(typeof b.sponsors === "boolean" ? { sponsors: b.sponsors } : prev?.sponsors !== undefined ? { sponsors: prev.sponsors } : {}),
         status: "active", createdAt: prev?.createdAt ?? now, updatedAt: now,

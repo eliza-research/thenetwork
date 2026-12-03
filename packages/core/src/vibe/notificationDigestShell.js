@@ -29,11 +29,10 @@ export function dispatchInboxDigest(planned, now, effects) {
             return { kind: "cancelled", deliveryId: planned.deliveryId };
         const final = refreshed.phase === "ReusingDigest" ? planned
             : yield* io("Could not rebuild the inbox digest", () => effects.rebuild(recipient, fresh));
-        const recorded = yield* io("Could not record the inbox digest", () => effects.record(final));
+        const recorded = yield* io("Could not commit the inbox digest", () => effects.commit(final));
         const ready = yield* apply(refreshed, { type: "recordDigest", recorded });
         if (ready.phase !== "EnqueueingDigest")
             return { kind: "cancelled", deliveryId: final.deliveryId };
-        yield* io("Could not enqueue the inbox digest", () => effects.enqueue(final));
         yield* apply(ready, { type: "enqueueDigest" });
         return { kind: "queued", plan: final };
     }));

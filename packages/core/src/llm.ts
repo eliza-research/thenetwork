@@ -24,6 +24,7 @@ import type { TrajectoryApp, TrajectoryEntityType, TrajectorySpan } from "./traj
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high";
 export interface ChatMessage { role: "system" | "user" | "assistant"; content: string }
 export interface ChatOptions {
+  singleRequest?: true;
   maxTokens?: number; temperature?: number; json?: boolean;
   reasoningEffort?: ReasoningEffort;
   promptCacheKey?: string;
@@ -346,14 +347,14 @@ async function chatCompletions(
   bodyFor: BodyFor, defaultMax: number, maxCap: number, hooks: ClientOptions,
 ): Promise<string> {
   const doFetch = hooks.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
-  const maxRetries = hooks.maxRetries ?? envInt("LLM_MAX_RETRIES") ?? DEFAULT_MAX_RETRIES;
+  const maxRetries = opts.singleRequest ? 0 : hooks.maxRetries ?? envInt("LLM_MAX_RETRIES") ?? DEFAULT_MAX_RETRIES;
   const timeoutMs = timeoutFor(hooks);
   const clock = hooks.clock ?? realClock;
   const deadlineMs = opts.deadlineMs ?? deadlineFor(hooks);
   const deadlineAt = deadlineMs > 0 ? clock.now() + deadlineMs : Infinity;
   const callerSignals = [opts.signal, hooks.signal].filter((s): s is AbortSignal => !!s);
   const signal = callerSignals.length > 1 ? AbortSignal.any(callerSignals) : callerSignals[0];
-  const eps = (opts.fallback ?? hooks.fallback ?? true) ? endpoints : endpoints.slice(0, 1);
+  const eps = !opts.singleRequest && (opts.fallback ?? hooks.fallback ?? true) ? endpoints : endpoints.slice(0, 1);
   const hosts = eps.map(ep => hostOf(ep.baseUrl));
   let fellBack = false;
   let traceId: string | undefined;
@@ -460,6 +461,7 @@ async function chatCompletions(
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        ...(opts.singleRequest ? { redirect: "error" } : {}),
         ...(signals.length ? { signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0] } : {}),
       });
       text = await res.text();
@@ -501,7 +503,7 @@ async function chatCompletions(
     const content = String(choice?.message?.content ?? "").trim();
     const truncated = choice?.finish_reason === "length";
     // Reasoning models can spend the whole budget thinking and return nothing usable.
-    if ((!content || truncated) && regrows < MAX_REGROWS) {
+    if ((!content || truncated) && !opts.singleRequest && regrows < MAX_REGROWS) {
       regrows++;
       opts = { ...opts, maxTokens: Math.min((opts.maxTokens ?? defaultMax) * 2, maxCap) };
       continue;

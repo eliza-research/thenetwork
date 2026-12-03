@@ -159,7 +159,7 @@ import { parseBlooioWebhook, SIGNATURE_HEADER, verifyBlooioSignature } from "../
 import { normalizeAddress } from "../../blooio/src/phone.ts";
 import { gatewayReceiptMoves, recipientWindowHasher, type QueueRow, type RecipientWindowKey } from "../../blooio/src/outbound-queue.ts";
 import { resolveTimeZone } from "../../blooio/src/quiet-hours.ts";
-import { hasActiveLocalAgent, Notifier, parseSavedQuietHours, type Channel, type InboxItem, type NotifyStore, type OutboundSink, type Recipient, type Surface, type SurfacePrefs } from "../../notify/src/index.ts";
+import { dedupeKey, hasActiveLocalAgent, Notifier, parseSavedQuietHours, type Channel, type InboxItem, type NotifyStore, type OutboundSink, type Recipient, type Surface, type SurfacePrefs } from "../../notify/src/index.ts";
 import { PgNotifyStore } from "../../notify/src/pg-store.ts";
 import { type ConnectorUpdateOutcome, connectorUpdateMarkedSeen, connectorUpdateOutcome } from "../../core/src/generated/connectorTools.ts";
 import { passesOutputGate } from "../../mcp/src/leaks.ts";
@@ -1216,7 +1216,6 @@ export class NetworkService implements RuntimeHost {
     // The inbox keeps handled ids a week (dedupe); the line keeps no counters for an address that is nobody's phone.
     await this.inbox.purge(this.clock.now() - inboxKeepMs).catch(e => this.log(`[purge] inbox failed: ${(e as Error).message}`));
     await this.lineAdapter()?.purge?.().catch(e => { this.log(`[purge] line counters failed: ${(e as Error).message}`); return 0; });
-    await this.photos.sweep().catch(e => this.log(`[purge] photos failed: ${(e as Error).message}`));
     await this.meetup.purgeExpiredProspects(this.clock.now()).catch(e => this.log(`[purge] expired prospects failed: ${(e as Error).message}`));
     await this.meetup.releaseExpiredVenueHolds(this.clock.now()).catch(e => this.log(`[purge] venue holds failed: ${(e as Error).message}`));
     await purgeExpiredVenueCache(this.sql, this.clock.now()).catch(() => this.log("[purge] expired venue cache waits for retry"));
@@ -1233,36 +1232,52 @@ export class NetworkService implements RuntimeHost {
 
   async runExternalEventT24QuorumHook(now = this.clock.now()): Promise<{ checked: number; cancelledNoAnchor: string[]; cancelledLowQuorum: string[]; kept: string[] }> {
     if (!this.externalEventsEnabled()) return { checked: 0, cancelledNoAnchor: [], cancelledLowQuorum: [], kept: [] };
-    const preCandidates = await this.sql<{
-      id: string; app_id: string; title: string; anchor_member_id: string | null; start_at: Date;
-    }[]>`select id, app_id, title, anchor_member_id, start_at
-      from platform.external_events
-      where status in ('published', 'active') and start_at > ${new Date(now)}`;
-    const byId = new Map(preCandidates.map(ev => [ev.id, ev]));
     const swept = await this.meetup.sweepExternalEventT24Quorum(now, tx => this.accountsFor(tx));
-    const cancelled: Array<{ id: string; reason: "anchor_drop" | "low_quorum" }> = [
-      ...swept.cancelledNoAnchor.map(id => ({ id, reason: "anchor_drop" as const })),
-      ...swept.cancelledLowQuorum.map(id => ({ id, reason: "low_quorum" as const })),
-    ];
-    for (const item of cancelled) {
-      const ev = byId.get(item.id);
-      if (!ev) continue;
-      this.log(`[external-events] T-24h quorum check ${ev.id} -> ${item.reason === "anchor_drop" ? "cancel_no_anchor" : "cancel_low_quorum"}`);
-      if (!this.notify || !ev.anchor_member_id || !isAppId(ev.app_id)) continue;
-      const rt = this.runtimeFor(ev.app_id);
+    for (const id of swept.cancelledNoAnchor) this.log(`[external-events] T-24h quorum check ${id} -> cancel_no_anchor`);
+    for (const id of swept.cancelledLowQuorum) this.log(`[external-events] T-24h quorum check ${id} -> cancel_low_quorum`);
+    const notify = this.notify;
+    if (!notify) return swept;
+
+    const events = await this.sql<{
+      id: string; app_id: string; title: string; anchor_member_id: string; start_at: Date; updated_at: Date;
+      status: "cancelled_no_anchor" | "cancelled_low_quorum";
+    }[]>`select id, app_id, title, anchor_member_id, start_at, updated_at, status from platform.external_events
+      where status in ('cancelled_no_anchor', 'cancelled_low_quorum')
+        and anchor_member_id is not null and start_at > ${new Date(now)}
+      order by start_at, id`;
+    for (const event of events) {
+      if (!isAppId(event.app_id)) continue;
+      const app = event.app_id;
+      const rt = this.runtimeFor(app);
       if (!rt) continue;
-      const [row] = await rt.scoped(tx => tx<{ person_id: string | null }[]>`select person_id::text as person_id from network.members where app_id=${ev.app_id} and id=${ev.anchor_member_id!}`);
-      if (!row?.person_id) continue;
-      const summary = formatAnchorOrQuorumCancel(item.reason, { activity: ev.title });
-      await this.notify.add({
-        personId: row.person_id,
-        app: ev.app_id,
-        eventType: "external_event_quorum_cancel",
-        subjectId: `ext_quorum:${ev.id}`,
-        urgency: "urgent",
-        summary,
-        expiresAt: ev.start_at.getTime(),
-      }, now).catch(e => this.log(`[external-events] quorum notice skipped (${ev.id}): ${(e as Error).message}`));
+      await rt.scoped(async tx => {
+        const [anchor] = await tx<{ person_id: string }[]>`select enrollment.person_id::text as person_id
+          from network.members member
+          join platform.memberships enrollment
+            on enrollment.app_id = member.app_id and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+          where member.app_id = ${app} and member.id = ${event.anchor_member_id}
+            and member.account_status <> 'removed' and enrollment.state <> 'removed'
+          for share of enrollment`;
+        if (!anchor) return;
+        const reason = event.status === "cancelled_no_anchor" ? "anchor_drop" : "low_quorum";
+        const notice = {
+          personId: anchor.person_id,
+          app,
+          eventType: "external_event_quorum_cancel",
+          subjectId: `ext_quorum:${event.id}`,
+          urgency: "urgent" as const,
+          summary: formatAnchorOrQuorumCancel(reason, { activity: event.title }),
+          expiresAt: event.start_at.getTime(),
+        };
+        if (notify.store instanceof PgNotifyStore) {
+          const exists = await tx`select 1 from notify.inbox_items where dedupe_key = ${dedupeKey(notice)}`;
+          if (exists.length) return;
+          const inbox = new Notifier(new PgNotifyStore(tx), { get: async () => undefined }, notify.cfg);
+          await inbox.add(notice, event.updated_at.getTime());
+        } else {
+          await notify.add(notice, event.updated_at.getTime());
+        }
+      }).catch(() => this.log(`[external-events] quorum notice waits for retry (${event.id})`));
     }
     return swept;
   }
@@ -1528,7 +1543,7 @@ export class NetworkService implements RuntimeHost {
       for (const r of rows) {
         const to = rt.addressOf(r.id);
         if (!to) continue;
-        this.notifyTargets.set(normalizeAddress(to), { rt, memberId: r.id });
+        this.notifyTargets.set(personId, { rt, memberId: r.id });
         const rawPrefs = r.prefs && typeof r.prefs === "object" ? r.prefs : {};
         const nested = rawPrefs.surfacePrefs && typeof rawPrefs.surfacePrefs === "object" ? rawPrefs.surfacePrefs as Record<string, unknown> : undefined;
         const rawChannel = nested?.channel ?? rawPrefs.notifyChannel ?? rawPrefs.channel;
@@ -1560,12 +1575,54 @@ export class NetworkService implements RuntimeHost {
    * The notify scheduler's own texts go out as a unit of work on the member's network, so delivery
    * applies the platform consent ledger, the member's opt-out and the person cap like every other send.
    */
-  private notifySink(): OutboundSink {
+  private notifySink(store: NotifyStore): OutboundSink {
     return {
-      enqueue: async x => {
-        const target = this.notifyTargets.get(normalizeAddress(x.to));
-        if (!target) { this.log(`[notify] no network member for a delivery (${x.idempotencyKey}): not sent`); return; }
-        await target.rt.unitOfWork(() => target.rt.system(target.memberId, x.idempotencyKey, x.text, x.kind, "notify"));
+      commit: async (plan, record, weeklyCap) => {
+        const target = this.notifyTargets.get(plan.personId);
+        if (!target) return false;
+        const { rt, memberId } = target;
+        const { deliveryId, to, text, personId } = plan;
+        const kind = plan.countsTowardCap ? "proactive" : "transactional";
+        const stageMessage = () => rt.system(memberId, deliveryId, text, kind, "notify");
+        if (!(store instanceof PgNotifyStore) || store.sql !== this.sql) {
+          if (!await store.recordDelivery(record, weeklyCap)) return false;
+          await rt.unitOfWork(stageMessage);
+          return true;
+        }
+
+        let recorded = false;
+        await rt.unitOfWork(() => {
+          rt.unit.memberCommand = async tx => {
+            if (rt.addressOf(memberId) !== to) return;
+            const [person] = await tx`select id from platform.people
+              where id = ${personId}::uuid and deleted_at is null and phone_hash = ${this.phoneKey(to)} for update`;
+            if (!person) return;
+            const [member] = await tx`select member.id from network.members member
+              join platform.memberships enrollment on enrollment.app_id = member.app_id
+                and enrollment.member_id = member.id and enrollment.person_id = member.person_id
+              join platform.phone_identities phone on phone.person_id = member.person_id
+                and phone.e164 = ${to} and phone.hold is null
+              where member.app_id = ${rt.app.id} and member.id = ${memberId} and member.person_id = ${personId}::uuid
+                and not member.opted_out and member.account_status not in ('removed', 'invited')
+                and enrollment.state not in ('removed', 'invited')
+              for update of member for share of enrollment, phone`;
+            if (!member) return;
+            recorded = await store.recordDeliveryIn(tx, record, weeklyCap);
+            if (recorded) stageMessage();
+          };
+          rt.unit.completeAction = async tx => {
+            if (!recorded) return;
+            const [message] = await tx`select 1 from network.messages where app_id = ${rt.app.id}
+              and id = ${deliveryId} and member_id = ${memberId} and type = 'notify'`;
+            if (!message) throw new Error("The notification message was not persisted");
+            if (rt.adapter.enqueue) {
+              const [outbound] = await tx`select 1 from platform.outbound
+                where app_id = ${rt.app.id} and id = ${deliveryId} and member_id = ${memberId}`;
+              if (!outbound) throw new Error("The notification outbox row was not persisted");
+            }
+          };
+        });
+        return recorded;
       },
     };
   }
@@ -1611,7 +1668,7 @@ export class NetworkService implements RuntimeHost {
     if (!this.notify) return;
     const now = this.clock.now();
     await this.notify.sweep(now);
-    await this.notify.dispatch(now, this.notifySink());
+    await this.notify.dispatch(now, this.notifySink(this.notify.store));
   }
 
   async consentRefused(rt: NetworkRuntime, batch: Outbound[]): Promise<Set<string>> {
@@ -3261,7 +3318,8 @@ export class NetworkService implements RuntimeHost {
       }
       return keyword || systemReply ? "handled" as const : disposition;
     }, !fromAssistant && !kw && !calendarPreferenceCommand(ev.text) && this.inboundTurn()?.memberId === memberId
-      ? { kind: "member", memberId, reschedule: parseRescheduleCommand(ev.text, tzForCity(rt.city)) } : undefined);
+      ? { kind: "member", memberId, reschedule: parseRescheduleCommand(ev.text, tzForCity(rt.city)),
+        namedReschedule: { text: ev.text, timeZone: tzForCity(rt.city), receivedAt: ev.receivedAt } } : undefined);
   }
 
   private async cofounderIntentOwner(tx: SQL, rt: NetworkRuntime, memberId: MemberId, e164: string): Promise<boolean> {
@@ -3483,9 +3541,12 @@ export class NetworkService implements RuntimeHost {
     const e164 = normalizePhone(from), t = this.clock.now();
     await rt.identities();
     const memberId = rt.memberOf(from);
-    const { event, reply } = keywordEvent(kw, e164 ?? from, app, await this.stopAt(e164, app, "global", ev), { line, ref });
-    if (e164 && event) await this.accounts.recordConsent(event);
+    const receivedAt = this.consentAt(ev);
+    const { event, reply } = keywordEvent(kw, e164 ?? from, app, await this.stopAt(e164, app, "global", receivedAt), { line, ref });
     const turn = this.inboundTurn();
+    if (e164 && event) await this.accounts.recordCarrierStop(event, {
+      receivedAt, signedSender: !!turn && normalizeAddress(from) === normalizeAddress(turn.from),
+    });
     if (turn && event) turn.consent = {state: "opted_out", scope: "all", app: null, at: event.at};
     // The STOP is recorded: its confirmation goes out even if a later step of this turn fails (Inbox.rescueCompliance).
     if (turn && event && reply && normalizeAddress(from) === normalizeAddress(turn.from)) turn.confirmation = {id: `sys:${ref}`, body: reply};
@@ -3515,8 +3576,8 @@ export class NetworkService implements RuntimeHost {
     return undefined;
   }
 
-  private async stopAt(e164: string | undefined, app: AppInfo, scope: StopScope, ev?: { receivedAt: number }): Promise<number> {
-    let at = this.consentAt(ev);
+  private async stopAt(e164: string | undefined, app: AppInfo, scope: StopScope, receivedAt: number): Promise<number> {
+    let at = receivedAt;
     if (!e164) return at;
     for (const id of scope === "global" ? Object.keys(this.apps) as AppId[] : [app.id])
       for (const e of await this.people.consentEvents(e164, id)) if (e.state === "opted_in" && !e.ref && e.at > at) at = e.at;
@@ -4025,7 +4086,7 @@ export class NetworkService implements RuntimeHost {
     await this.audit.write({ ...base, at: this.clock.now(), ok: true, detail: { ...detail, network: rt.id, phase: "requested" } });
     const calendar = action === "review" && target.type === "opportunity" && (detail.decision === "approve" || detail.decision === "edit")
       ? { kind: "review" as const, opportunityId: target.id } : undefined;
-    const r = await rt.unitOfWork(fn, calendar);
+    const r = calendar ? await rt.reviewUnitOfWork(fn, calendar) : await rt.unitOfWork(fn);
     await this.audit.write({ ...base, at: this.clock.now(), ok: r.ok, detail: { ...detail, network: rt.id, phase: "result", ...(r.ok ? {} : { reason: r.reason }) } })
       .catch(e => this.log(`[audit] result row failed: ${(e as Error).message}`));
     return r;
@@ -5442,7 +5503,7 @@ export class NetworkService implements RuntimeHost {
         const validEventStatuses = new Set<ExternalEventStatus>(["draft", "pending_review", "published", "active", "completed", "cancelled_no_anchor", "cancelled_low_quorum", "cancelled"]);
         if (rawStatus !== undefined && !validEventStatuses.has(rawStatus as ExternalEventStatus)) return json({ ok: false, error: "invalid_status" }, 400);
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_external_events", mode: "real", ok: true, app: rt.app.id, detail: { ...(city ? { city } : {}), ...(rawStatus ? { status: rawStatus } : {}) } });
-        return json({ ok: true, events: await this.meetup.listExternalEvents(city, rawStatus as ExternalEventStatus | undefined) });
+        return json({ ok: true, events: await this.meetup.listExternalEvents(rt.app.id, city, rawStatus as ExternalEventStatus | undefined) });
       }
       const externalRsvpReviewPath = path.match(/^\/external-events\/([^/]+)\/rsvps$/);
       if (externalRsvpReviewPath) {
@@ -5469,13 +5530,13 @@ export class NetworkService implements RuntimeHost {
         const approved = typeof b?.approved === "boolean" ? b.approved : b?.decision === "approve" ? true : b?.decision === "reject" ? false : undefined;
         const publish = b?.publish === true;
         if (!eventId || eventId.length > 200 || approved === undefined) return json({ ok: false, error: "invalid_review" }, 400);
-        const reviewed = await this.meetup.reviewExternalEvent(eventId, approved, user.id);
+        const reviewed = await this.meetup.reviewExternalEvent(rt.app.id, eventId, approved, user.id);
         if (!reviewed.ok) {
           await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: false, app: rt.app.id, detail: { approved, reason: reviewed.reason } });
           return json({ ok: false, error: reviewed.reason }, reviewed.reason === "not_found" ? 404 : 409);
         }
         let published: Awaited<ReturnType<PgMeetupStore["publishExternalEvent"]>> | undefined;
-        if (approved && publish) published = await this.meetup.publishExternalEvent(eventId, this.clock.now());
+        if (approved && publish) published = await this.meetup.publishExternalEvent(rt.app.id, eventId, this.clock.now());
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "review_external_event", targetType: "case", targetId: eventId, mode: "real", ok: true, app: rt.app.id, detail: { approved, publish, published: published?.ok ?? false } });
         return json({ ok: true, event: published?.ok ? published.event : reviewed.event, ...(published && !published.ok ? { publishError: published.reason } : {}) });
       }

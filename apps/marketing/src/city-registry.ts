@@ -55,6 +55,7 @@ export interface CityNeighborhoodPattern {
 }
 
 export interface CityDiscoveryEndpoints {
+  readonly meetupSearchCenter?: { readonly lat: number; readonly lng: number };
   readonly lumaUrl: string;
   readonly eventbriteUrl: string;
   readonly subreddits: readonly string[];
@@ -1419,6 +1420,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
     ],
     transitKeywords: ["austin", "atx", "capmetro", "metrorail", "soco", "east 6th", "downtown", "guadalupe", "congress", "rainey"],
     discovery: {
+      meetupSearchCenter: { lat: 30.2672, lng: -97.7431 },
       lumaUrl: "https://lu.ma/austin",
       eventbriteUrl: "https://www.eventbrite.com/d/tx--austin/events/",
       subreddits: ["Austin", "AustinTech", "startups"],
@@ -1545,6 +1547,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
     ],
     transitKeywords: ["london", "tube", "underground", "overground", "tfl", "elizabeth line", "shoreditch", "soho", "hackney", "clapham", "islington", "camden"],
     discovery: {
+      meetupSearchCenter: { lat: 51.5074, lng: -0.1278 },
       lumaUrl: "https://lu.ma/london",
       eventbriteUrl: "https://www.eventbrite.co.uk/d/united-kingdom--london/events/",
       subreddits: ["london", "LondonSocialClub", "ukstartups"],

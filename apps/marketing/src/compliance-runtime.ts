@@ -713,8 +713,16 @@ export class MarketingComplianceRuntime {
       .getRuntimeState<GcraSnapshot>("compliance:gcra")
       .catch(() => null);
     if (savedGcra && typeof savedGcra === "object") {
-      this.limiter.restore(savedGcra);
-      gcraRestored = Object.keys(savedGcra).length;
+      const maxFutureTat = this.clock.now() + 86_400_000;
+      const filteredGcra: Record<string, number> = {};
+      for (const [key, tatMs] of Object.entries(savedGcra)) {
+        if (key.startsWith("platform:route:")) continue;
+        if (typeof tatMs === "number" && Number.isFinite(tatMs) && tatMs <= maxFutureTat) {
+          filteredGcra[key] = tatMs;
+        }
+      }
+      this.limiter.restore(filteredGcra);
+      gcraRestored = Object.keys(filteredGcra).length;
     }
 
     let entropyRestored = 0;
@@ -799,9 +807,14 @@ export class MarketingComplianceRuntime {
 
   async persistState(store: Pick<MarketingStore, "setRuntimeState">): Promise<void> {
     this.limiter.prune(ENTROPY_WINDOW_MS);
+    const gcraSnap: Record<string, number> = {};
+    for (const [key, tatMs] of Object.entries(this.limiter.snapshot())) {
+      if (key.startsWith("platform:route:")) continue;
+      gcraSnap[key] = tatMs;
+    }
     await Promise.all([
       store.setRuntimeState("compliance:breakers", this.getBreakerSnapshots()),
-      store.setRuntimeState("compliance:gcra", this.limiter.snapshot()),
+      store.setRuntimeState("compliance:gcra", gcraSnap),
       store.setRuntimeState("compliance:entropy", this.getEntropySnapshot()),
     ]);
   }

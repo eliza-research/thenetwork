@@ -120,6 +120,7 @@ export function buildHierarchySpecs(input: HierarchyBudgetInput): GcraLimitSpec[
 export class HierarchicalGcraLimiter {
   private readonly clock: Clock;
   private readonly tats = new Map<string, number>();
+  private lastNowMs: number | undefined;
 
   constructor(opts: { readonly clock: Clock; readonly initialTats?: GcraSnapshot }) {
     this.clock = opts.clock;
@@ -128,8 +129,19 @@ export class HierarchicalGcraLimiter {
     }
   }
 
+  private reconcileClock(nowMs: number): void {
+    if (this.lastNowMs !== undefined && nowMs < this.lastNowMs) {
+      const backwardMs = this.lastNowMs - nowMs;
+      for (const [key, tat] of this.tats.entries()) {
+        this.tats.set(key, tat - backwardMs);
+      }
+    }
+    this.lastNowMs = nowMs;
+  }
+
   evaluate(specs: readonly GcraLimitSpec[], cost = 1): GcraDecision {
     const nowMs = this.clock.now();
+    this.reconcileClock(nowMs);
     const pending: Record<string, number> = {};
     let maxRetryAfterMs = 0;
     let blockedLevel: GcraLevel | undefined;
@@ -185,6 +197,7 @@ export class HierarchicalGcraLimiter {
 
   restore(tats: GcraSnapshot): void {
     this.tats.clear();
+    this.lastNowMs = undefined;
     for (const [key, tat] of Object.entries(tats)) {
       if (typeof tat === "number" && Number.isFinite(tat)) {
         this.tats.set(key, tat);
@@ -193,7 +206,9 @@ export class HierarchicalGcraLimiter {
   }
 
   prune(maxIdleMs = 86_400_000): number {
-    const cutoff = this.clock.now() - Math.max(0, maxIdleMs);
+    const nowMs = this.clock.now();
+    this.reconcileClock(nowMs);
+    const cutoff = nowMs - Math.max(0, maxIdleMs);
     let removed = 0;
     for (const [key, tat] of this.tats.entries()) {
       if (tat < cutoff) {

@@ -4,13 +4,23 @@
 // and implements full Memory + Pg CRUD across all 17 marketing.* tables.
 
 import { createHmac, randomUUID } from "node:crypto";
-import { RealClock } from "../../../packages/core/src/clock.ts";
+import { DAY, RealClock } from "../../../packages/core/src/clock.ts";
 import { warmupDailyCap } from "../../../packages/core/src/generated/marketingDevice.ts";
 import { isOssDevBounty } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { fileAt } from "../../../packages/core/src/runtime/files.ts";
 import { installPendingPlatformStopQueue } from "../../../packages/core/src/runtime/platform-suppression.ts";
 import { SQL, lockDatabaseMigrations } from "../../../packages/core/src/runtime/postgres.ts";
 import {
+  FIAT_CORRELATION_PREFIX,
+  sameFiatPayoutClaim,
+  type FiatPayoutAdmission,
+  type FiatPayoutClaim,
+  type FiatPayoutOutcome,
+  type FiatPayoutState,
+  type VerifiedFiatDestinations,
+} from "./fiat-payout.ts";
+import {
+  APOLLO_SETTLEMENT_KEY_PREFIX,
   DEFAULT_DAILY_CAP_CENTS,
   DEFAULT_DAILY_OUTREACH_CAP,
   DEFAULT_DAILY_TURN_CAP,
@@ -18,6 +28,7 @@ import {
   DEFAULT_MONTHLY_BUDGET_CENTS,
   DEFAULT_SLOP_CASH_CHAIN,
   DEFAULT_SLOP_CASH_REPO,
+  w9AnnualThresholdCents,
 } from "./constants.ts";
 import {
   PolicyViolationError,
@@ -28,6 +39,7 @@ import {
   deriveWarmupStage,
   deviceLeaseMaxSeconds,
   evaluateAgentTurnPolicy,
+  evaluateApolloCredits,
   evaluateDeviceActionPolicy,
   evaluateLlmBudget,
   evaluateOutreachPolicy,
@@ -69,6 +81,7 @@ import {
   type DailyLlmUsage,
   type DesireLaneId,
   type DeviceNode,
+  type DeviceOperatingTelemetry,
   type DevicePlatform,
   type DeviceStatus,
   type DeviceWarmupStage,
@@ -253,6 +266,7 @@ export interface RecordDeviceActionInput {
   targetHumanId?: string | null;
   targetStopped?: boolean;
   challengeDetected?: boolean;
+  telemetry?: DeviceOperatingTelemetry;
 }
 
 export interface DeviceActionReceipt {
@@ -407,6 +421,7 @@ export interface AuthorizeSpendInput {
   tier: ImplementationTier;
   amountCents: number;
   entryType: BudgetEntryType;
+  adjustsEntryId?: string;
   idempotencyKey: string;
   externalRef?: string | null;
   useSlopCash?: boolean;
@@ -781,6 +796,40 @@ interface RecordContactSuppressionInput {
   minorPhoneE164?: string | null;
 }
 
+interface ApolloCreditHoldInput {
+  campaignId: string | null;
+  operation: "people_match" | "org_enrich";
+  lookupKey: string;
+  costCents: number;
+  dailyCreditCap: number;
+  monthlyCreditCap: number;
+}
+
+type ApolloCreditAdmission =
+  | { kind: "held"; id: string }
+  | { kind: "cached"; entry: EnrichmentCacheEntry }
+  | { kind: "blocked"; reason: string };
+
+function apolloHoldDenied(
+  input: ApolloCreditHoldInput,
+  usage: ApolloCreditUsageSummary,
+  billingArmed: boolean,
+  lockdown: boolean,
+): string | null {
+  const decision = evaluateApolloCredits({
+    creditsUsedToday: usage.creditsUsedToday + usage.creditsHeld,
+    creditsUsedMonth: usage.creditsUsedMonth + usage.creditsHeld,
+    requestedCredits: 1,
+    dailyCreditCap: input.dailyCreditCap,
+    monthlyCreditCap: input.monthlyCreditCap,
+    billingArmed,
+    lockdown,
+    isSuppressed: false,
+    isKnownMinor: false,
+  });
+  return decision.allowed ? null : decision.reason ?? "apollo_credits_blocked";
+}
+
 export interface MarketingStore {
   readonly clock: Clock;
   close(): Promise<void>;
@@ -830,6 +879,8 @@ export interface MarketingStore {
   getHuman(id: string): Promise<HumanPartner | null>;
   getHumanByHmac(handleOrEmailHmac: string): Promise<HumanPartner | null>;
   getHumanPhoneHash?(id: string): Promise<string | null>;
+  getHumanPlatformPhoneHash(id: string): Promise<string | null>;
+  listPlatformPhoneHashesForEmail(normalizedEmail: string): Promise<readonly string[]>;
   isPhoneHashSuppressed?(phoneHash: string): Promise<boolean>;
   listHumans(
     filter?: { city?: string; role?: HumanRole; stopped?: boolean } & PaginationFilter,
@@ -854,6 +905,9 @@ export interface MarketingStore {
     taskId: string,
     opts: MarkTaskPaidOptions,
   ): Promise<{ task: MarketingTask; entry: BudgetEntry; campaign: Campaign }>;
+  claimFiatPayout(input: { taskId: string; proofId: string }): Promise<FiatPayoutAdmission>;
+  readPendingFiatPayout(taskId: string): Promise<FiatPayoutClaim | null>;
+  finishFiatPayout(claim: FiatPayoutClaim, outcome: FiatPayoutOutcome): Promise<FiatPayoutState>;
 
   createProof(input: CreateProofInput): Promise<ProofSubmission>;
   getProof(id: string): Promise<ProofSubmission | null>;
@@ -1040,6 +1094,8 @@ export interface MarketingStore {
     input: Omit<ApolloCreditLedgerEntry, "id" | "createdAt">,
   ): Promise<ApolloCreditLedgerEntry>;
   getApolloCreditUsage(nowMs: number): Promise<ApolloCreditUsageSummary>;
+  holdApolloCredit(input: ApolloCreditHoldInput): Promise<ApolloCreditAdmission>;
+  settleApolloCredit(id: string, credits: 0 | 1, cache?: EnrichmentCacheEntry, coreCostApp?: BrandAppId): Promise<void>;
   recordPlatformInteraction(
     input: Omit<PlatformInteractionRecord, "id" | "createdAt">,
   ): Promise<PlatformInteractionRecord>;
@@ -1153,6 +1209,14 @@ function isoNow(clock: Clock): string {
 function utcDayStartIso(clock: Clock): string {
   const d = new Date(clock.now());
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString();
+}
+
+function deviceActionUtcDay(nowMs: number): number {
+  return Math.floor(nowMs / DAY);
+}
+
+function deviceActionsForDay(used: number, recordedDay: number, currentDay: number): number {
+  return recordedDay < currentDay ? 0 : used;
 }
 
 function defaultId(): string {
@@ -1449,7 +1513,20 @@ export async function isGloballySuppressedPhoneHash(
 // MemoryMarketingStore
 // ============================================================================
 
+type StoredDeviceNode = DeviceNode & { dailyActionUtcDay: number };
+
 export class MemoryMarketingStore implements MarketingStore {
+  claimFiatPayout(): Promise<FiatPayoutState> {
+    return Promise.resolve({ kind: "blocked", reason: "DURABLE_PAYOUT_STORE_REQUIRED" });
+  }
+
+  readPendingFiatPayout(): Promise<null> {
+    return Promise.resolve(null);
+  }
+
+  finishFiatPayout(): Promise<FiatPayoutState> {
+    return Promise.resolve({ kind: "blocked", reason: "DURABLE_PAYOUT_STORE_REQUIRED" });
+  }
   readonly clock: Clock;
   private readonly idGen: () => string;
   private readonly hashKey?: string;
@@ -1458,7 +1535,7 @@ export class MemoryMarketingStore implements MarketingStore {
 
   private readonly campaigns = new Map<string, Campaign>();
   private readonly agents = new Map<string, MarketingAgent>();
-  private readonly devices = new Map<string, DeviceNode>();
+  private readonly devices = new Map<string, StoredDeviceNode>();
   private readonly channels = new Map<string, ChannelAccount>();
   private readonly humans = new Map<string, HumanPartner>();
   private readonly humanPhoneHashes = new Map<string, string>();
@@ -1486,6 +1563,7 @@ export class MemoryMarketingStore implements MarketingStore {
   private readonly enrichmentCache = new Map<string, EnrichmentCacheEntry>();
   private readonly apolloCreditLedger: ApolloCreditLedgerEntry[] = [];
   private readonly apolloCreditByKey = new Map<string, ApolloCreditLedgerEntry>();
+  private readonly apolloCreditHolds = new Map<string, ApolloCreditHoldInput>();
   private readonly platformInteractions: PlatformInteractionRecord[] = [];
   private readonly intakeCandidates = new Map<string, IntakeCandidateRecord>();
   private readonly intakeByContactHash = new Map<string, string>();
@@ -1740,9 +1818,20 @@ export class MemoryMarketingStore implements MarketingStore {
     return this.consumeAgentTurn(input);
   }
 
+  private mapDevice(
+    { dailyActionUtcDay, ...device }: StoredDeviceNode,
+    currentDay = deviceActionUtcDay(this.clock.now()),
+  ): DeviceNode {
+    return {
+      ...device,
+      dailyActionsUsed: deviceActionsForDay(device.dailyActionsUsed, dailyActionUtcDay, currentDay),
+    };
+  }
+
   upsertDevice(input: UpsertDeviceInput): Promise<DeviceNode> {
-    const now = isoNow(this.clock);
-    let existing: DeviceNode | undefined;
+    const nowMs = this.clock.now();
+    const currentDay = deviceActionUtcDay(nowMs);
+    let existing: StoredDeviceNode | undefined;
     if (input.id) existing = this.devices.get(input.id);
     if (!existing) {
       for (const d of this.devices.values()) {
@@ -1753,10 +1842,13 @@ export class MemoryMarketingStore implements MarketingStore {
       }
     }
     const preserve = Boolean(input.preserveCounters && existing);
+    const replaceActions = !preserve
+      && input.dailyActionsUsed !== undefined
+      && currentDay >= (existing?.dailyActionUtcDay ?? currentDay);
     const warmupDay = preserve
       ? existing!.warmupDay
       : (input.warmupDay ?? existing?.warmupDay ?? 1);
-    const device: DeviceNode = {
+    const device: StoredDeviceNode = {
       id: existing?.id ?? input.id ?? this.idGen(),
       label: input.label,
       platform: input.platform,
@@ -1780,9 +1872,8 @@ export class MemoryMarketingStore implements MarketingStore {
       warmupStage: preserve
         ? existing!.warmupStage
         : (input.warmupStage ?? deriveWarmupStage(warmupDay)),
-      dailyActionsUsed: preserve
-        ? existing!.dailyActionsUsed
-        : (input.dailyActionsUsed ?? existing?.dailyActionsUsed ?? 0),
+      dailyActionsUsed: (replaceActions ? input.dailyActionsUsed : existing?.dailyActionsUsed) ?? 0,
+      dailyActionUtcDay: replaceActions ? currentDay : (existing?.dailyActionUtcDay ?? currentDay),
       dailyActionCap: preserve
         ? existing!.dailyActionCap
         : (input.dailyActionCap ?? warmupDailyCap(warmupDay)),
@@ -1801,21 +1892,22 @@ export class MemoryMarketingStore implements MarketingStore {
           ? "online"
           : existing!.status
         : (input.status ?? existing?.status ?? "online"),
-      lastSeenAt: now,
+      lastSeenAt: new Date(nowMs).toISOString(),
     };
     this.devices.set(device.id, device);
-    return Promise.resolve({ ...device });
+    return Promise.resolve(this.mapDevice(device, currentDay));
   }
 
   getDevice(id: string): Promise<DeviceNode | null> {
     const d = this.devices.get(id);
-    return Promise.resolve(d ? { ...d } : null);
+    return Promise.resolve(d ? this.mapDevice(d) : null);
   }
 
   listDevices(filter?: PaginationFilter): Promise<DeviceNode[]> {
+    const currentDay = deviceActionUtcDay(this.clock.now());
     const list = [...this.devices.values()]
       .sort((a, b) => a.label.localeCompare(b.label))
-      .map((d) => ({ ...d }));
+      .map((d) => this.mapDevice(d, currentDay));
     return Promise.resolve(paginateArray(list, filter));
   }
 
@@ -1838,7 +1930,7 @@ export class MemoryMarketingStore implements MarketingStore {
             requestedStatus,
             hasActiveLease,
           );
-    const next: DeviceNode = {
+    const next: StoredDeviceNode = {
       ...existing,
       batteryPct: update.batteryPct,
       tempC: update.tempC,
@@ -1849,7 +1941,7 @@ export class MemoryMarketingStore implements MarketingStore {
       lastSeenAt: isoNow(this.clock),
     };
     this.devices.set(id, next);
-    return Promise.resolve({ ...next });
+    return Promise.resolve(this.mapDevice(next, deviceActionUtcDay(nowMs)));
   }
 
   acquireDeviceLease(
@@ -1864,7 +1956,7 @@ export class MemoryMarketingStore implements MarketingStore {
     const boundedTtlMs = ttlMs <= 0 ? 0 : Math.min(Math.max(1_000, Math.round(ttlMs)), deviceLeaseMaxSeconds * 1_000);
     const leaseSeconds = boundedTtlMs <= 0 ? 0 : Math.ceil(boundedTtlMs / 1_000);
     const decision = evaluateDeviceActionPolicy({
-      device: existing,
+      device: this.mapDevice(existing, deviceActionUtcDay(nowMs)),
       leaseHolder,
       nowMs,
       lockdown: Boolean(opts.lockdown),
@@ -1881,7 +1973,7 @@ export class MemoryMarketingStore implements MarketingStore {
       );
     }
 
-    const next: DeviceNode = {
+    const next: StoredDeviceNode = {
       ...existing,
       leaseHolder,
       leaseExpiresAt: new Date(nowMs + boundedTtlMs).toISOString(),
@@ -1889,7 +1981,7 @@ export class MemoryMarketingStore implements MarketingStore {
       lastSeenAt: isoNow(this.clock),
     };
     this.devices.set(id, next);
-    return Promise.resolve({ ...next });
+    return Promise.resolve(this.mapDevice(next, deviceActionUtcDay(nowMs)));
   }
 
   releaseDeviceLease(id: string, leaseHolder?: string): Promise<DeviceNode> {
@@ -1904,7 +1996,7 @@ export class MemoryMarketingStore implements MarketingStore {
         ),
       );
     }
-    const next: DeviceNode = {
+    const next: StoredDeviceNode = {
       ...existing,
       leaseHolder: null,
       leaseExpiresAt: null,
@@ -1912,7 +2004,7 @@ export class MemoryMarketingStore implements MarketingStore {
       lastSeenAt: isoNow(this.clock),
     };
     this.devices.set(id, next);
-    return Promise.resolve({ ...next });
+    return Promise.resolve(this.mapDevice(next));
   }
 
   sweepExpiredDeviceLeases(): Promise<number> {
@@ -1933,16 +2025,19 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   async recordDeviceAction(input: RecordDeviceActionInput): Promise<DeviceActionReceipt> {
-    const device = this.devices.get(input.deviceId);
-    if (!device) throw new Error(`Device not found: ${input.deviceId}`);
     const human = input.targetHumanId ? this.humans.get(input.targetHumanId) ?? null : null;
     const phoneHash = human ? this.humanPhoneHashes.get(human.id) ?? null : null;
     const phoneSuppressed = phoneHash ? await this.isPhoneHashSuppressed(phoneHash) : false;
+    const storedDevice = this.devices.get(input.deviceId);
+    if (!storedDevice) throw new Error(`Device not found: ${input.deviceId}`);
     const nowMs = this.clock.now();
+    const currentDay = deviceActionUtcDay(nowMs);
+    const device = this.mapDevice(storedDevice, currentDay);
     const targetStopped = Boolean(input.targetStopped || human?.stopped || human?.banned || phoneSuppressed);
 
+    const measuredDevice = { ...device, ...input.telemetry };
     const decision = evaluateDeviceActionPolicy({
-      device,
+      device: measuredDevice,
       leaseHolder: input.leaseHolder,
       nowMs,
       lockdown: Boolean(input.lockdown),
@@ -1951,26 +2046,28 @@ export class MemoryMarketingStore implements MarketingStore {
     });
 
     if (!decision.allowed) {
-      let current = device;
+      let current = storedDevice;
       if (input.challengeDetected && device.status !== "needs_takeover") {
-        current = { ...device, status: "needs_takeover", lastSeenAt: isoNow(this.clock) };
+        current = { ...storedDevice, status: "needs_takeover", lastSeenAt: new Date(nowMs).toISOString() };
         this.devices.set(device.id, current);
       }
       return Promise.resolve({
         allowed: false,
-        device: { ...current },
+        device: this.mapDevice(current, currentDay),
         reason: decision.reason,
       });
     }
 
-    const updated: DeviceNode = {
-      ...device,
+    const updated: StoredDeviceNode = {
+      ...storedDevice,
+      ...input.telemetry,
       dailyActionsUsed: device.dailyActionsUsed + 1,
+      dailyActionUtcDay: Math.max(storedDevice.dailyActionUtcDay, currentDay),
       dailyActionCap: warmupDailyCap(device.warmupDay),
-      lastSeenAt: isoNow(this.clock),
+      lastSeenAt: new Date(nowMs).toISOString(),
     };
     this.devices.set(updated.id, updated);
-    return Promise.resolve({ allowed: true, device: { ...updated } });
+    return Promise.resolve({ allowed: true, device: this.mapDevice(updated, currentDay) });
   }
 
   upsertChannelAccount(input: UpsertChannelAccountInput): Promise<ChannelAccount> {
@@ -2086,6 +2183,19 @@ export class MemoryMarketingStore implements MarketingStore {
 
   getHumanPhoneHash(id: string): Promise<string | null> {
     return Promise.resolve(this.humanPhoneHashes.get(id) ?? null);
+  }
+
+  getHumanPlatformPhoneHash(id: string): Promise<string | null> {
+    return Promise.resolve(this.humanPlatformPhoneHashes.get(id) ?? null);
+  }
+
+  listPlatformPhoneHashesForEmail(normalizedEmail: string): Promise<readonly string[]> {
+    const hashes = new Set<string>();
+    for (const human of this.humans.values()) {
+      const hash = this.humanPlatformPhoneHashes.get(human.id);
+      if (hash && human.contactEmail?.trim().toLowerCase() === normalizedEmail) hashes.add(hash);
+    }
+    return Promise.resolve([...hashes]);
   }
 
   async isPhoneHashSuppressed(phoneHash: string): Promise<boolean> {
@@ -2803,6 +2913,11 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   authorizeSpend(input: AuthorizeSpendInput): Promise<AuthorizeSpendResult> {
+    if (input.adjustsEntryId !== undefined) {
+      return Promise.reject(new PolicyViolationError(
+        "DURABLE_BUDGET_STORE_REQUIRED", "inv_budget_never_exceeded", "Budget attribution requires the durable store.",
+      ));
+    }
     const existingId = this.budgetByKey.get(input.idempotencyKey);
     if (existingId) {
       const entry = this.budgetEntries.get(existingId)!;
@@ -3446,9 +3561,6 @@ export class MemoryMarketingStore implements MarketingStore {
         updatedAt: now,
       });
     }
-    for (const [id, d] of this.devices) {
-      this.devices.set(id, { ...d, dailyActionsUsed: 0 });
-    }
     for (const [id, ch] of this.channels) {
       this.channels.set(id, { ...ch, sentToday: 0 });
     }
@@ -3459,6 +3571,8 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   getOverview(campaignId?: string): Promise<MarketingOverview> {
+    const nowMs = this.clock.now();
+    const currentDay = deviceActionUtcDay(nowMs);
     const campaigns = campaignId
       ? [...this.campaigns.values()].filter((c) => c.id === campaignId)
       : [...this.campaigns.values()];
@@ -3484,10 +3598,10 @@ export class MemoryMarketingStore implements MarketingStore {
 
     return Promise.resolve(
       buildOverview(
-        isoNow(this.clock),
+        new Date(nowMs).toISOString(),
         campaigns,
         [...this.agents.values()],
-        [...this.devices.values()],
+        [...this.devices.values()].map((device) => this.mapDevice(device, currentDay)),
         [...this.humans.values()],
         tasks,
         proofs,
@@ -4107,6 +4221,52 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   getApolloCreditUsage(nowMs: number): Promise<ApolloCreditUsageSummary> {
+    return Promise.resolve(this.apolloCreditUsage(nowMs));
+  }
+
+  holdApolloCredit(input: ApolloCreditHoldInput): Promise<ApolloCreditAdmission> {
+    const campaign = input.campaignId ? this.campaigns.get(input.campaignId) : null;
+    const lockdown = campaign?.riskDial === "lockdown" || campaign?.status === "paused";
+    const now = this.clock.now();
+    const cached = this.enrichmentCache.get(input.lookupKey);
+    if (!lockdown && cached && Date.parse(cached.expiresAt) > now) {
+      return Promise.resolve({ kind: "cached", entry: cached });
+    }
+    const denied = apolloHoldDenied(
+      input,
+      this.apolloCreditUsage(now),
+      !input.campaignId || campaign?.billingArmed === true,
+      lockdown,
+    );
+    if (denied) return Promise.resolve({ kind: "blocked", reason: denied });
+    for (const held of this.apolloCreditHolds.values()) {
+      if (held.operation === input.operation && held.lookupKey === input.lookupKey) {
+        return Promise.resolve({ kind: "blocked", reason: "apollo_enrichment_pending" });
+      }
+    }
+    const id = this.idGen();
+    this.apolloCreditHolds.set(id, input);
+    return Promise.resolve({ kind: "held", id });
+  }
+
+  async settleApolloCredit(id: string, credits: 0 | 1, cache?: EnrichmentCacheEntry): Promise<void> {
+    const held = this.apolloCreditHolds.get(id);
+    if (!held) return;
+    if (cache) await this.upsertEnrichmentCache(cache);
+    const receipt = this.recordApolloCredit({
+      campaignId: held.campaignId,
+      operation: held.operation,
+      credits,
+      costCents: credits * held.costCents,
+      cacheHit: false,
+      dryRun: false,
+      idempotencyKey: `${APOLLO_SETTLEMENT_KEY_PREFIX}${id}`,
+    });
+    this.apolloCreditHolds.delete(id);
+    await receipt;
+  }
+
+  private apolloCreditUsage(nowMs: number): ApolloCreditUsageSummary {
     const dayPrefix = new Date(nowMs).toISOString().slice(0, 10);
     const monthPrefix = dayPrefix.slice(0, 7);
     let creditsUsedToday = 0;
@@ -4135,16 +4295,17 @@ export class MemoryMarketingStore implements MarketingStore {
       }
     }
 
-    return Promise.resolve({
+    return {
       day: dayPrefix,
       month: monthPrefix,
       creditsUsedToday,
       creditsUsedMonth,
+      creditsHeld: this.apolloCreditHolds.size,
       searchCallsToday,
       cacheHitsToday,
       totalCallsToday,
       cacheHitRate: totalCallsToday > 0 ? Number((cacheHitsToday / totalCallsToday).toFixed(4)) : 0,
-    });
+    };
   }
 
   recordPlatformInteraction(
@@ -4499,16 +4660,18 @@ export class PgMarketingStore implements MarketingStore {
   private readonly owned: boolean;
   private readonly idGen: () => string;
   private readonly hashKey?: string;
+  private readonly verifiedFiatDestinations?: VerifiedFiatDestinations;
 
   constructor(
     db: string | SQL,
-    opts: { clock?: Clock; idGen?: () => string; hashKey?: string } = {},
+    opts: { clock?: Clock; idGen?: () => string; hashKey?: string; verifiedFiatDestinations?: VerifiedFiatDestinations } = {},
   ) {
     this.owned = typeof db === "string";
     this.sql = typeof db === "string" ? new SQL({ url: db, max: 12 }) : db;
     this.clock = opts.clock ?? new RealClock();
     this.idGen = opts.idGen ?? defaultId;
     this.hashKey = opts.hashKey;
+    this.verifiedFiatDestinations = opts.verifiedFiatDestinations;
   }
 
   async close(): Promise<void> {
@@ -4551,19 +4714,23 @@ export class PgMarketingStore implements MarketingStore {
     const dayStart = utcDayStartIso(this.clock);
     const resetAt = typeof meta["dailyResetAt"] === "string" ? meta["dailyResetAt"] : null;
     const since = resetAt && resetAt > dayStart ? resetAt : dayStart;
-    // C-02: exclude `from_reserve = true` commits so reserve -> commit is never double-counted.
     const rows = await q`
       select
-        coalesce(sum(case
-          when entry_type = 'reserve' or (entry_type = 'commit' and from_reserve = false)
-          then amount_cents else 0 end), 0)::int as added,
-        coalesce(sum(case when entry_type in ('release', 'refund') then amount_cents else 0 end), 0)::int as reduced
-      from marketing.budget_ledger
+        coalesce(sum(delta_cents), 0)::int as activity,
+        (select held from marketing.fiat_payout_holds where campaign_id = ${campaignId}) as held
+      from marketing.budget_daily_activity
       where campaign_id = ${campaignId}
-        and created_at >= ${new Date(since)}
+        and window_at >= ${new Date(since)}
     `;
     const r = firstRow(rows);
-    return Math.max(0, asNum(r?.added) - asNum(r?.reduced));
+    return Math.max(0, asNum(r?.activity)) + asNum(r?.held);
+  }
+
+  private async fiatHeldForCampaign(q: SQL, campaignId: string): Promise<number> {
+    const row = firstRow(await q`
+      select held from marketing.fiat_payout_holds where campaign_id = ${campaignId}
+    `);
+    return asNum(row?.held);
   }
 
   private mapCampaign(r: Row, dailySpentCents?: number): Campaign {
@@ -4621,7 +4788,7 @@ export class PgMarketingStore implements MarketingStore {
     };
   }
 
-  private mapDevice(r: Row): DeviceNode {
+  private mapDevice(r: Row, currentDay = deviceActionUtcDay(this.clock.now())): DeviceNode {
     const rawPlatform = asStr(r.platform, "android");
     const platform: DevicePlatform =
       rawPlatform === "macbook" || rawPlatform === "ios" ? rawPlatform : "android";
@@ -4638,7 +4805,11 @@ export class PgMarketingStore implements MarketingStore {
       tempC: asNum(r.temp_c, 30),
       warmupDay: asNum(r.warmup_day),
       warmupStage: asStr(r.warmup_stage, "birth_passive") as DeviceWarmupStage,
-      dailyActionsUsed: asNum(r.daily_actions_used),
+      dailyActionsUsed: deviceActionsForDay(
+        asNum(r.daily_actions_used),
+        asNum(r.daily_action_utc_day, currentDay),
+        currentDay,
+      ),
       dailyActionCap: asNum(r.daily_action_cap),
       leaseHolder: asOptStr(r.lease_holder),
       leaseExpiresAt: toIsoOrNull(r.lease_expires_at),
@@ -5046,21 +5217,18 @@ export class PgMarketingStore implements MarketingStore {
     // C-08: Eliminate N+1 dailySpentForCampaign via single LEFT JOIN LATERAL + SQL WHERE + pagination.
     const rows = await this.sql`
       select c.*,
-        greatest(0, coalesce(d.added, 0) - coalesce(d.reduced, 0))::int as computed_daily_spent_cents
+        (greatest(0, coalesce(d.activity, 0)) + coalesce(fiat.held, 0))::int as computed_daily_spent_cents
       from marketing.campaigns c
       left join lateral (
-        select
-          sum(case
-            when bl.entry_type = 'reserve' or (bl.entry_type = 'commit' and bl.from_reserve = false)
-            then bl.amount_cents else 0 end) as added,
-          sum(case when bl.entry_type in ('release', 'refund') then bl.amount_cents else 0 end) as reduced
-        from marketing.budget_ledger bl
+        select sum(bl.delta_cents) as activity
+        from marketing.budget_daily_activity bl
         where bl.campaign_id = c.id
-          and bl.created_at >= greatest(
+          and bl.window_at >= greatest(
             ${dayStart},
             coalesce((c.metadata->>'dailyResetAt')::timestamptz, ${dayStart})
           )
       ) d on true
+      left join marketing.fiat_payout_holds fiat on fiat.campaign_id = c.id
       where (${filter?.city ?? null}::text is null or c.city = ${filter?.city ?? null})
         and (${filter?.appId ?? null}::text is null or c.app_id = ${filter?.appId ?? null})
         and (${filter?.status ?? null}::text is null or c.status = ${filter?.status ?? null})
@@ -5287,6 +5455,7 @@ export class PgMarketingStore implements MarketingStore {
 
   async upsertDevice(input: UpsertDeviceInput): Promise<DeviceNode> {
     const now = new Date(this.clock.now());
+    const currentDay = deviceActionUtcDay(now.getTime());
     const id = input.id ?? this.idGen();
     const warmupDay = input.warmupDay ?? 1;
     const preserve = Boolean(input.preserveCounters);
@@ -5307,14 +5476,15 @@ export class PgMarketingStore implements MarketingStore {
       insert into marketing.devices (
         id, label, platform, host_machine, serial_or_udid, assigned_persona,
         sim_carrier, battery_pct, temp_c, warmup_day, warmup_stage,
-        daily_actions_used, daily_action_cap, lease_holder, lease_expires_at,
+        daily_actions_used, daily_action_utc_day, daily_action_cap, lease_holder, lease_expires_at,
         status, last_seen_at, created_at
       ) values (
         ${id}, ${input.label}, ${input.platform}, ${input.hostMachine ?? "local-macbook"},
         ${input.serialOrUdid}, ${input.assignedPersona ?? null}, ${input.simCarrier ?? null},
         ${input.batteryPct ?? 60}, ${input.tempC ?? 30}, ${warmupDay},
         ${input.warmupStage ?? deriveWarmupStage(warmupDay)},
-        ${input.dailyActionsUsed ?? 0}, ${input.dailyActionCap ?? warmupDailyCap(warmupDay)},
+        ${input.dailyActionsUsed ?? 0}, ${currentDay},
+        ${input.dailyActionCap ?? warmupDailyCap(warmupDay)},
         ${input.leaseHolder ?? null},
         ${input.leaseExpiresAt ? new Date(input.leaseExpiresAt) : null},
         ${input.status ?? "online"}, ${now}, ${now}
@@ -5329,7 +5499,12 @@ export class PgMarketingStore implements MarketingStore {
         temp_c = case when ${updateTemp} then excluded.temp_c else marketing.devices.temp_c end,
         warmup_day = case when ${updateWarmup} then excluded.warmup_day else marketing.devices.warmup_day end,
         warmup_stage = case when ${updateWarmupStage} then excluded.warmup_stage else marketing.devices.warmup_stage end,
-        daily_actions_used = case when ${updateActionsUsed} then excluded.daily_actions_used else marketing.devices.daily_actions_used end,
+        daily_actions_used = case
+          when ${updateActionsUsed} and excluded.daily_action_utc_day >= marketing.devices.daily_action_utc_day
+          then excluded.daily_actions_used else marketing.devices.daily_actions_used end,
+        daily_action_utc_day = case
+          when ${updateActionsUsed} then greatest(excluded.daily_action_utc_day, marketing.devices.daily_action_utc_day)
+          else marketing.devices.daily_action_utc_day end,
         daily_action_cap = case when ${updateActionCap} then excluded.daily_action_cap else marketing.devices.daily_action_cap end,
         lease_holder = case when ${updateLeaseHolder} then excluded.lease_holder else marketing.devices.lease_holder end,
         lease_expires_at = case when ${updateLeaseExpires} then excluded.lease_expires_at else marketing.devices.lease_expires_at end,
@@ -5357,7 +5532,8 @@ export class PgMarketingStore implements MarketingStore {
       order by label
       limit ${limit} offset ${offset}
     `;
-    return allRows(rows).map((r) => this.mapDevice(r));
+    const currentDay = deviceActionUtcDay(this.clock.now());
+    return allRows(rows).map((r) => this.mapDevice(r, currentDay));
   }
 
   async updateDeviceTelemetry(id: string, update: DeviceTelemetryUpdate): Promise<DeviceNode> {
@@ -5406,10 +5582,11 @@ export class PgMarketingStore implements MarketingStore {
     return this.sql.begin(async (tx) => {
       const dr = firstRow(await tx`select * from marketing.devices where id = ${id} for update`);
       if (!dr) throw new Error(`Device not found: ${id}`);
-      const device = this.mapDevice(dr);
       const nowMs = this.clock.now();
       const boundedTtlMs = ttlMs <= 0 ? 0 : Math.min(Math.max(1_000, Math.round(ttlMs)), deviceLeaseMaxSeconds * 1_000);
       const leaseSeconds = boundedTtlMs <= 0 ? 0 : Math.ceil(boundedTtlMs / 1_000);
+      const currentDay = deviceActionUtcDay(nowMs);
+      const device = this.mapDevice(dr, currentDay);
       const decision = evaluateDeviceActionPolicy({
         device,
         leaseHolder,
@@ -5435,7 +5612,7 @@ export class PgMarketingStore implements MarketingStore {
         where id = ${id}
         returning *
       `;
-      return this.mapDevice(firstRow(rows)!);
+      return this.mapDevice(firstRow(rows)!, currentDay);
     });
   }
 
@@ -5486,7 +5663,6 @@ export class PgMarketingStore implements MarketingStore {
         await tx`select * from marketing.devices where id = ${input.deviceId} for update`,
       );
       if (!dr) throw new Error(`Device not found: ${input.deviceId}`);
-      const device = this.mapDevice(dr);
       let targetStopped = Boolean(input.targetStopped);
       if (input.targetHumanId) {
         const hr = firstRow(
@@ -5500,8 +5676,11 @@ export class PgMarketingStore implements MarketingStore {
       }
 
       const nowMs = this.clock.now();
+      const currentDay = deviceActionUtcDay(nowMs);
+      const device = this.mapDevice(dr, currentDay);
+      const measuredDevice = { ...device, ...input.telemetry };
       const decision = evaluateDeviceActionPolicy({
-        device,
+        device: measuredDevice,
         leaseHolder: input.leaseHolder,
         nowMs,
         lockdown: Boolean(input.lockdown),
@@ -5520,7 +5699,7 @@ export class PgMarketingStore implements MarketingStore {
           `;
           return {
             allowed: false,
-            device: this.mapDevice(firstRow(updatedRows)!),
+            device: this.mapDevice(firstRow(updatedRows)!, currentDay),
             reason: decision.reason,
           };
         }
@@ -5529,13 +5708,16 @@ export class PgMarketingStore implements MarketingStore {
 
       const rows = await tx`
         update marketing.devices set
-          daily_actions_used = daily_actions_used + 1,
+          battery_pct = ${measuredDevice.batteryPct},
+          temp_c = ${measuredDevice.tempC},
+          daily_actions_used = ${device.dailyActionsUsed + 1},
+          daily_action_utc_day = greatest(daily_action_utc_day, ${currentDay}),
           daily_action_cap = ${warmupDailyCap(device.warmupDay)},
           last_seen_at = ${new Date(nowMs)}
         where id = ${input.deviceId}
         returning *
       `;
-      return { allowed: true, device: this.mapDevice(firstRow(rows)!) };
+      return { allowed: true, device: this.mapDevice(firstRow(rows)!, currentDay) };
     });
   }
 
@@ -5678,6 +5860,22 @@ export class PgMarketingStore implements MarketingStore {
     const rows = await this.sql`select phone_hash from marketing.humans where id = ${id}`;
     const r = firstRow(rows);
     return r ? asOptStr(r.phone_hash) : null;
+  }
+
+  async getHumanPlatformPhoneHash(id: string): Promise<string | null> {
+    const rows = await this.sql`select platform_phone_hash from marketing.humans where id = ${id}`;
+    return asOptStr(firstRow(rows)?.platform_phone_hash);
+  }
+
+  async listPlatformPhoneHashesForEmail(normalizedEmail: string): Promise<readonly string[]> {
+    const rows = await this.sql<{ platform_phone_hash: string }[]>`
+      select distinct platform_phone_hash
+      from marketing.humans
+      where lower(btrim(contact_email)) = ${normalizedEmail}
+        and platform_phone_hash is not null
+      order by platform_phone_hash
+    `;
+    return rows.map(row => row.platform_phone_hash);
   }
 
   async isPhoneHashSuppressed(phoneHash: string): Promise<boolean> {
@@ -5866,6 +6064,11 @@ export class PgMarketingStore implements MarketingStore {
       const tr = firstRow(await tx`select * from marketing.tasks where id = ${id} for update`);
       if (!tr) throw new Error(`Task not found: ${id}`);
       const existing = this.mapTask(tr);
+      if ((patch.status !== undefined || patch.assigneeHumanId !== undefined || patch.assigneeAgeYears !== undefined ||
+          patch.amountCents !== undefined || patch.payoutRail !== undefined || patch.proofVerified !== undefined ||
+          patch.paidAt !== undefined) && await this.findFiatPayout(tx, id)) {
+        throw new PolicyViolationError("FIAT_PAYOUT_EXISTS", "inv_proof_required_before_payout", "Payout terms are fixed.");
+      }
       if (patch.status === "paid") {
         throw new PolicyViolationError(
           "DIRECT_PAID_FORBIDDEN",
@@ -5945,6 +6148,16 @@ export class PgMarketingStore implements MarketingStore {
       await tx`select * from marketing.campaigns where id = ${input.campaignId} for update`,
     );
     if (!cr) throw new Error(`Campaign not found: ${input.campaignId}`);
+    if (input.idempotencyKey.startsWith(FIAT_CORRELATION_PREFIX) ||
+        (input.taskId && await this.findFiatPayout(tx, input.taskId))) {
+      throw new PolicyViolationError("FIAT_PAYOUT_EXISTS", "inv_budget_never_exceeded", "Use the fiat payout settlement path.");
+    }
+    if (input.taskId) {
+      const task = firstRow(await tx`select campaign_id from marketing.tasks where id = ${input.taskId}`);
+      if (task && task.campaign_id !== input.campaignId) {
+        throw new PolicyViolationError("TASK_CAMPAIGN_MISMATCH", "inv_budget_never_exceeded", "Task belongs to another campaign.");
+      }
+    }
 
     const existingEntry = firstRow(
       await tx`select * from marketing.budget_ledger where idempotency_key = ${input.idempotencyKey}`,
@@ -5981,10 +6194,18 @@ export class PgMarketingStore implements MarketingStore {
       if (tr) taskKind = asStr(tr.task_kind) as TaskKind;
     }
     const fromReserve = Boolean(input.fromReserve);
+    const changesExistingSpend = input.entryType === "release" || input.entryType === "refund";
+    const held = fromReserve || changesExistingSpend ? await this.fiatHeldForCampaign(tx, input.campaignId) : 0;
+    if ((fromReserve || (input.entryType === "release" && held > 0)) && campaign.reservedCents - held < input.amountCents) {
+      throw new PolicyViolationError("INSUFFICIENT_RESERVE", "inv_budget_never_exceeded", "Insufficient unallocated reserve.");
+    }
+    if (input.entryType === "refund" && held > 0 && campaign.spentCents < input.amountCents) {
+      throw new PolicyViolationError("INSUFFICIENT_SETTLED_SPEND", "inv_budget_never_exceeded", "Refund requires settled spend.");
+    }
 
     if (input.entryType === "reserve" || input.entryType === "commit") {
       assertSpendAuth({
-        campaign,
+        campaign: { ...campaign, dailySpentCents: fromReserve ? Math.max(daily, held + input.amountCents) : daily },
         tier: input.tier,
         amountCents: input.amountCents,
         useSlopCash,
@@ -5999,6 +6220,32 @@ export class PgMarketingStore implements MarketingStore {
         "Budget ledger entries require a positive integer amountCents.",
       );
     }
+    if (input.adjustsEntryId !== undefined) {
+      const sourceType = input.entryType === "release" ? "reserve" : "commit";
+      const source = changesExistingSpend && /^[1-9]\d{0,17}$/.test(input.adjustsEntryId) && firstRow(await tx`
+        select source.amount_cents, coalesce((
+          select sum(amount_cents) from marketing.budget_ledger where adjusts_entry_id = source.id
+        ), 0)::int as adjusted_cents
+        from marketing.budget_ledger source
+        where source.id = ${input.adjustsEntryId}::bigint and source.campaign_id = ${input.campaignId}
+          and source.task_id is not distinct from ${input.taskId ?? null}::text
+          and source.entry_type = ${sourceType} and not source.from_reserve
+          and not exists (
+            select 1 from marketing.budget_ledger prior
+            where prior.campaign_id = source.campaign_id and prior.id > source.id
+              and prior.adjusts_entry_id is null
+              and (
+                (source.entry_type = 'reserve' and (prior.entry_type = 'release'
+                  or (prior.entry_type = 'commit' and prior.from_reserve)))
+                or (source.entry_type = 'commit' and prior.entry_type = 'refund')
+              )
+          )
+      `);
+      const available = input.entryType === "release" ? campaign.reservedCents - held : campaign.spentCents;
+      if (!source || available < input.amountCents || asNum(source.amount_cents) - asNum(source.adjusted_cents) < input.amountCents) {
+        throw new PolicyViolationError("INVALID_BUDGET_ADJUSTMENT", "inv_budget_never_exceeded", "Adjustment needs a matching funded ledger entry.");
+      }
+    }
 
     let nextReserved = campaign.reservedCents;
     let nextSpent = campaign.spentCents;
@@ -6008,7 +6255,7 @@ export class PgMarketingStore implements MarketingStore {
       if (fromReserve) nextReserved -= input.amountCents;
       nextSpent += input.amountCents;
     } else if (input.entryType === "release") {
-      nextReserved = Math.max(0, nextReserved - input.amountCents);
+      nextReserved = Math.max(held, nextReserved - input.amountCents);
     } else if (input.entryType === "refund") {
       nextSpent = Math.max(0, nextSpent - input.amountCents);
     }
@@ -6017,12 +6264,12 @@ export class PgMarketingStore implements MarketingStore {
     const insertedRows = await tx`
       insert into marketing.budget_ledger (
         campaign_id, task_id, adapter_id, tier, amount_cents, entry_type,
-        from_reserve, payout_rail, idempotency_key, external_ref, created_at
+        from_reserve, payout_rail, idempotency_key, external_ref, adjusts_entry_id, created_at
       ) values (
         ${input.campaignId}, ${input.taskId ?? null}, ${input.adapterId}, ${input.tier},
         ${input.amountCents}, ${input.entryType}, ${fromReserve},
         ${useSlopCash ? "slop_cash" : input.tier >= 3 ? "fiat_stripe" : "none"},
-        ${input.idempotencyKey}, ${input.externalRef ?? null}, ${now}
+        ${input.idempotencyKey}, ${input.externalRef ?? null}, ${input.adjustsEntryId ?? null}::bigint, ${now}
       )
       on conflict (idempotency_key) do nothing
       returning *
@@ -6072,6 +6319,9 @@ export class PgMarketingStore implements MarketingStore {
       const tr = firstRow(await tx`select * from marketing.tasks where id = ${taskId} for update`);
       if (!tr) throw new Error(`Task not found: ${taskId}`);
       const task = this.mapTask(tr);
+      if (await this.findFiatPayout(tx, taskId)) {
+        throw new PolicyViolationError("FIAT_PAYOUT_EXISTS", "inv_proof_required_before_payout", "Use the fiat payout settlement path.");
+      }
 
       if (task.status === "paid") {
         throw new PolicyViolationError(
@@ -6126,6 +6376,174 @@ export class PgMarketingStore implements MarketingStore {
         returning *
       `;
       return { task: this.mapTask(firstRow(paidTaskRows)!), entry, campaign };
+    });
+  }
+
+  private async findFiatPayout(tx: SQL, taskId: string): Promise<Row | undefined> {
+    return firstRow(await tx`select * from marketing.fiat_payouts where task_id = ${taskId}`);
+  }
+
+  private decodeFiatPayout(row: Row): FiatPayoutClaim {
+    const { rail, realm, currency } = row;
+    if ((rail !== "fiat_stripe" && rail !== "fiat_tremendous") || (realm !== "sandbox" && realm !== "live") || currency !== "usd") {
+      throw new Error("Invalid stored fiat payout terms.");
+    }
+    return {
+      taskId: asStr(row.task_id), proofId: asStr(row.proof_id), workerId: asStr(row.worker_id),
+      version: asStr(row.binding_version), rail, realm, providerAccount: asStr(row.provider_account),
+      fundingRef: asStr(row.funding_ref), destinationRef: asStr(row.destination_ref),
+      amountCents: asNum(row.amount_cents), correlation: asStr(row.correlation), currency,
+    };
+  }
+
+  private async fiatPayoutState(tx: SQL, task: MarketingTask, campaign: Row, payout: Row): Promise<FiatPayoutState> {
+    if (payout.state === "in_doubt") return { kind: "pending", task };
+    if (payout.state !== "settled") return { kind: "blocked", reason: "FIAT_PAYOUT_NO_EFFECT" };
+    const entry = firstRow(await tx`
+      select * from marketing.budget_ledger
+      where idempotency_key = ${asStr(payout.correlation)} and task_id = ${task.id} and entry_type = 'commit'
+    `);
+    if (!entry) throw new Error("Settled fiat payout is missing its ledger entry.");
+    const daily = await this.dailySpentForCampaign(tx, task.campaignId, toJsonObj(campaign.metadata));
+    return { kind: "paid", task, entry: this.mapBudgetEntry(entry), campaign: this.mapCampaign(campaign, daily) };
+  }
+
+  private async lockFiatTask(tx: SQL, taskId: string): Promise<{ task: MarketingTask; campaign: Row }> {
+    const lookup = firstRow(await tx`select campaign_id from marketing.tasks where id = ${taskId}`);
+    if (!lookup) throw new Error("Fiat payout task not found.");
+    const campaign = firstRow(await tx`
+      select * from marketing.campaigns where id = ${asStr(lookup.campaign_id)} for update
+    `);
+    const row = firstRow(await tx`select * from marketing.tasks where id = ${taskId} for update`);
+    if (!campaign || !row) throw new Error("Fiat payout task or campaign not found.");
+    return { task: this.mapTask(row), campaign };
+  }
+
+  async claimFiatPayout({ taskId, proofId }: { taskId: string; proofId: string }): Promise<FiatPayoutAdmission> {
+    return this.sql.begin(async (tx) => {
+      const { task, campaign: campaignRow } = await this.lockFiatTask(tx, taskId);
+      const previous = await this.findFiatPayout(tx, task.id);
+      if (previous) return this.fiatPayoutState(tx, task, campaignRow, previous);
+      if (task.status !== "proof_verified") return { kind: "blocked", reason: "FIAT_PAYOUT_TASK_NOT_READY" };
+      if (task.tier < 3) return { kind: "blocked", reason: "FIAT_PAYOUT_TIER_UNSUPPORTED" };
+      const rail = task.payoutRail;
+      if (rail !== "fiat_stripe" && rail !== "fiat_tremendous") {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_RAIL_UNSUPPORTED" };
+      }
+      const workerId = task.assigneeHumanId;
+      const workerRow = workerId && firstRow(await tx`select * from marketing.humans where id = ${workerId} for update`);
+      if (!workerRow || !workerId || !asBool(workerRow.contract_signed) || !workerRow.contract_signed_at) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_WORKER_UNVERIFIED" };
+      }
+      const human = this.mapHuman(workerRow);
+      if (!asBool(workerRow.age_verified) || !isAdultReading(human.lowestAge) || human.banned ||
+          await this.hasMinorWorkerDecision(tx, human)) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_WORKER_UNVERIFIED" };
+      }
+      const proofRow = firstRow(await tx`
+        select * from marketing.proofs where id = ${proofId} and task_id = ${taskId} and human_id = ${workerId} for update
+      `);
+      const proof = proofRow ? this.mapProof(proofRow) : null;
+      if (!proof?.evidenceUrl || proof.verdict !== "verified" ||
+          (task.taskKind === "creator_video" && (proof.proofKind !== "creator_video" || !proof.likenessReleaseOk))) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_PROOF_UNVERIFIED" };
+      }
+      assertProofAndAdultForPayoutPolicy(task, proof, human);
+      const destination = this.verifiedFiatDestinations?.({ workerId, rail });
+      if (!destination || destination.workerId !== workerId || destination.rail !== rail ||
+          !destination.version.trim() || !destination.providerAccount.trim() ||
+          !destination.fundingRef.trim() || !destination.destinationRef.trim()) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_DESTINATION_UNVERIFIED" };
+      }
+      const historical = firstRow(await tx`
+        select 1 as found from marketing.budget_ledger where task_id = ${task.id} and entry_type = 'commit' limit 1
+      `);
+      if (historical) return { kind: "blocked", reason: "FIAT_PAYOUT_LEGACY_RECONCILIATION_REQUIRED" };
+      const daily = await this.dailySpentForCampaign(tx, task.campaignId, toJsonObj(campaignRow.metadata));
+      const campaign = this.mapCampaign(campaignRow, daily);
+      if (campaign.status !== "active") return { kind: "blocked", reason: "FIAT_PAYOUT_CAMPAIGN_INACTIVE" };
+      assertSpendAuth({
+        campaign, tier: task.tier, amountCents: task.amountCents, taskKind: task.taskKind,
+        useSlopCash: false, slopCashEnvEnabled: false,
+      });
+      if (task.amountCents > w9AnnualThresholdCents) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_W9_REQUIRED" };
+      }
+      const claim: FiatPayoutClaim = {
+        ...destination, taskId, proofId, amountCents: task.amountCents, currency: "usd",
+        correlation: `${FIAT_CORRELATION_PREFIX}${this.idGen()}`,
+      };
+      const now = new Date(this.clock.now());
+      await tx`
+        insert into marketing.fiat_payouts (
+          task_id, proof_id, worker_id, binding_version, rail, realm, provider_account,
+          funding_ref, destination_ref, amount_cents, currency, correlation, state, claimed_at
+        ) values (
+          ${taskId}, ${proofId}, ${workerId}, ${claim.version}, ${rail}, ${claim.realm}, ${claim.providerAccount},
+          ${claim.fundingRef}, ${claim.destinationRef}, ${claim.amountCents}, ${claim.currency}, ${claim.correlation}, 'in_doubt', ${now}
+        )
+      `;
+      await tx`update marketing.tasks set status = 'payout_queued', updated_at = ${now} where id = ${taskId}`;
+      await tx`
+        update marketing.campaigns set reserved_cents = reserved_cents + ${claim.amountCents},
+          daily_spent_cents = ${daily + claim.amountCents}, updated_at = ${now} where id = ${campaign.id}
+      `;
+      return { kind: "dispatch", claim };
+    });
+  }
+
+  async readPendingFiatPayout(taskId: string): Promise<FiatPayoutClaim | null> {
+    const row = await this.findFiatPayout(this.sql, taskId);
+    return row?.state === "in_doubt" ? this.decodeFiatPayout(row) : null;
+  }
+
+  async finishFiatPayout(claim: FiatPayoutClaim, outcome: FiatPayoutOutcome): Promise<FiatPayoutState> {
+    return this.sql.begin(async (tx) => {
+      const { task, campaign: campaignRow } = await this.lockFiatTask(tx, claim.taskId);
+      const stored = await this.findFiatPayout(tx, task.id);
+      if (!stored || !sameFiatPayoutClaim(claim, this.decodeFiatPayout(stored))) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_CLAIM_MISMATCH" };
+      }
+      if (stored.state !== "in_doubt") return this.fiatPayoutState(tx, task, campaignRow, stored);
+      if (outcome.kind === "unknown" || !sameFiatPayoutClaim(claim, outcome.claim)) {
+        return { kind: "pending", task };
+      }
+      const externalRef = outcome.externalRef.trim();
+      if (!externalRef) return { kind: "pending", task };
+      const paid = outcome.kind === "settled";
+      const now = new Date(this.clock.now());
+      const updatedPayout = firstRow(await tx`
+        update marketing.fiat_payouts set state = ${outcome.kind}, terminal_ref = ${externalRef}, resolved_at = ${now}
+        where task_id = ${task.id} returning *
+      `)!;
+      if (paid) {
+        await tx`
+          insert into marketing.budget_ledger (
+            campaign_id, task_id, human_id, adapter_id, tier, amount_cents, entry_type,
+            payout_rail, idempotency_key, external_ref, created_at
+          ) values (
+            ${task.campaignId}, ${task.id}, ${claim.workerId}, 'payouts', ${task.tier}, ${claim.amountCents}, 'commit',
+            ${claim.rail}, ${claim.correlation}, ${externalRef}, ${now}
+          )
+        `;
+      }
+      const currentProof = paid ? undefined : firstRow(await tx`
+        select 1 as verified from marketing.proofs
+        where task_id = ${task.id} and human_id = ${claim.workerId} and verifier_verdict = 'verified' limit 1
+      `);
+      const updatedTask = firstRow(await tx`
+        update marketing.tasks set status = ${paid ? "paid" : currentProof ? "proof_verified" : "disputed"},
+          proof_verified = ${paid || Boolean(currentProof)},
+          paid_at = ${paid ? now : null}, updated_at = ${now} where id = ${task.id} returning *
+      `)!;
+      const daily = await this.dailySpentForCampaign(tx, task.campaignId, toJsonObj(campaignRow.metadata));
+      const updatedCampaign = firstRow(await tx`
+        update marketing.campaigns set reserved_cents = reserved_cents - ${claim.amountCents},
+          spent_cents = spent_cents + ${paid ? claim.amountCents : 0},
+          daily_spent_cents = ${daily}, updated_at = ${now}
+        where id = ${task.campaignId} returning *
+      `)!;
+      return this.fiatPayoutState(tx, this.mapTask(updatedTask), updatedCampaign, updatedPayout);
     });
   }
 
@@ -6192,17 +6610,21 @@ export class PgMarketingStore implements MarketingStore {
 
   async evaluateProof(proofId: string, opts: EvaluateProofOptions): Promise<EvaluateProofResult> {
     return this.sql.begin(async (tx) => {
-      const prLookup = firstRow(
-        await tx`select * from marketing.proofs where id = ${proofId} for update`,
-      );
-      if (!prLookup) throw new Error(`Proof not found: ${proofId}`);
-      const proof = this.mapProof(prLookup);
-
+      const lookup = firstRow(await tx`select task_id from marketing.proofs where id = ${proofId}`);
+      if (!lookup) throw new Error(`Proof not found: ${proofId}`);
+      const taskId = asStr(lookup.task_id);
       const tr = firstRow(
-        await tx`select * from marketing.tasks where id = ${proof.taskId} for update`,
+        await tx`select * from marketing.tasks where id = ${taskId} for update`,
       );
-      if (!tr) throw new Error(`Task not found: ${proof.taskId}`);
+      if (!tr) throw new Error(`Task not found: ${taskId}`);
       const task = this.mapTask(tr);
+      const lockedProof = firstRow(await tx`select * from marketing.proofs where id = ${proofId} for update`);
+      if (!lockedProof) throw new Error(`Proof not found: ${proofId}`);
+      const proof = this.mapProof(lockedProof);
+      const payout = await this.findFiatPayout(tx, task.id);
+      if (payout?.proof_id === proofId) {
+        throw new PolicyViolationError("FIAT_PAYOUT_PROOF_FIXED", "inv_proof_required_before_payout", "The payout uses this verified proof.");
+      }
 
       const human = task.assigneeHumanId ? await this.getHuman(task.assigneeHumanId, tx) : null;
 
@@ -6234,7 +6656,7 @@ export class PgMarketingStore implements MarketingStore {
         returning *
       `)!;
 
-      const immutableTerminal = task.status === "paid" || task.status === "cancelled";
+      const immutableTerminal = task.status === "paid" || task.status === "cancelled" || payout !== undefined;
       if (immutableTerminal) {
         return {
           proof: this.mapProof(updatedPr),
@@ -7256,7 +7678,9 @@ export class PgMarketingStore implements MarketingStore {
     await this.sql.begin(async (tx) => {
       await tx`
         update marketing.campaigns
-        set daily_spent_cents = 0,
+        set daily_spent_cents = coalesce((
+              select held from marketing.fiat_payout_holds where campaign_id = marketing.campaigns.id
+            ), 0),
             metadata = metadata || ${resetMeta}::text::jsonb,
             updated_at = ${now}
       `;
@@ -7267,7 +7691,6 @@ export class PgMarketingStore implements MarketingStore {
             status = case when status in ('rate_limited', 'cooldown') then 'idle' else status end,
             updated_at = ${now}
       `;
-      await tx`update marketing.devices set daily_actions_used = 0`;
       await tx`update marketing.channels_and_accounts set posts_today = 0, updated_at = ${now}`;
       await tx`update marketing.humans set daily_sends_today = 0, updated_at = ${now}`;
     });
@@ -7290,21 +7713,18 @@ export class PgMarketingStore implements MarketingStore {
           c.daily_cap_cents,
           c.reserved_cents,
           c.spent_cents,
-          greatest(0, coalesce(d.added, 0) - coalesce(d.reduced, 0))::int as daily_spent_cents
+          (greatest(0, coalesce(d.activity, 0)) + coalesce(fiat.held, 0))::int as daily_spent_cents
         from marketing.campaigns c
         left join lateral (
-          select
-            sum(case
-              when bl.entry_type = 'reserve' or (bl.entry_type = 'commit' and bl.from_reserve = false)
-              then bl.amount_cents else 0 end) as added,
-            sum(case when bl.entry_type in ('release', 'refund') then bl.amount_cents else 0 end) as reduced
-          from marketing.budget_ledger bl
+          select sum(bl.delta_cents) as activity
+          from marketing.budget_daily_activity bl
           where bl.campaign_id = c.id
-            and bl.created_at >= greatest(
+            and bl.window_at >= greatest(
               ${dayStart},
               coalesce((c.metadata->>'dailyResetAt')::timestamptz, ${dayStart})
             )
         ) d on true
+        left join marketing.fiat_payout_holds fiat on fiat.campaign_id = c.id
         where (${cid}::text is null or c.id = ${cid})
       ),
       camp_agg as (
@@ -7341,7 +7761,9 @@ export class PgMarketingStore implements MarketingStore {
           count(*) filter (where status in ('online', 'leased'))::int as online,
           count(*) filter (where status = 'leased')::int as leased,
           count(*) filter (where status = 'needs_takeover')::int as needs_takeover,
-          coalesce(sum(daily_actions_used), 0)::int as actions_used_today
+          coalesce(sum(daily_actions_used)
+            filter (where daily_action_utc_day >= ${deviceActionUtcDay(dayStart.getTime())}), 0)::int
+            as actions_used_today
         from marketing.devices
       ),
       human_agg as (
@@ -8099,9 +8521,9 @@ export class PgMarketingStore implements MarketingStore {
     };
   }
 
-  async getEnrichmentCache(cacheKey: string, nowMs: number): Promise<EnrichmentCacheEntry | null> {
+  async getEnrichmentCache(cacheKey: string, nowMs: number, db = this.sql): Promise<EnrichmentCacheEntry | null> {
     const now = new Date(nowMs);
-    const rows = await this.sql`
+    const rows = await db`
       select * from marketing.enrichment_cache
       where cache_key = ${cacheKey}
         and expires_at > ${now}
@@ -8111,9 +8533,9 @@ export class PgMarketingStore implements MarketingStore {
     return r ? this.mapEnrichmentCache(r) : null;
   }
 
-  async upsertEnrichmentCache(entry: EnrichmentCacheEntry): Promise<EnrichmentCacheEntry> {
+  async upsertEnrichmentCache(entry: EnrichmentCacheEntry, db = this.sql): Promise<EnrichmentCacheEntry> {
     const payload = JSON.stringify(entry.payload);
-    const rows = await this.sql`
+    const rows = await db`
       insert into marketing.enrichment_cache (
         cache_key, provider, operation, contact_hash, payload,
         verified_email, credits_spent, fetched_at, expires_at
@@ -8283,15 +8705,19 @@ export class PgMarketingStore implements MarketingStore {
 
   async recordApolloCredit(
     input: Omit<ApolloCreditLedgerEntry, "id" | "createdAt">,
+    db = this.sql,
+    coreCostApp?: BrandAppId,
   ): Promise<ApolloCreditLedgerEntry> {
     const now = new Date(this.clock.now());
-    const rows = await this.sql`
+    const rows = await db`
       insert into marketing.apollo_credit_ledger (
-        campaign_id, operation, credits, cost_cents, cache_hit, dry_run, idempotency_key, created_at
+        campaign_id, operation, credits, cost_cents, cache_hit, dry_run, idempotency_key, created_at,
+        core_cost_app_id, core_cost_due_at
       ) values (
         ${input.campaignId ?? null}, ${input.operation}, ${Math.max(0, Math.round(input.credits))},
         ${Math.max(0, Math.round(input.costCents))}, ${Boolean(input.cacheHit)},
-        ${Boolean(input.dryRun)}, ${input.idempotencyKey}, ${now}
+        ${Boolean(input.dryRun)}, ${input.idempotencyKey}, ${now},
+        ${coreCostApp ?? null}, ${coreCostApp ? now : null}
       )
       on conflict (idempotency_key) do update set
         idempotency_key = marketing.apollo_credit_ledger.idempotency_key
@@ -8300,7 +8726,57 @@ export class PgMarketingStore implements MarketingStore {
     return this.mapApolloCredit(firstRow(rows)!);
   }
 
-  async getApolloCreditUsage(nowMs: number): Promise<ApolloCreditUsageSummary> {
+  holdApolloCredit(input: ApolloCreditHoldInput): Promise<ApolloCreditAdmission> {
+    return this.sql.begin(async tx => {
+      await tx`select pg_advisory_xact_lock(hashtextextended('marketing:apollo-credit', 0))`;
+      const campaign = input.campaignId
+        ? firstRow(await tx`select billing_armed, risk_dial, status from marketing.campaigns
+            where id = ${input.campaignId} for share`)
+        : undefined;
+      const now = this.clock.now();
+      const lockdown = campaign?.risk_dial === "lockdown" || campaign?.status === "paused";
+      const cached = lockdown ? null : await this.getEnrichmentCache(input.lookupKey, now, tx);
+      if (cached) return { kind: "cached", entry: cached };
+      const denied = apolloHoldDenied(
+        input,
+        await this.getApolloCreditUsage(now, tx),
+        !input.campaignId || campaign?.billing_armed === true,
+        lockdown,
+      );
+      if (denied) return { kind: "blocked", reason: denied };
+      const id = this.idGen();
+      const held = await tx`
+        insert into marketing.apollo_credit_holds (id, campaign_id, operation, lookup_key, cost_cents, created_at)
+        values (${id}, ${input.campaignId}, ${input.operation}, ${input.lookupKey}, ${input.costCents}, ${new Date(now)})
+        on conflict (operation, lookup_key) do nothing
+        returning id
+      `;
+      return held.length ? { kind: "held", id } : { kind: "blocked", reason: "apollo_enrichment_pending" };
+    });
+  }
+
+  async settleApolloCredit(id: string, credits: 0 | 1, cache?: EnrichmentCacheEntry, coreCostApp?: BrandAppId): Promise<void> {
+    await this.sql.begin(async tx => {
+      await tx`select pg_advisory_xact_lock(hashtextextended('marketing:apollo-credit', 0))`;
+      const held = firstRow(await tx`
+        delete from marketing.apollo_credit_holds where id = ${id}
+        returning campaign_id, operation, cost_cents
+      `);
+      if (!held) return;
+      if (cache) await this.upsertEnrichmentCache(cache, tx);
+      await this.recordApolloCredit({
+        campaignId: asStr(held.campaign_id) || null,
+        operation: held.operation === "org_enrich" ? "org_enrich" : "people_match",
+        credits,
+        costCents: credits * asNum(held.cost_cents),
+        cacheHit: false,
+        dryRun: false,
+        idempotencyKey: `${APOLLO_SETTLEMENT_KEY_PREFIX}${id}`,
+      }, tx, credits ? coreCostApp : undefined);
+    });
+  }
+
+  async getApolloCreditUsage(nowMs: number, db = this.sql): Promise<ApolloCreditUsageSummary> {
     const nowDate = new Date(nowMs);
     const day = nowDate.toISOString().slice(0, 10);
     const month = day.slice(0, 7);
@@ -8308,10 +8784,11 @@ export class PgMarketingStore implements MarketingStore {
     const dayEnd = new Date(dayStart.getTime() + 86_400_000);
     const monthStart = new Date(`${month}-01T00:00:00.000Z`);
     const monthEnd = new Date(Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth() + 1, 1));
-    const rows = await this.sql`
+    const rows = await db`
       select
         coalesce(sum(credits) filter (where created_at >= ${dayStart} and created_at < ${dayEnd} and not dry_run and not cache_hit), 0)::int as daily_credits,
         coalesce(sum(credits) filter (where created_at >= ${monthStart} and created_at < ${monthEnd} and not dry_run and not cache_hit), 0)::int as monthly_credits,
+        (select count(*)::int from marketing.apollo_credit_holds) as held_credits,
         count(*) filter (where created_at >= ${dayStart} and created_at < ${dayEnd} and operation = 'people_search' and not cache_hit)::int as daily_searches,
         coalesce(sum(cost_cents) filter (where created_at >= ${dayStart} and created_at < ${dayEnd} and not dry_run and not cache_hit), 0)::int as daily_cost_cents,
         coalesce(sum(cost_cents) filter (where created_at >= ${monthStart} and created_at < ${monthEnd} and not dry_run and not cache_hit), 0)::int as monthly_cost_cents,
@@ -8328,6 +8805,7 @@ export class PgMarketingStore implements MarketingStore {
       month,
       creditsUsedToday: asNum(r?.daily_credits),
       creditsUsedMonth: asNum(r?.monthly_credits),
+      creditsHeld: asNum(r?.held_credits),
       searchCallsToday: asNum(r?.daily_searches),
       cacheHitsToday,
       totalCallsToday,

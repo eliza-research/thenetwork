@@ -289,6 +289,26 @@ test("a teen pair's relay blocks text when the classifier cannot run, passes tex
   expect(w.to("t17", off).filter(s => s.meta.type === "relay")).toEqual([]);
 });
 
+test("a signed teen relay names the current match when a previous match is complete", async () => {
+  const w = world(["t16", "t17", "z17"]);
+  await w.onboard("t16", "t17", "z17");
+  const now = w.clock.now();
+  inject(w, { id: "past-match", participants: ["t16", "z17"], stage: "scheduled", teen: true, meetingAt: now - DAY });
+  inject(w, { id: "current-match", participants: ["t16", "t17"], stage: "scheduled", teen: true, meetingAt: now + DAY });
+  const state = w.net.exportState();
+  state.opps.find(o => o.id === "past-match")!.stage = "done";
+  w.net.importState(state);
+  expect(w.net.teenItemCurrent("past-match")).toBe(false);
+  expect(w.net.teenItemCurrent("current-match")).toBe(true);
+
+  const turn = (id: string, body: string) => w.net.onInbound({ id, memberId: "t16", body, ts: now, signedReceivedAt: now, channel: "sms" });
+  expect(await turn("past-relay", "Tell Zoe I enjoyed climbing.")).toBe("handled");
+  expect(await turn("current-relay", "Tell Uma I'm looking forward to climbing.")).toBe("open");
+  inject(w, { id: "another-match", participants: ["t16", "z17"], stage: "scheduled", teen: true, meetingAt: now + 2 * DAY });
+  expect(w.net.teenItemCurrent("another-match")).toBe(true);
+  expect(await turn("multiple-matches-relay", "Tell Uma I'm looking forward to climbing.")).toBe("handled");
+});
+
 test("a teen who reports their partner as older than stated closes the partner's teen items, holds them for staff and opens a case for the minor", async () => {
   const w = world(["t16", "t17", "t18"]);
   await w.onboard("t16", "t17", "t18");

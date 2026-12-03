@@ -46,6 +46,11 @@ describe("Pass 3 P0: passesOutputGate & INTERNAL_ID hardening", () => {
       "Visit https://slop.date/redirect/phish.io now.",
       "See https://friends.help/?ref=t.me/alice_nyc for updates.",
       "Visit https://slop.date/photos/mine#tok for details.",
+      "Check https://slop.date/sam-at-gmail-dot-com for details.",
+      "my email is sam-at-gmail-dot-com",
+      "my email is sam~at~gmail~dot~com",
+      "reach me at sam/at/gmail/dot/com",
+      "reach me at sam+at+gmail+dot+com",
     ]) {
       expect(passesOutputGate(blocked), blocked).toBe(false);
     }
@@ -56,12 +61,21 @@ describe("Pass 3 P0: passesOutputGate & INTERNAL_ID hardening", () => {
     expect(passesOutputGate("Sign in at https://slop.date/mcp or https://friends.help.")).toBe(true);
     expect(passesOutputGate("Did you connect at https://ntwrk.party/mcp?")).toBe(true);
     expect(passesOutputGate("Your plan is booked: Saturday 11 AM at McCarren Park (Williamsburg).")).toBe(true);
+    expect(passesOutputGate("The state-of-the-art design is ready.")).toBe(true);
+    expect(passesOutputGate("A follow-up on the 2026-12-01 meetup.")).toBe(true);
+    expect(passesOutputGate("The a/b test results are in.")).toBe(true);
+    expect(passesOutputGate("The C++ programming guide is ready.")).toBe(true);
 
     // Explicitly whitelisted confirmed venue addresses and booking links pass.
     expect(passesOutputGate("Meet at 123 Bedford Ave at 7 PM.", { allow: ["123 Bedford Ave"] })).toBe(true);
     expect(
       passesOutputGate("Reservation confirmed at https://resy.com/cities/ny/balthazar.", {
         allow: ["https://resy.com/cities/ny/balthazar"],
+      }),
+    ).toBe(true);
+    expect(
+      passesOutputGate("Reservation confirmed at https://resy.com/cities/ny/blue-bottle.", {
+        allow: ["https://resy.com/cities/ny/blue-bottle"],
       }),
     ).toBe(true);
   });

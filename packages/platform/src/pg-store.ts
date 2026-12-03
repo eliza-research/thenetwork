@@ -14,7 +14,7 @@ import { unboundSessionEnds, unboundSessionTakesNewPerson } from "../../core/src
 import { APP_TO_DOMAIN, DOMAIN_IDS, type AppId, type DomainId } from "./apps.ts";
 import { resolveConsent, type ConsentEvent, type ConsentLast } from "./consent.ts";
 import { LONG_RATE_WINDOWS } from "./store.ts";
-import type { AgeFloorRecord, AppLeaveAdmission, AppLeaveInput, Ban, BirthRecord, HitResult, HitRule, MemberDomainRecord, Membership, OtpChallenge, PendingKind, PendingText, PeopleStore, Person, PhoneChange, PhoneHold, PhoneIdentity, PhoneMethod, PhoneMove, PhoneMoveResult, RateBucket, RateBucketRead, RecordedMemberAge, Session, SetMemberDomainInput, ShareGrant, SignupAge, SignupBirth, StaffBanProjection, TeenAgeFactsRow } from "./store.ts";
+import type { AgeFloorRecord, AppLeaveAdmission, AppLeaveInput, Ban, BirthRecord, CarrierStopEvidence, HitResult, HitRule, MemberDomainRecord, Membership, OtpChallenge, PendingKind, PendingText, PeopleStore, Person, PhoneChange, PhoneHold, PhoneIdentity, PhoneMethod, PhoneMove, PhoneMoveResult, RateBucket, RateBucketRead, RecordedMemberAge, Session, SetMemberDomainInput, ShareGrant, SignupAge, SignupBirth, StaffBanProjection, TeenAgeFactsRow } from "./store.ts";
 import { type AgeReading, type AgeStanding, ageWrite, createdFirstExact, createdReadings, effectiveAgeAt, floorAfterErasure, mergedFloors, movedPersonAge, verifiedBrowserBirthWrite, type TeenBarReason } from "./age.ts";
 
 type Row = Record<string, any>;
@@ -26,8 +26,16 @@ async function lockPhoneBinding(tx: SQL, e164: string): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtextextended(${`phone-binding:${e164}`}, 0))`;
 }
 
-async function lockPersonPhone(tx: SQL, personId: string): Promise<void> {
+export async function lockPersonPhone(tx: SQL, personId: string): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtextextended(${`person-phone-binding:${personId}`}, 0))`;
+}
+
+async function lockTeenPairIdentityChanges(tx: SQL): Promise<void> {
+  await tx`select pg_advisory_xact_lock(hashtextextended('teen-pair-identity-changes', 0))`;
+}
+
+export async function lockPersonPhones(tx: SQL, personIds: readonly string[]): Promise<void> {
+  for (const id of [...new Set(personIds)].sort()) await lockPersonPhone(tx, id);
 }
 
 async function lockAgeFloor(tx: SQL, phoneHash: string): Promise<void> {
@@ -506,20 +514,63 @@ export class PgPeopleStore implements PeopleStore {
     return r.length > 0;
   }
 
+  private async insertConsentForPerson(tx: SQL, e: ConsentEvent, currentOwner: string | undefined, personId?: string) {
+    const inserted = await this.insertConsent(e, tx);
+    if (personId && personId !== currentOwner) {
+      await tx`insert into platform.consent_events (e164, app_id, line, state, source, wording, wording_version, ref, named_app, at)
+        select ph.e164, ${e.app}, ${e.line ?? null}, ${e.state}, ${e.source}, ${e.wording ?? null}, ${e.wordingVersion ?? null}, ${e.ref ?? null}, ${e.namedApp ?? null}, ${ts(e.at)}
+        from platform.phone_identities ph where ph.person_id = ${personId}::uuid and ph.e164 <> ${e.e164}
+        on conflict (e164, ref) where ref is not null do nothing`;
+    }
+    return inserted;
+  }
+
+  private async addGlobalStop(e: ConsentEvent, personId?: string): Promise<boolean> {
+    for (;;) {
+      const written = await this.sql.begin(async tx => {
+        const [before] = await tx<{ person_id: string }[]>`select person_id from platform.phone_identities where e164=${e.e164}`;
+        if (!before) await lockPhoneBinding(tx, e.e164);
+        const owners = [personId, before?.person_id].filter(id => id !== undefined);
+        await lockPersonPhones(tx, owners);
+        const [current] = await tx<{ person_id: string }[]>`select person_id from platform.phone_identities where e164=${e.e164}`;
+        if (current?.person_id !== before?.person_id) return;
+        return this.insertConsentForPerson(tx, e, current?.person_id, personId);
+      });
+      if (written !== undefined) return written;
+    }
+  }
+
   async addConsent(e: ConsentEvent, personId?: string) {
+    if (e.app === null && e.state === "opted_out") return this.addGlobalStop(e, personId);
     if (!personId) return this.insertConsent(e, this.sql);
     return this.sql.begin(async tx => {
       // A number change of this number that runs now finishes first (movePhone locks the phone row). One that
       // starts later waits for this lock, then copies this event to the new number.
-      const [ph] = await tx`select person_id from platform.phone_identities where e164 = ${e.e164} for share`;
+      const [ph] = await tx<{ person_id: string }[]>`select person_id from platform.phone_identities where e164 = ${e.e164} for share`;
+      return this.insertConsentForPerson(tx, e, ph?.person_id, personId);
+    });
+  }
+
+  async recordCarrierStop(e: ConsentEvent, { phoneHash, receivedAt, signedSender }: CarrierStopEvidence): Promise<boolean> {
+    return this.sql.begin(async tx => {
       const inserted = await this.insertConsent(e, tx);
-      // The number moved before this write: the event follows the person to the number they have now.
-      if (ph?.person_id !== personId) {
-        await tx`insert into platform.consent_events (e164, app_id, line, state, source, wording, wording_version, ref, named_app, at)
-          select ph.e164, ${e.app}, ${e.line ?? null}, ${e.state}, ${e.source}, ${e.wording ?? null}, ${e.wordingVersion ?? null}, ${e.ref ?? null}, ${e.namedApp ?? null}, ${ts(e.at)}
-          from platform.phone_identities ph where ph.person_id = ${personId}::uuid and ph.e164 <> ${e.e164}
-          on conflict (e164, ref) where ref is not null do nothing`;
+      if (!inserted || e.app !== null || e.state !== "opted_out") return inserted;
+
+      const before = await new PgPeopleStore(tx).findPhone(e.e164);
+      if (before) await lockPersonPhone(tx, before.personId);
+      else if (signedSender) await lockPhoneBinding(tx, e.e164);
+      else return inserted;
+
+      const [phoneRow] = await tx`select * from platform.phone_identities where e164 = ${e.e164} for share`;
+      const binding = phoneRow ? phone(phoneRow) : undefined;
+      if (binding?.personId !== before?.personId) return inserted;
+      if (binding) {
+        if (binding.hold !== null || binding.verifiedAt > receivedAt) return inserted;
+        const [owner] = await tx`select 1 from platform.people
+          where id = ${binding.personId}::uuid and phone_hash = ${phoneHash} and deleted_at is null`;
+        if (!owner) return inserted;
       }
+      await tx`select platform.purge_bound_external_prospects(${phoneHash}, 'stopped', ${ts(receivedAt)})`;
       return inserted;
     });
   }
@@ -841,6 +892,7 @@ export class PgPeopleStore implements PeopleStore {
       const target = binding?.e164 ?? (owner ? null : e164);
       const hash = owner?.phone_hash ?? (target === e164 ? phoneHash : null);
       if (target && hash) {
+        await lockTeenPairIdentityChanges(tx);
         if (releaseHeldPhone) {
           await clearPhoneSuppression(tx, hash);
           await tx`delete from platform.age_floor where phone_hash = ${hash}`;
@@ -851,6 +903,7 @@ export class PgPeopleStore implements PeopleStore {
           const before = floorRow ? ageFloorOf(floorRow) : undefined;
           const erased = owner ? floorAfterErasure({ person: person(owner), floor: before, signup: await readSignupAge(tx, personId!) }, at) : undefined;
           if (hasAgeToPreserve(!!owner, erased !== undefined) && erased) await putAgeFloor(tx, hash, erased);
+          await tx`select platform.purge_bound_external_prospects(${hash}, 'deletion_requested', null)`;
         }
         await tx`update platform.inbound set status = 'unresolved', response = null, replies = '[]'::jsonb, action_receipts = '{}'::jsonb,
           receipt = null, receipt_hash = null, sender = null, event = null, sender_hash = null, member_id = null, app_id = null
@@ -923,8 +976,10 @@ export class PgPeopleStore implements PeopleStore {
       if (!old || old.hold !== null) return "no_phone";
       const [pending] = await tx<{ requested_at: Date }[]>`select requested_at from platform.phone_changes
         where id=${m.changeId}::uuid and person_id=${m.personId}::uuid and new_e164=${m.newE164} and confirmed_at is null for update`;
+      if (!pending) return "stale_request";
+      await lockTeenPairIdentityChanges(tx);
       const at = m.now();
-      if (!pending || !pendingWindowOpen(at - pending.requested_at.getTime())) return "stale_request";
+      if (!pendingWindowOpen(at - pending.requested_at.getTime())) return "stale_request";
       if (!lockedPhoneMoveAllowed(await this.isBanned(m.oldHash, m.personId, tx), await this.isBanned(m.newHash, null, tx))) return "banned";
       // The new number is checked again inside the transaction (a join or another change may have taken it).
       const [taken] = await tx`select 1 from platform.phone_identities where e164 = ${m.newE164}`;
@@ -947,12 +1002,15 @@ export class PgPeopleStore implements PeopleStore {
       }
       await tx`insert into platform.teen_pool_bars (phone_hash, reason, at) select ${m.newHash}, reason, at from platform.teen_pool_bars
         where phone_hash = ${m.oldHash} on conflict (phone_hash) do nothing`;
-      await tx`insert into platform.teen_pair_avoid (phone_hash_a, phone_hash_b, at)
-        select least(${m.newHash}::text, o.other), greatest(${m.newHash}::text, o.other), o.at from (
-          select case when phone_hash_a = ${m.oldHash} then phone_hash_b else phone_hash_a end as other, at
+      await tx`insert into platform.teen_pair_avoid as kept (phone_hash_a, phone_hash_b, at, origin_opportunity_id)
+        select least(${m.newHash}::text, o.other), greatest(${m.newHash}::text, o.other), o.at, o.origin_opportunity_id from (
+          select case when phone_hash_a = ${m.oldHash} then phone_hash_b else phone_hash_a end as other, at, origin_opportunity_id
           from platform.teen_pair_avoid where phone_hash_a = ${m.oldHash} or phone_hash_b = ${m.oldHash}) o
         where o.other <> ${m.newHash}
-        on conflict (phone_hash_a, phone_hash_b) do nothing`;
+        order by 1, 2
+        on conflict (phone_hash_a, phone_hash_b) do update set origin_opportunity_id = null
+        where kept.origin_opportunity_id is not null
+          and kept.origin_opportunity_id is distinct from excluded.origin_opportunity_id`;
       await tx`delete from platform.teen_pair_avoid where phone_hash_a = ${m.oldHash} or phone_hash_b = ${m.oldHash}`;
       const moved = movedPersonAge(await readAgeStanding(tx, m.personId, m.newHash, false), at);
       if (moved) {

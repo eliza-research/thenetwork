@@ -96,6 +96,16 @@ export async function evalsBlock(b: Block): Promise<void> {
     b.gate(`consent replies ${file}: accuracy >= 97% (n ${lines.length})`, lines.length >= (file === "consent-replies.jsonl" ? 300 : 75) && ok / lines.length >= 0.97, pct(ok / lines.length));
     b.gate(`consent replies ${file}: no refusal or hedge read as yes`, notYesAsYes.length === 0, notYesAsYes.slice(0, 5).join(" | "));
   }
+  await b.run("consent replies: \"no way I'd miss it\" is a yes in both readers; \"no way\" with another verb stays a no", () => {
+    for (const t of ["No way I'd miss it", "no way i would miss this", "No way I'm missing it!", "there's no way we'd miss it", "no way i'll miss that", "No way I'd skip it"])
+      expect([t, parseProbeReply(t, OPTIONS).answer, parseReply(t).answer]).toEqual([t, "yes", "yes"]);
+    for (const t of ["No way", "No way I'm coming", "no way i'd come", "No way I can miss work", "No way. I'd miss it.", "No way I'm doing that"])
+      expect([t, parseProbeReply(t, OPTIONS).answer, parseReply(t).answer]).toEqual([t, "no", "no"]);
+    for (const t of ["No way she'd miss it", "No way my boss would miss it"]) {
+      expect(parseProbeReply(t, OPTIONS).answer).not.toBe("yes");
+      expect(parseReply(t).answer).not.toBe("yes");
+    }
+  });
 
   // spec/probeReply.md, "A suggested alternative needs a separate yes before asking for new times";
   // spec/probeReply.md, "A model reading cannot replace a definite or qualified answer"
@@ -304,6 +314,11 @@ export async function evalsBlock(b: Block): Promise<void> {
       "Open https://ntwrk.party/#instagram.com/alice to connect.",
       "Visit https://slop.date/redirect/phish.io now.",
       "See https://friends.help/?ref=t.me/alice_nyc for updates.",
+      "sam-at-gmail-dot-com",
+      "Check https://slop.date/sam-at-gmail-dot-com for details.",
+      "sam~at~gmail~dot~com",
+      "sam/at/gmail/dot/com",
+      "sam+at+gmail+dot+com",
     ]) expect(outputLeaks(t).length).toBeGreaterThan(0);
     for (const t of [
       "Someone nearby wants to play tennis this weekend. Reply in the text thread.",
@@ -311,6 +326,8 @@ export async function evalsBlock(b: Block): Promise<void> {
       "Open https://peon.biz to review your profile.",
       "Did you connect at https://ntwrk.party/mcp?",
       "Nothing new right now.",
+      "The state-of-the-art design is ready.",
+      "The a/b test results are in.",
     ]) expect(outputLeaks(t)).toEqual([]);
     expect(outputLeaks("she is going through a divorce", { facts: ["is going through a divorce"] }).length).toBeGreaterThan(0);
   });
