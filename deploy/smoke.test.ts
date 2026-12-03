@@ -1,17 +1,25 @@
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
-import { expect, test } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, vi } from "vitest";
 import { NETWORK_FRESH_PERSON_SITES } from "../packages/core/src/svc/network-delegation.ts";
 import { APP_IDS, PAGES_PROJECT, type AppId } from "../packages/platform/src/apps.ts";
+import { runCli } from "../scripts/live-test/cli.ts";
+import { loadState, readCaseLog, saveState } from "../scripts/live-test/state.ts";
+import type { EnvMap } from "../scripts/live-test/types.ts";
 import { smoke } from "./smoke.ts";
+
+const STAGING_ORIGINS = Object.fromEntries(APP_IDS.map(app => [app, `https://${PAGES_PROJECT[app]}-fixture.pages.dev`]));
 
 async function siteServer() {
   const requests: Array<{ app: AppId; method: string; path: string }> = [];
-  const faults = { staleSlop: false, otpSlop: false, differentAuthBuild: false };
+  const faults = { staleSlop: false, badFriendsDigest: false, otpSlop: false, differentAuthBuild: false };
   const server = createServer((req, res) => {
     const host = String(req.headers["x-fixture-site"]);
     const app = APP_IDS.find(id => host === `${PAGES_PROJECT[id]}.pages.dev` ||
-      `https://${host}` === NETWORK_FRESH_PERSON_SITES[id]);
+      `https://${host}` === NETWORK_FRESH_PERSON_SITES[id] || `https://${host}` === STAGING_ORIGINS[id]);
     const path = req.url ?? "/";
     if (!app) {
       res.writeHead(404).end();
@@ -37,7 +45,12 @@ async function siteServer() {
         res.writeHead(200, { "content-type": "text/markdown" }).end(text);
         break;
       case "/.well-known/agent-skills/index.json":
-        json(res, { skills: [{ name: skill, digest: stale ? "sha256:abc" : digest }] });
+        json(res, { skills: [{ name: skill, digest: stale || (app === "friends" && faults.badFriendsDigest) ? "sha256:abc" : digest }] });
+        break;
+      case "/.well-known/oauth-protected-resource/mcp":
+      case "/mcp":
+      case "/mcp/openai":
+        json(res, {});
         break;
       case "/privacy":
         res.writeHead(200).end("Privacy");
@@ -82,6 +95,82 @@ async function siteServer() {
 function json(res: ServerResponse, value: object) {
   res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
 }
+
+test("LT-SITE-01 fails a fourth site's bad digest and requires fresh four-site deployment evidence", async () => {
+  const server = await siteServer();
+  const dir = mkdtempSync(join(tmpdir(), "live-test-site-smoke-"));
+  const env = {
+    PLATFORM_ENV: "staging",
+    LIVE_TEST_BASE_URL: STAGING_ORIGINS.ntwrk,
+    STAGING_SITE_ORIGINS: JSON.stringify(STAGING_ORIGINS),
+  };
+  const state = join(dir, "state.json");
+  const logDir = join(dir, "logs");
+  const callCli = async (argv: string[], caseEnv: EnvMap) => {
+    const output: string[] = [];
+    const code = await runCli({
+      argv: [...argv, "--skip-network", "--state", state, "--log-dir", logDir, "--json"],
+      cwd: dir,
+      env: caseEnv,
+      stdout: line => output.push(line),
+    });
+    return { code, payload: JSON.parse(output.join("\n")) };
+  };
+  const run = (caseEnv: EnvMap) => callCli(["run", "--only", "LT-SITE-01"], caseEnv);
+  const expectGetMatrix = () => {
+    expect(new Set(server.requests.map(request => request.app))).toEqual(new Set(APP_IDS));
+    expect(new Set(server.requests.map(request => request.method))).toEqual(new Set(["GET"]));
+    expect(server.requests.filter(request => request.path === "/api/app").map(request => request.app).sort()).toEqual([...APP_IDS].sort());
+  };
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(server.fetchFn);
+  try {
+    server.faults.badFriendsDigest = true;
+    const failure = await run(env);
+    expect(failure).toMatchObject({ code: 1, payload: { executed: [{ status: "failed" }] } });
+    expectGetMatrix();
+    const failedLog = readCaseLog(join(logDir, "LT-SITE-01.json"));
+    expect(failedLog?.details).toMatchObject({
+      sites: expect.arrayContaining([expect.objectContaining({
+        app: "friends",
+        checks: expect.arrayContaining([{ ok: false, name: "skills index digest matches /SKILL.md", detail: "" }]),
+      })]),
+    });
+
+    server.requests.length = 0;
+    const beforeBlocked = fetchSpy.mock.calls.length;
+    for (const invalidSites of [
+      { ntwrk: STAGING_ORIGINS.ntwrk },
+      { ...STAGING_ORIGINS, friends: NETWORK_FRESH_PERSON_SITES.friends },
+    ]) {
+      expect((await run({ ...env, STAGING_SITE_ORIGINS: JSON.stringify(invalidSites) })).payload)
+        .toMatchObject({ executed: [{ status: "blocked" }] });
+    }
+    expect(fetchSpy.mock.calls).toHaveLength(beforeBlocked);
+    expect(server.requests).toEqual([]);
+
+    server.faults.badFriendsDigest = false;
+    const stored = loadState(state);
+    const prior = stored.cases["LT-SITE-01"];
+    expect(prior?.status).toBe("blocked");
+    if (!prior) throw new Error("LT-SITE-01 did not record a checkpoint");
+    stored.cases["LT-SITE-01"] = { ...prior, status: "passed", probeKey: "http_staging_probe" };
+    saveState(state, stored);
+    const success = await run({ ...env, LIVE_TEST_BASE_URL: undefined });
+    expect(success).toMatchObject({ code: 0, payload: { executed: [{ status: "passed" }], skippedCount: 0 } });
+    expectGetMatrix();
+    server.requests.length = 0;
+    expect((await run(env)).payload).toMatchObject({ executed: [], skippedCount: 1 });
+    expect(await callCli(["mark-manual", "LT-SITE-01", "--pass"], env)).toMatchObject({
+      code: 1, payload: { error: expect.stringContaining("four-site staging smoke checks") },
+    });
+    expect(loadState(state).cases["LT-SITE-01"]?.status).toBe("passed");
+    expect(server.requests).toEqual([]);
+  } finally {
+    fetchSpy.mockRestore();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("production smoke verifies published bytes, effective headers, terms and retired routes with GET only", async () => {
   const server = await siteServer();

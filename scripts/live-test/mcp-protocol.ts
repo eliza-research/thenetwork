@@ -1,30 +1,11 @@
-import { APP_IDS, stagingSiteOrigins, type AppId } from "../../packages/platform/src/apps.ts";
+import { APP_IDS, type AppId } from "../../packages/platform/src/apps.ts";
 import type { ProbeHandler } from "./probes.ts";
-import { hasNonLocalHostname, isProductionDomainUrl } from "./safety.ts";
-import type { EnvMap } from "./types.ts";
+import { readStagingSiteMatrix } from "./safety.ts";
 
 const MODERN_VERSION = "2026-07-28";
 const LEGACY_VERSION = "2025-11-25";
 const MCP_HEADERS = { "content-type": "application/json", accept: "application/json, text/event-stream" };
 const OUT_OF_SCOPE_CONTENT = /\b(?:slop|dating)\b/i;
-
-type StagingSites =
-  | { kind: "ready"; sites: readonly { app: AppId; origin: string }[] }
-  | { kind: "blocked"; reason: string };
-
-export function readMcpStagingSites(env: EnvMap): StagingSites {
-  try {
-    const origins = stagingSiteOrigins(env);
-    const sites = APP_IDS.flatMap(app => {
-      const origin = origins[app];
-      return origin && !isProductionDomainUrl(origin) && hasNonLocalHostname(origin) ? [{ app, origin }] : [];
-    });
-    if (sites.length === APP_IDS.length) return { kind: "ready", sites };
-  } catch (error) {
-    return { kind: "blocked", reason: error instanceof Error ? error.message : "Invalid STAGING_SITE_ORIGINS" };
-  }
-  return { kind: "blocked", reason: "Set STAGING_SITE_ORIGINS to four distinct, non-production HTTPS site origins with non-local hostnames." };
-}
 
 function fields(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -152,7 +133,7 @@ async function checkSite(app: AppId, origin: string): Promise<Check[]> {
 }
 
 export const mcpProtocolMatrixProbe: ProbeHandler = async ctx => {
-  const configuration = readMcpStagingSites(ctx.env);
+  const configuration = readStagingSiteMatrix(ctx.env);
   if (configuration.kind === "blocked") return { status: "blocked", summary: configuration.reason };
 
   const checks = (await Promise.all(configuration.sites.map(({ app, origin }) => checkSite(app, origin)))).flat();

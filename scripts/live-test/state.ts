@@ -405,6 +405,9 @@ export function markManualCase(
   if (def.probeKey === "relay_clef_qualification" && outcome === "pass") {
     throw new Error("LT-CORE-09 requires the dedicated relay qualification. Run the case to record its six provider receipts.");
   }
+  if (def.probeKey === "staged_site_smoke" && outcome === "pass") {
+    throw new Error("Run LT-SITE-01 to record the four-site staging smoke checks.");
+  }
   if (def.probeKey === "marketing_cache_acceptance" && outcome === "pass") {
     if (!hasMarketingCacheReceipt(state.cases[def.id])) {
       throw new Error(`${def.id} requires its named live local cache test before sign-off.`);
@@ -593,6 +596,10 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
   }
   if (checkpoint?.id === "LT-MCP-01" && checkpoint.probeKey !== "staged_mcp_protocol_matrix" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
+    return "pending";
+  }
+  if (checkpoint?.id === "LT-SITE-01" && (checkpoint.status === "manual_passed" ||
+    (checkpoint.status === "passed" && checkpoint.probeKey !== "staged_site_smoke"))) {
     return "pending";
   }
   if (checkpoint?.id === "LT-DEPLOY-05" &&
