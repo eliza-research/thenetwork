@@ -747,6 +747,39 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
     expect(pPage2.length).toBe(2);
     expect(pPage1.map((c) => c.id)).toEqual(mPage1.map((c) => c.id));
     expect(pPage2.map((c) => c.id)).toEqual(mPage2.map((c) => c.id));
+
+    for (const [id, original, observed, retained] of [
+      ["parity-intake-dating-first", "Hinge", "luma", "Hinge"],
+      ["parity-intake-dating-later", "luma", "Hinge", "Hinge"],
+      ["parity-intake-dating-both", "Hinge", "tinder", "Hinge"],
+      ["parity-intake-neutral", "luma", "reddit", "luma"],
+    ] as const) {
+      const input = {
+        id,
+        campaignId: null,
+        city: "nyc",
+        targetAppId: "peon",
+        contactHash: id,
+        statedAge: 30,
+        qualityScore: 72,
+        scoreBreakdown: {
+          specificityEffort: 20,
+          proofOfWorkAnchoring: 20,
+          reliabilityFollowThrough: 15,
+          bilateralValueFit: 17,
+          disqualifiers: [],
+        },
+        valueDelivered: true,
+        explicitPositiveSignal: true,
+        inviteAttempts: 0,
+        status: "qualified",
+      } satisfies Omit<Parameters<MarketingStore["upsertIntakeCandidate"]>[0], "sourcePlatform">;
+      await pair.both((s) => s.upsertIntakeCandidate({ ...input, sourcePlatform: original }));
+      await pair.both((s) => s.upsertIntakeCandidate({ ...input, sourcePlatform: observed, qualityScore: 83 }));
+      const actual = await pair.both((s) => s.getIntakeCandidateByHash(id));
+      expect.soft(actual.map((c) => [c?.sourcePlatform, c?.qualityScore]), id)
+        .toEqual([[retained, 83], [retained, 83]]);
+    }
   }, TEST_TIMEOUT);
 
   test("11. operator_audit_log defaults and ordering parity", async () => {

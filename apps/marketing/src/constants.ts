@@ -141,6 +141,12 @@ export const BRAND_DOMAINS: Readonly<Record<BrandAppId, string>> = {
   friends: brandFor("Friends").domain,
 };
 
+export const DATING_INTAKE_SOURCES: readonly string[] = ["tinder", "bumble", "hinge"];
+
+export function isDatingIntakeSource(source: string): boolean {
+  return DATING_INTAKE_SOURCES.includes(source.toLowerCase());
+}
+
 export const BRAND_SHORT_DOMAINS: Readonly<Record<BrandAppId, string>> = {
   ntwrk: `go.${BRAND_DOMAINS.ntwrk}`,
   slop: `go.${BRAND_DOMAINS.slop}`,

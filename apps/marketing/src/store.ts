@@ -21,6 +21,7 @@ import {
 } from "./fiat-payout.ts";
 import {
   APOLLO_SETTLEMENT_KEY_PREFIX,
+  DATING_INTAKE_SOURCES,
   DEFAULT_DAILY_CAP_CENTS,
   DEFAULT_DAILY_OUTREACH_CAP,
   DEFAULT_DAILY_TURN_CAP,
@@ -28,6 +29,7 @@ import {
   DEFAULT_MONTHLY_BUDGET_CENTS,
   DEFAULT_SLOP_CASH_CHAIN,
   DEFAULT_SLOP_CASH_REPO,
+  isDatingIntakeSource,
   w9AnnualThresholdCents,
 } from "./constants.ts";
 import {
@@ -4501,13 +4503,17 @@ export class MemoryMarketingStore implements MarketingStore {
     const existingId = this.intakeByContactHash.get(input.contactHash);
     const existing = existingId ? this.intakeCandidates.get(existingId) : undefined;
     const minAge = minAgeReading(existing?.statedAge, input.statedAge);
+    const sourcePlatform = existing && !isDatingIntakeSource(existing.sourcePlatform) &&
+      isDatingIntakeSource(input.sourcePlatform)
+      ? input.sourcePlatform
+      : existing?.sourcePlatform ?? input.sourcePlatform;
     const record: IntakeCandidateRecord = {
       id: existing?.id ?? input.id ?? this.idGen(),
       campaignId: input.campaignId ?? existing?.campaignId ?? null,
       city: input.city,
       targetAppId: input.targetAppId,
       desireLane: input.desireLane ?? existing?.desireLane ?? null,
-      sourcePlatform: input.sourcePlatform,
+      sourcePlatform,
       contactHash: input.contactHash,
       statedAge: minAge,
       qualityScore: Math.max(0, Math.min(100, Math.round(input.qualityScore))),
@@ -9224,6 +9230,12 @@ export class PgMarketingStore implements MarketingStore {
         city = excluded.city,
         target_app_id = excluded.target_app_id,
         desire_lane = coalesce(excluded.desire_lane, marketing.intake_candidates.desire_lane),
+        source_platform = case
+          when lower(excluded.source_platform) = any(${DATING_INTAKE_SOURCES}::text[])
+            and not (lower(marketing.intake_candidates.source_platform) = any(${DATING_INTAKE_SOURCES}::text[]))
+          then excluded.source_platform
+          else marketing.intake_candidates.source_platform
+        end,
         stated_age = case
           when marketing.intake_candidates.stated_age is null then excluded.stated_age
           when excluded.stated_age is null then marketing.intake_candidates.stated_age
