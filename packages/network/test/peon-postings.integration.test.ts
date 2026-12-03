@@ -313,4 +313,28 @@ describe.skipIf(!pgAvailable)("peon postings: text intake, restart, staff API (N
       expect(await marketTags(hyphen.body.posting.id)).toEqual(["peon:market:chicago"]);
     } finally { await s.close(); }
   }, T);
+
+  test("a head count before the job title is read back and saved as the openings", async () => {
+    const clock = new SimClock(START);
+    const s = service(clock);
+    await s.start();
+    try {
+      const manager = "+12125550175";
+      await text(s, clock, manager, "peon");
+      await text(s, clock, manager, "Nora, 38");
+      const id = (await memberId(manager))!;
+      await text(s, clock, manager, "We're hiring 3 baristas, $30k-$35k, onsite in Queens");
+      expect(await last(id)).toMatch(/^Here's your job post: Baristas, 3 openings, \$30k-\$35k a year, onsite in Queens\./);
+      await text(s, clock, manager, "yes");
+      const [job] = await postings(id);
+      expect(job).toMatchObject({ status: "active", objective: "Hire: baristas" });
+      const tags = (await sql`select tags from network.facets where app_id='peon' and member_id=${id} and ${`peon:posting:${job.id}`} = any(tags)`).flatMap(row => row.tags as string[]);
+      expect(tags).toContain("peon:openings:3");
+      await text(s, clock, manager, "We're hiring 60 cashiers, $30k-$35k, onsite in Queens");
+      expect(await last(id)).toBe(POSTING_COPY.askOpenings);
+      await text(s, clock, manager, "two");
+      expect(await last(id)).toMatch(/^Here's your job post: Cashiers, 2 openings, \$30k-\$35k a year, onsite in Queens\./);
+      expect(await postings(id)).toHaveLength(1);
+    } finally { await s.close(); }
+  }, T);
 });
