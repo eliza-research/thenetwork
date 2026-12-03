@@ -65,8 +65,19 @@ export type AdCampaignRecord = {
   dailyBudgetCents: number;
   spentCents?: number;
   destinationUrl?: string;
+  externalRef?: string | null;
   externalCampaignId?: string | null;
   mode?: string;
+  metadata?: {
+    adapterMode?: string;
+    objective?: string;
+    reason?: string;
+    accountId?: string | null;
+    lastAction?: string;
+    lastAdapterMode?: string;
+    lastReason?: string;
+    [key: string]: unknown;
+  };
   createdAt?: string;
   updatedAt?: string;
 };
@@ -559,6 +570,7 @@ export type IntakeCandidateDto = {
   sourcePlatform: string;
   contactIdentifier?: string;
   contactHash?: string;
+  statedAge?: number | null;
   qualityScore?: number;
   score?: number;
   status: string;
@@ -587,9 +599,32 @@ export type HiringPacketDto = {
   budgetCents?: number;
   craigslistTitle?: string;
   craigslistBody?: string;
+  craigslistPost?: {
+    category?: string;
+    title?: string;
+    body?: string;
+    filterToken?: string;
+    estimatedPostFeeCents?: number;
+  };
   rentAHumanPayload?: Record<string, unknown>;
   agencyRfpEmail?: { subject?: string; body?: string; targetAgencies?: string[] };
-  creatorBrief?: { subject?: string; body?: string; deliverables?: string[] };
+  creatorBrief?: {
+    subject?: string;
+    body?: string;
+    deliverables?: string[];
+    ftcClause?: string;
+    releaseClause?: string;
+    nyll191dTerms?: string;
+  };
+  compliance?: {
+    adultAgeFloor?: number;
+    ftcDisclosureRequired?: boolean;
+    nyCivilRightsReleaseRequired?: boolean;
+    nyll191dClickwrapIncluded?: boolean;
+    localLaborNote?: string;
+    antiPostingNotice?: string;
+    mtaExclusionNotice?: string;
+  };
   [key: string]: unknown;
 };
 
@@ -605,6 +640,7 @@ export type WorkspaceDatasets = {
   devices: DeviceNode[];
   banditArms: BanditArmView[];
   adCampaigns: AdCampaignRecord[];
+  adAdapters: AdAdapterStatusItem[];
   supplyDemandCells: SupplyDemandCell[];
   deals: BdDeal[];
   qrBatches: QrBatch[];

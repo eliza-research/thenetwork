@@ -1,5 +1,6 @@
 import { jsonResponse, numField, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { RentAHumanBountyRecord, StripeTransferRecord, StripeTransferReversalRecord } from "../state.ts";
+import { dispatchRentAHumanWebhook, syncRentAHumanBountyState } from "./rentahuman.ts";
 import { handleEventsRequest } from "./events.ts";
 
 function parseBodyText(rawText: string, contentType: string): Record<string, unknown> {
@@ -255,16 +256,27 @@ export async function handleOpsRequest(
           }),
         };
       }
+      let webhookEvent = "bounty.updated";
       if (toolName === "claim_bounty") {
         bounty.status = "claimed";
         bounty.workerId = strField(args, "worker_id", ctx.registry.nextId(ctx.state, "wrk"));
+        webhookEvent = "bounty.claimed";
       } else if (toolName === "submit_proof") {
         bounty.status = "proof_submitted";
         bounty.proofUrl = strField(args, "proof_url", `${ctx.baseUrl}/s3/proofs/${bounty.bountyId}.jpg`);
+        webhookEvent = "bounty.proof_submitted";
       } else {
         bounty.status = "approved";
+        webhookEvent = "bounty.proof_approved";
       }
       bounty.updatedAtMs = nowMs;
+      syncRentAHumanBountyState(ctx.state, bounty);
+      const deliveries = await dispatchRentAHumanWebhook(ctx, webhookEvent, {
+        bounty_id: bounty.bountyId,
+        status: bounty.status,
+        ...(bounty.workerId ? { worker_id: bounty.workerId } : {}),
+        ...(bounty.proofUrl ? { proof_url: bounty.proofUrl } : {}),
+      });
       return {
         service: "ops",
         response: jsonResponse({
@@ -273,6 +285,7 @@ export async function handleOpsRequest(
           result: { bounty_id: bounty.bountyId, tool: toolName, status: bounty.status, worker_id: bounty.workerId, proof_url: bounty.proofUrl },
         }),
         responseSummary: { bounty_id: bounty.bountyId, status: bounty.status },
+        ...(deliveries.length ? { webhookTriggered: deliveries } : {}),
       };
     }
 
@@ -349,6 +362,7 @@ export async function handleOpsRequest(
       updatedAtMs: nowMs,
     };
     ctx.state.rentahumanBounties.set(bountyId, bounty);
+    syncRentAHumanBountyState(ctx.state, bounty);
     const resp = {
       jsonrpc: "2.0",
       id: rpcId,
@@ -371,7 +385,17 @@ export async function handleOpsRequest(
     };
     ctx.state.opsRecords.set(bountyId, { id: bountyId, provider: "rentahuman", kind: toolName, idempotencyKey, payload: body, createdAtMs: nowMs });
     saveIdem(resp);
-    return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { bounty_id: bountyId } };
+    const deliveries = await dispatchRentAHumanWebhook(ctx, "bounty.created", {
+      bounty_id: bountyId,
+      status: "open",
+      budget_cents: bounty.budgetCents,
+    });
+    return {
+      service: "ops",
+      response: jsonResponse(resp, 200),
+      responseSummary: { bounty_id: bountyId },
+      ...(deliveries.length ? { webhookTriggered: deliveries } : {}),
+    };
   }
 
   if (path === "/ops/printful/orders" && req.method === "POST") {
@@ -638,7 +662,25 @@ export async function handleOpsRequest(
     const resp = { order: { id, external_id: body.external_id ?? id, status: "EXECUTED" } };
     ctx.state.opsRecords.set(id, { id, provider: "tremendous", kind: "payout", idempotencyKey, payload: resp.order, createdAtMs: nowMs });
     saveIdem(resp);
-    return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { id } };
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "tremendous", "REWARDS.DELIVERED", {
+      event: "REWARDS.DELIVERED",
+      uuid: ctx.registry.nextId(ctx.state, "trm_evt"),
+      created_utc: new Date(nowMs).toISOString(),
+      payload: {
+        resource: {
+          id,
+          type: "rewards",
+        },
+        order_id: id,
+        external_id: resp.order.external_id,
+      },
+    });
+    return {
+      service: "ops",
+      response: jsonResponse(resp, 200),
+      responseSummary: { id },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
   }
 
   const trmGetMatch = /^\/ops\/tremendous\/api\/v2\/orders\/([^/]+)$/.exec(path);

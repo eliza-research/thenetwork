@@ -1,4 +1,5 @@
 import type {
+  AdAdapterStatusItem,
   AdCampaignRecord,
   AdPlatform,
   AgentTickResult,
@@ -68,10 +69,21 @@ function buildAnalyticsQs(params: AnalyticsQueryParams, extra: Record<string, st
 
 function extractErrorMessage(rec: Record<string, unknown>, status: number): string {
   if (typeof rec.error === "string" && rec.error.trim()) return rec.error;
+  if (typeof rec.payoutError === "string" && rec.payoutError.trim()) return rec.payoutError;
+  if (typeof rec.rejectionReason === "string" && rec.rejectionReason.trim()) return rec.rejectionReason;
   if (typeof rec.blockedReason === "string" && rec.blockedReason.trim()) return rec.blockedReason;
   if (typeof rec.reason === "string" && rec.reason.trim()) return rec.reason;
   if (Array.isArray(rec.reasons) && rec.reasons.length > 0) {
     return rec.reasons.map(String).join("; ");
+  }
+  if (rec.screen && typeof rec.screen === "object" && !Array.isArray(rec.screen)) {
+    const scr = rec.screen as Record<string, unknown>;
+    if (Array.isArray(scr.reasons) && scr.reasons.length > 0) {
+      return scr.reasons.map(String).join("; ");
+    }
+    if (typeof scr.decision === "string" && scr.decision.trim()) {
+      return `Screening rejected: ${scr.decision}`;
+    }
   }
   return `Request failed (${status})`;
 }
@@ -292,11 +304,18 @@ export function createApiClient(getToken: () => string) {
     verifyBdCallbackPin: (id: string, pin: string) =>
       request<{ verified: boolean }>("POST", `/api/bd/${encodeURIComponent(id)}/callback`, { pin }),
     generateBdContract: (id: string, kind: string) =>
-      request<{ contract?: { contractHash?: string; termsText?: string; title?: string; [key: string]: unknown }; deal?: unknown }>(
-        "POST",
-        `/api/bd/${encodeURIComponent(id)}/contract`,
-        { kind },
-      ),
+      request<{
+        contract?: {
+          contractHash?: string;
+          text?: string;
+          termsText?: string;
+          title?: string;
+          version?: string;
+          kind?: string;
+          [key: string]: unknown;
+        };
+        deal?: unknown;
+      }>("POST", `/api/bd/${encodeURIComponent(id)}/contract`, { kind }),
     sendBdEmail: (
       id: string,
       payload: { recipientEmail?: string; subject?: string; body?: string; mode?: "draft" | "send" } = {},
@@ -425,6 +444,8 @@ export function createApiClient(getToken: () => string) {
     }) => request<Record<string, unknown>>("POST", "/api/gmail/send", payload),
     pollGmailInbox: (payload: { account?: string; campaignId?: string; sinceDays?: number } = {}) =>
       request<GmailPollResult>("POST", "/api/gmail/poll", payload),
+    resolveGmailTakeover: () =>
+      request<{ ok: boolean; status?: GmailStatusPayload }>("POST", "/api/gmail/resolve-takeover", {}),
 
     getOutreach: () => request<{ messages: unknown[]; gmailDraftsEnabled?: boolean }>("GET", "/api/outreach?limit=200"),
     queueOutreach: (
@@ -517,6 +538,12 @@ export function createApiClient(getToken: () => string) {
       shiftDone?: boolean;
       verifierNotes?: string | null;
       authorizePayout?: boolean;
+      tripleFtc?: {
+        nativeCommercialToggle: boolean;
+        visualOverlayAdTag: boolean;
+        spokenDisclosure: boolean;
+        captionOrTranscript?: string | null;
+      };
     }) => request<Record<string, unknown>>("POST", "/api/proofs", payload),
     reviewProof: async (
       id: string,
@@ -548,11 +575,15 @@ export function createApiClient(getToken: () => string) {
       role: string;
       city?: string;
       contactEmail?: string | null;
+      phoneE164?: string;
       lowestAge?: number | null;
       requireAdult?: boolean;
     }) => request<{ human: unknown }>("POST", "/api/humans", payload),
-    stopHuman: (id: string, reason: string) =>
-      request<Record<string, unknown>>("POST", `/api/humans/${encodeURIComponent(id)}/stop`, { reason }),
+    stopHuman: (id: string, reason: string, phone?: string) =>
+      request<{ human?: unknown; platformSuppression?: string }>("POST", `/api/humans/${encodeURIComponent(id)}/stop`, {
+        reason,
+        ...(phone ? { phone } : {}),
+      }),
     banHuman: (id: string, reason: string) =>
       request<Record<string, unknown>>("POST", `/api/humans/${encodeURIComponent(id)}/ban`, { reason }),
     screenHuman: (id: string, payload: { replyText: string; statedAge?: number | null; taskId?: string }) =>
@@ -560,13 +591,24 @@ export function createApiClient(getToken: () => string) {
 
     getSuppressions: () => request<{ suppressions: unknown[] }>("GET", "/api/suppressions?limit=200"),
     addSuppression: (payload: { email?: string; phone?: string; contactHash?: string; reason: string; sourceChannel: string; isMinor: boolean }) =>
-      request<Record<string, unknown>>("POST", "/api/suppressions", payload),
+      request<{ ok?: boolean; suppression?: unknown; platformSuppression?: string }>("POST", "/api/suppressions", payload),
     deleteSuppression: (contactHash: string) =>
       request<Record<string, unknown>>("DELETE", `/api/suppressions/${encodeURIComponent(contactHash)}`),
     resetBreaker: (scope: string) =>
       request<Record<string, unknown>>("POST", `/api/compliance/breakers/${encodeURIComponent(scope)}/reset`, {}),
 
     getIntakeCandidates: () => requestOptional<{ candidates?: IntakeCandidateDto[] }>("GET", "/api/intake?limit=100"),
+    scoreIntakeCandidate: (payload: {
+      campaignId?: string;
+      city: string;
+      targetAppId: string;
+      desireLane?: string;
+      sourcePlatform: string;
+      contactIdentifier: string;
+      statedAge: number | null;
+      replyOrBioText: string;
+      persist?: boolean;
+    }) => request<Record<string, unknown>>("POST", "/api/intake/score", payload),
     promoteIntakeCandidate: (id: string, payload: { channel?: string; valueDelivered?: boolean; explicitPositiveSignal?: boolean } = {}) =>
       request<Record<string, unknown>>("POST", `/api/intake/${encodeURIComponent(id)}/promote`, payload),
     getPlaybookHealth: () => requestOptional<{ ok?: boolean; platforms?: PlaybookHealthItem[] }>("GET", "/api/playbooks/health"),
@@ -607,15 +649,21 @@ export function createApiClient(getToken: () => string) {
     ) =>
       request<{ ok?: boolean; device?: unknown }>("POST", `/api/devices/${encodeURIComponent(id)}/resolve-takeover`, payload),
 
+    getAdsStatus: () =>
+      requestOptional<{ liveBillingEnabled?: boolean; platforms?: AdAdapterStatusItem[] }>("GET", "/api/ads/status"),
     getAdCampaigns: () =>
-      requestOptional<{ campaigns?: AdCampaignRecord[]; adapters?: unknown[] }>("GET", "/api/ads/campaigns"),
+      requestOptional<{ campaigns?: AdCampaignRecord[]; adapters?: AdAdapterStatusItem[] }>("GET", "/api/ads/campaigns"),
     createAdCampaign: (payload: {
+      campaignId?: string;
       platform: AdPlatform;
       appId: string;
       city: string;
       name: string;
       dailyBudgetCents: number;
       destinationUrl: string;
+      accountId?: string;
+      objective?: string;
+      adCopy?: string;
     }) =>
       request<{ ok: boolean; campaign?: AdCampaignRecord; result?: Record<string, unknown> }>(
         "POST",

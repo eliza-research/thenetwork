@@ -71,6 +71,7 @@ import {
   signLumaPayload,
   signStripePayload,
   signSvixPayload,
+  signTremendousPayload,
   signTwilioSignature,
   WebhookDispatcher,
 } from "./webhooks.ts";
@@ -221,6 +222,7 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       wdaSessions: state.wda.sessions.size,
       wdaActions: state.wda.actions.length,
       webhooks: state.webhooks.size,
+      stripe: summarizeStripeState(state),
       workersAi: summarizeWorkersAiState(state),
       venues: summarizeVenuesState(state),
       cloudAuth: summarizeCloudAuthState(state),
@@ -336,10 +338,7 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
     };
   }
   if (service === "stripe") {
-    return {
-      balanceCents: state.stripeBalanceCents,
-      transfers: [...state.stripeTransfers.values()],
-    };
+    return summarizeStripeState(state);
   }
   return {
     opsRecords: [...state.opsRecords.values()],
@@ -1009,5 +1008,6 @@ export {
   signLumaPayload,
   signStripePayload,
   signSvixPayload,
+  signTremendousPayload,
   signTwilioSignature,
 };

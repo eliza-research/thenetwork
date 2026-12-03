@@ -1336,4 +1336,177 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
     const savedCounters = await isolatedStore.getRuntimeState<{ canaryLeaks?: number }>("analytics:safety_counters");
     expect(savedCounters?.canaryLeaks).toBe(2);
   });
+
+  test("Phase 3B/4 regressions: minor antifraud 403, empty ads fail-closed, invalid Luma startIso 400, tripleFtc proof, and Tremendous signed webhook", async () => {
+    const emptyStore = new MemoryMarketingStore({ clock, hashKey: "reg-test-hash-key-32bytes" });
+    const emptySrv = await createMarketingServer({
+      store: emptyStore,
+      clock,
+      port: 0,
+      hostname: "127.0.0.1",
+      token: "reg-empty-token",
+      env: {
+        NODE_ENV: "test",
+        MARKETING_ENV: "dev",
+        MARKETING_MOCK_BASE_URL: mockServer.url,
+        PLATFORM_HASH_KEY: "reg-test-hash-key-32bytes",
+      },
+    });
+    try {
+      const noCampAds = await fetch(`${emptySrv.url}/api/ads/campaigns`, {
+        method: "POST",
+        headers: { authorization: "Bearer reg-empty-token", "content-type": "application/json" },
+        body: JSON.stringify({
+          platform: "meta",
+          appId: "ntwrk",
+          city: "nyc",
+          name: "Should fail without campaign",
+          dailyBudgetCents: 2000,
+          destinationUrl: "https://ntwrk.party/nyc",
+        }),
+      });
+      expect(noCampAds.status).toBe(400);
+      const noCampBody = (await noCampAds.json()) as { code?: string };
+      expect(noCampBody.code).toBe("NO_CAMPAIGN_AVAILABLE");
+
+      const minorAf = await fetch(`${emptySrv.url}/api/antifraud`, {
+        method: "POST",
+        headers: { authorization: "Bearer reg-empty-token", "content-type": "application/json" },
+        body: JSON.stringify({
+          personKey: "minor_person_reg_1",
+          amountCents: 500,
+          isMinor: true,
+        }),
+      });
+      expect(minorAf.status).toBe(403);
+      const minorAfBody = (await minorAf.json()) as { code?: string };
+      expect(minorAfBody.code).toBe("UNDERAGE_PARTICIPANT");
+      const persistedClaims = await emptyStore.listAntiFraudClaims({});
+      expect(persistedClaims.some((c) => c.personKey === "minor_person_reg_1" && c.status === "approved")).toBe(false);
+
+      const badLuma = await fetch(`${emptySrv.url}/api/events/luma`, {
+        method: "POST",
+        headers: { authorization: "Bearer reg-empty-token", "content-type": "application/json" },
+        body: JSON.stringify({
+          title: "Bad Date Event",
+          city: "nyc",
+          startIso: "not-a-date",
+        }),
+      });
+      expect(badLuma.status).toBe(400);
+    } finally {
+      await emptySrv.stop();
+    }
+
+    const camp = await store.createCampaign({
+      slug: "reg-ftc-nyc",
+      name: "Reg FTC NYC",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 500_000,
+      dailyCapCents: 100_000,
+      maxTaskCents: 50_000,
+      status: "active",
+      riskDial: "balanced",
+      billingArmed: true,
+    });
+    const worker = await store.upsertHuman({
+      channel: "email",
+      handleOrEmailHmac: keyedContactHash("email", "adult-creator-reg@example.com", {
+        PLATFORM_HASH_KEY: "wire-contract-test-hash-key-32bytes",
+      })!,
+      contactEmail: "adult-creator-reg@example.com",
+      displayLabel: "Adult Creator",
+      role: "creator",
+      lowestAge: 26,
+    });
+    const task = await store.createTask({
+      campaignId: camp.id,
+      tier: 2,
+      taskKind: "creator_video",
+      vendorChannel: "rentahuman",
+      city: "nyc",
+      title: "Creator disclosure test",
+      briefText: "Verify tripleFtc structured disclosure",
+      amountCents: 2500,
+      assigneeHumanId: worker.id,
+      assigneeAgeYears: 26,
+    });
+    const badProofRes = await fetch(`${server.url}/api/proofs`, {
+      method: "POST",
+      headers: { authorization: "Bearer wire-contract-bearer-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        taskId: task.id,
+        proofKind: "creator_video",
+        evidenceUrl: "https://cdn.ntwrk.party/reel/ftc-reg-bad",
+        ftcDisclosed: true,
+        tripleFtc: {
+          nativeCommercialToggle: false,
+          visualOverlayAdTag: true,
+          spokenDisclosure: true,
+          captionOrTranscript: "Sponsored #ad for ntwrk",
+        },
+        geoTimeValid: true,
+        likenessReleaseOk: true,
+        shiftDone: true,
+        workerAge: 26,
+      }),
+    });
+    expect(badProofRes.status).toBe(400);
+    const badProofBody = (await badProofRes.json()) as { approved: boolean; proof: { ftcDisclosed: boolean } };
+    expect(badProofBody.approved).toBe(false);
+    expect(badProofBody.proof.ftcDisclosed).toBe(false);
+
+    const proofRes = await fetch(`${server.url}/api/proofs`, {
+      method: "POST",
+      headers: { authorization: "Bearer wire-contract-bearer-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        taskId: task.id,
+        proofKind: "creator_video",
+        evidenceUrl: "https://cdn.ntwrk.party/reel/ftc-reg-1",
+        ftcDisclosed: true,
+        tripleFtc: {
+          nativeCommercialToggle: true,
+          visualOverlayAdTag: true,
+          spokenDisclosure: true,
+          captionOrTranscript: "Sponsored #ad for ntwrk",
+        },
+        geoTimeValid: true,
+        likenessReleaseOk: true,
+        shiftDone: true,
+        workerAge: 26,
+      }),
+    });
+    expect(proofRes.status).toBe(201);
+    const proofBody = (await proofRes.json()) as { approved: boolean; proof: { ftcDisclosed: boolean } };
+    expect(proofBody.approved).toBe(true);
+    expect(proofBody.proof.ftcDisclosed).toBe(true);
+
+    const regWh = await fetch(`${mockServer.url}/_mock/webhooks/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "wh_tremendous_reg",
+        service: "tremendous",
+        url: `${server.url}/api/webhooks/tremendous`,
+        secret: webhookSecret,
+        events: ["REWARDS.DELIVERED"],
+      }),
+    });
+    expect(regWh.status).toBe(201);
+
+    const orderRes = await fetch(`${mockServer.url}/ops/tremendous/api/v2/orders`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ external_id: "trm_reg_ext_1", reward: { value: { denomination: 25 } } }),
+    });
+    expect(orderRes.status).toBe(200);
+    const orderData = (await orderRes.json()) as { order: { id: string } };
+    const audits = await store.listOperatorAudit(20);
+    expect(
+      audits.some(
+        (a) => a.action === "tremendous_webhook" && a.targetId === orderData.order.id && a.actor === "webhook:tremendous",
+      ),
+    ).toBe(true);
+  });
 });

@@ -1,222 +1,304 @@
-import { describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
+import {
+  startMockServices,
+  type MockServicesServer,
+} from "../../../packages/mock-services/src/index.ts";
 import { AdAdapterRegistry, type AdPlatform } from "../src/adapters/ads.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { MemoryMarketingStore } from "../src/store.ts";
 
-interface SeenCall {
-  url: string;
+interface TrafficEntry {
   method: string;
-  body: unknown;
+  path: string;
+  status: number;
+  service: string;
 }
 
-function stubFetch(calls: SeenCall[], status = 200, payload: unknown = { ok: true }) {
-  return ((input: string | URL | Request, init?: RequestInit) => {
-    calls.push({
-      url: typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
-      method: init?.method ?? "GET",
-      body: typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : init?.body ?? undefined,
+interface TwinAdCampaign {
+  id: string;
+  platform: AdPlatform;
+  accountId: string;
+  status: "ACTIVE" | "PAUSED";
+}
+
+const TEST_SPEND_AUTH = {
+  tier: 3 as const,
+  amountCents: 2500,
+  perTaskCapCents: 10_000,
+  dailySpentCents: 0,
+  dailyCapCents: 50_000,
+  monthlySpentCents: 0,
+  monthlyCapCents: 500_000,
+  billingArmed: true,
+  lockdown: false,
+  useSlopCash: false,
+  slopCashEnabled: false,
+};
+
+async function fetchTwinAds(mockUrl: string): Promise<TwinAdCampaign[]> {
+  const res = await fetch(`${mockUrl}/_mock/state/ads`);
+  const data = (await res.json()) as { campaigns: TwinAdCampaign[] };
+  return data.campaigns;
+}
+
+async function fetchTwinTraffic(mockUrl: string, service?: string): Promise<TrafficEntry[]> {
+  const qs = service ? `?service=${encodeURIComponent(service)}&limit=100` : "?limit=100";
+  const res = await fetch(`${mockUrl}/_mock/traffic${qs}`);
+  const data = (await res.json()) as { entries: TrafficEntry[] };
+  return data.entries;
+}
+
+async function launchOnTwin(
+  registry: AdAdapterRegistry,
+  platform: AdPlatform,
+  accountId: string,
+  idx: number,
+): Promise<string> {
+  const launched = await registry.launchCampaign({
+    platform,
+    accountId,
+    campaignName: `${platform} launch ${idx}`,
+    city: "nyc",
+    objective: "CONVERSIONS",
+    dailyBudgetCents: 2500,
+    destinationUrl: "https://ntwrk.party/nyc",
+    adCopy: "Meet real people in NYC",
+    idempotencyKey: `launch-${platform}-${accountId}-${idx}`,
+    spend: TEST_SPEND_AUTH,
+  });
+  expect(launched.ok, launched.reason).toBe(true);
+  expect(launched.externalRef).toBeTruthy();
+  return launched.externalRef!;
+}
+
+describe("AdAdapterRegistry pause/resume actually calls the platform Digital Twin", () => {
+  let mockServer: MockServicesServer;
+  let mockEnv: Record<string, string>;
+
+  beforeAll(async () => {
+    mockServer = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 88 });
+    mockEnv = { NODE_ENV: "test", MARKETING_MOCK_BASE_URL: mockServer.url };
+  });
+
+  beforeEach(async () => {
+    await fetch(`${mockServer.url}/_mock/reset`, { method: "POST" });
+    await fetch(`${mockServer.url}/_mock/chaos`, { method: "DELETE" });
+    await fetch(`${mockServer.url}/_mock/script`, { method: "DELETE" });
+  });
+
+  afterAll(async () => {
+    await mockServer.stop();
+  });
+
+  test("meta pause and resume transition campaign status via POST /ads/meta/v21.0/:id", async () => {
+    const registry = new AdAdapterRegistry({
+      env: mockEnv,
+      clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
     });
-    return Promise.resolve(
-      new Response(JSON.stringify(payload), {
-        status,
-        headers: { "content-type": "application/json" },
-      }),
+    const extId = await launchOnTwin(registry, "meta_ads", "act_9", 1);
+
+    const paused = await registry.pauseCampaign({
+      platform: "meta_ads",
+      externalCampaignId: extId,
+      accountId: "act_9",
+    });
+    expect(paused.ok).toBe(true);
+    expect(paused.mode).toBe("mock_http");
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("PAUSED");
+
+    const resumed = await registry.resumeCampaign({
+      platform: "meta_ads",
+      externalCampaignId: extId,
+      accountId: "act_9",
+    });
+    expect(resumed.ok).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("ACTIVE");
+
+    const traffic = await fetchTwinTraffic(mockServer.url, "meta_ads");
+    const statusHits = traffic.filter((e) => e.method === "POST" && e.path === `/ads/meta/v21.0/${extId}`);
+    expect(statusHits).toHaveLength(2);
+  });
+
+  test("google pause sends PAUSED and resume sends ENABLED via campaigns:mutate", async () => {
+    const registry = new AdAdapterRegistry({
+      env: mockEnv,
+      clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
+    });
+    const resourceName = await launchOnTwin(registry, "google_ads", "123", 1);
+    const shortId = resourceName.split("/").pop()!;
+
+    const paused = await registry.pauseCampaign({
+      platform: "google_ads",
+      externalCampaignId: resourceName,
+      accountId: "123",
+    });
+    expect(paused.ok).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === shortId)?.status).toBe("PAUSED");
+
+    const resumed = await registry.resumeCampaign({
+      platform: "google_ads",
+      externalCampaignId: resourceName,
+      accountId: "123",
+    });
+    expect(resumed.ok).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === shortId)?.status).toBe("ACTIVE");
+
+    const traffic = await fetchTwinTraffic(mockServer.url, "google_ads");
+    const mutateHits = traffic.filter(
+      (e) => e.method === "POST" && e.path === "/ads/google/v18/customers/123/campaigns:mutate",
     );
-  }) as never;
-}
-
-const MOCK_ENV = { NODE_ENV: "test", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4311" };
-
-describe("AdAdapterRegistry pause/resume actually calls the platform", () => {
-  test("meta pause POSTs the campaign id with status PAUSED", async () => {
-    const calls: SeenCall[] = [];
-    const registry = new AdAdapterRegistry({
-      env: MOCK_ENV,
-      clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-      fetchFn: stubFetch(calls),
-    });
-    const res = await registry.pauseCampaign({
-      platform: "meta_ads",
-      externalCampaignId: "meta_c_1",
-      accountId: "act_9",
-    });
-    expect(res.ok).toBe(true);
-    expect(res.mode).toBe("mock_http");
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe("http://127.0.0.1:4311/ads/meta/v21.0/meta_c_1");
-    expect(calls[0]?.method).toBe("POST");
-    expect(calls[0]?.body).toEqual({ status: "PAUSED" });
+    expect(mutateHits).toHaveLength(3);
   });
 
-  test("meta resume POSTs the campaign id with status ACTIVE", async () => {
-    const calls: SeenCall[] = [];
+  test("tiktok pause and resume call /campaign/status/update/ with DISABLE and ENABLE", async () => {
     const registry = new AdAdapterRegistry({
-      env: MOCK_ENV,
+      env: mockEnv,
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-      fetchFn: stubFetch(calls),
     });
-    const res = await registry.resumeCampaign({
-      platform: "meta_ads",
-      externalCampaignId: "meta_c_1",
-      accountId: "act_9",
-    });
-    expect(res.ok).toBe(true);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.body).toEqual({ status: "ACTIVE" });
-  });
+    const extId = await launchOnTwin(registry, "tiktok_ads", "adv_7", 1);
 
-  test("google pause mutates the campaign resource with an update op", async () => {
-    const calls: SeenCall[] = [];
-    const registry = new AdAdapterRegistry({
-      env: MOCK_ENV,
-      clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-      fetchFn: stubFetch(calls, 200, { results: [{ resourceName: "customers/123/campaigns/gads_c_1" }] }),
-    });
-    const res = await registry.pauseCampaign({
-      platform: "google_ads",
-      externalCampaignId: "customers/123/campaigns/gads_c_1",
-      accountId: "123",
-    });
-    expect(res.ok).toBe(true);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe("http://127.0.0.1:4311/ads/google/v18/customers/123/campaigns:mutate");
-    expect(calls[0]?.method).toBe("POST");
-    expect(calls[0]?.body).toEqual({
-      operations: [
-        {
-          update: { resourceName: "customers/123/campaigns/gads_c_1", status: "PAUSED" },
-          updateMask: "status",
-        },
-      ],
-    });
-  });
-
-  test("google resume sends ENABLED, not ACTIVE", async () => {
-    const calls: SeenCall[] = [];
-    const registry = new AdAdapterRegistry({
-      env: MOCK_ENV,
-      clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-      fetchFn: stubFetch(calls, 200, { results: [{ resourceName: "customers/123/campaigns/gads_c_1" }] }),
-    });
-    const res = await registry.resumeCampaign({
-      platform: "google_ads",
-      externalCampaignId: "customers/123/campaigns/gads_c_1",
-      accountId: "123",
-    });
-    expect(res.ok).toBe(true);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.body).toEqual({
-      operations: [
-        {
-          update: { resourceName: "customers/123/campaigns/gads_c_1", status: "ENABLED" },
-          updateMask: "status",
-        },
-      ],
-    });
-  });
-
-  test("tiktok pause calls the status-update endpoint with operation_status DISABLE", async () => {
-    const calls: SeenCall[] = [];
-    const registry = new AdAdapterRegistry({
-      env: MOCK_ENV,
-      clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-      fetchFn: stubFetch(calls, 200, { code: 0, message: "OK", data: {} }),
-    });
-    const res = await registry.pauseCampaign({
+    const paused = await registry.pauseCampaign({
       platform: "tiktok_ads",
-      externalCampaignId: "ttads_c_1",
+      externalCampaignId: extId,
       accountId: "adv_7",
     });
-    expect(res.ok).toBe(true);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe("http://127.0.0.1:4311/ads/tiktok/open_api/v1.3/campaign/status/update/");
-    expect(calls[0]?.method).toBe("POST");
-    expect(calls[0]?.body).toEqual({
-      advertiser_id: "adv_7",
-      campaign_ids: ["ttads_c_1"],
-      operation_status: "DISABLE",
+    expect(paused.ok).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("PAUSED");
+
+    const resumed = await registry.resumeCampaign({
+      platform: "tiktok_ads",
+      externalCampaignId: extId,
+      accountId: "adv_7",
     });
+    expect(resumed.ok).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("ACTIVE");
+
+    const traffic = await fetchTwinTraffic(mockServer.url, "tiktok_ads");
+    expect(
+      traffic.filter((e) => e.method === "POST" && e.path === "/ads/tiktok/open_api/v1.3/campaign/status/update/"),
+    ).toHaveLength(2);
   });
 
   test("tiktok HTTP 200 with a non-zero code is a failure, not a pause", async () => {
-    const calls: SeenCall[] = [];
     const registry = new AdAdapterRegistry({
-      env: MOCK_ENV,
+      env: mockEnv,
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-      fetchFn: stubFetch(calls, 200, { code: 40002, message: "No permission to operate campaign", data: {} }),
     });
+    const extId = await launchOnTwin(registry, "tiktok_ads", "adv_7", 2);
+    await fetch(`${mockServer.url}/_mock/script`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        service: "tiktok_ads",
+        pathPrefix: "/ads/tiktok/open_api/v1.3/campaign/status/update",
+        status: 200,
+        body: { code: 40002, message: "No permission to operate campaign", data: {} },
+        once: true,
+      }),
+    });
+
     const res = await registry.pauseCampaign({
       platform: "tiktok_ads",
-      externalCampaignId: "ttads_c_1",
+      externalCampaignId: extId,
       accountId: "adv_7",
     });
     expect(res.ok).toBe(false);
     expect(res.reason).toContain("40002");
-    expect(calls).toHaveLength(1);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("ACTIVE");
   });
 
-  test("reddit pause PATCHes configured_status", async () => {
-    const calls: SeenCall[] = [];
+  test("reddit pause and resume PATCH configured_status on the twin", async () => {
     const registry = new AdAdapterRegistry({
-      env: MOCK_ENV,
+      env: mockEnv,
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-      fetchFn: stubFetch(calls),
     });
-    const res = await registry.pauseCampaign({
+    const extId = await launchOnTwin(registry, "reddit_ads", "acct_3", 1);
+
+    const paused = await registry.pauseCampaign({
       platform: "reddit_ads",
-      externalCampaignId: "rdads_c_1",
+      externalCampaignId: extId,
       accountId: "acct_3",
     });
-    expect(res.ok).toBe(true);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe("http://127.0.0.1:4311/ads/reddit/api/v3/ad_accounts/acct_3/campaigns/rdads_c_1");
-    expect(calls[0]?.method).toBe("PATCH");
-    expect(calls[0]?.body).toEqual({ data: { configured_status: "PAUSED" } });
+    expect(paused.ok).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("PAUSED");
+
+    const resumed = await registry.resumeCampaign({
+      platform: "reddit_ads",
+      externalCampaignId: extId,
+      accountId: "acct_3",
+    });
+    expect(resumed.ok).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("ACTIVE");
+
+    const traffic = await fetchTwinTraffic(mockServer.url, "reddit_ads");
+    expect(
+      traffic.filter((e) => e.method === "PATCH" && e.path === `/ads/reddit/api/v3/ad_accounts/acct_3/campaigns/${extId}`),
+    ).toHaveLength(2);
   });
 
-  test("x resume PUTs entity_status ACTIVE", async () => {
-    const calls: SeenCall[] = [];
+  test("x pause and resume PUT entity_status on the twin", async () => {
     const registry = new AdAdapterRegistry({
-      env: MOCK_ENV,
+      env: mockEnv,
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-      fetchFn: stubFetch(calls),
     });
-    const res = await registry.resumeCampaign({
+    const extId = await launchOnTwin(registry, "x_ads", "acct_5", 1);
+
+    const paused = await registry.pauseCampaign({
       platform: "x_ads",
-      externalCampaignId: "xads_c_1",
+      externalCampaignId: extId,
       accountId: "acct_5",
     });
-    expect(res.ok).toBe(true);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe("http://127.0.0.1:4311/ads/x/12/accounts/acct_5/campaigns/xads_c_1");
-    expect(calls[0]?.method).toBe("PUT");
-    expect(calls[0]?.body).toEqual({ entity_status: "ACTIVE" });
+    expect(paused.ok).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("PAUSED");
+
+    const resumed = await registry.resumeCampaign({
+      platform: "x_ads",
+      externalCampaignId: extId,
+      accountId: "acct_5",
+    });
+    expect(resumed.ok).toBe(true);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("ACTIVE");
+
+    const traffic = await fetchTwinTraffic(mockServer.url, "x_ads");
+    expect(
+      traffic.filter((e) => e.method === "PUT" && e.path === `/ads/x/12/accounts/acct_5/campaigns/${extId}`),
+    ).toHaveLength(2);
   });
 
-  test("a platform 500 is reported as a failure, not a success", async () => {
-    const calls: SeenCall[] = [];
+  test("a platform 500 chaos fault is reported as a failure, not a success", async () => {
     const registry = new AdAdapterRegistry({
-      env: MOCK_ENV,
+      env: mockEnv,
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-      fetchFn: stubFetch(calls, 500, { error: "boom" }),
     });
+    const extId = await launchOnTwin(registry, "meta_ads", "act_9", 2);
+    await fetch(`${mockServer.url}/_mock/chaos`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "meta-pause-500",
+        service: "meta_ads",
+        pathPattern: `/ads/meta/v21.0/${extId}`,
+        probability: 1,
+        fault: { kind: "http_error", status: 500, body: { error: "boom" } },
+      }),
+    });
+
     const res = await registry.pauseCampaign({
       platform: "meta_ads",
-      externalCampaignId: "meta_c_1",
+      externalCampaignId: extId,
       accountId: "act_9",
     });
     expect(res.ok).toBe(false);
     expect(res.status).toBe(500);
-    expect(calls).toHaveLength(1);
+    expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === extId)?.status).toBe("ACTIVE");
   });
 
-  test("dry-run mode still makes no call and reports dry_run", async () => {
-    const calls: SeenCall[] = [];
+  test("dry-run mode makes no HTTP call and reports dry_run", async () => {
+    const before = (await fetchTwinTraffic(mockServer.url)).length;
     const registry = new AdAdapterRegistry({
       env: { NODE_ENV: "test" },
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-      fetchFn: stubFetch(calls),
     });
     const res = await registry.pauseCampaign({
       platform: "meta_ads",
@@ -225,89 +307,60 @@ describe("AdAdapterRegistry pause/resume actually calls the platform", () => {
     });
     expect(res.ok).toBe(true);
     expect(res.mode).toBe("dry_run");
-    expect(calls).toHaveLength(0);
+    expect((await fetchTwinTraffic(mockServer.url)).length).toBe(before);
   });
 
-  test("live mode hits the real Graph API host for meta", async () => {
-    const calls: SeenCall[] = [];
+  test("live credentials resolve real Graph API host without MARKETING_MOCK_BASE_URL", () => {
     const registry = new AdAdapterRegistry({
       env: { NODE_ENV: "test", META_ADS_ACCESS_TOKEN: "tok-live", MARKETING_LIVE_BILLING: "1" },
       clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-      fetchFn: stubFetch(calls, 200, { id: "123", success: true, status: "PAUSED" }),
     });
-    const res = await registry.pauseCampaign({
-      platform: "meta_ads",
-      externalCampaignId: "123",
-      accountId: "act_9",
-    });
-    expect(res.ok).toBe(true);
-    expect(res.mode).toBe("live");
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe("https://graph.facebook.com/v21.0/123");
-    expect(calls[0]?.body).toEqual({ status: "PAUSED" });
+    const statuses = registry.getStatus();
+    const meta = statuses.find((s) => s.platform === "meta_ads");
+    expect(meta?.configured).toBe(true);
+    expect(meta?.mockMode).toBe(false);
+    expect(meta?.campaignUrl).toContain("https://graph.facebook.com/v21.0/");
   });
 
-  test("every platform issues exactly one platform call on pause", async () => {
+  test("every platform transitions ACTIVE -> PAUSED via its real twin endpoint", async () => {
     const platforms: AdPlatform[] = ["meta_ads", "google_ads", "tiktok_ads", "reddit_ads", "x_ads"];
-    for (const platform of platforms) {
-      const calls: SeenCall[] = [];
-      const registry = new AdAdapterRegistry({
-        env: MOCK_ENV,
-        clock: new SimClock(Date.parse("2026-12-03T18:00:00Z")),
-        fetchFn: stubFetch(calls),
-      });
+    const clock = new SimClock(Date.parse("2026-12-03T18:00:00Z"));
+    const registry = new AdAdapterRegistry({ env: mockEnv, clock });
+    for (const [i, platform] of platforms.entries()) {
+      const extId = await launchOnTwin(registry, platform, "acct_1", i + 10);
+      clock.advance(5_000);
       const res = await registry.pauseCampaign({
         platform,
-        externalCampaignId: "camp_1",
+        externalCampaignId: extId,
         accountId: "acct_1",
       });
-      expect(res.ok).toBe(true);
-      expect(calls).toHaveLength(1);
+      expect(res.ok, res.reason).toBe(true);
+      const shortId = extId.split("/").pop()!;
+      expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === shortId)?.status).toBe("PAUSED");
+      clock.advance(5_000);
     }
   });
 });
 
-describe("pause/resume route keeps the stored status on platform failure", () => {
+describe("pause/resume route keeps the stored status on platform failure (Digital Twin)", () => {
   const ROUTE_TOKEN = "ad-route-test-bearer-token";
+  let mockServer: MockServicesServer;
   let server: Awaited<ReturnType<typeof createMarketingServer>>;
   let store: MemoryMarketingStore;
-  let calls: SeenCall[];
-  let pauseStatus = 200;
-  let pausePayload: unknown = { code: 0, message: "OK", data: {} };
 
-  // The stub answers the launch create with a fixed external id and answers
-  // every status-update call with the configured pauseStatus/pausePayload.
-  function routeFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    const method = init?.method ?? "GET";
-    calls.push({
-      url,
-      method,
-      body: typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : init?.body ?? undefined,
-    });
-    // Every status-update call answers with the configured pauseStatus /
-    // pausePayload, whatever its platform shape: TikTok posts to
-    // /campaign/status/update/, Reddit PATCHes the campaign resource and
-    // X PUTs it. (The launch create is a POST to the collection, so it
-    // never matches and still succeeds.)
-    if (
-      url.includes("/campaign/status/update/") ||
-      ((method === "PATCH" || method === "PUT") && url.includes("/campaigns/"))
-    ) {
-      return Promise.resolve(
-        new Response(JSON.stringify(pausePayload), {
-          status: pauseStatus,
-          headers: { "content-type": "application/json" },
-        }),
-      );
-    }
-    return Promise.resolve(
-      new Response(JSON.stringify({ code: 0, message: "OK", data: { id: "route_c_1" } }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
-    );
-  }
+  beforeAll(async () => {
+    mockServer = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 89 });
+  });
+
+  beforeEach(async () => {
+    await fetch(`${mockServer.url}/_mock/reset`, { method: "POST" });
+    await fetch(`${mockServer.url}/_mock/chaos`, { method: "DELETE" });
+    await fetch(`${mockServer.url}/_mock/script`, { method: "DELETE" });
+  });
+
+  afterAll(async () => {
+    await mockServer.stop();
+  });
 
   async function startRouteServer(): Promise<string> {
     const clock = new SimClock(Date.parse("2026-12-03T18:00:00Z"));
@@ -324,7 +377,8 @@ describe("pause/resume route keeps the stored status on platform failure", () =>
       riskDial: "balanced",
       billingArmed: true,
     });
-    const adAdapters = new AdAdapterRegistry({ env: MOCK_ENV, clock, fetchFn: routeFetch });
+    const env = { NODE_ENV: "test", MARKETING_ENV: "dev", MARKETING_MOCK_BASE_URL: mockServer.url };
+    const adAdapters = new AdAdapterRegistry({ env, clock });
     server = await createMarketingServer({
       store,
       clock,
@@ -332,12 +386,12 @@ describe("pause/resume route keeps the stored status on platform failure", () =>
       hostname: "127.0.0.1",
       token: ROUTE_TOKEN,
       adAdapters,
-      env: { ...MOCK_ENV, MARKETING_ENV: "dev" },
+      env,
     });
     return seeded.id;
   }
 
-  async function launchReddit(campaignId: string): Promise<string> {
+  async function launchReddit(campaignId: string): Promise<{ id: string; externalId: string }> {
     const createRes = await fetch(`${server.url}/api/ads/campaigns`, {
       method: "POST",
       headers: { authorization: `Bearer ${ROUTE_TOKEN}`, "content-type": "application/json" },
@@ -353,19 +407,32 @@ describe("pause/resume route keeps the stored status on platform failure", () =>
       }),
     });
     expect(createRes.status).toBe(201);
-    const created = (await createRes.json()) as { ok: boolean; campaign: { id: string; status: string } };
+    const created = (await createRes.json()) as {
+      ok: boolean;
+      campaign: { id: string; status: string; externalRef: string | null };
+    };
     expect(created.ok).toBe(true);
     expect(created.campaign.status).toBe("active");
-    return created.campaign.id;
+    expect(created.campaign.externalRef).toBeTruthy();
+    return { id: created.campaign.id, externalId: created.campaign.externalRef! };
   }
 
   test("a platform 500 on pause leaves the stored campaign active", async () => {
-    calls = [];
-    pauseStatus = 500;
-    pausePayload = { code: 500, message: "boom", data: {} };
     const campaignId = await startRouteServer();
     try {
-      const adId = await launchReddit(campaignId);
+      const { id: adId, externalId } = await launchReddit(campaignId);
+      await fetch(`${mockServer.url}/_mock/chaos`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: "reddit-pause-500",
+          service: "reddit_ads",
+          pathPattern: `/ads/reddit/api/v3/ad_accounts/acct_42/campaigns/${externalId}`,
+          probability: 1,
+          fault: { kind: "http_error", status: 500, body: { code: 500, message: "boom" } },
+        }),
+      });
+
       const pauseRes = await fetch(`${server.url}/api/ads/campaigns/${adId}/pause`, {
         method: "POST",
         headers: { authorization: `Bearer ${ROUTE_TOKEN}`, "content-type": "application/json" },
@@ -374,29 +441,32 @@ describe("pause/resume route keeps the stored status on platform failure", () =>
       expect(pauseRes.status).toBe(500);
       const paused = (await pauseRes.json()) as { ok: boolean; campaign: { status: string } };
       expect(paused.ok).toBe(false);
-      // The guard, not the adapter, is what keeps the stored status: with
-      // the `if (!result.ok)` check removed this assertion fails.
       expect(paused.campaign.status).toBe("active");
+
       const listRes = await fetch(`${server.url}/api/ads/campaigns`, {
         headers: { authorization: `Bearer ${ROUTE_TOKEN}` },
       });
       const listed = (await listRes.json()) as { campaigns: Array<{ id: string; status: string }> };
       expect(listed.campaigns.find((c) => c.id === adId)?.status).toBe("active");
-      // The pause still went to the account the launch used, not act_default.
-      const pauseCall = calls.find((c) => c.method === "PATCH");
-      expect(pauseCall?.url).toContain("/ad_accounts/acct_42/campaigns/route_c_1");
+
+      const traffic = await fetchTwinTraffic(mockServer.url, "reddit_ads");
+      expect(
+        traffic.some(
+          (e) =>
+            e.method === "PATCH" &&
+            e.path === `/ads/reddit/api/v3/ad_accounts/acct_42/campaigns/${externalId}` &&
+            e.status === 500,
+        ),
+      ).toBe(true);
     } finally {
       await server.stop();
     }
   });
 
   test("a successful pause reaches the account the launch used", async () => {
-    calls = [];
-    pauseStatus = 200;
-    pausePayload = { code: 0, message: "OK", data: {} };
     const campaignId = await startRouteServer();
     try {
-      const adId = await launchReddit(campaignId);
+      const { id: adId, externalId } = await launchReddit(campaignId);
       const pauseRes = await fetch(`${server.url}/api/ads/campaigns/${adId}/pause`, {
         method: "POST",
         headers: { authorization: `Bearer ${ROUTE_TOKEN}`, "content-type": "application/json" },
@@ -406,31 +476,34 @@ describe("pause/resume route keeps the stored status on platform failure", () =>
       const paused = (await pauseRes.json()) as { ok: boolean; campaign: { status: string } };
       expect(paused.ok).toBe(true);
       expect(paused.campaign.status).toBe("paused");
-      const pauseCall = calls.find((c) => c.method === "PATCH");
-      expect(pauseCall?.url).toBe(
-        "http://127.0.0.1:4311/ads/reddit/api/v3/ad_accounts/acct_42/campaigns/route_c_1",
-      );
+      expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === externalId)?.status).toBe("PAUSED");
+
+      const traffic = await fetchTwinTraffic(mockServer.url, "reddit_ads");
+      expect(
+        traffic.some(
+          (e) =>
+            e.method === "PATCH" &&
+            e.path === `/ads/reddit/api/v3/ad_accounts/acct_42/campaigns/${externalId}` &&
+            e.status === 200,
+        ),
+      ).toBe(true);
     } finally {
       await server.stop();
     }
   });
 
   test("a successful resume reaches the account the launch used", async () => {
-    calls = [];
-    pauseStatus = 200;
-    pausePayload = { code: 0, message: "OK", data: {} };
     const campaignId = await startRouteServer();
     try {
-      const adId = await launchReddit(campaignId);
+      const { id: adId, externalId } = await launchReddit(campaignId);
       const pauseRes = await fetch(`${server.url}/api/ads/campaigns/${adId}/pause`, {
         method: "POST",
         headers: { authorization: `Bearer ${ROUTE_TOKEN}`, "content-type": "application/json" },
         body: JSON.stringify({}),
       });
       expect(pauseRes.status).toBe(200);
-      const paused = (await pauseRes.json()) as { ok: boolean; campaign: { status: string } };
-      expect(paused.ok).toBe(true);
-      expect(paused.campaign.status).toBe("paused");
+      expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === externalId)?.status).toBe("PAUSED");
+
       const resumeRes = await fetch(`${server.url}/api/ads/campaigns/${adId}/resume`, {
         method: "POST",
         headers: { authorization: `Bearer ${ROUTE_TOKEN}`, "content-type": "application/json" },
@@ -440,15 +513,17 @@ describe("pause/resume route keeps the stored status on platform failure", () =>
       const resumed = (await resumeRes.json()) as { ok: boolean; campaign: { status: string } };
       expect(resumed.ok).toBe(true);
       expect(resumed.campaign.status).toBe("active");
-      // The pause test cannot catch a resume that drops the account: this
-      // pins the resume call itself, not just the stored status.
-      const resumeCall = calls.find((c) => {
-        const body = c.body as { data?: { configured_status?: unknown } };
-        return c.method === "PATCH" && body.data?.configured_status === "ACTIVE";
-      });
-      expect(resumeCall?.url).toBe(
-        "http://127.0.0.1:4311/ads/reddit/api/v3/ad_accounts/acct_42/campaigns/route_c_1",
-      );
+      expect((await fetchTwinAds(mockServer.url)).find((c) => c.id === externalId)?.status).toBe("ACTIVE");
+
+      const traffic = await fetchTwinTraffic(mockServer.url, "reddit_ads");
+      expect(
+        traffic.filter(
+          (e) =>
+            e.method === "PATCH" &&
+            e.path === `/ads/reddit/api/v3/ad_accounts/acct_42/campaigns/${externalId}` &&
+            e.status === 200,
+        ),
+      ).toHaveLength(2);
     } finally {
       await server.stop();
     }

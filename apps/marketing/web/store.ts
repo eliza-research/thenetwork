@@ -118,6 +118,7 @@ const emptyDatasets = (): WorkspaceDatasets => ({
   devices: [],
   banditArms: [],
   adCampaigns: [],
+  adAdapters: [],
   supplyDemandCells: [],
   deals: [],
   qrBatches: [],
@@ -438,7 +439,7 @@ class MarketingStore {
           },
         });
       } else if (workspace === "outreach") {
-        const [dealsRes, qrRes, vipsRes, videosRes, outreachRes, humansRes, adsRes] = await Promise.all([
+        const [dealsRes, qrRes, vipsRes, videosRes, outreachRes, humansRes, adsRes, adsStatusRes] = await Promise.all([
           this.api.getBdDeals().catch(() => ({ deals: [] })),
           this.api.getQrBatches().catch(() => ({ batches: [] })),
           this.api.getVips().catch(() => ({ prospects: [] })),
@@ -446,7 +447,13 @@ class MarketingStore {
           this.api.getOutreach().catch(() => ({ messages: [], gmailDraftsEnabled: false })),
           this.api.getHumans().catch(() => ({ humans: [] })),
           this.api.getAdCampaigns().catch(() => null),
+          this.api.getAdsStatus().catch(() => null),
         ]);
+        const resolvedAdAdapters =
+          (Array.isArray(adsStatusRes?.platforms) && adsStatusRes.platforms.length > 0 && adsStatusRes.platforms) ||
+          (Array.isArray(adsRes?.adapters) && adsRes.adapters.length > 0 && adsRes.adapters) ||
+          this.state.summary?.overview.adAdapters ||
+          this.state.datasets.adAdapters;
         this.update({
           gmailDraftsEnabled: outreachRes.gmailDraftsEnabled === true,
           datasets: {
@@ -458,6 +465,7 @@ class MarketingStore {
             outreach: outreachRes.messages as WorkspaceDatasets["outreach"],
             humans: humansRes.humans as WorkspaceDatasets["humans"],
             adCampaigns: Array.isArray(adsRes?.campaigns) ? adsRes.campaigns : this.state.datasets.adCampaigns,
+            adAdapters: resolvedAdAdapters,
           },
         });
       } else if (workspace === "trust") {

@@ -162,8 +162,11 @@ export function registerStripeWebhook(
 export function summarizeStripeState(state: MockSessionState): Record<string, unknown> {
   const st = getStripeTwinState(state);
   return {
+    balanceCents: state.stripeBalanceCents,
     accounts: [...st.accounts.values()],
-    transfers: [...st.transfers.values()],
+    customers: [...st.customers.values()],
+    paymentIntents: [...st.paymentIntents.values()],
+    transfers: [...state.stripeTransfers.values()],
     financialAccounts: [...st.financialAccounts.values()],
     outboundPayments: [...st.outboundPayments.values()],
     webhookTargets: [...st.webhookTargets.values()].map(({ secret: _s, ...rest }) => rest),
@@ -393,52 +396,6 @@ export async function handleStripeRequest(
     };
   }
 
-  // ---- Connect Transfers ----
-  if (subPath === "/transfers") {
-    if (req.method === "GET") {
-      return { service: "ops", response: jsonResponse({ object: "list", data: [...st.transfers.values()], has_more: false }, 200, headers), rateLimit: rateMeta };
-    }
-    if (req.method === "POST") {
-      const amount = Math.round(numField(body, "amount", 0));
-      const destination = strField(body, "destination", "acct_mock");
-      const currency = strField(body, "currency", "usd");
-      const description = strField(body, "description", "");
-      if (amount <= 0) {
-        return { service: "ops", response: jsonResponse({ error: { type: "invalid_request_error", message: "amount must be positive" } }, 400, headers), rateLimit: rateMeta };
-      }
-      const id = ctx.registry.nextId(ctx.state, "tr");
-      const transfer: StripeTransferRecord = {
-        id,
-        object: "transfer",
-        amount,
-        currency,
-        destination,
-        description,
-        created,
-      };
-      st.transfers.set(id, transfer);
-      ctx.state.opsRecords.set(id, {
-        id,
-        provider: "stripe_connect",
-        kind: "transfer",
-        idempotencyKey,
-        payload: transfer as unknown as Record<string, unknown>,
-        createdAtMs: nowMs,
-      });
-      const resp = transfer as unknown as Record<string, unknown>;
-      recordIdempotent(200, resp);
-      const hooks = await emitStripeEvent(ctx, "transfer.created", resp);
-      return {
-        service: "ops",
-        response: jsonResponse(resp, 200, headers),
-        responseSummary: { id, amount, destination },
-        rateLimit: rateMeta,
-        ...(hooks.length ? { webhookTriggered: hooks } : {}),
-      };
-    }
-  }
-
-  // ---- Treasury Financial Accounts ----
   if (subPath === "/treasury/financial_accounts") {
     if (req.method === "GET") {
       const data = [...st.financialAccounts.values()].map((fa) => ({

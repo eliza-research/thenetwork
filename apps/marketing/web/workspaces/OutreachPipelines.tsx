@@ -91,6 +91,12 @@ const bdVerticals = [
   { value: "all", label: "All Apps" },
 ];
 
+const bdContractKinds = [
+  { value: "venue_placement", label: "Venue Placement" },
+  { value: "event_host_afterparty", label: "Event / Afterparty Host" },
+  { value: "nyll_191d_contractor", label: "NYLL 191-d Contractor" },
+];
+
 const vipStatuses = ["discovered", "scored", "drafted", "invited", "replied", "onboarded", "declined"];
 
 const gmailStatusLabels: Partial<Record<OutreachMessage["status"], string>> = {
@@ -265,6 +271,7 @@ export function OutreachPipelinesWorkspace() {
   const [bdPhone, setBdPhone] = useState("");
   const [bdOfferUsd, setBdOfferUsd] = useState("250");
   const [bdNotes, setBdNotes] = useState("");
+  const [bdContractKind, setBdContractKind] = useState("venue_placement");
   const [contractModal, setContractModal] = useState<{ venue: string; hash: string; text: string } | null>(null);
 
   const [qrCode, setQrCode] = useState("");
@@ -319,6 +326,12 @@ export function OutreachPipelinesWorkspace() {
   const [adName, setAdName] = useState("");
   const [adDailyUsd, setAdDailyUsd] = useState("100");
   const [adDestUrl, setAdDestUrl] = useState("https://ntwrk.party");
+  const [adAccountId, setAdAccountId] = useState("");
+  const [adCopy, setAdCopy] = useState("");
+  const [convDialogOpen, setConvDialogOpen] = useState(false);
+  const [convPlatform, setConvPlatform] = useState<AdPlatform>("meta");
+  const [convEventName, setConvEventName] = useState("CompleteRegistration");
+  const [convValueUsd, setConvValueUsd] = useState("15");
 
   const [appliedPrefill, setAppliedPrefill] = useState(s.outreachPrefill);
   if (s.outreachPrefill && s.outreachPrefill !== appliedPrefill) {
@@ -335,6 +348,7 @@ export function OutreachPipelinesWorkspace() {
   }
 
   const { campaigns, agents, deals, qrBatches, vips, videos, outreach, humans, adCampaigns } = s.datasets;
+  const adAdapters = s.datasets.adAdapters.length > 0 ? s.datasets.adAdapters : (s.summary?.overview.adAdapters ?? []);
   const activeCampaignId = s.selectedCampaignId || campaigns[0]?.id || "";
   const selectedAgentId = outreachAgentId || agents[0]?.id || "";
   const isEmailChannel = outreachChannel === "gmail_local" || outreachChannel === "email";
@@ -466,19 +480,47 @@ export function OutreachPipelinesWorkspace() {
     setBusy("create-ad");
     try {
       await marketingStore.api.createAdCampaign({
+        ...(activeCampaignId ? { campaignId: activeCampaignId } : {}),
         platform: adPlatform,
         appId: adAppId,
         city: adCity.trim() || s.selectedCity || "nyc",
         name: cleanName,
         dailyBudgetCents,
         destinationUrl: cleanUrl,
+        ...(adAccountId.trim() ? { accountId: adAccountId.trim() } : {}),
+        ...(adCopy.trim() ? { adCopy: adCopy.trim() } : {}),
       });
       setAdDialogOpen(false);
       setAdName("");
+      setAdAccountId("");
+      setAdCopy("");
       marketingStore.pushToast("ok", `Created ${adPlatform.toUpperCase()} ad campaign "${cleanName}"`);
       await marketingStore.loadWorkspaceData("outreach");
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to create ad campaign");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSendTestConversion = async (event: FormEvent) => {
+    event.preventDefault();
+    const eventName = convEventName.trim() || "CompleteRegistration";
+    const valueCents = Math.max(0, Math.round((Number.parseFloat(convValueUsd) || 0) * 100));
+    setBusy("send-ad-conv");
+    try {
+      const eventId = `conv-${convPlatform}-${typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID().slice(0, 8) : String(adCampaigns.length + 1)}`;
+      await marketingStore.api.sendAdConversion({
+        platform: convPlatform,
+        eventName,
+        eventId,
+        valueCents,
+        ...(activeCampaignId ? { campaignId: activeCampaignId } : {}),
+      });
+      setConvDialogOpen(false);
+      marketingStore.pushToast("ok", `Forwarded ${eventName} conversion to ${convPlatform.toUpperCase()}`);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Conversion dispatch failed");
     } finally {
       setBusy(null);
     }
@@ -721,6 +763,10 @@ export function OutreachPipelinesWorkspace() {
     try {
       const res = await marketingStore.api.pollGmailInbox({ campaignId: activeCampaignId || undefined, sinceDays: 7 });
       marketingStore.recordGmailPoll(res);
+      const scanned = res.scanned ?? res.polled ?? 0;
+      const ignored = Array.isArray(res.messages)
+        ? res.messages.filter((m) => m.tracked === false || m.kind === "ignored").length
+        : 0;
       const replies = res.repliesCount ?? countField(res.replies);
       const bounces = res.bouncesCount ?? countField(res.bounces);
       const stops = res.stopsCount ?? countField(res.stops);
@@ -729,7 +775,7 @@ export function OutreachPipelinesWorkspace() {
         res.ok === false ? "destructive" : "ok",
         res.ok === false
           ? (res.reason ?? "Gmail poll failed")
-          : `Polled Gmail: ${replies} replies · ${bounces} bounces · ${stops} STOPs · ${minors} minors`,
+          : `Polled Gmail: ${scanned} scanned · ${replies} replies · ${bounces} bounces · ${stops} STOPs · ${minors} minors${ignored > 0 ? ` · ${ignored} untracked ignored` : ""}`,
       );
       await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("outreach")]);
     } catch (err) {
@@ -975,11 +1021,20 @@ export function OutreachPipelinesWorkspace() {
 
       {view === "bd" ? (
         <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-foreground">Venue Business Development Pipeline</h2>
-            <Button variant="primary" size="sm" onClick={openCreateBd}>
-              New BD Deal
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-44">
+                <Select aria-label="Clickwrap contract kind" value={bdContractKind} onValueChange={setBdContractKind} className="h-8 text-xs">
+                  {bdContractKinds.map((k) => (
+                    <SelectItem key={k.value} value={k.value}>{k.label}</SelectItem>
+                  ))}
+                </Select>
+              </div>
+              <Button variant="primary" size="sm" onClick={openCreateBd}>
+                New BD Deal
+              </Button>
+            </div>
           </div>
           <div className="overflow-x-auto rounded-md border border-border bg-card">
             <DataTable
@@ -1026,11 +1081,11 @@ export function OutreachPipelinesWorkspace() {
                             void (async () => {
                               setBusy(`contract-${deal.id}`);
                               try {
-                                const res = await marketingStore.api.generateBdContract(deal.id, "venue_placement");
+                                const res = await marketingStore.api.generateBdContract(deal.id, bdContractKind);
                                 setContractModal({
                                   venue: deal.venueName,
                                   hash: res.contract?.contractHash ?? "",
-                                  text: res.contract?.termsText ?? JSON.stringify(res.contract ?? {}, null, 2),
+                                  text: res.contract?.text ?? res.contract?.termsText ?? JSON.stringify(res.contract ?? {}, null, 2),
                                 });
                                 marketingStore.pushToast("ok", `Clickwrap contract generated for ${deal.venueName}`);
                                 await marketingStore.loadWorkspaceData("outreach");
@@ -1873,7 +1928,10 @@ export function OutreachPipelinesWorkspace() {
                 Launch, pause, or resume paid acquisition campaigns across Meta, Google, TikTok, Reddit, and X.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => setConvDialogOpen(true)}>
+                Test Conversion
+              </Button>
               <Button variant="outline" size="sm" onClick={() => void marketingStore.loadWorkspaceData("outreach")}>
                 Refresh
               </Button>
@@ -1890,6 +1948,22 @@ export function OutreachPipelinesWorkspace() {
             </div>
           </div>
 
+          {adAdapters.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs">
+              <span className="font-medium text-muted-foreground">Ad Platforms:</span>
+              {adAdapters.map((aa) => (
+                <div key={aa.platform} className="flex items-center gap-1.5 rounded-sm border border-border bg-background px-2 py-1">
+                  <span className="font-medium text-foreground">{humanize(aa.platform)}</span>
+                  <StatusMark
+                    tone={aa.configured && !aa.mockMode ? "ok" : aa.mockMode ? "warn" : "neutral"}
+                    label={aa.mockMode ? "Mock HTTP" : aa.configured ? "Live ready" : "Dry-run"}
+                    showLabel
+                  />
+                </div>
+              ))}
+            </div>
+          ) : null}
+
           <div className="overflow-x-auto rounded-md border border-border bg-card">
             <DataTable
               columns={[
@@ -1904,6 +1978,15 @@ export function OutreachPipelinesWorkspace() {
             >
               {adCampaigns.map((camp) => {
                 const isPaused = camp.status === "paused";
+                const isFailed = camp.status === "failed" || camp.status === "error";
+                const ref = camp.externalRef ?? camp.externalCampaignId ?? null;
+                const accountId = typeof camp.metadata?.accountId === "string" ? camp.metadata.accountId : null;
+                const reason =
+                  typeof camp.metadata?.lastReason === "string"
+                    ? camp.metadata.lastReason
+                    : typeof camp.metadata?.reason === "string"
+                      ? camp.metadata.reason
+                      : null;
                 return (
                   <TableRow key={camp.id}>
                     <DataCell>
@@ -1913,13 +1996,23 @@ export function OutreachPipelinesWorkspace() {
                           {camp.destinationUrl}
                         </div>
                       ) : null}
+                      {ref || accountId ? (
+                        <div className="font-mono text-xs text-muted-foreground">
+                          {[accountId ? `acct:${accountId}` : null, ref ? `ref:${ref}` : null].filter(Boolean).join(" · ")}
+                        </div>
+                      ) : null}
+                      {reason && isFailed ? (
+                        <div className="max-w-64 truncate text-xs text-destructive" title={reason}>
+                          {reason}
+                        </div>
+                      ) : null}
                     </DataCell>
                     <DataCell>{humanize(camp.platform)}</DataCell>
                     <DataCell muted>{`${camp.appId} · ${camp.city.toUpperCase()}`}</DataCell>
                     <DataCell numeric>{formatUsdCents(camp.dailyBudgetCents)}</DataCell>
                     <DataCell>
                       <StatusMark
-                        tone={camp.status === "active" ? "ok" : camp.status === "error" ? "destructive" : "warn"}
+                        tone={camp.status === "active" ? "ok" : isFailed ? "destructive" : "warn"}
                         label={humanize(camp.status)}
                         showLabel
                       />
@@ -1928,6 +2021,7 @@ export function OutreachPipelinesWorkspace() {
                       <Button
                         variant="outline"
                         size="sm"
+                        disabled={isFailed}
                         loading={busy === `ad-${camp.id}`}
                         onClick={() => void handleToggleAdCampaign(camp)}
                       >
@@ -1984,13 +2078,53 @@ export function OutreachPipelinesWorkspace() {
                 <Input id="ad-budget" type="number" min="1" value={adDailyUsd} onChange={(e) => setAdDailyUsd(e.target.value)} className="h-8 text-xs" />
               </div>
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="ad-dest" className="text-xs">Destination URL</Label>
+                <Input id="ad-dest" placeholder="https://ntwrk.party" value={adDestUrl} onChange={(e) => setAdDestUrl(e.target.value)} className="h-8 text-xs" />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="ad-account" className="text-xs">Ad Account ID (optional)</Label>
+                <Input id="ad-account" placeholder="act_12345" value={adAccountId} onChange={(e) => setAdAccountId(e.target.value)} className="h-8 text-xs" />
+              </div>
+            </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="ad-dest" className="text-xs">Destination URL</Label>
-              <Input id="ad-dest" placeholder="https://ntwrk.party" value={adDestUrl} onChange={(e) => setAdDestUrl(e.target.value)} className="h-8 text-xs" />
+              <Label htmlFor="ad-copy" className="text-xs">Ad Copy (optional)</Label>
+              <Textarea id="ad-copy" placeholder="Curated in-person NYC introductions for verified 18+ locals." value={adCopy} onChange={(e) => setAdCopy(e.target.value)} />
             </div>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => setAdDialogOpen(false)}>Cancel</Button>
               <Button type="submit" variant="primary" size="sm" loading={busy === "create-ad"}>Create Campaign</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={convDialogOpen} onOpenChange={setConvDialogOpen}>
+        <DialogContent>
+          <DialogTitle>Send Test Ad Conversion</DialogTitle>
+          <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleSendTestConversion(e)}>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <Label className="text-xs">Platform</Label>
+                <Select aria-label="Conversion platform" value={convPlatform} onValueChange={(v) => setConvPlatform(v as AdPlatform)} className="h-8 text-xs">
+                  {adPlatforms.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
+                  ))}
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="conv-val" className="text-xs">Value ($)</Label>
+                <Input id="conv-val" type="number" min="0" value={convValueUsd} onChange={(e) => setConvValueUsd(e.target.value)} className="h-8 text-xs" />
+              </div>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="conv-event" className="text-xs">Event Name</Label>
+              <Input id="conv-event" placeholder="CompleteRegistration" value={convEventName} onChange={(e) => setConvEventName(e.target.value)} className="h-8 text-xs" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setConvDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" size="sm" loading={busy === "send-ad-conv"}>Forward Conversion</Button>
             </div>
           </form>
         </DialogContent>

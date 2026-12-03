@@ -1234,8 +1234,8 @@
                     <td>${P.escapeHtml(ad.platform.toUpperCase())}</td>
                     <td class="muted">${P.escapeHtml(ad.appId)} · ${P.escapeHtml(ad.city.toUpperCase())}</td>
                     <td class="tabular">${formatUsd(ad.dailyBudgetCents)}</td>
-                    <td>${P.statusMarkHtml(ad.status === "active" ? "ok" : "warn", ad.status)}</td>
-                    <td><button type="button" class="btn btn-outline btn-sm" data-toggle-ad="${ad.id}">${ad.status === "paused" ? "Resume" : "Pause"}</button></td>
+                    <td>${P.statusMarkHtml(ad.status === "active" ? "ok" : ad.status === "failed" ? "destructive" : "warn", ad.status)}</td>
+                    <td><button type="button" class="btn btn-outline btn-sm" ${ad.status === "failed" ? "disabled" : ""} data-toggle-ad="${ad.id}">${ad.status === "paused" ? "Resume" : "Pause"}</button></td>
                   </tr>`).join("")}
                 </tbody>
               </table>
@@ -1790,8 +1790,10 @@
               </select>
               <select class="select" aria-label="Role" data-hp-role>
                 <option value="street_fliering"${m.role === "street_fliering" ? " selected" : ""}>Street Fliering (18+)</option>
+                <option value="event_activation"${m.role === "event_activation" ? " selected" : ""}>Event Activation</option>
                 <option value="creator_video"${m.role === "creator_video" ? " selected" : ""}>Creator Video Shoot</option>
-                <option value="salon_host"${m.role === "salon_host" ? " selected" : ""}>Venue / Salon Host</option>
+                <option value="agency_booking"${m.role === "agency_booking" ? " selected" : ""}>Agency Booking</option>
+                <option value="rentahuman_courier"${m.role === "rentahuman_courier" ? " selected" : ""}>RentAHuman Courier</option>
               </select>
             </div>
             <input class="input" type="number" min="22" value="${m.rate || 28}" aria-label="Hourly rate USD" data-hp-rate />
@@ -1832,16 +1834,18 @@
           </div></div>`;
         }
         if (m.type === "submit-proof") {
+          const pfKind = m.kind || "street_shift";
           return `<div class="modal-backdrop" data-proto-id="modal-submit-proof"><div class="modal-card">
             <div class="row-between"><strong>Submit Task Proof</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
             <select class="select" aria-label="Task" data-pf-task>
-              ${state.tasks.map((t) => `<option value="${t.id}">${P.escapeHtml(t.title)}</option>`).join("")}
+              ${state.tasks.map((t) => `<option value="${t.id}"${m.taskId === t.id ? " selected" : ""}>${P.escapeHtml(t.title)}</option>`).join("")}
             </select>
             <div class="grid-2">
               <select class="select" aria-label="Proof kind" data-pf-kind>
-                <option value="street_shift">Street Shift Photo + Geo</option>
-                <option value="creator_video">Creator Video Link</option>
-                <option value="print_receipt">Print Receipt</option>
+                <option value="street_shift"${pfKind === "street_shift" ? " selected" : ""}>Street Shift Photo + Geo</option>
+                <option value="creator_video"${pfKind === "creator_video" ? " selected" : ""}>Creator Video Link</option>
+                <option value="event_checkin"${pfKind === "event_checkin" ? " selected" : ""}>Event Check-in</option>
+                <option value="print_receipt"${pfKind === "print_receipt" ? " selected" : ""}>Print Receipt</option>
               </select>
               <input class="input tabular" type="number" min="0" value="12" aria-label="Verified 18+ signups" data-pf-signups />
             </div>
@@ -1850,6 +1854,15 @@
               <label class="chip-row"><input type="checkbox" checked data-pf-geo /> Geo verified</label>
               <label class="chip-row"><input type="checkbox" checked data-pf-rel /> 18+ Release</label>
             </div>
+            ${pfKind === "creator_video" ? `<div class="stat-tile stack-sm" style="font-size:0.75rem" data-proto-id="proof-triple-ftc">
+              <strong>Structured Creator Disclosure (Triple-FTC)</strong>
+              <div class="chip-row">
+                <label class="chip-row"><input type="checkbox" checked data-pf-native /> Native Commercial Toggle</label>
+                <label class="chip-row"><input type="checkbox" checked data-pf-overlay /> Visual #Ad Overlay</label>
+                <label class="chip-row"><input type="checkbox" checked data-pf-spoken /> Spoken Disclosure</label>
+              </div>
+              <input class="input" value="#Ad Paid partnership with The Network" aria-label="Creator caption or transcript" data-pf-caption />
+            </div>` : ""}
             <input class="input" placeholder="Verifier notes (optional)" aria-label="Verifier notes" data-pf-notes />
             <div class="row-between">
               <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
@@ -1863,14 +1876,19 @@
             <input class="input" placeholder="Display name" aria-label="Display name" data-hm-name />
             <div class="grid-2">
               <select class="select" aria-label="Partner role" data-hm-role>
+                <option value="street_worker">Street Worker</option>
                 <option value="creator">Creator</option>
                 <option value="venue">Venue Contact</option>
                 <option value="vip">VIP</option>
-                <option value="field_crew">Field Crew</option>
+                <option value="agency">Agency</option>
+                <option value="applicant">Applicant</option>
               </select>
               <input class="input tabular" type="number" min="13" max="99" value="26" aria-label="Age" data-hm-age />
             </div>
-            <input class="input" type="email" placeholder="partner@example.com" aria-label="Partner email" data-hm-email />
+            <div class="grid-2">
+              <input class="input" type="email" placeholder="partner@example.com" aria-label="Partner email" data-hm-email />
+              <input class="input" type="tel" placeholder="+12125550199 (optional)" aria-label="Partner phone" data-hm-phone />
+            </div>
             <div class="row-between">
               <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
               <button type="button" class="btn btn-primary btn-sm" data-save-human>Add Human</button>
@@ -1917,8 +1935,7 @@
 
         const gmailPillText = g.needsTakeover ? "Gmail: Action needed" : g.ready ? (g.sendReady ? "Gmail: Direct send" : "Gmail: Drafts only") : "Set up local Gmail";
 
-        const activeCamp = state.campaigns.find((c) => c.id === state.selectedCampaignId) || state.campaigns[0];
-        const emergencyLockdown = Boolean(activeCamp && activeCamp.riskDial === "lockdown");
+        const emergencyLockdown = state.campaigns.some((c) => c.riskDial === "lockdown");
 
         root.innerHTML = `<div class="mkt-shell" data-proto-id="mkt-console">
           <header class="topbar" data-proto-id="mkt-topbar">
@@ -1977,7 +1994,7 @@
               <div class="chaos-wrap">
                 <button type="button" class="btn ${state.chaos.size > 0 ? "btn-destructive" : "btn-outline"} btn-sm" data-toggle-chaos-menu data-proto-id="sim-chaos-btn" aria-expanded="${state.chaosOpen ? "true" : "false"}">Chaos${state.chaos.size > 0 ? ` (${state.chaos.size})` : ""}</button>
                 ${state.chaosOpen ? `<div class="chaos-menu" data-proto-id="sim-chaos-menu">
-                  ${["429 Spike", "Blooio Safety", "Core Backlog"].map((ch) => `<button type="button" class="proto-pill${state.chaos.has(ch) ? " active" : ""}" style="justify-content:flex-start;text-align:left" data-chaos="${ch}">${state.chaos.has(ch) ? "✓ " : ""}${ch}</button>`).join("")}
+                  ${["429 Spike", "Shadowban Wave", "Gmail Bounce Storm", "STOP Storm", "Blooio Safety", "Meta Ads Latency", "Core Backlog"].map((ch) => `<button type="button" class="proto-pill${state.chaos.has(ch) ? " active" : ""}" style="justify-content:flex-start;text-align:left" data-chaos="${ch}">${state.chaos.has(ch) ? "✓ " : ""}${ch}</button>`).join("")}
                 </div>` : ""}
               </div>
               <span class="tabular">Score <strong>${state.simScore}</strong></span>
@@ -2408,9 +2425,16 @@
             city,
             role,
             rate,
-            preview: `${city.toUpperCase()} ${role} · $${rate}/hr · Mandatory 18+ age verification, FTC #Ad disclosure script, geo-stamped shift proof, and W-9 collection above $500/yr.`,
+            preview: `${city.toUpperCase()} ${role} · $${rate}/hr · Clickwrap: https://ops.ntwrk.party/contractor-terms · Mandatory 18+ age verification, FTC #Ad disclosure script, geo-stamped shift proof, and W-9 collection above $500/yr.`,
           };
           render();
+        });
+        root.querySelector("[data-pf-kind]")?.addEventListener("change", (e) => {
+          if (state.modal && state.modal.type === "submit-proof") {
+            state.modal.kind = e.target.value;
+            state.modal.taskId = root.querySelector("[data-pf-task]")?.value;
+            render();
+          }
         });
         root.querySelector("[data-save-task]")?.addEventListener("click", () => {
           const title = (root.querySelector("[data-tk-title]")?.value || "").trim() || "East Village QR Handout Shift";
@@ -2428,14 +2452,21 @@
           const task = state.tasks.find((t) => t.id === taskId);
           const kind = root.querySelector("[data-pf-kind]")?.value || "street_shift";
           const signups = Math.max(0, Number(root.querySelector("[data-pf-signups]")?.value || 0));
-          const ftc = Boolean(root.querySelector("[data-pf-ftc]")?.checked);
+          let ftc = Boolean(root.querySelector("[data-pf-ftc]")?.checked);
+          if (kind === "creator_video") {
+            const nat = Boolean(root.querySelector("[data-pf-native]")?.checked);
+            const ov = Boolean(root.querySelector("[data-pf-overlay]")?.checked);
+            const sp = Boolean(root.querySelector("[data-pf-spoken]")?.checked);
+            const cap = (root.querySelector("[data-pf-caption]")?.value || "").trim();
+            if (!nat || !ov || !sp || !/#ad|paid partnership/i.test(cap)) ftc = false;
+          }
           const geo = Boolean(root.querySelector("[data-pf-geo]")?.checked);
           const release = Boolean(root.querySelector("[data-pf-rel]")?.checked);
           const notes = (root.querySelector("[data-pf-notes]")?.value || "").trim();
           state.proofs.unshift({ id: `p-${Date.now()}`, taskTitle: task ? task.title : "Field Task", kind, ftc, geo, release, signups, verdict: "pending", notes });
           if (task) task.status = "proof_submitted";
           state.modal = null;
-          pushToast("ok", "Submitted task proof for review.");
+          pushToast(ftc ? "ok" : "destructive", ftc ? "Submitted task proof for review." : "Submitted proof flagged: Triple-FTC disclosure incomplete.");
         });
         root.querySelector("[data-save-human]")?.addEventListener("click", () => {
           const displayLabel = (root.querySelector("[data-hm-name]")?.value || "").trim() || "Samira Patel";

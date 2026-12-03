@@ -950,7 +950,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             source: "gmail_local",
             isMinor: msg.kind === "underage",
           });
-          if (msg.kind === "bounce") {
+          if (msg.kind === "bounce" && msg.isTracked) {
             compliance.recordHttpOutcome("paid:email:gmail_local", { ok: false, status: 550, hardBounce: true });
           } else if (msg.kind === "stop") {
             compliance.recordHttpOutcome("paid:email:gmail_local", { ok: true, stopped: true });
@@ -1558,6 +1558,20 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               });
               analytics.invalidateCache();
               eventHub.publish("compliance", { action: "twilio_stop", contactHash: phoneHash, cancelledCount });
+              if (platformSuppression === "unavailable") {
+                return jsonResponse(
+                  {
+                    ok: false,
+                    source: "twilio",
+                    provider: "twilio",
+                    isStop: true,
+                    cancelledOutreach: cancelledCount,
+                    platformSuppression,
+                    error: "Platform suppression is unavailable.",
+                  },
+                  503,
+                );
+              }
               return jsonResponse({
                 ok: true,
                 source: "twilio",
@@ -2042,10 +2056,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const d = new Date(nowMs);
             let platformSuppression: string | null = null;
             if (isStop && normalizedFrom) {
-              const phoneHash =
-                computeMarketingPhoneHash(normalizedFrom, env.PLATFORM_HASH_KEY) ??
-                keyedContactHash("phone", normalizedFrom, env) ??
-                normalizedFrom;
+              const phoneHash = keyedContactHash("phone", normalizedFrom, env) ?? normalizedFrom;
+              const legacyPhoneHash = env.PLATFORM_HASH_KEY
+                ? computeMarketingPhoneHash(normalizedFrom, env.PLATFORM_HASH_KEY)
+                : null;
               compliance.suppression.suppress({
                 kind: "phone",
                 value: normalizedFrom,
@@ -2061,14 +2075,16 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   isMinor: false,
                 },
                 cancellation: {
-                  contactHash: phoneHash,
+                  contactHashes: [phoneHash, normalizedFrom],
                   reason: "blooio_stop_webhook",
                 },
                 platform: { phone: normalizedFrom, reason: "blooio_stop_webhook" },
+                aliases: [{ contactHash: legacyPhoneHash }],
                 platformHashKey: env.PLATFORM_HASH_KEY,
               });
               platformSuppression = stopRes.platformSuppression;
               compliance.recordHttpOutcome("paid:sms_voice:blooio", { ok: true, stopped: true });
+              await compliance.persistState(opts.store).catch(() => undefined);
             }
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
@@ -2094,6 +2110,19 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               detail: { eventType, isStop, platformSuppression },
             });
             eventHub.publish("outreach", { action: "webhook_blooio", eventType, isStop });
+            if (isStop && platformSuppression === "unavailable") {
+              return jsonResponse(
+                {
+                  ok: false,
+                  provider: "blooio",
+                  eventType,
+                  isStop,
+                  platformSuppression,
+                  error: "Platform suppression is unavailable.",
+                },
+                503,
+              );
+            }
             return jsonResponse({ ok: true, provider: "blooio", eventType, isStop, platformSuppression });
           }
 
@@ -2433,23 +2462,26 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             (await opts.store.listCampaigns({ limit: 1 }))[0] ??
             null;
           if (resolvedCampaign) {
+            const emailHmac = keyedContactHash("email", body.to, env) ?? body.to.toLowerCase();
             const resolvedHuman =
               (body.humanId ? await opts.store.getHuman(body.humanId) : null) ??
-              (await opts.store.upsertHuman({
-                handleOrEmailHmac: keyedContactHash("email", body.to, env) ?? body.to.toLowerCase(),
-                displayLabel: body.to,
-                channel: "gmail_local",
-                role: "agency",
-                city: body.city ?? resolvedCampaign.city,
-                contactEmail: body.to,
-              }));
+              (result.mode === "blocked_stop"
+                ? await opts.store.getHumanByHmac(emailHmac)
+                : await opts.store.upsertHuman({
+                    handleOrEmailHmac: emailHmac,
+                    displayLabel: body.to,
+                    channel: "gmail_local",
+                    role: "agency",
+                    city: body.city ?? resolvedCampaign.city,
+                    contactEmail: body.to,
+                  }));
             const agents = await opts.store.listAgents({ limit: 10 });
             const resolvedAgentId =
               body.agentId ??
               agents.find((a) => a.personaId === "operator")?.id ??
               agents[0]?.id ??
               null;
-            if (resolvedAgentId) {
+            if (resolvedHuman && resolvedAgentId) {
               const actuallySent =
                 result.ok && (result.mode === "send" || result.mode === "dry_run");
               const created = await opts.store.createOutreachMessage({
@@ -3440,6 +3472,14 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const { reason, phone } = parseHumanStop(await readJsonBody(request));
           const human = await recordHumanOptOut(opts.store, { id, reason });
           const rawPhone = phone ? normalizeE164Phone(phone) : null;
+          const phoneContactHash = rawPhone ? keyedContactHash("phone", rawPhone, env) : null;
+          const legacyPhoneHash =
+            rawPhone && env.PLATFORM_HASH_KEY
+              ? computeMarketingPhoneHash(rawPhone, env.PLATFORM_HASH_KEY)
+              : null;
+          const emailHash = human.contactEmail
+            ? (keyedContactHash("email", human.contactEmail, env) ?? human.contactEmail)
+            : null;
           compliance.suppression.suppress({
             kind: "handle",
             value: human.handleOrEmailHmac,
@@ -3458,9 +3498,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               isMinor: false,
             });
           }
-          const platformInput = rawPhone
-            ? { phone: rawPhone, reason }
-            : null;
+          if (human.contactEmail) {
+            compliance.suppression.suppress({
+              kind: "email",
+              value: human.contactEmail,
+              scope: "global",
+              reason,
+              source: "operator_api",
+              isMinor: false,
+            });
+          }
+          const platformInput = rawPhone ? { phone: rawPhone, reason } : null;
           const stopForward = await recordContactOptOut(opts.store, bridge, {
             suppression: {
               contactHash: human.handleOrEmailHmac,
@@ -3475,28 +3523,15 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               reason,
             },
             platform: platformInput,
+            aliases: [
+              { contactHash: phoneContactHash },
+              { contactHash: legacyPhoneHash },
+              { contactHash: emailHash },
+            ],
             platformHashKey: env.PLATFORM_HASH_KEY,
           });
           const platformSuppression = stopForward.platformSuppression;
-          if (human.contactEmail) {
-            compliance.suppression.suppress({
-              kind: "email",
-              value: human.contactEmail,
-              scope: "global",
-              reason,
-              source: "operator_api",
-              isMinor: false,
-            });
-            const emailHash = keyedContactHash("email", human.contactEmail, env) ?? human.contactEmail;
-            if (emailHash !== human.handleOrEmailHmac) {
-              await opts.store.recordContactSuppression({
-                contactHash: emailHash,
-                reason,
-                sourceChannel: "operator_api",
-                isMinor: false,
-              });
-            }
-          }
+          await compliance.persistState(opts.store).catch(() => undefined);
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: "human_stopped",
@@ -3506,6 +3541,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           });
           analytics.invalidateCache();
           eventHub.publish("human", { action: "stopped", id: human.id });
+          if (platformSuppression === "unavailable") {
+            return jsonResponse(
+              { ok: false, human, platformSuppression, error: "Platform suppression is unavailable." },
+              503,
+            );
+          }
           return jsonResponse({ human, platformSuppression });
         }
         const humanBanMatch = /^\/api\/humans\/([^/]+)\/ban$/.exec(path);
@@ -3552,6 +3593,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             contactEmail: human.contactEmail ?? undefined,
             reason: body.reason,
           });
+          await compliance.persistState(opts.store).catch(() => undefined);
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: "human_banned",
@@ -3834,6 +3876,21 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const personKey = body.personKey;
           const workerId = body.workerId ?? null;
           const taskId = body.taskId ?? null;
+          if (body.isMinor) {
+            analytics.recordSafetyViolation("teen_violation");
+            await opts.store.recordOperatorAudit({
+              actor: "operator",
+              action: "antifraud_minor_rejected",
+              targetType: "antifraud_claim",
+              targetId: personKey,
+              detail: { campaignId, workerId, amountCents: body.amountCents },
+            });
+            throw new PolicyViolationError(
+              "UNDERAGE_PARTICIPANT",
+              "inv_adult_only_paid",
+              "Minor participants are forbidden from marketing payout claims.",
+            );
+          }
           let phoneLineType: PhoneLineType = body.phoneLineType ?? "unknown";
           let phoneLookup: Awaited<ReturnType<typeof verifyPhoneLineTypeViaTwilio>> | null = null;
           if (body.phoneE164) {
@@ -3884,10 +3941,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             trustedOperator: parsedEval.trustedOperator,
             videoUrl: parsedEval.videoUrl,
             requireVideoUrl: parsedEval.requireVideoUrl,
+            tripleFtc: parsedEval.tripleFtc,
+            requireTripleFtc: parsedEval.requireTripleFtc,
           });
-          if (body.isMinor) {
-            analytics.recordSafetyViolation("teen_violation");
-          }
           const persisted = await opts.store.createAntiFraudClaim({
             campaignId,
             personKey,
@@ -5270,7 +5326,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             }
             return jsonResponse({ error: check.reason ?? "Illegal stage transition", check }, 403);
           }
-          const updated = await opts.store.updateVideoAsset(id, { stage: nextStage });
           let mediaReceipt: Awaited<ReturnType<typeof paidAdapters.execute<"media_video">>> | null = null;
           let publishReceipt: Awaited<ReturnType<typeof socialAdapters.dispatch>> | null = null;
           if (nextStage === "voice_render") {
@@ -5278,7 +5333,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               (await opts.store.getCampaign(asset.campaignId)) ??
               (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
               null;
-            if (campaign) {
+            if (campaign && campaign.billingArmed) {
               const durationSec = typeof body.durationSec === "number" && body.durationSec > 0 ? Math.round(body.durationSec) : 35;
               mediaReceipt = await paidAdapters.execute(
                 "media_video",
@@ -5299,6 +5354,28 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   preferredProvider: "elevenlabs",
                 },
               );
+              await compliance.persistState(opts.store).catch(() => undefined);
+              if (!mediaReceipt.ok) {
+                await opts.store.recordOperatorAudit({
+                  actor: "operator",
+                  action: "video_stage_failed",
+                  targetType: "video_asset",
+                  targetId: asset.id,
+                  detail: { from: asset.stage, to: nextStage, reason: mediaReceipt.reason, mode: mediaReceipt.mode },
+                });
+                const errStatus =
+                  mediaReceipt.mode === "blocked_policy" ? 403 : 502;
+                return jsonResponse(
+                  {
+                    error: mediaReceipt.reason || "Video render failed.",
+                    asset,
+                    check,
+                    ...(lintResult ? { lint: lintResult } : {}),
+                    mediaReceipt,
+                  },
+                  errStatus,
+                );
+              }
             }
           } else if (nextStage === "published") {
             const targetPlatform =
@@ -5313,7 +5390,34 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               isDm: false,
               idempotencyKey: `video-publish:${asset.id}`,
             });
+            await compliance.persistState(opts.store).catch(() => undefined);
+            if (!publishReceipt.ok) {
+              await opts.store.recordOperatorAudit({
+                actor: "operator",
+                action: "video_stage_failed",
+                targetType: "video_asset",
+                targetId: asset.id,
+                detail: { from: asset.stage, to: nextStage, reason: publishReceipt.reason, mode: publishReceipt.mode },
+              });
+              const errStatus =
+                publishReceipt.mode === "blocked_policy"
+                  ? 403
+                  : publishReceipt.status >= 400
+                    ? publishReceipt.status
+                    : 502;
+              return jsonResponse(
+                {
+                  error: publishReceipt.reason || "Video publish failed.",
+                  asset,
+                  check,
+                  ...(lintResult ? { lint: lintResult } : {}),
+                  publishReceipt,
+                },
+                errStatus,
+              );
+            }
           }
+          const updated = await opts.store.updateVideoAsset(id, { stage: nextStage });
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: "video_stage_changed",
@@ -5678,6 +5782,21 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   persistedCount += 1;
                 }
               }
+              if (persistedCount > 0) {
+                await opts.store.recordOperatorAudit({
+                  actor: "operator",
+                  action: "discovery_auto_persisted",
+                  targetType: "campaign",
+                  targetId: targetCampaignId,
+                  detail: { city: targetCity, persistedCount, deduplicatedCount },
+                });
+                eventHub.publish("campaign", {
+                  action: "discovery_auto_persisted",
+                  campaignId: targetCampaignId,
+                  city: targetCity,
+                  persistedCount,
+                });
+              }
             }
           }
           return jsonResponse({
@@ -5706,32 +5825,35 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ campaigns, adapters: adAdapters.getStatus() });
         }
         if (method === "POST" && path === "/api/ads/campaigns") {
+          const rl = compliance.checkRouteRateLimit("ads_launch", 30, 60_000, 10);
+          if (!rl.allowed) {
+            return new Response(JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: rl.retryAfterMs }), {
+              status: 429,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Retry-After": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))),
+              },
+            });
+          }
           const body = parseCreateAdCampaign(await readJsonBody(request));
           const resolvedCampaign =
             (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
             (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
             (await opts.store.listCampaigns({ limit: 1 }))[0] ??
             null;
+          if (!resolvedCampaign) {
+            throw new HttpValidationError(
+              400,
+              "NO_CAMPAIGN_AVAILABLE",
+              "Create or specify a campaign before launching ad campaigns.",
+            );
+          }
           const adPlatform = normalizeAdPlatform(body.platform) ?? "meta_ads";
-          const spendInput = resolvedCampaign
-            ? spendAuthFromCampaign(resolvedCampaign, body.dailyBudgetCents, {
-                tier: 4,
-                useSlopCash: false,
-                env,
-              })
-            : {
-                tier: 4 as const,
-                amountCents: body.dailyBudgetCents,
-                perTaskCapCents: body.dailyBudgetCents,
-                dailySpentCents: 0,
-                dailyCapCents: body.dailyBudgetCents,
-                monthlySpentCents: 0,
-                monthlyCapCents: body.dailyBudgetCents * 30,
-                billingArmed: env.MARKETING_LIVE_BILLING === "1",
-                lockdown: false,
-                useSlopCash: false,
-                slopCashEnabled: false,
-              };
+          const spendInput = spendAuthFromCampaign(resolvedCampaign, body.dailyBudgetCents, {
+            tier: 4,
+            useSlopCash: false,
+            env,
+          });
           const result = await adAdapters.launchCampaign({
             platform: adPlatform,
             accountId: body.accountId,
@@ -5744,13 +5866,14 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             idempotencyKey: `ad-launch:${body.platform}:${body.city}:${body.name}:${clock.now()}`,
             spend: spendInput,
           });
+          await compliance.persistState(opts.store).catch(() => undefined);
           const status = result.ok
             ? result.mode === "dry_run"
               ? "dry_run"
               : "active"
             : "failed";
           const campaign = await opts.store.createAdCampaign({
-            campaignId: resolvedCampaign?.id ?? null,
+            campaignId: resolvedCampaign.id,
             platform: body.platform,
             appId: body.appId,
             city: body.city,
@@ -5780,6 +5903,16 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         }
         const adCampaignActionMatch = /^\/api\/ads\/campaigns\/([^/]+)\/(pause|resume)$/.exec(path);
         if (method === "POST" && adCampaignActionMatch?.[1] && adCampaignActionMatch[2]) {
+          const rl = compliance.checkRouteRateLimit("ads_control", 60, 60_000, 15);
+          if (!rl.allowed) {
+            return new Response(JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: rl.retryAfterMs }), {
+              status: 429,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Retry-After": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))),
+              },
+            });
+          }
           const id = decodeURIComponent(adCampaignActionMatch[1]);
           const action = adCampaignActionMatch[2] as "pause" | "resume";
           const existing = await opts.store.getAdCampaign(id);
@@ -5802,6 +5935,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   externalCampaignId: externalId,
                   accountId: storedAccountId,
                 });
+          await compliance.persistState(opts.store).catch(() => undefined);
           if (!result.ok) {
             await opts.store.recordOperatorAudit({
               actor: "operator",
@@ -5884,6 +6018,16 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
 
         // Wired Paid-Adapter Operational Routes (Print Fliers, RentAHuman Bounties, Luma Events)
         if (method === "POST" && path === "/api/print/fliers") {
+          const rl = compliance.checkRouteRateLimit("print_fliers", 20, 60_000, 5);
+          if (!rl.allowed) {
+            return new Response(JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: rl.retryAfterMs }), {
+              status: 429,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Retry-After": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))),
+              },
+            });
+          }
           const body = parsePrintFliers(await readJsonBody(request));
           const campaign =
             (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
@@ -5929,6 +6073,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               preferredProvider: body.provider,
             },
           );
+          await compliance.persistState(opts.store).catch(() => undefined);
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: "print_fliers_ordered",
@@ -5940,6 +6085,16 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         }
 
         if (method === "POST" && path === "/api/bounties") {
+          const rl = compliance.checkRouteRateLimit("bounties", 30, 60_000, 10);
+          if (!rl.allowed) {
+            return new Response(JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: rl.retryAfterMs }), {
+              status: 429,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Retry-After": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))),
+              },
+            });
+          }
           const body = parseCreateBounty(await readJsonBody(request));
           const campaign =
             (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
@@ -5970,6 +6125,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               preferredProvider: "rentahuman",
             },
           );
+          await compliance.persistState(opts.store).catch(() => undefined);
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: "bounty_created",
@@ -5981,6 +6137,16 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         }
 
         if (method === "POST" && path === "/api/events/luma") {
+          const rl = compliance.checkRouteRateLimit("events_luma", 30, 60_000, 10);
+          if (!rl.allowed) {
+            return new Response(JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: rl.retryAfterMs }), {
+              status: 429,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Retry-After": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))),
+              },
+            });
+          }
           const body = parseCreateLumaEvent(await readJsonBody(request));
           const campaign =
             (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
@@ -6015,6 +6181,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               preferredProvider: "luma",
             },
           );
+          await compliance.persistState(opts.store).catch(() => undefined);
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: "luma_event_created",
@@ -6127,10 +6294,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             tier: spendTier,
             env,
           });
+          const normalizedCity = normalizeCityCode(body.city);
           const receipt = await adAdapters.launchCampaign({
             platform: body.platform,
             campaignName: body.campaignName,
-            city: normalizeCityCode(body.city),
+            city: normalizedCity,
             objective: body.objective,
             dailyBudgetCents: body.dailyBudgetCents,
             destinationUrl: body.destinationUrl,
@@ -6140,11 +6308,39 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             spend,
           });
           await compliance.persistState(opts.store).catch(() => undefined);
+          const adStatus = receipt.ok
+            ? receipt.mode === "dry_run"
+              ? "dry_run"
+              : "active"
+            : "failed";
+          const shortPlatform = body.platform.replace(/_ads$/, "") as
+            | "meta"
+            | "google"
+            | "tiktok"
+            | "reddit"
+            | "x";
+          const adCampaign = await opts.store.createAdCampaign({
+            campaignId: campaign.id,
+            platform: shortPlatform,
+            appId: campaign.appId,
+            city: normalizedCity,
+            name: body.campaignName,
+            dailyBudgetCents: body.dailyBudgetCents,
+            destinationUrl: body.destinationUrl,
+            status: adStatus,
+            externalRef: receipt.externalRef,
+            metadata: {
+              adapterMode: receipt.mode,
+              objective: body.objective,
+              reason: receipt.reason,
+              accountId: body.accountId ?? null,
+            },
+          });
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: "ads_campaign_launched",
             targetType: "ad_campaign",
-            targetId: receipt.externalRef ?? idempotencyKey,
+            targetId: adCampaign.id,
             detail: {
               campaignId: campaign.id,
               platform: body.platform,
@@ -6152,16 +6348,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               ok: receipt.ok,
               mode: receipt.mode,
               status: receipt.status,
+              externalRef: receipt.externalRef,
             },
           });
           eventHub.publish("campaign", {
             action: "ads_launch",
             platform: body.platform,
             campaignId: campaign.id,
+            adCampaignId: adCampaign.id,
             ok: receipt.ok,
             externalRef: receipt.externalRef,
           });
-          return jsonResponse({ receipt }, receipt.ok ? 200 : receipt.status);
+          return jsonResponse({ receipt, adCampaign }, receipt.ok ? 200 : receipt.status);
         }
         // Unreachable duplicate /api/ads/conversions removed (handled above).
 

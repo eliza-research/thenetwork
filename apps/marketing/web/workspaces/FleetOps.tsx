@@ -180,13 +180,19 @@ export function FleetOpsWorkspace() {
     try {
       const res = await marketingStore.api.pollGmailInbox({ campaignId: activeCampaignId, sinceDays: 7 });
       marketingStore.recordGmailPoll(res);
+      const scanned = res.scanned ?? res.polled ?? 0;
+      const ignored = Array.isArray(res.messages)
+        ? res.messages.filter((m) => m.tracked === false || m.kind === "ignored").length
+        : 0;
       const replies = res.repliesCount ?? countField(res.replies);
       const stops = res.stopsCount ?? countField(res.stops);
       const bounces = res.bouncesCount ?? countField(res.bounces);
       const minors = res.minorsCount ?? countField(res.minorSignals ?? res.minors);
       marketingStore.pushToast(
         res.ok === false ? "destructive" : "ok",
-        res.ok === false ? (res.reason ?? "Gmail poll failed") : `Polled Gmail: ${replies} replies · ${bounces} bounces · ${stops} STOPs · ${minors} minors`,
+        res.ok === false
+          ? (res.reason ?? "Gmail poll failed")
+          : `Polled Gmail: ${scanned} scanned · ${replies} replies · ${bounces} bounces · ${stops} STOPs · ${minors} minors${ignored > 0 ? ` · ${ignored} untracked ignored` : ""}`,
       );
       await Promise.all([marketingStore.refreshGmailConnection(), marketingStore.loadWorkspaceData("fleet")]);
     } catch (err) {
@@ -385,7 +391,13 @@ export function FleetOpsWorkspace() {
 
         {s.lastGmailPoll ? (
           <div className="text-xs tabular-nums text-muted-foreground">
-            {`Last poll: ${s.lastGmailPoll.repliesCount ?? countField(s.lastGmailPoll.replies)} replies · ${s.lastGmailPoll.bouncesCount ?? countField(s.lastGmailPoll.bounces)} bounces · ${s.lastGmailPoll.stopsCount ?? countField(s.lastGmailPoll.stops)} STOPs · ${s.lastGmailPoll.minorsCount ?? countField(s.lastGmailPoll.minorSignals ?? s.lastGmailPoll.minors)} minors`}
+            {(() => {
+              const scanned = s.lastGmailPoll.scanned ?? s.lastGmailPoll.polled ?? 0;
+              const ignored = Array.isArray(s.lastGmailPoll.messages)
+                ? s.lastGmailPoll.messages.filter((m) => m.tracked === false || m.kind === "ignored").length
+                : 0;
+              return `Last poll (${scanned} scanned): ${s.lastGmailPoll.repliesCount ?? countField(s.lastGmailPoll.replies)} replies · ${s.lastGmailPoll.bouncesCount ?? countField(s.lastGmailPoll.bounces)} bounces · ${s.lastGmailPoll.stopsCount ?? countField(s.lastGmailPoll.stops)} STOPs · ${s.lastGmailPoll.minorsCount ?? countField(s.lastGmailPoll.minorSignals ?? s.lastGmailPoll.minors)} minors${ignored > 0 ? ` · ${ignored} untracked ignored` : ""}`;
+            })()}
           </div>
         ) : null}
       </section>

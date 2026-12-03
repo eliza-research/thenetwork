@@ -61,6 +61,10 @@ export function signGenericHmacPayload(secret: string, rawBody: string): string 
   return `sha256=${hex}`;
 }
 
+export function signTremendousPayload(secret: string, rawBody: string): string {
+  return signGenericHmacPayload(secret, rawBody);
+}
+
 export class WebhookDispatcher {
   private readonly clock: MockClockAdapter;
   private readonly fetchFn: typeof fetch;
@@ -211,6 +215,12 @@ export class WebhookDispatcher {
       headers["x-postmark-signature"] = createHmac("sha256", sub.secret)
         .update(rawBody)
         .digest("hex");
+    } else if (service === "rentahuman") {
+      headers["x-rentahuman-signature"] = signGenericHmacPayload(sub.secret, rawBody);
+      headers["x-webhook-signature"] = headers["x-rentahuman-signature"];
+    } else if (service === "tremendous") {
+      headers["tremendous-webhook-signature"] = signTremendousPayload(sub.secret, rawBody);
+      headers["x-webhook-signature"] = headers["tremendous-webhook-signature"];
     } else {
       headers["x-webhook-signature"] = signGenericHmacPayload(sub.secret, rawBody);
       headers["x-webhook-timestamp"] = String(tsSec);
