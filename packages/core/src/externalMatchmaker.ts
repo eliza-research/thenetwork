@@ -256,7 +256,7 @@ const URL_OR_BRAND_PATTERNS: RegExp[] = [
   /\bsign\s+up\s+(?:at|here|via|on)\b/i,
   /\breferral\s+code\b/i,
   /\bpromo\s+code\b/i,
-  /\bcheck\s+(?:out\s+)?(?:my|our)\s+(?:link|bio)\b/i,
+  /\b(?:check|see)\s+(?:out\s+)?(?:my|our)\s+(?:link|bio)\b/i,
   /\blink\s+in\s+(?:my|our)\s+bio\b/i,
 ];
 
