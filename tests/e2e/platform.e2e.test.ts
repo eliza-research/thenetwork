@@ -608,15 +608,25 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
         const c = await connectMcp(pilot, "ntwrk", phone, { browser, path: "/mcp/slop/openai", redirect: "https://chatgpt.com/connector_platform_oauth_redirect" });
         expect(c.token?.access_token, c.html).toEqual(expect.any(String));
         const submit = (about: string) => rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "submit_profile", arguments: { app: "slop", about } }, c.token!.access_token);
-        for (const about of ["My phone number is 11211 12345.", "My phone is 41555 50102.", "My verification code is 12 34 56.", "Please keep this private: 41555 50102.", "Please keep this private: 12 34 56.", "Please keep this private: 12-34 56.", "Reach me at cell2125550142."]) {
-          expect(toolData(await submit(about)).error).toMatch(/phone numbers, codes and email/);
+        const agentProfiles = async () => (await db`select id from network.messages where member_id=${member.id} and direction='inbound' and type='agent_profile'`).length;
+        const profilesBeforeRefusals = await agentProfiles();
+        for (const about of [
+          "My phone number is 11211 12345.", "My phone is 41555 50102.", "My verification code is 12 34 56.",
+          ...["1121", "11211", "112111", "1121111", "11211111", "112111111", "1121111111"]
+            .map(code => `My verification code is ${code}.`),
+          'My OTP is "11211".',
+          "Please keep this private: 41555 50102.", "Please keep this private: 12 34 56.",
+          "Please keep this private: 12-34 56.", "Reach me at cell2125550142.",
+        ]) {
+          expect(toolData(await submit(about))).toMatchObject({ error: expect.stringMatching(/phone numbers, codes and email/) });
           expect((await db`select id from network.messages where body=${about}`).length).toBe(0);
         }
-        const agentProfiles = async () => (await db`select id from network.messages where member_id=${member.id} and direction='inbound' and type='agent_profile'`).length;
+        expect(await agentProfiles()).toBe(profilesBeforeRefusals);
         for (const about of [
           "I'm Rae, 30, in 11211. Seeking men 28-35 within 5 miles for a long-term relationship. I like climbing and live music.",
           "I'm Rae, 30, near (11237), seeking men 28-35 within 5 miles. I like climbing and live music.",
           "I'm Rae, 30, in 11211. I like 1990s music, climbing and live shows.",
+          "I'm Rae and my ZIP code is 11211. I enjoy board games and live music.",
         ]) {
           const profilesBefore = await agentProfiles();
           expect(toolData(await submit(about))).toMatchObject({ app: "slop", submitted: true });
