@@ -498,6 +498,10 @@ class ObsStore {
   me?: Me;
   /** This viewer's active PII reveals (wall-clock expiry). */
   reveals: RevealGrant[] = [];
+  /** Bumped on reveal mutations and view switches so an older GET cannot overwrite newer reveal state. */
+  private revealEpoch = 0;
+  /** Cached real-mode teen-introductions stop flag from /api/config or the kill switch. */
+  teenIntrosStopped = false;
   /** When each review card was opened (wall clock): the decision sends the seconds since. */
   private reviewOpened = new Map<string, number>();
   get version(): number { return this.sync.version; }
@@ -736,7 +740,7 @@ class ObsStore {
     this.buffered = [];
     this.members = new Map(); this.edges = new Map(); this.opps = new Map(); this.feed = []; this.pulses = [];
     this.env = undefined; this.clock = undefined; this.stats = undefined; this.runs = []; this.game = undefined;
-    this.truth = undefined; this.network = undefined; this.requests = []; this.reveals = [];
+    this.truth = undefined; this.network = undefined; this.requests = []; this.reveals = []; this.revealEpoch++; this.teenIntrosStopped = false;
     this.graphTick++;
     return true;
   }
@@ -939,7 +943,14 @@ class ObsStore {
   }
   judgedReviews(since?: number) { return this.fetch<{ ok?: boolean; items?: JudgedReviewRow[]; reviews?: JudgedReviewRow[]; error?: string }>(since !== undefined ? `/api/staff/review/judged?since=${since}` : "/api/staff/review/judged"); }
   stopApprovedReview(id: string, revision: number, reason: string) { return this.fetch<ControlResult>(`/api/staff/review/${encodeURIComponent(id)}/stop`, { revision, reason }); }
-  teenIntrosSwitch(on: boolean, reason?: string) { return this.fetch<ControlResult>("/api/staff/teen-intros", { on, ...(reason ? { reason } : {}) }); }
+  async teenIntrosSwitch(on: boolean, reason?: string) {
+    const r = await this.fetch<ControlResult>("/api/staff/teen-intros", { on, ...(reason ? { reason } : {}) });
+    if (r.data?.ok !== false && r.status === 200) {
+      this.teenIntrosStopped = !on;
+      this.notify();
+    }
+    return r;
+  }
   staffCities(city?: string) { return this.fetch<{ ok?: boolean; cities?: CityOpsRow[]; error?: string }>(city ? `/api/staff/ops/cities?city=${encodeURIComponent(city)}` : "/api/staff/ops/cities"); }
   staffVenues(city?: string, status?: string) {
     const p = new URLSearchParams();
@@ -1033,7 +1044,14 @@ class ObsStore {
     }catch{return {error:"The selected photo could not load. Try again or reject it."};}
   }
   heldDecision(queue: HeldQueue, id: string, decision: "release" | "reject", reason: string, photoReviewed?:boolean) { return this.fetch<ControlResult>("/api/held", { queue, id, decision, reason, ...(photoReviewed?{photoReviewed}:{}) }); }
-  config() { return this.fetch<ConfigInfo>("/api/config"); }
+  async config() {
+    const r = await this.fetch<ConfigInfo>("/api/config");
+    if (r.data?.teenIntrosStopped !== undefined && this.teenIntrosStopped !== Boolean(r.data.teenIntrosStopped)) {
+      this.teenIntrosStopped = Boolean(r.data.teenIntrosStopped);
+      this.notify();
+    }
+    return r;
+  }
   /** The cost panel (real mode; analyst or admin): src/ops.ts. */
   cost() { return this.fetch<import("../src/ops.ts").CostSummary & { ok: boolean }>("/api/ops/cost"); }
   /** The weekly bias monitor reports (real mode; admin or analyst). */
@@ -1148,23 +1166,41 @@ class ObsStore {
   realOnly() { return !!(this.me?.realOnly || this.env?.realOnly); }
   async loadReveals() {
     const { generation } = this.sync;
+    const epoch = this.revealEpoch;
     const r = await this.fetch<RevealGrant[]>(this.withDomains("/api/reveal"));
-    if (generation !== this.sync.generation) return;
-    this.reveals = r.data ?? [];
+    if (generation !== this.sync.generation || epoch !== this.revealEpoch || !r.data) return;
+    this.reveals = r.data;
     this.notify();
   }
   revealFor(memberId: string): RevealGrant | undefined { return this.reveals.find(g => g.memberId === memberId && g.until > Date.now()); }
   /** End a reveal before its time (audited). */
-  async unreveal(memberId: string): Promise<void> {
+  async unreveal(memberId: string): Promise<boolean> {
+    const { generation } = this.sync;
     const src = this.members.get(memberId)?.sourceApp;
     const appQ = src && src !== this.app ? `&app=${encodeURIComponent(src)}` : "";
-    try { await this.api(`/api/reveal?memberId=${encodeURIComponent(memberId)}${appQ}`, { method: "DELETE" }); } catch {}
+    try {
+      const res = await this.api(`/api/reveal?memberId=${encodeURIComponent(memberId)}${appQ}`, { method: "DELETE" });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({})) as { error?: string };
+        this.toast(j.error ?? `HTTP ${res.status}`, "bad");
+        return false;
+      }
+    } catch (e) {
+      this.toast((e as Error).message, "bad");
+      return false;
+    }
+    if (generation !== this.sync.generation) return false;
+    this.revealEpoch++;
     this.reveals = this.reveals.filter(g => g.memberId !== memberId);
     this.notify();
+    return true;
   }
   async reveal(memberId: string, reason: string, minutes: number): Promise<boolean> {
+    const { generation } = this.sync;
     const r = await this.fetch<RevealGrant & { ok: boolean }>(`/api/reveal${this.memberAppParam(memberId)}`, { memberId, reason, minutes });
     if (!r.data) { this.toast(r.error, "bad"); return false; }
+    if (generation !== this.sync.generation) return false;
+    this.revealEpoch++;
     this.reveals = [...this.reveals.filter(g => g.memberId !== memberId), r.data];
     this.toast(`Revealed for ${minutes} min · logged`, "info");
     return true;
@@ -1499,16 +1535,16 @@ class ObsStore {
     }
     return true;
   }
-  matchFeed(x: ObsFeedItem) {
+  matchFeed(x: ObsFeedItem, skip: Partial<Record<FilterKey, boolean>> = {}) {
     const f = this.ui.filters;
-    if (!this.inRange(x.t)) return false;
-    if (!this.matchFeedDomain(x)) return false;
-    if (this.selectedCity !== "all" || f.borough !== "all" || f.members !== "all") {
+    if (!skip.range && !this.inRange(x.t)) return false;
+    if (!skip.domains && !this.matchFeedDomain(x)) return false;
+    if (this.selectedCity !== "all" || (!skip.borough && f.borough !== "all") || (!skip.members && f.members !== "all")) {
       const ms = (x.members ?? []).map(id => this.members.get(id)).filter((m): m is ObsMember => !!m);
-      if ((this.selectedCity !== "all" || f.borough !== "all") && !ms.some(m => this.inBorough(m))) return false;
-      if (f.members !== "all" && !ms.some(m => this.matchMemberFilter(m))) return false;
+      if ((this.selectedCity !== "all" || (!skip.borough && f.borough !== "all")) && !ms.some(m => this.inBorough(m))) return false;
+      if (!skip.members && f.members !== "all" && !ms.some(m => this.matchMemberFilter(m))) return false;
     }
-    if (f.origin !== "all") {
+    if (!skip.origin && f.origin !== "all") {
       const o = x.opportunityId ? this.opps.get(x.opportunityId) : undefined;
       if (!o || originOf(o) !== f.origin) return false;
     }

@@ -213,14 +213,14 @@
       const state = {
         brand: P.BRANDS.network,
         page: "landing", // landing | privacy | terms | notfound | handoff
-        device: "Desktop", // Desktop | Phone (hides Cursor per landingEntry.md)
+        device: "MacDesktop", // MacDesktop | OtherDesktop | Phone (hides Cursor on Phone per landingEntry.md)
         scriptMode: "mounted", // mounted | noscript (hides Copy & Muse per landingEntry.md)
-        clipboardMode: "allow", // allow | refuse (triggers CopySelected)
-        copyState: "CopyReady", // CopyReady | CopyCopied | CopySelected
-        messagesState: "MessagesIdle", // MessagesIdle | MessagesWaiting | MessagesOpened | MessagesFallback
+        clipboardMode: "allow", // allow | refuse (triggers CopySelected / CopyByHand)
+        copyState: "CopyReady", // CopyHidden | CopyReady | CopyCopied | CopySelected
+        messagesState: "MessagesIdle", // MessagesIdle | MessagesLinkFollowed | MessagesWaiting | MessagesOpened | MessagesFallback
         status: "StatusEmpty",
         statusAgent: null,
-        updateRef: "UPD-492",
+        updateRef: "T-7F3K9Q",
       };
 
       let msgTimer = null;
@@ -231,7 +231,11 @@
         if (h.view && ["landing", "privacy", "terms", "notfound", "handoff"].includes(h.view)) {
           state.page = h.view;
         }
-        if (h.device === "Phone" || h.device === "Desktop") state.device = h.device;
+        if (h.device === "Phone" || h.device === "MacDesktop" || h.device === "OtherDesktop") {
+          state.device = h.device;
+        } else if (h.device === "Desktop") {
+          state.device = "MacDesktop";
+        }
       }
 
       function promptText() {
@@ -249,6 +253,8 @@
       }
 
       function statusText() {
+        // spec/landingEntry.md alwaysStatusNeedsScript: status stays empty without script
+        if (state.scriptMode === "noscript") return "";
         const b = state.brand;
         const a = state.statusAgent;
         switch (state.status) {
@@ -263,6 +269,7 @@
       }
 
       function handleCopy() {
+        if (state.scriptMode !== "mounted") return;
         if (state.clipboardMode === "refuse") {
           state.copyState = "CopySelected";
           state.status = "CopyByHand";
@@ -277,15 +284,16 @@
       }
 
       function handleAgent(agent) {
+        // spec/landingEntry.md alwaysStatusNeedsScript & stepCopyLabelChangesOnlyByCopy:
+        // Never runs in noscript mode, and NEVER mutates state.copyState!
+        if (state.scriptMode !== "mounted") return;
         if (state.clipboardMode === "refuse") {
-          state.copyState = "CopySelected";
           state.status = "CopyByHand";
           state.statusAgent = null;
         } else {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(promptText()).catch(() => {});
           }
-          state.copyState = "CopyCopied";
           state.statusAgent = agent.name;
           if (agent.kind === "OpensWithPrompt") state.status = "AgentOpening";
           else if (agent.kind === "CopyOnly" || agent.kind === "OpensForPaste") state.status = "PasteInAgent";
@@ -294,26 +302,45 @@
         render();
       }
 
+      function messagesOpensHere(device) {
+        // spec/landingEntry.md: Phone or MacDesktop waits 1500ms; OtherDesktop shows fallback immediately
+        return device === "Phone" || device === "MacDesktop";
+      }
+
       function handleMessages(e) {
-        e.preventDefault();
-        if (state.scriptMode === "noscript") {
-          state.messagesState = "MessagesLinkFollowed";
-          render();
+        // spec/landingEntry.md: without script, follow the sms: link directly (no preventDefault, no status)
+        if (state.scriptMode !== "mounted") return;
+        if (state.messagesState === "MessagesWaiting") {
+          e.preventDefault();
           return;
         }
-        if (state.messagesState === "MessagesWaiting") return;
-        if (state.device === "Desktop") {
+        if (state.clipboardMode === "allow" && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(joinMessage()).catch(() => {});
+        }
+        if (!messagesOpensHere(state.device)) {
+          e.preventDefault();
           state.messagesState = "MessagesFallback";
           state.status = state.clipboardMode === "allow" ? "MessageCopied" : "TextTheNumber";
           render();
           return;
         }
-        // Phone: wait 1500ms per landingEntry.md before falling back
+        // Phone or MacDesktop: wait 1500ms per landingEntry.md before falling back
         state.messagesState = "MessagesWaiting";
         state.status = "StatusEmpty";
         render();
         clearTimeout(msgTimer);
+        const onVisChange = () => {
+          if (document.hidden && state.messagesState === "MessagesWaiting") {
+            clearTimeout(msgTimer);
+            document.removeEventListener("visibilitychange", onVisChange);
+            state.messagesState = "MessagesOpened";
+            render();
+          }
+        };
+        document.addEventListener("visibilitychange", onVisChange);
         msgTimer = setTimeout(() => {
+          document.removeEventListener("visibilitychange", onVisChange);
+          if (state.messagesState !== "MessagesWaiting") return;
           state.messagesState = "MessagesFallback";
           state.status = state.clipboardMode === "allow" ? "MessageCopied" : "TextTheNumber";
           render();
@@ -332,18 +359,28 @@
         const b = state.brand;
         const mounted = state.scriptMode === "mounted";
         const q = promptText();
+        const skillUrl = `https://${b.domain}/SKILL.md`;
         const visibleAgents = P.AGENTS.filter((a) => {
-          if (a.desktopOnly && state.device === "Phone") return false;
+          if (a.desktopOnly && mounted && state.device === "Phone") return false;
           if (a.kind === "CopyOnly" && !mounted) return false;
           return true;
         });
 
         const tiles = visibleAgents.map((a) => {
           const aria = a.kind === "CopyOnly" ? `Copy the prompt for ${a.name}` : `Open in ${a.name}`;
+          if (a.kind === "CopyOnly") {
+            return `<span class="agent-tile-wrap">
+              <button type="button" class="agent-tile" data-agent-id="${a.id}" data-proto-id="agent-tile-${a.id.toLowerCase()}" aria-label="${P.escapeHtml(aria)}">
+                ${P.agentLogoSvg(a)}
+              </button>
+              <span class="agent-tooltip" role="tooltip">${P.escapeHtml(a.name)}</span>
+            </span>`;
+          }
+          const href = a.url(q, skillUrl);
           return `<span class="agent-tile-wrap">
-            <button type="button" class="agent-tile" data-agent-id="${a.id}" data-proto-id="agent-tile-${a.id.toLowerCase()}" aria-label="${P.escapeHtml(aria)}">
+            <a class="agent-tile" href="${P.escapeHtml(href)}" target="_blank" rel="noreferrer" data-agent-id="${a.id}" data-proto-id="agent-tile-${a.id.toLowerCase()}" aria-label="${P.escapeHtml(aria)}">
               ${P.agentLogoSvg(a)}
-            </button>
+            </a>
             <span class="agent-tooltip" role="tooltip">${P.escapeHtml(a.name)}</span>
           </span>`;
         }).join("");
@@ -451,21 +488,28 @@
       }
 
       function renderHandoff() {
-        // spec/sitePages.md: ntwrk.party ONLY (/t/<REF>), static no-script assistant buttons
+        // spec/sitePages.md: ntwrk.party ONLY (/t/<REF>), static no-script <a rel="noreferrer"> links (no status line)
         const prompt = `Ask The Network for update ${state.updateRef}`;
+        const q = encodeURIComponent(prompt);
+        const handoffLinks = [
+          { id: "ChatGpt", label: "Open in ChatGPT", href: `https://chatgpt.com/?prompt=${q}` },
+          { id: "Claude", label: "Open in Claude", href: `https://claude.ai/new?q=${q}` },
+          { id: "Grok", label: "Open in Grok", href: `https://grok.com/?q=${q}` },
+        ];
         const inner = `<div class="handoff-wrap" data-proto-id="update-handoff">
           <h1 style="font-size:1.5rem;font-weight:600;margin:0">Open your update</h1>
-          <p class="muted" style="margin:0;font-size:0.875rem">Reference <span class="mono">${P.escapeHtml(state.updateRef)}</span> · Static handoff page (ntwrk.party only, no backend lookup).</p>
           <div style="display:flex;flex-direction:column;gap:0.5rem;margin-top:0.5rem">
-            ${["ChatGpt", "Claude", "Grok"].map((id) => {
-              const a = P.AGENTS.find((x) => x.id === id);
-              return `<button type="button" class="btn btn-outline handoff-btn" data-handoff-agent="${a.name}" data-proto-id="handoff-${id.toLowerCase()}">
+            ${handoffLinks.map((item) => {
+              const a = P.AGENTS.find((x) => x.id === item.id);
+              return `<a class="btn btn-outline handoff-btn" href="${P.escapeHtml(item.href)}" rel="noreferrer" data-proto-id="handoff-${item.id.toLowerCase()}">
                 ${P.agentLogoSvg(a)}
-                <span>Open in ${P.escapeHtml(a.name)}</span>
-              </button>`;
+                <span>${P.escapeHtml(item.label)}</span>
+              </a>`;
             }).join("")}
+            <a class="btn btn-outline handoff-btn" href="sms:${P.escapeHtml(state.brand.smsNumber)}" rel="noreferrer" data-proto-id="handoff-reply-by-text">
+              <span>Reply by text</span>
+            </a>
           </div>
-          <p class="status-line" role="status" data-proto-id="handoff-status">${state.statusAgent ? P.escapeHtml(`Opening ${state.statusAgent} with “${prompt}”.`) : ""}</p>
         </div>`;
         return renderPageShell(inner, "handoff-page");
       }
@@ -490,20 +534,17 @@
           });
         });
 
-        root.querySelector("[data-copy-prompt]")?.addEventListener("click", handleCopy);
-        root.querySelectorAll("[data-agent-id]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            const agent = P.AGENTS.find((a) => a.id === btn.getAttribute("data-agent-id"));
-            if (agent) handleAgent(agent);
+        // spec/landingEntry.md: in noscript mode, do not bind interactive handlers (real <a> links follow directly)
+        if (state.scriptMode === "mounted" && state.page === "landing") {
+          root.querySelector("[data-copy-prompt]")?.addEventListener("click", handleCopy);
+          root.querySelectorAll("[data-agent-id]").forEach((el) => {
+            el.addEventListener("click", () => {
+              const agent = P.AGENTS.find((a) => a.id === el.getAttribute("data-agent-id"));
+              if (agent) handleAgent(agent);
+            });
           });
-        });
-        root.querySelector("[data-messages-btn]")?.addEventListener("click", handleMessages);
-        root.querySelectorAll("[data-handoff-agent]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            state.statusAgent = btn.getAttribute("data-handoff-agent");
-            render();
-          });
-        });
+          root.querySelector("[data-messages-btn]")?.addEventListener("click", handleMessages);
+        }
       }
 
       applyHash();
@@ -513,7 +554,7 @@
         onBrandChange(b) {
           state.brand = b;
           if (state.page === "handoff" && b.id !== "network") state.page = "landing";
-          state.copyState = "CopyReady";
+          state.copyState = state.scriptMode === "mounted" ? "CopyReady" : "CopyHidden";
           state.messagesState = "MessagesIdle";
           state.status = "StatusEmpty";
           state.statusAgent = null;
@@ -526,7 +567,7 @@
             { id: "terms", label: "/terms#sms" },
             { id: "notfound", label: "/404" },
           ];
-          if (state.brand.id === "network") pages.push({ id: "handoff", label: "/t/UPD-492" });
+          if (state.brand.id === "network") pages.push({ id: "handoff", label: "/t/T-7F3K9Q" });
           return `
             <div class="proto-group">
               <div class="proto-group-label">Site Page (sitePages.md)</div>
@@ -537,7 +578,8 @@
             <div class="proto-group">
               <div class="proto-group-label">Device &amp; Clipboard (landingEntry.md)</div>
               <div class="proto-pills">
-                <button type="button" class="proto-pill${state.device === "Desktop" ? " active" : ""}" data-device="Desktop">Desktop (9 tiles)</button>
+                <button type="button" class="proto-pill${state.device === "MacDesktop" ? " active" : ""}" data-device="MacDesktop">Mac desktop (1.5s)</button>
+                <button type="button" class="proto-pill${state.device === "OtherDesktop" ? " active" : ""}" data-device="OtherDesktop">Other desktop</button>
                 <button type="button" class="proto-pill${state.device === "Phone" ? " active" : ""}" data-device="Phone">Phone (no Cursor)</button>
                 <button type="button" class="proto-pill${state.scriptMode === "mounted" ? " active" : ""}" data-script="mounted">Script on</button>
                 <button type="button" class="proto-pill${state.scriptMode === "noscript" ? " active" : ""}" data-script="noscript">No-script</button>
@@ -564,7 +606,12 @@
           });
           panel.querySelectorAll("[data-script]").forEach((btn) => {
             btn.addEventListener("click", () => {
+              clearTimeout(msgTimer);
               state.scriptMode = btn.getAttribute("data-script");
+              state.status = "StatusEmpty";
+              state.statusAgent = null;
+              state.messagesState = "MessagesIdle";
+              state.copyState = state.scriptMode === "mounted" ? "CopyReady" : "CopyHidden";
               render();
               refresh();
             });

@@ -275,15 +275,30 @@
     return out;
   }
 
-  function ageFromBirthdate(yyyyMmDd) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(yyyyMmDd)) return null;
-    const [y, m, d] = yyyyMmDd.split("-").map(Number);
+  // Exact lane display order by brand (packages/ui/src/components/LanePicker.tsx)
+  const LANE_ORDER_BY_APP = {
+    peon: ["Business", "Friendship", "Dating"],
+    slop: ["Dating", "Friendship", "Business"],
+    friends: ["Friendship", "Dating", "Business"],
+    network: ["Friendship", "Dating", "Business"],
+  };
+
+  // Calendar date in UTC-12 (spec/authorizationPages.md signupClockDay)
+  function signupClockDay(ms) {
+    const t = new Date((typeof ms === "number" ? ms : Date.now()) - 43200000);
+    return { year: t.getUTCFullYear(), month: t.getUTCMonth() + 1, day: t.getUTCDate() };
+  }
+
+  function ageFromBirthdate(yyyyMmDd, nowMs) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(yyyyMmDd || "").trim())) return null;
+    const [y, m, d] = yyyyMmDd.trim().split("-").map(Number);
     const dt = new Date(Date.UTC(y, m - 1, d));
     if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
-    const now = new Date();
-    let age = now.getUTCFullYear() - y;
-    const dm = now.getUTCMonth() + 1 - m;
-    if (dm < 0 || (dm === 0 && now.getUTCDate() < d)) age -= 1;
+    const today = signupClockDay(nowMs);
+    if (y > today.year || (y === today.year && (m > today.month || (m === today.month && d > today.day)))) return null;
+    let age = today.year - y;
+    const dm = today.month - m;
+    if (dm < 0 || (dm === 0 && today.day < d)) age -= 1;
     if (age < 0 || age > 120) return null;
     return age;
   }
@@ -409,6 +424,7 @@
   global.NetworkProto = {
     BRANDS,
     AGENTS,
+    LANE_ORDER_BY_APP,
     brandMarkSvg,
     agentLogoSvg,
     imessageSvg,
@@ -418,6 +434,7 @@
     setBrand,
     setTheme,
     parseHashParams,
+    signupClockDay,
     ageFromBirthdate,
     consentTextFor,
     mountProtoDock,
