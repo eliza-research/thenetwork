@@ -24,11 +24,12 @@ describe("notify assertSendableUrl hardening", () => {
       app: "friends" as const,
       eventType: "plan",
       subjectId: "sub_1",
+      dedupeKey: "k1",
       urgency: "requested" as const,
       summary: "Dinner at 7 is confirmed.",
       createdAt: 1_760_000_000_000,
     };
-    const delivery = { mode: "button_page" as const };
+    const delivery = { mode: "button_page" as const, assistants: ["claude"] as ["claude"], reason: "test" };
     expect(() => composeText([item], delivery, "T-234567", "https://evil.com@ntwrk.party")).toThrow(/userinfo/i);
     expect(() => composeText([item], delivery, "T-234567", "https://ntwrk.party:8443")).toThrow(/port/i);
   });
