@@ -3176,6 +3176,30 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect(await refused.json()).toMatchObject({ ok: false, blockedReason: "rate_limited", failoverChain: ["surplus"] });
         expect(requests.map(row => row.endpoint)).toEqual(["surplus", "openai", "surplus"]);
       });
+
+      const exhausted = await modelEndpoint("openai-quota", {
+        error: { type: "insufficient_quota", code: "credit_balance_exhausted", message: "Fixture credit balance exhausted" },
+      }, 429);
+      await store.updateAgent(agent.id, { status: "idle", cooldownUntil: null });
+      await withServer({ OPENAI_BASE_URL: new URL("/v1", exhausted.url).href }, async request => {
+        const before = requests.length;
+        const refused = await tick(request, "Draft a fictional Queens workshop handoff for Saturday.");
+        const result = await refused.json() as { promptHash: string };
+        const chain = `${primary.url.host}->${exhausted.url.host}`;
+        expect(refused.status).toBe(403);
+        expect(result).toMatchObject({
+          ok: false, blockedReason: "rate_limited", providerUsed: "surplus", model: "gpt-6-luna",
+          attempts: 2, failoverChain: ["surplus", chain], inputTokens: 0, outputTokens: 0, costMicros: 0,
+        });
+        expect(await trajectoryFor(result.promptHash)).toMatchObject({
+          status: "error", provider: "surplus", model: "gpt-6-luna", failoverChain: `surplus->${chain}`, costMicros: 0,
+        });
+        expect(await store.getAgent(agent.id)).toMatchObject({ provider: "surplus", status: "rate_limited" });
+        const cooling = await tick(request, "Draft a fictional Queens workshop handoff for Sunday.");
+        expect(cooling.status).toBe(403);
+        expect(await cooling.json()).toMatchObject({ ok: false, blockedReason: "rate_limited", providerUsed: "surplus" });
+        expect(requests.slice(before).map(row => row.endpoint)).toEqual(["surplus", "openai-quota"]);
+      });
     } finally {
       await Promise.all(modelServers.map(server => server.stop(true)));
     }
