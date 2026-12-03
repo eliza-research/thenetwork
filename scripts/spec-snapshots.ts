@@ -35,15 +35,8 @@ function compileVibeShells(generated: string): Map<string, string> {
   const output = join(project, "emit");
   mkdirSync(join(project, "generated"), { recursive: true });
   symlinkSync(vendorModules, join(project, "node_modules"), "junction");
-  const machineSource = join(root, "tools/vibestack/vibestack/machine.ts");
-  if (existsSync(machineSource)) copyFileSync(machineSource, join(project, "generated", "machine.ts"));
-  for (const file of readdirSync(generated).filter(file => /^[a-z]\w*\.(?:ts|effect\.vibe)$/.test(file))) {
-    const target = join(project, "generated", file);
-    if (file.endsWith(".effect.vibe")) {
-      writeFileSync(target, readFileSync(join(generated, file), "utf8").replaceAll('from "vibestack/machine"', 'from "./machine.ts"'));
-    } else {
-      copyFileSync(join(generated, file), target);
-    }
+  for (const file of readdirSync(generated).filter(file => /^(?:_machine|[a-z]\w*)\.(?:ts|effect\.vibe)$/.test(file))) {
+    copyFileSync(join(generated, file), join(project, "generated", file));
   }
   for (const [file, source] of shells) writeFileSync(join(project, basename(file)), source);
   const config = join(project, "tsconfig.json");
@@ -74,7 +67,7 @@ function compileVibeShells(generated: string): Map<string, string> {
   }
   if (existsSync(join(output, "generated"))) {
     for (const file of readdirSync(join(output, "generated"))) {
-      const source = file.startsWith("machine.")
+      const source = file.startsWith("_machine.")
         ? "tools/vibestack/vibestack/machine.ts via VibeLang"
         : `spec/${file.split(".")[0]}.md via Vibestack and VibeLang`;
       emit(`generated/${file}`, source);
