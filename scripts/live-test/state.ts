@@ -21,7 +21,7 @@ import {
   matchesRecordedFriendsPlanPrompts,
 } from "./friends-plan-receipt.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
-import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS, SIGNED_MEETUP_FEEDBACK_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
+import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS, OBSERVATORY_READ_LOGIN_CASE_ID, OBSERVATORY_READ_LOGIN_TESTS, SIGNED_MEETUP_FEEDBACK_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
 import {
   readSignedVenueLiveReceipt, SIGNED_VENUE_CASE_ID, SIGNED_VENUE_LIMIT_TEST, type SignedVenueLiveReceipt,
 } from "./signed-venue-receipt.ts";
@@ -260,17 +260,31 @@ export function resetStateCases(
 }
 
 const observatoryCostTitles = Object.values(OBSERVATORY_COST_TESTS).flat();
+const observatoryReadLoginTitles = Object.values(OBSERVATORY_READ_LOGIN_TESTS).flat();
 
 function hasObservatoryCostReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!checkpoint?.logFile || checkpoint.probeKey !== "observatory_cost_acceptance" || checkpoint.memoizedFromCaseId) return false;
+  return hasObservatoryReceipt(checkpoint, OBSERVATORY_COST_CASE_ID, "observatory_cost_acceptance", observatoryCostTitles);
+}
+
+function hasObservatoryReadLoginReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  return hasObservatoryReceipt(checkpoint, OBSERVATORY_READ_LOGIN_CASE_ID, "observatory_read_login_acceptance", observatoryReadLoginTitles);
+}
+
+function hasObservatoryReceipt(
+  checkpoint: CaseCheckpoint | undefined,
+  id: string,
+  probeKey: CaseDefinition["probeKey"],
+  titles: readonly string[],
+): boolean {
+  if (!checkpoint?.logFile || checkpoint.id !== id || checkpoint.probeKey !== probeKey || checkpoint.memoizedFromCaseId) return false;
   try {
     const log = readCaseLog(checkpoint.logFile);
     const verified = log?.details?.verifiedTests;
     const unverified = log?.details?.unverifiedTests;
-    return log?.id === OBSERVATORY_COST_CASE_ID && log.probeKey === checkpoint.probeKey && log.phase === 1 &&
+    return log?.id === id && log.probeKey === probeKey && log.phase === 1 &&
       !log.memoizedFromCaseId && log.status === "manual_pending" && log.exitCode === 0 &&
-      Array.isArray(verified) && verified.length === observatoryCostTitles.length &&
-      observatoryCostTitles.every((title, index) => verified[index] === title) &&
+      Array.isArray(verified) && verified.length === titles.length &&
+      titles.every((title, index) => verified[index] === title) &&
       Array.isArray(unverified) && unverified.length === 0;
   } catch {
     return false;
@@ -407,6 +421,12 @@ export function markManualCase(
       throw new Error(`${def.id} requires its named local cost-dashboard acceptance receipt before staging sign-off.`);
     }
     if (!notes.trim()) throw new Error(`${def.id} requires evidence notes for its staging acceptance checklist.`);
+  }
+  if (def.id === OBSERVATORY_READ_LOGIN_CASE_ID && outcome === "pass") {
+    if (!hasObservatoryReadLoginReceipt(state.cases[def.id])) {
+      throw new Error(`${def.id} requires its named local read-login acceptance receipt before deployed sign-off.`);
+    }
+    if (!manualNotes) throw new Error(`${def.id} requires evidence notes for the deployed Phase 1 and Phase 5 readbacks.`);
   }
   if (def.probeKey === "nyc_pair_acceptance" && outcome === "pass") {
     throw new Error("LT-CORE-14 requires its dedicated signed service and model evidence.");
@@ -570,6 +590,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
         return "manual_pending";
       }
     }
+  }
+  if (checkpoint?.id === OBSERVATORY_READ_LOGIN_CASE_ID &&
+    (checkpoint.status === "passed" || checkpoint.status === "manual_passed" || checkpoint.status === "manual_pending")) {
+    if (!hasObservatoryReadLoginReceipt(checkpoint)) return "pending";
+    return checkpoint.status === "manual_passed" && checkpoint.manualNotes?.trim() ? "manual_passed" : "manual_pending";
   }
   if (checkpoint?.id === "LT-CORE-14" &&
     (checkpoint.status === "manual_passed" || (checkpoint.status === "passed" &&
@@ -796,6 +821,7 @@ export function selectRunnableCases(
       (def.id === TEEN_POLICY_CASE_ID && effective === "manual_pending") ||
       (def.id === CORE_SHARED_LINE_CASE_ID && effective === "manual_pending") ||
       (def.id === ACCOUNT_ERASURE_CASE_ID && effective === "manual_pending") ||
+      (def.id === OBSERVATORY_READ_LOGIN_CASE_ID && effective === "manual_pending") ||
       (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
       (existing?.status === "manual_pending" && hasVerifiedMarketingBudgetReceipt(existing)) ||
       (def.probeKey === "marketing_personas_live" && effective === "manual_pending")) {
