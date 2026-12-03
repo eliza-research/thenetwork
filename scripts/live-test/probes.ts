@@ -23,13 +23,13 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
-import { REVIEW_JUDGE_PROMPT_VERSION } from "../../packages/engine/src/reviewJudge.ts";
+import { friendsPlanReviewPromptSha256, REVIEW_JUDGE_PROMPT_VERSION } from "../../packages/engine/src/reviewJudge.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
 import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
+import { matchesRecordedFriendsPlanPrompt } from "./friends-plan-receipt.ts";
 import {
   FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
-  FRIENDS_SIGNED_PLAN_PROMPT,
   FRIENDS_SIGNED_PLAN_TEST,
   FRIENDS_SIGNED_PLAN_TITLES,
   MARKETING_CACHE_TEST_NAME,
@@ -1805,8 +1805,8 @@ const readReviewQualifications = Schema.decodeUnknownSync(Schema.fromJsonString(
   minorMayApproveRate: Schema.Number,
 }))));
 
-function qualifiedFriendsSignedReceipt(cwd: string): string | undefined {
-  if (REVIEW_JUDGE_PROMPT_VERSION !== FRIENDS_SIGNED_PLAN_PROMPT) return undefined;
+function qualifiedFriendsSignedReceipt(cwd: string, reviewPromptSha256: string): string | undefined {
+  if (!matchesRecordedFriendsPlanPrompt(reviewPromptSha256)) return undefined;
   try {
     const rows = readReviewQualifications(readFileSync(join(cwd, "evals/review/qualified.json"), "utf8"));
     return rows.some(row => row.model === DEFAULT_MODEL && row.promptVersion === REVIEW_JUDGE_PROMPT_VERSION
@@ -1844,7 +1844,8 @@ const friendsSignedPlanProbe: ProbeHandler = async ctx => {
     const assertions = reports.find(report => report.name === resolve(ctx.cwd, FRIENDS_SIGNED_PLAN_TEST))?.assertionResults;
     const verifiedTests = FRIENDS_SIGNED_PLAN_TITLES.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
     const passed = verifiedTests.length === FRIENDS_SIGNED_PLAN_TITLES.length;
-    const liveReceipt = passed ? qualifiedFriendsSignedReceipt(ctx.cwd) : undefined;
+    const reviewPromptSha256 = friendsPlanReviewPromptSha256();
+    const liveReceipt = passed ? qualifiedFriendsSignedReceipt(ctx.cwd, reviewPromptSha256) : undefined;
     return {
       status: passed ? "manual_pending" : "failed",
       summary: passed
@@ -1854,7 +1855,7 @@ const friendsSignedPlanProbe: ProbeHandler = async ctx => {
       command: proc.commandLine,
       exitCode: proc.exitCode,
       needsScriptReview: !passed,
-      details: { verifiedTests, ...(liveReceipt ? { liveReceipt } : {}) },
+      details: { verifiedTests, reviewPromptSha256, ...(liveReceipt ? { liveReceipt } : {}) },
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });

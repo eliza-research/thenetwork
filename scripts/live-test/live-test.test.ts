@@ -12,12 +12,13 @@ import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } fr
 import { SimClock } from "../../packages/core/src/clock.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { REVIEW_JUDGE_PROMPT_VERSION } from "../../packages/engine/src/reviewJudge.ts";
+import * as reviewJudge from "../../packages/engine/src/reviewJudge.ts";
 import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
 import { turnWatchMetrics } from "../../packages/network/service/turn-watch.ts";
 import { runCli } from "./cli.ts";
 import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
+import { FRIENDS_SIGNED_PLAN_PROMPT_SHA256 } from "./friends-plan-receipt.ts";
 import {
   FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
   FRIENDS_SIGNED_PLAN_TITLES,
@@ -240,7 +241,7 @@ describe("LT-CORE-14 dedicated acceptance", () => {
       const attempts = origins.flatMap(origin => ["review", "actor"].map(purpose => ({
         origin, purpose, provider: "surplus", model: "gpt-6-luna", status: 200, costMicro: 12, promptTokens: 100, completionTokens: 10,
       })));
-      const outcomes = origins.map(origin => ({ origin, verdict: "approve", promptVersion: REVIEW_JUDGE_PROMPT_VERSION, qualified: true }));
+      const outcomes = origins.map(origin => ({ origin, verdict: "approve", promptVersion: reviewJudge.REVIEW_JUDGE_PROMPT_VERSION, qualified: true }));
       const passing = origins.map(origin => ({ title: `LT-CORE-14 qualifies the reviewed NYC pair (${origin})`, status: "passed" }));
       const run = async (records: unknown[], assertions = passing, exitCode = 0) => {
         const receipt = records.map(record => JSON.stringify(record)).join("\n");
@@ -762,15 +763,32 @@ describe("LT-CORE-17 signed Friends qualification", () => {
       status: "manual_pending",
       logFile: writeCaseLog(dir, { ...log, details }),
     });
-    withDetails({ verifiedTests: FRIENDS_SIGNED_PLAN_TITLES.slice(1), liveReceipt: FRIENDS_SIGNED_PLAN_LIVE_RECEIPT });
-    expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("requires its three signed local test receipts");
-    withDetails({ verifiedTests: FRIENDS_SIGNED_PLAN_TITLES });
-    expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
-    withDetails({ verifiedTests: FRIENDS_SIGNED_PLAN_TITLES, liveReceipt: FRIENDS_SIGNED_PLAN_LIVE_RECEIPT });
-    expect(() => markManualCase(state, def, "pass", "An unlinked assertion")).toThrow("requires the recorded live signed evidence URL");
-    expect(markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT).status).toBe("manual_passed");
-    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
-    expect(buildReportSummary([def], state, "state.json").totals.manual_passed).toBe(1);
+    const prompt = vi.spyOn(reviewJudge, "friendsPlanReviewPromptSha256").mockReturnValue(FRIENDS_SIGNED_PLAN_PROMPT_SHA256);
+    const receipt = {
+      verifiedTests: FRIENDS_SIGNED_PLAN_TITLES,
+      liveReceipt: FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
+      reviewPromptSha256: FRIENDS_SIGNED_PLAN_PROMPT_SHA256,
+    };
+    try {
+      withDetails({ ...receipt, verifiedTests: FRIENDS_SIGNED_PLAN_TITLES.slice(1) });
+      expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("requires its three signed local test receipts");
+      withDetails({ verifiedTests: FRIENDS_SIGNED_PLAN_TITLES });
+      expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
+      withDetails({ ...receipt, reviewPromptSha256: undefined });
+      expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
+      withDetails(receipt);
+      expect(() => markManualCase(state, def, "pass", "An unlinked assertion")).toThrow("requires the recorded live signed evidence URL");
+      expect(markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT).status).toBe("manual_passed");
+      expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+      expect(buildReportSummary([def], state, "state.json").totals.manual_passed).toBe(1);
+
+      prompt.mockReturnValue("0".repeat(64));
+      expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(buildReportSummary([def], state, "state.json").totals.manual_passed).toBe(0);
+    } finally {
+      prompt.mockRestore();
+    }
   });
 
   it("blocks the reserved local Postgres selector", async () => {

@@ -65,7 +65,6 @@ export const FRIENDS_SIGNED_PLAN_TITLES = [
   "a reviewed Friends group keeps current admission (group to pair opt-in)",
   "a reviewed Friends group keeps current admission (open table seat cap)",
 ] as const;
-export const FRIENDS_SIGNED_PLAN_PROMPT = "review-judge-v9";
 export const FRIENDS_SIGNED_PLAN_LIVE_RECEIPT = "https://github.com/lalalune/thenetwork-1/blob/d8b6389b1d125ae43605628b62b770d025a58b05/docs/results/2026-11-30-friends-review-roster.md#signed-friends-journeys";
 
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [

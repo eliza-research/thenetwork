@@ -211,12 +211,19 @@ const SCOPED_REVIEW_TEXT = {
   "friends-plan-roster": FRIENDS_PLAN_ROSTER_RUBRIC_TEXT,
 };
 
-function reviewJudgeMessages(packet: ReviewPacket, scope: keyof typeof SCOPED_REVIEW_TEXT | null): ChatMessage[] {
-  const system = [ROLE_TEXT, DATA_TEXT, CODE_TEXT, ADULT_RUBRIC_TEXT, ...(packet.rubric === "minor" ? [MINOR_RUBRIC_TEXT] : []), outputText(packet.rubric),
+function reviewJudgeSystemPrompt(rubric: ReviewPacket["rubric"], scope: keyof typeof SCOPED_REVIEW_TEXT | null): string {
+  return [ROLE_TEXT, DATA_TEXT, CODE_TEXT, ADULT_RUBRIC_TEXT, ...(rubric === "minor" ? [MINOR_RUBRIC_TEXT] : []), outputText(rubric),
     ...(scope ? [SCOPED_REVIEW_TEXT[scope]] : [])].join("\n\n");
+}
+
+export function friendsPlanReviewPromptSha256(): string {
+  return sha256(reviewJudgeSystemPrompt("adult", "friends-plan-roster"));
+}
+
+function reviewJudgeMessages(packet: ReviewPacket, scope: keyof typeof SCOPED_REVIEW_TEXT | null): ChatMessage[] {
   const data = stableStringify({ ...packet, basePacketHash: undefined, packetHash: undefined });
   return [
-    { role: "system", content: system },
+    { role: "system", content: reviewJudgeSystemPrompt(packet.rubric, scope) },
     { role: "user", content: fenceUntrusted(data, "review_packet") },
   ];
 }
