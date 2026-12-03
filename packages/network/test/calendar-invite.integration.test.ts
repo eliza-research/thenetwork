@@ -71,8 +71,27 @@ for (const wording of [
     ({ onTestFinished }) => runCalendarScenario(feedbackWaitingForNotice, onTestFinished, wording), 120_000);
 }
 
-async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: () => Promise<void>) => void,
-  feedbackWording?: { text: string; consent: boolean; sentiment?: "neutral" | null }) {
+const feedbackNegationCases = [
+  { title: "direct negation preserves repeat consent", text: "It wasn't awkward at all. I would meet again.", sentiment: "neutral", repeatConsent: true },
+  { title: "just before direct negation preserves repeat consent", text: "It just wasn't awkward. I would meet again.", sentiment: "neutral", repeatConsent: true },
+  { title: "contrasting criticism prevents repeat consent", text: "It wasn't awkward but rude. I would meet again.", sentiment: "negative", repeatConsent: false },
+  { title: "unpunctuated correction prevents repeat consent", text: "It wasn't awkward just rude. I would meet again.", sentiment: "negative", repeatConsent: false },
+  { title: "additive criticism prevents repeat consent", text: "He wasn't just rude. I would meet again.", sentiment: "negative", repeatConsent: false },
+] as const;
+
+type FeedbackNegationCase = typeof feedbackNegationCases[number];
+
+for (const feedbackCase of feedbackNegationCases) {
+  test.skipIf(!pgAvailable)("signed feedback: " + feedbackCase.title, ({ onTestFinished }) =>
+    runCalendarScenario(feedbackWaitingForNotice, onTestFinished, undefined, feedbackCase), 120_000);
+}
+
+async function runCalendarScenario(
+  scenario: string,
+  onTestFinished?: (cleanup: () => Promise<void>) => void,
+  feedbackWording?: { text: string; consent: boolean; sentiment?: "neutral" | null },
+  feedbackCase?: FeedbackNegationCase,
+) {
   // spec/calendarInvite.md, "The member asks for one current booking"
   // spec/calendarInvite.md, "A calendar link follows the booked revision and the current owner"
   const url = await migratedDb("calendar_invite");
@@ -308,7 +327,7 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
         expect(await attendance()).toEqual([{ member_id: ids[1], counterparts: [] }]);
         return;
       }
-      const feedbackText = feedbackWording?.text ?? "It was great. I would definitely meet again.";
+      const feedbackText = feedbackCase?.text ?? feedbackWording?.text ?? "It was great. I would definitely meet again.";
       const feedbackData = async () => (await rt.pg.load())!.feedback.filter(record => record.opportunityId === id);
       if (waiting) {
         const beforePrompt = turn("feedback-before-prompt", feedbackText, phones[1]);
@@ -327,6 +346,14 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
         expect((await send(answer)).status).toBe(200);
         expect((await send(answer)).status).toBe(200);
         const recorded = await feedbackData();
+        if (feedbackCase) {
+          expect(recorded).toMatchObject([{
+            from: ids[1], about: ids[0], sentiment: feedbackCase.sentiment, wouldMeetAgain: feedbackCase.repeatConsent,
+          }]);
+          expect(recorded[0]?.repeatConsent ?? false).toBe(feedbackCase.repeatConsent);
+          expect((await rt.pg.load())!.avoid.includes([...ids].sort().join("|"))).toBe(feedbackCase.sentiment === "negative");
+          return;
+        }
         if (feedbackWording?.sentiment === null) {
           expect(recorded).toEqual([]);
           return;
