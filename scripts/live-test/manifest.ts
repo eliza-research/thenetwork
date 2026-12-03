@@ -263,8 +263,9 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     phase: 0,
     requiresEnv: [],
     estimatedMaxUsd: 0,
-    cleanupNote: "Offline deterministic venue pivot & quarantine verification.",
-    probeKey: "journey_eval_offline",
+    requiresPostgres: true,
+    cleanupNote: "Drops temporary databases after signed venue reports and local delivery checks.",
+    probeKey: "venue_pivot_acceptance",
   }),
   def({
     id: "LT-CORE-20",

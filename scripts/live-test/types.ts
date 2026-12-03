@@ -19,6 +19,7 @@ export const PHASE_NUMBERS: readonly PhaseNumber[] = [0, 1, 2, 3, 4, 5] as const
 export type ProbeKey =
   | "journey_eval_live"
   | "journey_eval_offline"
+  | "venue_pivot_acceptance"
   | "review_eval_live"
   | "relay_clef_qualification"
   | "clef_features_live"
@@ -37,6 +38,7 @@ export type ProbeKey =
 export const PROBE_KEYS: readonly ProbeKey[] = [
   "journey_eval_live",
   "journey_eval_offline",
+  "venue_pivot_acceptance",
   "review_eval_live",
   "relay_clef_qualification",
   "clef_features_live",

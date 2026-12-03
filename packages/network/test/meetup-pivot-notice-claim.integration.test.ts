@@ -18,6 +18,11 @@ const MINUTE = 60000;
 test.skipIf(!pgAvailable).each([
   { name: "closed", report: "The cafe is closed today.", backup: "coordinator", primaryStatus: "suspect_closed", closureReports: 1 },
   { name: "full", report: "The cafe is full.", backup: "coordinator", primaryStatus: "active", closureReports: 0 },
+  { name: "current locked doors", report: "The doors are locked.", backup: "coordinator", primaryStatus: "suspect_closed", closureReports: 1 },
+  { name: "current closure after an aside", report: "If it helps, the doors are locked.", backup: "coordinator", primaryStatus: "suspect_closed", closureReports: 1 },
+  { name: "current hour wait", report: "Packed, hour wait.", backup: "coordinator", primaryStatus: "active", closureReports: 0 },
+  { name: "historical closure and current arrival", report: "I'm here. The cafe was closed yesterday, but it's open now.", backup: "coordinator", primaryStatus: "active", closureReports: 0, arrivalOnly: true },
+  { name: "conditional closure and current arrival", report: "I'm here. If the doors are locked later, what should we do?", backup: "coordinator", primaryStatus: "active", closureReports: 0, arrivalOnly: true },
   { name: "closed without a backup", report: "The cafe is closed today.", backup: "none", primaryStatus: "suspect_closed", closureReports: 1 },
   { name: "closed with a backup on the booking only", report: "The cafe is closed today.", backup: "booking", primaryStatus: "suspect_closed", closureReports: 1 },
   { name: "closed on an exact-age teen booking", report: "The cafe is closed today.", backup: "coordinator", primaryStatus: "active", closureReports: 0, teen: true },
@@ -87,7 +92,7 @@ test.skipIf(!pgAvailable).each([
     const template = { ...seedVenuesForCity("nyc")[0]!, allAges: true, ageMin: 0, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true };
     const primary = { ...template, id: "fixture-primary-cafe", name: "Front Cafe", address: "101 Fixture Street", lastVerifiedAt: clock.now(), closureReports: 0 };
     const backup = { ...template, id: "fixture-backup-cafe", name: "Garden Cafe", address: "102 Fixture Street", lastVerifiedAt: clock.now(), closureReports: 0 };
-    const pivots = scenario.backup !== "none" && !scenario.teen && scenario.catalogClosure !== "before report";
+    const pivots = scenario.backup !== "none" && !scenario.teen && !scenario.arrivalOnly && scenario.catalogClosure !== "before report";
     const current = pivots ? backup : primary;
     Object.assign(opp, { meetingAt: START_MS, venueId: primary.id, venue: primary.name, venueArea: primary.neighborhood,
       backupVenueId: scenario.backup === "none" ? undefined : backup.id });
@@ -127,6 +132,20 @@ test.skipIf(!pgAvailable).each([
     if (!scenario.teen) expect(signedReply).toMatchObject({ outcome: "handled" });
     if (pivots) expect(signedReply).not.toMatchObject({ replies: expect.arrayContaining([expect.stringMatching(/no verified backup/)]) });
     const before = await rt.pg.load();
+    if (scenario.arrivalOnly) {
+      expect({
+        booking: before?.opps.find(booking => booking.id === oppId),
+        arrival: before?.meetups?.meetups.find(meetup => meetup.meetupId === oppId),
+        primary: (await rt.meetup.listVenues("nyc")).find(venue => venue.id === primary.id),
+        disruptionNotices: calls.filter(call => /^(?:Quick pivot:|Heads up:)/.test(call.text)).length,
+      }).toMatchObject({
+        booking: { stage: "scheduled", venueId: primary.id },
+        arrival: { activeVenueId: primary.id, pivoted: false, arrivedIds: [ids[0]] },
+        primary: { status: "active", closureReports: 0 },
+        disruptionNotices: 0,
+      });
+      return;
+    }
     expect(before?.opps.find(booking => booking.id === oppId)).toMatchObject({ stage: "scheduled", venueId: current.id });
     expect(before?.meetups?.meetups.find(meetup => meetup.meetupId === oppId)).toMatchObject({ activeVenueId: current.id, pivoted: pivots,
       ...(pivots ? { backupVenueId: backup.id } : {}) });
@@ -135,7 +154,7 @@ test.skipIf(!pgAvailable).each([
     if (primaryInCatalog) {
       const catalogStatus = { status: scenario.primaryStatus, closureReports: scenario.closureReports };
       expect(await catalogPrimary()).toMatchObject(catalogStatus);
-      if (!scenario.teen && scenario.closureReports > 0 && !scenario.catalogClosure) {
+      if (!scenario.teen && (scenario.closureReports > 0 || pivots) && !scenario.catalogClosure) {
         const replay = await turn("synthetic-first-pivot-report", phones[0], receivedAt);
         expect(replay.status).toBe(200);
         expect(await catalogPrimary()).toMatchObject(catalogStatus);
@@ -164,6 +183,7 @@ test.skipIf(!pgAvailable).each([
     ]);
 
     if (pivots) {
+      expect(calls.filter(call => call.text.startsWith("Quick pivot:")).map(call => call.to).sort()).toEqual([...phones].sort());
       clock.advance(MINUTE);
       const sentBefore = calls.length;
       const repeat = await turn("synthetic-repeat-pivot-report", phones[1], receivedAt);

@@ -267,6 +267,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";
   }
+  if (checkpoint?.id === "LT-CORE-19" &&
+    (checkpoint.status === "manual_passed" ||
+      (checkpoint.status === "passed" && checkpoint.probeKey !== "venue_pivot_acceptance"))) {
+    return "pending";
+  }
   if (checkpoint?.id === "LT-MCP-01" && checkpoint.probeKey !== "staged_mcp_protocol_matrix" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";
