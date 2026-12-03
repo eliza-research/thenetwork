@@ -6704,6 +6704,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const started = await startIntegrationServer({ key: surplusKey, baseUrl });
       const { attempts, restore } = watchCacheProvider(new URL(started.url).origin, providerEndpoint, receiptPath);
       restoreCacheFetch = restore;
+      try {
       const initialOutreach = await sql`select count(*)::int as count from marketing.outreach_messages`;
       const agent = await store.upsertAgent({
         personaId: "operator",
@@ -6858,6 +6859,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         cost_micros: attempt.costMicros, quantity: attempt.promptTokens + attempt.completionTokens,
         estimated: false, model: DEFAULT_MODEL, source: "apps/marketing", detail_type: "object",
       })));
+      } finally {
+        restore();
+        restoreCacheFetch = undefined;
+        await stopCacheProvider?.();
+        stopCacheProvider = undefined;
+      }
     },
     TEST_TIMEOUT,
   );
