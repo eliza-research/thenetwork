@@ -580,6 +580,10 @@ const FRAME_COPY = [
  * sensitive term (tested against core SENSITIVE_TERMS).
  */
 export const PLAN_COPY_PUBLIC: ReadonlySet<string> = new Set(tokenize([...COST, ...FRAME_COPY].join(" ")).map(t => t.toLowerCase()));
+const LIMITED_PLACES = "Places are limited. Reply yes to request a place. I'll let you know if you're confirmed.";
+const LIMITED_PLAN_COPY_PUBLIC = new Set([
+  ...PLAN_COPY_PUBLIC, ...tokenize(`up to ${LIMITED_PLACES}`).map(t => t.toLowerCase()),
+]);
 
 /**
  * The anonymous plan probe (D5, founder decision 2). It shows the activity, the time (the plan's
@@ -604,24 +608,27 @@ export function buildPlanProbe(w: World, plan: Plan, recipient: MemberId, tz: st
   const into = ah ? ` who are into ${ah.replace(/_/g, " ")}` : "";
   const cost = COST[a.costTier]!;
   const area = teen ? hood(plan.place.area)?.borough : plan.place.area;
+  const limited = !teen && isFriendshipDomain(w.pack.id) && !plan.partner && !plan.crewId && plan.invited.length > plan.size.max;
+  const publicCopy = limited ? LIMITED_PLAN_COPY_PUBLIC : PLAN_COPY_PUBLIC;
   const frame = (withInto: boolean, withArea: boolean) => {
     const near = withArea && area ? ` ${teen ? "in" : "near"} ${area}` : "";
     const i = withInto ? into : "";
     if (plan.crewId) return `Your crew for ${a.label} is on again: ${when}, ${plan.place.name}${near}. In? ${cost}`;
     if (plan.partner && menu) return `Up for ${a.label} with someone${i} at ${plan.place.name}${near}? ${cost}\n${menu}\nReply with every time that works. I'll only share who it is if you both pick the same time.`;
     if (plan.partner) return `Up for ${a.label} with someone${i}, ${when} at ${plan.place.name}${near}? ${cost} I'll only share who it is if you both say yes.`;
+    if (limited) return `${when}: ${a.label} at ${plan.place.name}${near} with up to ${plan.size.max - 1} others${i}. ${cost} ${LIMITED_PLACES}`;
     return `${when}: ${a.label} at ${plan.place.name}${near} with ${Math.min(others.length, plan.size.max - 1)} others${i}. ${cost} Want in? I'll share who's coming once enough people say yes.`;
   };
   // The plan's own public content (taxonomy activity label and tags, the public place) is what the
   // probe is about, not a fact about any member, so its words are not private vocabulary here. Any
   // other private word of the others (canaries, agent_private values, matchable facets) still blocks.
   // The fixed copy (PLAN_COPY_PUBLIC) and the time phrase are the Network's own words, also allowed.
-  const own = new Set([...tokenize(`${a.label} ${a.tags.join(" ")} ${plan.place.name} ${area ?? ""} ${menu ?? when}`).map(t => t.toLowerCase()), ...PLAN_COPY_PUBLIC]);
+  const own = new Set([...tokenize(`${a.label} ${a.tags.join(" ")} ${plan.place.name} ${area ?? ""} ${menu ?? when}`).map(t => t.toLowerCase()), ...publicCopy]);
   const names = new Set(others.flatMap(id => tokenize(w.get(id)!.m.name).map(t => t.toLowerCase())));
   const vocab = new Set([...privateVocabulary(w, others)].filter(t => !own.has(t.toLowerCase())));
   const publicNameWords = new Set([
     ...tokenize(`${a.label} ${plan.place.name} ${plan.place.area ?? ""} ${when}`).map(t => t.toLowerCase()),
-    ...PLAN_COPY_PUBLIC,
+    ...publicCopy,
   ]);
   const hasName = (part: string) => tokenize(part).some(t => names.has(t.toLowerCase()));
   const menuHasName = plan.partner && !plan.crewId && !!menu && hasName(menu);

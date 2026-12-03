@@ -334,10 +334,12 @@ export function formatPartialGroupTwoPersonPivot(
 ): string {
   const w = cleanPhrase(when);
   const v = cleanPhrase(venue);
-  const act = opts.activity ? ` for ${cleanPhrase(opts.activity)}` : "";
+  const activity = cleanPhrase(opts.activity ?? "") || "a meetup";
+  const invitation = `Up for ${activity} one-on-one ${w} at ${v}?`;
+  const confirmation = "I'll confirm if you both say yes.";
   return clampSms(
-    `Quick update: someone can't make ${w}${act}, so it would just be two of you at ${v}. Want to keep it as a 1:1, or should I find another time for a group?`,
-    `Quick update: it's down to two of you for ${w} at ${v}. Want to keep it as a 1:1, or reschedule for a group?`
+    `${invitation} Reply yes if it works for you. ${confirmation}`,
+    `Up for a one-on-one meetup ${w} at ${v}? Reply yes. ${confirmation}`
   );
 }
 

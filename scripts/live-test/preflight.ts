@@ -1,6 +1,7 @@
 import { createConnection } from "node:net";
 import { isAbsolute } from "node:path";
 import { stagedCalendarTarget } from "./calendar.ts";
+import { FRIENDS_SIGNED_PLAN_CASE } from "./manifest.ts";
 import { parseMarketingPersonaPostgresPort } from "./marketing-personas-contract.ts";
 import { readMcpStagingSites } from "./mcp-protocol.ts";
 import {
@@ -105,7 +106,8 @@ export async function runPreflight(
       || c.probeKey === "marketing_budget_acceptance"
       || c.probeKey === "observatory_cost_acceptance"
       || c.probeKey === "venue_catalog_audit"
-      || c.probeKey === "day_of_coordination_probe");
+      || c.probeKey === "day_of_coordination_probe"
+      || c.id === FRIENDS_SIGNED_PLAN_CASE);
   const localPostgresReachable = options.postgresReachableOverride ??
     (options.skipNetworkChecks || !needsLocalPostgres ? "skipped" :
       postgresPort !== undefined && await checkTcpPort("127.0.0.1", postgresPort));
@@ -207,10 +209,18 @@ export async function runPreflight(
       reasons.push(postgresPort === undefined
         ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
         : "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT (default 54339).");
-    } else if (def.requiresPostgres && postgresReachable === false) {
-      reasons.push(postgresPort === undefined
-        ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
-        : `Postgres not reachable on 127.0.0.1:${postgresPort} and NETWORK_DATABASE_URL is unset.`);
+    } else if (def.requiresPostgres) {
+      const requiresLocalPostgres = def.id === FRIENDS_SIGNED_PLAN_CASE;
+      let casePostgresReachable = requiresLocalPostgres ? localPostgresReachable : postgresReachable;
+      if (requiresLocalPostgres && options.postgresReachableOverride === undefined && postgresPort === undefined) {
+        casePostgresReachable = false;
+      }
+      if (casePostgresReachable === false) {
+        const urlMessage = requiresLocalPostgres ? "." : " and NETWORK_DATABASE_URL is unset.";
+        reasons.push(postgresPort === undefined
+          ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
+          : `Postgres not reachable on 127.0.0.1:${postgresPort}${urlMessage}`);
+      }
     }
     if (def.requiresLiveSendLock && !safety.safeToRunLiveSend) {
       reasons.push(
