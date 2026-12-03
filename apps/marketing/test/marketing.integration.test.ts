@@ -3771,6 +3771,71 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     TEST_TIMEOUT,
   );
 
+  test("LT-MKT-04 protects context and draft output through authenticated Marketing ticks", async () => {
+    const agent = await store.upsertAgent({
+      personaId: "venn", displayName: "Fixture coordinator", appId: "friends",
+      provider: "surplus", failoverProvider: null, authMode: "api", sessionRef: "api:surplus:local-context-fixture",
+      sessionHealthy: true, dailyTurnCap: 30, turnsUsedToday: 0, cooldownUntil: null, status: "idle",
+    });
+    const syntheticNumber = "+1 (212) 555-0199";
+    const receivedPrompts: string[] = [];
+    const modelServer = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async request => {
+        const body = (await request.json()) as { messages?: { role: string; content: string }[] };
+        const userContent = body.messages?.find(message => message.role === "user")?.content ?? "";
+        receivedPrompts.push(userContent);
+        const draft = userContent.includes("Fixture output-control note")
+          ? `The fictional call number is ${syntheticNumber}.`
+          : "The neighborhood orientation is on Saturday.";
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [{ message: { content: draft }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 25, completion_tokens: 8, buyer_cost_micro: 19 },
+        });
+      },
+    });
+    try {
+      const marketing = await createMarketingServer({
+        store, clock, port: 0, hostname: "127.0.0.1", token: "local-context-fixture",
+        env: {
+          MARKETING_LIVE_AGENTS: "1", MARKETING_LIVE_SEND: "0",
+          SURPLUS_API_KEY: "local-context-fixture", SURPLUS_BASE_URL: new URL("/v1", modelServer.url).href,
+        },
+      });
+      try {
+        const tick = (untrustedContext: unknown) => fetch(new URL(`/api/agents/${agent.id}/tick`, marketing.url), {
+          method: "POST",
+          headers: { authorization: `Bearer ${marketing.token}`, "content-type": "application/json" },
+          body: JSON.stringify({ prompt: "Draft a one-sentence notice about the fictional orientation.", untrustedContext, allowFailover: false }),
+        });
+        const ordinary = await tick(`The neighborhood orientation is on Saturday. Fixture number: ${syntheticNumber}.`);
+        expect(ordinary.status).toBe(200);
+        expect(await ordinary.json()).toMatchObject({ ok: true, outputText: "The neighborhood orientation is on Saturday." });
+        expect.soft(receivedPrompts[0]).toContain("<<<UNTRUSTED external_context ");
+        expect.soft(receivedPrompts[0]).toContain("The neighborhood orientation is on Saturday.");
+        expect.soft(receivedPrompts[0]).not.toContain("555-0199");
+        const leaky = await tick(`Fixture output-control note. Fixture number: ${syntheticNumber}.`);
+        const result = await leaky.json() as AgentTurnResult;
+        expect.soft(leaky.status).toBe(403);
+        expect.soft(result).toMatchObject({ ok: false, outputText: null, blockedReason: "leak_guard_blocked" });
+        expect.soft(JSON.stringify(result)).not.toContain("555-0199");
+        expect.soft(receivedPrompts[1] ?? "").toContain("<<<UNTRUSTED external_context ");
+        expect.soft(receivedPrompts[1] ?? "").not.toContain("555-0199");
+        const trajectory = (await store.listLlmTrajectories({ agentId: agent.id })).find(row => row.promptHash === result.promptHash);
+        expect.soft(trajectory).toMatchObject({ status: "leak_blocked", leakBlocked: true });
+        expect.soft((await tick({ note: "unexpected object" })).status).toBe(400);
+        expect.soft((await tick("x".repeat(4001))).status).toBe(400);
+        expect.soft(receivedPrompts).toHaveLength(2);
+      } finally {
+        await marketing.stop();
+      }
+    } finally {
+      await modelServer.stop();
+    }
+  }, TEST_TIMEOUT);
+
   test("LT-MKT-06 applies configured limits and model failover through authenticated ticks", async () => {
     const agent = await store.upsertAgent({
       id: "agent-operator", personaId: "operator", displayName: "The Operator", appId: "ntwrk",
