@@ -7,7 +7,7 @@ import { relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { spawnProcess, spawnProcessSync } from "../../packages/core/src/runtime/process.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { parse as parseToml } from "smol-toml";
 import { DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
@@ -334,7 +334,7 @@ describe("logs", () => {
     expect(o.level).toBe("info");
     expect(o.svc).toBe("t");
     expect(o.ms).toBe(12);
-    expect(lines[0]).not.toMatch(/555/);
+    expect(o.msg).toBe("inbound from [phone] and [phone] and [phone]");
     expect(lines[0]).not.toMatch(/secret message|t0k/);
     expect(o.text).toBeUndefined();
     expect(o.phone).toBeUndefined();
@@ -383,7 +383,7 @@ describe("logs", () => {
     expect(parsed.detail.self).toBe("[circular]");
     expect(parsed.items[0].phone).toBeUndefined();
     expect(parsed.items[0].msg).toBe("reach [phone]");
-    expect(lines[0]).not.toMatch(/555|nested-secret/);
+    expect(lines[0]).not.toContain("nested-secret");
 
     const orig = { log: console.log, info: console.info, warn: console.warn, error: console.error };
     try {
@@ -396,7 +396,7 @@ describe("logs", () => {
     expect(captured.level).toBe("error");
     expect(captured.msg).toContain("[circular]");
     expect(captured.msg).toContain("99");
-    expect(lines[1]).not.toMatch(/555|nested-secret/);
+    expect(captured.msg).not.toMatch(/555|nested-secret/);
   });
 });
 
@@ -617,7 +617,11 @@ describe("routing", () => {
     const r = await b.publicFetch(new Request("http://x/api/auth/otp/start?phone=%2B15550100123", { headers: await signed({ host: "slop.date", path: "/api/auth/otp/start?phone=%2B15550100123" }) }));
     expect(r.status).toBe(500);
     expect(await r.json()).toEqual({ ok: false, error: "internal_error" });
-    expect(lines.join("\n")).not.toMatch(/555|phone=/);
+    expect(lines.map(line => JSON.parse(line))).toEqual([
+      expect.objectContaining({ level: "error", msg: "request failed", route: "/api/auth/otp", error: "boom for [phone]" }),
+      expect.objectContaining({ level: "info", msg: "http", port: "public", route: "/api/auth/otp", status: 500 }),
+    ]);
+    expect(lines.join("\n")).not.toMatch(/15550100123|phone=/);
   });
 
   test("an unexpected error on the staff port returns 500 with build header and redacted error log", async () => {
@@ -625,12 +629,21 @@ describe("routing", () => {
     const { svc } = fakeService();
     svc.fetch = async () => { throw new Error("staff failure for +15550100123"); };
     const b = createBackend({ svc, config: cfg(), log: jsonLogger(s => lines.push(s)), ping: async () => true });
-    const r = await b.staffFetch(new Request("http://x/review/opp_1"));
-    expect(r.status).toBe(500);
-    expect(r.headers.get(BUILD_HEADER)).toBe("test-build");
-    expect(await r.json()).toEqual({ ok: false, error: "internal_error" });
-    expect(lines.join("\n")).toMatch(/"port":"staff"/);
-    expect(lines.join("\n")).not.toMatch(/555/);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T02:22:17.555Z"));
+    try {
+      const r = await b.staffFetch(new Request("http://x/review/opp_1"));
+      expect(r.status).toBe(500);
+      expect(r.headers.get(BUILD_HEADER)).toBe("test-build");
+      expect(await r.json()).toEqual({ ok: false, error: "internal_error" });
+      expect(lines.map(line => JSON.parse(line))).toEqual([
+        expect.objectContaining({ t: "2026-12-02T02:22:17.555Z", level: "error", msg: "request failed", port: "staff", route: "/review/:id", error: "staff failure for [phone]" }),
+        expect.objectContaining({ level: "info", msg: "http", port: "staff", route: "/review/:id", status: 500 }),
+      ]);
+      expect(lines.join("\n")).not.toContain("15550100123");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("/ops/metrics requires an explicit Bearer authorization prefix", async () => {
