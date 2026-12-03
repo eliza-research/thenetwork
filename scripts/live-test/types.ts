@@ -37,6 +37,7 @@ export type ProbeKey =
   | "staged_site_smoke"
   | "chatgpt_connector_checklist"
   | "matchmaker_routing_acceptance"
+  | "public_parks_acceptance"
   | "observatory_cost_acceptance"
   | "observatory_read_login_acceptance"
   | "day_of_coordination_probe"
@@ -79,6 +80,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "staged_site_smoke",
   "chatgpt_connector_checklist",
   "matchmaker_routing_acceptance",
+  "public_parks_acceptance",
   "observatory_cost_acceptance",
   "observatory_read_login_acceptance",
   "day_of_coordination_probe",
