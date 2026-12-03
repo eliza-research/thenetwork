@@ -541,6 +541,9 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
 
     expect(profileReadRequest("check my profile")).toBeDefined();
     expect(profileReadRequest("what's on my profile")).toBeDefined();
+    expect(profileReadRequest("show my Friends profile, do not change anything")?.decision.intent).toBe("NamedRead");
+    expect(profileReadRequest("show my Friends profile and do not change anything")?.decision.intent).toBe("NamedRead");
+    expect(profileReadRequest("show my Friends profile, change my job")).toBeUndefined();
     const longProfile = savedProfileText(
       APPS.friends,
       {
