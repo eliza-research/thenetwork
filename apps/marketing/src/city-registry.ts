@@ -620,6 +620,20 @@ function isPlatformCityActive(code: string): boolean {
   return Boolean(getCoreCity(code));
 }
 
+function coreCraigslistSubdomain(code: string, fallback: string): string {
+  return getCoreCity(code)?.externalSlugs?.craigslist ?? fallback;
+}
+
+function coreLumaUrl(code: string, fallback: string): string {
+  const slug = getCoreCity(code)?.externalSlugs?.luma;
+  return slug ? `https://lu.ma/${slug}` : fallback;
+}
+
+function coreEventbriteUrl(code: string, fallback: string): string {
+  const slug = getCoreCity(code)?.externalSlugs?.eventbrite;
+  return slug ? `https://www.eventbrite.com/d/${slug}/events/` : fallback;
+}
+
 function makeOpsEmail(code: string): string {
   return `ops+${code}@${BRAND_DOMAINS.ntwrk}`;
 }
@@ -715,8 +729,8 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
     ],
     transitKeywords: ["nyc", "manhattan", "brooklyn", "queens", "bronx", "subway", "mta", "union sq", "west 4th", "bedford", "astor", "train"],
     discovery: {
-      lumaUrl: "https://lu.ma/nyc",
-      eventbriteUrl: "https://www.eventbrite.com/d/ny--new-york/events/",
+      lumaUrl: coreLumaUrl("nyc", "https://lu.ma/nyc"),
+      eventbriteUrl: coreEventbriteUrl("nyc", "https://www.eventbrite.com/d/ny--new-york/events/"),
       subreddits: ["nyc", "AskNYC", "nycmeetups", "startups"],
       githubLocationQuery: "location:NYC followers:>25",
       hnQuery: "NYC OR Show HN AI agent",
@@ -807,7 +821,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
         "No sidewalk hand-to-hand permit required; keep teams < 20 people with zero tables, tents, or amplified sound (56 RCNY § 1-05) and handheld-only filming (NYC MOME).",
     },
     vendors: {
-      craigslistSubdomain: "newyork",
+      craigslistSubdomain: coreCraigslistSubdomain("nyc", "newyork"),
       craigslistPostFeeCents: 1_000,
       recommendedAgencies: [
         "Kinetic Events Staffing",
@@ -902,8 +916,8 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
     ],
     transitKeywords: ["sf", "san francisco", "bart", "muni", "caltrain", "mission", "hayes", "marina", "soma", "embarcadero", "montgomery", "powell"],
     discovery: {
-      lumaUrl: "https://lu.ma/sf",
-      eventbriteUrl: "https://www.eventbrite.com/d/ca--san-francisco/events/",
+      lumaUrl: coreLumaUrl("sf", "https://lu.ma/sf"),
+      eventbriteUrl: coreEventbriteUrl("sf", "https://www.eventbrite.com/d/ca--san-francisco/events/"),
       subreddits: ["sanfrancisco", "AskSF", "bayarea", "startups"],
       githubLocationQuery: 'location:"San Francisco" followers:>25',
       hnQuery: "San Francisco OR Show HN AI agent",
@@ -953,7 +967,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
         "W-2 agency staffing mandatory for hourly street teams under CA AB5; handheld sidewalk filming without exclusive sidewalk occupancy.",
     },
     vendors: {
-      craigslistSubdomain: "sfbay",
+      craigslistSubdomain: coreCraigslistSubdomain("sf", "sfbay"),
       craigslistPostFeeCents: 1_000,
       recommendedAgencies: ["Kinetic Events Staffing", "Instawork (W-2)", "Encore Nationwide (W-2)", "Assist Marketing (W-2)", "Oppizi SF"],
       recommendedPrinters: ["GotPrint (Burbank CA fast ship)", "4over Wholesale", "MOO"],
@@ -1036,8 +1050,8 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
     ],
     transitKeywords: ["la", "los angeles", "metro", "silver lake", "venice", "santa monica", "weho", "culver", "dtla", "expo line"],
     discovery: {
-      lumaUrl: "https://lu.ma/la",
-      eventbriteUrl: "https://www.eventbrite.com/d/ca--los-angeles/events/",
+      lumaUrl: coreLumaUrl("la", "https://lu.ma/la"),
+      eventbriteUrl: coreEventbriteUrl("la", "https://www.eventbrite.com/d/ca--los-angeles/events/"),
       subreddits: ["LosAngeles", "AskLosAngeles", "LAlist", "startups"],
       githubLocationQuery: 'location:"Los Angeles" followers:>25',
       hnQuery: "Los Angeles OR Venice Beach startup",
@@ -1087,7 +1101,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
         "W-2 staffing mandatory under CA AB5; check FilmLA thresholds (stay strictly handheld, small crew, zero equipment on sidewalk).",
     },
     vendors: {
-      craigslistSubdomain: "losangeles",
+      craigslistSubdomain: coreCraigslistSubdomain("la", "losangeles"),
       craigslistPostFeeCents: 1_000,
       recommendedAgencies: ["Kinetic Events Staffing", "Instawork (W-2)", "Encore Nationwide (W-2)", "The PUSH Agency", "Attack! Marketing"],
       recommendedPrinters: ["GotPrint (Burbank CA local pickup)", "4over Wholesale", "MOO"],
@@ -1163,8 +1177,8 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
     ],
     transitKeywords: ["chicago", "cta", "l train", "red line", "blue line", "brown line", "west loop", "wicker park", "logan square", "river north", "loop"],
     discovery: {
-      lumaUrl: "https://lu.ma/chicago",
-      eventbriteUrl: "https://www.eventbrite.com/d/il--chicago/events/",
+      lumaUrl: coreLumaUrl("chicago", "https://lu.ma/chicago"),
+      eventbriteUrl: coreEventbriteUrl("chicago", "https://www.eventbrite.com/d/il--chicago/events/"),
       subreddits: ["chicago", "AskChicago", "chicagomeetups", "startups"],
       githubLocationQuery: "location:Chicago followers:>25",
       hnQuery: "Chicago startup OR AI",
@@ -1231,7 +1245,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
         "Public sidewalk hand-to-hand permitted without obstructing pedestrian flow; strictly zero facial-geometry scanning (IL BIPA).",
     },
     vendors: {
-      craigslistSubdomain: "chicago",
+      craigslistSubdomain: coreCraigslistSubdomain("chicago", "chicago"),
       craigslistPostFeeCents: 700,
       recommendedAgencies: ["ATN Event Staffing", "Kinetic Events Staffing", "Street Teams Co", "The PUSH Agency"],
       recommendedPrinters: ["GotPrint", "4over Wholesale", "MOO"],
@@ -1307,8 +1321,8 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
     ],
     transitKeywords: ["miami", "metrorail", "metromover", "brightline", "wynwood", "brickell", "coconut grove", "edgewater"],
     discovery: {
-      lumaUrl: "https://lu.ma/miami",
-      eventbriteUrl: "https://www.eventbrite.com/d/fl--miami/events/",
+      lumaUrl: coreLumaUrl("miami", "https://lu.ma/miami"),
+      eventbriteUrl: coreEventbriteUrl("miami", "https://www.eventbrite.com/d/fl--miami/events/"),
       subreddits: ["Miami", "MiamiTech", "startups"],
       githubLocationQuery: "location:Miami followers:>20",
       hnQuery: "Miami startup OR tech",
@@ -1342,7 +1356,7 @@ const BUILTIN_CITY_PACKS: readonly CityPack[] = [
         "Avoid Miami Beach commercial handbill ban zones; focus street teams on Brickell/Wynwood public sidewalks and venue-consented activations.",
     },
     vendors: {
-      craigslistSubdomain: "miami",
+      craigslistSubdomain: coreCraigslistSubdomain("miami", "miami"),
       craigslistPostFeeCents: 700,
       recommendedAgencies: ["Kinetic Events Staffing", "Victory Agency", "The PUSH Agency", "Street Teams Co"],
       recommendedPrinters: ["GotPrint", "4over Wholesale", "MOO"],

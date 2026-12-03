@@ -1,4 +1,4 @@
-import type { City, MemberId } from "@thenetwork/core";
+import { boundedTagDeltaPm, directedTagAffinityPm, projectLegacySlug, TAG_DELTA_CAP_BY_LANE, tagComplementPostings, type City, type MemberId } from "@thenetwork/core";
 import { laneLimits, laneWeights } from "../../../../core/src/generated/matchLane.ts";
 import { friendAdmits, friendOpennessUnanswered, type FriendStatement, type StatedGender } from "../../../../core/src/generated/mutualOpenness.ts";
 import { standingMiddle } from "../../../../core/src/generated/memberStanding.ts";
@@ -6,7 +6,7 @@ import { directedUtility, pairValueScale } from "../../../../core/src/generated/
 import { isMinor, memberReason } from "../../filters.ts";
 import { discretionGateOk, humanVectorOf, memberMayHavePositiveVectorBonus, spendTierCompatible, spendTierRank, type HumanVector } from "../../humanVector.ts";
 import { intersectCount } from "../../match/pair.ts";
-import type { EntitySegment, MatchEntity, MatchProfile, PackVectors } from "../../match/profile.ts";
+import { memberStructuredTags, tagIdfTableFor, type EntitySegment, type MatchEntity, type MatchProfile, type PackVectors } from "../../match/profile.ts";
 import type { World } from "../../world.ts";
 import { ACTIVITIES } from "../network/activities.ts";
 import { cityNeighborhoods, FRIENDS_CITY, FRIENDS_EXCLUDED_ACTIVITIES, transitMinutesInCity, withinTransitTolerance, type Neighborhood } from "./geo.ts";
@@ -80,12 +80,24 @@ function baseFriendUtility(a: MatchProfile, b: MatchProfile): number {
   return Math.floor((comp + 6 * aff + 2 * closeness) / 9);
 }
 
+function friendsTagBonus(w: World, a: MatchProfile, b: MatchProfile): number {
+  const tagsA = memberStructuredTags(w, a.memberId, "Friend");
+  if (tagsA.length === 0) return 0;
+  const tagsB = memberStructuredTags(w, b.memberId, "Friend");
+  if (tagsB.length === 0) return 0;
+  const aff = directedTagAffinityPm(tagsA, tagsB, tagIdfTableFor(w, "Friend"), "Friend");
+  return boundedTagDeltaPm(aff, "Friend");
+}
+
 function friendsPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
   const base = baseFriendUtility(a, b);
-  if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) return base;
+  const tagBonus = friendsTagBonus(w, a, b);
+  if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) {
+    return tagBonus === 0 ? base : Math.min(pairValueScale, base + tagBonus);
+  }
   const va = humanVectorOf(w, a.memberId);
   const vb = humanVectorOf(w, b.memberId);
-  if (!va || !vb) return base;
+  if (!va || !vb) return tagBonus === 0 ? base : Math.min(pairValueScale, base + tagBonus);
 
   const ea = va.explicitSignals;
   const eb = vb.explicitSignals;
@@ -110,7 +122,7 @@ function friendsPackValue(w: World, a: MatchProfile, b: MatchProfile): number {
     if (!discOk) return 0;
   }
 
-  let delta = 0;
+  let delta = tagBonus;
   if (ea.spendTier || eb.spendTier) {
     const tierA = va.horizontal.lifestyle.spendComfortTier;
     const tierB = vb.horizontal.lifestyle.spendComfortTier;
@@ -145,14 +157,17 @@ const FRIEND_UNTOUCHED_BASE_CAP = directedUtility([
 
 function friendsPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
   const base = baseFriendUtility(a, b);
-  if ((a.packClass ?? 0) === 0 && (b.packClass ?? 0) === 0) return base;
-  if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) return base;
+  const clsA = a.packClass ?? 0;
+  const clsB = b.packClass ?? 0;
+  const tagCap = ((clsA & 2) !== 0 && (clsB & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
+  if ((clsA & 1) === 0 && (clsB & 1) === 0) return tagCap === 0 ? base : Math.min(pairValueScale, base + tagCap);
+  if (isMinor(w, a.memberId) || isMinor(w, b.memberId)) return tagCap === 0 ? base : Math.min(pairValueScale, base + tagCap);
   const va = humanVectorOf(w, a.memberId);
   const vb = humanVectorOf(w, b.memberId);
-  if (!va || !vb) return base;
+  if (!va || !vb) return tagCap === 0 ? base : Math.min(pairValueScale, base + tagCap);
   const ea = va.explicitSignals;
   const eb = vb.explicitSignals;
-  let bonus = 0;
+  let bonus = tagCap;
   if (ea.spendTier || eb.spendTier) bonus += 240;
   if (lifeStageKey(w, a.memberId, va) && lifeStageKey(w, b.memberId, vb)) bonus += 110;
   if (ea.depth && eb.depth) bonus += 100;
@@ -163,22 +178,29 @@ function friendsPackBound(w: World, a: MatchProfile, b: MatchProfile): number {
 }
 
 function friendsPackClass(w: World, entity: MatchEntity): number {
-  if (isMinor(w, entity.memberId)) return 0;
-  if (memberMayHavePositiveVectorBonus(w, entity.memberId, false)) return 1;
-  return friendsInfo(w).get(entity.memberId)?.lifeStage ? 1 : 0;
+  let cls = 0;
+  if (!isMinor(w, entity.memberId)) {
+    if (memberMayHavePositiveVectorBonus(w, entity.memberId, false) || friendsInfo(w).get(entity.memberId)?.lifeStage) {
+      cls |= 1;
+    }
+  }
+  if (memberStructuredTags(w, entity.memberId, "Friend").length > 0) cls |= 2;
+  return cls;
 }
 
 function friendsPackClassCap(w: World, a: MatchProfile, partnerClass: number, untouched: boolean): number {
   if (!untouched) return pairValueScale;
-  if ((a.packClass ?? 0) === 0 && partnerClass === 0) return FRIEND_UNTOUCHED_BASE_CAP;
-  if (isMinor(w, a.memberId)) return FRIEND_UNTOUCHED_BASE_CAP;
+  const clsA = a.packClass ?? 0;
+  const tagCap = ((clsA & 2) !== 0 && (partnerClass & 2) !== 0) ? TAG_DELTA_CAP_BY_LANE.Friend : 0;
+  if ((clsA & 1) === 0 && (partnerClass & 1) === 0) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap);
+  if (isMinor(w, a.memberId)) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap);
   const va = humanVectorOf(w, a.memberId);
-  if (!va) return FRIEND_UNTOUCHED_BASE_CAP;
+  if (!va) return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap);
   const ea = va.explicitSignals;
-  if (partnerClass === 0) {
-    return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + (ea.spendTier ? 240 : 0));
+  if ((partnerClass & 1) === 0) {
+    return Math.min(pairValueScale, FRIEND_UNTOUCHED_BASE_CAP + tagCap + (ea.spendTier ? 240 : 0));
   }
-  let bonus = 240;
+  let bonus = 240 + tagCap;
   if (lifeStageKey(w, a.memberId, va)) bonus += 110;
   if (ea.depth) bonus += 100;
   if (ea.humor) bonus += 100;
@@ -197,11 +219,17 @@ export const friendshipVectors: PackVectors = {
   },
   tags(w, entity: MatchEntity) {
     const match = w.get(entity.memberId)?.match ?? [];
-    const interests = match.flatMap(f => f.tags).filter(t => FRIENDS_ACTIVITY_TAGS.has(t));
+    const interests = match.flatMap(f => f.tags).flatMap(t => {
+      if (FRIENDS_ACTIVITY_TAGS.has(t)) return [t];
+      const slug = projectLegacySlug(t);
+      return slug && FRIENDS_ACTIVITY_TAGS.has(slug) ? [slug] : [];
+    });
+    const structured = memberStructuredTags(w, entity.memberId, "Friend");
+    const comp = structured.length > 0 ? tagComplementPostings(structured, "Friend", isMinor(w, entity.memberId)) : { offers: [], seeks: [] };
     return {
       interests,
-      seeks: match.filter(f => SEEK_KINDS.has(f.kind)).flatMap(f => f.tags),
-      offers: [...interests, ...match.filter(f => OFFER_KINDS.has(f.kind)).flatMap(f => f.tags)],
+      seeks: [...match.filter(f => SEEK_KINDS.has(f.kind)).flatMap(f => f.tags), ...comp.seeks],
+      offers: [...interests, ...match.filter(f => OFFER_KINDS.has(f.kind)).flatMap(f => f.tags), ...comp.offers],
     };
   },
   segment(w, entity) {

@@ -1,7 +1,7 @@
 // Hard filters (Section 33.5). Hard constraints are never traded for score (33.1): a candidate
 // failing any of these is dropped before scoring, and the reason is counted in the run funnel.
 import type { Category, Member, MemberId } from "@thenetwork/core";
-import { ADULT_AGE as CORE_ADULT_AGE, ageSideOf, canBeMatched, DAY, HOUR, isBusinessDomain, isDatingDomain, isFriendshipDomain, latestDayKeyOf, type AgeSide } from "@thenetwork/core";
+import { ADULT_AGE as CORE_ADULT_AGE, ageSideOf, canBeMatched, DAY, evaluateTagHardFilters, HOUR, isBusinessDomain, isDatingDomain, isFriendshipDomain, latestDayKeyOf, type AgeSide } from "@thenetwork/core";
 import { candidateBackfillAllowed, initial, step, type CheckPhase } from "../../core/src/generated/candidateScreening.ts";
 import {
   groupAgeAllowed, rosterHasMinor, teenFriendCandidate, teenFriendFormat, teenFriendRole, teenIntroShape, teenRosterSizeAllowed, viaAllowedForRoster,
@@ -17,6 +17,7 @@ import {
 import type { EngineConfig } from "./config.ts";
 import { humanVectorOf } from "./humanVector.ts";
 import type { MatchProfile } from "./match/profile.ts";
+import { cofounderRemoteOk } from "./packs/network/cofounderFacts.ts";
 import type { Candidate } from "./types.ts";
 import { pairKey, type MemberIndex, type World } from "./world.ts";
 
@@ -34,6 +35,8 @@ export type FilterReason =
   | "no_presence_overlap" | "group_size" | "romance_group" | "duplicate_participant"
   | "no_lane" | "no_pair_value"
   | "quality_quarantine" | "vampire_quarantine" | "vampire_target_blocked" | "league_gap_uncompensated"
+  | "tag_must_not_have" | "tag_must_have_missing" | "tag_hard_conflict"
+  | "fair_housing_violation" | "exchange_scam_risk"
   | (string & {});
 
 import type { MemberCheck } from "./pack.ts";
@@ -195,10 +198,12 @@ const LEAGUE_LANE_MAP: Readonly<Record<MatchLane, LeagueLane>> = {
   Friend: "LeagueFriend",
   Date: "LeagueDate",
   Hire: "LeagueHire",
+  Gig: "LeagueGig",
   Cofounder: "LeagueCofounder",
   Mentor: "LeagueMentor",
   Invest: "LeagueInvest",
   Intro: "LeagueIntro",
+  Exchange: "LeagueExchange",
 };
 
 export function toLeagueLane(lane: MatchLane): LeagueLane {
@@ -336,6 +341,18 @@ export function pairReason(
     if (reason) return reason;
   }
   if (lane !== undefined) {
+    const entityTags = w.input.entityTags;
+    if (entityTags) {
+      const aTags = entityTags[a];
+      const bTags = entityTags[b];
+      if ((aTags && aTags.length > 0) || (bTags && bTags.length > 0)) {
+        const tagReason = evaluateTagHardFilters(aTags ?? [], bTags ?? [], lane, {
+          isMinorA: w.minors.has(a) || isMinor(w, a),
+          isMinorB: w.minors.has(b) || isMinor(w, b),
+        });
+        if (tagReason) return tagReason;
+      }
+    }
     const leagueOrVampire = pairLeagueAndVampireReason(w, a, b, lane, standings?.[0], standings?.[1]);
     if (leagueOrVampire) return leagueOrVampire;
   }
@@ -426,8 +443,9 @@ function riskMatchers(cfg: EngineConfig): RegExp[] {
  * Whole-word terms plus context rules (see config.highRiskPatterns), so "parents with young
  * kids" or "lend a hand" pass while "babysit my kids" or "lend me cash" do not.
  */
+const STRUCTURED_420_TAG_RE = /\blifestyle:(?:420_friendly|no_420)\b/gi;
 export function riskTerms(cfg: EngineConfig, text: string): string[] {
-  const norm = normalized(text);
+  const norm = normalized(text.replace(STRUCTURED_420_TAG_RE, " "));
   const out: string[] = [];
   for (const re of riskMatchers(cfg)) {
     const m = norm.match(re);
@@ -609,7 +627,17 @@ function presenceReason(w: World, c: Candidate): FilterReason | null {
   const end = c.fixedWindow?.end ?? w.now + cfg.windowDays * DAY;
   if (end <= w.now) return "no_presence_overlap";
   const ov = w.overlap(c.participants, Math.max(start, w.now), end, c.preferredCity);
-  if (!ov) return "no_presence_overlap";
+  if (!ov) {
+    if (c.lane === "Cofounder" && c.participants.length === 2) {
+      const app = isBusinessDomain(w.pack.id) ? "peon" : "ntwrk";
+      if (cofounderRemoteOk(w, c.participants[0]!, app) && cofounderRemoteOk(w, c.participants[1]!, app)) {
+        c.city = c.preferredCity ?? w.get(c.participants[0]!)?.m.homeCity;
+        c.window = { start: Math.max(start, w.now), end };
+        return null;
+      }
+    }
+    return "no_presence_overlap";
+  }
   if (c.preferredCity && c.fixedWindow && ov.city !== c.preferredCity) return "no_presence_overlap";
   c.city = ov.city;
   const first = ov.intervals[0]!;

@@ -46,3 +46,37 @@ export function lawWarmEmailRequiresBothEmails(candAge: number, mgrAge: number, 
   //@ ensures \result === true
   return !(chooseWorkIntroChannel(candAge, mgrAge, candOptedIn, mgrOptedIn, candHasEmail, mgrHasEmail, mutualSlotConfirmed, wantsVideo) === "WarmEmail") || (candHasEmail && mgrHasEmail);
 }
+
+/** Story: Hand off a work introduction over the right digital channel / Short-term gig introductions default to RelayShare for consenting adults (spec/workIntroChannel.md) */
+//@ pure
+export function chooseGigIntroChannel(workerAge: number, posterAge: number, workerOptedIn: boolean, posterOptedIn: boolean, workerHasEmail: boolean, posterHasEmail: boolean, wantsEmail: boolean, mutualSlotConfirmed: boolean, wantsVideo: boolean): WorkIntroChannel {
+  return !memberAge_matchableAge(workerAge) || !memberAge_matchableAge(posterAge) || !workerOptedIn || !posterOptedIn ? "NoChannel" : (wantsVideo && mutualSlotConfirmed ? "ScheduledVideo" : (wantsEmail && workerHasEmail && posterHasEmail ? "WarmEmail" : "RelayShare"));
+}
+
+/** Story: Hand off a work introduction over the right digital channel / Short-term gig introductions default to RelayShare for consenting adults (spec/workIntroChannel.md) */
+//@ pure
+export function lawGigIntroRequiresDoubleOptIn(workerAge: number, posterAge: number, workerOptedIn: boolean, posterOptedIn: boolean, workerHasEmail: boolean, posterHasEmail: boolean, wantsEmail: boolean, mutualSlotConfirmed: boolean, wantsVideo: boolean): boolean {
+  //@ ensures \result === true
+  return !(!workerOptedIn || !posterOptedIn) || chooseGigIntroChannel(workerAge, posterAge, workerOptedIn, posterOptedIn, workerHasEmail, posterHasEmail, wantsEmail, mutualSlotConfirmed, wantsVideo) === "NoChannel";
+}
+
+/** Story: Hand off a work introduction over the right digital channel / Short-term gig introductions default to RelayShare for consenting adults (spec/workIntroChannel.md) */
+//@ pure
+export function lawGigIntroAdultsOnly(workerAge: number, posterAge: number, workerOptedIn: boolean, posterOptedIn: boolean, workerHasEmail: boolean, posterHasEmail: boolean, wantsEmail: boolean, mutualSlotConfirmed: boolean, wantsVideo: boolean): boolean {
+  //@ ensures \result === true
+  return !(workerAge < memberAge_adultAge || posterAge < memberAge_adultAge) || chooseGigIntroChannel(workerAge, posterAge, workerOptedIn, posterOptedIn, workerHasEmail, posterHasEmail, wantsEmail, mutualSlotConfirmed, wantsVideo) === "NoChannel";
+}
+
+/** Story: Hand off a work introduction over the right digital channel / Short-term gig introductions default to RelayShare for consenting adults (spec/workIntroChannel.md) */
+//@ pure
+export function lawGigIntroDefaultsToRelayShare(workerAge: number, posterAge: number, workerHasEmail: boolean, posterHasEmail: boolean, mutualSlotConfirmed: boolean): boolean {
+  //@ ensures \result === true
+  return !(memberAge_matchableAge(workerAge) && memberAge_matchableAge(posterAge)) || chooseGigIntroChannel(workerAge, posterAge, true, true, workerHasEmail, posterHasEmail, false, mutualSlotConfirmed, false) === "RelayShare";
+}
+
+/** Story: Hand off a work introduction over the right digital channel / Short-term gig introductions default to RelayShare for consenting adults (spec/workIntroChannel.md) */
+//@ pure
+export function lawGigNoScheduledVideoWithoutConfirmedSlot(workerAge: number, posterAge: number, workerOptedIn: boolean, posterOptedIn: boolean, workerHasEmail: boolean, posterHasEmail: boolean, wantsEmail: boolean, wantsVideo: boolean): boolean {
+  //@ ensures \result === true
+  return chooseGigIntroChannel(workerAge, posterAge, workerOptedIn, posterOptedIn, workerHasEmail, posterHasEmail, wantsEmail, false, wantsVideo) !== "ScheduledVideo";
+}

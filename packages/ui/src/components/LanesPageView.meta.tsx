@@ -51,6 +51,10 @@ export const meta: ComponentMeta<LanesPageViewProps> = {
       await expect(friends.disabled).toBe(false);
       await expect(friends.checked).toBe(true);
       await expect(within(canvasElement).getByText(MINOR_LANE_NOTE)).toBeTruthy();
+      await expect(canvasElement.querySelector("[data-work-modes]")).toBeNull();
+      await expect(canvasElement.querySelector("[data-exchange-toggle]")).toBeNull();
+      await expect(canvasElement.querySelector('[data-tag-chip="interest:startups"]')).toBeNull();
+      await expect(canvasElement.querySelector('[data-tag-chip="interest:hiking"]')).toBeTruthy();
     },
     Saved: ({ canvasElement }: { canvasElement: HTMLElement }) =>
       expect(within(canvasElement).getByRole("status").textContent).toBe("Saved."),

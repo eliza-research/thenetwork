@@ -18,6 +18,7 @@
 import type { Category, City, Facet, MemberId, OpportunityKind, Presence, WorldSnapshot } from "@thenetwork/core";
 import { DAY } from "@thenetwork/core";
 import { standingIntentDeadline, standingIntentLive } from "../../../../core/src/standing-intent.ts";
+import { buildExchangeJudgeContext } from "../../exchange.ts";
 import { validityIncludes } from "../../interval.ts";
 import { basisOf, boundaryRelevance, evidenceTag, isHypothesis, redactPrivate, scrubIds, STALE_DAYS, type EvidenceBasis } from "../../judgeCommon.ts";
 import type { Candidate } from "../../types.ts";
@@ -527,10 +528,15 @@ function buildMatchableContext(w: World, c: Candidate) {
  * plus the ref -> member id map (never part of the prompt).
  */
 export function buildPassContext(w: World, c: Candidate, visibility: Visibility): { context: object; refs: Record<string, MemberId> } {
+  const withExchange = (res: { context: object; refs: Record<string, MemberId> }) => {
+    if (c.lane !== "Exchange") return res;
+    const exchange = buildExchangeJudgeContext(w, c);
+    return exchange ? { refs: res.refs, context: { ...res.context, exchange } } : res;
+  };
   switch (visibility) {
-    case "public": { const { refs, ...context } = buildPublicView(w.input, screenConfigOf(w, c)); return { context, refs }; }
-    case "compact": return buildCompactContext(w, c);
-    case "matchable": return buildMatchableContext(w, c);
-    case "private": return buildDeepContext(w, c);
+    case "public": { const { refs, ...context } = buildPublicView(w.input, screenConfigOf(w, c)); return withExchange({ context, refs }); }
+    case "compact": return withExchange(buildCompactContext(w, c));
+    case "matchable": return withExchange(buildMatchableContext(w, c));
+    case "private": return withExchange(buildDeepContext(w, c));
   }
 }

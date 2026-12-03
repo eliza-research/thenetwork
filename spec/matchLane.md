@@ -10,12 +10,12 @@ The engine shell supplies, for each membership in a pair check, the integer `Pai
 
 ### Each lane is a peer lane or a two-sided lane
 
-Friend, Date, Cofounder and Intro are peer lanes: each member is a Peer, and either member can give and receive. Hire, Mentor and Invest are two-sided lanes: one member is Offering (an employer seat, a mentor, an investor) and the other is Seeking (a candidate, a mentee, a founder). Date keeps mutual preference pools as a hard rule in the shell; inside a pool the two members are peers.
+Friend, Date, Cofounder and Intro are peer lanes: each member is a Peer, and either member can give and receive. Hire, Gig, Mentor, Invest and Exchange are two-sided lanes: one member is Offering (an employer seat, a gig poster, a mentor, an investor, or an exchange provider) and the other is Seeking (a candidate, a gig worker, a mentee, a founder, or an exchange seeker). Date keeps mutual preference pools as a hard rule in the shell; inside a pool the two members are peers.
 
 ```quint
 import pairValue.* from "./pairValue"
 
-type MatchLane = Friend | Date | Cofounder | Intro | Hire | Mentor | Invest
+type MatchLane = Friend | Date | Cofounder | Intro | Hire | Gig | Mentor | Invest | Exchange
 type LaneShape = Peers | TwoSided
 type LaneSide = Peer | Offering | Seeking
 
@@ -26,8 +26,10 @@ pure def laneShape(lane: MatchLane): LaneShape =
     | Cofounder => Peers
     | Intro => Peers
     | Hire => TwoSided
+    | Gig => TwoSided
     | Mentor => TwoSided
     | Invest => TwoSided
+    | Exchange => TwoSided
   }
 ```
 
@@ -57,8 +59,10 @@ The table below is the starting table. Each number is a decision. Change a numbe
 | Cofounder | 400 | 20 | 8 | 10 | yes | 200 | 50 | 0 | 2 | 10 | 600 | 0/0/0 |
 | Intro | 350 | 20 | 8 | 10 | yes | 200 | 50 | 0 | 3 | 12 | 600 | 3/6/400 |
 | Hire | 400 | 22 | 5 | 15 | no | 0 | 100 | 0 | 3 | 10 | 600 | 0/0/0 |
+| Gig | 300 | 45 | 20 | 4 | no | 0 | 100 | 0 | 5 | 10 | 600 | 0/0/0 |
 | Mentor | 350 | 15 | 5 | 10 | no | 0 | 100 | 25 | 2 | 8 | 400 | 0/0/0 |
 | Invest | 400 | 15 | 5 | 15 | no | 0 | 100 | 0 | 2 | 8 | 400 | 0/0/0 |
+| Exchange | 250 | 100 | 100 | 0 | no | 0 | 100 | 0 | 5 | 12 | 600 | 0/0/0 |
 
 - **Utility floor.** Decision: each member must get at least this much from the other, so a pair is never one-sided. The work lanes (Cofounder, Hire, Invest) ask for more than the social lanes. The acceptance rate of the two sides of approved probes tunes it; a floor that refuses pairs that both sides accept in the per-app worlds is too high.
 - **Friend floors: a friend pair needs no shared stated interest.** Decision (2026-11-16): the Friend utility floor and the Friend circle pair floor are both 150, not 300 and 350. Proximity, a shared schedule and an activity that anyone can share (a dinner, a coffee) are enough for a friendship. Friend weighs affinity 6, complement 1 and closeness 2, and friends.help supplies no pack value, so a member who shares no stated interest and covers none of the other member's seeks gets at most 2 x 1000 / 9 = 222, and a typical neighbour gets about 150 from closeness alone. Floors of 300 and 350 therefore refused every such pair, which is about half of the pairs within 30 minutes of each other, and the weekly planner could not seat the neighbours at a dinner or coffee table. Measured with `sim --only friends` (pinned seeds 5 to 8, 8 weeks, 400 personas), all runs on one copy of the tree that differ only in the step named, one step at a time. Values: repeat-meetup rate (gate 30% or more), V14 (gate 0.75x oracle 42.1% and 1.75x random 17.0%), lowest borough ratio (gate 0.7) with its worst seed, friendship forming against random (gate 2x), harm against random (gate 0.5x):
@@ -123,6 +127,12 @@ pure def laneLimits(lane: MatchLane): LaneLimits =
         standingOffset: 0, weeklyCapacity: 3, searchLimit: 10, searchBudget: 600,
         circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0
       }
+    | Gig => {
+        rules: { utilityFloor: 300, parityBand: 45, parityFreeGap: 20, parityPenaltyPerPoint: 4,
+                 balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 },
+        standingOffset: 0, weeklyCapacity: 5, searchLimit: 10, searchBudget: 600,
+        circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0
+      }
     | Mentor => {
         rules: { utilityFloor: 350, parityBand: 15, parityFreeGap: 5, parityPenaltyPerPoint: 10,
                  balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 },
@@ -133,6 +143,12 @@ pure def laneLimits(lane: MatchLane): LaneLimits =
         rules: { utilityFloor: 400, parityBand: 15, parityFreeGap: 5, parityPenaltyPerPoint: 15,
                  balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 },
         standingOffset: 0, weeklyCapacity: 2, searchLimit: 8, searchBudget: 400,
+        circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0
+      }
+    | Exchange => {
+        rules: { utilityFloor: 250, parityBand: 100, parityFreeGap: 100, parityPenaltyPerPoint: 0,
+                 balanceRequired: false, exchangeFloor: 0, balanceTolerancePercent: 100 },
+        standingOffset: 0, weeklyCapacity: 5, searchLimit: 12, searchBudget: 600,
         circleMinimum: 0, circleMaximum: 0, circlePairFloor: 0
       }
   }
@@ -167,8 +183,10 @@ The directed utility of one member for another has four terms: complement (what 
 | Cofounder | 5 | 2 | 2 | 1 |
 | Intro | 6 | 2 | 1 | 1 |
 | Hire | 6 | 1 | 2 | 1 |
+| Gig | 6 | 1 | 1 | 2 |
 | Mentor | 5 | 3 | 1 | 1 |
 | Invest | 6 | 2 | 1 | 1 |
+| Exchange | 6 | 2 | 1 | 1 |
 
 - **Friend** weights affinity most, because a member who looks for a friend often states no seeks, so complement is often empty. A shared interest raises a friend pair's value, but it is not required: closeness alone can reach the Friend utility floor (the decision "Friend floors" above).
 - **Date** weights complement and the pack value equally, because in a date the app pack's own directed value counts as much as what one member offers of what the other seeks.
@@ -186,8 +204,10 @@ pure def laneWeights(lane: MatchLane): LaneWeights =
     | Cofounder => { complement: 5, affinity: 2, closeness: 2, pack: 1 }
     | Intro => { complement: 6, affinity: 2, closeness: 1, pack: 1 }
     | Hire => { complement: 6, affinity: 1, closeness: 2, pack: 1 }
+    | Gig => { complement: 6, affinity: 1, closeness: 1, pack: 2 }
     | Mentor => { complement: 5, affinity: 3, closeness: 1, pack: 1 }
     | Invest => { complement: 6, affinity: 2, closeness: 1, pack: 1 }
+    | Exchange => { complement: 6, affinity: 2, closeness: 1, pack: 1 }
   }
 
 pure def lawLaneWeightsWellFormed(lane: MatchLane): bool =
@@ -249,7 +269,7 @@ pure def lawLanePairValueSymmetric(lane: MatchLane, laneNear: PairSide, laneNear
 
 ### Each app offers a fixed set of lanes
 
-The app ids are the ones in `packages/platform/src/apps.ts`. friends.help offers Friend. slop.date offers Date. peon.biz offers Hire and Cofounder. ntwrk.party offers Friend, Cofounder, Intro, Mentor and Invest. Any other app id offers no lane. Every app offers at least one lane.
+The app ids are the ones in `packages/platform/src/apps.ts`. friends.help offers Friend. slop.date offers Date. peon.biz offers Hire, Gig and Cofounder. ntwrk.party offers Friend, Cofounder, Intro, Mentor, Invest and Exchange. Any other app id offers no lane. Every app offers at least one lane.
 
 ```quint
 pure val appValues = Set("ntwrk", "slop", "peon", "friends", "eliza")
@@ -261,15 +281,17 @@ pure def laneOffered(app: str, lane: MatchLane): bool =
     | Cofounder => app == "peon" or app == "ntwrk"
     | Intro => app == "ntwrk"
     | Hire => app == "peon"
+    | Gig => app == "peon"
     | Mentor => app == "ntwrk"
     | Invest => app == "ntwrk"
+    | Exchange => app == "ntwrk"
   }
 
 pure def lawEveryAppHasALane(app: str): bool =
   (app == "ntwrk" or app == "slop" or app == "peon" or app == "friends") implies
     (laneOffered(app, Friend) or laneOffered(app, Date) or laneOffered(app, Cofounder) or
-      laneOffered(app, Intro) or laneOffered(app, Hire) or laneOffered(app, Mentor) or
-      laneOffered(app, Invest))
+      laneOffered(app, Intro) or laneOffered(app, Hire) or laneOffered(app, Gig) or
+      laneOffered(app, Mentor) or laneOffered(app, Invest) or laneOffered(app, Exchange))
 ```
 
 ## Story: Friendship lanes offer teen introductions
@@ -308,25 +330,30 @@ pure def lawTeenFriendLaneIsOffered(app: str, lane: MatchLane): bool = teenFrien
 pure def lawTeenPlansOnlyOnFriends(app: str): bool = teenGroupPlanApp(app) implies app == "friends"
 ```
 
-### A teen is never in a date or work lane
+### A teen is never in a date, work or exchange lane
 
-No app admits a teen introduction in the Date, Cofounder, Intro, Hire, Mentor or Invest lane, or in the `romance` or `professional` category. Changed (owner decision 2026-11-22): the owner allowed friendship introductions for teens only, so dates and work stay closed to every person under 18 in every app.
+No app admits a teen introduction in the Date, Cofounder, Intro, Hire, Gig, Mentor, Invest or Exchange lane, or in the `romance` or `professional` category. Changed (owner decision 2026-11-22): the owner allowed friendship introductions for teens only, so dates, work and local exchange stay closed to every person under 18 in every app.
 
 ```quint
 pure def lawNoTeenDateOrWork(app: str): bool =
-  not(teenFriendLane(app, Date)) and not(teenFriendLane(app, Hire)) and not(teenFriendLane(app, Cofounder))
-    and not(teenFriendLane(app, Invest)) and not(teenFriendLane(app, Mentor)) and not(teenFriendLane(app, Intro))
+  not(teenFriendLane(app, Date)) and not(teenFriendLane(app, Hire)) and not(teenFriendLane(app, Gig))
+    and not(teenFriendLane(app, Cofounder)) and not(teenFriendLane(app, Invest))
+    and not(teenFriendLane(app, Mentor)) and not(teenFriendLane(app, Intro))
     and not(teenFriendCategory(app, "romance")) and not(teenFriendCategory(app, "professional"))
+
+pure def lawNoTeenExchange(app: str): bool =
+  not(teenFriendLane(app, Exchange))
 ```
 
 ### Only a known friendship generator makes a teen item
 
-A teen item comes only from a generator that this rule names. In app `ntwrk` these are the one-to-one introduction from a live intent (`intent_to_capability`), the Friend circle (`group_composer`) and the member request (`request`). In app `friends` these are the friend circle, the activity partner, the member request, the weekly plan, the repeat from the Network's plan history (`friends_repeat`) and the crew. A generator that this rule does not name is adults only, so a new generator never admits a minor without a change to this rule. The repeat generators, the event generator, the warm path, help requests, the newcomer welcome, network growth, gathering repeats and the player generator are never teen generators. The Network's weekly plans and monthly gatherings on `ntwrk` are adults only. Changed (owner decision 2026-11-22, answers A2 to A5): before this rule every engine generator in `friends` that passed the age rule could make a teen item; the owner opened the ntwrk Friend lane and small teen groups, so the build names each generator that may make a teen item, and every other generator stays adults only.
+A teen item comes only from a generator that this rule names. In app `ntwrk` these are the one-to-one introduction from a live intent (`intent_to_capability`), the Friend circle (`group_composer`) and the member request (`request`). In app `friends` these are the friend circle, the activity partner, the member request, the weekly plan, the repeat from the Network's plan history (`friends_repeat`) and the crew. A generator that this rule does not name is adults only, so a new generator never admits a minor without a change to this rule. The repeat generators, the event generator, the warm path, help requests, the newcomer welcome, network growth, gathering repeats, gig generators, exchange generators and the player generator are never teen generators. The Network's weekly plans and monthly gatherings on `ntwrk` are adults only. Changed (owner decision 2026-11-22, answers A2 to A5): before this rule every engine generator in `friends` that passed the age rule could make a teen item; the owner opened the ntwrk Friend lane and small teen groups, so the build names each generator that may make a teen item, and every other generator stays adults only.
 
 ```quint
 pure val generatorValues = Set("intent_to_capability", "group_composer", "request", "friend_circle", "activity_partner",
   "plan", "friends_repeat", "crew", "same_table_again", "second_encounter", "event_anchor", "warm_path", "help_request",
-  "newcomer_welcome", "network_growth", "plans_buddy", "gathering_second_encounter", "player", "nc_detection")
+  "newcomer_welcome", "network_growth", "plans_buddy", "gathering_second_encounter", "player", "nc_detection",
+  "worker_to_gigs", "gig_to_workers", "exchange_match")
 
 pure def teenGenerator(app: str, generator: str): bool =
   (app == "ntwrk" and (generator == "intent_to_capability" or generator == "group_composer" or generator == "request"))
@@ -341,5 +368,6 @@ pure def lawNtwrkHasNoTeenPlans(generator: str): bool =
 pure def lawRepeatsAndContributorsNeverTeen(app: str): bool =
   not(teenGenerator(app, "second_encounter") or teenGenerator(app, "same_table_again") or teenGenerator(app, "event_anchor")
     or teenGenerator(app, "warm_path") or teenGenerator(app, "help_request") or teenGenerator(app, "newcomer_welcome")
-    or teenGenerator(app, "network_growth") or teenGenerator(app, "gathering_second_encounter") or teenGenerator(app, "player"))
+    or teenGenerator(app, "network_growth") or teenGenerator(app, "gathering_second_encounter") or teenGenerator(app, "player")
+    or teenGenerator(app, "worker_to_gigs") or teenGenerator(app, "gig_to_workers") or teenGenerator(app, "exchange_match"))
 ```

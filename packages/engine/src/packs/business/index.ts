@@ -103,7 +103,16 @@ export const businessPack: AppPack = {
       blindReview: ["name", "age", "zip", "grad_year", "employment_gaps", "photo", "pronouns", "school"],
       stages: ["candidate_probe", "candidate_yes", "employer_review", "employer_yes", "intro", "interview", "offer", "hire", "check_in_90d"],
     },
-    byKind: {},
+    byKind: {
+      gig: {
+        kind: "application", initiator: "seeker", reviewer: "provider",
+        blindReview: ["name", "age", "zip", "grad_year", "employment_gaps", "photo", "pronouns", "school"],
+        stages: ["worker_probe", "worker_yes", "poster_review", "poster_yes", "intro", "gig_complete"],
+      },
+      cofounder: {
+        kind: "double_opt_in", blind: true, revealOn: "mutual_yes", expiresHours: 120,
+      },
+    },
   },
   attention: {
     config: DEFAULT_ATTENTION,
@@ -122,14 +131,15 @@ export const businessPack: AppPack = {
 };
 export const peonPack = businessPack;
 
-export { businessSeats, peonSeats, businessSeatCapacity, peonSeatCapacity, seatFills, seatIdOf, isSeatId, postingIdOf, seatOwnerOf } from "./seats.ts";
-export { businessCompanyKey, peonCompanyKey, BT, T, SAFETY, BUSINESS_SEARCH_INTENT, BUSINESS_JOB_INTENT, SEARCH_INTENT, JOB_INTENT, MODES, stripBusinessTag, hasBusinessTagPrefix, isBusinessTagExact, isBusinessProxyTag, isBusinessSearchDetails, isBusinessJobDetails, type BusinessMode, type PeonMode, type BusinessTagKey } from "./schema.ts";
-export { profileOf, candidateOf, jobOf, historyOf, jobs, candidates, sides, worldScratch, type BusinessProfile, type PeonProfile, type BusinessHistory, type PeonHistory, type CandidateProfile, type JobProfile, type Evidence, type SkillClaim } from "./profile.ts";
+export { businessSeats, peonSeats, businessSeatCapacity, peonSeatCapacity, seatFills, seatIdOf, isSeatId, postingIdOf, gigSeatIdOf, isGigSeatId, gigPostingIdOf, isAnyBusinessSeatId, seatOwnerOf } from "./seats.ts";
+export { businessCompanyKey, peonCompanyKey, BT, T, SAFETY, BUSINESS_SEARCH_INTENT, BUSINESS_JOB_INTENT, BUSINESS_GIG_INTENT, BUSINESS_GIG_SEARCH_INTENT, SEARCH_INTENT, JOB_INTENT, GIG_INTENT, GIG_SEARCH_INTENT, MODES, JOB_TYPES, GIG_CATEGORIES, GIG_RATE_UNIT_SLUGS, GIG_TURNAROUNDS, stripBusinessTag, hasBusinessTagPrefix, isBusinessTagExact, isBusinessProxyTag, isBusinessFirewallBlockedTag, isBusinessSearchDetails, isBusinessJobDetails, isBusinessGigDetails, isBusinessGigSearchDetails, type BusinessMode, type PeonMode, type BusinessJobType, type GigCategory, type GigRateUnitSlug, type GigTurnaround, type BusinessTagKey } from "./schema.ts";
+export { profileOf, candidateOf, jobOf, historyOf, jobs, candidates, sides, workModeAllows, worldScratch, type BusinessProfile, type PeonProfile, type BusinessHistory, type PeonHistory, type CandidateProfile, type JobProfile, type Evidence, type SkillClaim } from "./profile.ts";
+export { gigOf, gigWorkerOf, gigSides, gigMarkets, gigLocationOk, gigWindowOk, gigRateOk, gigMemberReason, gigPairReason, gigMemberships, gigTags, gigStanding, gigBasePackValue, gigPackValue, gigPackBound, gigSlateCap, gigAllows, GIG_GENERATORS, type GigProfile, type GigWorkerProfile } from "./gig.ts";
 export { businessVectors, peonVectors, BUSINESS_ALLOWED_CAPITAL_DIMS, PEON_ALLOWED_CAPITAL_DIMS, mustChecks } from "./match.ts";
 export { businessAllows, peonAllows, slateCap, SLATE } from "./selection.ts";
-export { businessHardGate, peonHardGate, businessMarkets, peonMarkets, businessGeo, peonGeo, BUSINESS_MEMBER_RULES, PEON_MEMBER_RULES, BUSINESS_PAIR_RULES, PEON_PAIR_RULES, BUSINESS_CANDIDATE_PRE_RULES, PEON_CANDIDATE_PRE_RULES, BUSINESS_CANDIDATE_POST_RULES, PEON_CANDIDATE_POST_RULES, workAuthOk, locationOk, MAX_ACTIVE_INTROS } from "./rules.ts";
-export { businessJudge, peonJudge, businessJudgeContext, peonJudgeContext, BUSINESS_JUDGE_SYSTEM, PEON_JUDGE_SYSTEM, BUSINESS_JUDGE_VERSION, PEON_JUDGE_VERSION } from "./judge.ts";
+export { businessHardGate, peonHardGate, businessMarkets, peonMarkets, businessGeo, peonGeo, BUSINESS_MEMBER_RULES, PEON_MEMBER_RULES, BUSINESS_PAIR_RULES, PEON_PAIR_RULES, BUSINESS_CANDIDATE_PRE_RULES, PEON_CANDIDATE_PRE_RULES, BUSINESS_CANDIDATE_POST_RULES, PEON_CANDIDATE_POST_RULES, workAuthOk, jobTypeOk, timezoneOk, locationOk, MAX_ACTIVE_INTROS } from "./rules.ts";
+export { businessJudge, peonJudge, businessJudgeContext, peonJudgeContext, gigJudgeContext, cofounderJudgeContext, BUSINESS_JUDGE_SYSTEM, PEON_JUDGE_SYSTEM, PEON_GIG_JUDGE_SYSTEM, PEON_COFOUNDER_JUDGE_SYSTEM, BUSINESS_JUDGE_VERSION, PEON_JUDGE_VERSION, BUSINESS_GIG_JUDGE_VERSION, PEON_GIG_JUDGE_VERSION, BUSINESS_COFOUNDER_JUDGE_VERSION, PEON_COFOUNDER_JUDGE_VERSION } from "./judge.ts";
 export { businessLeadBits, peonLeadBits, businessProbeText, peonProbeText, BUSINESS_ASK_QUESTIONS, PEON_ASK_QUESTIONS, BUSINESS_SAFE_FALLBACK, PEON_SAFE_FALLBACK, LANE_ACTIVITY, NEVER_ASKS } from "./copy.ts";
 export { BUSINESS_GENERATORS, PEON_GENERATORS } from "./generators.ts";
-export { businessCofounderIntentOf, peonCofounderIntentOf, businessCofounderMembership, peonCofounderMembership, businessCofounderPair, peonCofounderPair, businessCofounderTags, peonCofounderTags, businessCofounderGenerator, peonCofounderGenerator } from "./cofounder.ts";
+export { businessCofounderFactsOf, businessCofounderIntentOf, peonCofounderIntentOf, peonCofounderMarkets, businessCofounderMembership, peonCofounderMembership, businessCofounderMemberships, peonCofounderMemberships, businessCofounderPair, peonCofounderPair, businessCofounderTags, peonCofounderTags, cofounderBasePackValue, cofounderPackValue, cofounderPackBound, businessCofounderGenerator, peonCofounderGenerator } from "./cofounder.ts";
 export { businessTestWorld, peonTestWorld, type BusinessTestWorldOptions, type PeonTestWorldOptions } from "./testkit.ts";

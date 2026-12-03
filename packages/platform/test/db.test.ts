@@ -461,6 +461,127 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       expect(await sql`delete from platform.audit`.then(() => "ok", e => String(e.message))).toContain("append-only");
     });
 
+    test("0117-0119 RLS, cross-app tag isolation, observatory denials, and exchange CHECK constraints", async () => {
+      const as = (role: string, q: (tx: SQL) => Promise<any>, app?: string) => sql.begin(async tx => {
+        await tx.unsafe(`set local role ${role}`);
+        if (app) await tx.unsafe(`set local app.app_id = '${app}'`);
+        return q(tx);
+      });
+      const err = (q: Promise<unknown>) => q.then(() => "ok", e => String(e.message));
+
+      // Seed 0117 entity_tags across slop, peon, and ntwrk (including an agent_private tag).
+      await sql`
+        insert into network.entity_tags
+          (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member)
+        values
+          ('slop', 's1', 'member', 's1', 'interest:hiking', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 1000, true),
+          ('peon', 'p1', 'member', 'p1', 'skill:typescript', 'skill', 'has', 'soft', 'matchable', 'explicit_user', 1000, true),
+          ('ntwrk', 'n1', 'member', 'n1', 'interest:coffee', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 1000, true),
+          ('ntwrk', 'n1', 'member', 'n1', 'health:sober', 'lifestyle', 'has', 'hard', 'agent_private', 'explicit_user', 1000, true)
+      `;
+      // peon service & observatory cannot read slop dating tags or ntwrk tags.
+      expect(await as("network_service", tx => tx`select app_id, tag_id from network.entity_tags order by tag_id`, "peon"))
+        .toEqual([{ app_id: "peon", tag_id: "skill:typescript" }]);
+      expect(await err(as("network_service", tx => tx`
+        insert into network.entity_tags
+          (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm)
+        values ('slop', 's1', 'member', 's1', 'interest:cycling', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 900)
+      `, "peon"))).toContain("row-level security");
+      expect(await as("network_observatory_peon", tx => tx`select app_id, tag_id from network.entity_tags order by tag_id`))
+        .toEqual([{ app_id: "peon", tag_id: "skill:typescript" }]);
+      // No observatory role (including ntwrk and cross_app) can read agent_private tags.
+      expect(await as("network_observatory", tx => tx`select tag_id from network.entity_tags order by tag_id`))
+        .toEqual([{ tag_id: "interest:coffee" }]);
+      expect(await as("network_observatory_ntwrk", tx => tx`select tag_id from network.entity_tags order by tag_id`))
+        .toEqual([{ tag_id: "interest:coffee" }]);
+      expect(await as("network_observatory_cross_app", tx => tx`select tag_id from network.entity_tags where privacy_scope = 'agent_private'`))
+        .toEqual([]);
+      expect((await as("network_observatory_cross_app", tx => tx`select tag_id from network.entity_tags order by tag_id`)).map((r: any) => r.tag_id))
+        .not.toContain("health:sober");
+
+      // 0117 peon_gig_drafts CHECKs + observatory denial.
+      await sql`insert into network.peon_gig_drafts (app_id, member_id, reference, terms, staged_at)
+        values ('peon', 'p1', 'gig_abcdefghijklmnop', '{"title":"Site fix"}'::jsonb, now())`;
+      expect(await err(sql`insert into network.peon_gig_drafts (app_id, member_id, reference, terms, staged_at)
+        values ('ntwrk', 'n1', 'gig_bcdefghijklmnopq', '{}'::jsonb, now())`)).toContain("check constraint");
+      expect(await err(sql`insert into network.peon_gig_drafts (app_id, member_id, reference, terms, staged_at)
+        values ('peon', 'p1', 'bad-ref', '{}'::jsonb, now())`)).toContain("check constraint");
+
+      // 0119 external_rec_cache & external_rec_quarantine observatory denial.
+      await sql`insert into platform.external_rec_cache (cache_key, city, domain, provider, audience_ceiling, items, fetched_at, expires_at)
+        values ('nyc:friendship:test', 'nyc', 'friendship', 'sim', 'all_ages', '[]'::jsonb, now(), now() + interval '1 hour')`;
+      await sql`insert into platform.external_rec_quarantine (key, kind, reason)
+        values ('rec_bad_1', 'rec_id', 'scam')`;
+      // network_observatory inherits default SELECT on schema network (schema.sql:328), so FORCE RLS hides all rows; other observatory roles get permission denied.
+      expect(await as("network_observatory", tx => tx`select * from network.peon_gig_drafts`)).toEqual([]);
+      for (const role of ["network_observatory_peon", "network_observatory_ntwrk", "network_observatory_cross_app"]) {
+        expect(await err(as(role, tx => tx`select 1 from network.peon_gig_drafts`)), `${role} peon_gig_drafts`).toContain("permission denied");
+      }
+      for (const role of ["network_observatory", "network_observatory_peon", "network_observatory_ntwrk", "network_observatory_cross_app"]) {
+        expect(await err(as(role, tx => tx`select 1 from platform.external_rec_cache`)), `${role} external_rec_cache`).toContain("permission denied");
+        expect(await err(as(role, tx => tx`select 1 from platform.external_rec_quarantine`)), `${role} external_rec_quarantine`).toContain("permission denied");
+      }
+
+      // Finding #11: slop and friends observatory roles cannot read platform.member_work_modes.
+      for (const role of ["network_observatory_slop", "network_observatory_friends"]) {
+        expect(await err(as(role, tx => tx`select 1 from platform.member_work_modes`)), `${role} member_work_modes`).toContain("permission denied");
+      }
+
+      // 0118 exchange_items CHECK constraints: ntwrk-only, $0 free/swap, FHA shared-roommate-only gender pref.
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, status, expires_at)
+        values (gen_random_uuid(), 'EX-AAAAAAAAAAAA', 'peon', 'p1', 'offering', 'items', 'items_general', 'free', 'Desk', 'Free desk', 'nyc', 0, 'active', now() + interval '7 days')
+      `)).toContain("check constraint");
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, status, expires_at)
+        values (gen_random_uuid(), 'EX-BBBBBBBBBBBB', 'ntwrk', 'n1', 'offering', 'items', 'items_general', 'free', 'Desk', 'Free desk', 'nyc', 500, 'active', now() + interval '7 days')
+      `)).toContain("exchange_items_free_swap_zero_price");
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, status, expires_at)
+        values (gen_random_uuid(), 'EX-CCCCCCCCCCCC', 'ntwrk', 'n1', 'offering', 'items', 'items_general', 'swap', 'Bike', 'Bike swap', 'nyc', 100, 'active', now() + interval '7 days')
+      `)).toContain("exchange_items_free_swap_zero_price");
+      // FHA shared-living gender pref refused on whole apartment and non-housing items.
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, shared_roommate_gender_pref, status, expires_at)
+        values (gen_random_uuid(), 'EX-DDDDDDDDDDDD', 'ntwrk', 'n1', 'offering', 'housing', 'housing_apt', 'paid_in_person', '1BR', 'Whole 1BR', 'nyc', 250000, 'women_only', 'active', now() + interval '7 days')
+      `)).toContain("exchange_items_gender_pref_shared_only");
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, shared_roommate_gender_pref, status, expires_at)
+        values (gen_random_uuid(), 'EX-EEEEEEEEEEEE', 'ntwrk', 'n1', 'offering', 'items', 'items_general', 'free', 'Lamp', 'Free lamp', 'nyc', 0, 'women_only', 'active', now() + interval '7 days')
+      `)).toContain("exchange_items_gender_pref_shared_only");
+      // Allowed: $0 free item and shared-roommate gender preference on housing_room_shared.
+      expect(await err(sql`
+        insert into network.exchange_items
+          (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, shared_roommate_gender_pref, status, expires_at)
+        values
+          (gen_random_uuid(), 'EX-FFFFFFFFFFFF', 'ntwrk', 'n1', 'offering', 'items', 'items_general', 'free', 'Lamp', 'Free lamp', 'nyc', 0, null, 'active', now() + interval '7 days'),
+          (gen_random_uuid(), 'EX-GGGGGGGGGGGG', 'ntwrk', 'n1', 'offering', 'housing', 'housing_room_shared', 'split_cost', 'Sunny room', 'Shared 2BR', 'nyc', 140000, 'women_only', 'active', now() + interval '7 days')
+      `)).toBe("ok");
+      // Cross-app isolation on exchange_items.
+      expect(await as("network_service", tx => tx`select ref from network.exchange_items`, "peon")).toEqual([]);
+      expect(await err(as("network_observatory_peon", tx => tx`select 1 from network.exchange_items`))).toContain("permission denied");
+      expect(await err(as("network_observatory_slop", tx => tx`select 1 from network.exchange_items`))).toContain("permission denied");
+      expect((await as("network_observatory_ntwrk", tx => tx`select ref from network.exchange_items order by ref`)).map((r: any) => r.ref))
+        .toEqual(["EX-FFFFFFFFFFFF", "EX-GGGGGGGGGGGG"]);
+
+      // 0119 external_rec_feedback cross-app RLS isolation.
+      await sql`
+        insert into network.external_rec_feedback (app_id, member_id, rec_id, provider, domain, city, tags, action)
+        values
+          ('slop', 's1', 'rec_slop_1', 'sim', 'dating', 'nyc', '{interest:hiking}', 'shown'),
+          ('peon', 'p1', 'rec_peon_1', 'sim', 'business', 'nyc', '{skill:typescript}', 'liked')
+      `;
+      expect(await as("network_service", tx => tx`select app_id, rec_id from network.external_rec_feedback`, "peon"))
+        .toEqual([{ app_id: "peon", rec_id: "rec_peon_1" }]);
+      expect(await as("network_observatory_peon", tx => tx`select app_id, rec_id from network.external_rec_feedback`))
+        .toEqual([{ app_id: "peon", rec_id: "rec_peon_1" }]);
+    });
+
     test("PgPeopleStore.withLock runs distinct keys concurrently while serializing the same key", async () => {
       const store = new PgPeopleStore(dbUrl);
       try {

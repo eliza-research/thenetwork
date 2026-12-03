@@ -1144,12 +1144,12 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       // submit_profile also takes the person's own approved text ("about"), which refuses phone numbers and codes;
       // get_updates takes an update reference (T-XXXXXX), never a verification code.
       const expectedProps: Record<string, string[]> = {
-        submit_profile: ["app", "about"],
-        get_updates: ["app", "update_token"],
+        submit_profile: ["app", "about", "tags", "remove_tags"],
+        get_updates: ["app", "update_token", "feedback"],
         get_context: ["app", "include", "update_token"],
         set_availability: ["app", "days", "windows", "quietHours", "timezone", "notes"],
         set_red_lines: ["app", "redLines", "mode"],
-        manage_domains: ["app", "enable", "disable"],
+        manage_domains: ["app", "enable", "disable", "work_modes"],
         prepare_signup: ["app", "firstName", "homeCity", "domains"],
         pause_looking_for: ["app", "ref"],
         resume_looking_for: ["app", "ref"],

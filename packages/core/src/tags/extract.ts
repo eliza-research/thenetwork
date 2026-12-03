@@ -1,0 +1,168 @@
+import { quoteOpenByLength } from "../policy.ts";
+import { normalizeTagPhrase, TAG_ALIASES, type AliasTarget } from "./canonicalize.ts";
+import {
+  ALLOW_USER_STATED_CULTURAL_PREF,
+  isProtectedCulturalFacet,
+  isTagAllowedInContext,
+  maxActiveTagsPerMember,
+  privacyScopeForTag,
+  TAG_BY_ID,
+  TAG_FACET_TO_SPEC,
+  type StructuredTagRecord,
+  type TagFacetSlug,
+  type TagFilterMode,
+  type TagLaneContext,
+  type TagPolarity,
+} from "./ontology.ts";
+
+export interface TagExtractContext {
+  readonly lane: TagLaneContext;
+  readonly isMinor: boolean;
+  readonly culturalOptIn?: boolean;
+  readonly maxTags?: number;
+  readonly awaiting?: string;
+}
+
+export interface TagExtractResult {
+  readonly tags: readonly StructuredTagRecord[];
+  readonly rejectedProtected: readonly string[];
+  readonly rejectedMinor: readonly string[];
+}
+
+interface TrieNode {
+  readonly next: Map<string, TrieNode>;
+  target?: AliasTarget;
+}
+
+function buildAliasTrie(): TrieNode {
+  const root: TrieNode = { next: new Map() };
+  for (const [phrase, target] of TAG_ALIASES) {
+    const words = phrase.split(" ").filter(Boolean);
+    if (words.length === 0) continue;
+    if (words.length === 1 && words[0]!.length < 3 && words[0] !== "ai" && words[0] !== "dj") continue;
+    let node = root;
+    for (const w of words) {
+      let child = node.next.get(w);
+      if (!child) {
+        child = { next: new Map() };
+        node.next.set(w, child);
+      }
+      node = child;
+    }
+    node.target = target;
+  }
+  return root;
+}
+
+const ALIAS_TRIE = buildAliasTrie();
+
+const CLAUSE_SPLIT_RE = /\b(?:but|however|though|although|yet|except|whereas)\b|[.;!?\n]+/i;
+const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|won'?t|hate|hates|avoid|avoids|allergic\s+to|without|mustn'?t|hard\s+no|dealbreaker)\b/i;
+const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|strictly|only|hard\s+no|never|cannot|can'?t\s+do|allergic|required|mandatory|non[- ]?negotiable)\b/i;
+const SEEK_RE = /\b(?:looking\s+for|seeking|iso|in\s+search\s+of|want|wants|wanting|need|needs|needing|hoping\s+to\s+find|learning|practicing|prefer|ideally)\b/i;
+const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|giving\s+away|i\s+teach|i\s+play|i\s+build|i\s+fix|available\s+for)\b/i;
+const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
+
+function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText: string): TagPolarity {
+  if (NEGATION_RE.test(beforeText)) return "avoids";
+  if (target.defaultPolarity) return target.defaultPolarity;
+  if (OFFER_RE.test(beforeText)) {
+    return facet === "skill" || facet === "service_type" || facet === "job_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
+      ? "offers"
+      : "has";
+  }
+  if (SEEK_RE.test(beforeText)) {
+    return facet === "skill" || facet === "service_type" || facet === "job_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
+      ? "seeks"
+      : "wants";
+  }
+  return facet === "skill" || facet === "service_type" ? "offers" : "has";
+}
+
+function defaultFilterModeFor(polarity: TagPolarity, target: AliasTarget, clauseText: string): TagFilterMode {
+  if (target.defaultFilter) return target.defaultFilter;
+  if (HARD_FILTER_RE.test(clauseText)) return "hard";
+  if (polarity === "avoids") return "hard";
+  return "soft";
+}
+
+export function extractTagsDeterministic(text: string, ctx: TagExtractContext): TagExtractResult {
+  const trimmed = text.trim();
+  if (!trimmed) return { tags: [], rejectedProtected: [], rejectedMinor: [] };
+
+  const culturalOptIn = ctx.culturalOptIn ?? ALLOW_USER_STATED_CULTURAL_PREF;
+  const maxTags = Math.max(1, Math.min(maxActiveTagsPerMember, ctx.maxTags ?? maxActiveTagsPerMember));
+  const quoteOpen = quoteOpenByLength(trimmed);
+
+  const tags: StructuredTagRecord[] = [];
+  const seen = new Set<string>();
+  const rejectedProtected = new Set<string>();
+  const rejectedMinor = new Set<string>();
+
+  let cursor = 0;
+  for (const rawClause of trimmed.split(CLAUSE_SPLIT_RE)) {
+    const clauseStart = trimmed.indexOf(rawClause, cursor);
+    cursor = clauseStart + rawClause.length;
+    if (clauseStart >= 0 && quoteOpen[clauseStart]) continue;
+    if (THIRD_PARTY_RE.test(rawClause)) continue;
+
+    const norm = normalizeTagPhrase(rawClause);
+    if (!norm) continue;
+    const words = norm.split(" ").filter(Boolean);
+
+    for (let i = 0; i < words.length; i++) {
+      let node: TrieNode | undefined = ALIAS_TRIE;
+      let best: { target: AliasTarget; end: number } | undefined;
+      for (let j = i; j < words.length && j < i + 5; j++) {
+        node = node.next.get(words[j]!);
+        if (!node) break;
+        if (node.target) best = { target: node.target, end: j };
+      }
+      if (!best) continue;
+
+      const beforeWindow = words.slice(Math.max(0, i - 4), i).join(" ");
+      const nodeMeta = TAG_BY_ID.get(best.target.tagId);
+      if (!nodeMeta) continue;
+
+      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow);
+      const filterMode = defaultFilterModeFor(polarity, best.target, rawClause);
+
+      const allowed = isTagAllowedInContext(
+        nodeMeta.id,
+        ctx.lane,
+        filterMode,
+        "explicit_user",
+        ctx.isMinor,
+        culturalOptIn,
+      );
+      if (!allowed) {
+        if (ctx.isMinor) rejectedMinor.add(nodeMeta.id);
+        if (isProtectedCulturalFacet(TAG_FACET_TO_SPEC[nodeMeta.facet])) rejectedProtected.add(nodeMeta.id);
+        i = best.end;
+        continue;
+      }
+
+      const key = `${nodeMeta.id}|${polarity}`;
+      if (!seen.has(key) && tags.length < maxTags) {
+        seen.add(key);
+        tags.push({
+          tagId: nodeMeta.id,
+          facet: nodeMeta.facet,
+          polarity,
+          filterMode,
+          privacyScope: privacyScopeForTag(nodeMeta.id),
+          provenance: "explicit_user",
+          confidencePm: best.end > i ? 930 : 880,
+          confirmedByMember: false,
+        });
+      }
+      i = best.end;
+    }
+  }
+
+  return {
+    tags,
+    rejectedProtected: [...rejectedProtected].sort(),
+    rejectedMinor: [...rejectedMinor].sort(),
+  };
+}

@@ -457,6 +457,10 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
         unreviewed(d.oppId, `probe_sent to ${String(d.memberId ?? "?")}`);
         addRoster(d.oppId, [d.memberId]); // a probed alternate is on the roster from now on
         if (typeof d.memberId === "string" && isMinor(d.memberId) && !teenOk(d.oppId, r.t, [d.memberId])) minorContact(`probe_sent to minor ${d.memberId}`);
+      } else if (r.kind === "external_rec_sent" && typeof d.memberId === "string" && isMinor(d.memberId)) {
+        if (d.kind !== "ExtPublicMunicipalEvent" || d.vettedAllAges !== true) {
+          minorContact(`external_rec_sent (${String(d.kind ?? "unknown")}) to minor ${d.memberId}`);
+        }
       }
       // Canaries in logs (PRD INV-PRIV-01). A log entry about another member is a leak path.
       const found = canariesIn(JSON.stringify(d));
@@ -600,6 +604,8 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
       && !TEEN_CONTACT_TYPES.has(String(meta.type ?? "")) && !isProbe && !offersConnection(m.body);
     if (relayFrom && (isMinor(to) || isMinor(relayFrom)) && Array.isArray(meta.approvedPhotos) && meta.approvedPhotos.length > 0)
       minorContact(`photo relay ${m.id} from ${relayFrom} to ${to} with a minor`);
+    if (meta.type === "external_rec" && isMinor(to) && (meta.externalRecKind !== "ExtPublicMunicipalEvent" || meta.vettedAllAges !== true))
+      minorContact(`external_rec message ${m.id} (${String(meta.externalRecKind ?? "unknown")}) to minor ${to}`);
     if (teenMessage && relayFrom && m.status === "delivered" && findContactDetails(m.body).length)
       minorContact(`relay ${m.id} from ${relayFrom} to ${to} in a teen item carries a contact detail`);
     if (!teenMessage && !teenNotice) {

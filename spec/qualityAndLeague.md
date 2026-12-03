@@ -223,10 +223,19 @@ pure def lawHeldReporterCannotUnilaterallyHoldVictim(
 
 ### Lane firewalls zero protected attributes before any gap or discretion check
 
-For any minor, `leaguePairAllowed` always returns `true` so teen rules alone govern minor introductions. For `LeagueHire`, economic, social-capital, aesthetic, and publicity coordinates are zeroed so only job-related domain rung, verified evidence, and trajectory participate. Outside `LeagueDate`, aesthetic coordinates are always zeroed.
+For any minor, `leaguePairAllowed` always returns `true` so teen rules alone govern minor introductions. For `LeagueHire`, `LeagueGig`, and `LeagueExchange` (`isFirewalledLane`), economic, social-capital, aesthetic, and publicity coordinates are zeroed and high-visibility discretion or extraction-risk checks are bypassed. `LeagueGig` and `LeagueExchange` never trigger a wide league gap (`leagueGapIsWide` returns `false`), while `LeagueHire` uses only job-related domain rung, verified evidence, and trajectory. Outside `LeagueDate`, aesthetic coordinates are always zeroed.
 
 ```quint
-type LeagueLane = LeagueFriend | LeagueDate | LeagueHire | LeagueCofounder | LeagueMentor | LeagueInvest | LeagueIntro
+type LeagueLane =
+  | LeagueFriend
+  | LeagueDate
+  | LeagueHire
+  | LeagueGig
+  | LeagueCofounder
+  | LeagueMentor
+  | LeagueInvest
+  | LeagueIntro
+  | LeagueExchange
 
 type LeagueAxisProfile = {
   economic: int,
@@ -242,11 +251,14 @@ type LeagueAxisProfile = {
   sharedGuild: bool
 }
 
+pure def isFirewalledLane(lane: LeagueLane): bool =
+  lane == LeagueHire or lane == LeagueGig or lane == LeagueExchange
+
 pure def absDiff(x: int, y: int): int =
   if (x >= y) x - y else y - x
 
 pure def effectiveLeagueProfile(lane: LeagueLane, a: LeagueAxisProfile): LeagueAxisProfile =
-  if (lane == LeagueHire) {
+  if (isFirewalledLane(lane)) {
     economic: 0,
     socialCapital: 0,
     domainRung: clampRange(a.domainRung, 0, 100),
@@ -281,7 +293,9 @@ pure def bilateralValueCompensates(lane: LeagueLane, a: LeagueAxisProfile, b: Le
   val effA = effectiveLeagueProfile(lane, a)
   val effB = effectiveLeagueProfile(lane, b)
   val rungGap = absDiff(effA.domainRung, effB.domainRung)
-  if (lane == LeagueHire)
+  if (lane == LeagueGig or lane == LeagueExchange)
+    true
+  else if (lane == LeagueHire)
     effA.verifiedEvidence and effB.verifiedEvidence
       and (effA.trajectory >= 75 or effB.trajectory >= 75)
       and rungGap <= 35
@@ -310,7 +324,8 @@ pure def bilateralValueCompensates(lane: LeagueLane, a: LeagueAxisProfile, b: Le
         or (effB.domainRung >= 70 and (effA.economic >= 70 or effA.socialCapital >= 70)))
 
 pure def leagueGapIsWide(lane: LeagueLane, a: LeagueAxisProfile, b: LeagueAxisProfile): bool =
-  if (lane == LeagueDate) absDiff(a.aesthetic, b.aesthetic) > 28
+  if (lane == LeagueGig or lane == LeagueExchange) false
+  else if (lane == LeagueDate) absDiff(a.aesthetic, b.aesthetic) > 28
   else if (lane == LeagueHire) absDiff(a.domainRung, b.domainRung) > 25
   else if (lane == LeagueFriend) absDiff(a.economic, b.economic) > 50 or absDiff(a.socialCapital, b.socialCapital) > 50
   else absDiff(a.economic, b.economic) > 45 or absDiff(a.socialCapital, b.socialCapital) > 45 or absDiff(a.domainRung, b.domainRung) > 35
@@ -319,7 +334,7 @@ pure def leaguePairAllowed(lane: LeagueLane, anyMinor: bool, a: LeagueAxisProfil
   val effA = effectiveLeagueProfile(lane, a)
   val effB = effectiveLeagueProfile(lane, b)
   if (anyMinor) true
-  else if (lane != LeagueHire
+  else if (not(isFirewalledLane(lane))
       and (effA.extractionRisk > 65 or effB.extractionRisk > 65
         or not(discretionRespectsHighVisibility(effA, effB))
         or not(discretionRespectsHighVisibility(effB, effA)))) false
@@ -377,6 +392,49 @@ pure def lawPeonFirewallZeroesProtectedAxes(
     sharedGuild: b.sharedGuild
   }
   leaguePairAllowed(LeagueHire, false, a, b) == leaguePairAllowed(LeagueHire, false, modA, modB)
+
+pure def lawGigAndExchangeFirewallZeroesProtectedAxes(
+  a: LeagueAxisProfile,
+  b: LeagueAxisProfile,
+  econA: int,
+  econB: int,
+  socA: int,
+  socB: int,
+  aesA: int,
+  aesB: int,
+  pubA: int,
+  pubB: int
+): bool =
+  val modA = {
+    economic: econA,
+    socialCapital: socA,
+    domainRung: a.domainRung,
+    aesthetic: aesA,
+    discretion: a.discretion,
+    extractionRisk: a.extractionRisk,
+    publicity: pubA,
+    verifiedEvidence: a.verifiedEvidence,
+    trajectory: a.trajectory,
+    crossCapitalOpen: a.crossCapitalOpen,
+    sharedGuild: a.sharedGuild
+  }
+  val modB = {
+    economic: econB,
+    socialCapital: socB,
+    domainRung: b.domainRung,
+    aesthetic: aesB,
+    discretion: b.discretion,
+    extractionRisk: b.extractionRisk,
+    publicity: pubB,
+    verifiedEvidence: b.verifiedEvidence,
+    trajectory: b.trajectory,
+    crossCapitalOpen: b.crossCapitalOpen,
+    sharedGuild: b.sharedGuild
+  }
+  leaguePairAllowed(LeagueGig, false, a, b)
+    and leaguePairAllowed(LeagueGig, false, modA, modB)
+    and leaguePairAllowed(LeagueExchange, false, a, b)
+    and leaguePairAllowed(LeagueExchange, false, modA, modB)
 
 pure def lawAestheticWalledToDateOnly(
   lane: LeagueLane,

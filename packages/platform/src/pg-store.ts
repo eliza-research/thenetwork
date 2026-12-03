@@ -13,8 +13,9 @@ import { personMinorSignalOpen } from "../../core/src/generated/safetyCase.ts";
 import { unboundSessionEnds, unboundSessionTakesNewPerson } from "../../core/src/generated/webSession.ts";
 import { APP_TO_DOMAIN, DOMAIN_IDS, type AppId, type DomainId } from "./apps.ts";
 import { resolveConsent, type ConsentEvent, type ConsentLast } from "./consent.ts";
+import { DEFAULT_MEMBER_WORK_MODES } from "../../core/src/types.ts";
 import { LONG_RATE_WINDOWS } from "./store.ts";
-import type { AgeFloorRecord, AppLeaveAdmission, AppLeaveInput, Ban, BirthRecord, CarrierStopEvidence, HitResult, HitRule, MemberDomainRecord, Membership, OtpChallenge, PendingKind, PendingText, PeopleStore, Person, PhoneChange, PhoneHold, PhoneIdentity, PhoneMethod, PhoneMove, PhoneMoveResult, RateBucket, RateBucketRead, RecordedMemberAge, Session, SetMemberDomainInput, ShareGrant, SignupAge, SignupBirth, StaffBanProjection, TeenAgeFactsRow } from "./store.ts";
+import type { AgeFloorRecord, AppLeaveAdmission, AppLeaveInput, Ban, BirthRecord, CarrierStopEvidence, HitResult, HitRule, MemberDomainRecord, MemberWorkModesRecord, Membership, OtpChallenge, PendingKind, PendingText, PeopleStore, Person, PhoneChange, PhoneHold, PhoneIdentity, PhoneMethod, PhoneMove, PhoneMoveResult, RateBucket, RateBucketRead, RecordedMemberAge, Session, SetMemberDomainInput, SetWorkModesInput, ShareGrant, SignupAge, SignupBirth, StaffBanProjection, TeenAgeFactsRow } from "./store.ts";
 import { type AgeReading, type AgeStanding, ageWrite, createdFirstExact, createdReadings, effectiveAgeAt, floorAfterErasure, mergedFloors, movedPersonAge, verifiedBrowserBirthWrite, type TeenBarReason } from "./age.ts";
 
 type Row = Record<string, any>;
@@ -483,6 +484,75 @@ export class PgPeopleStore implements PeopleStore {
     }
   }
 
+  async getWorkModes(personId: string): Promise<MemberWorkModesRecord | undefined> {
+    try {
+      const [r] = await this.sql<Row[]>`
+        select jobs_seeking, jobs_offering, gigs_seeking, gigs_offering, cofounder_open, updated_at
+        from platform.member_work_modes
+        where person_id = ${personId}::uuid`;
+      if (!r) return undefined;
+      return {
+        jobsSeeking: Boolean(r.jobs_seeking),
+        jobsOffering: Boolean(r.jobs_offering),
+        gigsSeeking: Boolean(r.gigs_seeking),
+        gigsOffering: Boolean(r.gigs_offering),
+        cofounderOpen: Boolean(r.cofounder_open),
+        updatedAt: ms(r.updated_at) ?? 0,
+      };
+    } catch (e) {
+      if ((e as { code?: unknown } | null)?.code === "42P01") return undefined;
+      throw e;
+    }
+  }
+
+  async setWorkModes(input: SetWorkModesInput): Promise<MemberWorkModesRecord> {
+    const run = async (tx: SQL): Promise<MemberWorkModesRecord> => {
+      await tx`select id from platform.people where id = ${input.personId}::uuid for update`;
+      const [existing] = await tx<Row[]>`
+        select jobs_seeking, jobs_offering, gigs_seeking, gigs_offering, cofounder_open
+        from platform.member_work_modes
+        where person_id = ${input.personId}::uuid
+        for update`;
+      const prev = existing
+        ? {
+            jobsSeeking: Boolean(existing.jobs_seeking),
+            jobsOffering: Boolean(existing.jobs_offering),
+            gigsSeeking: Boolean(existing.gigs_seeking),
+            gigsOffering: Boolean(existing.gigs_offering),
+            cofounderOpen: Boolean(existing.cofounder_open),
+          }
+        : DEFAULT_MEMBER_WORK_MODES;
+      const next = {
+        jobsSeeking: input.modes.jobsSeeking ?? prev.jobsSeeking,
+        jobsOffering: input.modes.jobsOffering ?? prev.jobsOffering,
+        gigsSeeking: input.modes.gigsSeeking ?? prev.gigsSeeking,
+        gigsOffering: input.modes.gigsOffering ?? prev.gigsOffering,
+        cofounderOpen: input.modes.cofounderOpen ?? prev.cofounderOpen,
+      };
+      const [r] = await tx<Row[]>`
+        insert into platform.member_work_modes
+          (person_id, jobs_seeking, jobs_offering, gigs_seeking, gigs_offering, cofounder_open, updated_at)
+        values (${input.personId}::uuid, ${next.jobsSeeking}, ${next.jobsOffering}, ${next.gigsSeeking}, ${next.gigsOffering}, ${next.cofounderOpen}, ${ts(input.at)})
+        on conflict (person_id) do update set
+          jobs_seeking = excluded.jobs_seeking,
+          jobs_offering = excluded.jobs_offering,
+          gigs_seeking = excluded.gigs_seeking,
+          gigs_offering = excluded.gigs_offering,
+          cofounder_open = excluded.cofounder_open,
+          updated_at = excluded.updated_at
+        returning jobs_seeking, jobs_offering, gigs_seeking, gigs_offering, cofounder_open, updated_at`;
+      return {
+        jobsSeeking: Boolean(r!.jobs_seeking),
+        jobsOffering: Boolean(r!.jobs_offering),
+        gigsSeeking: Boolean(r!.gigs_seeking),
+        gigsOffering: Boolean(r!.gigs_offering),
+        cofounderOpen: Boolean(r!.cofounder_open),
+        updatedAt: ms(r!.updated_at) ?? input.at,
+      };
+    };
+    return typeof this.sql.begin === "function" ? this.sql.begin(run) : run(this.sql);
+  }
+
   async enrollmentOwnerAllowed(tx: SQL, personId: string, e164: string | undefined, phoneHash: string | undefined, at: number): Promise<boolean> {
     await lockPersonPhone(tx, personId);
     const [owner] = await tx<Row[]>`select p.*, ${ageFloorColumns(tx)},
@@ -927,6 +997,12 @@ export class PgPeopleStore implements PeopleStore {
         if (!releaseHeldPhone) await tx`delete from platform.line_conversations where address = ${target}`;
       }
       if (personId) {
+        const [extraTables] = await tx<{ has_work_modes: boolean; has_deks: boolean; has_manifests: boolean; has_attribution: boolean }[]>`
+          select to_regclass('platform.member_work_modes') is not null as has_work_modes,
+                 to_regclass('analytics.trajectory_deks') is not null as has_deks,
+                 to_regclass('analytics.trajectory_manifests') is not null as has_manifests,
+                 to_regclass('platform.signup_attribution') is not null as has_attribution`;
+        if (extraTables?.has_work_modes) await tx`delete from platform.member_work_modes where person_id = ${personId}::uuid`;
         await tx`delete from platform.member_domains where person_id = ${personId}::uuid`;
         await tx`delete from platform.memberships where person_id = ${personId}`;
         await tx`delete from platform.signup_eligibility where person_id = ${personId}::uuid`;
@@ -940,13 +1016,9 @@ export class PgPeopleStore implements PeopleStore {
           phone_hash = case when ${releaseHeldPhone} then null else phone_hash end where id = ${personId}`;
         await tx`select notify.forget_data(${personId}, null)`;
         await tx`delete from platform.phone_changes where person_id = ${personId}::uuid`;
-        const [analyticsTables] = await tx<{ has_deks: boolean; has_manifests: boolean; has_attribution: boolean }[]>`
-          select to_regclass('analytics.trajectory_deks') is not null as has_deks,
-                 to_regclass('analytics.trajectory_manifests') is not null as has_manifests,
-                 to_regclass('platform.signup_attribution') is not null as has_attribution`;
-        if (analyticsTables?.has_deks) await tx`delete from analytics.trajectory_deks where person_id = ${personId}::uuid`;
-        if (analyticsTables?.has_manifests) await tx`update analytics.trajectory_manifests set person_id = null where person_id = ${personId}::uuid`;
-        if (analyticsTables?.has_attribution) await tx`update platform.signup_attribution set person_id = null where person_id = ${personId}::uuid`;
+        if (extraTables?.has_deks) await tx`delete from analytics.trajectory_deks where person_id = ${personId}::uuid`;
+        if (extraTables?.has_manifests) await tx`update analytics.trajectory_manifests set person_id = null where person_id = ${personId}::uuid`;
+        if (extraTables?.has_attribution) await tx`update platform.signup_attribution set person_id = null where person_id = ${personId}::uuid`;
       }
       return true;
     });
