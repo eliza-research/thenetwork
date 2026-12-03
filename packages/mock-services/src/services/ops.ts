@@ -267,6 +267,56 @@ export async function handleOpsRequest(
       };
     }
 
+    if (args.dryRun === true) {
+      const pay = args.pay && typeof args.pay === "object" && !Array.isArray(args.pay)
+        ? (args.pay as Record<string, unknown>)
+        : {};
+      const payAmount = typeof pay.amount === "number" && Number.isInteger(pay.amount) ? pay.amount : 0;
+      const location = args.location && typeof args.location === "object" && !Array.isArray(args.location)
+        ? (args.location as Record<string, unknown>)
+        : {};
+      const proof = args.proof && typeof args.proof === "object" && !Array.isArray(args.proof)
+        ? (args.proof as Record<string, unknown>)
+        : {};
+      const proofTypes = Array.isArray(proof.types) ? proof.types : [];
+      if (
+        method !== "tools/call" ||
+        toolName !== "create_bounty" ||
+        "confirm" in args ||
+        payAmount <= 0 ||
+        pay.type !== "fixed" ||
+        typeof pay.estimatedHours !== "number" ||
+        !location.city ||
+        !location.country ||
+        location.isRemoteAllowed !== false ||
+        !proof.criteria ||
+        !proofTypes.includes("photo")
+      ) {
+        return {
+          service: "ops",
+          response: jsonResponse({ error: "invalid preview arguments" }, 400),
+          responseSummary: { invalidPreview: true },
+        };
+      }
+      const totalAmount = payAmount + Math.round(payAmount * 0.18);
+      return {
+        service: "ops",
+        response: jsonResponse({
+          jsonrpc: "2.0",
+          id: rpcId,
+          result: {
+            structuredContent: {
+              dryRun: {
+                preview: { status: "draft", funding: { status: "unfunded" } },
+                cost: { total: { amount: totalAmount, currency: "usd" } },
+              },
+            },
+          },
+        }),
+        responseSummary: { dryRun: true, totalAmount },
+      };
+    }
+
     const bountyId = ctx.registry.nextId(ctx.state, "rah");
     const totalEscrowUsd = numField(args, "total_escrow_usd", 0);
     const explicitCents = numField(args, "budget_cents", 0) || numField(args, "budgetCents", 0);

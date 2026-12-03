@@ -241,8 +241,12 @@ export function TimeSeriesChart({
                 const area = `${first.x.toFixed(1)},${zeroY.toFixed(1)} ${line} ${last.x.toFixed(1)},${zeroY.toFixed(1)}`;
                 return (
                   <g key={item.id}>
-                    {variant === "area" ? <polygon points={area} className={areaClass[item.token]} /> : null}
-                    <polyline points={line} className={cn("fill-none", strokeClass[item.token])} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    {variant === "area" && pts.length > 1 ? <polygon points={area} className={areaClass[item.token]} /> : null}
+                    {pts.length > 1 ? (
+                      <polyline points={line} className={cn("fill-none", strokeClass[item.token])} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    ) : (
+                      <circle cx={first.x} cy={first.y} r="4" className={cn(fillClass[item.token], "stroke-card")} strokeWidth="1.5" />
+                    )}
                   </g>
                 );
               })}

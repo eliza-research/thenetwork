@@ -66,10 +66,17 @@ describe("Digital Twin wire contracts", () => {
     assert.ok(slot1Html.includes('id="compose-btn"'));
     assert.ok(slot1Html.includes('id="stale-minimized"'));
     assert.ok(slot1Html.includes('id="preexisting-open"'));
+    assert.ok(slot1Html.includes("system-ui"));
     assert.ok(slot1Html.includes("COLLAPSE_RECIPIENTS = true"));
     assert.ok(slot1Html.includes("newer_than:"));
     assert.ok(slot1Html.includes('attachmentsBox.className = "attachments"'));
     assert.ok(slot1Html.includes('chip.className = "attachment-chip"'));
+
+    await gm.configure({ showPreexistingDraft: false });
+    const cleanHtml = await (await fetch(gm.slotUrl(1, "#inbox"))).text();
+    assert.equal(cleanHtml.includes('id="preexisting-open"'), false);
+    assert.ok(cleanHtml.includes('id="compose-btn"'));
+    await gm.configure({ showPreexistingDraft: true });
 
     await gm.inject({ kind: "reply", fromEmail: "owner@bleecker.example", subject: "Re: Coffee", snippet: "Count us in" });
     await gm.inject({ kind: "bounce", bouncedRecipient: "dead@venue.example" });
@@ -625,5 +632,97 @@ describe("Digital Twin wire contracts", () => {
     const resendGet = await (await fetch(`${mock.url}/email/resend/emails/${resendSend.id}`)).json() as { id: string; last_event: string };
     assert.equal(resendGet.id, resendSend.id);
     assert.ok(resendGet.last_event.length > 0);
+  });
+
+  it("supports WebDriverAgent (WDA) Digital Twin lifecycle, valid PNG screenshots, state inspection, and reset", async () => {
+    const mock = await spawnMock(66);
+
+    const statusBefore = await (await fetch(`${mock.url}/wda/status`)).json() as {
+      sessionId: string | null;
+      value: { ready: boolean; os: { name: string; version: string } };
+    };
+    assert.equal(statusBefore.sessionId, null);
+    assert.equal(statusBefore.value.ready, true);
+    assert.equal(statusBefore.value.os.name, "iOS");
+
+    const created = await (await fetch(`${mock.url}/wda/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ capabilities: { bundleId: "com.apple.Preferences" } }),
+    })).json() as { sessionId: string; value: { sessionId: string } };
+    assert.ok(created.sessionId.startsWith("wda_sess_"));
+    assert.equal(created.value.sessionId, created.sessionId);
+
+    const statusActive = await (await fetch(`${mock.url}/wda/status`)).json() as { sessionId: string | null };
+    assert.equal(statusActive.sessionId, created.sessionId);
+
+    const battery = await (await fetch(`${mock.url}/wda/session/${created.sessionId}/wda/batteryInfo`)).json() as {
+      value: { level: number; state: number };
+    };
+    assert.ok(battery.value.level > 0 && battery.value.level <= 1);
+
+    const tapRes = await fetch(`${mock.url}/wda/session/${created.sessionId}/wda/tap/0`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ x: 180, y: 420 }),
+    });
+    assert.equal(tapRes.status, 200);
+
+    const keysRes = await fetch(`${mock.url}/wda/session/${created.sessionId}/wda/keys`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ value: ["H", "i"] }),
+    });
+    assert.equal(keysRes.status, 200);
+
+    const launchRes = await fetch(`${mock.url}/wda/session/${created.sessionId}/wda/apps/launch`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ bundleId: "com.burbn.instagram" }),
+    });
+    assert.equal(launchRes.status, 200);
+
+    const shot = await (await fetch(`${mock.url}/wda/session/${created.sessionId}/screenshot`)).json() as {
+      sessionId: string;
+      value: string;
+    };
+    const pngBytes = Buffer.from(shot.value, "base64");
+    assert.deepEqual([...pngBytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    const wdaState = await (await fetch(`${mock.url}/_mock/state/wda`)).json() as {
+      sessions: Array<{ sessionId: string; activeBundleId?: string }>;
+      actions: Array<{ kind: string }>;
+      closedSessions: number;
+    };
+    assert.equal(wdaState.sessions.length, 1);
+    assert.equal(wdaState.sessions[0]!.activeBundleId, "com.burbn.instagram");
+    assert.deepEqual(
+      wdaState.actions.map((a) => a.kind),
+      ["create_session", "battery_info", "tap", "keys", "apps_launch", "screenshot"],
+    );
+
+    const delRes = await fetch(`${mock.url}/wda/session/${created.sessionId}`, { method: "DELETE" });
+    assert.equal(delRes.status, 200);
+
+    const afterDel = await fetch(`${mock.url}/wda/session/${created.sessionId}/wda/tap/0`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ x: 1, y: 1 }),
+    });
+    assert.equal(afterDel.status, 404);
+
+    await fetch(`${mock.url}/_mock/reset`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ seed: 66 }),
+    });
+    const resetState = await (await fetch(`${mock.url}/_mock/state/wda`)).json() as {
+      sessions: unknown[];
+      actions: unknown[];
+      closedSessions: number;
+    };
+    assert.equal(resetState.sessions.length, 0);
+    assert.equal(resetState.actions.length, 0);
+    assert.equal(resetState.closedSessions, 0);
   });
 });

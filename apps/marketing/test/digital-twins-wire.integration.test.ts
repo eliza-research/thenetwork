@@ -5,15 +5,21 @@ import {
   startMockServices,
   type MockServicesServer,
 } from "../../../packages/mock-services/src/index.ts";
-import { signSvixPayload } from "../../../packages/mock-services/src/webhooks.ts";
+import {
+  signStripePayload,
+  signSvixPayload,
+  signTwilioSignature,
+} from "../../../packages/mock-services/src/webhooks.ts";
 import { AdAdapterRegistry } from "../src/adapters/ads.ts";
 import { ApolloEnrichmentAdapter } from "../src/adapters/apollo.ts";
 import { gmailWarmupDailyCap } from "../src/adapters/gmail-draft.ts";
 import { createPaidAdapterRegistry } from "../src/adapters/paid.ts";
 import { SocialAdapterRegistry } from "../src/adapters/social.ts";
 import { AgentLifecycleManager } from "../src/agent-lifecycle.ts";
+import { MarketingAnalyticsRuntime } from "../src/analytics-bridge.ts";
 import { BdPipelineEngine } from "../src/bd-engine.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
+import { DeviceBridge } from "../src/devices/bridge.ts";
 import { discoverCityLeads } from "../src/discovery.ts";
 import {
   areBrandsCompatible,
@@ -859,5 +865,475 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
       body: JSON.stringify({ name: "NYC X Ads Wire", daily_budget_amount_local_micro: 25_000_000 }),
     });
     expect(xAdRes.status).toBe(201);
+  });
+
+  test("POST /api/webhooks/twilio verifies X-Twilio-Signature for DTMF callback and inbound SMS STOP", async () => {
+    const camp = await store.createCampaign({
+      slug: "wire-twilio-wh",
+      name: "Twilio Webhook Wire",
+      appId: "friends",
+      city: "nyc",
+      billingArmed: true,
+      status: "active",
+    });
+    const deal = await store.createBdDeal({
+      campaignId: camp.id,
+      city: "nyc",
+      venueName: "Twilio Callback Cafe",
+      vertical: "friends",
+      businessPhone: "+12125550191",
+      stage: "negotiating",
+    });
+    const cbRes = await fetch(`${server.url}/api/bd/${deal.id}/callback`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ businessPhone: "+12125550191" }),
+    });
+    expect(cbRes.status).toBe(200);
+    const cbBody = (await cbRes.json()) as { expectedPin?: string };
+    const pin = cbBody.expectedPin ?? "";
+    expect(pin).toMatch(/^\d{4,8}$/);
+
+    const dtmfUrl = `${server.url}/api/webhooks/twilio?dealId=${encodeURIComponent(deal.id)}`;
+    const badDtmf = await fetch(dtmfUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-twilio-signature": "invalid-signature",
+      },
+      body: new URLSearchParams({ CallSid: "CA_WIRE_01", Digits: pin }).toString(),
+    });
+    expect(badDtmf.status).toBe(401);
+
+    const dtmfParams = { CallSid: "CA_WIRE_01", Digits: pin };
+    const goodDtmfSig = signTwilioSignature(webhookSecret, dtmfUrl, dtmfParams);
+    const goodDtmf = await fetch(dtmfUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-twilio-signature": goodDtmfSig,
+      },
+      body: new URLSearchParams(dtmfParams).toString(),
+    });
+    expect(goodDtmf.status).toBe(200);
+    expect(await goodDtmf.json()).toMatchObject({ ok: true, source: "twilio", verified: true, dealId: deal.id });
+    expect((await store.getBdDeal(deal.id))?.phoneCallbackVerified).toBe(true);
+
+    const smsTrigger = await fetch(`${mockServer.url}/_mock/webhooks/trigger`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        service: "twilio",
+        type: "sms.received",
+        from: "+12125550192",
+        to: "+12125550100",
+        body: "STOP",
+        callbackUrl: `${server.url}/api/webhooks/twilio`,
+        authToken: webhookSecret,
+      }),
+    });
+    expect(smsTrigger.status).toBe(200);
+    const phoneHash = keyedContactHash("phone", "+12125550192", {
+      PLATFORM_HASH_KEY: "wire-contract-test-hash-key-32bytes",
+    });
+    expect(await store.isContactSuppressed(phoneHash!)).not.toBeNull();
+  });
+
+  test("POST /api/webhooks/stripe verifies Stripe-Signature and reconciles transfer.reversed refunds", async () => {
+    const camp = await store.createCampaign({
+      slug: "wire-stripe-wh",
+      name: "Stripe Reversal Wire",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 100_000,
+      dailyCapCents: 50_000,
+      maxTaskCents: 20_000,
+      billingArmed: true,
+      status: "active",
+    });
+    const paid = createPaidAdapterRegistry({
+      clock,
+      store,
+      env: {
+        MARKETING_ENV: "dev",
+        MARKETING_MOCK_BASE_URL: mockServer.url,
+        MARKETING_LIVE_BILLING: "1",
+        STRIPE_SECRET_KEY: "sk_test_wire_rev",
+      },
+    });
+    const transfer = await paid.execute(
+      "payouts",
+      {
+        rail: "stripe_connect",
+        recipientId: "acct_wire_rev_1",
+        recipientName: "Wire Worker",
+        amountCents: 4_500,
+        memo: "Initial payout commit",
+      },
+      {
+        campaignId: camp.id,
+        idempotencyKey: "wire-stripe-orig-1",
+        spend: {
+          tier: 4,
+          amountCents: 4_500,
+          perTaskCapCents: 20_000,
+          dailySpentCents: 0,
+          dailyCapCents: 50_000,
+          monthlySpentCents: 0,
+          monthlyCapCents: 100_000,
+          billingArmed: true,
+          lockdown: false,
+          useSlopCash: false,
+          slopCashEnabled: false,
+        },
+      },
+    );
+    expect(transfer.ok, transfer.reason).toBe(true);
+    const transferId = transfer.externalRef ?? "tr_wire_rev_1";
+
+    const revPayload = JSON.stringify({
+      id: "evt_stripe_rev_1",
+      type: "transfer.reversed",
+      data: {
+        object: {
+          id: transferId,
+          amount: 4_500,
+          amount_reversed: 4_500,
+          currency: "usd",
+          metadata: { campaignId: camp.id },
+        },
+      },
+    });
+    const badStripe = await fetch(`${server.url}/api/webhooks/stripe`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "stripe-signature": "t=1,v1=deadbeef" },
+      body: revPayload,
+    });
+    expect(badStripe.status).toBe(401);
+
+    const tsSec = Math.floor(clock.now() / 1000);
+    const goodSig = signStripePayload(webhookSecret, tsSec, revPayload);
+    const goodStripe = await fetch(`${server.url}/api/webhooks/stripe`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "stripe-signature": goodSig },
+      body: revPayload,
+    });
+    expect(goodStripe.status).toBe(200);
+    expect(await goodStripe.json()).toMatchObject({ ok: true, source: "stripe", eventType: "transfer.reversed" });
+    const entries = await store.listBudgetEntries({ campaignId: camp.id });
+    expect(entries.some((e) => e.entryType === "refund" && e.amountCents === 4_500)).toBe(true);
+  });
+
+  test("Dub v2 nested GET /go/:slug webhook increments QR scans and Luma nested guest.registered records attendance", async () => {
+    const camp = await store.createCampaign({
+      slug: "wire-dub-luma-wh",
+      name: "Dub & Luma Nested Webhooks",
+      appId: "friends",
+      city: "nyc",
+      billingArmed: true,
+      status: "active",
+    });
+    const qrBatch = await store.createQrBatch({
+      campaignId: camp.id,
+      city: "nyc",
+      batchCode: "nyc-dub-v2-01",
+      destinationUrl: "https://friends.help/nyc?qr=nyc-dub-v2-01",
+    });
+    expect(qrBatch.scans).toBe(0);
+
+    await fetch(`${mockServer.url}/_mock/webhooks/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "wh-dub-wire",
+        service: "dub",
+        url: `${server.url}/api/webhooks/dub`,
+        secret: dubWebhookSecret,
+      }),
+    });
+    const dubCreate = await fetch(`${mockServer.url}/ops/dub/links`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer dub_wire_tok" },
+      body: JSON.stringify({
+        url: "https://friends.help/nyc?qr=nyc-dub-v2-01",
+        key: "nyc-dub-v2-01",
+        domain: "go.friends.help",
+      }),
+    });
+    expect(dubCreate.status).toBe(200);
+
+    const clickRes = await fetch(`${mockServer.url}/go/nyc-dub-v2-01`, { redirect: "manual" });
+    expect(clickRes.status).toBe(302);
+    const updatedBatches = await store.listQrBatches({ campaignId: camp.id });
+    expect(updatedBatches.find((b) => b.id === qrBatch.id)?.scans).toBe(1);
+
+    await fetch(`${mockServer.url}/_mock/webhooks/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "wh-luma-nested-wire",
+        service: "luma",
+        url: `${server.url}/api/webhooks/luma`,
+        secret: webhookSecret,
+      }),
+    });
+    const lumaEvt = await fetch(`${mockServer.url}/_mock/webhooks/trigger`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        service: "luma",
+        type: "guest.registered",
+        payload: {
+          type: "guest.registered",
+          data: {
+            api_id: "gst_luma_nested_1",
+            event_api_id: "evt_luma_nested_1",
+            user_email: "guest-nested@example.test",
+            city: "nyc",
+          },
+        },
+      }),
+    });
+    expect(lumaEvt.status).toBe(200);
+    const lumaRes = (await lumaEvt.json()) as { ok: boolean; results: Array<{ status: number }> };
+    expect(lumaRes.ok).toBe(true);
+    expect(lumaRes.results[0]?.status).toBe(200);
+  });
+
+  test("HTTP /api/ads/launch and /api/ads/conversions operate across all 5 ad platforms", async () => {
+    const camp = await store.createCampaign({
+      slug: "wire-all5-ads",
+      name: "All 5 Ad Platforms Wire",
+      appId: "ntwrk",
+      city: "nyc",
+      monthlyBudgetCents: 200_000,
+      dailyCapCents: 100_000,
+      maxTaskCents: 20_000,
+      billingArmed: true,
+      status: "active",
+    });
+    for (const platform of ["meta_ads", "google_ads", "tiktok_ads", "reddit_ads", "x_ads"] as const) {
+      const launchRes = await fetch(`${server.url}/api/ads/launch`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          campaignId: camp.id,
+          platform,
+          accountId: `act_${platform}_wire`,
+          campaignName: `NYC ${platform} HTTP Wire`,
+          city: "nyc",
+          objective: "CONVERSIONS",
+          dailyBudgetCents: 2_500,
+          destinationUrl: "https://ntwrk.party/nyc",
+          adCopy: "Real 18+ NYC introductions.",
+          idempotencyKey: `http-ads-launch-${platform}`,
+        }),
+      });
+      expect(launchRes.status, `${platform} launch`).toBe(200);
+      expect(await launchRes.json(), `${platform} launch body`).toMatchObject({
+        receipt: { ok: true, mode: "mock_http", platform },
+      });
+
+      const convRes = await fetch(`${server.url}/api/ads/conversions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          platform,
+          accountId: `act_${platform}_wire`,
+          eventName: "verified_adult_signup",
+          valueCents: 858,
+          eventId: `http-ads-conv-${platform}`,
+          contactHash: "sha256_wire_http_adult",
+        }),
+      });
+      expect(convRes.status, `${platform} conversion`).toBe(200);
+      expect(await convRes.json(), `${platform} conversion body`).toMatchObject({
+        receipt: { ok: true, mode: "mock_http", platform },
+      });
+    }
+    const adsStateRes = await fetch(`${mockServer.url}/_mock/state/ads`);
+    const adsState = (await adsStateRes.json()) as {
+      campaigns: Array<{ platform: string }>;
+      conversions: Array<{ platform: string }>;
+    };
+    for (const platform of ["meta_ads", "google_ads", "tiktok_ads", "reddit_ads", "x_ads"]) {
+      expect(adsState.campaigns.some((c) => c.platform === platform), `state campaign ${platform}`).toBe(true);
+      expect(adsState.conversions.some((c) => c.platform === platform), `state conv ${platform}`).toBe(true);
+    }
+  });
+
+  test("Instagram 2-step media_publish, TikTok status/fetch, Blooio mock Bearer fallback, GitHub /users/:login, and WDA twin operate end-to-end", async () => {
+    const env = {
+      MARKETING_ENV: "dev",
+      MARKETING_MOCK_BASE_URL: mockServer.url,
+      MARKETING_LIVE_BILLING: "1",
+      MARKETING_LIVE_DEVICE: "1",
+      INSTAGRAM_ACCESS_TOKEN: "ig_wire_tok",
+      INSTAGRAM_ACCOUNT_ID: "ig_acct_wire",
+      TIKTOK_ACCESS_TOKEN: "tt_wire_tok",
+    };
+    const compliance = new MarketingComplianceRuntime({ env, clock });
+    const social = new SocialAdapterRegistry({ env, clock, compliance });
+
+    const igPost = await social.dispatch({
+      platform: "instagram",
+      text: "NYC weekend coffee circles #Ad",
+      mediaUrl: "https://cdn.example/reel.mp4",
+      idempotencyKey: "wire-ig-2step-1",
+    });
+    expect(igPost.ok, igPost.reason).toBe(true);
+    expect(igPost.mode).toBe("mock_http");
+
+    const ttPost = await social.dispatch({
+      platform: "tiktok",
+      text: "NYC street meetup reel #Ad",
+      mediaUrl: "https://cdn.example/reel.mp4",
+      idempotencyKey: "wire-tt-2step-1",
+    });
+    expect(ttPost.ok, ttPost.reason).toBe(true);
+    expect(ttPost.mode).toBe("mock_http");
+
+    const trafficRes = await fetch(`${mockServer.url}/_mock/traffic`);
+    const trafficBody = (await trafficRes.json()) as { entries: Array<{ path: string; status: number }> };
+    expect(trafficBody.entries.some((e) => e.path.endsWith("/media") && e.status === 200)).toBe(true);
+    expect(trafficBody.entries.some((e) => e.path.endsWith("/media_publish") && e.status === 200)).toBe(true);
+    expect(trafficBody.entries.some((e) => e.path.includes("/video/init") && e.status === 200)).toBe(true);
+    expect(trafficBody.entries.some((e) => e.path.includes("/status/fetch") && e.status === 200)).toBe(true);
+
+    const paidNoBlooioKey = createPaidAdapterRegistry({
+      clock,
+      store,
+      env: { MARKETING_ENV: "dev", MARKETING_MOCK_BASE_URL: mockServer.url, MARKETING_LIVE_BILLING: "1" },
+    });
+    const blooioSms = await paidNoBlooioKey.execute(
+      "sms_voice",
+      { action: "sms", toE164: "+12125550199", body: "Opt-in meetup reminder. Reply STOP.", optedIn: true },
+      {
+        preferredProvider: "blooio",
+        idempotencyKey: "wire-blooio-fallback-1",
+        spend: {
+          tier: 3,
+          amountCents: 2,
+          perTaskCapCents: 10_000,
+          dailySpentCents: 0,
+          dailyCapCents: 50_000,
+          monthlySpentCents: 0,
+          monthlyCapCents: 200_000,
+          billingArmed: true,
+          lockdown: false,
+          useSlopCash: false,
+          slopCashEnabled: false,
+        },
+      },
+    );
+    expect(blooioSms.ok, blooioSms.reason).toBe(true);
+
+    const ghUserRes = await fetch(`${mockServer.url}/discovery/github/users/nyc_builder_1`);
+    expect(ghUserRes.status).toBe(200);
+    const ghUser = (await ghUserRes.json()) as { login: string };
+    expect(ghUser.login).toBe("nyc_builder_1");
+
+    const wdaBridge = new DeviceBridge({
+      clock,
+      wdaBaseUrl: `${mockServer.url}/wda`,
+      env: { MARKETING_LIVE_DEVICE: "1" },
+      exec: () => Promise.resolve({ exitCode: 0, stdout: '{"CurrentCapacity":78,"Temperature":3100}', stderr: "" }),
+    });
+    const iosDevice = await store.upsertDevice({
+      label: "Wire iPhone WDA",
+      platform: "ios",
+      serialOrUdid: "WIREWDADEVICE01",
+      batteryPct: 78,
+      tempC: 31,
+      warmupDay: 3,
+      dailyActionsUsed: 0,
+      status: "online",
+    });
+    const tapOutcome = await wdaBridge.executeDeviceAction(iosDevice, { kind: "wda_tap", x: 120, y: 240 }, {
+      leaseHolder: "wire-test",
+      lockdown: false,
+      targetStopped: false,
+      challengeDetected: false,
+    });
+    expect(tapOutcome.executed, tapOutcome.reason).toBe(true);
+    const wdaStateRes = await fetch(`${mockServer.url}/_mock/state/wda`);
+    const wdaState = (await wdaStateRes.json()) as { actions: Array<{ kind: string }>; closedSessions: number };
+    expect(wdaState.actions.some((a) => a.kind === "tap")).toBe(true);
+    expect(wdaState.closedSessions).toBeGreaterThanOrEqual(1);
+  });
+
+  test("Public /api/unsubscribe CSP + rate limit, /api/gmail/status/check rate limit, and AIMD + safetyCounters restart persistence", async () => {
+    const isolatedStore = new MemoryMarketingStore({ clock, hashKey: "restart-persist-hash-key-32bytes" });
+    const isolatedCompliance = new MarketingComplianceRuntime({
+      env: {
+        NODE_ENV: "test",
+        MARKETING_ENV: "dev",
+        MARKETING_UNSUBSCRIBE_SECRET: "restart-unsub-secret-32bytes",
+      },
+      clock,
+    });
+    const isolatedServer = await createMarketingServer({
+      store: isolatedStore,
+      clock,
+      compliance: isolatedCompliance,
+      port: 0,
+      hostname: "127.0.0.1",
+      token: "restart-bearer-token",
+      env: {
+        NODE_ENV: "test",
+        MARKETING_ENV: "dev",
+        MARKETING_UNSUBSCRIBE_SECRET: "restart-unsub-secret-32bytes",
+      },
+    });
+    try {
+      const token = isolatedCompliance.signUnsubscribeToken("unsub-csp@example.test", "email");
+      const firstUnsub = await fetch(`${isolatedServer.url}/api/unsubscribe?token=${encodeURIComponent(token)}`);
+      expect(firstUnsub.status).toBe(200);
+      expect(firstUnsub.headers.get("content-security-policy")).toContain("default-src 'none'");
+
+      let hitUnsub429 = false;
+      for (let i = 0; i < 40; i += 1) {
+        const res = await fetch(`${isolatedServer.url}/api/unsubscribe?token=${encodeURIComponent(token)}`);
+        if (res.status === 429) {
+          hitUnsub429 = true;
+          break;
+        }
+      }
+      expect(hitUnsub429).toBe(true);
+
+      let hitGmail429 = false;
+      for (let i = 0; i < 10; i += 1) {
+        const res = await fetch(`${isolatedServer.url}/api/gmail/status/check`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${isolatedServer.token}`, "content-type": "application/json" },
+          body: "{}",
+        });
+        if (res.status === 429) {
+          hitGmail429 = true;
+          break;
+        }
+      }
+      expect(hitGmail429).toBe(true);
+
+      isolatedCompliance.recordHttpOutcome("resend", { ok: false, status: 429, retryAfterHeader: "10" });
+      await isolatedCompliance.persistState(isolatedStore);
+
+      const analytics1 = new MarketingAnalyticsRuntime({ store: isolatedStore, clock });
+      analytics1.recordSafetyEvent("canary_leak", 2);
+      await new Promise((r) => setTimeout(r, 20));
+    } finally {
+      await isolatedServer.stop();
+    }
+
+    const hydratedCompliance = new MarketingComplianceRuntime({ env: { NODE_ENV: "test" }, clock });
+    const restored = await hydratedCompliance.hydrateFromStore(isolatedStore);
+    expect(restored.aimdRestored).toBeGreaterThanOrEqual(1);
+    expect(hydratedCompliance.getAimd("resend").snapshot().nextAllowedAtMs).toBeGreaterThan(clock.now());
+
+    const analytics2 = new MarketingAnalyticsRuntime({ store: isolatedStore, clock });
+    const hydratedAnalytics = await analytics2.hydrateFromStore();
+    expect(hydratedAnalytics.safetyCountersRestored).toBe(true);
+    const savedCounters = await isolatedStore.getRuntimeState<{ canaryLeaks?: number }>("analytics:safety_counters");
+    expect(savedCounters?.canaryLeaks).toBe(2);
   });
 });

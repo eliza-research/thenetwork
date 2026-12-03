@@ -7,7 +7,7 @@ import {
 import type { FetchFn } from "../types.ts";
 import type { SpendAuthInput } from "./paid.ts";
 
-export type AdPlatform = "meta_ads" | "google_ads" | "tiktok_ads";
+export type AdPlatform = "meta_ads" | "google_ads" | "tiktok_ads" | "reddit_ads" | "x_ads";
 
 export interface AdCampaignLaunchInput {
   readonly platform: AdPlatform;
@@ -112,6 +112,22 @@ export class AdAdapterRegistry {
           mockMode: true,
         };
       }
+      if (platform === "reddit_ads") {
+        return {
+          campaignUrl: `${mockBase}/ads/reddit/api/v3/ad_accounts/${acct}/campaigns`,
+          eventUrl: `${mockBase}/ads/reddit/api/v3/ad_accounts/${acct}/conversions_events`,
+          token: "mock-reddit-ads-token",
+          mockMode: true,
+        };
+      }
+      if (platform === "x_ads") {
+        return {
+          campaignUrl: `${mockBase}/ads/x/12/accounts/${acct}/campaigns`,
+          eventUrl: `${mockBase}/ads/x/12/accounts/${acct}/measurement/conversions`,
+          token: "mock-x-ads-token",
+          mockMode: true,
+        };
+      }
       return {
         campaignUrl: `${mockBase}/ads/tiktok/open_api/v1.3/campaign/create`,
         eventUrl: `${mockBase}/ads/tiktok/open_api/v1.3/event/track`,
@@ -121,8 +137,8 @@ export class AdAdapterRegistry {
     }
     if (platform === "meta_ads") {
       return {
-        campaignUrl: `https://graph.facebook.com/v20.0/${acct}/campaigns`,
-        eventUrl: `https://graph.facebook.com/v20.0/${acct}/events`,
+        campaignUrl: `https://graph.facebook.com/v21.0/${acct}/campaigns`,
+        eventUrl: `https://graph.facebook.com/v21.0/${acct}/events`,
         token: this.env.META_ADS_ACCESS_TOKEN?.trim() || null,
         mockMode: false,
       };
@@ -135,6 +151,22 @@ export class AdAdapterRegistry {
         mockMode: false,
       };
     }
+    if (platform === "reddit_ads") {
+      return {
+        campaignUrl: `https://ads-api.reddit.com/api/v3/ad_accounts/${acct}/campaigns`,
+        eventUrl: `https://ads-api.reddit.com/api/v3/ad_accounts/${acct}/conversions_events`,
+        token: this.env.REDDIT_ADS_ACCESS_TOKEN?.trim() || null,
+        mockMode: false,
+      };
+    }
+    if (platform === "x_ads") {
+      return {
+        campaignUrl: `https://ads-api.x.com/12/accounts/${acct}/campaigns`,
+        eventUrl: `https://ads-api.x.com/12/accounts/${acct}/measurement/conversions`,
+        token: this.env.X_ADS_ACCESS_TOKEN?.trim() || null,
+        mockMode: false,
+      };
+    }
     return {
       campaignUrl: "https://business-api.tiktok.com/open_api/v1.3/campaign/create/",
       eventUrl: "https://business-api.tiktok.com/open_api/v1.3/event/track/",
@@ -144,7 +176,7 @@ export class AdAdapterRegistry {
   }
 
   getStatus(): Array<{ platform: AdPlatform; configured: boolean; mockMode: boolean; campaignUrl: string }> {
-    const platforms: AdPlatform[] = ["meta_ads", "google_ads", "tiktok_ads"];
+    const platforms: AdPlatform[] = ["meta_ads", "google_ads", "tiktok_ads", "reddit_ads", "x_ads"];
     return platforms.map((platform) => {
       const resolved = this.resolveEndpoints(platform);
       const configured =
@@ -269,12 +301,30 @@ export class AdAdapterRegistry {
                 },
               ],
             }
-          : {
-              campaign_name: input.campaignName,
-              objective_type: input.objective,
-              budget: Number((input.dailyBudgetCents / 100).toFixed(2)),
-              landing_page_url: input.destinationUrl,
-            };
+          : input.platform === "reddit_ads"
+            ? {
+                data: {
+                  name: input.campaignName,
+                  city: input.city,
+                  daily_budget_micro: input.dailyBudgetCents * 10_000,
+                  destination_url: input.destinationUrl,
+                  configured_status: "ACTIVE",
+                },
+              }
+            : input.platform === "x_ads"
+              ? {
+                  name: input.campaignName,
+                  city: input.city,
+                  daily_budget_amount_local_micro: input.dailyBudgetCents * 10_000,
+                  destination_url: input.destinationUrl,
+                  entity_status: "ACTIVE",
+                }
+              : {
+                  campaign_name: input.campaignName,
+                  objective_type: input.objective,
+                  budget: Number((input.dailyBudgetCents / 100).toFixed(2)),
+                  landing_page_url: input.destinationUrl,
+                };
 
     const startMs = this.clock.now();
     try {
@@ -320,11 +370,13 @@ export class AdAdapterRegistry {
       const ref =
         typeof dataObj.campaign_id === "string"
           ? dataObj.campaign_id
-          : typeof firstResult?.resourceName === "string"
-            ? firstResult.resourceName
-            : typeof json.id === "string"
-              ? json.id
-              : `${input.platform}:${input.idempotencyKey}`;
+          : typeof dataObj.id === "string"
+            ? dataObj.id
+            : typeof firstResult?.resourceName === "string"
+              ? firstResult.resourceName
+              : typeof json.id === "string"
+                ? json.id
+                : `${input.platform}:${input.idempotencyKey}`;
       return {
         ok: true,
         platform: input.platform,
@@ -399,12 +451,39 @@ export class AdAdapterRegistry {
               ],
               partialFailure: true,
             }
-          : {
-              event: input.eventName,
-              event_id: input.eventId,
-              value: Number((input.valueCents / 100).toFixed(2)),
-              currency: "USD",
-            };
+          : input.platform === "reddit_ads"
+            ? {
+                events: [
+                  {
+                    event_type: { tracking_type: input.eventName },
+                    event_metadata: {
+                      conversion_id: input.eventId,
+                      value_decimal: Number((input.valueCents / 100).toFixed(2)),
+                      currency: "USD",
+                    },
+                    ...(input.contactHash ? { user: { email: input.contactHash } } : {}),
+                  },
+                ],
+              }
+            : input.platform === "x_ads"
+              ? {
+                  conversions: [
+                    {
+                      conversion_time: new Date(this.clock.now()).toISOString(),
+                      event_id: input.eventId,
+                      conversion_id: input.eventName,
+                      value: String((input.valueCents / 100).toFixed(2)),
+                      currency: "USD",
+                      ...(input.contactHash ? { identifiers: [{ hashed_email: input.contactHash }] } : {}),
+                    },
+                  ],
+                }
+              : {
+                  event: input.eventName,
+                  event_id: input.eventId,
+                  value: Number((input.valueCents / 100).toFixed(2)),
+                  currency: "USD",
+                };
     const eventHeaders: Record<string, string> = {
       "content-type": "application/json",
       authorization: `Bearer ${resolved.token ?? ""}`,

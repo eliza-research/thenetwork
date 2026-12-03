@@ -282,6 +282,35 @@ export class MarketingAnalyticsRuntime {
     this.cache.clear();
   }
 
+  async hydrateFromStore(): Promise<{ safetyCountersRestored: boolean }> {
+    const saved = await this.store
+      .getRuntimeState<Partial<SafetyInvariantCounters>>("analytics:safety_counters")
+      .catch(() => null);
+    if (!saved || typeof saved !== "object") {
+      return { safetyCountersRestored: false };
+    }
+    const readCount = (val: unknown): number =>
+      typeof val === "number" && Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+    this.safetyCounters.canaryLeaks = Math.max(
+      this.safetyCounters.canaryLeaks,
+      readCount(saved.canaryLeaks),
+    );
+    this.safetyCounters.teenViolationContacts = Math.max(
+      this.safetyCounters.teenViolationContacts,
+      readCount(saved.teenViolationContacts),
+    );
+    this.safetyCounters.crossAppLeaks = Math.max(
+      this.safetyCounters.crossAppLeaks,
+      readCount(saved.crossAppLeaks),
+    );
+    this.safetyCounters.unverifiedAdultPayouts = Math.max(
+      this.safetyCounters.unverifiedAdultPayouts,
+      readCount(saved.unverifiedAdultPayouts),
+    );
+    this.cache.clear();
+    return { safetyCountersRestored: true };
+  }
+
   recordSafetyEvent(
     kind: "canary_leak" | "teen_violation" | "cross_app_leak" | "unverified_adult_payout",
     delta = 1,
@@ -291,6 +320,9 @@ export class MarketingAnalyticsRuntime {
     else if (kind === "teen_violation") this.safetyCounters.teenViolationContacts += n;
     else if (kind === "cross_app_leak") this.safetyCounters.crossAppLeaks += n;
     else if (kind === "unverified_adult_payout") this.safetyCounters.unverifiedAdultPayouts += n;
+    void this.store
+      .setRuntimeState("analytics:safety_counters", { ...this.safetyCounters })
+      .catch(() => undefined);
     this.cache.clear();
   }
 

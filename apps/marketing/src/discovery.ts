@@ -2127,7 +2127,11 @@ function wrapFetchForMockDiscovery(
       const host = parsed.hostname.toLowerCase();
       let mapped: string | null = null;
       if (host.includes("hn.algolia.com")) mapped = `${mockBase}/discovery/hn${parsed.search}`;
-      else if (host.includes("api.github.com")) mapped = `${mockBase}/discovery/github${parsed.search}`;
+      else if (host.includes("api.github.com")) {
+        mapped = parsed.pathname.startsWith("/users/")
+          ? `${mockBase}/discovery/github${parsed.pathname}${parsed.search}`
+          : `${mockBase}/discovery/github${parsed.search}`;
+      }
       else if (host.includes("arxiv.org")) mapped = `${mockBase}/discovery/arxiv${parsed.search}`;
       else if (host.includes("openalex.org")) mapped = `${mockBase}/discovery/openalex${parsed.search}`;
       else if (host.includes("sec.gov")) mapped = `${mockBase}/discovery/sec${parsed.search}`;
