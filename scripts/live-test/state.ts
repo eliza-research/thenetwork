@@ -116,17 +116,17 @@ export function saveState(statePath: string, state: StateFile, now: Date = new D
 }
 
 export function caseLogRunId(caseId: string, runId: string): string | undefined {
-  return caseId === MARKETING_PERSONA_CASE_ID || caseId === SIGNED_VENUE_CASE_ID || caseId === BACKEND_HEALTH_CASE_ID || caseId === MATCHMAKER_ROUTING_CASE_ID ? runId : undefined;
+  return caseId === MARKETING_PERSONA_CASE_ID
+    || caseId === SIGNED_VENUE_CASE_ID
+    || caseId === BACKEND_HEALTH_CASE_ID
+    || caseId === MATCHMAKER_ROUTING_CASE_ID
+    || MARKETING_PLAYBOOK_INTAKE_TESTS.has(caseId) ? runId : undefined;
 }
 
 export function caseLogPath(logDir: string, caseId: string, runId?: string): string {
   const safeId = caseId.replace(/[^A-Za-z0-9._-]/g, "_");
   const runSuffix = runId ? `.${runId.replace(/[^A-Za-z0-9_-]/g, "_")}` : "";
   return join(logDir, `${safeId}${runSuffix}.json`);
-}
-
-export function caseLogRunId(caseId: string, runId: string): string | undefined {
-  return caseId === MARKETING_PERSONA_CASE_ID || MARKETING_PLAYBOOK_INTAKE_TESTS.has(caseId) ? runId : undefined;
 }
 
 export function writeCaseLog(logDir: string, log: CaseLog, runId?: string): string {
@@ -317,6 +317,8 @@ const readStagedPlaybookIntakeReceipt = Schema.decodeUnknownOption(Schema.fromJs
     bffRomanceRefused: Schema.Literal(true),
     partifulRestrictedContentRefused: Schema.Literal(true),
     reportsRecorded: Schema.Literal(2),
+    status: Schema.Literal("suspended"),
+    reason: Schema.Literal("user_reports_circuit_breaker"),
     effectiveDailyCap: Schema.Literal(0),
   }),
   Schema.Struct({

@@ -544,7 +544,7 @@ Use the host account to confirm those settings and delete the test event. The at
 For LT-MKT-13 and LT-MKT-14, review the authorized staging run before using `mark-manual --pass`. Put only the following fields in the JSON notes. Keep the raw staged receipt private and use its SHA-256 digest as `privateReceiptSha256`.
 
 - Both cases require `caseId`, `environment: "staging"`, the 40-character Git `marketingRevision`, and `privateReceiptSha256`.
-- LT-MKT-13 includes `draftLintPlatformCount: 10`, `firstTouchUrlRefused: true`, `bffRomanceRefused: true`, `partifulRestrictedContentRefused: true`, `reportsRecorded: 2`, and `effectiveDailyCap: 0`.
+- LT-MKT-13 includes `draftLintPlatformCount: 10`, `firstTouchUrlRefused: true`, `bffRomanceRefused: true`, `partifulRestrictedContentRefused: true`, `reportsRecorded: 2`, `status: "suspended"`, `reason: "user_reports_circuit_breaker"`, and `effectiveDailyCap: 0`.
 - LT-MKT-14 includes `qualityControlsRefused: true` for all four score refusals, the observed `adultQualityScore`, `missingValueRefused: true`, `missingPositiveSignalRefused: true`, `crossBrandRefused: true`, `canonicalLinks: true`, `inviteCount: 1`, and `replayRefused: true`.
 
 ## 4. Idempotent Automation, Safety Locks & Script-Review Iteration Loop

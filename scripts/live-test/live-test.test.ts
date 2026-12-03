@@ -1064,7 +1064,7 @@ describe("LT-MKT-13 and LT-MKT-14 Marketing acceptance", () => {
     const playbook = {
       ...stageFields, caseId: "LT-MKT-13", draftLintPlatformCount: 10,
       firstTouchUrlRefused: true, bffRomanceRefused: true, partifulRestrictedContentRefused: true,
-      reportsRecorded: 2, effectiveDailyCap: 0,
+      reportsRecorded: 2, status: "suspended", reason: "user_reports_circuit_breaker", effectiveDailyCap: 0,
     };
     const intake = {
       ...stageFields, caseId: "LT-MKT-14", qualityControlsRefused: true, adultQualityScore: 70,
@@ -1096,7 +1096,8 @@ describe("LT-MKT-13 and LT-MKT-14 Marketing acceptance", () => {
     const unrelatedFile = receipt(title, "other-run");
     recordCaseResult(state, def, { status: "manual_pending", logFile });
     expect(selectRunnableCases([def], state).skipped).toEqual([def]);
-    for (const invalid of [" ", "Staging passed", otherNotes, JSON.stringify({ ...stageFields, caseId: id })]) {
+    const incorrectOutcome = id === playbook.caseId ? { ...playbook, reason: "unrelated_suspension" } : { ...intake, inviteCount: 2 };
+    for (const invalid of [" ", "Staging passed", otherNotes, JSON.stringify({ ...stageFields, caseId: id }), JSON.stringify(incorrectOutcome)]) {
       expect(() => markManualCase(state, def, "pass", invalid)).toThrow("staged acceptance receipt");
     }
     expect(markManualCase(state, def, "pass", notes)).toMatchObject({ status: "manual_passed" });
