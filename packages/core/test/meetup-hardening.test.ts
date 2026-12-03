@@ -519,7 +519,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
   });
 
   test("externalMatchmaker.ts catches obfuscated spam, fixes ExternalProspectCache & degraded cap, and produces clean scripts", async () => {
-    for (const spam of ["slop[.]date", "slop dot date", "ntwrk . party", "the n3twork", "bit.ly/abc123", "t.me/mygroup", "@myhandle"]) {
+    for (const spam of ["slop[.]date", "slop dot date", "ntwrk . party", "the n3twork", "bit.ly/abc123", "t.me/mygroup", "@myhandle", "see my bio for details", "see our link below"]) {
       expect(containsUrlOrBrandSpam(spam), `must flag spam: ${spam}`).toBe(true);
     }
 

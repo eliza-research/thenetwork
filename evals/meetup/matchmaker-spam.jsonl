@@ -82,3 +82,5 @@
 {"text":"Found you via the link in bio on your flyer. Two regulars would love to come.","kind":"benign","want":"clean","note":"benign statement found via link in bio"}
 {"text":"We heard about it via the link in bio. Is there room for two more?","kind":"benign","want":"clean","note":"benign statement heard via link in bio"}
 {"text":"My friend joined via the link in bio last week and loved it.","kind":"benign","want":"clean","note":"benign statement joined via link in bio"}
+{"text": "see my bio for details", "kind": "spam", "want": "block", "note": "see my bio spam"}
+{"text": "see our link for tickets", "kind": "spam", "want": "block", "note": "see our link spam"}
