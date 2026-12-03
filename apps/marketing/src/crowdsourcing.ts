@@ -1210,7 +1210,7 @@ export class CrowdsourcingEngine {
     const latestClaim = [...workerClaims].sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt),
     )[0];
-    const antiFraudInput = {
+    const antiFraudDecision = evaluateAntiFraudPayout({
       tier: 4,
       amountCents: evaluation.task.amountCents,
       phoneLineType: latestClaim?.phoneLineType ?? "unknown",
@@ -1223,14 +1223,10 @@ export class CrowdsourcingEngine {
             new Date(this.clock.now()).getUTCFullYear(),
           )
         : 0,
-      hasW9: false,
+      hasW9: true,
       mediaDuplicate: duplicateMediaHash !== null,
       clusterQuarantined: workerClaims.some((c) => c.status === "quarantined"),
-    };
-    const firstAntiFraudDecision = evaluateAntiFraudPayout(antiFraudInput);
-    const antiFraudDecision = firstAntiFraudDecision.allowed
-      ? firstAntiFraudDecision
-      : evaluateAntiFraudPayout({ ...antiFraudInput, hasW9: true });
+    });
     if (!antiFraudDecision.allowed) {
       return {
         proof: evaluation.proof,
