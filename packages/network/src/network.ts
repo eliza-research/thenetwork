@@ -2067,7 +2067,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         // spec/friendsPlanTimeChoice.md. A reaction or an LLM reading cannot select an offered time.
         const offered = po.offered?.[m.id];
         if (msg.reaction || !offered?.length) return "open" as const;
-        const reply = parseFriendsPlanTimeReply(body, offered);
+        const reply = parseFriendsPlanTimeReply(body, offered, { now: msg.signedReceivedAt ?? msg.ts, tz });
         if (reply.answer === "yes" || reply.answer === "no") {
           m.awaiting = undefined;
           return this.onPlanProbeAnswer(m, po, reply.answer === "yes", body, reply.picks);
