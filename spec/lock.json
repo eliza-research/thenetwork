@@ -3647,23 +3647,23 @@
         "4fad56c0be62"
       ],
       "Story: Ask to meet someone and change my mind while the search is open / A repeat ask keeps the newest matching request": [
-        "08ce132e173f",
-        "988690c1a5f3"
+        "c9c3b5165d43",
+        "cd47f328e6dd"
       ],
       "Story: Ask to meet someone and change my mind while the search is open / Only the member's pending request for a withdrawn desire closes": [
         "75b08b9a994d",
         "1890e731806a",
-        "f9d5e59c28d5"
+        "2edf78fcccd1"
       ],
       "Story: Ask to meet someone and change my mind while the search is open / A standing request waits for its next search window": [
         "d4a14eba396f",
         "d3df05f602f2",
-        "f9d5e59c28d5"
+        "2edf78fcccd1"
       ],
       "Story: Ask to meet someone and change my mind while the search is open / A candidate proceeds to review with prior interest only when appropriate": [
         "1671b5046abb",
         "45cf869b13c3",
-        "f9d5e59c28d5"
+        "2edf78fcccd1"
       ]
     },
     "spec/memberRequestJourney.md": {
