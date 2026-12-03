@@ -3,7 +3,7 @@ import { getCity } from "../../../packages/core/src/cities.ts";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
 import { discardPendingPlatformStop, lockPlatformSuppression } from "../../../packages/core/src/runtime/platform-suppression.ts";
 import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
-import { DEFAULT_OUTBOUND_BACKLOG_LIMIT, DEFAULT_REVIEW_BACKLOG_LIMIT } from "./constants.ts";
+import { APOLLO_SETTLEMENT_KEY_PREFIX, DEFAULT_OUTBOUND_BACKLOG_LIMIT, DEFAULT_REVIEW_BACKLOG_LIMIT } from "./constants.ts";
 import {
   evaluateQueuePressure,
   keyedContactHash,
@@ -95,6 +95,7 @@ export interface NetworkCoreBridge {
   shouldThrottleIntake(city: string, appId: BrandAppId): Promise<ThrottleIntakeResult>;
   getVenueClosureSignals(city?: string | null): Promise<VenueClosureSignal[]>;
   recordOperationalCost(entry: CostLedgerWriteInput): Promise<boolean>;
+  projectPendingApolloCosts?(holdId?: string): Promise<void>;
   recordCostLedgerEntry(entry: CostLedgerWriteInput): Promise<boolean>;
   ping(): Promise<NetworkBridgePing>;
 }
@@ -743,31 +744,8 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
     }
     if (!this.hasCostLedgerCache) return false;
 
-    const nowIso = new Date(this.clock.now()).toISOString();
-    const day = isoDatePart(nowIso);
-    const id = entry.id ?? `mkt-cost-${randomUUID()}`;
-    const quantity = entry.quantity ?? 1;
-    const unitCostUsd = entry.unitCostUsd ?? entry.costUsd;
-    const detail = { source: "apps/marketing", ...(entry.detail ?? {}) };
     try {
-      await this.sql`
-        insert into network.cost_ledger (
-          id, app_id, day, at, kind, provider, quantity, unit_cost_usd, cost_usd, estimated, detail
-        ) values (
-          ${id},
-          ${entry.appId},
-          ${day}::date,
-          ${nowIso}::timestamptz,
-          ${entry.kind},
-          ${entry.provider},
-          ${quantity},
-          ${unitCostUsd},
-          ${entry.costUsd},
-          ${entry.estimated ?? false},
-          ${detail}::text::jsonb
-        )
-        on conflict (id) do nothing
-      `;
+      await this.insertOperationalCost(this.sql, entry, new Date(this.clock.now()).toISOString());
       return true;
     } catch (err) {
       if (isPgUndefinedObjectError(err)) {
@@ -776,6 +754,82 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
       }
       return false;
     }
+  }
+
+  private async insertOperationalCost(db: SQL, entry: CostLedgerWriteInput, at: string): Promise<void> {
+    const id = entry.id ?? `mkt-cost-${randomUUID()}`;
+    const day = isoDatePart(at);
+    const quantity = entry.quantity ?? 1;
+    const unitCostUsd = entry.unitCostUsd ?? entry.costUsd;
+    const detail = db.json({ source: "apps/marketing", ...(entry.detail ?? {}) });
+    await db`
+      insert into network.cost_ledger (
+        id, app_id, day, at, kind, provider, quantity, unit_cost_usd, cost_usd, estimated, detail
+      ) values (
+        ${id}, ${entry.appId}, ${day}::date, ${at}::timestamptz, ${entry.kind}, ${entry.provider},
+        ${quantity}, ${unitCostUsd}, ${entry.costUsd}, ${entry.estimated ?? false}, ${detail}
+      )
+      on conflict (id) do nothing
+    `;
+  }
+
+  async projectPendingApolloCosts(holdId?: string): Promise<void> {
+    const now = this.clock.now();
+    const key = holdId ? `${APOLLO_SETTLEMENT_KEY_PREFIX}${holdId}` : null;
+    const failed = await this.sql.begin(async db => {
+      await db`set local statement_timeout = '1s'`;
+      await db`set local lock_timeout = '250ms'`;
+      const [relation] = await db<{ available: boolean }[]>`
+        select to_regclass('network.cost_ledger') is not null as available
+      `;
+      if (!relation?.available) return false;
+      const pending = await db<{
+        idempotency_key: string;
+        core_cost_app_id: BrandAppId;
+        campaign_id: string | null;
+        operation: "people_match" | "org_enrich";
+        created_at: Date;
+        credits: number;
+        cost_cents: number;
+      }[]>`
+        select idempotency_key, core_cost_app_id, campaign_id, operation, created_at, credits, cost_cents
+        from marketing.apollo_credit_ledger
+        where core_cost_due_at <= ${new Date(now)}
+          and (${key}::text is null or idempotency_key = ${key})
+        order by core_cost_due_at, id limit ${key ? 1 : 16}
+        for update skip locked
+      `;
+      let delayed = false;
+      for (const entry of pending) {
+        try {
+          await db.begin(async row => {
+            await this.insertOperationalCost(row, {
+              id: `mkt-apollo-${entry.idempotency_key.slice(APOLLO_SETTLEMENT_KEY_PREFIX.length)}`,
+              kind: "other",
+              provider: "apollo",
+              appId: entry.core_cost_app_id,
+              quantity: entry.credits,
+              unitCostUsd: entry.cost_cents / (100 * entry.credits),
+              costUsd: entry.cost_cents / 100,
+              estimated: true,
+              detail: { campaignId: entry.campaign_id, operation: entry.operation },
+            }, entry.created_at.toISOString());
+            await row`
+              update marketing.apollo_credit_ledger set core_cost_due_at = null
+              where idempotency_key = ${entry.idempotency_key}
+            `;
+          });
+        } catch {
+          delayed = true;
+          await db`
+            update marketing.apollo_credit_ledger set core_cost_due_at = ${new Date(now + 60_000)}
+            where idempotency_key = ${entry.idempotency_key}
+          `;
+        }
+      }
+      return delayed;
+    });
+    if (failed) throw new Error("Apollo cost projection was delayed.");
   }
 
   async recordCostLedgerEntry(entry: CostLedgerWriteInput): Promise<boolean> {
