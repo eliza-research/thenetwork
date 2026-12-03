@@ -223,19 +223,30 @@ export async function recordContactOptOut(
     suppression: Parameters<MarketingStore["recordContactSuppression"]>[0];
     cancellation: Parameters<MarketingStore["cancelPendingOutreachForContact"]>[0];
     platform: PlatformStopForwardInput | null;
-    legacyPhoneHash?: string | null;
+    aliases?: readonly { contactHash: string | null; minorPhoneE164?: string | null }[];
     platformHashKey?: string;
   },
 ) {
   const requestedAt = new Date(store.clock.now());
   return recordStop(store, async db => {
-    const suppression = await store.recordContactSuppression(input.suppression, db);
-    const legacy = input.legacyPhoneHash;
-    if (legacy && legacy !== suppression.contactHash) {
-      await store.recordContactSuppression({ ...input.suppression, contactHash: legacy }, db);
+    const primary = input.suppression;
+    const suppressions = new Map([[primary.contactHash, primary]]);
+    for (const alias of input.aliases ?? []) {
+      const { contactHash, minorPhoneE164 } = alias;
+      if (contactHash && !suppressions.has(contactHash)) {
+        suppressions.set(contactHash, { ...primary, contactHash, minorPhoneE164 });
+      }
     }
-    const cancellation = legacy ? { ...input.cancellation, contactHashes: [...(input.cancellation.contactHashes ?? []), legacy] } : input.cancellation;
-    const cancelledCount = await store.cancelPendingOutreachForContact(cancellation, db);
+    let suppression: Awaited<ReturnType<MarketingStore["recordContactSuppression"]>> | undefined;
+    for (const entry of [...suppressions.values()].sort((a, b) => a.contactHash.localeCompare(b.contactHash))) {
+      const recorded = await store.recordContactSuppression(entry, db);
+      if (entry.contactHash === primary.contactHash) suppression = recorded;
+    }
+    if (!suppression) throw new Error("The primary contact suppression was not recorded.");
+    const cancelledCount = await store.cancelPendingOutreachForContact({
+      ...input.cancellation,
+      contactHashes: [...(input.cancellation.contactHashes ?? []), ...suppressions.keys()],
+    }, db);
     const platformSuppression = await projectStop(bridge, input.platform, db, requestedAt, input.platformHashKey);
     return { suppression, cancelledCount, platformSuppression };
   });
