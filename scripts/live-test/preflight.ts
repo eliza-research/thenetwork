@@ -3,13 +3,14 @@ import { isAbsolute } from "node:path";
 import { stagedCalendarTarget } from "./calendar.ts";
 import { FRIENDS_SIGNED_PLAN_CASE } from "./manifest.ts";
 import { parseMarketingPersonaPostgresPort } from "./marketing-personas-contract.ts";
-import { readMcpStagingSites } from "./mcp-protocol.ts";
 import {
   inspectSafetyStatus,
   isProductionDomainUrl,
   parseBudgetConfig,
+  readStagingSiteMatrix,
   selectStagedUpdateHandoffSite,
 } from "./safety.ts";
+import { readOrdinaryStagingSites } from "./site-smoke.ts";
 import {
   PHASE_NUMBERS,
   SUITE_NAMES,
@@ -171,7 +172,11 @@ export async function runPreflight(
       if (target.kind === "blocked" && missingEnv.length === 0) reasons.push(target.reason);
     }
     if (def.probeKey === "staged_mcp_protocol_matrix" && missingEnv.length === 0) {
-      const sites = readMcpStagingSites(env);
+      const sites = readStagingSiteMatrix(env);
+      if (sites.kind === "blocked") reasons.push(sites.reason);
+    }
+    if (def.probeKey === "staged_site_smoke" && missingEnv.length === 0) {
+      const sites = readOrdinaryStagingSites(env);
       if (sites.kind === "blocked") reasons.push(sites.reason);
     }
 

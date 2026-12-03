@@ -44,6 +44,7 @@ import { photoScreenLiveProbe } from "./photo-screen.ts";
 import { checkTcpPort, configuredPostgresPort, localPostgresPort, validLocalPostgresPort } from "./preflight.ts";
 import { relayClefQualification } from "./relay-clef.ts";
 import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
+import { stagedSiteSmoke } from "./site-smoke.ts";
 import { stagedOpsMetrics } from "./staged-ops-metrics.ts";
 import type {
   CaseDefinition,
@@ -1892,6 +1893,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   staged_ops_metrics: stagedOpsMetrics,
   staged_update_handoff_probe: updateHandoffProbe,
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
+  staged_site_smoke: stagedSiteSmoke,
   chatgpt_connector_checklist: manualChecklistProbe,
   observatory_cost_acceptance: observatoryCostAcceptance,
   day_of_coordination_probe: dayOfCoordinationProbe,
