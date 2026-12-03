@@ -44,13 +44,16 @@ export class JsonlCapitalStore implements CapitalStore {
     const lines = text.split("\n");
     lines.pop();
     lines.forEach((line, i) => {
-      let rec: { event?: CapitalEvent; read?: StaffRead };
+      let rec: unknown;
       try { rec = JSON.parse(line); } catch (err) {
         throw new Error(`capital store ${this.path}: bad line ${i + 1}: ${(err as Error).message}`);
       }
-      if (rec.event) events.push(rec.event);
-      else if (rec.read) reads.push(rec.read);
-      else throw new Error(`capital store ${this.path}: line ${i + 1} is neither an event nor a read`);
+      if (typeof rec === "object" && rec !== null && !Array.isArray(rec)) {
+        const obj = rec as { event?: CapitalEvent; read?: StaffRead };
+        if (obj.event) { events.push(obj.event); return; }
+        if (obj.read) { reads.push(obj.read); return; }
+      }
+      throw new Error(`capital store ${this.path}: line ${i + 1} is neither an event nor a read`);
     });
     return { events, reads };
   }
