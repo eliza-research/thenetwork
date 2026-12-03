@@ -108,6 +108,7 @@ export async function runPreflight(
     selected.some(c =>
       c.probeKey === "marketing_cache_acceptance"
       || c.probeKey === "marketing_budget_acceptance"
+      || c.probeKey === "marketing_discovery_acceptance"
       || c.probeKey === "marketing_lockdown_acceptance"
       || c.probeKey === "marketing_playbook_intake_acceptance"
       || c.probeKey === "marketing_queue_pressure_acceptance"
@@ -239,6 +240,7 @@ export async function runPreflight(
         || def.id === MATCHMAKER_ROUTING_CASE_ID
         || def.id === PUBLIC_PARKS_CASE_ID
         || def.probeKey === "external_event_review_acceptance"
+        || def.probeKey === "marketing_discovery_acceptance"
         || def.probeKey === "marketing_playbook_intake_acceptance"
         || def.probeKey === "marketing_queue_pressure_acceptance";
       let casePostgresReachable = requiresLocalPostgres ? localPostgresReachable : postgresReachable;

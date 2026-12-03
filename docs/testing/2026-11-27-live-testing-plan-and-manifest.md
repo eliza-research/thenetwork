@@ -572,6 +572,8 @@ Each trigger observation contains the following fields. A failed staged check ca
 | `heldOpenReviews`, `pausedAfterClearance` | `16` and `true` after the trigger clears |
 | `resumedOpenReviews`, `resumeEvent`, `pausedAfterResume` | `15`, `queue_pressure_resumed`, and `false` |
 
+Run the local part of `LT-MKT-15` with `pnpm run live-test -- run --phase 3 --only LT-MKT-15` and a disposable local Postgres on `OBSERVATORY_PG_PORT`. The three named tests must pass through the authenticated Marketing endpoint. They check all 11 source adapters using local fixtures, including ProPublica as `irs_990`, and verify rank order, deduplication, a timed-out source, contact redaction, and zero stored leads. The runner keeps the case at `manual_pending`. Live completion requires an owner resolution of the unauthenticated-only discovery policy and [Reddit's approved OAuth requirement](https://support.reddithelp.com/hc/en-us/articles/16160319875092-Reddit-Data-API-Wiki), then evidence for the complete approved live source set.
+
 ---
 
 For LT-MKT-13 and LT-MKT-14, review the authorized staging run before using `mark-manual --pass`. Put only the following fields in the JSON notes. Keep the raw staged receipt private and use its SHA-256 digest as `privateReceiptSha256`.

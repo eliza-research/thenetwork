@@ -3426,6 +3426,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect(result.status).toBe(200);
         expect(result.data.sourceCounts).toEqual({ nyc_open_data: 1, hn: 1 });
         expect(result.data.leads.length).toBe(2);
+        expect(new Set(result.data.leads.map(lead => lead.dedupeKey)).size).toBe(2);
+        expect(result.data.leads.map(lead => lead.score)).toEqual(
+          result.data.leads.map(lead => lead.score).sort((left, right) => right - left),
+        );
         expect(result.data.summary).toEqual({ totalLeads: 2, errors: 3 });
         expect(result.data.persistedCount).toBe(0);
         expect(result.data.errors.map(({ source, message }) => ({ source, message }))).toEqual([
@@ -3447,29 +3451,36 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   test(
     "LT-MKT-15 applies current feed contracts and caps each ranked source",
     async () => {
+      const rowCounts = () => sql`select
+        (select count(*) from marketing.humans) as humans,
+        (select count(*) from marketing.vip_prospects) as prospects,
+        (select count(*) from marketing.bd_deals) as deals`;
+      const before = await rowCounts();
       const result = await discoveryApi<{
-        leads: Array<{ source: string; title: string; sourceUrl: string; score: number; contactHint?: string | null }>;
+        leads: Array<{ source: string; title: string; sourceUrl: string }>;
         sourceCounts: Record<string, number>;
         errors: unknown[];
       }>("/api/discovery", {
         city: "nyc",
-        includeSources: ["nys_sla", "github", "sec_form_d", "openalex", "clinical_trials"],
+        includeSources: ["nyc_open_data", "nys_sla", "hn", "github", "arxiv", "sec_form_d",
+          "openalex", "irs_990", "clinical_trials", "youtube_rss", "reddit"],
+        youtubeChannelIds: ["UCfixture-marketing"],
+        redditSubreddits: ["nyc"],
         limitPerSource: 1,
       });
       expect(result.status).toBe(200);
       expect(result.data).toMatchObject({
-        sourceCounts: { nys_sla: 1, github: 1, sec_form_d: 1, openalex: 1, clinical_trials: 1 },
+        sourceCounts: { nyc_open_data: 1, nys_sla: 1, hn: 1, github: 1, arxiv: 1, sec_form_d: 1,
+          openalex: 1, irs_990: 1, clinical_trials: 1, youtube_rss: 1, reddit: 1 },
+        persistedCount: 0,
         errors: [],
       });
+      expect(result.data.leads).toHaveLength(11);
       const license = result.data.leads.find(({ source }) => source === "nys_sla");
       expect.soft(license?.title).toBe("Bleecker Roasters");
       expect(result.data.leads.find(({ source }) => source === "sec_form_d")?.sourceUrl).toMatch(
         /^https:\/\/www\.sec\.gov\/edgar\/browse\/\?CIK=\d+$/,
       );
-      const ctLead = result.data.leads.find(({ source }) => source === "clinical_trials");
-      expect.soft(ctLead).toBeDefined();
-      expect.soft(String(ctLead?.contactHint ?? "")).not.toContain("@");
-
       const filtered = await discoveryApi<{
         leads: Array<{ dedupeKey: string }>;
         sourceCounts: Record<string, number>;
@@ -3478,14 +3489,82 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         includeSources: ["reddit"],
         redditSubreddits: ["nyc", "brooklyn"],
         categories: ["community"],
-        limitPerSource: 1,
+        limitPerSource: 6,
       });
       expect(filtered.status).toBe(200);
-      expect(filtered.data.leads.length).toBe(1);
-      expect(filtered.data.sourceCounts).toEqual({ reddit: 1 });
+      expect(filtered.data.leads).toHaveLength(4);
+      expect(new Set(filtered.data.leads.map(lead => lead.dedupeKey)).size).toBe(4);
+      expect(filtered.data.sourceCounts).toEqual({ reddit: 4 });
+
+      const sourceCanaries = ["example-private@example.test", "+1 212-555-0199", "synthetic-office at example dot test"];
+      const scriptUrl = `${mockServices.url}/_mock/script`;
+      const setup = await fetch(scriptUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          service: "discovery",
+          pathPrefix: "/discovery/clinicaltrials",
+          once: true,
+          body: { studies: [{ protocolSection: {
+            identificationModule: { nctId: "NCT00000001", briefTitle: "Fictional pilot" },
+            contactsLocationsModule: { overallOfficials: [{
+              name: `Fictional official ${sourceCanaries[0]} ${sourceCanaries[1]}`,
+              affiliation: `Fictional center ${sourceCanaries[2]}`,
+            }] },
+          } }] },
+        }),
+      });
+      expect(setup.ok).toBe(true);
+      const privateSource = await discoveryApi("/api/discovery", { city: "nyc", includeSources: ["clinical_trials"] });
+      expect(privateSource.status).toBe(200);
+      expect(privateSource.data).toMatchObject({
+        leads: [{ title: "Fictional pilot", contactHint: null }],
+        sourceCounts: { clinical_trials: 1 },
+        persistedCount: 0,
+        errors: [],
+      });
+      for (const canary of sourceCanaries) expect(JSON.stringify(privateSource.data)).not.toContain(canary);
+      expect(await rowCounts()).toEqual(before);
     },
     TEST_TIMEOUT,
   );
+
+  test("LT-MKT-15 discovery returns healthy leads when a second source times out", async () => {
+    const fixture = await createMarketingServer({
+      store, clock, port: 0, hostname: "127.0.0.1", token, deviceBridge,
+      env: { MARKETING_ENV: "dev", MARKETING_MOCK_BASE_URL: mockServices.url, PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY },
+      discoveryFetch: (input, init) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        if (url.origin !== mockServices.url) throw new Error("Expected the local discovery source fixture");
+        if (url.pathname !== "/discovery/arxiv") return fetch(input, init);
+        if (!init?.signal) throw new Error("Expected an abortable discovery request");
+        const signal = init.signal;
+        return new Promise<Response>((_, reject) => {
+          signal.addEventListener(
+            "abort",
+            () => reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "Aborted"))),
+            { once: true },
+          );
+        });
+      },
+    });
+    try {
+      const response = await fetch(`${fixture.url}/api/discovery`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ city: "nyc", includeSources: ["arxiv", "hn"], limitPerSource: 1 }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        sourceCounts: { hn: 1 },
+        errors: [{ source: "arxiv", message: "Source request timed out" }],
+        summary: { totalLeads: 1, errors: 1 },
+        persistedCount: 0,
+      });
+    } finally {
+      await fixture.stop();
+    }
+  }, TEST_TIMEOUT);
 
   test("LT-MKT-23 discovers Meetup city events through the official read-only contract", async () => {
     const persistedDiscoveryCounts = () => sql`select
