@@ -286,6 +286,18 @@ function parseClockTime(text: string, preferEvening = true): { hour: number; min
 function parseClockHourMinute(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
   const clock = parseClockTime(text, preferEvening);
   if (clock) return clock;
+  // An explicit HH:MM next to a daypart wins over the daypart default: "tomorrow
+  // evening 18:30" is 18:30, not 19:00. A 12-hour time reads off the daypart
+  // (morning -> am, noon/afternoon/evening -> pm); 24-hour times stay as-is.
+  const daypart = DAYPART_HOUR.find(([rx]) => rx.test(text));
+  const explicit = /\b(\d{1,2}):([0-5]\d)\b/.exec(text);
+  if (daypart && explicit) {
+    const raw = Number(explicit[1]!);
+    const minute = Number(explicit[2]!);
+    if (raw >= 13 || raw === 0 || explicit[1]!.startsWith("0")) return { hour: raw, minute };
+    if (raw === 12) return { hour: 12, minute };
+    return { hour: daypart[1] >= 12 ? raw + 12 : raw, minute };
+  }
   for (const [rx, hour] of DAYPART_HOUR) {
     if (rx.test(text)) return { hour, minute: 0 };
   }
