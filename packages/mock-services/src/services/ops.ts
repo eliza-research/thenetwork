@@ -1,4 +1,26 @@
-import { jsonResponse, numField, parseFormBody, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { jsonResponse, numField, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import type { RentAHumanBountyRecord, StripeTransferRecord, StripeTransferReversalRecord } from "../state.ts";
+
+function parseBodyText(rawText: string, contentType: string): Record<string, unknown> {
+  if (!rawText.trim()) return {};
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams(rawText);
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of params.entries()) out[k] = v;
+    return out;
+  }
+  try {
+    const parsed: unknown = JSON.parse(rawText);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : { value: parsed };
+  } catch {
+    const params = new URLSearchParams(rawText);
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of params.entries()) out[k] = v;
+    return Object.keys(out).length > 0 ? out : { raw: rawText.slice(0, 500) };
+  }
+}
 
 export async function handleOpsRequest(
   ctx: ServiceContext,
@@ -9,10 +31,11 @@ export async function handleOpsRequest(
   const nowMs = ctx.registry.clock.now();
 
   if (path === "/turnstile/v0/siteverify" && req.method === "POST") {
-    const form = await parseFormBody(req);
-    const token = form.response ?? "";
+    const rawText = await req.text();
+    const form = parseBodyText(rawText, req.headers.get("content-type") ?? "");
+    const token = strField(form, "response");
     const forceFail = token === "fail" || token.startsWith("invalid_");
-    const hostname = form.hostname || "ntwrk.party";
+    const hostname = strField(form, "hostname", "ntwrk.party");
     const body = {
       success: !forceFail && token.length > 0,
       challenge_ts: new Date(nowMs).toISOString(),
@@ -29,20 +52,63 @@ export async function handleOpsRequest(
 
   if (!path.startsWith("/ops/")) return null;
 
+  const isStripe = path.startsWith("/ops/stripe/");
+  const isLuma = path.startsWith("/ops/luma/");
+  const serviceName = isStripe ? "stripe" : isLuma ? "luma" : "ops";
+
+  const rawText = req.method === "GET" || req.method === "HEAD" ? "" : await req.text();
+  const body = req.method === "GET" || req.method === "HEAD"
+    ? {}
+    : parseBodyText(rawText, req.headers.get("content-type") ?? "");
+  const bodyHash = sha256Hex(rawText);
+
   const idempotencyKey = req.headers.get("idempotency-key")?.trim() || undefined;
-  if (idempotencyKey && req.method === "POST") {
-    const cached = ctx.state.opsIdempotency.get(`${path}:${idempotencyKey}`);
+  const idemStoreKey = idempotencyKey ? `${path}:${idempotencyKey}` : undefined;
+  if (idemStoreKey && req.method === "POST") {
+    const cached = ctx.state.opsIdempotency.get(idemStoreKey);
     if (cached) {
+      if (cached.bodyHash !== bodyHash) {
+        if (isStripe) {
+          const err = {
+            error: {
+              type: "idempotency_error",
+              code: "idempotency_key_in_use",
+              message: "Keys for idempotent requests can only be used with the same parameters they were first used with.",
+            },
+          };
+          return {
+            service: "stripe",
+            response: jsonResponse(err, 400),
+            responseSummary: { idempotencyConflict: true },
+          };
+        }
+        return {
+          service: serviceName,
+          response: jsonResponse(
+            {
+              error: "idempotency_conflict",
+              message: "Idempotency-Key already used with a different request payload",
+            },
+            409,
+          ),
+          responseSummary: { idempotencyConflict: true },
+        };
+      }
       return {
-        service: path.startsWith("/ops/luma/") ? "luma" : "ops",
-        response: jsonResponse(cached, 200),
+        service: serviceName,
+        response: jsonResponse(cached.response, cached.status, { "idempotent-replayed": "true" }),
         responseSummary: { replayed: true },
       };
     }
   }
 
+  const saveIdem = (response: Record<string, unknown>, status = 200): void => {
+    if (idemStoreKey) {
+      ctx.state.opsIdempotency.set(idemStoreKey, { bodyHash, status, response });
+    }
+  };
+
   if (path === "/ops/luma/public/v1/event/create" && req.method === "POST") {
-    const body = await parseJsonBody(req);
     const id = ctx.registry.nextId(ctx.state, "evt_luma");
     const rec = {
       api_id: id,
@@ -53,12 +119,30 @@ export async function handleOpsRequest(
       url: `https://lu.ma/${id}`,
     };
     ctx.state.opsRecords.set(id, { id, provider: "luma", kind: "event", idempotencyKey, payload: rec, createdAtMs: nowMs });
-    if (idempotencyKey) ctx.state.opsIdempotency.set(`${path}:${idempotencyKey}`, rec);
+    saveIdem(rec);
     return { service: "luma", response: jsonResponse(rec, 200), responseSummary: { api_id: id } };
   }
 
+  if (path === "/ops/luma/public/v1/event/get" && req.method === "GET") {
+    const apiId = url.searchParams.get("api_id") ?? "";
+    const rec = ctx.state.opsRecords.get(apiId);
+    if (!rec || rec.provider !== "luma") {
+      return { service: "luma", response: jsonResponse({ error: "event_not_found" }, 404) };
+    }
+    return { service: "luma", response: jsonResponse({ event: rec.payload }, 200) };
+  }
+
+  const lumaGetMatch = /^\/ops\/luma\/public\/v1\/event\/([^/]+)$/.exec(path);
+  if (lumaGetMatch && req.method === "GET") {
+    const id = decodeURIComponent(lumaGetMatch[1]!);
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "luma") {
+      return { service: "luma", response: jsonResponse({ error: "event_not_found" }, 404) };
+    }
+    return { service: "luma", response: jsonResponse({ event: rec.payload }, 200) };
+  }
+
   if (path === "/ops/luma/public/v1/event/rsvp" && req.method === "POST") {
-    const body = await parseJsonBody(req);
     const eventId = strField(body, "event_api_id") || strField(body, "event_id") || "evt_luma_1";
     const guestEmail = strField(body, "email", "guest@example.test");
     const guestName = strField(body, "name", "Sim Guest");
@@ -83,12 +167,119 @@ export async function handleOpsRequest(
   }
 
   if (path === "/ops/rentahuman/api/mcp" && req.method === "POST") {
-    const body = await parseJsonBody(req);
     const rpcId = body.id ?? ctx.registry.nextId(ctx.state, "rpc");
     const method = strField(body, "method", "tools/call");
     const params = (body.params as Record<string, unknown> | undefined) ?? {};
     const toolName = strField(params, "name", "create_bounty");
+    const args = (params.arguments as Record<string, unknown> | undefined) ?? {};
+
+    if (method === "tools/list") {
+      return {
+        service: "ops",
+        response: jsonResponse({
+          jsonrpc: "2.0",
+          id: rpcId,
+          result: {
+            tools: [
+              { name: "create_bounty", description: "Create a field ops bounty" },
+              { name: "get_bounty", description: "Fetch bounty state by bounty_id" },
+              { name: "list_bounties", description: "List all open and completed bounties" },
+              { name: "claim_bounty", description: "Assign a worker to a bounty" },
+              { name: "submit_proof", description: "Attach proof artifact URL to a bounty" },
+              { name: "approve_proof", description: "Approve submitted proof and mark completed" },
+            ],
+          },
+        }),
+      };
+    }
+
+    const forceRpcError = args.force_error === true || strField(args, "title").includes("[rpc_error]");
+    if (forceRpcError) {
+      return {
+        service: "ops",
+        response: jsonResponse({
+          jsonrpc: "2.0",
+          id: rpcId,
+          error: { code: -32001, message: "RentAHuman tool execution rejected" },
+        }),
+        responseSummary: { rpcError: -32001 },
+      };
+    }
+
+    if (toolName === "get_bounty") {
+      const targetId = strField(args, "bounty_id");
+      const bounty = ctx.state.rentahumanBounties.get(targetId);
+      if (!bounty) {
+        return {
+          service: "ops",
+          response: jsonResponse({
+            jsonrpc: "2.0",
+            id: rpcId,
+            error: { code: -32004, message: `Bounty ${targetId} not found` },
+          }),
+        };
+      }
+      return {
+        service: "ops",
+        response: jsonResponse({ jsonrpc: "2.0", id: rpcId, result: { bounty_id: bounty.bountyId, ...bounty } }),
+      };
+    }
+
+    if (toolName === "list_bounties") {
+      const bounties = [...ctx.state.rentahumanBounties.values()];
+      return {
+        service: "ops",
+        response: jsonResponse({ jsonrpc: "2.0", id: rpcId, result: { bounties } }),
+      };
+    }
+
+    if (toolName === "claim_bounty" || toolName === "submit_proof" || toolName === "approve_proof") {
+      const targetId = strField(args, "bounty_id");
+      const bounty = ctx.state.rentahumanBounties.get(targetId);
+      if (!bounty) {
+        return {
+          service: "ops",
+          response: jsonResponse({
+            jsonrpc: "2.0",
+            id: rpcId,
+            error: { code: -32004, message: `Bounty ${targetId} not found` },
+          }),
+        };
+      }
+      if (toolName === "claim_bounty") {
+        bounty.status = "claimed";
+        bounty.workerId = strField(args, "worker_id", ctx.registry.nextId(ctx.state, "wrk"));
+      } else if (toolName === "submit_proof") {
+        bounty.status = "proof_submitted";
+        bounty.proofUrl = strField(args, "proof_url", `${ctx.baseUrl}/s3/proofs/${bounty.bountyId}.jpg`);
+      } else {
+        bounty.status = "approved";
+      }
+      bounty.updatedAtMs = nowMs;
+      return {
+        service: "ops",
+        response: jsonResponse({
+          jsonrpc: "2.0",
+          id: rpcId,
+          result: { bounty_id: bounty.bountyId, tool: toolName, status: bounty.status, worker_id: bounty.workerId, proof_url: bounty.proofUrl },
+        }),
+        responseSummary: { bounty_id: bounty.bountyId, status: bounty.status },
+      };
+    }
+
     const bountyId = ctx.registry.nextId(ctx.state, "rah");
+    const bounty: RentAHumanBountyRecord = {
+      bountyId,
+      title: strField(args, "title", "Field Task"),
+      brief: strField(args, "brief"),
+      city: strField(args, "city", "nyc"),
+      neighborhood: strField(args, "neighborhood", "West Village"),
+      budgetCents: Math.max(0, numField(args, "budget_cents", 5000)),
+      status: "open",
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+    ctx.state.rentahumanBounties.set(bountyId, bounty);
     const resp = {
       jsonrpc: "2.0",
       id: rpcId,
@@ -101,93 +292,285 @@ export async function handleOpsRequest(
       },
     };
     ctx.state.opsRecords.set(bountyId, { id: bountyId, provider: "rentahuman", kind: toolName, idempotencyKey, payload: body, createdAtMs: nowMs });
-    if (idempotencyKey) ctx.state.opsIdempotency.set(`${path}:${idempotencyKey}`, resp);
+    saveIdem(resp);
     return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { bounty_id: bountyId } };
   }
 
   if (path === "/ops/printful/orders" && req.method === "POST") {
-    const body = await parseJsonBody(req);
     const id = ctx.registry.nextId(ctx.state, "pf");
     const resp = { code: 200, result: { id, status: "draft", external_id: body.external_id ?? id } };
-    ctx.state.opsRecords.set(id, { id, provider: "printful", kind: "print_order", idempotencyKey, payload: body, createdAtMs: nowMs });
-    if (idempotencyKey) ctx.state.opsIdempotency.set(`${path}:${idempotencyKey}`, resp);
+    ctx.state.opsRecords.set(id, { id, provider: "printful", kind: "print_order", idempotencyKey, payload: resp.result, createdAtMs: nowMs });
+    saveIdem(resp);
     return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { id } };
+  }
+
+  const pfGetMatch = /^\/ops\/printful\/orders\/([^/]+)$/.exec(path);
+  if (pfGetMatch && req.method === "GET") {
+    const id = decodeURIComponent(pfGetMatch[1]!);
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "printful") {
+      return { service: "ops", response: jsonResponse({ code: 404, result: "Order not found" }, 404) };
+    }
+    return { service: "ops", response: jsonResponse({ code: 200, result: rec.payload }, 200) };
   }
 
   if (path === "/ops/fourover/orders" && req.method === "POST") {
-    const body = await parseJsonBody(req);
     const id = ctx.registry.nextId(ctx.state, "fo");
     const resp = { order_id: id, id, status: "queued" };
-    ctx.state.opsRecords.set(id, { id, provider: "fourover", kind: "print_order", idempotencyKey, payload: body, createdAtMs: nowMs });
-    if (idempotencyKey) ctx.state.opsIdempotency.set(`${path}:${idempotencyKey}`, resp);
+    ctx.state.opsRecords.set(id, { id, provider: "fourover", kind: "print_order", idempotencyKey, payload: resp, createdAtMs: nowMs });
+    saveIdem(resp);
     return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { order_id: id } };
   }
 
+  const foGetMatch = /^\/ops\/fourover\/orders\/([^/]+)$/.exec(path);
+  if (foGetMatch && req.method === "GET") {
+    const id = decodeURIComponent(foGetMatch[1]!);
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "fourover") {
+      return { service: "ops", response: jsonResponse({ error: "order_not_found" }, 404) };
+    }
+    return { service: "ops", response: jsonResponse(rec.payload, 200) };
+  }
+
   if (path === "/ops/lob/v1/postcards" && req.method === "POST") {
-    const body = await parseJsonBody(req);
     const id = ctx.registry.nextId(ctx.state, "psc");
     const resp = { id, object: "postcard", expected_delivery_date: new Date(nowMs + 4 * 86_400_000).toISOString().slice(0, 10) };
-    ctx.state.opsRecords.set(id, { id, provider: "lob", kind: "postcard", idempotencyKey, payload: body, createdAtMs: nowMs });
-    if (idempotencyKey) ctx.state.opsIdempotency.set(`${path}:${idempotencyKey}`, resp);
+    ctx.state.opsRecords.set(id, { id, provider: "lob", kind: "postcard", idempotencyKey, payload: resp, createdAtMs: nowMs });
+    saveIdem(resp);
     return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { id } };
   }
 
+  const lobGetMatch = /^\/ops\/lob\/v1\/postcards\/([^/]+)$/.exec(path);
+  if (lobGetMatch && req.method === "GET") {
+    const id = decodeURIComponent(lobGetMatch[1]!);
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "lob") {
+      return { service: "ops", response: jsonResponse({ error: { message: "postcard not found", status_code: 404 } }, 404) };
+    }
+    return { service: "ops", response: jsonResponse(rec.payload, 200) };
+  }
+
+  if (path === "/ops/elevenlabs/v1/voices" && req.method === "GET") {
+    return {
+      service: "ops",
+      response: jsonResponse({
+        voices: [
+          { voice_id: "21m00Tcm4TlvDq8ikWAM", name: "Rachel", category: "premade" },
+          { voice_id: "EXAVITQu4vr4xnSDxMaL", name: "Bella", category: "premade" },
+          { voice_id: "pNInz6obpgDQGcFmaJgB", name: "Adam", category: "premade" },
+        ],
+      }),
+    };
+  }
+
   if (/^\/ops\/elevenlabs\/v1\/text-to-speech\/[^/]+$/.test(path) && req.method === "POST") {
-    const body = await parseJsonBody(req);
     const text = strField(body, "text", "audio");
+    const reqId = ctx.registry.nextId(ctx.state, "el");
     const syntheticMp3 = Buffer.from(`ID3\x03\x00\x00\x00\x00\x00\x00MOCK_AUDIO:${text.slice(0, 64)}`);
     return {
       service: "ops",
       response: new Response(syntheticMp3, {
         status: 200,
-        headers: { "content-type": "audio/mpeg", "content-length": String(syntheticMp3.byteLength) },
+        headers: {
+          "content-type": "audio/mpeg",
+          "content-length": String(syntheticMp3.byteLength),
+          "request-id": reqId,
+          "character-cost": String(text.length),
+        },
       }),
-      responseSummary: { bytes: syntheticMp3.byteLength },
+      responseSummary: { bytes: syntheticMp3.byteLength, characterCost: text.length },
     };
   }
 
   if (path === "/ops/hedra/web-app/public/generations" && req.method === "POST") {
-    const body = await parseJsonBody(req);
     const id = ctx.registry.nextId(ctx.state, "hedra");
     const resp = { id, status: "queued", asset_url: `${ctx.baseUrl}/s3/sim-media/${id}.mp4` };
-    ctx.state.opsRecords.set(id, { id, provider: "hedra", kind: "video", idempotencyKey, payload: body, createdAtMs: nowMs });
-    if (idempotencyKey) ctx.state.opsIdempotency.set(`${path}:${idempotencyKey}`, resp);
+    ctx.state.opsRecords.set(id, { id, provider: "hedra", kind: "video", idempotencyKey, payload: resp, createdAtMs: nowMs });
+    saveIdem(resp);
     return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { id } };
+  }
+
+  const hedraGetMatch = /^\/ops\/hedra\/web-app\/public\/generations\/([^/]+)$/.exec(path);
+  if (hedraGetMatch && req.method === "GET") {
+    const id = decodeURIComponent(hedraGetMatch[1]!);
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "hedra") {
+      return { service: "ops", response: jsonResponse({ error: "generation_not_found" }, 404) };
+    }
+    return { service: "ops", response: jsonResponse({ ...rec.payload, status: "complete" }, 200) };
   }
 
   if (path === "/ops/kling/v1/videos/text2video" && req.method === "POST") {
-    const body = await parseJsonBody(req);
     const id = ctx.registry.nextId(ctx.state, "kling");
     const resp = { code: 0, message: "SUCCEED", data: { task_id: id, task_status: "submitted" } };
-    ctx.state.opsRecords.set(id, { id, provider: "kling", kind: "video", idempotencyKey, payload: body, createdAtMs: nowMs });
-    if (idempotencyKey) ctx.state.opsIdempotency.set(`${path}:${idempotencyKey}`, resp);
+    ctx.state.opsRecords.set(id, { id, provider: "kling", kind: "video", idempotencyKey, payload: resp, createdAtMs: nowMs });
+    saveIdem(resp);
     return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { task_id: id } };
   }
 
+  const klingGetMatch = /^\/ops\/kling\/v1\/videos\/text2video\/([^/]+)$/.exec(path);
+  if (klingGetMatch && req.method === "GET") {
+    const id = decodeURIComponent(klingGetMatch[1]!);
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "kling") {
+      return { service: "ops", response: jsonResponse({ code: 404, message: "task_not_found" }, 404) };
+    }
+    return {
+      service: "ops",
+      response: jsonResponse({
+        code: 0,
+        message: "SUCCEED",
+        data: {
+          task_id: id,
+          task_status: "succeed",
+          task_result: { videos: [{ id, url: `${ctx.baseUrl}/s3/sim-media/${id}.mp4`, duration: "5" }] },
+        },
+      }),
+    };
+  }
+
+  if (path === "/ops/stripe/v1/balance" && req.method === "GET") {
+    return {
+      service: "stripe",
+      response: jsonResponse({
+        object: "balance",
+        available: [{ amount: ctx.state.stripeBalanceCents, currency: "usd" }],
+        pending: [{ amount: 0, currency: "usd" }],
+        livemode: false,
+      }),
+    };
+  }
+
   if (path === "/ops/stripe/v1/transfers" && req.method === "POST") {
-    const form = await parseFormBody(req);
     const id = ctx.registry.nextId(ctx.state, "tr");
-    const amount = numField(form, "amount", 0);
-    const resp = {
+    const amount = Math.max(0, Math.round(numField(body, "amount", 0)));
+    const currency = strField(body, "currency", "usd").toLowerCase();
+    const destination = strField(body, "destination", "acct_mock");
+    const description = strField(body, "description") || undefined;
+    const transfer: StripeTransferRecord = {
       id,
       object: "transfer",
       amount,
-      currency: form.currency || "usd",
-      destination: form.destination || "acct_mock",
+      amount_reversed: 0,
+      currency,
+      destination,
+      reversed: false,
+      ...(description ? { description } : {}),
+      metadata: {},
       created: Math.floor(nowMs / 1000),
+      reversals: [],
+    };
+    ctx.state.stripeTransfers.set(id, transfer);
+    ctx.state.stripeBalanceCents = Math.max(0, ctx.state.stripeBalanceCents - amount);
+    const resp = {
+      id: transfer.id,
+      object: transfer.object,
+      amount: transfer.amount,
+      amount_reversed: transfer.amount_reversed,
+      currency: transfer.currency,
+      destination: transfer.destination,
+      reversed: transfer.reversed,
+      ...(transfer.description ? { description: transfer.description } : {}),
+      created: transfer.created,
+      reversals: { object: "list", data: transfer.reversals },
     };
     ctx.state.opsRecords.set(id, { id, provider: "stripe_connect", kind: "transfer", idempotencyKey, payload: resp, createdAtMs: nowMs });
-    if (idempotencyKey) ctx.state.opsIdempotency.set(`${path}:${idempotencyKey}`, resp);
-    return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { id, amount } };
+    saveIdem(resp);
+
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "stripe", "transfer.created", {
+      id: ctx.registry.nextId(ctx.state, "evt"),
+      object: "event",
+      type: "transfer.created",
+      created: Math.floor(nowMs / 1000),
+      data: { object: resp },
+    });
+
+    return {
+      service: "stripe",
+      response: jsonResponse(resp, 200),
+      responseSummary: { id, amount },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
+  }
+
+  const stripeGetMatch = /^\/ops\/stripe\/v1\/transfers\/([^/]+)$/.exec(path);
+  if (stripeGetMatch && req.method === "GET") {
+    const id = decodeURIComponent(stripeGetMatch[1]!);
+    const transfer = ctx.state.stripeTransfers.get(id);
+    if (!transfer) {
+      return {
+        service: "stripe",
+        response: jsonResponse({ error: { type: "invalid_request_error", code: "resource_missing", message: `No such transfer: '${id}'` } }, 404),
+      };
+    }
+    return {
+      service: "stripe",
+      response: jsonResponse({
+        ...transfer,
+        reversals: { object: "list", data: transfer.reversals },
+      }),
+    };
+  }
+
+  const stripeRevMatch = /^\/ops\/stripe\/v1\/transfers\/([^/]+)\/reversals$/.exec(path);
+  if (stripeRevMatch && req.method === "POST") {
+    const id = decodeURIComponent(stripeRevMatch[1]!);
+    const transfer = ctx.state.stripeTransfers.get(id);
+    if (!transfer) {
+      return {
+        service: "stripe",
+        response: jsonResponse({ error: { type: "invalid_request_error", code: "resource_missing", message: `No such transfer: '${id}'` } }, 404),
+      };
+    }
+    const remaining = Math.max(0, transfer.amount - transfer.amount_reversed);
+    const requested = numField(body, "amount", remaining);
+    const revAmount = Math.max(0, Math.min(remaining, Math.round(requested)));
+    const rev: StripeTransferReversalRecord = {
+      id: ctx.registry.nextId(ctx.state, "trr"),
+      object: "transfer_reversal",
+      amount: revAmount,
+      currency: transfer.currency,
+      transfer: transfer.id,
+      created: Math.floor(nowMs / 1000),
+    };
+    transfer.reversals.push(rev);
+    transfer.amount_reversed += revAmount;
+    transfer.reversed = transfer.amount_reversed >= transfer.amount;
+    ctx.state.stripeBalanceCents += revAmount;
+    saveIdem(rev as unknown as Record<string, unknown>);
+
+    const deliveries = await ctx.webhooks.dispatch(ctx.state, "stripe", "transfer.reversed", {
+      id: ctx.registry.nextId(ctx.state, "evt"),
+      object: "event",
+      type: "transfer.reversed",
+      created: Math.floor(nowMs / 1000),
+      data: { object: transfer },
+    });
+
+    return {
+      service: "stripe",
+      response: jsonResponse(rev, 200),
+      responseSummary: { id: rev.id, transfer: transfer.id, amount: revAmount },
+      ...(deliveries.length ? { webhookTriggered: deliveries.map((d) => d.deliveryId) } : {}),
+    };
   }
 
   if (path === "/ops/tremendous/api/v2/orders" && req.method === "POST") {
-    const body = await parseJsonBody(req);
     const id = ctx.registry.nextId(ctx.state, "trm");
     const resp = { order: { id, external_id: body.external_id ?? id, status: "EXECUTED" } };
-    ctx.state.opsRecords.set(id, { id, provider: "tremendous", kind: "payout", idempotencyKey, payload: body, createdAtMs: nowMs });
-    if (idempotencyKey) ctx.state.opsIdempotency.set(`${path}:${idempotencyKey}`, resp);
+    ctx.state.opsRecords.set(id, { id, provider: "tremendous", kind: "payout", idempotencyKey, payload: resp.order, createdAtMs: nowMs });
+    saveIdem(resp);
     return { service: "ops", response: jsonResponse(resp, 200), responseSummary: { id } };
+  }
+
+  const trmGetMatch = /^\/ops\/tremendous\/api\/v2\/orders\/([^/]+)$/.exec(path);
+  if (trmGetMatch && req.method === "GET") {
+    const id = decodeURIComponent(trmGetMatch[1]!);
+    const rec = ctx.state.opsRecords.get(id);
+    if (!rec || rec.provider !== "tremendous") {
+      return { service: "ops", response: jsonResponse({ errors: { message: "Order not found" } }, 404) };
+    }
+    return { service: "ops", response: jsonResponse({ order: rec.payload }, 200) };
   }
 
   return null;

@@ -4,29 +4,51 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { ChaosEngine, type ChaosRule } from "./chaos.ts";
 import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "./http-helpers.ts";
 import { advanceAdAuctions, handleAdsRequest } from "./services/ads.ts";
+import { handleApolloRequest } from "./services/apollo.ts";
 import { handleBeaconAndDubRequest } from "./services/beacon.ts";
 import { handleBlooioRequest, triggerBlooioInbound } from "./services/blooio.ts";
 import { handleDiscoveryRequest } from "./services/discovery.ts";
 import { handleEmailRequest } from "./services/email.ts";
+import {
+  configureGmailWeb,
+  createMockGmailClient,
+  handleGmailWebRequest,
+  injectGmailWebRow,
+  setGmailWebFault,
+  type MockGmailClient,
+} from "./services/gmail-web.ts";
+import { addLlmScript, clearLlmScripts, handleLlmRequest } from "./services/llm.ts";
 import { handleOpsRequest } from "./services/ops.ts";
 import { handleS3Request } from "./services/s3.ts";
-import { advanceSocialEngagement, handleSocialRequest } from "./services/social.ts";
-import { handleTwilioRequest } from "./services/twilio.ts";
+import { advanceSocialEngagement, handleSocialRequest, triggerSocialInbound } from "./services/social.ts";
+import { handleTwilioRequest, triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
 import {
   DEFAULT_MOCK_EPOCH_MS,
   MockStateRegistry,
   type MockServiceName,
   type MockSessionState,
+  type SocialPlatform,
   type WebhookSubscription,
 } from "./state.ts";
 import { createTrafficSseResponse, sanitizeHeaders, TrafficLog, type MockTrafficEntry } from "./traffic.ts";
-import { signLumaPayload, signSvixPayload, WebhookDispatcher } from "./webhooks.ts";
+import {
+  signDubPayload,
+  signGenericHmacPayload,
+  signLumaPayload,
+  signStripePayload,
+  signSvixPayload,
+  signTwilioSignature,
+  WebhookDispatcher,
+} from "./webhooks.ts";
 
 export * from "./state.ts";
 export * from "./chaos.ts";
 export * from "./traffic.ts";
 export * from "./webhooks.ts";
 export { triggerBlooioInbound } from "./services/blooio.ts";
+export { createMockGmailClient, type MockGmailClient } from "./services/gmail-web.ts";
+export { triggerSocialInbound } from "./services/social.ts";
+export { triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
 
 export interface MockServicesOptions {
   port?: number;
@@ -55,6 +77,15 @@ export interface MockServicesServer extends MockHandlerRuntime {
   stop: (force?: boolean) => Promise<void>;
 }
 
+const SOCIAL_PLATFORMS: readonly SocialPlatform[] = [
+  "x",
+  "instagram",
+  "tiktok",
+  "reddit",
+  "linkedin",
+  "discord",
+];
+
 function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/social/x")) return "x";
   if (pathname.startsWith("/social/instagram")) return "instagram";
@@ -72,11 +103,17 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/ads/meta")) return "meta_ads";
   if (pathname.startsWith("/ads/google")) return "google_ads";
   if (pathname.startsWith("/ads/tiktok")) return "tiktok_ads";
+  if (pathname.startsWith("/ads/reddit")) return "reddit_ads";
+  if (pathname.startsWith("/ads/x")) return "x_ads";
   if (pathname.startsWith("/s3/")) return "s3";
   if (pathname.startsWith("/beacon/")) return "beacon";
   if (pathname.startsWith("/ops/dub") || pathname.startsWith("/go/")) return "dub";
   if (pathname.startsWith("/ops/luma")) return "luma";
+  if (pathname.startsWith("/ops/apollo")) return "apollo";
+  if (pathname.startsWith("/ops/stripe")) return "stripe";
   if (pathname.startsWith("/ops/")) return "ops";
+  if (pathname.startsWith("/gmail")) return "gmail_web";
+  if (pathname.startsWith("/llm/")) return "llm";
   if (pathname.startsWith("/turnstile/")) return "turnstile";
   if (pathname.startsWith("/discovery/")) return "discovery";
   return null;
@@ -97,10 +134,16 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       dubLinks: state.dubLinks.size,
       beaconEvents: state.beaconEvents.length,
       opsRecords: state.opsRecords.size,
+      stripeTransfers: state.stripeTransfers.size,
+      rentahumanBounties: state.rentahumanBounties.size,
+      gmailWebSent: state.gmailWeb.sent.length,
+      gmailWebRows: state.gmailWeb.rows.length,
+      apolloCreditsUsed: state.apollo.creditsUsed,
+      llmCalls: state.llm.calls.length,
       webhooks: state.webhooks.size,
     };
   }
-  if (service === "social" || ["x", "instagram", "tiktok", "reddit", "linkedin", "discord"].includes(service)) {
+  if (service === "social" || SOCIAL_PLATFORMS.includes(service as SocialPlatform)) {
     const filterPlatform = service === "social" ? null : service;
     return {
       accounts: [...state.socialAccounts.values()].filter((a) => !filterPlatform || a.platform === filterPlatform),
@@ -124,10 +167,11 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       messages: [...state.emailMessages.values()],
     };
   }
-  if (service === "ads" || ["meta_ads", "google_ads", "tiktok_ads"].includes(service)) {
+  if (service === "ads" || ["meta_ads", "google_ads", "tiktok_ads", "reddit_ads", "x_ads"].includes(service)) {
+    const filterPlatform = service === "ads" ? null : service;
     return {
-      campaigns: [...state.adCampaigns.values()],
-      conversions: state.adConversions,
+      campaigns: [...state.adCampaigns.values()].filter((c) => !filterPlatform || c.platform === filterPlatform),
+      conversions: state.adConversions.filter((c) => !filterPlatform || c.platform === filterPlatform),
     };
   }
   if (service === "s3") {
@@ -144,8 +188,42 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       recentBeacons: state.beaconEvents.slice(-50),
     };
   }
+  if (service === "gmail_web" || service === "gmail") {
+    return {
+      accountsBySlot: state.gmailWeb.accountsBySlot,
+      googleOneSlots: state.gmailWeb.googleOneSlots,
+      collapseRecipients: state.gmailWeb.collapseRecipients,
+      fault: state.gmailWeb.fault,
+      sent: state.gmailWeb.sent,
+      rows: state.gmailWeb.rows,
+    };
+  }
+  if (service === "apollo") {
+    return {
+      creditsUsed: state.apollo.creditsUsed,
+      creditLimit: state.apollo.creditLimit,
+      searchCalls: state.apollo.searchCalls,
+      matchCalls: state.apollo.matchCalls,
+      peopleCount: state.apollo.people.size,
+      organizationCount: state.apollo.organizations.size,
+    };
+  }
+  if (service === "llm") {
+    return {
+      scriptedCount: state.llm.scripted.length,
+      scripted: state.llm.scripted,
+      calls: state.llm.calls,
+    };
+  }
+  if (service === "stripe") {
+    return {
+      balanceCents: state.stripeBalanceCents,
+      transfers: [...state.stripeTransfers.values()],
+    };
+  }
   return {
     opsRecords: [...state.opsRecords.values()],
+    rentahumanBounties: [...state.rentahumanBounties.values()],
     webhooks: [...state.webhooks.values()],
   };
 }
@@ -285,6 +363,64 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       });
     }
 
+    if (path === "/_mock/gmail/config" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      return jsonResponse({ ok: true, gmail: configureGmailWeb(ctx, body) });
+    }
+
+    if (path === "/_mock/gmail/inject" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const row = injectGmailWebRow(ctx, body);
+      return jsonResponse({ ok: true, row }, 201);
+    }
+
+    if (path === "/_mock/gmail/fault" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const fault = setGmailWebFault(ctx, strField(body, "fault", "none"));
+      return jsonResponse({ ok: true, fault });
+    }
+
+    if (path === "/_mock/llm/script") {
+      if (req.method === "POST") {
+        const body = await parseJsonBody(req);
+        const script = addLlmScript(ctx, body);
+        return jsonResponse({ ok: true, script, total: ctx.state.llm.scripted.length }, 201);
+      }
+      if (req.method === "DELETE") {
+        const removed = clearLlmScripts(ctx);
+        return jsonResponse({ ok: true, removed });
+      }
+    }
+
+    if (path === "/_mock/social/inbound" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const platform = strField(body, "platform", "x") as SocialPlatform;
+      if (!SOCIAL_PLATFORMS.includes(platform)) {
+        return jsonResponse({ ok: false, error: `Unsupported social platform ${platform}` }, 400);
+      }
+      const res = await triggerSocialInbound(ctx, {
+        platform,
+        fromHandle: strField(body, "fromHandle", "prospect_user"),
+        toHandle: strField(body, "toHandle") || undefined,
+        text: strField(body, "text", "Interested!"),
+        kind: (strField(body, "kind", "dm") as "dm" | "comment" | "reply"),
+        postId: strField(body, "postId") || undefined,
+      });
+      return jsonResponse({ ok: true, ...res });
+    }
+
+    if (path === "/_mock/twilio/dtmf" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const digits = strField(body, "digits", "1");
+      const res = await triggerTwilioDtmf(ctx, {
+        callSid: strField(body, "callSid") || undefined,
+        digits,
+        callbackUrl: strField(body, "callbackUrl") || undefined,
+        authToken: strField(body, "authToken") || undefined,
+      });
+      return jsonResponse({ ok: true, ...res });
+    }
+
     if (path === "/_mock/webhooks" && req.method === "GET") {
       return jsonResponse({
         subscriptions: [...ctx.state.webhooks.values()],
@@ -325,6 +461,28 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
           protocol: (strField(body, "protocol", "imessage") as "imessage" | "sms" | "rcs"),
           isGroup: Boolean(body.isGroup),
           replyToMessageId: strField(body, "replyToMessageId") || undefined,
+        });
+        return jsonResponse({ ok: true, ...res });
+      }
+      if (service === "twilio" && strField(body, "type", "sms.received") === "sms.received") {
+        const res = await triggerTwilioInboundSms(ctx, {
+          from: strField(body, "from", "+12125550101"),
+          to: strField(body, "to") || undefined,
+          body: strField(body, "body") || strField(body, "text", "STOP"),
+          accountSid: strField(body, "accountSid") || undefined,
+          callbackUrl: strField(body, "callbackUrl") || undefined,
+          authToken: strField(body, "authToken") || undefined,
+        });
+        return jsonResponse({ ok: true, ...res });
+      }
+      if (SOCIAL_PLATFORMS.includes(service as SocialPlatform) && (body.fromHandle || body.text)) {
+        const res = await triggerSocialInbound(ctx, {
+          platform: service as SocialPlatform,
+          fromHandle: strField(body, "fromHandle", "prospect_user"),
+          toHandle: strField(body, "toHandle") || undefined,
+          text: strField(body, "text", "Hello"),
+          kind: (strField(body, "kind", "dm") as "dm" | "comment" | "reply"),
+          postId: strField(body, "postId") || undefined,
         });
         return jsonResponse({ ok: true, ...res });
       }
@@ -435,6 +593,10 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     let result: ServiceResult | null = null;
     if (url.pathname.startsWith("/s3/")) {
       result = await handleS3Request(ctx, req, url);
+    } else if (url.pathname.startsWith("/gmail")) {
+      result = await handleGmailWebRequest(ctx, req, url);
+    } else if (url.pathname.startsWith("/llm/")) {
+      result = await handleLlmRequest(ctx, req, url);
     } else if (url.pathname.startsWith("/social/")) {
       result = await handleSocialRequest(ctx, req, url);
     } else if (url.pathname.startsWith("/blooio/")) {
@@ -451,6 +613,8 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       url.pathname.startsWith("/go/")
     ) {
       result = await handleBeaconAndDubRequest(ctx, req, url);
+    } else if (url.pathname.startsWith("/ops/apollo")) {
+      result = await handleApolloRequest(ctx, req, url);
     } else if (url.pathname.startsWith("/ops/") || url.pathname.startsWith("/turnstile/")) {
       result = await handleOpsRequest(ctx, req, url);
     } else if (url.pathname.startsWith("/discovery/")) {
@@ -514,4 +678,11 @@ export async function startMockServices(opts: MockServicesOptions = {}): Promise
   };
 }
 
-export { signLumaPayload, signSvixPayload };
+export {
+  signDubPayload,
+  signGenericHmacPayload,
+  signLumaPayload,
+  signStripePayload,
+  signSvixPayload,
+  signTwilioSignature,
+};

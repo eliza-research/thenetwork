@@ -1,25 +1,3 @@
-// Tier-3/4 Credit-Card Plug-and-Play Paid Adapter Registry for @thenetwork/marketing (Node 26).
-// ("Put in credit card / API keys and it runs.")
-//
-// Supported adapters:
-//   1. email        (Resend RESEND_API_KEY / AgentMail AGENTMAIL_API_KEY / SMTP relay)
-//   2. sms_voice    (Twilio TWILIO_ACCOUNT_SID+TWILIO_AUTH_TOKEN / Blooio BLOOIO_API_KEY)
-//   3. rentahuman   (RentAHuman MCP RENTAHUMAN_API_KEY -> https://rentahuman.ai/api/mcp)
-//   4. print_fliers (Printful PRINTFUL_API_KEY / 4over FOUROVER_API_KEY / Lob LOB_API_KEY)
-//   5. qr_links     (Dub.co DUB_API_KEY — POST create & PATCH update)
-//   6. events       (Luma Plus LUMA_API_KEY)
-//   7. media_video  (ElevenLabs ELEVENLABS_API_KEY / Hedra HEDRA_API_KEY / Kling KLING_API_KEY)
-//   8. payouts      (Stripe Connect STRIPE_SECRET_KEY / Tremendous TREMENDOUS_API_KEY)
-//
-// Formal safety invariants:
-//   - EVERY billable execute(...) call checks Vibestack/Dafny-proved
-//     `canAuthorizeSpend(...)` from `packages/core/src/generated/marketingPolicy.ts`
-//     BEFORE any external dispatch (inv_budget_never_exceeded,
-//     inv_tier_billing_gate, inv_slop_cash_disabled).
-//   - Binds outbound charges strictly to authorized `context.spend.amountCents` (C-03).
-//   - Never makes a live paid network call unless BOTH the active provider's env
-//     key(s) are set AND `MARKETING_LIVE_BILLING === "1"`.
-
 import { RealClock } from "../../../../packages/core/src/clock.ts";
 import { buildLumaEventPayload, LUMA_CREATE_EVENT_URL, LUMA_CREATE_OUTCOME_UNKNOWN, parseLumaCreatedEvent } from "../../../../packages/core/src/externalEvents.ts";
 import { canAuthorizeSpend } from "../../../../packages/core/src/generated/marketingPolicy.ts";
@@ -32,6 +10,7 @@ import {
 } from "../compliance-runtime.ts";
 import { DEFAULT_APOLLO_CENTS_PER_CREDIT, RENTAHUMAN_MCP_ENDPOINT } from "../constants.ts";
 import type { Campaign, Clock, FetchFn, ImplementationTier } from "../types.ts";
+import { GmailLocalAdapter, isGmailMailbox, type GmailLocalMode } from "./gmail-draft.ts";
 
 export type { FetchFn };
 
@@ -146,11 +125,18 @@ export type OnSpendAuthorizedHook = (event: SpendAuthorizedEvent) => Promise<voi
 export interface EmailSendInput {
   to: string;
   from?: string;
+  account?: string;
   subject: string;
   text: string;
   html?: string;
   inboxId?: string;
   headers?: Record<string, string>;
+  mode?: GmailLocalMode;
+  attachments?: readonly string[];
+  isCommercial?: boolean;
+  isCold?: boolean;
+  city?: string;
+  humanId?: string;
 }
 
 export interface SmsVoiceInput {
@@ -287,6 +273,7 @@ export interface PaidAdapterRegistryOptions {
   onSpendAuthorized?: OnSpendAuthorizedHook;
   endpointOverrides?: Partial<Record<string, string>>;
   compliance?: MarketingComplianceRuntime;
+  gmailLocal?: GmailLocalAdapter;
 }
 
 const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
@@ -366,6 +353,7 @@ const MOCK_PROVIDER_PATHS: Readonly<Record<string, string>> = {
   kling: "/ops/kling/v1/videos/text2video",
   stripe_connect: "/ops/stripe/v1/transfers",
   tremendous: "/ops/tremendous/api/v2/orders",
+  apollo: "/ops/apollo/v1/people/match",
 };
 
 function resolveProviderEndpoint(
@@ -387,8 +375,20 @@ function evaluateProviders(
   providers: readonly ProviderSpec[],
   env: Record<string, string | undefined>,
   endpointOverrides?: Partial<Record<string, string>>,
+  gmailLocal?: GmailLocalAdapter,
 ): ProviderStatus[] {
   return providers.map((spec) => {
+    if (spec.id === "gmail_local") {
+      const configured = Boolean(gmailLocal?.isConfigured() || isGmailMailbox(env["MARKETING_GMAIL_ACCOUNT"]?.trim()));
+      return {
+        id: spec.id,
+        label: spec.label,
+        requiredEnv: spec.requiredEnv,
+        configured,
+        missingEnv: configured ? [] : [...spec.requiredEnv],
+        endpoint: spec.endpoint,
+      };
+    }
     const resolved = resolveProviderEndpoint(spec, env, endpointOverrides);
     const missingEnv = resolved.mockActive
       ? []
@@ -425,6 +425,8 @@ function computeReadiness(
 ): AdapterReadiness {
   const hasAnyConfigured = providers.some((p) => p.configured);
   if (!hasAnyConfigured) return "missing_credentials";
+  const localGmailConfigured = providers.some((p) => p.id === "gmail_local" && p.configured);
+  if (localGmailConfigured) return "ready";
   return env["MARKETING_LIVE_BILLING"] === "1" ? "ready" : "dry_run";
 }
 
@@ -537,12 +539,13 @@ function buildAdapter<TInput>(
     onSpendAuthorized?: OnSpendAuthorizedHook;
     endpointOverrides?: Partial<Record<string, string>>;
     compliance?: MarketingComplianceRuntime;
+    gmailLocal?: GmailLocalAdapter;
   },
 ): PaidAdapter<TInput, Record<string, unknown>> {
   const getStatus = (
     env: Record<string, string | undefined>,
   ): AdapterStatus => {
-    const providerStatuses = evaluateProviders(def.providers, env, opts.endpointOverrides);
+    const providerStatuses = evaluateProviders(def.providers, env, opts.endpointOverrides, opts.gmailLocal);
     const active = selectActiveProvider(providerStatuses);
     return {
       id: def.id,
@@ -550,7 +553,7 @@ function buildAdapter<TInput>(
       tier: def.tier,
       readiness: computeReadiness(providerStatuses, env),
       activeProvider: active?.id ?? null,
-      liveBillingEnabled: env["MARKETING_LIVE_BILLING"] === "1",
+      liveBillingEnabled: env["MARKETING_LIVE_BILLING"] === "1" || active?.id === "gmail_local",
       providers: providerStatuses,
     };
   };
@@ -564,7 +567,7 @@ function buildAdapter<TInput>(
     const executedAt = new Date(opts.clock.now()).toISOString();
     const requiredProvider = def.requiredProviderId?.(input);
     const desiredProvider = requiredProvider ?? preferredProvider;
-    const providerStatuses = evaluateProviders(def.providers, env, opts.endpointOverrides);
+    const providerStatuses = evaluateProviders(def.providers, env, opts.endpointOverrides, opts.gmailLocal);
     const active = selectActiveProvider(
       providerStatuses,
       desiredProvider,
@@ -659,7 +662,7 @@ function buildAdapter<TInput>(
     const requiredProvider = def.requiredProviderId?.(input);
     const desiredProvider = requiredProvider ?? context.preferredProvider;
 
-    const providerStatuses = evaluateProviders(def.providers, opts.env, opts.endpointOverrides);
+    const providerStatuses = evaluateProviders(def.providers, opts.env, opts.endpointOverrides, opts.gmailLocal);
     const active = selectActiveProvider(
       providerStatuses,
       desiredProvider,
@@ -667,6 +670,100 @@ function buildAdapter<TInput>(
     );
     const providerId =
       active?.id ?? desiredProvider ?? def.providers[0]?.id ?? def.id;
+
+    if (def.id === "email" && active?.id === "gmail_local") {
+      if (context.targetStopped) {
+        return {
+          ok: false,
+          adapterId: def.id,
+          provider: "gmail_local",
+          mode: "blocked_policy",
+          authorized: false,
+          amountCents: 0,
+          idempotencyKey: context.idempotencyKey,
+          externalRef: null,
+          reason: "Blocked by inv_stop_fence_respected: target contact is marked STOP.",
+          data: null,
+          executedAt,
+        };
+      }
+      if (context.spend.lockdown) {
+        return {
+          ok: false,
+          adapterId: def.id,
+          provider: "gmail_local",
+          mode: "blocked_policy",
+          authorized: false,
+          amountCents: 0,
+          idempotencyKey: context.idempotencyKey,
+          externalRef: null,
+          reason: "Campaign is in lockdown.",
+          data: null,
+          executedAt,
+        };
+      }
+      const inputError = def.validateInput?.(input) ?? null;
+      if (inputError) {
+        return {
+          ok: false,
+          adapterId: def.id,
+          provider: "gmail_local",
+          mode: "blocked_policy",
+          authorized: false,
+          amountCents: 0,
+          idempotencyKey: context.idempotencyKey,
+          externalRef: null,
+          reason: inputError,
+          data: null,
+          executedAt,
+        };
+      }
+      const emailInput = input as unknown as EmailSendInput;
+      const gmailAdapter =
+        opts.gmailLocal ??
+        new GmailLocalAdapter({
+          env: opts.env,
+          clock: opts.clock,
+          compliance: opts.compliance,
+        });
+      const resolvedMode: GmailLocalMode =
+        emailInput.mode ?? (gmailAdapter.isSendEnabled() ? "send" : "draft");
+      const res = await gmailAdapter.dispatch({
+        account: emailInput.account ?? emailInput.from,
+        to: emailInput.to,
+        subject: emailInput.subject,
+        text: emailInput.text,
+        attachments: emailInput.attachments,
+        mode: resolvedMode,
+        isCommercial: emailInput.isCommercial,
+        isCold: emailInput.isCold,
+        city: emailInput.city,
+        humanId: emailInput.humanId,
+        campaignId: context.campaignId,
+        idempotencyKey: context.idempotencyKey,
+        targetStopped: context.targetStopped,
+        forceDryRun: context.forceDryRun,
+      });
+      return {
+        ok: res.ok,
+        adapterId: def.id,
+        provider: "gmail_local",
+        mode: res.mode === "dry_run" ? "dry_run" : res.ok ? "live" : "blocked_policy",
+        authorized: res.ok,
+        amountCents: 0,
+        idempotencyKey: context.idempotencyKey,
+        externalRef: res.externalRef,
+        reason: res.reason,
+        data: {
+          status: res.status,
+          gmailMode: res.mode,
+          account: res.account,
+          threadId: res.threadId,
+          ...(res.violations ? { violations: res.violations } : {}),
+        },
+        executedAt: res.executedAt,
+      };
+    }
 
     // C-03: Strictly bind outbound charge to authorized context.spend.amountCents.
     if (
@@ -970,24 +1067,30 @@ function buildAdapter<TInput>(
 
 const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
   id: "email",
-  label: "Email Outreach & Transactional (Resend / AgentMail / SMTP)",
+  label: "Email Outreach & Transactional (Local Gmail primary; legacy Resend / AgentMail / SMTP)",
   tier: 3,
   providers: [
     {
+      id: "gmail_local",
+      label: "Local-Device Gmail (Browser Use / Chrome CDP)",
+      requiredEnv: ["MARKETING_GMAIL_ACCOUNT"],
+      endpoint: "local://chrome/gmail",
+    },
+    {
       id: "resend",
-      label: "Resend",
+      label: "Resend (Legacy Fallback)",
       requiredEnv: ["RESEND_API_KEY"],
       endpoint: "https://api.resend.com/emails",
     },
     {
       id: "agentmail",
-      label: "AgentMail",
+      label: "AgentMail (Legacy Fallback)",
       requiredEnv: ["AGENTMAIL_API_KEY"],
       endpoint: "https://api.agentmail.to/v0/inboxes",
     },
     {
       id: "smtp",
-      label: "SMTP Relay",
+      label: "SMTP Relay (Legacy Fallback)",
       requiredEnv: ["SMTP_HOST", "SMTP_USER", "SMTP_PASS", "SMTP_RELAY_URL"],
       endpoint: "smtp://configured-host",
     },
@@ -1059,10 +1162,12 @@ const EMAIL_DEF: AdapterDefinition<EmailSendInput> = {
       return { externalRef: id, data: res.json };
     }
 
-    const relayUrl = env["SMTP_RELAY_URL"]?.trim();
+    const relayUrl = isLoopbackHttpUrl(provider.endpoint)
+      ? provider.endpoint
+      : env["SMTP_RELAY_URL"]?.trim();
     if (!relayUrl || !isValidHttpsUrl(relayUrl)) {
       throw new Error(
-        "SMTP live dispatch requires SMTP_RELAY_URL (HTTP relay); configure RESEND_API_KEY or AGENTMAIL_API_KEY for direct API sending.",
+        "SMTP live dispatch requires SMTP_RELAY_URL (HTTP relay); configure MARKETING_GMAIL_ACCOUNT for local Gmail or RESEND_API_KEY/AGENTMAIL_API_KEY for API fallback.",
       );
     }
     const relayAuth = `Basic ${Buffer.from(`${env["SMTP_USER"] ?? ""}:${env["SMTP_PASS"] ?? ""}`).toString("base64")}`;
@@ -1143,7 +1248,10 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
       const authHeader = `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`;
 
       if (input.action === "lookup") {
-        const url = `https://lookups.twilio.com/v2/PhoneNumbers/${encodeURIComponent(input.toE164)}?Fields=line_type_intelligence,sms_pumping_risk`;
+        const lookupBase = isLoopbackHttpUrl(provider.endpoint)
+          ? `${new URL(provider.endpoint).origin}/twilio/lookups/v2/PhoneNumbers`
+          : "https://lookups.twilio.com/v2/PhoneNumbers";
+        const url = `${lookupBase}/${encodeURIComponent(input.toE164)}?Fields=line_type_intelligence,sms_pumping_risk`;
         const res = await fetchFn(url, {
           method: "GET",
           headers: { authorization: authHeader },
@@ -1945,7 +2053,7 @@ const ENRICHMENT_DEF: AdapterDefinition<ApolloEnrichmentInput> = {
       "POST",
       provider.endpoint,
       {
-        "x-api-key": env["APOLLO_API_KEY"] ?? "",
+        "x-api-key": env["APOLLO_API_KEY"]?.trim() || (resolveMockBaseUrl(env) ? "mock-apollo-key" : ""),
         "cache-control": "no-cache",
       },
       {
@@ -1981,6 +2089,7 @@ const ENRICHMENT_DEF: AdapterDefinition<ApolloEnrichmentInput> = {
  */
 export class PaidAdapterRegistry {
   private readonly env: Record<string, string | undefined>;
+  private readonly gmailLocal?: GmailLocalAdapter;
   private readonly adapters: {
     [K in PaidAdapterId]: PaidAdapter<PaidAdapterInputMap[K], Record<string, unknown>>;
   };
@@ -1990,6 +2099,11 @@ export class PaidAdapterRegistry {
     const fetchFn = opts?.fetchFn ?? fetch;
     const clock = opts?.clock ?? createDefaultClock();
     this.env = env;
+    this.gmailLocal =
+      opts?.gmailLocal ??
+      (isGmailMailbox(env["MARKETING_GMAIL_ACCOUNT"]?.trim())
+        ? new GmailLocalAdapter({ env, clock, compliance: opts?.compliance })
+        : undefined);
 
     const runtime = {
       env,
@@ -1999,6 +2113,7 @@ export class PaidAdapterRegistry {
       onSpendAuthorized: opts?.onSpendAuthorized,
       endpointOverrides: opts?.endpointOverrides,
       compliance: opts?.compliance,
+      gmailLocal: this.gmailLocal,
     };
     this.adapters = {
       email: buildAdapter(EMAIL_DEF, runtime),
@@ -2015,6 +2130,10 @@ export class PaidAdapterRegistry {
 
   isLiveBillingEnabled(): boolean {
     return this.env["MARKETING_LIVE_BILLING"] === "1";
+  }
+
+  getGmailLocal(): GmailLocalAdapter | undefined {
+    return this.gmailLocal;
   }
 
   get<K extends PaidAdapterId>(

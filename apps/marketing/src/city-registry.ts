@@ -193,6 +193,8 @@ export interface CityStageReadinessResult {
   readonly nextStage: CityLaunchStage | null;
   readonly platformActive: boolean;
   readonly canPromote: boolean;
+  readonly waitlistCount: number;
+  readonly signedVenuesCount: number;
   readonly blockers: readonly string[];
 }
 
@@ -1687,9 +1689,12 @@ export function evaluateCityStageReadiness(
     }
   } else if (nextStage === "scaling") {
     const cpa = metrics.trailing30dCpaCents;
-    if (cpa === null || cpa === undefined || cpa > pack.budgetDefaults.targetCpaCents) {
+    const targetDollars = `$${(pack.budgetDefaults.targetCpaCents / 100).toFixed(2)}`;
+    if (cpa === null || cpa === undefined) {
+      blockers.push(`30d CPA is unmeasured (target ${targetDollars}).`);
+    } else if (cpa > pack.budgetDefaults.targetCpaCents) {
       blockers.push(
-        `30d CPA (${cpa ?? "unmeasured"}c) exceeds target (${pack.budgetDefaults.targetCpaCents}c).`,
+        `30d CPA ($${(cpa / 100).toFixed(2)}) exceeds target (${targetDollars}).`,
       );
     }
     if ((metrics.trailing30dStopRateBps ?? 0) >= 300) {
@@ -1706,6 +1711,8 @@ export function evaluateCityStageReadiness(
     nextStage,
     platformActive: pack.platformActive,
     canPromote: nextStage !== null && blockers.length === 0,
+    waitlistCount: Math.max(0, Math.floor(metrics.verifiedWaitlistAdults)),
+    signedVenuesCount: Math.max(0, Math.floor(metrics.signedVenues)),
     blockers,
   };
 }

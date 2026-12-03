@@ -17,10 +17,16 @@ export type MockServiceName =
   | "meta_ads"
   | "google_ads"
   | "tiktok_ads"
+  | "reddit_ads"
+  | "x_ads"
   | "s3"
   | "beacon"
   | "dub"
   | "luma"
+  | "stripe"
+  | "apollo"
+  | "gmail_web"
+  | "llm"
   | "ops"
   | "discovery"
   | "turnstile";
@@ -52,8 +58,27 @@ export interface SocialPostRecord {
   replies: number;
   clicks: number;
   shares: number;
-  status: "published" | "under_review" | "removed";
+  status: "published" | "under_review" | "removed" | "processing";
   comments: Array<{ id: string; author: string; text: string; createdAtMs: number }>;
+}
+
+export interface SocialMediaContainerRecord {
+  id: string;
+  platform: SocialPlatform;
+  authorHandle: string;
+  caption: string;
+  mediaType: string;
+  imageUrl?: string;
+  videoUrl?: string;
+  publishedPostId?: string;
+  createdAtMs: number;
+}
+
+export interface SocialDmChannelRecord {
+  channelId: string;
+  platform: SocialPlatform;
+  recipientId: string;
+  createdAtMs: number;
 }
 
 export interface SocialDmRecord {
@@ -118,6 +143,7 @@ export interface EmailMessageRecord {
   subject: string;
   text: string;
   html?: string;
+  inboxId?: string;
   idempotencyKey?: string;
   status: "sent" | "delivered" | "bounced" | "complained" | "unsubscribed";
   opened: boolean;
@@ -127,7 +153,7 @@ export interface EmailMessageRecord {
 
 export interface AdCampaignState {
   id: string;
-  platform: "meta_ads" | "google_ads" | "tiktok_ads";
+  platform: "meta_ads" | "google_ads" | "tiktok_ads" | "reddit_ads" | "x_ads";
   accountId: string;
   name: string;
   city: string;
@@ -193,7 +219,21 @@ export interface BeaconEventRecord {
 
 export interface WebhookSubscription {
   id: string;
-  service: "blooio" | "resend" | "sendgrid" | "postmark" | "luma" | "twilio";
+  service:
+    | "blooio"
+    | "resend"
+    | "sendgrid"
+    | "postmark"
+    | "luma"
+    | "twilio"
+    | "dub"
+    | "stripe"
+    | "x"
+    | "instagram"
+    | "tiktok"
+    | "reddit"
+    | "linkedin"
+    | "discord";
   url: string;
   secret: string;
   events: string[];
@@ -209,6 +249,161 @@ export interface OpsRecord {
   createdAtMs: number;
 }
 
+export interface OpsIdempotencyEntry {
+  bodyHash: string;
+  status: number;
+  response: Record<string, unknown>;
+}
+
+export interface StripeTransferReversalRecord {
+  id: string;
+  object: "transfer_reversal";
+  amount: number;
+  currency: string;
+  transfer: string;
+  created: number;
+}
+
+export interface StripeTransferRecord {
+  id: string;
+  object: "transfer";
+  amount: number;
+  amount_reversed: number;
+  currency: string;
+  destination: string;
+  reversed: boolean;
+  description?: string;
+  metadata: Record<string, string>;
+  created: number;
+  reversals: StripeTransferReversalRecord[];
+}
+
+export interface RentAHumanBountyRecord {
+  bountyId: string;
+  title: string;
+  brief: string;
+  city: string;
+  neighborhood: string;
+  budgetCents: number;
+  status: "open" | "claimed" | "proof_submitted" | "approved" | "rejected";
+  workerId?: string;
+  proofUrl?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type GmailWebFaultKind = "none" | "captcha" | "session_expired" | "account_mismatch";
+
+export interface GmailWebSentRecord {
+  slot: string;
+  account: string;
+  threadId: string;
+  to: string[];
+  subject: string;
+  bodyText: string;
+  bodyHtml: string;
+  attachments: string[];
+  sentAtMs: number;
+}
+
+export interface GmailWebRowRecord {
+  id: string;
+  bucket: "inbox" | "bounce" | "sent";
+  fromEmail: string;
+  fromName: string;
+  subject: string;
+  snippet: string;
+  threadId: string;
+  receivedLabel: string;
+  bouncedRecipient?: string;
+  kind?: string;
+  createdAtMs: number;
+}
+
+export interface GmailWebState {
+  accountsBySlot: Record<string, string>;
+  googleOneSlots: string[];
+  collapseRecipients: boolean;
+  fault: GmailWebFaultKind;
+  sent: GmailWebSentRecord[];
+  rows: GmailWebRowRecord[];
+}
+
+export interface ApolloOrganizationRecord {
+  id: string;
+  name: string;
+  primary_domain: string;
+  website_url: string;
+  industry: string;
+  estimated_num_employees: number;
+  city: string;
+  state: string;
+  country: string;
+}
+
+export interface ApolloPersonRecord {
+  id: string;
+  first_name: string;
+  last_name: string;
+  name: string;
+  title: string;
+  headline: string;
+  email: string;
+  email_status: "verified" | "guessed" | "unavailable";
+  linkedin_url: string;
+  city: string;
+  state: string;
+  country: string;
+  organization_id: string;
+  organization: ApolloOrganizationRecord;
+}
+
+export interface ApolloState {
+  creditsUsed: number;
+  creditLimit: number;
+  searchCalls: number;
+  matchCalls: number;
+  people: Map<string, ApolloPersonRecord>;
+  organizations: Map<string, ApolloOrganizationRecord>;
+}
+
+export interface LlmScriptedReply {
+  id: string;
+  provider?: "surplus" | "openai" | "*";
+  match?: string;
+  model?: string;
+  content: string;
+  finishReason?: "stop" | "length";
+  promptTokens?: number;
+  completionTokens?: number;
+  reasoningTokens?: number;
+  cachedTokens?: number;
+  cacheWriteTokens?: number;
+  status?: number;
+  errorBody?: Record<string, unknown>;
+  retryAfterSec?: number;
+  once?: boolean;
+}
+
+export interface LlmCallRecord {
+  id: string;
+  provider: "surplus" | "openai";
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  reasoningTokens: number;
+  cachedTokens: number;
+  buyerCostMicro: number;
+  finishReason: string;
+  status: number;
+  createdAtMs: number;
+}
+
+export interface LlmState {
+  scripted: LlmScriptedReply[];
+  calls: LlmCallRecord[];
+}
+
 export interface MockSessionState {
   sessionId: string;
   seed: number;
@@ -217,6 +412,8 @@ export interface MockSessionState {
   rng: Rng;
   socialAccounts: Map<string, SocialAccountState>;
   socialPosts: Map<string, SocialPostRecord>;
+  socialMediaContainers: Map<string, SocialMediaContainerRecord>;
+  socialDmChannels: Map<string, SocialDmChannelRecord>;
   socialDms: SocialDmRecord[];
   blooioLines: Map<string, BlooioLineState>;
   blooioMessages: Map<string, BlooioMessageRecord>;
@@ -235,11 +432,51 @@ export interface MockSessionState {
   dubBySlug: Map<string, string>;
   beaconEvents: BeaconEventRecord[];
   opsRecords: Map<string, OpsRecord>;
-  opsIdempotency: Map<string, Record<string, unknown>>;
+  opsIdempotency: Map<string, OpsIdempotencyEntry>;
+  stripeBalanceCents: number;
+  stripeTransfers: Map<string, StripeTransferRecord>;
+  rentahumanBounties: Map<string, RentAHumanBountyRecord>;
+  gmailWeb: GmailWebState;
+  apollo: ApolloState;
+  llm: LlmState;
   webhooks: Map<string, WebhookSubscription>;
 }
 
 export const DEFAULT_MOCK_EPOCH_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
+
+function createDefaultGmailWebState(): GmailWebState {
+  return {
+    accountsBySlot: {
+      "0": "personal@example.test",
+      "1": "operator@example.test",
+      "2": "team@example.test",
+      "3": "sandbox@example.test",
+    },
+    googleOneSlots: ["1"],
+    collapseRecipients: false,
+    fault: "none",
+    sent: [],
+    rows: [],
+  };
+}
+
+function createDefaultApolloState(): ApolloState {
+  return {
+    creditsUsed: 0,
+    creditLimit: 5000,
+    searchCalls: 0,
+    matchCalls: 0,
+    people: new Map(),
+    organizations: new Map(),
+  };
+}
+
+function createDefaultLlmState(): LlmState {
+  return {
+    scripted: [],
+    calls: [],
+  };
+}
 
 export function createSessionState(sessionId: string, seed: number, startMs: number): MockSessionState {
   const rng = new Rng(hash32("mock-session", sessionId, seed));
@@ -261,6 +498,8 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     rng,
     socialAccounts: new Map(),
     socialPosts: new Map(),
+    socialMediaContainers: new Map(),
+    socialDmChannels: new Map(),
     socialDms: [],
     blooioLines,
     blooioMessages: new Map(),
@@ -280,6 +519,12 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     beaconEvents: [],
     opsRecords: new Map(),
     opsIdempotency: new Map(),
+    stripeBalanceCents: 2_500_000,
+    stripeTransfers: new Map(),
+    rentahumanBounties: new Map(),
+    gmailWeb: createDefaultGmailWebState(),
+    apollo: createDefaultApolloState(),
+    llm: createDefaultLlmState(),
     webhooks: new Map(),
   };
 }

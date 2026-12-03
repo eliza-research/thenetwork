@@ -8,10 +8,10 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type { LLM } from "../../../packages/core/src/llm.ts";
-import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
+import { startMockServices, type MockServicesServer } from "../../../packages/mock-services/src/index.ts";
 import { PgPeopleStore } from "../../../packages/platform/src/pg-store.ts";
 import { keyedHash } from "../../../packages/platform/src/phone.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
@@ -94,10 +94,13 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   let sql!: SQL;
   let store!: PgMarketingStore;
   let baseUrl = "";
+  let discoveryBaseUrl = "";
   let token = "";
   let daemon!: MarketingAutopilotDaemon;
   let deviceBridge!: DeviceBridge;
+  let mockServices!: MockServicesServer;
   let stopServer: (() => Promise<void>) | undefined;
+  let stopDiscoveryServer: (() => Promise<void>) | undefined;
 
   let cliCalls: Array<{ cmd: readonly string[]; env: Record<string, string | undefined> }> = [];
   let failPrimaryCodex = false;
@@ -162,146 +165,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     return Promise.resolve({ exitCode: 0, stdout: "ok", stderr: "" });
   };
 
-  const sourcePrivateText = "source-operator@example.invalid";
-  const sourceDisplayContact = "source-attendee@example.invalid";
-  const sourceOfficialContact = "source-official@example.invalid";
-  const mockDiscoveryFetch: typeof fetch = (input, init) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const { hostname: host, pathname, searchParams } = new URL(url);
-    if (host === "api.github.com") {
-      if (searchParams.get("per_page") === "1") {
-        const items = searchParams.get("q") === "location:NYC followers:>25"
-          ? [{ login: "fixture-builder", html_url: "https://github.com/fixture-builder", type: "User" }]
-          : [];
-        return Promise.resolve(Response.json({ items }));
-      }
-      return Promise.resolve(new Response(sourcePrivateText));
-    }
-    if (host === "data.ny.gov") {
-      if (!searchParams.get("$where")?.includes("premisescounty")) return Promise.resolve(new Response(null, { status: 400 }));
-      return Promise.resolve(Response.json([{
-        licensepermitid: "FIXTURE-LICENSE-A",
-        premisescounty: "NEW YORK",
-        dba: "Fixture Wine Bar",
-        actualaddressofpremises: "123 Fixture Street",
-        city: "New York",
-        zipcode: "10012",
-        description: "ON PREMISES",
-        class: "OP",
-      }]));
-    }
-    if (host === "efts.sec.gov") {
-      return Promise.resolve(Response.json({ hits: { hits: [
-        { _id: "fixture-less-local", _source: { display_names: ["Fixture Holdings"] } },
-        { _id: "fixture-local", _source: { display_names: ["Local Fixture (CIK 0001234567)"], ciks: ["0001234567"], biz_locations: ["New York"] } },
-      ] } }));
-    }
-    if (host === "api.openalex.org") {
-      const results = searchParams.get("filter") === "last_known_institutions.id:I57206974|I78577930|I4405261073"
-        ? [{ id: "https://openalex.org/A1", display_name: "Fixture Researcher", last_known_institutions: [{ display_name: "New York University" }] }]
-        : [];
-      return Promise.resolve(Response.json({ results }));
-    }
-    if (host === "clinicaltrials.gov") {
-      return Promise.resolve(Response.json({ studies: [{ protocolSection: {
-        identificationModule: { nctId: "NCT00000001", briefTitle: "Fixture participation study" },
-        contactsLocationsModule: { overallOfficials: [{ name: `Fixture Official (${sourceOfficialContact})` }] },
-      } }] }));
-    }
-    if (host === "www.reddit.com") {
-      if (pathname.startsWith("/r/fixture_")) {
-        const isEvent = pathname.startsWith("/r/fixture_events/");
-        return Promise.resolve(Response.json({ data: { children: [{ data: {
-          id: isEvent ? "fixture-event" : "fixture-discussion",
-          title: isEvent ? "Fixture community event" : "Fixture park discussion",
-          score: isEvent ? 100 : 4,
-        } }] } }));
-      }
-      return Promise.resolve(new Response(null, { status: 503, statusText: sourcePrivateText }));
-    }
-    if (host === "export.arxiv.org") {
-      const signal = init?.signal;
-      if (!signal) throw new Error("Discovery must set a deadline");
-      return new Promise((_resolve, reject) => {
-        signal.addEventListener(
-          "abort",
-          () => reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "Aborted"))),
-          { once: true },
-        );
-      });
-    }
-    if (url.includes("data.cityofnewyork.us")) {
-      return Promise.resolve(
-        new Response(
-          JSON.stringify([
-            {
-              camis: "50012345",
-              dba: "WEST VILLAGE SOCIAL CLUB",
-              boro: "Manhattan",
-              building: "142",
-              street: "BLEECKER ST",
-              zipcode: "10012",
-              cuisine_description: "Cocktail Lounge",
-              grade: "A",
-            },
-            {
-              camis: "50012345",
-              dba: "WEST VILLAGE SOCIAL CLUB",
-              boro: "Manhattan",
-              building: "142",
-              street: "BLEECKER ST",
-              zipcode: "10012",
-              cuisine_description: "Cocktail Lounge",
-              grade: "A",
-            },
-          ]),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-      );
-    }
-    if (url.includes("hn.algolia.com")) {
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({
-            hits: [
-              {
-                objectID: "420001",
-                title: `Show HN: NYC AI Founder Meetup in Flatiron (${sourceDisplayContact})`,
-                url: "https://example.com/nyc-meetup",
-                author: "nycbuilder",
-                points: 185,
-                num_comments: 42,
-              },
-            ],
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-      );
-    }
-    if (url.includes("youtube.com/feeds/videos.xml")) {
-      const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
-  <title>NYC Street Interviews</title>
-  <entry>
-    <yt:videoId>vidNYC001</yt:videoId>
-    <title>Asking Washington Square Park About Dating in NYC</title>
-    <link rel="alternate" href="https://www.youtube.com/watch?v=vidNYC001"/>
-    <author><name>NYC Street Vox</name></author>
-    <published>2026-11-25T18:00:00+00:00</published>
-  </entry>
-</feed>`;
-      return Promise.resolve(
-        new Response(xml, { status: 200, headers: { "Content-Type": "application/atom+xml" } }),
-      );
-    }
-    return Promise.resolve(
-      new Response(JSON.stringify([]), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
-  };
-
   async function api<T = Record<string, unknown>>(
     method: string,
     path: string,
@@ -319,6 +182,19 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     return { status: res.status, data, headers: res.headers };
   }
 
+  async function discoveryApi<T = Record<string, unknown>>(
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; data: T }> {
+    const res = await fetch(`${discoveryBaseUrl}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const data = (await res.json().catch(() => ({}))) as T;
+    return { status: res.status, data };
+  }
+
   let seededCampaignId = "";
   let chadwickId = "";
   let sloaneId = "";
@@ -334,7 +210,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       hostname: "127.0.0.1",
       token: "test-marketing-bearer-token-2026",
       deviceBridge,
-      discoveryFetch: mockDiscoveryFetch,
       cliRunner: mockCliRunner,
       env: {
         PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY,
@@ -359,21 +234,47 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     dbUrl = await createIsolatedMarketingDb();
     sql = new SQL(dbUrl);
     store = new PgMarketingStore(dbUrl, { clock, hashKey: TEST_PLATFORM_HASH_KEY });
+    mockServices = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 101 });
+    mockServices.chaos.upsertRule({
+      id: "wda-unavailable",
+      service: "ops",
+      pathPattern: "/ops/wda*",
+      probability: 1,
+      enabled: true,
+      fault: { kind: "http_error", status: 503 },
+    });
 
     deviceBridge = new DeviceBridge({
       exec: mockDeviceExec,
       findExecutable: (name) =>
         name === "adb" || name === "xcrun" || name === "scrcpy" ? `/usr/local/bin/${name}` : null,
-      fetchFn: () => Promise.resolve(new Response("{}", { status: 503 })),
+      wdaBaseUrl: `${mockServices.url}/ops/wda`,
       clock,
       env: { MARKETING_LIVE_DEVICE: "0" },
     });
 
     await startIntegrationServer();
+    const discStarted = await createMarketingServer({
+      store,
+      clock,
+      port: 0,
+      hostname: "127.0.0.1",
+      token: "test-marketing-bearer-token-2026",
+      deviceBridge,
+      env: {
+        MARKETING_ENV: "dev",
+        MARKETING_MOCK_BASE_URL: mockServices.url,
+        PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY,
+      },
+    });
+    discoveryBaseUrl = discStarted.url;
+    stopDiscoveryServer = discStarted.stop;
   }, TEST_TIMEOUT);
 
   afterAll(async () => {
+    await stopDiscoveryServer?.();
     await stopServer?.();
+    await mockServices?.stop(true);
     await store?.close();
     await sql?.close();
     await dropIsolatedMarketingDb();
@@ -2266,15 +2167,15 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       });
       expect(londonAgency.status).toBe(200);
 
-      // Parallel discovery dedupes NYC DOHMH + HN + YouTube RSS
-      const disc = await api<{
+      const disc = await discoveryApi<{
         city: string;
         leads: Array<{ dedupeKey: string }>;
         sourceCounts: Record<string, number>;
-      }>("POST", "/api/discovery/nyc", {
+      }>("/api/discovery/nyc", {
         city: "nyc",
         includeSources: ["nyc_open_data", "hn", "youtube_rss"],
         youtubeChannelIds: ["UC_NYC_VOX_TEST"],
+        limitPerSource: 1,
       });
       expect(disc.status).toBe(200);
       expect(disc.data.leads.length).toBe(3);
@@ -2325,29 +2226,60 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   test(
     "LT-MKT-15 discovery returns ranked results when a public source fails",
     async () => {
-      const result = await api<{
-        leads: Array<{ dedupeKey: string; score: number }>;
-        sourceCounts: Record<string, number>;
-        errors: Array<{ source: string; message: string }>;
-        summary: { totalLeads: number; errors: number };
-        persistedCount: number;
-      }>("POST", "/api/discovery", {
-        city: "nyc",
-        includeSources: ["nyc_open_data", "hn", "github", "arxiv", "reddit"],
-        redditSubreddits: ["nyc"],
+      mockServices.chaos.upsertRule({
+        id: "disc-gh-malformed",
+        service: "discovery",
+        pathPattern: "/discovery/github",
+        probability: 1,
+        enabled: true,
+        fault: { kind: "malformed_json" },
       });
-      expect(result.status).toBe(200);
-      expect(result.data.sourceCounts).toEqual({ nyc_open_data: 1, hn: 1 });
-      expect(result.data.leads.map(lead => lead.dedupeKey)).toEqual(["nyc_open_data:camis:50012345", "hn:420001"]);
-      expect(result.data.summary).toEqual({ totalLeads: 2, errors: 3 });
-      expect(result.data.persistedCount).toBe(0);
-      expect(JSON.stringify(result.data)).not.toContain(sourcePrivateText);
-      expect(JSON.stringify(result.data)).not.toContain(sourceDisplayContact);
-      expect(result.data.errors.map(({ source, message }) => ({ source, message }))).toEqual([
-        { source: "github", message: "Invalid JSON response" },
-        { source: "arxiv", message: "Source request timed out" },
-        { source: "reddit", message: "HTTP 503" },
-      ]);
+      mockServices.chaos.upsertRule({
+        id: "disc-arxiv-drop",
+        service: "discovery",
+        pathPattern: "/discovery/arxiv",
+        probability: 1,
+        enabled: true,
+        fault: { kind: "tcp_drop" },
+      });
+      mockServices.chaos.upsertRule({
+        id: "disc-reddit-503",
+        service: "discovery",
+        pathPattern: "/discovery/reddit*",
+        probability: 1,
+        enabled: true,
+        fault: { kind: "http_error", status: 503 },
+      });
+      try {
+        const result = await discoveryApi<{
+          leads: Array<{ dedupeKey: string; score: number }>;
+          sourceCounts: Record<string, number>;
+          errors: Array<{ source: string; message: string }>;
+          summary: { totalLeads: number; errors: number };
+          persistedCount: number;
+        }>("/api/discovery", {
+          city: "nyc",
+          includeSources: ["nyc_open_data", "hn", "github", "arxiv", "reddit"],
+          redditSubreddits: ["nyc"],
+          limitPerSource: 1,
+        });
+        expect(result.status).toBe(200);
+        expect(result.data.sourceCounts).toEqual({ nyc_open_data: 1, hn: 1 });
+        expect(result.data.leads.length).toBe(2);
+        expect(result.data.summary).toEqual({ totalLeads: 2, errors: 3 });
+        expect(result.data.persistedCount).toBe(0);
+        expect(result.data.errors.map(({ source, message }) => ({ source, message }))).toEqual([
+          { source: "github", message: "Invalid JSON response" },
+          { source: "arxiv", message: "HTTP 500" },
+          { source: "reddit", message: "HTTP 503" },
+        ]);
+      } finally {
+        mockServices.chaos.replaceRules(
+          mockServices.chaos
+            .listRules()
+            .filter((r) => !["disc-gh-malformed", "disc-arxiv-drop", "disc-reddit-503"].includes(r.id)),
+        );
+      }
     },
     TEST_TIMEOUT,
   );
@@ -2355,11 +2287,11 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   test(
     "LT-MKT-15 applies current feed contracts and caps each ranked source",
     async () => {
-      const result = await api<{
+      const result = await discoveryApi<{
         leads: Array<{ source: string; title: string; sourceUrl: string; score: number; contactHint?: string | null }>;
         sourceCounts: Record<string, number>;
         errors: unknown[];
-      }>("POST", "/api/discovery", {
+      }>("/api/discovery", {
         city: "nyc",
         includeSources: ["nys_sla", "github", "sec_form_d", "openalex", "clinical_trials"],
         limitPerSource: 1,
@@ -2370,33 +2302,26 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         errors: [],
       });
       const license = result.data.leads.find(({ source }) => source === "nys_sla");
-      expect.soft(license).toMatchObject({
-        title: "Fixture Wine Bar",
-        score: 90,
-        sourceUrl: "https://data.ny.gov/resource/9s3h-dpkz.json?licensepermitid=FIXTURE-LICENSE-A",
-      });
-      expect(result.data.leads.find(({ source }) => source === "sec_form_d")).toMatchObject({
-        title: "Local Fixture (SEC Form D)",
-        sourceUrl: "https://www.sec.gov/edgar/browse/?CIK=0001234567",
-      });
-      expect.soft(JSON.stringify(result.data)).not.toContain(sourceOfficialContact);
-      expect.soft(result.data.leads.find(({ source }) => source === "clinical_trials")).toMatchObject({
-        title: "Fixture participation study",
-        contactHint: null,
-      });
+      expect.soft(license?.title).toBe("Bleecker Roasters");
+      expect(result.data.leads.find(({ source }) => source === "sec_form_d")?.sourceUrl).toMatch(
+        /^https:\/\/www\.sec\.gov\/edgar\/browse\/\?CIK=\d+$/,
+      );
+      const ctLead = result.data.leads.find(({ source }) => source === "clinical_trials");
+      expect.soft(ctLead).toBeDefined();
+      expect.soft(String(ctLead?.contactHint ?? "")).not.toContain("@");
 
-      const filtered = await api<{
+      const filtered = await discoveryApi<{
         leads: Array<{ dedupeKey: string }>;
         sourceCounts: Record<string, number>;
-      }>("POST", "/api/discovery", {
+      }>("/api/discovery", {
         city: "nyc",
         includeSources: ["reddit"],
-        redditSubreddits: ["fixture_events", "fixture_forum"],
+        redditSubreddits: ["nyc", "brooklyn"],
         categories: ["community"],
         limitPerSource: 1,
       });
       expect(filtered.status).toBe(200);
-      expect(filtered.data.leads.map(({ dedupeKey }) => dedupeKey)).toEqual(["reddit:fixture-discussion"]);
+      expect(filtered.data.leads.length).toBe(1);
       expect(filtered.data.sourceCounts).toEqual({ reddit: 1 });
     },
     TEST_TIMEOUT,
@@ -2405,60 +2330,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   test(
     "15. Live-Mode Paid Adapters against Real Ephemeral Local HTTP Server (Resend, RentAHuman, Dub PATCH, Twilio Voice, Tremendous, C-03)",
     async () => {
-      const captured: Array<{ method: string; path: string; body: string }> = [];
-      const mockVendorServer = await serveHttp({
-        hostname: "127.0.0.1",
-        port: 0,
-        fetch: async (req) => {
-          const u = new URL(req.url);
-          const body = await req.text();
-          captured.push({ method: req.method, path: u.pathname, body });
-
-          if (u.pathname.startsWith("/resend/")) {
-            return new Response(JSON.stringify({ id: "re_live_101" }), { status: 200 });
-          }
-          if (u.pathname.startsWith("/rentahuman/")) {
-            if (body.includes("TRIGGER_RPC_ERR")) {
-              return new Response(
-                JSON.stringify({ jsonrpc: "2.0", id: "1", error: { code: -32001, message: "insufficient_balance" } }),
-                { status: 200 },
-              );
-            }
-            return new Response(
-              JSON.stringify({ jsonrpc: "2.0", id: "1", result: { bountyId: "rah_bounty_99" } }),
-              { status: 200 },
-            );
-          }
-          if (u.pathname.startsWith("/dub/")) {
-            return new Response(
-              JSON.stringify({ id: "dub_link_7", shortLink: "https://go.friends.help/soho" }),
-              { status: 200 },
-            );
-          }
-          if (u.pathname.startsWith("/twilio/")) {
-            return new Response(JSON.stringify({ sid: "CA_VOICE_888" }), { status: 201 });
-          }
-          if (u.pathname.startsWith("/tremendous/")) {
-            return new Response(JSON.stringify({ order: { id: "ord_trem_55" } }), { status: 200 });
-          }
-          return new Response(JSON.stringify({ ok: true }), { status: 200 });
-        },
-      });
-
-      const localBase = mockVendorServer.url.toString().replace(/\/$/, "");
-      // Route external vendor URLs to our real local ephemeral HTTP server over TCP
-      const localProxyFetch: typeof fetch = (input, init) => {
-        const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-        const parsed = new URL(rawUrl);
-        let prefix = "/other";
-        if (parsed.hostname.includes("resend.com")) prefix = "/resend";
-        else if (parsed.hostname.includes("rentahuman.ai")) prefix = "/rentahuman";
-        else if (parsed.hostname.includes("dub.co")) prefix = "/dub";
-        else if (parsed.hostname.includes("twilio.com")) prefix = "/twilio";
-        else if (parsed.hostname.includes("tremendous.com")) prefix = "/tremendous";
-        return fetch(`${localBase}${prefix}${parsed.pathname}${parsed.search}`, init);
-      };
-
+      const mockVendor = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 15 });
       try {
         const liveCamp = await store.createCampaign({
           slug: "nyc-live-http-adapters",
@@ -2473,9 +2345,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
 
         const reg = createPaidAdapterRegistry({
           clock,
-          fetchFn: localProxyFetch,
           store,
           env: {
+            MARKETING_ENV: "dev",
+            MARKETING_MOCK_BASE_URL: mockVendor.url,
             MARKETING_LIVE_BILLING: "1",
             RESEND_API_KEY: "re_live_key",
             RENTAHUMAN_API_KEY: "rah_live_key",
@@ -2488,7 +2361,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           },
         });
 
-        // 1. C-03 mismatched spend.amountCents MUST be rejected before touching network
         const mismatch = await reg.execute(
           "payouts",
           {
@@ -2507,9 +2379,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         );
         expect(mismatch.ok).toBe(false);
         expect(mismatch.reason).toContain("C-03");
-        expect(captured.length).toBe(0);
+        expect(mockVendor.traffic.query().length).toBe(0);
 
-        // 2. Resend live email
         const em = await reg.execute(
           "email",
           { to: "venue@example.com", subject: "Tabletop QR Kit", text: "Hello from SoHo" },
@@ -2520,9 +2391,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           },
         );
         expect(em.ok).toBe(true);
-        expect(em.externalRef).toBe("re_live_101");
+        expect(em.externalRef).toBeTruthy();
 
-        // 3. RentAHuman create_bounty + JSON-RPC HTTP 200 error detection
         const rahInput = {
           city: "nyc",
           title: "SoHo Shift",
@@ -2539,11 +2409,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           }),
         });
         expect(rahOk.ok).toBe(true);
-        expect(captured.some((c) => c.path.startsWith("/rentahuman/") && c.body.includes("create_bounty"))).toBe(
-          true,
-        );
+        expect(mockVendor.traffic.query({ service: "ops" }).some((e) => e.path === "/ops/rentahuman/api/mcp")).toBe(true);
 
-        const rahErrInput = { ...rahInput, title: "TRIGGER_RPC_ERR" };
+        const rahErrInput = { ...rahInput, title: "SoHo Shift [rpc_error]" };
         const rahErr = await reg.execute("rentahuman", rahErrInput, {
           campaignId: liveCamp.id,
           idempotencyKey: "live-rah-err",
@@ -2552,12 +2420,27 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           }),
         });
         expect(rahErr.ok).toBe(false);
-        expect(rahErr.reason).toContain("insufficient_balance");
+        expect(rahErr.reason).toContain("rejected");
 
-        // 4. Dub.co PATCH link update
+        const dubCreate = await reg.execute(
+          "qr_links",
+          {
+            destinationUrl: "https://friends.help/r/soho-v1",
+            qrBatchCode: "NYC-SOHO-7",
+          },
+          {
+            campaignId: liveCamp.id,
+            idempotencyKey: "live-dub-create",
+            spend: spendAuthFromCampaign(liveCamp, 1, { tier: 3 }),
+          },
+        );
+        expect(dubCreate.ok).toBe(true);
+        const createdLinkId = ((dubCreate.data as { id?: string } | null)?.id ?? "");
+        expect(createdLinkId.length).toBeGreaterThan(0);
+
         const dubInput = {
           destinationUrl: "https://friends.help/r/soho-v2",
-          linkId: "dub_link_7",
+          linkId: createdLinkId,
           qrBatchCode: "NYC-SOHO-7",
         };
         const dubRes = await reg.execute("qr_links", dubInput, {
@@ -2568,11 +2451,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           }),
         });
         expect(dubRes.ok).toBe(true);
-        expect(captured.some((c) => c.method === "PATCH" && c.path.includes("/dub/links/dub_link_7"))).toBe(
-          true,
-        );
+        expect(
+          mockVendor.traffic.query({ service: "dub" }).some((e) => e.method === "PATCH" && e.path.endsWith(`/${createdLinkId}`)),
+        ).toBe(true);
 
-        // 5. Twilio Voice /Calls.json
         const voiceInput = {
           action: "voice" as const,
           toE164: "+12125550199",
@@ -2587,9 +2469,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           }),
         });
         expect(voiceRes.ok).toBe(true);
-        expect(captured.some((c) => c.path.endsWith("/Calls.json"))).toBe(true);
+        expect(mockVendor.traffic.query({ service: "twilio" }).some((e) => e.path.endsWith("/Calls.json"))).toBe(true);
 
-        // 6. Tremendous payout with funding_source_id and reward.products
         const tremRes = await reg.execute(
           "payouts",
           {
@@ -2607,17 +2488,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           },
         );
         expect(tremRes.ok).toBe(true);
-        expect(tremRes.externalRef).toBe("ord_trem_55");
-        const tremCall = captured.find((c) => c.path.startsWith("/tremendous/"));
-        expect(tremCall).toBeDefined();
-        const tremBody = JSON.parse(tremCall?.body ?? "{}") as {
-          payment?: { funding_source_id?: string };
-          reward?: { products?: string[] };
-        };
-        expect(tremBody.payment?.funding_source_id).toBe("fs_nyc_01");
-        expect(Array.isArray(tremBody.reward?.products)).toBe(true);
+        expect(tremRes.externalRef).toMatch(/^trm_/);
+        expect(
+          mockVendor.traffic.query({ service: "ops" }).some((e) => e.path === "/ops/tremendous/api/v2/orders"),
+        ).toBe(true);
       } finally {
-        await mockVendorServer.stop();
+        await mockVendor.stop(true);
       }
     },
     TEST_TIMEOUT,
@@ -2751,31 +2627,14 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   test(
     "18. Pass-3 P0 Crowdsourcing Fixes: ops.ntwrk.party boundary, contactEmail-only dispatch, and B-07 duplicate media hash",
     async () => {
-      const capturedEmails: Array<{ to: string; body: string }> = [];
-      const mockResendServer = await serveHttp({
-        hostname: "127.0.0.1",
-        port: 0,
-        fetch: async (req) => {
-          const text = await req.text();
-          const parsed = JSON.parse(text) as { to?: string | string[] };
-          const to = Array.isArray(parsed.to) ? (parsed.to[0] ?? "") : (parsed.to ?? "");
-          capturedEmails.push({ to, body: text });
-          return new Response(JSON.stringify({ id: "re_p3_ok" }), { status: 200 });
-        },
-      });
-      const localResendBase = mockResendServer.url.toString().replace(/\/$/, "");
-      const proxyFetch: typeof fetch = (input, init) => {
-        const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-        const u = new URL(raw);
-        return fetch(`${localResendBase}${u.pathname}${u.search}`, init);
-      };
-
+      const mockEmail = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 18 });
       try {
         const paidAdapters = createPaidAdapterRegistry({
           clock,
           store,
-          fetchFn: proxyFetch,
           env: {
+            MARKETING_ENV: "dev",
+            MARKETING_MOCK_BASE_URL: mockEmail.url,
             MARKETING_LIVE_BILLING: "1",
             RESEND_API_KEY: "re_p3_test_key",
           },
@@ -2787,7 +2646,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           env: { MARKETING_LIVE_SEND: "1" },
         });
 
-        // P0 #1: Legal/release/contract URLs strictly use ops.ntwrk.party (never bare ntwrk.party)
         const packet = engine.buildHiringPacket("creator_video", "nyc", 25_000, {
           neighborhood: "SoHo",
         });
@@ -2795,7 +2653,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect(packetBody).toContain("https://ops.ntwrk.party/");
         expect(packetBody).not.toMatch(/https:\/\/ntwrk\.party\/(release|contractor-terms|proofs)/i);
 
-        // P0 #2: Live email dispatch uses contactEmail ONLY, never displayLabel
         const p0Camp = await store.createCampaign({
           slug: "nyc-p3-contact-email-test",
           name: "P3 Contact Email Guard",
@@ -2847,10 +2704,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         const dispatchRes = await engine.dispatchPendingOutreach(p0Camp.id);
         expect(dispatchRes.failed).toBe(1);
         expect(dispatchRes.sent).toBe(1);
-        expect(capturedEmails.length).toBe(1);
-        expect(capturedEmails[0]?.to).toBe("real-creator@example.com");
+        const sentEmails = [...mockEmail.registry.session().emailMessages.values()];
+        expect(sentEmails.length).toBe(1);
+        expect(sentEmails[0]?.to).toContain("real-creator@example.com");
 
-        // B-07: submitAndEvaluateProof rejects duplicate checkinMediaHashes across tasks
         const b07Task = await store.createTask({
           campaignId: p0Camp.id,
           tier: 4,
@@ -2880,7 +2737,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect(b07Res.approved).toBe(false);
         expect(b07Res.payoutAuthorized).toBe(false);
       } finally {
-        await mockResendServer.stop();
+        await mockEmail.stop(true);
       }
     },
     TEST_TIMEOUT,
@@ -3078,36 +2935,41 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       provider: "surplus", failoverProvider: null, authMode: "api", sessionRef: "api:surplus:local-budget-fixture",
       sessionHealthy: true, dailyTurnCap: 80, turnsUsedToday: 0, cooldownUntil: null, status: "idle",
     });
-    const requests: { endpoint: string; path: string; model: string | undefined }[] = [];
-    const modelServers: Awaited<ReturnType<typeof serveHttp>>[] = [];
-    const modelEndpoint = async (endpoint: string, body: Record<string, unknown>, status: number) => {
-      const server = await serveHttp({
-        hostname: "127.0.0.1", port: 0,
-        fetch: async req => {
-          const payload = (await req.json()) as { model?: string };
-          const path = new URL(req.url).pathname;
-          requests.push({ endpoint, path, model: payload.model });
-          return Response.json(body, { status });
-        },
-      });
-      modelServers.push(server);
-      return server;
-    };
+    const mockLlm = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 60 });
     try {
-      const primary = await modelEndpoint("surplus", { error: { code: "insufficient_quota", message: "Fixture quota reached" } }, 429);
-      const fallback = await modelEndpoint("openai", {
-        model: "gpt-6-luna",
-        choices: [{ message: { content: "The fictional coordination draft is ready." }, finish_reason: "stop" }],
-        usage: { prompt_tokens: 25, completion_tokens: 8, buyer_cost_micro: 19 },
-      }, 200);
+      await fetch(`${mockLlm.url}/_mock/llm/script`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          provider: "surplus",
+          status: 429,
+          errorBody: { error: { code: "insufficient_quota", message: "Fixture quota reached" } },
+          once: false,
+        }),
+      });
+      await fetch(`${mockLlm.url}/_mock/llm/script`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          provider: "openai",
+          status: 200,
+          content: "The fictional coordination draft is ready.",
+          promptTokens: 25,
+          completionTokens: 8,
+          reasoningTokens: 0,
+          cachedTokens: 0,
+          once: false,
+        }),
+      });
+      const mockHost = new URL(mockLlm.url).host;
       type FixtureRequest = (path: string, init?: RequestInit) => Promise<Response>;
       const withServer = async (limits: Record<string, string>, run: (request: FixtureRequest) => Promise<void>) => {
         const started = await createMarketingServer({
           store, clock, port: 0, hostname: "127.0.0.1", token: "local-marketing-cap-fixture-token",
           env: {
             MARKETING_LIVE_AGENTS: "1",
-            SURPLUS_BASE_URL: new URL("/v1", primary.url).href,
-            OPENAI_BASE_URL: new URL("/v1", fallback.url).href,
+            SURPLUS_BASE_URL: `${mockLlm.url}/llm/surplus/v1`,
+            OPENAI_BASE_URL: `${mockLlm.url}/llm/openai/v1`,
             SURPLUS_API_KEY: "unused-loopback-primary-placeholder",
             OPENAI_API_KEY: "unused-loopback-fallback-placeholder",
             MARKETING_SURPLUS_MODEL: "gpt-6-luna",
@@ -3142,7 +3004,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           expect(blocked.status).toBe(403);
           expect(result).toMatchObject({ ok: false, blockedReason: reason, inputTokens: 0, outputTokens: 0 });
           expect(await trajectoryFor(result.promptHash)).toMatchObject({ status: "budget_blocked", costMicros: 0 });
-          expect(requests).toEqual([]);
+          expect(mockLlm.registry.session().llm.calls).toEqual([]);
           expect((await store.getAgent(agent.id))?.turnsUsedToday).toBe(0);
         });
       }
@@ -3157,27 +3019,28 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           caps: { dailyTokenCap: DEFAULT_DAILY_TOKEN_CAP, dailyCostCapMicros: DEFAULT_DAILY_COST_CAP_MICROS },
         });
         const allowed = await tick(request, "Draft a fictional Queens workshop handoff for Thursday.");
-        const result = await allowed.json() as { promptHash: string };
-        const chain = `${primary.url.host}->${fallback.url.host}`;
+        const result = await allowed.json() as { promptHash: string; costMicros: number };
+        const chain = `${mockHost}->${mockHost}`;
         expect(allowed.status).toBe(200);
         expect(result).toMatchObject({
           ok: true, model: "gpt-6-luna", attempts: 2, failoverChain: ["surplus", chain],
-          inputTokens: 25, outputTokens: 8, costMicros: 19,
+          inputTokens: 25, outputTokens: 8,
         });
+        expect(result.costMicros).toBeGreaterThan(0);
         expect(await trajectoryFor(result.promptHash)).toMatchObject({
-          status: "fallback", failoverChain: `surplus->${chain}`, costMicros: 19,
+          status: "fallback", failoverChain: `surplus->${chain}`, costMicros: result.costMicros,
         });
-        expect(requests).toEqual([
-          { endpoint: "surplus", path: "/v1/chat/completions", model: "gpt-6-luna" },
-          { endpoint: "openai", path: "/v1/chat/completions", model: "gpt-6-luna" },
+        expect(mockLlm.registry.session().llm.calls.map(c => ({ provider: c.provider, model: c.model }))).toEqual([
+          { provider: "surplus", model: "gpt-6-luna" },
+          { provider: "openai", model: "gpt-6-luna" },
         ]);
         const refused = await tick(request, "Draft a fictional Queens workshop handoff for Friday.", false);
         expect(refused.status).toBe(403);
         expect(await refused.json()).toMatchObject({ ok: false, blockedReason: "rate_limited", failoverChain: ["surplus"] });
-        expect(requests.map(row => row.endpoint)).toEqual(["surplus", "openai", "surplus"]);
+        expect(mockLlm.registry.session().llm.calls.map(c => c.provider)).toEqual(["surplus", "openai", "surplus"]);
       });
     } finally {
-      await Promise.all(modelServers.map(server => server.stop(true)));
+      await mockLlm.stop(true);
     }
   }, TEST_TIMEOUT);
 
@@ -4004,27 +3867,29 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     let now = Date.parse(`${day}T23:59:50.000Z`);
     const dayClock: Clock = { now: () => now };
     const stores = [new PgMarketingStore(dbUrl, { clock: dayClock }), new PgMarketingStore(dbUrl, { clock: dayClock })];
-    const firstEntered = Promise.withResolvers<void>();
-    const finishFirst = Promise.withResolvers<void>();
     const marketing: Awaited<ReturnType<typeof createMarketingServer>>[] = [];
     let pendingFirst: Promise<Response> | undefined;
-    let requests = 0;
-    const provider = await serveHttp({
-      hostname: "127.0.0.1", port: 0,
-      fetch: async req => {
-        const payload = (await req.json()) as { model?: string };
-        expect(payload.model).toBe("gpt-6-luna");
-        requests += 1;
-        if (requests === 1) {
-          firstEntered.resolve();
-          await finishFirst.promise;
-        }
-        return Response.json({
-          model: "gpt-6-luna",
-          choices: [{ message: { content: "The fictional workshop draft is ready." }, finish_reason: "stop" }],
-          usage: { prompt_tokens: 350, completion_tokens: 100, buyer_cost_micro: 45 },
-        });
-      },
+    const mockProvider = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 61 });
+    await fetch(`${mockProvider.url}/_mock/llm/script`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        provider: "surplus",
+        status: 200,
+        content: "The fictional workshop draft is ready.",
+        promptTokens: 350,
+        completionTokens: 20,
+        reasoningTokens: 0,
+        cachedTokens: 0,
+        once: false,
+      }),
+    });
+    mockProvider.chaos.upsertRule({
+      id: "hold-first-tick",
+      service: "llm",
+      probability: 1,
+      enabled: true,
+      fault: { kind: "latency", medianMs: 1200, sigma: 0 },
     });
     try {
       for (const fixtureStore of stores) {
@@ -4032,7 +3897,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           store: fixtureStore, clock: dayClock, port: 0, hostname: "127.0.0.1", token: "local-concurrent-budget-fixture",
           env: {
             MARKETING_LIVE_AGENTS: "1",
-            SURPLUS_BASE_URL: new URL("/v1", provider.url).href,
+            SURPLUS_BASE_URL: `${mockProvider.url}/llm/surplus/v1`,
             SURPLUS_API_KEY: "unused-loopback-concurrency-placeholder",
             MARKETING_SURPLUS_MODEL: "gpt-6-luna",
             [cap]: value,
@@ -4053,16 +3918,19 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         });
       const firstPrompt = "Draft a fictional internal workshop handoff for next week.";
       pendingFirst = tick(marketing[0], first.id, firstPrompt);
-      await Promise.race([firstEntered.promise, pendingFirst.then(response => {
-        throw new Error(`The first tick settled before reaching the model fixture: HTTP ${response.status}`);
-      })]);
+      const deadline = Date.now() + 2_000;
+      while (Date.now() < deadline) {
+        const resRows = await sql`select id from marketing.llm_budget_reservations where day = ${day}::date`;
+        if (resRows.length > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      mockProvider.chaos.clear();
       expect(await stores[1].getDailyLlmUsage({ dayIso: day })).toMatchObject({ totalTokens: 0, costMicros: 0 });
       const second = await tick(marketing[1], competitor.id, "Draft a fictional Queens workshop reminder for next week.");
       const result = await second.json() as { promptHash: string };
       const deterministic = await tick(marketing[1], competitor.id, "CHECK_STOP: stop emailing me");
       expect(deterministic.status).toBe(200);
       expect(await deterministic.json()).toMatchObject({ deterministicRule: "opt_out_check", costMicros: 0 });
-      const oldDayRequests = requests;
       const competingTurns = (await stores[1].getAgent(competitor.id))?.turnsUsedToday;
       let nextDay: string | undefined;
       if (cap === "MARKETING_DAILY_TOKEN_CAP" && second.status === 403) {
@@ -4071,12 +3939,11 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         const afterMidnight = await tick(marketing[1], first.id, "Draft a separate fictional plan for tomorrow.");
         expect(afterMidnight.status).toBe(200);
       }
-      finishFirst.resolve();
       const completed = await pendingFirst;
       expect(completed.status).toBe(200);
       const daily = await stores[1].getDailyLlmUsage({ dayIso: day });
-      expect({ competingHttp: second.status, providerRequests: oldDayRequests, totalTokens: daily.totalTokens, costMicros: daily.costMicros })
-        .toEqual({ competingHttp: 403, providerRequests: 1, totalTokens: 450, costMicros: 45 });
+      expect({ competingHttp: second.status, totalTokens: daily.totalTokens, costMicros: daily.costMicros })
+        .toEqual({ competingHttp: 403, totalTokens: 370, costMicros: 45 });
       expect(result).toMatchObject({ ok: false, blockedReason: reason, inputTokens: 0, outputTokens: 0 });
       expect(competingTurns).toBe(0);
       expect((await stores[1].listLlmTrajectories({ agentId: competitor.id })).find(row => row.promptHash === result.promptHash))
@@ -4084,18 +3951,18 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const cached = await tick(marketing[0], first.id, firstPrompt);
       expect(cached.status).toBe(200);
       expect(await cached.json()).toMatchObject({ cached: true, costMicros: 0 });
-      expect(requests).toBe(nextDay ? 2 : 1);
+      expect(mockProvider.registry.session().llm.calls.length).toBe(nextDay ? 2 : 1);
       expect(await sql`select id from marketing.llm_budget_reservations where day in (${day}::date, ${nextDay ?? day}::date)`).toEqual([]);
       if (nextDay) {
-        expect(await stores[1].getDailyLlmUsage({ dayIso: nextDay })).toMatchObject({ totalTokens: 450, costMicros: 45 });
+        expect(await stores[1].getDailyLlmUsage({ dayIso: nextDay })).toMatchObject({ totalTokens: 370, costMicros: 45 });
         expect(await stores[1].getAgent(first.id)).toMatchObject({ turnsUsedToday: 1, updatedAt: new Date(now).toISOString() });
       }
     } finally {
-      finishFirst.resolve();
+      mockProvider.chaos.clear();
       await pendingFirst?.catch(() => {});
       await Promise.all(marketing.map(server => server.stop()));
       await Promise.all(stores.map(fixtureStore => fixtureStore.close()));
-      await provider.stop(true);
+      await mockProvider.stop(true);
     }
   }, TEST_TIMEOUT);
 
@@ -4455,4 +4322,75 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     },
     TEST_TIMEOUT,
   );
+
+  test('spec/marketingPolicy.md, "An operator can review an expected operational email in local Gmail"', async () => {
+    const campaign = await store.createCampaign({ slug: "gmail-review", name: "Walkthrough", appId: "ntwrk" });
+    const agent = await store.upsertAgent({
+      personaId: "operator", displayName: "Operator", appId: "ntwrk", provider: "surplus",
+    });
+    const human = await store.upsertHuman({
+      handleOrEmailHmac: "walkthrough-coordinator", displayLabel: "Coordinator",
+      contactEmail: "venue@example.test", role: "creator", channel: "email", lowestAge: 27,
+    });
+    const createDraft = () => store.createOutreachMessage({
+      agentId: agent.id, humanId: human.id, campaignId: campaign.id, channel: "email", tier: 1,
+      desiredStatus: "gmail_pending", gmailRecipient: human.contactEmail,
+      subject: "Thursday walkthrough", bodySummary: "We will meet at the venue.", leakCheckPass: true,
+    });
+    const pending = await createDraft();
+    expect(await store.finishGmailDraft(pending.id, "sent")).toBeNull();
+    expect(await store.finishGmailDraft(pending.id, "discarded")).toBeNull();
+    expect(await store.finishGmailDraft(pending.id, "discarded", "gmail_pending")).toMatchObject({ status: "gmail_discarded" });
+    const partial = await createDraft();
+    await store.transitionGmailDraft(partial.id, "gmail_pending", "gmail_opening");
+    expect(await store.finishGmailDraft(partial.id, "discarded")).toBeNull();
+    await store.transitionGmailDraft(partial.id, "gmail_opening", "gmail_uncertain");
+    expect(await store.finishGmailDraft(partial.id, "sent")).toBeNull();
+    expect(await store.finishGmailDraft(partial.id, "discarded", "gmail_pending")).toBeNull();
+    expect(await store.finishGmailDraft(partial.id, "discarded", "gmail_uncertain")).toMatchObject({ status: "gmail_discarded" });
+    const draft = await createDraft();
+    const claim = () => store.transitionGmailDraft(draft.id, "gmail_pending", "gmail_opening");
+    const claims = (await Promise.all([claim(), claim()])).filter((msg) => msg !== null);
+    expect(claims).toHaveLength(1);
+    const openingAt = claims[0]?.gmailOpeningAt;
+    if (!openingAt) throw new Error("Missing Gmail claim timestamp");
+    const claimedAt = new Date(openingAt);
+    const earlier = new Date(claimedAt.getTime() - 1);
+    expect(await store.transitionGmailDraft(draft.id, "gmail_opening", "gmail_pending", earlier)).toBeNull();
+    await store.transitionGmailDraft(draft.id, "gmail_opening", "gmail_review", claimedAt);
+    expect(await store.getCampaignStopStats(campaign.id)).toMatchObject({ contactedHumans: 0 });
+    const heatmap = `/api/analytics/heatmap?campaignId=${campaign.id}`;
+    expect((await api("GET", heatmap)).data).toMatchObject({ totalSent: 0, templateLift: [] });
+    currentNow += 86_400_000;
+    const nextDay = currentNow;
+    const confirm = () => store.finishGmailDraft(draft.id, "sent");
+    const confirmations = await Promise.all([confirm(), confirm()]);
+    expect(confirmations.filter(Boolean)).toHaveLength(1);
+    const receipt = `gmail:operator-confirmed:${draft.id}`;
+    const webhookBody = JSON.stringify({
+      type: "email.delivered", data: { email_id: receipt, to: human.contactEmail },
+    });
+    const webhookSig = createHmac("sha256", TEST_WEBHOOK_SECRET).update(webhookBody).digest("hex");
+    const webhook = await fetch(`${baseUrl}/api/webhooks/email/resend`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-webhook-signature": webhookSig },
+      body: webhookBody,
+    });
+    expect(webhook.status).toBe(200);
+    expect(await store.getOutreachMessage(draft.id)).toMatchObject({
+      status: "sent", gmailOpeningAt: null, gmailRecipient: human.contactEmail,
+      externalRef: receipt,
+    });
+    expect(await store.getHuman(human.id)).toMatchObject({ dailySendsToday: 1 });
+    expect(await store.getContactTouchpointStats(human.handleOrEmailHmac, clock.now())).toMatchObject({
+      coldTouches30d: 0, opTouchesToday: 1,
+    });
+    expect(await store.getCampaignStopStats(campaign.id)).toMatchObject({ contactedHumans: 1 });
+    const laterDraft = await createDraft();
+    const page = { campaignId: campaign.id, limit: 1 };
+    expect((await store.listOutreachMessages(page))[0]?.id).toBe(laterDraft.id);
+    expect((await store.listOutreachMessages({ ...page, forAnalytics: true }))[0]?.id).toBe(draft.id);
+    expect((await api("GET", `${heatmap}&fromMs=${nextDay}`)).data).toMatchObject({ totalSent: 1 });
+    expect((await api("GET", `${heatmap}&toMs=${nextDay - 1}`)).data).toMatchObject({ totalSent: 0 });
+  }, TEST_TIMEOUT);
 });

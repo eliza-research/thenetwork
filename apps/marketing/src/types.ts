@@ -159,6 +159,7 @@ export type HumanRole =
 
 export type OutreachChannel =
   | "email"
+  | "gmail_local"
   | "craigslist"
   | "rentahuman"
   | "youtube"
@@ -180,7 +181,13 @@ export type OutreachChannel =
 
 export type OutreachDirection = "outbound" | "inbound";
 
+export const GMAIL_DRAFT_STATUSES = ["gmail_pending", "gmail_opening", "gmail_review", "gmail_uncertain"] as const;
+export type GmailDraftStatus = (typeof GMAIL_DRAFT_STATUSES)[number];
+
 export type OutreachStatus =
+  | GmailDraftStatus
+  | "gmail_discarded"
+  | "drafted"
   | "queued"
   | "sent"
   | "delivered"
@@ -261,7 +268,8 @@ export interface Campaign {
   dailySpentCents: number;
   billingArmed: boolean;
   slopCashEnabled: boolean;
-  status: "draft" | "active" | "paused" | "completed";
+  status: "draft" | "active" | "paused" | "completed" | "archived";
+  notes?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -381,11 +389,31 @@ export interface OutreachMessage {
   direction?: OutreachDirection;
   tier: ImplementationTier;
   subject: string | null;
+  gmailRecipient?: string | null;
+  gmailOpeningAt?: string | null;
   bodySummary: string;
   leakCheckPass: boolean;
   status: OutreachStatus;
   externalRef: string | null;
+  sentAt?: string | null;
   createdAt: string;
+}
+
+export function isUnsentGmailDraft(message: OutreachMessage): boolean {
+  if (message.status === "drafted" || message.status.startsWith("gmail_")) return true;
+  if (message.gmailRecipient != null) {
+    return (
+      message.status !== "sent" &&
+      message.status !== "delivered" &&
+      message.status !== "replied" &&
+      message.status !== "bounced"
+    );
+  }
+  return false;
+}
+
+export function outreachTelemetryTime(message: OutreachMessage): string {
+  return message.gmailRecipient && message.sentAt ? message.sentAt : message.createdAt;
 }
 
 export type AttributionEventKind =
@@ -793,7 +821,7 @@ export type PlatformInteractionOutcome =
 export interface PlatformInteractionRecord {
   id: string;
   campaignId: string | null;
-  platform: CanonicalOutreachPlatform | "email";
+  platform: CanonicalOutreachPlatform | "email" | "discord" | "gmail_local";
   channelAccountId: string | null;
   contactHash: string;
   direction: "outbound" | "inbound";

@@ -18,6 +18,7 @@
 import { createHash } from "node:crypto";
 import { RealClock } from "../../../../packages/core/src/clock.ts";
 import { requireCityPack } from "../city-registry.ts";
+import { resolveMockBaseUrl } from "../compliance-runtime.ts";
 import {
   DEFAULT_APOLLO_CENTS_PER_CREDIT,
   DEFAULT_APOLLO_DAILY_CREDIT_CAP,
@@ -442,7 +443,13 @@ export class ApolloEnrichmentAdapter {
     this.sleepFn = opts.sleepFn ?? defaultSleep;
   }
 
+  private resolveApiBaseUrl(): string {
+    const mockBase = resolveMockBaseUrl(this.env);
+    return mockBase ? `${mockBase}/ops/apollo/v1` : APOLLO_API_BASE;
+  }
+
   private hasLiveCredentials(): boolean {
+    if (resolveMockBaseUrl(this.env) !== null) return true;
     const key = this.env["APOLLO_API_KEY"]?.trim();
     return Boolean(key && key.length > 0 && this.env["MARKETING_LIVE_BILLING"] === "1");
   }
@@ -503,8 +510,9 @@ export class ApolloEnrichmentAdapter {
     path: string,
     body?: Record<string, unknown>,
   ): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
-    const apiKey = this.env["APOLLO_API_KEY"]?.trim() ?? "";
-    const url = `${APOLLO_API_BASE}${path}`;
+    const mockBase = resolveMockBaseUrl(this.env);
+    const apiKey = this.env["APOLLO_API_KEY"]?.trim() || (mockBase ? "mock-apollo-key" : "");
+    const url = `${this.resolveApiBaseUrl()}${path}`;
 
     for (let attempt = 0; attempt <= APOLLO_MAX_429_RETRIES; attempt += 1) {
       const res = await this.fetchFn(url, {
@@ -546,8 +554,8 @@ export class ApolloEnrichmentAdapter {
       dailyCreditCap: this.dailyCreditCap,
       monthlyCreditCap: this.monthlyCreditCap,
       dailySearchCap: this.dailySearchCap,
-      liveConfigured: Boolean(this.env["APOLLO_API_KEY"]?.trim()),
-      liveBillingEnabled: this.env["MARKETING_LIVE_BILLING"] === "1",
+      liveConfigured: Boolean(this.env["APOLLO_API_KEY"]?.trim() || resolveMockBaseUrl(this.env)),
+      liveBillingEnabled: this.env["MARKETING_LIVE_BILLING"] === "1" || resolveMockBaseUrl(this.env) !== null,
     };
   }
 
@@ -663,9 +671,10 @@ export class ApolloEnrichmentAdapter {
         has_email: true,
       }));
     } else {
+      const personLocations = city === "nyc" ? ["New York", "Brooklyn"] : [pack.label];
       const res = await this.requestApollo("POST", "/mixed_people/api_search", {
         person_titles: titles,
-        person_locations: [pack.label],
+        person_locations: personLocations,
         q_keywords: keywords.length > 0 ? keywords.join(" ") : undefined,
         per_page: perPage,
         page,
@@ -1328,6 +1337,7 @@ export class ApolloEnrichmentAdapter {
         sharedExactProblem: input.sharedExactProblem,
       });
 
+      const validDraft = draft.valid;
       const prospect = await this.store.createVipProspect({
         campaignId: campaign.id,
         city,
@@ -1338,8 +1348,8 @@ export class ApolloEnrichmentAdapter {
         sourceUrl: enrichResult.person.linkedinUrl,
         prestigeScore: candidate.prestigeScore,
         contactEmail: enrichResult.person.workEmail,
-        inviteDraft: draft.body,
-        status: enrichResult.person.verifiedWorkEmail ? "drafted" : "discovered",
+        inviteDraft: validDraft ? draft.body : null,
+        status: validDraft && enrichResult.person.verifiedWorkEmail ? "drafted" : "discovered",
       });
       persistedCount += 1;
 
@@ -1347,8 +1357,9 @@ export class ApolloEnrichmentAdapter {
         prospect,
         searchCandidate: candidate,
         enrichResult,
-        draftSubject: draft.subject,
-        draftBody: draft.body,
+        draftSubject: validDraft ? draft.subject : null,
+        draftBody: validDraft ? draft.body : null,
+        ...(validDraft ? {} : { skippedReason: `invalid_vip_draft:${draft.errors.join(",")}` }),
       });
     }
 

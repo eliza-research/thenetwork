@@ -34,6 +34,33 @@ export function signLumaPayload(secret: string, rawBody: string): string {
   return `sha256=${hex}`;
 }
 
+export function signDubPayload(secret: string, rawBody: string): string {
+  return createHmac("sha256", secret).update(rawBody).digest("hex");
+}
+
+export function signStripePayload(secret: string, timestampSec: number, rawBody: string): string {
+  const v1 = createHmac("sha256", secret).update(`${timestampSec}.${rawBody}`).digest("hex");
+  return `t=${timestampSec},v1=${v1}`;
+}
+
+export function signTwilioSignature(
+  authToken: string,
+  url: string,
+  params: Record<string, string>,
+): string {
+  const sortedKeys = Object.keys(params).sort();
+  let data = url;
+  for (const key of sortedKeys) {
+    data += key + (params[key] ?? "");
+  }
+  return createHmac("sha1", authToken).update(data).digest("base64");
+}
+
+export function signGenericHmacPayload(secret: string, rawBody: string): string {
+  const hex = createHmac("sha256", secret).update(rawBody).digest("hex");
+  return `sha256=${hex}`;
+}
+
 export class WebhookDispatcher {
   private readonly clock: MockClockAdapter;
   private readonly fetchFn: typeof fetch;
@@ -61,44 +88,60 @@ export class WebhookDispatcher {
 
     const results: DispatchedWebhookResult[] = [];
     for (const sub of subs) {
+      const result = await this.deliverToSubscription(state, sub, service, eventType, payload);
+      results.push(result);
+    }
+    return results;
+  }
+
+  async dispatchForm(
+    state: MockSessionState,
+    service: WebhookSubscription["service"],
+    eventType: string,
+    params: Record<string, string>,
+    overrideUrl?: string,
+    overrideSecret?: string,
+  ): Promise<DispatchedWebhookResult[]> {
+    const subs = [...state.webhooks.values()].filter(
+      (sub) =>
+        sub.active &&
+        sub.service === service &&
+        (sub.events.length === 0 || sub.events.includes("*") || sub.events.includes(eventType)),
+    );
+    const targets: Array<{ id: string; url: string; secret: string }> = overrideUrl
+      ? [
+          {
+            id: `direct_${service}`,
+            url: overrideUrl,
+            secret: overrideSecret ?? subs[0]?.secret ?? "mock-twilio-auth-token",
+          },
+        ]
+      : subs.map((s) => ({ id: s.id, url: s.url, secret: s.secret }));
+    if (targets.length === 0) return [];
+
+    const results: DispatchedWebhookResult[] = [];
+    for (const target of targets) {
       this.deliverySeq += 1;
       const deliveryId = `whd_${state.seed}_${this.deliverySeq.toString(36).padStart(6, "0")}`;
-      const rawBody = JSON.stringify(payload);
-      const tsSec = this.clock.unixSec();
+      const formBody = new URLSearchParams(params).toString();
       const headers: Record<string, string> = {
-        "content-type": "application/json",
+        "content-type": "application/x-www-form-urlencoded",
         "x-mock-session": state.sessionId,
       };
-
-      if (service === "blooio") {
-        headers[SIGNATURE_HEADER] = signBlooioPayload(sub.secret, rawBody, tsSec);
-        headers[DELIVERY_HEADER] = deliveryId;
-      } else if (service === "resend") {
-        headers["svix-id"] = deliveryId;
-        headers["svix-timestamp"] = String(tsSec);
-        headers["svix-signature"] = signSvixPayload(sub.secret, deliveryId, tsSec, rawBody);
-      } else if (service === "luma") {
-        headers["x-luma-signature"] = signLumaPayload(sub.secret, rawBody);
-        headers["x-luma-timestamp"] = String(tsSec);
-      } else if (service === "sendgrid") {
-        headers["x-twilio-email-event-webhook-timestamp"] = String(tsSec);
-        headers["x-twilio-email-event-webhook-signature"] = createHmac("sha256", sub.secret)
-          .update(`${tsSec}${rawBody}`)
-          .digest("base64");
-      } else if (service === "postmark") {
-        headers["x-postmark-signature"] = createHmac("sha256", sub.secret)
-          .update(rawBody)
-          .digest("hex");
+      if (service === "twilio") {
+        headers["x-twilio-signature"] = signTwilioSignature(target.secret, target.url, params);
+      } else {
+        headers["x-webhook-signature"] = signGenericHmacPayload(target.secret, formBody);
       }
 
       let ok = false;
       let status = 0;
       let error: string | undefined;
       try {
-        const res = await this.fetchFn(sub.url, {
+        const res = await this.fetchFn(target.url, {
           method: "POST",
           headers,
-          body: rawBody,
+          body: formBody,
           signal: AbortSignal.timeout(5_000),
         });
         status = res.status;
@@ -109,21 +152,105 @@ export class WebhookDispatcher {
 
       const result: DispatchedWebhookResult = {
         deliveryId,
-        subscriptionId: sub.id,
+        subscriptionId: target.id,
         service,
-        url: sub.url,
+        url: target.url,
         eventType,
         ok,
         status,
         ...(error ? { error } : {}),
       };
-      this.history.push(result);
-      if (this.history.length > 2000) {
-        this.history.splice(0, this.history.length - 2000);
-      }
+      this.recordHistory(result);
       results.push(result);
     }
     return results;
+  }
+
+  private async deliverToSubscription(
+    state: MockSessionState,
+    sub: WebhookSubscription,
+    service: WebhookSubscription["service"],
+    eventType: string,
+    payload: Record<string, unknown>,
+  ): Promise<DispatchedWebhookResult> {
+    this.deliverySeq += 1;
+    const deliveryId = `whd_${state.seed}_${this.deliverySeq.toString(36).padStart(6, "0")}`;
+    const rawBody = JSON.stringify(payload);
+    const tsSec = this.clock.unixSec();
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      "x-mock-session": state.sessionId,
+    };
+
+    if (service === "blooio") {
+      headers[SIGNATURE_HEADER] = signBlooioPayload(sub.secret, rawBody, tsSec);
+      headers[DELIVERY_HEADER] = deliveryId;
+    } else if (service === "resend") {
+      headers["svix-id"] = deliveryId;
+      headers["svix-timestamp"] = String(tsSec);
+      headers["svix-signature"] = signSvixPayload(sub.secret, deliveryId, tsSec, rawBody);
+    } else if (service === "luma") {
+      headers["x-luma-signature"] = signLumaPayload(sub.secret, rawBody);
+      headers["x-luma-timestamp"] = String(tsSec);
+    } else if (service === "dub") {
+      headers["dub-signature"] = signDubPayload(sub.secret, rawBody);
+    } else if (service === "stripe") {
+      headers["stripe-signature"] = signStripePayload(sub.secret, tsSec, rawBody);
+    } else if (service === "twilio") {
+      const formParams: Record<string, string> = {};
+      for (const [k, v] of Object.entries(payload)) {
+        formParams[k] = typeof v === "string" ? v : String(v ?? "");
+      }
+      headers["x-twilio-signature"] = signTwilioSignature(sub.secret, sub.url, formParams);
+    } else if (service === "sendgrid") {
+      headers["x-twilio-email-event-webhook-timestamp"] = String(tsSec);
+      headers["x-twilio-email-event-webhook-signature"] = createHmac("sha256", sub.secret)
+        .update(`${tsSec}${rawBody}`)
+        .digest("base64");
+    } else if (service === "postmark") {
+      headers["x-postmark-signature"] = createHmac("sha256", sub.secret)
+        .update(rawBody)
+        .digest("hex");
+    } else {
+      headers["x-webhook-signature"] = signGenericHmacPayload(sub.secret, rawBody);
+      headers["x-webhook-timestamp"] = String(tsSec);
+    }
+
+    let ok = false;
+    let status = 0;
+    let error: string | undefined;
+    try {
+      const res = await this.fetchFn(sub.url, {
+        method: "POST",
+        headers,
+        body: rawBody,
+        signal: AbortSignal.timeout(5_000),
+      });
+      status = res.status;
+      ok = res.ok;
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+
+    const result: DispatchedWebhookResult = {
+      deliveryId,
+      subscriptionId: sub.id,
+      service,
+      url: sub.url,
+      eventType,
+      ok,
+      status,
+      ...(error ? { error } : {}),
+    };
+    this.recordHistory(result);
+    return result;
+  }
+
+  private recordHistory(result: DispatchedWebhookResult): void {
+    this.history.push(result);
+    if (this.history.length > 2000) {
+      this.history.splice(0, this.history.length - 2000);
+    }
   }
 
   clearHistory(): void {

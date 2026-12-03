@@ -544,6 +544,7 @@ export * from "./ui/index.ts";
 export * from "./compliance-runtime.ts";
 export * from "./adapters/social.ts";
 export * from "./adapters/ads.ts";
+export * from "./adapters/gmail-draft.ts";
 export * from "./analytics-bridge.ts";
 export * from "./game-session.ts";
 export {

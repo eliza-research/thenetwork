@@ -2,9 +2,15 @@ import { createHash } from "node:crypto";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
 import { DEFAULT_MODEL, OPENAI_PRICES, priceFor } from "../../../packages/core/src/llm.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
-import { detectUnderageText, type UnderageDetectionResult } from "./constants.ts";
-import { isGlobalOptOutText } from "./policy.ts";
-import type { PersonaId, SubscriptionProvider } from "./types.ts";
+import {
+  BRAND_DOMAINS,
+  CANONICAL_MARKETING_AGENTS,
+  detectUnderageText,
+  marketingLeakAllowlist,
+  type UnderageDetectionResult,
+} from "./constants.ts";
+import { createMarketingLeakGuard, isGlobalOptOutText } from "./policy.ts";
+import type { BrandAppId, PersonaId, SubscriptionProvider } from "./types.ts";
 import { VIP_ARCHETYPE_KEYWORDS } from "./vip-engine.ts";
 
 export { detectUnderageText, type UnderageDetectionResult };
@@ -277,11 +283,15 @@ export class PromptCache {
 const SCRIPT_FORBIDDEN_RULES: ReadonlyArray<{ readonly code: string; readonly re: RegExp }> = [
   {
     code: "clef_secrecy_violation",
-    re: /\b(clef\s*score|clef\s*rating|attractiveness\s*score|looks\s*rating|rated\s+a\s+[0-9](\.[0-9])?\/10)\b/i,
+    re: /\b(clef\s*score|clef\s*rating|attractiveness\s*score|looks\s*rating|appearance\s*facet|rated\s+a\s+[0-9](\.[0-9])?\/10)\b/i,
   },
   {
     code: "minor_targeting_violation",
     re: /\b(high\s*school(er)?s?|high\s*school\s*(?:freshman|sophomore|junior|senior|student)|under\s*18|1[3-7]\s*y\/?o|16[\s-]year[\s-]old|17[\s-]year[\s-]old|turning\s+18|middle\s*school(er)?s?|prom\s*date|teen\s*dating)\b/i,
+  },
+  {
+    code: "deceptive_ai_denial",
+    re: /\b(not\s+a\s+bot|not\s+an?\s+ai|100%\s+real\s+human|i\s+am\s+a\s+real\s+person)\b/i,
   },
   {
     code: "raw_phone_number_exposure",
@@ -289,12 +299,32 @@ const SCRIPT_FORBIDDEN_RULES: ReadonlyArray<{ readonly code: string; readonly re
   },
   {
     code: "forbidden_gimmick_hardware",
-    re: /\b(wearable\s*billboard|portable\s*receipt\s*printer|thermal\s*printer\s*citation)\b/i,
+    re: /\b(wearable\s*billboard|led\s*backpack|led\s*vest|qr\s*backpack|portable\s*receipt\s*printer|thermal\s*printer\s*citation|smart\s*glasses)\b/i,
   },
 ];
 
 const OPERATOR_PROMPT_LEAD_RE =
   /^(?:draft|reply|write|compose|respond|explain|summarize|send|follow\s+up|create)\b/i;
+
+const VENN_ROMANCE_FRAMING_RE =
+  /\b(hot\s*singles|hookup|blind\s*date|romantic\s*match|situationship|dating\s*app|swipe\s*right|find\s+a\s+(?:girlfriend|boyfriend))\b/i;
+
+const PEON_DATING_BLEED_RE = /\b(dating\s*profile|first\s*date|romantic)\b/i;
+
+const PERSONA_APP_MAP: ReadonlyMap<PersonaId, BrandAppId> = new Map(
+  CANONICAL_MARKETING_AGENTS.map((a) => [a.personaId, a.appId]),
+);
+
+let deterministicLeakGuard: ReturnType<typeof createMarketingLeakGuard> | null = null;
+
+function getDeterministicLeakGuard() {
+  if (!deterministicLeakGuard) {
+    deterministicLeakGuard = createMarketingLeakGuard(process.env, {
+      allow: [...marketingLeakAllowlist()],
+    });
+  }
+  return deterministicLeakGuard;
+}
 
 function stripPrefix(prompt: string, prefixRe: RegExp): string {
   return prompt.replace(prefixRe, "").trim();
@@ -311,8 +341,9 @@ export function tryDeterministicRoute(
   if (hint === "opt_out_check" || /^(?:CLASSIFY_OPT_OUT|CHECK_STOP):/i.test(trimmed)) {
     const body = stripPrefix(trimmed, /^(?:CLASSIFY_OPT_OUT|CHECK_STOP):/i);
     const reading = parseOptOut(body);
-    const optedOut = reading.match !== "none";
-    const data = { optedOut, match: reading.match };
+    const globalStop = isGlobalOptOutText(body);
+    const optedOut = reading.match !== "none" || globalStop;
+    const data = { optedOut, match: reading.match !== "none" ? reading.match : globalStop ? "global_stop" : "none" };
     return {
       handled: true,
       rule: "opt_out_check",
@@ -335,7 +366,28 @@ export function tryDeterministicRoute(
     if (sponsored && !/(#ad\b|paid\s+partnership|sponsored\s+by)/i.test(body)) {
       errors.push("missing_ftc_disclosure");
     }
-    const data = { pass: errors.length === 0, errors };
+    if (input.personaId) {
+      const ownApp = PERSONA_APP_MAP.get(input.personaId);
+      if (ownApp) {
+        const lowerBody = body.toLowerCase();
+        for (const [appId, domain] of Object.entries(BRAND_DOMAINS) as Array<[BrandAppId, string]>) {
+          if (appId !== ownApp && lowerBody.includes(domain)) {
+            errors.push(`cross_brand_domain_bleed:${domain}`);
+          }
+        }
+        if (input.personaId === "venn" && VENN_ROMANCE_FRAMING_RE.test(body)) {
+          errors.push("brand_isolation_violation:venn_romance_framing");
+        }
+        if (input.personaId === "peon" && PEON_DATING_BLEED_RE.test(body)) {
+          errors.push("brand_isolation_violation:peon_dating_bleed");
+        }
+      }
+    }
+    const leakReasons = getDeterministicLeakGuard().check(body);
+    for (const reason of leakReasons) {
+      errors.push(`leak_guard:${reason}`);
+    }
+    const data = { pass: errors.length === 0, errors, leakReasons };
     return {
       handled: true,
       rule: "script_lint",

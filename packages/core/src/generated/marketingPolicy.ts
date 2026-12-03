@@ -1,6 +1,12 @@
 // GENERATED from spec/marketingPolicy.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
 
+/** Story: Send and review local-device Gmail outreach safely / An operator can review an expected operational email in local Gmail (spec/marketingPolicy.md) */
+export type GmailReviewState = "GmailPending" | "GmailOpening" | "GmailReview" | "GmailUncertain" | "GmailSent" | "GmailDiscarded";
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Brand isolation keeps slop.date and peon.biz strictly air-gapped (spec/marketingPolicy.md) */
+export type MarketingBrand = "BrandSlop" | "BrandPeon" | "BrandFriends" | "BrandNtwrk";
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Short-form video stage transitions require safety lint before voice render and both safety lint and QA approval before publish (spec/marketingPolicy.md) */
+export type VideoStage = "VideoTrend" | "VideoScript" | "VideoVoiceRender" | "VideoQa" | "VideoPublished" | "VideoMeasured" | "VideoKilled";
 
 /** Story: Hire and pay only verified adult participants within campaign limits / Only verified adults aged 18 through 120 may participate in paid marketing tasks (spec/marketingPolicy.md) */
 export const marketingAdultAge: number = 18;
@@ -26,6 +32,16 @@ export const maxOpTouchesPerDay: number = 3;
 export const maxPlatformReportRisk: number = 24;
 /** Story: Gate Apollo enrichment credits, 10-platform outreach risk, and out-of-network quality intake / Apollo enrichment credits obey daily and monthly caps, billing arming, lockdown, suppression, and adult-only safety (spec/marketingPolicy.md) */
 export const minIntakeQualityScore: number = 70;
+/** Story: Send and review local-device Gmail outreach safely / An operator can review an expected operational email in local Gmail (spec/marketingPolicy.md) */
+export const gmailOpeningRecoveryMinutes: number = 5;
+/** Story: Send and review local-device Gmail outreach safely / Local-device Gmail warm-up caps ramp monotonically from 5 to 50 sends per day (spec/marketingPolicy.md) */
+export const gmailWarmupHardCap: number = 50;
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Bandit weight shifts stay within maxStepDeltaBps and Day-15 agency reserve unlocks when no-show rate stays at or below 15 percent (spec/marketingPolicy.md) */
+export const banditMaxStepDeltaBps: number = 2000;
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Bandit weight shifts stay within maxStepDeltaBps and Day-15 agency reserve unlocks when no-show rate stays at or below 15 percent (spec/marketingPolicy.md) */
+export const banditDay15NoShowThresholdBps: number = 1500;
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Supply and demand cells require at least k = 5 adult members before reporting (spec/marketingPolicy.md) */
+export const supplyDemandKFloor: number = 5;
 
 /** Story: Hire and pay only verified adult participants within campaign limits / Only verified adults aged 18 through 120 may participate in paid marketing tasks (spec/marketingPolicy.md) */
 //@ pure
@@ -321,6 +337,206 @@ export function canPromoteOutOfNetworkCandidate(statedAge: number, qualityScore:
 export function lawIntakeRequiresAdultQualityValueAndOnceOnly(statedAge: number, qualityScore: number, valueDelivered: boolean, explicitPositiveSignal: boolean, contactSafe: boolean, queuePaused: boolean, priorInviteCount: number): boolean {
   //@ ensures \result === true
   return !canPromoteOutOfNetworkCandidate(statedAge, qualityScore, valueDelivered, explicitPositiveSignal, contactSafe, queuePaused, priorInviteCount) || (adultParticipantAge(statedAge) && qualityScore >= minIntakeQualityScore && valueDelivered && explicitPositiveSignal && contactSafe && !queuePaused && priorInviteCount === 0);
+}
+
+/** Story: Send and review local-device Gmail outreach safely / An operator can review an expected operational email in local Gmail (spec/marketingPolicy.md) */
+//@ pure
+export function gmailDraftEligible(isEmail: boolean, isOutbound: boolean, expectedOperational: boolean): boolean {
+  return isEmail && isOutbound && expectedOperational;
+}
+
+/** Story: Send and review local-device Gmail outreach safely / An operator can review an expected operational email in local Gmail (spec/marketingPolicy.md) */
+//@ pure
+export function canTransitionGmailReview(fromState: GmailReviewState, toState: GmailReviewState, draftVerified: boolean, recoveryElapsed: boolean, partialDiscarded: boolean, operatorConfirmedSend: boolean): boolean {
+  return fromState === "GmailPending" && toState === "GmailOpening" ? true : (fromState === "GmailOpening" && toState === "GmailReview" ? draftVerified : (fromState === "GmailOpening" && toState === "GmailUncertain" ? true : (fromState === "GmailOpening" && toState === "GmailPending" ? recoveryElapsed : (fromState === "GmailUncertain" && toState === "GmailPending" ? partialDiscarded : (fromState === "GmailReview" && toState === "GmailSent" ? operatorConfirmedSend : (fromState === "GmailPending" && toState === "GmailDiscarded" ? true : (fromState === "GmailReview" && toState === "GmailDiscarded" ? true : (fromState === "GmailUncertain" && toState === "GmailDiscarded" ? partialDiscarded : false))))))));
+}
+
+/** Story: Send and review local-device Gmail outreach safely / An operator can review an expected operational email in local Gmail (spec/marketingPolicy.md) */
+//@ pure
+export function lawUnconfirmedEmailCannotUseGmail(isEmail: boolean, isOutbound: boolean): boolean {
+  //@ ensures \result === true
+  return !gmailDraftEligible(isEmail, isOutbound, false);
+}
+
+/** Story: Send and review local-device Gmail outreach safely / An operator can review an expected operational email in local Gmail (spec/marketingPolicy.md) */
+//@ pure
+export function lawGmailSendRequiresReviewAndConfirmation(fromState: GmailReviewState, draftVerified: boolean, recoveryElapsed: boolean, partialDiscarded: boolean, operatorConfirmedSend: boolean): boolean {
+  //@ ensures \result === true
+  return !canTransitionGmailReview(fromState, "GmailSent", draftVerified, recoveryElapsed, partialDiscarded, operatorConfirmedSend) || (fromState === "GmailReview" && operatorConfirmedSend);
+}
+
+/** Story: Send and review local-device Gmail outreach safely / An operator can review an expected operational email in local Gmail (spec/marketingPolicy.md) */
+//@ pure
+export function lawUncertainDraftRequiresDiscardBeforeRetry(draftVerified: boolean, recoveryElapsed: boolean, operatorConfirmedSend: boolean): boolean {
+  //@ ensures \result === true
+  return !canTransitionGmailReview("GmailUncertain", "GmailPending", draftVerified, recoveryElapsed, false, operatorConfirmedSend);
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Local-device Gmail warm-up caps ramp monotonically from 5 to 50 sends per day (spec/marketingPolicy.md) */
+//@ pure
+export function gmailWarmupDailyCap(gmailWarmupDay: number): number {
+  return gmailWarmupDay <= 3 ? 5 : (gmailWarmupDay <= 7 ? 15 : (gmailWarmupDay <= 14 ? 30 : gmailWarmupHardCap));
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Local-device Gmail warm-up caps ramp monotonically from 5 to 50 sends per day (spec/marketingPolicy.md) */
+//@ pure
+export function effectiveGmailDailyCap(gmailWarmupDay: number, maxCapOverride: number): number {
+  const local_0 = gmailWarmupDailyCap(gmailWarmupDay);
+  return maxCapOverride <= 0 ? local_0 : (maxCapOverride < local_0 ? maxCapOverride : local_0);
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Local-device Gmail warm-up caps ramp monotonically from 5 to 50 sends per day (spec/marketingPolicy.md) */
+//@ pure
+export function lawGmailWarmupMonotone(gmailDayA: number, gmailDayB: number): boolean {
+  //@ ensures \result === true
+  return !(gmailDayA <= gmailDayB) || gmailWarmupDailyCap(gmailDayA) <= gmailWarmupDailyCap(gmailDayB);
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Local-device Gmail warm-up caps ramp monotonically from 5 to 50 sends per day (spec/marketingPolicy.md) */
+//@ pure
+export function lawGmailWarmupBoundedByHardCap(gmailWarmupDay: number, maxCapOverride: number): boolean {
+  //@ ensures \result === true
+  const local_1 = effectiveGmailDailyCap(gmailWarmupDay, maxCapOverride);
+  return local_1 > 0 && local_1 <= gmailWarmupHardCap;
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Direct local Gmail sends fail closed on takeover, unconfigured session, allowlist miss, or cap exhaustion (spec/marketingPolicy.md) */
+//@ pure
+export function canDispatchLocalGmail(isSendMode: boolean, sendEnabled: boolean, accountConfigured: boolean, needsTakeover: boolean, allowlistOnly: boolean, recipientAllowlisted: boolean, contactSafe: boolean, leakCheckPass: boolean, gmailSentToday: number, gmailDailyCap: number): boolean {
+  return accountConfigured && !needsTakeover && contactSafe && leakCheckPass && gmailSentToday >= 0 && gmailDailyCap >= 0 && (!isSendMode || (sendEnabled && gmailSentToday < gmailDailyCap && (!allowlistOnly || recipientAllowlisted)));
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Direct local Gmail sends fail closed on takeover, unconfigured session, allowlist miss, or cap exhaustion (spec/marketingPolicy.md) */
+//@ pure
+export function lawLocalGmailTakeoverBlocksDispatch(isSendMode: boolean, sendEnabled: boolean, accountConfigured: boolean, allowlistOnly: boolean, recipientAllowlisted: boolean, contactSafe: boolean, leakCheckPass: boolean, gmailSentToday: number, gmailDailyCap: number): boolean {
+  //@ ensures \result === true
+  return !canDispatchLocalGmail(isSendMode, sendEnabled, accountConfigured, true, allowlistOnly, recipientAllowlisted, contactSafe, leakCheckPass, gmailSentToday, gmailDailyCap);
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Direct local Gmail sends fail closed on takeover, unconfigured session, allowlist miss, or cap exhaustion (spec/marketingPolicy.md) */
+//@ pure
+export function lawLocalGmailAllowlistBlocksUnlistedSend(sendEnabled: boolean, accountConfigured: boolean, needsTakeover: boolean, contactSafe: boolean, leakCheckPass: boolean, gmailSentToday: number, gmailDailyCap: number): boolean {
+  //@ ensures \result === true
+  return !canDispatchLocalGmail(true, sendEnabled, accountConfigured, needsTakeover, true, false, contactSafe, leakCheckPass, gmailSentToday, gmailDailyCap);
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Direct local Gmail sends fail closed on takeover, unconfigured session, allowlist miss, or cap exhaustion (spec/marketingPolicy.md) */
+//@ pure
+export function lawLocalGmailCapBlocksSend(sendEnabled: boolean, accountConfigured: boolean, needsTakeover: boolean, allowlistOnly: boolean, recipientAllowlisted: boolean, contactSafe: boolean, leakCheckPass: boolean, gmailSentToday: number, gmailDailyCap: number): boolean {
+  //@ ensures \result === true
+  return !(gmailSentToday >= gmailDailyCap) || !canDispatchLocalGmail(true, sendEnabled, accountConfigured, needsTakeover, allowlistOnly, recipientAllowlisted, contactSafe, leakCheckPass, gmailSentToday, gmailDailyCap);
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Local Gmail inbox polling isolates self-sends, automated newsletters, and untracked senders from STOP suppression (spec/marketingPolicy.md) */
+//@ pure
+export function shouldSuppressFromGmailPoll(isBounce: boolean, isSelfAuthor: boolean, isBulkNewsletter: boolean, isTrackedContact: boolean, hasStopKeyword: boolean, hasMinorSignal: boolean): boolean {
+  return isBounce || (!isSelfAuthor && !isBulkNewsletter && isTrackedContact && (hasStopKeyword || hasMinorSignal));
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Local Gmail inbox polling isolates self-sends, automated newsletters, and untracked senders from STOP suppression (spec/marketingPolicy.md) */
+//@ pure
+export function lawSelfSendNeverTriggersSuppression(isBulkNewsletter: boolean, isTrackedContact: boolean, hasStopKeyword: boolean, hasMinorSignal: boolean): boolean {
+  //@ ensures \result === true
+  return !shouldSuppressFromGmailPoll(false, true, isBulkNewsletter, isTrackedContact, hasStopKeyword, hasMinorSignal);
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Local Gmail inbox polling isolates self-sends, automated newsletters, and untracked senders from STOP suppression (spec/marketingPolicy.md) */
+//@ pure
+export function lawBulkNewsletterNeverTriggersSuppression(isSelfAuthor: boolean, isTrackedContact: boolean, hasStopKeyword: boolean, hasMinorSignal: boolean): boolean {
+  //@ ensures \result === true
+  return !shouldSuppressFromGmailPoll(false, isSelfAuthor, true, isTrackedContact, hasStopKeyword, hasMinorSignal);
+}
+
+/** Story: Send and review local-device Gmail outreach safely / Local Gmail inbox polling isolates self-sends, automated newsletters, and untracked senders from STOP suppression (spec/marketingPolicy.md) */
+//@ pure
+export function lawUntrackedPersonalEmailNeverTriggersSuppression(isSelfAuthor: boolean, isBulkNewsletter: boolean, hasStopKeyword: boolean, hasMinorSignal: boolean): boolean {
+  //@ ensures \result === true
+  return !shouldSuppressFromGmailPoll(false, isSelfAuthor, isBulkNewsletter, false, hasStopKeyword, hasMinorSignal);
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Brand isolation keeps slop.date and peon.biz strictly air-gapped (spec/marketingPolicy.md) */
+//@ pure
+export function brandsCompatibleForCampaign(sourceBrand: MarketingBrand, targetBrand: MarketingBrand): boolean {
+  return !((sourceBrand === "BrandSlop" && targetBrand === "BrandPeon") || (sourceBrand === "BrandPeon" && targetBrand === "BrandSlop"));
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Brand isolation keeps slop.date and peon.biz strictly air-gapped (spec/marketingPolicy.md) */
+//@ pure
+export function lawSlopAndPeonStrictlyIsolated(sourceBrand: MarketingBrand, targetBrand: MarketingBrand): boolean {
+  //@ ensures \result === true
+  return !((sourceBrand === "BrandSlop" && targetBrand === "BrandPeon") || (sourceBrand === "BrandPeon" && targetBrand === "BrandSlop")) || !brandsCompatibleForCampaign(sourceBrand, targetBrand);
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Short-form video stage transitions require safety lint before voice render and both safety lint and QA approval before publish (spec/marketingPolicy.md) */
+//@ pure
+export function canTransitionVideoStage(fromStage: VideoStage, toStage: VideoStage, safetyLintPass: boolean, qaApproved: boolean): boolean {
+  return fromStage === "VideoTrend" && (toStage === "VideoScript" || toStage === "VideoKilled") ? true : (fromStage === "VideoScript" && toStage === "VideoVoiceRender" ? safetyLintPass : (fromStage === "VideoScript" && toStage === "VideoKilled" ? true : (fromStage === "VideoVoiceRender" && (toStage === "VideoQa" || toStage === "VideoKilled") ? true : (fromStage === "VideoQa" && toStage === "VideoPublished" ? safetyLintPass && qaApproved : (fromStage === "VideoQa" && (toStage === "VideoScript" || toStage === "VideoKilled") ? true : (fromStage === "VideoPublished" && (toStage === "VideoMeasured" || toStage === "VideoKilled") ? true : (fromStage === "VideoMeasured" && toStage === "VideoKilled" ? true : false)))))));
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Short-form video stage transitions require safety lint before voice render and both safety lint and QA approval before publish (spec/marketingPolicy.md) */
+//@ pure
+export function lawVideoPublishRequiresSafetyAndQa(fromStage: VideoStage, safetyLintPass: boolean, qaApproved: boolean): boolean {
+  //@ ensures \result === true
+  return !canTransitionVideoStage(fromStage, "VideoPublished", safetyLintPass, qaApproved) || (fromStage === "VideoQa" && safetyLintPass && qaApproved);
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Short-form video stage transitions require safety lint before voice render and both safety lint and QA approval before publish (spec/marketingPolicy.md) */
+//@ pure
+export function lawVideoKilledIsTerminal(toStage: VideoStage, safetyLintPass: boolean, qaApproved: boolean): boolean {
+  //@ ensures \result === true
+  return !canTransitionVideoStage("VideoKilled", toStage, safetyLintPass, qaApproved);
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / BD physical kit shipping and live venue activation require DTMF callback verification, signed contract, and contact safety (spec/marketingPolicy.md) */
+//@ pure
+export function canShipBdKitOrGoLive(offeredCents: number, maxVenueCents: number, dtmfCallbackVerified: boolean, contractSigned: boolean, contactSafe: boolean): boolean {
+  return bdDealWithinBounds(offeredCents, maxVenueCents, dtmfCallbackVerified, contractSigned) && contactSafe;
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / BD physical kit shipping and live venue activation require DTMF callback verification, signed contract, and contact safety (spec/marketingPolicy.md) */
+//@ pure
+export function lawBdKitRequiresDtmfAndContract(offeredCents: number, maxVenueCents: number, dtmfCallbackVerified: boolean, contractSigned: boolean, contactSafe: boolean): boolean {
+  //@ ensures \result === true
+  return !(!dtmfCallbackVerified || !contractSigned || !contactSafe) || !canShipBdKitOrGoLive(offeredCents, maxVenueCents, dtmfCallbackVerified, contractSigned, contactSafe);
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Bandit weight shifts stay within maxStepDeltaBps and Day-15 agency reserve unlocks when no-show rate stays at or below 15 percent (spec/marketingPolicy.md) */
+//@ pure
+export function banditStepDeltaAllowed(prevWeightBps: number, nextWeightBps: number, maxStepDeltaBps: number): boolean {
+  return prevWeightBps >= 0 && prevWeightBps <= 10000 && nextWeightBps >= 0 && nextWeightBps <= 10000 && maxStepDeltaBps >= 0 && exact_marketingPolicy(nextWeightBps - prevWeightBps) <= maxStepDeltaBps && exact_marketingPolicy(prevWeightBps - nextWeightBps) <= maxStepDeltaBps;
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Bandit weight shifts stay within maxStepDeltaBps and Day-15 agency reserve unlocks when no-show rate stays at or below 15 percent (spec/marketingPolicy.md) */
+//@ pure
+export function shouldLockAgencyReserve(dayOfCampaign: number, directNoShowBps: number, agencyArmAlive: boolean): boolean {
+  return agencyArmAlive && (dayOfCampaign < 15 || directNoShowBps > banditDay15NoShowThresholdBps);
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Bandit weight shifts stay within maxStepDeltaBps and Day-15 agency reserve unlocks when no-show rate stays at or below 15 percent (spec/marketingPolicy.md) */
+//@ pure
+export function lawBanditStepDeltaBounded(prevWeightBps: number, nextWeightBps: number, maxStepDeltaBps: number): boolean {
+  //@ ensures \result === true
+  return !banditStepDeltaAllowed(prevWeightBps, nextWeightBps, maxStepDeltaBps) || (exact_marketingPolicy(nextWeightBps - prevWeightBps) <= maxStepDeltaBps && exact_marketingPolicy(prevWeightBps - nextWeightBps) <= maxStepDeltaBps);
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Bandit weight shifts stay within maxStepDeltaBps and Day-15 agency reserve unlocks when no-show rate stays at or below 15 percent (spec/marketingPolicy.md) */
+//@ pure
+export function lawDay15ReleasesAgencyReserveWhenNoShowLow(dayOfCampaign: number, directNoShowBps: number, agencyArmAlive: boolean): boolean {
+  //@ ensures \result === true
+  return !(dayOfCampaign >= 15 && directNoShowBps <= banditDay15NoShowThresholdBps) || !shouldLockAgencyReserve(dayOfCampaign, directNoShowBps, agencyArmAlive);
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Supply and demand cells require at least k = 5 adult members before reporting (spec/marketingPolicy.md) */
+//@ pure
+export function supplyDemandCellReportable(adultCount: number, includesMinor: boolean): boolean {
+  return !includesMinor && adultCount >= supplyDemandKFloor;
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Supply and demand cells require at least k = 5 adult members before reporting (spec/marketingPolicy.md) */
+//@ pure
+export function lawSmallOrMinorCellSuppressed(adultCount: number, includesMinor: boolean): boolean {
+  //@ ensures \result === true
+  return !(adultCount < supplyDemandKFloor || includesMinor) || !supplyDemandCellReportable(adultCount, includesMinor);
 }
 
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */

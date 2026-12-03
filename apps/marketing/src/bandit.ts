@@ -1,7 +1,22 @@
+import { RealClock } from "../../../packages/core/src/clock.ts";
+import {
+  banditDay15NoShowThresholdBps,
+  banditMaxStepDeltaBps,
+  banditStepDeltaAllowed,
+  shouldLockAgencyReserve,
+} from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { Rng } from "../../../packages/core/src/rng.ts";
 import { getCityPack } from "./city-registry.ts";
 import { evaluateBanditArmEligibility } from "./policy.ts";
-import type { AppId, BanditArm as StoredBanditArm, Campaign, RiskDial } from "./types.ts";
+import type {
+  AppId,
+  AttributionEvent,
+  BanditArm as StoredBanditArm,
+  Campaign,
+  Clock,
+  MarketingTask,
+  RiskDial,
+} from "./types.ts";
 
 export type BanditTrack =
   | "street_fliering"
@@ -84,6 +99,8 @@ export function toAllocatorBanditArm(
     0,
     campaign.monthlyBudgetCents - campaign.spentCents - campaign.reservedCents,
   );
+  const cityPack = getCityPack(arm.city ?? campaign.city);
+  const defaultTargetCpa = cityPack?.budgetDefaults.targetCpaCents ?? 858;
   return {
     id: arm.id,
     campaignId: arm.campaignId,
@@ -103,7 +120,7 @@ export function toAllocatorBanditArm(
     stopCount: Math.max(0, arm.stopEvents),
     ftcFailCount: 0,
     spentCents: Math.max(0, arm.spendCents),
-    targetCpaCents: Math.max(1, Math.round(arm.targetCpaCents ?? 858)),
+    targetCpaCents: Math.max(1, Math.round(arm.targetCpaCents ?? defaultTargetCpa)),
     allocatedShareBps,
     allocatedCents: Math.round((remaining * allocatedShareBps) / 10_000),
     state:
@@ -147,14 +164,14 @@ export const DEFAULT_BANDIT_POLICY: BanditPolicyParams = {
   exploitShareBps: 7_000,
   minExploreReserveBps: 1_000,
   maxArmShareBps: 6_000,
-  maxStepDeltaBps: 2_000,
+  maxStepDeltaBps: banditMaxStepDeltaBps,
   minExposuresBeforeRoiKill: 100,
   minExposuresBeforeStopKill: 20,
   maxStopRateForExploit: 0.03,
   hardStopRateKill: 0.05,
   maxCpaMultiplierKill: 2.5,
   t3QualityWeight: 2.5,
-  day15AgencyNoShowThreshold: 0.15,
+  day15AgencyNoShowThreshold: banditDay15NoShowThresholdBps / 10_000,
   agencyReserveCents: 100_000,
 };
 
@@ -661,22 +678,28 @@ export function computeBanditAllocations(
     agencyArm.state !== "auto_killed";
 
   let agencyLockedCents = 0;
+  let agencyReallocatedSliceCents = 0;
   let agencySurgeTriggered = false;
   let agencyReserveReallocatedTo: string | null = null;
 
   if (agencyAlive && agencyArm) {
     const reserveSlice = Math.min(policy.agencyReserveCents, safeAvailableCents);
-    if (dayOfCampaign < 15) {
+    const directNoShowBps = Math.round(directNoShowRate * 10_000);
+    const customThreshold = Math.round(policy.day15AgencyNoShowThreshold * 10_000);
+    const lockReserve =
+      customThreshold === banditDay15NoShowThresholdBps
+        ? shouldLockAgencyReserve(dayOfCampaign, directNoShowBps, agencyAlive)
+        : dayOfCampaign < 15 || directNoShowRate > policy.day15AgencyNoShowThreshold;
+    if (lockReserve) {
       agencyLockedCents = reserveSlice;
-    } else if (directNoShowRate > policy.day15AgencyNoShowThreshold) {
-      agencyLockedCents = reserveSlice;
-      agencySurgeTriggered = true;
+      if (dayOfCampaign >= 15) {
+        agencySurgeTriggered = true;
+      }
     } else {
       agencyLockedCents = 0;
+      agencyReallocatedSliceCents = reserveSlice;
     }
   }
-
-  const variablePoolCents = Math.max(0, safeAvailableCents - agencyLockedCents);
 
   const sampledByKey = new Map<
     string,
@@ -718,7 +741,14 @@ export function computeBanditAllocations(
       return a.armKey.localeCompare(b.armKey);
     })[0];
     agencyReserveReallocatedTo = lowestCpaWinner?.armKey ?? null;
+  } else {
+    agencyReallocatedSliceCents = 0;
   }
+
+  const variablePoolCents = Math.max(
+    0,
+    safeAvailableCents - agencyLockedCents - agencyReallocatedSliceCents,
+  );
 
   const exploitCandidates = activeVariableArms.filter((a) => {
     const stats = sampledByKey.get(a.armKey);
@@ -764,40 +794,125 @@ export function computeBanditAllocations(
     } else if (arm.track === "agency_reserve") {
       rawCents.set(arm.armKey, agencyLockedCents);
     } else {
+      const reallocatedBonus =
+        agencyReserveReallocatedTo === arm.armKey ? agencyReallocatedSliceCents : 0;
       rawCents.set(
         arm.armKey,
-        (exploitDist.get(arm.armKey) ?? 0) + (exploreDist.get(arm.armKey) ?? 0),
+        (exploitDist.get(arm.armKey) ?? 0) + (exploreDist.get(arm.armKey) ?? 0) + reallocatedBonus,
       );
     }
   }
 
   const maxPerArmCents = Math.floor((safeAvailableCents * policy.maxArmShareBps) / 10_000);
+  const prevVarShareSum = activeVariableArms.reduce((s, a) => s + Math.max(0, a.allocatedShareBps), 0);
+  const enforceStepClamp =
+    activeVariableArms.length >= 2 &&
+    policy.maxStepDeltaBps > 0 &&
+    policy.maxStepDeltaBps < 10_000 &&
+    prevVarShareSum > 0;
+
+  const armUpperBound = (arm: BanditArm): number => {
+    if (!enforceStepClamp || arm.allocatedShareBps <= 0) return maxPerArmCents;
+    const stepMax = Math.floor(
+      (safeAvailableCents * Math.min(policy.maxArmShareBps, arm.allocatedShareBps + policy.maxStepDeltaBps)) /
+        10_000,
+    );
+    return Math.min(maxPerArmCents, stepMax);
+  };
+  const armLowerBound = (arm: BanditArm): number => {
+    if (!enforceStepClamp || arm.allocatedShareBps <= 0) return 0;
+    return Math.floor(
+      (safeAvailableCents * Math.max(0, arm.allocatedShareBps - policy.maxStepDeltaBps)) / 10_000,
+    );
+  };
+
   if (activeVariableArms.length >= 2) {
-    let overflow = 0;
-    for (const arm of activeVariableArms) {
-      const current = rawCents.get(arm.armKey) ?? 0;
-      if (current > maxPerArmCents) {
-        overflow += current - maxPerArmCents;
-        rawCents.set(arm.armKey, maxPerArmCents);
+    const targetVarTotal = Math.max(0, safeAvailableCents - agencyLockedCents);
+    const minTotal = activeVariableArms.reduce((s, a) => s + armLowerBound(a), 0);
+    const maxTotal = activeVariableArms.reduce((s, a) => s + armUpperBound(a), 0);
+    const boundsFeasible = minTotal <= targetVarTotal && maxTotal >= targetVarTotal;
+
+    if (boundsFeasible) {
+      for (const arm of activeVariableArms) {
+        const cur = rawCents.get(arm.armKey) ?? 0;
+        const curShareBps = safeAvailableCents > 0 ? Math.round((cur / safeAvailableCents) * 10_000) : 0;
+        const nextCents =
+          arm.allocatedShareBps > 0 &&
+          !banditStepDeltaAllowed(arm.allocatedShareBps, curShareBps, policy.maxStepDeltaBps)
+            ? Math.max(armLowerBound(arm), Math.min(armUpperBound(arm), cur))
+            : Math.min(maxPerArmCents, cur);
+        rawCents.set(arm.armKey, nextCents);
       }
-    }
-    if (overflow > 0) {
-      const underCap = activeVariableArms.filter(
-        (a) => (rawCents.get(a.armKey) ?? 0) < maxPerArmCents,
-      );
-      const extraDist = distributeLargestRemainder(
-        overflow,
-        underCap.map((a) => ({
-          key: a.armKey,
-          weight: maxPerArmCents - (rawCents.get(a.armKey) ?? 0),
-        })),
-      );
-      for (const arm of underCap) {
-        const nextVal = Math.min(
-          maxPerArmCents,
-          (rawCents.get(arm.armKey) ?? 0) + (extraDist.get(arm.armKey) ?? 0),
+      for (let iter = 0; iter < activeVariableArms.length + 2; iter += 1) {
+        const currentTotal = activeVariableArms.reduce((s, a) => s + (rawCents.get(a.armKey) ?? 0), 0);
+        const diff = targetVarTotal - currentTotal;
+        if (diff === 0) break;
+        if (diff > 0) {
+          const roomArms = activeVariableArms.filter(
+            (a) => (rawCents.get(a.armKey) ?? 0) < armUpperBound(a),
+          );
+          if (roomArms.length === 0) break;
+          const extra = distributeLargestRemainder(
+            diff,
+            roomArms.map((a) => ({
+              key: a.armKey,
+              weight: armUpperBound(a) - (rawCents.get(a.armKey) ?? 0),
+            })),
+          );
+          for (const arm of roomArms) {
+            rawCents.set(
+              arm.armKey,
+              Math.min(armUpperBound(arm), (rawCents.get(arm.armKey) ?? 0) + (extra.get(arm.armKey) ?? 0)),
+            );
+          }
+        } else {
+          const shrinkArms = activeVariableArms.filter(
+            (a) => (rawCents.get(a.armKey) ?? 0) > armLowerBound(a),
+          );
+          if (shrinkArms.length === 0) break;
+          const cut = distributeLargestRemainder(
+            -diff,
+            shrinkArms.map((a) => ({
+              key: a.armKey,
+              weight: (rawCents.get(a.armKey) ?? 0) - armLowerBound(a),
+            })),
+          );
+          for (const arm of shrinkArms) {
+            rawCents.set(
+              arm.armKey,
+              Math.max(armLowerBound(arm), (rawCents.get(arm.armKey) ?? 0) - (cut.get(arm.armKey) ?? 0)),
+            );
+          }
+        }
+      }
+    } else {
+      for (let iter = 0; iter < activeVariableArms.length + 2; iter += 1) {
+        let overflow = 0;
+        for (const arm of activeVariableArms) {
+          const current = rawCents.get(arm.armKey) ?? 0;
+          if (current > maxPerArmCents) {
+            overflow += current - maxPerArmCents;
+            rawCents.set(arm.armKey, maxPerArmCents);
+          }
+        }
+        if (overflow <= 0) break;
+        const underCap = activeVariableArms.filter(
+          (a) => (rawCents.get(a.armKey) ?? 0) < maxPerArmCents,
         );
-        rawCents.set(arm.armKey, nextVal);
+        if (underCap.length === 0) break;
+        const extraDist = distributeLargestRemainder(
+          overflow,
+          underCap.map((a) => ({
+            key: a.armKey,
+            weight: maxPerArmCents - (rawCents.get(a.armKey) ?? 0),
+          })),
+        );
+        for (const arm of underCap) {
+          rawCents.set(
+            arm.armKey,
+            Math.min(maxPerArmCents, (rawCents.get(arm.armKey) ?? 0) + (extraDist.get(arm.armKey) ?? 0)),
+          );
+        }
       }
     }
   }
@@ -876,4 +991,182 @@ export function computeBanditAllocations(
     arms: updatedArms,
     decisions,
   };
+}
+
+export interface BanditAttributionStore {
+  getCampaign(id: string): Promise<Campaign | null>;
+  listBanditArms(
+    filter?: string | { campaignId?: string; limit?: number },
+  ): Promise<StoredBanditArm[]>;
+  upsertBanditArm(
+    input: Omit<StoredBanditArm, "id" | "updatedAt"> & { id?: string },
+  ): Promise<StoredBanditArm>;
+  getTask?(id: string): Promise<MarketingTask | null>;
+}
+
+const EXPOSURE_EVENT_KINDS = new Set<AttributionEvent["eventKind"]>([
+  "qr_scan",
+  "site_visit",
+  "link_click",
+  "signup_started",
+  "video_view",
+  "outreach_sent",
+  "cta_triggered",
+]);
+
+const T2_JOIN_EVENT_KINDS = new Set<AttributionEvent["eventKind"]>([
+  "signup_verified_adult",
+  "onboarding_completed",
+]);
+
+const T3_MATCH_EVENT_KINDS = new Set<AttributionEvent["eventKind"]>([
+  "first_match_accepted",
+  "irl_meeting_confirmed",
+  "second_meetup_retained",
+  "intro_or_hire_unlocked",
+  "t3_match_verified",
+  "first_proposal_received",
+]);
+
+function inferTrackFromQrCode(qrBatchCode: string | null | undefined): BanditTrack | null {
+  if (!qrBatchCode) return null;
+  const upper = qrBatchCode.trim().toUpperCase();
+  if (upper.startsWith("CR-")) return "creator_video";
+  if (upper.startsWith("EVT-")) return "event_activation";
+  if (upper.startsWith("BD-") || upper.startsWith("COAST-")) return "bd_venue";
+  if (upper.includes("PRINT")) return "print_qr";
+  if (upper.startsWith("RAH-")) return "street_fliering";
+  return "street_fliering";
+}
+
+function inferTrackFromTaskKind(kind: MarketingTask["taskKind"]): BanditTrack {
+  if (kind === "creator_video") return "creator_video";
+  if (kind === "event_activation") return "event_activation";
+  if (kind === "print_order") return "print_qr";
+  if (kind === "agency_booking") return "agency_reserve";
+  if (kind === "street_fliering") return "street_fliering";
+  return "organic_play";
+}
+
+export async function applyAttributionToBandit(
+  store: BanditAttributionStore,
+  event: AttributionEvent,
+  clock: Clock = new RealClock(),
+): Promise<StoredBanditArm | null> {
+  const [campaign, storedArms] = await Promise.all([
+    store.getCampaign(event.campaignId),
+    store.listBanditArms({ campaignId: event.campaignId, limit: 200 }),
+  ]);
+  if (!campaign || storedArms.length === 0) return null;
+
+  let target: StoredBanditArm | undefined;
+  if (event.armId) {
+    target = storedArms.find((a) => a.id === event.armId || a.armKey === event.armId);
+  }
+  if (!target && event.taskId && typeof store.getTask === "function") {
+    const task = await store.getTask(event.taskId);
+    if (task) {
+      const track = inferTrackFromTaskKind(task.taskKind);
+      target = storedArms.find((a) => a.track === track && a.status !== "killed");
+    }
+  }
+  if (!target && event.qrBatchCode) {
+    const track = inferTrackFromQrCode(event.qrBatchCode);
+    if (track) {
+      target =
+        storedArms.find((a) => a.track === track && a.status !== "killed") ??
+        (track === "bd_venue"
+          ? storedArms.find((a) => a.track === "event_activation" && a.status !== "killed")
+          : undefined);
+    }
+  }
+  if (!target && event.desireLane) {
+    target = storedArms.find(
+      (a) => a.desireLane === event.desireLane && a.status !== "killed" && a.track !== "agency_reserve",
+    );
+  }
+  if (!target) {
+    target =
+      storedArms.find((a) => a.status === "active" && a.track !== "agency_reserve") ??
+      storedArms[0];
+  }
+  if (!target) return null;
+
+  const count = Math.max(1, Math.floor(event.count || 1));
+  const meta = event.metadata ?? {};
+  const metaSpend =
+    typeof meta.spendCents === "number" && Number.isFinite(meta.spendCents) && meta.spendCents > 0
+      ? Math.floor(meta.spendCents)
+      : 0;
+  const metaStops =
+    meta.stopped === true
+      ? count
+      : typeof meta.stopCount === "number" && Number.isFinite(meta.stopCount) && meta.stopCount > 0
+        ? Math.floor(meta.stopCount)
+        : 0;
+  const metaFtcFails =
+    meta.ftcFailed === true
+      ? count
+      : typeof meta.ftcFailCount === "number" && Number.isFinite(meta.ftcFailCount) && meta.ftcFailCount > 0
+        ? Math.floor(meta.ftcFailCount)
+        : 0;
+
+  const obs: BanditObservation = {
+    exposures:
+      EXPOSURE_EVENT_KINDS.has(event.eventKind) || T2_JOIN_EVENT_KINDS.has(event.eventKind)
+        ? count
+        : 0,
+    verifiedT2Joins: T2_JOIN_EVENT_KINDS.has(event.eventKind) ? count : 0,
+    verifiedT3Matches: T3_MATCH_EVENT_KINDS.has(event.eventKind) ? count : 0,
+    stopCount: metaStops,
+    ftcFailCount: metaFtcFails,
+    spentCents: metaSpend,
+  };
+
+  if (
+    !obs.exposures &&
+    !obs.verifiedT2Joins &&
+    !obs.verifiedT3Matches &&
+    !obs.stopCount &&
+    !obs.ftcFailCount &&
+    !obs.spentCents
+  ) {
+    return target;
+  }
+
+  const activeHealthyCount = storedArms.filter((a) => a.status !== "killed").length;
+  const allocatorArm = toAllocatorBanditArm(target, campaign);
+  const nowIso = new Date(clock.now()).toISOString();
+  const updated = recordBanditObservation(
+    allocatorArm,
+    obs,
+    nowIso,
+    DEFAULT_BANDIT_POLICY,
+    Math.max(1, activeHealthyCount),
+  );
+
+  const mappedStatus: StoredBanditArm["status"] =
+    updated.state === "halted_safety" || updated.state === "auto_killed"
+      ? "killed"
+      : updated.state === "paused_low_roi"
+        ? "paused"
+        : "active";
+
+  return store.upsertBanditArm({
+    id: target.id,
+    campaignId: target.campaignId,
+    armKey: target.armKey,
+    label: target.label,
+    track: target.track,
+    desireLane: target.desireLane ?? null,
+    alpha: updated.alpha,
+    beta: updated.beta,
+    weight: mappedStatus === "killed" ? 0 : target.weight,
+    spendCents: updated.spentCents,
+    signups: updated.verifiedT2Joins,
+    verifiedOutcomes: updated.verifiedT3Matches,
+    stopEvents: updated.stopCount,
+    totalContacts: updated.exposures,
+    status: mappedStatus,
+  });
 }

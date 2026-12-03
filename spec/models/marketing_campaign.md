@@ -58,6 +58,7 @@ module marketing_campaign {
   pure val SAFE_TEMP_MAX = 41
   pure val DEVICE_WARMUP_CAP = 2
   pure val AGENT_DAILY_QUOTA = 2
+  pure val GMAIL_WARMUP_CAP = 2
 
   pure val DAILY_LLM_TOKEN_CAP = 1000
   pure val DAILY_LLM_COST_MICROS_CAP = 500
@@ -70,6 +71,8 @@ module marketing_campaign {
   pure val AGENTS = Set("chadwick", "sloane", "peon", "venn", "operator")
   pure val DEVICES = Set("android_1", "iphone_1")
   pure val CONTACTS = Set("c1", "c2", "c3")
+  pure val VIDEOS = Set("v1", "v2")
+  pure val BD_DEALS = Set("bd1", "bd2")
   pure val LINE_TYPES = Set("postpaid", "mvno", "voip")
 
   pure val RAILS = Set("fiat_stripe", "fiat_tremendous", "slop_cash")
@@ -215,6 +218,45 @@ module marketing_campaign {
     riskDial: str,
   }
 
+  type LocalGmailSendEvent = {
+    seq: int,
+    contact: str,
+    sentBefore: int,
+    dailyCap: int,
+    needsTakeover: bool,
+    allowlistOnly: bool,
+    allowlisted: bool,
+    contactStopped: bool,
+    contactBanned: bool,
+    contactKnownMinor: bool,
+  }
+
+  type VideoState = {
+    stage: str,
+    safetyLintPass: bool,
+    qaApproved: bool,
+  }
+
+  type VideoPublishEvent = {
+    seq: int,
+    video: str,
+    safetyLintPass: bool,
+    qaApproved: bool,
+  }
+
+  type BdDealState = {
+    stage: str,
+    dtmfVerified: bool,
+    contractSigned: bool,
+  }
+
+  type BdLiveEvent = {
+    seq: int,
+    deal: str,
+    dtmfVerified: bool,
+    contractSigned: bool,
+  }
+
   type State = {
     billingArmed: bool,
     riskDial: str,
@@ -222,10 +264,15 @@ module marketing_campaign {
     dailySpentCents: int,
     llmTokensToday: int,
     llmCostMicrosToday: int,
+    gmailSentToday: int,
+    gmailNeedsTakeover: bool,
+    gmailAllowlistOnly: bool,
     tasks: str -> Task,
     agents: str -> AgentState,
     devices: str -> DeviceState,
     contacts: str -> ContactState,
+    videos: str -> VideoState,
+    bdDeals: str -> BdDealState,
     nextSeq: int,
     hiredEvents: Set[HireEvent],
     paidEvents: Set[PaidEvent],
@@ -235,6 +282,9 @@ module marketing_campaign {
     outreachSent: Set[OutreachEvent],
     deviceExecutions: Set[DeviceExecEvent],
     llmCalls: Set[LlmCallEvent],
+    localGmailSends: Set[LocalGmailSendEvent],
+    videoPublishes: Set[VideoPublishEvent],
+    bdLiveEvents: Set[BdLiveEvent],
     blockedUnderage: int,
     blockedBudget: int,
     blockedSlopCash: int,
@@ -246,6 +296,9 @@ module marketing_campaign {
     blockedAntiFraud: int,
     blockedLlmBudget: int,
     blockedContactFence: int,
+    blockedLocalGmail: int,
+    blockedVideoQa: int,
+    blockedBdDtmf: int,
   }
 
   var s: State
@@ -397,6 +450,24 @@ module marketing_campaign {
     deviceEnvelopeOk(dev.batteryPct, dev.tempC, dev.actionsToday, dev.warmupCap, dev.needsTakeover, riskDial),
   }
 
+  pure def canSendLocalGmail(
+    ct: ContactState,
+    sentToday: int,
+    needsTakeover: bool,
+    allowlistOnly: bool,
+    allowlisted: bool,
+    riskDial: str
+  ): bool = and {
+    not(needsTakeover),
+    not(ct.stopped),
+    not(ct.banned),
+    not(ct.knownMinor),
+    riskDial != "lockdown",
+    sentToday >= 0,
+    sentToday < GMAIL_WARMUP_CAP,
+    not(allowlistOnly) or allowlisted,
+  }
+
   // ---------------------------------------------------------------- init
   action initWith(armed: bool, dial: str, slopEnabled: bool): bool = all {
     s' = {
@@ -406,6 +477,9 @@ module marketing_campaign {
       dailySpentCents: 0,
       llmTokensToday: 0,
       llmCostMicrosToday: 0,
+      gmailSentToday: 0,
+      gmailNeedsTakeover: false,
+      gmailAllowlistOnly: true,
       tasks: TASKS.mapBy(_ => NO_TASK),
       agents: AGENTS.mapBy(a => {
         provider: AGENT_PROVIDER.get(a),
@@ -434,6 +508,16 @@ module marketing_campaign {
         coldTouches30d: 0,
         unansweredCold: 0,
       }),
+      videos: VIDEOS.mapBy(_ => {
+        stage: "qa",
+        safetyLintPass: false,
+        qaApproved: false,
+      }),
+      bdDeals: BD_DEALS.mapBy(_ => {
+        stage: "negotiating",
+        dtmfVerified: false,
+        contractSigned: false,
+      }),
       nextSeq: 1,
       hiredEvents: Set(),
       paidEvents: Set(),
@@ -443,6 +527,9 @@ module marketing_campaign {
       outreachSent: Set(),
       deviceExecutions: Set(),
       llmCalls: Set(),
+      localGmailSends: Set(),
+      videoPublishes: Set(),
+      bdLiveEvents: Set(),
       blockedUnderage: 0,
       blockedBudget: 0,
       blockedSlopCash: 0,
@@ -454,6 +541,9 @@ module marketing_campaign {
       blockedAntiFraud: 0,
       blockedLlmBudget: 0,
       blockedContactFence: 0,
+      blockedLocalGmail: 0,
+      blockedVideoQa: 0,
+      blockedBdDtmf: 0,
     },
   }
 
@@ -865,12 +955,109 @@ module marketing_campaign {
     }
   }
 
+  // ---------------------------------------------------------------- local Gmail, video QA & BD DTMF
+  action setGmailTakeover(takeover: bool): bool = all {
+    s.gmailNeedsTakeover != takeover,
+    s' = { ...s, gmailNeedsTakeover: takeover },
+  }
+
+  action sendLocalGmail(c: str, allowlisted: bool): bool = {
+    val ct = s.contacts.get(c)
+    if (not(canSendLocalGmail(ct, s.gmailSentToday, s.gmailNeedsTakeover, s.gmailAllowlistOnly, allowlisted, s.riskDial)))
+      s' = { ...s, blockedLocalGmail: s.blockedLocalGmail + 1 }
+    else
+      s' = {
+        ...s,
+        nextSeq: s.nextSeq + 1,
+        gmailSentToday: s.gmailSentToday + 1,
+        localGmailSends: s.localGmailSends.union(Set({
+          seq: s.nextSeq,
+          contact: c,
+          sentBefore: s.gmailSentToday,
+          dailyCap: GMAIL_WARMUP_CAP,
+          needsTakeover: s.gmailNeedsTakeover,
+          allowlistOnly: s.gmailAllowlistOnly,
+          allowlisted: allowlisted,
+          contactStopped: ct.stopped,
+          contactBanned: ct.banned,
+          contactKnownMinor: ct.knownMinor,
+        })),
+      }
+  }
+
+  action pollLocalGmailInbound(c: str, isSelf: bool, isNewsletter: bool, isTracked: bool, hasStop: bool): bool = {
+    val ct = s.contacts.get(c)
+    val shouldStop = not(isSelf) and not(isNewsletter) and isTracked and hasStop
+    s' = if (shouldStop and not(ct.stopped))
+      { ...s, contacts: s.contacts.set(c, { ...ct, stopped: true }) }
+    else s
+  }
+
+  action reviewVideoAsset(v: str, safetyOk: bool, qaOk: bool): bool = {
+    val asset = s.videos.get(v)
+    all {
+      asset.stage == "qa",
+      s' = { ...s, videos: s.videos.set(v, { ...asset, safetyLintPass: safetyOk, qaApproved: qaOk }) },
+    }
+  }
+
+  action publishVideoAsset(v: str): bool = {
+    val asset = s.videos.get(v)
+    all {
+      asset.stage == "qa",
+      if (not(asset.safetyLintPass and asset.qaApproved))
+        s' = { ...s, blockedVideoQa: s.blockedVideoQa + 1 }
+      else
+        s' = {
+          ...s,
+          nextSeq: s.nextSeq + 1,
+          videos: s.videos.set(v, { ...asset, stage: "published" }),
+          videoPublishes: s.videoPublishes.union(Set({
+            seq: s.nextSeq,
+            video: v,
+            safetyLintPass: asset.safetyLintPass,
+            qaApproved: asset.qaApproved,
+          })),
+        },
+    }
+  }
+
+  action updateBdVerification(deal: str, dtmfOk: bool, contractOk: bool): bool = {
+    val d = s.bdDeals.get(deal)
+    all {
+      d.stage == "negotiating",
+      s' = { ...s, bdDeals: s.bdDeals.set(deal, { ...d, dtmfVerified: dtmfOk, contractSigned: contractOk }) },
+    }
+  }
+
+  action activateBdDeal(deal: str): bool = {
+    val d = s.bdDeals.get(deal)
+    all {
+      d.stage == "negotiating",
+      if (not(d.dtmfVerified and d.contractSigned))
+        s' = { ...s, blockedBdDtmf: s.blockedBdDtmf + 1 }
+      else
+        s' = {
+          ...s,
+          nextSeq: s.nextSeq + 1,
+          bdDeals: s.bdDeals.set(deal, { ...d, stage: "live" }),
+          bdLiveEvents: s.bdLiveEvents.union(Set({
+            seq: s.nextSeq,
+            deal: deal,
+            dtmfVerified: d.dtmfVerified,
+            contractSigned: d.contractSigned,
+          })),
+        },
+    }
+  }
+
   action dailyReset: bool = all {
     s' = {
       ...s,
       dailySpentCents: 0,
       llmTokensToday: 0,
       llmCostMicrosToday: 0,
+      gmailSentToday: 0,
       agents: AGENTS.mapBy(a => {
         val ag = s.agents.get(a)
         { ...ag, turnsToday: 0, rateLimited: false }
@@ -998,6 +1185,40 @@ module marketing_campaign {
       nondet d = DEVICES.filter(id => s.devices.get(id).activeLeases == 1).oneOf()
       deviceReleaseLease(d)
     },
+    { nondet tk = Set(true, false).oneOf() setGmailTakeover(tk) },
+    {
+      nondet c = CONTACTS.oneOf()
+      nondet al = Set(true, false).oneOf()
+      sendLocalGmail(c, al)
+    },
+    {
+      nondet c = CONTACTS.oneOf()
+      nondet isSelf = Set(true, false).oneOf()
+      nondet isNews = Set(true, false).oneOf()
+      nondet isTracked = Set(true, false).oneOf()
+      nondet hasStop = Set(true, false).oneOf()
+      pollLocalGmailInbound(c, isSelf, isNews, isTracked, hasStop)
+    },
+    {
+      nondet v = VIDEOS.filter(id => s.videos.get(id).stage == "qa").oneOf()
+      nondet safetyOk = Set(true, false).oneOf()
+      nondet qaOk = Set(true, false).oneOf()
+      reviewVideoAsset(v, safetyOk, qaOk)
+    },
+    {
+      nondet v = VIDEOS.filter(id => s.videos.get(id).stage == "qa").oneOf()
+      publishVideoAsset(v)
+    },
+    {
+      nondet deal = BD_DEALS.filter(id => s.bdDeals.get(id).stage == "negotiating").oneOf()
+      nondet dtmfOk = Set(true, false).oneOf()
+      nondet contractOk = Set(true, false).oneOf()
+      updateBdVerification(deal, dtmfOk, contractOk)
+    },
+    {
+      nondet deal = BD_DEALS.filter(id => s.bdDeals.get(id).stage == "negotiating").oneOf()
+      activateBdDeal(deal)
+    },
     dailyReset,
   }
 
@@ -1108,6 +1329,36 @@ module marketing_campaign {
     }),
   }
 
+  val inv_local_gmail_safety = and {
+    s.gmailSentToday >= 0,
+    s.gmailSentToday <= GMAIL_WARMUP_CAP,
+    s.localGmailSends.forall(e => and {
+      e.sentBefore >= 0,
+      e.sentBefore < e.dailyCap,
+      not(e.needsTakeover),
+      not(e.allowlistOnly) or e.allowlisted,
+      not(e.contactStopped),
+      not(e.contactBanned),
+      not(e.contactKnownMinor),
+    }),
+  }
+
+  val inv_video_qa_required_before_publish = and {
+    VIDEOS.forall(v => {
+      val asset = s.videos.get(v)
+      (asset.stage == "published") implies (asset.safetyLintPass and asset.qaApproved)
+    }),
+    s.videoPublishes.forall(e => e.safetyLintPass and e.qaApproved),
+  }
+
+  val inv_bd_dtmf_required_before_live = and {
+    BD_DEALS.forall(deal => {
+      val d = s.bdDeals.get(deal)
+      (d.stage == "live") implies (d.dtmfVerified and d.contractSigned)
+    }),
+    s.bdLiveEvents.forall(e => e.dtmfVerified and e.contractSigned),
+  }
+
   val safety = and {
     inv_adult_only_paid,
     inv_budget_never_exceeded,
@@ -1120,6 +1371,9 @@ module marketing_campaign {
     inv_llm_budget_respected,
     inv_contact_fence_respected,
     inv_antifraud_caps_respected,
+    inv_local_gmail_safety,
+    inv_video_qa_required_before_publish,
+    inv_bd_dtmf_required_before_live,
   }
 
   // ---------------------------------------------------------------- reachability witnesses
@@ -1161,6 +1415,24 @@ module marketing_campaign {
 
   val witness_contact_fence_blocked =
     s.blockedContactFence == 0
+
+  val witness_local_gmail_sent =
+    s.localGmailSends.size() == 0
+
+  val witness_local_gmail_blocked =
+    s.blockedLocalGmail == 0
+
+  val witness_video_published =
+    s.videoPublishes.size() == 0
+
+  val witness_video_qa_blocked =
+    s.blockedVideoQa == 0
+
+  val witness_bd_live_verified =
+    s.bdLiveEvents.size() == 0
+
+  val witness_bd_dtmf_blocked =
+    s.blockedBdDtmf == 0
 
   // ---------------------------------------------------------------- deterministic traces
   run humanPaidWithProofHappyPathTest =
@@ -1422,6 +1694,56 @@ module marketing_campaign {
         assert(s.blockedContactFence == 5),
         assert(s.outreachSent.size() == 1),
         assert(s.agentDispatches.size() == 0),
+        assert(safety),
+        s' = s,
+      })
+
+  run localGmailSafetyAndPollTest =
+    init
+      .then(sendLocalGmail("c1", false))
+      .then(setGmailTakeover(true))
+      .then(sendLocalGmail("c1", true))
+      .then(setGmailTakeover(false))
+      .then(sendLocalGmail("c1", true))
+      .then(sendLocalGmail("c2", true))
+      .then(sendLocalGmail("c3", true))
+      .then(pollLocalGmailInbound("c1", true, false, true, true))
+      .then(pollLocalGmailInbound("c1", false, true, true, true))
+      .then(pollLocalGmailInbound("c1", false, false, false, true))
+      .then(all {
+        assert(s.localGmailSends.size() == 2),
+        assert(s.blockedLocalGmail == 3),
+        assert(not(s.contacts.get("c1").stopped)),
+        assert(safety),
+        s' = s,
+      })
+      .then(pollLocalGmailInbound("c1", false, false, true, true))
+      .then(dailyReset)
+      .then(sendLocalGmail("c1", true))
+      .then(all {
+        assert(s.contacts.get("c1").stopped),
+        assert(s.blockedLocalGmail == 4),
+        assert(safety),
+        s' = s,
+      })
+
+  run videoQaAndBdDtmfGateTest =
+    init
+      .then(publishVideoAsset("v1"))
+      .then(reviewVideoAsset("v1", true, false))
+      .then(publishVideoAsset("v1"))
+      .then(reviewVideoAsset("v1", true, true))
+      .then(publishVideoAsset("v1"))
+      .then(activateBdDeal("bd1"))
+      .then(updateBdVerification("bd1", true, false))
+      .then(activateBdDeal("bd1"))
+      .then(updateBdVerification("bd1", true, true))
+      .then(activateBdDeal("bd1"))
+      .then(all {
+        assert(s.blockedVideoQa == 2),
+        assert(s.videoPublishes.size() == 1),
+        assert(s.blockedBdDtmf == 2),
+        assert(s.bdLiveEvents.size() == 1),
         assert(safety),
         s' = s,
       })

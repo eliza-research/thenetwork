@@ -97,7 +97,7 @@ export interface IntakePromoteInput {
   readonly senderName?: string;
   readonly valueDelivered?: boolean;
   readonly explicitPositiveSignal?: boolean;
-  readonly channel?: CanonicalOutreachPlatform | "email";
+  readonly channel?: CanonicalOutreachPlatform | "email" | "gmail_local" | "discord";
 }
 
 export interface IntakePromoteResult {
@@ -138,7 +138,9 @@ export function scoreIntakeCandidate(
   }
 
   const hasSuspiciousMinorNumber =
-    /\b(?:i\s*(?:am|'m)|age\s*[:=]?\s*)\s*(?:[5-9]|1[0-7])\b|\b1[3-7]\b/i.test(text);
+    /(?:\bi\s*(?:'m|am)\s*|\bage[d]?\s*[:=]?\s*)(?:[5-9]|1[0-7])\b|\b1[3-7]\s*(?:yo|y\/o|yrs?|years?\s*old)\b/i.test(
+      text,
+    );
   const isMinorSignal =
     (input.statedAge !== null && input.statedAge < 18) ||
     MINOR_CUE_RE.test(text) ||

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { MEETUP_GRAPHQL_ENDPOINT } from "../../../packages/core/src/externalEvents.ts";
 import { findContactKinds } from "../../../packages/core/src/guard.ts";
 import { maskPii } from "../../../packages/core/src/pii.ts";
@@ -20,8 +21,21 @@ import {
   inferDesireLanesFromText,
   type DesireLaneId,
 } from "./desire-lanes.ts";
-import type { MarketingStore } from "./store.ts";
-import type { BrandAppId, Clock, DiscoveredLead as BaseDiscoveredLead, VipProspect } from "./types.ts";
+import { keyedContactHash, normalizeE164Phone } from "./policy.ts";
+import type {
+  CreateBdDealInput,
+  CreateVipProspectInput,
+  MarketingStore,
+  UpsertHumanInput,
+} from "./store.ts";
+import type {
+  BrandAppId,
+  Clock,
+  DiscoveredLead as BaseDiscoveredLead,
+  HumanRole,
+  OutreachChannel,
+  VipProspect,
+} from "./types.ts";
 import { classifyVipArchetypeOrNull, inferSourceAuthority } from "./vip-engine.ts";
 
 export type MarketingVertical = BrandAppId;
@@ -479,6 +493,23 @@ async function mapSettledWithConcurrency<T, R>(
   return results;
 }
 
+function resolveOpenDataConnectorSource(connectorId: string): DiscoverySource {
+  if (connectorId === "nyc-dohmh-venues" || connectorId === "nyc_open_data") {
+    return "nyc_open_data";
+  }
+  if (connectorId === "nys-sla-active" || connectorId === "nys_sla") {
+    return "nys_sla";
+  }
+  if (connectorId === "nys-sla-principals" || connectorId === "nys_sla_pending") {
+    return "nys_sla_pending";
+  }
+  return "city_open_data";
+}
+
+function applyLimitTemplate(urlTemplate: string, limit: number): string {
+  return urlTemplate.replace(/\{\{limit\}\}|\{limit\}/g, String(limit));
+}
+
 export function parseGenericOpenDataVenues(
   rows: readonly Record<string, unknown>[],
   connector: OpenDataConnectorSpec,
@@ -488,14 +519,7 @@ export function parseGenericOpenDataVenues(
   const profile = resolveCityProfile(city);
   const out: DiscoveredLead[] = [];
   const fm = connector.fieldMap;
-  const source: DiscoverySource =
-    connector.id === "nyc-dohmh-venues"
-      ? "nyc_open_data"
-      : connector.id === "nys-sla-active"
-        ? "nys_sla"
-        : connector.id === "nys-sla-principals"
-          ? "nys_sla_pending"
-          : "city_open_data";
+  const source = resolveOpenDataConnectorSource(connector.id);
 
   for (const row of rows) {
     const primaryName = cleanText(row[fm.nameField], 120);
@@ -541,7 +565,7 @@ export function parseGenericOpenDataVenues(
     const baseUrl = connector.urlTemplate.split("?")[0] ?? connector.urlTemplate;
     const sourceUrl = rawId
       ? `${baseUrl}?${encodeURIComponent(fm.idField)}=${encodeURIComponent(rawId)}`
-      : connector.urlTemplate.replace("{limit}", "25");
+      : applyLimitTemplate(connector.urlTemplate, 25);
 
     out.push({
       dedupeKey: `${source}:${keyId}`,
@@ -600,7 +624,7 @@ export async function fetchCityOpenDataVenues(
     profile.openDataConnectors,
     opts.concurrency ?? DEFAULT_CONCURRENCY,
     async (connector) => {
-      const url = connector.urlTemplate.replace("{limit}", String(limit));
+      const url = applyLimitTemplate(connector.urlTemplate, limit);
       try {
         const rows = await fetchJson<Array<Record<string, unknown>>>(fetchImpl, url, ua, opts.timeoutMs);
         return parseGenericOpenDataVenues(
@@ -622,14 +646,7 @@ export async function fetchCityOpenDataVenues(
       leads.push(...r.value);
     } else {
       const reason: unknown = r.reason;
-      const source: DiscoverySource =
-        connector.id === "nyc-dohmh-venues"
-          ? "nyc_open_data"
-          : connector.id === "nys-sla-active"
-            ? "nys_sla"
-            : connector.id === "nys-sla-principals"
-              ? "nys_sla_pending"
-              : "city_open_data";
+      const source = resolveOpenDataConnectorSource(connector.id);
       errors.push({
         source,
         url: reason instanceof SourceFetchError ? reason.url : connector.urlTemplate,
@@ -1025,7 +1042,13 @@ export async function fetchGithubNycBuilders(
   const discoveredAt = readClockIso(opts.clock);
   const profile = resolveCityProfile(opts.city);
   const limit = clampLimit(opts.limitPerSource, 20);
-  const q = opts.githubQuery ?? profile.githubLocation;
+  const rawLoc = profile.githubLocation.trim();
+  const defaultGithubQuery = /\blocation:/i.test(rawLoc)
+    ? /\bfollowers:/i.test(rawLoc)
+      ? rawLoc
+      : `${rawLoc} followers:>25`
+    : `location:${rawLoc} followers:>25`;
+  const q = opts.githubQuery ?? defaultGithubQuery;
   const url = `${PUBLIC_DISCOVERY_ENDPOINTS.githubUsersBase}?q=${encodeURIComponent(q)}&per_page=${limit}`;
   const data = await fetchJson<GithubUserSearchResponse>(
     fetchImpl,
@@ -2109,6 +2132,22 @@ function wrapFetchForMockDiscovery(
       else if (host.includes("sec.gov")) mapped = `${mockBase}/discovery/sec${parsed.search}`;
       else if (host.includes("propublica.org")) mapped = `${mockBase}/discovery/propublica${parsed.search}`;
       else if (host.includes("clinicaltrials.gov")) mapped = `${mockBase}/discovery/clinicaltrials${parsed.search}`;
+      else if (host.includes("data.cityofnewyork.us")) mapped = `${mockBase}/discovery/nyc_open_data${parsed.search}`;
+      else if (host.includes("data.ny.gov")) {
+        mapped = parsed.pathname.includes("hrvs-fxs2")
+          ? `${mockBase}/discovery/nys_sla_pending${parsed.search}`
+          : `${mockBase}/discovery/nys_sla${parsed.search}`;
+      }
+      else if (host.includes("reddit.com")) mapped = `${mockBase}/discovery/reddit${parsed.pathname}${parsed.search}`;
+      else if (host.includes("lu.ma")) mapped = `${mockBase}/discovery/luma${parsed.pathname}${parsed.search}`;
+      else if (host.includes("eventbrite.")) mapped = `${mockBase}/discovery/eventbrite${parsed.pathname}${parsed.search}`;
+      else if (host.includes("partiful.com")) mapped = `${mockBase}/discovery/partiful${parsed.pathname}${parsed.search}`;
+      else if (host.includes("meetup.com")) mapped = `${mockBase}/discovery/meetup${parsed.search}`;
+      else if (host.includes("youtube.com")) mapped = `${mockBase}/discovery/youtube${parsed.search}`;
+      else if (host.startsWith("data.") || host.includes("socrata")) {
+        const extra = parsed.search ? `&${parsed.search.slice(1)}` : "";
+        mapped = `${mockBase}/discovery/city_open_data?host=${encodeURIComponent(host)}${extra}`;
+      }
       if (mapped) {
         return baseFetch(mapped, init);
       }
@@ -2213,9 +2252,9 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
       run: () => fetchPartifulEvents(opts.partifulUrls ?? [], { ...opts, city }),
     });
   }
-  if (enabled.has("meetup") && options.meetupOAuthToken?.trim()) {
+  if (enabled.has("meetup") && opts.meetupOAuthToken?.trim()) {
     addSingle("meetup", PUBLIC_DISCOVERY_ENDPOINTS.meetupGraphqlEndpoint, () =>
-      fetchMeetupOfficialEvents({ ...options, city }),
+      fetchMeetupOfficialEvents({ ...opts, city }),
     );
   }
   addSingle("sec_form_d", PUBLIC_DISCOVERY_ENDPOINTS.secFormDSearchBase, () =>
@@ -2433,6 +2472,215 @@ export async function fetchMeetupOfficialEvents(
   return parseMeetupGraphqlEvents(parsed, discoveredAt, profile.code);
 }
 
+export type LeadConversionTarget = "bd" | "vip" | "human";
+
+export interface ExtractedLeadContact {
+  readonly contactEmail: string | null;
+  readonly businessPhone: string | null;
+  readonly handle: string | null;
+  readonly organization: string | null;
+  readonly cleanName: string;
+}
+
+const LEAD_EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
+const SYNTHETIC_HANDLE_PREFIX_RE = /^(?:hn|github|arxiv|sec_cik|ein|yt_channel|u\/):?/i;
+
+export function extractLeadContactParts(
+  lead: Pick<DiscoveredLead, "title" | "contactHint"> & {
+    readonly summary?: string;
+    readonly handleOrContact?: string;
+    readonly rawMeta?: Record<string, unknown>;
+  },
+): ExtractedLeadContact {
+  const hint = (lead.contactHint ?? lead.handleOrContact ?? "").trim();
+  const meta = lead.rawMeta ?? {};
+  const emailMatch = LEAD_EMAIL_RE.exec(hint) ?? LEAD_EMAIL_RE.exec(lead.summary ?? "");
+  const contactEmail = emailMatch ? emailMatch[0].toLowerCase() : null;
+
+  const normalizedPhone =
+    !contactEmail && hint && !SYNTHETIC_HANDLE_PREFIX_RE.test(hint)
+      ? normalizeE164Phone(hint)
+      : null;
+
+  let handle: string | null = null;
+  if (!contactEmail && !normalizedPhone && hint) {
+    if (SYNTHETIC_HANDLE_PREFIX_RE.test(hint) || hint.startsWith("@")) {
+      handle = hint;
+    }
+  }
+
+  const metaOrg = [
+    meta.organization,
+    meta.institution,
+    meta.groupName,
+    meta.venueName,
+    meta.principal,
+    meta.host,
+  ].find((v): v is string => typeof v === "string" && v.trim().length > 0);
+
+  let organization: string | null = metaOrg ? metaOrg.trim().slice(0, 140) : null;
+  if (!organization) {
+    const paren = /\(([^()]{2,80})\)\s*$/.exec(lead.title.trim());
+    if (paren?.[1] && !/^SEC Form D$/i.test(paren[1].trim()) && !/^Principal:/i.test(paren[1].trim())) {
+      organization = paren[1].trim();
+    } else if (
+      hint &&
+      !contactEmail &&
+      !normalizedPhone &&
+      !SYNTHETIC_HANDLE_PREFIX_RE.test(hint) &&
+      !hint.startsWith("http")
+    ) {
+      organization = hint.slice(0, 140);
+    }
+  }
+
+  const cleanName = lead.title
+    .replace(/\s*\(Principal:[^)]+\)\s*$/i, "")
+    .replace(/\s*\(SEC Form D\)\s*$/i, "")
+    .trim()
+    .slice(0, 180) || lead.title.slice(0, 180);
+
+  return {
+    contactEmail,
+    businessPhone: normalizedPhone,
+    handle,
+    organization,
+    cleanName,
+  };
+}
+
+export type ConvertDiscoveredLeadResult =
+  | { readonly target: "bd"; readonly input: CreateBdDealInput }
+  | { readonly target: "vip"; readonly input: CreateVipProspectInput }
+  | { readonly target: "human"; readonly input: UpsertHumanInput };
+
+function mapLeadSourceToOutreachChannel(source: string): OutreachChannel {
+  const s = source.trim().toLowerCase();
+  if (s === "reddit") return "reddit";
+  if (s === "youtube_rss") return "youtube";
+  if (s === "luma") return "luma";
+  if (s === "eventbrite") return "eventbrite";
+  if (s === "partiful") return "partiful";
+  if (s === "meetup") return "meetup";
+  if (s === "nyc_open_data" || s === "city_open_data" || s === "nys_sla" || s === "nys_sla_pending") {
+    return "venue";
+  }
+  return "email";
+}
+
+function mapLeadCategoryToHumanRole(category: DiscoveredLead["category"]): HumanRole {
+  if (category === "venue") return "venue";
+  if (category === "creator") return "creator";
+  if (category === "vip") return "vip";
+  return "applicant";
+}
+
+export function convertDiscoveredLeadToEntityInput(
+  lead: BaseDiscoveredLead & Partial<Pick<DiscoveredLead, "summary" | "neighborhood" | "desireLane" | "tags" | "handleOrContact" | "rawMeta">>,
+  target: "bd",
+  opts: { readonly campaignId: string; readonly city?: string; readonly env?: Record<string, string | undefined> },
+): { readonly target: "bd"; readonly input: CreateBdDealInput };
+export function convertDiscoveredLeadToEntityInput(
+  lead: BaseDiscoveredLead & Partial<Pick<DiscoveredLead, "summary" | "neighborhood" | "desireLane" | "tags" | "handleOrContact" | "rawMeta">>,
+  target: "vip",
+  opts: { readonly campaignId: string; readonly city?: string; readonly env?: Record<string, string | undefined> },
+): { readonly target: "vip"; readonly input: CreateVipProspectInput };
+export function convertDiscoveredLeadToEntityInput(
+  lead: BaseDiscoveredLead & Partial<Pick<DiscoveredLead, "summary" | "neighborhood" | "desireLane" | "tags" | "handleOrContact" | "rawMeta">>,
+  target: "human",
+  opts: { readonly campaignId: string; readonly city?: string; readonly env?: Record<string, string | undefined> },
+): { readonly target: "human"; readonly input: UpsertHumanInput };
+export function convertDiscoveredLeadToEntityInput(
+  lead: BaseDiscoveredLead & Partial<Pick<DiscoveredLead, "summary" | "neighborhood" | "desireLane" | "tags" | "handleOrContact" | "rawMeta">>,
+  target: LeadConversionTarget,
+  opts: { readonly campaignId: string; readonly city?: string; readonly env?: Record<string, string | undefined> },
+): ConvertDiscoveredLeadResult;
+export function convertDiscoveredLeadToEntityInput(
+  lead: BaseDiscoveredLead & Partial<Pick<DiscoveredLead, "summary" | "neighborhood" | "desireLane" | "tags" | "handleOrContact" | "rawMeta">>,
+  target: LeadConversionTarget,
+  opts: { readonly campaignId: string; readonly city?: string; readonly env?: Record<string, string | undefined> },
+): ConvertDiscoveredLeadResult {
+  const city = (opts.city ?? lead.city ?? "nyc").trim().toLowerCase() || "nyc";
+  const parts = extractLeadContactParts(lead);
+  const summary = lead.summary?.trim() ?? "";
+  const desireLane = lead.desireLane ?? defaultDesireLaneForApp(lead.vertical);
+
+  if (target === "bd") {
+    const notesParts = [
+      `source:${lead.source}`,
+      lead.neighborhood ? `neighborhood:${lead.neighborhood}` : null,
+      summary || null,
+      lead.sourceUrl ? `url:${lead.sourceUrl}` : null,
+    ].filter((x): x is string => Boolean(x));
+    return {
+      target: "bd",
+      input: {
+        campaignId: opts.campaignId,
+        city,
+        desireLane,
+        venueName: parts.cleanName,
+        vertical: lead.vertical,
+        contactEmail: parts.contactEmail,
+        businessPhone: parts.businessPhone,
+        stage: "prospect",
+        offeredCents: 0,
+        phoneCallbackVerified: false,
+        notes: notesParts.join(" | ").slice(0, 2000),
+      },
+    };
+  }
+
+  if (target === "vip") {
+    const tagText = Array.isArray(lead.tags) ? lead.tags.join(" ") : "";
+    const archetype =
+      classifyVipArchetypeOrNull(`${lead.title} ${summary} ${tagText}`)?.slug ?? "startup_founder";
+    const authority = inferSourceAuthority(lead.source);
+    return {
+      target: "vip",
+      input: {
+        campaignId: opts.campaignId,
+        city,
+        desireLane,
+        name: parts.cleanName,
+        archetype,
+        organization: parts.organization,
+        publicSource: `${lead.source}:${authority}`,
+        sourceUrl: lead.sourceUrl || null,
+        prestigeScore: clampScore(lead.score),
+        contactEmail: parts.contactEmail,
+        status: "discovered",
+      },
+    };
+  }
+
+  const env = opts.env ?? process.env;
+  const hashKind = parts.contactEmail ? "email" : parts.businessPhone ? "phone" : "handle";
+  const hashValue =
+    parts.contactEmail ??
+    parts.businessPhone ??
+    parts.handle ??
+    lead.dedupeKey ??
+    `${lead.source}:${parts.cleanName}`;
+  const handleOrEmailHmac =
+    keyedContactHash(hashKind, hashValue, env) ??
+    createHash("sha256").update(`${hashKind}:${hashValue}`).digest("hex");
+
+  return {
+    target: "human",
+    input: {
+      handleOrEmailHmac,
+      contactEmail: parts.contactEmail,
+      displayLabel: parts.cleanName,
+      channel: parts.contactEmail ? "email" : mapLeadSourceToOutreachChannel(lead.source),
+      role: mapLeadCategoryToHumanRole(lead.category),
+      city,
+      lowestAge: null,
+      stopped: false,
+      banned: false,
+    },
+  };
+}
+
 export interface PersistDiscoveredVipsResult {
   readonly persisted: VipProspect[];
   readonly skippedCount: number;
@@ -2453,21 +2701,8 @@ export async function persistDiscoveredVips(
   const persisted: VipProspect[] = [];
 
   for (const lead of vipLeads) {
-    const archetype =
-      classifyVipArchetypeOrNull(`${lead.title} ${lead.summary} ${lead.tags.join(" ")}`)?.slug ??
-      "startup_founder";
-    const authority = inferSourceAuthority(lead.source);
-    const created = await store.createVipProspect({
-      campaignId,
-      city: lead.city,
-      name: lead.title.slice(0, 180),
-      archetype,
-      organization: lead.contactHint ?? null,
-      publicSource: `${lead.source}:${authority}`,
-      sourceUrl: lead.sourceUrl ?? null,
-      prestigeScore: lead.score,
-      status: "discovered",
-    });
+    const converted = convertDiscoveredLeadToEntityInput(lead, "vip", { campaignId });
+    const created = await store.createVipProspect(converted.input);
     persisted.push(created);
   }
   const skippedCount = result.leads.filter((l) => l.category === "vip").length - persisted.length;

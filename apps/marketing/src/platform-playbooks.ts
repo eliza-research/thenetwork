@@ -301,7 +301,11 @@ export function evaluateReportRisk(input: ReportRiskEvaluationInput): ReportRisk
     flags.push("unsolicited_url_or_brand_spam");
   }
 
-  if (MINOR_CUE_PATTERN.test(fullText) || (/\b1[3-7]\b/.test(fullText) && !parseAdult18PlusAnswer(fullText))) {
+  const hasExplicitMinorAge =
+    /(?:\bi\s*(?:'m|am)\s*|\bage[d]?\s*[:=]?\s*)(?:[5-9]|1[0-7])\b|\b1[3-7]\s*(?:yo|y\/o|yrs?|years?\s*old)\b/i.test(
+      fullText,
+    );
+  if (MINOR_CUE_PATTERN.test(fullText) || (hasExplicitMinorAge && !parseAdult18PlusAnswer(fullText))) {
     score += 35;
     flags.push("minor_or_underage_cue");
   }
@@ -550,13 +554,15 @@ export function evaluatePlatformHealth(
   nowMs: number,
 ): PlatformChannelHealth {
   const spec = getPlatformPlaybook(platform);
-  const matching = interactions.filter((i) => i.platform === platform);
+  const matching = interactions
+    .filter((i) => i.platform === platform)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const window = matching.slice(0, 20);
   const dayPrefix = new Date(nowMs).toISOString().slice(0, 10);
   const sentToday = matching.filter(
     (i) =>
       i.direction === "outbound" &&
-      (i.outcome === "sent" || i.outcome === "dry_run" || i.outcome === "replied_positive") &&
+      (i.outcome === "sent" || i.outcome === "replied_positive") &&
       i.createdAt.slice(0, 10) === dayPrefix,
   ).length;
 
@@ -641,12 +647,41 @@ export interface DispatchPlatformTouchInput {
   readonly explicitUrlRequested?: boolean;
   readonly lockdown?: boolean;
   readonly dryRun?: boolean;
+  readonly socialDispatch?: (req: {
+    platform: CanonicalOutreachPlatform;
+    text: string;
+    title?: string;
+    recipientHandle?: string;
+    isDm: boolean;
+    hasRecordedConsent: boolean;
+    campaignId?: string | null;
+  }) => Promise<{ ok: boolean; externalRef?: string | null; error?: string }>;
+  readonly gmailLocal?: {
+    dispatch(req: {
+      to: string;
+      subject: string;
+      text: string;
+      mode?: "draft" | "send";
+      campaignId?: string;
+      city?: string;
+      isCold?: boolean;
+    }): Promise<{
+      ok: boolean;
+      externalRef?: string | null;
+      externalId?: string;
+      messageId?: string;
+      draftId?: string;
+      reason?: string;
+      error?: string;
+    }>;
+  };
 }
 
 export interface DispatchPlatformTouchResult {
   readonly allowed: boolean;
   readonly reason?: string;
   readonly contactHash: string | null;
+  readonly externalRef?: string | null;
   readonly risk: ReportRiskEvaluationResult;
   readonly health: PlatformChannelHealth;
   readonly interaction?: PlatformInteractionRecord;
@@ -791,6 +826,74 @@ export async function dispatchPlatformTouch(
     };
   }
 
+  const isDryRun = input.dryRun !== false;
+  let externalRef: string | null = null;
+  if (!isDryRun) {
+    if (input.identifierKind === "email" && input.gmailLocal) {
+      const res = await input.gmailLocal.dispatch({
+        to: input.contactIdentifier,
+        subject: input.subject ?? `Quick note (${input.city.toUpperCase()})`,
+        text: input.bodyText,
+        mode: "send",
+        campaignId: input.campaignId ?? undefined,
+        city: input.city,
+        isCold,
+      });
+      if (!res.ok) {
+        const interaction = await input.store.recordPlatformInteraction({
+          campaignId: input.campaignId ?? null,
+          platform: input.platform,
+          channelAccountId: input.channelAccountId ?? null,
+          contactHash,
+          direction: "outbound",
+          interactionKind: input.interactionKind,
+          reportRiskScore: risk.score,
+          outcome: "blocked_policy",
+        });
+        return {
+          allowed: false,
+          reason: res.reason ?? res.error ?? "gmail_local_dispatch_failed",
+          contactHash,
+          risk,
+          health,
+          interaction,
+        };
+      }
+      externalRef = res.externalRef ?? res.messageId ?? res.draftId ?? res.externalId ?? null;
+    } else if (input.socialDispatch) {
+      const res = await input.socialDispatch({
+        platform: input.platform,
+        text: input.bodyText,
+        title: input.subject,
+        recipientHandle: input.contactIdentifier,
+        isDm: input.interactionKind.includes("dm"),
+        hasRecordedConsent: !isCold,
+        campaignId: input.campaignId ?? null,
+      });
+      if (!res.ok) {
+        const interaction = await input.store.recordPlatformInteraction({
+          campaignId: input.campaignId ?? null,
+          platform: input.platform,
+          channelAccountId: input.channelAccountId ?? null,
+          contactHash,
+          direction: "outbound",
+          interactionKind: input.interactionKind,
+          reportRiskScore: risk.score,
+          outcome: "blocked_policy",
+        });
+        return {
+          allowed: false,
+          reason: res.error ?? "platform_transport_dispatch_failed",
+          contactHash,
+          risk,
+          health,
+          interaction,
+        };
+      }
+      externalRef = res.externalRef ?? null;
+    }
+  }
+
   const interaction = await input.store.recordPlatformInteraction({
     campaignId: input.campaignId ?? null,
     platform: input.platform,
@@ -799,7 +902,7 @@ export async function dispatchPlatformTouch(
     direction: "outbound",
     interactionKind: input.interactionKind,
     reportRiskScore: risk.score,
-    outcome: input.dryRun !== false ? "dry_run" : "sent",
+    outcome: isDryRun ? "dry_run" : "sent",
   });
   await input.store.recordContactTouchpoint({
     contactHash,
@@ -812,6 +915,7 @@ export async function dispatchPlatformTouch(
   return {
     allowed: true,
     contactHash,
+    ...(externalRef ? { externalRef } : {}),
     risk,
     health,
     interaction,

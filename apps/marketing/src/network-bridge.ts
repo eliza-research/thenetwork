@@ -6,6 +6,7 @@ import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { DEFAULT_OUTBOUND_BACKLOG_LIMIT, DEFAULT_REVIEW_BACKLOG_LIMIT } from "./constants.ts";
 import {
   evaluateQueuePressure,
+  isSupplyDemandCellReportable,
   keyedContactHash,
   normalizeE164Phone,
   platformPhoneHash,
@@ -415,29 +416,31 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
 
     const rawEnv = (this.env.MARKETING_ENV ?? this.env.NODE_ENV ?? "dev").trim().toLowerCase();
     const failClosedOnMissingBridge = rawEnv === "production" || rawEnv === "staging";
+    const lookupHashes = [phoneHash, emailHash, handleHash, contactHash].filter((h): h is string => Boolean(h));
+    let checkedMarketingPg = false;
 
-    if (!phoneHash && !e164) {
-      const lookupHashes = [emailHash, handleHash, contactHash].filter((h): h is string => Boolean(h));
-      if (lookupHashes.length > 0) {
-        try {
-          const rows = (await this.sql`
-            select reason, is_minor
-            from marketing.contact_suppression
-            where contact_hash = any(${lookupHashes})
-            limit 1
-          `) as Array<{ reason: string; is_minor: boolean }>;
-          const suppressed = rows[0];
-          if (suppressed) {
-            return {
-              allowed: false,
-              banned: !suppressed.is_minor && !suppressed.reason.includes("stop"),
-              globallyStopped: suppressed.reason.includes("stop"),
-              knownMinor: suppressed.is_minor,
-              recycledHold: false,
-              reason: suppressed.reason,
-              source: "platform_pg",
-            };
-          }
+    if (lookupHashes.length > 0) {
+      try {
+        const rows = (await this.sql`
+          select reason, is_minor
+          from marketing.contact_suppression
+          where contact_hash = any(${lookupHashes})
+          limit 1
+        `) as Array<{ reason: string; is_minor: boolean }>;
+        checkedMarketingPg = true;
+        const suppressed = rows[0];
+        if (suppressed) {
+          return {
+            allowed: false,
+            banned: !suppressed.is_minor && !suppressed.reason.includes("stop"),
+            globallyStopped: suppressed.reason.includes("stop"),
+            knownMinor: suppressed.is_minor,
+            recycledHold: false,
+            reason: suppressed.reason,
+            source: "platform_pg",
+          };
+        }
+        if (!phoneHash && !e164) {
           const extReg = (await this.sql`
             select to_regclass('platform.external_prospect_suppressions') as rel
           `) as Array<{ rel: string | null }>;
@@ -463,32 +466,33 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
               };
             }
           }
-        } catch (err) {
-          if (!isPgUndefinedObjectError(err) || failClosedOnMissingBridge) {
-            return {
-              allowed: false,
-              banned: false,
-              globallyStopped: false,
-              knownMinor: false,
-              recycledHold: false,
-              reason: isPgUndefinedObjectError(err)
-                ? "bridge_unavailable_fail_closed"
-                : "bridge_error_fail_closed",
-              source: "platform_pg",
-            };
-          }
+        }
+      } catch (err) {
+        if (!isPgUndefinedObjectError(err) || failClosedOnMissingBridge) {
+          return {
+            allowed: false,
+            banned: false,
+            globallyStopped: false,
+            knownMinor: false,
+            recycledHold: false,
+            reason: isPgUndefinedObjectError(err)
+              ? "bridge_unavailable_fail_closed"
+              : "bridge_error_fail_closed",
+            source: "platform_pg",
+          };
         }
       }
-      if (!contactHash) {
-        return {
-          allowed: true,
-          banned: false,
-          globallyStopped: false,
-          knownMinor: false,
-          recycledHold: false,
-          source: "standalone_fallback",
-        };
-      }
+    }
+
+    if (!phoneHash && !e164 && !contactHash) {
+      return {
+        allowed: true,
+        banned: false,
+        globallyStopped: false,
+        knownMinor: false,
+        recycledHold: false,
+        source: checkedMarketingPg ? "platform_pg" : "standalone_fallback",
+      };
     }
     const today = isoDatePart(input.todayIso ?? new Date(this.clock.now()).toISOString());
     try {
@@ -570,10 +574,11 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
           outboundWaiting: Number(row.outbound_waiting_count) || 0,
           outboundBacklogLimit: this.outboundBacklogLimit,
         });
+        const rawBucket = Number(row.active_adult_bucket) || 0;
         signals.push({
           appId: row.app_id as BrandAppId,
           city: row.city,
-          activeAdultBucket: Number(row.active_adult_bucket) || 0,
+          activeAdultBucket: isSupplyDemandCellReportable(rawBucket, false) ? rawBucket : 0,
           matchingEnabled: Boolean(row.matching_enabled),
           openReviewCount: Number(row.open_review_count) || 0,
           overdueReviewCount: Number(row.overdue_review_count) || 0,

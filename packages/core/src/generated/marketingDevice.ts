@@ -10,6 +10,8 @@ export const deviceBatteryMax: number = 80;
 export const deviceTempMinC: number = 0;
 /** Story: Protect attached phones from battery, thermal, and warm-up abuse / Safe device operation requires battery between 35 and 80 percent and temperature between 0 and 41 C (spec/marketingDevice.md) */
 export const deviceTempMaxC: number = 41;
+/** Story: Protect attached phones from battery, thermal, and warm-up abuse / Physical device leases are time-bounded and reject VoIP-only SIM carriers (spec/marketingDevice.md) */
+export const deviceLeaseMaxSeconds: number = 300;
 
 /** Story: Protect attached phones from battery, thermal, and warm-up abuse / Safe device operation requires battery between 35 and 80 percent and temperature between 0 and 41 C (spec/marketingDevice.md) */
 //@ pure
@@ -61,4 +63,23 @@ export function lawLeasedOrStoppedDeviceBlocked(deviceOnline: boolean, leasedByO
 export function lawTakeoverBlocksDeviceStep(deviceOnline: boolean, leasedByOther: boolean, batteryPct: number, tempC: number, actionsToday: number, warmupDay: number, lockdown: boolean, targetStopped: boolean): boolean {
   //@ ensures \result === true
   return !canDispatchDeviceStep(deviceOnline, leasedByOther, true, batteryPct, tempC, actionsToday, warmupDay, lockdown, targetStopped);
+}
+
+/** Story: Protect attached phones from battery, thermal, and warm-up abuse / Physical device leases are time-bounded and reject VoIP-only SIM carriers (spec/marketingDevice.md) */
+//@ pure
+export function deviceLeaseDurationAndCarrierSafe(leaseSeconds: number, isVoipSim: boolean): boolean {
+  return leaseSeconds > 0 && leaseSeconds <= deviceLeaseMaxSeconds && !isVoipSim;
+}
+
+/** Story: Protect attached phones from battery, thermal, and warm-up abuse / Physical device leases are time-bounded and reject VoIP-only SIM carriers (spec/marketingDevice.md) */
+//@ pure
+export function canAcquireDeviceLeaseSafe(deviceOnline: boolean, leasedByOther: boolean, needsTakeover: boolean, batteryPct: number, tempC: number, actionsToday: number, warmupDay: number, lockdown: boolean, targetStopped: boolean, leaseSeconds: number, isVoipSim: boolean): boolean {
+  return canDispatchDeviceStep(deviceOnline, leasedByOther, needsTakeover, batteryPct, tempC, actionsToday, warmupDay, lockdown, targetStopped) && deviceLeaseDurationAndCarrierSafe(leaseSeconds, isVoipSim);
+}
+
+/** Story: Protect attached phones from battery, thermal, and warm-up abuse / Physical device leases are time-bounded and reject VoIP-only SIM carriers (spec/marketingDevice.md) */
+//@ pure
+export function lawVoipOrInvalidLeaseBlocked(deviceOnline: boolean, leasedByOther: boolean, needsTakeover: boolean, batteryPct: number, tempC: number, actionsToday: number, warmupDay: number, lockdown: boolean, targetStopped: boolean, leaseSeconds: number, isVoipSim: boolean): boolean {
+  //@ ensures \result === true
+  return !(isVoipSim || leaseSeconds <= 0 || leaseSeconds > deviceLeaseMaxSeconds) || !canAcquireDeviceLeaseSafe(deviceOnline, leasedByOther, needsTakeover, batteryPct, tempC, actionsToday, warmupDay, lockdown, targetStopped, leaseSeconds, isVoipSim);
 }

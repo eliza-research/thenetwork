@@ -275,6 +275,19 @@ export const BRAND_DISPLAY_NAMES: Readonly<Record<BrandAppId, string>> = {
   friends: "Friends",
 };
 
+export function hasLiveLlmApiKey(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return Boolean(env.SURPLUS_API_KEY?.trim() || env.OPENAI_API_KEY?.trim());
+}
+
+export function shouldDefaultToSurplus(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (env.MARKETING_PREFER_CLI === "1") return false;
+  return env.MARKETING_LIVE_AGENTS === "1" || hasLiveLlmApiKey(env);
+}
+
 export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
   {
     id: "agent-chadwick",

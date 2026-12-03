@@ -1,7 +1,12 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { getCityConfig } from "./cities.ts";
 import {
+  isDeployedEnvironment,
+  type MarketingComplianceRuntime,
+} from "./compliance-runtime.ts";
+import {
+  marketingLeakAllowlist,
   RENTAHUMAN_BUYER_FEE_RATE,
   RENTAHUMAN_MCP_ENDPOINT,
 } from "./constants.ts";
@@ -11,8 +16,11 @@ import {
   type NetworkCoreBridge,
 } from "./network-bridge.ts";
 import {
+  createMarketingLeakGuard,
   evaluateBdDealBounds,
+  evaluateBdKitOrLivePolicy,
   evaluateContactHygiene,
+  isLocalQuietHours,
   keyedContactHash,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
@@ -69,6 +77,7 @@ export interface DtmfCallbackChallenge {
   readonly issuedAtIso: string;
   readonly expiresAtIso: string;
   readonly callbackWindowNote: string;
+  readonly failedAttempts?: number;
 }
 
 export interface QrBatchPlan {
@@ -149,21 +158,43 @@ function sanitizeBatchSegment(raw: string): string {
 }
 
 export const MAX_DTMF_CHALLENGES = 500;
+export const MAX_DTMF_FAILED_ATTEMPTS = 5;
+
+const DTMF_STATE_KEY_PREFIX = "dtmf:";
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+export interface BdRuntimeStateStore {
+  getRuntimeState?<T = Record<string, unknown>>(stateKey: string): Promise<T | null>;
+  setRuntimeState?(stateKey: string, state: unknown): Promise<void>;
+  deleteRuntimeState?(stateKey: string): Promise<void>;
+}
 
 export class BdPipelineEngine {
   private readonly clock: Clock;
   private readonly maxVenueOfferCents: number;
   private readonly dtmfChallenges = new Map<string, DtmfCallbackChallenge>();
   private readonly maxDtmfChallenges: number;
+  private readonly runtimeStore?: BdRuntimeStateStore;
+  private readonly env: Record<string, string | undefined>;
 
   constructor(opts?: {
     readonly clock?: Clock;
     readonly maxVenueOfferCents?: number;
     readonly maxDtmfChallenges?: number;
+    readonly store?: BdRuntimeStateStore;
+    readonly env?: Record<string, string | undefined>;
   }) {
     this.clock = opts?.clock ?? new RealClock();
     this.maxVenueOfferCents = opts?.maxVenueOfferCents ?? DEFAULT_MAX_VENUE_OFFER_CENTS;
     this.maxDtmfChallenges = Math.max(1, opts?.maxDtmfChallenges ?? MAX_DTMF_CHALLENGES);
+    this.runtimeStore = opts?.store;
+    this.env = opts?.env ?? process.env;
   }
 
   pruneExpiredDtmfChallenges(): number {
@@ -197,11 +228,103 @@ export class BdPipelineEngine {
     if (!challenge) {
       return { verified: false, reason: "dtmf_challenge_missing_or_expired" };
     }
+    const priorFailures = challenge.failedAttempts ?? 0;
+    if (priorFailures >= MAX_DTMF_FAILED_ATTEMPTS) {
+      this.dtmfChallenges.delete(dealId);
+      return { verified: false, reason: "dtmf_max_attempts_exceeded" };
+    }
     const res = this.verifyDtmfPin(challenge, submittedPin);
     if (res.verified) {
       this.dtmfChallenges.delete(dealId);
+      return res;
     }
+    const nextFailures = priorFailures + 1;
+    if (nextFailures >= MAX_DTMF_FAILED_ATTEMPTS) {
+      this.dtmfChallenges.delete(dealId);
+      return { verified: false, reason: "dtmf_max_attempts_exceeded" };
+    }
+    this.dtmfChallenges.set(dealId, { ...challenge, failedAttempts: nextFailures });
     return res;
+  }
+
+  async createPersistedDtmfChallenge(
+    dealId: string,
+    businessPhone: string,
+    signingSecret: string,
+    ttlMinutes = 15,
+  ): Promise<{
+    readonly challenge: DtmfCallbackChallenge;
+    readonly expectedPin?: string;
+    readonly pinRedacted: boolean;
+  }> {
+    const issued = this.createDtmfCallbackChallenge(dealId, businessPhone, signingSecret, ttlMinutes);
+    if (typeof this.runtimeStore?.setRuntimeState === "function") {
+      await this.runtimeStore.setRuntimeState(`${DTMF_STATE_KEY_PREFIX}${dealId}`, issued.challenge);
+    }
+    const deployed = isDeployedEnvironment(this.env);
+    return deployed
+      ? { challenge: issued.challenge, pinRedacted: true }
+      : { challenge: issued.challenge, expectedPin: issued.expectedPin, pinRedacted: false };
+  }
+
+  async verifyPersistedDtmfPin(
+    dealId: string,
+    submittedPin: string,
+  ): Promise<{ readonly verified: boolean; readonly reason?: string }> {
+    if (!this.getDtmfChallenge(dealId) && typeof this.runtimeStore?.getRuntimeState === "function") {
+      const persisted = await this.runtimeStore.getRuntimeState<DtmfCallbackChallenge>(
+        `${DTMF_STATE_KEY_PREFIX}${dealId}`,
+      );
+      if (persisted && persisted.dealId === dealId) {
+        this.dtmfChallenges.set(dealId, persisted);
+      }
+    }
+    const result = this.verifyStoredDtmfPin(dealId, submittedPin);
+    if (result.verified || result.reason === "dtmf_max_attempts_exceeded" || !this.dtmfChallenges.has(dealId)) {
+      if (typeof this.runtimeStore?.deleteRuntimeState === "function") {
+        await this.runtimeStore.deleteRuntimeState(`${DTMF_STATE_KEY_PREFIX}${dealId}`);
+      }
+    } else if (typeof this.runtimeStore?.setRuntimeState === "function") {
+      const updated = this.dtmfChallenges.get(dealId);
+      if (updated) {
+        await this.runtimeStore.setRuntimeState(`${DTMF_STATE_KEY_PREFIX}${dealId}`, updated);
+      }
+    }
+    return result;
+  }
+
+  validateDealBoundsForWrite(
+    deal: Pick<BdDeal, "offeredCents" | "phoneCallbackVerified" | "contractHash" | "stage" | "qrBatchId">,
+    maxVenueCents = this.maxVenueOfferCents,
+  ): { readonly allowed: boolean; readonly reason?: string } {
+    if (!Number.isFinite(deal.offeredCents) || deal.offeredCents < 0) {
+      return { allowed: false, reason: "invalid_offered_cents" };
+    }
+    if (deal.offeredCents > maxVenueCents) {
+      return { allowed: false, reason: "bd_offer_exceeds_cap" };
+    }
+    if (
+      deal.stage === "contracted" ||
+      deal.stage === "kit_shipped" ||
+      deal.stage === "live" ||
+      deal.stage === "audited"
+    ) {
+      const bounds =
+        deal.stage === "kit_shipped" || deal.stage === "live"
+          ? evaluateBdKitOrLivePolicy({
+              offeredCents: deal.offeredCents,
+              maxVenueCents,
+              dtmfCallbackVerified: deal.phoneCallbackVerified,
+              contractSigned: Boolean(deal.contractHash && deal.contractHash.trim().length >= 16),
+              contactSafe: true,
+            })
+          : this.evaluateBounds(deal, maxVenueCents);
+      if (!bounds.allowed) return bounds;
+    }
+    if ((deal.stage === "kit_shipped" || deal.stage === "live") && !deal.qrBatchId) {
+      return { allowed: false, reason: "qr_batch_required_before_kit_shipped_or_live" };
+    }
+    return { allowed: true };
   }
 
   toVenueCandidate(deal: BdDeal, opts?: BdVenueCandidateOptions): BdVenueCandidate | null {
@@ -238,7 +361,17 @@ export class BdPipelineEngine {
     }
 
     if (nextStage === "contracted" || nextStage === "kit_shipped" || nextStage === "live") {
-      const bounds = this.evaluateBounds(deal, opts?.maxVenueCents ?? this.maxVenueOfferCents);
+      const maxCents = opts?.maxVenueCents ?? this.maxVenueOfferCents;
+      const bounds =
+        nextStage === "kit_shipped" || nextStage === "live"
+          ? evaluateBdKitOrLivePolicy({
+              offeredCents: deal.offeredCents,
+              maxVenueCents: maxCents,
+              dtmfCallbackVerified: deal.phoneCallbackVerified,
+              contractSigned: Boolean(deal.contractHash && deal.contractHash.trim().length >= 16),
+              contactSafe: true,
+            })
+          : this.evaluateBounds(deal, maxCents);
       if (!bounds.allowed) {
         return {
           allowed: false,
@@ -248,11 +381,14 @@ export class BdPipelineEngine {
       }
     }
 
-    if (nextStage === "kit_shipped" && !deal.qrBatchId) {
+    if ((nextStage === "kit_shipped" || nextStage === "live") && !deal.qrBatchId) {
       return {
         allowed: false,
         deal,
-        reason: "qr_batch_required_before_kit_shipped",
+        reason:
+          nextStage === "kit_shipped"
+            ? "qr_batch_required_before_kit_shipped"
+            : "qr_batch_required_before_live",
       };
     }
 
@@ -327,7 +463,7 @@ export class BdPipelineEngine {
       return { verified: false, reason: "invalid_dtmf_pin_format" };
     }
     const candidateHash = sha256Hex(`${challenge.dealId}:${normalized}`);
-    if (candidateHash !== challenge.pinHash) {
+    if (!timingSafeHexEqual(candidateHash, challenge.pinHash)) {
       return { verified: false, reason: "dtmf_pin_mismatch" };
     }
     return { verified: true };
@@ -480,7 +616,9 @@ export class BdPipelineEngine {
 }
 
 export interface BdOutreachGateInput {
-  readonly deal: Pick<BdDeal, "id" | "campaignId" | "contactEmail" | "businessPhone">;
+  readonly deal: Pick<BdDeal, "id" | "campaignId" | "contactEmail" | "businessPhone"> & {
+    readonly city?: string;
+  };
   readonly store: MarketingStore;
   readonly bridge?: NetworkCoreBridge;
   readonly clock?: Clock;
@@ -541,13 +679,19 @@ export async function gateBdOutreach(input: BdOutreachGateInput): Promise<BdOutr
     Boolean(suppression && !suppression.isMinor && !suppression.reason.includes("stop"));
 
   const stats = await input.store.getContactTouchpointStats(contactHash, clock.now());
+  const quietHours =
+    input.isQuietHours !== undefined
+      ? Boolean(input.isQuietHours)
+      : input.deal.city
+        ? isLocalQuietHours(input.deal.city, clock.now())
+        : false;
   const hygiene = evaluateContactHygiene({
     isStopped,
     isBanned,
     isKnownMinor,
     lockdown: Boolean(input.lockdown),
     isCold: input.isCold ?? true,
-    isQuietHours: Boolean(input.isQuietHours),
+    isQuietHours: quietHours,
     daysSinceCold: stats.daysSinceLastCold,
     coldTouches30d: stats.coldTouches30d,
     unansweredCold: stats.unansweredColdStreak,
@@ -616,4 +760,441 @@ export async function syncVenueClosuresFromBridge(
     flaggedDealIds.push(deal.id);
   }
   return { checked: closures.length, flaggedDealIds };
+}
+
+export interface PrepareBdKitShipmentInput {
+  readonly deal: BdDeal;
+  readonly store: MarketingStore;
+  readonly engine?: BdPipelineEngine;
+  readonly clock?: Clock;
+  readonly prefix?: "COAST" | "EVT" | "FLIER" | "SLEEVE";
+  readonly sequenceNumber?: number;
+  readonly printQty?: number;
+  readonly workerPayoutCents?: number;
+  readonly paidAdapters?: {
+    execute(
+      tool: "dub" | "rentahuman",
+      payload: Record<string, unknown>,
+      opts?: { dryRun?: boolean },
+    ): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }>;
+  };
+  readonly dryRun?: boolean;
+}
+
+export interface PrepareBdKitShipmentResult {
+  readonly deal: BdDeal;
+  readonly qrPlan: QrBatchPlan;
+  readonly qrBatch: QrBatch;
+  readonly auditPayload: Day14MysteryAuditPayload;
+  readonly dubDispatch?: { ok: boolean; data?: Record<string, unknown>; error?: string };
+  readonly auditDispatch?: { ok: boolean; data?: Record<string, unknown>; error?: string };
+}
+
+export async function prepareBdKitShipment(
+  input: PrepareBdKitShipmentInput,
+): Promise<PrepareBdKitShipmentResult> {
+  const clock = input.clock ?? input.store.clock ?? new RealClock();
+  const engine = input.engine ?? new BdPipelineEngine({ clock, store: input.store });
+  const existingBatches = await input.store.listQrBatches({
+    campaignId: input.deal.campaignId,
+    city: input.deal.city,
+  });
+  const sequenceNumber = input.sequenceNumber ?? existingBatches.length + 1;
+  const qrPlan = engine.buildQrBatchPlan({
+    deal: input.deal,
+    prefix: input.prefix ?? "COAST",
+    sequenceNumber,
+  });
+
+  let dubLinkId: string | null = null;
+  let dubDispatch: { ok: boolean; data?: Record<string, unknown>; error?: string } | undefined;
+  if (input.paidAdapters) {
+    dubDispatch = await input.paidAdapters.execute(
+      "dub",
+      {
+        url: qrPlan.destinationUrl,
+        externalId: qrPlan.dubPatchPayload.body.externalId,
+        tagNames: [...qrPlan.dubPatchPayload.body.tagNames],
+        key: qrPlan.batchCode,
+      },
+      { dryRun: input.dryRun },
+    );
+    const maybeId = dubDispatch.data?.id ?? dubDispatch.data?.linkId;
+    if (typeof maybeId === "string" && maybeId.trim()) {
+      dubLinkId = maybeId.trim();
+    }
+  }
+
+  const existingBatch = await input.store.getQrBatchByCode(qrPlan.batchCode);
+  const qrBatch = existingBatch
+    ? await input.store.updateQrBatch(existingBatch.id, {
+        destinationUrl: qrPlan.destinationUrl,
+        dubLinkId,
+        assignedToType: "bd_deal",
+        assignedToId: input.deal.id,
+      })
+    : await input.store.createQrBatch({
+        campaignId: input.deal.campaignId,
+        city: input.deal.city,
+        batchCode: qrPlan.batchCode,
+        destinationUrl: qrPlan.destinationUrl,
+        dubLinkId,
+        printQty: input.printQty ?? 250,
+        assignedToType: "bd_deal",
+        assignedToId: input.deal.id,
+      });
+
+  const updatedDeal = await input.store.updateBdDeal(input.deal.id, {
+    qrBatchId: qrBatch.id,
+  });
+
+  const auditPayload = engine.buildDay14MysteryAuditPayload(
+    updatedDeal,
+    new Date(clock.now()).toISOString(),
+    input.workerPayoutCents,
+  );
+  let auditDispatch: { ok: boolean; data?: Record<string, unknown>; error?: string } | undefined;
+  if (input.paidAdapters) {
+    auditDispatch = await input.paidAdapters.execute(
+      "rentahuman",
+      {
+        title: auditPayload.params.title,
+        city: auditPayload.params.city,
+        payoutUsd: auditPayload.params.payoutUsd,
+        description: auditPayload.params.description,
+        requiredProofs: [...auditPayload.params.requiredProofs],
+        dueAtIso: auditPayload.auditDueAtIso,
+      },
+      { dryRun: input.dryRun },
+    );
+  }
+
+  return {
+    deal: updatedDeal,
+    qrPlan,
+    qrBatch,
+    auditPayload,
+    ...(dubDispatch ? { dubDispatch } : {}),
+    ...(auditDispatch ? { auditDispatch } : {}),
+  };
+}
+
+const VALID_BD_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export interface DispatchBdEmailInput {
+  readonly deal: BdDeal;
+  readonly store: MarketingStore;
+  readonly agentId: string;
+  readonly subject: string;
+  readonly body: string;
+  readonly toEmail?: string | null;
+  readonly mode?: "draft" | "send";
+  readonly bridge?: NetworkCoreBridge;
+  readonly compliance?: MarketingComplianceRuntime;
+  readonly clock?: Clock;
+  readonly env?: Record<string, string | undefined>;
+  readonly lockdown?: boolean;
+  readonly isCold?: boolean;
+  readonly ignoreQuietHours?: boolean;
+  readonly forceDryRun?: boolean;
+  readonly dryRun?: boolean;
+  readonly gmailLocal?: {
+    dispatch(input: {
+      to: string;
+      subject: string;
+      text: string;
+      mode?: "draft" | "send";
+      isCommercial?: boolean;
+      isCold?: boolean;
+      isAiGenerated?: boolean;
+      autoAppendCanSpamFooter?: boolean;
+      campaignId?: string;
+      humanId?: string;
+      city?: string;
+      idempotencyKey?: string;
+      targetStopped?: boolean;
+      forceDryRun?: boolean;
+    }): Promise<{
+      ok: boolean;
+      mode?: string;
+      status?: string;
+      externalRef?: string | null;
+      threadId?: string | null;
+      reason?: string;
+      error?: string;
+    }>;
+  };
+  readonly paidAdapters?: {
+    execute(
+      tool: "email",
+      payload: Record<string, unknown>,
+      opts?: { dryRun?: boolean },
+    ): Promise<{
+      ok: boolean;
+      mode?: string;
+      data?: Record<string, unknown>;
+      externalRef?: string | null;
+      reason?: string;
+      error?: string;
+    }>;
+  };
+}
+
+export interface DispatchBdEmailResult {
+  readonly ok: boolean;
+  readonly deal: BdDeal;
+  readonly mode: "draft" | "send" | "dry_run";
+  readonly transport: "gmail_local" | "email" | "dry_run";
+  readonly outreachMessageId?: string;
+  readonly externalRef?: string | null;
+  readonly contactHash?: string;
+  readonly blockedStatus?: "blocked_stop" | "blocked_policy";
+  readonly reason?: string;
+}
+
+export async function dispatchBdEmail(
+  input: DispatchBdEmailInput,
+): Promise<DispatchBdEmailResult> {
+  const env = input.env ?? process.env;
+  const clock = input.clock ?? input.store.clock ?? new RealClock();
+  const mode = input.mode ?? "send";
+  const isCold = input.isCold ?? true;
+  const email = (input.toEmail ?? input.deal.contactEmail ?? "").trim();
+  const channel: "gmail_local" | "email" = input.gmailLocal ? "gmail_local" : "email";
+  if (!VALID_BD_EMAIL_RE.test(email)) {
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      blockedStatus: "blocked_policy",
+      reason: "missing_or_invalid_bd_contact_email",
+    };
+  }
+
+  const leakGuard = createMarketingLeakGuard(env, {
+    allow: [...marketingLeakAllowlist([], env)],
+  });
+  const leakReasons = leakGuard.check(`${input.subject}\n${input.body}`);
+  if (leakReasons.length > 0) {
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      blockedStatus: "blocked_policy",
+      reason: `leak_guard_blocked:${leakReasons.join(",")}`,
+    };
+  }
+
+  const gate = await gateBdOutreach({
+    deal: {
+      id: input.deal.id,
+      campaignId: input.deal.campaignId,
+      city: input.deal.city,
+      contactEmail: email,
+      businessPhone: input.deal.businessPhone,
+    },
+    store: input.store,
+    bridge: input.bridge,
+    clock,
+    lockdown: input.lockdown,
+    isCold,
+    isQuietHours: input.ignoreQuietHours ? false : undefined,
+    env,
+  });
+  if (!gate.allowed) {
+    const blockedStatus = gate.reason?.includes("stop") ? "blocked_stop" : "blocked_policy";
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      contactHash: gate.contactHash,
+      blockedStatus,
+      reason: gate.reason ?? "bd_outreach_blocked",
+    };
+  }
+
+  const contactHash = gate.contactHash ?? keyedContactHash("email", email, env);
+  if (!contactHash) {
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      blockedStatus: "blocked_policy",
+      reason: "missing_bd_contact_hash",
+    };
+  }
+
+  const human = await input.store.upsertHuman({
+    handleOrEmailHmac: contactHash,
+    displayLabel: input.deal.venueName,
+    channel,
+    role: "venue",
+    city: input.deal.city,
+    contactEmail: email,
+  });
+
+  const outreach = await input.store.createOutreachMessage({
+    campaignId: input.deal.campaignId,
+    agentId: input.agentId,
+    humanId: human.id,
+    channel,
+    tier: 1,
+    subject: input.subject,
+    bodySummary: input.body,
+    leakCheckPass: true,
+    desiredStatus: "queued",
+  });
+
+  const dryRunActive = Boolean(input.dryRun || input.forceDryRun);
+  let dispatchOk = false;
+  let dispatchMode: string = mode;
+  let externalRef: string | null = null;
+  let dispatchError: string | undefined;
+
+  if (dryRunActive) {
+    dispatchOk = true;
+    dispatchMode = "dry_run";
+    externalRef = `dryrun:bd:${outreach.id}`;
+  } else if (input.gmailLocal) {
+    const res = await input.gmailLocal.dispatch({
+      to: email,
+      subject: input.subject,
+      text: input.body,
+      mode,
+      isCommercial: true,
+      isCold,
+      isAiGenerated: true,
+      autoAppendCanSpamFooter: true,
+      campaignId: input.deal.campaignId,
+      humanId: human.id,
+      city: input.deal.city,
+      idempotencyKey: `bd:${input.deal.id}:${outreach.id}`,
+      targetStopped: false,
+      forceDryRun: input.forceDryRun,
+    });
+    dispatchOk = res.ok;
+    dispatchMode = res.mode ?? mode;
+    externalRef = res.externalRef ?? res.threadId ?? null;
+    dispatchError = res.reason ?? res.error;
+  } else if (input.paidAdapters) {
+    const envelope = input.compliance?.buildCanSpamEmailEnvelope(email, "email");
+    const finalText = envelope ? `${input.body}\n\n${envelope.footerText}` : input.body;
+    if (input.compliance) {
+      const lint = input.compliance.lintCopy({
+        channel: "email",
+        text: finalText,
+        subject: input.subject,
+        isCommercial: true,
+        isAiGenerated: true,
+        headers: envelope?.headers,
+      });
+      if (!lint.ok) {
+        const blockReason = `blocked_policy:${lint.violations.join(",")}`;
+        await input.store.updateOutreachStatus(outreach.id, "blocked_policy", blockReason.slice(0, 180));
+        return {
+          ok: false,
+          deal: input.deal,
+          mode,
+          transport: channel,
+          outreachMessageId: outreach.id,
+          contactHash,
+          blockedStatus: "blocked_policy",
+          reason: lint.violations.join(","),
+        };
+      }
+    }
+    const res = await input.paidAdapters.execute(
+      "email",
+      {
+        to: email,
+        subject: input.subject,
+        text: finalText,
+        mode,
+        isCold,
+        city: input.deal.city,
+        humanId: human.id,
+        ...(envelope ? { headers: envelope.headers } : {}),
+      },
+      { dryRun: dryRunActive },
+    );
+    dispatchOk = res.ok;
+    dispatchMode = res.mode ?? mode;
+    const maybeRef = res.externalRef ?? res.data?.id ?? res.data?.messageId ?? res.data?.draftId;
+    externalRef = typeof maybeRef === "string" ? maybeRef : null;
+    dispatchError = res.reason ?? res.error;
+  } else {
+    dispatchError = "no_email_transport_configured";
+  }
+
+  if (!dispatchOk) {
+    const failStatus =
+      dispatchMode === "blocked_stop"
+        ? "blocked_stop"
+        : dispatchMode === "blocked_policy"
+          ? "blocked_policy"
+          : "failed";
+    const reasonRef =
+      externalRef ??
+      (dispatchError?.trim() ? `${failStatus}:${dispatchError.trim().slice(0, 180)}` : undefined);
+    await input.store.updateOutreachStatus(outreach.id, failStatus, reasonRef);
+    return {
+      ok: false,
+      deal: input.deal,
+      mode,
+      transport: channel,
+      outreachMessageId: outreach.id,
+      contactHash,
+      ...(failStatus !== "failed" ? { blockedStatus: failStatus } : {}),
+      reason: dispatchError ?? "bd_email_dispatch_failed",
+    };
+  }
+
+  const persistedDeal =
+    email !== (input.deal.contactEmail ?? "")
+      ? await input.store.updateBdDeal(input.deal.id, { contactEmail: email })
+      : input.deal;
+
+  if (mode === "draft" || dispatchMode === "draft" || dispatchMode === "dry_run" || dryRunActive) {
+    await input.store.updateOutreachStatus(
+      outreach.id,
+      "drafted",
+      externalRef ?? `bd:draft:${outreach.id}`,
+    );
+    return {
+      ok: true,
+      deal: persistedDeal,
+      mode: dispatchMode === "dry_run" || dryRunActive ? "dry_run" : "draft",
+      transport: dryRunActive ? "dry_run" : channel,
+      outreachMessageId: outreach.id,
+      externalRef,
+      contactHash,
+    };
+  }
+
+  await input.store.updateOutreachStatus(outreach.id, "sent", externalRef ?? undefined);
+  await recordBdOutreachTouch(input.store, {
+    contactHash,
+    campaignId: input.deal.campaignId,
+    isCold,
+    answered: false,
+  });
+
+  const nextDeal =
+    persistedDeal.stage === "prospect" || persistedDeal.stage === "enriched"
+      ? await input.store.updateBdDeal(persistedDeal.id, { stage: "pitched" })
+      : persistedDeal;
+
+  return {
+    ok: true,
+    deal: nextDeal,
+    mode: "send",
+    transport: channel,
+    outreachMessageId: outreach.id,
+    externalRef,
+    contactHash,
+  };
 }

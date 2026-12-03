@@ -1,10 +1,18 @@
-import { useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import {
+  Button,
   CohortMatrix,
   DataCell,
   DataTable,
+  Dialog,
+  DialogContent,
+  DialogTitle,
   HeatmapGrid,
+  Input,
+  Label,
   Segments,
+  Select,
+  SelectItem,
   SliceExplorer,
   StatusMark,
   TableRow,
@@ -16,9 +24,10 @@ import {
   type TimeSeriesSeries,
   type TimeSeriesVariant,
 } from "@thenetwork/ui";
+import type { BanditArm } from "../../src/types.ts";
 import { formatPct, formatUsdCents, humanize, triggerDownload } from "../format.ts";
-import { marketingStore, useMarketingStore } from "../store.ts";
-import type { AttributionModel } from "../types.ts";
+import { buildAnalyticsParams, marketingStore, useMarketingStore } from "../store.ts";
+import type { AttributionModel, TimeSeriesPoint } from "../types.ts";
 
 const attributionModes: { value: AttributionModel; label: string }[] = [
   { value: "first_touch", label: "First touch" },
@@ -30,6 +39,20 @@ const chartVariants: { value: TimeSeriesVariant; label: string }[] = [
   { value: "line", label: "Line" },
   { value: "area", label: "Area" },
   { value: "bar", label: "Bar" },
+];
+
+const granularities: { value: "hour" | "day" | "week"; label: string }[] = [
+  { value: "hour", label: "1h" },
+  { value: "day", label: "1d" },
+  { value: "week", label: "1w" },
+];
+
+const appFilterOptions = [
+  { value: "all", label: "All Apps" },
+  { value: "ntwrk", label: "ntwrk.party" },
+  { value: "slop", label: "slop.date" },
+  { value: "peon", label: "peon.biz" },
+  { value: "friends", label: "friends.help" },
 ];
 
 const sliceMetrics = [
@@ -50,9 +73,9 @@ const sliceDimensions = [
 
 function airGapClass(group?: string): string {
   if (group === "social_general") return "bg-chart-1";
-  if (group === "extensible_ready") return "bg-chart-4";
-  if (group === "romantic_isolated") return "bg-chart-3";
-  if (group === "work_isolated") return "bg-chart-2";
+  if (group === "extensible_ready" || group === "high_trust_curated") return "bg-chart-4";
+  if (group === "romantic_isolated" || group === "romance") return "bg-chart-3";
+  if (group === "work_isolated" || group === "economic_work") return "bg-chart-2";
   return "bg-chart-6";
 }
 
@@ -60,15 +83,49 @@ function buildHeatmapGrid(cells: Array<{ dayOfWeek: number; hour: number; value:
   const grid = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
   for (const cell of cells) {
     if (cell.dayOfWeek >= 0 && cell.dayOfWeek < 7 && cell.hour >= 0 && cell.hour < 24) {
-      grid[cell.dayOfWeek][cell.hour] = cell.value;
+      const monFirstIdx = (cell.dayOfWeek + 6) % 7;
+      grid[monFirstIdx][cell.hour] = cell.value;
     }
   }
   return grid;
 }
 
+function collectAlignedLabels(seriesList: Array<TimeSeriesPoint[] | undefined>): string[] {
+  const seen = new Set<string>();
+  for (const points of seriesList) {
+    if (!points) continue;
+    for (const pt of points) {
+      if (pt.label) seen.add(pt.label);
+    }
+  }
+  return [...seen].sort((a, b) => a.localeCompare(b));
+}
+
+function alignSeriesValues(
+  labels: string[],
+  points: TimeSeriesPoint[] | undefined,
+  transform: (v: number) => number = (v) => v,
+): (number | null)[] {
+  const byLabel = new Map<string, number>();
+  for (const pt of points ?? []) {
+    byLabel.set(pt.label, pt.value);
+  }
+  return labels.map((label) => {
+    const raw = byLabel.get(label);
+    return raw !== undefined ? transform(raw) : 0;
+  });
+}
+
 export function GrowthAnalyticsWorkspace() {
   const s = useMarketingStore();
   const [tsVariant, setTsVariant] = useState<TimeSeriesVariant>("line");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [armWeights, setArmWeights] = useState<Record<string, string>>({});
+  const [armDialogOpen, setArmDialogOpen] = useState(false);
+  const [newArmLabel, setNewArmLabel] = useState("");
+  const [newArmKey, setNewArmKey] = useState("");
+  const [newArmTrack, setNewArmTrack] = useState("street_team");
+  const [newArmWeightPct, setNewArmWeightPct] = useState("20");
   const [sliceQuery, setSliceQuery] = useState<SliceQuery>({
     metric: "verified_signups",
     groupBy: "channel",
@@ -76,17 +133,34 @@ export function GrowthAnalyticsWorkspace() {
     chartType: "bar",
   });
 
+  const filters = s.analyticsFilters;
+
+  useEffect(() => {
+    const gran = sliceQuery.granularity === "1h" ? "hour" : sliceQuery.granularity === "1w" ? "week" : "day";
+    void marketingStore.runSlice({ metric: sliceQuery.metric, groupBy: [sliceQuery.groupBy], granularity: gran });
+  }, [s.selectedCampaignId, filters.city, filters.appId, filters.fromDate, filters.toDate, sliceQuery.metric, sliceQuery.groupBy, sliceQuery.granularity]);
+
   const tsData = s.timeseries?.series;
-  const tsPoints = tsData?.visits ?? tsData?.signups ?? [];
-  const tsLabels = tsPoints.map((pt) => pt.label);
+  const tsLabels = collectAlignedLabels([
+    tsData?.visits,
+    tsData?.signups,
+    tsData?.spendCents,
+    tsData?.cpaCents,
+    tsData?.meetings,
+    tsData?.stops,
+  ]);
   const tsSeries: TimeSeriesSeries[] = [];
-  if (tsData?.visits?.length) tsSeries.push({ id: "visits", label: "Site Visits", values: tsData.visits.map((p) => p.value), color: "chart-1" });
-  if (tsData?.signups?.length) tsSeries.push({ id: "signups", label: "Verified 18+", values: tsData.signups.map((p) => p.value), color: "chart-2" });
+  if (tsData?.visits?.length) {
+    tsSeries.push({ id: "visits", label: "Site Visits", values: alignSeriesValues(tsLabels, tsData.visits), color: "chart-1" });
+  }
+  if (tsData?.signups?.length) {
+    tsSeries.push({ id: "signups", label: "Verified 18+", values: alignSeriesValues(tsLabels, tsData.signups), color: "chart-2" });
+  }
   if (tsData?.spendCents?.length) {
     tsSeries.push({
       id: "spend",
       label: "Spend ($)",
-      values: tsData.spendCents.map((p) => Math.round(p.value / 100)),
+      values: alignSeriesValues(tsLabels, tsData.spendCents, (v) => Math.round(v / 100)),
       color: "chart-3",
       format: (v) => `$${v}`,
     });
@@ -95,14 +169,27 @@ export function GrowthAnalyticsWorkspace() {
     tsSeries.push({
       id: "cpa",
       label: "CPA ($)",
-      values: tsData.cpaCents.map((p) => Math.round(p.value / 100)),
+      values: alignSeriesValues(tsLabels, tsData.cpaCents, (v) => Math.round(v / 100)),
       color: "chart-4",
       format: (v) => `$${v}`,
     });
   }
+  if (tsData?.meetings?.length) {
+    tsSeries.push({ id: "meetings", label: "IRL Meetings", values: alignSeriesValues(tsLabels, tsData.meetings), color: "chart-5" });
+  }
+  if (tsData?.stops?.length) {
+    tsSeries.push({
+      id: "stops",
+      label: "STOP %",
+      values: alignSeriesValues(tsLabels, tsData.stops, (v) => Math.round(v * 1000) / 10),
+      color: "chart-6",
+      format: (v) => `${v}%`,
+    });
+  }
 
   const heatmapCells = s.heatmap?.cells ?? [];
-  const heatmapMetrics: HeatmapMetric[] = heatmapCells.length
+  const hasHeatmapData = heatmapCells.some((c) => c.sent > 0);
+  const heatmapMetrics: HeatmapMetric[] = hasHeatmapData
     ? [
         {
           key: "reply",
@@ -137,18 +224,25 @@ export function GrowthAnalyticsWorkspace() {
     size: row.cohortSize,
     retention: (s.cohorts?.horizons ?? [1, 3, 7, 14, 30]).map((day) => row.retention[day] ?? null),
   }));
-  const cohortDrivers: CohortDriver[] = (s.cohorts?.drivers ?? []).map((driver) => ({
-    key: driver.driverId,
-    label: driver.label,
-    liftPct: Math.round(driver.lift * 1000) / 10,
-    sampleSize: driver.exposedCount,
-  }));
+  const cohortDrivers: CohortDriver[] = (s.cohorts?.drivers ?? [])
+    .filter((driver) => !driver.suppressed)
+    .map((driver) => ({
+      key: driver.driverId,
+      label: driver.label,
+      liftPct: Math.round(driver.lift * 1000) / 10,
+      sampleSize: driver.exposedCount,
+    }));
 
   const lanes = s.summary?.desireLanes.lanes ?? [];
   const laneMetrics = s.summary?.desireLanes.metrics ?? {};
+  const banditArms = s.datasets.banditArms.length > 0 ? s.datasets.banditArms : (s.summary?.overview.banditArms ?? []);
+  const cities = s.summary?.cities ?? [];
 
   const sliceResultRows = s.sliceResult?.rows ?? [];
-  const sliceLabels = sliceResultRows.map((row) => row.bucket);
+  const sliceLabels = sliceResultRows.map((row) => {
+    const dimLabel = Object.values(row.dimensions).filter(Boolean).join(" · ");
+    return dimLabel ? `${row.bucket} · ${dimLabel}` : row.bucket;
+  });
   const sliceSeries: TimeSeriesSeries[] = sliceResultRows.length
     ? [
         {
@@ -168,18 +262,18 @@ export function GrowthAnalyticsWorkspace() {
 
   const handleSliceChange = (next: SliceQuery) => {
     setSliceQuery(next);
-    const gran = next.granularity === "1h" ? "hour" : next.granularity === "1w" ? "week" : "day";
-    void marketingStore.runSlice({ metric: next.metric, groupBy: [next.groupBy], granularity: gran });
   };
 
-  const handleExport = async (format: "csv" | "json") => {
+  const handleExportSlice = async (format: "csv" | "json") => {
     try {
       const gran = sliceQuery.granularity === "1h" ? "hour" : sliceQuery.granularity === "1w" ? "week" : "day";
+      const filter = buildAnalyticsParams(s.selectedCampaignId, filters);
       const content = await marketingStore.api.exportSlice({
         metric: sliceQuery.metric,
         groupBy: [sliceQuery.groupBy],
         granularity: gran,
         format,
+        filter,
       });
       triggerDownload(
         `marketing-${sliceQuery.metric}.${format}`,
@@ -192,14 +286,288 @@ export function GrowthAnalyticsWorkspace() {
     }
   };
 
+  const handleExportEntity = async (entity: string, format: "csv" | "json") => {
+    setBusy(`export-${entity}-${format}`);
+    try {
+      const content = await marketingStore.api.exportEntity(entity, format, s.selectedCampaignId || undefined);
+      triggerDownload(
+        `marketing-${entity}.${format}`,
+        content,
+        format === "csv" ? "text/csv;charset=utf-8" : "application/json;charset=utf-8",
+      );
+      marketingStore.pushToast("ok", `Exported ${entity} (${format.toUpperCase()})`);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Entity export failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleUpdateArm = async (arm: BanditArm, patch: { status?: "active" | "paused" | "killed"; weight?: number }) => {
+    setBusy(`arm-${arm.id}`);
+    try {
+      await marketingStore.api.updateBanditArm(arm.id, {
+        campaignId: arm.campaignId,
+        armKey: arm.armKey,
+        label: arm.label,
+        track: arm.track,
+        ...patch,
+      });
+      marketingStore.pushToast("ok", `Updated bandit arm "${arm.label}"`);
+      await Promise.all([marketingStore.loadCore(), marketingStore.loadWorkspaceData("analytics")]);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Bandit update failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleRebalance = async () => {
+    setBusy("rebalance-analytics");
+    try {
+      await marketingStore.api.rebalanceBandit(s.selectedCampaignId || undefined);
+      marketingStore.pushToast("ok", "Rebalanced bandit arms");
+      await Promise.all([marketingStore.loadCore(), marketingStore.loadWorkspaceData("analytics")]);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Rebalance failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleCreateArm = async (event: FormEvent) => {
+    event.preventDefault();
+    const campaignId = s.selectedCampaignId || s.datasets.campaigns[0]?.id;
+    const cleanLabel = newArmLabel.trim();
+    if (!campaignId) {
+      marketingStore.pushToast("destructive", "Create or select a campaign before adding a bandit arm.");
+      return;
+    }
+    if (!cleanLabel) {
+      marketingStore.pushToast("destructive", "Enter a bandit arm label.");
+      return;
+    }
+    const cleanKey =
+      newArmKey.trim() ||
+      cleanLabel
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+    const weightPct = Math.max(0, Math.min(100, Number.parseFloat(newArmWeightPct) || 20));
+    setBusy("create-arm");
+    try {
+      await marketingStore.api.createBanditArm({
+        campaignId,
+        armKey: cleanKey || "custom_arm",
+        label: cleanLabel,
+        track: newArmTrack.trim() || "street_team",
+        weight: Number((weightPct / 100).toFixed(4)),
+        status: "active",
+      });
+      setArmDialogOpen(false);
+      setNewArmLabel("");
+      setNewArmKey("");
+      marketingStore.pushToast("ok", `Added bandit arm "${cleanLabel}"`);
+      await Promise.all([marketingStore.loadCore(), marketingStore.loadWorkspaceData("analytics")]);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to create bandit arm");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-5">
+      <section className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-3">
+        <div className="w-36">
+          <Select
+            aria-label="Filter by city"
+            value={filters.city}
+            onValueChange={(city) => marketingStore.setAnalyticsFilters({ city })}
+            className="h-8 text-xs"
+          >
+            <SelectItem value="all">All Cities</SelectItem>
+            {cities.map((c) => (
+              <SelectItem key={c.code} value={c.code}>
+                {c.label ?? c.name ?? c.code.toUpperCase()}
+              </SelectItem>
+            ))}
+          </Select>
+        </div>
+        <div className="w-32">
+          <Select
+            aria-label="Filter by app"
+            value={filters.appId}
+            onValueChange={(appId) => marketingStore.setAnalyticsFilters({ appId })}
+            className="h-8 text-xs"
+          >
+            {appFilterOptions.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+            ))}
+          </Select>
+        </div>
+        <Input
+          aria-label="From date"
+          type="date"
+          value={filters.fromDate}
+          onChange={(e) => marketingStore.setAnalyticsFilters({ fromDate: e.target.value })}
+          className="h-8 w-36 text-xs"
+        />
+        <Input
+          aria-label="To date"
+          type="date"
+          value={filters.toDate}
+          onChange={(e) => marketingStore.setAnalyticsFilters({ toDate: e.target.value })}
+          className="h-8 w-36 text-xs"
+        />
+        <Segments
+          aria-label="Time series granularity"
+          value={filters.granularity}
+          onValueChange={(g) => marketingStore.setAnalyticsFilters({ granularity: g as "hour" | "day" | "week" })}
+          options={granularities}
+        />
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => marketingStore.setAnalyticsFilters({ city: "all", appId: "all", fromDate: "", toDate: "", granularity: "day" })}
+          >
+            Reset
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            loading={busy === "export-attribution-csv"}
+            onClick={() => void handleExportEntity("attribution", "csv")}
+          >
+            Export Attribution CSV
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            loading={busy === "export-attribution-json"}
+            onClick={() => void handleExportEntity("attribution", "json")}
+          >
+            Export Attribution JSON
+          </Button>
+        </div>
+      </section>
+
       <section className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-foreground">Growth Velocity & Spend</h2>
           <Segments aria-label="Chart geometry" value={tsVariant} onValueChange={(v) => setTsVariant(v as TimeSeriesVariant)} options={chartVariants} />
         </div>
         <TimeSeriesChart labels={tsLabels} series={tsSeries} variant={tsVariant} empty="No timeseries points recorded yet." />
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-foreground">Bandit Arm Controls & Weight Tuner</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="primary" size="sm" onClick={() => setArmDialogOpen(true)}>
+              Add Bandit Arm
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={banditArms.length === 0}
+              loading={busy === "rebalance-analytics"}
+              onClick={() => void handleRebalance()}
+            >
+              Rebalance Thompson Weights
+            </Button>
+          </div>
+        </div>
+        <div className="overflow-x-auto rounded-md border border-border bg-card">
+          <DataTable
+            columns={[
+              { key: "arm", label: "Arm" },
+              { key: "track", label: "Track" },
+              { key: "signups", label: "Signups", numeric: true },
+              { key: "spend", label: "Spend", numeric: true },
+              { key: "stop", label: "STOPs", numeric: true },
+              { key: "weight", label: "Weight %" },
+              { key: "status", label: "Status" },
+              { key: "actions", label: "Controls" },
+            ]}
+            empty={banditArms.length === 0 ? "No bandit arms configured." : undefined}
+          >
+            {banditArms.map((arm) => {
+              const weightStr = armWeights[arm.id] ?? String(Math.round(arm.weight * 100));
+              return (
+                <TableRow key={arm.id}>
+                  <DataCell>{arm.label}</DataCell>
+                  <DataCell muted>{humanize(arm.track)}</DataCell>
+                  <DataCell numeric>{arm.signups}</DataCell>
+                  <DataCell numeric>{formatUsdCents(arm.spendCents)}</DataCell>
+                  <DataCell numeric>{arm.stopEvents}</DataCell>
+                  <DataCell>
+                    <form
+                      className="flex items-center gap-1"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const pct = Math.max(0, Math.min(100, Number.parseFloat(weightStr) || 0));
+                        void handleUpdateArm(arm, { weight: Number((pct / 100).toFixed(4)) });
+                      }}
+                    >
+                      <Input
+                        aria-label={`Weight percent for ${arm.label}`}
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={weightStr}
+                        onChange={(e) => setArmWeights((prev) => ({ ...prev, [arm.id]: e.target.value }))}
+                        className="h-7 w-16 text-xs"
+                      />
+                      <Button type="submit" variant="outline" size="sm" loading={busy === `arm-${arm.id}`}>
+                        Set
+                      </Button>
+                    </form>
+                  </DataCell>
+                  <DataCell>
+                    <StatusMark
+                      tone={arm.status === "killed" ? "destructive" : arm.status === "paused" ? "warn" : "ok"}
+                      label={humanize(arm.status)}
+                      showLabel
+                    />
+                  </DataCell>
+                  <DataCell>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={busy === `arm-${arm.id}`}
+                        onClick={() => void handleUpdateArm(arm, { status: arm.status === "paused" ? "active" : "paused" })}
+                      >
+                        {arm.status === "paused" ? "Resume" : "Pause"}
+                      </Button>
+                      {arm.status !== "killed" ? (
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          loading={busy === `arm-${arm.id}`}
+                          onClick={() => void handleUpdateArm(arm, { status: "killed", weight: 0 })}
+                        >
+                          Kill
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          loading={busy === `arm-${arm.id}`}
+                          onClick={() => void handleUpdateArm(arm, { status: "active" })}
+                        >
+                          Revive
+                        </Button>
+                      )}
+                    </div>
+                  </DataCell>
+                </TableRow>
+              );
+            })}
+          </DataTable>
+        </div>
       </section>
 
       <section className="flex flex-col gap-2">
@@ -220,6 +588,7 @@ export function GrowthAnalyticsWorkspace() {
               { key: "visits", label: "Visits", numeric: true },
               { key: "signups", label: "Verified 18+", numeric: true },
               { key: "meetings", label: "Meetings", numeric: true },
+              { key: "d30", label: "Retained D30", numeric: true },
               { key: "spend", label: "Spend", numeric: true },
               { key: "cac", label: "CAC", numeric: true },
               { key: "conv", label: "Visit → 18+", numeric: true },
@@ -233,6 +602,7 @@ export function GrowthAnalyticsWorkspace() {
                 <DataCell numeric>{row.visits.toLocaleString("en-US")}</DataCell>
                 <DataCell numeric>{row.verifiedAdultSignups.toLocaleString("en-US")}</DataCell>
                 <DataCell numeric>{row.firstMeetings.toLocaleString("en-US")}</DataCell>
+                <DataCell numeric>{row.retainedD30.toLocaleString("en-US")}</DataCell>
                 <DataCell numeric>{formatUsdCents(row.spendCents)}</DataCell>
                 <DataCell numeric>{row.cacCents !== null ? formatUsdCents(row.cacCents) : "—"}</DataCell>
                 <DataCell numeric>{formatPct(row.visitToAdultSignupRate)}</DataCell>
@@ -249,7 +619,7 @@ export function GrowthAnalyticsWorkspace() {
         </section>
 
         <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold text-foreground">Desire-Lane Supply vs Demand</h2>
+          <h2 className="text-sm font-semibold text-foreground">Desire-Lane Pipeline & Air-Gap</h2>
           <div className="overflow-x-auto rounded-md border border-border bg-card">
             <DataTable
               columns={[
@@ -304,9 +674,66 @@ export function GrowthAnalyticsWorkspace() {
           labels={sliceLabels}
           series={sliceSeries}
           rows={sliceRows}
-          onExport={(fmt) => void handleExport(fmt)}
+          onExport={(fmt) => void handleExportSlice(fmt)}
         />
       </section>
+
+      <Dialog open={armDialogOpen} onOpenChange={setArmDialogOpen}>
+        <DialogContent>
+          <DialogTitle>Add Bandit Arm</DialogTitle>
+          <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleCreateArm(e)}>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="arm-label" className="text-xs">Arm Label</Label>
+              <Input
+                id="arm-label"
+                placeholder="SoHo Local Gmail Salons"
+                value={newArmLabel}
+                onChange={(e) => setNewArmLabel(e.target.value)}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="arm-key" className="text-xs">Arm Key (optional)</Label>
+                <Input
+                  id="arm-key"
+                  placeholder="soho_gmail_salons"
+                  value={newArmKey}
+                  onChange={(e) => setNewArmKey(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="arm-weight" className="text-xs">Initial Weight %</Label>
+                <Input
+                  id="arm-weight"
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={newArmWeightPct}
+                  onChange={(e) => setNewArmWeightPct(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-xs">Budget Track</Label>
+              <Select aria-label="Bandit arm track" value={newArmTrack} onValueChange={setNewArmTrack} className="h-8 text-xs">
+                <SelectItem value="street_team">Street Team</SelectItem>
+                <SelectItem value="creators">Creators</SelectItem>
+                <SelectItem value="events_venues">Events & Venues</SelectItem>
+                <SelectItem value="qr_print">QR Print</SelectItem>
+                <SelectItem value="vip_salons">VIP Salons</SelectItem>
+                <SelectItem value="gmail_local">Local Gmail</SelectItem>
+              </Select>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setArmDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" size="sm" loading={busy === "create-arm"}>Add Arm</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

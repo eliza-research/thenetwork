@@ -4,6 +4,13 @@
 // delegate to canonical ./policy.ts, ./constants.ts, and ./cities.ts.
 
 import { RealClock } from "../../../packages/core/src/clock.ts";
+import { gmailDraftEligible, gmailOpeningRecoveryMinutes } from "../../../packages/core/src/generated/marketingPolicy.ts";
+import {
+  GmailComposeNotStarted,
+  type GmailLocalAdapter,
+  parseGmailDraft,
+  type GmailDraft,
+} from "./adapters/gmail-draft.ts";
 import { type LeakGuard } from "../../../packages/core/src/guard.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
 import type { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
@@ -15,6 +22,11 @@ import {
   type SocialAdapterRegistry,
   type SocialPlatform,
 } from "./adapters/social.ts";
+import {
+  AntiFraudEngine,
+  w9AnnualThresholdCents,
+  type TripleFtcCheckInput,
+} from "./antifraud.ts";
 import {
   resolveMockBaseUrl,
   type MarketingComplianceRuntime,
@@ -56,6 +68,7 @@ import {
   PolicyViolationError,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
+import { HttpValidationError } from "./validation.ts";
 import type {
   BudgetEntry,
   Campaign,
@@ -65,6 +78,7 @@ import type {
   MarketingTask,
   OutreachChannel,
   OutreachMessage,
+  PhoneLineType,
   ProofKind,
   ProofSubmission,
   TaskKind,
@@ -166,6 +180,10 @@ export interface QueueOutreachInput {
   subject?: string | null;
   bodyText: string;
   dailyOutreachCap?: number;
+  delivery?: "standard" | "gmail_review" | "gmail_local";
+  direction?: "inbound" | "outbound";
+  expectedEmail?: boolean;
+  expectedRecipient?: string;
 }
 
 export interface OutreachTransport {
@@ -204,6 +222,10 @@ export interface SubmitProofInput {
   payoutAdapterId?: string;
   payoutIdempotencyKey?: string;
   slopCashEnvEnabled?: boolean;
+  phoneLineType?: PhoneLineType;
+  tripleFtc?: TripleFtcCheckInput;
+  hasW9?: boolean;
+  priorLifetimeCents?: number;
 }
 
 export interface SubmitProofResult {
@@ -228,6 +250,9 @@ export interface CrowdsourcingEngineOptions {
   trajectoryWriter?: BufferedTrajectoryWriter;
   leakGuard?: LeakGuard;
   bridge?: NetworkCoreBridge;
+  gmailReview?: { account: string; open: (draft: GmailDraft) => Promise<void> };
+  gmailLocal?: GmailLocalAdapter;
+  antiFraud?: AntiFraudEngine;
 }
 
 const VALID_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -272,6 +297,10 @@ function isPolicyViolationLike(err: unknown): err is PolicyViolationError {
 }
 
 export class CrowdsourcingEngine {
+  private activeGmailId: string | null = null;
+  private readonly gmailReview: CrowdsourcingEngineOptions["gmailReview"];
+  private readonly gmailLocal?: GmailLocalAdapter;
+  private readonly antiFraud: AntiFraudEngine;
   private readonly store: MarketingStore;
   private readonly clock: Clock;
   private readonly env: Record<string, string | undefined>;
@@ -285,7 +314,10 @@ export class CrowdsourcingEngine {
 
   constructor(opts: CrowdsourcingEngineOptions) {
     this.store = opts.store;
+    this.gmailReview = opts.gmailReview;
+    this.gmailLocal = opts.gmailLocal;
     this.clock = opts.clock ?? opts.store.clock ?? new RealClock();
+    this.antiFraud = opts.antiFraud ?? new AntiFraudEngine({ clock: this.clock });
     this.env = opts.env ?? process.env;
     this.transport = opts.transport;
     this.paidAdapters = opts.paidAdapters;
@@ -669,6 +701,49 @@ export class CrowdsourcingEngine {
     return { passed: false, optedOut: false, score, decision: "rejected_low_score", reasons };
   }
 
+  async screenAndAssignApplicant(
+    input: ApplicantScreenInput & { readonly taskId?: string },
+  ): Promise<{ readonly screen: ApplicantScreenResult; readonly task: MarketingTask | null }> {
+    const screen = await this.screenApplicantReply(input);
+    if (input.humanId) {
+      const human = await this.store.getHuman(input.humanId);
+      if (human) {
+        if (screen.optedOut) {
+          await this.store.markHumanStopped(human.id, "applicant_opt_out");
+        } else if (input.statedAge !== null && Number.isFinite(input.statedAge)) {
+          const nextAge = minAgeReading(human.lowestAge, input.statedAge);
+          if (nextAge !== null && nextAge !== human.lowestAge) {
+            await this.store.upsertHuman({
+              handleOrEmailHmac: human.handleOrEmailHmac,
+              displayLabel: human.displayLabel,
+              channel: human.channel,
+              role: human.role,
+              city: human.city,
+              contactEmail: human.contactEmail,
+              lowestAge: nextAge,
+              stopped: human.stopped,
+              banned: human.banned,
+            });
+          }
+        }
+      }
+    }
+    let updatedTask: MarketingTask | null = null;
+    if (input.taskId && input.humanId && (screen.decision === "auto_hire" || screen.decision === "standby_bench")) {
+      const task = await this.store.getTask(input.taskId);
+      if (task) {
+        updatedTask = await this.store.updateTask(task.id, {
+          assigneeHumanId: input.humanId,
+          ...(input.statedAge !== null && Number.isFinite(input.statedAge)
+            ? { assigneeAgeYears: input.statedAge }
+            : {}),
+          status: screen.decision === "auto_hire" ? "hired" : "applicant_screened",
+        });
+      }
+    }
+    return { screen, task: updatedTask };
+  }
+
   private async checkContactGate(
     human: HumanPartner,
     campaign: Campaign,
@@ -756,46 +831,115 @@ export class CrowdsourcingEngine {
   }
 
   async queueOutreach(input: QueueOutreachInput): Promise<OutreachMessage> {
-    const leaks = this.leakGuard.check(input.bodyText);
+    const review = input.delivery === "gmail_review";
+    const localGmail = input.delivery === "gmail_local" || input.channel === "gmail_local";
+    if (!review && (input.expectedEmail || input.expectedRecipient)) {
+      throw new HttpValidationError(400, "INVALID_DELIVERY", "Choose Gmail review for an expected email draft.");
+    }
+    const leaks = this.leakGuard.check(
+      review || localGmail ? `${input.subject ?? ""}\n${input.bodyText}` : input.bodyText,
+    );
     const [campaign, human] = await Promise.all([
       this.store.getCampaign(input.campaignId),
       this.store.getHuman(input.humanId),
     ]);
+    let gmailRecipient: string | undefined;
+    if (review) {
+      if (!gmailDraftEligible(input.channel === "email", input.direction !== "inbound", input.expectedEmail === true)) {
+        throw new HttpValidationError(400, "INVALID_GMAIL_REVIEW", "Confirm that the recipient expects this operational email.");
+      }
+      const draft = parseGmailDraft({ account: this.gmailReview?.account, to: human?.contactEmail?.trim(), subject: input.subject, text: input.bodyText });
+      if ((input.expectedRecipient?.trim().toLowerCase() ?? "") !== draft.to.trim().toLowerCase()) {
+        throw new HttpValidationError(409, "RECIPIENT_CHANGED", "Check the contact's current address and confirm the recipient again.");
+      }
+      gmailRecipient = draft.to;
+    }
+    let blocked: "blocked_stop" | "blocked_policy" | undefined;
     if (campaign && human) {
-      const isCold =
-        ((input.tier ?? 1) === 1 || input.channel === "email") &&
+      const isCold = !review &&
+        ((input.tier ?? 1) === 1 || input.channel === "email" || localGmail) &&
         human.role !== "street_worker" &&
         human.role !== "creator";
       const gate = await this.checkContactGate(human, campaign, isCold);
-      if (!gate.allowed) {
-        return this.store.createOutreachMessage({
-          campaignId: input.campaignId,
-          agentId: input.agentId,
-          humanId: input.humanId,
-          channelAccountId: input.channelAccountId ?? null,
-          channel: input.channel,
-          tier: input.tier ?? 1,
-          subject: input.subject ?? null,
-          bodySummary: input.bodyText,
-          leakCheckPass: leaks.length === 0,
-          desiredStatus: gate.blockedStatus ?? "blocked_policy",
-          dailyOutreachCap: input.dailyOutreachCap,
-        });
-      }
+      if (!gate.allowed) blocked = gate.blockedStatus ?? "blocked_policy";
     }
     return this.store.createOutreachMessage({
       campaignId: input.campaignId,
       agentId: input.agentId,
       humanId: input.humanId,
       channelAccountId: input.channelAccountId ?? null,
-      channel: input.channel,
+      channel: input.delivery === "gmail_local" ? "gmail_local" : input.channel,
       tier: input.tier ?? 1,
       subject: input.subject ?? null,
       bodySummary: input.bodyText,
       leakCheckPass: leaks.length === 0,
-      desiredStatus: "queued",
+      desiredStatus: blocked ?? (review ? "gmail_pending" : "queued"),
+      gmailRecipient,
       dailyOutreachCap: input.dailyOutreachCap,
     });
+  }
+
+  private async checkGmailDraft(message: OutreachMessage, state: "gmail_pending" | "gmail_opening", claimedAt?: Date): Promise<void> {
+    const [campaign, human, phoneHash] = await Promise.all([
+      this.store.getCampaign(message.campaignId),
+      this.store.getHuman(message.humanId),
+      this.store.getHumanPhoneHash?.(message.humanId),
+    ]);
+    if (!campaign || !human) throw new HttpValidationError(404, "NOT_FOUND", "The contact or campaign no longer exists.");
+    const [gate, phoneStopped] = await Promise.all([
+      this.checkContactGate(human, campaign, false),
+      phoneHash ? this.store.isPhoneHashSuppressed?.(phoneHash) : false,
+    ]);
+    const policy = evaluateOutreachPolicy({
+      human,
+      lockdown: campaign.riskDial === "lockdown",
+      leakCheckPass: message.leakCheckPass && this.leakGuard.check(`${message.subject ?? ""}\n${message.bodySummary}`).length === 0,
+    });
+    const currentAddress = human.contactEmail?.trim().toLowerCase();
+    const addressChanged = !message.gmailRecipient || currentAddress !== message.gmailRecipient.toLowerCase();
+    if (gate.allowed && policy.allowed && !phoneStopped && !addressChanged) return;
+    const blocked = phoneStopped ? "blocked_stop" : gate.blockedStatus ?? policy.blockedStatus ?? "blocked_policy";
+    await this.store.transitionGmailDraft(message.id, state, blocked, claimedAt);
+    const reason = addressChanged ? "The contact's email changed." : "The contact or campaign is blocked for this email.";
+    throw new HttpValidationError(403, "GMAIL_BLOCKED", state === "gmail_opening" ? `${reason} Discard the open draft in Gmail.` : reason);
+  }
+
+  async openReviewedEmail(id: string): Promise<OutreachMessage> {
+    if (!this.gmailReview) throw new HttpValidationError(403, "GMAIL_DISABLED", "Gmail review is disabled.");
+    if (this.activeGmailId) throw new HttpValidationError(409, "GMAIL_IN_USE", "A Gmail draft is opening. Wait for it to finish.");
+    this.activeGmailId = id;
+    try {
+      const message = await this.store.getOutreachMessage(id);
+      if (!message) throw new HttpValidationError(404, "NOT_FOUND", "Outreach message not found.");
+      if (message.status !== "gmail_pending") throw new HttpValidationError(409, "GMAIL_STATE", "Refresh the inbox to see the current draft status.");
+      await this.checkGmailDraft(message, "gmail_pending");
+      const draft = parseGmailDraft({ account: this.gmailReview.account, to: message.gmailRecipient, subject: message.subject, text: message.bodySummary });
+      const claim = await this.store.transitionGmailDraft(id, "gmail_pending", "gmail_opening");
+      if (!claim?.gmailOpeningAt) throw new HttpValidationError(409, "GMAIL_STATE", "This draft is no longer pending.");
+      const claimedAt = new Date(claim.gmailOpeningAt);
+      try {
+        await this.gmailReview.open(draft);
+      } catch (err) {
+        const unopened = err instanceof GmailComposeNotStarted;
+        const updated = await this.store.transitionGmailDraft(id, "gmail_opening", unopened ? "gmail_pending" : "gmail_uncertain", claimedAt);
+        if (!updated) throw new HttpValidationError(409, "GMAIL_STATE", "The draft changed during opening. Discard any partial copy in Gmail.");
+        throw new HttpValidationError(503, "GMAIL_UNAVAILABLE", unopened ? err.message : "Check Gmail for a partial draft before retrying.");
+      }
+      await this.checkGmailDraft(message, "gmail_opening", claimedAt);
+      const reviewed = await this.store.transitionGmailDraft(id, "gmail_opening", "gmail_review", claimedAt);
+      if (!reviewed) throw new HttpValidationError(409, "GMAIL_STATE", "The draft changed during opening. Discard it in Gmail.");
+      return reviewed;
+    } finally {
+      this.activeGmailId = null;
+    }
+  }
+
+  async resetReviewedEmail(id: string): Promise<OutreachMessage | null> {
+    if (this.activeGmailId === id) return null;
+    const uncertain = await this.store.transitionGmailDraft(id, "gmail_uncertain", "gmail_pending");
+    if (uncertain) return uncertain;
+    const cutoff = new Date(this.clock.now() - gmailOpeningRecoveryMinutes * 60_000);
+    return this.store.transitionGmailDraft(id, "gmail_opening", "gmail_pending", cutoff);
   }
 
   async dispatchPendingOutreach(
@@ -807,12 +951,17 @@ export class CrowdsourcingEngine {
 
     const queued = await this.store.listOutreachMessages({ campaignId, status: "queued" });
     const mockHttpActive = resolveMockBaseUrl(this.env) !== null;
+    const localGmailConfigured = Boolean(this.gmailLocal?.isConfigured());
     const hasLiveChannel =
       Boolean(this.transport) ||
+      localGmailConfigured ||
       Boolean(this.paidAdapters?.isLiveBillingEnabled()) ||
       Boolean(this.socialAdapters && mockHttpActive);
     const liveMode =
-      !opts.dryRun && (mockHttpActive || (hasLiveChannel && this.env.MARKETING_LIVE_SEND === "1"));
+      !opts.dryRun &&
+      (mockHttpActive ||
+        localGmailConfigured ||
+        (hasLiveChannel && this.env.MARKETING_LIVE_SEND === "1"));
     const dailyCap = opts.dailyOutreachCap ?? DEFAULT_DAILY_OUTREACH_CAP;
 
     let sent = 0;
@@ -832,7 +981,7 @@ export class CrowdsourcingEngine {
       }
 
       const isCold =
-        (msg.tier === 1 || msg.channel === "email") &&
+        (msg.tier === 1 || msg.channel === "email" || msg.channel === "gmail_local") &&
         human.role !== "street_worker" &&
         human.role !== "creator";
       const contactGate = await this.checkContactGate(human, campaign, isCold);
@@ -898,15 +1047,23 @@ export class CrowdsourcingEngine {
             sent += 1;
             processed.push(updated);
           } else {
-            const updated = await this.store.updateOutreachStatus(msg.id, "failed");
+            const failRef = res.error?.trim()
+              ? `failed:${res.error.trim().slice(0, 180)}`
+              : undefined;
+            const updated = await this.store.updateOutreachStatus(msg.id, "failed", failRef);
             failed += 1;
             processed.push(updated);
           }
           continue;
         }
 
-        if (this.paidAdapters && msg.channel === "email") {
-          const recipientEmail = human.contactEmail?.trim() ?? "";
+        if (
+          this.gmailLocal &&
+          this.gmailLocal.isConfigured() &&
+          (msg.channel === "gmail_local" ||
+            (msg.channel === "email" && !this.paidAdapters?.isLiveBillingEnabled()))
+        ) {
+          const recipientEmail = (msg.gmailRecipient ?? human.contactEmail ?? "").trim();
           if (!VALID_EMAIL_RE.test(recipientEmail)) {
             const updated = await this.store.updateOutreachStatus(
               msg.id,
@@ -917,16 +1074,96 @@ export class CrowdsourcingEngine {
             processed.push(updated);
             continue;
           }
-          const envelope = this.compliance?.buildCanSpamEmailEnvelope(
-            human.contactEmail ?? human.handleOrEmailHmac,
-            "email",
-          );
+          const subject = msg.subject ?? `Quick note for ${campaign.city.toUpperCase()}`;
+          const gmailRes = await this.gmailLocal.dispatch({
+            to: recipientEmail,
+            subject,
+            text: msg.bodySummary,
+            mode: this.gmailLocal.isSendEnabled() ? "send" : "draft",
+            isCommercial: true,
+            isCold,
+            isAiGenerated: true,
+            autoAppendCanSpamFooter: true,
+            campaignId: campaign.id,
+            humanId: human.id,
+            city: campaign.city,
+            idempotencyKey: `outreach:${msg.id}`,
+            targetStopped: human.stopped,
+          });
+          if (gmailRes.ok) {
+            const nextStatus = gmailRes.mode === "draft" ? "drafted" : "sent";
+            const updated = await this.store.updateOutreachStatus(
+              msg.id,
+              nextStatus,
+              gmailRes.externalRef ??
+                (nextStatus === "drafted" ? `gmail_local:draft:${msg.id}` : `gmail_local:${msg.id}`),
+            );
+            if (nextStatus === "sent") {
+              await this.store.recordContactTouchpoint({
+                contactHash: contactGate.contactHash,
+                campaignId: campaign.id,
+                surface: "outreach",
+                isCold,
+                answered: false,
+              });
+              if (gmailRes.mode === "dry_run") dryRun += 1;
+              else sent += 1;
+            } else {
+              dryRun += 1;
+            }
+            processed.push(updated);
+          } else {
+            const nextStatus =
+              gmailRes.mode === "blocked_stop"
+                ? "blocked_stop"
+                : gmailRes.mode === "blocked_policy"
+                  ? "blocked_policy"
+                  : "failed";
+            const reasonDetail = gmailRes.reason?.trim()
+              ? `${nextStatus}:${gmailRes.reason.trim().slice(0, 180)}`
+              : undefined;
+            const updated = await this.store.updateOutreachStatus(
+              msg.id,
+              nextStatus,
+              reasonDetail,
+            );
+            if (nextStatus === "blocked_stop") blockedStop += 1;
+            else if (nextStatus === "blocked_policy") blockedPolicy += 1;
+            else failed += 1;
+            processed.push(updated);
+          }
+          continue;
+        }
+
+        if (this.paidAdapters && (msg.channel === "email" || msg.channel === "gmail_local")) {
+          const recipientEmail = (msg.gmailRecipient ?? human.contactEmail ?? "").trim();
+          if (!VALID_EMAIL_RE.test(recipientEmail)) {
+            const updated = await this.store.updateOutreachStatus(
+              msg.id,
+              "failed",
+              "error:missing_or_invalid_contact_email",
+            );
+            failed += 1;
+            processed.push(updated);
+            continue;
+          }
+          const useLocalTransport = msg.channel === "gmail_local";
+          const contactKey = human.contactEmail ?? human.handleOrEmailHmac;
+          const envelope = useLocalTransport
+            ? undefined
+            : this.compliance?.buildCanSpamEmailEnvelope(contactKey, "email");
+          const localFooter = useLocalTransport
+            ? this.compliance?.buildGmailLocalCanSpamFooter(contactKey)
+            : undefined;
           const finalText = envelope
             ? `${msg.bodySummary}\n\n${envelope.footerText}`
-            : msg.bodySummary;
+            : localFooter && !msg.bodySummary.includes("/api/unsubscribe")
+              ? `${msg.bodySummary}\n\n${localFooter}`
+              : msg.bodySummary;
           if (this.compliance) {
             const lint = this.compliance.lintCopy({
               channel: "email",
+              ...(useLocalTransport ? { transport: "gmail_local" as const } : {}),
               text: finalText,
               subject: msg.subject ?? `The Network ${campaign.city.toUpperCase()} Opportunity`,
               isCommercial: true,
@@ -954,6 +1191,9 @@ export class CrowdsourcingEngine {
               to: recipientEmail,
               subject: msg.subject ?? `Quick note for ${campaign.city.toUpperCase()}`,
               text: finalText,
+              city: campaign.city,
+              humanId: human.id,
+              isCold,
               ...(envelope ? { headers: envelope.headers } : {}),
             },
             {
@@ -984,7 +1224,10 @@ export class CrowdsourcingEngine {
             else dryRun += 1;
             processed.push(updated);
           } else {
-            const updated = await this.store.updateOutreachStatus(msg.id, "failed");
+            const failRef = receipt.reason?.trim()
+              ? `failed:${receipt.reason.trim().slice(0, 180)}`
+              : undefined;
+            const updated = await this.store.updateOutreachStatus(msg.id, "failed", failRef);
             failed += 1;
             processed.push(updated);
           }
@@ -1177,6 +1420,54 @@ export class CrowdsourcingEngine {
     const slopCashEnvEnabled =
       input.slopCashEnvEnabled ?? this.env.MARKETING_SLOP_CASH_ENABLED === "1";
     const useSlopCash = evaluation.task.payoutRail === "slop_cash";
+
+    let clusterQuarantined = false;
+    let annualWorkerCents = 0;
+    if (evaluation.task.assigneeHumanId && typeof this.store.listAntiFraudClaims === "function") {
+      const existingClaims = await this.store.listAntiFraudClaims({
+        campaignId: campaign.id,
+        workerId: evaluation.task.assigneeHumanId,
+        limit: 200,
+      });
+      clusterQuarantined = existingClaims.some((c) => c.status === "quarantined");
+      const currentYear = new Date(this.clock.now()).toISOString().slice(0, 4);
+      for (const c of existingClaims) {
+        if (c.status === "approved" && c.createdAt.startsWith(currentYear)) {
+          annualWorkerCents += Math.max(0, c.amountCents);
+        }
+      }
+    }
+    const antiFraudEval = this.antiFraud.evaluateClaim({
+      campaignId: campaign.id,
+      personKey: evaluation.task.assigneeHumanId ?? evaluation.task.id,
+      workerId: evaluation.task.assigneeHumanId ?? evaluation.task.id,
+      taskId: evaluation.task.id,
+      vestingTier: 4,
+      amountCents: evaluation.task.amountCents,
+      phoneLineType: input.phoneLineType ?? "postpaid",
+      priorLifetimeCents: input.priorLifetimeCents ?? 0,
+      annualWorkerCents,
+      hasW9:
+        input.hasW9 !== undefined
+          ? input.hasW9
+          : annualWorkerCents + evaluation.task.amountCents <= w9AnnualThresholdCents,
+      mediaHash: mediaHashes[0] ?? null,
+      clusterQuarantined,
+      videoUrl: input.proofKind === "creator_video" ? evidenceUrl : undefined,
+      requireVideoUrl: input.proofKind === "creator_video" && Boolean(evidenceUrl),
+      tripleFtc: input.tripleFtc,
+      requireTripleFtc: Boolean(input.tripleFtc),
+      createdAtIso: new Date(this.clock.now()).toISOString(),
+    });
+    if (!antiFraudEval.allowed) {
+      return {
+        proof: evaluation.proof,
+        task: evaluation.task,
+        approved: true,
+        payoutAuthorized: false,
+        payoutError: `ANTIFRAUD_BLOCKED (${antiFraudEval.status}): ${antiFraudEval.reasons.join(", ")}`,
+      };
+    }
 
     const spendDecision = evaluateSpendAuth({
       campaign,

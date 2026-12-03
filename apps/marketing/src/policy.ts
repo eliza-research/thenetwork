@@ -6,10 +6,12 @@ import { createHmac } from "node:crypto";
 import { keyedHash, normalizePhone } from "../../../packages/platform/src/phone.ts";
 import { appKeys, brandFor } from "../../../packages/core/src/generated/brandIdentity.ts";
 import {
+  canAcquireDeviceLeaseSafe,
   canDispatchDeviceStep,
   deviceBatteryMax,
   deviceBatteryMin,
   deviceBatterySafe,
+  deviceLeaseMaxSeconds,
   deviceTempMaxC,
   deviceTempMinC,
   warmupDailyCap,
@@ -21,21 +23,30 @@ import {
   banditArmEligible,
   banditMaxStopRateBps,
   bdDealWithinBounds,
+  brandsCompatibleForCampaign,
   canApproveCreatorProof,
   canAuthorizeTaskSpend,
   canDispatchAgentTurn,
   canSendOutreach,
+  canShipBdKitOrGoLive,
+  canTransitionGmailReview,
   coldCooldownDays,
   consumerLifetimeBonusCapCents,
   contactCooldownAllowed,
   contactSafetyEligible,
+  gmailDraftEligible,
+  gmailOpeningRecoveryMinutes,
   llmBudgetWithinCaps,
   maxColdTouches30d,
   maxOpTouchesPerDay,
   maxUnansweredCold,
   mvnoBonusCapCents,
   queuePressurePaused,
+  supplyDemandCellReportable,
+  supplyDemandKFloor,
   w9AnnualThresholdCents,
+  type GmailReviewState,
+  type MarketingBrand,
 } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { LeakGuard, setLeakLabelKey, type LeakOptions } from "../../../packages/core/src/guard.ts";
 import { keywordKey, optOutPhrase, parseOptOut } from "../../../packages/core/src/replies.ts";
@@ -548,6 +559,8 @@ export interface DeviceActionPolicyInput {
   lockdown: boolean;
   targetStopped: boolean;
   challengeDetected?: boolean;
+  leaseSeconds?: number;
+  isVoipSim?: boolean;
 }
 
 export interface DeviceActionPolicyDecision {
@@ -557,6 +570,12 @@ export interface DeviceActionPolicyDecision {
   reason?: string;
 }
 
+const VOIP_CARRIER_RE = /\b(voip|twilio|bandwidth|google\s*voice|textnow|vonage|skype|virtual)\b/i;
+
+export function isVoipSimCarrier(carrier: string | null | undefined): boolean {
+  return Boolean(carrier && VOIP_CARRIER_RE.test(carrier));
+}
+
 export function evaluateDeviceActionPolicy(
   input: DeviceActionPolicyInput,
 ): DeviceActionPolicyDecision {
@@ -564,18 +583,34 @@ export function evaluateDeviceActionPolicy(
   const deviceOnline = device.status === "online" || device.status === "leased";
   const leasedByOther = isDeviceLeaseHeldByOther(device, leaseHolder, nowMs);
   const needsTakeover = Boolean(challengeDetected || device.status === "needs_takeover");
+  const isVoipSim = input.isVoipSim ?? isVoipSimCarrier(device.simCarrier);
 
-  const allowed = canDispatchDeviceStep(
-    deviceOnline,
-    leasedByOther,
-    needsTakeover,
-    device.batteryPct,
-    device.tempC,
-    device.dailyActionsUsed,
-    device.warmupDay,
-    lockdown,
-    targetStopped,
-  );
+  const allowed =
+    input.leaseSeconds !== undefined
+      ? canAcquireDeviceLeaseSafe(
+          deviceOnline,
+          leasedByOther,
+          needsTakeover,
+          device.batteryPct,
+          device.tempC,
+          device.dailyActionsUsed,
+          device.warmupDay,
+          lockdown,
+          targetStopped,
+          input.leaseSeconds,
+          isVoipSim,
+        )
+      : canDispatchDeviceStep(
+          deviceOnline,
+          leasedByOther,
+          needsTakeover,
+          device.batteryPct,
+          device.tempC,
+          device.dailyActionsUsed,
+          device.warmupDay,
+          lockdown,
+          targetStopped,
+        );
 
   if (allowed) return { allowed: true, leasedByOther, needsTakeover };
 
@@ -590,10 +625,97 @@ export function evaluateDeviceActionPolicy(
           ? "leased_by_other"
           : !deviceOnline
             ? "device_offline"
-            : !deviceBatterySafe(device.batteryPct, device.tempC)
-              ? `battery_or_thermal_unsafe (battery=${device.batteryPct}% needs ${deviceBatteryMin}..${deviceBatteryMax}%, temp=${device.tempC}C needs ${deviceTempMinC}..${deviceTempMaxC}C)`
-              : `warmup_cap_reached (${device.dailyActionsUsed}/${cap} on day ${device.warmupDay})`;
+            : input.leaseSeconds !== undefined && isVoipSim
+              ? "voip_sim_carrier_blocked"
+              : input.leaseSeconds !== undefined &&
+                  (input.leaseSeconds <= 0 || input.leaseSeconds > deviceLeaseMaxSeconds)
+                ? `invalid_lease_duration (${input.leaseSeconds}s, max ${deviceLeaseMaxSeconds}s)`
+                : !deviceBatterySafe(device.batteryPct, device.tempC)
+                  ? `battery_or_thermal_unsafe (battery=${device.batteryPct}% needs ${deviceBatteryMin}..${deviceBatteryMax}%, temp=${device.tempC}C needs ${deviceTempMinC}..${deviceTempMaxC}C)`
+                  : `warmup_cap_reached (${device.dailyActionsUsed}/${cap} on day ${device.warmupDay})`;
   return { allowed: false, leasedByOther, needsTakeover, reason };
+}
+
+export { deviceLeaseMaxSeconds, gmailOpeningRecoveryMinutes, supplyDemandKFloor };
+
+const GMAIL_REVIEW_STATE_MAP: Record<
+  "gmail_pending" | "gmail_opening" | "gmail_review" | "gmail_uncertain" | "sent" | "gmail_discarded",
+  GmailReviewState
+> = {
+  gmail_pending: "GmailPending",
+  gmail_opening: "GmailOpening",
+  gmail_review: "GmailReview",
+  gmail_uncertain: "GmailUncertain",
+  sent: "GmailSent",
+  gmail_discarded: "GmailDiscarded",
+};
+
+export function evaluateGmailDraftEligibility(input: {
+  isEmail: boolean;
+  isOutbound: boolean;
+  expectedOperational: boolean;
+}): boolean {
+  return gmailDraftEligible(input.isEmail, input.isOutbound, input.expectedOperational);
+}
+
+export function canTransitionGmailDraftStatus(
+  from: "gmail_pending" | "gmail_opening" | "gmail_review" | "gmail_uncertain" | "sent" | "gmail_discarded",
+  to: "gmail_pending" | "gmail_opening" | "gmail_review" | "gmail_uncertain" | "sent" | "gmail_discarded",
+  opts: {
+    draftVerified?: boolean;
+    recoveryElapsed?: boolean;
+    partialDiscarded?: boolean;
+    operatorConfirmedSend?: boolean;
+  } = {},
+): boolean {
+  return canTransitionGmailReview(
+    GMAIL_REVIEW_STATE_MAP[from],
+    GMAIL_REVIEW_STATE_MAP[to],
+    opts.draftVerified ?? true,
+    opts.recoveryElapsed ?? true,
+    opts.partialDiscarded ?? true,
+    opts.operatorConfirmedSend ?? true,
+  );
+}
+
+export function areBrandsCompatible(
+  sourceBrand: "slop" | "peon" | "friends" | "ntwrk",
+  targetBrand: "slop" | "peon" | "friends" | "ntwrk",
+): boolean {
+  const map: Record<"slop" | "peon" | "friends" | "ntwrk", MarketingBrand> = {
+    slop: "BrandSlop",
+    peon: "BrandPeon",
+    friends: "BrandFriends",
+    ntwrk: "BrandNtwrk",
+  };
+  return brandsCompatibleForCampaign(map[sourceBrand], map[targetBrand]);
+}
+
+export function evaluateBdKitOrLivePolicy(input: {
+  offeredCents: number;
+  maxVenueCents: number;
+  dtmfCallbackVerified: boolean;
+  contractSigned: boolean;
+  contactSafe: boolean;
+}): { allowed: boolean; reason?: string } {
+  const allowed = canShipBdKitOrGoLive(
+    input.offeredCents,
+    input.maxVenueCents,
+    input.dtmfCallbackVerified,
+    input.contractSigned,
+    input.contactSafe,
+  );
+  if (allowed) return { allowed: true };
+  if (!input.contactSafe) return { allowed: false, reason: "bd_contact_unsafe" };
+  if (input.offeredCents < 0 || input.offeredCents > input.maxVenueCents) {
+    return { allowed: false, reason: "bd_offer_exceeds_cap" };
+  }
+  if (!input.dtmfCallbackVerified) return { allowed: false, reason: "bd_missing_phone_callback" };
+  return { allowed: false, reason: "bd_missing_signed_contract" };
+}
+
+export function isSupplyDemandCellReportable(adultCount: number, includesMinor = false): boolean {
+  return supplyDemandCellReportable(Math.max(0, Math.floor(adultCount)), includesMinor);
 }
 
 export interface LlmBudgetPolicyInput {

@@ -5,14 +5,17 @@ import type { NetworkCoreBridge } from "./network-bridge.ts";
 import { evaluateQueuePressure, isDeviceLeaseHeldByOther } from "./policy.ts";
 import type {
   BanditArm,
+  BdDeal,
   BrandAppId,
   Campaign,
   CityAppDemandSignal,
   Clock,
   DeviceNode,
   HumanPartner,
+  MarketingTask,
   OutreachMessage,
   RiskDial,
+  VipProspect,
 } from "./types.ts";
 
 export interface CampaignStopStats {
@@ -41,6 +44,19 @@ export interface AutopilotStore {
   listBanditArms?(campaignId: string): Promise<BanditArm[]>;
   upsertBanditArm?(arm: Omit<BanditArm, "id" | "updatedAt"> & { id?: string }): Promise<BanditArm>;
   updateBanditArmsBatch?(updates: readonly BanditArmBatchUpdate[]): Promise<BanditArm[]>;
+  getRuntimeState?<T = Record<string, unknown>>(stateKey: string): Promise<T | null>;
+  setRuntimeState?(stateKey: string, state: unknown): Promise<void>;
+  listTasks?(filter?: { campaignId?: string }): Promise<MarketingTask[]>;
+  listBdDeals?(filter?: { campaignId?: string }): Promise<BdDeal[]>;
+  listVipProspects?(filter?: { campaignId?: string }): Promise<VipProspect[]>;
+}
+
+export interface DaemonFollowUpItem {
+  readonly kind: "bd" | "vip";
+  readonly campaignId: string;
+  readonly entityId: string;
+  readonly label: string;
+  readonly daysSinceLastTouch: number;
 }
 
 export type DaemonEventType =
@@ -53,6 +69,9 @@ export type DaemonEventType =
   | "bandit_rebalanced"
   | "queue_pressure_paused"
   | "queue_pressure_resumed"
+  | "follow_up_due"
+  | "gmail_inbox_polled"
+  | "venue_closures_synced"
   | "tick_error";
 
 export interface DaemonEvent {
@@ -81,6 +100,7 @@ export interface DaemonTickReport {
   readonly expiredLeasesSwept: number;
   readonly queuePressurePausedCount: number;
   readonly campaignsProcessed: readonly DaemonCampaignTickSummary[];
+  readonly followUpsDue?: readonly DaemonFollowUpItem[];
   readonly errors: readonly string[];
 }
 
@@ -106,13 +126,23 @@ export interface MarketingAutopilotDaemonOptions {
   readonly reviewBacklogLimit?: number;
   readonly outboundBacklogLimit?: number;
   readonly hysteresisResumeRatio?: number;
+  readonly followUpDays?: number;
+  readonly gmailPollIntervalMs?: number;
   readonly runCampaignTick?: (campaign: Campaign) => Promise<void>;
+  readonly onFollowUpDue?: (item: DaemonFollowUpItem) => Promise<void>;
+  readonly pollGmailInbox?: () => Promise<unknown>;
+  readonly syncVenueClosures?: () => Promise<unknown>;
   readonly onEvent?: (event: DaemonEvent) => void;
 }
 
 const DEFAULT_INTERVAL_MS = 60_000;
 const DEFAULT_MIN_STOP_SAMPLES = 20;
 const DEFAULT_HYSTERESIS_RESUME_RATIO = 0.8;
+const DEFAULT_FOLLOW_UP_DAYS = 14;
+const DEFAULT_GMAIL_POLL_INTERVAL_MS = 5 * 60_000;
+const STATE_KEY_PAUSED_QUEUES = "daemon:paused_queues";
+const STATE_KEY_LAST_RESET_DAY = "daemon:last_reset_utc_day";
+const STATE_KEY_EMITTED_FOLLOWUPS = "daemon:emitted_followups";
 const ALL_BRAND_APPS: readonly BrandAppId[] = ["slop", "peon", "friends", "ntwrk"];
 
 function utcDayFromMs(ms: number): string {
@@ -133,7 +163,12 @@ export class MarketingAutopilotDaemon {
   private readonly reviewBacklogLimit: number;
   private readonly outboundBacklogLimit: number;
   private readonly hysteresisResumeRatio: number;
+  private readonly followUpDays: number;
+  private readonly gmailPollIntervalMs: number;
   private readonly runCampaignTick?: (campaign: Campaign) => Promise<void>;
+  private readonly onFollowUpDue?: (item: DaemonFollowUpItem) => Promise<void>;
+  private readonly pollGmailInbox?: () => Promise<unknown>;
+  private readonly syncVenueClosures?: () => Promise<unknown>;
   private readonly onEvent?: (event: DaemonEvent) => void;
 
   private running = false;
@@ -142,10 +177,13 @@ export class MarketingAutopilotDaemon {
   private queuePressureRefresh: Promise<void> | null = null;
   private tickCount = 0;
   private lastResetUtcDay: string | null = null;
+  private lastGmailPollMs: number | null = null;
+  private runtimeStateHydrated = false;
   private startedAt: string | null = null;
   private lastTickAt: string | null = null;
   private lastTickReport: DaemonTickReport | null = null;
   private readonly pausedQueues = new Map<string, string>();
+  private readonly emittedFollowUps = new Map<string, string>();
 
   constructor(opts: MarketingAutopilotDaemonOptions) {
     this.store = opts.store;
@@ -166,7 +204,15 @@ export class MarketingAutopilotDaemon {
     this.hysteresisResumeRatio = Number.isFinite(ratio)
       ? Math.max(0.1, Math.min(0.99, ratio))
       : DEFAULT_HYSTERESIS_RESUME_RATIO;
+    this.followUpDays = Math.max(1, Math.floor(opts.followUpDays ?? DEFAULT_FOLLOW_UP_DAYS));
+    this.gmailPollIntervalMs = Math.max(
+      1_000,
+      Math.floor(opts.gmailPollIntervalMs ?? DEFAULT_GMAIL_POLL_INTERVAL_MS),
+    );
     this.runCampaignTick = opts.runCampaignTick;
+    this.onFollowUpDue = opts.onFollowUpDue;
+    this.pollGmailInbox = opts.pollGmailInbox;
+    this.syncVenueClosures = opts.syncVenueClosures;
     this.onEvent = opts.onEvent;
   }
 
@@ -209,7 +255,16 @@ export class MarketingAutopilotDaemon {
   async refreshQueueBackpressure(): Promise<void> {
     if (this.queuePressureRefresh) return this.queuePressureRefresh;
     if (!this.bridge) return;
-    const refresh = this.bridge.getDemandAndPressure().then(signals => this.updateQueueBackpressure(signals));
+    const refresh = this.bridge.getDemandAndPressure().then(async (signals) => {
+      const changed = this.updateQueueBackpressure(signals);
+      if (changed) {
+        await this.persistRuntimeState(
+          STATE_KEY_PAUSED_QUEUES,
+          Object.fromEntries(this.pausedQueues.entries()),
+          [],
+        );
+      }
+    });
     this.queuePressureRefresh = refresh;
     try {
       await refresh;
@@ -223,9 +278,6 @@ export class MarketingAutopilotDaemon {
     this.running = true;
     const nowMs = this.clock.now();
     this.startedAt = new Date(nowMs).toISOString();
-    if (this.lastResetUtcDay === null) {
-      this.lastResetUtcDay = utcDayFromMs(nowMs);
-    }
     this.emit("daemon_started", { intervalMs: this.intervalMs });
     this.scheduleNext();
   }
@@ -279,15 +331,66 @@ export class MarketingAutopilotDaemon {
     }
   }
 
-  private updateQueueBackpressure(signals: readonly CityAppDemandSignal[]): void {
+  private async hydrateRuntimeState(errors: string[]): Promise<void> {
+    if (this.runtimeStateHydrated) return;
+    this.runtimeStateHydrated = true;
+    if (typeof this.store.getRuntimeState !== "function") return;
+    try {
+      const persistedReset = await this.store.getRuntimeState<{ utcDay?: string }>(
+        STATE_KEY_LAST_RESET_DAY,
+      );
+      if (persistedReset && typeof persistedReset.utcDay === "string" && persistedReset.utcDay) {
+        this.lastResetUtcDay = persistedReset.utcDay;
+      }
+      const persistedQueues = await this.store.getRuntimeState<Record<string, unknown>>(
+        STATE_KEY_PAUSED_QUEUES,
+      );
+      if (persistedQueues && typeof persistedQueues === "object") {
+        for (const [k, v] of Object.entries(persistedQueues)) {
+          if (typeof v === "string" && v.trim()) {
+            this.pausedQueues.set(k, v);
+          }
+        }
+      }
+      const persistedFollowUps = await this.store.getRuntimeState<Record<string, unknown>>(
+        STATE_KEY_EMITTED_FOLLOWUPS,
+      );
+      if (persistedFollowUps && typeof persistedFollowUps === "object") {
+        for (const [k, v] of Object.entries(persistedFollowUps)) {
+          if (typeof v === "string" && v.trim()) {
+            this.recordFollowUpEmitted(k, v);
+          }
+        }
+      }
+    } catch (err) {
+      errors.push(`hydrate_state: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  private async persistRuntimeState(
+    key: string,
+    value: unknown,
+    errors: string[],
+  ): Promise<void> {
+    if (typeof this.store.setRuntimeState !== "function") return;
+    try {
+      await this.store.setRuntimeState(key, value);
+    } catch (err) {
+      errors.push(`persist_state(${key}): ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  private updateQueueBackpressure(signals: readonly CityAppDemandSignal[]): boolean {
     const reviewResumeCeiling = Math.floor(this.reviewBacklogLimit * this.hysteresisResumeRatio);
     const outboundResumeCeiling = Math.floor(
       this.outboundBacklogLimit * this.hysteresisResumeRatio,
     );
+    let changed = false;
 
     for (const signal of signals) {
       const key = queueKey(signal.city, signal.appId);
       const wasPaused = this.pausedQueues.has(key);
+      const prevReason = this.pausedQueues.get(key);
       const decision = evaluateQueuePressure({
         lineRestricted: signal.lineRestricted,
         reviewOverdue: signal.overdueReviewCount,
@@ -300,6 +403,7 @@ export class MarketingAutopilotDaemon {
       if (signal.queuePressurePaused || decision.paused) {
         const reason = decision.reason ?? "queue_pressure_paused";
         this.pausedQueues.set(key, reason);
+        if (!wasPaused || prevReason !== reason) changed = true;
         if (!wasPaused) {
           this.emit("queue_pressure_paused", {
             city: signal.city,
@@ -319,6 +423,7 @@ export class MarketingAutopilotDaemon {
           signal.outboundWaitingCount < outboundResumeCeiling;
         if (belowHysteresis) {
           this.pausedQueues.delete(key);
+          changed = true;
           this.emit("queue_pressure_resumed", {
             city: signal.city,
             appId: signal.appId,
@@ -330,6 +435,7 @@ export class MarketingAutopilotDaemon {
         }
       }
     }
+    return changed;
   }
 
   private async executeTick(): Promise<DaemonTickReport> {
@@ -339,24 +445,51 @@ export class MarketingAutopilotDaemon {
     const errors: string[] = [];
     let dailyResetExecuted = false;
     let expiredLeasesSwept = 0;
+    const followUpsDue: DaemonFollowUpItem[] = [];
+
+    await this.hydrateRuntimeState(errors);
 
     if (this.lastResetUtcDay !== null && this.lastResetUtcDay !== utcDay) {
       try {
         await this.store.resetDailyCounters();
         dailyResetExecuted = true;
         this.lastResetUtcDay = utcDay;
+        await this.persistRuntimeState(STATE_KEY_LAST_RESET_DAY, { utcDay }, errors);
         this.emit("daily_reset", { utcDay });
       } catch (err) {
         errors.push(`daily_reset: ${err instanceof Error ? err.message : String(err)}`);
       }
     } else if (this.lastResetUtcDay === null) {
       this.lastResetUtcDay = utcDay;
+      await this.persistRuntimeState(STATE_KEY_LAST_RESET_DAY, { utcDay }, errors);
     }
 
     try {
       await this.refreshQueueBackpressure();
     } catch (err) {
       errors.push(`queue_pressure: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    if (
+      this.pollGmailInbox &&
+      (this.lastGmailPollMs === null || startMs - this.lastGmailPollMs >= this.gmailPollIntervalMs)
+    ) {
+      try {
+        this.lastGmailPollMs = startMs;
+        const result = await this.pollGmailInbox();
+        this.emit("gmail_inbox_polled", { result: result ?? null });
+      } catch (err) {
+        errors.push(`gmail_inbox_poll: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    if (this.syncVenueClosures) {
+      try {
+        const result = await this.syncVenueClosures();
+        this.emit("venue_closures_synced", { result: result ?? null });
+      } catch (err) {
+        errors.push(`venue_closures_sync: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
 
     try {
@@ -383,7 +516,13 @@ export class MarketingAutopilotDaemon {
     try {
       const activeCampaigns = await this.store.listCampaigns({ status: "active" });
       for (const campaign of activeCampaigns) {
-        const summary = await this.processCampaign(campaign, utcDay, dailyResetExecuted, errors);
+        const summary = await this.processCampaign(
+          campaign,
+          utcDay,
+          dailyResetExecuted,
+          followUpsDue,
+          errors,
+        );
         campaignsProcessed.push(summary);
       }
     } catch (err) {
@@ -404,6 +543,7 @@ export class MarketingAutopilotDaemon {
       expiredLeasesSwept,
       queuePressurePausedCount,
       campaignsProcessed,
+      followUpsDue,
       errors,
     };
 
@@ -414,6 +554,7 @@ export class MarketingAutopilotDaemon {
       dailyResetExecuted,
       expiredLeasesSwept,
       queuePressurePausedCount,
+      followUpsDueCount: followUpsDue.length,
       campaignsCount: campaignsProcessed.length,
       errorsCount: errors.length,
     });
@@ -456,6 +597,7 @@ export class MarketingAutopilotDaemon {
     campaign: Campaign,
     utcDay: string,
     applyWeeklyDecay: boolean,
+    followUpsDue: DaemonFollowUpItem[],
     errors: string[],
   ): Promise<DaemonCampaignTickSummary> {
     let currentCampaign = campaign;
@@ -503,14 +645,43 @@ export class MarketingAutopilotDaemon {
               currentCampaign.spentCents -
               currentCampaign.reservedCents,
           );
+          const nowMs = this.clock.now();
+          const createdMs = Date.parse(currentCampaign.createdAt);
+          const dayOfCampaign = Number.isFinite(createdMs)
+            ? Math.max(1, Math.floor((nowMs - createdMs) / 86_400_000) + 1)
+            : 1;
+          let directNoShowRate = 0;
+          if (typeof this.store.listTasks === "function") {
+            const tasks = await this.store.listTasks({ campaignId: campaign.id });
+            const directTasks = tasks.filter(
+              (t) =>
+                (t.vendorChannel === "craigslist" || t.vendorChannel === "rentahuman") &&
+                (t.status === "hired" ||
+                  t.status === "shift_active" ||
+                  t.status === "proof_submitted" ||
+                  t.status === "proof_verified" ||
+                  t.status === "payout_queued" ||
+                  t.status === "paid" ||
+                  t.status === "disputed" ||
+                  t.status === "cancelled"),
+            );
+            if (directTasks.length > 0) {
+              const noShows = directTasks.filter(
+                (t) => t.status === "disputed" || t.status === "cancelled",
+              ).length;
+              directNoShowRate = Number((noShows / directTasks.length).toFixed(4));
+            }
+          }
           const result = computeBanditAllocations({
             campaignId: campaign.id,
             arms: allocatorArms,
             availableCents: remainingCents,
             seed: `${campaign.id}:${utcDay}:${this.tickCount + 1}`,
-            nowIso: new Date(this.clock.now()).toISOString(),
+            nowIso: new Date(nowMs).toISOString(),
             riskDial: currentCampaign.riskDial,
             billingArmed: currentCampaign.billingArmed,
+            dayOfCampaign,
+            directNoShowRate,
             weeksElapsed: applyWeeklyDecay ? 1 / 7 : 0,
           });
 
@@ -571,6 +742,10 @@ export class MarketingAutopilotDaemon {
       }
     }
 
+    if (currentCampaign.riskDial !== "lockdown" && !pressure.paused) {
+      await this.scanCampaignFollowUps(currentCampaign, utcDay, followUpsDue, errors);
+    }
+
     if (currentCampaign.riskDial !== "lockdown" && !pressure.paused && this.runCampaignTick) {
       try {
         await this.runCampaignTick(currentCampaign);
@@ -590,5 +765,88 @@ export class MarketingAutopilotDaemon {
       banditArmsRebalanced,
       customTickExecuted,
     };
+  }
+
+  private async scanCampaignFollowUps(
+    campaign: Campaign,
+    utcDay: string,
+    followUpsDue: DaemonFollowUpItem[],
+    errors: string[],
+  ): Promise<void> {
+    const nowMs = this.clock.now();
+    const thresholdMs = this.followUpDays * 86_400_000;
+
+    const beforeFollowUpsCount = followUpsDue.length;
+    if (typeof this.store.listBdDeals === "function") {
+      try {
+        const deals = await this.store.listBdDeals({ campaignId: campaign.id });
+        for (const deal of deals) {
+          if (deal.stage !== "pitched") continue;
+          const touchMs = Date.parse(deal.updatedAt || deal.createdAt);
+          if (!Number.isFinite(touchMs) || nowMs - touchMs < thresholdMs) continue;
+          const key = `bd:${deal.id}`;
+          if (this.emittedFollowUps.get(key) === utcDay) continue;
+          this.recordFollowUpEmitted(key, utcDay);
+          const item: DaemonFollowUpItem = {
+            kind: "bd",
+            campaignId: campaign.id,
+            entityId: deal.id,
+            label: deal.venueName,
+            daysSinceLastTouch: Math.floor((nowMs - touchMs) / 86_400_000),
+          };
+          followUpsDue.push(item);
+          this.emit("follow_up_due", { ...item });
+          if (this.onFollowUpDue) {
+            await this.onFollowUpDue(item);
+          }
+        }
+      } catch (err) {
+        errors.push(`bd_followups(${campaign.id}): ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    if (typeof this.store.listVipProspects === "function") {
+      try {
+        const prospects = await this.store.listVipProspects({ campaignId: campaign.id });
+        for (const vip of prospects) {
+          if (vip.status !== "invited") continue;
+          const touchMs = Date.parse(vip.updatedAt || vip.createdAt);
+          if (!Number.isFinite(touchMs) || nowMs - touchMs < thresholdMs) continue;
+          const key = `vip:${vip.id}`;
+          if (this.emittedFollowUps.get(key) === utcDay) continue;
+          this.recordFollowUpEmitted(key, utcDay);
+          const item: DaemonFollowUpItem = {
+            kind: "vip",
+            campaignId: campaign.id,
+            entityId: vip.id,
+            label: vip.name,
+            daysSinceLastTouch: Math.floor((nowMs - touchMs) / 86_400_000),
+          };
+          followUpsDue.push(item);
+          this.emit("follow_up_due", { ...item });
+          if (this.onFollowUpDue) {
+            await this.onFollowUpDue(item);
+          }
+        }
+      } catch (err) {
+        errors.push(`vip_followups(${campaign.id}): ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    if (followUpsDue.length > beforeFollowUpsCount) {
+      await this.persistRuntimeState(
+        STATE_KEY_EMITTED_FOLLOWUPS,
+        Object.fromEntries(this.emittedFollowUps.entries()),
+        errors,
+      );
+    }
+  }
+
+  private recordFollowUpEmitted(key: string, utcDay: string): void {
+    if (this.emittedFollowUps.size >= 1024 && !this.emittedFollowUps.has(key)) {
+      const oldest = this.emittedFollowUps.keys().next().value;
+      if (oldest !== undefined) this.emittedFollowUps.delete(oldest);
+    }
+    this.emittedFollowUps.set(key, utcDay);
   }
 }
