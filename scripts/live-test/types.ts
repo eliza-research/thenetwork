@@ -36,6 +36,7 @@ export type ProbeKey =
   | "staged_mcp_protocol_matrix"
   | "staged_site_smoke"
   | "chatgpt_connector_checklist"
+  | "matchmaker_routing_acceptance"
   | "observatory_cost_acceptance"
   | "observatory_read_login_acceptance"
   | "day_of_coordination_probe"
@@ -74,6 +75,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "staged_mcp_protocol_matrix",
   "staged_site_smoke",
   "chatgpt_connector_checklist",
+  "matchmaker_routing_acceptance",
   "observatory_cost_acceptance",
   "observatory_read_login_acceptance",
   "day_of_coordination_probe",

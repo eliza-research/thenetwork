@@ -12,6 +12,8 @@ import {
   CORE_SHARED_LINE_TEST_TITLES,
   MARKETING_LOCKDOWN_CASE_ID,
   MARKETING_LOCKDOWN_TESTS,
+  MATCHMAKER_ROUTING_CASE_ID,
+  MATCHMAKER_ROUTING_TEST,
   TEEN_POLICY_CASE_ID,
   TEEN_POLICY_TEST_TITLES,
 } from "./manifest.ts";
@@ -113,7 +115,7 @@ export function saveState(statePath: string, state: StateFile, now: Date = new D
 }
 
 export function caseLogRunId(caseId: string, runId: string): string | undefined {
-  return caseId === MARKETING_PERSONA_CASE_ID || caseId === SIGNED_VENUE_CASE_ID || caseId === BACKEND_HEALTH_CASE_ID ? runId : undefined;
+  return caseId === MARKETING_PERSONA_CASE_ID || caseId === SIGNED_VENUE_CASE_ID || caseId === BACKEND_HEALTH_CASE_ID || caseId === MATCHMAKER_ROUTING_CASE_ID ? runId : undefined;
 }
 
 export function caseLogPath(logDir: string, caseId: string, runId?: string): string {
@@ -276,6 +278,18 @@ function hasBackendHealthReceipt(checkpoint: CaseCheckpoint | undefined): boolea
       log.status === "manual_pending" && log.exitCode === 0 && !log.memoizedFromCaseId && !log.telemetry &&
       Array.isArray(verified) && verified.length === backendHealthTitles.length &&
       backendHealthTitles.every((title, index) => verified[index] === title);
+  } catch {
+    return false;
+  }
+}
+
+function hasMatchmakerRoutingReceipt(checkpoint: CaseCheckpoint): boolean {
+  if (!checkpoint.logFile || checkpoint.phase !== 4 || checkpoint.probeKey !== "matchmaker_routing_acceptance" || checkpoint.memoizedFromCaseId) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    return log?.id === MATCHMAKER_ROUTING_CASE_ID && log.phase === checkpoint.phase && log.probeKey === checkpoint.probeKey &&
+      log.status === "manual_pending" && log.exitCode === 0 && !log.memoizedFromCaseId && !log.telemetry &&
+      log.details?.verifiedTest === MATCHMAKER_ROUTING_TEST;
   } catch {
     return false;
   }
@@ -452,6 +466,9 @@ export function markManualCase(
   }
   if (def.probeKey === "photo_rating_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-CORE-08 requires evidence notes for the fitted photo-rating, provider, and Postgres checks.");
+  }
+  if (def.id === MATCHMAKER_ROUTING_CASE_ID && outcome === "pass") {
+    throw new Error("LT-EXT-10 remains open for an authorized outcome source, durable serving cap enforcement and staged evidence.");
   }
   if (def.id === OBSERVATORY_COST_CASE_ID && outcome === "pass") {
     if (!hasObservatoryCostReceipt(state.cases[def.id])) {
@@ -637,6 +654,10 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     ((checkpoint.status === "manual_pending" || checkpoint.status === "manual_passed") &&
       (!hasVerifiedMarketingLockdownReceipt(checkpoint) || (checkpoint.status === "manual_passed" && !checkpoint.manualNotes?.trim())))
   )) return "pending";
+  if (checkpoint?.id === MATCHMAKER_ROUTING_CASE_ID &&
+    (checkpoint.status === "passed" || checkpoint.status === "manual_passed" || checkpoint.status === "manual_pending")) {
+    return hasMatchmakerRoutingReceipt(checkpoint) ? "manual_pending" : "pending";
+  }
   if (checkpoint?.id === OBSERVATORY_COST_CASE_ID &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
       (!checkpoint.manualNotes?.trim() || !hasObservatoryCostReceipt(checkpoint))))) {
@@ -914,6 +935,7 @@ export function selectRunnableCases(
       (def.id === MARKETING_LOCKDOWN_CASE_ID && effective === "manual_pending") ||
       (def.id === EXTERNAL_EVENT_REVIEW_CASE_ID && effective === "manual_pending") ||
       (def.id === BACKEND_HEALTH_CASE_ID && effective === "manual_pending") ||
+      (def.id === MATCHMAKER_ROUTING_CASE_ID && effective === "manual_pending") ||
       (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
       (existing?.status === "manual_pending" && hasVerifiedMarketingBudgetReceipt(existing)) ||
       (def.probeKey === "marketing_personas_live" && effective === "manual_pending")) {
