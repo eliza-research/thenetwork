@@ -13,7 +13,7 @@ import { Mini, type Spec } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 
 test.skipIf(!pgAvailable).each([
-  "current", "away before slots", "peer availability changed", "receipt replaced", "message changed", "message missing", "review revised", "unpicked slot", "deadline reached",
+  "current", "away before slots", "peer availability changed", "peer booked near slot", "receipt replaced", "message changed", "message missing", "review revised", "unpicked slot", "deadline reached",
 ] as const)(
   "a queued Friends partner probe rechecks the exact reviewed options (%s)", async scenario => {
     const url = await migratedDb("friends_plan_probe_claim");
@@ -86,6 +86,14 @@ test.skipIf(!pgAvailable).each([
         const current = net.exportState();
         if (scenario === "peer availability changed") {
           current.members.find(m => m.id === first)!.stated = { at: clock.now(), until: now + 7 * DAY, windows: [slots[0]!] };
+        }
+        if (scenario === "peer booked near slot") {
+          const booked = structuredClone(current.opps.find(o => o.id === oppId)!);
+          booked.id = "booked-near-slot";
+          booked.stage = "scheduled";
+          booked.meetingAt = slots[2]!.start + HOUR;
+          booked.status = [[first, "yes"], [second, "available"]];
+          current.opps.push(booked);
         }
         if (scenario === "receipt replaced") current.members.find(m => m.id === second)!.awaiting!.probeReceiptId = "some-other-current-probe";
         if (scenario === "review revised") current.opps.find(o => o.id === oppId)!.review!.rerolls = [{ at: clock.now(), reviewer: "fixture-staff" }];

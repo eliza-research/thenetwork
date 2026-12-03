@@ -37,6 +37,7 @@ import { lockPublicEventContact, publicEventContactAdmission } from "./public-ev
 import { lockPeerOpportunityContact, peerOpportunityContactRestricted } from "./peer-opportunity-admission.ts";
 import { approvedVenueBookingLink, venueBookingNoticeBase, venueBookingNoticeKey } from "../src/venue-booking-link.ts";
 import { friendsPlanOfferedWindows, friendsPlanProbeDeliveryKey, friendsPlanTimeOptions } from "../src/friends-plan-time-choice.ts";
+import { BOOKING_GAP } from "../src/plans.ts";
 import { localDateParts, NY, tzForCity } from "../src/outreach.ts";
 
 /** The apps' own domains: the Network's fixed copy names them ("you're in friends.help and peon.biz"), so the contact check allows them. */
@@ -620,10 +621,14 @@ type StoredPlanProbe = {
   reviewed_options: plans.Plan["reviewedOptions"] | null; offered: TimeOption[] | null;
   pending_delivery: boolean | null; peer_id: MemberId | null; peer_stated: plans.StatedWindows | null;
   first_answer: string | null; first_picks: number[] | null; first_offered: TimeOption[] | null;
+  recipient_booked_starts: number[] | null; peer_booked_starts: number[] | null;
 };
 
 const sameTimeOption = (left: TimeOption, right: TimeOption): boolean =>
   left.key === right.key && left.start === right.start && left.end === right.end && left.label === right.label;
+
+const bookedNear = (starts: number[] | null, at: number): boolean =>
+  Array.isArray(starts) && starts.some(start => Math.abs(start - at) < BOOKING_GAP);
 
 type ClaimPresence = Map<MemberId, { homeCity: City; rows: Presence[] }>;
 
@@ -663,6 +668,8 @@ function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactM
   const allowed = friendsPlanOfferedWindows(reviewed, picks, slot => slot.start > now
     && plans.planWindowMatchesStated(current.stated ?? undefined, slot, now)
     && plans.planWindowMatchesStated(current.peer_stated ?? undefined, slot, now)
+    && !bookedNear(current.recipient_booked_starts, slot.start)
+    && !bookedNear(current.peer_booked_starts, slot.start)
     && slotPresent(slot));
   const currentOptions = friendsPlanTimeOptions(reviewed, allowed, NY);
   let reviewedIndex = -1;
@@ -749,7 +756,17 @@ async function probeAdmission(tx: SQL, row: QueueRow, rt: NetworkRuntime, now: n
       plan.plan->'reviewedOptions' as reviewed_options, plan.offered->${row.memberId}::text as offered,
       (member.awaiting->>'kind'='probe' and member.awaiting->>'oppId'=plan.id and member.awaiting->>'probeReceiptId'=${row.id}) as pending_delivery,
       peer.id as peer_id, peer.stated as peer_stated, plan."planRun"->'answers'->>(plan.plan->'invited'->>0) as first_answer,
-      plan.picks->(plan.plan->'invited'->>0) as first_picks, plan.offered->(plan.plan->'invited'->>0) as first_offered
+      plan.picks->(plan.plan->'invited'->>0) as first_picks, plan.offered->(plan.plan->'invited'->>0) as first_offered,
+      (select coalesce(jsonb_agg((booked->>'meetingAt')::double precision), '[]'::jsonb)
+        from jsonb_array_elements(saved.state->'opps') booked
+        where booked->>'id' <> plan.id and booked->>'stage' = 'scheduled' and booked ? 'meetingAt'
+          and jsonb_typeof(booked->'status') = 'array'
+          and exists (select 1 from jsonb_array_elements(booked->'status') st where st->>0 = member.id and st->>1 = 'yes')) as recipient_booked_starts,
+      (select coalesce(jsonb_agg((booked->>'meetingAt')::double precision), '[]'::jsonb)
+        from jsonb_array_elements(saved.state->'opps') booked
+        where booked->>'id' <> plan.id and booked->>'stage' = 'scheduled' and booked ? 'meetingAt'
+          and jsonb_typeof(booked->'status') = 'array'
+          and exists (select 1 from jsonb_array_elements(booked->'status') st where st->>0 = peer.id and st->>1 = 'yes')) as peer_booked_starts
     from network.network_state saved
     join lateral jsonb_to_recordset(saved.state->'opps') as plan(id text,stage text,review jsonb,"planRun" jsonb,plan jsonb,offered jsonb,picks jsonb) on plan.id=${row.oppId ?? null}
     join lateral jsonb_to_recordset(saved.state->'members') as member(id text,stated jsonb,awaiting jsonb) on member.id=${row.memberId}
