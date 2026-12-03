@@ -264,6 +264,12 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(parseArrivalText("we got here")?.state).toBe("arrived");
     expect(parseArrivalText("we’re outside")?.state).toBe("arrived");
     expect(parseArrivalText("we are here")?.state).toBe("arrived");
+    expect(parseArrivalText("I am outside")?.state).toBe("arrived");
+    expect(parseArrivalText("I am out front")?.state).toBe("arrived");
+    expect(parseArrivalText("we are outside")?.state).toBe("arrived");
+    expect(parseArrivalText("we are out front")?.state).toBe("arrived");
+    expect(parseArrivalText("I am not outside")).toBeUndefined();
+    expect(parseArrivalText("we are not outside")).toBeUndefined();
     expect(parseArrivalText("just got here")?.state).toBe("arrived");
     expect(parseArrivalText("I’m here")?.state).toBe("arrived");
     expect(parseArrivalText("has anyone arrived yet?")).toBeUndefined();
