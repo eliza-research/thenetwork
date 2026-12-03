@@ -156,6 +156,10 @@ export const TEEN_POLICY_TESTS = {
 } as const;
 export const TEEN_POLICY_TEST_TITLES = Object.values(TEEN_POLICY_TESTS).flat();
 
+export const MATCHMAKER_ROUTING_CASE_ID = "LT-EXT-10";
+export const MATCHMAKER_ROUTING_TEST_FILE = "packages/network/test/meetup-external-matchmaking.integration.test.ts";
+export const MATCHMAKER_ROUTING_TEST = "LT-EXT-10 routes prospects consistently, protects persisted persona ownership, and applies rolling cap changes";
+
 export const FRIENDS_SIGNED_PLAN_CASE = "LT-CORE-17";
 export const FRIENDS_SIGNED_PLAN_TEST = "packages/network/test/booked-group-replacement.integration.test.ts";
 export const FRIENDS_SIGNED_PLAN_TITLES = [
@@ -1544,16 +1548,19 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     ],
   }),
   def({
-    id: "LT-EXT-10",
+    id: MATCHMAKER_ROUTING_CASE_ID,
     suite: "ext",
     title: "Persona Routing Lock, Daily Cap & Degraded Throttle",
-    mode: "AUTO-LIVE",
-    phase: 0,
+    mode: "SEMI-AUTO",
+    phase: 4,
     requiresEnv: [],
     requiresPostgres: true,
-    estimatedMaxUsd: 0,
-    cleanupNote: "Covered in meetup-venues-external.pg.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "The local test drops its disposable database and uses no external accounts.",
+    probeKey: "matchmaker_routing_acceptance",
+    checklist: [
+      "Run the named local PostgreSQL ownership and expiry test. The cap transitions in this test use an in-memory registry.",
+      "Keep serving acceptance pending until an authorized outcome source, durable rolling cap enforcement and staged evidence exist.",
+    ],
   }),
   def({
     id: "LT-EXT-11",

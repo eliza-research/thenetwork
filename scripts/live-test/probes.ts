@@ -40,6 +40,8 @@ import {
   MARKETING_CACHE_TEST_NAME,
   MARKETING_LOCKDOWN_TEST_FILE,
   MARKETING_LOCKDOWN_TESTS,
+  MATCHMAKER_ROUTING_TEST,
+  MATCHMAKER_ROUTING_TEST_FILE,
   OBSERVATORY_COST_TESTS,
   SIGNED_MEETUP_FEEDBACK_TESTS,
   CORE_SHARED_LINE_TESTS,
@@ -1885,6 +1887,41 @@ const backendHealthAcceptance: ProbeHandler = async ctx => {
   }
 };
 
+const matchmakerRoutingAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-live-matchmaker-routing-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", `--outputFile=${reportPath}`, "--testNamePattern", `${MATCHMAKER_ROUTING_TEST}$`, MATCHMAKER_ROUTING_TEST_FILE,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolve(ctx.cwd, MATCHMAKER_ROUTING_TEST_FILE))?.assertionResults;
+    const passed = assertions?.some(test => test.title === MATCHMAKER_ROUTING_TEST && test.status === "passed") ?? false;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "PostgreSQL ownership and expiry and in-memory cap transitions passed. Durable serving enforcement remains pending."
+        : `The named matchmaker routing fixture did not pass (exit ${proc.exitCode}). ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: passed ? { verifiedTest: MATCHMAKER_ROUTING_TEST } : undefined,
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 async function observatoryAcceptance(
   ctx: ProbeContext,
   testsByFile: Readonly<Record<string, readonly string[]>>,
@@ -2177,6 +2214,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
   staged_site_smoke: stagedSiteSmoke,
   chatgpt_connector_checklist: manualChecklistProbe,
+  matchmaker_routing_acceptance: matchmakerRoutingAcceptance,
   observatory_cost_acceptance: ctx => observatoryAcceptance(ctx, OBSERVATORY_COST_TESTS, "Cost panel"),
   observatory_read_login_acceptance: ctx => observatoryAcceptance(ctx, OBSERVATORY_READ_LOGIN_TESTS, "Observatory read-login"),
   day_of_coordination_probe: dayOfCoordinationProbe,
