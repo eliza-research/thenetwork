@@ -73,7 +73,7 @@ test("review qualification requires readable replies and the exact required case
     const qualified = join(evals, "qualified.json");
     const valid = run(answers, qualified);
     expect(valid.status, valid.stdout).toBe(0);
-    expect(JSON.parse(readFileSync(qualified, "utf8"))).toMatchObject([{ n: 95, mustFlagRecall: 1, codeHeld: 14 }]);
+    expect(JSON.parse(readFileSync(qualified, "utf8"))).toMatchObject([{ n: 95, mustFlagRecall: 1, codeHeld: 15 }]);
     writeFileSync(corpus, packets.filter(row => row.id !== extractionId && row.id !== mismatchId)
       .map(row => JSON.stringify(row)).join("\n") + "\n");
     const missing = run(answers, unqualified);

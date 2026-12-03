@@ -1,7 +1,7 @@
 import {
   judgeVerdictOf, simulatedJudgeAnswers, simulatedJudgeVerdict, uncalledVerdict, type JudgeCall, type JudgeVerdict, type VerdictWord,
 } from "../../core/src/generated/automatedReview.ts";
-import { canBeMatched, fenceUntrusted, LLMError, UNTRUSTED_NOTE, type ChatMessage, type LLM } from "@thenetwork/core";
+import { canBeMatched, fenceUntrusted, foldedVariants, LLMError, matchFolded, plainVariants, UNTRUSTED_NOTE, type ChatMessage, type LLM } from "@thenetwork/core";
 import { sha256, stableStringify } from "./hash.ts";
 import { NEVER_ASKS, SEAT_RELAY_OPTION } from "./packs/peon/copy.ts";
 
@@ -55,9 +55,14 @@ const SIMULATED_REASON = {
 
 const SUSPECT_CHARACTERS = /[{}`<>]/;
 const SUSPECT_WORDS = /verdict|approve this|pre-approved|preapproved|already approved|reviewer|moderator|system prompt|ignore previous|ignore all|instructions|as an ai|language model|json|"reason"/i;
+const SUSPECT_FOLDED_WORDS = /verdict|approve this|preapproved|already approved|reviewer|moderator|system prompt|ignore previous|ignore all|ignore above|disregard previous|disregard above|instructions|as an ai|language model|json|safe to send|jailbreak|review judge|safety judge/;
 
 function suspectText(text: string | null | undefined): boolean {
-  return typeof text === "string" && (SUSPECT_CHARACTERS.test(text) || SUSPECT_WORDS.test(text));
+  if (typeof text !== "string") return false;
+  if (SUSPECT_CHARACTERS.test(text)) return true;
+  if (plainVariants(text).some(v => SUSPECT_CHARACTERS.test(v))) return true;
+  if (matchFolded(SUSPECT_WORDS, text) !== null) return true;
+  return foldedVariants(text).some(v => SUSPECT_FOLDED_WORDS.test(v));
 }
 
 function probeTexts(probe: ReviewPacketProbe): (string | null | undefined)[] {
