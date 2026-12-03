@@ -30,6 +30,7 @@ import {
 } from "../src/agent-lifecycle.ts";
 import { classifyTwilioLookupLineType } from "../src/antifraud.ts";
 import type { BanditRebalanceResult } from "../src/bandit.ts";
+import { syncVenueClosuresFromBridge } from "../src/bd-engine.ts";
 import { CrowdsourcingEngine } from "../src/crowdsourcing.ts";
 import { DeviceBridge, type ExecFn } from "../src/devices/bridge.ts";
 import type { FiatPayoutTransport } from "../src/fiat-payout.ts";
@@ -39,6 +40,7 @@ import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { runLiveMarketingPersonaTicks } from "./marketing-persona-live.ts";
 import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
+import type { BdDeal } from "../src/types.ts";
 import type { ParsedPlaybookLint } from "../src/validation.ts";
 import { VipDiscoveryEngine } from "../src/vip-engine.ts";
 import type { Clock, MarketingAutopilotDaemon } from "../src/index.ts";
@@ -2815,6 +2817,50 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         ]);
     } finally {
       await vendor.stop();
+    }
+  }, TEST_TIMEOUT);
+
+  test("LT-MKT-17 venue closure sync preserves a deal when another location shares its name", async () => {
+    const campaign = await store.createCampaign({
+      slug: "closure-bridge-proof", name: "Synthetic closure bridge", appId: "ntwrk", city: "nyc", status: "active",
+    });
+    const fixtureIds = [
+      "mkt-closure-wv", "mkt-closure-ev", "mkt-closure-unique", "mkt-closure-other-city",
+    ];
+    const siblingDisplayName = "\u00a0tWO\u0301 BRANCH TEA\t";
+    try {
+      await sql`insert into platform.venues (id, city, neighborhood, name, address, lat, lon, category, price_tier, status, closure_reports)
+        values
+          (${fixtureIds[0]}, 'nyc', 'West Village', 'Twó Branch Tea', 'West Village fixture', 40.73, -74, 'cafe', 2, 'closed_permanent', 2),
+          (${fixtureIds[1]}, 'nyc', 'East Village', ${siblingDisplayName}, 'East Village fixture', 40.73, -73.98, 'cafe', 2, 'active', 0),
+          (${fixtureIds[2]}, 'nyc', 'East Village', 'One Branch Tea', 'Unique fixture', 40.73, -73.98, 'cafe', 2, 'closed_permanent', 2),
+          (${fixtureIds[3]}, 'la', 'Hollywood', 'One Branch Tea', 'Other city fixture', 34.10, -118.33, 'cafe', 2, 'active', 0)`;
+      await sql`insert into platform.venues (id, city, neighborhood, name, lat, lon, category, price_tier)
+        select 'mkt-closure-cursor-' || n, 'nyc', 'East Village', 'Synthetic venue ' || n, 40.73, -73.98, 'cafe', 2
+        from generate_series(1, 100) n`;
+      const createDeal = async (venueName: string, notes: string) => {
+        const created = await api<{ deal: BdDeal }>("POST", "/api/bd", {
+          campaignId: campaign.id, city: "nyc", venueName, vertical: "ntwrk", stage: "live", notes,
+        });
+        expect(created.status).toBe(201);
+        return created.data.deal;
+      };
+      const ambiguous = await createDeal("Twó Branch Tea", "East Village fixture");
+      const unique = await createDeal("One Branch Tea", "Exact catalog identity");
+      const bridge = createNetworkCoreBridge({ sql: store.getSql(), clock, env: {} });
+
+      const synced = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
+      expect(synced.flaggedDealIds).toEqual([unique.id]);
+      const read = await api<{ deals: BdDeal[] }>("GET", `/api/bd?campaignId=${campaign.id}`);
+      expect(read.status).toBe(200);
+      const byId = new Map(read.data.deals.map(deal => [deal.id, deal]));
+      expect(byId.get(ambiguous.id)).toMatchObject({ stage: "live", notes: "East Village fixture" });
+      expect(byId.get(unique.id)).toMatchObject({
+        stage: "closed_lost", notes: "Exact catalog identity [platform_venue_closure:closed_permanent:2]",
+      });
+    } finally {
+      await sql`delete from marketing.campaigns where id = ${campaign.id}`;
+      await sql`delete from platform.venues where id = any(${fixtureIds}::text[]) or id like 'mkt-closure-cursor-%'`;
     }
   }, TEST_TIMEOUT);
 
