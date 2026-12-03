@@ -402,16 +402,27 @@ function isPrivateIpAddress(rawHost: string): boolean {
   }
   if (ipVersion === 6) {
     if (host === "::1" || host === "::") return true;
-    const mappedDot = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(host);
+    const mappedDot = /^::(?:ffff:)?(\d+\.\d+\.\d+\.\d+)$/.exec(host);
     if (mappedDot?.[1]) {
       return isPrivateIpAddress(mappedDot[1]);
     }
-    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+    const mappedHex = /^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
     if (mappedHex?.[1] && mappedHex[2]) {
       const hi = parseInt(mappedHex[1], 16);
       const a = (hi >> 8) & 0xff;
       const b = hi & 0xff;
       return isPrivateIpv4Octets(a, b);
+    }
+    const nat64Hex = /^64:ff9b::([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+    if (nat64Hex?.[1] && nat64Hex[2]) {
+      const hi = parseInt(nat64Hex[1], 16);
+      const a = (hi >> 8) & 0xff;
+      const b = hi & 0xff;
+      return isPrivateIpv4Octets(a, b);
+    }
+    const nat64Dot = /^64:ff9b::(\d+\.\d+\.\d+\.\d+)$/.exec(host);
+    if (nat64Dot?.[1]) {
+      return isPrivateIpAddress(nat64Dot[1]);
     }
     const firstHextet = host.split(":")[0] ?? "";
     const firstVal = firstHextet ? parseInt(firstHextet, 16) : 0;
@@ -437,7 +448,7 @@ export function validatePublicHttpsUrl(value: unknown, field: string): string {
   if (parsed.username || parsed.password) {
     throw new HttpValidationError(400, "INVALID_URL_AUTH", `${field} must not embed credentials.`);
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
   const bareHost = host.replace(/^\[|\]$/g, "");
   const isIpLiteral = isIP(bareHost) !== 0;
   if (
