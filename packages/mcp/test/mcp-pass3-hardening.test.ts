@@ -68,6 +68,11 @@ describe("Pass 3 P0: passesOutputGate & INTERNAL_ID hardening", () => {
         allow: ["https://resy.com/cities/ny/balthazar"],
       }),
     ).toBe(true);
+    expect(
+      passesOutputGate("Reservation confirmed at https://resy.com/cities/ny/blue-bottle.", {
+        allow: ["https://resy.com/cities/ny/blue-bottle"],
+      }),
+    ).toBe(true);
   });
 
   test("blocks all Pass 1/2, OAuth, Notify, and legacy INTERNAL_ID prefixes", () => {

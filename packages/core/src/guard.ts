@@ -198,9 +198,12 @@ const BRACKET_AT = new RegExp(`(?<=[a-z0-9._%+-])\\s{0,3}(?:\\[\\s{0,3}@\\s{0,3}
  * NFKC does not fold become a normal "." so "example[.]com", "example (.) ai" and "212·555·0102"
  * match the same patterns as "example.com".
  */
-export function contactVariants(s: string): string[] {
+export function contactVariants(s: string, allow: readonly string[] = []): string[] {
   const out = new Set<string>();
-  for (const p of plainVariants(s)) {
+  const allowed = allow.map(a => plain(a)).filter(Boolean);
+  for (const rawPlain of plainVariants(s)) {
+    let p = rawPlain;
+    for (const a of allowed) p = p.split(a).join(" ");
     let v = asciiDigits(p).replace(/⃣/g, "");
     PROSE_SEP_DOMAIN.lastIndex = 0;
     BRACKET_AT.lastIndex = 0;
@@ -243,7 +246,7 @@ export function findContactKinds(
   const found = new Set<string>();
   const allow = o.allow ?? [];
   const exempt = o.phoneExemptions ?? true;
-  for (const p of o.variants ?? contactVariants(text)) {
+  for (const p of o.variants ?? contactVariants(text, allow)) {
     let c = p;
     for (const a of allow) c = c.split(a).join(" ");
     for (const { name, re } of CONTACT_PATTERNS) {
@@ -673,7 +676,7 @@ export class LeakGuard {
     if (o.contacts ?? this.contacts) {
       const approved = o.contactAllow;
       const contactText = approved?.length ? text.replace(/\S+/gu, token => approved.includes(token) ? " " : token) : text;
-      const variants = approved?.length ? undefined : cachedContacts;
+      const variants = approved?.length || this.allow.length ? undefined : cachedContacts;
       for (const name of findContactKinds(contactText, { allow: this.allow, variants })) reasons.add(`contact:${name}`);
     }
     return [...reasons];
