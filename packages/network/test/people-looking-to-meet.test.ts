@@ -42,6 +42,19 @@ describe("people request reading", () => {
     }
   });
 
+  test("reads a looking-to-meet ask with a social tail as a people request", () => {
+    for (const sample of [
+      "looking to meet new people for coffee",
+      "looking to meet people for hiking",
+      "I'm looking to meet new people to hang out with",
+      "looking to meet someone to grab coffee",
+      "I'm looking to meet new people in Brooklyn for coffee",
+    ]) {
+      const r = classify(sample);
+      expect(r.kind, sample).toBe("people_request");
+    }
+  });
+
   test("keeps the people asks it already reads", () => {
     for (const sample of [
       "I want to meet new people",
