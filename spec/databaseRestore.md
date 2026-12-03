@@ -111,6 +111,22 @@ pure def sometimesFinishesAfterReplay(restore: Restore): bool = restore.phase ==
 
 The replay source is the source database: the command reads it after the dump is applied and before the backend serves the restored database. The dump is one snapshot, so a source row that the restored database does not have was written after the backup. The shell copies the missing consent events, bans and suppressions at once: the send path, joins and sign-in read them, so no message reaches these people even before the backend runs. It queues each erasure, leave and STOP for the backend, which runs the member's own account erasure, app leave or STOP path and their hooks; the backend registers every forget and erasure hook (the connector grants included) before it runs the queue. A copied ban starts without its projection receipt, and the backend resumes the ban projection; in the same restore transaction the shell removes the banned number's queued texts and revokes the banned person's live shares, as the live ban write does. The backend runs the queue when it starts, before its first tick and before it serves a request; the staff replay route runs the same queue again for the items that could not run. If the source database cannot be read, nothing can be replayed: the operator states it and records the lost window. Changed: the STOP replay used to copy only the consent events, so a member who sent STOP after the backup stayed eligible for matching; and the queue used to wait for a staff call.
 
+### A managed point-in-time restore reads privacy changes from the original service
+
+In managed point-in-time recovery, the operator verifies the two Railway service IDs and the three connection bindings in the runbook. Each connection URL specifies one host, port and database without alternate endpoint settings. Before it creates a scratch database, the command requires the dump manifest to name the recovered service endpoint and checks the PostgreSQL system identifier when the manifest has one. The replay reader must use a different configured endpoint. The recovered server must also be unable to see the reader's active session, even when a connection uses an alias or a different listener. The command checks this again before it copies privacy records. The two services can share a system identifier after physical recovery. These checks apply to the managed procedure. An ordinary logical backup can use its own original database for replay.
+
+```quint
+pure def managedForkMatchesManifest(endpointMatches: bool, systemIdMatches: bool): bool =
+  endpointMatches and systemIdMatches
+
+pure def managedReplayUsesOriginalReader(usesForkEndpoint: bool, usesForkPostmaster: bool): bool =
+  not(usesForkEndpoint or usesForkPostmaster)
+
+pure def lawManagedReplayRequiresSeparateReader(usesForkEndpoint: bool, usesForkPostmaster: bool): bool =
+  managedReplayUsesOriginalReader(usesForkEndpoint, usesForkPostmaster) implies
+    not(usesForkEndpoint) and not(usesForkPostmaster)
+```
+
 ### A source row that the restored database lacks is replayed
 
 New rule (F24): consent events, bans and suppressions are append-only facts. A row that the restored database does not have is copied with its own identifier, so a second replay copies nothing.

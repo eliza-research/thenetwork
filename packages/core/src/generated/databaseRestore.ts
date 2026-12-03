@@ -199,6 +199,25 @@ export function sometimesFinishesAfterReplay(restore: Restore): boolean {
   return restore.phase === "Finished" && restore.privacyReplayed;
 }
 
+/** Story: Carry privacy changes made after the backup into the restored database / A managed point-in-time restore reads privacy changes from the original service (spec/databaseRestore.md) */
+//@ pure
+export function managedForkMatchesManifest(endpointMatches: boolean, systemIdMatches: boolean): boolean {
+  return endpointMatches && systemIdMatches;
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / A managed point-in-time restore reads privacy changes from the original service (spec/databaseRestore.md) */
+//@ pure
+export function managedReplayUsesOriginalReader(usesForkEndpoint: boolean, usesForkPostmaster: boolean): boolean {
+  return !(usesForkEndpoint || usesForkPostmaster);
+}
+
+/** Story: Carry privacy changes made after the backup into the restored database / A managed point-in-time restore reads privacy changes from the original service (spec/databaseRestore.md) */
+//@ pure
+export function lawManagedReplayRequiresSeparateReader(usesForkEndpoint: boolean, usesForkPostmaster: boolean): boolean {
+  //@ ensures \result === true
+  return !managedReplayUsesOriginalReader(usesForkEndpoint, usesForkPostmaster) || (!usesForkEndpoint && !usesForkPostmaster);
+}
+
 /** Story: Carry privacy changes made after the backup into the restored database / A source row that the restored database lacks is replayed (spec/databaseRestore.md) */
 //@ pure
 export function replaysSourceRow(inRestored: boolean): boolean {
