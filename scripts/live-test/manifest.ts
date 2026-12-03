@@ -1233,14 +1233,14 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     title: "Luma API Contract & Event Create/Cleanup",
     mode: "AUTO-LIVE",
     phase: 2,
-    requiresEnv: ["LUMA_API_KEY"],
+    requiresEnv: ["LUMA_API_KEY", "LIVE_TEST_LUMA_CALENDAR_ID"],
     estimatedMaxUsd: 0,
     mutating: true,
     cleanupNote: "Cancel/delete unlisted Luma test event immediately after assertion.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Pass { visibility: 'private' } to buildLumaCreateEventRequest on the Luma Plus test calendar.",
-      "Verify ticket approval, hidden guests, the external seat cap, and two screening questions. Cancel the test event immediately.",
+      "Run pnpm run live-test -- luma-event-fixture --fixture <unique-suffix> --seats available --calendar-fixture and repeat with a different suffix and --seats full.",
+      "Verify the receipt confirms private visibility, ticket approval, hidden guests, the external seat cap, two screening questions, and cancellation. Reconcile any pending cleanup before retrying.",
     ],
   }),
   def({
@@ -2133,6 +2133,14 @@ export const USER_CREDENTIAL_MANIFEST: readonly UserCredentialEntry[] = [
     suites: ["ext", "mkt"],
     description: "Luma Plus API key for private/unlisted event creation & webhook tests.",
     secret: true,
+  },
+  {
+    key: "LIVE_TEST_LUMA_CALENDAR_ID",
+    category: "external_events",
+    requiredForPhases: [2],
+    suites: ["ext"],
+    description: "ID of the isolated Luma Plus team calendar used by LT-EXT-01.",
+    secret: false,
   },
   {
     key: "LUMA_WEBHOOK_SECRET",
