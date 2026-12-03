@@ -35,6 +35,8 @@ import {
   FRIENDS_SIGNED_PLAN_TEST,
   FRIENDS_SIGNED_PLAN_TITLES,
   MARKETING_CACHE_TEST_NAME,
+  MARKETING_LOCKDOWN_TEST_FILE,
+  MARKETING_LOCKDOWN_TESTS,
   OBSERVATORY_COST_TESTS,
   SIGNED_MEETUP_FEEDBACK_TESTS,
   CORE_SHARED_LINE_TESTS,
@@ -1770,6 +1772,44 @@ const accountErasureAcceptance: ProbeHandler = async ctx => {
   }
 };
 
+const marketingLockdownAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use running loopback PostgreSQL on OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-lockdown-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const pattern = `(?:${MARKETING_LOCKDOWN_TESTS.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", pattern, MARKETING_LOCKDOWN_TEST_FILE,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), MARKETING_TEST_USE_EXISTING_PG: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolve(ctx.cwd, MARKETING_LOCKDOWN_TEST_FILE))?.assertionResults;
+    const verifiedTests = MARKETING_LOCKDOWN_TESTS.filter(title =>
+      assertions?.some(result => result.title === title && result.status === "passed"));
+    const passed = proc.exitCode === 0 && verifiedTests.length === MARKETING_LOCKDOWN_TESTS.length;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The exact CPA and STOP ceilings and the full campaign lockdown passed locally. Staged evidence and maintainer acceptance are pending."
+        : `${verifiedTests.length} of ${MARKETING_LOCKDOWN_TESTS.length} required lockdown tests passed. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 async function observatoryAcceptance(
   ctx: ProbeContext,
   testsByFile: Readonly<Record<string, readonly string[]>>,
@@ -2068,6 +2108,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_cache_acceptance: marketingCacheAcceptance,
   marketing_personas_live: marketingPersonasLiveProbe,
   marketing_budget_acceptance: marketingBudgetAcceptance,
+  marketing_lockdown_acceptance: marketingLockdownAcceptance,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   account_erasure_acceptance: accountErasureAcceptance,

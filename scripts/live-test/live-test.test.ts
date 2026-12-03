@@ -34,6 +34,8 @@ import {
   CORE_SHARED_LINE_TEST_TITLES,
   TEEN_POLICY_TEST_TITLES,
   FRIENDS_SIGNED_PLAN_TITLES,
+  MARKETING_LOCKDOWN_CASE_ID,
+  MARKETING_LOCKDOWN_TESTS,
   LIVE_TEST_MANIFEST,
   OBSERVATORY_READ_LOGIN_CASE_ID,
   OBSERVATORY_READ_LOGIN_TESTS,
@@ -324,6 +326,66 @@ describe("LT-CORE-14 dedicated acceptance", () => {
     } finally {
       await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
     }
+  });
+});
+
+describe("LT-MKT-21 bandit and lockdown qualification", () => {
+  it("reopens health-only passes and requires every named local result and staged notes", () => {
+    const dir = makeTempDir();
+    const state = createEmptyState();
+    const def = getCaseById(MARKETING_LOCKDOWN_CASE_ID);
+    if (!def) throw new Error("Missing Marketing lockdown case");
+    expect(def).toMatchObject({
+      phase: 3, probeKey: "marketing_lockdown_acceptance", requiresEnv: [], requiresPostgres: true, estimatedMaxUsd: 0,
+    });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+
+    const notes = "Synthetic test of staged evidence and maintainer acceptance.";
+    const signOff = () => markManualCase(state, def, "pass", notes);
+    const summary = () => buildReportSummary([def], state, "state.json").totals;
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(state, { ...def, phase: 2, probeKey: "marketing_live_probe" }, { status });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(summary()).toMatchObject({ pending: 1, passed: 0, manual_passed: 0 });
+      expect(signOff).toThrow("requires all named local lockdown checks");
+    }
+
+    const writeReceipt = (verifiedTests: readonly string[], exitCode = 0) => writeCaseLog(dir, {
+      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:00:01Z", durationMs: 1_000,
+      status: "manual_pending", summary: "Synthetic lockdown receipt", exitCode,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: { verifiedTests },
+    });
+    const logFile = writeReceipt(MARKETING_LOCKDOWN_TESTS.slice(1));
+    recordCaseResult(state, def, { status: "manual_pending", logFile });
+    expect(signOff).toThrow("requires all named local lockdown checks");
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    writeReceipt(MARKETING_LOCKDOWN_TESTS, 1);
+    expect(signOff).toThrow("requires all named local lockdown checks");
+    writeReceipt(MARKETING_LOCKDOWN_TESTS);
+    expect(summary()).toMatchObject({ manual_pending: 1, manual_passed: 0 });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    expect(() => markManualCase(state, def, "pass", " ")).toThrow("staged and maintainer acceptance");
+    expect(signOff()).toMatchObject({ status: "manual_passed", manualNotes: notes });
+    expect(summary()).toMatchObject({ manual_passed: 1 });
+    rmSync(logFile);
+    expect(summary()).toMatchObject({ pending: 1, manual_passed: 0 });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+  });
+
+  it("requires loopback PostgreSQL independently of a staged database or Marketing URL", async () => {
+    const def = getCaseById(MARKETING_LOCKDOWN_CASE_ID);
+    if (!def) throw new Error("Missing Marketing lockdown case");
+    const env = {
+      NETWORK_DATABASE_URL: "postgres://db.example.invalid/example", LIVE_TEST_MARKETING_URL: "https://marketing.example.invalid",
+    };
+    const invalid = await runPreflight([def], { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
+    expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("other than 54329")] });
+    const absent = await runPreflight([def], { env, postgresReachableOverride: false });
+    expect(absent.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("loopback PostgreSQL")] });
+    const available = await runPreflight([def], { env: {}, postgresReachableOverride: true });
+    expect(available.cases[0]).toMatchObject({ classification: "ready", missingEnv: [], estimatedMaxUsd: 0 });
   });
 });
 

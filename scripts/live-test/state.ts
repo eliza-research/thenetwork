@@ -8,6 +8,8 @@ import {
   FRIENDS_SIGNED_PLAN_TITLES,
   CORE_SHARED_LINE_CASE_ID,
   CORE_SHARED_LINE_TEST_TITLES,
+  MARKETING_LOCKDOWN_CASE_ID,
+  MARKETING_LOCKDOWN_TESTS,
   TEEN_POLICY_CASE_ID,
   TEEN_POLICY_TEST_TITLES,
 } from "./manifest.ts";
@@ -456,6 +458,10 @@ export function markManualCase(
       throw new Error(`${def.id} requires staging evidence notes before sign-off.`);
     }
   }
+  if (def.id === MARKETING_LOCKDOWN_CASE_ID && outcome === "pass" &&
+      (!hasVerifiedMarketingLockdownReceipt(state.cases[def.id]) || !manualNotes)) {
+    throw new Error("LT-MKT-21 requires all named local lockdown checks and evidence of staged and maintainer acceptance.");
+  }
   if (def.probeKey === "marketing_budget_acceptance" && outcome === "pass" &&
     (!notes.trim() || !hasVerifiedMarketingBudgetReceipt(state.cases[def.id]))) {
     throw new Error("LT-MKT-06 requires the authenticated local receipt and notes for the staged cap and real OpenAI fallback.");
@@ -576,6 +582,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
       (!checkpoint.manualNotes?.trim() || !hasVerifiedMarketingBudgetReceipt(checkpoint))))) {
     return "pending";
   }
+  if (checkpoint?.id === MARKETING_LOCKDOWN_CASE_ID && (
+    checkpoint.status === "passed" ||
+    ((checkpoint.status === "manual_pending" || checkpoint.status === "manual_passed") &&
+      (!hasVerifiedMarketingLockdownReceipt(checkpoint) || (checkpoint.status === "manual_passed" && !checkpoint.manualNotes?.trim())))
+  )) return "pending";
   if (checkpoint?.id === OBSERVATORY_COST_CASE_ID &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
       (!checkpoint.manualNotes?.trim() || !hasObservatoryCostReceipt(checkpoint))))) {
@@ -685,6 +696,22 @@ function hasMarketingCacheReceipt(checkpoint: CaseCheckpoint | undefined): boole
       log.details?.verifiedTest === MARKETING_CACHE_TEST_NAME && log.details.verifiedLiveReceipt === true &&
       log.telemetry?.provider === "surplus" && log.telemetry.requests === MARKETING_CACHE_REQUESTS &&
       log.telemetry.costMicro > 0 && log.telemetry.fallbacks === 0;
+  } catch {
+    return false;
+  }
+}
+
+function hasVerifiedMarketingLockdownReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (checkpoint?.id !== MARKETING_LOCKDOWN_CASE_ID || checkpoint.probeKey !== "marketing_lockdown_acceptance" ||
+      !checkpoint.logFile || checkpoint.memoizedFromCaseId ||
+      (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed")) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const verified = log?.details?.verifiedTests;
+    return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey && log.phase === 3 &&
+      log.status === "manual_pending" && log.exitCode === 0 && !log.memoizedFromCaseId && !log.telemetry &&
+      Array.isArray(verified) && verified.length === MARKETING_LOCKDOWN_TESTS.length &&
+      MARKETING_LOCKDOWN_TESTS.every((title, index) => verified[index] === title);
   } catch {
     return false;
   }
@@ -822,6 +849,7 @@ export function selectRunnableCases(
       (def.id === CORE_SHARED_LINE_CASE_ID && effective === "manual_pending") ||
       (def.id === ACCOUNT_ERASURE_CASE_ID && effective === "manual_pending") ||
       (def.id === OBSERVATORY_READ_LOGIN_CASE_ID && effective === "manual_pending") ||
+      (def.id === MARKETING_LOCKDOWN_CASE_ID && effective === "manual_pending") ||
       (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
       (existing?.status === "manual_pending" && hasVerifiedMarketingBudgetReceipt(existing)) ||
       (def.probeKey === "marketing_personas_live" && effective === "manual_pending")) {

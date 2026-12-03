@@ -64,6 +64,14 @@ export const ACCOUNT_ERASURE_TESTS = {
   "packages/network/test/review-judge.integration.test.ts": ["erasure deletes the member's judgments, the purge keeps an old judgment of a member with an open safety case, and the request counter stays"],
 } as const;
 
+export const MARKETING_LOCKDOWN_CASE_ID = "LT-MKT-21";
+export const MARKETING_LOCKDOWN_TEST_FILE = "apps/marketing/test/marketing.integration.test.ts";
+export const MARKETING_LOCKDOWN_TESTS = [
+  "LT-MKT-21 bandit CPA cutoff evaluates exact spend per join while reporting rounded cents",
+  "LT-MKT-21 applies exact STOP ceilings to campaigns and bandit arms",
+  "12. Autopilot Daemon (UTC day rollover + STOP-spike lockdown breaker) & Live SSE /api/events",
+] as const;
+
 export const OBSERVATORY_COST_CASE_ID = "LT-OBS-06";
 export const OBSERVATORY_COST_TESTS = {
   "apps/observatory/test/cost-total.test.ts": [
@@ -2019,17 +2027,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "marketing_live_probe",
   }),
   def({
-    id: "LT-MKT-21",
+    id: MARKETING_LOCKDOWN_CASE_ID,
     suite: "mkt",
     title: "Bandit Rebalance & STOP-Spike Lockdown",
     mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_MARKETING_URL"],
-    requiresMarketingUrl: true,
-    estimatedMaxUsd: 0,
-    mutating: true,
-    cleanupNote: "Reset seeded test bandit arms after lockdown verification.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "The local fixtures drop their disposable test database. Reset the staged fixture campaign dial and remove its test arms after verification.",
+    probeKey: "marketing_lockdown_acceptance",
+    checklist: [
+      "Verify the exact bandit CPA and STOP boundaries and the daemon's lockdown of the over-limit campaign.",
+      "In isolated staging, record the campaign, rebalance and lockdown on the verified build. Record Tier 3/4 spend refusal, blocked outreach and agent ticks, and unchanged Apollo credits.",
+      "Record the redacted staged evidence and maintainer acceptance in the sign-off notes.",
+    ],
   }),
   def({
     id: "LT-MKT-22",
