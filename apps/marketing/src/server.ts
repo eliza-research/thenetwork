@@ -2717,7 +2717,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
 
           const check = canTransitionVideoStage(asset.stage, nextStage, {
             safetyLintPass: (lintResult ? lintResult.pass : true) && raw.safetyLintPass !== false && asset.ftcDisclosed,
-            qaApproved: raw.qaApproved !== false,
+            qaApproved: raw.qaApproved === true,
           });
           if (!check.allowed) {
             return jsonResponse({ error: check.reason ?? "Illegal stage transition", check }, 403);
