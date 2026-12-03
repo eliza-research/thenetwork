@@ -11,6 +11,7 @@ import {
   type Candidate,
   type EngineInput,
 } from "../src/index.ts";
+import { pairKey } from "../src/world.ts";
 import { pairLeagueAndVampireReason } from "../src/filters.ts";
 import type { Venue } from "../src/packs/network/activities.ts";
 import type { PlanEvidence } from "../src/plans.ts";
@@ -456,5 +457,37 @@ describe("P1 matchmaking engine fixes", () => {
       concurrentHeadcountOf: () => 0,
     }, DEFAULT_FRIENDSHIP_POLICY, FRIENDSHIP_PLANS);
     expect([...openWeek.plans, ...openWeek.partners].some(p => p.venueId === tightCafe.id)).toBe(true);
+  });
+
+  test("a pending or accepted interaction stops blocking its pair after activeProposalDays, like a recent proposal", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    const members = ids.map((id) => makeMember(id));
+    const presence = ids.map((id) => ({ memberId: id, city: "nyc", type: "home", areas: ["SoHo"] as string[] }));
+    const inp: EngineInput = {
+      now: NOW,
+      members,
+      facets: [],
+      intents: [],
+      presence,
+      edges: [],
+      recentProposals: [
+        {
+          id: "rp-old", kind: "intro", participants: ["g", "h"], alternates: [],
+          objective: "Social intro", city: "nyc", score: 60,
+          components: { fit: 0.8, mutualBenefit: 0.8, warmPath: 0, novelty: 0.5, timingFit: 0.8, activationCost: 0.1, interruptionCost: 0.1, load: 0, repetition: 0, socialRisk: 0, confidence: 0.8 },
+          exploration: false, explanations: {}, generator: "test", createdAt: NOW - 10 * DAY,
+        },
+      ],
+      interactions: [
+        { id: "ix-old-pending", kind: "intro", category: "social", participants: ["a", "b"], at: NOW - 10 * DAY, outcome: "pending" },
+        { id: "ix-old-accepted", kind: "intro", category: "social", participants: ["c", "d"], at: NOW - 10 * DAY, outcome: "accepted" },
+        { id: "ix-fresh-pending", kind: "intro", category: "social", participants: ["e", "f"], at: NOW - 3 * DAY, outcome: "pending" },
+      ],
+    };
+    const w = new World(inp, resolveConfig({ seed: 1 }), localEmbed);
+    expect(w.activePairs.has(pairKey("a", "b"))).toBe(false);
+    expect(w.activePairs.has(pairKey("c", "d"))).toBe(false);
+    expect(w.activePairs.has(pairKey("e", "f"))).toBe(true);
+    expect(w.activePairs.has(pairKey("g", "h"))).toBe(false);
   });
 });
