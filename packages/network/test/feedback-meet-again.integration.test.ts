@@ -53,6 +53,12 @@ test("plain good and fun feedback reads as positive sentiment", () => {
     "Had fun.",
     "We had a good time.",
     "I enjoyed it.",
+    "It was a good time.",
+    "We had a fun time.",
+    "It was a fun time.",
+    "Such a good time.",
+    "Really good time.",
+    "We had good times.",
   ]) expect(feedbackOf(reply).sentiment, reply).toBe("positive");
   for (const reply of [
     "It was fine.",
@@ -61,7 +67,23 @@ test("plain good and fun feedback reads as positive sentiment", () => {
     "It was not good.",
     "It was not fun.",
     "I didn't enjoy it.",
+    "It was not a good time.",
+    "We did not have a good time.",
+    "Not a fun time.",
+    "Wasn't a good time.",
+    "Didn't have a good time.",
   ]) expect(feedbackOf(reply).sentiment, reply).not.toBe("positive");
+});
+
+test("negated good/fun time feedback reads as negative, not positive", () => {
+  for (const reply of [
+    "It was not a good time.",
+    "We did not have a good time.",
+    "Not a fun time.",
+    "Wasn't a good time.",
+    "Didn't have a good time.",
+    "Not a great time.",
+  ]) expect(feedbackOf(reply).sentiment, reply).toBe("negative");
 });
 
 test("feedback with a contraction about another clause still records would-meet-again", async () => {
