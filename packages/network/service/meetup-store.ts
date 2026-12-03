@@ -1555,12 +1555,57 @@ export async function upsertSourcingTicket(
   if (!canReadExternalProspectInApp(appCodeOf(appId))) {
     return { ok: false, reason: "forbidden_app" };
   }
+  const normalizedCity = ticket.city.trim().toLowerCase();
   if (ticket.state === "warm_invite") {
-    if (!ticket.warmInviteGate || !canInviteExternalProspectToNetwork(ticket.warmInviteGate)) {
+    const gate = ticket.warmInviteGate;
+    if (!gate || !canInviteExternalProspectToNetwork(gate)) {
       return { ok: false, reason: "quality_gate_failed" };
     }
+    const nowMs = ticket.nowMs ?? new RealClock().now();
+    const at = new Date(nowMs);
+    return withProspectWriteScope(sql, async tx => {
+      const [result] = await tx<{ matched: boolean; id: string | null }[]>`
+        with target as (
+          select id, prospect_id, prospect_dedupe_hash
+          from platform.external_sourcing_tickets
+          where id = ${ticket.id} and state = 'quality_gate' and prospect_id is not null
+            and city = ${normalizedCity} and app_id = ${ticket.appId ?? "slop"} and member_id = ${ticket.memberId}
+            and assigned_persona_id = ${ticket.assignedPersonaId}
+            and (${ticket.prospectId ?? null}::text is null or prospect_id = ${ticket.prospectId ?? null})
+            and (${ticket.prospectDedupeHash ?? null}::text is null or prospect_dedupe_hash = ${ticket.prospectDedupeHash ?? null})
+          for update
+        ), claimed as (
+          update platform.external_prospects
+          set invite_attempts = 1
+          from target
+          where platform.external_prospects.id = target.prospect_id
+            and platform.external_prospects.city = ${normalizedCity}
+            and platform.external_prospects.assigned_persona_id = ${ticket.assignedPersonaId}
+            and (target.prospect_dedupe_hash is null or platform.external_prospects.dedupe_hash = target.prospect_dedupe_hash)
+            and stated_age = ${gate.statedAge} and invite_attempts = 0
+            and not held and not red_flagged and converted_member_id is null
+            and consent_state not in ('declined', 'stopped', 'banned')
+            and expires_at > ${at} and created_at > ${prospectConsentCutoff(tx, nowMs)}
+            and (phone_hash is null or not platform.is_suppressed_phone_hash(phone_hash))
+            and not exists (
+              select 1 from platform.external_prospect_suppressions tombstone
+              where tombstone.dedupe_hash = platform.external_prospects.dedupe_hash
+                and (tombstone.permanent or tombstone.suppress_until > ${at})
+            )
+          returning target.id
+        ), invited as (
+          update platform.external_sourcing_tickets
+          set state = 'warm_invite', updated_at = ${at}
+          from claimed
+          where platform.external_sourcing_tickets.id = claimed.id
+          returning platform.external_sourcing_tickets.id
+        )
+        select exists(select 1 from target) as matched, (select id from invited) as id
+      `;
+      if (result?.id) return { ok: true, id: result.id };
+      return { ok: false, reason: result?.matched ? "quality_gate_failed" : "invalid_transition" };
+    });
   }
-  const normalizedCity = ticket.city.trim().toLowerCase();
   const nowRef = ticket.nowMs !== undefined ? new Date(ticket.nowMs) : null;
   const savedId = await withAppScope(sql, "slop", async tx => {
     const [row] = await tx<{ id: string }[]>`
