@@ -15,6 +15,7 @@ import {
 import { MARKETING_CACHE_BUDGET_USD } from "./marketing-cache-receipt.ts";
 import { BACKEND_SHUTDOWN_CASE_ID } from "./staged-backend-shutdown.ts";
 import { SIGNED_VENUE_CASE_ID } from "./signed-venue-receipt.ts";
+import { PROXY_ROTATION_CASE_ID } from "./proxy-rotation-receipt.ts";
 
 type CaseInput = Omit<CaseDefinition, "optionalEnv" | "estimatedMaxUsd" | "mutating"> & {
   optionalEnv?: readonly string[];
@@ -1295,16 +1296,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
   def({
-    id: "LT-DEPLOY-02",
+    id: PROXY_ROTATION_CASE_ID,
     suite: "deploy",
     title: "Zero-Downtime PLATFORM_PROXY_SECRET Rotation",
     mode: "AUTO-LIVE",
-    phase: 0,
+    phase: 5,
     requiresEnv: [],
-    optionalEnv: ["PLATFORM_PROXY_SECRET", "PLATFORM_PROXY_SECRET_PREVIOUS"],
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in packages/platform/test/proxy.test.ts.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Local fixture uses only synthetic keys. The authorized staging operator retires the previous binding after all Pages use the current key.",
+    probeKey: "proxy_rotation_acceptance",
+    checklist: [
+      "Pass the local fixture. On authorized staging, observe API and MCP continuity during one mixed deployment, with some Pages still on the previous key and others on the current key.",
+      "After all Pages move to the current key, retire the previous backend binding and verify both routes still reach all four Pages with no 421 responses.",
+      "Record the private evidence separately. Supply only its SHA-256, the staging environment and the redacted overlap and post-retirement observations described in the plan.",
+    ],
   }),
   def({
     id: BACKEND_HEALTH_CASE_ID,

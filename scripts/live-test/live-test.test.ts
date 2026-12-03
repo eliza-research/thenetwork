@@ -54,6 +54,7 @@ import {
 import { MARKETING_BUDGET_CHECKS, verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
 import { SIGNED_VENUE_LIMIT_TEST } from "./signed-venue-receipt.ts";
+import { PROXY_ROTATION_CASE_ID, PROXY_ROTATION_TEST } from "./proxy-rotation-receipt.ts";
 import {
   MEMOIZABLE_PROBE_KEYS,
   PROBE_REGISTRY,
@@ -102,6 +103,68 @@ afterEach(() => {
     const dir = tempDirs.pop()!;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe("LT-DEPLOY-02 proxy rotation qualification", () => {
+  it("requires the named local check and an authorized overlap and retirement receipt", () => {
+    const def = getCaseById(PROXY_ROTATION_CASE_ID)!;
+    expect(def).toMatchObject({ phase: 5, probeKey: "proxy_rotation_acceptance", requiresEnv: [], mutating: false });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const dir = makeTempDir();
+    const state = createEmptyState();
+    const receipt = {
+      environment: "staging",
+      privateReceiptSha256: "a".repeat(64),
+      overlap: {
+        previousPages: ["ntwrk", "peon"],
+        currentPages: ["slop", "friends"],
+        apiAndMcpReachedAllSites: true,
+        edgeRequiredResponses: 0,
+      },
+      afterRetirement: { previousBindingRemoved: true, apiAndMcpReachedAllSites: true, edgeRequiredResponses: 0 },
+    };
+    const notes = JSON.stringify(receipt);
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(state, { ...def, phase: 0, probeKey: "security_suite_probe" }, { status, manualNotes: notes });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(buildReportSummary([def], state, "state.json").totals).toMatchObject({ passed: 0, manual_passed: 0 });
+      expect(() => markManualCase(state, def, "pass", notes)).toThrow("requires its named local check");
+    }
+
+    const log: CaseLog = {
+      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-01T00:00:00Z", finishedAt: "2026-12-01T00:00:01Z", durationMs: 1000,
+      status: "manual_pending", summary: "Fixture proxy rotation receipt", exitCode: 0,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: { verifiedTest: PROXY_ROTATION_TEST },
+    };
+    const path = writeCaseLog(dir, { ...log, details: {} }, state.runId);
+    recordCaseResult(state, def, { status: "manual_pending", logFile: path });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(() => markManualCase(state, def, "pass", notes)).toThrow("requires its named local check");
+
+    writeCaseLog(dir, log, state.runId);
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    const incompleteNotes = [
+      { ...receipt, environment: "production" },
+      { ...receipt, overlap: { ...receipt.overlap, previousPages: [], currentPages: ["ntwrk", "slop", "peon", "friends"] } },
+      { ...receipt, overlap: { ...receipt.overlap, currentPages: ["slop", "peon"] } },
+      { ...receipt, overlap: { ...receipt.overlap, edgeRequiredResponses: 1 } },
+      { ...receipt, afterRetirement: { ...receipt.afterRetirement, previousBindingRemoved: false } },
+      { ...receipt, unrecognizedField: "redaction fixture" },
+    ];
+    for (const partial of incompleteNotes) {
+      expect(() => markManualCase(state, def, "pass", JSON.stringify(partial))).toThrow("redacted staged overlap and retirement receipt");
+    }
+    expect(markManualCase(state, def, "pass", notes)).toMatchObject({ status: "manual_passed", manualNotes: notes });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+
+    const other = writeCaseLog(dir, log, "another-test-run");
+    expect(resetStateCases(state, def.id, dir)).toEqual([def.id]);
+    expect(existsSync(path)).toBe(false);
+    expect(existsSync(other)).toBe(true);
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+  });
 });
 
 describe("LT-EXT-05 Meetup operator readback", () => {
