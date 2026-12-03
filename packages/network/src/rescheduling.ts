@@ -262,7 +262,7 @@ const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:next\s+)?(?:sunday|sun
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
 const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:next\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
 
-function parseClockTime(text: string): { hour: number; minute: number } | undefined {
+function parseClockTime(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
   const m = CLOCK_TIME_RX.exec(text);
   if (m) {
     if (m[1] !== undefined && m[4] !== undefined) {
@@ -276,18 +276,21 @@ function parseClockTime(text: string): { hour: number; minute: number } | undefi
       return { hour, minute };
     }
     if (m[5] !== undefined && m[6] !== undefined) {
-      return { hour: Number(m[5]), minute: Number(m[6]) };
+      if (m[5].startsWith("0") || Number(m[5]) >= 13) return { hour: Number(m[5]), minute: Number(m[6]) };
+      return parse12hClock(`${m[5]}:${m[6]}`, preferEvening);
     }
   }
   return undefined;
 }
 
-function parseClockHourMinute(text: string): { hour: number; minute: number } | undefined {
-  const clock = parseClockTime(text);
+function parseClockHourMinute(text: string, preferEvening = true): { hour: number; minute: number } | undefined {
+  const clock = parseClockTime(text, preferEvening);
   if (clock) return clock;
   for (const [rx, hour] of DAYPART_HOUR) {
     if (rx.test(text)) return { hour, minute: 0 };
   }
+  const bare = /(?:\bat\s+|\b(?:sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|today|tonight|tomorrow|tmrw|tmr)\s+)(\d{1,2})\s*[.!?]*$/i.exec(text);
+  if (bare) return parse12hClock(bare[1]!, preferEvening);
   return undefined;
 }
 
@@ -379,10 +382,10 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   }
 
   const dayMatch = DAY_REF_RX.exec(targetText);
-  const clock = parseClockHourMinute(targetText);
+  const origLocal = localParts(opts.originalAt, tz);
+  const clock = parseClockHourMinute(targetText, origLocal.hour >= 16);
   if (!dayMatch && !clock) return strict ? { kind: "format" } : undefined;
 
-  const origLocal = localParts(opts.originalAt, tz);
   const nowLocal = localParts(opts.nowMs, tz);
   const hour = clock?.hour ?? origLocal.hour;
   const minute = clock?.minute ?? origLocal.minute;

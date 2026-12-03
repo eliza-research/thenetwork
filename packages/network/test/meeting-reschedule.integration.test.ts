@@ -487,3 +487,21 @@ test("naming today's weekday reschedules to next week, not tomorrow", () => {
   expect(parseNaturalReschedule("move it to Monday", { nowMs, tz: "America/New_York", originalAt }))
     .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 12, 22) });
 });
+
+test("a bare hour after the day is read as a 12-hour time, not dropped", () => {
+  const nowMs = Date.UTC(2026, 9, 5, 16);
+  const originalAt = Date.UTC(2026, 9, 7, 22);
+  expect(parseNaturalReschedule("move it to Saturday at 7", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 10, 23) });
+  expect(parseNaturalReschedule("move it to Saturday at 9", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 11, 1) });
+  expect(parseNaturalReschedule("move it to Saturday at 11", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 10, 15) });
+  expect(parseNaturalReschedule("move it to Friday 7", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 9, 23) });
+  const morningOriginal = Date.UTC(2026, 9, 7, 14);
+  expect(parseNaturalReschedule("move it to Saturday at 8", { nowMs, tz: "America/New_York", originalAt: morningOriginal }))
+    .toEqual({ kind: "request", originalAt: morningOriginal, proposedAt: Date.UTC(2026, 9, 10, 12) });
+  expect(parseNaturalReschedule("move it to Saturday at 7 or 8", { nowMs, tz: "America/New_York", originalAt }))
+    .toEqual({ kind: "request", originalAt, proposedAt: Date.UTC(2026, 9, 10, 22) });
+});
