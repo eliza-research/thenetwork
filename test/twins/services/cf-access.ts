@@ -1,0 +1,189 @@
+import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
+import {
+  createTwinServer,
+  jsonResponse,
+  type FaultRule,
+  type TrafficRecorder,
+  type TwinServer,
+} from "../runtime.ts";
+
+interface RsaKeyEntry {
+  kid: string;
+  privateKey: CryptoKey;
+  publicJwk: JsonWebKey & { kid: string; alg: "RS256"; use: "sig" };
+}
+
+export interface CfAccessMintOptions {
+  email: string;
+  aud?: string | string[];
+  iss?: string;
+  /** Expiry in unix seconds (default: clock.now()/1000 + 3600). */
+  expSec?: number;
+  /** Issued-at in unix seconds (default: clock.now()/1000). */
+  iatSec?: number;
+  /** Optional not-before in unix seconds. */
+  nbfSec?: number;
+  /** Authentication Methods References (e.g. ["mfa", "pwd"] for 2FA). */
+  amr?: string[];
+  /** Specific kid to sign with (default: active key). */
+  kid?: string;
+}
+
+export interface CfAccessTwinOptions {
+  team?: string;
+  aud?: string;
+  clock?: Clock;
+  traffic?: TrafficRecorder;
+}
+
+export interface CfAccessTwin {
+  readonly server: TwinServer;
+  readonly team: string;
+  readonly issuer: string;
+  readonly aud: string;
+  readonly certsUrl: string;
+  fault(rule: FaultRule): void;
+  clearFaults(): void;
+  /** Current active signing key id. */
+  activeKid(): string;
+  /** Mint a valid RS256 Cloudflare Access JWT signed by an active key served at `/cdn-cgi/access/certs`. */
+  mintJwt(opts: CfAccessMintOptions): Promise<string>;
+  /** Forge a JWT signed by an untrusted RSA key (not published in JWKS) or with an invalid signature. */
+  forgeJwt(opts: CfAccessMintOptions & { tamperSignature?: boolean }): Promise<string>;
+  /** Rotate to a fresh RS256 keypair; optionally drop previous keys from the JWKS endpoint. */
+  rotateKey(keepPrevious?: boolean): Promise<string>;
+  reset(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+const b64urlEncode = (input: Uint8Array | string): string =>
+  Buffer.from(typeof input === "string" ? Buffer.from(input, "utf8") : input)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+
+async function generateRsaKeyEntry(kid: string): Promise<RsaKeyEntry> {
+  const pair = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  );
+  const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  return {
+    kid,
+    privateKey: pair.privateKey,
+    publicJwk: {
+      kty: jwk.kty,
+      n: jwk.n,
+      e: jwk.e,
+      kid,
+      alg: "RS256",
+      use: "sig",
+    },
+  };
+}
+
+async function signRs256Jwt(
+  privateKey: CryptoKey,
+  kid: string,
+  claims: Record<string, unknown>,
+  tamperSignature = false,
+): Promise<string> {
+  const headerPart = b64urlEncode(JSON.stringify({ alg: "RS256", typ: "JWT", kid }));
+  const payloadPart = b64urlEncode(JSON.stringify(claims));
+  const signingInput = `${headerPart}.${payloadPart}`;
+  const sigBuf = new Uint8Array(
+    await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, new TextEncoder().encode(signingInput)),
+  );
+  if (tamperSignature && sigBuf.byteLength > 0) {
+    sigBuf[0] = (sigBuf[0]! ^ 0xff) & 0xff;
+  }
+  return `${signingInput}.${b64urlEncode(sigBuf)}`;
+}
+
+export async function createCfAccessTwin(opts: CfAccessTwinOptions = {}): Promise<CfAccessTwin> {
+  const clock = opts.clock ?? new SimClock();
+  const teamRaw = (opts.team ?? "twin-team").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
+  const domain = teamRaw.includes(".") ? teamRaw : `${teamRaw}.cloudflareaccess.com`;
+  const issuer = `https://${domain}`;
+  const aud = opts.aud ?? "twin-observatory-aud-tag";
+
+  let keySeq = 1;
+  const keys = new Map<string, RsaKeyEntry>();
+  let currentKey = await generateRsaKeyEntry(`twin-cf-key-${keySeq++}`);
+  keys.set(currentKey.kid, currentKey);
+  const rogueKey = await generateRsaKeyEntry("twin-rogue-key");
+
+  const server = await createTwinServer({
+    service: "cf-access",
+    clock,
+    traffic: opts.traffic,
+    handler: async ({ req, url }) => {
+      if (req.method === "GET" && url.pathname === "/cdn-cgi/access/certs") {
+        return jsonResponse({
+          keys: [...keys.values()].map((k) => k.publicJwk),
+          public_certs: [...keys.values()].map((k) => ({ kid: k.kid })),
+        });
+      }
+      return jsonResponse({ error: `Unknown CF Access path: ${url.pathname}` }, 404);
+    },
+  });
+
+  const buildClaims = (mintOpts: CfAccessMintOptions): Record<string, unknown> => {
+    const nowSec = Math.floor(clock.now() / 1000);
+    return {
+      aud: mintOpts.aud ?? [aud],
+      email: mintOpts.email,
+      iss: mintOpts.iss ?? issuer,
+      iat: mintOpts.iatSec ?? nowSec,
+      exp: mintOpts.expSec ?? nowSec + 3600,
+      ...(mintOpts.nbfSec !== undefined ? { nbf: mintOpts.nbfSec } : {}),
+      amr: mintOpts.amr ?? ["mfa", "pwd"],
+      type: "app",
+    };
+  };
+
+  return {
+    server,
+    team: domain,
+    issuer,
+    aud,
+    certsUrl: `${server.origin}/cdn-cgi/access/certs`,
+    fault: (rule) => server.fault(rule),
+    clearFaults: () => server.clearFaults(),
+    activeKid: () => currentKey.kid,
+    async mintJwt(mintOpts) {
+      const entry = mintOpts.kid ? keys.get(mintOpts.kid) : currentKey;
+      if (!entry) throw new Error(`Unknown CF Access kid: ${mintOpts.kid}`);
+      return signRs256Jwt(entry.privateKey, entry.kid, buildClaims(mintOpts), false);
+    },
+    async forgeJwt(mintOpts) {
+      const targetKid = mintOpts.kid ?? currentKey.kid;
+      if (mintOpts.tamperSignature) {
+        return signRs256Jwt(currentKey.privateKey, targetKid, buildClaims(mintOpts), true);
+      }
+      // Signed with rogue private key not in JWKS, claiming either active kid or rogue kid.
+      return signRs256Jwt(rogueKey.privateKey, targetKid, buildClaims(mintOpts), false);
+    },
+    async rotateKey(keepPrevious = true) {
+      const next = await generateRsaKeyEntry(`twin-cf-key-${keySeq++}`);
+      if (!keepPrevious) keys.clear();
+      keys.set(next.kid, next);
+      currentKey = next;
+      return next.kid;
+    },
+    async reset() {
+      server.clearFaults();
+      server.clearTraffic();
+      keys.clear();
+      keys.set(currentKey.kid, currentKey);
+    },
+    stop: () => server.stop(),
+  };
+}

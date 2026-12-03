@@ -1,0 +1,265 @@
+import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
+import {
+  createTwinServer,
+  jsonResponse,
+  type FaultRule,
+  type TrafficRecorder,
+  type TwinServer,
+} from "../runtime.ts";
+
+export interface TwilioVerificationRecord {
+  sid: string;
+  to: string;
+  channel: string;
+  customFriendlyName?: string;
+  code: string;
+  status: "pending" | "approved" | "canceled";
+  attempts: number;
+  maxAttempts: number;
+  createdAtMs: number;
+}
+
+export interface TwilioVerifyTwinOptions {
+  accountSid?: string;
+  authToken?: string;
+  serviceSid?: string;
+  maxAttempts?: number;
+  rejectCustomFriendlyName?: boolean;
+  clock?: Clock;
+  traffic?: TrafficRecorder;
+}
+
+export interface TwilioVerifyTwin {
+  readonly server: TwinServer;
+  readonly accountSid: string;
+  readonly authToken: string;
+  readonly serviceSid: string;
+  readonly baseUrl: string;
+  fault(rule: FaultRule): void;
+  clearFaults(): void;
+  /** Toggle Twilio's 403/60204 rejection when CustomFriendlyName is supplied. */
+  setRejectCustomFriendlyName(reject: boolean): void;
+  /** Force the next generated OTP code (or clear to resume deterministic sequence). */
+  setNextCode(code: string | undefined): void;
+  /** Return the latest verification created for `e164` (or globally if omitted). */
+  latestVerification(e164?: string): TwilioVerificationRecord | undefined;
+  /** Return all stored verifications. */
+  verifications(): readonly TwilioVerificationRecord[];
+  reset(): void;
+  stop(): Promise<void>;
+}
+
+export async function createTwilioVerifyTwin(opts: TwilioVerifyTwinOptions = {}): Promise<TwilioVerifyTwin> {
+  const clock = opts.clock ?? new SimClock();
+  const accountSid = opts.accountSid ?? "AC_TWIN_00000000000000000000000001";
+  const authToken = opts.authToken ?? "twin-twilio-auth-token-secret";
+  const serviceSid = opts.serviceSid ?? "VA_TWIN_00000000000000000000000001";
+  const maxAttempts = opts.maxAttempts ?? 5;
+  const expectedBasic = `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`;
+
+  let rejectCustomFriendlyName = opts.rejectCustomFriendlyName ?? false;
+  let forcedNextCode: string | undefined;
+  let seq = 1;
+  const records: TwilioVerificationRecord[] = [];
+  const bySid = new Map<string, TwilioVerificationRecord>();
+
+  const generateCode = (): string => {
+    if (forcedNextCode !== undefined) {
+      const code = forcedNextCode;
+      forcedNextCode = undefined;
+      return code;
+    }
+    return String(100000 + ((seq * 13729) % 900000)).padStart(6, "0");
+  };
+
+  const server = await createTwinServer({
+    service: "twilio-verify",
+    clock,
+    traffic: opts.traffic,
+    handler: async ({ req, url, bodyText }) => {
+      const auth = req.headers.get("authorization") ?? "";
+      if (auth !== expectedBasic) {
+        return jsonResponse(
+          {
+            code: 20003,
+            message: "Authenticate",
+            more_info: "https://www.twilio.com/docs/errors/20003",
+            status: 401,
+          },
+          401,
+          { "www-authenticate": 'Basic realm="Twilio API"' },
+        );
+      }
+
+      const match = /^\/v2\/Services\/([^/]+)\/(Verifications|VerificationCheck)$/.exec(url.pathname);
+      if (req.method !== "POST" || !match) {
+        return jsonResponse({ code: 20404, message: "The requested resource was not found", status: 404 }, 404);
+      }
+
+      const reqServiceSid = decodeURIComponent(match[1]!);
+      const endpoint = match[2]!;
+      if (reqServiceSid !== serviceSid) {
+        return jsonResponse({ code: 20404, message: "Service not found", status: 404 }, 404);
+      }
+
+      const ct = (req.headers.get("content-type") ?? "").toLowerCase();
+      if (!ct.includes("application/x-www-form-urlencoded")) {
+        return jsonResponse({ code: 20001, message: "Expected application/x-www-form-urlencoded body", status: 400 }, 400);
+      }
+
+      const form = new URLSearchParams(bodyText);
+
+      if (endpoint === "Verifications") {
+        const to = form.get("To")?.trim() ?? "";
+        const channel = form.get("Channel")?.trim() ?? "";
+        const customFriendlyName = form.get("CustomFriendlyName")?.trim() || undefined;
+
+        if (!to || !channel) {
+          return jsonResponse({ code: 60200, message: "Invalid parameter: To and Channel are required", status: 400 }, 400);
+        }
+
+        if (customFriendlyName && rejectCustomFriendlyName) {
+          return jsonResponse(
+            {
+              code: 60204,
+              message: "Custom friendly name is not supported for this Verify Service",
+              more_info: "https://www.twilio.com/docs/errors/60204",
+              status: 403,
+            },
+            403,
+          );
+        }
+
+        const sid = `VE${String(seq++).padStart(32, "0")}`;
+        const code = generateCode();
+        const record: TwilioVerificationRecord = {
+          sid,
+          to,
+          channel,
+          ...(customFriendlyName ? { customFriendlyName } : {}),
+          code,
+          status: "pending",
+          attempts: 0,
+          maxAttempts,
+          createdAtMs: clock.now(),
+        };
+        records.push(record);
+        bySid.set(sid, record);
+
+        return jsonResponse(
+          {
+            sid: record.sid,
+            service_sid: serviceSid,
+            account_sid: accountSid,
+            to: record.to,
+            channel: record.channel,
+            status: record.status,
+            valid: false,
+            date_created: new Date(record.createdAtMs).toISOString(),
+            date_updated: new Date(record.createdAtMs).toISOString(),
+          },
+          201,
+        );
+      }
+
+      // VerificationCheck
+      const verificationSid = form.get("VerificationSid")?.trim() || undefined;
+      const to = form.get("To")?.trim() || undefined;
+      const code = form.get("Code")?.trim() ?? "";
+
+      if (!code || (!verificationSid && !to)) {
+        return jsonResponse({ code: 60200, message: "Invalid parameter: Code and VerificationSid or To required", status: 400 }, 400);
+      }
+
+      let record: TwilioVerificationRecord | undefined;
+      if (verificationSid) {
+        record = bySid.get(verificationSid);
+      } else if (to) {
+        for (let i = records.length - 1; i >= 0; i--) {
+          if (records[i]!.to === to && records[i]!.status === "pending") {
+            record = records[i]!;
+            break;
+          }
+        }
+      }
+
+      if (!record || record.status !== "pending") {
+        return jsonResponse(
+          {
+            code: 20404,
+            message: "The requested resource /VerificationCheck was not found",
+            status: 404,
+          },
+          404,
+        );
+      }
+
+      if (record.attempts >= record.maxAttempts) {
+        return jsonResponse(
+          {
+            code: 60202,
+            message: "Max check attempts reached",
+            more_info: "https://www.twilio.com/docs/errors/60202",
+            status: 429,
+          },
+          429,
+        );
+      }
+
+      record.attempts++;
+      const matched = record.code === code;
+      if (matched) {
+        record.status = "approved";
+      }
+
+      return jsonResponse(
+        {
+          sid: record.sid,
+          service_sid: serviceSid,
+          account_sid: accountSid,
+          to: record.to,
+          channel: record.channel,
+          status: record.status,
+          valid: matched,
+          date_created: new Date(record.createdAtMs).toISOString(),
+          date_updated: new Date(clock.now()).toISOString(),
+        },
+        200,
+      );
+    },
+  });
+
+  return {
+    server,
+    accountSid,
+    authToken,
+    serviceSid,
+    baseUrl: server.origin,
+    fault: (rule) => server.fault(rule),
+    clearFaults: () => server.clearFaults(),
+    setRejectCustomFriendlyName(reject) {
+      rejectCustomFriendlyName = reject;
+    },
+    setNextCode(code) {
+      forcedNextCode = code;
+    },
+    latestVerification(e164) {
+      if (!e164) return records[records.length - 1];
+      for (let i = records.length - 1; i >= 0; i--) {
+        if (records[i]!.to === e164) return records[i];
+      }
+      return undefined;
+    },
+    verifications: () => [...records],
+    reset() {
+      server.clearFaults();
+      server.clearTraffic();
+      rejectCustomFriendlyName = opts.rejectCustomFriendlyName ?? false;
+      forcedNextCode = undefined;
+      seq = 1;
+      records.length = 0;
+      bySid.clear();
+    },
+    stop: () => server.stop(),
+  };
+}

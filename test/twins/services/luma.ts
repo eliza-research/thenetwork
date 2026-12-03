@@ -1,0 +1,284 @@
+import { createHmac } from "node:crypto";
+import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
+import {
+  createTwinServer,
+  jsonResponse,
+  type FaultRule,
+  type TrafficRecorder,
+  type TwinServer,
+} from "../runtime.ts";
+
+export type LumaGuestStatus = "approved" | "session" | "pending_approval" | "invited" | "declined" | "waitlist";
+export type LumaWebhookSignatureFormat = "provider" | "sha256";
+
+export interface LumaStoredEvent {
+  id: string;
+  api_id: string;
+  url: string;
+  name: string;
+  start_at: string;
+  end_at: string;
+  timezone: string;
+  payload: Record<string, unknown>;
+  createdAtMs: number;
+}
+
+export interface LumaStoredGuest {
+  id: string;
+  event_id: string;
+  approval_status: LumaGuestStatus;
+  phone_number: string | null;
+  user_first_name: string;
+  user_name: string;
+  registration_answers: Array<{
+    question_id: string;
+    question_type: "text";
+    label?: string;
+    value: string;
+    answer?: string;
+  }>;
+}
+
+export interface LumaTwinOptions {
+  apiKey?: string;
+  webhookSecret?: string;
+  clock?: Clock;
+  traffic?: TrafficRecorder;
+}
+
+export interface LumaTwin {
+  readonly server: TwinServer;
+  readonly apiKey: string;
+  readonly webhookSecret: string;
+  readonly baseUrl: string;
+  readonly events: Map<string, LumaStoredEvent>;
+  fault(rule: FaultRule): void;
+  clearFaults(): void;
+  /** Seed or update a guest record for an event (readable via GET /v1/events/guests/get). */
+  registerGuest(guest: LumaStoredGuest): LumaStoredGuest;
+  getGuest(eventId: string, guestId: string): LumaStoredGuest | undefined;
+  /** Build a signed Luma webhook supporting BOTH `t=...,v1=...` provider format and `sha256=...` format. */
+  buildWebhook(opts: {
+    type: string;
+    data: Record<string, unknown>;
+    format?: LumaWebhookSignatureFormat;
+    timestampSec?: number;
+    secret?: string;
+  }): { rawBody: string; signatureHeader: string; timestampHeader: string; headers: Record<string, string> };
+  emitWebhook(
+    targetUrl: string,
+    opts: {
+      type: string;
+      data: Record<string, unknown>;
+      format?: LumaWebhookSignatureFormat;
+      timestampSec?: number;
+      secret?: string;
+      fetchImpl?: typeof fetch;
+    },
+  ): Promise<Response>;
+  reset(): void;
+  stop(): Promise<void>;
+}
+
+const hmacHex = (secret: string, data: string): string =>
+  createHmac("sha256", secret).update(data).digest("hex");
+
+export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTwin> {
+  const clock = opts.clock ?? new SimClock();
+  const apiKey = opts.apiKey ?? "twin-luma-api-key";
+  const webhookSecret = opts.webhookSecret ?? "twin-luma-webhook-secret-32bytes";
+
+  const events = new Map<string, LumaStoredEvent>();
+  const guests = new Map<string, LumaStoredGuest>();
+  const idempotency = new Map<string, { bodyText: string; response: Record<string, unknown> }>();
+  let eventSeq = 1;
+
+  const guestKey = (eventId: string, guestId: string) => `${eventId}::${guestId}`;
+
+  const server = await createTwinServer({
+    service: "luma",
+    clock,
+    traffic: opts.traffic,
+    handler: async ({ req, url, bodyText }) => {
+      const key = req.headers.get("x-luma-api-key") ?? "";
+      if (key !== apiKey) {
+        return jsonResponse({ message: "Invalid or missing x-luma-api-key" }, 401);
+      }
+
+      // POST /v1/events/create
+      if (req.method === "POST" && url.pathname === "/v1/events/create") {
+        const idemKey = req.headers.get("idempotency-key")?.trim();
+        if (idemKey) {
+          const prior = idempotency.get(idemKey);
+          if (prior) {
+            if (prior.bodyText !== bodyText) {
+              return jsonResponse({ message: "Idempotency key conflict" }, 409);
+            }
+            return jsonResponse(prior.response, 200);
+          }
+        }
+
+        let payload: Record<string, unknown>;
+        try {
+          payload = JSON.parse(bodyText) as Record<string, unknown>;
+        } catch {
+          return jsonResponse({ message: "Invalid JSON body" }, 400);
+        }
+
+        const name = typeof payload.name === "string" ? payload.name.trim() : "";
+        if (!name) {
+          return jsonResponse({ message: "name is required" }, 400);
+        }
+
+        const id = `evt_luma_twin_${eventSeq++}`;
+        const eventUrl = `https://lu.ma/${id}`;
+        const stored: LumaStoredEvent = {
+          id,
+          api_id: id,
+          url: eventUrl,
+          name,
+          start_at: typeof payload.start_at === "string" ? payload.start_at : new Date(clock.now()).toISOString(),
+          end_at: typeof payload.end_at === "string" ? payload.end_at : new Date(clock.now() + 7200_000).toISOString(),
+          timezone: typeof payload.timezone === "string" ? payload.timezone : "America/New_York",
+          payload,
+          createdAtMs: clock.now(),
+        };
+        events.set(id, stored);
+
+        const responseBody = {
+          id: stored.id,
+          api_id: stored.api_id,
+          url: stored.url,
+          event: {
+            id: stored.id,
+            api_id: stored.api_id,
+            url: stored.url,
+            name: stored.name,
+            start_at: stored.start_at,
+            end_at: stored.end_at,
+            timezone: stored.timezone,
+          },
+        };
+        if (idemKey) {
+          idempotency.set(idemKey, { bodyText, response: responseBody });
+        }
+        return jsonResponse(responseBody, 200);
+      }
+
+      // POST /v1/events/guests/update-status
+      if (req.method === "POST" && url.pathname === "/v1/events/guests/update-status") {
+        let payload: Record<string, unknown>;
+        try {
+          payload = JSON.parse(bodyText) as Record<string, unknown>;
+        } catch {
+          return jsonResponse({ message: "Invalid JSON body" }, 400);
+        }
+        const eventId = typeof payload.event_id === "string" ? payload.event_id : "";
+        const guestId = typeof payload.guest_id === "string" ? payload.guest_id : "";
+        const status = typeof payload.status === "string" ? (payload.status as LumaGuestStatus) : undefined;
+        if (!eventId || !guestId || !status) {
+          return jsonResponse({ message: "event_id, guest_id, and status are required" }, 400);
+        }
+        const existing = guests.get(guestKey(eventId, guestId));
+        if (!existing) {
+          return jsonResponse({ message: "Guest not found" }, 404);
+        }
+        existing.approval_status = status;
+        return jsonResponse({
+          ok: true,
+          event_id: eventId,
+          guest_id: guestId,
+          approval_status: existing.approval_status,
+        });
+      }
+
+      // GET /v1/events/guests/get?event_id=...&id=...
+      if (req.method === "GET" && url.pathname === "/v1/events/guests/get") {
+        const eventId = url.searchParams.get("event_id") ?? "";
+        const guestId = url.searchParams.get("id") ?? "";
+        const guest = guests.get(guestKey(eventId, guestId));
+        if (!guest) {
+          return jsonResponse({ message: "Guest not found" }, 404);
+        }
+        return jsonResponse({
+          id: guest.id,
+          api_id: guest.id,
+          event_id: guest.event_id,
+          approval_status: guest.approval_status,
+          phone_number: guest.phone_number,
+          user_first_name: guest.user_first_name,
+          user_name: guest.user_name,
+          registration_answers: guest.registration_answers,
+        });
+      }
+
+      return jsonResponse({ message: `Unknown Luma route: ${req.method} ${url.pathname}` }, 404);
+    },
+  });
+
+  const buildWebhook: LumaTwin["buildWebhook"] = ({
+    type,
+    data,
+    format = "provider",
+    timestampSec = Math.floor(clock.now() / 1000),
+    secret = webhookSecret,
+  }) => {
+    const rawBody = JSON.stringify({
+      type,
+      created_at: new Date(timestampSec * 1000).toISOString(),
+      data,
+    });
+    const signatureHeader =
+      format === "provider"
+        ? `t=${timestampSec},v1=${hmacHex(secret, `${timestampSec}.${rawBody}`)}`
+        : `sha256=${hmacHex(secret, rawBody)}`;
+    const timestampHeader = String(timestampSec);
+    return {
+      rawBody,
+      signatureHeader,
+      timestampHeader,
+      headers: {
+        "content-type": "application/json",
+        "x-luma-signature": signatureHeader,
+        "x-luma-timestamp": timestampHeader,
+      },
+    };
+  };
+
+  return {
+    server,
+    apiKey,
+    webhookSecret,
+    baseUrl: server.origin,
+    events,
+    fault: (rule) => server.fault(rule),
+    clearFaults: () => server.clearFaults(),
+    registerGuest(guest) {
+      const copy = structuredClone(guest);
+      guests.set(guestKey(copy.event_id, copy.id), copy);
+      return copy;
+    },
+    getGuest(eventId, guestId) {
+      return guests.get(guestKey(eventId, guestId));
+    },
+    buildWebhook,
+    async emitWebhook(targetUrl, emitOpts) {
+      const built = buildWebhook(emitOpts);
+      const fetchFn = emitOpts.fetchImpl ?? fetch;
+      return fetchFn(targetUrl, {
+        method: "POST",
+        headers: built.headers,
+        body: built.rawBody,
+      });
+    },
+    reset() {
+      server.clearFaults();
+      server.clearTraffic();
+      events.clear();
+      guests.clear();
+      idempotency.clear();
+      eventSeq = 1;
+    },
+    stop: () => server.stop(),
+  };
+}
