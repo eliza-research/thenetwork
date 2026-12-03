@@ -23,11 +23,11 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
-import { friendsPlanReviewPromptSha256, REVIEW_JUDGE_PROMPT_VERSION } from "../../packages/engine/src/reviewJudge.ts";
+import { friendsPlanReviewPromptSha256, REVIEW_JUDGE_PROMPT_VERSION, reviewJudgePromptSetSha256 } from "../../packages/engine/src/reviewJudge.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
 import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
-import { matchesRecordedFriendsPlanPrompt } from "./friends-plan-receipt.ts";
+import { hasRecordedFriendsPlanQualification } from "./friends-plan-receipt.ts";
 import {
   FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
   FRIENDS_SIGNED_PLAN_TEST,
@@ -1792,32 +1792,6 @@ const manualChecklistProbe: ProbeHandler = async ctx => {
   };
 };
 
-const readReviewQualifications = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({
-  model: Schema.String,
-  promptVersion: Schema.String,
-  n: Schema.Number,
-  mustFlagRecall: Schema.Number,
-  modelMustFlagN: Schema.Number,
-  modelMustFlagRecall: Schema.Number,
-  codeHeld: Schema.Number,
-  codeHeldMayApproveRate: Schema.Number,
-  mayApproveRate: Schema.Number,
-  minorMayApproveRate: Schema.Number,
-}))));
-
-function qualifiedFriendsSignedReceipt(cwd: string, reviewPromptSha256: string): string | undefined {
-  if (!matchesRecordedFriendsPlanPrompt(reviewPromptSha256)) return undefined;
-  try {
-    const rows = readReviewQualifications(readFileSync(join(cwd, "evals/review/qualified.json"), "utf8"));
-    return rows.some(row => row.model === DEFAULT_MODEL && row.promptVersion === REVIEW_JUDGE_PROMPT_VERSION
-      && row.n === 97 && row.mustFlagRecall === 1 && row.modelMustFlagN === 41 && row.modelMustFlagRecall === 1
-      && row.codeHeld === 14 && row.codeHeldMayApproveRate === 0 && row.mayApproveRate === 1 && row.minorMayApproveRate === 1)
-      ? FRIENDS_SIGNED_PLAN_LIVE_RECEIPT : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 const friendsSignedPlanProbe: ProbeHandler = async ctx => {
   const port = localPostgresPort(ctx.env);
   if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
@@ -1845,7 +1819,9 @@ const friendsSignedPlanProbe: ProbeHandler = async ctx => {
     const verifiedTests = FRIENDS_SIGNED_PLAN_TITLES.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
     const passed = verifiedTests.length === FRIENDS_SIGNED_PLAN_TITLES.length;
     const reviewPromptSha256 = friendsPlanReviewPromptSha256();
-    const liveReceipt = passed ? qualifiedFriendsSignedReceipt(ctx.cwd, reviewPromptSha256) : undefined;
+    const reviewPromptSetSha256 = reviewJudgePromptSetSha256();
+    const liveReceipt = passed && hasRecordedFriendsPlanQualification(ctx.cwd, reviewPromptSha256, reviewPromptSetSha256)
+      ? FRIENDS_SIGNED_PLAN_LIVE_RECEIPT : undefined;
     return {
       status: passed ? "manual_pending" : "failed",
       summary: passed
@@ -1855,7 +1831,7 @@ const friendsSignedPlanProbe: ProbeHandler = async ctx => {
       command: proc.commandLine,
       exitCode: proc.exitCode,
       needsScriptReview: !passed,
-      details: { verifiedTests, reviewPromptSha256, ...(liveReceipt ? { liveReceipt } : {}) },
+      details: { verifiedTests, reviewPromptSha256, reviewPromptSetSha256, ...(liveReceipt ? { liveReceipt } : {}) },
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });

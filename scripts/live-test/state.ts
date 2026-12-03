@@ -8,7 +8,11 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { isStagedCalendarCase, stagedCalendarReceipt } from "./calendar.ts";
 import { hasDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
-import { FRIENDS_SIGNED_PLAN_PROMPT_SHA256, matchesRecordedFriendsPlanPrompt } from "./friends-plan-receipt.ts";
+import {
+  FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256,
+  FRIENDS_SIGNED_PLAN_PROMPT_SHA256,
+  matchesRecordedFriendsPlanPrompts,
+} from "./friends-plan-receipt.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
 import { hasMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
@@ -540,7 +544,7 @@ function referencesFriendsLiveReceipt(notes: string | undefined): boolean {
 }
 
 function hasFriendsSignedQualification(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!matchesRecordedFriendsPlanPrompt() || !checkpoint?.logFile
+  if (!matchesRecordedFriendsPlanPrompts() || !checkpoint?.logFile
     || checkpoint.probeKey !== "friends_signed_plan_acceptance" || checkpoint.memoizedFromCaseId) return false;
   try {
     const log = readCaseLog(checkpoint.logFile);
@@ -550,7 +554,8 @@ function hasFriendsSignedQualification(checkpoint: CaseCheckpoint | undefined): 
       && Array.isArray(tests) && tests.length === FRIENDS_SIGNED_PLAN_TITLES.length
       && FRIENDS_SIGNED_PLAN_TITLES.every((title, index) => tests[index] === title)
       && log.details?.liveReceipt === FRIENDS_SIGNED_PLAN_LIVE_RECEIPT
-      && log.details.reviewPromptSha256 === FRIENDS_SIGNED_PLAN_PROMPT_SHA256;
+      && log.details.reviewPromptSha256 === FRIENDS_SIGNED_PLAN_PROMPT_SHA256
+      && log.details.reviewPromptSetSha256 === FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256;
   } catch {
     return false;
   }
