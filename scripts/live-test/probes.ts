@@ -40,6 +40,8 @@ import {
   MARKETING_CACHE_TEST_NAME,
   MARKETING_LOCKDOWN_TEST_FILE,
   MARKETING_LOCKDOWN_TESTS,
+  MARKETING_PLAYBOOK_INTAKE_TEST_FILE,
+  MARKETING_PLAYBOOK_INTAKE_TESTS,
   MATCHMAKER_ROUTING_TEST,
   MATCHMAKER_ROUTING_TEST_FILE,
   OBSERVATORY_COST_TESTS,
@@ -1922,6 +1924,44 @@ const matchmakerRoutingAcceptance: ProbeHandler = async ctx => {
   }
 };
 
+const marketingPlaybookIntakeAcceptance: ProbeHandler = async ctx => {
+  const title = MARKETING_PLAYBOOK_INTAKE_TESTS.get(ctx.caseDef.id);
+  if (!title) return { status: "failed", summary: "No named Marketing test is configured for this case." };
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use running loopback test PostgreSQL on OBSERVATORY_PG_PORT." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-acceptance-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const filter = title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$";
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", filter, MARKETING_PLAYBOOK_INTAKE_TEST_FILE,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), MARKETING_TEST_USE_EXISTING_PG: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const file = resolve(realpathSync(ctx.cwd), MARKETING_PLAYBOOK_INTAKE_TEST_FILE);
+    const passed = reports.find(report => report.name === file)?.assertionResults.some(
+      assertion => assertion.title === title && assertion.status === "passed",
+    ) === true;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The named local Marketing HTTP and PostgreSQL check passed. Staged acceptance is pending."
+        : `The required Marketing check did not pass (test exit ${proc.exitCode}).`,
+      command: proc.commandLine, exitCode: proc.exitCode, needsScriptReview: !passed,
+      details: { verifiedTests: passed ? [title] : [] },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 async function observatoryAcceptance(
   ctx: ProbeContext,
   testsByFile: Readonly<Record<string, readonly string[]>>,
@@ -2223,6 +2263,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_personas_live: marketingPersonasLiveProbe,
   marketing_budget_acceptance: marketingBudgetAcceptance,
   marketing_lockdown_acceptance: marketingLockdownAcceptance,
+  marketing_playbook_intake_acceptance: marketingPlaybookIntakeAcceptance,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   account_erasure_acceptance: accountErasureAcceptance,

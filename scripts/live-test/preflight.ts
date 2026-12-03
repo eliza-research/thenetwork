@@ -108,6 +108,7 @@ export async function runPreflight(
       c.probeKey === "marketing_cache_acceptance"
       || c.probeKey === "marketing_budget_acceptance"
       || c.probeKey === "marketing_lockdown_acceptance"
+      || c.probeKey === "marketing_playbook_intake_acceptance"
       || c.probeKey === "observatory_cost_acceptance"
       || c.probeKey === "external_event_review_acceptance"
       || c.probeKey === "venue_catalog_audit"
@@ -233,7 +234,8 @@ export async function runPreflight(
         || def.id === SIGNED_VENUE_CASE_ID
         || def.id === BACKEND_HEALTH_CASE_ID
         || def.id === MATCHMAKER_ROUTING_CASE_ID
-        || def.probeKey === "external_event_review_acceptance";
+        || def.probeKey === "external_event_review_acceptance"
+        || def.probeKey === "marketing_playbook_intake_acceptance";
       let casePostgresReachable = requiresLocalPostgres ? localPostgresReachable : postgresReachable;
       if (requiresLocalPostgres && options.postgresReachableOverride === undefined && postgresPort === undefined) {
         casePostgresReachable = false;
