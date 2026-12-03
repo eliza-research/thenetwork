@@ -20,7 +20,7 @@ import { readPublicEvents } from "./public-events.ts";
 import { automatedFacetPredicate, presenceOf } from "./snapshot.ts";
 
 type Period = "today" | "tonight" | "tomorrow" | "this weekend" | "this week" | "next seven days";
-interface SoloRequest { period: Period; placeText?: string }
+interface SoloRequest { period: Period; area?: string; mentioned?: boolean; placeText?: string }
 type Option = { event: NetworkEvent & { listing: NonNullable<NetworkEvent["listing"]> }; fit: number; minutes?: number; scheduled: boolean };
 interface SoloReply { body: string; publicLinks: string[] }
 type SoloConciergePlan = { kind: "reply"; reply: SoloReply } | { kind: "venue"; request: VenueRankRequest; emptyPrefix: string };
@@ -52,7 +52,7 @@ export function soloConciergeRequest(text: string, city?: CityId): SoloRequest |
       }
     }
   }
-  if (place.mentioned) return { period: (localized[1] ?? localized[3] ?? "next seven days").toLowerCase() as Period, placeText };
+  if (place.mentioned) return { period: (localized[1] ?? localized[3] ?? "next seven days").toLowerCase() as Period, ...place, placeText };
 }
 
 function requestedWindow(period: Period, now: number, tz: string): PresenceWindow {
@@ -105,8 +105,9 @@ export async function readSoloConciergePlan(tx: SQL, accounts: Pick<Accounts, "a
     .map(c => ({ city: c, area: publicPlanLocation(placeText, true, c).area }))
     .find(p => p.area !== undefined && (p.city === city ||
       trips.some(trip => trip.city === p.city && presenceWindowsOverlap(trip.window, requestedByCity.get(p.city)!))))
-    : undefined;
-  if (recommendationLocation(namedPlace !== undefined, placeText !== undefined) === "AskForArea") {
+    : request.area ? { city: spotCity, area: request.area } : undefined;
+  const placeMentioned = placeText !== undefined || request.mentioned === true;
+  if (recommendationLocation(namedPlace !== undefined, placeMentioned) === "AskForArea") {
     return { kind: "reply", reply: { body: plansPlaceQuestionForCity(spotCity), publicLinks: [] } };
   }
   const events = (await Promise.all((namedPlace ? [namedPlace.city] : cities).map(c => readPublicEvents(tx, now, c)))).flat();
