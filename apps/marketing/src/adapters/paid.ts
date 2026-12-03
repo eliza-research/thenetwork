@@ -30,7 +30,11 @@ import {
   resolveMockBaseUrl,
   type MarketingComplianceRuntime,
 } from "../compliance-runtime.ts";
-import { DEFAULT_APOLLO_CENTS_PER_CREDIT, RENTAHUMAN_MCP_ENDPOINT } from "../constants.ts";
+import {
+  DEFAULT_APOLLO_CENTS_PER_CREDIT,
+  RENTAHUMAN_BUYER_FEE_RATE,
+  RENTAHUMAN_MCP_ENDPOINT,
+} from "../constants.ts";
 import type { Campaign, Clock, FetchFn, ImplementationTier } from "../types.ts";
 
 export type { FetchFn };
@@ -290,6 +294,7 @@ export interface PaidAdapterRegistryOptions {
 }
 
 const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
+const RENTAHUMAN_MIN_ESCROW_CENTS = 100 + Math.round(100 * RENTAHUMAN_BUYER_FEE_RATE);
 const DEFAULT_TREMENDOUS_PRODUCTS = ["Q24BD9EZ332JT"];
 const E164_RE = /^\+[1-9]\d{6,14}$/;
 
@@ -671,7 +676,7 @@ function buildAdapter<TInput>(
     // C-03: Strictly bind outbound charge to authorized context.spend.amountCents.
     if (
       explicitChargeCents !== undefined &&
-      (!Number.isFinite(explicitChargeCents) || explicitChargeCents <= 0)
+      (!Number.isSafeInteger(explicitChargeCents) || explicitChargeCents <= 0)
     ) {
       return {
         ok: false,
@@ -682,7 +687,7 @@ function buildAdapter<TInput>(
         amountCents: 0,
         idempotencyKey: context.idempotencyKey,
         externalRef: null,
-        reason: "Explicit adapter charge amount must be a positive finite number.",
+        reason: "Explicit adapter charge must be a positive whole number of cents.",
         data: null,
         executedAt,
       };
@@ -690,8 +695,7 @@ function buildAdapter<TInput>(
 
     if (
       explicitChargeCents !== undefined &&
-      context.spend.amountCents > 0 &&
-      Math.round(explicitChargeCents) !== Math.round(context.spend.amountCents)
+      explicitChargeCents !== context.spend.amountCents
     ) {
       return {
         ok: false,
@@ -699,10 +703,10 @@ function buildAdapter<TInput>(
         provider: providerId,
         mode: "blocked_policy",
         authorized: false,
-        amountCents: Math.round(explicitChargeCents),
+        amountCents: explicitChargeCents,
         idempotencyKey: context.idempotencyKey,
         externalRef: null,
-        reason: `Charge mismatch blocked (C-03): input charge ${Math.round(explicitChargeCents)}c does not equal authorized spend ${Math.round(context.spend.amountCents)}c.`,
+        reason: `Charge mismatch blocked (C-03): input charge ${explicitChargeCents}c does not equal authorized spend ${context.spend.amountCents}c.`,
         data: null,
         executedAt,
       };
@@ -710,7 +714,7 @@ function buildAdapter<TInput>(
 
     const amountCents =
       explicitChargeCents !== undefined
-        ? Math.round(explicitChargeCents)
+        ? explicitChargeCents
         : context.spend.amountCents > 0
           ? Math.max(Math.round(context.spend.amountCents), estimatedCents)
           : estimatedCents;
@@ -1254,14 +1258,14 @@ const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
       endpoint: RENTAHUMAN_MCP_ENDPOINT,
     },
   ],
-  estimateCostCents: (input) => Math.max(100, Math.round(input.budgetCents)),
+  estimateCostCents: (input) => Math.max(0, Math.round(input.budgetCents)),
   explicitChargeCents: (input) => input.budgetCents,
   validateInput: (input) => {
     if (!input.title?.trim() || !input.brief?.trim()) {
       return "RentAHuman bounty requires title and brief.";
     }
-    if (!Number.isFinite(input.budgetCents) || input.budgetCents <= 0) {
-      return "RentAHuman bounty requires positive budgetCents.";
+    if (!Number.isSafeInteger(input.budgetCents) || input.budgetCents < RENTAHUMAN_MIN_ESCROW_CENTS) {
+      return `RentAHuman bounty budget must cover at least ${RENTAHUMAN_MIN_ESCROW_CENTS} cents for worker pay and fee.`;
     }
     return null;
   },
@@ -1277,8 +1281,8 @@ const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
     estimatedCents: amountCents,
   }),
   async dispatchLive(provider, input, authorizedAmountCents, idempotencyKey, env, fetchFn) {
-    const payoutCents = Math.max(100, Math.floor(authorizedAmountCents / 1.18));
-    const buyerFeeCents = Math.max(0, authorizedAmountCents - payoutCents);
+    const payoutCents = Math.floor(authorizedAmountCents / (1 + RENTAHUMAN_BUYER_FEE_RATE));
+    const buyerFeeCents = authorizedAmountCents - payoutCents;
     const res = await requestJson(
       fetchFn,
       "POST",
