@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -369,14 +369,16 @@ describe("Observatory analytics, trajectories, mocks, and unified sim backend", 
     expect(state.game?.unified?.scorecard).toBeDefined();
   });
 
-  it("refuses /api/mocks/* and unified game controls with 403 real_only under OBSERVATORY_REAL_ONLY=1", async () => {
+  it.each([false, true])("refuses /api/mocks/* and unified game controls with 403 real_only (audit path unavailable: %s)", async auditUnavailable => {
     dir = mkdtempSync(join(tmpdir(), "obs-realonly-test-"));
+    const auditPath = join(dir, "audit");
+    if (auditUnavailable) writeFileSync(auditPath, "");
     srv = await createServer({
       port: 0,
       realOnly: true,
       platformEnv: "dev",
       tokens: `${ADMIN_TOKEN}:admin@*`,
-      audit: { dir },
+      audit: { dir: auditPath },
       real: { url: undefined },
     });
 
