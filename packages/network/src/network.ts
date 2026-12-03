@@ -2485,7 +2485,9 @@ export class ConsentNetwork implements NetworkUnderTest {
   rescheduleReplyCurrent(memberId: MemberId, messageId: string): boolean {
     return [...this.opps.values()].some(o => {
       const roster = this.rescheduleRoster(o);
-      return rescheduleNoticeCurrent({ ...o, current: o.stage === "scheduled" }, roster, memberId, messageId, this.now())
+      const viableSlot = o.reschedule && messageId === rescheduleOfferKey(o.reschedule, memberId)
+        ? this.currentReschedule(o, o.reschedule, this.now()) : true;
+      return rescheduleNoticeCurrent({ ...o, current: o.stage === "scheduled" }, roster, memberId, messageId, this.now(), viableSlot)
         && this.checkRecipient(memberId, "scheduling", { about: roster, reply: false, opp: o }).ok;
     });
   }
@@ -10708,7 +10710,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         },
       };
       case "reschedule_updated": return {
-        valid: () => !!o && rescheduleNoticeCurrent({ ...o, current: o.stage === "scheduled" }, this.rescheduleRoster(o), m.id, h.key, now()),
+        valid: () => !!o && rescheduleNoticeCurrent({ ...o, current: o.stage === "scheduled" }, this.rescheduleRoster(o), m.id, h.key, now(), true),
       };
       case "venue_swap": return {
         valid: () => !!o && o.stage === "scheduled" && o.status.get(m.id) === "yes" && o.venueId === h.venueId
