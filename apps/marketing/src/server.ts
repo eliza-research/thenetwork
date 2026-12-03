@@ -5747,6 +5747,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               adapterMode: result.mode,
               objective: body.objective ?? "OUTCOME_TRAFFIC",
               reason: result.reason,
+              // The ad account the launch used: pause/resume must target the
+              // same account, or the platform update lands on act_default.
+              accountId: body.accountId ?? null,
             },
           });
           await opts.store.recordOperatorAudit({
@@ -5767,15 +5770,21 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           if (!existing) throw new HttpValidationError(404, "NOT_FOUND", `Ad campaign not found: ${id}`);
           const adPlatform = normalizeAdPlatform(existing.platform) ?? "meta_ads";
           const externalId = existing.externalRef ?? existing.id;
+          // Pause/resume must reach the account the launch used; without it
+          // the update goes to act_default and the platform (or twin) 404s.
+          const storedAccountId =
+            typeof existing.metadata?.accountId === "string" ? existing.metadata.accountId : undefined;
           const result =
             action === "pause"
               ? await adAdapters.pauseCampaign({
                   platform: adPlatform,
                   externalCampaignId: externalId,
+                  accountId: storedAccountId,
                 })
               : await adAdapters.resumeCampaign({
                   platform: adPlatform,
                   externalCampaignId: externalId,
+                  accountId: storedAccountId,
                 });
           if (!result.ok) {
             await opts.store.recordOperatorAudit({
