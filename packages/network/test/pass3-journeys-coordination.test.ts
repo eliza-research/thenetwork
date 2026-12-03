@@ -513,6 +513,26 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(travel?.city).toBe("sf");
     expect(travel?.dates?.from).toBe("2026-05-10");
     expect(travel?.dates?.to).toBe("2026-05-15");
+    const april = fromLocal(2026, 4, 1, 12, CITY_TZ.sf);
+    for (const request of [
+      "I'm in SF and looking for a tennis partner",
+      "I'm in LA this week, who should I meet?",
+      "I'm in NYC but want to meet people in SF",
+      "I'm in Miami so any beach volleyball folks?",
+    ]) expect(travelPresenceCommand(request, april)).toBeUndefined();
+    for (const [statement, city] of [
+      ["I'm in NYC this weekend", "nyc"],
+      ["I'm heading to LA tomorrow and staying till Sunday", "la"],
+      ["I'm in SF but only until Friday", "sf"],
+      ["I'm in NYC this weekend and next", "nyc"],
+      ["I'll be in NYC and LA next week", "nyc"],
+    ] as const) expect(travelPresenceCommand(statement, april)).toEqual({ city });
+    const datedWithRequest = travelPresenceCommand("I'm visiting SF May 10-14 and want to meet founders", april);
+    expect(datedWithRequest?.dates?.from).toBe("2026-05-10");
+    expect(datedWithRequest?.dates?.to).toBe("2026-05-15");
+    const exactWithRequest = travelPresenceCommand("I'll be in NYC from 2027-05-10 until 2027-05-15 and want to meet founders", april);
+    expect(exactWithRequest?.dates?.from).toBe("2027-05-10");
+    expect(exactWithRequest?.dates?.to).toBe("2027-05-15");
 
     expect(participationCommand("quiet hours 10:30pm to 7:30am")).toEqual({ kind: "quiet", hours: [22.5, 7.5] });
     expect(participationCommand("don't text me after 10:30 pm")).toEqual({ kind: "quiet", start: 22.5 });
