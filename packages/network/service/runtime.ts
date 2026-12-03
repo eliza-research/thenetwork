@@ -24,7 +24,7 @@ import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "../../cor
 import type { CalendarSchedulingObservation, CalendarSchedulingOwner } from "../../core/src/svc/calendar-scheduling.ts";
 import { schedulingCalendarMembers, type CalendarSchedulingBridge, type CalendarSchedulingTarget } from "./calendar-scheduling.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { City, CityId, Clock, MemberId, VenueFeedbackReport, VenueRecord, WorldSnapshot } from "@thenetwork/core";
+import type { City, CityId, Clock, MemberId, ReliabilityEvidence, VenueFeedbackReport, VenueRecord, WorldSnapshot } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
 import type { InitialInviteReceipt, NetworkContext, SimMessage } from "@thenetwork/core";
 import { matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRunsFollowup } from "../../core/src/generated/runtimeUnit.ts";
@@ -50,6 +50,7 @@ import {
 } from "../../core/src/generated/sharedContext.ts";
 import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, pendingSlopIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, type ActionResult, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
 import { interruptionFeedbackKey } from "../src/interruption-feedback.ts";
+import { recordReliabilityChange, reliabilityEvidenceMoreRestrictive, type MemberReliabilityChange } from "../src/member-reliability.ts";
 import { planProbeReceiptSlot, probeReplyReceiptKey } from "../src/network.ts";
 import { appTagFacet } from "../src/apphooks.ts";
 import { hireSeatCurrent, readHireEvidence } from "../src/peon-hire-dispatch.ts";
@@ -183,9 +184,10 @@ export interface Unit {
   venueRejections: { venueId: string; memberId: MemberId; reason: string; rejectedAt: number }[];
   venueHolds: { venueId: string; opportunityId: string; headcount: number; windowStart: number; windowEnd: number }[];
   meetupArrivals: MeetupArrivalInput[];
+  reliability: (MemberReliabilityChange & { personId: string })[];
 }
 type StatedAge = { memberId: MemberId; age: number; birthDate?: number };
-const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], capital: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [] });
+const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], capital: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [], reliability: [] });
 
 /** What the service gives each runtime: the shared connection and clock, and the checks that span apps. */
 export interface RuntimeHost {
@@ -198,7 +200,7 @@ export interface RuntimeHost {
   accounts?: Pick<Accounts, "activeMembership" | "lowestAge" | "phoneHash" | "ageRecord" | "projectRecordedAge">;
   readonly outboundRecipientKey: RecipientWindowKey;
   /** Canonical read checks inside an existing admission transaction, without another pool lease. */
-  accountsFor?(tx: SQL): Pick<Accounts, "activeMembership" | "lowestAge" | "phoneHash" | "personFor" | "recordBirthDate" | "ageRecord" | "barTeenPool">;
+  accountsFor?(tx: SQL): Pick<Accounts, "activeMembership" | "lowestAge" | "phoneHash" | "personFor" | "recordBirthDate" | "ageRecord" | "barTeenPool" | "getMemberReliability" | "upsertMemberReliability">;
   inboundTurn?(): InboundTurn | undefined;
   collectReplies?(tx: SQL, replies: CollectedReply[], reason?: AtomicReplyReason): Promise<void>;
   stageMemberInvitation?(rt: NetworkRuntime, request: MemberInviteRequest): StagedMemberInvitation | undefined;
@@ -268,6 +270,7 @@ export class NetworkRuntime {
     addrToMember: Map<string, MemberId>;
     memberToAddr: Map<MemberId, string>;
     memberToEmail: Map<MemberId, string>;
+    reliabilityPeople: Map<MemberId, string>;
     pgSnapshot: string;
     clockNow: number;
     validUntil: number;
@@ -278,6 +281,7 @@ export class NetworkRuntime {
   private addrToMember = new Map<string, MemberId>();
   private memberToAddr = new Map<MemberId, string>();
   private memberToEmail = new Map<MemberId, string>();
+  private reliabilityPeople = new Map<MemberId, string>();
   /** The unit being built. The service adds system sends (keyword confirmations) to it. */
   unit = newUnit();
   /** Sends committed with their state, waiting to be delivered (in commit order). */
@@ -333,6 +337,12 @@ export class NetworkRuntime {
         this.unit.runs.push({ id: this.app.id === "ntwrk" ? s.id : `${this.app.id}.${s.id}`, app_id: this.app.id, at: new Date(at), city: this.city, engine_version: s.engineVersion, proposals: s.proposals, wall_ms: s.wallMs, summary: s });
       },
       onLedger: e => { this.unit.capital.push(e); },
+      onReliabilityChange: change => {
+        const personId = this.reliabilityPeople.get(change.memberId);
+        if (!personId || !this.host.accountsFor) return false;
+        this.unit.reliability.push({ ...change, personId });
+        return true;
+      },
       onAgeStated: (memberId, age, o) => {
         if (profileAgeCounts(o.explicit, o.declined, canBeMatched(age))) {
           this.unit.ages.push({ memberId, age: recordedChatAge(age, this.app.minJoinAge, o.declined), ...(o.birthDate !== undefined ? { birthDate: o.birthDate } : {}) });
@@ -986,6 +996,7 @@ export class NetworkRuntime {
           if (u.bookingConsent?.confirmed) await this.checkBookingConsent(tx, u.bookingConsent);
           await this.writeUnit(tx, u);
           await this.view.saved(tx);
+          if (u.reliability.length) await this.writeReliability(tx, u.reliability);
         });
         this.invalidateSnapshotCache();
         if (u.recordedAges) this.recordedAges.push(...u.recordedAges);
@@ -1253,6 +1264,7 @@ export class NetworkRuntime {
         this.addrToMember = cached.addrToMember;
         this.memberToAddr = cached.memberToAddr;
         this.memberToEmail = cached.memberToEmail;
+        this.reliabilityPeople = cached.reliabilityPeople;
         return;
       }
       const [snapshot, names, legacy, platform, emails] = await Promise.all([
@@ -1269,7 +1281,8 @@ export class NetworkRuntime {
           where ci.app_id = ${app} and ci.channel in ('imessage', 'sms') and m.person_id is null
             and not exists (select 1 from platform.phone_identities ph where ph.e164 = ci.address)
             and m.account_status not in ('invited', 'removed') order by ci.is_primary desc, ci.member_id`,
-        tx`select m.id as member_id, ph.e164 as address, m.home_city from network.members m join platform.phone_identities ph on ph.person_id = m.person_id
+        tx<{ member_id: MemberId; address: string; home_city: string; person_id: string }[]>`
+          select m.id as member_id, ph.e164 as address, m.home_city, m.person_id::text from network.members m join platform.phone_identities ph on ph.person_id = m.person_id
           where m.app_id = ${app} and m.account_status not in ('invited', 'removed') and ph.hold is null order by m.id`,
         tx`select ci.member_id, ci.address, m.home_city from network.channel_identities ci
           join network.members m on m.app_id = ci.app_id and m.id = ci.member_id
@@ -1299,6 +1312,7 @@ export class NetworkRuntime {
       this.addrToMember = addrToMember;
       this.memberToAddr = memberToAddr;
       this.memberToEmail = memberToEmail;
+      this.reliabilityPeople = new Map(platform.map(row => [row.member_id, row.person_id]));
       if (probe && probe.xid === null) {
         this.snapCache = {
           snap: snapshot,
@@ -1306,6 +1320,7 @@ export class NetworkRuntime {
           addrToMember,
           memberToAddr,
           memberToEmail,
+          reliabilityPeople: this.reliabilityPeople,
           pgSnapshot: probe.snap,
           clockNow: now,
           validUntil: this.nextSnapshotBoundary(snapshot, now),
@@ -1581,6 +1596,54 @@ export class NetworkRuntime {
       if (!binding || binding.membership.memberId !== memberId || !canBeMatched(await accounts.lowestAge(e164, binding.person))) {
         throw new Error("Booking consent changed before commit");
       }
+    }
+  }
+
+  private async writeReliability(tx: SQL, changes: Unit["reliability"]) {
+    const accounts = this.host.accountsFor?.(tx);
+    if (!accounts) return;
+    const memberIds = [...new Set(changes.map(change => change.memberId))];
+    const personIds = [...new Set(changes.map(change => change.personId))].sort();
+    for (const personId of personIds) {
+      await tx`select pg_advisory_xact_lock(hashtextextended(${`person-reliability:${personId}`}, 0))`;
+    }
+    const people = await tx<{ member_id: string; person_id: string; phone_hash: string }[]>`
+      select m.id as member_id, p.id::text as person_id, p.phone_hash
+      from network.members m
+      join platform.people p on p.id = m.person_id
+      join platform.memberships ms on ms.person_id = p.id and ms.app_id = m.app_id and ms.member_id = m.id
+      where m.app_id = ${this.app.id} and m.id = any(${tx.array(memberIds, "TEXT")}) and m.account_status not in ('invited', 'removed')
+        and p.deleted_at is null and p.phone_hash is not null and ms.state = 'active'
+        and exists (select 1 from platform.phone_identities ph where ph.person_id = p.id and ph.hold is null)`;
+    const byMember = new Map(people.map(person => [person.member_id, person]));
+    const projection = new Map<MemberId, boolean>();
+    for (const change of changes) {
+      const owner = byMember.get(change.memberId);
+      if (owner?.person_id !== change.personId) {
+        if (!change.legacy) projection.set(change.memberId, false);
+        continue;
+      }
+      const saved = await accounts.getMemberReliability(change.personId);
+      const current: ReliabilityEvidence = { ...saved, noShows: 0, completedSinceLastNoShow: saved?.cleanStreak ?? 0 };
+      const legacy = projection.has(change.memberId) ? undefined : change.legacy;
+      const before = legacy && (!saved || reliabilityEvidenceMoreRestrictive(legacy, current))
+        ? { ...current, ...legacy, strikes: legacy.strikes } : current;
+      const next = recordReliabilityChange(before, change.kind);
+      if (!saved && next.strikes === 0) continue;
+      await accounts.upsertMemberReliability({ ...next, personId: change.personId, phoneHash: owner.phone_hash,
+        strikes: next.strikes ?? 0, cleanStreak: next.completedSinceLastNoShow });
+      if (legacy) projection.set(change.memberId, true);
+    }
+    if (projection.size) {
+      await tx`update network.network_state s set state = jsonb_set(s.state, '{members}', (
+        select coalesce(jsonb_agg(
+          case when p.projected is null then member.value
+            else jsonb_set(member.value, '{reliabilityProjected}', p.projected) end
+          order by member.ordinality), '[]'::jsonb)
+        from jsonb_array_elements(s.state->'members') with ordinality as member(value, ordinality)
+        left join jsonb_each(${Object.fromEntries(projection)}::jsonb)
+          as p(member_id, projected) on p.member_id = member.value->>'id'
+      )) where s.id = ${this.pg.id}`;
     }
   }
 

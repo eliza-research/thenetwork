@@ -346,25 +346,21 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           order by m.id, s.kind, s.reporter_hash`),
     scope.console ? [] : optionalQuery(() => scoped
       ? sql<Record<string, any>[]>`${scopedCte()}
-          select distinct on (m.id) m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
+          select m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
             r.reschedule_churn, r.clean_streak, r.resolved_90d, r.completed_90d, r.provisional_no_show
           from network.members m
           join scoped_members sm on sm.id = m.id
-          left join platform.people p on p.id = m.person_id
-          join platform.member_reliability r
-            on (r.person_id = m.person_id::text or (p.phone_hash is not null and r.phone_hash = p.phone_hash))
+          join platform.member_reliability r on r.person_id = m.person_id::text
           where m.app_id = ${app} and (r.strikes > 0 or r.provisional_no_show = true)
-          order by m.id, r.strikes desc, r.updated_at desc`
+          order by m.id`
       : sql<Record<string, any>[]>`
-          select distinct on (m.id) m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
+          select m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
             r.reschedule_churn, r.clean_streak, r.resolved_90d, r.completed_90d, r.provisional_no_show
           from network.members m
-          left join platform.people p on p.id = m.person_id
-          join platform.member_reliability r
-            on (r.person_id = m.person_id::text or (p.phone_hash is not null and r.phone_hash = p.phone_hash))
+          join platform.member_reliability r on r.person_id = m.person_id::text
           where m.app_id = ${app} and m.account_status not in ('invited', 'removed')
             and (r.strikes > 0 or r.provisional_no_show = true)
-          order by m.id, r.strikes desc, r.updated_at desc`),
+          order by m.id`),
     scope.console ? [] : optionalQuery(() => scoped
       ? sql<{ member_id: string; line_type: string | null }[]>`${scopedCte()}
           select m.id as member_id, ms.profile->>'phoneLineType' as line_type

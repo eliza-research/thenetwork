@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,6 +39,7 @@ const feedbackWaitingForNotice = "post-meeting feedback waits for a pending sign
 const attendanceRequiresBooking = "attendance records require receipt of the participant's booking";
 const independentMeetingValue = "verified meeting value requires a distinct attendee's factual reply";
 const sentimentIsNotMeetingProof = "two positive ratings without attendance confirmation do not establish verified value";
+const heldBeforeAbsenceSave = "a phone hold during an absence save preserves unprojected local reliability";
 
 test.skipIf(!pgAvailable).each([
   calendarJourney, calendarRevealExpiry, expiredBookingNotice, curatedVenueBooking, staleCuratedVenueBooking, cancelAfterNotice, cancelBeforeNotice, cancelWaitingForNotice, cancelAfterExpiredProviderNotice, feedbackReception, feedbackWaitingForNotice,
@@ -86,6 +87,8 @@ for (const feedbackCase of feedbackNegationCases) {
     runCalendarScenario(feedbackWaitingForNotice, onTestFinished, undefined, feedbackCase), 120_000);
 }
 
+test.skipIf(!pgAvailable)(heldBeforeAbsenceSave, ({ onTestFinished }) => runCalendarScenario(heldBeforeAbsenceSave, onTestFinished), 120_000);
+
 async function runCalendarScenario(
   scenario: string,
   onTestFinished?: (cleanup: () => Promise<void>) => void,
@@ -99,7 +102,7 @@ async function runCalendarScenario(
   const clock = new SimClock(Date.UTC(2026, 10, scenario === expiredBookingNotice ? 19 : 16, 16));
   const secret = "a-synthetic-calendar-invite-fixture-secret";
   const safetyToken = "calendar-invite-friends-safety-fixture";
-  const testsAbsence = scenario === provisionalAbsenceCountsOnce || scenario === reportedAbsenceCountsOnce;
+  const testsAbsence = scenario === provisionalAbsenceCountsOnce || scenario === reportedAbsenceCountsOnce || scenario === heldBeforeAbsenceSave;
   const phones = ["+12125550288", "+12125550289"];
   const app = APPS.friends;
   const delivered: SendRequest[] = [];
@@ -225,20 +228,46 @@ async function runCalendarScenario(
     if (testsAbsence) {
       // spec/qualityAndLeague.md, "Weighted strikes preserve first-no-show grace and decay after two clean attendances"
       // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
+      const person = await service.accounts.personFor(phones[1]!);
+      if (!person) throw new Error("Fixture has no verified person");
+      const savedReliability = () => service.accounts.getMemberReliability(person.id);
+      expect(await savedReliability()).toBeUndefined();
       expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
       const member = async () => (await rt.pg.load())?.members.find(saved => saved.id === ids[1]);
       const tick = async (elapsed: number) => {
         clock.set(booked.meetingAt! + elapsed);
         await rt.tick();
       };
-      if (scenario === provisionalAbsenceCountsOnce) {
+      if (scenario === provisionalAbsenceCountsOnce || scenario === heldBeforeAbsenceSave) {
         clock.set(booked.meetingAt!);
         expect((await send(turn("no-show-arrival", "I just arrived."))).status).toBe(200);
         expect((await rt.pg.load())?.meetups?.meetups.find(meetup => meetup.meetupId === id)?.arrivedIds).toEqual([ids[0]]);
         await tick(45 * MINUTE);
         expect((await member())?.provisionalNoShow).toBeFalsy();
+        if (scenario === heldBeforeAbsenceSave) {
+          await service.accounts.upsertMemberReliability({ personId: person.id,
+            phoneHash: service.accounts.phoneHash(phones[1]!), strikes: 1 });
+          const save = rt.pg.save.bind(rt.pg);
+          const hold = vi.spyOn(rt.pg, "save").mockImplementationOnce(async (...args) => {
+            await service.people.setPhoneHold(phones[1]!, "recycled_number", clock.now());
+            await save(...args);
+          });
+          try {
+            await tick(46 * MINUTE);
+            expect(hold).toHaveBeenCalledOnce();
+          } finally {
+            hold.mockRestore();
+          }
+          expect(await member()).toMatchObject({ strikes: 2, provisionalNoShow: true });
+          expect(await savedReliability()).toMatchObject({ strikes: 1, provisionalNoShow: false });
+          expect(await service.accounts.clearHold(phones[1]!, "same_owner")).toBe(true);
+          expect(await rt.unitOfWork(n => n.engineInput(clock.now()).reliability?.[ids[1]!]))
+            .toMatchObject({ strikes: 2, provisionalNoShow: true });
+          return;
+        }
         await tick(46 * MINUTE);
         expect(await member()).toMatchObject({ noShows: 0, strikes: 2, provisionalNoShow: true });
+        expect(await savedReliability()).toMatchObject({ personId: person.id, strikes: 2, provisionalNoShow: true });
       }
       await tick(3 * HOUR);
       expect(await sql`select receipt.status from platform.outbound receipt
@@ -249,11 +278,33 @@ async function runCalendarScenario(
       expect((await rt.pg.load())?.opps.find(opportunity => opportunity.id === id)?.post?.[ids[1]!]).toMatchObject({ came: false });
       expect(await member()).toMatchObject({ noShows: 1, strikes: 2 });
       expect(await rt.unitOfWork(n => n.engineInput(clock.now()).reliability?.[ids[1]!])).toMatchObject({ noShows: 1, strikes: 2 });
+      expect(await savedReliability()).toMatchObject({ personId: person.id, strikes: 2 });
       await tick(4 * DAY + MINUTE);
       expect(await member()).toMatchObject({ noShows: 1, strikes: 2 });
+      expect(await savedReliability()).toMatchObject({ personId: person.id, strikes: 2 });
       expect(await sql`select status from network.participations
         where app_id='friends' and opportunity_id=${id} and member_id=${ids[1]!} and role='participant'`)
         .toEqual([{ status: "no_show" }]);
+      const peon = await service.accounts.join(APPS.peon, { e164: phones[1]!, personId: person.id }, {
+        firstName: "Blair", age: 30, consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      if (!peon.ok) throw new Error(`Fixture Peon join refused: ${peon.error}`);
+      expect(peon.membership.memberId).not.toBe(ids[1]);
+      const peonRuntime = service.runtimes.get("peon:nyc")!;
+      expect(await peonRuntime.unitOfWork(n => n.engineInput(clock.now()).reliability?.[peon.membership.memberId]))
+        .toMatchObject({ strikes: 2 });
+      if (scenario === reportedAbsenceCountsOnce) {
+        await peonRuntime.unitOfWork(n => {
+          const saved = n.exportState();
+          const legacy = saved.members.find(member => member.id === peon.membership.memberId);
+          if (!legacy) throw new Error("Fixture has no saved Peon member");
+          legacy.noShows = 2;
+          legacy.strikes = 5;
+          n.importState(saved);
+        });
+        expect(await peonRuntime.unitOfWork(n => n.engineInput(clock.now()).reliability?.[peon.membership.memberId]))
+          .toMatchObject({ strikes: 5 });
+      }
       return;
     }
     if (usesCuratedVenue) {

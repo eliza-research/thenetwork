@@ -547,7 +547,6 @@ export class Accounts {
   private readonly memQuarantines = new Map<string, SafetyQuarantineRecord>();
   private readonly memBoundarySignals = new Map<string, StoredBoundarySignal>();
   private readonly memReliabilityByPerson = new Map<string, StoredMemberReliability>();
-  private readonly memReliabilityByPhone = new Map<string, StoredMemberReliability>();
   constructor(
     readonly store: PeopleStore,
     private readonly opts: { hashKey: string; now?: () => number; hooks?: AccountHooks; apps: (id: AppId) => AppInfo; sql?: SQL },
@@ -798,7 +797,6 @@ export class Accounts {
       updatedAt: at,
     };
     this.memReliabilityByPerson.set(rec.personId, rec);
-    this.memReliabilityByPhone.set(rec.phoneHash, rec);
     const sql = this.sql;
     if (!sql) return;
     try {
@@ -821,18 +819,12 @@ export class Accounts {
     }
   }
 
-  async getMemberReliability(personId: string, phoneHash?: string): Promise<StoredMemberReliability | undefined> {
+  async getMemberReliability(personId: string): Promise<StoredMemberReliability | undefined> {
     const sql = this.sql;
     if (sql) {
       try {
-        const rows = phoneHash
-          ? await sql<Record<string, any>[]>`
-              select * from platform.member_reliability
-              where person_id = ${personId} or phone_hash = ${phoneHash}
-              order by case when person_id = ${personId} then 0 else 1 end, updated_at desc limit 1`
-          : await sql<Record<string, any>[]>`
-              select * from platform.member_reliability where person_id = ${personId} limit 1`;
-        const r = rows[0];
+        const [r] = await sql<Record<string, any>[]>`
+          select * from platform.member_reliability where person_id = ${personId}`;
         if (!r) return undefined;
         return {
           personId: String(r.person_id), phoneHash: String(r.phone_hash),
@@ -846,16 +838,10 @@ export class Accounts {
         if (!isMissingRelation(e)) throw e;
       }
     }
-    return this.memReliabilityByPerson.get(personId) ?? (phoneHash ? this.memReliabilityByPhone.get(phoneHash) : undefined);
+    return this.memReliabilityByPerson.get(personId);
   }
 
   private async relinkPhoneSignalsOnRejoin(personId: string, phoneHash: string): Promise<void> {
-    const memRel = this.memReliabilityByPhone.get(phoneHash);
-    if (memRel && memRel.personId !== personId) {
-      const moved = { ...memRel, personId };
-      this.memReliabilityByPerson.set(personId, moved);
-      this.memReliabilityByPhone.set(phoneHash, moved);
-    }
     for (const [k, s] of this.memBoundarySignals) {
       if (s.subjectPhoneHash === phoneHash && s.subjectPersonId !== personId) {
         this.memBoundarySignals.set(k, { ...s, subjectPersonId: personId });
@@ -866,26 +852,6 @@ export class Accounts {
     try {
       await sql`update platform.person_boundary_signals set subject_person_id = ${personId}
         where subject_phone_hash = ${phoneHash} and subject_person_id is distinct from ${personId}`;
-    } catch (e) {
-      if (!isMissingRelation(e)) throw e;
-    }
-    try {
-      const [existing] = await sql<Record<string, any>[]>`select * from platform.member_reliability
-        where phone_hash = ${phoneHash} and person_id <> ${personId} order by updated_at desc limit 1`;
-      if (existing) {
-        await sql`insert into platform.member_reliability
-            (person_id, phone_hash, strikes, late_cancels_4h, late_cancels_24h, reschedule_churn, clean_streak, resolved_90d, completed_90d, provisional_no_show, updated_at)
-          values (${personId}, ${phoneHash}, ${Number(existing.strikes)}, ${Number(existing.late_cancels_4h)}, ${Number(existing.late_cancels_24h)},
-            ${Number(existing.reschedule_churn)}, ${Number(existing.clean_streak)}, ${Number(existing.resolved_90d)}, ${Number(existing.completed_90d)},
-            ${Boolean(existing.provisional_no_show)}, ${Number(existing.updated_at)})
-          on conflict (person_id) do update set
-            strikes = greatest(platform.member_reliability.strikes, excluded.strikes),
-            late_cancels_4h = greatest(platform.member_reliability.late_cancels_4h, excluded.late_cancels_4h),
-            late_cancels_24h = greatest(platform.member_reliability.late_cancels_24h, excluded.late_cancels_24h),
-            reschedule_churn = greatest(platform.member_reliability.reschedule_churn, excluded.reschedule_churn),
-            provisional_no_show = platform.member_reliability.provisional_no_show or excluded.provisional_no_show,
-            updated_at = greatest(platform.member_reliability.updated_at, excluded.updated_at)`;
-      }
     } catch (e) {
       if (!isMissingRelation(e)) throw e;
     }
