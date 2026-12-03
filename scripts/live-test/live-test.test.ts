@@ -5,7 +5,6 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
 import { createBackend, jsonLogger, loadConfig } from "../../deploy/backend/backend.ts";
@@ -308,6 +307,35 @@ it.skipIf(!pgAvailable)("LT-DEPLOY-05 verifies refused and authorized metrics on
       checks: [{ status: 200, ok: true }, { status: 401, ok: true }, { status: 200, ok: true }],
     } });
     expect.soft(metricsRequests).toEqual(["anonymous", "authorized"]);
+
+    const statePath = join(dir, "verified", "state.json");
+    const logPath = join(dir, "verified", "LT-DEPLOY-05.json");
+    const saved = readFileSync(logPath, "utf8");
+    const receipt = readCaseLog(logPath)!;
+    const markPass = (notes: string) => runCli({
+      argv: ["mark-manual", "LT-DEPLOY-05", "--state", statePath, "--pass", "--notes", notes],
+      cwd: dir, env: {}, stdout: () => {}, stderr: () => {},
+    });
+    const notes = "Synthetic collector controls firing, cap, resolution and heartbeat";
+    rmSync(logPath);
+    expect.soft(await markPass(notes)).toBe(1);
+    writeFileSync(logPath, "{broken JSON");
+    expect.soft(await markPass(notes)).toBe(1);
+    for (const malformed of [
+      { ...receipt, id: "LT-DEPLOY-03" },
+      { ...receipt, status: "failed" },
+      { ...receipt, memoizedFromCaseId: "LT-DEPLOY-03" },
+      { ...receipt, details: { ...receipt.details, groups: ["networks", "networks", "turns", "catalog", "cost", "alerts"] } },
+      { ...receipt, details: { ...receipt.details, checks: [{ name: "Staging health and build", status: 200, ok: true }] } },
+      { ...receipt, details: { ...receipt.details, build: "" } },
+    ]) {
+      writeFileSync(logPath, JSON.stringify(malformed));
+      expect.soft(await markPass(notes)).toBe(1);
+    }
+    writeFileSync(logPath, saved);
+    expect.soft(await markPass("")).toBe(1);
+    expect.soft(await markPass(notes)).toBe(0);
+    expect(loadState(statePath).cases["LT-DEPLOY-05"]).toMatchObject({ status: "manual_passed", manualNotes: notes });
     expect.soft(await run("wrong-token", `${token}wrong`)).toMatchObject({ code: 1, status: "failed" });
     fault = "schema";
     expect.soft(await run("wrong-schema")).toMatchObject({ code: 1, status: "failed" });
@@ -1068,7 +1096,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     expect(() => markManualCase(state, metrics, "pass", "Fixture collector receipt")).toThrow("verified metrics read");
     recordCaseResult(state, metrics, { status: "manual_pending" });
     expect(() => markManualCase(state, metrics, "pass", "")).toThrow("collector evidence notes");
-    expect(markManualCase(state, metrics, "pass", "Fixture collector receipt").status).toBe("manual_passed");
+    expect(() => markManualCase(state, metrics, "pass", "Fixture collector receipt")).toThrow("verified metrics read");
   });
 
   it("supports idempotent resume, retry-failed, reset, mark-manual, log redaction, and markdown report", async () => {
