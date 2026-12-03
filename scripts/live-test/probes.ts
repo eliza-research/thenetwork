@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Option, Schema } from "effect";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
@@ -25,8 +25,11 @@ import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
+import { MARKETING_CACHE_TEST_NAME } from "./manifest.ts";
+import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, readMarketingCacheAttempts } from "./marketing-cache-receipt.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { photoScreenLiveProbe } from "./photo-screen.ts";
+import { checkTcpPort, localPostgresPort } from "./preflight.ts";
 import { relayClefQualification } from "./relay-clef.ts";
 import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
 import type {
@@ -1322,6 +1325,93 @@ const e2eConnectorProbe: ProbeHandler = async ctx => {
   };
 };
 
+const readMarketingCacheTestReport = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+})));
+
+const marketingCacheAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return {
+      status: "blocked",
+      summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.",
+    };
+  }
+
+  const surplusKey = ctx.env.SURPLUS_API_KEY?.trim();
+  if (surplusKey && (ctx.remainingRequests < MARKETING_CACHE_REQUESTS ||
+    ctx.remainingBudgetUsd < MARKETING_CACHE_BUDGET_USD)) {
+    return { status: "blocked", summary: "Reserve two Surplus requests and USD 0.01 before running the Marketing cache test." };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-cache-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const receiptPath = join(dir, "surplus.json");
+    const testFile = "apps/marketing/test/marketing.integration.test.ts";
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `${MARKETING_CACHE_TEST_NAME}$`, testFile,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      ...(surplusKey ? {
+        LIVE_TEST_MARKETING_CACHE_RECEIPT: receiptPath,
+        SURPLUS_API_KEY: surplusKey,
+        LLM_MAX_RETRIES: "0",
+      } : {}),
+    });
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readMarketingCacheTestReport(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolve(ctx.cwd, testFile))?.assertionResults;
+    const passed = assertions?.some(test => test.title === MARKETING_CACHE_TEST_NAME && test.status === "passed");
+    const attempts = surplusKey && existsSync(receiptPath)
+      ? readMarketingCacheAttempts(readFileSync(receiptPath, "utf8")) : [];
+    const verifiedLiveReceipt = Boolean(passed && surplusKey && attempts.length === MARKETING_CACHE_REQUESTS &&
+      attempts.every(attempt => attempt.requestHash === attempts[0]?.requestHash && attempt.status === 200 &&
+        attempt.model === DEFAULT_MODEL && attempt.providerReportedCost && attempt.costMicros > 0));
+    const completed = passed && (!surplusKey || verifiedLiveReceipt);
+    const total = (key: "costMicros" | "promptTokens" | "cachedPromptTokens" | "completionTokens" | "reasoningTokens" | "latencyMs") =>
+      attempts.reduce((sum, attempt) => sum + attempt[key], 0);
+    return {
+      status: completed ? "manual_pending" : "failed",
+      summary: verifiedLiveReceipt
+        ? "Two real Surplus misses and both cost ledgers reconcile. Contact replays and deterministic routes made no provider requests. Staged acceptance remains open."
+        : completed
+          ? "The named Marketing HTTP and Postgres fixture passed. A Surplus credential is required for the live receipt."
+          : `The named Marketing cache test or its live receipt did not pass (exit ${proc.exitCode}).`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !completed,
+      checklist: ctx.caseDef.checklist,
+      telemetry: attempts.length ? {
+        provider: "surplus", model: DEFAULT_MODEL, requests: attempts.length,
+        cacheHits: verifiedLiveReceipt ? 2 : 0, cacheMisses: attempts.length,
+        promptTokens: total("promptTokens"), cachedPromptTokens: total("cachedPromptTokens"),
+        completionTokens: total("completionTokens"), reasoningTokens: total("reasoningTokens"),
+        costMicro: total("costMicros"), costUsd: total("costMicros") / 1_000_000,
+        latencyMsAvg: Math.round(total("latencyMs") / attempts.length), fallbacks: 0,
+      } : undefined,
+      details: {
+        ...(passed ? { verifiedTest: MARKETING_CACHE_TEST_NAME } : {}),
+        verifiedLiveReceipt,
+        ...(attempts.length ? { providerStatuses: attempts.map(attempt => attempt.status), sameRequestHash: attempts.length === 2 &&
+          attempts[0]?.requestHash === attempts[1]?.requestHash } : {}),
+      },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const securitySuiteProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess("pnpm", ["run", "security"], ctx.cwd, ctx.env, 600_000);
   const passed = proc.exitCode === 0;
@@ -1387,6 +1477,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
   chatgpt_connector_checklist: manualChecklistProbe,
   marketing_live_probe: marketingLiveProbe,
+  marketing_cache_acceptance: marketingCacheAcceptance,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,

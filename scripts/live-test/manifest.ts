@@ -10,6 +10,7 @@ import {
   type SuiteName,
   type UserCredentialEntry,
 } from "./types.ts";
+import { MARKETING_CACHE_BUDGET_USD } from "./marketing-cache-receipt.ts";
 
 type CaseInput = Omit<CaseDefinition, "optionalEnv" | "estimatedMaxUsd" | "mutating"> & {
   optionalEnv?: readonly string[];
@@ -36,6 +37,9 @@ const calendarStageChecklist = [
   "On an authorized private staging booking, verify both calendar downloads, the POST refusal, privacy and folding, and each expiry.",
   "Keep tokens, links, request text and calendar bodies private. Supply only app, verificationPhase, pagesRevision, backendRevision, privateReceiptSha256, revealStatus, requestStatus, revealPostStatus, requestExpiryStatus, revealExpiryStatus, invalidation, invalidationStatus, privateCalendarHeaders, foldedVevent and noParticipantDetails as JSON --notes.",
 ] as const;
+
+export const MARKETING_CACHE_CASE_ID = "LT-MKT-05";
+export const MARKETING_CACHE_TEST_NAME = "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks";
 
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   // ======================== CORE (LT-CORE-01 .. LT-CORE-34) ========================
@@ -1607,16 +1611,22 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "marketing_live_probe",
   }),
   def({
-    id: "LT-MKT-05",
+    id: MARKETING_CACHE_CASE_ID,
     suite: "mkt",
     title: "Cross-Contact Cache Isolation & Deterministic Router",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    optionalEnv: ["LIVE_TEST_MARKETING_URL"],
-    estimatedMaxUsd: 0.05,
-    cleanupNote: "Verifies distinct promptCacheKey isolation between Contact A and Contact B.",
-    probeKey: "marketing_live_probe",
+    phase: 3,
+    requiresEnv: [],
+    optionalEnv: ["SURPLUS_API_KEY"],
+    requiresPostgres: true,
+    estimatedMaxUsd: MARKETING_CACHE_BUDGET_USD,
+    cleanupNote: "The local test drops its isolated database. Remove the staged synthetic contacts and their test records after verification.",
+    probeKey: "marketing_cache_acceptance",
+    checklist: [
+      "Record the staging revision and use synthetic adult contacts with delivery and billing adapters disabled.",
+      "Send the same prompt and channel for two contacts using real Surplus gpt-6-luna. Record one cache miss per contact, then zero tokens and cost on each same-contact replay. Verify the trajectory and cost ledger rows.",
+      "Record the expected decisions for CHECK_STOP, SCREEN_APPLICANT, LINT_SCRIPT and CLASSIFY_VIP with zero provider requests.",
+    ],
   }),
   def({
     id: "LT-MKT-06",

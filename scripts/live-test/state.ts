@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { isStagedCalendarCase, stagedCalendarReceipt } from "./calendar.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
+import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME } from "./manifest.ts";
+import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import type {
   CaseCheckpoint,
@@ -236,6 +238,14 @@ export function markManualCase(
   if (def.probeKey === "relay_clef_qualification" && outcome === "pass") {
     throw new Error("LT-CORE-09 requires the dedicated relay qualification. Run the case to record its six provider receipts.");
   }
+  if (def.probeKey === "marketing_cache_acceptance" && outcome === "pass") {
+    if (!hasMarketingCacheReceipt(state.cases[def.id])) {
+      throw new Error(`${def.id} requires its named live local cache test before sign-off.`);
+    }
+    if (!notes.trim()) {
+      throw new Error(`${def.id} requires staging evidence notes before sign-off.`);
+    }
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   return recordCaseResult(
     state,
@@ -271,6 +281,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";
   }
+  if (checkpoint?.id === MARKETING_CACHE_CASE_ID &&
+    (checkpoint.status === "passed" || checkpoint.status === "manual_passed") &&
+    (checkpoint.status !== "manual_passed" || !checkpoint.manualNotes?.trim() || !hasMarketingCacheReceipt(checkpoint))) {
+    return "manual_pending";
+  }
   if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";
@@ -294,6 +309,22 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
     return "pending";
   }
   return checkpoint?.status;
+}
+
+function hasMarketingCacheReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (checkpoint?.probeKey !== "marketing_cache_acceptance" || !checkpoint.logFile || checkpoint.memoizedFromCaseId) {
+    return false;
+  }
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    return log?.id === MARKETING_CACHE_CASE_ID && log.probeKey === checkpoint.probeKey &&
+      log.phase === 3 && log.status === "manual_pending" && log.exitCode === 0 && !log.memoizedFromCaseId &&
+      log.details?.verifiedTest === MARKETING_CACHE_TEST_NAME && log.details.verifiedLiveReceipt === true &&
+      log.telemetry?.provider === "surplus" && log.telemetry.requests === MARKETING_CACHE_REQUESTS &&
+      log.telemetry.costMicro > 0 && log.telemetry.fallbacks === 0;
+  } catch {
+    return false;
+  }
 }
 
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
@@ -348,7 +379,8 @@ export function selectRunnableCases(
       }
       continue;
     }
-    if (isCaseCompleted(existing) || hasSignedVenueBookingReceipt(existing)) {
+    if (isCaseCompleted(existing) || hasSignedVenueBookingReceipt(existing) ||
+      (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing))) {
       skipped.push(def);
       continue;
     }

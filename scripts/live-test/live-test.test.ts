@@ -492,6 +492,78 @@ describe("live-test manifest integrity", () => {
   });
 });
 
+describe("LT-MKT-05 dedicated cache isolation", () => {
+  it("reopens generic and fixture-only results and preserves a live receipt until staging sign-off", () => {
+    const def = getCaseById("LT-MKT-05")!;
+    const state = createEmptyState();
+    recordCaseResult(state, { ...def, phase: 1, probeKey: "marketing_live_probe" }, {
+      status: "passed",
+      memoizedFromCaseId: "LT-MKT-01",
+    });
+    expect(selectRunnableCases([def], state, { phase: 3 }).run).toEqual([def]);
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    expect(() => markManualCase(state, def, "pass", "Legacy health response")).toThrow("local cache test");
+
+    const dir = makeTempDir();
+    const log = {
+      id: def.id,
+      suite: def.suite,
+      phase: def.phase,
+      mode: def.mode,
+      probeKey: def.probeKey,
+      startedAt: "2026-12-01T00:00:00.000Z",
+      finishedAt: "2026-12-01T00:00:01.000Z",
+      durationMs: 1000,
+      status: "manual_pending",
+      summary: "Local cache isolation test passed.",
+      exitCode: 0,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: {
+        verifiedTest: "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks",
+      },
+    } satisfies Parameters<typeof writeCaseLog>[1];
+    const logFile = writeCaseLog(dir, log);
+    recordCaseResult(state, def, { status: "manual_pending", logFile });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(() => markManualCase(state, def, "pass", "Fixture only")).toThrow("live local cache test");
+    writeCaseLog(dir, {
+      ...log,
+      details: { ...log.details, verifiedLiveReceipt: true },
+      telemetry: {
+        provider: "surplus", model: "gpt-6-luna", requests: 2, cacheHits: 2, cacheMisses: 2,
+        promptTokens: 656, cachedPromptTokens: 0, completionTokens: 46, reasoningTokens: 0,
+        costMicro: 22, costUsd: 0.000022, latencyMsAvg: 500, fallbacks: 0,
+      },
+    });
+    expect(selectRunnableCases([def], state).run).toEqual([]);
+    expect(state.cases[def.id]?.status).toBe("manual_pending");
+    expect(() => markManualCase(state, def, "pass", " ")).toThrow("staging evidence");
+    expect(markManualCase(state, def, "pass", "Staged build and redacted live receipt verified").status).toBe("manual_passed");
+    expect(selectRunnableCases([def], state).run).toEqual([]);
+
+    rmSync(logFile);
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+  });
+
+  it("requires loopback Postgres even when a database URL is configured", async () => {
+    const def = getCaseById("LT-MKT-05")!;
+    const env = { OBSERVATORY_PG_PORT: "54329", NETWORK_DATABASE_URL: "postgres://example.invalid/test" };
+    const preflight = await runPreflight([def], { env });
+    expect(preflight.cases[0]).toMatchObject({
+      classification: "blocked",
+      reasons: [expect.stringContaining("local test Postgres")],
+    });
+    const result = await PROBE_REGISTRY[def.probeKey]({
+      caseDef: def,
+      env,
+      cwd: process.cwd(),
+      remainingBudgetUsd: 0,
+      remainingRequests: 0,
+    });
+    expect(result).toMatchObject({ status: "blocked", summary: expect.stringContaining("local test Postgres") });
+  });
+});
+
 describe("live-test fail-closed safety locks", () => {
   it("enforces recipient allowlists for phone, email, and handle", () => {
     const env = {
