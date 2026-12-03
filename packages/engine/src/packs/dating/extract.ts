@@ -926,8 +926,16 @@ function readShownTo(t: string): Cand<Gender[]> | undefined {
   if (both) return cand(["man", "woman"] as Gender[], s, both, 0.9);
   const add = new Set<Gender>(), drop = new Set<Gender>();
   for (const c of t.split(/[,;.!?]|\bbut\b/)) {
-    const named = (c.match(/\b(?:women|woman|girls|ladies|men|man|guys|dudes)\b/g) ?? []).map(w => (/^(?:women|woman|girls|ladies)$/.test(w) ? "woman" : "man") as Gender);
-    for (const g of named) (/\b(?:not|no|never|don'?t|nor)\b/.test(c) ? drop : add).add(g);
+    const words = c.match(/[a-z']+/g) ?? [];
+    let neg = false, last: Gender | undefined, lastAt = -1;
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i]!;
+      if (w === "no" && last && words.slice(lastAt + 1, i).every(x => /^(?:are|is|a|hard)$/.test(x))) { add.delete(last); drop.add(last); neg = true; continue; }
+      if (/^(?:not|no|never|don't|dont|nor|neither)$/.test(w)) { if (words[i + 1] !== "only") neg = true; continue; }
+      if (w === "just") { neg = false; continue; }
+      if (/^(?:women|woman|girls|ladies)$/.test(w)) { (neg ? drop : add).add("woman"); last = "woman"; lastAt = i; }
+      else if (/^(?:men|man|guys|dudes)$/.test(w)) { (neg ? drop : add).add("man"); last = "man"; lastAt = i; }
+    }
   }
   const chosen = [...add].filter(g => !drop.has(g)).sort();
   if (chosen.length) return cand(chosen, s, { index: 0, 0: t }, 0.9);
