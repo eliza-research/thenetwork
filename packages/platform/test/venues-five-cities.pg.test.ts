@@ -29,6 +29,7 @@ import {
   listVenues,
   listVisitedVenueIds,
   purgeExpiredVenueCache,
+  putCachedSearch,
   readVenueOpenChecks,
   recordVenueOpenCheck,
   recordVenueRejection,
@@ -689,6 +690,78 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect(simProvider.verifyCalls).toBe(0);
   }, T);
 
+  test("venue open checks expire after six hours on local weekends and observed holidays", async () => {
+    const anchor = ALL_SEED_VENUES.find(venue => venue.id === "sf-sightglass-soma");
+    if (!anchor) throw new Error("Missing San Francisco venue fixture");
+    const nowCases: readonly {
+      date: readonly [number, number, number];
+      shortWindow: boolean;
+      hour?: number;
+      override?: boolean;
+    }[] = [
+      { date: [2026, 11, 19], shortWindow: false },
+      { date: [2026, 11, 26], shortWindow: true },
+      { date: [2026, 11, 28], shortWindow: true },
+      { date: [2026, 11, 27], hour: 18, shortWindow: false },
+      { date: [2026, 11, 19], override: true, shortWindow: true },
+      { date: [2026, 11, 26], override: false, shortWindow: false },
+      { date: [2026, 7, 3], shortWindow: true },
+      { date: [2027, 7, 5], shortWindow: true },
+      { date: [2027, 12, 31], shortWindow: true },
+    ];
+    const hours = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 7 * 60, closeMin: 22 * 60 }));
+    for (const { date, shortWindow, hour = 14, override } of nowCases) {
+      const nowMs = fromLocal(...date, hour, "America/Los_Angeles");
+      const lastVerifiedAt = nowMs - 8 * HOUR;
+      const id = `fixture-venue-window-${date.join("-")}`;
+      const request: VenueRankRequest = {
+        city: "sf", members: [adultPrefs()], memberAreas: [], startMs: nowMs, mode: "solo", isWeekendOrHoliday: override,
+      };
+      const provider = new SimulatedVenueProvider({});
+      const composite = new CompositeVenueProvider({ pool: sql, providers: [provider] });
+
+      try {
+        const venue = await upsertVenue(sql, { ...anchor, id, googlePlaceId: id, hours, lastVerifiedAt });
+        await recordVenueOpenCheck(sql, venue, request, lastVerifiedAt, lastVerifiedAt + 24 * HOUR);
+        const fromFuture = await readVenueOpenChecks(sql, [venue], request, lastVerifiedAt - 1);
+        const atSixHours = await readVenueOpenChecks(sql, [venue], request, lastVerifiedAt + 6 * HOUR);
+        const earlier = await readVenueOpenChecks(sql, [venue], request, lastVerifiedAt + 6 * HOUR - 1);
+        const recommendation = rankVenuesForMatch([venue], request, nowMs)[0];
+        const check = await composite.verifyVenueOpenBeforeRecommend(venue, { startMs: request.startMs, nowMs, isWeekendOrHoliday: override });
+        expect.soft({
+          fromFuture: fromFuture.has(id),
+          earlier: earlier.has(id),
+          atSixHours: atSixHours.has(id),
+          needsLiveCheck: recommendation?.needsOpenCheck,
+          providerCalls: check.providerCallsMade,
+        }, `${date.join("-")} at ${hour}, override ${override}`).toEqual({
+          fromFuture: false,
+          earlier: true,
+          atSixHours: !shortWindow,
+          needsLiveCheck: shortWindow,
+          providerCalls: shortWindow ? 1 : 0,
+        });
+      } finally {
+        await sql`delete from platform.venue_api_cache where cache_key like ${`venue-open:%${id}%`}`;
+        await sql`delete from platform.venues where id = ${id}`;
+      }
+    }
+  }, T);
+
+  test("provider freshness uses the venue city at the same instant and preserves weekdays outside the launch calendar", async () => {
+    const anchor = ALL_SEED_VENUES.find(venue => venue.id === "sf-sightglass-soma");
+    if (!anchor) throw new Error("Missing San Francisco venue fixture");
+    const startMs = Date.UTC(2026, 10, 26, 6);
+    const nowMs = startMs - MINUTE;
+    for (const [city, expectedCalls] of [["sf", 0], ["nyc", 1], ["london", 0]] as const) {
+      const venue = { ...anchor, city, lastVerifiedAt: nowMs - 8 * HOUR };
+      const provider = new SimulatedVenueProvider({ closedStatuses: { [venue.id]: "unknown" } });
+      const composite = new CompositeVenueProvider({ pool: sql, providers: [provider] });
+      const checked = await composite.verifyVenueOpenBeforeRecommend(venue, { startMs, nowMs });
+      expect(checked.providerCallsMade, city).toBe(expectedCalls);
+    }
+  }, T);
+
   test("maxVerifyCalls cap (default 5) and unknown-status cooldown bound external verification calls", async () => {
     await seedCuratedVenues(sql);
     const nowMs = SAT_15_SF;
@@ -783,6 +856,62 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     } finally {
       await sql`delete from platform.venue_api_cache where cache_key like 'venue-open:%provider-check-retention%'`;
       await sql`delete from platform.venues where id=${venue.id}`;
+    }
+  }, T);
+
+  test("Google current hours qualify a matching weekday only within the returned local week", async () => {
+    const seed = ALL_SEED_VENUES.find(venue => venue.id === "sf-sightglass-soma");
+    if (!seed) throw new Error("Missing San Francisco venue fixture");
+    const nowMs = fromLocal(2026, 11, 26, 10, "America/Los_Angeles");
+    const venue = { ...seed, id: "provider-dated-hours", googlePlaceId: "fixture-dated-place", lastVerifiedAt: nowMs - DAY };
+    const request: VenueRankRequest = {
+      city: "sf", members: [adultPrefs()], memberAreas: [], startMs: nowMs + 2 * HOUR, mode: "solo",
+    };
+    const outside = { ...request, startMs: nowMs + 7 * DAY + 2 * HOUR };
+    const calls: string[] = [];
+    const provider = new GooglePlacesProvider({
+      env: {}, apiKey: "fixture-places-key",
+      fetchImpl: async requestUrl => {
+        calls.push(String(requestUrl));
+        return Response.json({
+          businessStatus: "OPERATIONAL",
+          currentOpeningHours: {
+            periods: [{
+              open: { date: { year: 2026, month: 11, day: 26 }, day: 4, hour: 8, minute: 0 },
+              close: { date: { year: 2026, month: 11, day: 26 }, day: 4, hour: 18, minute: 0 },
+            }],
+          },
+        });
+      },
+    });
+    const composite = new CompositeVenueProvider({ pool: sql, providers: [provider], now: () => nowMs });
+    try {
+      await upsertVenue(sql, venue);
+      const otherVenueIds = (await listVenues(sql, { city: "sf" })).filter(row => row.id !== venue.id).map(row => row.id);
+      const run = (input: VenueRankRequest) => composite.pickVerifiedPrimaryAndBackup({
+        ...input, members: [adultPrefs({ visitedVenueIds: otherVenueIds })],
+      }, { requireFresh: true, maxVerifyCalls: 1 });
+
+      const covered = await run(request);
+      expect(covered.primary?.venue.id).toBe(venue.id);
+      const checkedVenue = covered.primary?.venue;
+      if (!checkedVenue) throw new Error("Expected the current local week to be verified");
+      expect(await readVenueOpenChecks(sql, [checkedVenue], request, nowMs)).toEqual(new Set([venue.id]));
+      await putCachedSearch(sql, {
+        cacheKey: `venue-open:${JSON.stringify([venue.id, venue.googlePlaceId, null, checkedVenue.lastVerifiedAt, Math.floor(outside.startMs / MINUTE), outside.mode, false])}`,
+        provider: "venue_open_check", city: "sf", payload: [], resultCount: 1, fetchedAt: nowMs, expiresAt: nowMs + DAY,
+      });
+      expect.soft(await readVenueOpenChecks(sql, [checkedVenue], outside, nowMs)).toEqual(new Set());
+
+      const uncovered = await run(outside);
+      expect.soft(uncovered.primary).toBeUndefined();
+      const stored = await getVenue(sql, venue.id);
+      expect(stored).toBeDefined();
+      expect.soft(await readVenueOpenChecks(sql, [stored!], outside, nowMs)).toEqual(new Set());
+      expect(calls).toHaveLength(2);
+    } finally {
+      await sql`delete from platform.venue_api_cache where cache_key like 'venue-open:%provider-dated-hours%'`;
+      await sql`delete from platform.venues where id = ${venue.id}`;
     }
   }, T);
 
