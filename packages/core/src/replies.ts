@@ -602,7 +602,8 @@ const EXACT_EN = /^(?:stop|stopall|stop all|unsubscribe|cancel|end|quit|optout|o
 const EXACT_ES = /^(?:para|parar|alto|baja|cancelar|detener|basta|no mas)$/;
 const STOP_RECEIVING_ES = "(?:(?<!\\b(?:no|nunca|jamas) )(?:quiero|me gustaria|deseo) dejar de recibir|no quiero recibir) (?:(?:estos|esos|tus|sus|mas) )?(?:mensajes|textos)";
 const FAVOR_DE_NO_ES = "(?:por favor |porfavor )?favor de no (?:volver a )?(?:enviarme|mandarme|escribirme|textearme|contactarme|llamarme|molestarme)(?: (?:mas|nunca|jamas|mensajes|textos|llamadas|sms|nada))*(?: (?:por favor|porfavor|gracias|ya))*";
-const LIKELY_ES = new RegExp(`^(?:no\\.? )?${FAVOR_DE_NO_ES}$|\\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|(?<!\\b(?:no|nunca|jamas) )de(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|(?<!\\b(?:no|nunca|jamas) )deje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|darme de baja|dame de baja|me quiero dar de baja|quitame de|borrame de|sacame de|numero equivocado|${STOP_RECEIVING_ES})\\b`);
+const REMOVE_ME_ES = "(?:elimina|borra|saca|quita|elimine|borre|saque|quite|eliminen|borren|saquen|quiten)me";
+const LIKELY_ES = new RegExp(`^(?:no\\.? )?${FAVOR_DE_NO_ES}$|\\b(?:no me (?:escribas|escriba|escriban|mandes|mande|manden|envies|envie|envien|contactes|contacte|contacten|textees|textee|texteen|mensajees|llames|llame|llamen)|(?<!\\b(?:no|nunca|jamas) )de(?:ja|jen) de (?:escribirme|mandarme|enviarme|mensajearme|textearme|contactarme|llamarme)|(?<!\\b(?:no|nunca|jamas) )deje de (?:escribirme|mandarme|enviarme|textearme|contactarme|llamarme)|no (?:mas|quiero) mensajes|ya no (?:quiero|me) (?:mensajes|escriban|escriba|manden|mande|envien|envie)|darme de baja|dame de baja|me quiero dar de baja|${REMOVE_ME_ES}|numero equivocado|${STOP_RECEIVING_ES})\\b`);
 const MSGS = "(?:texts?|texting|messages?|messaging|msgs?|sms|notifications?|spam)";
 const STOP_RECEIVING = `(?:stop|quit|cease) (?:receiving|getting) (?:(?:these|the|your|any|any more|all) )?${MSGS}`;
 const RECEIVING_REQUEST = `(?:(?:(?:i|we) (?:want|need) to|(?:i|we)(?:'d| would) like to) )?${STOP_RECEIVING}`;
@@ -1093,7 +1094,7 @@ const OPT_OUT_ES: RegExp[] = [
   /\bno quiero (?:recibir )?(?:mas )?mensajes\b/,
   new RegExp(`\\b${STOP_RECEIVING_ES}\\b`),
   /\b(?:darme|dame|dar|denme) de baja\b/,
-  /\b(?:eliminame|borrame|sacame|quitame|eliminen mi numero|borren mi numero)\b/,
+  new RegExp(`\\b(?:${REMOVE_ME_ES}|eliminen mi numero|borren mi numero)\\b`),
   /^(?:por favor |porfavor )?(?:(?:borra|elimina|cierra|borren|eliminen|cierren) (?:mi|mis) (?:cuenta|datos|perfil|informacion)|quiero (?:borrar|eliminar|cerrar) (?:mi|mis) (?:cuenta|datos|perfil|informacion))(?: (?:por favor|porfavor|gracias|ahora|ya))*$/,
   /\bya no me (?:escribas|escriba|escriban|envies|envie|mandes|mande)\b/,
   /\bno mas mensajes\b/,
