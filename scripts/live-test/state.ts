@@ -18,6 +18,7 @@ import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME, OBSERVATORY_COST_CA
 import { hasMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
+import { BACKEND_SHUTDOWN_CASE_ID, stagedBackendShutdownReceipt } from "./staged-backend-shutdown.ts";
 import { isVerifiedStagedOpsMetricsReceipt } from "./staged-ops-metrics.ts";
 import type {
   CaseCheckpoint,
@@ -289,6 +290,15 @@ export function markManualCase(
   now: Date = new Date(),
 ): CaseCheckpoint {
   let manualNotes = notes.trim();
+  if (def.id === BACKEND_SHUTDOWN_CASE_ID) {
+    if (outcome === "pass") {
+      const receipt = stagedBackendShutdownReceipt(manualNotes);
+      if (!receipt) throw new Error("LT-DEPLOY-04 requires the redacted staged shutdown receipt from the checklist.");
+      manualNotes = receipt;
+    } else if (manualNotes) {
+      throw new Error("Record a failed shutdown check without notes. Keep all private evidence outside the checkpoint.");
+    }
+  }
   if (isStagedCalendarCase(def.id)) {
     if (outcome === "pass") {
       const receipt = verifiedStagedCalendarReceipt(state.cases[def.id], manualNotes);
@@ -404,6 +414,10 @@ function verifiedStagedCalendarReceipt(checkpoint: CaseCheckpoint | undefined, n
 }
 
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
+  if (checkpoint?.id === BACKEND_SHUTDOWN_CASE_ID && (checkpoint.status === "passed" ||
+    (checkpoint.status === "manual_passed" && !stagedBackendShutdownReceipt(checkpoint.manualNotes ?? "")))) {
+    return "manual_pending";
+  }
   if (checkpoint && isStagedCalendarCase(checkpoint.id) && (checkpoint.status === "passed" ||
     (checkpoint.status === "manual_passed" && !verifiedStagedCalendarReceipt(checkpoint, checkpoint.manualNotes ?? "")))) return "pending";
   if (checkpoint?.id === "LT-CORE-06" && checkpoint.probeKey !== "signed_venue_rerank" &&

@@ -455,6 +455,8 @@ A server response or loopback fixture proves its own protocol behavior. Record n
 | `LT-DEPLOY-08` | `AUTO-LIVE` | 5 | **Backup & Privacy-Replay Restore Drill (`deploy/backup/`)** | Staging `BACKUP_*` + `RESTORE_*` + disposable DB | `backup.ts` writes encrypted snapshot to private R2 + pings `BACKUP_HEARTBEAT_URL`; `restore.ts --replay` replays post-backup STOPs, bans, and erasures before opening DB. | Drop disposable restore DB |
 | `LT-DEPLOY-09` | `AUTO-LIVE` | 5 | **Redacted Structured Logging** | Staging backend stdout logs during OTP/OAuth/Blooio/Eliza calls | Confirm zero raw E.164 phone numbers, zero OTP codes, zero Bearer tokens, zero cookies, and zero message bodies in JSON stdout logs (`DROP_KEYS` + `redact`). | Read-only |
 
+For LT-DEPLOY-04, keep the authorized staging drill log private. Confirm the two 503 responses on requests that reach the draining handler. Fresh connections may be refused after the listener closes. Submit a JSON receipt with `caseId` (`LT-DEPLOY-04`), `environment` (`staging`), the 40-character `backendRevision`, and the 64-character `privateReceiptSha256`. Include `healthStatus` (503), `healthReason` (`draining`), `newWorkStatus` (503), and `newWorkError` (`shutting_down`). Record `graceMs` and measured `inFlightDrainMs` as whole milliseconds, `inFlightCompleted` and `poolsClosed` as true, `exitCode` as 0, and `clean` as true. Use the receipt as the `--notes` value for `mark-manual LT-DEPLOY-04 --pass` after restoring staging.
+
 ---
 
 ### Suite 6 (`ext`) — External Events (Luma/Meetup/Partiful), Venues & Live Meetup Coordination (`LT-EXT-01` .. `LT-EXT-24`)

@@ -175,6 +175,7 @@ export type ProfileSubmissionGrant = Pick<Grant, "id" | "app" | "phoneKey" | "pe
 export type AssistantGrantCandidate = { grant: Grant; client: OAuthClient };
 
 export interface OAuthStore {
+  close?(force?: boolean): Promise<void>;
   putSignupDraft(d: SignupDraft, at: number): Promise<boolean>;
   deleteSignupDrafts(phoneKey: string, app: McpAppId): Promise<void>;
   useSignupPrefill(ask: SignupPrefillAsk, now: () => number): Promise<SignupDraftFields | undefined>;

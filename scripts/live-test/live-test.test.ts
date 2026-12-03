@@ -57,6 +57,7 @@ import {
 } from "./safety.ts";
 import {
   createEmptyState,
+  effectiveCheckpointStatus,
   loadState,
   markManualCase,
   readCaseLog,
@@ -370,6 +371,33 @@ describe("LT-MKT-06 Marketing budget qualification", () => {
     rmSync(checkpoint.logFile!);
     expect(selectRunnableCases([def], state).run).toEqual([def]);
   });
+});
+
+it("requires a complete redacted staged shutdown receipt for LT-DEPLOY-04", () => {
+  const def = getCaseById("LT-DEPLOY-04")!;
+  const state = createEmptyState();
+  recordCaseResult(state, def, { status: "manual_passed", manualNotes: "The staging restart passed" });
+  expect(effectiveCheckpointStatus(state.cases[def.id])).toBe("manual_pending");
+  expect(buildReportSummary([def], state, "state.json").totals.passed).toBe(0);
+  expect(selectRunnableCases([def], state).run).toEqual([def]);
+  const receipt = {
+    caseId: def.id, environment: "staging", backendRevision: "a".repeat(40), privateReceiptSha256: "b".repeat(64),
+    healthStatus: 503, healthReason: "draining", newWorkStatus: 503, newWorkError: "shutting_down",
+    graceMs: 25_000, inFlightDrainMs: 350, inFlightCompleted: true, poolsClosed: true, exitCode: 0, clean: true,
+  };
+  for (const notes of [
+    "", "The staging restart passed", JSON.stringify({ ...receipt, environment: "dev" }),
+    JSON.stringify({ ...receipt, healthStatus: 200 }), JSON.stringify({ ...receipt, newWorkStatus: 421 }),
+    JSON.stringify({ ...receipt, inFlightDrainMs: 25_001 }), JSON.stringify({ ...receipt, poolsClosed: false }),
+    JSON.stringify({ ...receipt, exitCode: 1, clean: false }), JSON.stringify({ ...receipt, log: "Private content" }),
+  ]) {
+    expect(() => markManualCase(state, def, "pass", notes)).toThrow("requires the redacted staged shutdown receipt");
+  }
+  expect(() => markManualCase(state, def, "fail", "Private content")).toThrow("without notes");
+  expect(markManualCase(state, def, "pass", JSON.stringify(receipt, null, 2))).toMatchObject({
+    status: "manual_passed", manualNotes: JSON.stringify(receipt),
+  });
+  expect(selectRunnableCases([def], state).run).toEqual([]);
 });
 
 it.skipIf(!pgAvailable)("LT-DEPLOY-05 verifies refused and authorized metrics on the same staging build", async () => {

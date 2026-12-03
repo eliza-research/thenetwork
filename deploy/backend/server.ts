@@ -111,12 +111,31 @@ async function main() {
     log.info("listening", { port: "staff", url: `http://${c.staff.host.includes(":") ? `[${c.staff.host}]` : c.staff.host}:${staff.port}` });
   }
 
+  let stopping = false;
   const stop = async (signal: string) => {
+    if (stopping) return;
+    stopping = true;
     log.info("shutdown", { signal });
-    const { clean } = await backend.shutdown(servers);
-    await trajectory.shutdown().catch(e => log.warn("trajectory shutdown failed", { error: (e as Error).message }));
-    const end = clean ? undefined : { timeout: 0 };
-    await Promise.allSettled([pool.end(end), opsPool.end(end), trajectoryPool.end(end), eventsPool?.end(end)]);
+    let { clean } = await backend.shutdown(servers);
+    const close = async (resource: string, run: () => Promise<void> | undefined) => {
+      try {
+        await run();
+      } catch (error) {
+        clean = false;
+        log.error("shutdown: cleanup failed", { resource, error: error instanceof Error ? error.message : String(error) });
+      }
+    };
+    await close("trajectory writer", () => trajectory.shutdown());
+    const force = !clean;
+    const end = force ? { timeout: 0 } : undefined;
+    await Promise.all([
+      close("health pool", () => pool.end(end)),
+      close("operations pool", () => opsPool.end(end)),
+      close("trajectory pool", () => trajectoryPool.end(end)),
+      close("public events pool", () => eventsPool?.end(end)),
+      close("OAuth pool", () => mcp?.store.close?.(force)),
+    ]);
+    log.info("shutdown complete", { clean });
     process.exit(clean ? 0 : 1);
   };
   process.on("SIGTERM", () => void stop("SIGTERM"));

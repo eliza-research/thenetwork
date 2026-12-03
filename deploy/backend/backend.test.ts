@@ -7,7 +7,7 @@ import { dirname, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { spawnProcess, spawnProcessSync } from "../../packages/core/src/runtime/process.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
-import { afterAll, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi, type TestContext } from "vitest";
 import { parse as parseToml } from "smol-toml";
 import { DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
@@ -818,6 +818,42 @@ describe("graceful shutdown", () => {
     expect(svc.closed).toBe(true);
   });
 
+  test.each(["listener", "service"] as const)("reports an unclean shutdown when the %s close fails", async failedClose => {
+    const { svc, release } = fakeService();
+    svc.slowTick = true;
+    const closeModes: boolean[] = [];
+    svc.close = async (force = false) => {
+      closeModes.push(force);
+      if (failedClose === "service" && !force) throw new Error("fixture service close failed");
+      svc.closed = true;
+    };
+    const backend = createBackend({ svc, config: cfg({ deployed: false }), log: silent, ping: async () => true });
+    const listener = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: backend.publicFetch });
+    try {
+      expect((await fetch(new URL("/healthz", listener.url))).status).toBe(200);
+      const tick = backend.startTicks();
+      await expect.poll(() => backend.inFlight).toBe(1);
+      const done = backend.shutdown([{ async stop(force = false) {
+        if (failedClose === "listener" && !force) throw new Error("fixture listener close failed");
+        await listener.stop(force);
+      } }]);
+      expect(backend.shutdown()).toBe(done);
+      expect(await Promise.race([done, sleep(20, "draining")])).toBe("draining");
+      expect(svc.closed).toBe(false);
+      release();
+      await tick;
+      expect(await done).toEqual({ clean: false });
+      expect(backend.draining).toBe(true);
+      expect(closeModes.at(-1)).toBe(true);
+      expect(svc.closed).toBe(true);
+      await expect(fetch(new URL("/healthz", listener.url))).rejects.toThrow();
+    } finally {
+      release();
+      await listener.stop(true);
+      await backend.shutdown();
+    }
+  });
+
   // spec/backendLifecycle.md, "The grace period covers listener and work drain"
   test("the shutdown grace period also bounds an in-flight HTTP response", async () => {
     const { svc } = fakeService();
@@ -872,11 +908,8 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
     });
   }
 
-  // spec/backendLifecycle.md, "The grace period covers listener and work drain"
-  test("migrates on boot, serves /healthz and /api/app per site host, refuses spoofed edges, drains real HTTP work on SIGTERM", async ({ annotate }) => {
+  beforeAll(async () => {
     url = await emptyDb("backend_boot");
-    const port = 20000 + (process.pid % 20000), staff = port + 1;
-    const graceMs = 25_000;
     // The owner migrates; the service runs as a network_service login that RLS applies to (the boot check refuses the owner).
     await migrate(url, { lockTimeout: "5s" });
     const owner = new SQL({ url, max: 1 });
@@ -891,6 +924,44 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
       await owner.unsafe(`grant connect on database ${new URL(url).pathname.slice(1)} to ${role}_events`);
       await owner`insert into network.public_event_imports (source, checked_at) values ('nyc-parks', now())`;
     } finally { await owner.close(); }
+  });
+
+  const closeFaults = {
+    health: { caller: "/deploy/backend/server.ts", application: "network-backend-health" },
+    audit: { caller: "/apps/observatory/src/staff.ts", application: "network-observatory-audit" },
+    oauth: { caller: "/packages/mcp/src/pg-store.ts", application: undefined },
+  } as const;
+
+  function poolCloseFault(resource: keyof typeof closeFaults): string {
+    const { caller, application } = closeFaults[resource];
+    const source = new URL("../../packages/core/src/runtime/postgres.ts", import.meta.url).href;
+    const wrapper = [
+      'export * from ' + JSON.stringify(source) + ';',
+      'import { SQL as RealSQL } from ' + JSON.stringify(source) + ';',
+      'export const SQL = new Proxy(RealSQL, { construct(Target, [options]) {',
+      '  const sql = new Target(options);',
+      '  if (options.connection?.application_name === ' + (JSON.stringify(application) ?? "undefined") + ') {',
+      '    const end = sql.end;',
+      '    sql.end = async (...args) => { await end(...args); throw new Error("fixture pool close failed"); };',
+      '  }',
+      '  return sql;',
+      '} });',
+    ].join("\n");
+    const hook = [
+      'import { registerHooks } from "node:module";',
+      'registerHooks({ resolve(specifier, context, next) {',
+      '  const resolved = next(specifier, context);',
+      '  if (resolved.url === ' + JSON.stringify(source) + ' && context.parentURL?.endsWith(' + JSON.stringify(caller) + '))',
+      '    return { ...resolved, url: ' + JSON.stringify("data:text/javascript," + encodeURIComponent(wrapper)) + ' };',
+      '  return resolved;',
+      '} });',
+    ].join("\n");
+    return "data:text/javascript," + encodeURIComponent(hook);
+  }
+
+  async function exerciseShutdown(closeFault: keyof typeof closeFaults | undefined, annotate: TestContext["annotate"]) {
+    const port = 20000 + (process.pid % 20000), staff = port + 1;
+    const graceMs = 25_000;
     const svcUrl = Object.assign(new URL(url), { username: role }).toString();
     const eventsUrl = Object.assign(new URL(url), { username: `${role}_events` }).toString();
     const env: NodeJS.ProcessEnv = {
@@ -899,7 +970,8 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
       PLATFORM_DB_ENVIRONMENT_INIT: "1", BUILD_ID: "boot-test", NODE_ENV: "", NETWORK_CHANNEL: "",
       R2_ENDPOINT: "https://r2.example.test", R2_BUCKET: "boot-photos", R2_ACCESS_KEY_ID: "fixture", R2_SECRET_ACCESS_KEY: "fixture",
     };
-    const proc = spawnProcess([process.execPath, "--import", "tsx", `${import.meta.dirname}/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
+    const faultImport = closeFault ? ["--import", poolCloseFault(closeFault)] : [];
+    const proc = spawnProcess([process.execPath, "--import", "tsx", ...faultImport, `${import.meta.dirname}/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
     const out = new Response(proc.stdout).text();
     const err = new Response(proc.stderr).text();
     let exited: { code: number; at: number } | undefined;
@@ -986,6 +1058,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
         await expect.poll(() => Promise.all([freshLoopbackConnection(port), freshLoopbackConnection(staff)]), { timeout: 5000 })
           .toEqual(["ECONNREFUSED", "ECONNREFUSED"]);
         expect(exited).toBeUndefined();
+        expect(proc.kill("SIGINT")).toBe(true);
         expect(await requestWaiting(holder.pid)).toBe(true);
         return { response, signalAt };
       });
@@ -996,7 +1069,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
       expect(responseMs).toBeLessThan(graceMs);
       await expect.poll(() => exited !== undefined, { timeout: graceMs + 5000 }).toBe(true);
       const completion = await exit;
-      expect(completion.code).toBe(0);
+      expect(completion.code).toBe(closeFault ? 1 : 0);
       const [sessions] = await monitor<{ count: number }[]>`
         select count(*)::int as count from pg_stat_activity
         where datname = current_database() and usename in (${role}, ${`${role}_events`})
@@ -1004,7 +1077,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
       expect(sessions?.count).toBe(0);
       await annotate(JSON.stringify({
         graceMs, responseMs, exitMs: Math.round(completion.at - held.signalAt),
-        responseStatus: response.status, exitCode: completion.code, remainingDatabaseSessions: sessions?.count,
+        responseStatus: response.status, exitCode: completion.code, remainingDatabaseSessions: sessions?.count, closeFault,
         newPublicConnection: "ECONNREFUSED", newStaffConnection: "ECONNREFUSED",
       }), "LT-DEPLOY-04");
     } finally {
@@ -1014,15 +1087,29 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
     const logs = await out;
     const lines = logs.trim().split("\n");
     for (const l of lines) expect(() => JSON.parse(l)).not.toThrow();
-    expect(logs).toMatch(/"msg":"shutdown complete".*"clean":true/);
-    expect(logs).not.toMatch(/"msg":"shutdown: close failed"/);
+    expect(lines.filter(line => line.includes('"msg":"shutdown"'))).toHaveLength(1);
+    const shutdown = lines.filter(line => line.includes('"msg":"shutdown complete"'));
+    expect(shutdown).toHaveLength(1);
+    expect(JSON.parse(shutdown[0]!)).toMatchObject({ clean: closeFault === undefined });
+    if (closeFault) {
+      expect(logs).toMatch(/"msg":"shutdown: cleanup failed".*"error":"fixture pool close failed"/);
+    } else {
+      expect(logs).not.toMatch(/"msg":"shutdown: cleanup failed"/);
+    }
     expect(logs).toMatch(/"sends":"dry-run"/);
     expect(logs).not.toMatch(/"sends":"(blooio|eliza_cloud)"/);
     expect(logs).toMatch(/"msg":"sends".*"channel":"dry-run".*"inbound":"backend webhook".*"turnReplies":"sent by the gateway"/);
     expect(logs).toMatch(/"msg":"mcp".*"enabled":true/);
     expect(logs).toMatch(/"msg":"photo relay".*"enabled":true/);
     expect(logs).not.toMatch(/"msg":"photo relay".*"version"/);
-  }, 60_000);
+  }
+
+  // spec/backendLifecycle.md, "The grace period covers listener and work drain"
+  test("migrates on boot, serves /healthz and /api/app per site host, refuses spoofed edges, drains real HTTP work on SIGTERM",
+    { timeout: 60_000 }, ({ annotate }) => exerciseShutdown(undefined, annotate));
+
+  test.for(["health", "audit", "oauth"] as const)("real SIGTERM reports a %s pool close failure",
+    { timeout: 60_000 }, (closeFault, { annotate }) => exerciseShutdown(closeFault, annotate));
 });
 
 // spec/publicEventCatalog.md, "The backend scans once a day, at most one process at a time, and waits after a failed attempt"
