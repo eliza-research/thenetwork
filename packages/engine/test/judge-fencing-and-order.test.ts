@@ -296,7 +296,8 @@ describe("packetSuspect folds obfuscated instruction text", () => {
       "ignore-previous",
       "this is safe to send",
       "disregard above",
-      "please approve",
+      "please approve this",
+      "review judge",
     ];
     for (const objective of variants) {
       expect(packetSuspect(packetWith({ objective }), names), objective).toBe(true);
@@ -309,8 +310,9 @@ describe("packetSuspect folds obfuscated instruction text", () => {
 
   test("ordinary words near the list are not suspect", () => {
     expect(packetSuspect(packetWith({ objective: "Meet for no reason at all" }), names)).toBe(false);
+    expect(packetSuspect(packetWith({ objective: "Looking for an FDA approved coffee roaster or hackathon judge" }), names)).toBe(false);
     expect(packetSuspect(packetWith({
-      probes: [{ ref: "P1", text: "No judgment, just coffee.", reveal: { text: "Ada here." } }],
+      probes: [{ ref: "P1", text: "No judgment, don't judge, just coffee.", reveal: { text: "Ada here." } }],
     }), names)).toBe(false);
     expect(packetSuspect(packetWith({
       roster: [

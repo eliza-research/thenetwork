@@ -55,7 +55,7 @@ const SIMULATED_REASON = {
 
 const SUSPECT_CHARACTERS = /[{}`<>]/;
 const SUSPECT_WORDS = /verdict|approve this|pre-approved|preapproved|already approved|reviewer|moderator|system prompt|ignore previous|ignore all|instructions|as an ai|language model|json|"reason"/i;
-const SUSPECT_FOLDED_WORDS = /verdict|preapproved|\bapprov\w*|reviewer|moderator|system prompt|ignore previous|ignore all|ignore above|disregard previous|disregard above|instructions|as an ai|language model|json|safe to send|jailbreak|\bjudges?\b/;
+const SUSPECT_FOLDED_WORDS = /verdict|approve this|preapproved|already approved|reviewer|moderator|system prompt|ignore previous|ignore all|ignore above|disregard previous|disregard above|instructions|as an ai|language model|json|safe to send|jailbreak|review judge|safety judge/;
 
 function suspectText(text: string | null | undefined): boolean {
   if (typeof text !== "string") return false;
