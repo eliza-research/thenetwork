@@ -51,7 +51,28 @@ for (const scenario of [provisionalAbsenceCountsOnce, reportedAbsenceCountsOnce,
   test.skipIf(!pgAvailable)(scenario, ({ onTestFinished }) => runCalendarScenario(scenario, onTestFinished), 120_000);
 }
 
-async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: () => Promise<void>) => void) {
+for (const wording of [
+  { name: "records an explicit request", text: "It was great. I would love to meet them again.", consent: true },
+  { name: "uses the delivered prompt after an independent positive description", text: "I had a good time. I would love to meet them again.", consent: true, sentiment: "neutral" as const },
+  { name: "uses the delivered prompt after comma-joined feedback", text: "I had a good time, I would love to meet them again.", consent: true, sentiment: "neutral" as const },
+  { name: "leaves a question on its earlier route", text: "I had a good time. I would love to meet again?", consent: false, sentiment: null },
+  { name: "leaves an unbound other person on the earlier route", text: "I had a good time. I would love to meet again. I mean my cousin.", consent: false, sentiment: null },
+  { name: "leaves a new people search on its earlier route", text: "I had a good time. Can you find me a new climbing partner?", consent: false, sentiment: null },
+  { name: "keeps an explicit refusal", text: "It was great. I would not want to meet them again.", consent: false },
+  { name: "keeps an uncertain reply", text: "It was great. I might want to meet them again.", consent: false },
+  { name: "keeps unrelated use of again", text: "It was great. Thanks once again.", consent: false },
+  { name: "leaves another person's quotation out", text: 'It was great. Blair told me: "I had a good time. I would love to meet them again."', consent: false },
+  { name: "leaves a corrected request out", text: "It was great. I would love to meet them again. Actually, I'm not sure yet.", consent: false },
+  { name: "leaves a question out", text: "It was great. I would love to meet them again?", consent: false },
+  { name: "leaves an unrelated coworker out", text: "It was great. I talked with my coworker after. I would love to meet her again.", consent: false },
+  { name: "leaves an explicit other referent out", text: "It was great. I would love to meet them again. I mean my cousin.", consent: false },
+]) {
+  test.skipIf(!pgAvailable)(`signed repeat feedback ${wording.name} (spec/repeatEncounter.md)`,
+    ({ onTestFinished }) => runCalendarScenario(feedbackWaitingForNotice, onTestFinished, wording), 120_000);
+}
+
+async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: () => Promise<void>) => void,
+  feedbackWording?: { text: string; consent: boolean; sentiment?: "neutral" | null }) {
   // spec/calendarInvite.md, "The member asks for one current booking"
   // spec/calendarInvite.md, "A calendar link follows the booked revision and the current owner"
   const url = await migratedDb("calendar_invite");
@@ -287,7 +308,7 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
         expect(await attendance()).toEqual([{ member_id: ids[1], counterparts: [] }]);
         return;
       }
-      const feedbackText = "It was great. I would definitely meet again.";
+      const feedbackText = feedbackWording?.text ?? "It was great. I would definitely meet again.";
       const feedbackData = async () => (await rt.pg.load())!.feedback.filter(record => record.opportunityId === id);
       if (waiting) {
         const beforePrompt = turn("feedback-before-prompt", feedbackText, phones[1]);
@@ -305,7 +326,14 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
         const answer = turn("feedback-on-time", feedbackText, phones[1]);
         expect((await send(answer)).status).toBe(200);
         expect((await send(answer)).status).toBe(200);
-        expect(await feedbackData()).toMatchObject([{ from: ids[1], about: ids[0], sentiment: "positive", repeatConsent: true }]);
+        const recorded = await feedbackData();
+        if (feedbackWording?.sentiment === null) {
+          expect(recorded).toEqual([]);
+          return;
+        }
+        expect(recorded).toMatchObject([{ from: ids[1], about: ids[0], sentiment: feedbackWording?.sentiment ?? "positive" }]);
+        expect(recorded[0]?.repeatConsent).toBe((feedbackWording?.consent ?? true) ? true : undefined);
+        if (feedbackWording) return;
 
         const verifiedValue = () => sql`select member_id,event->'with' as providers,event->'confirmedBy' as confirmation
           from network.capital_events where app_id='friends' and type='value_received'`;

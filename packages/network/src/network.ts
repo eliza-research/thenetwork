@@ -2253,9 +2253,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const isRequest = c.kind === "people_request" || c.kind === "plans_request";
     const factualFeedback = c.kind === "other" && this.explicitlyConfirmsAttendance(body, true);
-    if ((aw?.kind === "feedback" && !isRequest && c.kind !== "invite_friend") || ((c.kind === "feedback_like" || factualFeedback) && aw?.kind !== "interview")) {
+    const feedbackOpp = aw?.kind === "feedback" ? this.opps.get(aw.oppId!) : undefined;
+    const answersFeedback = aw?.kind === "feedback" && c.kind !== "invite_friend" &&
+      (!isRequest || (c.kind === "people_request" && !c.directPeopleAsk && feedbackOpp &&
+        !feedbackOpp.plan && !feedbackOpp.seat && feedbackOpp.participants.length === 2 &&
+        explicitRepeatRequest(body, { requireCounterpart: true })));
+    if (answersFeedback || ((c.kind === "feedback_like" || factualFeedback) && aw?.kind !== "interview")) {
       // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
-      const o = aw?.kind === "feedback" ? this.opps.get(aw.oppId!) : this.feedbackDue(m, now);
+      const o = aw?.kind === "feedback" ? feedbackOpp : this.feedbackDue(m, now);
       if (o && this.feedbackCandidate(m.id, o, now)) {
         const f = feedbackOf(body);
         const ack = c.kind === "ack" && f.sentiment === "neutral" && !f.selfNoShow && !f.otherNoShow && !(o.plan && planAgainOf(body) !== "unclear");
