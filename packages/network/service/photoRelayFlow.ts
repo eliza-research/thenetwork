@@ -679,8 +679,21 @@ export class PhotoRelayFlow {
   }
 
   private async draftIsNewest(who: Who, e164: string, rowId: string, draft: PhotoDraft): Promise<boolean> {
+    if (draft.promptVia === "send") {
+      const [receipt] = await who.rt.scoped(tx => tx<{ sent_at: Date }[]>`select sent.sent_at from platform.outbound sent
+        join platform.inbound answer on answer.id=${inboundRowOf(rowId)} and answer.sender_hash=${this.d.phoneKey(e164)}
+        where sent.app_id=${who.app} and sent.id=${draft.promptKey} and sent.member_id=${who.memberId} and sent.to_address=${e164}
+          and sent.status in ('accepted','sent','delivered','read') and sent.provider_message_id is not null
+          and sent.sent_at>=${new Date(draft.shownAt)} and sent.sent_at<least(answer.received_at,answer.arrived_at)
+          and not exists (
+            select 1 from network.messages later
+            left join platform.outbound delivery on delivery.app_id=later.app_id and delivery.id=later.id
+            where later.app_id=sent.app_id and later.member_id=sent.member_id and later.direction='outbound' and later.id<>sent.id
+              and greatest(later.ts,delivery.sent_at)>=sent.sent_at
+          )`);
+      return !!receipt && !(await this.inboundSince(e164, rowId, receipt.sent_at.getTime()));
+    }
     const newest = await this.newestOutbound(who);
-    if (draft.promptVia === "send") return !!newest && newest.id === draft.promptKey && !(await this.inboundSince(e164, rowId, newest.ts));
     if (newest && newest.ts >= draft.shownAt) return false;
     const [current] = await this.d.sql`select arrived_at from platform.inbound where id=${inboundRowOf(rowId)}`;
     const [previous] = await this.d.sql`select id from platform.inbound where sender_hash=${this.d.phoneKey(e164)} and id<>${inboundRowOf(rowId)}
