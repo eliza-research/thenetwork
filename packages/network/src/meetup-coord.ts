@@ -8,6 +8,7 @@ import {
   isNameOnlyVenueListing,
   LeakGuard,
   MINUTE,
+  quoteOpenByLength,
   shouldPivotToBackupV2,
   shouldQuarantineVenue,
   type AppId,
@@ -169,6 +170,28 @@ const OUTFIT_UNCOLORED_RX = new RegExp(
 const LANDMARK_RX =
   /\b((?:by|near|at|outside|inside|in front of|next to|under)\s+(?:the\s+)?(?:main\s+|front\s+|back\s+|side\s+|corner\s+|window\s+|patio\s+)?(?:entrance|door|bar|counter|window|patio|tables?|booths?|benches?|clock|arch(?:way)?|fountain|stairs|steps|host\s+stand|awning|sign|gate|lobby|courtyard|atrium|garden|bridge|overlook|plaza))\b/i;
 
+const FIRST_PERSON_ARRIVAL_RX =
+  /\b(?:we're\s+(?:here|outside|out\s+front)|we\s+(?:are\s+here|arrived)|(?:i|we)\s+(?:got\s+here|walked\s+in|pulled\s+up))\b/g;
+const DEPENDENT_ARRIVAL_LEAD = /\b(?:if|unless|when|whether|in\s+case)\b[^,]*$/;
+const PAST_ARRIVAL_TIME = String.raw`(?:yesterday|earlier\s+today|last\s+(?:night|week|month|year))\b`;
+const PAST_ARRIVAL_LEAD = new RegExp(String.raw`\b${PAST_ARRIVAL_TIME}\s*,?\s*$`);
+const PAST_ARRIVAL_TAIL = new RegExp(String.raw`^\s+${PAST_ARRIVAL_TIME}`);
+
+function hasCurrentFirstPersonArrival(text: string): boolean {
+  const quoted = quoteOpenByLength(text.replace(/[“”]/g, '"'));
+  for (const clause of text.matchAll(/[^.!?;\n]+\??/g)) {
+    if (clause[0].endsWith("?")) continue;
+    for (const cue of clause[0].matchAll(FIRST_PERSON_ARRIVAL_RX)) {
+      if (quoted[clause.index + cue.index]) continue;
+      const before = clause[0].slice(0, cue.index);
+      const after = clause[0].slice(cue.index + cue[0].length);
+      if (arrivalCueNegated(clause[0], cue.index) || DEPENDENT_ARRIVAL_LEAD.test(before) || PAST_ARRIVAL_LEAD.test(before) || PAST_ARRIVAL_TAIL.test(after)) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
 const ETA_RX = /\b(?:in\s+(?:about\s+|like\s+)?|about\s+|like\s+)?(\d{1,2})(?:\s*-\s*\d{1,2})?\s*(?:min|mins|minutes?|m(?=\s*(?:out|away|late|behind|$|[.,!?])))\b/i;
 
 const GROUP_LOCATE_AFTER_PARTIAL_MET_RX =
@@ -266,7 +289,8 @@ export function parseArrivalText(body: string, lastNames: readonly string[] = []
     state = "seated";
   } else if (
     /^\s*here[.!?\s]*$/.test(t) ||
-    arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+here|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/)
+    arrivalCue(t, /\b(?:i'?m\s+(?:here|outside|out\s+front)|im\s+(?:here|outside|out\s+front)|i\s+am\s+here|just\s+(?:arrived|got\s+here|walked\s+in|pulled\s+up|made\s+it)|made\s+it|here\s+now|i\s+arrived|waiting\s+(?:by|at|outside|inside|near|out\s+front)|standing\s+(?:by|at|outside|inside|near|out\s+front)|at\s+the\s+(?:entrance|door|bar|patio))\b/) ||
+    hasCurrentFirstPersonArrival(t)
   ) {
     state = "arrived";
   } else if (

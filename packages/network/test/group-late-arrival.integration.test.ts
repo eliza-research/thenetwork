@@ -150,6 +150,17 @@ test("an exact signed report reaches only the other booked person", async () => 
   expect(world.sent.slice(mark).filter(message => message.body === pairNotice).map(message => message.to)).toEqual(["b"]);
 });
 
+const firstPersonArrivalCases = {
+  "onsite-first-person-direct": { text: "I got here.", arrived: true },
+  "onsite-first-person-plural": { text: "We’re here.", arrived: true },
+  "onsite-first-person-conditional": { text: "If we are here by 6, we can order.", arrived: false },
+  "onsite-first-person-quoted": { text: "Jo texted ‘I got here’.", arrived: false },
+  "onsite-first-person-history": { text: "When I walked in last week, it was empty.", arrived: false },
+  "onsite-first-person-past": { text: "I walked in last week.", arrived: false },
+  "onsite-first-person-third-person": { text: "They were here earlier.", arrived: false },
+  "onsite-first-person-separate-cue": { text: "When I walked in last week, it was empty. We’re outside.", arrived: true },
+} as const;
+
 test.skipIf(!pgAvailable).each([
   { size: 3, finish: "deadline" },
   { size: 3, finish: "receipt" },
@@ -165,7 +176,8 @@ test.skipIf(!pgAvailable).each([
   { size: 4, finish: "group-met-mixed-locate" },
   { size: 4, finish: "group-met-locate-control" },
   { size: 2, finish: "pair-met" },
-])("the signed arrival turn uses current booking authority for $size members ($finish)", async ({ size, finish }) => {
+  ...Object.entries(firstPersonArrivalCases).map(([finish, firstPerson]) => ({ size: 2, finish, firstPerson })),
+])("the signed arrival turn uses current booking authority for $size members ($finish)", async ({ size, finish, ...scenario }) => {
   const url = await migratedDb("group_late");
   const sql = new SQL(url);
   const app = APPS.friends;
@@ -339,6 +351,27 @@ test.skipIf(!pgAvailable).each([
       });
       const onset = meetingAt + 35 * MINUTE;
       clock.set(finish === "onsite-stale" ? meetingAt + 46 * MINUTE : onset);
+      if ("firstPerson" in scenario && scenario.firstPerson) {
+        const { text, arrived } = scenario.firstPerson;
+        const before = calls.length;
+        const report = () => turnAt("synthetic-first-person-cue", text, phones[1]!);
+        expect((await report()).status).toBe(200);
+        await rt.deliver();
+        expect((await report()).status).toBe(200);
+        const meetup = (await rt.pg.load())!.meetups?.meetups.find(entry => entry.meetupId === oppId);
+        const checkedIn = arrived ? [ids[1]] : [];
+        expect(meetup).toMatchObject({
+          arrivedIds: checkedIn,
+          checkedInIds: checkedIn,
+          met: false,
+          closed: false,
+          updates: arrived ? [expect.objectContaining({ memberId: ids[1], state: "arrived" })] : [],
+        });
+        expect(meetup?.firstArrivedAtMs).toBe(arrived ? onset : undefined);
+        expect(calls.slice(before).filter(call => call.to === phones[0]).map(call => call.text))
+          .toEqual(arrived ? [expect.stringContaining("just arrived")] : []);
+        return;
+      }
       if (finish !== "onsite-stale") {
         expect((await reportAt("synthetic-out-of-late-window")).status).toBe(200);
         expect((await rt.pg.load())?.opps[0]?.lateArrivalReported).toBeUndefined();
