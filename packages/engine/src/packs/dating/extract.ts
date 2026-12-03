@@ -930,8 +930,8 @@ const TASTE_LEX: RegExp[] = [
   /\b(?:ambitious|driven|motivated|career[ -]?focused|goal[ -]?oriented)\b/,
   /\b(?:homebody|cozy|cosy|stay[ -]?at[ -]?home)\b/,
 ];
-const TYPE_WANTS_CUE = /\b(?:my type is|i click with|kind of person i|type of person i|looking for someone|someone who'?s|i'?m into (?:\w+ )?(?:people|guys|girls|men|women)|i like (?:\w+ )?(?:people|guys|girls|men|women))\b/;
-const TYPE_SELF_CUE = /\b(?:friends (?:would )?(?:describe me|say i'?m|say i am)|describe myself|describe me as|people describe me)\b/;
+const TYPE_WANTS_CUE = /\b(?:my type is|i click with|kind of person i|type of person i|looking for someone|someone who'?s|i want (?:someone|(?:an? )?(?:[\w-]+(?:,| and)?\s+)*(?:guys?|girls?|men|women|person|people))|i prefer (?:[\w-]+(?:,| and)?\s+)*(?:people|guys|girls|men|women)|i'?m drawn to (?:[\w-]+(?:,| and)?\s+)*(?:people|guys|girls|men|women)|i go for (?:[\w-]+(?:,| and)?\s+)*(?:people|guys|girls|men|women|types?)|i'?m into (?:[\w-]+(?:,| and)?\s+)*(?:people|guys|girls|men|women)|i like (?:[\w-]+(?:,| and)?\s+)*(?:people|guys|girls|men|women))\b/;
+const TYPE_SELF_CUE = /\b(?:friends (?:would )?(?:describe me|say i'?m|say i am|call me)|describe myself|describe me as|people (?:describe me|say i'?m|say i am))\b/;
 const QUOTED_SPAN = /"[^"]*"|(?<![a-z0-9])'[^']*'(?![a-z0-9])/g;
 const REPORTED_SPEECH = /\b(?:she|he|they|my (?:friend|sister|brother|roommate|mom|mum|dad|ex|coworker|cousin|bff))\s+(?:said|says|told)\b/;
 

@@ -39,4 +39,56 @@ describe("dating type answer", () => {
       expect(p.typeSelf, text).toBeUndefined();
     }
   });
+
+  it("stores wants stated with want/prefer/drawn-to/go-for wording", () => {
+    for (const [text, wants] of [
+      ["I want someone adventurous and artsy.", [1, 0, 1, 0, 0]],
+      ["I want someone who's adventurous.", [1, 0, 0, 0, 0]],
+      ["I want an adventurous guy.", [1, 0, 0, 0, 0]],
+      ["I want adventurous people.", [1, 0, 0, 0, 0]],
+      ["I want adventurous guys.", [1, 0, 0, 0, 0]],
+      ["I prefer adventurous people.", [1, 0, 0, 0, 0]],
+      ["I'm drawn to adventurous people.", [1, 0, 0, 0, 0]],
+      ["I go for adventurous types.", [1, 0, 0, 0, 0]],
+    ] as const) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants?.value, text).toEqual(wants);
+      expect(p.typeSelf, text).toBeUndefined();
+    }
+  });
+
+  it("stores multi-adjective wants with into/like wording", () => {
+    for (const [text, wants] of [
+      ["I'm into adventurous and artsy guys.", [1, 0, 1, 0, 0]],
+      ["I like adventurous, artsy people.", [1, 0, 1, 0, 0]],
+    ] as const) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants?.value, text).toEqual(wants);
+      expect(p.typeSelf, text).toBeUndefined();
+    }
+  });
+
+  it("stores self-descriptions stated as what people say or friends call me", () => {
+    for (const [text, self] of [
+      ["People say I'm adventurous.", [1, 0, 0, 0, 0]],
+      ["My friends call me adventurous.", [1, 0, 0, 0, 0]],
+    ] as const) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants, text).toBeUndefined();
+      expect(p.typeSelf?.value, text).toEqual(self);
+    }
+  });
+
+  it("does not store a type from a want without a taste word", () => {
+    for (const text of [
+      "I want someone to talk to.",
+      "I want a guy to fix my sink.",
+      "I like tall people.",
+      "I want tall people.",
+    ]) {
+      const p = extractSlopProfile([text]);
+      expect(p.typeWants, text).toBeUndefined();
+      expect(p.typeSelf, text).toBeUndefined();
+    }
+  });
 });
