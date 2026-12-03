@@ -10455,7 +10455,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const meeting = this.opps.get(hook.oppId);
       if (meeting) (meeting.feedbackPromptedAt ??= {})[m.id] = delivery.ts;
     }
-    if (proactive && (this.ctx.initialInviteReceipt || delivery.status === "delivered")) {
+    if (proactive && o.hook?.t !== "standing_renewal" && (this.ctx.initialInviteReceipt || delivery.status === "delivered")) {
       const opportunityId = o.hook?.t === "probe" || o.hook?.t === "plan_probe" ? o.hook.oppId : undefined;
       const seen = m.pendingAsks.some(invite => invite.deliveryId === delivery.id || (opportunityId !== undefined && invite.opportunityId === opportunityId));
       if (!seen) m.pendingAsks.push({ kind, at: now, opportunityId, deliveryId: delivery.id,
