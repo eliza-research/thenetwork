@@ -8797,7 +8797,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (valid && !valid()) continue;
       const deferredOpp = d.meta.proposalId ? this.opps.get(d.meta.proposalId) : undefined;
       if (closedOpportunityRowStale(deferredOpp?.stage === "closed", d.kind === "cancellation")) continue;
-      if (!this.timingOk(m, d.timing ?? "logistics", now) || (d.o.hook?.t === "drop_notice" && !this.streakOpen(m, d.kind, d.timing ?? "logistics")) || (d.o.hook?.t === "crew_offer" && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked"))) { this.deferred.push(d); continue; }
+      if (!this.timingOk(m, d.timing ?? "logistics", now) || ((d.o.hook?.t === "drop_notice" || d.o.hook?.t === "meetup_pivot") && !this.streakOpen(m, d.kind, d.timing ?? "logistics")) || (d.o.hook?.t === "crew_offer" && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked"))) { this.deferred.push(d); continue; }
       // spec/meetingReschedule.md, "A named booking notice still needs every recorded seat"
       const booking = d.o.hook?.t === "reveal" ? this.opps.get(d.o.hook.oppId) : undefined;
       const roster = d.meta.participants;
@@ -10366,7 +10366,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const timing = o.minorClose ? "now" : this.timingOf(kind, proactive || unsol, reply);
     if (timing !== "now") {
       const streak = !this.streakOpen(m, kind, timing);
-      if (streak && (o.hook?.t !== "drop_notice" || o.noDefer)) return this.refuse(m.id, kind, "conversation_streak", fns);
+      if (streak && ((o.hook?.t !== "drop_notice" && o.hook?.t !== "meetup_pivot") || o.noDefer)) return this.refuse(m.id, kind, "conversation_streak", fns);
       if (streak || !this.timingOk(m, timing, now)) {
         if (o.noDefer) return "deferred";
         this.deferred.push({ memberId: m.id, body, meta, kind, o, timing });
