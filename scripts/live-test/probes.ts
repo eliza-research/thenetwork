@@ -39,6 +39,7 @@ import {
   SIGNED_MEETUP_FEEDBACK_TESTS,
   CORE_SHARED_LINE_TESTS,
   CORE_SHARED_LINE_TEST_TITLES,
+  OBSERVATORY_READ_LOGIN_TESTS,
   TEEN_POLICY_TESTS,
   TEEN_POLICY_TEST_TITLES,
   VENUE_AUDIT_TESTS,
@@ -1769,22 +1770,26 @@ const accountErasureAcceptance: ProbeHandler = async ctx => {
   }
 };
 
-const observatoryCostAcceptance: ProbeHandler = async ctx => {
+async function observatoryAcceptance(
+  ctx: ProbeContext,
+  testsByFile: Readonly<Record<string, readonly string[]>>,
+  subject: string,
+): Promise<ProbeResult> {
   const port = configuredPostgresPort(ctx.env);
   if (!validLocalPostgresPort(port)) {
     return { status: "blocked", summary: "Set OBSERVATORY_PG_PORT to a valid local test port other than the reserved port 54329." };
   }
   if (!await checkTcpPort("127.0.0.1", port)) {
-    return { status: "blocked", summary: `Local cost acceptance requires Postgres on 127.0.0.1:${port}.` };
+    return { status: "blocked", summary: `Local Observatory acceptance requires Postgres on 127.0.0.1:${port}.` };
   }
   const fixtureEnv = {
     PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
     OBSERVATORY_PG_PORT: String(port), OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
   };
-  const dir = mkdtempSync(join(tmpdir(), "network-live-cost-"));
+  const dir = mkdtempSync(join(tmpdir(), "network-live-observatory-"));
   try {
     const reportPath = join(dir, "results.json");
-    const files = Object.entries(OBSERVATORY_COST_TESTS);
+    const files = Object.entries(testsByFile);
     const titles = files.flatMap(([, tests]) => [...tests]);
     const pattern = `(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
     const proc = runSubprocess(process.execPath, [
@@ -1801,7 +1806,7 @@ const observatoryCostAcceptance: ProbeHandler = async ctx => {
     return {
       status: passed ? "manual_pending" : "failed",
       summary: passed
-        ? `${titles.length} local Cost panel acceptance tests passed. Record the staging evidence to complete ${ctx.caseDef.id}.`
+        ? `${titles.length} local ${subject} acceptance tests passed. Record the staging evidence to complete ${ctx.caseDef.id}.`
         : `${unverifiedTests.length} of ${titles.length} required local tests lack a passing result. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
       command: proc.commandLine,
       exitCode: proc.exitCode,
@@ -1811,7 +1816,7 @@ const observatoryCostAcceptance: ProbeHandler = async ctx => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-};
+}
 
 const coreSharedLineAcceptance: ProbeHandler = async ctx => {
   const port = localPostgresPort(ctx.env);
@@ -2056,7 +2061,8 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
   staged_site_smoke: stagedSiteSmoke,
   chatgpt_connector_checklist: manualChecklistProbe,
-  observatory_cost_acceptance: observatoryCostAcceptance,
+  observatory_cost_acceptance: ctx => observatoryAcceptance(ctx, OBSERVATORY_COST_TESTS, "Cost panel"),
+  observatory_read_login_acceptance: ctx => observatoryAcceptance(ctx, OBSERVATORY_READ_LOGIN_TESTS, "Observatory read-login"),
   day_of_coordination_probe: dayOfCoordinationProbe,
   marketing_live_probe: marketingLiveProbe,
   marketing_cache_acceptance: marketingCacheAcceptance,

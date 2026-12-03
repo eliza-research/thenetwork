@@ -35,6 +35,8 @@ import {
   TEEN_POLICY_TEST_TITLES,
   FRIENDS_SIGNED_PLAN_TITLES,
   LIVE_TEST_MANIFEST,
+  OBSERVATORY_READ_LOGIN_CASE_ID,
+  OBSERVATORY_READ_LOGIN_TESTS,
   SIGNED_MEETUP_FEEDBACK_TESTS,
   USER_CREDENTIAL_MANIFEST,
   VENUE_AUDIT_TESTS,
@@ -1013,6 +1015,56 @@ describe("LT-CORE-17 signed Friends qualification", () => {
     expect(override.cases.map(c => c.classification)).toEqual(["ready", "ready"]);
     const skipped = await runPreflight([friends, generic], { env, skipNetworkChecks: true });
     expect(skipped.cases.map(c => c.classification)).toEqual(["ready", "ready"]);
+  });
+});
+
+describe("LT-OBS-10 read login acceptance", () => {
+  it("reopens generic passes and leaves complete named local evidence pending deployed sign-off", () => {
+    const dir = makeTempDir();
+    const state = createEmptyState();
+    const def = getCaseById(OBSERVATORY_READ_LOGIN_CASE_ID)!;
+    const notes = "Synthetic deployed Phase 1 and Phase 5 receipt references";
+    const titles = Object.values(OBSERVATORY_READ_LOGIN_TESTS).flat();
+    const summary = () => buildReportSummary([def], state, "state.json").totals;
+    expect(def).toMatchObject({ phase: 1, probeKey: "observatory_read_login_acceptance", requiresPostgres: true, estimatedMaxUsd: 0 });
+    expect(def.checklist?.join("\n")).toMatch(/Phase 1[\s\S]+Phase 5/);
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    for (const status of ["passed", "manual_passed"] as const) {
+      const legacy = recordCaseResult(state, { ...def, phase: 0, probeKey: "security_suite_probe" }, { status, manualNotes: notes });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(summary()).toMatchObject({ pending: 1, passed: 0, manual_passed: 0 });
+      expect(state.cases[def.id]).toEqual(legacy);
+      expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local read-login");
+    }
+
+    const log = (verifiedTests: readonly string[], unverifiedTests: readonly string[]) => writeCaseLog(dir, {
+      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:00:01Z", durationMs: 1000,
+      status: "manual_pending", summary: "Fixture Observatory read-login receipt", exitCode: 0,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: { verifiedTests, unverifiedTests },
+    });
+    recordCaseResult(state, def, { status: "manual_pending", logFile: log(titles.slice(0, -1), titles.slice(-1)) });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(() => markManualCase(state, def, "pass", notes)).toThrow("named local read-login");
+    const complete = log(titles, []);
+    recordCaseResult(state, def, { status: "manual_pending", logFile: complete });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    expect(summary()).toMatchObject({ manual_pending: 1, passed: 0, manual_passed: 0 });
+    expect(() => markManualCase(state, def, "pass", "")).toThrow("deployed Phase 1 and Phase 5");
+    expect(markManualCase(state, def, "pass", notes)).toMatchObject({ status: "manual_passed", logFile: complete });
+    rmSync(complete);
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(summary()).toMatchObject({ pending: 1, manual_passed: 0 });
+  });
+
+  it("requires loopback PostgreSQL when a non-local database URL is configured", async () => {
+    const def = getCaseById(OBSERVATORY_READ_LOGIN_CASE_ID)!;
+    const env = { NETWORK_DATABASE_URL: "postgres://db.example.invalid/example" };
+    const invalid = await runPreflight([def], { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
+    expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("reserved port 54329")] });
+    const absent = await runPreflight([def], { env, postgresReachableOverride: false });
+    expect(absent.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("requires Postgres on 127.0.0.1")] });
   });
 });
 

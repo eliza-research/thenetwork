@@ -207,7 +207,7 @@ export async function runPreflight(
       reasons.push(postgresPort === undefined
         ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
         : `The Marketing fixture needs loopback PostgreSQL on 127.0.0.1:${postgresPort}.`);
-    } else if (def.probeKey === "observatory_cost_acceptance") {
+    } else if (def.probeKey === "observatory_cost_acceptance" || def.probeKey === "observatory_read_login_acceptance") {
       if (postgresPort === undefined) {
         reasons.push("Set OBSERVATORY_PG_PORT to a valid local test port other than the reserved port 54329.");
       } else if (localPostgresReachable === false) {
