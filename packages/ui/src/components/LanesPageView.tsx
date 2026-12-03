@@ -2,7 +2,8 @@
 import { type ComponentProps, type FormEvent, type ReactNode, useId } from "react";
 import { type AppKey, supportEmail } from "../../../core/src/generated/brandIdentity.ts";
 import { type LanesError, lanesBusy, lanesScreenWaiting } from "../../../core/src/generated/lanesPage.ts";
-import { DEFAULT_MEMBER_WORK_MODES, DOMAIN_IDS } from "../../../core/src/types.ts";
+import { TAG_BY_ID, type TagNode } from "../../../core/src/tags/ontology.ts";
+import { DEFAULT_MEMBER_WORK_MODES, DOMAIN_IDS, type MemberWorkModes } from "../../../core/src/types.ts";
 import { apiMessages } from "../api/client.ts";
 import type { LanesController } from "../hooks/useLanesPage.ts";
 import { cn, focusRing } from "../lib/cn.ts";
@@ -15,26 +16,52 @@ import { OneStepPage } from "./OneStepPage.tsx";
 import { StepFrame } from "./StepFrame.tsx";
 import { StepSignInView } from "./StepSignInView.tsx";
 
-interface QuickTagChip {
-  readonly id: string;
-  readonly label: string;
-  readonly teenAllowed: boolean;
-}
+const QUICK_TAG_IDS: readonly string[] = [
+  "interest:hiking",
+  "interest:bouldering",
+  "interest:running",
+  "interest:film",
+  "interest:ceramics",
+  "interest:board_games",
+  "interest:books",
+  "interest:live_music",
+  "interest:cooking",
+  "interest:coffee",
+  "interest:indie_games",
+  "interest:volunteering",
+  "skill:software_eng",
+  "skill:design",
+  "interest:startups",
+  "skill:gtm_operator",
+  "skill:fundraising",
+  "interest:backcountry_travel",
+];
 
-const QUICK_TAG_CHIPS: readonly QuickTagChip[] = [
-  { id: "interest:hiking", label: "Hiking", teenAllowed: true },
-  { id: "interest:running", label: "Running", teenAllowed: true },
-  { id: "interest:climbing", label: "Climbing", teenAllowed: true },
-  { id: "interest:board_games", label: "Board games", teenAllowed: true },
-  { id: "interest:books", label: "Books", teenAllowed: true },
-  { id: "interest:music", label: "Music", teenAllowed: true },
-  { id: "interest:cooking", label: "Cooking", teenAllowed: true },
-  { id: "interest:coffee", label: "Coffee", teenAllowed: true },
-  { id: "interest:film", label: "Film", teenAllowed: true },
-  { id: "interest:volunteering", label: "Volunteering", teenAllowed: true },
-  { id: "interest:startups", label: "Startups", teenAllowed: false },
-  { id: "skill:software_eng", label: "Software", teenAllowed: false },
-  { id: "skill:design", label: "Design", teenAllowed: false },
+const QUICK_TAG_NODES: readonly TagNode[] = QUICK_TAG_IDS.flatMap((id) => {
+  const node = TAG_BY_ID.get(id);
+  return node ? [node] : [];
+});
+
+const isTagVisibleForAge = (tagId: string, isMinor: boolean): boolean => {
+  if (!isMinor) return true;
+  const node = TAG_BY_ID.get(tagId);
+  return Boolean(node && node.teenAllowed && node.allAgesSafe && node.adultSubstance !== true);
+};
+
+const formatTagLabel = (tagId: string): string => {
+  const node = TAG_BY_ID.get(tagId);
+  const raw = node ? node.label : (tagId.includes(":") ? tagId.slice(tagId.indexOf(":") + 1) : tagId).replace(/_/g, " ");
+  return raw.length > 0 ? raw.charAt(0).toUpperCase() + raw.slice(1) : tagId;
+};
+
+type WorkModeField = keyof MemberWorkModes;
+
+const WORK_MODE_OPTIONS: ReadonlyArray<{ readonly key: string; readonly field: WorkModeField; readonly label: string }> = [
+  { key: "hiring", field: "jobsOffering", label: "Hiring" },
+  { key: "seeking", field: "jobsSeeking", label: "Seeking" },
+  { key: "gigs-posting", field: "gigsOffering", label: "Gigs Posting" },
+  { key: "gigs-taking", field: "gigsSeeking", label: "Gigs Taking" },
+  { key: "cofounders", field: "cofounderOpen", label: "Cofounders" },
 ];
 
 export type LanesPageViewProps = Omit<ComponentProps<"div">, "children"> &
@@ -97,30 +124,26 @@ export function LanesPageView({
   const isMinor = !availableDomains.includes("business") && !availableDomains.includes("dating");
   const showWorkModes = !isMinor && selectedDomains.includes("business");
   const modes = workModes ?? DEFAULT_MEMBER_WORK_MODES;
-  const activeTags = selectedTags ?? [];
-  const visibleChips = isMinor ? QUICK_TAG_CHIPS.filter((chip) => chip.teenAllowed) : QUICK_TAG_CHIPS;
+  const activeTags = (selectedTags ?? []).filter((tagId) => isTagVisibleForAge(tagId, isMinor));
+  const activeTagSet = new Set(activeTags);
+  const quickChips = QUICK_TAG_NODES.filter(
+    (node) => isTagVisibleForAge(node.id, isMinor) && !activeTagSet.has(node.id),
+  );
 
-  const jobsActive = modes.jobsSeeking || modes.jobsOffering;
-  const gigsActive = modes.gigsSeeking || modes.gigsOffering;
-  const cofoundersActive = modes.cofounderOpen;
-
-  const toggleWorkMode = (kind: "jobs" | "gigs" | "cofounders", checked: boolean) => {
+  const toggleWorkMode = (field: WorkModeField, checked: boolean) => {
     if (loading || isMinor || !onWorkModesChange) return;
-    if (kind === "jobs") {
-      onWorkModesChange({ ...modes, jobsSeeking: checked, jobsOffering: checked ? modes.jobsOffering : false });
-    } else if (kind === "gigs") {
-      onWorkModesChange({ ...modes, gigsSeeking: checked, gigsOffering: checked ? modes.gigsOffering : false });
-    } else {
-      onWorkModesChange({ ...modes, cofounderOpen: checked });
-    }
+    onWorkModesChange({ ...modes, [field]: checked });
   };
 
-  const toggleTagChip = (tagId: string) => {
+  const addTagChip = (tagId: string) => {
+    if (loading || !onSelectedTagsChange || !isTagVisibleForAge(tagId, isMinor)) return;
+    if (activeTagSet.has(tagId)) return;
+    onSelectedTagsChange([...activeTags, tagId]);
+  };
+
+  const removeSavedTag = (tagId: string) => {
     if (loading || !onSelectedTagsChange) return;
-    const next = activeTags.includes(tagId)
-      ? activeTags.filter((id) => id !== tagId)
-      : [...activeTags, tagId];
-    onSelectedTagsChange(next);
+    onSelectedTagsChange(activeTags.filter((id) => id !== tagId));
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -190,14 +213,8 @@ export function LanesPageView({
               />
               {showWorkModes ? (
                 <fieldset data-work-modes className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-3 py-2">
-                  <legend className="px-1 text-xs font-medium text-muted-foreground">Work types</legend>
-                  {(
-                    [
-                      { key: "jobs", label: "Jobs", checked: jobsActive },
-                      { key: "gigs", label: "Gigs", checked: gigsActive },
-                      { key: "cofounders", label: "Cofounders", checked: cofoundersActive },
-                    ] as const
-                  ).map((item) => (
+                  <legend className="px-1 text-xs font-medium text-muted-foreground">Work modes</legend>
+                  {WORK_MODE_OPTIONS.map((item) => (
                     <label
                       key={item.key}
                       className={cn(
@@ -209,9 +226,9 @@ export function LanesPageView({
                         type="checkbox"
                         data-work-mode={item.key}
                         aria-disabled={loading ? true : undefined}
-                        checked={item.checked}
+                        checked={Boolean(modes[item.field])}
                         onClick={loading ? (event) => event.preventDefault() : undefined}
-                        onChange={(event) => toggleWorkMode(item.key, event.target.checked)}
+                        onChange={(event) => toggleWorkMode(item.field, event.target.checked)}
                         className={cn(focusRing, "size-4 shrink-0 accent-primary")}
                       />
                       <span>{item.label}</span>
@@ -219,36 +236,59 @@ export function LanesPageView({
                   ))}
                 </fieldset>
               ) : null}
-              <details data-lanes-disclosure className="rounded-lg border border-border bg-card p-3">
+              <details data-lanes-disclosure open className="rounded-lg border border-border bg-card p-3">
                 <summary className={cn(focusRing, "cursor-pointer select-none text-sm font-medium text-card-foreground")}>
-                  {isMinor ? "Interests" : "Interests & local exchange"}
+                  {isMinor ? "Tags" : "Tags & local exchange"}
                 </summary>
                 <div className="mt-3 flex flex-col gap-3">
-                  <div className="flex flex-wrap gap-2" role="group" aria-label="Interests">
-                    {visibleChips.map((chip) => {
-                      const pressed = activeTags.includes(chip.id);
-                      return (
-                        <button
-                          key={chip.id}
-                          type="button"
-                          data-tag-chip={chip.id}
-                          aria-pressed={pressed}
-                          aria-disabled={loading ? true : undefined}
-                          onClick={() => toggleTagChip(chip.id)}
-                          className={cn(
-                            focusRing,
-                            "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-fast",
-                            pressed
-                              ? "border-primary bg-primary text-primary-foreground"
-                              : "border-border bg-card text-card-foreground hover:bg-accent",
-                            loading ? "cursor-not-allowed opacity-70" : "cursor-pointer",
-                          )}
-                        >
-                          {chip.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {activeTags.length > 0 ? (
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Saved tags" data-saved-tags>
+                      {activeTags.map((tagId) => {
+                        const label = formatTagLabel(tagId);
+                        return (
+                          <button
+                            key={tagId}
+                            type="button"
+                            data-saved-tag={tagId}
+                            aria-label={`Remove ${label}`}
+                            aria-disabled={loading ? true : undefined}
+                            onClick={() => removeSavedTag(tagId)}
+                            className={cn(
+                              focusRing,
+                              "inline-flex items-center gap-1 rounded-md border border-primary bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-colors duration-fast",
+                              loading ? "cursor-not-allowed opacity-70" : "cursor-pointer",
+                            )}
+                          >
+                            <span>{label}</span>
+                            <span aria-hidden="true">×</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  {quickChips.length > 0 ? (
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Quick tags">
+                      {quickChips.map((chip) => {
+                        const label = formatTagLabel(chip.id);
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            data-tag-chip={chip.id}
+                            aria-disabled={loading ? true : undefined}
+                            onClick={() => addTagChip(chip.id)}
+                            className={cn(
+                              focusRing,
+                              "rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-card-foreground transition-colors duration-fast hover:bg-accent",
+                              loading ? "cursor-not-allowed opacity-70" : "cursor-pointer",
+                            )}
+                          >
+                            + {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                   {!isMinor ? (
                     <label
                       className={cn(

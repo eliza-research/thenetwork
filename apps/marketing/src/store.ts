@@ -1143,8 +1143,130 @@ export interface MarketingStore {
   setRuntimeState(stateKey: string, state: unknown): Promise<void>;
   deleteRuntimeState(stateKey: string): Promise<void>;
 
+  upsertAnalyticsRollup(input: {
+    rollupKey: string;
+    rollupKind: AnalyticsRollupKind;
+    city?: string | null;
+    appId?: string | null;
+    bucketDay?: string | null;
+    metrics: Record<string, unknown>;
+  }): Promise<AnalyticsRollupRecord>;
+  getAnalyticsRollup(rollupKey: string): Promise<AnalyticsRollupRecord | null>;
+  listAnalyticsRollups(filter?: {
+    rollupKind?: AnalyticsRollupKind;
+    city?: string;
+    limit?: number;
+  }): Promise<AnalyticsRollupRecord[]>;
+
+  upsertTrajectoryManifest(input: PersistedTrajectoryManifestInput): Promise<PersistedTrajectoryManifest>;
+  getTrajectoryManifest(traceId: string): Promise<PersistedTrajectoryManifest | null>;
+  listTrajectoryManifests(filter?: {
+    appId?: string;
+    kind?: string;
+    status?: string;
+    flag?: string;
+    limit?: number;
+  }): Promise<PersistedTrajectoryManifest[]>;
+
+  createAdCampaign(input: CreateAdCampaignInput): Promise<AdCampaignRecord>;
+  getAdCampaign(id: string): Promise<AdCampaignRecord | null>;
+  listAdCampaigns(filter?: {
+    platform?: AdCampaignPlatform;
+    status?: AdCampaignStatus;
+    city?: string;
+    limit?: number;
+  }): Promise<AdCampaignRecord[]>;
+  updateAdCampaignStatus(
+    id: string,
+    patch: { status: AdCampaignStatus; externalRef?: string | null; metadata?: Record<string, unknown> },
+  ): Promise<AdCampaignRecord>;
+
+  resolveDeviceTakeover(
+    deviceId: string,
+    input?: { resolution?: "completed" | "dismissed"; note?: string | null },
+  ): Promise<DeviceNode>;
+
   resetDailyCounters(): Promise<void>;
   getOverview(campaignId?: string): Promise<MarketingOverview>;
+}
+
+export type AnalyticsRollupKind =
+  | "funnel"
+  | "cohorts"
+  | "attribution"
+  | "heatmap"
+  | "timeseries"
+  | "safety"
+  | "supply_demand";
+
+export interface AnalyticsRollupRecord {
+  rollupKey: string;
+  rollupKind: AnalyticsRollupKind;
+  city: string | null;
+  appId: string | null;
+  bucketDay: string | null;
+  metrics: Record<string, unknown>;
+  updatedAt: string;
+}
+
+export interface PersistedTrajectoryManifestInput {
+  traceId: string;
+  appId?: string;
+  kind?: string;
+  entityId?: string | null;
+  status?: string;
+  startedAt: number;
+  endedAt?: number | null;
+  spanCount?: number;
+  flags?: readonly string[];
+  manifest?: Record<string, unknown>;
+}
+
+export interface PersistedTrajectoryManifest {
+  traceId: string;
+  appId: string;
+  kind: string;
+  entityId: string | null;
+  status: string;
+  startedAt: number;
+  endedAt: number | null;
+  spanCount: number;
+  flags: string[];
+  manifest: Record<string, unknown>;
+  updatedAt: string;
+}
+
+export type AdCampaignPlatform = "meta" | "google" | "tiktok" | "reddit" | "x";
+export type AdCampaignStatus = "active" | "paused" | "dry_run" | "failed";
+
+export interface CreateAdCampaignInput {
+  id?: string;
+  platform: AdCampaignPlatform;
+  appId: AppId;
+  city: string;
+  name: string;
+  dailyBudgetCents: number;
+  destinationUrl: string;
+  status?: AdCampaignStatus;
+  externalRef?: string | null;
+  campaignId?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface AdCampaignRecord {
+  id: string;
+  platform: AdCampaignPlatform;
+  appId: AppId;
+  city: string;
+  name: string;
+  dailyBudgetCents: number;
+  destinationUrl: string;
+  status: AdCampaignStatus;
+  externalRef: string | null;
+  campaignId: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
 }
 
 const MAX_MEMORY_APPEND_ITEMS = 5_000;
@@ -1568,6 +1690,9 @@ export class MemoryMarketingStore implements MarketingStore {
   private readonly intakeCandidates = new Map<string, IntakeCandidateRecord>();
   private readonly intakeByContactHash = new Map<string, string>();
   private readonly runtimeState = new Map<string, unknown>();
+  private readonly analyticsRollups = new Map<string, AnalyticsRollupRecord>();
+  private readonly trajectoryManifests = new Map<string, PersistedTrajectoryManifest>();
+  private readonly adCampaigns = new Map<string, AdCampaignRecord>();
   private nextApolloCreditId = 1;
 
   constructor(
@@ -2699,13 +2824,24 @@ export class MemoryMarketingStore implements MarketingStore {
     to: GmailDraftStatus | "blocked_stop" | "blocked_policy",
     openingBefore?: Date,
   ): Promise<OutreachMessage | null> {
-    if (to !== "blocked_stop" && to !== "blocked_policy") {
-      if (!canTransitionGmailDraftStatus(from, to)) return Promise.resolve(null);
-    }
     const rec = this.outreach.get(id);
     const msg = rec?.message;
     if (!rec || !msg || msg.status !== from) return Promise.resolve(null);
-    if (openingBefore && (!msg.gmailOpeningAt || Date.parse(msg.gmailOpeningAt) > openingBefore.getTime())) {
+    const recoveryElapsed = openingBefore
+      ? Boolean(msg.gmailOpeningAt && Date.parse(msg.gmailOpeningAt) <= openingBefore.getTime())
+      : true;
+    if (to !== "blocked_stop" && to !== "blocked_policy") {
+      if (
+        !canTransitionGmailDraftStatus(from, to, {
+          draftVerified: from === "gmail_opening" && to === "gmail_review",
+          recoveryElapsed: from === "gmail_opening" && to === "gmail_pending" ? recoveryElapsed : false,
+          partialDiscarded: from === "gmail_uncertain" && to === "gmail_pending",
+        })
+      ) {
+        return Promise.resolve(null);
+      }
+    }
+    if (openingBefore && !recoveryElapsed) {
       return Promise.resolve(null);
     }
     const updated: OutreachMessage = {
@@ -2724,7 +2860,14 @@ export class MemoryMarketingStore implements MarketingStore {
     externalRef?: string | null,
   ): Promise<OutreachMessage | null> {
     const targetState = outcome === "discarded" ? "gmail_discarded" : "sent";
-    if (!canTransitionGmailDraftStatus(expectedStatus, targetState)) return null;
+    if (
+      !canTransitionGmailDraftStatus(expectedStatus, targetState, {
+        partialDiscarded: outcome === "discarded" && expectedStatus === "gmail_uncertain",
+        operatorConfirmedSend: outcome === "sent",
+      })
+    ) {
+      return null;
+    }
     const rec = this.outreach.get(id);
     const msg = rec?.message;
     if (!rec || !msg || msg.status !== expectedStatus) return null;
@@ -4510,6 +4653,191 @@ export class MemoryMarketingStore implements MarketingStore {
     const key = stateKey.trim();
     if (key) this.runtimeState.delete(key);
     return Promise.resolve();
+  }
+
+  upsertAnalyticsRollup(input: {
+    rollupKey: string;
+    rollupKind: AnalyticsRollupKind;
+    city?: string | null;
+    appId?: string | null;
+    bucketDay?: string | null;
+    metrics: Record<string, unknown>;
+  }): Promise<AnalyticsRollupRecord> {
+    const key = input.rollupKey.trim();
+    if (!key) return Promise.reject(new Error("rollupKey is required"));
+    const rec: AnalyticsRollupRecord = {
+      rollupKey: key,
+      rollupKind: input.rollupKind,
+      city: input.city?.trim().toLowerCase() || null,
+      appId: input.appId?.trim().toLowerCase() || null,
+      bucketDay: input.bucketDay?.trim() || null,
+      metrics: structuredClone(input.metrics),
+      updatedAt: isoNow(this.clock),
+    };
+    this.analyticsRollups.set(key, rec);
+    return Promise.resolve(structuredClone(rec));
+  }
+
+  getAnalyticsRollup(rollupKey: string): Promise<AnalyticsRollupRecord | null> {
+    const found = this.analyticsRollups.get(rollupKey.trim());
+    return Promise.resolve(found ? structuredClone(found) : null);
+  }
+
+  listAnalyticsRollups(filter?: {
+    rollupKind?: AnalyticsRollupKind;
+    city?: string;
+    limit?: number;
+  }): Promise<AnalyticsRollupRecord[]> {
+    const limit = Math.max(1, Math.min(500, filter?.limit ?? 100));
+    const cityNorm = filter?.city?.trim().toLowerCase();
+    const list = [...this.analyticsRollups.values()]
+      .filter((r) => (!filter?.rollupKind || r.rollupKind === filter.rollupKind))
+      .filter((r) => (!cityNorm || r.city === cityNorm))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, limit)
+      .map((r) => structuredClone(r));
+    return Promise.resolve(list);
+  }
+
+  upsertTrajectoryManifest(
+    input: PersistedTrajectoryManifestInput,
+  ): Promise<PersistedTrajectoryManifest> {
+    const traceId = input.traceId.trim();
+    if (!traceId) return Promise.reject(new Error("traceId is required"));
+    const rec: PersistedTrajectoryManifest = {
+      traceId,
+      appId: input.appId?.trim() || "marketing",
+      kind: input.kind?.trim() || "agent_turn",
+      entityId: input.entityId ?? null,
+      status: input.status?.trim() || "ok",
+      startedAt: Math.round(input.startedAt),
+      endedAt: input.endedAt != null ? Math.round(input.endedAt) : null,
+      spanCount: Math.max(0, Math.round(input.spanCount ?? 0)),
+      flags: [...(input.flags ?? [])],
+      manifest: structuredClone(input.manifest ?? {}),
+      updatedAt: isoNow(this.clock),
+    };
+    this.trajectoryManifests.set(traceId, rec);
+    trimMapFifo(this.trajectoryManifests, MAX_MEMORY_APPEND_ITEMS);
+    return Promise.resolve(structuredClone(rec));
+  }
+
+  getTrajectoryManifest(traceId: string): Promise<PersistedTrajectoryManifest | null> {
+    const found = this.trajectoryManifests.get(traceId.trim());
+    return Promise.resolve(found ? structuredClone(found) : null);
+  }
+
+  listTrajectoryManifests(filter?: {
+    appId?: string;
+    kind?: string;
+    status?: string;
+    flag?: string;
+    limit?: number;
+  }): Promise<PersistedTrajectoryManifest[]> {
+    const limit = Math.max(1, Math.min(500, filter?.limit ?? 50));
+    const list = [...this.trajectoryManifests.values()]
+      .filter((m) => (!filter?.appId || m.appId === filter.appId))
+      .filter((m) => (!filter?.kind || m.kind === filter.kind))
+      .filter((m) => (!filter?.status || m.status === filter.status))
+      .filter((m) => (!filter?.flag || m.flags.includes(filter.flag)))
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, limit)
+      .map((m) => structuredClone(m));
+    return Promise.resolve(list);
+  }
+
+  createAdCampaign(input: CreateAdCampaignInput): Promise<AdCampaignRecord> {
+    const now = isoNow(this.clock);
+    const id = input.id?.trim() || defaultId();
+    const rec: AdCampaignRecord = {
+      id,
+      platform: input.platform,
+      appId: input.appId,
+      city: input.city.trim().toLowerCase() || "nyc",
+      name: input.name.trim(),
+      dailyBudgetCents: Math.max(1, Math.round(input.dailyBudgetCents)),
+      destinationUrl: input.destinationUrl.trim(),
+      status: input.status ?? "active",
+      externalRef: input.externalRef ?? null,
+      campaignId: input.campaignId ?? null,
+      metadata: structuredClone(input.metadata ?? {}),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.adCampaigns.set(id, rec);
+    return Promise.resolve(structuredClone(rec));
+  }
+
+  getAdCampaign(id: string): Promise<AdCampaignRecord | null> {
+    const found = this.adCampaigns.get(id.trim());
+    return Promise.resolve(found ? structuredClone(found) : null);
+  }
+
+  listAdCampaigns(filter?: {
+    platform?: AdCampaignPlatform;
+    status?: AdCampaignStatus;
+    city?: string;
+    limit?: number;
+  }): Promise<AdCampaignRecord[]> {
+    const limit = Math.max(1, Math.min(500, filter?.limit ?? 100));
+    const cityNorm = filter?.city?.trim().toLowerCase();
+    const list = [...this.adCampaigns.values()]
+      .filter((c) => (!filter?.platform || c.platform === filter.platform))
+      .filter((c) => (!filter?.status || c.status === filter.status))
+      .filter((c) => (!cityNorm || c.city === cityNorm))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit)
+      .map((c) => structuredClone(c));
+    return Promise.resolve(list);
+  }
+
+  updateAdCampaignStatus(
+    id: string,
+    patch: { status: AdCampaignStatus; externalRef?: string | null; metadata?: Record<string, unknown> },
+  ): Promise<AdCampaignRecord> {
+    const existing = this.adCampaigns.get(id.trim());
+    if (!existing) return Promise.reject(new Error(`Ad campaign not found: ${id}`));
+    const updated: AdCampaignRecord = {
+      ...existing,
+      status: patch.status,
+      externalRef: patch.externalRef !== undefined ? patch.externalRef : existing.externalRef,
+      metadata: patch.metadata ? { ...existing.metadata, ...structuredClone(patch.metadata) } : existing.metadata,
+      updatedAt: isoNow(this.clock),
+    };
+    this.adCampaigns.set(updated.id, updated);
+    return Promise.resolve(structuredClone(updated));
+  }
+
+  resolveDeviceTakeover(
+    deviceId: string,
+    input?: { resolution?: "completed" | "dismissed"; note?: string | null },
+  ): Promise<DeviceNode> {
+    const existing = this.devices.get(deviceId.trim());
+    if (!existing) return Promise.reject(new Error(`Device not found: ${deviceId}`));
+    const nowMs = this.clock.now();
+    const nextStatus = deriveDeviceTelemetryStatus(
+      true,
+      existing.batteryPct,
+      existing.tempC,
+      "online",
+      false,
+    );
+    const updated: StoredDeviceNode = {
+      ...existing,
+      status: nextStatus,
+      leaseHolder: null,
+      leaseExpiresAt: null,
+      lastSeenAt: new Date(nowMs).toISOString(),
+    };
+    this.devices.set(updated.id, updated);
+    if (input?.resolution || input?.note) {
+      this.runtimeState.set(`device_takeover_resolution:${updated.id}`, {
+        resolution: input.resolution ?? "completed",
+        note: input.note ?? null,
+        resolvedAt: updated.lastSeenAt,
+      });
+    }
+    return Promise.resolve(this.mapDevice(updated, deviceActionUtcDay(nowMs)));
   }
 }
 
@@ -6811,7 +7139,15 @@ export class PgMarketingStore implements MarketingStore {
     openingBefore?: Date,
   ): Promise<OutreachMessage | null> {
     if (to !== "blocked_stop" && to !== "blocked_policy") {
-      if (!canTransitionGmailDraftStatus(from, to)) return null;
+      if (
+        !canTransitionGmailDraftStatus(from, to, {
+          draftVerified: from === "gmail_opening" && to === "gmail_review",
+          recoveryElapsed: from === "gmail_opening" && to === "gmail_pending",
+          partialDiscarded: from === "gmail_uncertain" && to === "gmail_pending",
+        })
+      ) {
+        return null;
+      }
     }
     const claimedAt = to === "gmail_opening" ? new Date(this.clock.now()) : null;
     const row = firstRow(await this.sql`
@@ -6831,7 +7167,14 @@ export class PgMarketingStore implements MarketingStore {
     externalRef?: string | null,
   ): Promise<OutreachMessage | null> {
     const targetState = outcome === "discarded" ? "gmail_discarded" : "sent";
-    if (!canTransitionGmailDraftStatus(expectedStatus, targetState)) return null;
+    if (
+      !canTransitionGmailDraftStatus(expectedStatus, targetState, {
+        partialDiscarded: outcome === "discarded" && expectedStatus === "gmail_uncertain",
+        operatorConfirmedSend: outcome === "sent",
+      })
+    ) {
+      return null;
+    }
     return this.sql.begin(async (tx) => {
       if (outcome === "discarded") {
         const row = firstRow(await tx`
@@ -9067,5 +9410,361 @@ export class PgMarketingStore implements MarketingStore {
     const key = stateKey.trim();
     if (!key) return;
     await this.sql`delete from marketing.runtime_state where state_key = ${key}`;
+  }
+
+  async upsertAnalyticsRollup(input: {
+    rollupKey: string;
+    rollupKind: AnalyticsRollupKind;
+    city?: string | null;
+    appId?: string | null;
+    bucketDay?: string | null;
+    metrics: Record<string, unknown>;
+  }): Promise<AnalyticsRollupRecord> {
+    const key = input.rollupKey.trim();
+    if (!key) throw new Error("rollupKey is required");
+    const now = new Date(this.clock.now());
+    const city = input.city?.trim().toLowerCase() || null;
+    const appId = input.appId?.trim().toLowerCase() || null;
+    const bucketDay = input.bucketDay?.trim() || null;
+    const payload = JSON.stringify(input.metrics ?? {});
+    const rows = await this.sql`
+      insert into marketing.analytics_rollups (
+        rollup_key, rollup_kind, city, app_id, bucket_day, metrics_json, updated_at
+      ) values (
+        ${key}, ${input.rollupKind}, ${city}, ${appId}, ${bucketDay}, ${payload}::text::jsonb, ${now}
+      )
+      on conflict (rollup_key) do update set
+        rollup_kind = excluded.rollup_kind,
+        city = excluded.city,
+        app_id = excluded.app_id,
+        bucket_day = excluded.bucket_day,
+        metrics_json = excluded.metrics_json,
+        updated_at = excluded.updated_at
+      returning *
+    `;
+    const r = firstRow(rows)!;
+    return {
+      rollupKey: String(r.rollup_key),
+      rollupKind: String(r.rollup_kind) as AnalyticsRollupKind,
+      city: asOptStr(r.city),
+      appId: asOptStr(r.app_id),
+      bucketDay: asOptStr(r.bucket_day),
+      metrics: toJsonObj(r.metrics_json),
+      updatedAt: toIso(r.updated_at),
+    };
+  }
+
+  async getAnalyticsRollup(rollupKey: string): Promise<AnalyticsRollupRecord | null> {
+    const key = rollupKey.trim();
+    if (!key) return null;
+    const rows = await this.sql`
+      select * from marketing.analytics_rollups where rollup_key = ${key} limit 1
+    `;
+    const r = firstRow(rows);
+    if (!r) return null;
+    return {
+      rollupKey: String(r.rollup_key),
+      rollupKind: String(r.rollup_kind) as AnalyticsRollupKind,
+      city: asOptStr(r.city),
+      appId: asOptStr(r.app_id),
+      bucketDay: asOptStr(r.bucket_day),
+      metrics: toJsonObj(r.metrics_json),
+      updatedAt: toIso(r.updated_at),
+    };
+  }
+
+  async listAnalyticsRollups(filter?: {
+    rollupKind?: AnalyticsRollupKind;
+    city?: string;
+    limit?: number;
+  }): Promise<AnalyticsRollupRecord[]> {
+    const limit = Math.max(1, Math.min(500, filter?.limit ?? 100));
+    const kind = filter?.rollupKind ?? null;
+    const city = filter?.city?.trim().toLowerCase() ?? null;
+    const rows = await this.sql`
+      select * from marketing.analytics_rollups
+      where (${kind}::text is null or rollup_kind = ${kind})
+        and (${city}::text is null or city = ${city})
+      order by updated_at desc
+      limit ${limit}
+    `;
+    return (rows as unknown as Row[]).map((r) => ({
+      rollupKey: String(r.rollup_key),
+      rollupKind: String(r.rollup_kind) as AnalyticsRollupKind,
+      city: asOptStr(r.city),
+      appId: asOptStr(r.app_id),
+      bucketDay: asOptStr(r.bucket_day),
+      metrics: toJsonObj(r.metrics_json),
+      updatedAt: toIso(r.updated_at),
+    }));
+  }
+
+  async upsertTrajectoryManifest(
+    input: PersistedTrajectoryManifestInput,
+  ): Promise<PersistedTrajectoryManifest> {
+    const traceId = input.traceId.trim();
+    if (!traceId) throw new Error("traceId is required");
+    const now = new Date(this.clock.now());
+    const appId = input.appId?.trim() || "marketing";
+    const kind = input.kind?.trim() || "agent_turn";
+    const entityId = input.entityId ?? null;
+    const status = input.status?.trim() || "ok";
+    const startedAt = Math.round(input.startedAt);
+    const endedAt = input.endedAt != null ? Math.round(input.endedAt) : null;
+    const spanCount = Math.max(0, Math.round(input.spanCount ?? 0));
+    const flags = [...(input.flags ?? [])];
+    const payload = JSON.stringify(input.manifest ?? {});
+    const rows = await this.sql`
+      insert into marketing.trajectory_manifests (
+        trace_id, app_id, kind, entity_id, status, started_at, ended_at, span_count, flags, manifest_json, updated_at
+      ) values (
+        ${traceId}, ${appId}, ${kind}, ${entityId}, ${status}, ${startedAt}, ${endedAt}, ${spanCount}, ${flags}::text[], ${payload}::text::jsonb, ${now}
+      )
+      on conflict (trace_id) do update set
+        app_id = excluded.app_id,
+        kind = excluded.kind,
+        entity_id = excluded.entity_id,
+        status = excluded.status,
+        started_at = excluded.started_at,
+        ended_at = excluded.ended_at,
+        span_count = excluded.span_count,
+        flags = excluded.flags,
+        manifest_json = excluded.manifest_json,
+        updated_at = excluded.updated_at
+      returning *
+    `;
+    const r = firstRow(rows)!;
+    return {
+      traceId: String(r.trace_id),
+      appId: String(r.app_id),
+      kind: String(r.kind),
+      entityId: asOptStr(r.entity_id),
+      status: String(r.status),
+      startedAt: Number(r.started_at),
+      endedAt: r.ended_at != null ? Number(r.ended_at) : null,
+      spanCount: Number(r.span_count ?? 0),
+      flags: Array.isArray(r.flags) ? r.flags.map(String) : [],
+      manifest: toJsonObj(r.manifest_json),
+      updatedAt: toIso(r.updated_at),
+    };
+  }
+
+  async getTrajectoryManifest(traceId: string): Promise<PersistedTrajectoryManifest | null> {
+    const id = traceId.trim();
+    if (!id) return null;
+    const rows = await this.sql`
+      select * from marketing.trajectory_manifests where trace_id = ${id} limit 1
+    `;
+    const r = firstRow(rows);
+    if (!r) return null;
+    return {
+      traceId: String(r.trace_id),
+      appId: String(r.app_id),
+      kind: String(r.kind),
+      entityId: asOptStr(r.entity_id),
+      status: String(r.status),
+      startedAt: Number(r.started_at),
+      endedAt: r.ended_at != null ? Number(r.ended_at) : null,
+      spanCount: Number(r.span_count ?? 0),
+      flags: Array.isArray(r.flags) ? r.flags.map(String) : [],
+      manifest: toJsonObj(r.manifest_json),
+      updatedAt: toIso(r.updated_at),
+    };
+  }
+
+  async listTrajectoryManifests(filter?: {
+    appId?: string;
+    kind?: string;
+    status?: string;
+    flag?: string;
+    limit?: number;
+  }): Promise<PersistedTrajectoryManifest[]> {
+    const limit = Math.max(1, Math.min(500, filter?.limit ?? 50));
+    const appId = filter?.appId ?? null;
+    const kind = filter?.kind ?? null;
+    const status = filter?.status ?? null;
+    const flag = filter?.flag ?? null;
+    const rows = await this.sql`
+      select * from marketing.trajectory_manifests
+      where (${appId}::text is null or app_id = ${appId})
+        and (${kind}::text is null or kind = ${kind})
+        and (${status}::text is null or status = ${status})
+        and (${flag}::text is null or ${flag} = any(flags))
+      order by started_at desc
+      limit ${limit}
+    `;
+    return (rows as unknown as Row[]).map((r) => ({
+      traceId: String(r.trace_id),
+      appId: String(r.app_id),
+      kind: String(r.kind),
+      entityId: asOptStr(r.entity_id),
+      status: String(r.status),
+      startedAt: Number(r.started_at),
+      endedAt: r.ended_at != null ? Number(r.ended_at) : null,
+      spanCount: Number(r.span_count ?? 0),
+      flags: Array.isArray(r.flags) ? r.flags.map(String) : [],
+      manifest: toJsonObj(r.manifest_json),
+      updatedAt: toIso(r.updated_at),
+    }));
+  }
+
+  async createAdCampaign(input: CreateAdCampaignInput): Promise<AdCampaignRecord> {
+    const id = input.id?.trim() || defaultId();
+    const now = new Date(this.clock.now());
+    const city = input.city.trim().toLowerCase() || "nyc";
+    const status = input.status ?? "active";
+    const metadataJson = JSON.stringify(input.metadata ?? {});
+    const rows = await this.sql`
+      insert into marketing.ad_campaigns (
+        id, platform, app_id, city, name, daily_budget_cents, destination_url, status, external_ref, campaign_id, metadata, created_at, updated_at
+      ) values (
+        ${id}, ${input.platform}, ${input.appId}, ${city}, ${input.name.trim()},
+        ${Math.max(1, Math.round(input.dailyBudgetCents))}, ${input.destinationUrl.trim()},
+        ${status}, ${input.externalRef ?? null}, ${input.campaignId ?? null},
+        ${metadataJson}::text::jsonb, ${now}, ${now}
+      )
+      returning *
+    `;
+    const r = firstRow(rows)!;
+    return {
+      id: String(r.id),
+      platform: String(r.platform) as AdCampaignPlatform,
+      appId: String(r.app_id) as AppId,
+      city: String(r.city),
+      name: String(r.name),
+      dailyBudgetCents: Number(r.daily_budget_cents),
+      destinationUrl: String(r.destination_url),
+      status: String(r.status) as AdCampaignStatus,
+      externalRef: asOptStr(r.external_ref),
+      campaignId: asOptStr(r.campaign_id),
+      metadata: toJsonObj(r.metadata),
+      createdAt: toIso(r.created_at),
+      updatedAt: toIso(r.updated_at),
+    };
+  }
+
+  async getAdCampaign(id: string): Promise<AdCampaignRecord | null> {
+    const rows = await this.sql`select * from marketing.ad_campaigns where id = ${id.trim()} limit 1`;
+    const r = firstRow(rows);
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      platform: String(r.platform) as AdCampaignPlatform,
+      appId: String(r.app_id) as AppId,
+      city: String(r.city),
+      name: String(r.name),
+      dailyBudgetCents: Number(r.daily_budget_cents),
+      destinationUrl: String(r.destination_url),
+      status: String(r.status) as AdCampaignStatus,
+      externalRef: asOptStr(r.external_ref),
+      campaignId: asOptStr(r.campaign_id),
+      metadata: toJsonObj(r.metadata),
+      createdAt: toIso(r.created_at),
+      updatedAt: toIso(r.updated_at),
+    };
+  }
+
+  async listAdCampaigns(filter?: {
+    platform?: AdCampaignPlatform;
+    status?: AdCampaignStatus;
+    city?: string;
+    limit?: number;
+  }): Promise<AdCampaignRecord[]> {
+    const limit = Math.max(1, Math.min(500, filter?.limit ?? 100));
+    const platform = filter?.platform ?? null;
+    const status = filter?.status ?? null;
+    const city = filter?.city?.trim().toLowerCase() ?? null;
+    const rows = await this.sql`
+      select * from marketing.ad_campaigns
+      where (${platform}::text is null or platform = ${platform})
+        and (${status}::text is null or status = ${status})
+        and (${city}::text is null or city = ${city})
+      order by created_at desc
+      limit ${limit}
+    `;
+    return (rows as unknown as Row[]).map((r) => ({
+      id: String(r.id),
+      platform: String(r.platform) as AdCampaignPlatform,
+      appId: String(r.app_id) as AppId,
+      city: String(r.city),
+      name: String(r.name),
+      dailyBudgetCents: Number(r.daily_budget_cents),
+      destinationUrl: String(r.destination_url),
+      status: String(r.status) as AdCampaignStatus,
+      externalRef: asOptStr(r.external_ref),
+      campaignId: asOptStr(r.campaign_id),
+      metadata: toJsonObj(r.metadata),
+      createdAt: toIso(r.created_at),
+      updatedAt: toIso(r.updated_at),
+    }));
+  }
+
+  async updateAdCampaignStatus(
+    id: string,
+    patch: { status: AdCampaignStatus; externalRef?: string | null; metadata?: Record<string, unknown> },
+  ): Promise<AdCampaignRecord> {
+    const existing = await this.getAdCampaign(id);
+    if (!existing) throw new Error(`Ad campaign not found: ${id}`);
+    const now = new Date(this.clock.now());
+    const nextRef = patch.externalRef !== undefined ? patch.externalRef : existing.externalRef;
+    const nextMeta = JSON.stringify(patch.metadata ? { ...existing.metadata, ...patch.metadata } : existing.metadata);
+    const rows = await this.sql`
+      update marketing.ad_campaigns
+      set status = ${patch.status},
+          external_ref = ${nextRef},
+          metadata = ${nextMeta}::text::jsonb,
+          updated_at = ${now}
+      where id = ${existing.id}
+      returning *
+    `;
+    const r = firstRow(rows)!;
+    return {
+      id: String(r.id),
+      platform: String(r.platform) as AdCampaignPlatform,
+      appId: String(r.app_id) as AppId,
+      city: String(r.city),
+      name: String(r.name),
+      dailyBudgetCents: Number(r.daily_budget_cents),
+      destinationUrl: String(r.destination_url),
+      status: String(r.status) as AdCampaignStatus,
+      externalRef: asOptStr(r.external_ref),
+      campaignId: asOptStr(r.campaign_id),
+      metadata: toJsonObj(r.metadata),
+      createdAt: toIso(r.created_at),
+      updatedAt: toIso(r.updated_at),
+    };
+  }
+
+  async resolveDeviceTakeover(
+    deviceId: string,
+    input?: { resolution?: "completed" | "dismissed"; note?: string | null },
+  ): Promise<DeviceNode> {
+    const existing = await this.getDevice(deviceId.trim());
+    if (!existing) throw new Error(`Device not found: ${deviceId}`);
+    const now = new Date(this.clock.now());
+    const nextStatus = deriveDeviceTelemetryStatus(
+      true,
+      existing.batteryPct,
+      existing.tempC,
+      "online",
+      false,
+    );
+    const rows = await this.sql`
+      update marketing.devices
+      set status = ${nextStatus},
+          lease_holder = null,
+          lease_expires_at = null,
+          last_seen_at = ${now}
+      where id = ${existing.id}
+      returning *
+    `;
+    if (input?.resolution || input?.note) {
+      await this.setRuntimeState(`device_takeover_resolution:${existing.id}`, {
+        resolution: input.resolution ?? "completed",
+        note: input.note ?? null,
+        resolvedAt: now.toISOString(),
+      });
+    }
+    return this.mapDevice(firstRow(rows)!, deviceActionUtcDay(now.getTime()));
   }
 }

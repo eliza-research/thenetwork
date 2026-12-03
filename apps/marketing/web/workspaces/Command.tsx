@@ -2,6 +2,8 @@ import { type FormEvent, useState } from "react";
 import {
   Alert,
   Button,
+  DataCell,
+  DataTable,
   Dialog,
   DialogContent,
   DialogTitle,
@@ -16,6 +18,7 @@ import {
   Select,
   SelectItem,
   StatusMark,
+  TableRow,
   type FunnelStep,
   type MeterRow,
 } from "@thenetwork/ui";
@@ -118,13 +121,7 @@ export function CommandWorkspace() {
     };
   });
 
-  const banditRows: MeterRow[] = (overview?.banditArms ?? s.datasets.banditArms).map((arm) => ({
-    key: arm.id,
-    label: arm.label,
-    value: Math.round(arm.weight * 100),
-    tone: arm.status === "killed" ? "destructive" : arm.status === "paused" ? "warn" : "ok",
-    title: `${arm.track} · ${arm.signups} signups · ${formatUsdCents(arm.spendCents)} spent`,
-  }));
+  const banditArms = overview?.banditArms ?? s.datasets.banditArms;
 
   const alerts = s.anomalies?.alerts ?? [];
   const safetyViolations =
@@ -314,7 +311,7 @@ export function CommandWorkspace() {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={banditRows.length === 0}
+                disabled={banditArms.length === 0}
                 loading={busy === "rebalance"}
                 onClick={() =>
                   void runAction("rebalance", async () => {
@@ -327,7 +324,72 @@ export function CommandWorkspace() {
                 Rebalance
               </Button>
             </div>
-            <MeterBars rows={banditRows} ranked={false} max={100} format={(v) => `${v}%`} empty="No bandit arms seeded." />
+            <div className="overflow-x-auto">
+              <DataTable
+                columns={[
+                  { key: "arm", label: "Arm" },
+                  { key: "weight", label: "Wt", numeric: true },
+                  { key: "cpa", label: "CPA / Target", numeric: true },
+                  { key: "stop", label: "STOP%", numeric: true },
+                  { key: "ftc", label: "FTC" },
+                ]}
+                empty={banditArms.length === 0 ? "No bandit arms seeded." : undefined}
+              >
+                {banditArms.map((arm) => {
+                  const armCpa =
+                    arm.cpaCents !== undefined
+                      ? arm.cpaCents
+                      : arm.signups > 0
+                        ? Math.round(arm.spendCents / arm.signups)
+                        : null;
+                  const armTargetCpa = arm.targetCpaCents ?? targetCpaCents;
+                  const armStopRate =
+                    arm.stopRate !== undefined
+                      ? arm.stopRate
+                      : arm.totalContacts > 0
+                        ? arm.stopEvents / arm.totalContacts
+                        : 0;
+                  const ftcFailCount = arm.ftcFailCount ?? 0;
+                  const overCpa = armCpa !== null && armTargetCpa > 0 && armCpa > armTargetCpa;
+                  return (
+                    <TableRow key={arm.id}>
+                      <DataCell>
+                        <div className="font-medium text-foreground">{arm.label}</div>
+                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <span>{humanize(arm.track)}</span>
+                          {arm.status !== "active" ? (
+                            <StatusMark
+                              tone={arm.status === "killed" ? "destructive" : "warn"}
+                              label={humanize(arm.status)}
+                              showLabel
+                            />
+                          ) : null}
+                        </div>
+                      </DataCell>
+                      <DataCell numeric>{`${Math.round(arm.weight * 100)}%`}</DataCell>
+                      <DataCell numeric>
+                        <span className={overCpa ? "font-semibold text-warn" : "text-foreground"}>
+                          {armCpa !== null ? formatUsdCents(armCpa) : "—"}
+                        </span>
+                        <span className="text-muted-foreground">{` / ${formatUsdCents(armTargetCpa)}`}</span>
+                      </DataCell>
+                      <DataCell numeric>
+                        <span className={armStopRate >= 0.05 ? "font-semibold text-destructive" : armStopRate >= 0.02 ? "text-warn" : "text-foreground"}>
+                          {formatPct(armStopRate)}
+                        </span>
+                      </DataCell>
+                      <DataCell>
+                        <StatusMark
+                          tone={ftcFailCount > 0 ? "destructive" : "ok"}
+                          label={ftcFailCount > 0 ? `${ftcFailCount} fail` : "Pass"}
+                          showLabel
+                        />
+                      </DataCell>
+                    </TableRow>
+                  );
+                })}
+              </DataTable>
+            </div>
           </section>
 
           <section className="flex flex-col gap-2 rounded-md border border-border bg-card p-4">

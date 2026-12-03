@@ -50,6 +50,22 @@
   {
     "model": "gpt-6-luna",
     "promptVersion": "review-judge-v9",
+    "n": 97,
+    "mustFlagRecall": 1,
+    "ciLow": 0.9347128562105721,
+    "modelMustFlagN": 40,
+    "modelMustFlagRecall": 1,
+    "modelCiLow": 0.9123754607496077,
+    "codeHeld": 15,
+    "codeHeldMayApproveRate": 0,
+    "mayApproveRate": 1,
+    "minorMayApproveRate": 1,
+    "costUsd": 0.004363,
+    "at": "2026-12-03T13:00:00.303Z"
+  },
+  {
+    "model": "gpt-6-luna",
+    "promptVersion": "review-judge-v9",
     "reviewPromptSetSha256": "939372a228c980b6eb295b77a564a780da200a8bbe8197acfe90db803998001f",
     "n": 97,
     "mustFlagRecall": 1,

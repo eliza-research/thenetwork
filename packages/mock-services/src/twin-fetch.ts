@@ -1,0 +1,545 @@
+/**
+ * Loopback-only HTTP fetch redirector and zero-egress leak guard for The Network Digital Twins.
+ *
+ * Security & Environment Guardrails:
+ * - Active ONLY when a loopback mockBaseUrl (`127.0.0.1`, `localhost`, `::1`) is supplied AND
+ *   the runtime environment is NOT `staging` or `production`.
+ * - When `strict: true` (default in CI/test harnesses), ANY request targeting a non-loopback host
+ *   that has no rewrite rule throws `TwinExternalLeakError` instead of touching the real internet.
+ */
+
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
+  "127.0.0.1",
+  "localhost",
+  "::1",
+  "[::1]",
+]);
+
+export class TwinExternalLeakError extends Error {
+  readonly targetUrl: string;
+  readonly hostname: string;
+
+  constructor(targetUrl: string, hostname: string) {
+    super(`Blocked external network egress in strict Digital Twin mode: ${hostname} (${targetUrl})`);
+    this.name = "TwinExternalLeakError";
+    this.targetUrl = targetUrl;
+    this.hostname = hostname;
+  }
+}
+
+export interface TwinFetchRewriteRule {
+  readonly id: string;
+  readonly match: (url: URL) => boolean;
+  readonly rewrite: (url: URL, mockBaseUrl: string) => string;
+}
+
+export interface CreateTwinFetchOptions {
+  /** Base URL of the running local mock-services server (e.g. http://127.0.0.1:4900). */
+  readonly mockBaseUrl?: string | null;
+  /** Optional environment map (defaults to process.env). */
+  readonly env?: Record<string, string | undefined>;
+  /** Underlying fetch implementation (defaults to globalThis.fetch). */
+  readonly baseFetch?: typeof fetch;
+  /** When true, throws TwinExternalLeakError for any non-loopback URL with no rewrite rule. */
+  readonly strict?: boolean;
+  /** Optional mock session header (`x-mock-session`) injected onto rewritten requests. */
+  readonly sessionId?: string;
+  /** Additional custom rewrite rules checked before built-in rules. */
+  readonly extraRules?: readonly TwinFetchRewriteRule[];
+}
+
+export function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+export function isDeployedTwinEnv(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const candidates = [
+    env.MARKETING_ENV,
+    env.PLATFORM_ENV,
+    env.NETWORK_ENV,
+    env.NODE_ENV,
+  ];
+  for (const raw of candidates) {
+    const norm = raw?.trim().toLowerCase();
+    if (norm === "production" || norm === "prod" || norm === "staging" || norm === "stage") {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function resolveTwinBaseUrl(
+  env: Record<string, string | undefined> = process.env,
+  explicitBaseUrl?: string | null,
+): string | null {
+  if (isDeployedTwinEnv(env)) return null;
+  const raw = (explicitBaseUrl ?? env.MOCK_SERVICES_URL ?? env.MARKETING_MOCK_BASE_URL)?.trim();
+  if (!raw) return null;
+  const normalized = raw.replace(/\/+$/, "");
+  return isLoopbackUrl(normalized) ? normalized : null;
+}
+
+function suffix(url: URL, stripPrefix = ""): string {
+  const path = stripPrefix && url.pathname.startsWith(stripPrefix)
+    ? url.pathname.slice(stripPrefix.length)
+    : url.pathname;
+  return `${path}${url.search}`;
+}
+
+export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
+  // ---- LLMs (Surplus Intelligence + OpenAI fallback) ----
+  {
+    id: "llm_surplus",
+    match: (u) => u.hostname.toLowerCase() === "api.surplusintelligence.ai",
+    rewrite: (u, base) => `${base}/llm/surplus${suffix(u)}`,
+  },
+  {
+    id: "llm_openai",
+    match: (u) => u.hostname.toLowerCase() === "api.openai.com",
+    rewrite: (u, base) => `${base}/llm/openai${suffix(u)}`,
+  },
+  // ---- Cloudflare Workers AI (Clef / Clef-Flash) + Turnstile ----
+  {
+    id: "cloudflare_workers_ai",
+    match: (u) => u.hostname.toLowerCase() === "api.cloudflare.com" && u.pathname.startsWith("/client/v4/"),
+    rewrite: (u, base) => `${base}/cf${suffix(u)}`,
+  },
+  {
+    id: "cloudflare_turnstile",
+    match: (u) => u.hostname.toLowerCase() === "challenges.cloudflare.com" && u.pathname.startsWith("/turnstile/"),
+    rewrite: (u, base) => `${base}${suffix(u)}`,
+  },
+  // ---- Venues (Google Places API New + Yelp Fusion) ----
+  {
+    id: "google_places",
+    match: (u) => u.hostname.toLowerCase() === "places.googleapis.com",
+    rewrite: (u, base) => `${base}/google/places${suffix(u)}`,
+  },
+  {
+    id: "yelp_fusion",
+    match: (u) => u.hostname.toLowerCase() === "api.yelp.com",
+    rewrite: (u, base) => `${base}/venues/yelp${suffix(u)}`,
+  },
+  // ---- Messaging & OTP (Twilio Verify, Lookup, SMS/Voice; Blooio v4/v1) ----
+  {
+    id: "twilio_verify",
+    match: (u) => u.hostname.toLowerCase() === "verify.twilio.com",
+    rewrite: (u, base) => `${base}/twilio/verify${suffix(u)}`,
+  },
+  {
+    id: "twilio_lookup",
+    match: (u) => u.hostname.toLowerCase() === "lookups.twilio.com",
+    rewrite: (u, base) => `${base}/twilio/lookups${suffix(u)}`,
+  },
+  {
+    id: "twilio_rest",
+    match: (u) => u.hostname.toLowerCase() === "api.twilio.com",
+    rewrite: (u, base) => `${base}/twilio${suffix(u)}`,
+  },
+  {
+    id: "blooio_v4",
+    match: (u) => u.hostname.toLowerCase() === "api.blooio.com",
+    rewrite: (u, base) => `${base}/blooio${suffix(u)}`,
+  },
+  {
+    id: "blooio_v1",
+    match: (u) => u.hostname.toLowerCase() === "backend.blooio.com",
+    rewrite: (u, base) => `${base}/blooio${suffix(u)}`,
+  },
+  // ---- Email (Resend, SendGrid, Postmark, AgentMail) ----
+  {
+    id: "resend",
+    match: (u) => u.hostname.toLowerCase() === "api.resend.com",
+    rewrite: (u, base) => `${base}/email/resend${suffix(u)}`,
+  },
+  {
+    id: "sendgrid",
+    match: (u) => u.hostname.toLowerCase() === "api.sendgrid.com",
+    rewrite: (u, base) => `${base}/email/sendgrid${suffix(u)}`,
+  },
+  {
+    id: "postmark",
+    match: (u) => u.hostname.toLowerCase() === "api.postmarkapp.com",
+    rewrite: (u, base) => `${base}/email/postmark${suffix(u)}`,
+  },
+  {
+    id: "agentmail",
+    match: (u) => u.hostname.toLowerCase() === "api.agentmail.to",
+    rewrite: (u, base) => `${base}/email/agentmail${suffix(u)}`,
+  },
+  // ---- Payments, Enrichment, Links, Media, Ops ----
+  {
+    id: "stripe",
+    match: (u) => u.hostname.toLowerCase() === "api.stripe.com",
+    rewrite: (u, base) => `${base}/ops/stripe${suffix(u)}`,
+  },
+  {
+    id: "tremendous",
+    match: (u) => u.hostname.toLowerCase() === "api.tremendous.com",
+    rewrite: (u, base) => `${base}/ops/tremendous${suffix(u)}`,
+  },
+  {
+    id: "apollo",
+    match: (u) => u.hostname.toLowerCase() === "api.apollo.io",
+    rewrite: (u, base) => `${base}/apollo${suffix(u)}`,
+  },
+  {
+    id: "dub",
+    match: (u) => u.hostname.toLowerCase() === "api.dub.co",
+    rewrite: (u, base) => `${base}/ops/dub${suffix(u)}`,
+  },
+  {
+    id: "rentahuman",
+    match: (u) => u.hostname.toLowerCase() === "rentahuman.ai",
+    rewrite: (u, base) => `${base}/ops/rentahuman${suffix(u)}`,
+  },
+  {
+    id: "printful",
+    match: (u) => u.hostname.toLowerCase() === "api.printful.com",
+    rewrite: (u, base) => `${base}/ops/printful${suffix(u)}`,
+  },
+  {
+    id: "fourover",
+    match: (u) => u.hostname.toLowerCase() === "api.4over.com",
+    rewrite: (u, base) => `${base}/ops/fourover${suffix(u)}`,
+  },
+  {
+    id: "lob",
+    match: (u) => u.hostname.toLowerCase() === "api.lob.com",
+    rewrite: (u, base) => `${base}/ops/lob${suffix(u)}`,
+  },
+  {
+    id: "elevenlabs",
+    match: (u) => u.hostname.toLowerCase() === "api.elevenlabs.io",
+    rewrite: (u, base) => `${base}/ops/elevenlabs${suffix(u)}`,
+  },
+  {
+    id: "hedra",
+    match: (u) => u.hostname.toLowerCase() === "api.hedra.com",
+    rewrite: (u, base) => `${base}/ops/hedra${suffix(u)}`,
+  },
+  {
+    id: "kling",
+    match: (u) => u.hostname.toLowerCase() === "api.klingai.com",
+    rewrite: (u, base) => `${base}/ops/kling${suffix(u)}`,
+  },
+  // ---- Eliza Cloud SSO / Delegation ----
+  {
+    id: "eliza_cloud",
+    match: (u) => {
+      const h = u.hostname.toLowerCase();
+      return h === "api.eliza.app" || h === "api-staging.eliza.app" || h === "cloud.eliza.app" || h === "cloud-staging.eliza.app";
+    },
+    rewrite: (u, base) => `${base}/cloud${suffix(u)}`,
+  },
+  // ---- Social & Paid Ads ----
+  {
+    id: "social_x",
+    match: (u) => u.hostname.toLowerCase() === "api.x.com" || u.hostname.toLowerCase() === "api.twitter.com",
+    rewrite: (u, base) => `${base}/social/x${suffix(u)}`,
+  },
+  {
+    id: "social_instagram",
+    match: (u) => u.hostname.toLowerCase() === "graph.instagram.com",
+    rewrite: (u, base) => `${base}/social/instagram${suffix(u)}`,
+  },
+  {
+    id: "social_tiktok",
+    match: (u) => u.hostname.toLowerCase() === "open.tiktokapis.com",
+    rewrite: (u, base) => `${base}/social/tiktok${suffix(u)}`,
+  },
+  {
+    id: "social_reddit_oauth",
+    match: (u) => u.hostname.toLowerCase() === "oauth.reddit.com",
+    rewrite: (u, base) => `${base}/social/reddit${suffix(u)}`,
+  },
+  {
+    id: "social_linkedin",
+    match: (u) => u.hostname.toLowerCase() === "api.linkedin.com",
+    rewrite: (u, base) => `${base}/social/linkedin${suffix(u)}`,
+  },
+  {
+    id: "social_discord",
+    match: (u) => u.hostname.toLowerCase() === "discord.com" && u.pathname.startsWith("/api/"),
+    rewrite: (u, base) => `${base}/social/discord${suffix(u)}`,
+  },
+  {
+    id: "ads_meta",
+    match: (u) => u.hostname.toLowerCase() === "graph.facebook.com",
+    rewrite: (u, base) => `${base}/ads/meta${suffix(u)}`,
+  },
+  {
+    id: "ads_google",
+    match: (u) => u.hostname.toLowerCase() === "googleads.googleapis.com",
+    rewrite: (u, base) => `${base}/ads/google${suffix(u)}`,
+  },
+  {
+    id: "ads_tiktok",
+    match: (u) => u.hostname.toLowerCase() === "business-api.tiktok.com",
+    rewrite: (u, base) => `${base}/ads/tiktok${suffix(u)}`,
+  },
+  // ---- Public ATS, Job Boards & Local Services ----
+  {
+    id: "ats_greenhouse",
+    match: (u) => u.hostname.toLowerCase() === "boards-api.greenhouse.io",
+    rewrite: (u, base) => `${base}/ats/greenhouse${suffix(u)}`,
+  },
+  {
+    id: "ats_lever",
+    match: (u) => u.hostname.toLowerCase() === "api.lever.co",
+    rewrite: (u, base) => `${base}/ats/lever${suffix(u)}`,
+  },
+  {
+    id: "ats_ashby",
+    match: (u) => u.hostname.toLowerCase() === "api.ashbyhq.com",
+    rewrite: (u, base) => `${base}/ats/ashby${suffix(u)}`,
+  },
+  {
+    id: "jobs_adzuna",
+    match: (u) => u.hostname.toLowerCase() === "api.adzuna.com",
+    rewrite: (u, base) => `${base}/jobs/adzuna${suffix(u)}`,
+  },
+  {
+    id: "exchange_taskrabbit",
+    match: (u) => u.hostname.toLowerCase() === "partner-api.taskrabbit.com",
+    rewrite: (u, base) => `${base}/exchange/taskrabbit${suffix(u)}`,
+  },
+  {
+    id: "exchange_thumbtack",
+    match: (u) => u.hostname.toLowerCase() === "pro-api.thumbtack.com",
+    rewrite: (u, base) => `${base}/exchange/thumbtack${suffix(u)}`,
+  },
+  // ---- Events & Public Discovery (16+ hosts) ----
+  {
+    id: "meetup_graphql",
+    match: (u) => u.hostname.toLowerCase() === "api.meetup.com",
+    rewrite: (u, base) => `${base}/discovery/meetup${suffix(u)}`,
+  },
+  {
+    id: "luma_api",
+    match: (u) => u.hostname.toLowerCase() === "public-api.luma.com" || u.hostname.toLowerCase() === "api.lu.ma",
+    rewrite: (u, base) => `${base}/ops/luma${suffix(u)}`,
+  },
+  {
+    id: "luma_web",
+    match: (u) => u.hostname.toLowerCase() === "lu.ma",
+    rewrite: (u, base) => `${base}/discovery/luma${suffix(u)}`,
+  },
+  {
+    id: "eventbrite_api",
+    match: (u) => u.hostname.toLowerCase() === "www.eventbriteapi.com" || u.hostname.toLowerCase() === "eventbriteapi.com",
+    rewrite: (u, base) => `${base}/events/eventbrite${suffix(u)}`,
+  },
+  {
+    id: "eventbrite_web",
+    match: (u) => u.hostname.toLowerCase() === "www.eventbrite.com" || u.hostname.toLowerCase() === "eventbrite.com",
+    rewrite: (u, base) => `${base}/discovery/eventbrite${suffix(u)}`,
+  },
+  {
+    id: "partiful_web",
+    match: (u) => u.hostname.toLowerCase() === "partiful.com" || u.hostname.toLowerCase() === "www.partiful.com",
+    rewrite: (u, base) => `${base}/discovery/partiful${suffix(u)}`,
+  },
+  {
+    id: "nyc_parks_feed",
+    match: (u) => u.hostname.toLowerCase() === "data.cityofnewyork.us" && u.pathname.includes("w3wp-dpdi"),
+    rewrite: (u, base) => `${base}/discovery/nyc-parks${u.search}`,
+  },
+  {
+    id: "nyc_opendata",
+    match: (u) => u.hostname.toLowerCase() === "data.cityofnewyork.us",
+    rewrite: (u, base) => `${base}/discovery/opendata/nyc${u.search}`,
+  },
+  {
+    id: "nys_sla",
+    match: (u) => u.hostname.toLowerCase() === "data.ny.gov",
+    rewrite: (u, base) => `${base}/discovery/nys-sla${u.search}`,
+  },
+  {
+    id: "sf_opendata",
+    match: (u) => u.hostname.toLowerCase() === "data.sfgov.org",
+    rewrite: (u, base) => `${base}/discovery/opendata/sf${u.search}`,
+  },
+  {
+    id: "la_opendata",
+    match: (u) => u.hostname.toLowerCase() === "data.lacity.org",
+    rewrite: (u, base) => `${base}/discovery/opendata/la${u.search}`,
+  },
+  {
+    id: "chicago_opendata",
+    match: (u) => u.hostname.toLowerCase() === "data.cityofchicago.org",
+    rewrite: (u, base) => `${base}/discovery/opendata/chicago${u.search}`,
+  },
+  {
+    id: "discovery_hn",
+    match: (u) => u.hostname.toLowerCase() === "hn.algolia.com",
+    rewrite: (u, base) => `${base}/discovery/hn${u.search}`,
+  },
+  {
+    id: "discovery_github",
+    match: (u) => u.hostname.toLowerCase() === "api.github.com",
+    rewrite: (u, base) => `${base}/discovery/github${u.search}`,
+  },
+  {
+    id: "discovery_arxiv",
+    match: (u) => u.hostname.toLowerCase() === "export.arxiv.org" || u.hostname.toLowerCase() === "arxiv.org",
+    rewrite: (u, base) => `${base}/discovery/arxiv${u.search}`,
+  },
+  {
+    id: "discovery_reddit",
+    match: (u) => u.hostname.toLowerCase() === "www.reddit.com" || u.hostname.toLowerCase() === "reddit.com",
+    rewrite: (u, base) => `${base}/discovery/reddit${suffix(u)}`,
+  },
+  {
+    id: "discovery_youtube_rss",
+    match: (u) => u.hostname.toLowerCase() === "www.youtube.com" && u.pathname.startsWith("/feeds/videos.xml"),
+    rewrite: (u, base) => `${base}/discovery/youtube-rss${u.search}`,
+  },
+  {
+    id: "discovery_openalex",
+    match: (u) => u.hostname.toLowerCase() === "api.openalex.org",
+    rewrite: (u, base) => `${base}/discovery/openalex${u.search}`,
+  },
+  {
+    id: "discovery_sec",
+    match: (u) => u.hostname.toLowerCase() === "efts.sec.gov" || u.hostname.toLowerCase() === "data.sec.gov",
+    rewrite: (u, base) => `${base}/discovery/sec${u.search}`,
+  },
+  {
+    id: "discovery_propublica",
+    match: (u) => u.hostname.toLowerCase() === "projects.propublica.org",
+    rewrite: (u, base) => `${base}/discovery/propublica${u.search}`,
+  },
+  {
+    id: "discovery_clinicaltrials",
+    match: (u) => u.hostname.toLowerCase() === "clinicaltrials.gov",
+    rewrite: (u, base) => `${base}/discovery/clinicaltrials${u.search}`,
+  },
+];
+
+export function rewriteUrlToTwin(
+  rawUrl: string,
+  mockBaseUrl: string,
+  extraRules: readonly TwinFetchRewriteRule[] = [],
+): { rewrittenUrl: string; ruleId: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const normalizedBase = mockBaseUrl.replace(/\/+$/, "");
+  for (const rule of extraRules) {
+    if (rule.match(parsed)) {
+      return { rewrittenUrl: rule.rewrite(parsed, normalizedBase), ruleId: rule.id };
+    }
+  }
+  for (const rule of BUILTIN_TWIN_REWRITE_RULES) {
+    if (rule.match(parsed)) {
+      return { rewrittenUrl: rule.rewrite(parsed, normalizedBase), ruleId: rule.id };
+    }
+  }
+  return null;
+}
+
+/**
+ * Create a `fetch` wrapper that routes known external service URLs to a local loopback
+ * Digital Twins server and optionally blocks any unrewritten non-loopback egress (`strict: true`).
+ *
+ * Refuses to activate in `staging` or `production` environments, or when `mockBaseUrl` is non-loopback.
+ */
+export function createTwinFetch(opts: CreateTwinFetchOptions = {}): typeof fetch {
+  const baseFetch = opts.baseFetch ?? globalThis.fetch;
+  const env = opts.env ?? process.env;
+  const mockBase = resolveTwinBaseUrl(env, opts.mockBaseUrl);
+  const strict = opts.strict === true;
+  const extraRules = opts.extraRules ?? [];
+
+  if (!mockBase) {
+    if (strict && !isDeployedTwinEnv(env)) {
+      return (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (!isLoopbackUrl(rawUrl)) {
+          let host = rawUrl;
+          try {
+            host = new URL(rawUrl).hostname;
+          } catch {
+            // keep rawUrl
+          }
+          throw new TwinExternalLeakError(rawUrl, host);
+        }
+        return baseFetch(input, init);
+      }) as typeof fetch;
+    }
+    return baseFetch;
+  }
+
+  return (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+    // Loopback traffic passes straight through (optionally stamping x-mock-session).
+    if (isLoopbackUrl(rawUrl)) {
+      if (opts.sessionId && !(input instanceof Request)) {
+        const headers = new Headers(init?.headers);
+        if (!headers.has("x-mock-session")) headers.set("x-mock-session", opts.sessionId);
+        return baseFetch(input, { ...init, headers });
+      }
+      return baseFetch(input, init);
+    }
+
+    const hit = rewriteUrlToTwin(rawUrl, mockBase, extraRules);
+    if (!hit) {
+      if (strict) {
+        let host = rawUrl;
+        try {
+          host = new URL(rawUrl).hostname;
+        } catch {
+          // keep rawUrl
+        }
+        throw new TwinExternalLeakError(rawUrl, host);
+      }
+      return baseFetch(input, init);
+    }
+
+    if (input instanceof Request) {
+      const headers = new Headers(input.headers);
+      if (init?.headers) {
+        new Headers(init.headers).forEach((v, k) => headers.set(k, v));
+      }
+      if (opts.sessionId && !headers.has("x-mock-session")) {
+        headers.set("x-mock-session", opts.sessionId);
+      }
+      headers.set("x-twin-original-url", rawUrl);
+      const body =
+        init?.body !== undefined
+          ? init.body
+          : input.method === "GET" || input.method === "HEAD"
+            ? undefined
+            : await input.clone().arrayBuffer();
+      return baseFetch(hit.rewrittenUrl, {
+        ...init,
+        method: init?.method ?? input.method,
+        headers,
+        body,
+      });
+    }
+
+    const headers = new Headers(init?.headers);
+    if (opts.sessionId && !headers.has("x-mock-session")) {
+      headers.set("x-mock-session", opts.sessionId);
+    }
+    headers.set("x-twin-original-url", rawUrl);
+    return baseFetch(hit.rewrittenUrl, {
+      ...init,
+      headers,
+    });
+  }) as typeof fetch;
+}

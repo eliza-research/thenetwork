@@ -165,16 +165,33 @@
       border: 1px solid var(--border);
       background: var(--card);
     }
-    .toaster-top {
+    .toaster-bottom-left {
       position: fixed;
-      top: 3.5rem;
-      right: 1rem;
+      bottom: 1rem;
+      left: 1rem;
       z-index: 60;
       display: flex;
       flex-direction: column;
       gap: 0.5rem;
       width: min(22rem, calc(100vw - 2rem));
       pointer-events: none;
+    }
+    .chaos-wrap { position: relative; display: inline-flex; }
+    .chaos-menu {
+      position: absolute;
+      top: calc(100% + 0.35rem);
+      right: 0;
+      z-index: 55;
+      min-width: 13rem;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--popover);
+      color: var(--popover-foreground);
+      box-shadow: var(--shadow-lg);
+      padding: 0.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
     }
     .toast-item {
       pointer-events: auto;
@@ -195,7 +212,7 @@
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: oklch(0 0 0 / 0.45);
+      background: var(--overlay);
       display: grid;
       place-items: center;
       padding: 1rem;
@@ -293,6 +310,7 @@
         simBudgetLimit: 0.50,
         simScore: 164,
         chaos: new Set(),
+        chaosOpen: false,
 
         campaigns: [
           { id: "camp-nyc", name: "New York City Month-1 Full-Stack Acquisition Launch", city: "nyc", appId: "all", riskDial: "balanced", billingArmed: true, status: "active", monthlyBudgetCents: 1000000, spentCents: 184000, reservedCents: 42000 },
@@ -311,6 +329,8 @@
 
         analyticsCity: "all",
         analyticsApp: "all",
+        analyticsFrom: "",
+        analyticsTo: "",
         analyticsGran: "1d",
         tsVariant: "line",
         attribution: "last_touch",
@@ -319,10 +339,20 @@
         sliceDim: "channel",
 
         banditArms: [
-          { id: "arm1", label: "Direct Street Teams (NYC)", track: "street_team", signups: 68, spendCents: 52000, stopEvents: 1, weight: 0.34, status: "active" },
-          { id: "arm2", label: "Creator Shorts & Reels", track: "creators", signups: 54, spendCents: 48000, stopEvents: 2, weight: 0.28, status: "active" },
-          { id: "arm3", label: "Local Gmail VIP Salons", track: "gmail_local", signups: 41, spendCents: 21000, stopEvents: 0, weight: 0.22, status: "active" },
-          { id: "arm4", label: "Serialized 4x6 QR Postcards", track: "qr_print", signups: 29, spendCents: 31000, stopEvents: 0, weight: 0.16, status: "paused" },
+          { id: "arm1", label: "Direct Street Teams (NYC)", track: "street_team", signups: 68, spendCents: 52000, stopEvents: 1, totalContacts: 240, targetCpaCents: 2500, ftcFailCount: 0, weight: 0.34, status: "active" },
+          { id: "arm2", label: "Creator Shorts & Reels", track: "creators", signups: 54, spendCents: 48000, stopEvents: 2, totalContacts: 180, targetCpaCents: 2500, ftcFailCount: 1, weight: 0.28, status: "active" },
+          { id: "arm3", label: "Local Gmail VIP Salons", track: "gmail_local", signups: 41, spendCents: 21000, stopEvents: 0, totalContacts: 118, targetCpaCents: 2500, ftcFailCount: 0, weight: 0.22, status: "active" },
+          { id: "arm4", label: "Serialized 4x6 QR Postcards", track: "qr_print", signups: 29, spendCents: 31000, stopEvents: 0, totalContacts: 210, targetCpaCents: 2500, ftcFailCount: 0, weight: 0.16, status: "paused" },
+        ],
+        adCampaigns: [
+          { id: "ad1", platform: "meta", appId: "friends", city: "nyc", name: "NYC Friends Walk-In Launch", dailyBudgetCents: 12000, destinationUrl: "https://friends.help", status: "active" },
+          { id: "ad2", platform: "google", appId: "peon", city: "nyc", name: "NYC Peon Engineering Roles", dailyBudgetCents: 15000, destinationUrl: "https://peon.biz", status: "paused" },
+        ],
+        supplyDemandCells: [
+          { city: "nyc", lane: "ideal_friends", supply: 64, demand: 82, suppressed: false },
+          { city: "nyc", lane: "soulmate_dating", supply: 48, demand: 59, suppressed: false },
+          { city: "nyc", lane: "money_work", supply: 31, demand: 44, suppressed: false },
+          { city: "sf", lane: "local_exchange", supply: null, demand: null, suppressed: true },
         ],
 
         gmailState: "direct_send",
@@ -382,18 +412,19 @@
 
         trustTab: "ops",
         tasks: [
-          { id: "t1", title: "SoHo Street Interview Shoot #1", kind: "creator_video", vendor: "creator_direct", rail: "fiat_stripe", amountCents: 25000, status: "proof_verified", proofVerified: true, assignee: "Devon Okafor" },
-          { id: "t2", title: "Print Batch NYC-001 (5,000 4x6 QR Postcards)", kind: "print_order", vendor: "print_api", rail: "fiat_stripe", amountCents: 33000, status: "drafted", proofVerified: false, assignee: null },
-          { id: "t3", title: "West Village Street Team Shift (4 hrs, 18+)", kind: "street_fliering", vendor: "craigslist", rail: "fiat_stripe", amountCents: 8800, status: "proof_submitted", proofVerified: false, assignee: "Devon Okafor" },
+          { id: "t1", title: "SoHo Street Interview Shoot #1", kind: "creator_video", vendor: "creator_direct", rail: "fiat_stripe", amountCents: 25000, status: "proof_verified", proofVerified: true, assignee: "Devon Okafor", hasW9: true },
+          { id: "t2", title: "Print Batch NYC-001 (5,000 4x6 QR Postcards)", kind: "print_order", vendor: "print_api", rail: "fiat_stripe", amountCents: 60000, status: "drafted", proofVerified: false, assignee: "Devon Okafor", hasW9: false },
+          { id: "t3", title: "West Village Street Team Shift (4 hrs, 18+)", kind: "street_fliering", vendor: "craigslist", rail: "fiat_stripe", amountCents: 8800, status: "proof_submitted", proofVerified: false, assignee: "Devon Okafor", hasW9: true },
         ],
         proofs: [
           { id: "p1", taskTitle: "SoHo Street Interview Shoot #1", kind: "creator_video", ftc: true, geo: true, release: true, signups: 14, verdict: "verified", notes: "FTC #Ad in first 2s; signed release on file." },
           { id: "p2", taskTitle: "West Village Street Team Shift (4 hrs, 18+)", kind: "street_shift", ftc: true, geo: true, release: true, signups: 9, verdict: "pending", notes: "" },
+          { id: "p3", taskTitle: "Brooklyn Reel Draft #9 (missing #Ad)", kind: "creator_video", ftc: false, geo: true, release: true, signups: 6, verdict: "pending", notes: "Missing visible #Ad disclosure." },
         ],
         sybilScanned: false,
         claims: [
-          { id: "cl1", claimant: "hash:7f2e…91c0", lineType: "mobile_postpaid", cluster: "—", amountCents: 1500, status: "pending" },
-          { id: "cl2", claimant: "hash:4a11…03d9", lineType: "voip", cluster: "ring-01", amountCents: 1500, status: "quarantined" },
+          { id: "cl1", claimant: "hash:7f2e…91c0", lineType: "mobile_postpaid", cluster: "—", amountCents: 55000, status: "pending", hasW9: false, reason: "W-9 required over $500/yr" },
+          { id: "cl2", claimant: "hash:4a11…03d9", lineType: "voip", cluster: "ring-01", amountCents: 1500, status: "quarantined", hasW9: true, reason: "voip_blocked" },
         ],
         humans: [
           { id: "h1", displayLabel: "Elena Vance", role: "vip", email: "elena@heliossystems.example", age: 29, stopped: false, banned: false },
@@ -446,17 +477,23 @@
           { id: "dev-1", label: "iPhone 15 · NYC-01", platform: "ios", host: "local-mac", day: 6, battery: 68, temp: 34, used: 7, cap: 12, status: "online" },
           { id: "dev-2", label: "Pixel 9 · SF-02", platform: "android", host: "local-mac", day: 3, battery: 44, temp: 39, used: 4, cap: 5, status: "needs_takeover" },
         ],
+        mockTraffic: [
+          { id: "mt1", service: "gmail_web", method: "POST", path: "/gmail/u/1/#sent", status: 200, ms: 42 },
+          { id: "mt2", service: "surplus_llm", method: "POST", path: "/llm/surplus/v1/chat/completions", status: 200, ms: 318 },
+          { id: "mt3", service: "apollo", method: "POST", path: "/ops/apollo/v1/mixed_people/search", status: 200, ms: 27 },
+          { id: "mt4", service: "blooio", method: "POST", path: "/blooio/v1/api/send-message", status: 200, ms: 19 },
+        ],
         modal: null,
       };
 
       function pushToast(tone, message) {
         const id = ++state.toastSeq;
-        state.toasts = [...state.toasts.slice(-2), { id, tone, message }];
+        state.toasts = [...state.toasts.slice(-1), { id, tone, message }];
         render();
         setTimeout(() => {
           state.toasts = state.toasts.filter((t) => t.id !== id);
           render();
-        }, 3800);
+        }, tone === "destructive" ? 4500 : 3000);
       }
 
       function activeCampaign() {
@@ -624,11 +661,26 @@
                   <strong>Bandit Allocation</strong>
                   <button type="button" class="btn btn-outline btn-sm" data-rebalance ${state.banditArms.length === 0 ? "disabled" : ""}>Rebalance</button>
                 </div>
-                ${state.banditArms.map((a) => `<div class="meter-row">
-                  <span class="truncate">${P.escapeHtml(a.label)}</span>
-                  <div class="progress-track"><div class="progress-fill ${a.status === "paused" ? "warn" : a.status === "killed" ? "destructive" : "ok"}" style="width:${Math.round(a.weight * 100)}%"></div></div>
-                  <span class="tabular" style="text-align:right">${Math.round(a.weight * 100)}%</span>
-                </div>`).join("")}
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead><tr><th>Arm</th><th>Wt</th><th>CPA / Target</th><th>STOP%</th><th>FTC</th></tr></thead>
+                    <tbody>
+                      ${state.banditArms.map((a) => {
+                        const cpa = a.signups > 0 ? Math.round(a.spendCents / a.signups) : null;
+                        const targetCpa = a.targetCpaCents || 2500;
+                        const stopPct = a.totalContacts > 0 ? ((a.stopEvents / a.totalContacts) * 100).toFixed(1) : "0.0";
+                        const ftcFails = a.ftcFailCount || 0;
+                        return `<tr>
+                          <td><strong>${P.escapeHtml(a.label)}</strong><div class="muted" style="font-size:0.75rem">${P.escapeHtml(a.track)}${a.status !== "active" ? ` · ${a.status}` : ""}</div></td>
+                          <td class="tabular">${Math.round(a.weight * 100)}%</td>
+                          <td class="tabular">${cpa !== null ? formatUsd(cpa) : "—"} <span class="muted">/ ${formatUsd(targetCpa)}</span></td>
+                          <td class="tabular">${stopPct}%</td>
+                          <td>${P.statusMarkHtml(ftcFails > 0 ? "destructive" : "ok", ftcFails > 0 ? `${ftcFails} fail` : "Pass")}</td>
+                        </tr>`;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>
               </section>
 
               <section class="card card-compact stack-sm" data-proto-id="cmd-budget-tracks">
@@ -724,16 +776,53 @@
         const pts = [18, 26, 34, 41, 53, 62, 74];
         const svgPoints = pts.map((v, i) => `${30 + i * 75},${110 - v}`).join(" ");
         const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        const cohorts = [
+          { week: "2026-11-10", size: 42, d1: 76, d3: 64, d7: 55, d14: 48, d30: 41, driver: "Local Gmail VIP Salons" },
+          { week: "2026-11-17", size: 58, d1: 81, d3: 69, d7: 60, d14: 52, d30: 45, driver: "La Cabra QR Table Cards" },
+          { week: "2026-11-24", size: 64, d1: 78, d3: 67, d7: 58, d14: 50, d30: null, driver: "Creator Shorts #12" },
+          { week: "2026-12-01", size: 39, d1: 84, d3: 72, d7: null, d14: null, d30: null, driver: "SoHo Builder Dinner" },
+        ];
+        const sliceCatalog = {
+          channel: [
+            { label: "Local Gmail", verified_signups: 41, spend_cents: 21000, meetings: 24, stop_events: 0 },
+            { label: "QR Print", verified_signups: 68, spend_cents: 52000, meetings: 28, stop_events: 1 },
+            { label: "Creator Video", verified_signups: 54, spend_cents: 48000, meetings: 18, stop_events: 2 },
+            { label: "Street Teams", verified_signups: 29, spend_cents: 31000, meetings: 12, stop_events: 0 },
+          ],
+          city: [
+            { label: "NYC", verified_signups: 112, spend_cents: 84000, meetings: 49, stop_events: 2 },
+            { label: "SF", verified_signups: 54, spend_cents: 44000, meetings: 23, stop_events: 1 },
+            { label: "LA", verified_signups: 26, spend_cents: 24000, meetings: 10, stop_events: 0 },
+          ],
+          desire_lane: [
+            { label: "Soulmate & Dating", verified_signups: 68, spend_cents: 51000, meetings: 27, stop_events: 1 },
+            { label: "Ideal Friends", verified_signups: 54, spend_cents: 38000, meetings: 25, stop_events: 1 },
+            { label: "Money & Work", verified_signups: 41, spend_cents: 35000, meetings: 18, stop_events: 1 },
+            { label: "Elite Serendipity", verified_signups: 29, spend_cents: 28000, meetings: 12, stop_events: 0 },
+          ],
+          app: [
+            { label: "ntwrk.party", verified_signups: 74, spend_cents: 56000, meetings: 36, stop_events: 1 },
+            { label: "slop.date", verified_signups: 62, spend_cents: 49000, meetings: 24, stop_events: 1 },
+            { label: "friends.help", verified_signups: 34, spend_cents: 27000, meetings: 14, stop_events: 1 },
+            { label: "peon.biz", verified_signups: 22, spend_cents: 20000, meetings: 8, stop_events: 0 },
+          ],
+        };
+        const sliceRows = sliceCatalog[state.sliceDim] || sliceCatalog.channel;
+        const maxSliceVal = Math.max(1, ...sliceRows.map((r) => r[state.sliceMetric] || 0));
+        const fmtSlice = (val) => state.sliceMetric === "spend_cents" ? formatUsd(val) : String(val);
+
         return `<div class="stack" data-proto-id="mkt-ws-growth">
           <section class="card card-compact row-between" data-proto-id="growth-filters">
             <div class="chip-row">
-              <select class="select" style="width:9rem;height:2rem;font-size:0.75rem" data-an-city>
+              <select class="select" style="width:9rem;height:2rem;font-size:0.75rem" data-an-city aria-label="Filter by city">
                 <option value="all"${state.analyticsCity === "all" ? " selected" : ""}>All Cities</option>
                 ${CITIES.map((c) => `<option value="${c.code}"${state.analyticsCity === c.code ? " selected" : ""}>${c.label}</option>`).join("")}
               </select>
-              <select class="select" style="width:8.5rem;height:2rem;font-size:0.75rem" data-an-app>
+              <select class="select" style="width:8.5rem;height:2rem;font-size:0.75rem" data-an-app aria-label="Filter by app">
                 ${[["all", "All Apps"], ["ntwrk", "ntwrk.party"], ["slop", "slop.date"], ["peon", "peon.biz"], ["friends", "friends.help"]].map(([v, l]) => `<option value="${v}"${state.analyticsApp === v ? " selected" : ""}>${l}</option>`).join("")}
               </select>
+              <input class="input" type="date" style="width:8.5rem;height:2rem;font-size:0.75rem" aria-label="From date" value="${P.escapeHtml(state.analyticsFrom)}" data-an-from />
+              <input class="input" type="date" style="width:8.5rem;height:2rem;font-size:0.75rem" aria-label="To date" value="${P.escapeHtml(state.analyticsTo)}" data-an-to />
               <div class="segments">
                 ${["1h", "1d", "1w"].map((g) => `<button type="button" class="segment${state.analyticsGran === g ? " active" : ""}" data-an-gran="${g}">${g}</button>`).join("")}
               </div>
@@ -842,6 +931,83 @@
               </div>
             </section>
           </div>
+
+          <section class="stack-sm" data-proto-id="growth-supply-demand">
+            <div class="row-between">
+              <strong>Supply vs Demand (k ≥ 5)</strong>
+              ${P.statusMarkHtml("primary", "Privacy-safe k ≥ 5 floor")}
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>City</th><th>Desire Lane</th><th>Supply</th><th>Demand</th><th>Privacy Status</th></tr></thead>
+                <tbody>
+                  ${state.supplyDemandCells.map((cell) => {
+                    const suppressed = cell.suppressed || cell.supply === null || cell.demand === null || (cell.supply > 0 && cell.supply < 5) || (cell.demand > 0 && cell.demand < 5);
+                    return `<tr>
+                      <td class="mono">${P.escapeHtml(cell.city.toUpperCase())}</td>
+                      <td class="muted">${P.escapeHtml(cell.lane)}</td>
+                      <td class="tabular${suppressed ? " muted" : ""}">${suppressed ? "&lt; 5 (suppressed)" : cell.supply}</td>
+                      <td class="tabular${suppressed ? " muted" : ""}">${suppressed ? "&lt; 5 (suppressed)" : cell.demand}</td>
+                      <td>${P.statusMarkHtml(suppressed ? "warn" : "ok", suppressed ? "< 5 (suppressed)" : "k ≥ 5 visible")}</td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <div class="grid-2">
+            <section class="stack-sm" data-proto-id="growth-cohorts">
+              <div class="row-between">
+                <strong>Cohort Retention &amp; Drivers</strong>
+                <span class="muted" style="font-size:0.75rem">Privacy floor: k ≥ 5</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Cohort</th><th>Size</th><th>D1</th><th>D3</th><th>D7</th><th>D14</th><th>D30</th><th>Top Driver</th></tr></thead>
+                  <tbody>
+                    ${cohorts.map((c) => `<tr>
+                      <td class="mono">${c.week}</td>
+                      <td class="tabular">${c.size}</td>
+                      <td class="tabular">${c.d1}%</td>
+                      <td class="tabular">${c.d3}%</td>
+                      <td class="tabular">${c.d7 != null ? `${c.d7}%` : "—"}</td>
+                      <td class="tabular">${c.d14 != null ? `${c.d14}%` : "—"}</td>
+                      <td class="tabular">${c.d30 != null ? `${c.d30}%` : "—"}</td>
+                      <td class="muted">${P.escapeHtml(c.driver)}</td>
+                    </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="card card-compact stack-sm" data-proto-id="growth-slice">
+              <div class="row-between">
+                <strong>Slice &amp; Dice Explorer</strong>
+                <div class="chip-row">
+                  <select class="select" style="width:9.5rem;height:2rem;font-size:0.75rem" aria-label="Slice metric" data-slice-metric>
+                    ${[["verified_signups", "Verified 18+"], ["spend_cents", "Spend USD"], ["meetings", "Meetings"], ["stop_events", "STOP Events"]].map(([v, l]) => `<option value="${v}"${state.sliceMetric === v ? " selected" : ""}>${l}</option>`).join("")}
+                  </select>
+                  <select class="select" style="width:8rem;height:2rem;font-size:0.75rem" aria-label="Slice dimension" data-slice-dim>
+                    ${[["channel", "Channel"], ["city", "City"], ["desire_lane", "Desire Lane"], ["app", "App"]].map(([v, l]) => `<option value="${v}"${state.sliceDim === v ? " selected" : ""}>${l}</option>`).join("")}
+                  </select>
+                </div>
+              </div>
+              <div class="stack-sm">
+                ${sliceRows.map((r) => {
+                  const val = r[state.sliceMetric] || 0;
+                  const pct = Math.round((val / maxSliceVal) * 100);
+                  return `<div class="stack-sm" style="gap:0.2rem">
+                    <div class="row-between" style="font-size:0.75rem">
+                      <span>${P.escapeHtml(r.label)}</span>
+                      <span class="mono tabular">${fmtSlice(val)}</span>
+                    </div>
+                    <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+                  </div>`;
+                }).join("")}
+              </div>
+            </section>
+          </div>
         </div>`;
       }
 
@@ -865,7 +1031,7 @@
         return `<div class="stack" data-proto-id="mkt-ws-outreach">
           <div class="row-between">
             <div class="segments" role="radiogroup" aria-label="Outreach pipeline section" data-proto-id="outreach-subtabs">
-              ${[["bd", "Venues & BD"], ["vip", "VIP Salons"], ["video", "Video Factory"], ["inbox", "Outreach & Local Gmail"]].map(([v, l]) => `<button type="button" class="segment${state.outreachSub === v ? " active" : ""}" data-outreach-sub="${v}" data-proto-id="sub-${v}">${l}</button>`).join("")}
+              ${[["bd", "Venues & BD"], ["vip", "VIP Salons"], ["video", "Video Factory"], ["inbox", "Outreach & Local Gmail"], ["ads", "Paid Ads"]].map(([v, l]) => `<button type="button" class="segment${state.outreachSub === v ? " active" : ""}" data-outreach-sub="${v}" data-proto-id="sub-${v}">${l}</button>`).join("")}
             </div>
             <div class="chip-row">
               <button type="button" class="btn btn-outline btn-sm" data-dispatch-pending>Dispatch Pending</button>
@@ -948,7 +1114,8 @@
                   <span class="muted tabular">${v.views.toLocaleString()} views · ${v.ret3s}% 3s · ${v.signups} signups</span>
                   ${P.statusMarkHtml(v.ftc ? "ok" : "warn", v.ftc ? "FTC #Ad" : "Missing FTC")}
                   <button type="button" class="btn btn-outline btn-sm" data-lint-vid="${v.id}">Lint Script</button>
-                  <button type="button" class="btn btn-secondary btn-sm" data-adv-vid="${v.id}">→ Advance</button>
+                  <button type="button" class="btn btn-outline btn-sm" data-open-metrics="${v.id}">72h Metrics</button>
+                  ${v.stage !== "measured" ? `<button type="button" class="btn ${v.stage === "qa" ? "btn-primary" : "btn-secondary"} btn-sm" data-adv-vid="${v.id}">${v.stage === "qa" ? "Approve and mark published" : "→ Advance"}</button>` : ""}
                 </div>
               </div>
               <div class="muted">${P.escapeHtml(v.hook)}</div>
@@ -1049,13 +1216,38 @@
               </table>
             </div>
           </div>` : ""}
+
+          ${state.outreachSub === "ads" ? `<div class="stack" data-proto-id="outreach-ads">
+            <div class="row-between">
+              <div>
+                <strong>Paid Ads Control</strong>
+                <div class="muted" style="font-size:0.75rem">Launch, pause, or resume paid acquisition campaigns across Meta, Google, TikTok, Reddit, and X.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-ad" data-proto-id="new-ad-btn">New Ad Campaign</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Campaign</th><th>Platform</th><th>App &amp; City</th><th>Daily Budget</th><th>Status</th><th>Controls</th></tr></thead>
+                <tbody>
+                  ${state.adCampaigns.map((ad) => `<tr>
+                    <td><strong>${P.escapeHtml(ad.name)}</strong><div class="mono muted" style="font-size:0.75rem">${P.escapeHtml(ad.destinationUrl)}</div></td>
+                    <td>${P.escapeHtml(ad.platform.toUpperCase())}</td>
+                    <td class="muted">${P.escapeHtml(ad.appId)} · ${P.escapeHtml(ad.city.toUpperCase())}</td>
+                    <td class="tabular">${formatUsd(ad.dailyBudgetCents)}</td>
+                    <td>${P.statusMarkHtml(ad.status === "active" ? "ok" : "warn", ad.status)}</td>
+                    <td><button type="button" class="btn btn-outline btn-sm" data-toggle-ad="${ad.id}">${ad.status === "paused" ? "Resume" : "Pause"}</button></td>
+                  </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>` : ""}
         </div>`;
       }
 
       function renderFieldTrust() {
         return `<div class="stack" data-proto-id="mkt-ws-fieldtrust">
           <div class="segments" role="radiogroup" aria-label="Field and Trust section" data-proto-id="trust-subtabs">
-            ${[["ops", "Tasks, Proofs & Anti-Fraud"], ["humans", "Humans & STOP"], ["compliance", "Compliance & Audit Log"], ["intake", "Intake & Playbooks"]].map(([v, l]) => `<button type="button" class="segment${state.trustTab === v ? " active" : ""}" data-trust-tab="${v}" data-proto-id="trust-${v}">${l}</button>`).join("")}
+            ${[["ops", "Tasks, Proofs & Anti-Fraud"], ["humans", "Humans & STOP"], ["compliance", "Compliance & Audit Log"], ["intake", "Intake & Playbooks"]].map(([v, l]) => `<button type="button" class="segment${state.trustTab === v ? " active" : ""}" data-trust-tab="${v}" data-proto-id="trust-tab-${v}">${l}</button>`).join("")}
           </div>
 
           ${state.trustTab === "ops" ? `<div class="stack" data-proto-id="trust-ops">
@@ -1074,7 +1266,7 @@
                     ${state.tasks.map((t) => `<tr>
                       <td><strong>${P.escapeHtml(t.title)}</strong><div class="muted" style="font-size:0.75rem">${t.assignee ? `Assigned: ${P.escapeHtml(t.assignee)}` : "Unassigned"}</div></td>
                       <td class="muted">${t.kind} · ${t.vendor}</td>
-                      <td class="muted">${t.rail}</td>
+                      <td><div class="chip-row"><span class="muted">${t.rail}</span>${t.rail !== "none" ? (t.hasW9 ? P.statusMarkHtml("ok", "W-9 on file") : t.amountCents > 50000 ? P.statusMarkHtml("warn", "W-9 required") : "") : ""}</div></td>
                       <td class="tabular">${formatUsd(t.amountCents)}</td>
                       <td>${P.statusMarkHtml(t.status === "paid" || t.status === "proof_verified" ? "ok" : "neutral", t.status)}</td>
                       <td><div class="chip-row">
@@ -1087,7 +1279,10 @@
             </section>
 
             <section class="stack-sm" data-proto-id="trust-proofs">
-              <strong>Proof Review Queue</strong>
+              <div class="row-between">
+                <strong>Proof Review Queue</strong>
+                <button type="button" class="btn btn-outline btn-sm" data-open-modal="submit-proof">Submit Proof</button>
+              </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead><tr><th>Task &amp; Proof</th><th>FTC / Geo / Release</th><th>Verified 18+</th><th>Verdict</th><th>Verifier Notes</th><th>Decision</th></tr></thead>
@@ -1098,9 +1293,12 @@
                       <td class="tabular">${pr.signups}</td>
                       <td>${P.statusMarkHtml(pr.verdict === "verified" ? "ok" : pr.verdict === "rejected" ? "destructive" : "warn", pr.verdict)}</td>
                       <td>${pr.notes ? `<div style="font-size:0.75rem">${P.escapeHtml(pr.notes)}</div>` : `<span class="muted">—</span>`}</td>
-                      <td><div class="chip-row">
-                        <button type="button" class="btn btn-primary btn-sm" ${pr.verdict === "verified" ? "disabled" : ""} data-proof-act="${pr.id}:verified">Verify</button>
-                        <button type="button" class="btn btn-destructive btn-sm" ${pr.verdict === "rejected" ? "disabled" : ""} data-proof-act="${pr.id}:rejected">Reject</button>
+                      <td><div class="stack-sm">
+                        <div class="chip-row">
+                          <button type="button" class="btn btn-primary btn-sm" ${pr.verdict === "verified" || !pr.ftc ? "disabled" : ""} title="${!pr.ftc ? "FTC disclosure required before approval" : ""}" data-proof-act="${pr.id}:verified">Approve</button>
+                          <button type="button" class="btn btn-destructive btn-sm" ${pr.verdict === "rejected" ? "disabled" : ""} data-proof-act="${pr.id}:rejected">Reject</button>
+                        </div>
+                        ${!pr.ftc ? `<span class="tone-destructive" style="font-size:0.75rem">FTC disclosure required before approval</span>` : ""}
                       </div></td>
                     </tr>`).join("")}
                   </tbody>
@@ -1123,7 +1321,7 @@
                       <td class="muted">${c.lineType}</td>
                       <td class="muted">${c.cluster}</td>
                       <td class="tabular">${formatUsd(c.amountCents)}</td>
-                      <td>${P.statusMarkHtml(c.status === "approved" ? "ok" : c.status === "quarantined" || c.status === "rejected" ? "destructive" : "warn", c.status)}</td>
+                      <td><div class="chip-row">${P.statusMarkHtml(c.status === "approved" ? "ok" : c.status === "quarantined" || c.status === "rejected" ? "destructive" : "warn", c.status)}${!c.hasW9 && (c.amountCents > 50000 || /w-?9/i.test(c.reason || "")) ? P.statusMarkHtml("warn", "W-9 required") : c.hasW9 ? P.statusMarkHtml("ok", "W-9 on file") : ""}</div></td>
                       <td><div class="chip-row">
                         ${c.status !== "approved" ? `<button type="button" class="btn btn-outline btn-sm" data-claim-act="${c.id}:approved">Approve</button>` : ""}
                         ${c.status !== "rejected" ? `<button type="button" class="btn btn-destructive btn-sm" data-claim-act="${c.id}:rejected">Reject</button>` : ""}
@@ -1339,6 +1537,7 @@
                   <button type="button" class="segment${state.deviceLiveMode ? " active" : ""}" data-dev-mode="live">Live</button>
                 </div>
                 <button type="button" class="btn btn-outline btn-sm" data-scan-devices>Scan Devices</button>
+                <button type="button" class="btn btn-primary btn-sm" data-open-modal="add-device">Add Device</button>
               </div>
             </div>
             ${state.deviceDiagnostics ? `<div class="stat-tile mono muted" style="font-size:0.75rem" data-proto-id="device-diag">${P.escapeHtml(state.deviceDiagnostics)}</div>` : ""}
@@ -1390,6 +1589,27 @@
               </div>
             </section>
           </div>
+
+          <section class="stack-sm" data-proto-id="fleet-mock-traffic">
+            <div class="row-between">
+              <strong>External HTTP Mock Traffic</strong>
+              <button type="button" class="btn btn-outline btn-sm" data-refresh-mock-traffic>Refresh Log</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Service</th><th>Method</th><th>Path</th><th>Status</th><th>Latency</th></tr></thead>
+                <tbody>
+                  ${state.mockTraffic.map((tr) => `<tr>
+                    <td><strong>${P.escapeHtml(tr.service)}</strong></td>
+                    <td class="mono muted">${P.escapeHtml(tr.method)}</td>
+                    <td class="mono muted">${P.escapeHtml(tr.path)}</td>
+                    <td>${P.statusMarkHtml(tr.status >= 200 && tr.status < 300 ? "ok" : "destructive", String(tr.status))}</td>
+                    <td class="mono tabular">${tr.ms}ms</td>
+                  </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>`;
       }
 
@@ -1405,9 +1625,9 @@
               <input class="input" style="flex:1" value="${P.escapeHtml(deal.phone)}" readonly />
               <button type="button" class="btn btn-outline btn-sm" data-dtmf-issue>Call &amp; Issue PIN</button>
             </div>
-            ${m.pinIssued ? `<div class="stat-tile mono">Sandbox DTMF PIN: 4829</div>
+            ${m.pinIssued ? `<div class="stat-tile mono">Sandbox DTMF PIN: 482916</div>
               <div class="chip-row">
-                <input class="input mono" style="flex:1" placeholder="Enter spoken 4-digit PIN" value="${P.escapeHtml(m.pin || "")}" data-dtmf-input />
+                <input class="input mono" style="flex:1" placeholder="Enter spoken 6-digit PIN" inputmode="numeric" maxlength="6" pattern="\\d{6}" value="${P.escapeHtml(m.pin || "")}" data-dtmf-input />
                 <button type="button" class="btn btn-primary btn-sm" data-dtmf-verify="${deal.id}">Verify PIN</button>
               </div>` : ""}
           </div></div>`;
@@ -1424,6 +1644,27 @@
                 <div class="muted">${P.escapeHtml(msg.body)}</div>
                 <div class="row-between muted" style="font-size:0.75rem"><span>${msg.at}</span>${msg.externalRef ? `<span class="mono">${P.escapeHtml(msg.externalRef)}</span>` : ""}</div>
               </div>`).join("")}
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "new-ad") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-ad"><div class="modal-card">
+            <div class="row-between"><strong>Create Paid Ad Campaign</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="NYC Friends Launch" data-nad-name />
+            <div class="grid-2">
+              <select class="select" data-nad-platform>
+                <option value="meta">Meta Ads</option>
+                <option value="google">Google Ads</option>
+                <option value="tiktok">TikTok Ads</option>
+                <option value="reddit">Reddit Ads</option>
+                <option value="x">X Ads</option>
+              </select>
+              <input class="input" type="number" min="1" value="100" placeholder="Daily $" data-nad-budget />
+            </div>
+            <input class="input" value="https://ntwrk.party" placeholder="Destination URL" data-nad-url />
+            <div class="chip-row" style="justify-content:flex-end">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-ad>Create Campaign</button>
             </div>
           </div></div>`;
         }
@@ -1459,14 +1700,202 @@
             </div>
           </div></div>`;
         }
-        return `<div class="modal-backdrop" data-proto-id="modal-generic"><div class="modal-card">
-          <div class="row-between"><strong>${P.escapeHtml(m.type)}</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
-          <p class="muted" style="margin:0">Interactive form ready — submit to record in prototype state.</p>
-          <div class="row-between">
-            <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
-            <button type="button" class="btn btn-primary btn-sm" data-close-modal>Save</button>
-          </div>
-        </div></div>`;
+        if (m.type === "new-bd") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-bd"><div class="modal-card">
+            <div class="row-between"><strong>New Venue BD Deal</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Venue name (e.g. Abraco East Village)" aria-label="Venue name" data-bd-name />
+            <div class="grid-2">
+              <select class="select" aria-label="City" data-bd-city>
+                ${CITIES.map((c) => `<option value="${c.code}"${c.code === state.selectedCity ? " selected" : ""}>${c.label}</option>`).join("")}
+              </select>
+              <select class="select" aria-label="Vertical" data-bd-vert>
+                ${[["ntwrk", "ntwrk.party"], ["slop", "slop.date"], ["peon", "peon.biz"], ["friends", "friends.help"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}
+              </select>
+            </div>
+            <div class="grid-2">
+              <input class="input" type="email" placeholder="Contact email" aria-label="Contact email" data-bd-email />
+              <input class="input" type="tel" placeholder="+12125550199" aria-label="Contact phone" data-bd-phone />
+            </div>
+            <input class="input" type="number" min="0" value="350" placeholder="Offer USD" aria-label="Offer USD" data-bd-offer />
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-bd>Create BD Deal</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "new-vip") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-vip"><div class="modal-card">
+            <div class="row-between"><strong>New VIP Prospect</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Full name (e.g. Jordan Reyes)" aria-label="VIP name" data-vip-name />
+            <div class="grid-2">
+              <select class="select" aria-label="Archetype" data-vip-arch>
+                <option value="founder_builder">Founder / Builder</option>
+                <option value="research_lead">Research Lead</option>
+                <option value="community_host">Community Host</option>
+              </select>
+              <input class="input" placeholder="Organization" aria-label="Organization" data-vip-org />
+            </div>
+            <div class="grid-2">
+              <input class="input" type="email" placeholder="vip@example.com" aria-label="VIP email" data-vip-new-email />
+              <select class="select" aria-label="VIP city" data-vip-city>
+                ${CITIES.map((c) => `<option value="${c.code}"${c.code === state.selectedCity ? " selected" : ""}>${c.label}</option>`).join("")}
+              </select>
+            </div>
+            <textarea class="textarea" placeholder="Personalization hook (recent launch, essay, or salon topic)" aria-label="Personalization hook" data-vip-hook></textarea>
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-vip>Create VIP Prospect</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "new-video") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-video"><div class="modal-card">
+            <div class="row-between"><strong>New Video Asset</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Video title (e.g. SoHo Espresso Hook #14)" aria-label="Video title" data-vid-title />
+            <select class="select" aria-label="Platform" data-vid-platform>
+              <option value="tiktok">TikTok</option>
+              <option value="instagram_reels">Instagram Reels</option>
+              <option value="youtube_shorts">YouTube Shorts</option>
+            </select>
+            <input class="input" placeholder="Opening 3-second hook" aria-label="Video hook" data-vid-hook />
+            <textarea class="textarea" aria-label="Video script" data-vid-script>#Ad Paid partnership with The Network. Watch what happened when 6 verified 18+ NYC locals met in person.</textarea>
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-video>Create Video Asset</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "metrics-video") {
+          const vid = state.videos.find((x) => x.id === m.videoId);
+          if (!vid) return "";
+          return `<div class="modal-backdrop" data-proto-id="modal-metrics-video"><div class="modal-card">
+            <div class="row-between"><strong>72h Metrics: ${P.escapeHtml(vid.title)}</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <div class="grid-3">
+              <label class="stack-sm" style="font-size:0.75rem"><span class="muted">Views</span><input class="input tabular" type="number" min="0" value="${vid.views}" data-vm-views /></label>
+              <label class="stack-sm" style="font-size:0.75rem"><span class="muted">3s Retention %</span><input class="input tabular" type="number" min="0" max="100" value="${vid.ret3s}" data-vm-ret /></label>
+              <label class="stack-sm" style="font-size:0.75rem"><span class="muted">Verified Signups</span><input class="input tabular" type="number" min="0" value="${vid.signups}" data-vm-signups /></label>
+            </div>
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-metrics="${vid.id}">Save 72h Metrics</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "hiring-packet") {
+          return `<div class="modal-backdrop" data-proto-id="modal-hiring-packet"><div class="modal-card">
+            <div class="row-between"><strong>Generate Hiring Packet</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <div class="grid-2">
+              <select class="select" aria-label="City" data-hp-city>
+                ${CITIES.map((c) => `<option value="${c.code}"${c.code === (m.city || state.selectedCity) ? " selected" : ""}>${c.label}</option>`).join("")}
+              </select>
+              <select class="select" aria-label="Role" data-hp-role>
+                <option value="street_fliering"${m.role === "street_fliering" ? " selected" : ""}>Street Fliering (18+)</option>
+                <option value="creator_video"${m.role === "creator_video" ? " selected" : ""}>Creator Video Shoot</option>
+                <option value="salon_host"${m.role === "salon_host" ? " selected" : ""}>Venue / Salon Host</option>
+              </select>
+            </div>
+            <input class="input" type="number" min="22" value="${m.rate || 28}" aria-label="Hourly rate USD" data-hp-rate />
+            ${m.preview ? `<div class="stat-tile stack-sm" style="font-size:0.75rem" data-proto-id="hiring-packet-preview">
+              <strong>Generated Compliance Packet</strong>
+              <div class="muted">${P.escapeHtml(m.preview)}</div>
+            </div>` : ""}
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Close</button>
+              <button type="button" class="btn btn-primary btn-sm" data-gen-packet>Generate Packet</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "new-task") {
+          return `<div class="modal-backdrop" data-proto-id="modal-new-task"><div class="modal-card">
+            <div class="row-between"><strong>Create Crowdsourcing Task</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Task title (e.g. East Village QR Handout Shift)" aria-label="Task title" data-tk-title />
+            <div class="grid-2">
+              <select class="select" aria-label="Task kind" data-tk-kind>
+                <option value="street_fliering">Street Fliering</option>
+                <option value="creator_video">Creator Video</option>
+                <option value="print_order">Print Order</option>
+              </select>
+              <select class="select" aria-label="Payout rail" data-tk-rail>
+                <option value="fiat_stripe">Fiat (Stripe Connect)</option>
+                <option value="none">None (Volunteer / Internal)</option>
+              </select>
+            </div>
+            <div class="grid-2">
+              <input class="input" type="number" min="0" value="160" aria-label="Budget USD" data-tk-budget />
+              <input class="input" placeholder="Assignee name" aria-label="Assignee" value="Devon Okafor" data-tk-assignee />
+            </div>
+            <label class="chip-row" style="font-size:0.75rem"><input type="checkbox" checked data-tk-w9 /> W-9 verified on file (required above $500/yr)</label>
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-task>Create Task</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "submit-proof") {
+          return `<div class="modal-backdrop" data-proto-id="modal-submit-proof"><div class="modal-card">
+            <div class="row-between"><strong>Submit Task Proof</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <select class="select" aria-label="Task" data-pf-task>
+              ${state.tasks.map((t) => `<option value="${t.id}">${P.escapeHtml(t.title)}</option>`).join("")}
+            </select>
+            <div class="grid-2">
+              <select class="select" aria-label="Proof kind" data-pf-kind>
+                <option value="street_shift">Street Shift Photo + Geo</option>
+                <option value="creator_video">Creator Video Link</option>
+                <option value="print_receipt">Print Receipt</option>
+              </select>
+              <input class="input tabular" type="number" min="0" value="12" aria-label="Verified 18+ signups" data-pf-signups />
+            </div>
+            <div class="chip-row" style="font-size:0.75rem">
+              <label class="chip-row"><input type="checkbox" checked data-pf-ftc /> FTC #Ad</label>
+              <label class="chip-row"><input type="checkbox" checked data-pf-geo /> Geo verified</label>
+              <label class="chip-row"><input type="checkbox" checked data-pf-rel /> 18+ Release</label>
+            </div>
+            <input class="input" placeholder="Verifier notes (optional)" aria-label="Verifier notes" data-pf-notes />
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-proof>Submit Proof</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "add-human") {
+          return `<div class="modal-backdrop" data-proto-id="modal-add-human"><div class="modal-card">
+            <div class="row-between"><strong>Add Human Partner (18+ Required)</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Display name" aria-label="Display name" data-hm-name />
+            <div class="grid-2">
+              <select class="select" aria-label="Partner role" data-hm-role>
+                <option value="creator">Creator</option>
+                <option value="venue">Venue Contact</option>
+                <option value="vip">VIP</option>
+                <option value="field_crew">Field Crew</option>
+              </select>
+              <input class="input tabular" type="number" min="13" max="99" value="26" aria-label="Age" data-hm-age />
+            </div>
+            <input class="input" type="email" placeholder="partner@example.com" aria-label="Partner email" data-hm-email />
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-human>Add Human</button>
+            </div>
+          </div></div>`;
+        }
+        if (m.type === "add-device") {
+          return `<div class="modal-backdrop" data-proto-id="modal-add-device"><div class="modal-card">
+            <div class="row-between"><strong>Register Fleet Device</strong><button type="button" class="btn btn-ghost btn-sm" data-close-modal>Close</button></div>
+            <input class="input" placeholder="Label (e.g. iPhone 16 · NYC-03)" aria-label="Device label" data-dv-label />
+            <div class="grid-2">
+              <select class="select" aria-label="Platform" data-dv-platform>
+                <option value="ios">iOS (WDA / devicectl)</option>
+                <option value="android">Android (ADB)</option>
+              </select>
+              <input class="input" value="local-mac" aria-label="Host" data-dv-host />
+            </div>
+            <input class="input tabular" type="number" min="1" max="50" value="10" aria-label="Daily action cap" data-dv-cap />
+            <div class="row-between">
+              <button type="button" class="btn btn-outline btn-sm" data-close-modal>Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" data-save-device>Register Device</button>
+            </div>
+          </div></div>`;
+        }
+        return "";
       }
 
       function render() {
@@ -1487,6 +1916,9 @@
           : renderFleetOps();
 
         const gmailPillText = g.needsTakeover ? "Gmail: Action needed" : g.ready ? (g.sendReady ? "Gmail: Direct send" : "Gmail: Drafts only") : "Set up local Gmail";
+
+        const activeCamp = state.campaigns.find((c) => c.id === state.selectedCampaignId) || state.campaigns[0];
+        const emergencyLockdown = Boolean(activeCamp && activeCamp.riskDial === "lockdown");
 
         root.innerHTML = `<div class="mkt-shell" data-proto-id="mkt-console">
           <header class="topbar" data-proto-id="mkt-topbar">
@@ -1515,6 +1947,14 @@
             </div>
           </header>
 
+          ${emergencyLockdown ? `<div class="alert alert-destructive" role="alert" style="border-radius:0;border-left:0;border-right:0;margin:0;display:flex;justify-content:space-between;align-items:center;gap:0.75rem" data-proto-id="mkt-lockdown-banner">
+            <div class="chip-row">${P.statusMarkHtml("destructive", "EMERGENCY LOCKDOWN")}<span>Lockdown is active — automated outreach, paid ad spend, and autopilot dispatch are halted.</span></div>
+            <div class="chip-row">
+              ${state.workspace !== "command" ? `<button type="button" class="btn btn-destructive btn-sm" data-ws="command">Open Campaign Controls</button>` : ""}
+              ${state.workspace !== "trust" ? `<button type="button" class="btn btn-outline btn-sm" data-ws="trust">Compliance Audit</button>` : ""}
+            </div>
+          </div>` : ""}
+
           <div class="simbar" data-proto-id="mkt-simbar">
             <div class="chip-row">
               <button type="button" class="btn btn-primary btn-sm" data-sim-toggle>${state.simRunning ? "Pause" : "Play"}</button>
@@ -1534,7 +1974,12 @@
                 ${["Canned", "Hybrid", "LLM"].map((rm) => `<button type="button" class="segment${state.simMode === rm ? " active" : ""}" data-sim-mode="${rm}">${rm}</button>`).join("")}
               </div>
               <span class="mono muted tabular">$${state.simBudgetSpent.toFixed(2)}/$${state.simBudgetLimit.toFixed(2)}</span>
-              ${["429 Spike", "Blooio Safety", "Core Backlog"].map((ch) => `<button type="button" class="proto-pill${state.chaos.has(ch) ? " active" : ""}" data-chaos="${ch}">${ch}</button>`).join("")}
+              <div class="chaos-wrap">
+                <button type="button" class="btn ${state.chaos.size > 0 ? "btn-destructive" : "btn-outline"} btn-sm" data-toggle-chaos-menu data-proto-id="sim-chaos-btn" aria-expanded="${state.chaosOpen ? "true" : "false"}">Chaos${state.chaos.size > 0 ? ` (${state.chaos.size})` : ""}</button>
+                ${state.chaosOpen ? `<div class="chaos-menu" data-proto-id="sim-chaos-menu">
+                  ${["429 Spike", "Blooio Safety", "Core Backlog"].map((ch) => `<button type="button" class="proto-pill${state.chaos.has(ch) ? " active" : ""}" style="justify-content:flex-start;text-align:left" data-chaos="${ch}">${state.chaos.has(ch) ? "✓ " : ""}${ch}</button>`).join("")}
+                </div>` : ""}
+              </div>
               <span class="tabular">Score <strong>${state.simScore}</strong></span>
               ${P.statusMarkHtml("ok", "Safe · 0")}
             </div>
@@ -1550,7 +1995,7 @@
             <span>marketingPolicy.md &amp; marketingDevice.md invariants enforced</span>
           </footer>
 
-          <div class="toaster-top" role="status" data-proto-id="mkt-toaster">
+          <div class="toaster-bottom-left" role="status" data-proto-id="mkt-toaster">
             ${state.toasts.map((t) => `<div class="toast-item ${t.tone}"><span>${P.escapeHtml(t.message)}</span><button type="button" class="btn btn-ghost btn-sm" style="height:1.25rem;padding:0 0.25rem" data-dismiss-toast="${t.id}">×</button></div>`).join("")}
           </div>
           ${renderModal()}
@@ -1584,6 +2029,7 @@
         root.querySelectorAll("[data-sim-speed]").forEach((el) => el.addEventListener("click", () => { state.simSpeed = el.getAttribute("data-sim-speed"); render(); }));
         root.querySelector("[data-sim-scen]")?.addEventListener("change", (e) => { state.simScenario = e.target.value; pushToast("info", `Loaded ${state.simScenario}`); });
         root.querySelectorAll("[data-sim-mode]").forEach((el) => el.addEventListener("click", () => { state.simMode = el.getAttribute("data-sim-mode"); render(); }));
+        root.querySelector("[data-toggle-chaos-menu]")?.addEventListener("click", () => { state.chaosOpen = !state.chaosOpen; render(); });
         root.querySelectorAll("[data-chaos]").forEach((el) => el.addEventListener("click", () => {
           const c = el.getAttribute("data-chaos");
           if (state.chaos.has(c)) state.chaos.delete(c); else state.chaos.add(c);
@@ -1616,8 +2062,12 @@
         root.querySelectorAll("[data-rebalance]").forEach((el) => el.addEventListener("click", () => pushToast("ok", "Rebalanced Thompson bandit weights.")));
         root.querySelector("[data-an-city]")?.addEventListener("change", (e) => { state.analyticsCity = e.target.value; render(); });
         root.querySelector("[data-an-app]")?.addEventListener("change", (e) => { state.analyticsApp = e.target.value; render(); });
+        root.querySelector("[data-an-from]")?.addEventListener("change", (e) => { state.analyticsFrom = e.target.value; render(); });
+        root.querySelector("[data-an-to]")?.addEventListener("change", (e) => { state.analyticsTo = e.target.value; render(); });
         root.querySelectorAll("[data-an-gran]").forEach((el) => el.addEventListener("click", () => { state.analyticsGran = el.getAttribute("data-an-gran"); render(); }));
-        root.querySelector("[data-an-reset]")?.addEventListener("click", () => { state.analyticsCity = "all"; state.analyticsApp = "all"; state.analyticsGran = "1d"; render(); });
+        root.querySelector("[data-an-reset]")?.addEventListener("click", () => { state.analyticsCity = "all"; state.analyticsApp = "all"; state.analyticsFrom = ""; state.analyticsTo = ""; state.analyticsGran = "1d"; render(); });
+        root.querySelector("[data-slice-metric]")?.addEventListener("change", (e) => { state.sliceMetric = e.target.value; render(); });
+        root.querySelector("[data-slice-dim]")?.addEventListener("change", (e) => { state.sliceDim = e.target.value; render(); });
         root.querySelectorAll("[data-export]").forEach((el) => el.addEventListener("click", () => pushToast("ok", `Exported attribution (${el.getAttribute("data-export")}).`)));
         root.querySelectorAll("[data-ts-var]").forEach((el) => el.addEventListener("click", () => { state.tsVariant = el.getAttribute("data-ts-var"); render(); }));
         root.querySelectorAll("[data-attr]").forEach((el) => el.addEventListener("click", () => { state.attribution = el.getAttribute("data-attr"); render(); }));
@@ -1704,6 +2154,10 @@
           const v = state.videos.find((x) => x.id === el.getAttribute("data-lint-vid"));
           if (v) { v.lint = "PASS: FTC #Ad disclosure present · 18+ adult-only copy · zero prohibited claims."; render(); }
         }));
+        root.querySelectorAll("[data-open-metrics]").forEach((el) => el.addEventListener("click", () => {
+          state.modal = { type: "metrics-video", videoId: el.getAttribute("data-open-metrics") };
+          render();
+        }));
         root.querySelectorAll("[data-adv-vid]").forEach((el) => el.addEventListener("click", () => {
           const stages = ["trend", "script", "voice_render", "qa", "published", "measured"];
           const v = state.videos.find((x) => x.id === el.getAttribute("data-adv-vid"));
@@ -1769,7 +2223,17 @@
         root.querySelectorAll("[data-proof-act]").forEach((el) => el.addEventListener("click", () => {
           const [id, v] = el.getAttribute("data-proof-act").split(":");
           const pr = state.proofs.find((x) => x.id === id);
-          if (pr) { pr.verdict = v; pr.notes = v === "verified" ? "Verified by operator." : "Rejected by operator."; pushToast("ok", `Proof marked ${v}.`); }
+          if (pr) {
+            if (v === "verified" && !pr.ftc) {
+              pushToast("destructive", "FTC disclosure required before approval.");
+              return;
+            }
+            pr.verdict = v; pr.notes = v === "verified" ? "Verified by operator." : "Rejected by operator."; pushToast("ok", `Proof marked ${v}.`);
+          }
+        }));
+        root.querySelectorAll("[data-toggle-ad]").forEach((el) => el.addEventListener("click", () => {
+          const ad = state.adCampaigns.find((x) => x.id === el.getAttribute("data-toggle-ad"));
+          if (ad) { ad.status = ad.status === "paused" ? "active" : "paused"; pushToast("ok", `${ad.status === "active" ? "Resumed" : "Paused"} "${ad.name}".`); }
         }));
         root.querySelector("[data-scan-sybil]")?.addEventListener("click", () => { state.sybilScanned = true; pushToast("info", "Sybil ring scan completed."); });
         root.querySelectorAll("[data-claim-act]").forEach((el) => el.addEventListener("click", () => {
@@ -1836,16 +2300,39 @@
           const d = state.devices.find((x) => x.id === el.getAttribute("data-resolve-takeover"));
           if (d) { d.status = "online"; pushToast("ok", `Cleared takeover on ${d.label}`); }
         }));
+        root.querySelector("[data-refresh-mock-traffic]")?.addEventListener("click", () => {
+          state.mockTraffic.unshift({ id: `mt-${Date.now()}`, service: "gmail_web", method: "GET", path: "/gmail/u/1/#inbox", status: 200, ms: 31 });
+          if (state.mockTraffic.length > 8) state.mockTraffic.pop();
+          pushToast("ok", "Refreshed External HTTP Mock Traffic log.");
+        });
 
         root.querySelectorAll("[data-open-modal]").forEach((el) => el.addEventListener("click", () => { state.modal = { type: el.getAttribute("data-open-modal") }; render(); }));
         root.querySelectorAll("[data-close-modal]").forEach((el) => el.addEventListener("click", () => { state.modal = null; render(); }));
         root.querySelector("[data-dtmf-issue]")?.addEventListener("click", () => { if (state.modal) { state.modal.pinIssued = true; render(); } });
-        root.querySelector("[data-dtmf-input]")?.addEventListener("input", (e) => { if (state.modal) state.modal.pin = e.target.value; });
+        root.querySelector("[data-dtmf-input]")?.addEventListener("input", (e) => { if (state.modal) state.modal.pin = e.target.value.replace(/\D/g, "").slice(0, 6); });
         root.querySelector("[data-dtmf-verify]")?.addEventListener("click", (e) => {
+          const pin = (state.modal && state.modal.pin ? String(state.modal.pin) : "").trim();
+          if (pin && !/^\d{6}$/.test(pin)) {
+            pushToast("destructive", "Enter the 6-digit spoken DTMF PIN.");
+            return;
+          }
           const d = state.deals.find((x) => x.id === e.target.getAttribute("data-dtmf-verify"));
           if (d) { d.dtmf = true; d.stage = "contracted"; }
           state.modal = null;
-          pushToast("ok", "Verified DTMF callback PIN.");
+          pushToast("ok", "Verified 6-digit DTMF callback PIN.");
+        });
+        root.querySelector("[data-save-ad]")?.addEventListener("click", () => {
+          const nameEl = root.querySelector("[data-nad-name]");
+          const platEl = root.querySelector("[data-nad-platform]");
+          const budEl = root.querySelector("[data-nad-budget]");
+          const urlEl = root.querySelector("[data-nad-url]");
+          const name = (nameEl && nameEl.value.trim()) || "NYC Friends Launch";
+          const platform = (platEl && platEl.value) || "meta";
+          const dailyBudgetCents = Math.max(100, Math.round((Number(budEl ? budEl.value : 100) || 100) * 100));
+          const destinationUrl = (urlEl && urlEl.value.trim()) || "https://ntwrk.party";
+          state.adCampaigns.unshift({ id: `ad-${Date.now()}`, platform, appId: "ntwrk", city: state.selectedCity, name, dailyBudgetCents, destinationUrl, status: "active" });
+          state.modal = null;
+          pushToast("ok", `Created ${platform.toUpperCase()} ad campaign "${name}".`);
         });
         root.querySelector("[data-save-campaign]")?.addEventListener("click", () => {
           const inp = root.querySelector("[data-nc-name]");
@@ -1869,6 +2356,109 @@
           state.modal = null;
           if (age < 18) pushToast("destructive", "Blocked: paid participant must be 18+.");
           else pushToast("ok", "Applicant passed 18+ and STOP screening.");
+        });
+        root.querySelector("[data-save-bd]")?.addEventListener("click", () => {
+          const name = (root.querySelector("[data-bd-name]")?.value || "").trim() || "Abraco East Village";
+          const city = root.querySelector("[data-bd-city]")?.value || state.selectedCity;
+          const vertical = root.querySelector("[data-bd-vert]")?.value || "ntwrk";
+          const email = (root.querySelector("[data-bd-email]")?.value || "").trim() || "ops@abraco.example";
+          const phone = (root.querySelector("[data-bd-phone]")?.value || "").trim() || "+12125550199";
+          const offerUsd = Number(root.querySelector("[data-bd-offer]")?.value || 350);
+          state.deals.unshift({ id: `bd-${Date.now()}`, venueName: name, city, vertical, contactEmail: email, phone, offeredCents: Math.max(0, Math.round(offerUsd * 100)), stage: "prospect", dtmf: false, contractHash: null });
+          state.modal = null;
+          pushToast("ok", `Created BD deal "${name}"`);
+        });
+        root.querySelector("[data-save-vip]")?.addEventListener("click", () => {
+          const name = (root.querySelector("[data-vip-name]")?.value || "").trim() || "Jordan Reyes";
+          const archetype = root.querySelector("[data-vip-arch]")?.value || "founder_builder";
+          const org = (root.querySelector("[data-vip-org]")?.value || "").trim() || "Lattice Labs";
+          const email = (root.querySelector("[data-vip-new-email]")?.value || "").trim() || "jordan@latticelabs.example";
+          const city = root.querySelector("[data-vip-city]")?.value || state.selectedCity;
+          const hook = (root.querySelector("[data-vip-hook]")?.value || "").trim() || "Recent NYC engineering salon keynote";
+          state.vips.unshift({ id: `vip-${Date.now()}`, name, archetype, org, city, score: 88, status: "drafted", email, hook, draft: `Hi ${name},\n\nLoved your work on ${hook} — saving a seat at our next ${city.toUpperCase()} builders salon if you're free.\n\n— The Operator`, followUp: "" });
+          state.modal = null;
+          pushToast("ok", `Added VIP prospect "${name}"`);
+        });
+        root.querySelector("[data-save-video]")?.addEventListener("click", () => {
+          const title = (root.querySelector("[data-vid-title]")?.value || "").trim() || "SoHo Espresso Hook #14";
+          const platform = root.querySelector("[data-vid-platform]")?.value || "tiktok";
+          const hook = (root.querySelector("[data-vid-hook]")?.value || "").trim() || "What happens when 6 verified NYC locals ditch swiping for one espresso.";
+          const script = (root.querySelector("[data-vid-script]")?.value || "").trim() || "#Ad Paid partnership with The Network.";
+          state.videos.unshift({ id: `vid-${Date.now()}`, title, hook, script, platform, stage: "script", views: 0, ret3s: 0, signups: 0, ftc: /#ad|paid partnership/i.test(script), lint: null });
+          state.modal = null;
+          pushToast("ok", `Created video asset "${title}"`);
+        });
+        root.querySelector("[data-save-metrics]")?.addEventListener("click", (e) => {
+          const vid = state.videos.find((x) => x.id === e.target.getAttribute("data-save-metrics"));
+          if (vid) {
+            vid.views = Math.max(0, Number(root.querySelector("[data-vm-views]")?.value || 0));
+            vid.ret3s = Math.max(0, Math.min(100, Number(root.querySelector("[data-vm-ret]")?.value || 0)));
+            vid.signups = Math.max(0, Number(root.querySelector("[data-vm-signups]")?.value || 0));
+            if (vid.stage === "published") vid.stage = "measured";
+          }
+          state.modal = null;
+          pushToast("ok", "Recorded 72h video performance metrics.");
+        });
+        root.querySelector("[data-gen-packet]")?.addEventListener("click", () => {
+          const city = root.querySelector("[data-hp-city]")?.value || state.selectedCity;
+          const role = root.querySelector("[data-hp-role]")?.value || "street_fliering";
+          const rate = Math.max(22, Number(root.querySelector("[data-hp-rate]")?.value || 28));
+          state.modal = {
+            type: "hiring-packet",
+            city,
+            role,
+            rate,
+            preview: `${city.toUpperCase()} ${role} · $${rate}/hr · Mandatory 18+ age verification, FTC #Ad disclosure script, geo-stamped shift proof, and W-9 collection above $500/yr.`,
+          };
+          render();
+        });
+        root.querySelector("[data-save-task]")?.addEventListener("click", () => {
+          const title = (root.querySelector("[data-tk-title]")?.value || "").trim() || "East Village QR Handout Shift";
+          const kind = root.querySelector("[data-tk-kind]")?.value || "street_fliering";
+          const rail = root.querySelector("[data-tk-rail]")?.value || "fiat_stripe";
+          const budget = Math.max(0, Number(root.querySelector("[data-tk-budget]")?.value || 160));
+          const assignee = (root.querySelector("[data-tk-assignee]")?.value || "").trim() || null;
+          const hasW9 = Boolean(root.querySelector("[data-tk-w9]")?.checked);
+          state.tasks.unshift({ id: `t-${Date.now()}`, title, kind, vendor: kind === "print_order" ? "print_api" : "creator_direct", rail, amountCents: Math.round(budget * 100), status: "drafted", proofVerified: false, assignee, hasW9 });
+          state.modal = null;
+          pushToast("ok", `Created task "${title}"`);
+        });
+        root.querySelector("[data-save-proof]")?.addEventListener("click", () => {
+          const taskId = root.querySelector("[data-pf-task]")?.value;
+          const task = state.tasks.find((t) => t.id === taskId);
+          const kind = root.querySelector("[data-pf-kind]")?.value || "street_shift";
+          const signups = Math.max(0, Number(root.querySelector("[data-pf-signups]")?.value || 0));
+          const ftc = Boolean(root.querySelector("[data-pf-ftc]")?.checked);
+          const geo = Boolean(root.querySelector("[data-pf-geo]")?.checked);
+          const release = Boolean(root.querySelector("[data-pf-rel]")?.checked);
+          const notes = (root.querySelector("[data-pf-notes]")?.value || "").trim();
+          state.proofs.unshift({ id: `p-${Date.now()}`, taskTitle: task ? task.title : "Field Task", kind, ftc, geo, release, signups, verdict: "pending", notes });
+          if (task) task.status = "proof_submitted";
+          state.modal = null;
+          pushToast("ok", "Submitted task proof for review.");
+        });
+        root.querySelector("[data-save-human]")?.addEventListener("click", () => {
+          const displayLabel = (root.querySelector("[data-hm-name]")?.value || "").trim() || "Samira Patel";
+          const role = root.querySelector("[data-hm-role]")?.value || "creator";
+          const age = Number(root.querySelector("[data-hm-age]")?.value || 26);
+          const email = (root.querySelector("[data-hm-email]")?.value || "").trim() || "samira@creators.example";
+          if (age < 18) {
+            state.modal = null;
+            pushToast("destructive", "Blocked: human partner must be 18+.");
+            return;
+          }
+          state.humans.unshift({ id: `h-${Date.now()}`, displayLabel, role, email, age, stopped: false, banned: false });
+          state.modal = null;
+          pushToast("ok", `Added human partner "${displayLabel}"`);
+        });
+        root.querySelector("[data-save-device]")?.addEventListener("click", () => {
+          const label = (root.querySelector("[data-dv-label]")?.value || "").trim() || "iPhone 16 · NYC-03";
+          const platform = root.querySelector("[data-dv-platform]")?.value || "ios";
+          const host = (root.querySelector("[data-dv-host]")?.value || "").trim() || "local-mac";
+          const cap = Math.max(1, Number(root.querySelector("[data-dv-cap]")?.value || 10));
+          state.devices.push({ id: `dev-${Date.now()}`, label, platform, host, day: 1, battery: 96, temp: 31, used: 0, cap, status: "online" });
+          state.modal = null;
+          pushToast("ok", `Registered device "${label}"`);
         });
         root.querySelectorAll("[data-dismiss-toast]").forEach((el) => el.addEventListener("click", () => {
           const id = Number(el.getAttribute("data-dismiss-toast"));

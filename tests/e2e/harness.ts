@@ -98,6 +98,32 @@ export interface Stack {
   close(): Promise<void>;
 }
 
+export type TwinStack = Omit<Stack, "otp" | "fleet"> & {
+  fleet: TwinFleet;
+  twinEnv: Record<string, string | undefined>;
+};
+
+export interface StartStackOptions {
+  privateOpenAiApps?: readonly AppId[];
+  slopCity?: "sf";
+  extraNetwork?: "ntwrk:sf";
+  allFiveCities?: boolean;
+  simulatedOutbound?: { provider: ChannelAdapter & { kind: "sim" }; line: string };
+  reviewJudge?: ReviewJudge;
+  relayClassifier?: Parameters<typeof NetworkService.fromDatabase>[0]["relayClassifier"];
+  staffTokens?: string;
+  slopPhotoReviewer?: boolean;
+  photoStorage?: PhotoStorage;
+  photoRater?: PhotoRater;
+  log?: Logger;
+  twins?: boolean;
+  twinOtp?: "twilio" | "blooio";
+  twinChannel?: "blooio" | "eliza_cloud";
+  twinCloudAuthApp?: AppId;
+  twinFallbackCollector?: (info: FallbackInfo) => void;
+  twinEnv?: Record<string, string | undefined>;
+}
+
 function buildTwinJudgeLLM(env: Record<string, string | undefined>, onFallback?: (info: FallbackInfo) => void) {
   const keys = ["SURPLUS_BASE_URL", "SURPLUS_API_KEY", "OPENAI_BASE_URL", "OPENAI_API_KEY", "JUDGE_PROVIDER", "JUDGE_MODEL"] as const;
   const prev = new Map<string, string | undefined>();
@@ -119,26 +145,9 @@ function buildTwinJudgeLLM(env: Record<string, string | undefined>, onFallback?:
 
 let stackSequence = 0;
 
-export async function startStack(o: {
-  privateOpenAiApps?: readonly AppId[];
-  slopCity?: "sf";
-  extraNetwork?: "ntwrk:sf";
-  allFiveCities?: boolean;
-  simulatedOutbound?: { provider: ChannelAdapter & { kind: "sim" }; line: string };
-  reviewJudge?: ReviewJudge;
-  relayClassifier?: Parameters<typeof NetworkService.fromDatabase>[0]["relayClassifier"];
-  staffTokens?: string;
-  slopPhotoReviewer?: boolean;
-  photoStorage?: PhotoStorage;
-  photoRater?: PhotoRater;
-  log?: Logger;
-  twins?: boolean;
-  twinOtp?: "twilio" | "blooio";
-  twinChannel?: "blooio" | "eliza_cloud";
-  twinCloudAuthApp?: AppId;
-  twinFallbackCollector?: (info: FallbackInfo) => void;
-  twinEnv?: Record<string, string | undefined>;
-} = {}): Promise<Stack> {
+export async function startStack(o: StartStackOptions & { twins: true }): Promise<TwinStack>;
+export async function startStack(o?: StartStackOptions & { twins?: false }): Promise<Stack>;
+export async function startStack(o: StartStackOptions = {}): Promise<Stack | TwinStack> {
   const url = await migratedDb(`e2e_${++stackSequence}`);
   if (!o.allFiveCities || o.slopCity || o.extraNetwork) {
     const setup = new SQL({ url, max: 1 });
@@ -234,12 +243,20 @@ export async function startStack(o: {
     await svc.start();
 
     const config = loadConfig({ ...env, DATABASE_URL: url, PORT: "0", BACKEND_STAFF: "off", MIGRATE_ON_BOOT: "0" });
+    const pingSql = new SQL({ url, max: 1 });
     let mcp: McpHandler | undefined;
     const backend = createBackend({
       svc,
       config,
       log,
-      ping: async () => true,
+      ping: async () => {
+        try {
+          const [row] = await pingSql<{ ok: number }[]>`select 1 as ok`;
+          return row?.ok === 1;
+        } catch {
+          return false;
+        }
+      },
       now: () => clock.now(),
       mcp: async req => (mcp ? mcp.fetch(req) : undefined),
     });
@@ -251,9 +268,18 @@ export async function startStack(o: {
     const siteServers: HttpServer[] = [];
     for (const s of SITES) {
       const outdir = join(dist, s.domain);
-      const r = await buildSite(s, outdir, { ...process.env, BACKEND_ORIGIN: "", MCP_URL: "", TURNSTILE_SITE_KEY: "", DEPLOY_TARGET: "" });
+      const siteBuildEnv = {
+        ...process.env,
+        PLATFORM_ENV: "dev",
+        BACKEND_ORIGIN: "",
+        MCP_URL: "",
+        TURNSTILE_SITE_KEY: fleet.turnstile.defaultSiteKey,
+        TURNSTILE_SCRIPT_URL: fleet.turnstile.scriptUrl,
+        DEPLOY_TARGET: "",
+      };
+      const r = await buildSite(s, outdir, siteBuildEnv);
       if (!r.ok) throw new Error(`build failed for ${s.domain}: ${r.logs.join("\n")}`);
-      const up = await serveSite(s, { port: 0, apiOrigin: backendOrigin, outdir, proxySecret: PROXY_SECRET, now: () => clock.now() });
+      const up = await serveSite(s, { port: 0, apiOrigin: backendOrigin, outdir, proxySecret: PROXY_SECRET, now: () => clock.now(), env: siteBuildEnv });
       siteServers.push(up);
       sites[s.app] = { site: s, port: up.port!, origin: `http://127.0.0.1:${up.port}` };
       hostMap[`127.0.0.1:${up.port}`] = s.app;
@@ -276,15 +302,14 @@ export async function startStack(o: {
       now: () => clock.now(),
       cacheMs: 60_000,
     });
-    const unusedOtp = new FakeOtp();
     let evt = 0;
     return {
       url,
       clock,
       svc,
       get mcp() { return mcp!; },
-      otp: unusedOtp,
       fleet,
+      twinEnv: env,
       accessVerifier,
       backendOrigin,
       sites,
@@ -334,6 +359,7 @@ export async function startStack(o: {
         for (const s of siteServers) await s.stop(true);
         await backend.shutdown([server]);
         await (mcp as unknown as { store: { close?(): Promise<void> } }).store.close?.().catch(() => {});
+        await pingSql.close().catch(() => {});
         await fleet.stop();
         rmSync(dist, { recursive: true, force: true });
         await dropDb(url);

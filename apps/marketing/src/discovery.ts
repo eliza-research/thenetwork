@@ -8,6 +8,7 @@ import {
 } from "../../../packages/core/src/pacing/compliance.ts";
 import {
   isDeployedEnvironment,
+  isLoopbackHttpUrl,
   resolveMockBaseUrl,
   resolveRuntimeEnvironment,
 } from "./compliance-runtime.ts";
@@ -2122,18 +2123,29 @@ function wrapFetchForMockDiscovery(
   if (!mockBase) return baseFetch;
   return (input, init) => {
     const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (isLoopbackHttpUrl(rawUrl)) {
+      return baseFetch(input, init);
+    }
+    let mapped: string | null = null;
     try {
       const parsed = new URL(rawUrl);
       const host = parsed.hostname.toLowerCase();
-      let mapped: string | null = null;
       if (host.includes("hn.algolia.com")) mapped = `${mockBase}/discovery/hn${parsed.search}`;
-      else if (host.includes("api.github.com")) mapped = `${mockBase}/discovery/github${parsed.search}`;
+      else if (host.includes("api.github.com")) {
+        mapped = parsed.pathname.startsWith("/users/")
+          ? `${mockBase}/discovery/github${parsed.pathname}${parsed.search}`
+          : `${mockBase}/discovery/github${parsed.search}`;
+      }
       else if (host.includes("arxiv.org")) mapped = `${mockBase}/discovery/arxiv${parsed.search}`;
       else if (host.includes("openalex.org")) mapped = `${mockBase}/discovery/openalex${parsed.search}`;
       else if (host.includes("sec.gov")) mapped = `${mockBase}/discovery/sec${parsed.search}`;
       else if (host.includes("propublica.org")) mapped = `${mockBase}/discovery/propublica${parsed.search}`;
       else if (host.includes("clinicaltrials.gov")) mapped = `${mockBase}/discovery/clinicaltrials${parsed.search}`;
-      else if (host.includes("data.cityofnewyork.us")) mapped = `${mockBase}/discovery/nyc_open_data${parsed.search}`;
+      else if (host.includes("data.cityofnewyork.us")) {
+        mapped = parsed.pathname.includes("w3wp-dpdi")
+          ? `${mockBase}/discovery/nyc-parks${parsed.search}`
+          : `${mockBase}/discovery/nyc_open_data${parsed.search}`;
+      }
       else if (host.includes("data.ny.gov")) {
         mapped = parsed.pathname.includes("hrvs-fxs2")
           ? `${mockBase}/discovery/nys_sla_pending${parsed.search}`
@@ -2149,13 +2161,15 @@ function wrapFetchForMockDiscovery(
         const extra = parsed.search ? `&${parsed.search.slice(1)}` : "";
         mapped = `${mockBase}/discovery/city_open_data?host=${encodeURIComponent(host)}${extra}`;
       }
-      if (mapped) {
-        return baseFetch(mapped, init);
-      }
     } catch {
-      return baseFetch(input, init);
+      return Promise.reject(new Error(`Invalid discovery URL while MARKETING_MOCK_BASE_URL is active: ${rawUrl}`));
     }
-    return baseFetch(input, init);
+    if (mapped) {
+      return baseFetch(mapped, init);
+    }
+    return Promise.reject(
+      new Error(`Blocked unmapped external discovery host while MARKETING_MOCK_BASE_URL is active: ${rawUrl}`),
+    );
   };
 }
 

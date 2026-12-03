@@ -15,6 +15,15 @@ export const meta: ComponentMeta<LanesPageViewProps> = {
     siteKey: "",
     selectedDomains: ["business"],
     availableDomains: ["dating", "friendship", "business"],
+    workModes: {
+      jobsSeeking: true,
+      jobsOffering: false,
+      gigsSeeking: false,
+      gigsOffering: false,
+      cofounderOpen: false,
+    },
+    exchangeEnabled: false,
+    selectedTags: ["interest:bouldering", "skill:gtm_operator"],
     phone: "",
     code: "",
     phoneShown: "(•••) •••-0123",
@@ -24,7 +33,12 @@ export const meta: ComponentMeta<LanesPageViewProps> = {
   examples: {
     Loading: { page: page({ screen: "LanesLoading", signIn: signInStart }) },
     "Sign in": { page: page({ screen: "LanesSignIn" }) },
-    "Minor (13-17)": { app: "Peon", selectedDomains: ["friendship"], availableDomains: ["friendship"] },
+    "Minor (13-17)": {
+      app: "Peon",
+      selectedDomains: ["friendship"],
+      availableDomains: ["friendship"],
+      selectedTags: ["interest:bouldering", "skill:gtm_operator"],
+    },
     Saving: { page: page({ screen: "LanesEdit", pending: "LanesSaving" }), selectedDomains: ["business", "friendship"] },
     Saved: { page: page({ screen: "LanesEdit", saved: true }), selectedDomains: ["business", "friendship"] },
     "Blocked lane": { page: page({ screen: "LanesEdit", error: "LanesBlocked" }), selectedDomains: ["friendship"], availableDomains: ["friendship"] },
@@ -39,6 +53,38 @@ export const meta: ComponentMeta<LanesPageViewProps> = {
       const friends = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="friendship"]')!;
       await userEvent.click(friends);
       await expect(args.onSelectedDomainsChange).toHaveBeenCalledWith(["business", "friendship"]);
+
+      const hiring = canvasElement.querySelector<HTMLInputElement>('[data-work-mode="hiring"]')!;
+      const gigsPosting = canvasElement.querySelector<HTMLInputElement>('[data-work-mode="gigs-posting"]')!;
+      const gigsTaking = canvasElement.querySelector<HTMLInputElement>('[data-work-mode="gigs-taking"]')!;
+      await expect(hiring).toBeTruthy();
+      await expect(gigsPosting).toBeTruthy();
+      await expect(gigsTaking).toBeTruthy();
+      await userEvent.click(hiring);
+      await expect(args.onWorkModesChange).toHaveBeenCalledWith({
+        jobsSeeking: true,
+        jobsOffering: true,
+        gigsSeeking: false,
+        gigsOffering: false,
+        cofounderOpen: false,
+      });
+
+      const exchange = canvasElement.querySelector<HTMLInputElement>("[data-exchange-toggle]")!;
+      await userEvent.click(exchange);
+      await expect(args.onExchangeEnabledChange).toHaveBeenCalledWith(true);
+
+      const removeBouldering = canvasElement.querySelector<HTMLButtonElement>('[data-saved-tag="interest:bouldering"]')!;
+      await userEvent.click(removeBouldering);
+      await expect(args.onSelectedTagsChange).toHaveBeenCalledWith(["skill:gtm_operator"]);
+
+      const addHiking = canvasElement.querySelector<HTMLButtonElement>('[data-tag-chip="interest:hiking"]')!;
+      await userEvent.click(addHiking);
+      await expect(args.onSelectedTagsChange).toHaveBeenCalledWith([
+        "interest:bouldering",
+        "skill:gtm_operator",
+        "interest:hiking",
+      ]);
+
       await userEvent.click(canvas.getByRole("button", { name: "Save" }));
       await expect(args.onSubmitLanes).toHaveBeenCalled();
     },
@@ -53,7 +99,10 @@ export const meta: ComponentMeta<LanesPageViewProps> = {
       await expect(within(canvasElement).getByText(MINOR_LANE_NOTE)).toBeTruthy();
       await expect(canvasElement.querySelector("[data-work-modes]")).toBeNull();
       await expect(canvasElement.querySelector("[data-exchange-toggle]")).toBeNull();
+      await expect(canvasElement.querySelector('[data-saved-tag="skill:gtm_operator"]')).toBeNull();
+      await expect(canvasElement.querySelector('[data-saved-tag="interest:bouldering"]')).toBeTruthy();
       await expect(canvasElement.querySelector('[data-tag-chip="interest:startups"]')).toBeNull();
+      await expect(canvasElement.querySelector('[data-tag-chip="skill:fundraising"]')).toBeNull();
       await expect(canvasElement.querySelector('[data-tag-chip="interest:hiking"]')).toBeTruthy();
     },
     Saved: ({ canvasElement }: { canvasElement: HTMLElement }) =>
@@ -63,7 +112,7 @@ export const meta: ComponentMeta<LanesPageViewProps> = {
     Saving: async ({ args, canvasElement }: { args: LanesPageViewProps; canvasElement: HTMLElement }) => {
       clearAllMocks();
       const button = within(canvasElement).getByRole("button", { name: "Saving…" });
-      await userEvent.click(button);
+      button.click();
       await expect(args.onSubmitLanes).not.toHaveBeenCalled();
       await expect(button.getAttribute("aria-disabled")).toBe("true");
     },

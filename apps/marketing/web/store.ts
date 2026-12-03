@@ -86,7 +86,7 @@ export interface MarketingStoreState {
   lastGmailPoll: GmailPollResult | null;
   lastGmailReceipt: GmailActionReceipt | null;
   outreachPrefill: OutreachComposePrefill | null;
-  outreachView: "bd" | "vip" | "video" | "inbox";
+  outreachView: "bd" | "vip" | "video" | "inbox" | "ads";
   lastDeviceDiagnostics: Record<string, unknown> | null;
   summary: OpsSummaryPayload | null;
   compliance: CompliancePayload | null;
@@ -117,6 +117,8 @@ const emptyDatasets = (): WorkspaceDatasets => ({
   agents: [],
   devices: [],
   banditArms: [],
+  adCampaigns: [],
+  supplyDemandCells: [],
   deals: [],
   qrBatches: [],
   vips: [],
@@ -216,11 +218,11 @@ class MarketingStore {
 
   pushToast(tone: ToastItem["tone"], message: string) {
     const id = ++this.toastSeq;
-    const next = [...this.state.toasts.slice(-3), { id, tone, message }];
+    const next = [...this.state.toasts.slice(-1), { id, tone, message }];
     this.update({ toasts: next });
     setTimeout(() => {
       this.update({ toasts: this.state.toasts.filter((item) => item.id !== id) });
-    }, 4500);
+    }, tone === "destructive" ? 4500 : 3000);
   }
 
   dismissToast(id: number) {
@@ -282,7 +284,7 @@ class MarketingStore {
     void Promise.all([this.loadCore(), this.loadWorkspaceData(this.state.workspace)]);
   }
 
-  setOutreachView(outreachView: "bd" | "vip" | "video" | "inbox") {
+  setOutreachView(outreachView: "bd" | "vip" | "video" | "inbox" | "ads") {
     this.update({ outreachView });
   }
 
@@ -405,17 +407,24 @@ class MarketingStore {
     try {
       if (workspace === "analytics") {
         const params = buildAnalyticsParams(this.state.selectedCampaignId, this.state.analyticsFilters);
-        const [timeseries, cohorts, heatmap, attribution, funnel, banditRes] = await Promise.all([
+        const [timeseries, cohorts, heatmap, attribution, funnel, banditRes, supplyDemandRes, analyticsOverviewRes] = await Promise.all([
           this.api.getAnalyticsTimeSeries(this.state.analyticsFilters.granularity, params).catch(() => null),
           this.api.getAnalyticsCohorts(params).catch(() => null),
           this.api.getAnalyticsHeatmap(params).catch(() => null),
           this.api.getAnalyticsAttribution(this.state.attributionModel, params).catch(() => null),
           this.api.getAnalyticsFunnel(params).catch(() => null),
           this.api.getBanditArms(cid).catch(() => ({ arms: [] })),
+          this.api.getAnalyticsSupplyDemand(params).catch(() => null),
+          this.api.getAnalyticsOverview(params).catch(() => null),
         ]);
         const banditArms = Array.isArray(banditRes.arms) && banditRes.arms.length > 0
           ? (banditRes.arms as WorkspaceDatasets["banditArms"])
           : (this.state.summary?.overview.banditArms ?? this.state.datasets.banditArms);
+        const supplyDemandCells =
+          (Array.isArray(supplyDemandRes?.supplyDemandCells) && supplyDemandRes.supplyDemandCells) ||
+          (Array.isArray(supplyDemandRes?.cells) && supplyDemandRes.cells) ||
+          (Array.isArray(analyticsOverviewRes?.supplyDemandCells) && analyticsOverviewRes.supplyDemandCells) ||
+          this.state.datasets.supplyDemandCells;
         this.update({
           timeseries: timeseries ?? this.state.timeseries,
           cohorts: cohorts ?? this.state.cohorts,
@@ -425,16 +434,18 @@ class MarketingStore {
           datasets: {
             ...this.state.datasets,
             banditArms,
+            supplyDemandCells,
           },
         });
       } else if (workspace === "outreach") {
-        const [dealsRes, qrRes, vipsRes, videosRes, outreachRes, humansRes] = await Promise.all([
+        const [dealsRes, qrRes, vipsRes, videosRes, outreachRes, humansRes, adsRes] = await Promise.all([
           this.api.getBdDeals().catch(() => ({ deals: [] })),
           this.api.getQrBatches().catch(() => ({ batches: [] })),
           this.api.getVips().catch(() => ({ prospects: [] })),
           this.api.getVideos().catch(() => ({ assets: [] })),
           this.api.getOutreach().catch(() => ({ messages: [], gmailDraftsEnabled: false })),
           this.api.getHumans().catch(() => ({ humans: [] })),
+          this.api.getAdCampaigns().catch(() => null),
         ]);
         this.update({
           gmailDraftsEnabled: outreachRes.gmailDraftsEnabled === true,
@@ -446,6 +457,7 @@ class MarketingStore {
             videos: videosRes.assets as WorkspaceDatasets["videos"],
             outreach: outreachRes.messages as WorkspaceDatasets["outreach"],
             humans: humansRes.humans as WorkspaceDatasets["humans"],
+            adCampaigns: Array.isArray(adsRes?.campaigns) ? adsRes.campaigns : this.state.datasets.adCampaigns,
           },
         });
       } else if (workspace === "trust") {

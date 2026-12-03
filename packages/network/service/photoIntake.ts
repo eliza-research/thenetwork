@@ -6,7 +6,8 @@ import { photoMaxPerMessage } from "../../core/src/generated/photoPolicy.ts";
 import { PHOTO_CONSENT, PHOTO_MAX_BYTES, type PhotoRefusal, type PhotoService } from "../../platform/src/photos.ts";
 import type { PhotoUploadLinks, UploadLinkIssue } from "../../platform/src/photo-upload-link.ts";
 import type { MembershipState, PeopleStore } from "../../platform/src/store.ts";
-import { DAY, isDevLoopbackAllowed, isLoopbackHostname, type DevLoopbackEnv } from "@thenetwork/core";
+import { DAY, type DevLoopbackEnv } from "@thenetwork/core";
+import { isAllowedMediaUrl } from "../../blooio/src/blooio/webhook.ts";
 
 export const PHOTO_APP: AppId = "slop";
 export const PHOTO_MAX_PER_MESSAGE = photoMaxPerMessage;
@@ -166,14 +167,9 @@ export async function fetchMediaCapped(
   env: DevLoopbackEnv = process.env,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Uint8Array | "too_large" | undefined> {
+  if (!isAllowedMediaUrl(url, env)) return undefined;
   let u: URL;
   try { u = new URL(url); } catch { return undefined; }
-  if (u.username || u.password) return undefined;
-  if (isLoopbackHostname(u.hostname)) {
-    if (!isDevLoopbackAllowed(env) || (u.protocol !== "http:" && u.protocol !== "https:")) return undefined;
-  } else if (u.protocol !== "https:") {
-    return undefined;
-  }
   const res = await fetchImpl(u, { redirect: "error", signal: AbortSignal.timeout(15_000) });
   if (!res.ok || !res.body) return undefined;
   return readCapped(res, maxBytes);

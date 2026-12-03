@@ -286,4 +286,175 @@ describe("P1 matchmaking engine fixes", () => {
     const allVerified = [...verifiedWeek.plans, ...verifiedWeek.partners];
     expect(allVerified.some(p => p.venueId === verifiedVenue.id && p.invited.includes("m1"))).toBe(true);
   });
+
+  test("planFriendshipWeek enforces teen alcohol/all-ages and capacity red lines even without explicit member red-line facets", () => {
+    const teenIds = ["t1", "t2", "t3", "t4", "t5", "t6"];
+    const teens = teenIds.map((id, i) => makeMember(id, {
+      homeCity: "nyc",
+      age: 16,
+      teenReady: true,
+      birthKey: 20100110 + i,
+    }));
+    const teenFacets: Facet[] = teenIds.flatMap((id, i) => [
+      {
+        id: `tint-${i}`,
+        memberId: id,
+        kind: "interest" as const,
+        value: "board games and coffee",
+        tags: ["coffee", "board_games", "friends:gender:woman", "friends:open_gender:anyone", "friends:free:sat_pm"],
+        scope: "matchable" as const,
+        provenance: "said" as const,
+        confidence: 0.9,
+      },
+      {
+        id: `tver-${i}`,
+        memberId: id,
+        kind: "fact" as const,
+        value: "verified",
+        tags: ["verify:age:pass", "verify:liveness:pass"],
+        scope: "agent_private" as const,
+        provenance: "inferred" as const,
+        confidence: 1,
+      },
+    ]);
+    const teenPresence: Presence[] = teenIds.map(id => ({
+      memberId: id,
+      city: "nyc",
+      type: "home",
+      areas: ["SoHo"],
+    }));
+    const wTeens = new World(
+      { now: NOW, members: teens, facets: teenFacets, intents: [], presence: teenPresence, edges: [], recentProposals: [], teenIntros: true },
+      resolveConfig({ seed: 1 }),
+      localEmbed,
+      friendshipPack,
+    );
+    const teenEvidence = new Map<string, PlanEvidence>(
+      teenIds.map(id => [id, {
+        memberId: id,
+        standing: [{ byDay: [0, 5, 6], startHour: 10, endHour: 18, source: "onboarding", statedAt: NOW - DAY }],
+        history: [],
+        quietHours: [22, 8],
+        tz: "America/New_York",
+      }]),
+    );
+    const deceptiveTaproom: Venue = {
+      id: "db-deceptive-taproom",
+      city: "nyc",
+      area: "SoHo",
+      name: "Family Taproom & Brewery",
+      activities: ["coffee_crawl", "board_game_cafe", "restaurant_dinner"],
+      priceTier: 1,
+      ageMin: 0,
+      hours: { weekday: [10, 20], weekend: [10, 20] },
+      public: true,
+      source: "curated",
+      allAges: true,
+      adultPlans: true,
+      isBarOnly: false,
+      isAlcoholCentric: true,
+      alcoholOptional: true,
+      noiseLevel: "conversational",
+      safetyScore: 9,
+      transitScore: 4,
+      walkInGroupCapacity: 12,
+    };
+    const safeCafe: Venue = {
+      ...deceptiveTaproom,
+      id: "db-safe-teen-cafe",
+      name: "SoHo Board Game Cafe",
+      isAlcoholCentric: false,
+    };
+
+    const taproomWeek = planFriendshipWeek(wTeens, {
+      now: NOW,
+      city: "nyc",
+      tz: "America/New_York",
+      evidence: teenEvidence,
+      venues: [deceptiveTaproom],
+      crews: [],
+      outcomes: [],
+      offered: [],
+    }, DEFAULT_FRIENDSHIP_POLICY, FRIENDSHIP_PLANS);
+    expect([...taproomWeek.plans, ...taproomWeek.partners].some(p => p.venueId === deceptiveTaproom.id)).toBe(false);
+
+    const safeWeek = planFriendshipWeek(wTeens, {
+      now: NOW,
+      city: "nyc",
+      tz: "America/New_York",
+      evidence: teenEvidence,
+      venues: [safeCafe],
+      crews: [],
+      outcomes: [],
+      offered: [],
+    }, DEFAULT_FRIENDSHIP_POLICY, FRIENDSHIP_PLANS);
+    expect([...safeWeek.plans, ...safeWeek.partners].some(p => p.venueId === safeCafe.id)).toBe(true);
+
+    const adultIds = ["a1", "a2", "a3", "a4", "a5", "a6"];
+    const adults = adultIds.map(id => makeMember(id, { homeCity: "nyc", age: 29 }));
+    const adultFacets: Facet[] = adultIds.flatMap((id, i) => [
+      {
+        id: `aint-${i}`,
+        memberId: id,
+        kind: "interest" as const,
+        value: "board games and coffee",
+        tags: ["coffee", "board_games", "friends:gender:woman", "friends:open_gender:anyone", "friends:free:sat_pm"],
+        scope: "matchable" as const,
+        provenance: "said" as const,
+        confidence: 0.9,
+      },
+      {
+        id: `aver-${i}`,
+        memberId: id,
+        kind: "fact" as const,
+        value: "verified",
+        tags: ["verify:age:pass", "verify:liveness:pass"],
+        scope: "agent_private" as const,
+        provenance: "inferred" as const,
+        confidence: 1,
+      },
+    ]);
+    const adultPresence: Presence[] = adultIds.map(id => ({ memberId: id, city: "nyc", type: "home", areas: ["SoHo"] }));
+    const wAdults = new World(
+      { now: NOW, members: adults, facets: adultFacets, intents: [], presence: adultPresence, edges: [], recentProposals: [] },
+      resolveConfig({ seed: 1 }),
+      localEmbed,
+      friendshipPack,
+    );
+    const adultEvidence = new Map<string, PlanEvidence>(
+      adultIds.map(id => [id, {
+        memberId: id,
+        standing: [{ byDay: [0, 5, 6], startHour: 10, endHour: 18, source: "onboarding", statedAt: NOW - DAY }],
+        history: [],
+        quietHours: [22, 8],
+        tz: "America/New_York",
+      }]),
+    );
+    const tightCafe: Venue = { ...safeCafe, id: "db-tight-cafe", walkInGroupCapacity: 6 };
+    const crowdedWeek = planFriendshipWeek(wAdults, {
+      now: NOW,
+      city: "nyc",
+      tz: "America/New_York",
+      evidence: adultEvidence,
+      venues: [tightCafe],
+      crews: [],
+      outcomes: [],
+      offered: [],
+      concurrentHeadcountOf: () => 5,
+    }, DEFAULT_FRIENDSHIP_POLICY, FRIENDSHIP_PLANS);
+    expect([...crowdedWeek.plans, ...crowdedWeek.partners].some(p => p.venueId === tightCafe.id)).toBe(false);
+
+    const openWeek = planFriendshipWeek(wAdults, {
+      now: NOW,
+      city: "nyc",
+      tz: "America/New_York",
+      evidence: adultEvidence,
+      venues: [tightCafe],
+      crews: [],
+      outcomes: [],
+      offered: [],
+      concurrentHeadcountOf: () => 0,
+    }, DEFAULT_FRIENDSHIP_POLICY, FRIENDSHIP_PLANS);
+    expect([...openWeek.plans, ...openWeek.partners].some(p => p.venueId === tightCafe.id)).toBe(true);
+  });
 });

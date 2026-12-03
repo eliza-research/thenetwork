@@ -405,7 +405,26 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
     const { WorkersAIClefRater } = await import("../../engine/src/packs/dating/clef.ts");
     const { photoScreenFromEnv } = await import("../src/photo-screen.ts");
     const { clefRelayClassifierFromEnv } = await import("../../engine/src/relayClef.ts");
-    const { GooglePlacesProvider, YelpFusionProvider } = await import("../src/venue-provider.ts");
+    const {
+      GooglePlacesNewVenueProvider,
+      GooglePlacesProvider,
+      YelpFusionProvider,
+      YelpMcpVenueProvider,
+    } = await import("../src/venue-provider.ts");
+    const {
+      EventbriteEventsProvider,
+      LumaEventsProvider,
+      MeetupEventsProvider,
+      PartifulMemberEventsProvider,
+    } = await import("../src/external-recs/events.ts");
+    const {
+      HnHiringProvider,
+      IndeedMcpJobsProvider,
+      PublicAtsJobsProvider,
+      TaskRabbitThumbtackGigProvider,
+    } = await import("../src/external-recs/career.ts");
+    const { MunicipalOpenDataProvider } = await import("../src/external-recs/municipal.ts");
+    const { SimClock } = await import("../../core/src/clock.ts");
     const {
       executeExternalEventRequest,
       LUMA_API_BASE,
@@ -448,8 +467,35 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
         GOOGLE_PLACES_API_KEY: "goog-key",
         YELP_API_BASE_URL: "http://127.0.0.1:45555/v3",
         YELP_API_KEY: "yelp-key",
+        YELP_MCP_URL: "http://127.0.0.1:45555/mcp",
+        YELP_MCP_USE_MOCK: "1",
+        MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555",
+        MOCK_SERVICES_URL: "http://127.0.0.1:45555",
         LUMA_API_BASE_URL: "http://127.0.0.1:45555",
+        LUMA_API_KEY: "luma-key",
+        LUMA_WEB_BASE_URL: "http://127.0.0.1:45555/web/luma",
+        LUMA_PUBLIC_CITY_DISCOVERY: "1",
         MEETUP_GRAPHQL_URL: "http://127.0.0.1:45555/gql-ext",
+        MEETUP_OAUTH_ACCESS_TOKEN: "meetup-tok",
+        EVENTBRITE_API_BASE_URL: "http://127.0.0.1:45555/events/eventbrite",
+        EVENTBRITE_API_TOKEN: "eb-tok",
+        EVENTBRITE_ORG_ID: "org-1",
+        EVENTBRITE_WEB_BASE_URL: "http://127.0.0.1:45555/web/eventbrite",
+        EVENTBRITE_PUBLIC_CITY_DISCOVERY: "1",
+        PARTIFUL_WEB_BASE_URL: "http://127.0.0.1:45555/web/partiful",
+        ATS_GREENHOUSE_BASE_URL: "http://127.0.0.1:45555/ats/greenhouse",
+        ATS_LEVER_BASE_URL: "http://127.0.0.1:45555/ats/lever",
+        ATS_ASHBY_BASE_URL: "http://127.0.0.1:45555/ats/ashby",
+        INDEED_MCP_URL: "http://127.0.0.1:45555/mcp/jobs",
+        ADZUNA_API_BASE_URL: "http://127.0.0.1:45555/jobs/adzuna",
+        ADZUNA_APP_ID: "adz-id",
+        ADZUNA_APP_KEY: "adz-key",
+        HN_ALGOLIA_BASE_URL: "http://127.0.0.1:45555/discovery/hn",
+        TASKRABBIT_API_BASE_URL: "http://127.0.0.1:45555/exchange/taskrabbit/v1",
+        TASKRABBIT_API_TOKEN: "tr-tok",
+        THUMBTACK_API_BASE_URL: "http://127.0.0.1:45555/exchange/thumbtack/v1",
+        THUMBTACK_API_TOKEN: "tt-tok",
+        MUNICIPAL_OPENDATA_BASE_URL: "http://127.0.0.1:45555/municipal",
         PUBLIC_EVENTS_FEED_URL: "http://127.0.0.1:45555/resource/w3wp-dpdi.json",
         OTP_PROVIDER: "twilio",
         TWILIO_ACCOUNT_SID: "AC123",
@@ -517,6 +563,87 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
       await yProvider.searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, Date.UTC(2026, 10, 15));
       expect(capturedUrl.startsWith("https://api.yelp.com/v3/")).toBe(true);
 
+      const gNewProvider = new GooglePlacesNewVenueProvider({ env: envWithOverrides, fetchImpl: spyFetch });
+      expect(gNewProvider.baseUrl).toBe("https://places.googleapis.com/v1");
+      await gNewProvider.searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, Date.UTC(2026, 10, 15));
+      expect(capturedUrl).toBe("https://places.googleapis.com/v1/places:searchNearby");
+
+      const gNewNoKey = new GooglePlacesNewVenueProvider({
+        env: { ...baseEnv, MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555", GOOGLE_PLACES_BASE_URL: "http://127.0.0.1:45555/v1" },
+        fetchImpl: spyFetch,
+      });
+      expect(gNewNoKey.isConfigured()).toBe(false);
+      expect(gNewNoKey.baseUrl).toBe("https://places.googleapis.com/v1");
+
+      const yelpMcp = new YelpMcpVenueProvider({ env: envWithOverrides, fetchImpl: spyFetch, clock: new SimClock(Date.UTC(2026, 10, 15)) });
+      expect(yelpMcp.isConfigured()).toBe(false);
+
+      const extUrls: string[] = [];
+      const extFetch = (async (input: RequestInfo | URL) => {
+        extUrls.push(input instanceof Request ? input.url : String(input));
+        return Response.json({ entries: [], events: [], jobs: [], results: [], hits: [], taskers: [], pros: [], data: { keywordSearch: { edges: [] } } });
+      }) as typeof fetch;
+      const extCtx = {
+        clock: new SimClock(Date.UTC(2026, 10, 15)),
+        env: envWithOverrides,
+        fetchImpl: extFetch,
+        allowLiveNetwork: true,
+        userAgent: "ntwrk-test",
+        timeoutMs: 2_000,
+        maxResponseBytes: 65_536,
+      };
+      const baseQuery = { city: "nyc" as const, domain: "friendship" as const, kind: "ExtPublicEvent" as const, publicTags: [], audienceCeiling: "AudienceAdult18" as const, limit: 3 };
+
+      await new MeetupEventsProvider().fetchCandidates(baseQuery, extCtx);
+      expect(extUrls.at(-1)).toBe(MEETUP_GRAPHQL_ENDPOINT);
+
+      const lumaBefore = extUrls.length;
+      await new LumaEventsProvider().fetchCandidates(baseQuery, extCtx);
+      expect(extUrls[lumaBefore]?.startsWith(`${LUMA_API_BASE}/v1/calendar/list-events`)).toBe(true);
+      expect(extUrls[lumaBefore + 1]).toBe("https://lu.ma/nyc");
+
+      const ebBefore = extUrls.length;
+      await new EventbriteEventsProvider().fetchCandidates(baseQuery, extCtx);
+      expect(extUrls[ebBefore]?.startsWith("https://www.eventbriteapi.com/v3/organizations/org-1/events/")).toBe(true);
+      expect(extUrls[ebBefore + 1]).toBe("https://www.eventbrite.com/d/ny--new-york/events/");
+
+      await new PartifulMemberEventsProvider({ submittedUrlsByCity: { nyc: ["https://partiful.com/e/abc12345"] } }).fetchCandidates(baseQuery, extCtx);
+      expect(extUrls.at(-1)).toBe("https://partiful.com/e/abc12345");
+
+      const atsBefore = extUrls.length;
+      await new PublicAtsJobsProvider([
+        { system: "greenhouse", slug: "stripe" },
+        { system: "lever", slug: "plaid" },
+        { system: "ashby", slug: "ramp" },
+      ]).fetchCandidates({ ...baseQuery, domain: "business", kind: "ExtJobOrGig" }, extCtx);
+      expect(extUrls[atsBefore]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs");
+      expect(extUrls[atsBefore + 1]).toBe("https://api.lever.co/v0/postings/plaid?mode=json");
+      expect(extUrls[atsBefore + 2]).toBe("https://api.ashbyhq.com/posting-api/job-board/ramp?includeCompensation=true");
+
+      const indeedProvider = new IndeedMcpJobsProvider();
+      await indeedProvider.fetchCandidates({ ...baseQuery, domain: "business", kind: "ExtJobOrGig" }, extCtx);
+      expect(extUrls.at(-1)?.startsWith("https://api.adzuna.com/v1/api/jobs/us/search/1")).toBe(true);
+      expect(indeedProvider.isConfigured({ ...baseEnv, INDEED_MCP_URL: "http://127.0.0.1:45555/mcp/jobs", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555" })).toBe(false);
+
+      await new HnHiringProvider().fetchCandidates({ ...baseQuery, domain: "business", kind: "ExtJobOrGig" }, extCtx);
+      expect(extUrls.at(-1)?.startsWith("https://hn.algolia.com/api/v1/search_by_date")).toBe(true);
+
+      const gigsBefore = extUrls.length;
+      await new TaskRabbitThumbtackGigProvider().fetchCandidates({ ...baseQuery, domain: "business", kind: "ExtJobOrGig" }, extCtx);
+      expect(extUrls[gigsBefore]?.startsWith("https://partner-api.taskrabbit.com/v1/taskers")).toBe(true);
+      expect(extUrls[gigsBefore + 1]?.startsWith("https://pro-api.thumbtack.com/v2/pros")).toBe(true);
+      expect(new TaskRabbitThumbtackGigProvider().isConfigured({
+        ...baseEnv,
+        TASKRABBIT_API_BASE_URL: "http://127.0.0.1:45555/exchange/taskrabbit/v1",
+        THUMBTACK_API_BASE_URL: "http://127.0.0.1:45555/exchange/thumbtack/v1",
+        MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555",
+      })).toBe(false);
+
+      await new MunicipalOpenDataProvider().fetchCandidates({ ...baseQuery, kind: "ExtPublicMunicipalEvent" }, extCtx);
+      expect(extUrls.at(-1)?.startsWith("https://data.cityofnewyork.us/resource/fudw-fenu.json")).toBe(true);
+
+      expect(extUrls.every((u) => !u.includes("127.0.0.1"))).toBe(true);
+
       expect(resolveLumaApiBase(envWithOverrides)).toBe(LUMA_API_BASE);
       expect(resolveMeetupGraphqlUrl(envWithOverrides)).toBe(MEETUP_GRAPHQL_ENDPOINT);
 
@@ -573,5 +700,41 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
     expect(devLoopbackUrl("http://127.0.0.1:45555/v4", devEnv)).toBe("http://127.0.0.1:45555/v4");
     expect(devLoopbackUrl("http://localhost:45555/v4", devEnv)).toBe("http://localhost:45555/v4");
     expect(devLoopbackUrl("http://[::1]:45555/v4", devEnv)).toBe("http://[::1]:45555/v4");
+  });
+
+  test("outbound platform fetches strictly set redirect: error", async () => {
+    const { TwilioVerifyProvider } = await import("../src/otp.ts");
+    const { CloudflareTurnstile } = await import("../src/turnstile.ts");
+    const { GooglePlacesProvider, YelpFusionProvider } = await import("../src/venue-provider.ts");
+    const { ALL_SEED_VENUES } = await import("../../core/src/cities.ts");
+
+    const seen: Array<{ url: string; redirect: RequestRedirect | undefined }> = [];
+    const spyFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push({ url: input instanceof Request ? input.url : String(input), redirect: init?.redirect });
+      return Response.json({ sid: "VE1", status: "approved", success: true, hostname: "ntwrk.party", places: [], businesses: [], businessStatus: "OPERATIONAL", is_closed: false });
+    }) as typeof fetch;
+
+    const twilio = new TwilioVerifyProvider(
+      { OTP_PROVIDER: "twilio", TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "tok", TWILIO_VERIFY_SERVICE_SID: "VA1" },
+      spyFetch,
+    );
+    await twilio.send("+12125550199", APPS.ntwrk);
+
+    const turnstile = new CloudflareTurnstile("sec", spyFetch);
+    await turnstile.verify("tok-1", "1.2.3.4", ["ntwrk.party"]);
+
+    const nowMs = Date.UTC(2026, 10, 15, 16, 0, 0);
+    const sampleVenue = { ...ALL_SEED_VENUES[0]!, googlePlaceId: "ChIJ-1", yelpId: "yelp-1" };
+
+    const gProv = new GooglePlacesProvider({ apiKey: "g-key", fetchImpl: spyFetch });
+    await gProv.searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, nowMs);
+    await gProv.verifyVenueOpen(sampleVenue, nowMs);
+
+    const yProv = new YelpFusionProvider({ apiKey: "y-key", fetchImpl: spyFetch });
+    await yProv.searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, nowMs);
+    await yProv.verifyVenueOpen(sampleVenue, nowMs);
+
+    expect(seen).toHaveLength(6);
+    expect(seen.every((s) => s.redirect === "error")).toBe(true);
   });
 });

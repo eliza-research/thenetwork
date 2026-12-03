@@ -1173,7 +1173,7 @@ export interface ExternalProspectReplyReading {
 }
 
 const PROSPECT_UNDERAGE_RE =
-  /\b(?:under\s*18|underage|not\s+(?:yet\s+)?18|turning\s*18|almost\s*18|high\s+school|middle\s+school|soy\s+menor|menor\s+de\s+edad|tengo\s+(?:1[0-7]|[1-9])(?:\s*a[nñ]os?)?|(?:\b(?:1[0-7]|[1-9])\s*(?:y\/?o|y(?:ears?|rs?)[\s-]*old)))\b/i;
+  /\b(?:under\s*18|underage|not\s+(?:yet\s+)?18|turning\s*18|almost\s*18|high\s+school|middle\s+school|soy\s+menor|menor\s+de\s+edad|tengo\s+(?:1[0-7]|[1-9])(?:\s*a[nñ]os?)?|(?:i(?:'|’)?m|im|i\s+am|age(?:d)?)\s+(?:1[0-7]|[1-9])(?!\s*(?:min|mins|minute|minutes|blocks?|miles?|ft|feet|km|hours?|hrs?|days?|weeks?|months?|pm|am)\b)|(?:\b(?:1[0-7]|[1-9])\s*(?:y\/?o|y(?:ears?|rs?)[\s-]*old)))\b/i;
 const PROSPECT_SKEPTICISM_RE =
   /\b(?:are\s+you\s+(?:actually\s+)?(?:a\s+)?(?:real\s+)?(?:bot|ai|real|human|person|scam(?:mer)?)|is\s+this\s+(?:some\s+(?:kind|sort)\s+of\s+)?(?:a\s+)?(?:bot|ai|scam|fake|spam|real|legit)|you\s+(?:a\s+)?(?:bot|scam(?:mer)?|catfish)|sounds?\s+(?:like\s+a\s+)?(?:scam|fake|sketchy|spam)|selling\s+something|what['’]?s\s+the\s+catch)\b/i;
 const PROSPECT_PHOTO_OR_SOCIAL_RE =
@@ -1402,20 +1402,20 @@ export function buildFriendsMeetupOpenerScript(params: {
 }
 
 export function buildQualificationAgeRedLineScript(
-  opts: { tone?: MatchmakerTone; step?: "age" | "preferences" } = {}
+  opts: { tone?: MatchmakerTone; step?: "combined" | "age" | "preferences" } = {}
 ): string {
   const tone = opts.tone ?? "standard";
-  const step = opts.step ?? "age";
+  const step = opts.step ?? "combined";
   if (step === "preferences") {
     if (tone === "casual") {
-      return "thanks! any hard dealbreakers i should keep in mind before i suggest someone (like drinking/sober, smoking, or dietary needs)?";
+      return "thanks! any hard dealbreakers i should keep in mind before i suggest someone (like sober, smoking, or dietary needs)?";
     }
     return "Thank you. Are there any dealbreakers I should know before I suggest someone — such as drinking, smoking, dietary needs, or what you're looking for?";
   }
   if (tone === "casual") {
-    return "awesome. quick check first — can you confirm you're 18 or older?";
+    return "love to set this up — before i suggest someone, just confirm you're 18+ and let me know any dealbreakers to keep in mind (like sober, smoking, or dietary needs)?";
   }
-  return "Great — quick check before we go further: can you confirm you are 18 or older?";
+  return "I'd love to set this up. Before I suggest someone, could you confirm you're 18+ and share any dealbreakers to keep in mind, like drinking, smoking, or dietary needs?";
 }
 
 export function buildQualificationPreferencesScript(opts: { tone?: MatchmakerTone } = {}): string {

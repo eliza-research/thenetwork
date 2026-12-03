@@ -15,18 +15,49 @@ export interface TurnstileCallbacks {
   onExpired: () => void;
 }
 
-let loading: Promise<TurnstileApi | null> | undefined;
+const loadingBySrc = new Map<string, Promise<TurnstileApi | null>>();
 
-function load(): Promise<TurnstileApi | null> {
-  loading ??= new Promise((resolve) => {
-    const script = document.createElement("script");
-    script.src = `${turnstileOrigin}/turnstile/v0/api.js?render=explicit`;
-    script.async = true;
-    script.onload = () => resolve((window as unknown as { turnstile?: TurnstileApi }).turnstile ?? null);
-    script.onerror = () => resolve(null);
-    document.head.append(script);
-  });
-  return loading;
+function isLoopbackHostname(hostname: string): boolean {
+  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
+}
+
+export function turnstileScriptSrc(doc: Document = document): string {
+  const configured = doc.querySelector<HTMLMetaElement>('meta[name="turnstile-script-url"]')?.content.trim() ?? "";
+  const pageHost = doc.defaultView?.location?.hostname ?? (typeof location !== "undefined" ? location.hostname : "");
+  if (configured && isLoopbackHostname(pageHost)) {
+    try {
+      const parsed = new URL(configured);
+      if (
+        parsed.protocol === "http:" &&
+        isLoopbackHostname(parsed.hostname) &&
+        !parsed.username &&
+        !parsed.password &&
+        !parsed.hash &&
+        parsed.pathname === "/turnstile/v0/api.js"
+      ) {
+        return `${parsed.origin}${parsed.pathname}?render=explicit`;
+      }
+    } catch {
+      return `${turnstileOrigin}/turnstile/v0/api.js?render=explicit`;
+    }
+  }
+  return `${turnstileOrigin}/turnstile/v0/api.js?render=explicit`;
+}
+
+function load(src: string): Promise<TurnstileApi | null> {
+  let pending = loadingBySrc.get(src);
+  if (!pending) {
+    pending = new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve((window as unknown as { turnstile?: TurnstileApi }).turnstile ?? null);
+      script.onerror = () => resolve(null);
+      document.head.append(script);
+    });
+    loadingBySrc.set(src, pending);
+  }
+  return pending;
 }
 
 /** The site key from `<meta name="turnstile-sitekey">`, or "" when the build had none (the site then has no security check). */
@@ -39,7 +70,7 @@ export function turnstileSiteKey(doc: Document = document): string {
 export function mountTurnstile(element: HTMLElement, siteKey: string, callbacks: TurnstileCallbacks): () => void {
   let removed = false;
   let widget: { api: TurnstileApi; id: string } | undefined;
-  void load().then((api) => {
+  void load(turnstileScriptSrc(element.ownerDocument)).then((api) => {
     if (removed) return;
     if (!api) {
       callbacks.onFailed();

@@ -158,10 +158,10 @@ export function TimeSeriesChart({
               className={cn(
                 focusRing,
                 "inline-flex items-center gap-1.5 rounded-sm border border-border px-2 py-1 text-xs font-medium transition-colors duration-fast hover:bg-accent",
-                item.visible ? "bg-background text-foreground" : "bg-muted/50 text-muted-foreground opacity-60",
+                item.visible ? "bg-background text-foreground" : "border-dashed bg-muted text-muted-foreground line-through",
               )}
             >
-              <span aria-hidden className={cn("size-2 rounded-sm", swatchClass[item.token])} />
+              <span aria-hidden className={cn("size-2 rounded-sm", swatchClass[item.token], !item.visible && "opacity-40")} />
               <span>{item.label}</span>
             </button>
           ))}
@@ -241,8 +241,12 @@ export function TimeSeriesChart({
                 const area = `${first.x.toFixed(1)},${zeroY.toFixed(1)} ${line} ${last.x.toFixed(1)},${zeroY.toFixed(1)}`;
                 return (
                   <g key={item.id}>
-                    {variant === "area" ? <polygon points={area} className={areaClass[item.token]} /> : null}
-                    <polyline points={line} className={cn("fill-none", strokeClass[item.token])} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    {variant === "area" && pts.length > 1 ? <polygon points={area} className={areaClass[item.token]} /> : null}
+                    {pts.length > 1 ? (
+                      <polyline points={line} className={cn("fill-none", strokeClass[item.token])} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    ) : (
+                      <circle cx={first.x} cy={first.y} r="4" className={cn(fillClass[item.token], "stroke-card")} strokeWidth="1.5" />
+                    )}
                   </g>
                 );
               })}

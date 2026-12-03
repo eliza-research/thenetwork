@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { BlooioClient } from "../src/blooio/client.ts";
 import { isAllowedMediaUrl, parseBlooioWebhook } from "../src/blooio/webhook.ts";
 
 describe("Blooio inbound media URL SSRF guard", () => {
@@ -36,5 +37,20 @@ describe("Blooio inbound media URL SSRF guard", () => {
     if (ev.kind === "message") {
       expect(ev.mediaUrls).toEqual(["https://media.blooio.com/ok.jpg"]);
     }
+  });
+
+  test("BlooioClient bestEffort typing and read receipts set redirect error", async () => {
+    const redirects: Array<RequestRedirect | undefined> = [];
+    const client = new BlooioClient({
+      apiKey: "synthetic-key",
+      fetch: async (_input, init) => {
+        redirects.push(init?.redirect);
+        return new Response("{}", { status: 200 });
+      },
+    });
+    await client.startTyping("chat-1");
+    await client.stopTyping("chat-1");
+    await client.markRead("chat-1");
+    expect(redirects).toEqual(["error", "error", "error"]);
   });
 });

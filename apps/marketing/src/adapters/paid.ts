@@ -1,3 +1,4 @@
+import { BlooioClient } from "../../../../packages/blooio/src/blooio/client.ts";
 import { RealClock } from "../../../../packages/core/src/clock.ts";
 import { buildLumaEventPayload, LUMA_CREATE_EVENT_URL, LUMA_CREATE_OUTCOME_UNKNOWN, parseLumaCreatedEvent } from "../../../../packages/core/src/externalEvents.ts";
 import { canAuthorizeSpend } from "../../../../packages/core/src/generated/marketingPolicy.ts";
@@ -47,6 +48,17 @@ export type AdapterReadiness = "ready" | "dry_run" | "missing_credentials" | "bl
 
 export type AdapterExecutionMode = "live" | "dry_run" | "blocked_policy";
 
+export type PaidExecutionMode = "dry_run" | "mock_twin" | "live_billing";
+
+export interface BlooioOutboundBridge {
+  sendSms(input: {
+    toE164: string;
+    fromE164?: string;
+    body: string;
+    idempotencyKey: string;
+  }): Promise<{ externalRef: string | null; data: Record<string, unknown> }>;
+}
+
 export interface ProviderSpec {
   readonly id: string;
   readonly label: string;
@@ -68,6 +80,7 @@ export interface AdapterStatus {
   label: string;
   tier: 3 | 4;
   readiness: AdapterReadiness;
+  executionMode?: PaidExecutionMode;
   activeProvider: string | null;
   liveBillingEnabled: boolean;
   providers: ProviderStatus[];
@@ -78,6 +91,7 @@ export interface AdapterReceipt<TResult = Record<string, unknown>> {
   adapterId: PaidAdapterId;
   provider: string;
   mode: AdapterExecutionMode;
+  executionMode?: PaidExecutionMode;
   authorized: boolean;
   amountCents: number;
   idempotencyKey: string;
@@ -278,6 +292,7 @@ export interface PaidAdapterRegistryOptions {
   endpointOverrides?: Partial<Record<string, string>>;
   compliance?: MarketingComplianceRuntime;
   gmailLocal?: GmailLocalAdapter;
+  blooioOutbound?: BlooioOutboundBridge;
 }
 
 const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
@@ -346,7 +361,7 @@ const MOCK_PROVIDER_PATHS: Readonly<Record<string, string>> = {
   agentmail: "/email/agentmail/v0/inboxes",
   smtp: "/email/smtp/send",
   twilio: "/twilio/2010-04-01",
-  blooio: "/blooio/v1/api/send-message",
+  blooio: "/blooio/v4",
   rentahuman_mcp: "/ops/rentahuman/api/mcp",
   printful: "/ops/printful/orders",
   fourover: "/ops/fourover/orders",
@@ -369,6 +384,14 @@ function resolveProviderEndpoint(
   const override = endpointOverrides?.[spec.id];
   if (override) return { endpoint: override, mockActive: true };
   const mockBase = resolveMockBaseUrl(env);
+  if (mockBase && spec.id === "apollo") {
+    const customApollo = env["APOLLO_MOCK_PATH"]?.trim();
+    const apolloPrefix =
+      customApollo === "/apollo/api/v1" || customApollo === "/ops/apollo/v1"
+        ? customApollo
+        : "/ops/apollo/v1";
+    return { endpoint: `${mockBase}${apolloPrefix}/people/match`, mockActive: true };
+  }
   const mockPath = MOCK_PROVIDER_PATHS[spec.id];
   if (mockBase && mockPath) {
     return { endpoint: `${mockBase}${mockPath}`, mockActive: true };
@@ -424,6 +447,16 @@ function selectActiveProvider(
   return providers.find((p) => p.configured) ?? null;
 }
 
+export function resolvePaidExecutionMode(
+  active: ProviderStatus | null,
+  env: Record<string, string | undefined>,
+  forceDryRun?: boolean,
+): PaidExecutionMode {
+  if (forceDryRun || !active) return "dry_run";
+  if (isLoopbackHttpUrl(active.endpoint)) return "mock_twin";
+  return env["MARKETING_LIVE_BILLING"] === "1" ? "live_billing" : "dry_run";
+}
+
 function computeReadiness(
   providers: readonly ProviderStatus[],
   env: Record<string, string | undefined>,
@@ -432,6 +465,8 @@ function computeReadiness(
   if (!hasAnyConfigured) return "missing_credentials";
   const localGmailConfigured = providers.some((p) => p.id === "gmail_local" && p.configured);
   if (localGmailConfigured) return "ready";
+  const hasLoopbackMock = providers.some((p) => p.configured && isLoopbackHttpUrl(p.endpoint));
+  if (hasLoopbackMock) return "ready";
   return env["MARKETING_LIVE_BILLING"] === "1" ? "ready" : "dry_run";
 }
 
@@ -512,6 +547,10 @@ class UnsettledPaidDispatchError extends Error {
   }
 }
 
+interface LiveDispatchRuntime {
+  readonly blooioOutbound?: BlooioOutboundBridge;
+}
+
 interface LiveDispatchFn<TInput> {
   (
     provider: ProviderStatus,
@@ -520,6 +559,7 @@ interface LiveDispatchFn<TInput> {
     idempotencyKey: string,
     env: Record<string, string | undefined>,
     fetchFn: FetchFn,
+    runtime?: LiveDispatchRuntime,
   ): Promise<{ externalRef: string | null; data: Record<string, unknown> }>;
 }
 
@@ -551,6 +591,7 @@ function buildAdapter<TInput>(
     endpointOverrides?: Partial<Record<string, string>>;
     compliance?: MarketingComplianceRuntime;
     gmailLocal?: GmailLocalAdapter;
+    blooioOutbound?: BlooioOutboundBridge;
   },
 ): PaidAdapter<TInput, Record<string, unknown>> {
   const getStatus = (
@@ -565,6 +606,7 @@ function buildAdapter<TInput>(
       label: def.label,
       tier: def.tier,
       readiness: needsPayoutBinding && readiness === "ready" ? "blocked" : readiness,
+      executionMode: resolvePaidExecutionMode(active, env),
       activeProvider: needsPayoutBinding ? null : active?.id ?? null,
       liveBillingEnabled: env["MARKETING_LIVE_BILLING"] === "1" || active?.id === "gmail_local",
       providers: providerStatuses,
@@ -897,16 +939,16 @@ function buildAdapter<TInput>(
       };
     }
 
-    const mockActive = Boolean(active && isLoopbackHttpUrl(active.endpoint));
-    const liveBillingOn = opts.env["MARKETING_LIVE_BILLING"] === "1" || mockActive;
-    if (!active || !liveBillingOn || context.forceDryRun) {
+    const executionMode = resolvePaidExecutionMode(active, opts.env, context.forceDryRun);
+    const mockActive = executionMode === "mock_twin";
+    if (!active || executionMode === "dry_run") {
       const receipt = await dryRun(
         input,
         context.idempotencyKey,
         opts.env,
         desiredProvider,
       );
-      const boundedReceipt = { ...receipt, amountCents };
+      const boundedReceipt = { ...receipt, amountCents, executionMode: "dry_run" as const };
       await recordLedger(boundedReceipt, context, slopCashEnvEnabled);
       return boundedReceipt;
     }
@@ -1031,6 +1073,7 @@ function buildAdapter<TInput>(
         context.idempotencyKey,
         opts.env,
         wrappedFetch,
+        { blooioOutbound: opts.blooioOutbound },
       );
       externalRef = liveRes.externalRef;
       const receipt: AdapterReceipt<Record<string, unknown>> = {
@@ -1038,11 +1081,15 @@ function buildAdapter<TInput>(
         adapterId: def.id,
         provider: active.id,
         mode: "live",
+        executionMode,
         authorized: true,
         amountCents,
         idempotencyKey: context.idempotencyKey,
         externalRef: liveRes.externalRef,
-        reason: `Executed live via ${active.label}.`,
+        reason:
+          executionMode === "mock_twin"
+            ? `Executed via mock twin (${active.label}).`
+            : `Executed live via ${active.label}.`,
         data: liveRes.data,
         executedAt,
       };
@@ -1055,6 +1102,7 @@ function buildAdapter<TInput>(
         adapterId: def.id,
         provider: active.id,
         mode: "live",
+        executionMode,
         authorized: true,
         amountCents,
         idempotencyKey: context.idempotencyKey,
@@ -1259,17 +1307,17 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
     optedIn: input.optedIn,
     estimatedCents: amountCents,
   }),
-  async dispatchLive(provider, input, _amountCents, idempotencyKey, env, fetchFn) {
+  async dispatchLive(provider, input, _amountCents, idempotencyKey, env, fetchFn, runtime) {
     if (provider.id === "twilio") {
-      const sid = env["TWILIO_ACCOUNT_SID"] ?? "";
-      const token = env["TWILIO_AUTH_TOKEN"] ?? "";
+      const loopback = isLoopbackHttpUrl(provider.endpoint);
+      const sid = env["TWILIO_ACCOUNT_SID"]?.trim() || (loopback ? "AC_MOCK" : "");
+      const token = env["TWILIO_AUTH_TOKEN"]?.trim() || (loopback ? "mock-token" : "");
       const authHeader = `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`;
 
       if (input.action === "lookup") {
-        const loopback = isLoopbackHttpUrl(provider.endpoint);
         const url = new URL(loopback ? provider.endpoint : "https://lookups.twilio.com");
         const pathPrefix = loopback
-          ? `${url.pathname.replace(/\/2010-04-01\/?$/, "").replace(/\/+$/, "")}/lookups`
+          ? `${url.pathname.replace(/\/2010-04-01\/?$/, "").replace(/\/lookups\/v2\/?$/, "").replace(/\/+$/, "")}/lookups`
           : "";
         url.pathname = `${pathPrefix}/v2/PhoneNumbers/${encodeURIComponent(input.toE164)}`;
         url.search = "";
@@ -1285,7 +1333,8 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
         return { externalRef: `twilio-lookup:${idempotencyKey}`, data: json };
       }
 
-      const fromNumber = input.fromE164 ?? env["TWILIO_FROM_NUMBER"] ?? "";
+      const fromNumber =
+        input.fromE164 ?? env["TWILIO_FROM_NUMBER"] ?? (loopback ? "+14155550100" : "");
       if (!fromNumber) {
         throw new Error("Twilio requires fromE164 or TWILIO_FROM_NUMBER.");
       }
@@ -1343,33 +1392,68 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
       throw new Error(`Blooio does not support action '${input.action}'; configure Twilio for lookup/voice.`);
     }
 
+    if (runtime?.blooioOutbound) {
+      return runtime.blooioOutbound.sendSms({
+        toE164: input.toE164,
+        fromE164: input.fromE164 ?? env["BLOOIO_FROM_NUMBER"],
+        body: input.body ?? "",
+        idempotencyKey,
+      });
+    }
+
     if (!isLoopbackHttpUrl(provider.endpoint)) {
       throw new Error(
         "Direct Blooio v1 send is disabled; route SMS through the verified OutboundQueue boundary.",
       );
     }
 
-    const res = await requestJson(
-      fetchFn,
-      "POST",
-      provider.endpoint,
-      {
-        authorization: `Bearer ${env["BLOOIO_API_KEY"] ?? ""}`,
-        "idempotency-key": idempotencyKey,
+    const blooioKey = env["BLOOIO_API_KEY"]?.trim() || (resolveMockBaseUrl(env) ? "mock-blooio-key" : "");
+    if (provider.endpoint.includes("/v1/api/send-message")) {
+      const res = await requestJson(
+        fetchFn,
+        "POST",
+        provider.endpoint,
+        {
+          authorization: `Bearer ${blooioKey}`,
+          "idempotency-key": idempotencyKey,
+        },
+        {
+          identifier: input.toE164,
+          message: input.body ?? "",
+        },
+      );
+      if (!res.ok) throw new Error(`Blooio HTTP ${res.status}`);
+      const ref =
+        typeof res.json["message_id"] === "string"
+          ? res.json["message_id"]
+          : typeof res.json["id"] === "string"
+            ? res.json["id"]
+            : null;
+      return { externalRef: ref, data: res.json };
+    }
+
+    const v4Base = provider.endpoint.replace(/\/messages\/?$/, "");
+    const client = new BlooioClient({
+      apiKey: blooioKey,
+      baseUrl: v4Base,
+      fetch: (u, init) => fetchFn(u, init),
+      timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
+    });
+    const receipt = await client.send({
+      to: input.toE164,
+      from: input.fromE164 ?? env["BLOOIO_FROM_NUMBER"]?.trim() ?? undefined,
+      text: input.body ?? "",
+      idempotencyKey,
+    });
+    return {
+      externalRef: receipt.providerMessageId ?? null,
+      data: {
+        providerMessageId: receipt.providerMessageId ?? null,
+        chatId: receipt.chatId ?? null,
+        status: receipt.status,
+        transport: receipt.transport ?? null,
       },
-      {
-        identifier: input.toE164,
-        message: input.body ?? "",
-      },
-    );
-    if (!res.ok) throw new Error(`Blooio HTTP ${res.status}`);
-    const ref =
-      typeof res.json["message_id"] === "string"
-        ? res.json["message_id"]
-        : typeof res.json["id"] === "string"
-          ? res.json["id"]
-          : null;
-    return { externalRef: ref, data: res.json };
+    };
   },
 };
 
@@ -2192,6 +2276,7 @@ export class PaidAdapterRegistry {
       endpointOverrides: opts?.endpointOverrides,
       compliance: opts?.compliance,
       gmailLocal: this.gmailLocal,
+      blooioOutbound: opts?.blooioOutbound,
     };
     this.adapters = {
       email: buildAdapter(EMAIL_DEF, runtime),

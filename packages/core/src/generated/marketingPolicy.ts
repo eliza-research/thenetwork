@@ -552,6 +552,19 @@ export function lawSmallOrMinorCellSuppressed(adultCount: number, includesMinor:
   return !(adultCount < supplyDemandKFloor || includesMinor) || !supplyDemandCellReportable(adultCount, includesMinor);
 }
 
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Craigslist stays read-only with zero automated outbound messaging (spec/marketingPolicy.md) */
+//@ pure
+export function craigslistOutboundAllowed(isCraigslistChannel: boolean, isAutomatedOutbound: boolean): boolean {
+  return !(isCraigslistChannel && isAutomatedOutbound);
+}
+
+/** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Craigslist stays read-only with zero automated outbound messaging (spec/marketingPolicy.md) */
+//@ pure
+export function lawCraigslistNeverSendsAutomatedOutbound(isAutomatedOutbound: boolean): boolean {
+  //@ ensures \result === true
+  return !isAutomatedOutbound || !craigslistOutboundAllowed(true, isAutomatedOutbound);
+}
+
 /** An integer result, which must be exact: past 2^53 a number is rounded, where Quint's and the proof's integers are not. */
 export function exact_marketingPolicy(n: number): number {
   if (!Number.isSafeInteger(n)) throw new RangeError(`an integer result is ${n}, beyond 2^53, where TypeScript cannot hold it exactly`);

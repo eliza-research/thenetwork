@@ -8,10 +8,28 @@ import {
   type LanesPage,
   step,
 } from "../../../core/src/generated/lanesPage.ts";
+import { TAG_BY_ID } from "../../../core/src/tags/ontology.ts";
 import { DEFAULT_MEMBER_WORK_MODES, DOMAIN_IDS, type DomainId, type MemberWorkModes } from "../../../core/src/types.ts";
 import { readLanes, saveLanes } from "../api/lanes.ts";
 import { takeCloudReturn } from "../lib/stepLink.ts";
 import { createSignIn, emptySignInFields, type SignInFields, type SignInHandlers } from "./stepSignIn.ts";
+
+const isMinorAvailable = (availableDomains: readonly DomainId[]): boolean =>
+  !availableDomains.includes("business") && !availableDomains.includes("dating");
+
+const filterTagsForAge = (tags: readonly string[], isMinor: boolean): string[] => {
+  const out: string[] = [];
+  for (const tagId of tags) {
+    const trimmed = tagId.trim();
+    if (!trimmed || out.includes(trimmed)) continue;
+    if (isMinor) {
+      const node = TAG_BY_ID.get(trimmed);
+      if (!node || !node.teenAllowed || !node.allAgesSafe || node.adultSubstance === true) continue;
+    }
+    out.push(trimmed);
+  }
+  return out;
+};
 
 /** What the lanes page knows before it loads. */
 export interface LanesOptions {
@@ -83,14 +101,14 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
     };
     const loadedFields = (loaded: Awaited<ReturnType<typeof readLanes>>): Partial<LanesData> => {
       if (loaded.result !== "LoadMember") return {};
-      const isAdult = loaded.availableDomains.includes("business") && loaded.availableDomains.includes("dating");
+      const isMinor = isMinorAvailable(loaded.availableDomains);
       return {
         enabledDomains: loaded.enabledDomains,
         selectedDomains: loaded.enabledDomains,
         availableDomains: loaded.availableDomains,
-        workModes: isAdult ? (loaded.workModes ?? DEFAULT_MEMBER_WORK_MODES) : undefined,
-        exchangeEnabled: isAdult ? (loaded.exchangeEnabled ?? false) : undefined,
-        selectedTags: loaded.tags ?? [],
+        workModes: isMinor ? undefined : (loaded.workModes ?? DEFAULT_MEMBER_WORK_MODES),
+        exchangeEnabled: isMinor ? undefined : (loaded.exchangeEnabled ?? false),
+        selectedTags: filterTagsForAge(loaded.tags ?? [], isMinor),
         preferencesDirty: false,
       };
     };
@@ -119,25 +137,28 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
       if (!next || !canAnswerLanesSave(next)) return;
       const { enabledDomains, selectedDomains, availableDomains, workModes, exchangeEnabled, selectedTags, preferencesDirty } = current.current;
       const allowed = new Set(availableDomains);
-      const isAdult = allowed.has("business") && allowed.has("dating");
+      const isMinor = isMinorAvailable(availableDomains);
       const enable = selectedDomains.filter((domain) => allowed.has(domain) && !enabledDomains.includes(domain));
       const disable = enabledDomains.filter((domain) => !selectedDomains.includes(domain));
+      const safeTags = filterTagsForAge(selectedTags, isMinor);
       const extras = preferencesDirty
         ? {
-            ...(isAdult && workModes ? { workModes } : {}),
-            ...(isAdult && exchangeEnabled !== undefined ? { exchangeEnabled } : {}),
-            tags: selectedTags,
+            ...(!isMinor && workModes ? { workModes } : {}),
+            ...(!isMinor && exchangeEnabled !== undefined ? { exchangeEnabled } : {}),
+            tags: safeTags,
           }
         : undefined;
       const saved = await saveLanes(enable, disable, extras);
+      const nextAvailable = saved.availableDomains ?? availableDomains;
+      const nextMinor = isMinorAvailable(nextAvailable);
       const fields: Partial<LanesData> = saved.enabledDomains && saved.availableDomains
         ? {
             enabledDomains: saved.enabledDomains,
             selectedDomains: saved.enabledDomains,
             availableDomains: saved.availableDomains,
-            ...(saved.workModes ? { workModes: saved.workModes } : {}),
-            ...(saved.exchangeEnabled !== undefined ? { exchangeEnabled: saved.exchangeEnabled } : {}),
-            ...(saved.tags ? { selectedTags: saved.tags } : {}),
+            workModes: nextMinor ? undefined : (saved.workModes ?? current.current.workModes),
+            exchangeEnabled: nextMinor ? undefined : (saved.exchangeEnabled ?? current.current.exchangeEnabled),
+            ...(saved.tags ? { selectedTags: filterTagsForAge(saved.tags, nextMinor) } : {}),
             preferencesDirty: false,
           }
         : {};
@@ -150,13 +171,16 @@ export function useLanesPage({ siteKey }: LanesOptions): LanesController {
         send({ type: "editLanes" }, { selectedDomains });
       },
       onWorkModesChange: (workModes: MemberWorkModes) => {
+        if (isMinorAvailable(current.current.availableDomains)) return;
         send({ type: "editLanes" }, { workModes, preferencesDirty: true });
       },
       onExchangeEnabledChange: (exchangeEnabled: boolean) => {
+        if (isMinorAvailable(current.current.availableDomains)) return;
         send({ type: "editLanes" }, { exchangeEnabled, preferencesDirty: true });
       },
       onSelectedTagsChange: (selectedTags: string[]) => {
-        send({ type: "editLanes" }, { selectedTags, preferencesDirty: true });
+        const isMinor = isMinorAvailable(current.current.availableDomains);
+        send({ type: "editLanes" }, { selectedTags: filterTagsForAge(selectedTags, isMinor), preferencesDirty: true });
       },
       onSubmitLanes: () => void submitLanes(),
     };

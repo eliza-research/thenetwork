@@ -246,6 +246,44 @@ export async function handleApolloRequest(
 
     ctx.state.apollo.matchCalls += 1;
     const lookupId = strField(body, "id").trim();
+    ctx.state.apollo.matchRequests.push({
+      id: lookupId,
+      ...(typeof body.reveal_personal_emails === "boolean" ? { reveal_personal_emails: body.reveal_personal_emails } : {}),
+      ...(typeof body.reveal_phone_number === "boolean" ? { reveal_phone_number: body.reveal_phone_number } : {}),
+      run_waterfall_email: url.searchParams.get("run_waterfall_email"),
+      run_waterfall_phone: url.searchParams.get("run_waterfall_phone"),
+    });
+    if (lookupId === "rate-limit") {
+      return {
+        service: "apollo",
+        response: jsonResponse(
+          { error_details: { code: "USAGE.RATE_LIMIT.API_RATE_LIMIT_EXCEEDED" } },
+          429,
+          headers,
+        ),
+        requestSummary: { subPath, lookupId },
+        responseSummary: { matched: false, rateLimited: true },
+        rateLimit: rateMeta,
+      };
+    }
+    if (lookupId === "uncertain") {
+      return {
+        service: "apollo",
+        response: jsonResponse({}, 503, headers),
+        requestSummary: { subPath, lookupId },
+        responseSummary: { matched: false, upstreamError: 503 },
+        rateLimit: rateMeta,
+      };
+    }
+    if (lookupId === "no-match") {
+      return {
+        service: "apollo",
+        response: jsonResponse({ person: null }, 200, headers),
+        requestSummary: { subPath, lookupId },
+        responseSummary: { matched: false, personId: null, creditsUsed: ctx.state.apollo.creditsUsed },
+        rateLimit: rateMeta,
+      };
+    }
     const lookupEmail = strField(body, "email").trim().toLowerCase();
     const lookupLinkedin = strField(body, "linkedin_url").trim().toLowerCase();
     const firstName = strField(body, "first_name").trim();
@@ -374,10 +412,26 @@ export async function handleApolloRequest(
   }
 
   if ((req.method === "GET" || req.method === "POST") && subPath === "/organizations/enrich") {
+    ctx.state.apollo.orgEnrichCalls += 1;
     const domain = (url.searchParams.get("domain") || strField(body, "domain")).trim().toLowerCase();
-    const found = [...ctx.state.apollo.organizations.values()].find(
+    let found = [...ctx.state.apollo.organizations.values()].find(
       (org) => org.primary_domain.toLowerCase() === domain,
     );
+    if (!found && domain) {
+      const orgId = `org_${domain.replace(/[^a-z0-9]+/g, "_")}`;
+      found = {
+        id: orgId,
+        name: domain.split(".")[0]!.toUpperCase(),
+        primary_domain: domain,
+        website_url: `https://${domain}`,
+        industry: "Hospitality",
+        estimated_num_employees: 20,
+        city: "New York",
+        state: "NY",
+        country: "United States",
+      };
+      ctx.state.apollo.organizations.set(orgId, found);
+    }
     return {
       service: "apollo",
       response: jsonResponse({ organization: found ?? null }, 200, headers),

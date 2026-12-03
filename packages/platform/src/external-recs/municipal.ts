@@ -1,7 +1,9 @@
 import {
   DAY,
+  devLoopbackUrl,
   getCity,
   HOUR,
+  resolveDevLoopbackUrl,
   type City,
   type RawExternalCandidate,
   type SanitizedExternalQuery,
@@ -138,7 +140,15 @@ export class MunicipalOpenDataProvider implements ExternalRecProvider {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
     const spec = getCity(query.city);
-    const baseUrl = spec?.externalSlugs?.openDataSocrata;
+    const mockBase = devLoopbackUrl(ctx.env.MARKETING_MOCK_BASE_URL, ctx.env) ?? devLoopbackUrl(ctx.env.MOCK_SERVICES_URL, ctx.env);
+    const overrideBase = resolveDevLoopbackUrl(
+      ctx.env.MUNICIPAL_OPENDATA_BASE_URL,
+      mockBase ? `${mockBase}/municipal` : "",
+      ctx.env,
+    );
+    const baseUrl = overrideBase
+      ? `${overrideBase}/${encodeURIComponent(query.city)}.json`
+      : spec?.externalSlugs?.openDataSocrata;
     if (!baseUrl) {
       return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: "missing_city_opendata_slug" };
     }

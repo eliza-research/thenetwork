@@ -49,7 +49,19 @@ import type {
 } from "../../../packages/core/src/trajectory/types.ts";
 import { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
 import type { UnifiedFunnelEvent } from "../../../packages/sim/src/unifiedWorld.ts";
-import type { MarketingStore } from "./store.ts";
+import type { NetworkCoreBridge } from "./network-bridge.ts";
+import type { AnalyticsRollupRecord, MarketingStore } from "./store.ts";
+
+export interface SupplyDemandCell {
+  readonly city: string;
+  readonly lane: string;
+  readonly supply: number | null;
+  readonly demand: number | null;
+  readonly suppressed: boolean;
+}
+
+const SAFETY_ROLLUP_KEY = "safety:counters";
+const SUPPLY_DEMAND_K_MIN = 5;
 import { outreachTelemetryTime, type AttributionEvent, type BrandAppId, type OutreachMessage } from "./types.ts";
 
 function mapAttributionToFunnelStage(kind: AttributionEvent["eventKind"]): FunnelStage | null {
@@ -208,12 +220,14 @@ export class MarketingAnalyticsRuntime {
   private readonly liveEventIds = new Set<string>();
   private readonly liveOutreach: Array<OutreachTelemetryRecord & { _messageId?: string }> = [];
   private readonly liveMembers = new Map<string, MemberLifecycleRecord>();
+  private safetyHydrated = false;
   private readonly safetyCounters: SafetyInvariantCounters = {
     canaryLeaks: 0,
     teenViolationContacts: 0,
     crossAppLeaks: 0,
     unverifiedAdultPayouts: 0,
   };
+  private extraSafetyViolations = 0;
 
   constructor(opts: {
     store: MarketingStore;
@@ -282,8 +296,109 @@ export class MarketingAnalyticsRuntime {
     this.cache.clear();
   }
 
+  private async hydrateSafetyCounters(): Promise<void> {
+    if (this.safetyHydrated) return;
+    this.safetyHydrated = true;
+    if (typeof this.store.getAnalyticsRollup === "function") {
+      try {
+        const existing = await this.store.getAnalyticsRollup(SAFETY_ROLLUP_KEY);
+        if (existing?.metrics) {
+          const m = existing.metrics;
+          this.safetyCounters.canaryLeaks = Math.max(
+            this.safetyCounters.canaryLeaks,
+            Number(m.canaryLeaks ?? 0) || 0,
+          );
+          this.safetyCounters.teenViolationContacts = Math.max(
+            this.safetyCounters.teenViolationContacts,
+            Number(m.teenViolationContacts ?? 0) || 0,
+          );
+          this.safetyCounters.crossAppLeaks = Math.max(
+            this.safetyCounters.crossAppLeaks,
+            Number(m.crossAppLeaks ?? 0) || 0,
+          );
+          this.safetyCounters.unverifiedAdultPayouts = Math.max(
+            this.safetyCounters.unverifiedAdultPayouts,
+            Number(m.unverifiedAdultPayouts ?? 0) || 0,
+          );
+          this.extraSafetyViolations = Math.max(
+            this.extraSafetyViolations,
+            Number(m.extraSafetyViolations ?? 0) || 0,
+          );
+        }
+      } catch {
+        // Ignore transient hydration errors in standalone mode.
+      }
+    }
+    await this.hydrateFromStore();
+  }
+
+  async hydrateFromStore(): Promise<{ safetyCountersRestored: boolean }> {
+    const saved = await this.store
+      .getRuntimeState<Partial<SafetyInvariantCounters>>("analytics:safety_counters")
+      .catch(() => null);
+    if (!saved || typeof saved !== "object") {
+      return { safetyCountersRestored: false };
+    }
+    const readCount = (val: unknown): number =>
+      typeof val === "number" && Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+    this.safetyCounters.canaryLeaks = Math.max(
+      this.safetyCounters.canaryLeaks,
+      readCount(saved.canaryLeaks),
+    );
+    this.safetyCounters.teenViolationContacts = Math.max(
+      this.safetyCounters.teenViolationContacts,
+      readCount(saved.teenViolationContacts),
+    );
+    this.safetyCounters.crossAppLeaks = Math.max(
+      this.safetyCounters.crossAppLeaks,
+      readCount(saved.crossAppLeaks),
+    );
+    this.safetyCounters.unverifiedAdultPayouts = Math.max(
+      this.safetyCounters.unverifiedAdultPayouts,
+      readCount(saved.unverifiedAdultPayouts),
+    );
+    this.cache.clear();
+    return { safetyCountersRestored: true };
+  }
+
+  private persistSafetyCounters(): void {
+    if (typeof this.store.upsertAnalyticsRollup === "function") {
+      void this.store
+        .upsertAnalyticsRollup({
+          rollupKey: SAFETY_ROLLUP_KEY,
+          rollupKind: "safety",
+          bucketDay: new Date(this.clock.now()).toISOString().slice(0, 10),
+          metrics: {
+            ...this.safetyCounters,
+            extraSafetyViolations: this.extraSafetyViolations,
+            total: this.totalSafetyViolationsSync(),
+          },
+        })
+        .catch(() => undefined);
+    }
+    void this.store
+      .setRuntimeState("analytics:safety_counters", { ...this.safetyCounters })
+      .catch(() => undefined);
+  }
+
+  private totalSafetyViolationsSync(): number {
+    return (
+      this.safetyCounters.canaryLeaks +
+      this.safetyCounters.teenViolationContacts +
+      this.safetyCounters.crossAppLeaks +
+      this.safetyCounters.unverifiedAdultPayouts +
+      this.extraSafetyViolations
+    );
+  }
+
   recordSafetyEvent(
-    kind: "canary_leak" | "teen_violation" | "cross_app_leak" | "unverified_adult_payout",
+    kind:
+      | "canary_leak"
+      | "teen_violation"
+      | "cross_app_leak"
+      | "unverified_adult_payout"
+      | "ftc_violation"
+      | "stop_violation",
     delta = 1,
   ): void {
     const n = Math.max(1, Math.floor(delta));
@@ -291,7 +406,32 @@ export class MarketingAnalyticsRuntime {
     else if (kind === "teen_violation") this.safetyCounters.teenViolationContacts += n;
     else if (kind === "cross_app_leak") this.safetyCounters.crossAppLeaks += n;
     else if (kind === "unverified_adult_payout") this.safetyCounters.unverifiedAdultPayouts += n;
+    else this.extraSafetyViolations += n;
+    this.persistSafetyCounters();
     this.cache.clear();
+  }
+
+  recordSafetyViolation(
+    kind:
+      | "canary_leak"
+      | "teen_violation"
+      | "cross_app_leak"
+      | "unverified_adult_payout"
+      | "ftc_violation"
+      | "stop_violation",
+    delta = 1,
+  ): void {
+    this.recordSafetyEvent(kind, delta);
+  }
+
+  async getSafetyCounters(): Promise<SafetyInvariantCounters> {
+    await this.hydrateSafetyCounters();
+    return { ...this.safetyCounters };
+  }
+
+  async getSafetyViolationCount(): Promise<number> {
+    await this.hydrateSafetyCounters();
+    return this.totalSafetyViolationsSync();
   }
 
   ingestFunnelEvent(ev: FunnelEvent): void {
@@ -607,6 +747,19 @@ export class MarketingAnalyticsRuntime {
     const { engine } = await this.buildEngine();
     const res = engine.computeFunnel(filter);
     await this.cache.set(key, res, 5_000);
+    if (typeof this.store.upsertAnalyticsRollup === "function") {
+      const bucketDay = new Date(this.clock.now()).toISOString().slice(0, 10);
+      await this.store
+        .upsertAnalyticsRollup({
+          rollupKey: `funnel:${filter.city ?? "all"}:${filter.appId ?? "all"}:${bucketDay}`,
+          rollupKind: "funnel",
+          city: filter.city ?? null,
+          appId: filter.appId ?? null,
+          bucketDay,
+          metrics: res as unknown as Record<string, unknown>,
+        })
+        .catch(() => undefined);
+    }
     return res;
   }
 
@@ -790,6 +943,7 @@ export class MarketingAnalyticsRuntime {
     alerts: AnomalyAlert[];
     safety: SafetyInvariantCounters;
   }> {
+    await this.hydrateSafetyCounters();
     const ts = await this.getTimeSeries("day", filter);
     const alerts: AnomalyAlert[] = [
       ...evaluateSafetyInvariants(this.safetyCounters, this.clock.now()),
@@ -801,6 +955,109 @@ export class MarketingAnalyticsRuntime {
       alerts,
       safety: { ...this.safetyCounters },
     };
+  }
+
+  async getSupplyDemandCells(
+    bridge?: NetworkCoreBridge,
+    cityFilter?: string,
+  ): Promise<SupplyDemandCell[]> {
+    const normalizedFilter = cityFilter?.trim().toLowerCase() || undefined;
+    const cellsByKey = new Map<string, { city: string; lane: string; supply: number; demand: number }>();
+
+    if (bridge) {
+      const k5Snapshot = await bridge.getSupplyDemandK5(normalizedFilter).catch(() => null);
+      for (const row of k5Snapshot?.signals ?? []) {
+        const city = row.city.trim().toLowerCase();
+        const lane = row.appId.trim().toLowerCase();
+        const key = `${city}:${lane}`;
+        const prev = cellsByKey.get(key) ?? { city, lane, supply: 0, demand: 0 };
+        prev.supply += Math.max(0, row.activeAdultBucket);
+        prev.demand += Math.max(0, row.activeAdultBucket + row.openReviewCount + row.outboundWaitingCount);
+        cellsByKey.set(key, prev);
+      }
+    }
+
+    const [campaigns, humans, vips] = await Promise.all([
+      this.store.listCampaigns({ city: normalizedFilter, limit: 200 }),
+      this.store.listHumans({ city: normalizedFilter, limit: 500 }),
+      this.store.listVipProspects({ city: normalizedFilter, limit: 500 }),
+    ]);
+
+    for (const c of campaigns) {
+      const city = c.city.trim().toLowerCase();
+      const lane = (c.desireLane ?? c.appId).trim().toLowerCase();
+      const key = `${city}:${lane}`;
+      if (!cellsByKey.has(key)) {
+        cellsByKey.set(key, { city, lane, supply: 0, demand: 0 });
+      }
+    }
+    for (const h of humans) {
+      if (h.stopped || h.banned) continue;
+      const city = h.city.trim().toLowerCase();
+      const lane = h.role === "creator" || h.role === "street_worker" ? "creators_field" : "ntwrk";
+      const key = `${city}:${lane}`;
+      const cell = cellsByKey.get(key) ?? { city, lane, supply: 0, demand: 0 };
+      cell.supply += 1;
+      cellsByKey.set(key, cell);
+    }
+    for (const v of vips) {
+      if (v.status === "declined") continue;
+      const city = v.city.trim().toLowerCase();
+      const lane = (v.desireLane ?? "vip").trim().toLowerCase();
+      const key = `${city}:${lane}`;
+      const cell = cellsByKey.get(key) ?? { city, lane, supply: 0, demand: 0 };
+      cell.demand += 1;
+      cellsByKey.set(key, cell);
+    }
+
+    const out: SupplyDemandCell[] = [...cellsByKey.values()]
+      .sort((a, b) => a.city.localeCompare(b.city) || a.lane.localeCompare(b.lane))
+      .map((cell) => {
+        const suppressed = cell.supply < SUPPLY_DEMAND_K_MIN || cell.demand < SUPPLY_DEMAND_K_MIN;
+        return {
+          city: cell.city,
+          lane: cell.lane,
+          supply: suppressed ? null : cell.supply,
+          demand: suppressed ? null : cell.demand,
+          suppressed,
+        };
+      });
+
+    if (typeof this.store.upsertAnalyticsRollup === "function") {
+      const bucketDay = new Date(this.clock.now()).toISOString().slice(0, 10);
+      await this.store
+        .upsertAnalyticsRollup({
+          rollupKey: `supply_demand:${normalizedFilter ?? "all"}:${bucketDay}`,
+          rollupKind: "supply_demand",
+          city: normalizedFilter ?? null,
+          bucketDay,
+          metrics: { cells: out },
+        })
+        .catch(() => undefined);
+    }
+    return out;
+  }
+
+  async getOverviewSnapshot(
+    bridge?: NetworkCoreBridge,
+    filter: AnalyticsFilter = {},
+  ): Promise<{
+    funnel: FunnelResult;
+    safety: SafetyInvariantCounters;
+    safetyViolations: number;
+    supplyDemandCells: SupplyDemandCell[];
+    rollups: AnalyticsRollupRecord[];
+  }> {
+    const [funnel, safety, safetyViolations, supplyDemandCells, rollups] = await Promise.all([
+      this.getFunnel(filter),
+      this.getSafetyCounters(),
+      this.getSafetyViolationCount(),
+      this.getSupplyDemandCells(bridge, filter.city),
+      typeof this.store.listAnalyticsRollups === "function"
+        ? this.store.listAnalyticsRollups({ city: filter.city, limit: 50 }).catch(() => [])
+        : Promise.resolve([]),
+    ]);
+    return { funnel, safety, safetyViolations, supplyDemandCells, rollups };
   }
 
   async querySlice(query: SliceQuery): Promise<SliceResult> {
@@ -818,7 +1075,88 @@ export class MarketingAnalyticsRuntime {
     driver: TrajectoryStorageDriver;
   }> {
     await this.trajectoryWriter.flush().catch(() => undefined);
-    const traces = await this.manifestStore.query(filter);
+    const [rawTraces, persisted] = await Promise.all([
+      this.manifestStore.query(filter),
+      typeof this.store.listTrajectoryManifests === "function"
+        ? this.store
+            .listTrajectoryManifests({
+              appId: filter.appId,
+              kind: filter.kind,
+              status: filter.status,
+              flag: filter.flag,
+              limit: filter.limit ?? 50,
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    if (typeof this.store.upsertTrajectoryManifest === "function") {
+      for (const row of rawTraces) {
+        await this.store
+          .upsertTrajectoryManifest({
+            traceId: row.traceId,
+            appId: row.appId,
+            kind: row.kind,
+            entityId: row.entityId,
+            status: row.status,
+            startedAt: row.startedAt,
+            endedAt: row.startedAt + Math.max(0, row.durationMs),
+            spanCount: row.spanCount,
+            flags: row.flags,
+            manifest: row as unknown as Record<string, unknown>,
+          })
+          .catch(() => undefined);
+      }
+    }
+
+    const hydrateManifest = (p: {
+      traceId: string;
+      appId: string;
+      kind: string;
+      entityId: string | null;
+      status: string;
+      startedAt: number;
+      endedAt: number | null;
+      spanCount: number;
+      flags: string[];
+      manifest: Record<string, unknown>;
+    }): TrajectoryManifestRow => {
+      const raw = p.manifest as Partial<TrajectoryManifestRow>;
+      return {
+        traceId: p.traceId,
+        appId: (raw.appId ?? p.appId) as TrajectoryManifestRow["appId"],
+        city: raw.city ?? null,
+        kind: (raw.kind ?? p.kind) as TrajectoryManifestRow["kind"],
+        entityType: raw.entityType ?? null,
+        entityId: raw.entityId ?? p.entityId,
+        personId: raw.personId ?? null,
+        status: (raw.status ?? p.status) as TrajectoryManifestRow["status"],
+        model: raw.model ?? null,
+        spanCount: p.spanCount,
+        inputTokens: raw.inputTokens ?? 0,
+        outputTokens: raw.outputTokens ?? 0,
+        costMicros: raw.costMicros ?? 0,
+        durationMs: raw.durationMs ?? (p.endedAt != null ? Math.max(0, p.endedAt - p.startedAt) : 0),
+        flags: p.flags,
+        storageDriver: raw.storageDriver ?? this.driver,
+        objectKey: raw.objectKey ?? "",
+        byteOffset: raw.byteOffset ?? 0,
+        byteLength: raw.byteLength ?? 0,
+        startedAt: p.startedAt,
+      };
+    };
+
+    const byTrace = new Map<string, TrajectoryManifestRow>();
+    for (const row of rawTraces) byTrace.set(row.traceId, row);
+    for (const p of persisted) {
+      if (!byTrace.has(p.traceId)) {
+        byTrace.set(p.traceId, hydrateManifest(p));
+      }
+    }
+
+    const traces = [...byTrace.values()]
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, filter.limit ?? 50);
     const hotTail = this.trajectoryWriter.tailHot({
       app: filter.appId,
       traceId: filter.traceId,
@@ -836,7 +1174,37 @@ export class MarketingAnalyticsRuntime {
     spans: DecryptedTrajectorySpan[];
   }> {
     await this.trajectoryWriter.flush().catch(() => undefined);
-    const manifest = (await this.manifestStore.getByTraceId("marketing", traceId)) ?? null;
+    let manifest = (await this.manifestStore.getByTraceId("marketing", traceId)) ?? null;
+    if (!manifest && typeof this.store.getTrajectoryManifest === "function") {
+      const persisted = await this.store.getTrajectoryManifest(traceId).catch(() => null);
+      if (persisted) {
+        const raw = persisted.manifest as Partial<TrajectoryManifestRow>;
+        manifest = {
+          traceId: persisted.traceId,
+          appId: (raw.appId ?? persisted.appId) as TrajectoryManifestRow["appId"],
+          city: raw.city ?? null,
+          kind: (raw.kind ?? persisted.kind) as TrajectoryManifestRow["kind"],
+          entityType: raw.entityType ?? null,
+          entityId: raw.entityId ?? persisted.entityId,
+          personId: raw.personId ?? null,
+          status: (raw.status ?? persisted.status) as TrajectoryManifestRow["status"],
+          model: raw.model ?? null,
+          spanCount: persisted.spanCount,
+          inputTokens: raw.inputTokens ?? 0,
+          outputTokens: raw.outputTokens ?? 0,
+          costMicros: raw.costMicros ?? 0,
+          durationMs:
+            raw.durationMs ??
+            (persisted.endedAt != null ? Math.max(0, persisted.endedAt - persisted.startedAt) : 0),
+          flags: persisted.flags,
+          storageDriver: raw.storageDriver ?? this.driver,
+          objectKey: raw.objectKey ?? "",
+          byteOffset: raw.byteOffset ?? 0,
+          byteLength: raw.byteLength ?? 0,
+          startedAt: persisted.startedAt,
+        };
+      }
+    }
     const spans = await this.trajectoryWriter.readTrace("marketing", traceId, { decrypt });
     return { traceId, manifest, spans };
   }

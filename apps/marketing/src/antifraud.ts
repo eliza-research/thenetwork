@@ -6,9 +6,14 @@ import {
   w9AnnualThresholdCents,
 } from "./constants.ts";
 import { evaluateAntiFraudPayout } from "./policy.ts";
+import {
+  spendAuthFromCampaign,
+  type PaidAdapterRegistry,
+} from "./adapters/paid.ts";
 import type {
   AntiFraudClaim,
   AntiFraudClaimStatus,
+  Campaign,
   Clock,
   PhoneLineType,
 } from "./types.ts";
@@ -191,6 +196,59 @@ export function classifyTwilioLookupLineType(
     carrierName,
     smsPumpingRiskScore: riskScore,
     blocked: phoneLineType === "voip" || (riskScore !== null && riskScore >= 75),
+  };
+}
+
+export interface VerifiedPhoneLookupResult extends TwilioLookupClassification {
+  readonly lookupExecuted: boolean;
+  readonly providerMode: string | null;
+  readonly externalRef: string | null;
+  readonly reason?: string;
+}
+
+export async function verifyPhoneLineTypeViaTwilio(input: {
+  readonly phoneE164: string;
+  readonly paidAdapters: PaidAdapterRegistry;
+  readonly campaign: Campaign;
+  readonly idempotencyKey: string;
+  readonly env?: Record<string, string | undefined>;
+}): Promise<VerifiedPhoneLookupResult> {
+  const receipt = await input.paidAdapters.execute(
+    "sms_voice",
+    {
+      action: "lookup",
+      toE164: input.phoneE164,
+      optedIn: true,
+    },
+    {
+      spend: spendAuthFromCampaign(input.campaign, 1, {
+        tier: 3,
+        useSlopCash: false,
+        env: input.env,
+      }),
+      idempotencyKey: input.idempotencyKey,
+      campaignId: input.campaign.id,
+      preferredProvider: "twilio",
+    },
+  );
+  if (!receipt.ok || receipt.mode !== "live" || !receipt.data) {
+    return {
+      phoneLineType: "unknown",
+      carrierName: null,
+      smsPumpingRiskScore: null,
+      blocked: false,
+      lookupExecuted: false,
+      providerMode: receipt.mode,
+      externalRef: receipt.externalRef,
+      reason: receipt.reason,
+    };
+  }
+  const classified = classifyTwilioLookupLineType(receipt.data);
+  return {
+    ...classified,
+    lookupExecuted: true,
+    providerMode: receipt.mode,
+    externalRef: receipt.externalRef,
   };
 }
 

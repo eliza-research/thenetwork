@@ -1,4 +1,4 @@
-import { isDevLoopbackAllowed, isLoopbackHostname, resolveDevLoopbackUrl, type DevLoopbackEnv } from "./dev-loopback.ts";
+import { isDevLoopbackUrl, resolveDevLoopbackUrl, type DevLoopbackEnv } from "./dev-loopback.ts";
 import { fenceUntrusted } from "./fence.ts";
 import {
   canApproveExternalEventRsvp,
@@ -1170,14 +1170,20 @@ export function meetupOAuthConfigFromEnv(
   };
 }
 
+const ALLOWED_EXTERNAL_EVENT_HOSTS = new Set(["api.lu.ma", "public-api.luma.com", "api.meetup.com"]);
+
 function isAllowedExternalEventUrl(rawUrl: string, env: DevLoopbackEnv = process.env): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.username || parsed.password) return false;
-    if (isLoopbackHostname(parsed.hostname)) {
-      return isDevLoopbackAllowed(env) && (parsed.protocol === "http:" || parsed.protocol === "https:");
+    if (
+      parsed.protocol === "https:" &&
+      parsed.port === "" &&
+      ALLOWED_EXTERNAL_EVENT_HOSTS.has(parsed.hostname.toLowerCase())
+    ) {
+      return true;
     }
-    return parsed.protocol === "https:";
+    return isDevLoopbackUrl(rawUrl, env);
   } catch {
     return false;
   }
@@ -1218,6 +1224,7 @@ export async function executeExternalEventRequest(
       method: request.method,
       headers,
       body: JSON.stringify(request.body),
+      redirect: "error",
       ...(timeoutMs > 0 ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
     const data = await parseJsonObject(res);

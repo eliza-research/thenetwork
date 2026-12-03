@@ -16,7 +16,6 @@ import {
   deviceTempMinC,
   warmupDailyCap,
 } from "../../../packages/core/src/generated/marketingDevice.ts";
-import * as generatedMarketingPolicy from "../../../packages/core/src/generated/marketingPolicy.ts";
 import {
   adultParticipantAge,
   antiFraudPayoutAllowed,
@@ -25,8 +24,11 @@ import {
   bdDealWithinBounds,
   brandsCompatibleForCampaign,
   canApproveCreatorProof,
+  canAuthorizeApolloCredits,
   canAuthorizeTaskSpend,
   canDispatchAgentTurn,
+  canDispatchPlatformTouch,
+  canPromoteOutOfNetworkCandidate,
   canSendOutreach,
   canShipBdKitOrGoLive,
   canTransitionGmailReview,
@@ -39,7 +41,9 @@ import {
   llmBudgetWithinCaps,
   maxColdTouches30d,
   maxOpTouchesPerDay,
+  maxPlatformReportRisk,
   maxUnansweredCold,
+  minIntakeQualityScore,
   mvnoBonusCapCents,
   queuePressurePaused,
   supplyDemandCellReportable,
@@ -671,10 +675,10 @@ export function canTransitionGmailDraftStatus(
   return canTransitionGmailReview(
     GMAIL_REVIEW_STATE_MAP[from],
     GMAIL_REVIEW_STATE_MAP[to],
-    opts.draftVerified ?? true,
-    opts.recoveryElapsed ?? true,
-    opts.partialDiscarded ?? true,
-    opts.operatorConfirmedSend ?? true,
+    opts.draftVerified ?? false,
+    opts.recoveryElapsed ?? false,
+    opts.partialDiscarded ?? false,
+    opts.operatorConfirmedSend ?? false,
   );
 }
 
@@ -972,43 +976,8 @@ export function isGlobalOptOutText(text: string): boolean {
   return parsed.match !== "none" && parsed.scope === "all";
 }
 
-export const MAX_PLATFORM_REPORT_RISK = 24;
-export const MIN_INTAKE_QUALITY_SCORE = 70;
-
-type GeneratedPolicyExtensions = {
-  canAuthorizeApolloCredits?: (
-    creditsUsedToday: number,
-    requestedCredits: number,
-    dailyCreditCap: number,
-    creditsUsedMonth: number,
-    monthlyCreditCap: number,
-    billingArmed: boolean,
-    lockdown: boolean,
-    isSuppressed: boolean,
-    isKnownMinor: boolean,
-  ) => boolean;
-  canDispatchPlatformTouch?: (
-    sentToday: number,
-    effectiveDailyCap: number,
-    reportRiskScore: number,
-    hasUnsolicitedUrl: boolean,
-    requiresLinkFree: boolean,
-    contactSafe: boolean,
-    cooldownAllowed: boolean,
-    channelSuspended: boolean,
-  ) => boolean;
-  canPromoteOutOfNetworkCandidate?: (
-    statedAge: number,
-    qualityScore: number,
-    valueDelivered: boolean,
-    explicitPositiveSignal: boolean,
-    contactSafe: boolean,
-    queuePaused: boolean,
-    priorInviteCount: number,
-  ) => boolean;
-};
-
-const generatedExt = generatedMarketingPolicy as unknown as GeneratedPolicyExtensions;
+export const MAX_PLATFORM_REPORT_RISK = maxPlatformReportRisk;
+export const MIN_INTAKE_QUALITY_SCORE = minIntakeQualityScore;
 
 const tzHourFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
@@ -1080,30 +1049,17 @@ export function evaluateApolloCredits(
   if (!nums.every((v) => Number.isSafeInteger(v))) {
     return { allowed: false, reason: "invalid_apollo_credit_value" };
   }
-  const allowed = generatedExt.canAuthorizeApolloCredits
-    ? generatedExt.canAuthorizeApolloCredits(
-        input.creditsUsedToday,
-        input.requestedCredits,
-        input.dailyCreditCap,
-        input.creditsUsedMonth,
-        input.monthlyCreditCap,
-        input.billingArmed,
-        input.lockdown,
-        input.isSuppressed,
-        input.isKnownMinor,
-      )
-    : input.requestedCredits >= 0 &&
-      input.creditsUsedToday >= 0 &&
-      input.creditsUsedMonth >= 0 &&
-      input.dailyCreditCap >= 0 &&
-      input.monthlyCreditCap >= 0 &&
-      !input.lockdown &&
-      !input.isSuppressed &&
-      !input.isKnownMinor &&
-      (input.requestedCredits === 0 ||
-        (input.billingArmed &&
-          input.creditsUsedToday + input.requestedCredits <= input.dailyCreditCap &&
-          input.creditsUsedMonth + input.requestedCredits <= input.monthlyCreditCap));
+  const allowed = canAuthorizeApolloCredits(
+    input.creditsUsedToday,
+    input.requestedCredits,
+    input.dailyCreditCap,
+    input.creditsUsedMonth,
+    input.monthlyCreditCap,
+    input.billingArmed,
+    input.lockdown,
+    input.isSuppressed,
+    input.isKnownMinor,
+  );
 
   if (allowed) return { allowed: true };
   if (input.isKnownMinor) return { allowed: false, reason: "apollo_known_minor_blocked" };
@@ -1147,26 +1103,16 @@ export function evaluatePlatformTouchPolicy(
   ) {
     return { allowed: false, reason: "invalid_platform_touch_metric" };
   }
-  const allowed = generatedExt.canDispatchPlatformTouch
-    ? generatedExt.canDispatchPlatformTouch(
-        input.sentToday,
-        input.effectiveDailyCap,
-        input.reportRiskScore,
-        input.hasUnsolicitedUrl,
-        input.requiresLinkFree,
-        input.contactSafe,
-        input.cooldownAllowed,
-        input.channelSuspended,
-      )
-    : !input.channelSuspended &&
-      input.contactSafe &&
-      input.cooldownAllowed &&
-      input.sentToday >= 0 &&
-      input.effectiveDailyCap > 0 &&
-      input.sentToday < input.effectiveDailyCap &&
-      input.reportRiskScore >= 0 &&
-      input.reportRiskScore <= MAX_PLATFORM_REPORT_RISK &&
-      (!input.requiresLinkFree || !input.hasUnsolicitedUrl);
+  const allowed = canDispatchPlatformTouch(
+    input.sentToday,
+    input.effectiveDailyCap,
+    input.reportRiskScore,
+    input.hasUnsolicitedUrl,
+    input.requiresLinkFree,
+    input.contactSafe,
+    input.cooldownAllowed,
+    input.channelSuspended,
+  );
 
   if (allowed) return { allowed: true };
   if (input.channelSuspended) return { allowed: false, reason: "platform_channel_suspended" };
@@ -1206,24 +1152,15 @@ export function evaluateOutOfNetworkPromotion(
   ) {
     return { allowed: false, reason: "invalid_intake_metric" };
   }
-  const allowed = generatedExt.canPromoteOutOfNetworkCandidate
-    ? generatedExt.canPromoteOutOfNetworkCandidate(
-        input.statedAge,
-        input.qualityScore,
-        input.valueDelivered,
-        input.explicitPositiveSignal,
-        input.contactSafe,
-        input.queuePaused,
-        input.priorInviteCount,
-      )
-    : adultParticipantAge(input.statedAge) &&
-      input.qualityScore >= MIN_INTAKE_QUALITY_SCORE &&
-      input.qualityScore <= 100 &&
-      input.valueDelivered &&
-      input.explicitPositiveSignal &&
-      input.contactSafe &&
-      !input.queuePaused &&
-      input.priorInviteCount === 0;
+  const allowed = canPromoteOutOfNetworkCandidate(
+    input.statedAge,
+    input.qualityScore,
+    input.valueDelivered,
+    input.explicitPositiveSignal,
+    input.contactSafe,
+    input.queuePaused,
+    input.priorInviteCount,
+  );
 
   if (allowed) return { allowed: true };
   if (!adultParticipantAge(input.statedAge)) return { allowed: false, reason: "candidate_underage_or_unknown" };

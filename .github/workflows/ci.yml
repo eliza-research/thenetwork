@@ -324,4 +324,25 @@ jobs:
           if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
           node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --project e2e --maxWorkers=4
         timeout-minutes: 10
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'packages/ui/package.json') }}
+          restore-keys: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install Playwright Chromium (cache miss or OS deps)
+        run: |
+          pnpm --filter @thenetwork/ui exec playwright install-deps chromium
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            pnpm --filter @thenetwork/ui exec playwright install chromium
+          fi
+        timeout-minutes: 5
+      - name: Browser-agent Digital Twins E2E suite (test:browser-agents)
+        env:
+          REQUIRE_BROWSER_AGENTS: "1"
+        run: |
+          if [ -n "${LIVE_TESTS:-}" ]; then echo "LIVE_TESTS must be unset in CI"; exit 1; fi
+          pnpm run test:browser-agents -- --maxWorkers=4
+        timeout-minutes: 5
 

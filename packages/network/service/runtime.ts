@@ -1959,7 +1959,7 @@ export class NetworkRuntime {
             updated_at = ${new Date(this.clock.now())}
         where app_id = ${app} and anchor_member_id = ${id}
       `;
-      if (app === "slop" || app === "friends") {
+      if (app === "slop" || app === "friends" || app === "ntwrk") {
         await tx`select set_config('app.app_id', 'slop', true), set_config('app.current_app', 'slop', true)`;
         try {
           await tx`delete from platform.external_sourcing_tickets where app_id = ${app} and member_id = ${id}`;

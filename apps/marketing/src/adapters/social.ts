@@ -215,10 +215,12 @@ export class SocialAdapterRegistry {
         return input.isDm
           ? { to: input.recipientHandle ?? "member", subject: input.title ?? "The Network", text: input.text }
           : { sr: input.subreddit ?? "nyc", title: input.title ?? input.text.slice(0, 100), text: input.text, kind: "self" };
-      case "linkedin":
+      case "linkedin": {
+        const target = input.recipientId ?? input.recipientHandle ?? "urn:li:person:1";
         return input.isDm
-          ? { recipients: [input.recipientId ?? input.recipientHandle ?? "urn:li:person:1"], body: input.text }
+          ? { recipient: target, recipients: [target], body: input.text }
           : { commentary: input.text, visibility: "PUBLIC" };
+      }
       case "discord":
         return { recipient_id: input.recipientId ?? input.recipientHandle ?? "1001", content: input.text };
     }
@@ -348,6 +350,15 @@ export class SocialAdapterRegistry {
         !resolved.hasOverride &&
         resolved.discordApiBase !== undefined &&
         resolved.url.endsWith("/users/@me/channels");
+      const isInstagramTwoStepPost =
+        input.platform === "instagram" &&
+        !input.isDm &&
+        !resolved.hasOverride &&
+        resolved.url.endsWith("/media");
+      const isTikTokPublish =
+        input.platform === "tiktok" &&
+        !resolved.hasOverride &&
+        resolved.url.includes("/v2/post/publish/video/init");
 
       let res: Response;
       let json: Record<string, unknown>;
@@ -402,6 +413,105 @@ export class SocialAdapterRegistry {
           );
           const msgJson = await parseJsonBody(res);
           json = { channel_id: channelId, ...msgJson };
+        }
+      } else if (isInstagramTwoStepPost) {
+        const containerRes = await this.fetchFn(resolved.url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: authHeader,
+            "idempotency-key": `${input.idempotencyKey}:container`,
+          },
+          body: JSON.stringify(this.buildRequestBody(input)),
+          signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+        });
+        const containerJson = await parseJsonBody(containerRes);
+        if (!containerRes.ok) {
+          res = containerRes;
+          json = containerJson;
+        } else {
+          const creationId = typeof containerJson.id === "string" ? containerJson.id.trim() : "";
+          if (!creationId) {
+            this.compliance.recordHttpOutcome(scopeKey, {
+              ok: false,
+              status: 502,
+              latencyMs: Math.max(0, this.clock.now() - startMs),
+            });
+            return {
+              ok: false,
+              platform: input.platform,
+              mode: resolved.mockMode ? "mock_http" : "live",
+              status: 502,
+              externalRef: null,
+              reason: "instagram media container missing creation id",
+              data: containerJson,
+              executedAt,
+            };
+          }
+          const publishUrl = `${resolved.url.slice(0, -"/media".length)}/media_publish`;
+          res = await this.fetchFn(publishUrl, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: authHeader,
+              "idempotency-key": input.idempotencyKey,
+            },
+            body: JSON.stringify({ creation_id: creationId }),
+            signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+          });
+          const pubJson = await parseJsonBody(res);
+          json = { creation_id: creationId, ...pubJson };
+        }
+      } else if (isTikTokPublish) {
+        const initRes = await this.fetchFn(resolved.url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: authHeader,
+            "idempotency-key": input.idempotencyKey,
+          },
+          body: JSON.stringify(this.buildRequestBody(input)),
+          signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+        });
+        const initJson = await parseJsonBody(initRes);
+        if (!initRes.ok) {
+          res = initRes;
+          json = initJson;
+        } else {
+          const initData =
+            initJson.data && typeof initJson.data === "object"
+              ? (initJson.data as Record<string, unknown>)
+              : initJson;
+          const publishId =
+            typeof initData.publish_id === "string"
+              ? initData.publish_id.trim()
+              : typeof initJson.publish_id === "string"
+                ? initJson.publish_id.trim()
+                : "";
+          if (!publishId) {
+            res = initRes;
+            json = initJson;
+          } else {
+            const statusUrl = resolved.url.replace(
+              /\/v2\/post\/publish\/video\/init\/?$/,
+              resolved.mockMode ? "/v2/post/publish/status/fetch" : "/v2/post/publish/status/fetch/",
+            );
+            const statusRes = await this.fetchFn(statusUrl, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                authorization: authHeader,
+                "idempotency-key": `${input.idempotencyKey}:status`,
+              },
+              body: JSON.stringify({ publish_id: publishId }),
+              signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+            });
+            const statusJson = await parseJsonBody(statusRes);
+            res = statusRes;
+            json = statusRes.ok
+              ? { ...initJson, publish_id: publishId, status_fetch: statusJson }
+              : statusJson;
+          }
         }
       } else {
         const reqBody =

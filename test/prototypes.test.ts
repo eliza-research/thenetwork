@@ -6,6 +6,7 @@ const ROOT = resolve(import.meta.dirname, "..");
 const PROTO_DIR = resolve(ROOT, "prototype");
 
 const CORE_HTML_FILES = ["index.html", "join.html", "auth.html", "observatory.html"] as const;
+const ALL_HTML_FILES = [...CORE_HTML_FILES, "marketing.html"] as const;
 
 function readProto(name: string): string {
   return readFileSync(resolve(PROTO_DIR, name), "utf8");
@@ -68,8 +69,8 @@ function extractColorTokensBySelector(css: string): Map<string, Map<string, stri
 }
 
 describe("Interactive HTML prototypes", () => {
-  it("contains all 4 core prototype HTML files plus tokens.css and shared.js", () => {
-    for (const file of [...CORE_HTML_FILES, "tokens.css", "shared.js"]) {
+  it("contains all prototype HTML files plus tokens.css and shared.js", () => {
+    for (const file of [...ALL_HTML_FILES, "tokens.css", "shared.js"]) {
       expect(existsSync(resolve(PROTO_DIR, file)), `${file} should exist`).toBe(true);
     }
   });
@@ -78,7 +79,7 @@ describe("Interactive HTML prototypes", () => {
     const sharedJs = readProto("shared.js");
     expect(() => new Function(sharedJs)).not.toThrow();
 
-    for (const file of CORE_HTML_FILES) {
+    for (const file of ALL_HTML_FILES) {
       const html = readProto(file);
       const scripts = extractInlineScripts(html);
       expect(scripts.length, `${file} should contain an inline script`).toBeGreaterThan(0);
@@ -117,7 +118,7 @@ describe("Interactive HTML prototypes", () => {
   });
 
   it("has zero hardcoded oklch(...) values outside CSS token definitions", () => {
-    for (const file of [...CORE_HTML_FILES, "shared.js"]) {
+    for (const file of [...ALL_HTML_FILES, "shared.js"]) {
       const content = readProto(file);
       expect(content, `${file} must not contain raw oklch(...)`).not.toMatch(/oklch\(/);
     }
@@ -226,19 +227,47 @@ describe("Interactive HTML prototypes", () => {
     expect(html).not.toContain("in this run");
     expect(html).not.toContain("re-run");
     expect(html).not.toContain("data-check-cancel-pick");
+
+    expect(html).toContain("Jobs, gigs, and cofounders");
+    expect(html).not.toContain("Hiring, roles, and cofounders");
+    expect(html).toContain("data-work-modes");
+    expect(html).toContain("<legend>Work types</legend>");
+    expect(html).toContain('key: "jobs", label: "Jobs"');
+    expect(html).toContain('key: "gigs", label: "Gigs"');
+    expect(html).toContain('key: "cofounders", label: "Cofounders"');
+    expect(html).toContain("showWorkModes = !isMinor && Boolean(state.lanesSelected.Business)");
+    expect(html).toContain("data-lanes-disclosure");
+    expect(html).toContain('isMinor ? "Interests" : "Interests &amp; local exchange"');
+    expect(html).toContain("data-exchange-toggle");
+    expect(html).toContain("Local exchange");
+
+    const lanesViewSrc = readFileSync(resolve(ROOT, "packages/ui/src/components/LanesPageView.tsx"), "utf8");
+    expect(lanesViewSrc).toContain("TAG_BY_ID");
+    expect(lanesViewSrc).toContain("isTagVisibleForAge");
+    expect(lanesViewSrc).toContain("node.teenAllowed && node.allAgesSafe && node.adultSubstance !== true");
+    expect(html).toContain("isMinor ? QUICK_TAG_CHIPS.filter((chip) => chip.teenAllowed) : QUICK_TAG_CHIPS");
   });
 
   it("satisfies authorizationPages.md and brand isolation in prototype/auth.html", () => {
     const html = readProto("auth.html");
+    const authSignupSrc = readFileSync(resolve(ROOT, "packages/ui/src/components/AuthSignupView.tsx"), "utf8");
 
-    // No sibling domain leak in SignupView Birthday hint
-    const bdayHint = html.match(/data-proto-id="signup-bday-hint"[^>]*>([^<]+)</);
-    expect(bdayHint).not.toBeNull();
+    expect(html).toContain("Jobs, gigs, and cofounders");
+    expect(html).not.toContain("Hiring, roles, and cofounders");
+
+    const teenHint =
+      "If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff.";
+    const isolatedHint =
+      "If you are under 18, we never match you for dates or for work. Matching is 18+ only, except friendship for ages 13–17 (with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff).";
+    expect(authSignupSrc).toContain(teenHint);
+    expect(authSignupSrc).toContain(isolatedHint);
+    expect(html).toContain('const teenFriendlyHost = b.id === "friends" || b.id === "network";');
+    expect(html).toContain(teenHint);
+    expect(html).toContain(isolatedHint);
     for (const domain of ["friends.help", "slop.date", "peon.biz", "ntwrk.party"]) {
-      expect(bdayHint![1]).not.toContain(domain);
+      expect(isolatedHint).not.toContain(domain);
     }
 
-    // SignupCompleteView, CloudView, all 11 STOP_VIEWS, NotAllowedView, Resend status, Consents headings
     for (const token of [
       "SignupCompleteView", "You're signed up", "Manage your lanes",
       "CloudView", "sign_in_expired", "sign_in_refused", "sign_in_unavailable",
@@ -255,12 +284,10 @@ describe("Interactive HTML prototypes", () => {
   it("satisfies Observatory staff console requirements in prototype/observatory.html", () => {
     const html = readProto("observatory.html");
 
-    // Typing focus fix: data-held-reason input listener must not call render()
     const heldInputBlock = html.match(/heldReasonEl\.addEventListener\("input",[\s\S]*?\}\);/);
     expect(heldInputBlock).not.toBeNull();
     expect(heldInputBlock![0]).not.toContain("render()");
 
-    // All FilterBar selects wired, real Metrics sub-tabs, keyboard shortcuts, audited reasons, operational panels, Sign-In Gate
     for (const token of [
       "data-city", "data-dom", "data-member-filter", "data-origin-filter", "data-state-filter",
       "metrics-cohorts", "metrics-heatmap", "metrics-trajectories", "metrics-explorer",
@@ -275,6 +302,9 @@ describe("Interactive HTML prototypes", () => {
       "member-say-form", "world-menu", "member-business-360", "member-connections",
       "member-past-opps", "member-staff-opened",
       "NoRoleView", "ShowLoading", "ShowRetry", "Sign in again", "data-obs-token-input",
+      'data-step-sim="1440"', "+1d", '"1000x"', "data-sim-scenario", "Free play",
+      "data-response-mode", '["canned", "Canned"]', '["hybrid", "Hybrid"]', '["llm", "LLM"]',
+      "data-lab-app-pack", "App pack", 'arm: "Consent"', 'arm: "Push baseline"', 'arm: "Push v2"',
     ]) {
       expect(html, `observatory.html missing required workflow/control: ${token}`).toContain(token);
     }

@@ -50,6 +50,7 @@ import {
 } from "../vip-engine.ts";
 
 export const APOLLO_API_BASE = "https://api.apollo.io/api/v1";
+export type ApolloExecutionMode = "dry_run" | "mock_twin" | "live_billing";
 export const APOLLO_SEARCH_CACHE_TTL_MS = 24 * 60 * 60_000;
 export const APOLLO_ENRICH_CACHE_TTL_MS = 30 * 24 * 60 * 60_000;
 export const APOLLO_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -469,7 +470,12 @@ export class ApolloEnrichmentAdapter {
 
   private resolveApiBaseUrl(): string {
     const mockBase = resolveMockBaseUrl(this.env);
-    return mockBase ? `${mockBase}/ops/apollo/v1` : APOLLO_API_BASE;
+    if (!mockBase) return APOLLO_API_BASE;
+    const customPath = this.env["APOLLO_MOCK_PATH"]?.trim();
+    if (customPath === "/apollo/api/v1" || customPath === "/ops/apollo/v1") {
+      return `${mockBase}${customPath}`;
+    }
+    return `${mockBase}/ops/apollo/v1`;
   }
 
   private hasLiveCredentials(): boolean {
@@ -478,8 +484,17 @@ export class ApolloEnrichmentAdapter {
     return Boolean(key && key.length > 0 && this.env["MARKETING_LIVE_BILLING"] === "1");
   }
 
+  getExecutionMode(forceDryRun?: boolean): ApolloExecutionMode {
+    if (this.forceDryRun || forceDryRun) return "dry_run";
+    if (resolveMockBaseUrl(this.env) !== null) return "mock_twin";
+    const key = this.env["APOLLO_API_KEY"]?.trim();
+    return key && key.length > 0 && this.env["MARKETING_LIVE_BILLING"] === "1"
+      ? "live_billing"
+      : "dry_run";
+  }
+
   isLiveMode(forceDryRun?: boolean): boolean {
-    return !this.forceDryRun && !forceDryRun && this.hasLiveCredentials();
+    return this.getExecutionMode(forceDryRun) !== "dry_run";
   }
 
   private lruGet(cacheKey: string, nowMs: number): EnrichmentCacheEntry | null {

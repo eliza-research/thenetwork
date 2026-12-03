@@ -20,7 +20,7 @@ const drawerSizeClass: Record<DrawerSize, string> = {
 
 const drawerSizeOptions: readonly { value: DrawerSize; short: string; label: string }[] = [
   { value: "compact", short: "Compact", label: "Compact drawer height" },
-  { value: "expanded", short: "Tall", label: "Expanded drawer height" },
+  { value: "expanded", short: "Tall", label: "Tall drawer height" },
   { value: "full", short: "Full", label: "Full screen drawer" },
 ];
 
@@ -133,7 +133,7 @@ export function DrawerTabs({
             })}
           </TabsList>
           {open && resizable ? (
-            <div role="group" aria-label="Drawer height" className="hidden items-center gap-0.5 sm:flex">
+            <div role="group" aria-label="Drawer height" className="flex shrink-0 items-center gap-0.5">
               {drawerSizeOptions.map((option) => (
                 <Button
                   key={option.value}

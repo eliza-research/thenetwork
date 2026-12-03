@@ -11,6 +11,7 @@ interface RsaKeyEntry {
   kid: string;
   privateKey: CryptoKey;
   publicJwk: JsonWebKey & { kid: string; alg: "RS256"; use: "sig" };
+  certPem: string;
 }
 
 export interface CfAccessMintOptions {
@@ -63,7 +64,102 @@ const b64urlEncode = (input: Uint8Array | string): string =>
     .replace(/\//g, "_")
     .replace(/=+$/g, "");
 
-async function generateRsaKeyEntry(kid: string): Promise<RsaKeyEntry> {
+function derLength(len: number): Uint8Array {
+  if (len < 0x80) return Uint8Array.from([len]);
+  const bytes: number[] = [];
+  let rem = len;
+  while (rem > 0) {
+    bytes.unshift(rem & 0xff);
+    rem >>= 8;
+  }
+  return Uint8Array.from([0x80 | bytes.length, ...bytes]);
+}
+
+function derTag(tag: number, content: Uint8Array): Uint8Array {
+  const len = derLength(content.byteLength);
+  const out = new Uint8Array(1 + len.byteLength + content.byteLength);
+  out[0] = tag;
+  out.set(len, 1);
+  out.set(content, 1 + len.byteLength);
+  return out;
+}
+
+function derConcat(...parts: Uint8Array[]): Uint8Array {
+  const total = parts.reduce((sum, p) => sum + p.byteLength, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) {
+    out.set(p, offset);
+    offset += p.byteLength;
+  }
+  return out;
+}
+
+function derSequence(...items: Uint8Array[]): Uint8Array {
+  return derTag(0x30, derConcat(...items));
+}
+
+function derInteger(bytes: Uint8Array): Uint8Array {
+  const needsPad = bytes.byteLength === 0 || (bytes[0]! & 0x80) !== 0;
+  const content = needsPad ? derConcat(Uint8Array.from([0x00]), bytes) : bytes;
+  return derTag(0x02, content);
+}
+
+function derBitString(bytes: Uint8Array): Uint8Array {
+  return derTag(0x03, derConcat(Uint8Array.from([0x00]), bytes));
+}
+
+function derUtcTime(date: Date): Uint8Array {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const s =
+    `${String(date.getUTCFullYear()).slice(-2)}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}` +
+    `${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+  return derTag(0x17, new TextEncoder().encode(s));
+}
+
+function derCommonName(cn: string): Uint8Array {
+  const oidCn = derTag(0x06, Uint8Array.from([0x55, 0x04, 0x03]));
+  const value = derTag(0x0c, new TextEncoder().encode(cn));
+  return derSequence(derTag(0x31, derSequence(oidCn, value)));
+}
+
+function derPositiveInt(n: number): Uint8Array {
+  const bytes: number[] = [];
+  let rem = Math.max(1, Math.floor(n));
+  while (rem > 0) {
+    bytes.unshift(rem & 0xff);
+    rem = Math.floor(rem / 256);
+  }
+  return derInteger(Uint8Array.from(bytes));
+}
+
+async function buildSelfSignedCertPem(
+  pair: CryptoKeyPair,
+  cn: string,
+  serialNum: number,
+  nowMs: number,
+): Promise<string> {
+  const spkiDer = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
+  const sha256WithRsaAlg = derSequence(
+    derTag(0x06, Uint8Array.from([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b])),
+    derTag(0x05, new Uint8Array(0)),
+  );
+  const version = derTag(0xa0, derInteger(Uint8Array.from([0x02])));
+  const serial = derPositiveInt(serialNum);
+  const name = derCommonName(cn);
+  const validity = derSequence(
+    derUtcTime(new Date(nowMs - 86_400_000)),
+    derUtcTime(new Date(nowMs + 365 * 86_400_000)),
+  );
+  const tbs = derSequence(version, serial, sha256WithRsaAlg, name, validity, name, spkiDer);
+  const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, new Uint8Array(tbs)));
+  const certDer = derSequence(tbs, sha256WithRsaAlg, derBitString(sig));
+  const b64 = Buffer.from(certDer).toString("base64");
+  const lines = b64.match(/.{1,64}/g) ?? [];
+  return `-----BEGIN CERTIFICATE-----\n${lines.join("\n")}\n-----END CERTIFICATE-----\n`;
+}
+
+async function generateRsaKeyEntry(kid: string, domain: string, serialNum: number, nowMs: number): Promise<RsaKeyEntry> {
   const pair = await crypto.subtle.generateKey(
     {
       name: "RSASSA-PKCS1-v1_5",
@@ -75,6 +171,7 @@ async function generateRsaKeyEntry(kid: string): Promise<RsaKeyEntry> {
     ["sign", "verify"],
   );
   const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  const certPem = await buildSelfSignedCertPem(pair, domain, serialNum, nowMs);
   return {
     kid,
     privateKey: pair.privateKey,
@@ -86,6 +183,7 @@ async function generateRsaKeyEntry(kid: string): Promise<RsaKeyEntry> {
       alg: "RS256",
       use: "sig",
     },
+    certPem,
   };
 }
 
@@ -116,9 +214,9 @@ export async function createCfAccessTwin(opts: CfAccessTwinOptions = {}): Promis
 
   let keySeq = 1;
   const keys = new Map<string, RsaKeyEntry>();
-  let currentKey = await generateRsaKeyEntry(`twin-cf-key-${keySeq++}`);
+  let currentKey = await generateRsaKeyEntry(`twin-cf-key-${keySeq++}`, domain, keySeq, clock.now());
   keys.set(currentKey.kid, currentKey);
-  const rogueKey = await generateRsaKeyEntry("twin-rogue-key");
+  const rogueKey = await generateRsaKeyEntry("twin-rogue-key", domain, 9999, clock.now());
 
   const server = await createTwinServer({
     service: "cf-access",
@@ -128,7 +226,7 @@ export async function createCfAccessTwin(opts: CfAccessTwinOptions = {}): Promis
       if (req.method === "GET" && url.pathname === "/cdn-cgi/access/certs") {
         return jsonResponse({
           keys: [...keys.values()].map((k) => k.publicJwk),
-          public_certs: [...keys.values()].map((k) => ({ kid: k.kid })),
+          public_certs: [...keys.values()].map((k) => ({ kid: k.kid, cert: k.certPem })),
         });
       }
       return jsonResponse({ error: `Unknown CF Access path: ${url.pathname}` }, 404);
@@ -172,7 +270,7 @@ export async function createCfAccessTwin(opts: CfAccessTwinOptions = {}): Promis
       return signRs256Jwt(rogueKey.privateKey, targetKid, buildClaims(mintOpts), false);
     },
     async rotateKey(keepPrevious = true) {
-      const next = await generateRsaKeyEntry(`twin-cf-key-${keySeq++}`);
+      const next = await generateRsaKeyEntry(`twin-cf-key-${keySeq++}`, domain, keySeq, clock.now());
       if (!keepPrevious) keys.clear();
       keys.set(next.kid, next);
       currentKey = next;

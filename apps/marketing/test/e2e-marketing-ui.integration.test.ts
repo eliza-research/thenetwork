@@ -36,10 +36,12 @@ interface PwLocator {
   first(): PwLocator;
   last(): PwLocator;
   nth(index: number): PwLocator;
-  filter(opts: { hasText?: string | RegExp }): PwLocator;
+  filter(opts: { hasText?: string | RegExp; has?: PwLocator }): PwLocator;
   count(): Promise<number>;
   isVisible(): Promise<boolean>;
   isEnabled(): Promise<boolean>;
+  isDisabled(): Promise<boolean>;
+  getAttribute(name: string): Promise<string | null>;
   click(opts?: { timeout?: number; force?: boolean }): Promise<void>;
   fill(value: string, opts?: { timeout?: number }): Promise<void>;
   selectOption(value: string): Promise<string[]>;
@@ -47,6 +49,7 @@ interface PwLocator {
   waitFor(opts?: { state?: "visible" | "hidden" | "attached"; timeout?: number }): Promise<void>;
   locator(selector: string): PwLocator;
   getByRole(role: string, opts?: { name?: string | RegExp; exact?: boolean }): PwLocator;
+  getByLabel(label: string | RegExp, opts?: { exact?: boolean }): PwLocator;
   getByText(text: string | RegExp, opts?: { exact?: boolean }): PwLocator;
 }
 
@@ -391,6 +394,8 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     expect(initialCmdText).toContain("0 dropped");
     expect(initialCmdText).toContain("CTA");
     expect(initialCmdText).toContain("IRL");
+    expect(initialCmdText).toContain("CPA / Target");
+    expect(initialCmdText).toContain("STOP%");
     expect(initialCmdText).not.toContain("Cta Triggered");
     expect(initialCmdText).not.toContain("First Irl Meeting");
 
@@ -426,6 +431,27 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
         await page.getByRole("option", { name: new RegExp(seededCamp.name.slice(0, 16), "i") }).first().click();
         await page.waitForTimeout(350);
       }
+
+      // Verify global Emergency Lockdown banner appears when active and clears on restore.
+      const lockRes = await api("POST", `/api/campaigns/${seededCamp.id}/risk-dial`, {
+        riskDial: "lockdown",
+        billingArmed: false,
+      });
+      expect(lockRes.status).toBe(200);
+      await page.getByRole("button", { name: "Refresh" }).first().click();
+      await page
+        .getByText(/Lockdown is active — automated outreach, paid ad spend, and autopilot dispatch are halted/i)
+        .waitFor({ state: "visible", timeout: 10_000 });
+      await page.getByText("EMERGENCY LOCKDOWN").first().waitFor({ state: "visible", timeout: 5_000 });
+      const unlockRes = await api("POST", `/api/campaigns/${seededCamp.id}/risk-dial`, {
+        riskDial: "balanced",
+        billingArmed: true,
+      });
+      expect(unlockRes.status).toBe(200);
+      await page.getByRole("button", { name: "Refresh" }).first().click();
+      await page
+        .getByText(/Lockdown is active — automated outreach, paid ad spend, and autopilot dispatch are halted/i)
+        .waitFor({ state: "hidden", timeout: 10_000 });
     }
 
     const discRunBtn = page.getByRole("button", { name: /Run Discovery/i }).first();
@@ -470,6 +496,8 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     await page.getByText("Growth Velocity & Spend").waitFor({ state: "visible", timeout: 10_000 });
     await page.getByText("Channel Attribution & ROI").waitFor({ state: "visible", timeout: 10_000 });
     await page.getByText("Desire-Lane Pipeline & Air-Gap").waitFor({ state: "visible", timeout: 10_000 });
+    await page.getByText("Supply vs Demand (k ≥ 5)").waitFor({ state: "visible", timeout: 10_000 });
+    await page.getByText("Privacy-safe k ≥ 5 floor").waitFor({ state: "visible", timeout: 10_000 });
     const growthText = (await page.locator("body").textContent()) ?? "";
     expect(growthText).not.toContain("No bandit arms configured");
 
@@ -486,14 +514,28 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     await page.getByRole("button", { name: "DTMF Verify" }).first().click();
     const dtmfDialog = page.locator('[role="dialog"]').last();
     await dtmfDialog.waitFor({ state: "visible", timeout: 5_000 });
+    const dtmfPinInput = dtmfDialog.getByLabel("DTMF PIN");
+    await dtmfPinInput.waitFor({ state: "visible", timeout: 5_000 });
+    expect(await dtmfPinInput.getAttribute("placeholder")).toContain("6-digit");
+    expect(await dtmfPinInput.getAttribute("maxlength")).toBe("6");
     const issueBtn = dtmfDialog.getByRole("button", { name: /Issue|Call/i }).first();
     if (await issueBtn.isVisible()) {
       await issueBtn.click();
-      await page.waitForTimeout(350);
+      await dtmfDialog.getByText(/Sandbox DTMF PIN:\s*\d{6}/).waitFor({ state: "visible", timeout: 10_000 });
+      const pinText = (await dtmfDialog.getByText(/Sandbox DTMF PIN:\s*\d{6}/).textContent()) ?? "";
+      const pinMatch = pinText.match(/(\d{6})/);
+      expect(pinMatch?.[1]).toMatch(/^\d{6}$/);
+      if (pinMatch?.[1]) {
+        await dtmfPinInput.fill(pinMatch[1]);
+        await dtmfDialog.getByRole("button", { name: "Verify PIN" }).click();
+        await dtmfDialog.waitFor({ state: "hidden", timeout: 10_000 });
+      }
     }
-    await page.locator('[role="dialog"] button[aria-label="Close"], [role="dialog"] button:has-text("Cancel")').first().click().catch(async () => {
-      await page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    });
+    if (await dtmfDialog.isVisible()) {
+      await page.locator('[role="dialog"] button[aria-label="Close"], [role="dialog"] button:has-text("Cancel")').first().click().catch(async () => {
+        await page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+      });
+    }
     await page.waitForTimeout(250);
 
     await page.getByRole("radio", { name: "Outreach & Local Gmail" }).click();
@@ -646,18 +688,83 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     await page.getByRole("button", { name: "Lint Script" }).first().click();
     await page.waitForTimeout(450);
 
+    // Paid Ads tab: create -> pause -> resume
+    await page.getByRole("radio", { name: "Paid Ads" }).click();
+    await page.getByText("Paid Ads Control").waitFor({ state: "visible", timeout: 10_000 });
+    await page.getByRole("button", { name: "New Ad Campaign" }).click();
+    const adDialog = page.locator('[role="dialog"]').last();
+    await adDialog.waitFor({ state: "visible", timeout: 5_000 });
+    await adDialog.getByLabel("Campaign Name").fill("NYC Playwright Meta Launch");
+    await adDialog.getByRole("button", { name: "Create Campaign" }).click();
+    await adDialog.waitFor({ state: "hidden", timeout: 10_000 });
+    const adRow = page.locator("tr").filter({ hasText: "NYC Playwright Meta Launch" }).first();
+    await adRow.waitFor({ state: "visible", timeout: 10_000 });
+    await adRow.getByRole("button", { name: "Pause" }).click();
+    await adRow.getByRole("button", { name: "Resume" }).waitFor({ state: "visible", timeout: 10_000 });
+    await adRow.getByRole("button", { name: "Resume" }).click();
+    await adRow.getByRole("button", { name: "Pause" }).waitFor({ state: "visible", timeout: 10_000 });
+
+    // Seed two pending proofs directly in the store:
+    // 1. An undisclosed FTC proof -> FieldTrust disables Approve and enables Reject.
+    // 2. A disclosed FTC proof on an adult-assigned task -> FieldTrust enables Approve and approves cleanly (HTTP 200).
+    const tasksRes = await api<{ tasks: Array<{ id: string; assigneeAgeYears?: number | null }> }>(
+      "GET",
+      "/api/tasks?limit=50",
+    );
+    const adultTask =
+      tasksRes.data.tasks.find((t) => typeof t.assigneeAgeYears === "number" && t.assigneeAgeYears >= 18) ??
+      tasksRes.data.tasks[0];
+    expect(adultTask?.id).toBeDefined();
+    if (adultTask?.id) {
+      if (!adultTask.assigneeAgeYears || adultTask.assigneeAgeYears < 18) {
+        await api("PATCH", `/api/tasks/${adultTask.id}`, { assigneeAgeYears: 26 });
+      }
+      await store.createProof({
+        taskId: adultTask.id,
+        proofKind: "creator_video",
+        evidenceUrl: "https://ntwrk.party/proof/no-ftc-ui",
+        qrScansCount: 4,
+        verifiedSignupsCount: 1,
+        ftcDisclosed: false,
+        geoTimeValid: true,
+        likenessReleaseOk: true,
+      });
+      await store.createProof({
+        taskId: adultTask.id,
+        proofKind: "street_shift",
+        evidenceUrl: "https://ntwrk.party/proof/ok-ftc-ui",
+        qrScansCount: 12,
+        verifiedSignupsCount: 3,
+        ftcDisclosed: true,
+        geoTimeValid: true,
+        likenessReleaseOk: true,
+      });
+    }
+
     await switchWorkspace(page, "Field & Trust");
     await page.getByText("Proof Review Queue").waitFor({ state: "visible", timeout: 10_000 });
-    const approveBtn = page.getByRole("button", { name: /^Approve$/i }).first();
-    if (await approveBtn.isVisible()) {
-      await approveBtn.click();
-      await page.waitForTimeout(450);
-    }
-    const rejectBtn = page.getByRole("button", { name: /^Reject$/i }).first();
-    if (await rejectBtn.isVisible()) {
-      await rejectBtn.click();
-      await page.waitForTimeout(450);
-    }
+    const noFtcRow = page
+      .locator("tr")
+      .filter({ has: page.locator('a[href="https://ntwrk.party/proof/no-ftc-ui"]') })
+      .first();
+    await noFtcRow.waitFor({ state: "visible", timeout: 10_000 });
+    expect(await noFtcRow.textContent()).toContain("FTC disclosure required before approval");
+    expect(await noFtcRow.getByRole("button", { name: /^Approve$/i }).isDisabled()).toBe(true);
+
+    const okFtcRow = page
+      .locator("tr")
+      .filter({ has: page.locator('a[href="https://ntwrk.party/proof/ok-ftc-ui"]') })
+      .first();
+    await okFtcRow.waitFor({ state: "visible", timeout: 10_000 });
+    const okApproveBtn = okFtcRow.getByRole("button", { name: /^Approve$/i });
+    expect(await okApproveBtn.isEnabled()).toBe(true);
+    await okApproveBtn.click();
+    await page.waitForTimeout(450);
+
+    const rejectNoFtcBtn = noFtcRow.getByRole("button", { name: /^Reject$/i });
+    expect(await rejectNoFtcBtn.isEnabled()).toBe(true);
+    await rejectNoFtcBtn.click();
+    await page.waitForTimeout(450);
     await page.getByRole("button", { name: "Scan Sybil Rings" }).click();
     await page.waitForTimeout(450);
 
@@ -709,10 +816,30 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
     await page.getByText("Quality Intake Bridge").waitFor({ state: "visible", timeout: 8_000 });
     await page.getByText("10-Platform Playbooks Health").waitFor({ state: "visible", timeout: 8_000 });
 
+    // Seed a needs_takeover device before switching to Fleet & Ops so we can verify live Resolve Takeover.
+    const takeoverDevRes = await api<{ device: { id: string; status: string } }>("POST", "/api/devices", {
+      label: "pixel-e2e-takeover",
+      platform: "android",
+      hostMachine: "local-mac",
+      serialOrUdid: "SER-E2E-TAKEOVER-01",
+      status: "needs_takeover",
+      batteryPct: 78,
+      tempC: 30,
+    });
+    expect(takeoverDevRes.status).toBe(201);
+    const takeoverDevId = takeoverDevRes.data.device.id;
+
     await switchWorkspace(page, "Fleet & Ops");
     await page.getByText("Local Gmail connection").waitFor({ state: "visible", timeout: 10_000 });
     await page.getByText("5-Agent Fleet").waitFor({ state: "visible", timeout: 10_000 });
     await page.getByText("Core & Paid Adapter Readiness").waitFor({ state: "visible", timeout: 10_000 });
+    await page.getByRole("button", { name: "Refresh" }).first().click();
+    const resolveTakeoverBtn = page.getByRole("button", { name: "Resolve Takeover" }).first();
+    await resolveTakeoverBtn.waitFor({ state: "visible", timeout: 10_000 });
+    await resolveTakeoverBtn.click();
+    await resolveTakeoverBtn.waitFor({ state: "hidden", timeout: 10_000 });
+    const devicesAfterRes = await api<{ devices: Array<{ id: string; status: string }> }>("GET", "/api/devices");
+    expect(devicesAfterRes.data.devices.find((d) => d.id === takeoverDevId)?.status).toBe("online");
     const fleetText = (await page.locator("body").textContent()) ?? "";
     expect(fleetText).toContain("CDP");
     expect(fleetText).not.toContain("Playwright Cdp");

@@ -1,6 +1,10 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, createVerify, randomBytes, timingSafeEqual } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  SIGNATURE_HEADER as BLOOIO_SIGNATURE_HEADER,
+  verifyBlooioSignature,
+} from "../../../packages/blooio/src/blooio/webhook.ts";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { adultParticipantAge } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import { setLeakLabelKey } from "../../../packages/core/src/guard.ts";
@@ -20,6 +24,7 @@ import type {
 } from "../../../packages/core/src/trajectory/types.ts";
 import {
   AdAdapterRegistry,
+  normalizeAdPlatform,
 } from "./adapters/ads.ts";
 import {
   createApolloEnrichmentAdapter,
@@ -46,6 +51,7 @@ import {
 import {
   AntiFraudEngine,
   detectSybilCluster,
+  verifyPhoneLineTypeViaTwilio,
   type SybilClaimNode,
 } from "./antifraud.ts";
 import {
@@ -58,7 +64,6 @@ import {
   dispatchBdEmail,
   prepareBdKitShipment,
   syncVenueClosuresFromBridge,
-  type BdContractKind,
 } from "./bd-engine.ts";
 import {
   normalizeCityCode,
@@ -69,6 +74,7 @@ import {
 } from "./city-launch-engine.ts";
 import {
   evaluateCityStageReadiness,
+  getCityPack,
   listCityPacks,
   requireCityPack,
   UnknownCityError,
@@ -82,11 +88,9 @@ import {
 import {
   DEFAULT_MARKETING_HOST,
   DEFAULT_MARKETING_PORT,
-  SUPPORTED_SUBSCRIPTION_PROVIDERS,
 } from "./constants.ts";
 import {
   CrowdsourcingEngine,
-  type HiringRole,
 } from "./crowdsourcing.ts";
 import {
   MarketingAutopilotDaemon,
@@ -179,7 +183,6 @@ import type {
   PhoneLineType,
   ProofSubmission,
   QrBatch,
-  SubscriptionProvider,
   VideoAssetStage,
   VipProspect,
 } from "./types.ts";
@@ -189,25 +192,41 @@ import {
 } from "./ui/index.ts";
 import {
   HttpValidationError,
-  optBool,
+  parseAdConversion,
+  parseAdsLaunch,
+  parseAgentPatch,
+  parseAgentProvider,
   parseAgentTick,
+  parseAnalyticsSlice,
+  parseAntiFraudEvaluate,
+  parseAntiFraudScanSybil,
   parseApolloEnrich,
   parseApolloSearch,
+  parseAutopilotDaemonToggle,
+  parseAutopilotTick,
+  parseBanditRebalance,
+  parseBdCallback,
+  parseBdContract,
+  parseBdSend,
+  parseBdShipKit,
+  parseBdStage,
   parseBdUpdate,
   parseBudgetSpend,
   parseCanonicalPlatform,
   parseCityPackPatch,
   parseCityParam,
   parseContactSuppression,
+  parseCreateAdCampaign,
   parseCreateAgent,
   parseCreateAntiFraud,
   parseCreateAttribution,
-  parseBdSend,
   parseCreateBdDeal,
+  parseCreateBounty,
   parseCreateCampaign,
   parseCreateChannel,
   parseCreateDevice,
   parseCreateHuman,
+  parseCreateLumaEvent,
   parseCreateOutreach,
   parseCreateQrBatch,
   parseCreateTask,
@@ -216,20 +235,29 @@ import {
   parseDeviceAction,
   parseDiscoveryConvert,
   parseDiscoveryRequest,
+  parseDtmfPin,
   parseGmailDraftOrSend,
   parseGmailPoll,
+  parseHiringPacket,
   parseHumanBan,
   parseHumanScreen,
+  parseHumanStop,
   parseIntakePromote,
   parseIntakeScore,
+  parseOutreachDispatch,
+  parseOutreachGmailAction,
   parsePaginationQuery,
   parsePlatformInteract,
   parsePlaybookDraft,
   parsePlaybookLint,
+  parsePrintFliers,
   parseProofReview,
+  parseResolveDeviceTakeover,
   parseRiskDialUpdate,
   parseSeedCity,
+  parseSimCommand,
   parseSimRequest,
+  parseSlopCashHookRequest,
   parseSubmitProof,
   parseTaskPay,
   parseUpdateAntiFraud,
@@ -240,8 +268,11 @@ import {
   parseUpdateVideo,
   parseUpdateVip,
   parseUpsertBanditArm,
+  parseVideoLint,
   parseVideoMetrics,
+  parseVideoStage,
   parseVipFollowUp,
+  parseVipInvite,
   parseVipPipelineRun,
   parseVipSend,
   readJsonBody,
@@ -266,7 +297,6 @@ import {
   scoreVipProspect,
   transitionVipStatus,
   VipDiscoveryEngine,
-  type VipOfferMode,
 } from "./vip-engine.ts";
 
 import {
@@ -486,11 +516,122 @@ function verifySvixOrHmacWebhook(
     }
     return false;
   }
+  const sgTs = headers.get("x-twilio-email-event-webhook-timestamp")?.trim() ?? "";
+  const sgSig = headers.get("x-twilio-email-event-webhook-signature")?.trim() ?? "";
+  if (sgTs && sgSig) {
+    const tsSec = Number.parseInt(sgTs, 10);
+    if (!Number.isFinite(tsSec) || String(tsSec) !== sgTs) return false;
+    if (failClosedWithoutSecret && Math.abs(Math.floor(nowMs / 1000) - tsSec) > 300) {
+      return false;
+    }
+    const signedPayload = `${sgTs}${rawBody}`;
+    if (cleanSecret.includes("BEGIN PUBLIC KEY")) {
+      try {
+        const verifier = createVerify("sha256");
+        verifier.update(signedPayload, "utf8");
+        verifier.end();
+        return verifier.verify(cleanSecret, sgSig, "base64");
+      } catch {
+        return false;
+      }
+    }
+    const expectedB64 = createHmac("sha256", cleanSecret).update(signedPayload, "utf8").digest("base64");
+    const expectedHex = createHmac("sha256", cleanSecret).update(signedPayload, "utf8").digest("hex");
+    const candBuf = Buffer.from(sgSig, "utf8");
+    const b64Buf = Buffer.from(expectedB64, "utf8");
+    const hexBuf = Buffer.from(expectedHex, "utf8");
+    if (candBuf.length === b64Buf.length && timingSafeEqual(candBuf, b64Buf)) return true;
+    if (candBuf.length === hexBuf.length && timingSafeEqual(candBuf, hexBuf)) return true;
+    return false;
+  }
   const fallbackSig =
     headers.get("svix-signature") ??
     headers.get("x-webhook-signature") ??
     headers.get("x-postmark-signature");
   return verifyWebhookHmac(rawBody, fallbackSig, cleanSecret, failClosedWithoutSecret);
+}
+
+function verifyStripeWebhookSignature(
+  rawBody: string,
+  headerValue: string | null,
+  secret: string | undefined,
+  failClosedWithoutSecret: boolean,
+  nowMs: number,
+): boolean {
+  const cleanSecret = secret?.trim();
+  if (!cleanSecret) return !failClosedWithoutSecret;
+  if (!headerValue?.trim()) return false;
+  let timestampRaw = "";
+  const v1Candidates: string[] = [];
+  for (const part of headerValue.split(",")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim().toLowerCase();
+    const val = part.slice(eq + 1).trim();
+    if (key === "t" && val) timestampRaw = val;
+    if (key === "v1" && val) v1Candidates.push(val);
+  }
+  if (!timestampRaw || v1Candidates.length === 0) return false;
+  const tsSec = Number.parseInt(timestampRaw, 10);
+  if (!Number.isFinite(tsSec) || String(tsSec) !== timestampRaw) return false;
+  if (failClosedWithoutSecret && Math.abs(Math.floor(nowMs / 1000) - tsSec) > 300) {
+    return false;
+  }
+  const expectedHex = createHmac("sha256", cleanSecret)
+    .update(`${timestampRaw}.${rawBody}`, "utf8")
+    .digest("hex");
+  const expectedBuf = Buffer.from(expectedHex, "utf8");
+  for (const candidate of v1Candidates) {
+    const candBuf = Buffer.from(candidate, "utf8");
+    if (candBuf.length === expectedBuf.length && timingSafeEqual(candBuf, expectedBuf)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function verifyTwilioWebhookSignature(
+  requestUrl: string,
+  params: Record<string, string>,
+  headerValue: string | null,
+  authToken: string | undefined,
+  failClosedWithoutSecret: boolean,
+): boolean {
+  const cleanSecret = authToken?.trim();
+  if (!cleanSecret) return !failClosedWithoutSecret;
+  const sig = headerValue?.trim() ?? "";
+  if (!sig) return false;
+  const sortedKeys = Object.keys(params).sort();
+  let data = requestUrl;
+  for (const key of sortedKeys) {
+    data += key + (params[key] ?? "");
+  }
+  const expectedB64 = createHmac("sha1", cleanSecret).update(data, "utf8").digest("base64");
+  const sigBuf = Buffer.from(sig, "utf8");
+  const expectedBuf = Buffer.from(expectedB64, "utf8");
+  return sigBuf.length === expectedBuf.length && timingSafeEqual(sigBuf, expectedBuf);
+}
+
+function verifyBlooioWebhook(
+  rawBody: string,
+  headers: Headers,
+  secret: string | undefined,
+  failClosedWithoutSecret: boolean,
+  nowMs: number,
+): boolean {
+  const cleanSecret = secret?.trim();
+  if (!cleanSecret) return !failClosedWithoutSecret;
+  const blooioSig = headers.get(BLOOIO_SIGNATURE_HEADER)?.trim() ?? "";
+  if (blooioSig && blooioSig.includes("t=") && blooioSig.includes("v1=")) {
+    const tolerance = failClosedWithoutSecret ? 300 : 86_400 * 365;
+    return verifyBlooioSignature(cleanSecret, blooioSig, rawBody, Math.floor(nowMs / 1000), tolerance).ok;
+  }
+  return verifyWebhookHmac(
+    rawBody,
+    blooioSig || headers.get("x-webhook-signature"),
+    cleanSecret,
+    failClosedWithoutSecret,
+  );
 }
 
 function timingSafeBearerMatch(header: string | null, expectedToken: string): boolean {
@@ -597,6 +738,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     opts.compliance ?? new MarketingComplianceRuntime({ env, clock });
   await compliance.hydrateFromStore(opts.store).catch(() => undefined);
   const analytics = new MarketingAnalyticsRuntime({ store: opts.store, clock, env });
+  await analytics.hydrateFromStore().catch(() => undefined);
 
   const bridge =
     opts.bridge ??
@@ -938,10 +1080,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
   const buildCitiesPayload = async () => {
     const cached = await analytics.cache.get<unknown[]>("cities_payload");
     if (cached) return cached;
-    const [overrides, cityAggs, signals] = await Promise.all([
+    const [overrides, cityAggs, signals, safetyViolations] = await Promise.all([
       opts.store.listCityPacksOverrides(),
       opts.store.getCityReadinessAggregates(),
       bridge.getDemandAndPressure().catch(() => []),
+      analytics.getSafetyViolationCount(),
     ]);
     const overrideByCode = new Map(overrides.map((o) => [o.code, o]));
     const aggByCity = new Map(cityAggs.map((a) => [a.city, a]));
@@ -956,7 +1099,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         signedVenues: agg?.dealsLive ?? 0,
         activeAdults,
         reviewSlaHealthy,
-        safetyViolations: 0,
+        safetyViolations,
       });
       return {
         ...pack,
@@ -1129,6 +1272,19 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       const deployedEnv = isDeployedEnvironment(env);
 
       if (method === "GET" && path === "/api/unsubscribe") {
+        const unsubRl = compliance.checkRouteRateLimit("unsubscribe", 120, 60_000, 30);
+        if (!unsubRl.allowed) {
+          return new Response(
+            JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: unsubRl.retryAfterMs }),
+            {
+              status: 429,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Retry-After": String(Math.max(1, Math.ceil(unsubRl.retryAfterMs / 1000))),
+              },
+            },
+          );
+        }
         const tokenParam = url.searchParams.get("token")?.trim() ?? "";
         const verified = compliance.verifyUnsubscribeToken(tokenParam);
         if (!verified.ok) {
@@ -1152,12 +1308,27 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy":
+              "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
           },
         });
       }
 
       if (method === "POST" && path === "/api/unsubscribe") {
         try {
+          const unsubRl = compliance.checkRouteRateLimit("unsubscribe", 120, 60_000, 30);
+          if (!unsubRl.allowed) {
+            return new Response(
+              JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: unsubRl.retryAfterMs }),
+              {
+                status: 429,
+                headers: {
+                  "Content-Type": "application/json; charset=utf-8",
+                  "Retry-After": String(Math.max(1, Math.ceil(unsubRl.retryAfterMs / 1000))),
+                },
+              },
+            );
+          }
           let tokenParam = url.searchParams.get("token")?.trim() ?? "";
           if (!tokenParam) {
             const rawText = await readBoundedText(request, MAX_PUBLIC_BODY_BYTES);
@@ -1259,12 +1430,211 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             });
           }
           const rawText = await readBoundedText(request, MAX_PUBLIC_BODY_BYTES);
+          const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
           let payload: Record<string, unknown> = {};
+          const formParams: Record<string, string> = {};
           if (rawText.trim()) {
-            const parsed: unknown = JSON.parse(rawText);
-            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-              payload = parsed as Record<string, unknown>;
+            if (contentType.includes("application/x-www-form-urlencoded")) {
+              const sp = new URLSearchParams(rawText);
+              for (const [k, v] of sp.entries()) {
+                formParams[k] = v;
+                payload[k] = v;
+              }
+            } else {
+              const parsed: unknown = JSON.parse(rawText);
+              if (Array.isArray(parsed)) {
+                payload =
+                  parsed.length > 0 && parsed[0] && typeof parsed[0] === "object"
+                    ? { ...(parsed[0] as Record<string, unknown>), events: parsed }
+                    : { events: parsed };
+              } else if (parsed && typeof parsed === "object") {
+                payload = parsed as Record<string, unknown>;
+                for (const [k, v] of Object.entries(payload)) {
+                  formParams[k] =
+                    typeof v === "string"
+                      ? v
+                      : typeof v === "number" || typeof v === "boolean"
+                        ? String(v)
+                        : v === null || v === undefined
+                          ? ""
+                          : JSON.stringify(v);
+                }
+              }
             }
+          }
+
+          if (path === "/api/webhooks/twilio") {
+            const sigHeader = request.headers.get("x-twilio-signature");
+            if (
+              !verifyTwilioWebhookSignature(
+                request.url,
+                formParams,
+                sigHeader,
+                env.TWILIO_AUTH_TOKEN ?? env.MARKETING_WEBHOOK_SECRET,
+                deployedEnv,
+              )
+            ) {
+              return jsonResponse({ error: "Invalid webhook signature" }, 401);
+            }
+            const digits = (formParams.Digits ?? formParams.digits ?? "").trim();
+            const dealId =
+              url.searchParams.get("dealId")?.trim() ||
+              (formParams.dealId ?? formParams.DealId ?? "").trim();
+            if (digits && dealId) {
+              const deal = await opts.store.getBdDeal(dealId);
+              if (!deal) {
+                return jsonResponse({ ok: false, verified: false, error: `BD deal not found: ${dealId}` }, 404);
+              }
+              const verified = await bdEngine.verifyPersistedDtmfPin(dealId, digits);
+              if (verified.verified) {
+                const updated = await opts.store.updateBdDeal(dealId, { phoneCallbackVerified: true });
+                await opts.store.recordOperatorAudit({
+                  actor: "twilio_webhook",
+                  action: "bd_callback_verified",
+                  targetType: "bd_deal",
+                  targetId: dealId,
+                  detail: { callSid: formParams.CallSid ?? null },
+                });
+                eventHub.publish("bd_deal", { action: "callback_verified", id: updated.id });
+                return jsonResponse({ ok: true, source: "twilio", verified: true, dealId, deal: updated });
+              }
+              return jsonResponse({
+                ok: false,
+                source: "twilio",
+                verified: false,
+                dealId,
+                reason: verified.reason ?? "dtmf_pin_mismatch",
+              });
+            }
+            const bodyText = (formParams.Body ?? formParams.body ?? "").trim();
+            const optOutType = (formParams.OptOutType ?? "").trim().toUpperCase();
+            const isStop = isGlobalOptOutText(bodyText) || optOutType === "STOP";
+            const rawFrom = (formParams.From ?? formParams.from ?? "").trim();
+            const normalizedPhone = rawFrom ? normalizeE164Phone(rawFrom) : null;
+            if (isStop && normalizedPhone) {
+              const phoneHash = keyedContactHash("phone", normalizedPhone, env) ?? normalizedPhone;
+              const legacyPhoneHash = env.PLATFORM_HASH_KEY
+                ? computeMarketingPhoneHash(normalizedPhone, env.PLATFORM_HASH_KEY)
+                : null;
+              compliance.suppression.suppress({
+                kind: "phone",
+                value: normalizedPhone,
+                scope: "global",
+                reason: "twilio_sms_stop_webhook",
+                source: "twilio",
+              });
+              const { cancelledCount, platformSuppression } = await recordContactOptOut(opts.store, bridge, {
+                suppression: { contactHash: phoneHash, reason: "twilio_sms_stop_webhook", sourceChannel: "twilio" },
+                cancellation: { contactHashes: [phoneHash, normalizedPhone], reason: "twilio_sms_stop_webhook" },
+                platform: { phone: normalizedPhone, reason: "twilio_sms_stop_webhook" },
+                legacyPhoneHash,
+                platformHashKey: env.PLATFORM_HASH_KEY,
+              });
+              compliance.recordHttpOutcome("paid:sms:twilio", { ok: true, stopped: true });
+              await compliance.persistState(opts.store).catch(() => undefined);
+              await opts.store.recordOperatorAudit({
+                actor: "twilio_webhook",
+                action: "twilio_sms_stop",
+                targetType: "contact_suppression",
+                targetId: phoneHash,
+                detail: { cancelledOutreach: cancelledCount, platformSuppression },
+              });
+              analytics.invalidateCache();
+              eventHub.publish("compliance", { action: "twilio_stop", contactHash: phoneHash, cancelledCount });
+              return jsonResponse({
+                ok: true,
+                source: "twilio",
+                provider: "twilio",
+                isStop: true,
+                cancelledOutreach: cancelledCount,
+                platformSuppression,
+              });
+            }
+            eventHub.publish("outreach", { action: "webhook_twilio", callSid: formParams.CallSid ?? null });
+            return jsonResponse({ ok: true, source: "twilio", isStop: false });
+          }
+
+          if (path === "/api/webhooks/stripe") {
+            const sigHeader = request.headers.get("stripe-signature");
+            if (
+              !verifyStripeWebhookSignature(
+                rawText,
+                sigHeader,
+                env.STRIPE_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET,
+                deployedEnv,
+                clock.now(),
+              )
+            ) {
+              return jsonResponse({ error: "Invalid webhook signature" }, 401);
+            }
+            const eventType = typeof payload.type === "string" ? payload.type.trim() : "unknown";
+            const dataEnvelope =
+              payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
+                ? (payload.data as Record<string, unknown>)
+                : {};
+            const stripeObj =
+              dataEnvelope.object && typeof dataEnvelope.object === "object" && !Array.isArray(dataEnvelope.object)
+                ? (dataEnvelope.object as Record<string, unknown>)
+                : payload;
+            const transferId = typeof stripeObj.id === "string" ? stripeObj.id.trim() : "";
+            const amountCents =
+              typeof stripeObj.amount === "number" && Number.isFinite(stripeObj.amount)
+                ? Math.round(stripeObj.amount)
+                : 0;
+            const amountReversedCents =
+              typeof stripeObj.amount_reversed === "number" && Number.isFinite(stripeObj.amount_reversed)
+                ? Math.round(stripeObj.amount_reversed)
+                : 0;
+            const metadata =
+              stripeObj.metadata && typeof stripeObj.metadata === "object" && !Array.isArray(stripeObj.metadata)
+                ? (stripeObj.metadata as Record<string, unknown>)
+                : {};
+            const metaCampaignId =
+              typeof metadata.campaignId === "string" && metadata.campaignId.trim()
+                ? metadata.campaignId.trim()
+                : undefined;
+            const metaTaskId =
+              typeof metadata.taskId === "string" && metadata.taskId.trim()
+                ? metadata.taskId.trim()
+                : null;
+            if (eventType === "transfer.reversed" && amountReversedCents > 0 && metaCampaignId) {
+              const camp = await opts.store.getCampaign(metaCampaignId);
+              if (camp) {
+                await opts.store.authorizeSpend({
+                  campaignId: camp.id,
+                  taskId: metaTaskId,
+                  adapterId: "stripe",
+                  tier: 3,
+                  amountCents: amountReversedCents,
+                  entryType: "refund",
+                  idempotencyKey: `stripe_rev:${transferId || clock.now()}:${amountReversedCents}`,
+                  externalRef: transferId || null,
+                });
+              }
+            }
+            await compliance.persistState(opts.store).catch(() => undefined);
+            await opts.store.recordOperatorAudit({
+              actor: "stripe_webhook",
+              action: "stripe_webhook",
+              targetType: "payout",
+              targetId: transferId || "stripe",
+              detail: {
+                eventType,
+                amountCents,
+                amountReversedCents,
+                campaignId: metaCampaignId ?? null,
+              },
+            });
+            analytics.invalidateCache();
+            eventHub.publish("campaign", { action: "webhook_stripe", eventType, transferId });
+            return jsonResponse({
+              ok: true,
+              source: "stripe",
+              provider: "stripe",
+              eventType,
+              transferId,
+              objectId: transferId || "stripe",
+            });
           }
 
           const emailWebhookMatch = /^\/api\/webhooks\/email\/([^/]+)$/.exec(path);
@@ -1405,11 +1775,14 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             }
             const text = typeof payload.text === "string" ? payload.text : "";
             const senderHandle =
-              typeof payload.handle === "string"
-                ? payload.handle
-                : typeof payload.sender === "string"
-                  ? payload.sender
-                  : "unknown";
+              typeof payload.from_handle === "string" && payload.from_handle.trim()
+                ? payload.from_handle.trim()
+                : typeof payload.handle === "string" && payload.handle.trim()
+                  ? payload.handle.trim()
+                  : typeof payload.sender === "string" && payload.sender.trim()
+                    ? payload.sender.trim()
+                    : "unknown";
+            const socialAppId = parseBrandAppId(payload.appId ?? payload.app, "ntwrk");
             const isStop = isGlobalOptOutText(text) || payload.event === "stop";
             const nowMs = clock.now();
             const d = new Date(nowMs);
@@ -1431,10 +1804,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               });
               await opts.store.cancelPendingOutreachForContact({ contactHash: handleHash });
               compliance.recordHttpOutcome(`social:${platform}`, { ok: true, stopped: true });
+              await compliance.persistState(opts.store).catch(() => undefined);
             }
             analytics.ingestOutreachTelemetry({
               occurredAt: nowMs,
-              appId: "ntwrk",
+              appId: socialAppId,
               city: typeof payload.city === "string" ? payload.city : "nyc",
               channel: platform,
               localDayOfWeek: d.getUTCDay(),
@@ -1457,18 +1831,49 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             if (!verifyWebhookHmac(rawText, sigHeader, env.DUB_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET, deployedEnv)) {
               return jsonResponse({ error: "Invalid webhook signature" }, 401);
             }
+            const dataObj =
+              payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
+                ? (payload.data as Record<string, unknown>)
+                : payload;
+            const linkObj =
+              dataObj.link && typeof dataObj.link === "object" && !Array.isArray(dataObj.link)
+                ? (dataObj.link as Record<string, unknown>)
+                : null;
+            const clickObj =
+              dataObj.click && typeof dataObj.click === "object" && !Array.isArray(dataObj.click)
+                ? (dataObj.click as Record<string, unknown>)
+                : null;
             const batchCode =
-              typeof payload.qrBatchCode === "string"
-                ? payload.qrBatchCode.trim()
-                : typeof payload.slug === "string"
-                  ? payload.slug.trim()
+              (typeof dataObj.qrBatchCode === "string" && dataObj.qrBatchCode.trim()) ||
+              (typeof payload.qrBatchCode === "string" && payload.qrBatchCode.trim()) ||
+              (typeof linkObj?.key === "string" && linkObj.key.trim()) ||
+              (typeof dataObj.key === "string" && dataObj.key.trim()) ||
+              (typeof dataObj.slug === "string" && dataObj.slug.trim()) ||
+              (typeof payload.slug === "string" && payload.slug.trim()) ||
+              null;
+            const rawCity =
+              typeof dataObj.city === "string"
+                ? dataObj.city
+                : typeof clickObj?.city === "string"
+                  ? clickObj.city
+                  : typeof payload.city === "string"
+                    ? payload.city
+                    : "nyc";
+            const city = rawCity.trim().toLowerCase() || "nyc";
+            const appId = parseBrandAppId(dataObj.appId ?? payload.appId, "ntwrk");
+            const rawCampaignId =
+              typeof dataObj.campaignId === "string" && dataObj.campaignId.trim()
+                ? dataObj.campaignId.trim()
+                : typeof payload.campaignId === "string" && payload.campaignId.trim()
+                  ? payload.campaignId.trim()
                   : null;
-            const city = typeof payload.city === "string" ? payload.city.trim().toLowerCase() : "nyc";
-            const appId = parseBrandAppId(payload.appId, "ntwrk");
             const campaignId =
-              typeof payload.campaignId === "string" && payload.campaignId.trim()
-                ? payload.campaignId.trim()
-                : (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id;
+              rawCampaignId ?? (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id;
+            const visitorId =
+              (typeof dataObj.visitorId === "string" && dataObj.visitorId) ||
+              (typeof clickObj?.id === "string" && clickObj.id) ||
+              (typeof payload.visitorId === "string" && payload.visitorId) ||
+              `dub-${clock.now()}`;
             if (batchCode) {
               await opts.store.incrementQrBatchStats(batchCode, { scans: 1 });
             }
@@ -1483,7 +1888,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 metadata: {
                   source: "dub_webhook",
                   slug: batchCode ?? "",
-                  actorKey: typeof payload.visitorId === "string" ? payload.visitorId : `dub-${clock.now()}`,
+                  actorKey: visitorId,
                   channel: batchCode ? "qr" : "shortlink",
                 },
               });
@@ -1492,7 +1897,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             } else {
               analytics.ingestFunnelEvent({
                 eventId: `dub-${clock.now()}`,
-                actorKey: typeof payload.visitorId === "string" ? payload.visitorId : `dub-${clock.now()}`,
+                actorKey: visitorId,
                 stage: "link_click",
                 occurredAt: clock.now(),
                 appId,
@@ -1502,7 +1907,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               });
             }
             eventHub.publish("attribution", { action: "webhook_dub", batchCode, city });
-            return jsonResponse({ ok: true, batchCode });
+            return jsonResponse({ ok: true, batchCode, city });
           }
 
           if (path === "/api/webhooks/luma") {
@@ -1510,12 +1915,50 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             if (!verifyWebhookHmac(rawText, sigHeader, env.LUMA_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET, deployedEnv)) {
               return jsonResponse({ error: "Invalid webhook signature" }, 401);
             }
-            const city = typeof payload.city === "string" ? payload.city.trim().toLowerCase() : "nyc";
-            const appId = parseBrandAppId(payload.appId, "friends");
+            const dataObj =
+              payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
+                ? (payload.data as Record<string, unknown>)
+                : payload;
+            const eventObj =
+              dataObj.event && typeof dataObj.event === "object" && !Array.isArray(dataObj.event)
+                ? (dataObj.event as Record<string, unknown>)
+                : null;
+            const guestObj =
+              dataObj.guest && typeof dataObj.guest === "object" && !Array.isArray(dataObj.guest)
+                ? (dataObj.guest as Record<string, unknown>)
+                : null;
+            const rawCity =
+              typeof dataObj.city === "string"
+                ? dataObj.city
+                : typeof eventObj?.city === "string"
+                  ? eventObj.city
+                  : typeof payload.city === "string"
+                    ? payload.city
+                    : "nyc";
+            const city = rawCity.trim().toLowerCase() || "nyc";
+            const appId = parseBrandAppId(dataObj.appId ?? payload.appId, "friends");
+            const rawCampaignId =
+              typeof dataObj.campaignId === "string" && dataObj.campaignId.trim()
+                ? dataObj.campaignId.trim()
+                : typeof payload.campaignId === "string" && payload.campaignId.trim()
+                  ? payload.campaignId.trim()
+                  : null;
             const campaignId =
-              typeof payload.campaignId === "string" && payload.campaignId.trim()
-                ? payload.campaignId.trim()
-                : (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id;
+              rawCampaignId ?? (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id;
+            const eventId =
+              (typeof dataObj.event_api_id === "string" && dataObj.event_api_id) ||
+              (typeof eventObj?.api_id === "string" && eventObj.api_id) ||
+              (typeof dataObj.eventId === "string" && dataObj.eventId) ||
+              (typeof payload.eventId === "string" && payload.eventId) ||
+              "";
+            const guestId =
+              (typeof dataObj.api_id === "string" && dataObj.api_id) ||
+              (typeof dataObj.guest_api_id === "string" && dataObj.guest_api_id) ||
+              (typeof guestObj?.api_id === "string" && guestObj.api_id) ||
+              (typeof dataObj.guestId === "string" && dataObj.guestId) ||
+              (typeof payload.guestId === "string" && payload.guestId) ||
+              (typeof dataObj.user_email === "string" && dataObj.user_email) ||
+              `luma-${clock.now()}`;
             if (campaignId) {
               const attrEv = await opts.store.recordAttributionEvent({
                 campaignId,
@@ -1525,8 +1968,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 count: 1,
                 metadata: {
                   source: "luma_webhook",
-                  eventId: typeof payload.eventId === "string" ? payload.eventId : "",
-                  actorKey: typeof payload.guestId === "string" ? payload.guestId : `luma-${clock.now()}`,
+                  eventId,
+                  actorKey: guestId,
                   channel: "luma",
                 },
               });
@@ -1535,7 +1978,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             } else {
               analytics.ingestFunnelEvent({
                 eventId: `luma-${clock.now()}`,
-                actorKey: typeof payload.guestId === "string" ? payload.guestId : `luma-${clock.now()}`,
+                actorKey: guestId,
                 stage: "cta_triggered",
                 occurredAt: clock.now(),
                 appId,
@@ -1544,8 +1987,171 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 campaignId,
               });
             }
-            eventHub.publish("attribution", { action: "webhook_luma", city });
-            return jsonResponse({ ok: true, source: "luma" });
+            eventHub.publish("attribution", { action: "webhook_luma", city, eventId, guestId });
+            return jsonResponse({ ok: true, source: "luma", eventId, guestId });
+          }
+
+          if (path === "/api/webhooks/blooio") {
+            const blooioSecret = env.BLOOIO_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET;
+            if (!verifyBlooioWebhook(rawText, request.headers, blooioSecret, deployedEnv, clock.now())) {
+              return jsonResponse({ error: "Invalid webhook signature" }, 401);
+            }
+            const dataObj =
+              payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
+                ? (payload.data as Record<string, unknown>)
+                : payload;
+            const eventType = (
+              (typeof payload.event === "string" && payload.event) ||
+              (typeof payload.type === "string" && payload.type) ||
+              "message.received"
+            ).toLowerCase();
+            const fromRaw =
+              (typeof dataObj.from === "string" && dataObj.from.trim()) ||
+              (typeof dataObj.sender === "string" && dataObj.sender.trim()) ||
+              (typeof payload.from === "string" && payload.from.trim()) ||
+              "";
+            const normalizedFrom = fromRaw ? normalizeE164Phone(fromRaw) : null;
+            const text =
+              (typeof dataObj.text === "string" && dataObj.text) ||
+              (typeof dataObj.body === "string" && dataObj.body) ||
+              (typeof payload.text === "string" && payload.text) ||
+              "";
+            const messageId =
+              (typeof dataObj.message_id === "string" && dataObj.message_id) ||
+              (typeof dataObj.id === "string" && dataObj.id) ||
+              null;
+            const isStop = isGlobalOptOutText(text) || eventType.includes("stop") || eventType.includes("opt_out");
+            const nowMs = clock.now();
+            const d = new Date(nowMs);
+            let platformSuppression: string | null = null;
+            if (isStop && normalizedFrom) {
+              const phoneHash =
+                computeMarketingPhoneHash(normalizedFrom, env.PLATFORM_HASH_KEY) ??
+                keyedContactHash("phone", normalizedFrom, env) ??
+                normalizedFrom;
+              compliance.suppression.suppress({
+                kind: "phone",
+                value: normalizedFrom,
+                scope: "global",
+                reason: "blooio_stop_webhook",
+                source: "blooio",
+              });
+              const stopRes = await recordContactOptOut(opts.store, bridge, {
+                suppression: {
+                  contactHash: phoneHash,
+                  reason: "blooio_stop_webhook",
+                  sourceChannel: "blooio",
+                  isMinor: false,
+                },
+                cancellation: {
+                  contactHash: phoneHash,
+                  reason: "blooio_stop_webhook",
+                },
+                platform: { phone: normalizedFrom, reason: "blooio_stop_webhook" },
+                platformHashKey: env.PLATFORM_HASH_KEY,
+              });
+              platformSuppression = stopRes.platformSuppression;
+              compliance.recordHttpOutcome("paid:sms_voice:blooio", { ok: true, stopped: true });
+            }
+            analytics.ingestOutreachTelemetry({
+              occurredAt: nowMs,
+              appId: "ntwrk",
+              city: typeof dataObj.city === "string" ? dataObj.city : "nyc",
+              channel: "sms_opted_in",
+              localDayOfWeek: d.getUTCDay(),
+              localHour: d.getUTCHours(),
+              sent: 0,
+              delivered: eventType.includes("deliver") ? 1 : 0,
+              clicked: 0,
+              replied: text && !isStop ? 1 : 0,
+              converted: 0,
+              stopped: isStop ? 1 : 0,
+              bounced: eventType.includes("fail") || eventType.includes("bounce") ? 1 : 0,
+              rateLimited429: 0,
+            });
+            await opts.store.recordOperatorAudit({
+              actor: "webhook:blooio",
+              action: isStop ? "blooio_stop" : "blooio_event",
+              targetType: "webhook",
+              targetId: messageId ?? "blooio",
+              detail: { eventType, isStop, platformSuppression },
+            });
+            eventHub.publish("outreach", { action: "webhook_blooio", eventType, isStop });
+            return jsonResponse({ ok: true, provider: "blooio", eventType, isStop, platformSuppression });
+          }
+
+          if (path === "/api/webhooks/tremendous") {
+            const sigHeader =
+              request.headers.get("tremendous-webhook-signature") ??
+              request.headers.get("x-webhook-signature");
+            const tremendousSecret = env.TREMENDOUS_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET;
+            if (!verifyWebhookHmac(rawText, sigHeader, tremendousSecret, deployedEnv)) {
+              return jsonResponse({ error: "Invalid webhook signature" }, 401);
+            }
+            const eventType =
+              typeof payload.event === "string" && payload.event.trim()
+                ? payload.event.trim()
+                : typeof payload.type === "string" && payload.type.trim()
+                  ? payload.type.trim()
+                  : "REWARDS.DELIVERED";
+            const inner =
+              payload.payload && typeof payload.payload === "object" && !Array.isArray(payload.payload)
+                ? (payload.payload as Record<string, unknown>)
+                : payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
+                  ? (payload.data as Record<string, unknown>)
+                  : payload;
+            const resource =
+              inner.resource && typeof inner.resource === "object" && !Array.isArray(inner.resource)
+                ? (inner.resource as Record<string, unknown>)
+                : inner;
+            const rewardId =
+              (typeof resource.id === "string" && resource.id) ||
+              (typeof inner.order_id === "string" && inner.order_id) ||
+              `tremendous-${clock.now()}`;
+            await opts.store.recordOperatorAudit({
+              actor: "webhook:tremendous",
+              action: "tremendous_webhook",
+              targetType: "payout",
+              targetId: rewardId,
+              detail: { eventType },
+            });
+            eventHub.publish("campaign", { action: "webhook_tremendous", eventType, rewardId });
+            return jsonResponse({ ok: true, provider: "tremendous", eventType, rewardId });
+          }
+
+          if (path === "/api/webhooks/rentahuman") {
+            const sigHeader =
+              request.headers.get("x-rentahuman-signature") ??
+              request.headers.get("x-webhook-signature");
+            const rahSecret = env.RENTAHUMAN_WEBHOOK_SECRET ?? env.MARKETING_WEBHOOK_SECRET;
+            if (!verifyWebhookHmac(rawText, sigHeader, rahSecret, deployedEnv)) {
+              return jsonResponse({ error: "Invalid webhook signature" }, 401);
+            }
+            const dataObj =
+              payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
+                ? (payload.data as Record<string, unknown>)
+                : payload;
+            const eventType =
+              typeof payload.event === "string" && payload.event.trim()
+                ? payload.event.trim()
+                : typeof payload.type === "string" && payload.type.trim()
+                  ? payload.type.trim()
+                  : "bounty.updated";
+            const bountyId =
+              (typeof dataObj.bounty_id === "string" && dataObj.bounty_id) ||
+              (typeof dataObj.bountyId === "string" && dataObj.bountyId) ||
+              (typeof dataObj.id === "string" && dataObj.id) ||
+              `rah-${clock.now()}`;
+            const status = typeof dataObj.status === "string" ? dataObj.status : null;
+            await opts.store.recordOperatorAudit({
+              actor: "webhook:rentahuman",
+              action: "rentahuman_webhook",
+              targetType: "bounty",
+              targetId: bountyId,
+              detail: { eventType, status },
+            });
+            eventHub.publish("task", { action: "webhook_rentahuman", eventType, bountyId, status });
+            return jsonResponse({ ok: true, provider: "rentahuman", eventType, bountyId, status });
           }
 
           if (path === "/api/webhooks/beacon") {
@@ -1720,6 +2326,21 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         if ((method === "GET" && path === "/api/gmail/status") ||
             (method === "POST" && (path === "/api/gmail/status/check" || path === "/api/gmail/setup/chrome" || path === "/api/gmail/setup/account"))) {
           if (!localOperator) throw new HttpValidationError(403, "LOCAL_ONLY", "Open the marketing console on this computer to set up Chrome.");
+          if (method === "POST" && path === "/api/gmail/status/check") {
+            const probeRl = compliance.checkRouteRateLimit("gmail_status_check", 20, 60_000, 5);
+            if (!probeRl.allowed) {
+              return new Response(
+                JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: probeRl.retryAfterMs }),
+                {
+                  status: 429,
+                  headers: {
+                    "Content-Type": "application/json; charset=utf-8",
+                    "Retry-After": String(Math.max(1, Math.ceil(probeRl.retryAfterMs / 1000))),
+                  },
+                },
+              );
+            }
+          }
           if (method === "POST" && Object.keys(await readJsonBody(request)).length > 0) {
             throw new HttpValidationError(400, "INVALID_SETUP_REQUEST", "This action takes no parameters.");
           }
@@ -1929,15 +2550,50 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ ok: true, status: await gmailAdapter.getStatus({ probeBrowser: false }) });
         }
 
+        const enrichBanditArms = async (arms: readonly BanditArm[]) => {
+          const [allCampaigns, totalSafety] = await Promise.all([
+            opts.store.listCampaigns({ limit: 200 }),
+            analytics.getSafetyViolationCount(),
+          ]);
+          const byId = new Map(allCampaigns.map((c) => [c.id, c]));
+          return arms.map((arm) => {
+            const camp = byId.get(arm.campaignId);
+            const targetCpaCents =
+              getCityPack(camp?.city ?? "nyc")?.budgetDefaults.targetCpaCents ?? 858;
+            const cpaCents =
+              arm.signups > 0 ? Math.round(arm.spendCents / arm.signups) : null;
+            const stopRate =
+              arm.totalContacts > 0
+                ? Number((arm.stopEvents / arm.totalContacts).toFixed(4))
+                : 0;
+            const ftcFailCount = arm.status === "killed" ? totalSafety : 0;
+            return {
+              ...arm,
+              cpaCents,
+              stopRate,
+              targetCpaCents,
+              ftcFailCount,
+            };
+          });
+        };
+
         if (method === "GET" && path === "/api/overview") {
           const campaignId = url.searchParams.get("campaignId") ?? undefined;
-          const [overview, banditArms, compliancePayload] = await Promise.all([
+          const [overview, rawBanditArms, compliancePayload, allCampaigns, safetyViolations] = await Promise.all([
             opts.store.getOverview(campaignId),
             opts.store.listBanditArms(campaignId ? { campaignId, limit: 100 } : { limit: 100 }),
             buildCompliancePayload(),
+            opts.store.listCampaigns({ limit: 200 }),
+            analytics.getSafetyViolationCount(),
           ]);
+          const banditArms = await enrichBanditArms(rawBanditArms);
+          const lockdownCount = allCampaigns.filter((c) => c.riskDial === "lockdown").length;
+          const emergencyLockdown = lockdownCount > 0;
           return jsonResponse({
             ...overview,
+            emergencyLockdown,
+            lockdownCount,
+            safetyViolations,
             tracks: NYC_MONTH1_BUDGET_TRACKS,
             banditArms,
             daemon: daemon.getStatus(),
@@ -1955,7 +2611,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         }
         if (method === "GET" && path === "/api/ops-summary") {
           const campaignId = url.searchParams.get("campaignId") ?? undefined;
-          const [overview, banditArms, cities, desireLanes, llmUsage, corePressure, compliancePayload] =
+          const [overview, rawBanditArms, cities, desireLanes, llmUsage, corePressure, compliancePayload, allCampaigns, safetyViolations] =
             await Promise.all([
               opts.store.getOverview(campaignId),
               opts.store.listBanditArms(campaignId ? { campaignId, limit: 100 } : { limit: 100 }),
@@ -1964,10 +2620,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               buildLlmUsagePayload({ campaignId }),
               buildCorePressurePayload(),
               buildCompliancePayload(),
+              opts.store.listCampaigns({ limit: 200 }),
+              analytics.getSafetyViolationCount(),
             ]);
+          const banditArms = await enrichBanditArms(rawBanditArms);
+          const lockdownCount = allCampaigns.filter((c) => c.riskDial === "lockdown").length;
+          const emergencyLockdown = lockdownCount > 0;
           return jsonResponse({
             overview: {
               ...overview,
+              emergencyLockdown,
+              lockdownCount,
+              safetyViolations,
               tracks: NYC_MONTH1_BUDGET_TRACKS,
               banditArms,
               daemon: daemon.getStatus(),
@@ -2006,6 +2670,15 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ ok: true, scope, snapshot });
         }
 
+        if (method === "GET" && path === "/api/analytics/overview") {
+          const filter = parseAnalyticsFilter(url.searchParams);
+          return jsonResponse(await analytics.getOverviewSnapshot(bridge, filter));
+        }
+        if (method === "GET" && path === "/api/analytics/supply-demand") {
+          const city = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
+          const supplyDemandCells = await analytics.getSupplyDemandCells(bridge, city);
+          return jsonResponse({ supplyDemandCells, kMin: 5 });
+        }
         if (method === "GET" && path === "/api/analytics/funnel") {
           const filter = parseAnalyticsFilter(url.searchParams);
           return jsonResponse(await analytics.getFunnel(filter));
@@ -2037,30 +2710,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse(await analytics.getAnomalies(filter));
         }
         if ((method === "POST" || method === "GET") && path === "/api/analytics/slice") {
-          const raw = method === "POST" ? await readJsonBody(request) : {};
-          const metricRaw =
-            typeof raw.metric === "string"
-              ? raw.metric
-              : url.searchParams.get("metric") ?? "site_visits";
-          const metric = metricRaw as SliceMetric;
-          const granRaw =
-            typeof raw.granularity === "string"
-              ? raw.granularity
-              : url.searchParams.get("granularity") ?? "day";
+          const parsedSlice = method === "POST" ? parseAnalyticsSlice(await readJsonBody(request)) : {};
+          const metric = (parsedSlice.metric ?? url.searchParams.get("metric") ?? "site_visits") as SliceMetric;
+          const granRaw = parsedSlice.granularity ?? url.searchParams.get("granularity") ?? "day";
           const granularity: SliceGranularity =
             granRaw === "hour" || granRaw === "week" || granRaw === "total" ? granRaw : "day";
-          const groupByRaw = Array.isArray(raw.groupBy)
-            ? raw.groupBy.map(String)
-            : (url.searchParams.get("groupBy")?.split(",").filter(Boolean) ?? []);
+          const groupByRaw = parsedSlice.groupBy ?? (url.searchParams.get("groupBy")?.split(",").filter(Boolean) ?? []);
           const groupBy = groupByRaw.slice(0, 2) as SliceDimension[];
-          const formatRaw =
-            typeof raw.format === "string"
-              ? raw.format
-              : url.searchParams.get("format") ?? "json";
-          const filter =
-            raw.filter && typeof raw.filter === "object"
-              ? (raw.filter as AnalyticsFilter)
-              : parseAnalyticsFilter(url.searchParams);
+          const formatRaw = parsedSlice.format ?? url.searchParams.get("format") ?? "json";
+          const filter = parsedSlice.filter
+            ? (parsedSlice.filter as AnalyticsFilter)
+            : parseAnalyticsFilter(url.searchParams);
           const result = await analytics.querySlice({ metric, granularity, groupBy, filter });
           if (formatRaw === "csv") {
             return new Response(analytics.exportSliceCsv(result), {
@@ -2132,8 +2792,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse(await gameSession.getState());
         }
         if (method === "POST" && path === "/api/sim/command") {
-          const raw = await readJsonBody(request);
-          const res = await gameSession.dispatchCommand(raw);
+          const cmd = parseSimCommand(await readJsonBody(request));
+          const res = await gameSession.dispatchCommand(cmd);
           return jsonResponse(res, res.ok ? 200 : 400);
         }
         if (method === "GET" && path === "/api/sim/mock/traffic") {
@@ -2506,65 +3166,48 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         const agentProviderMatch = /^\/api\/agents\/([^/]+)\/provider$/.exec(path);
         if (method === "POST" && agentProviderMatch?.[1]) {
           const id = decodeURIComponent(agentProviderMatch[1]);
-          const raw = await readJsonBody(request);
-          const provider = typeof raw.provider === "string" ? raw.provider.trim() : "";
-          if (!SUPPORTED_SUBSCRIPTION_PROVIDERS.includes(provider as SubscriptionProvider)) {
-            throw new HttpValidationError(
-              400,
-              "INVALID_PROVIDER",
-              `provider must be one of: ${SUPPORTED_SUBSCRIPTION_PROVIDERS.join(", ")}.`,
-            );
-          }
+          const body = parseAgentProvider(await readJsonBody(request));
           const existing = await opts.store.getAgent(id);
           if (!existing) throw new HttpValidationError(404, "NOT_FOUND", `Agent not found: ${id}`);
-          const rawFailover = raw.failoverProvider;
           const failover =
-            rawFailover === undefined
-              ? existing.failoverProvider
-              : rawFailover === null
-                ? null
-                : typeof rawFailover === "string" &&
-                    SUPPORTED_SUBSCRIPTION_PROVIDERS.includes(rawFailover as SubscriptionProvider)
-                  ? (rawFailover as SubscriptionProvider)
-                  : (() => {
-                      throw new HttpValidationError(
-                        400,
-                        "INVALID_PROVIDER",
-                        "Invalid failoverProvider.",
-                      );
-                    })();
+            body.failoverProvider === undefined ? existing.failoverProvider : body.failoverProvider;
           const agent = await opts.store.updateAgent(id, {
-            provider: provider as SubscriptionProvider,
+            provider: body.provider,
             failoverProvider: failover,
-            sessionRef: `sub:${provider}:${existing.personaId}`,
+            sessionRef: `sub:${body.provider}:${existing.personaId}`,
           });
-          eventHub.publish("agent", { action: "provider_switched", id: agent.id, provider });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "agent_provider_switched",
+            targetType: "agent",
+            targetId: agent.id,
+            detail: { provider: body.provider, failoverProvider: failover },
+          });
+          eventHub.publish("agent", { action: "provider_switched", id: agent.id, provider: body.provider });
           return jsonResponse({ agent });
         }
         const agentPatchMatch = /^\/api\/agents\/([^/]+)$/.exec(path);
         if (method === "PATCH" && agentPatchMatch?.[1]) {
           const id = decodeURIComponent(agentPatchMatch[1]);
-          const raw = await readJsonBody(request);
+          const body = parseAgentPatch(await readJsonBody(request));
           const existing = await opts.store.getAgent(id);
           if (!existing) throw new HttpValidationError(404, "NOT_FOUND", `Agent not found: ${id}`);
           const patch: Partial<Omit<MarketingAgent, "id" | "personaId">> = {};
-          if (raw.provider !== undefined) {
-            if (
-              typeof raw.provider !== "string" ||
-              !SUPPORTED_SUBSCRIPTION_PROVIDERS.includes(raw.provider as SubscriptionProvider)
-            ) {
-              throw new HttpValidationError(400, "INVALID_PROVIDER", "Invalid provider.");
-            }
-            patch.provider = raw.provider as SubscriptionProvider;
-            patch.sessionRef = `sub:${raw.provider}:${existing.personaId}`;
+          if (body.provider !== undefined) {
+            patch.provider = body.provider;
+            patch.sessionRef = `sub:${body.provider}:${existing.personaId}`;
           }
-          if (raw.dailyTurnCap !== undefined) {
-            if (typeof raw.dailyTurnCap !== "number" || !Number.isInteger(raw.dailyTurnCap) || raw.dailyTurnCap < 1) {
-              throw new HttpValidationError(400, "INVALID_NUMBER", "dailyTurnCap must be a positive integer.");
-            }
-            patch.dailyTurnCap = raw.dailyTurnCap;
+          if (body.dailyTurnCap !== undefined) {
+            patch.dailyTurnCap = body.dailyTurnCap;
           }
           const agent = await opts.store.updateAgent(id, patch);
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "agent_updated",
+            targetType: "agent",
+            targetId: agent.id,
+            detail: { provider: agent.provider, dailyTurnCap: agent.dailyTurnCap },
+          });
           eventHub.publish("agent", { action: "updated", id: agent.id });
           return jsonResponse({ agent });
         }
@@ -2705,6 +3348,23 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           eventHub.publish("device", { action: "executed", id: device.id, kind: body.action.kind });
           return jsonResponse(response);
         }
+        const deviceResolveTakeoverMatch = /^\/api\/devices\/([^/]+)\/resolve-takeover$/.exec(path);
+        if (method === "POST" && deviceResolveTakeoverMatch?.[1]) {
+          const id = decodeURIComponent(deviceResolveTakeoverMatch[1]);
+          const existing = await opts.store.getDevice(id);
+          if (!existing) throw new HttpValidationError(404, "NOT_FOUND", `Device not found: ${id}`);
+          const body = parseResolveDeviceTakeover(await readJsonBody(request));
+          const device = await opts.store.resolveDeviceTakeover(id, body);
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "device_takeover_resolved",
+            targetType: "device",
+            targetId: device.id,
+            detail: { resolution: body.resolution, note: body.note ?? null },
+          });
+          eventHub.publish("device", { action: "takeover_resolved", id: device.id, status: device.status });
+          return jsonResponse({ ok: true, device });
+        }
 
         // Humans & Hiring Packet
         if (method === "GET" && path === "/api/humans") {
@@ -2736,6 +3396,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             body.lowestAge !== null &&
             !adultParticipantAge(body.lowestAge)
           ) {
+            analytics.recordSafetyViolation("teen_violation");
             throw new PolicyViolationError(
               "UNDERAGE_APPLICANT",
               "inv_adult_only_paid",
@@ -2757,10 +3418,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         const humanStopMatch = /^\/api\/humans\/([^/]+)\/stop$/.exec(path);
         if (method === "POST" && humanStopMatch?.[1]) {
           const id = decodeURIComponent(humanStopMatch[1]);
-          const raw = await readJsonBody(request);
-          const reason = typeof raw.reason === "string" && raw.reason.trim() ? raw.reason.trim() : "operator_stop";
+          const { reason, phone } = parseHumanStop(await readJsonBody(request));
           const human = await recordHumanOptOut(opts.store, { id, reason });
-          const platformSuppression = "phone_unavailable";
+          const rawPhone = phone ? normalizeE164Phone(phone) : null;
           compliance.suppression.suppress({
             kind: "handle",
             value: human.handleOrEmailHmac,
@@ -2769,12 +3429,36 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             source: "operator_api",
             isMinor: false,
           });
-          await opts.store.recordContactSuppression({
-            contactHash: human.handleOrEmailHmac,
-            reason,
-            sourceChannel: "operator_api",
-            isMinor: false,
+          if (rawPhone) {
+            compliance.suppression.suppress({
+              kind: "phone",
+              value: rawPhone,
+              scope: "global",
+              reason,
+              source: "operator_api",
+              isMinor: false,
+            });
+          }
+          const platformInput = rawPhone
+            ? { phone: rawPhone, reason }
+            : null;
+          const stopForward = await recordContactOptOut(opts.store, bridge, {
+            suppression: {
+              contactHash: human.handleOrEmailHmac,
+              reason,
+              sourceChannel: "operator_api",
+              isMinor: false,
+            },
+            cancellation: {
+              humanIds: [human.id],
+              contactHash: human.handleOrEmailHmac,
+              contactEmail: human.contactEmail ?? undefined,
+              reason,
+            },
+            platform: platformInput,
+            platformHashKey: env.PLATFORM_HASH_KEY,
           });
+          const platformSuppression = stopForward.platformSuppression;
           if (human.contactEmail) {
             compliance.suppression.suppress({
               kind: "email",
@@ -2794,12 +3478,6 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               });
             }
           }
-          await opts.store.cancelPendingOutreachForContact({
-            humanIds: [human.id],
-            contactHash: human.handleOrEmailHmac,
-            contactEmail: human.contactEmail ?? undefined,
-            reason,
-          });
           await opts.store.recordOperatorAudit({
             actor: "operator",
             action: "human_stopped",
@@ -2904,18 +3582,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse(result, result.screen.passed ? 200 : 400);
         }
         if (method === "POST" && path === "/api/hiring-packet") {
-          const raw = await readJsonBody(request);
-          const role = (typeof raw.role === "string" ? raw.role : "street_fliering") as HiringRole;
-          const city = normalizeCityCode(typeof raw.city === "string" ? raw.city : "nyc");
-          const budgetCents =
-            typeof raw.budgetCents === "number" && Number.isInteger(raw.budgetCents) && raw.budgetCents > 0
-              ? raw.budgetCents
-              : 25_000;
-          const packet = crowdsourcing.buildHiringPacket(role, city, budgetCents, {
-            neighborhood: typeof raw.neighborhood === "string" ? raw.neighborhood : undefined,
-            qrBatchCode: typeof raw.qrBatchCode === "string" ? raw.qrBatchCode : undefined,
-            boroughLicenceRef:
-              typeof raw.boroughLicenceRef === "string" ? raw.boroughLicenceRef : undefined,
+          const body = parseHiringPacket(await readJsonBody(request));
+          const city = normalizeCityCode(body.city);
+          const packet = crowdsourcing.buildHiringPacket(body.role, city, body.budgetCents, {
+            neighborhood: body.neighborhood,
+            qrBatchCode: body.qrBatchCode,
+            boroughLicenceRef: body.boroughLicenceRef,
           });
           return jsonResponse({ packet });
         }
@@ -3037,6 +3709,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           }
 
           const result = await crowdsourcing.submitAndEvaluateProof(body);
+          if (!result.approved) {
+            if (!result.proof.ftcDisclosed) {
+              analytics.recordSafetyViolation("ftc_violation");
+            }
+          }
           eventHub.publish("proof", {
             action: "submitted",
             proofId: result.proof.id,
@@ -3124,22 +3801,40 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ claim });
         }
         if (method === "POST" && path === "/api/antifraud") {
-          const raw = await readJsonBody(request);
-          const hasW9 = optBool(raw.hasW9, "hasW9") ?? false;
+          const parsedEval = parseAntiFraudEvaluate(await readJsonBody(request));
           const fallbackCampaignId =
-            typeof raw.campaignId === "string" && raw.campaignId.trim()
-              ? raw.campaignId.trim()
-              : (await opts.store.listCampaigns({ status: "active" }))[0]?.id ?? NYC_LAUNCH_CAMPAIGN.id;
+            parsedEval.campaignId ??
+            (await opts.store.listCampaigns({ status: "active" }))[0]?.id ??
+            NYC_LAUNCH_CAMPAIGN.id;
           const body = parseCreateAntiFraud({
-            ...raw,
+            ...parsedEval.raw,
             campaignId: fallbackCampaignId,
-            amountCents: typeof raw.amountCents === "number" ? raw.amountCents : 0,
+            amountCents: parsedEval.amountCents,
           });
           const campaignId = body.campaignId;
           const personKey = body.personKey;
           const workerId = body.workerId ?? null;
           const taskId = body.taskId ?? null;
-          const phoneLineType: PhoneLineType = body.phoneLineType ?? "postpaid";
+          let phoneLineType: PhoneLineType = body.phoneLineType ?? "postpaid";
+          let phoneLookup: Awaited<ReturnType<typeof verifyPhoneLineTypeViaTwilio>> | null = null;
+          if (body.phoneE164 && (!body.phoneLineType || body.phoneLineType === "unknown")) {
+            const lookupCampaign =
+              (await opts.store.getCampaign(campaignId)) ??
+              (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+              null;
+            if (lookupCampaign) {
+              phoneLookup = await verifyPhoneLineTypeViaTwilio({
+                phoneE164: body.phoneE164,
+                paidAdapters,
+                campaign: lookupCampaign,
+                idempotencyKey: `antifraud-lookup:${campaignId}:${personKey}:${clock.now()}`,
+                env,
+              });
+              if (phoneLookup.lookupExecuted && phoneLookup.phoneLineType !== "unknown") {
+                phoneLineType = phoneLookup.phoneLineType;
+              }
+            }
+          }
           const vestingTier = (body.vestingTier ?? 2) as 0 | 1 | 2 | 3 | 4;
           const amountCents = body.amountCents;
           const mediaHash = body.mediaHash ?? null;
@@ -3160,17 +3855,20 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             amountCents,
             priorLifetimeCents,
             annualWorkerCents,
-            hasW9,
+            hasW9: parsedEval.hasW9,
             mediaHash,
             knownMediaHashes,
-            clusterId: typeof raw.clusterId === "string" ? raw.clusterId : null,
-            clusterQuarantined: Boolean(raw.clusterQuarantined),
-            createdAtIso: typeof raw.createdAtIso === "string" ? raw.createdAtIso : new Date(clock.now()).toISOString(),
-            organicAnchorVerified: Boolean(raw.organicAnchorVerified),
-            trustedOperator: Boolean(raw.trustedOperator),
-            videoUrl: typeof raw.videoUrl === "string" ? raw.videoUrl : undefined,
-            requireVideoUrl: Boolean(raw.requireVideoUrl),
+            clusterId: parsedEval.clusterId,
+            clusterQuarantined: parsedEval.clusterQuarantined,
+            createdAtIso: parsedEval.createdAtIso ?? new Date(clock.now()).toISOString(),
+            organicAnchorVerified: parsedEval.organicAnchorVerified,
+            trustedOperator: parsedEval.trustedOperator,
+            videoUrl: parsedEval.videoUrl,
+            requireVideoUrl: parsedEval.requireVideoUrl,
           });
+          if (body.isMinor) {
+            analytics.recordSafetyViolation("teen_violation");
+          }
           const persisted = await opts.store.createAntiFraudClaim({
             campaignId,
             personKey,
@@ -3178,22 +3876,31 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             taskId,
             phoneLineType,
             mediaHash,
-            clusterId: typeof raw.clusterId === "string" ? raw.clusterId : null,
+            clusterId: parsedEval.clusterId,
             vestingTier,
             amountCents,
             status: evalRes.status,
             reason: evalRes.reasons.join("; ") || null,
           });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "antifraud_claim_evaluated",
+            targetType: "antifraud_claim",
+            targetId: persisted.id,
+            detail: { status: persisted.status, amountCents, campaignId },
+          });
           eventHub.publish("antifraud", { action: "evaluated", id: persisted.id, status: persisted.status });
-          return jsonResponse({ evaluation: evalRes, claim: persisted }, evalRes.status === "rejected" ? 403 : 201);
+          return jsonResponse(
+            { evaluation: evalRes, claim: persisted, ...(phoneLookup ? { phoneLookup } : {}) },
+            evalRes.status === "rejected" ? 403 : 201,
+          );
         }
         if (method === "POST" && path === "/api/antifraud/scan-sybil") {
-          const raw = await readJsonBody(request);
-          const campaignId = typeof raw.campaignId === "string" ? raw.campaignId.trim() : undefined;
+          const parsedScan = parseAntiFraudScanSybil(await readJsonBody(request));
+          const campaignId = parsedScan.campaignId;
           const storedClaims = await opts.store.listAntiFraudClaims({ campaignId, limit: 500 });
-          const rawNodes = Array.isArray(raw.claims) ? raw.claims : null;
-          const nodes: SybilClaimNode[] = rawNodes
-            ? (rawNodes as SybilClaimNode[])
+          const nodes: SybilClaimNode[] = parsedScan.claims
+            ? (parsedScan.claims as unknown as SybilClaimNode[])
             : storedClaims.map((c) => ({
                 id: c.id,
                 personKey: c.personKey,
@@ -3214,6 +3921,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               quarantinedClaimIds.push(...cluster.claimIds);
             }
           }
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "antifraud_sybil_scan",
+            targetType: "antifraud_claim",
+            targetId: campaignId ?? "all",
+            detail: { clustersFound: scan.clusters.length, quarantinedCount: quarantinedClaimIds.length },
+          });
           eventHub.publish("antifraud", { action: "sybil_scan", quarantinedCount: quarantinedClaimIds.length });
           return jsonResponse({ scan, quarantinedClaimIds });
         }
@@ -3221,12 +3935,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         // Contextual Bandit
         if (method === "GET" && path === "/api/bandit") {
           const q = parsePaginationQuery(url.searchParams);
-          const arms = await opts.store.listBanditArms({
+          const rawArms = await opts.store.listBanditArms({
             campaignId: q.campaignId,
             status: (q.status || undefined) as BanditArm["status"] | undefined,
             limit: q.limit,
             offset: q.offset,
           });
+          const arms = await enrichBanditArms(rawArms);
           return jsonResponse({ arms });
         }
         if (method === "POST" && path === "/api/bandit") {
@@ -3242,6 +3957,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             track: typeof raw.track === "string" && raw.track.trim() ? raw.track : "organic_play",
           });
           const arm = await opts.store.upsertBanditArm(body);
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "bandit_arm_upserted",
+            targetType: "bandit_arm",
+            targetId: arm.id,
+            detail: { armKey: arm.armKey, status: arm.status, campaignId: arm.campaignId },
+          });
           eventHub.publish("bandit", { action: "upserted", id: arm.id });
           return jsonResponse({ arm }, 201);
         }
@@ -3261,8 +3983,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ arm });
         }
         if (method === "POST" && path === "/api/bandit/rebalance") {
-          const raw = await readJsonBody(request);
-          let campaignId = typeof raw.campaignId === "string" && raw.campaignId.trim() ? raw.campaignId.trim() : undefined;
+          const body = parseBanditRebalance(await readJsonBody(request));
+          let campaignId = body.campaignId;
           if (!campaignId) {
             const active = await opts.store.listCampaigns({ status: "active" });
             campaignId = active[0]?.id ?? NYC_LAUNCH_CAMPAIGN.id;
@@ -3280,12 +4002,12 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             campaignId: campaign.id,
             arms: allocArms,
             availableCents,
-            seed: typeof raw.seed === "string" || typeof raw.seed === "number" ? raw.seed : `${campaign.id}:${clock.now()}`,
+            seed: body.seed ?? `${campaign.id}:${clock.now()}`,
             nowIso: new Date(clock.now()).toISOString(),
             riskDial: campaign.riskDial,
             billingArmed: campaign.billingArmed,
-            dayOfCampaign: typeof raw.dayOfCampaign === "number" ? raw.dayOfCampaign : undefined,
-            directNoShowRate: typeof raw.directNoShowRate === "number" ? raw.directNoShowRate : undefined,
+            dayOfCampaign: body.dayOfCampaign,
+            directNoShowRate: body.directNoShowRate,
           });
           const batchUpdates: BanditArmBatchUpdate[] = result.decisions.map((dec) => {
             const existing = armById.get(dec.armId);
@@ -3304,6 +4026,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             };
           });
           const updatedArms = await opts.store.updateBanditArmsBatch(batchUpdates);
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "bandit_rebalanced",
+            targetType: "campaign",
+            targetId: campaign.id,
+            detail: { armsUpdated: updatedArms.length, availableCents },
+          });
           eventHub.publish("bandit", { action: "rebalanced", campaignId: campaign.id, arms: updatedArms.length });
           return jsonResponse({ rebalance: result, arms: updatedArms });
         }
@@ -3332,11 +4061,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const id = decodeURIComponent(bdStageMatch[1]);
           const deal = await opts.store.getBdDeal(id);
           if (!deal) throw new HttpValidationError(404, "NOT_FOUND", `BD deal not found: ${id}`);
-          const raw = await readJsonBody(request);
-          const nextStage = typeof raw.stage === "string" ? (raw.stage.trim() as BdDealStage) : null;
-          if (!nextStage) throw new HttpValidationError(400, "REQUIRED_FIELD", "stage is required.");
-          const transition = bdEngine.transitionStage(deal, nextStage, {
-            notes: typeof raw.notes === "string" ? raw.notes : undefined,
+          const body = parseBdStage(await readJsonBody(request));
+          const transition = bdEngine.transitionStage(deal, body.stage, {
+            notes: body.notes,
           });
           if (!transition.allowed) {
             return jsonResponse(
@@ -3348,6 +4075,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             stage: transition.deal.stage,
             notes: transition.deal.notes,
           });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "bd_stage_changed",
+            targetType: "bd_deal",
+            targetId: updated.id,
+            detail: { from: deal.stage, to: updated.stage },
+          });
           eventHub.publish("bd_deal", { action: "stage", id: updated.id, stage: updated.stage });
           return jsonResponse({ deal: updated, transition });
         }
@@ -3356,9 +4090,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const id = decodeURIComponent(bdCallbackMatch[1]);
           const deal = await opts.store.getBdDeal(id);
           if (!deal) throw new HttpValidationError(404, "NOT_FOUND", `BD deal not found: ${id}`);
-          const raw = await readJsonBody(request);
-          if (typeof raw.pin === "string" && raw.pin.trim()) {
-            const verified = await bdEngine.verifyPersistedDtmfPin(id, raw.pin);
+          const body = parseBdCallback(await readJsonBody(request));
+          if (body.pin) {
+            const validPin = parseDtmfPin(body.pin, "pin");
+            const verified = await bdEngine.verifyPersistedDtmfPin(id, validPin);
             if (!verified.verified) {
               const status =
                 verified.reason === "dtmf_challenge_missing_or_expired" ? 400 : 403;
@@ -3375,9 +4110,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             eventHub.publish("bd_deal", { action: "callback_verified", id: updated.id });
             return jsonResponse({ verified: true, deal: updated });
           }
-          const phone =
-            (typeof raw.businessPhone === "string" && raw.businessPhone.trim()) ||
-            deal.businessPhone;
+          const phone = body.businessPhone || deal.businessPhone;
           if (!phone) {
             throw new HttpValidationError(400, "REQUIRED_FIELD", "businessPhone is required to issue DTMF callback.");
           }
@@ -3386,10 +4119,47 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             env.PLATFORM_HASH_KEY?.trim() ||
             createHmac("sha256", token).update("bd-dtmf-v1").digest("hex");
           const issued = await bdEngine.createPersistedDtmfChallenge(id, phone, dtmfSecret);
+          const campaign =
+            (await opts.store.getCampaign(deal.campaignId)) ??
+            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+            null;
+          let voiceCall: Awaited<ReturnType<typeof paidAdapters.execute<"sms_voice">>> | null = null;
+          if (campaign) {
+            const normalizedPhone = normalizeE164Phone(phone) ?? phone;
+            if (/^\+[1-9]\d{6,14}$/.test(normalizedPhone)) {
+              voiceCall = await paidAdapters.execute(
+                "sms_voice",
+                {
+                  action: "voice",
+                  toE164: normalizedPhone,
+                  body: `Your Network venue verification code is ${issued.expectedPin ?? "on file"}. Enter all 6 digits on your keypad.`,
+                  optedIn: true,
+                },
+                {
+                  spend: spendAuthFromCampaign(campaign, 5, {
+                    tier: 3,
+                    useSlopCash: false,
+                    env,
+                  }),
+                  idempotencyKey: `bd-dtmf:${id}:${issued.challenge.issuedAtIso}`,
+                  campaignId: campaign.id,
+                  preferredProvider: "twilio",
+                },
+              );
+            }
+          }
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "bd_callback_issued",
+            targetType: "bd_deal",
+            targetId: id,
+            detail: { expiresAtIso: issued.challenge.expiresAtIso },
+          });
           return jsonResponse({
             challenge: issued.challenge,
             pinRedacted: issued.pinRedacted,
             ...(!issued.pinRedacted && issued.expectedPin ? { expectedPin: issued.expectedPin } : {}),
+            ...(voiceCall ? { voiceCall } : {}),
           });
         }
         const bdShipKitMatch = /^\/api\/(?:bd|bd-deals)\/([^/]+)\/ship-kit$/.exec(path);
@@ -3401,13 +4171,20 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           if (!bounds.allowed) {
             return jsonResponse({ ok: false, error: bounds.reason ?? "BD deal out of bounds for kit shipment", bounds }, 403);
           }
-          const raw = await readJsonBody(request);
+          const body = parseBdShipKit(await readJsonBody(request));
           const result = await prepareBdKitShipment({
             deal,
             store: opts.store,
             engine: bdEngine,
             clock,
-            printQty: typeof raw.printQty === "number" && Number.isInteger(raw.printQty) ? raw.printQty : undefined,
+            printQty: body.printQty,
+          });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "bd_kit_shipped",
+            targetType: "bd_deal",
+            targetId: result.deal.id,
+            detail: { qrBatchId: result.qrBatch.id, printQty: body.printQty ?? null },
           });
           eventHub.publish("bd_deal", { action: "kit_shipped", id: result.deal.id, qrBatchId: result.qrBatch.id });
           return jsonResponse({ ok: true, ...result });
@@ -3417,14 +4194,17 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const id = decodeURIComponent(bdContractMatch[1]);
           const deal = await opts.store.getBdDeal(id);
           if (!deal) throw new HttpValidationError(404, "NOT_FOUND", `BD deal not found: ${id}`);
-          const raw = await readJsonBody(request);
-          const kind: BdContractKind =
-            raw.kind === "event_host_afterparty" || raw.kind === "nyll_191d_contractor"
-              ? raw.kind
-              : "venue_placement";
-          const contract = bdEngine.generateClickwrapContract(deal, kind);
+          const body = parseBdContract(await readJsonBody(request));
+          const contract = bdEngine.generateClickwrapContract(deal, body.kind);
           const updated = await opts.store.updateBdDeal(id, {
             contractHash: contract.contractHash,
+          });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "bd_contract_generated",
+            targetType: "bd_deal",
+            targetId: updated.id,
+            detail: { kind: body.kind, contractHash: contract.contractHash },
           });
           eventHub.publish("bd_deal", { action: "contract_generated", id: updated.id });
           return jsonResponse({ contract, deal: updated });
@@ -3510,16 +4290,15 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         const bdPatchMatch = /^\/api\/(?:bd|bd-deals)\/([^/]+)$/.exec(path);
         if (method === "PATCH" && bdPatchMatch?.[1]) {
           const id = decodeURIComponent(bdPatchMatch[1]);
-          const raw = await readJsonBody(request);
-          if (raw.contractSentAt !== undefined) {
-            throw new HttpValidationError(
-              400,
-              "USE_BD_CONTRACT_ENDPOINT",
-              "Contract timestamps must be managed via POST /api/bd/:id/contract.",
-            );
-          }
-          const patch = parseBdUpdate(raw);
+          const patch = parseBdUpdate(await readJsonBody(request));
           const updated = await opts.store.updateBdDeal(id, patch);
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "bd_deal_updated",
+            targetType: "bd_deal",
+            targetId: updated.id,
+            detail: { stage: updated.stage, offeredCents: updated.offeredCents },
+          });
           eventHub.publish("bd_deal", { action: "updated", id: updated.id });
           return jsonResponse({ deal: updated });
         }
@@ -3539,15 +4318,48 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         }
         if (method === "POST" && path === "/api/qr-batches") {
           const body = parseCreateQrBatch(await readJsonBody(request));
-          const batch = await opts.store.createQrBatch(body);
+          let batch = await opts.store.createQrBatch(body);
           if (body.assignedToType === "bd_deal" && body.assignedToId) {
             const deal = await opts.store.getBdDeal(body.assignedToId);
             if (deal) {
               await opts.store.updateBdDeal(deal.id, { qrBatchId: batch.id });
             }
           }
+          const campaign =
+            (await opts.store.getCampaign(batch.campaignId)) ??
+            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+            null;
+          let dubReceipt: Awaited<ReturnType<typeof paidAdapters.execute<"qr_links">>> | null = null;
+          if (campaign) {
+            dubReceipt = await paidAdapters.execute(
+              "qr_links",
+              {
+                destinationUrl: batch.destinationUrl,
+                slug: batch.batchCode.toLowerCase(),
+                qrBatchCode: batch.batchCode,
+                tags: [batch.city, "qr_poster"],
+              },
+              {
+                spend: spendAuthFromCampaign(campaign, 1, {
+                  tier: 3,
+                  useSlopCash: false,
+                  env,
+                }),
+                idempotencyKey: `qr-batch:${batch.id}`,
+                campaignId: campaign.id,
+                preferredProvider: "dub",
+              },
+            );
+            const dubId =
+              dubReceipt.ok && dubReceipt.externalRef
+                ? dubReceipt.externalRef
+                : null;
+            if (dubId && !batch.dubLinkId) {
+              batch = await opts.store.updateQrBatch(batch.id, { dubLinkId: dubId });
+            }
+          }
           eventHub.publish("qr_batch", { action: "created", id: batch.id, batchCode: batch.batchCode });
-          return jsonResponse({ batch }, 201);
+          return jsonResponse({ batch, ...(dubReceipt ? { dubReceipt } : {}) }, 201);
         }
         const qrPatchMatch = /^\/api\/qr-batches\/([^/]+)$/.exec(path);
         if (method === "PATCH" && qrPatchMatch?.[1]) {
@@ -3920,10 +4732,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const id = decodeURIComponent(vipInviteMatch[1]);
           const prospect = await opts.store.getVipProspect(id);
           if (!prospect) throw new HttpValidationError(404, "NOT_FOUND", `VIP prospect not found: ${id}`);
-          const raw = await readJsonBody(request);
-          const proofHook =
-            typeof raw.proofOfWork1Line === "string" ? raw.proofOfWork1Line.trim() : "";
-          if (!proofHook || isWeakOrFallbackProofOfWorkHook(proofHook)) {
+          const body = parseVipInvite(await readJsonBody(request));
+          if (!body.proofOfWork1Line || isWeakOrFallbackProofOfWorkHook(body.proofOfWork1Line)) {
             return jsonResponse(
               {
                 error:
@@ -3934,27 +4744,18 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             );
           }
           const firstName = prospect.name.split(/\s+/)[0] ?? prospect.name;
-          const offerMode: VipOfferMode | undefined =
-            raw.offerMode === "bilateral_intro" || raw.offerMode === "curated_table"
-              ? raw.offerMode
-              : undefined;
-          const confirmedCoSeatedRoles = Array.isArray(raw.confirmedCoSeatedRoles)
-            ? raw.confirmedCoSeatedRoles.filter((x): x is string => typeof x === "string")
-            : undefined;
           const invite = vipEngine.buildAndValidateVipInvite({
             firstName,
             archetypeSlug: prospect.archetype,
             city: prospect.city,
-            neighborhood: typeof raw.neighborhood === "string" ? raw.neighborhood : undefined,
-            proofOfWork1Line: proofHook,
-            senderName: typeof raw.senderName === "string" && raw.senderName.trim() ? raw.senderName.trim() : "The Operator",
-            dateLabel: typeof raw.dateLabel === "string" ? raw.dateLabel : undefined,
-            offerMode,
-            bilateralPeerSummary:
-              typeof raw.bilateralPeerSummary === "string" ? raw.bilateralPeerSummary : undefined,
-            sharedExactProblem:
-              typeof raw.sharedExactProblem === "string" ? raw.sharedExactProblem : undefined,
-            confirmedCoSeatedRoles,
+            neighborhood: body.neighborhood,
+            proofOfWork1Line: body.proofOfWork1Line,
+            senderName: body.senderName,
+            dateLabel: body.dateLabel,
+            offerMode: body.offerMode,
+            bilateralPeerSummary: body.bilateralPeerSummary,
+            sharedExactProblem: body.sharedExactProblem,
+            confirmedCoSeatedRoles: body.confirmedCoSeatedRoles,
           });
           if (!invite.valid) {
             return jsonResponse({ error: "VIP invite failed validation", invite }, 400);
@@ -3962,6 +4763,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const updated = await opts.store.updateVipProspect(id, {
             inviteDraft: invite.body,
             status: "drafted",
+          });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "vip_invite_drafted",
+            targetType: "vip_prospect",
+            targetId: updated.id,
+            detail: { offerMode: body.offerMode ?? "curated_table" },
           });
           eventHub.publish("vip_prospect", { action: "invite_drafted", id: updated.id });
           return jsonResponse({ invite, prospect: updated });
@@ -4105,6 +4913,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         if (method === "POST" && path === "/api/intake/score") {
           const body = parseIntakeScore(await readJsonBody(request));
           const scored = await intakeBridge.scoreAndRecordCandidate(body);
+          if (scored.isMinorSignal) {
+            analytics.recordSafetyViolation("teen_violation");
+          }
           eventHub.publish("human", {
             action: "intake_scored",
             candidateId: scored.candidate?.id ?? null,
@@ -4213,28 +5024,24 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ asset }, 201);
         }
         if (method === "POST" && path === "/api/videos/lint") {
-          const raw = await readJsonBody(request);
-          const personaId = (
-            typeof raw.personaId === "string" && raw.personaId in PERSONA_VIDEO_BIBLES
-              ? raw.personaId
-              : "sloane"
-          ) as PersonaId;
+          const body = parseVideoLint(await readJsonBody(request));
+          const personaId: PersonaId =
+            body.personaId && body.personaId in PERSONA_VIDEO_BIBLES ? body.personaId : "sloane";
           const bible = PERSONA_VIDEO_BIBLES[personaId];
-          const appId = (typeof raw.appId === "string" ? raw.appId : bible.appId) as BrandAppId;
           const manifest: VideoScriptManifest = {
-            id: typeof raw.id === "string" ? raw.id : "lint-check",
+            id: body.id,
             personaId,
-            appId,
+            appId: body.appId ?? bible.appId,
             productionTier: 1,
-            title: typeof raw.title === "string" ? raw.title : "Untitled",
-            durationSec: typeof raw.durationSec === "number" ? raw.durationSec : 35,
-            hookText: typeof raw.hookText === "string" ? raw.hookText : typeof raw.hook === "string" ? raw.hook : "",
-            visualBeats: Array.isArray(raw.visualBeats) ? raw.visualBeats.map(String) : ["NYC sidewalk"],
-            dialogue: typeof raw.dialogue === "string" ? raw.dialogue : typeof raw.script === "string" ? raw.script : "",
-            punchline: typeof raw.punchline === "string" ? raw.punchline : "",
-            ctaText: typeof raw.ctaText === "string" ? raw.ctaText : bible.domain,
-            sponsored: raw.sponsored !== false,
-            ftcDisclosureText: typeof raw.ftcDisclosureText === "string" ? raw.ftcDisclosureText : null,
+            title: body.title,
+            durationSec: body.durationSec,
+            hookText: body.hookText,
+            visualBeats: body.visualBeats,
+            dialogue: body.dialogue,
+            punchline: body.punchline,
+            ctaText: body.ctaText ?? bible.domain,
+            sponsored: body.sponsored,
+            ftcDisclosureText: body.ftcDisclosureText,
             estimatedRenderCents: 0,
           };
           const lint = lintVideoScript(manifest);
@@ -4245,16 +5052,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const id = decodeURIComponent(videoStageMatch[1]);
           const asset = await opts.store.getVideoAsset(id);
           if (!asset) throw new HttpValidationError(404, "NOT_FOUND", `Video asset not found: ${id}`);
-          const raw = await readJsonBody(request);
-          const rawStage = typeof raw.stage === "string" ? raw.stage.trim() : "";
-          const nextStage = (
-            rawStage === "rendered"
-              ? "voice_render"
-              : rawStage === "posted"
-                ? "published"
-                : rawStage
-          ) as VideoAssetStage;
-          if (!nextStage) throw new HttpValidationError(400, "REQUIRED_FIELD", "stage is required.");
+          const body = parseVideoStage(await readJsonBody(request));
+          const nextStage = body.stage;
 
           const requiresLint =
             nextStage === "voice_render" ||
@@ -4263,9 +5062,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             nextStage === "measured";
           let lintResult: ReturnType<typeof lintVideoScript> | undefined;
           if (requiresLint) {
-            const rawPersona =
-              typeof raw.personaId === "string" && raw.personaId in PERSONA_VIDEO_BIBLES
-                ? (raw.personaId as PersonaId)
+            const rawPersona: PersonaId =
+              body.personaId && body.personaId in PERSONA_VIDEO_BIBLES
+                ? body.personaId
                 : asset.agentId?.startsWith("agent-") &&
                     asset.agentId.slice(6) in PERSONA_VIDEO_BIBLES
                   ? (asset.agentId.slice(6) as PersonaId)
@@ -4277,18 +5076,16 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               appId: bible.appId,
               productionTier: 1,
               title: asset.title,
-              durationSec: typeof raw.durationSec === "number" ? raw.durationSec : 35,
+              durationSec: body.durationSec ?? 35,
               hookText: asset.hook,
-              visualBeats: Array.isArray(raw.visualBeats)
-                ? raw.visualBeats.map(String)
-                : ["Local street beat"],
+              visualBeats: body.visualBeats ?? ["Local street beat"],
               dialogue: asset.script,
-              punchline: typeof raw.punchline === "string" ? raw.punchline : "",
-              ctaText: typeof raw.ctaText === "string" ? raw.ctaText : bible.domain,
-              sponsored: raw.sponsored !== false,
+              punchline: body.punchline ?? "",
+              ctaText: body.ctaText ?? bible.domain,
+              sponsored: body.sponsored !== false,
               ftcDisclosureText:
-                typeof raw.ftcDisclosureText === "string"
-                  ? raw.ftcDisclosureText
+                body.ftcDisclosureText !== undefined
+                  ? body.ftcDisclosureText
                   : asset.ftcDisclosed
                     ? "#Ad"
                     : null,
@@ -4296,6 +5093,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             };
             lintResult = lintVideoScript(manifest);
             if (!lintResult.pass) {
+              analytics.recordSafetyViolation("ftc_violation");
               return jsonResponse(
                 {
                   error: "Video script failed server-side safety/FTC lint.",
@@ -4308,15 +5106,74 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           }
 
           const check = canTransitionVideoStage(asset.stage, nextStage, {
-            safetyLintPass: (lintResult ? lintResult.pass : true) && raw.safetyLintPass !== false && asset.ftcDisclosed,
-            qaApproved: raw.qaApproved === true,
+            safetyLintPass: (lintResult ? lintResult.pass : true) && body.safetyLintPass !== false && asset.ftcDisclosed,
+            qaApproved: body.qaApproved === true,
           });
           if (!check.allowed) {
+            if (!asset.ftcDisclosed) {
+              analytics.recordSafetyViolation("ftc_violation");
+            }
             return jsonResponse({ error: check.reason ?? "Illegal stage transition", check }, 403);
           }
           const updated = await opts.store.updateVideoAsset(id, { stage: nextStage });
+          let mediaReceipt: Awaited<ReturnType<typeof paidAdapters.execute<"media_video">>> | null = null;
+          let publishReceipt: Awaited<ReturnType<typeof socialAdapters.dispatch>> | null = null;
+          if (nextStage === "voice_render") {
+            const campaign =
+              (await opts.store.getCampaign(asset.campaignId)) ??
+              (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+              null;
+            if (campaign) {
+              const durationSec = typeof body.durationSec === "number" && body.durationSec > 0 ? Math.round(body.durationSec) : 35;
+              mediaReceipt = await paidAdapters.execute(
+                "media_video",
+                {
+                  kind: "voiceover",
+                  promptOrScript: asset.script,
+                  durationSec,
+                  aspectRatio: "9:16",
+                },
+                {
+                  spend: spendAuthFromCampaign(campaign, 15, {
+                    tier: 3,
+                    useSlopCash: false,
+                    env,
+                  }),
+                  idempotencyKey: `video-render:${asset.id}:${clock.now()}`,
+                  campaignId: campaign.id,
+                  preferredProvider: "elevenlabs",
+                },
+              );
+            }
+          } else if (nextStage === "published") {
+            const targetPlatform =
+              asset.platform === "tiktok" || asset.platform === "instagram" || asset.platform === "x"
+                ? asset.platform
+                : "tiktok";
+            publishReceipt = await socialAdapters.dispatch({
+              platform: targetPlatform,
+              text: `${asset.hook} ${asset.script}`.slice(0, 280),
+              title: asset.title,
+              campaignId: asset.campaignId,
+              isDm: false,
+              idempotencyKey: `video-publish:${asset.id}`,
+            });
+          }
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "video_stage_changed",
+            targetType: "video_asset",
+            targetId: updated.id,
+            detail: { from: asset.stage, to: updated.stage },
+          });
           eventHub.publish("video_asset", { action: "stage", id: updated.id, stage: updated.stage });
-          return jsonResponse({ asset: updated, check, ...(lintResult ? { lint: lintResult } : {}) });
+          return jsonResponse({
+            asset: updated,
+            check,
+            ...(lintResult ? { lint: lintResult } : {}),
+            ...(mediaReceipt ? { mediaReceipt } : {}),
+            ...(publishReceipt ? { publishReceipt } : {}),
+          });
         }
         const videoMetricsMatch = /^\/api\/(?:videos|video-assets)\/([^/]+)\/metrics$/.exec(path);
         if (method === "POST" && videoMetricsMatch?.[1]) {
@@ -4339,6 +5196,13 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const id = decodeURIComponent(videoPatchMatch[1]);
           const patch = parseUpdateVideo(await readJsonBody(request));
           const asset = await opts.store.updateVideoAsset(id, patch);
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "video_updated",
+            targetType: "video_asset",
+            targetId: asset.id,
+            detail: { stage: asset.stage },
+          });
           eventHub.publish("video_asset", { action: "updated", id: asset.id, stage: asset.stage });
           return jsonResponse({ asset });
         }
@@ -4380,7 +5244,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         if (method === "POST" && gmailAction?.[1]) {
           if (!localGmail) throw new HttpValidationError(403, "GMAIL_DISABLED", "Open the local marketing console with Gmail review enabled.");
           const id = decodeURIComponent(gmailAction[1]);
-          const raw = await readJsonBody(request);
+          const body = parseOutreachGmailAction(await readJsonBody(request));
           if (path.endsWith("/gmail-send")) {
             const msg = await opts.store.getOutreachMessage(id);
             if (!msg) throw new HttpValidationError(404, "NOT_FOUND", `Outreach message not found: ${id}`);
@@ -4399,11 +5263,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               );
             }
             const human = await opts.store.getHuman(msg.humanId);
-            const recipient = (typeof raw.to === "string" && raw.to.trim()) || msg.gmailRecipient || human?.contactEmail || "";
+            const recipient = body.to || msg.gmailRecipient || human?.contactEmail || "";
             if (!recipient || !recipient.includes("@")) {
               throw new HttpValidationError(400, "MISSING_EMAIL", "Recipient email is required for Gmail send.");
             }
-            const requestedMode = raw.mode === "draft" ? "draft" : "send";
+            const requestedMode = body.mode ?? "send";
             const sendRes = await gmailAdapter.dispatch({
               to: recipient,
               subject: msg.subject ?? "Quick note from The Network",
@@ -4414,7 +5278,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               idempotencyKey: `outreach:${msg.id}`,
               attachmentRoot: env.MARKETING_GMAIL_ATTACHMENTS_ROOT,
               requireAttachmentRoot: true,
-              forceDryRun: raw.forceDryRun === true,
+              forceDryRun: body.forceDryRun === true,
             });
             if (sendRes.ok) {
               const actuallySent =
@@ -4472,17 +5336,14 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             let message: OutreachMessage | null;
             switch (subAction) {
               case "reset":
-                if (raw.discarded !== true) throw new HttpValidationError(400, "CONFIRM_DISCARD", "Confirm you checked Gmail and discarded any partial draft.");
+                if (body.discarded !== true) throw new HttpValidationError(400, "CONFIRM_DISCARD", "Confirm you checked Gmail and discarded any partial draft.");
                 message = await crowdsourcing.resetReviewedEmail(id);
                 break;
               case "finish":
-                if (raw.confirmed !== true || (raw.outcome !== "sent" && raw.outcome !== "discarded")) {
+                if (body.confirmed !== true || (body.outcome !== "sent" && body.outcome !== "discarded")) {
                   throw new HttpValidationError(400, "CONFIRM_OUTCOME", "Confirm whether you sent or discarded this email in Gmail.");
                 }
-                if (raw.expectedStatus !== undefined && raw.expectedStatus !== "gmail_pending" && raw.expectedStatus !== "gmail_uncertain" && raw.expectedStatus !== "gmail_review") {
-                  throw new HttpValidationError(400, "INVALID_GMAIL_STATE", "Refresh the inbox and confirm the current draft.");
-                }
-                message = await opts.store.finishGmailDraft(id, raw.outcome, raw.expectedStatus);
+                message = await opts.store.finishGmailDraft(id, body.outcome, body.expectedStatus);
                 break;
               default:
                 message = await crowdsourcing.openReviewedEmail(id);
@@ -4506,16 +5367,29 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               },
             });
           }
-          const raw = await readJsonBody(request);
-          let campaignId = typeof raw.campaignId === "string" && raw.campaignId.trim() ? raw.campaignId.trim() : undefined;
+          const body = parseOutreachDispatch(await readJsonBody(request));
+          let campaignId = body.campaignId;
           if (!campaignId) {
             const campaigns = await opts.store.listCampaigns({ status: "active" });
             campaignId = campaigns[0]?.id;
           }
           if (!campaignId) throw new HttpValidationError(400, "REQUIRED_FIELD", "campaignId is required.");
           const result = await crowdsourcing.dispatchPendingOutreach(campaignId, {
-            dailyOutreachCap: typeof raw.dailyOutreachCap === "number" ? raw.dailyOutreachCap : undefined,
-            dryRun: typeof raw.dryRun === "boolean" ? raw.dryRun : undefined,
+            dailyOutreachCap: body.dailyOutreachCap,
+            dryRun: body.dryRun,
+          });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "outreach_dispatched",
+            targetType: "campaign",
+            targetId: campaignId,
+            detail: {
+              sent: result.sent,
+              blockedStop: result.blockedStop,
+              blockedPolicy: result.blockedPolicy,
+              failed: result.failed,
+              dryRun: body.dryRun ?? null,
+            },
           });
           analytics.invalidateCache();
           eventHub.publish("outreach", { action: "dispatched", campaignId, sent: result.sent });
@@ -4533,13 +5407,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               },
             });
           }
-          const raw = await readJsonBody(request);
-          const parsed = parseDiscoveryRequest(raw);
+          const parsed = parseDiscoveryRequest(await readJsonBody(request));
           const targetCity = parsed.city ?? "nyc";
           requireCityPack(targetCity);
-          const categories = Array.isArray(raw.categories)
-            ? new Set(raw.categories.map((c) => String(c).toLowerCase()))
-            : null;
+          const categories = parsed.categories ? new Set(parsed.categories) : null;
           const result = await discoverCityLeads({
             fetchImpl: opts.discoveryFetch,
             clock,
@@ -4552,15 +5423,359 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             includeVipBdSources: Boolean(parsed.includeVipBd),
             includeLead: categories ? (lead) => categories.has(lead.category) : undefined,
           });
+          let persistedCount = 0;
+          const persistedIds: string[] = [];
+          if (parsed.autoPersist && result.leads.length > 0) {
+            const targetCampaignId =
+              parsed.campaignId ??
+              (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id ??
+              (await opts.store.listCampaigns({ limit: 1 }))[0]?.id;
+            if (targetCampaignId) {
+              for (const lead of result.leads) {
+                const target: "bd" | "vip" | "human" =
+                  lead.category === "venue" ? "bd" : lead.category === "vip" ? "vip" : "human";
+                const converted = convertDiscoveredLeadToEntityInput(lead, target, {
+                  campaignId: targetCampaignId,
+                  city: targetCity,
+                  env,
+                });
+                if (converted.target === "bd") {
+                  const deal = await opts.store.createBdDeal(converted.input);
+                  persistedIds.push(deal.id);
+                  persistedCount += 1;
+                } else if (converted.target === "vip") {
+                  const prospect = await opts.store.createVipProspect(converted.input);
+                  persistedIds.push(prospect.id);
+                  persistedCount += 1;
+                } else {
+                  const human = await opts.store.upsertHuman(converted.input);
+                  persistedIds.push(human.id);
+                  persistedCount += 1;
+                }
+              }
+            }
+          }
           return jsonResponse({
             ok: true,
             ...result,
-            persistedCount: 0,
+            persistedCount,
+            ...(parsed.autoPersist ? { persistedIds } : {}),
             summary: {
               totalLeads: result.leads.length,
               errors: result.errors.length,
             },
           });
+        }
+
+        // Paid Ads Control Routes
+        if (method === "GET" && path === "/api/ads/campaigns") {
+          const q = parsePaginationQuery(url.searchParams);
+          const rawPlatform = url.searchParams.get("platform")?.trim();
+          const platform = rawPlatform ? normalizeAdPlatform(rawPlatform) : undefined;
+          const campaigns = await opts.store.listAdCampaigns({
+            platform: platform ? (platform.replace("_ads", "") as "meta" | "google" | "tiktok" | "reddit" | "x") : undefined,
+            city: q.city,
+            status: (q.status || undefined) as "active" | "paused" | "dry_run" | "failed" | undefined,
+            limit: q.limit,
+          });
+          return jsonResponse({ campaigns, adapters: adAdapters.getStatus() });
+        }
+        if (method === "POST" && path === "/api/ads/campaigns") {
+          const body = parseCreateAdCampaign(await readJsonBody(request));
+          const resolvedCampaign =
+            (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
+            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+            (await opts.store.listCampaigns({ limit: 1 }))[0] ??
+            null;
+          const adPlatform = normalizeAdPlatform(body.platform) ?? "meta_ads";
+          const spendInput = resolvedCampaign
+            ? spendAuthFromCampaign(resolvedCampaign, body.dailyBudgetCents, {
+                tier: 4,
+                useSlopCash: false,
+                env,
+              })
+            : {
+                tier: 4 as const,
+                amountCents: body.dailyBudgetCents,
+                perTaskCapCents: body.dailyBudgetCents,
+                dailySpentCents: 0,
+                dailyCapCents: body.dailyBudgetCents,
+                monthlySpentCents: 0,
+                monthlyCapCents: body.dailyBudgetCents * 30,
+                billingArmed: env.MARKETING_LIVE_BILLING === "1",
+                lockdown: false,
+                useSlopCash: false,
+                slopCashEnabled: false,
+              };
+          const result = await adAdapters.launchCampaign({
+            platform: adPlatform,
+            accountId: body.accountId,
+            campaignName: body.name,
+            objective: body.objective ?? "OUTCOME_TRAFFIC",
+            dailyBudgetCents: body.dailyBudgetCents,
+            destinationUrl: body.destinationUrl,
+            adCopy: body.adCopy ?? `${body.name} — curated local introductions.`,
+            city: body.city,
+            idempotencyKey: `ad-launch:${body.platform}:${body.city}:${body.name}:${clock.now()}`,
+            spend: spendInput,
+          });
+          const status = result.ok
+            ? result.mode === "dry_run"
+              ? "dry_run"
+              : "active"
+            : "failed";
+          const campaign = await opts.store.createAdCampaign({
+            campaignId: resolvedCampaign?.id ?? null,
+            platform: body.platform,
+            appId: body.appId,
+            city: body.city,
+            name: body.name,
+            dailyBudgetCents: body.dailyBudgetCents,
+            destinationUrl: body.destinationUrl,
+            status,
+            externalRef: result.externalRef,
+            metadata: {
+              adapterMode: result.mode,
+              objective: body.objective ?? "OUTCOME_TRAFFIC",
+              reason: result.reason,
+            },
+          });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "ad_campaign_created",
+            targetType: "ad_campaign",
+            targetId: campaign.id,
+            detail: { platform: body.platform, status, externalRef: result.externalRef },
+          });
+          eventHub.publish("campaign", { action: "ad_campaign_created", id: campaign.id, platform: body.platform, status });
+          return jsonResponse({ ok: result.ok, campaign, result }, result.ok ? 201 : 400);
+        }
+        const adCampaignActionMatch = /^\/api\/ads\/campaigns\/([^/]+)\/(pause|resume)$/.exec(path);
+        if (method === "POST" && adCampaignActionMatch?.[1] && adCampaignActionMatch[2]) {
+          const id = decodeURIComponent(adCampaignActionMatch[1]);
+          const action = adCampaignActionMatch[2] as "pause" | "resume";
+          const existing = await opts.store.getAdCampaign(id);
+          if (!existing) throw new HttpValidationError(404, "NOT_FOUND", `Ad campaign not found: ${id}`);
+          const adPlatform = normalizeAdPlatform(existing.platform) ?? "meta_ads";
+          const externalId = existing.externalRef ?? existing.id;
+          const result =
+            action === "pause"
+              ? await adAdapters.pauseCampaign({
+                  platform: adPlatform,
+                  externalCampaignId: externalId,
+                })
+              : await adAdapters.resumeCampaign({
+                  platform: adPlatform,
+                  externalCampaignId: externalId,
+                });
+          const nextStatus = action === "pause" ? "paused" : "active";
+          const campaign = await opts.store.updateAdCampaignStatus(existing.id, {
+            status: nextStatus,
+            metadata: {
+              ...existing.metadata,
+              lastAction: action,
+              lastAdapterMode: result.mode,
+              lastReason: result.reason,
+            },
+          });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: action === "pause" ? "ad_campaign_paused" : "ad_campaign_resumed",
+            targetType: "ad_campaign",
+            targetId: campaign.id,
+            detail: { platform: campaign.platform, status: nextStatus, ok: result.ok },
+          });
+          eventHub.publish("campaign", { action: `ad_campaign_${action}d`, id: campaign.id, status: nextStatus });
+          return jsonResponse({ ok: result.ok, campaign, result });
+        }
+        if (method === "POST" && path === "/api/ads/conversions") {
+          const rl = compliance.checkRouteRateLimit("ads_conversions", 120, 60_000, 30);
+          if (!rl.allowed) {
+            return new Response(JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: rl.retryAfterMs }), {
+              status: 429,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Retry-After": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))),
+              },
+            });
+          }
+          const body = parseAdConversion(await readJsonBody(request));
+          const adPlatform = normalizeAdPlatform(body.platform) ?? "meta_ads";
+          const result = await adAdapters.sendConversionEvent({
+            platform: adPlatform,
+            accountId: body.accountId,
+            eventName: body.eventName,
+            eventTimeSec: Math.floor(clock.now() / 1000),
+            eventId: body.eventId,
+            valueCents: body.valueCents ?? 0,
+            gclid: body.gclid,
+            fbclid: body.fbclid,
+            ttclid: body.ttclid,
+            hashedEmail: body.hashedEmail,
+            hashedPhone: body.hashedPhone,
+            contactHash: body.contactHash,
+            eventSourceUrl: body.eventSourceUrl,
+            conversionAction: body.conversionAction,
+            idempotencyKey: `ad-conv:${body.platform}:${body.eventId}`,
+          });
+          await compliance.persistState(opts.store).catch(() => undefined);
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "ad_conversion_forwarded",
+            targetType: "ad_conversion",
+            targetId: body.eventId,
+            detail: { platform: body.platform, eventName: body.eventName, ok: result.ok, mode: result.mode },
+          });
+          eventHub.publish("attribution", {
+            action: "ads_conversion",
+            platform: adPlatform,
+            eventId: body.eventId,
+            ok: result.ok,
+          });
+          return jsonResponse({ ok: result.ok, result, receipt: result }, result.ok ? 200 : result.status || 400);
+        }
+
+        // Wired Paid-Adapter Operational Routes (Print Fliers, RentAHuman Bounties, Luma Events)
+        if (method === "POST" && path === "/api/print/fliers") {
+          const body = parsePrintFliers(await readJsonBody(request));
+          const campaign =
+            (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
+            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+            (await opts.store.listCampaigns({ limit: 1 }))[0];
+          if (!campaign) {
+            throw new HttpValidationError(400, "NO_CAMPAIGN_AVAILABLE", "Create or seed a campaign before ordering print fliers.");
+          }
+          const productType =
+            body.productSpec.toLowerCase().includes("postcard")
+              ? "postcards"
+              : body.productSpec.toLowerCase().includes("table")
+                ? "tabletop_cards"
+                : "fliers";
+          const qrBatchCode = `${campaign.city.toUpperCase()}-PRINT-${clock.now()}`;
+          const destinationAddress = `${body.shipToAddress}, ${body.shipToCity}, ${body.shipToState} ${body.shipToPostalCode}`;
+          const estCostCents = body.quantity * (body.unitCostCents ?? 25);
+          const receipt = await paidAdapters.execute(
+            "print_fliers",
+            {
+              quantity: body.quantity,
+              productType,
+              qrBatchCode,
+              destinationAddress,
+              recipient: {
+                name: body.shipToName,
+                addressLine1: body.shipToAddress,
+                city: body.shipToCity,
+                stateCode: body.shipToState,
+                zip: body.shipToPostalCode,
+                countryCode: body.shipToCountry ?? "US",
+              },
+              artworkUrl: body.artworkUrl,
+            },
+            {
+              spend: spendAuthFromCampaign(campaign, estCostCents, {
+                tier: 4,
+                useSlopCash: false,
+                env,
+              }),
+              idempotencyKey: body.idempotencyKey ?? `print:${campaign.id}:${clock.now()}`,
+              campaignId: campaign.id,
+              preferredProvider: body.provider,
+            },
+          );
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "print_fliers_ordered",
+            targetType: "print_order",
+            targetId: receipt.externalRef ?? receipt.idempotencyKey,
+            detail: { quantity: body.quantity, provider: receipt.provider, mode: receipt.mode, ok: receipt.ok },
+          });
+          return jsonResponse({ ok: receipt.ok, receipt }, receipt.ok ? 201 : 400);
+        }
+
+        if (method === "POST" && path === "/api/bounties") {
+          const body = parseCreateBounty(await readJsonBody(request));
+          const campaign =
+            (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
+            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+            (await opts.store.listCampaigns({ limit: 1 }))[0];
+          if (!campaign) {
+            throw new HttpValidationError(400, "NO_CAMPAIGN_AVAILABLE", "Create or seed a campaign before posting bounties.");
+          }
+          const receipt = await paidAdapters.execute(
+            "rentahuman",
+            {
+              city: body.city,
+              title: body.title,
+              brief: body.description,
+              neighborhood: body.locationHint,
+              shiftHours: 2,
+              budgetCents: body.budgetCents,
+              requiredProofs: body.ftcDisclosureRequired === false ? ["photo_checkin"] : ["photo_checkin", "ftc_disclosure"],
+            },
+            {
+              spend: spendAuthFromCampaign(campaign, body.budgetCents, {
+                tier: 4,
+                useSlopCash: false,
+                env,
+              }),
+              idempotencyKey: body.idempotencyKey ?? `bounty:${campaign.id}:${clock.now()}`,
+              campaignId: campaign.id,
+              preferredProvider: "rentahuman",
+            },
+          );
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "bounty_created",
+            targetType: "bounty",
+            targetId: receipt.externalRef ?? receipt.idempotencyKey,
+            detail: { city: body.city, budgetCents: body.budgetCents, mode: receipt.mode, ok: receipt.ok },
+          });
+          return jsonResponse({ ok: receipt.ok, receipt }, receipt.ok ? 201 : 400);
+        }
+
+        if (method === "POST" && path === "/api/events/luma") {
+          const body = parseCreateLumaEvent(await readJsonBody(request));
+          const campaign =
+            (body.campaignId ? await opts.store.getCampaign(body.campaignId) : null) ??
+            (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
+            (await opts.store.listCampaigns({ limit: 1 }))[0];
+          if (!campaign) {
+            throw new HttpValidationError(400, "NO_CAMPAIGN_AVAILABLE", "Create or seed a campaign before creating events.");
+          }
+          const endIso =
+            body.endIso ??
+            new Date(new Date(body.startIso).getTime() + 2 * 3_600_000).toISOString();
+          const receipt = await paidAdapters.execute(
+            "events",
+            {
+              name: body.title,
+              description: body.description,
+              startIso: body.startIso,
+              endIso,
+              city: body.city,
+              venueName: body.venueName,
+              capacity: body.capacity ?? 24,
+              visibility: "private",
+            },
+            {
+              spend: spendAuthFromCampaign(campaign, 1, {
+                tier: 3,
+                useSlopCash: false,
+                env,
+              }),
+              idempotencyKey: body.idempotencyKey ?? `luma-event:${campaign.id}:${clock.now()}`,
+              campaignId: campaign.id,
+              preferredProvider: "luma",
+            },
+          );
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "luma_event_created",
+            targetType: "event",
+            targetId: receipt.externalRef ?? receipt.idempotencyKey,
+            detail: { city: body.city, venueName: body.venueName, mode: receipt.mode, ok: receipt.ok },
+          });
+          return jsonResponse({ ok: receipt.ok, receipt }, receipt.ok ? 201 : 400);
         }
 
         if (method === "POST" && path === "/api/discovery/convert") {
@@ -4632,6 +5847,76 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             adapters: paidAdapters.listStatus(),
           });
         }
+        if (method === "GET" && path === "/api/ads/status") {
+          return jsonResponse({
+            liveBillingEnabled: paidAdapters.isLiveBillingEnabled(),
+            platforms: adAdapters.getStatus(),
+          });
+        }
+        if (method === "POST" && path === "/api/ads/launch") {
+          const rl = compliance.checkRouteRateLimit("ads_launch", 30, 60_000, 10);
+          if (!rl.allowed) {
+            return new Response(JSON.stringify({ error: "Rate limit exceeded", retryAfterMs: rl.retryAfterMs }), {
+              status: 429,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Retry-After": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))),
+              },
+            });
+          }
+          const body = parseAdsLaunch(await readJsonBody(request));
+          const resolvedCampaignId =
+            body.campaignId ?? (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id;
+          if (!resolvedCampaignId) {
+            throw new HttpValidationError(400, "NO_CAMPAIGN_AVAILABLE", "Create or specify a campaign before launching ads.");
+          }
+          const campaign = await opts.store.getCampaign(resolvedCampaignId);
+          if (!campaign) {
+            throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${resolvedCampaignId}`);
+          }
+          const idempotencyKey = body.idempotencyKey ?? `ads:${body.platform}:${campaign.id}:${clock.now()}`;
+          const spendTier: 3 | 4 = body.tier === 4 ? 4 : 3;
+          const spend = spendAuthFromCampaign(campaign, body.dailyBudgetCents, {
+            tier: spendTier,
+            env,
+          });
+          const receipt = await adAdapters.launchCampaign({
+            platform: body.platform,
+            campaignName: body.campaignName,
+            city: normalizeCityCode(body.city),
+            objective: body.objective,
+            dailyBudgetCents: body.dailyBudgetCents,
+            destinationUrl: body.destinationUrl,
+            adCopy: body.adCopy,
+            accountId: body.accountId,
+            idempotencyKey,
+            spend,
+          });
+          await compliance.persistState(opts.store).catch(() => undefined);
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "ads_campaign_launched",
+            targetType: "ad_campaign",
+            targetId: receipt.externalRef ?? idempotencyKey,
+            detail: {
+              campaignId: campaign.id,
+              platform: body.platform,
+              dailyBudgetCents: body.dailyBudgetCents,
+              ok: receipt.ok,
+              mode: receipt.mode,
+              status: receipt.status,
+            },
+          });
+          eventHub.publish("campaign", {
+            action: "ads_launch",
+            platform: body.platform,
+            campaignId: campaign.id,
+            ok: receipt.ok,
+            externalRef: receipt.externalRef,
+          });
+          return jsonResponse({ receipt }, receipt.ok ? 200 : receipt.status);
+        }
+        // Unreachable duplicate /api/ads/conversions removed (handled above).
 
         // slop.cash (disabled by default)
         if (method === "GET" && path === "/api/slop-cash/status") {
@@ -4642,24 +5927,16 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           });
         }
         if (method === "POST" && path === "/api/slop-cash/preview") {
-          const raw = await readJsonBody(request);
-          const taskId = typeof raw.taskId === "string" && raw.taskId.trim() ? raw.taskId.trim() : "";
-          if (!taskId) throw new HttpValidationError(400, "REQUIRED_FIELD", "taskId is required.");
-          const task = await opts.store.getTask(taskId);
-          if (!task) throw new HttpValidationError(404, "NOT_FOUND", `Task not found: ${taskId}`);
-          const proof =
-            typeof raw.proofId === "string" && raw.proofId.trim()
-              ? await opts.store.getProof(raw.proofId.trim())
-              : (await opts.store.listProofs({ taskId: task.id }))[0] ?? null;
+          const body = parseSlopCashHookRequest(await readJsonBody(request));
+          const task = await opts.store.getTask(body.taskId);
+          if (!task) throw new HttpValidationError(404, "NOT_FOUND", `Task not found: ${body.taskId}`);
+          const proof = body.proofId
+            ? await opts.store.getProof(body.proofId)
+            : (await opts.store.listProofs({ taskId: task.id }))[0] ?? null;
           const preview = slopCashBridge.previewHook(task, proof, {
-            repoSlug: typeof raw.repoSlug === "string" ? raw.repoSlug : undefined,
-            issueNumber: typeof raw.issueNumber === "number" ? raw.issueNumber : undefined,
-            vaultChain:
-              raw.vaultChain === "base" ||
-              raw.vaultChain === "solana" ||
-              raw.vaultChain === "robinhood_4663"
-                ? raw.vaultChain
-                : undefined,
+            repoSlug: body.repoSlug,
+            issueNumber: body.issueNumber,
+            vaultChain: body.vaultChain,
           });
           const persisted = await opts.store.upsertSlopCashHook({
             taskId: task.id,
@@ -4674,34 +5951,33 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ ...preview, hook: persisted });
         }
         if (method === "POST" && path === "/api/slop-cash/settle") {
-          const raw = await readJsonBody(request);
+          const body = parseSlopCashHookRequest(await readJsonBody(request));
           if (!slopCashBridge.isEnabled()) {
             throw new SlopCashDisabledError();
           }
-          const taskId = typeof raw.taskId === "string" && raw.taskId.trim() ? raw.taskId.trim() : "";
-          if (!taskId) throw new HttpValidationError(400, "REQUIRED_FIELD", "taskId is required.");
-          const task = await opts.store.getTask(taskId);
-          if (!task) throw new HttpValidationError(404, "NOT_FOUND", `Task not found: ${taskId}`);
+          const task = await opts.store.getTask(body.taskId);
+          if (!task) throw new HttpValidationError(404, "NOT_FOUND", `Task not found: ${body.taskId}`);
           const campaign = await opts.store.getCampaign(task.campaignId);
           if (!campaign) {
             throw new HttpValidationError(404, "NOT_FOUND", `Campaign not found: ${task.campaignId}`);
           }
-          const proof =
-            typeof raw.proofId === "string" && raw.proofId.trim()
-              ? await opts.store.getProof(raw.proofId.trim())
-              : (await opts.store.listProofs({ taskId: task.id }))[0] ?? null;
+          const proof = body.proofId
+            ? await opts.store.getProof(body.proofId)
+            : (await opts.store.listProofs({ taskId: task.id }))[0] ?? null;
           const res = await slopCashBridge.settleHook({
             campaign,
             task,
             proof,
-            repoSlug: typeof raw.repoSlug === "string" ? raw.repoSlug : undefined,
-            issueNumber: typeof raw.issueNumber === "number" ? raw.issueNumber : undefined,
-            vaultChain:
-              raw.vaultChain === "base" ||
-              raw.vaultChain === "solana" ||
-              raw.vaultChain === "robinhood_4663"
-                ? raw.vaultChain
-                : undefined,
+            repoSlug: body.repoSlug,
+            issueNumber: body.issueNumber,
+            vaultChain: body.vaultChain,
+          });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "slop_cash_settled",
+            targetType: "task",
+            targetId: task.id,
+            detail: { campaignId: campaign.id },
           });
           eventHub.publish("task", { action: "slop_cash_settled", taskId: task.id });
           return jsonResponse(res);
@@ -4714,11 +5990,25 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         }
         if (method === "POST" && path === "/api/daemon/start") {
           daemon.start();
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "daemon_started",
+            targetType: "daemon",
+            targetId: "autopilot",
+            detail: {},
+          });
           const status = daemon.getStatus();
           return jsonResponse({ ...status, enabled: status.running });
         }
         if (method === "POST" && path === "/api/daemon/stop") {
           await daemon.stop();
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "daemon_stopped",
+            targetType: "daemon",
+            targetId: "autopilot",
+            detail: {},
+          });
           const status = daemon.getStatus();
           return jsonResponse({ ...status, enabled: status.running });
         }
@@ -4731,21 +6021,25 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ ok: true, report, status: daemon.getStatus() });
         }
         if (method === "POST" && path === "/api/autopilot/daemon") {
-          const raw = await readJsonBody(request);
-          if (raw.enabled === true) {
+          const body = parseAutopilotDaemonToggle(await readJsonBody(request));
+          if (body.enabled) {
             daemon.start();
           } else {
             await daemon.stop();
           }
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: body.enabled ? "daemon_started" : "daemon_stopped",
+            targetType: "daemon",
+            targetId: "autopilot",
+            detail: { enabled: body.enabled },
+          });
           const status = daemon.getStatus();
           return jsonResponse({ ...status, enabled: status.running });
         }
         if (method === "POST" && path === "/api/autopilot/tick") {
-          const raw = await readJsonBody(request);
-          let campaignId =
-            typeof raw.campaignId === "string" && raw.campaignId.trim()
-              ? raw.campaignId.trim()
-              : undefined;
+          const body = parseAutopilotTick(await readJsonBody(request));
+          let campaignId = body.campaignId;
           if (!campaignId) {
             const campaigns = await opts.store.listCampaigns({ status: "active" });
             campaignId = campaigns[0]?.id ?? NYC_LAUNCH_CAMPAIGN.id;
