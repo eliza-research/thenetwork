@@ -5,6 +5,7 @@ import {
   evaluateNoShow,
   evaluateVenueQuarantine,
   formatBackupVenuePivot,
+  isNameOnlyVenueListing,
   LeakGuard,
   MINUTE,
   shouldPivotToBackupV2,
@@ -610,7 +611,7 @@ export class MeetupCoordinator {
       const canPivot = canPivotBackup(
         reportedClosed,
         reportedFull,
-        !!backup && backup.status === "active",
+        !!backup && backup.status === "active" && !isNameOnlyVenueListing(backup),
         nowMs,
         meetup.startMs,
         meetup.pivoted,
@@ -860,7 +861,7 @@ export class MeetupCoordinator {
         meetup.preBriefSent = true;
         const v = this.resolveVenue(meetup.activeVenueId, meetup);
         const backup = meetup.backupVenueId ? this.host.venues.getVenue(meetup.backupVenueId) : undefined;
-        const backupNote = backup ? ` Backup: ${backup.name}.` : "";
+        const backupNote = backup && !isNameOnlyVenueListing(backup) ? ` Backup: ${backup.name}.` : "";
         const when = whenPhrase(meetup.startMs, tzForCity(meetup.city));
         for (const id of meetup.confirmed) {
           const rec = this.host.party(meetup.meetupId, id);

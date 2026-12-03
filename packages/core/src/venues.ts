@@ -359,6 +359,10 @@ function computeSafetyAcousticsScore(venue: VenueRecord, isNight: boolean): numb
   return Math.max(0, Math.min(100, safetyPts + acousticPts));
 }
 
+export function isNameOnlyVenueListing(venue: Pick<VenueRecord, "id" | "city" | "source">): boolean {
+  return venue.source === "listing" && venue.id.startsWith(`org-${venue.city}-`);
+}
+
 /**
  * Check whether a venue is open at `startMs` in timezone `tz` with at least `bufferMin` remaining
  * before closing. Handles past-midnight slots (`closeMin > 1440`) cleanly.
@@ -370,6 +374,7 @@ export function isVenueOpenAt(
   bufferMin: number,
   parts?: LocalParts
 ): VenueOpenCheck {
+  if (isNameOnlyVenueListing(venue)) return { open: false, remainingMinutes: 0 };
   const resolvedParts = parts ?? localParts(startMs, tz);
   const minuteOfDay = resolvedParts.hour * 60 + resolvedParts.minute;
   const prevWeekday = (resolvedParts.weekday + 6) % 7;
@@ -490,7 +495,7 @@ export function rankVenuesForMatch(
 
   const ranked: VenueCandidateResult[] = [];
   for (const venue of venues) {
-    if (venue.city.trim().toLowerCase() !== cityKey) continue;
+    if (venue.city.trim().toLowerCase() !== cityKey || isNameOnlyVenueListing(venue)) continue;
 
     const travelTimes =
       request.memberAreas.length > 0

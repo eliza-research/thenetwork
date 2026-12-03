@@ -245,7 +245,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     // Mutate one venue, add one organic venue, record visit & rejection
     const target = ALL_SEED_VENUES.find(v => v.city === "sf")!;
     fresh.quarantineVenue(target.id, "m1", START);
-    const organic = fresh.recordOrganicMention("sf", "Sightglass Roasters", "SoMa / Yerba Buena", START);
+    const organic = fresh.recordOrganicMention("sf", "Sightglass Roasters", "SoMa / Yerba Buena");
     fresh.recordVisit("m1", ALL_SEED_VENUES[0]!.id);
     fresh.recordRejection("m2", ALL_SEED_VENUES[1]!.id);
 
