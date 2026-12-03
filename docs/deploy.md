@@ -563,7 +563,7 @@ A restore never changes a role or a privilege on the source server:
 - `--keep-privileges` (a real recovery, runbook-real.md 8.3) keeps the owners and grants. They apply to the objects of the new database only. A recovery also needs `--replay` (with `RESTORE_SOURCE_DATABASE_URL`, a login that can read the source database: the erasures, STOPs, leaves and bans after the backup are replayed, docs/runbook-privacy.md section 3) or `--source-lost`. Each restored text that waits, is parked for leak review or is in doubt takes the source's outcome. A waiting or parked text that the source does not show ends as expired, and a text in doubt keeps its restored state, so a recovery never sends a text again and staff cannot release a parked text twice (spec/databaseRestore.md, "A restored text that is not settled takes the source's outcome, or ends").
 - `--roles` runs `roles.sql` (`CREATE ROLE` and `ALTER ROLE` for the whole server). It is refused on the source server, and on any server when the backup does not name its source. Use it only to rebuild an empty replacement server.
 
-For `--r2 latest`, use the same `BACKUP_PREFIX` as the backup service. If the service uses the default, use `postgres/<PLATFORM_ENV>` for that service's environment. You can also pass the full prefix from the backup log to `--r2`.
+For `--r2 latest`, use the same `BACKUP_PREFIX` as the backup service. If the service uses the default, use `postgres/<PLATFORM_ENV>` for that service's environment. You can also pass the full prefix from the backup log to `--r2`. New run names include the UTC start time to the millisecond and a unique suffix.
 
 ```bash
 # RESTORE_DATABASE_URL: an owner login on the target server (any database; usually the maintenance one).

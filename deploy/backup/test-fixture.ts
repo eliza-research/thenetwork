@@ -41,9 +41,12 @@ export async function fakeBucket(bucket: string, refusePut?: (key: string) => bo
   return { objects, state, env, stop: () => server.stop(true) };
 }
 
-export async function backupCli(command: "backup" | "restore", args: string[], env: Record<string, string>) {
+export async function backupCli(command: "backup" | "restore", args: string[], env: Record<string, string>, { startedAt }: { startedAt?: number } = {}) {
   const script = join(import.meta.dirname, `${command}.ts`);
-  const child = spawnProcess([process.execPath, "--import", "tsx", script, ...args], {
+  const clock = startedAt === undefined ? [] : ["--import", `data:text/javascript,${encodeURIComponent(
+    `import { mock } from "node:test"; mock.timers.enable({ apis: ["Date"], now: ${startedAt} });`,
+  )}`];
+  const child = spawnProcess([process.execPath, ...clock, "--import", "tsx", script, ...args], {
     env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", TMPDIR: process.env.TMPDIR ?? "", ...env },
     stdout: "pipe",
     stderr: "pipe",

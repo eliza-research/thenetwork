@@ -64,6 +64,59 @@ test.skipIf(!pgAvailable)("backup.ts --out without --local uploads and keeps no 
   } finally { await b.stop(); await rm(out, { recursive: true, force: true }); }
 }, T);
 
+test.skipIf(!pgAvailable)("a backup that fails in the same second leaves the completed backup restorable", async () => {
+  let refuseRoles = false;
+  const bucket = await fakeBucket("ntwrk-backups-overlap", key => refuseRoles && key.endsWith("/roles.sql.enc"));
+  const source = new SQL({ url: SRC_URL, max: 1 });
+  const admin = new SQL({ url: ADMIN, max: 1 });
+  const previousDb = `restore_backup_previous_${process.pid}`;
+  const latestDb = `restore_backup_latest_${process.pid}`;
+  const startedAt = Date.UTC(2026, 11, 1, 12, 0, 0, 100);
+  const env = { ...bucket.env, PLATFORM_ENV: "staging", BACKUP_ENCRYPTION_KEY: KEY };
+  const backupAt = (time: number) => backupCli("backup", [], { ...env, BACKUP_DATABASE_URL: SRC_URL }, { startedAt: time });
+  const restoreLatest = (db: string) => backupCli("restore", ["--r2", "latest", "--db", db], { ...env, RESTORE_DATABASE_URL: ADMIN });
+  try {
+    const first = await backupAt(startedAt);
+    expect(first.code, first.logs).toBe(0);
+    const firstPrefix = first.lines.find(line => line.msg === "backup uploaded")?.prefix;
+    expect(firstPrefix).toEqual(expect.any(String));
+
+    await source`insert into public.t values (4)`;
+    refuseRoles = true;
+    const failed = await backupAt(startedAt);
+    expect(failed.code, failed.logs).toBe(1);
+    expect(failed.lines.at(-1)).toMatchObject({ msg: "backup failed" });
+
+    const previous = await restoreLatest(previousDb);
+    expect(previous.code, previous.logs).toBe(0);
+    expect(previous.lines.find(line => line.msg === "downloaded")).toMatchObject({ prefix: firstPrefix });
+    expect(previous.lines.at(-1)).toMatchObject({ msg: "restore checked", rows: 3, mismatches: 0 });
+
+    refuseRoles = false;
+    const third = await backupAt(startedAt + 100);
+    expect(third.code, third.logs).toBe(0);
+    const thirdPrefix = third.lines.find(line => line.msg === "backup uploaded")?.prefix;
+    expect(thirdPrefix).toEqual(expect.any(String));
+    expect(thirdPrefix).not.toBe(firstPrefix);
+
+    const legacyPrefix = "postgres/staging/20261201T120000Z";
+    for (const [key, body] of [...bucket.objects]) {
+      if (key.startsWith(`${firstPrefix}/`)) bucket.objects.set(key.replace(`${firstPrefix}/`, `${legacyPrefix}/`), body);
+    }
+    const latest = await restoreLatest(latestDb);
+    expect(latest.code, latest.logs).toBe(0);
+    expect(latest.lines.find(line => line.msg === "downloaded")).toMatchObject({ prefix: thirdPrefix });
+    expect(latest.lines.at(-1)).toMatchObject({ msg: "restore checked", rows: 4, mismatches: 0 });
+  } finally {
+    await source`delete from public.t where id = 4`;
+    await source.close();
+    await bucket.stop();
+    try {
+      for (const db of [previousDb, latestDb]) await admin.unsafe(`drop database if exists ${db} with (force)`);
+    } finally { await admin.close(); }
+  }
+}, T);
+
 function bucketState(objects: Map<string, Uint8Array>) {
   const files = [...objects].map(([key, body]) => ({ name: key.slice(key.lastIndexOf("/") + 1), bytes: Buffer.from(body) }));
   return {

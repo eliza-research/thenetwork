@@ -189,7 +189,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       const dump = uploaded.lines.find(line => line.msg === "dump");
       expect(dump).toMatchObject({ tables: expect.any(Number), rows: expect.any(Number) });
       const upload = uploaded.lines.find(line => line.msg === "backup uploaded");
-      expect(upload).toMatchObject({ prefix: expect.stringMatching(/^postgres\/core31\/\d{8}T\d{6}Z$/), files: 3, encrypted: true });
+      expect(upload).toMatchObject({ prefix: expect.stringMatching(/^postgres\/core31\/[^/]+$/), files: 3, encrypted: true });
       const prefix = String(upload?.prefix);
       expect([...bucket.objects.keys()]).toEqual([
         `${prefix}/db.dump.enc`, `${prefix}/roles.sql.enc`, `${prefix}/manifest.json`,
