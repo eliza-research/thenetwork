@@ -61,6 +61,10 @@
 {"text":"within 5 miles","asked":"distance","expect":{"distance":{"mode":"radius","miles":5}}}
 {"text":"10","asked":"distance","expect":{"distance":{"mode":"radius","miles":10}}}
 {"text":"25 max","asked":"distance","expect":{"distance":{"mode":"radius","miles":25}}}
+{"text":"5 lol","asked":"distance","expect":{"distance":{"mode":"radius","miles":5}}}
+{"text":"5 haha","asked":"distance","expect":{"distance":{"mode":"radius","miles":5}}}
+{"text":"25 tbh","asked":"distance","expect":{"distance":{"mode":"radius","miles":25}}}
+{"text":"anwhere in the city","asked":"distance","expect":{"distance":{"mode":"city"}}}
 {"text":"just the city","asked":"distance","expect":{"distance":{"mode":"city"}}}
 {"text":"anywhere in nyc is fine","expect":{"distance":{"mode":"city"}}}
 {"text":"the whole city honestly","asked":"distance","expect":{"distance":{"mode":"city"}}}
@@ -79,6 +83,8 @@
 {"text":"city wide","asked":"distance","expect":{"distance":{"mode":"city"}}}
 {"text":"11211","asked":"location","expect":{"location":"11211"}}
 {"text":"zip is 10025","expect":{"location":"10025"}}
+{"text":"I work in 10025 but live in Astoria","asked":"location","expect":{"location":"Astoria"}}
+{"text":"I used to live in 10025 but my ZIP is 11375","asked":"location","expect":{"location":"11375"}}
 {"text":"i live in astoria","expect":{"location":"Astoria"}}
 {"text":"bushwick","asked":"location","expect":{"location":"Bushwick"}}
 {"text":"im in wburg","expect":{"location":"Williamsburg"}}

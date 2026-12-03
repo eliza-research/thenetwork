@@ -472,12 +472,13 @@ function decadeBounds(part: string | undefined, d: number): [number, number] {
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
+  const directTypoRange = asked === "ageRange" && /^btween\s+\d{2}\s+and\s+\d{2}\s*[?!.]*$/.test(whole);
   const affirmedDecade = (text: string, start: number, end: number): boolean =>
     asked === undefined && AFFIRMED_DECADE_PREFIX.test(text.slice(0, start)) && AFFIRMED_DECADE_TAIL.test(text.slice(end));
   for (const s of sentences(t)) {
     const isBare = asked === "ageRange" || /^\s*(?:like\s+|maybe\s+|prob(?:ably)?\s+|around\s+|between\s+|ideally\s+|anyone\s+|anybody\s+)?\d{2}\s*(?:-|to|–)\s*\d{2}\s*(?:ish)?\s*[?!.]*\s*$/.test(whole);
     for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|til|till|~|–|and)\s*(\d{2})(?![\d:\/])/, s.text)) {
-      if (/\band\b/.test(m[0]) && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
+      if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
       if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
       let lo = Number(m[1]), hi = Number(m[2]);
@@ -614,10 +615,11 @@ function readDistance(t: string, asked: OnboardField | undefined): Cand<Distance
       if (ms.length >= 2) best = cand<Distance>(mergeDistance(best?.value, { mode: "multi", markets: ms }), s, m, 0.9);
     }
     if (asked === "distance" && !best) {
-      const m = /^\s*(?:within\s+|about\s+|around\s+|up to\s+|like\s+|maybe\s+|prob(?:ably)?\s+|max\s+)?(\d{1,3})\s*(?:ish|max|tops|or so)?\s*[?!.]*\s*$/.exec(s.text);
-      if (m && slopRadiusMilesInBounds(Number(m[1]))) best = cand<Distance>({ mode: "radius", miles: Number(m[1]) }, s, m, 0.9);
-      const c = /^\s*(?:the\s+|my\s+|your\s+|just\s+(?:the\s+|my\s+|your\s+)?|only\s+(?:the\s+|my\s+|your\s+)?)?(?:city|nyc|anywhere|the whole city|new york|sf|la|chicago|chi|miami|mia)\s*(?:is fine|works|lol|tbh)?\s*[?!.]*\s*$/.exec(s.text);
-      if (c) best = cand<Distance>({ mode: "city" }, s, c, 0.9);
+      const directAnswer = s.text.trim() === t.trim().replace(/[.!?]+$/, "").trimEnd();
+      const m = /^\s*(?:within\s+|about\s+|around\s+|up to\s+|like\s+|maybe\s+|prob(?:ably)?\s+|max\s+)?(\d{1,3})\s*(?:ish|max|tops|or so)?(?:\s+(lol|haha|tbh|ig|i guess))?\s*[?!.]*\s*$/.exec(s.text);
+      if (m && (!m[2] || directAnswer) && slopRadiusMilesInBounds(Number(m[1]))) best = cand<Distance>({ mode: "radius", miles: Number(m[1]) }, s, m, 0.9);
+      const c = /^\s*(?:the\s+|my\s+|your\s+|just\s+(?:the\s+|my\s+|your\s+)?|only\s+(?:the\s+|my\s+|your\s+)?)?(?:city|nyc|anywhere|(anwhere in (?:the )?city)|the whole city|new york|sf|la|chicago|chi|miami|mia)\s*(?:is fine|works|lol|tbh)?\s*[?!.]*\s*$/.exec(s.text);
+      if (c && (!c[1] || directAnswer)) best = cand<Distance>({ mode: "city" }, s, c, 0.9);
     }
   }
   return best;
@@ -650,13 +652,19 @@ const HOME_CTX = /\b(?:i live|i'?m living|im living|living in|live in|based in|b
 const NOT_HOME_CLAUSE = /\b(?:went|was|were|visited|used to|grew up|work|works|working|office|commute|trip|vacation|dinner|drinks|brunch|date|party|show|concert)\b/;
 const NOT_HOME = /\b(?:(?:minutes|mins|min|hours?|hrs?|blocks|stops)\s+(?:away\s+)?(?:from|of|to)|used to live(?: in)?|grew up in|work(?:ing)? in|office (?:is )?in|commute to|visiting|moving from|moved from|went to|going to|date in|dinner in|drinks in|not in|far from|never been to|trip to|vacation in|family in|parents in)(?:\s+the)?\s*$/;
 
+function nonHomeLocationContext(before: string): boolean {
+  if (NOT_HOME.test(before)) return true;
+  const clause = before.split(/,|\bbut\b|\band\b/).pop() ?? "";
+  return NOT_HOME_CLAUSE.test(clause) && !/\b(?:i live|live in|living in|based in|i'?m in|im in|my place|zip)\b/.test(clause);
+}
+
 function readLocation(t: string, asked: OnboardField | undefined, market?: City): Cand<Location> | undefined {
   let best: Cand<Location> | undefined;
   for (const s of sentences(t)) {
     for (const m of all(/(?<![\d$#.\-\/])(?<!\d,)(\d{5})(?:-\d{4})?(?![\d\/])/, s.text)) {
       if (/^\s*(?:mi\b|miles|dollars|bucks|steps|people|followers)/.test(s.text.slice(m.index + m[0].length))) continue;
-      if (/\$\s*$/.test(s.text.slice(0, m.index))) continue;
-      if (/\bnot\s*$/.test(s.text.slice(0, m.index))) continue;
+      const before = s.text.slice(0, m.index);
+      if (/\$\s*$/.test(before) || /\bnot\s*$/.test(before) || nonHomeLocationContext(before)) continue;
       const zip = m[1]!;
       best = cand<Location>({ zip, known: isKnownZip(zip) }, s, m, 0.95);
     }
@@ -668,9 +676,7 @@ function readLocation(t: string, asked: OnboardField | undefined, market?: City)
       const entries = AREA_INDEX.get(canon);
       if (!entries?.length) continue;
       const before = s.text.slice(0, m.index);
-      if (NOT_HOME.test(before.trimEnd() + " ") || NOT_HOME.test(before)) continue;
-      const clause = before.split(/,|\bbut\b|\band\b/).pop() ?? "";
-      if (NOT_HOME_CLAUSE.test(clause) && !/\b(?:i live|live in|living in|based in|i'?m in|im in|my place|zip)\b/.test(clause)) continue;
+      if (nonHomeLocationContext(before)) continue;
       const ok = asked === "location" || asked === "distance" || HOME_CTX.test(before.split(/\bbut\b/).pop() ?? "") || short || /\b\d{2}\s*\/?\s*(?:f|m|nb)\b|\b[mwf]4[mwfa]\b|\b(?:i'?m|im|i am)\b/.test(before) || /^\s*(?:based|girl|guy|resident|native|here|area)\b/.test(s.text.slice(m.index + m[0].length));
       if (!ok) continue;
       const pick = market ? entries.find(e => e.market === market) : entries.length === 1 ? entries[0] : undefined;
