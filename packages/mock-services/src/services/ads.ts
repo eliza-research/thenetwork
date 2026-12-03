@@ -325,11 +325,11 @@ export async function handleAdsRequest(
 
     if (req.method === "POST" && (normSub === "/open_api/v1.3/campaign/status/update" || normSub === "/campaign/status/update")) {
       const ids = Array.isArray(body.campaign_ids) ? body.campaign_ids.map(String) : [];
-      const optStatus = strField(body, "opt_status", "");
+      const operationStatus = strField(body, "operation_status", "");
       const nextStatus =
-        optStatus === "CAMPAIGN_STATUS_DISABLE" ? "PAUSED" : optStatus === "CAMPAIGN_STATUS_ENABLE" ? "ACTIVE" : null;
+        operationStatus === "DISABLE" ? "PAUSED" : operationStatus === "ENABLE" ? "ACTIVE" : null;
       if (nextStatus === null) {
-        return { service, response: jsonResponse({ code: 40001, message: "Invalid opt_status" }, 400, headers), rateLimit: rateMeta };
+        return { service, response: jsonResponse({ code: 40001, message: "Invalid operation_status" }, 400, headers), rateLimit: rateMeta };
       }
       for (const cid of ids) {
         const camp = ctx.state.adCampaigns.get(cid);
