@@ -11,8 +11,20 @@ describe("validatePublicHttpsUrl SSRF hardening", () => {
     "https://[::127.0.0.1]/",
     "https://[::169.254.169.254]/latest/meta-data/",
     "https://[64:ff9b::169.254.169.254]/",
+    // NAT64 local-use prefix 64:ff9b:1::/48 (RFC 8215): the embedded IPv4 is the
+    // last 32 bits, so these all reach a private address.
+    "https://[64:ff9b:1::a9fe:a9fe]/",
+    "https://[64:ff9b:1::169.254.169.254]/",
+    "https://[64:ff9b:1:0:0:0:a9fe:a9fe]/",
+    "https://[64:ff9b:1::a9fe:a9fe]/latest/meta-data/",
+    "https://[64:ff9b:1::c0a8:0101]/",
+    "https://[64:ff9b:1::0a00:0001]/",
   ])("rejects SSRF bypass URL %s", (url) => {
     expect(() => validatePublicHttpsUrl(url, "url")).toThrow(/cannot target localhost or private/);
+  });
+
+  test("accepts a public IPv4 embedded in the NAT64 local-use prefix", () => {
+    expect(() => validatePublicHttpsUrl("https://[64:ff9b:1::0808:0808]/", "url")).not.toThrow();
   });
 
   test("accepts valid public HTTPS URLs", () => {

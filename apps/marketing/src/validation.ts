@@ -425,6 +425,23 @@ function isPrivateIpAddress(rawHost: string): boolean {
     if (nat64Dot?.[1]) {
       return isPrivateIpAddress(nat64Dot[1]);
     }
+    // NAT64 local-use prefix 64:ff9b:1::/48 (RFC 8215): the embedded IPv4 is the
+    // last 32 bits whatever the middle compression, so 64:ff9b:1::a9fe:a9fe and
+    // 64:ff9b:1:0:0:0:a9fe:a9fe both embed 169.254.169.254.
+    if (host.startsWith("64:ff9b:1:")) {
+      const localDot = /:(\d+\.\d+\.\d+\.\d+)$/.exec(host);
+      if (localDot?.[1]) {
+        return isPrivateIpAddress(localDot[1]);
+      }
+      const groups = host.split(":").filter(Boolean);
+      const hi = groups.at(-2);
+      const lo = groups.at(-1);
+      if (hi !== undefined && lo !== undefined && /^[0-9a-f]{1,4}$/.test(hi) && /^[0-9a-f]{1,4}$/.test(lo)) {
+        const hiVal = parseInt(hi, 16);
+        return isPrivateIpv4Octets((hiVal >> 8) & 0xff, hiVal & 0xff);
+      }
+      return true;
+    }
     const firstHextet = host.split(":")[0] ?? "";
     const firstVal = firstHextet ? parseInt(firstHextet, 16) : 0;
     if ((firstVal & 0xfe00) === 0xfc00) return true;
