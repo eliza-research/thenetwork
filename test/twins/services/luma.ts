@@ -16,6 +16,13 @@ export interface LumaStoredEvent {
   api_id: string;
   url: string;
   name: string;
+  description?: string;
+  calendar_api_id?: string;
+  geo_address_info?: {
+    city?: string;
+    city_state?: string;
+    full_address?: string;
+  };
   start_at: string;
   end_at: string;
   timezone: string;
@@ -54,7 +61,7 @@ export interface LumaTwin {
   readonly events: Map<string, LumaStoredEvent>;
   fault(rule: FaultRule): void;
   clearFaults(): void;
-  /** Seed or update a guest record for an event (readable via GET /v1/events/guests/get). */
+  addCalendarEvent(event: Omit<LumaStoredEvent, "payload" | "createdAtMs"> & { payload?: Record<string, unknown>; createdAtMs?: number }): LumaStoredEvent;
   registerGuest(guest: LumaStoredGuest): LumaStoredGuest;
   getGuest(eventId: string, guestId: string): LumaStoredGuest | undefined;
   /** Build a signed Luma webhook supporting BOTH `t=...,v1=...` provider format and `sha256=...` format. */
@@ -92,6 +99,53 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
   const guests = new Map<string, LumaStoredGuest>();
   const idempotency = new Map<string, { bodyText: string; response: Record<string, unknown> }>();
   let eventSeq = 1;
+
+  const seedCalendarEvents = () => {
+    const start1 = new Date(clock.now() + 2 * 86_400_000).toISOString();
+    const end1 = new Date(clock.now() + 2 * 86_400_000 + 7_200_000).toISOString();
+    const start2 = new Date(clock.now() + 3 * 86_400_000).toISOString();
+    const end2 = new Date(clock.now() + 3 * 86_400_000 + 7_200_000).toISOString();
+    const defaults: LumaStoredEvent[] = [
+      {
+        id: "evt_luma_cal_nyc_1",
+        api_id: "evt_luma_cal_nyc_1",
+        url: "https://lu.ma/twin-nyc-coffee-salon",
+        name: "NYC Indie Bookstore & Coffee Salon",
+        description: "Casual neighborhood coffee and book exchange in Greenwich Village.",
+        calendar_api_id: "cal-nyc-default",
+        geo_address_info: {
+          city: "New York",
+          city_state: "New York, NY",
+          full_address: "112 MacDougal St, New York, NY 10012",
+        },
+        start_at: start1,
+        end_at: end1,
+        timezone: "America/New_York",
+        payload: {},
+        createdAtMs: clock.now(),
+      },
+      {
+        id: "evt_luma_cal_sf_1",
+        api_id: "evt_luma_cal_sf_1",
+        url: "https://lu.ma/twin-sf-mission-walk",
+        name: "San Francisco Mission Coffee & Walk",
+        description: "Morning espresso meetup and Dolores Park walk for locals.",
+        calendar_api_id: "cal-sf-default",
+        geo_address_info: {
+          city: "San Francisco",
+          city_state: "San Francisco, CA",
+          full_address: "600 Guerrero St, San Francisco, CA 94110",
+        },
+        start_at: start2,
+        end_at: end2,
+        timezone: "America/Los_Angeles",
+        payload: {},
+        createdAtMs: clock.now(),
+      },
+    ];
+    for (const ev of defaults) events.set(ev.id, ev);
+  };
+  seedCalendarEvents();
 
   const guestKey = (eventId: string, guestId: string) => `${eventId}::${guestId}`;
 
@@ -132,11 +186,31 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
 
         const id = `evt_luma_twin_${eventSeq++}`;
         const eventUrl = `https://lu.ma/${id}`;
+        const rawGeo =
+          (payload.geo_address_info && typeof payload.geo_address_info === "object"
+            ? (payload.geo_address_info as Record<string, unknown>)
+            : payload.geo_address_json && typeof payload.geo_address_json === "object"
+              ? (payload.geo_address_json as Record<string, unknown>)
+              : undefined);
+        const geoAddressInfo = rawGeo
+          ? {
+              ...(typeof rawGeo.city === "string" ? { city: rawGeo.city } : {}),
+              ...(typeof rawGeo.city_state === "string" ? { city_state: rawGeo.city_state } : {}),
+              ...(typeof rawGeo.full_address === "string"
+                ? { full_address: rawGeo.full_address }
+                : typeof rawGeo.address === "string"
+                  ? { full_address: rawGeo.address }
+                  : {}),
+            }
+          : undefined;
         const stored: LumaStoredEvent = {
           id,
           api_id: id,
           url: eventUrl,
           name,
+          ...(typeof payload.description === "string" ? { description: payload.description } : {}),
+          ...(typeof payload.calendar_api_id === "string" ? { calendar_api_id: payload.calendar_api_id } : {}),
+          ...(geoAddressInfo ? { geo_address_info: geoAddressInfo } : {}),
           start_at: typeof payload.start_at === "string" ? payload.start_at : new Date(clock.now()).toISOString(),
           end_at: typeof payload.end_at === "string" ? payload.end_at : new Date(clock.now() + 7200_000).toISOString(),
           timezone: typeof payload.timezone === "string" ? payload.timezone : "America/New_York",
@@ -212,6 +286,32 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
         });
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/calendar/list-events") {
+        const calId = url.searchParams.get("calendar_api_id")?.trim() || undefined;
+        const limitRaw = Number(url.searchParams.get("pagination_limit") ?? "20");
+        const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(100, Math.floor(limitRaw)) : 20;
+        const matched = [...events.values()].filter((ev) => !calId || ev.calendar_api_id === calId);
+        const page = matched.slice(0, limit);
+        return jsonResponse({
+          entries: page.map((ev) => ({
+            api_id: ev.api_id,
+            event: {
+              api_id: ev.api_id,
+              id: ev.id,
+              name: ev.name,
+              url: ev.url,
+              description: ev.description ?? "",
+              start_at: ev.start_at,
+              end_at: ev.end_at,
+              timezone: ev.timezone,
+              ...(ev.calendar_api_id ? { calendar_api_id: ev.calendar_api_id } : {}),
+              ...(ev.geo_address_info ? { geo_address_info: ev.geo_address_info } : {}),
+            },
+          })),
+          has_more: matched.length > page.length,
+        });
+      }
+
       return jsonResponse({ message: `Unknown Luma route: ${req.method} ${url.pathname}` }, 404);
     },
   });
@@ -253,6 +353,15 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
     events,
     fault: (rule) => server.fault(rule),
     clearFaults: () => server.clearFaults(),
+    addCalendarEvent(event) {
+      const stored: LumaStoredEvent = structuredClone({
+        ...event,
+        payload: event.payload ?? {},
+        createdAtMs: event.createdAtMs ?? clock.now(),
+      });
+      events.set(stored.id, stored);
+      return stored;
+    },
     registerGuest(guest) {
       const copy = structuredClone(guest);
       guests.set(guestKey(copy.event_id, copy.id), copy);
@@ -278,6 +387,7 @@ export async function createLumaTwin(opts: LumaTwinOptions = {}): Promise<LumaTw
       guests.clear();
       idempotency.clear();
       eventSeq = 1;
+      seedCalendarEvents();
     },
     stop: () => server.stop(),
   };

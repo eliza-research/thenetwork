@@ -47,7 +47,7 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
     new Map<string, TurnstileSiteConfig>(
       Object.entries(
         opts.sites ?? {
-          [defaultSecret]: { hostname: defaultHostname, singleUse: false },
+          [defaultSecret]: { hostname: defaultHostname, singleUse: true },
         },
       ),
     );
@@ -125,7 +125,7 @@ export async function createTurnstileTwin(opts: TurnstileTwinOptions = {}): Prom
         );
       }
 
-      if (site.singleUse) {
+      if (site.singleUse !== false) {
         const key = `${secret}:${token}`;
         if (usedTokens.has(key)) {
           return jsonResponse({ success: false, "error-codes": ["timeout-or-duplicate"] }, 200);

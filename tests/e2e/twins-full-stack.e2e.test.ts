@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { webhookPoster } from "../../deploy/backend/ops.ts";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { createOps, opsConfigFromEnv, PgAlertStore, runtimeProbe, webhookPoster } from "../../deploy/backend/ops.ts";
 import { assertBucketPrivate } from "../../deploy/backup/lib.ts";
 import {
   dispatchLumaCreateEvent,
@@ -26,8 +26,15 @@ import { LUMA_WEBHOOK_PATH, WEBHOOK_PATH } from "../../packages/network/service/
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { photoScreenFromEnv } from "../../packages/platform/src/photo-screen.ts";
 import { PHOTO_CONSENT } from "../../packages/platform/src/photos.ts";
-import { GooglePlacesProvider, YelpFusionProvider } from "../../packages/platform/src/venue-provider.ts";
-import { Browser, newPhone, pgAvailable, startStack, type Stack } from "./harness.ts";
+import {
+  GooglePlacesNewVenueProvider,
+  GooglePlacesProvider,
+  YelpFusionProvider,
+  YelpMcpVenueProvider,
+} from "../../packages/platform/src/venue-provider.ts";
+import { LumaEventsProvider } from "../../packages/platform/src/external-recs/events.ts";
+import { MunicipalOpenDataProvider } from "../../packages/platform/src/external-recs/municipal.ts";
+import { Browser, newPhone, pgAvailable, startStack, type TwinStack } from "./harness.ts";
 
 const T = 180_000;
 
@@ -54,9 +61,9 @@ function makePng(tag: string): Uint8Array {
   return out;
 }
 
-async function twinSignIn(st: Stack, app: AppId, phone: string, browser: Browser, code: string) {
+async function twinSignIn(st: TwinStack, app: AppId, phone: string, browser: Browser, code: string) {
   st.clock.advance(31_000);
-  st.fleet!.twilioVerify.setNextCode(code);
+  st.fleet.twilioVerify.setNextCode(code);
   const start = await st.site(app, "/api/auth/otp/start", {
     browser,
     json: { phone, turnstileToken: `valid-tok-${code}` },
@@ -70,7 +77,7 @@ async function twinSignIn(st: Stack, app: AppId, phone: string, browser: Browser
 }
 
 async function twinJoin(
-  st: Stack,
+  st: TwinStack,
   app: AppId,
   phone: string,
   code: string,
@@ -94,7 +101,7 @@ async function twinJoin(
 
 describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + TwinFleet", () => {
   describe("Journeys 1, 2 & 4 (Blooio + Twilio Verify + Turnstile + R2 SigV4 + Workers AI Clef + Luma + Meetup + NYC Parks)", () => {
-    let st: Stack;
+    let st: TwinStack;
     let sql: SQL;
 
     beforeAll(async () => {
@@ -142,9 +149,36 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       const info = (await (await st.site("friends", "/api/app")).json()) as { consent: { version: string } };
       const joined = await st.site("friends", "/api/join", {
         browser,
-        json: { firstName: "Elena", age: 29, consent: { sms: true, version: info.consent.version } },
+        json: {
+          firstName: "Elena",
+          age: 29,
+          consent: { sms: true, version: info.consent.version },
+          attribution: {
+            utmSource: "twins-e2e",
+            utmMedium: "poster",
+            utmCampaign: "nyc-launch",
+            entrySurface: "web",
+          },
+        },
       });
       expect(joined.status).toBe(200);
+
+      await vi.waitFor(() => {
+        expect(fleet.webhooksSink.attributions.length).toBeGreaterThanOrEqual(1);
+      });
+      expect(fleet.webhooksSink.attributions.at(-1)!.body).toMatchObject({
+        app: "friends",
+        isAdultVerified: true,
+        attribution: {
+          utmSource: "twins-e2e",
+          utmMedium: "poster",
+          utmCampaign: "nyc-launch",
+          entrySurface: "web",
+        },
+      });
+
+      const healthRes = await fetch(`${st.backendOrigin}/healthz`);
+      expect(healthRes.status).toBe(200);
 
       await st.svc.tick();
       const outboundMsg = [...fleet.blooio.messages.values()].find((m) => m.to === phone);
@@ -383,11 +417,42 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
         await expect(importPublicEvents(sql, st.clock, fetch, devEnv)).rejects.toThrow();
       }
       fleet.publicEvents.setFaultMode("none");
+
+      const lumaCalRes = await new LumaEventsProvider().fetchCandidates(
+        { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: ["coffee"], audienceCeiling: "AudienceAdult18", limit: 5 },
+        {
+          clock: st.clock,
+          env: { ...st.twinEnv, LUMA_WEB_BASE_URL: undefined, LUMA_PUBLIC_CITY_DISCOVERY: "0" },
+          allowLiveNetwork: true,
+          userAgent: "ntwrk-e2e-twins",
+          timeoutMs: 5_000,
+          maxResponseBytes: 512 * 1024,
+        },
+      );
+      expect(lumaCalRes.ok).toBe(true);
+      expect(lumaCalRes.candidates.length).toBeGreaterThanOrEqual(1);
+
+      const muniProvider = new MunicipalOpenDataProvider();
+      for (const city of ["nyc", "sf", "la", "chicago", "miami"] as const) {
+        const muniRes = await muniProvider.fetchCandidates(
+          { city, domain: "friendship", kind: "ExtPublicMunicipalEvent", publicTags: [], audienceCeiling: "AudienceAllAges", limit: 3 },
+          {
+            clock: st.clock,
+            env: st.twinEnv,
+            allowLiveNetwork: true,
+            userAgent: "ntwrk-e2e-twins",
+            timeoutMs: 5_000,
+            maxResponseBytes: 512 * 1024,
+          },
+        );
+        expect(muniRes.ok).toBe(true);
+        expect(muniRes.candidates.length).toBeGreaterThanOrEqual(1);
+      }
     }, T);
   });
 
   describe("Journey 3 (Matchmaking + Google Places/Yelp Venues + Surplus 503->OpenAI Fallback + Eliza Cloud Delivery/Receipt/422)", () => {
-    let st: Stack;
+    let st: TwinStack;
     let sql: SQL;
     const fallbacks: FallbackInfo[] = [];
 
@@ -424,6 +489,16 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       expect((await yProvider.verifyVenueOpen(yCafe, st.clock.now())).status).toBe("operational");
       fleet.venues.setYelpClosed("twin-yelp-cafe-01", true, false);
       expect((await yProvider.verifyVenueOpen(yCafe, st.clock.now())).status).toBe("closed_permanent");
+
+      const gNew = new GooglePlacesNewVenueProvider({ env: st.twinEnv, clock: st.clock });
+      const gNewVenues = await gNew.searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, st.clock.now());
+      const gNewBook = gNewVenues.find((v) => v.googlePlaceId === "ChIJ_twin_nyc_book_02")!;
+      expect(gNewBook?.allAges).toBe(true);
+
+      const yMcp = new YelpMcpVenueProvider({ env: st.twinEnv, clock: st.clock });
+      const yBakery = yVenues.find((v) => v.yelpId === "twin-yelp-bakery-02")!;
+      const ySignals = await yMcp.getVenueTiebreakSignals(yBakery);
+      expect(ySignals?.goodForGroups).toBe(true);
 
       const p1 = newPhone();
       const p2 = newPhone();
@@ -505,13 +580,16 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
   });
 
   describe("Journey 5 (Eliza Cloud SSO + Profile-Review Proof + HTTPS Calendar Preload + CF Access JWKS + Ops/Backup Webhooks)", () => {
-    let st: Stack;
+    let st: TwinStack;
+    let sql: SQL;
 
     beforeAll(async () => {
       st = await startStack({ twins: true, twinCloudAuthApp: "peon" });
+      sql = new SQL({ url: st.url, max: 2 });
     }, T);
 
     afterAll(async () => {
+      await sql?.close();
       await st?.close();
     });
 
@@ -619,6 +697,22 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       const alertPoster = webhookPoster(fleet.webhooksSink.alertWebhookUrl);
       expect(await alertPoster({ text: "e2e alert", source: "the-network-backend", env: "dev", alerts: [] })).toBe(true);
       expect(fleet.webhooksSink.alerts).toHaveLength(1);
+
+      const opsConfig = opsConfigFromEnv(st.twinEnv, {
+        env: "dev",
+        build: "e2e-twins",
+        deployed: false,
+        warn: () => {},
+      });
+      const ops = createOps({
+        config: opsConfig,
+        probes: () => [...st.svc.runtimes.values()].map(runtimeProbe),
+        store: new PgAlertStore(sql),
+        now: () => st.clock.now(),
+        log: { info() {}, warn() {}, error() {} },
+      });
+      await ops.tick();
+      expect(fleet.webhooksSink.opsHeartbeats.length).toBeGreaterThanOrEqual(1);
 
       const backupHb = await fleet.tls.fetch(fleet.webhooksSink.backupHeartbeatUrl);
       expect(backupHb.status).toBe(204);

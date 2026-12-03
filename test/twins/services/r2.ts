@@ -209,8 +209,11 @@ export async function createR2Twin(opts: R2TwinOptions = {}): Promise<R2Twin> {
         accessKeyId: bucketCfg.accessKeyId,
         secretAccessKey: bucketCfg.secretAccessKey,
       };
-      const verified = verifySigV4(req, bodyBytes, bucketCred, { region, service: "s3" });
+      const verified = verifySigV4(req, bodyBytes, bucketCred, { region, service: "s3", nowMs: clock.now() });
       if (!verified.ok) {
+        if (verified.reason === "expired_presign") {
+          return s3ErrorXml("AccessDenied", "Request has expired", 403);
+        }
         const code =
           verified.reason === "unknown_access_key"
             ? "InvalidAccessKeyId"

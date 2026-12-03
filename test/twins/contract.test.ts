@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, X509Certificate } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { AccessVerifier } from "../../apps/observatory/src/staff.ts";
 import { webhookPoster } from "../../deploy/backend/ops.ts";
@@ -18,6 +18,7 @@ import {
   dispatchLumaUpdateGuestStatus,
   dispatchMeetupCreateEvent,
   dispatchMeetupPollRsvps,
+  buildMeetupPollRsvpsRequest,
   normalizeLumaWebhookEvent,
   verifyLumaProviderWebhookSignature,
   verifyLumaWebhookSignature,
@@ -84,7 +85,26 @@ import { photoScreenFromEnv } from "../../packages/platform/src/photo-screen.ts"
 import { R2PhotoStorage } from "../../packages/platform/src/photos.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
 import { CloudflareTurnstile, turnstileFromEnv } from "../../packages/platform/src/turnstile.ts";
-import { GooglePlacesProvider, YelpFusionProvider } from "../../packages/platform/src/venue-provider.ts";
+import {
+  GOOGLE_PLACES_NEW_FIELD_MASK,
+  GooglePlacesNewVenueProvider,
+  GooglePlacesProvider,
+  YelpFusionProvider,
+  YelpMcpVenueProvider,
+} from "../../packages/platform/src/venue-provider.ts";
+import {
+  EventbriteEventsProvider,
+  LumaEventsProvider,
+  MeetupEventsProvider,
+  PartifulMemberEventsProvider,
+} from "../../packages/platform/src/external-recs/events.ts";
+import {
+  HnHiringProvider,
+  IndeedMcpJobsProvider,
+  PublicAtsJobsProvider,
+  TaskRabbitThumbtackGigProvider,
+} from "../../packages/platform/src/external-recs/career.ts";
+import { MunicipalOpenDataProvider } from "../../packages/platform/src/external-recs/municipal.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
 import { createPresignedSigV4Url, createTwinServer, TwinFleet } from "./index.ts";
 
@@ -208,12 +228,26 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(env.R2_ENDPOINT).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(env.GOOGLE_PLACES_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
     expect(env.YELP_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v3$/);
+    expect(env.YELP_MCP_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
     expect(env.LUMA_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(env.MEETUP_GRAPHQL_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/gql-ext$/);
     expect(env.NETWORK_CLOUD_DELIVERY_ORIGIN).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(env.PUBLIC_EVENTS_FEED_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/resource\/w3wp-dpdi\.json$/);
+    expect(env.MUNICIPAL_OPENDATA_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/municipal$/);
     expect(env.OBSERVATORY_CF_ACCESS_CERTS_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/cdn-cgi\/access\/certs$/);
     expect(env.BACKUP_HEARTBEAT_URL).toMatch(/^https:\/\/127\.0\.0\.1:\d+\/backup\/heartbeat$/);
+    expect(env.LUMA_WEB_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/web\/luma$/);
+    expect(env.EVENTBRITE_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/events\/eventbrite$/);
+    expect(env.EVENTBRITE_WEB_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/web\/eventbrite$/);
+    expect(env.PARTIFUL_WEB_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/web\/partiful$/);
+    expect(env.ATS_GREENHOUSE_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/ats\/greenhouse$/);
+    expect(env.ATS_LEVER_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/ats\/lever$/);
+    expect(env.ATS_ASHBY_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/ats\/ashby$/);
+    expect(env.INDEED_MCP_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp\/jobs$/);
+    expect(env.ADZUNA_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/jobs\/adzuna$/);
+    expect(env.HN_ALGOLIA_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/discovery\/hn$/);
+    expect(env.TASKRABBIT_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/exchange\/taskrabbit\/v1$/);
+    expect(env.THUMBTACK_API_BASE_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/exchange\/thumbtack\/v1$/);
     expect(env.NODE_EXTRA_CA_CERTS).toBe(fleet.tls.caCertPath);
 
     const futureMs = clock.now() + 60_000;
@@ -392,6 +426,14 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
 
   test("Turnstile twin via turnstileFromEnv and CloudflareTurnstile with TURNSTILE_VERIFY_URL", async () => {
     const env = devEnv();
+    const defaultVerifier = turnstileFromEnv(env);
+    expect(await defaultVerifier.verify("tok-default-1", "1.2.3.4", ["ntwrk.party"])).toBe(true);
+    expect(await defaultVerifier.verify("tok-default-1", "1.2.3.4", ["ntwrk.party"])).toBe(false);
+    expect(JSON.parse(fleet.traffic("turnstile").at(-1)!.responseBodyText)).toMatchObject({
+      success: false,
+      "error-codes": ["timeout-or-duplicate"],
+    });
+
     fleet.turnstile.registerSite("secret-slop", { hostname: "slop.date", singleUse: true });
 
     const fromEnv = turnstileFromEnv({ ...env, TURNSTILE_SECRET_KEY: "secret-slop" });
@@ -606,6 +648,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       url: `${fleet.r2.endpoint}/${backupsBucket.bucket}/p/a.txt`,
       credentials: backupsBucket,
       nowMs: clock.now(),
+      expiresSec: 60,
     });
     const presignOk = await fetch(presigned);
     expect(presignOk.status).toBe(200);
@@ -613,6 +656,13 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
 
     const tamperedPresign = `${presigned.slice(0, -4)}0000`;
     expect((await fetch(tamperedPresign)).status).toBe(403);
+
+    clock.advance(61_000);
+    const expiredPresign = await fetch(presigned);
+    expect(expiredPresign.status).toBe(403);
+    const expiredBody = await expiredPresign.text();
+    expect(expiredBody).toContain("<Code>AccessDenied</Code>");
+    expect(expiredBody).toContain("Request has expired");
 
     const unauth = await fetch(`${fleet.r2.endpoint}/${backupsBucket.bucket}/p/a.txt`);
     expect(unauth.status).toBe(400);
@@ -663,6 +713,73 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
 
     fleet.venues.setYelpClosed("twin-yelp-cafe-01", true, false);
     expect((await yProvider.verifyVenueOpen(yCafe, clock.now())).status).toBe("closed_permanent");
+
+    const fullMaskRes = await fetch(`${fleet.venues.googleBaseUrl}/places/ChIJ_twin_nyc_book_02`, {
+      headers: {
+        "x-goog-api-key": fleet.venues.googleApiKey,
+        "x-goog-fieldmask": GOOGLE_PLACES_NEW_FIELD_MASK,
+      },
+    });
+    expect(fullMaskRes.status).toBe(200);
+    expect(await fullMaskRes.json()).toMatchObject({
+      id: "ChIJ_twin_nyc_book_02",
+      goodForChildren: true,
+      goodForGroups: true,
+      servesBeer: false,
+      servesWine: false,
+      servesCocktails: false,
+      reservable: false,
+      accessibilityOptions: {
+        wheelchairAccessibleEntrance: true,
+        wheelchairAccessibleSeating: true,
+      },
+    });
+
+    const gNew = new GooglePlacesNewVenueProvider({ env, clock });
+    expect(gNew.isConfigured()).toBe(true);
+    const gNewVenues = await gNew.searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, clock.now());
+    const gNewBook = gNewVenues.find((v) => v.googlePlaceId === "ChIJ_twin_nyc_book_02")!;
+    expect(gNewBook).toBeDefined();
+    expect(gNewBook.allAges).toBe(true);
+    expect(gNewBook.walkInGroupCapacity).toBe(10);
+    const liveStatus = await gNew.checkVenueLiveOpenStatus(gNewBook, { forceCheck: true });
+    expect(liveStatus.status).toBe("operational");
+    expect(liveStatus.attributes).toMatchObject({
+      goodForChildren: true,
+      goodForGroups: true,
+      servesBeer: false,
+      servesWine: false,
+      servesCocktails: false,
+      reservable: false,
+      minorSafe: true,
+    });
+
+    const yelpMcp = new YelpMcpVenueProvider({ env, clock });
+    expect(yelpMcp.isConfigured()).toBe(true);
+    fleet.venues.setYelpMcpSignals("twin-yelp-bakery-02", {
+      noiseLevel: "quiet",
+      servesVegetarian: true,
+      servesVegan: true,
+      halalFriendly: true,
+      goodForGroups: true,
+    });
+    const yBakery = yVenues.find((v) => v.yelpId === "twin-yelp-bakery-02")!;
+    const tiebreak = await yelpMcp.getVenueTiebreakSignals(yBakery);
+    expect(tiebreak).toMatchObject({
+      venueId: yBakery.id,
+      noiseLevel: "quiet",
+      servesVegetarian: true,
+      servesVegan: true,
+      halalFriendly: true,
+      goodForGroups: true,
+      cacheHit: false,
+    });
+    const badMcp = await fetch(fleet.venues.yelpMcpUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer wrong-key" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "yelp_venue_tiebreak", arguments: {} } }),
+    });
+    expect(badMcp.status).toBe(401);
   });
 
   test("Luma twin via dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, and readLumaGuest using LUMA_API_BASE_URL", async () => {
@@ -758,6 +875,22 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
         nowMs: clock.now(),
       }),
     ).toBe(true);
+
+    const lumaEvents = new LumaEventsProvider();
+    const calRes = await lumaEvents.fetchCandidates(
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: ["coffee"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      {
+        clock,
+        env: { ...env, LUMA_WEB_BASE_URL: undefined, LUMA_PUBLIC_CITY_DISCOVERY: "0" },
+        allowLiveNetwork: true,
+        userAgent: "ntwrk-twin-test",
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+      },
+    );
+    expect(calRes.ok).toBe(true);
+    expect(calRes.candidates.some((c) => c.title.includes("NYC Indie Bookstore"))).toBe(true);
+    expect(calRes.candidates.every((c) => !c.title.includes("San Francisco"))).toBe(true);
   });
 
   test("Meetup GraphQL twin via dispatchMeetupCreateEvent and dispatchMeetupPollRsvps using MEETUP_GRAPHQL_URL", async () => {
@@ -796,6 +929,52 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       confirmedAdult18Plus: true,
       answeredScreeningQuestion: true,
     });
+
+    const screeningReq = buildMeetupPollRsvpsRequest(created.eventExternalId, fleet.meetup.oauthAccessToken, {
+      projection: "screening",
+      env,
+    });
+    const screeningRawRes = await fetch(screeningReq.url, {
+      method: screeningReq.method,
+      headers: screeningReq.headers,
+      body: JSON.stringify(screeningReq.body),
+    });
+    const screeningJson = (await screeningRawRes.json()) as { data: { event: { rsvps: { edges: Array<{ node: Record<string, unknown> }> } } } };
+    const screeningNode = screeningJson.data.event.rsvps.edges[0]!.node;
+    expect(screeningNode.status).toBe("YES");
+    expect(screeningNode.id).toBeUndefined();
+    expect(screeningNode.member).toBeUndefined();
+
+    const statusOnlyRawRes = await fetch(fleet.meetup.graphqlUrl, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${fleet.meetup.oauthAccessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        query: "query PollEventRsvps($eventId: ID!) { event(id: $eventId) { id status rsvps(first: 50) { edges { node { status updated } } } } }",
+        variables: { eventId: created.eventExternalId, projection: "status_only" },
+      }),
+    });
+    const statusOnlyJson = (await statusOnlyRawRes.json()) as { data: { event: { rsvps: { edges: Array<{ node: Record<string, unknown> }> } } } };
+    const statusOnlyNode = statusOnlyJson.data.event.rsvps.edges[0]!.node;
+    expect(statusOnlyNode.status).toBe("YES");
+    expect(statusOnlyNode.id).toBeUndefined();
+    expect(statusOnlyNode.member).toBeUndefined();
+
+    const meetupSearch = await new MeetupEventsProvider().fetchCandidates(
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: ["coffee"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      {
+        clock,
+        env,
+        allowLiveNetwork: true,
+        userAgent: "ntwrk-twin-test",
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+      },
+    );
+    expect(meetupSearch.ok).toBe(true);
+    expect(meetupSearch.candidates.length).toBeGreaterThanOrEqual(1);
 
     fleet.meetup.setEventStatus(created.eventExternalId, "AUTOSCHED_CANCELLED");
     const cancelledPoll = await dispatchMeetupPollRsvps(created.eventExternalId, fleet.meetup.oauthAccessToken, {
@@ -1124,6 +1303,17 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       cacheMs: 60_000,
     });
 
+    const certsPayload = (await (await fetch(fleet.cfAccess.certsUrl)).json()) as {
+      keys: Array<{ kid: string }>;
+      public_certs: Array<{ kid: string; cert?: string }>;
+    };
+    expect(certsPayload.public_certs.length).toBeGreaterThanOrEqual(1);
+    const certPem = certsPayload.public_certs[0]!.cert;
+    expect(certPem).toMatch(/^-----BEGIN CERTIFICATE-----\n[\s\S]+\n-----END CERTIFICATE-----\n$/);
+    const parsedCert = new X509Certificate(certPem!);
+    expect(parsedCert.verify(parsedCert.publicKey)).toBe(true);
+    expect(parsedCert.subject).toContain(fleet.cfAccess.team);
+
     const validJwt = await fleet.cfAccess.mintJwt({ email: "staff@ntwrk.party", amr: ["mfa", "pwd"] });
     const verified = await verifier.verify(validJwt);
     expect(verified).toMatchObject({ email: "staff@ntwrk.party", secondFactor: true });
@@ -1164,6 +1354,112 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(fleet.webhooksSink.attributions[0]!.body).toMatchObject({ app: "ntwrk", memberId: "m_1" });
   });
 
+  test("External-recs and 5-city municipal twins via real production providers over loopback HTTP", async () => {
+    const env = devEnv();
+    const makeCtx = (overrides: Record<string, string | undefined> = {}) => ({
+      clock,
+      env: { ...env, ...overrides },
+      allowLiveNetwork: true,
+      userAgent: "ntwrk-twin-contract",
+      timeoutMs: 5_000,
+      maxResponseBytes: 1024 * 1024,
+    });
+
+    const lumaWebRes = await new LumaEventsProvider().fetchCandidates(
+      { city: "sf", domain: "friendship", kind: "ExtPublicEvent", publicTags: ["coffee"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx({ LUMA_API_KEY: undefined }),
+    );
+    expect(lumaWebRes.ok).toBe(true);
+    expect(lumaWebRes.candidates.length).toBeGreaterThanOrEqual(1);
+    expect(lumaWebRes.candidates[0]!.url).toContain("https://lu.ma/");
+
+    const ebApiRes = await new EventbriteEventsProvider().fetchCandidates(
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: ["books"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx({ EVENTBRITE_WEB_BASE_URL: undefined, EVENTBRITE_PUBLIC_CITY_DISCOVERY: "0" }),
+    );
+    expect(ebApiRes.ok).toBe(true);
+    expect(ebApiRes.candidates.length).toBeGreaterThanOrEqual(1);
+    expect(ebApiRes.candidates[0]!.title).toContain("NYC");
+
+    const ebWebRes = await new EventbriteEventsProvider().fetchCandidates(
+      { city: "chicago", domain: "dating", kind: "ExtDatingSingles", publicTags: ["coffee"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx({ EVENTBRITE_API_TOKEN: undefined, EVENTBRITE_ORG_ID: undefined }),
+    );
+    expect(ebWebRes.ok).toBe(true);
+    expect(ebWebRes.candidates.length).toBeGreaterThanOrEqual(1);
+    expect(ebWebRes.candidates[0]!.kind).toBe("ExtDatingSingles");
+
+    const partifulRes = await new PartifulMemberEventsProvider({
+      submittedUrlsByCity: { nyc: ["https://partiful.com/e/twinBoardGames123"] },
+    }).fetchCandidates(
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: ["board_games"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx(),
+    );
+    expect(partifulRes.ok).toBe(true);
+    expect(partifulRes.candidates).toHaveLength(1);
+    expect(partifulRes.candidates[0]!.url).toBe("https://partiful.com/e/twinBoardGames123");
+
+    const atsRes = await new PublicAtsJobsProvider([
+      { system: "greenhouse", slug: "stripe", companyName: "Stripe" },
+      { system: "lever", slug: "plaid", companyName: "Plaid" },
+      { system: "ashby", slug: "ramp", companyName: "Ramp" },
+    ]).fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 6 },
+      makeCtx(),
+    );
+    expect(atsRes.ok).toBe(true);
+    expect(atsRes.candidates).toHaveLength(3);
+    expect(atsRes.candidates.map((c) => c.url)).toEqual([
+      "https://boards.greenhouse.io/stripe/jobs/gh-stripe-101",
+      "https://jobs.lever.co/plaid/lv-plaid-202",
+      "https://jobs.ashbyhq.com/ramp/ash-ramp-303",
+    ]);
+
+    const indeedMcpRes = await new IndeedMcpJobsProvider().fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:systems"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx(),
+    );
+    expect(indeedMcpRes.ok).toBe(true);
+    expect(indeedMcpRes.candidates).toHaveLength(1);
+    expect(indeedMcpRes.candidates[0]!.id).toBe("indeed-mcp:indeed_twin_job_01");
+
+    const adzunaRes = await new IndeedMcpJobsProvider().fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:operations"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx({ INDEED_MCP_URL: undefined }),
+    );
+    expect(adzunaRes.ok).toBe(true);
+    expect(adzunaRes.candidates).toHaveLength(1);
+    expect(adzunaRes.candidates[0]!.provider).toBe("adzuna");
+    expect(adzunaRes.candidates[0]!.url).toBe("https://www.adzuna.com/details/adz_twin_501");
+
+    const hnRes = await new HnHiringProvider().fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx(),
+    );
+    expect(hnRes.ok).toBe(true);
+    expect(hnRes.candidates).toHaveLength(1);
+    expect(hnRes.candidates[0]!.url).toBe("https://news.ycombinator.com/item?id=43001988");
+
+    const gigsRes = await new TaskRabbitThumbtackGigProvider().fetchCandidates(
+      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["handyman"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      makeCtx(),
+    );
+    expect(gigsRes.ok).toBe(true);
+    expect(gigsRes.candidates).toHaveLength(2);
+    expect(gigsRes.candidates.map((c) => c.id)).toEqual(["taskrabbit:nyc:tr_nyc_101", "thumbtack:nyc:tt_nyc_202"]);
+
+    const muni = new MunicipalOpenDataProvider();
+    for (const city of ["nyc", "sf", "la", "chicago", "miami"] as const) {
+      const muniRes = await muni.fetchCandidates(
+        { city, domain: "friendship", kind: "ExtPublicMunicipalEvent", publicTags: [], audienceCeiling: "AudienceAllAges", limit: 5 },
+        makeCtx(),
+      );
+      expect(muniRes.ok, `municipal city ${city}`).toBe(true);
+      expect(muniRes.candidates.length, `municipal city ${city} count`).toBeGreaterThanOrEqual(2);
+      expect(muniRes.candidates.every((c) => c.vettedAllAges)).toBe(true);
+    }
+  });
+
   test("Non-dev environments fail closed: twin loopback overrides and loopback origins are strictly ignored or rejected", async () => {
     for (const platformEnv of ["staging", "production", undefined] as const) {
       const nonDev: Record<string, string | undefined> = {
@@ -1192,6 +1488,53 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
 
       await new YelpFusionProvider({ env: nonDev, fetchImpl: spyFetch }).searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, clock.now());
       expect(spyUrls.at(-1)?.startsWith("https://api.yelp.com/v3/")).toBe(true);
+
+      const gNew = new GooglePlacesNewVenueProvider({ env: nonDev, fetchImpl: spyFetch });
+      await gNew.searchVenues({ city: "nyc", lat: 40.73, lng: -74.0 }, clock.now());
+      expect(spyUrls.at(-1)).toBe("https://places.googleapis.com/v1/places:searchNearby");
+      expect(new YelpMcpVenueProvider({ env: nonDev, fetchImpl: spyFetch, clock }).isConfigured()).toBe(false);
+
+      const extCtx = {
+        clock,
+        env: nonDev,
+        fetchImpl: spyFetch,
+        allowLiveNetwork: true,
+        userAgent: "ntwrk-nondev",
+        timeoutMs: 2_000,
+        maxResponseBytes: 65_536,
+      };
+      const qFriend = { city: "nyc" as const, domain: "friendship" as const, kind: "ExtPublicEvent" as const, publicTags: [], audienceCeiling: "AudienceAdult18" as const, limit: 3 };
+      const qBiz = { city: "nyc" as const, domain: "business" as const, kind: "ExtJobOrGig" as const, publicTags: [], audienceCeiling: "AudienceAdult18" as const, limit: 3 };
+
+      await new MeetupEventsProvider().fetchCandidates(qFriend, extCtx);
+      expect(spyUrls.at(-1)).toBe("https://api.meetup.com/gql-ext");
+      await new LumaEventsProvider().fetchCandidates(qFriend, { ...extCtx, env: { ...nonDev, LUMA_PUBLIC_CITY_DISCOVERY: "1" } });
+      expect(spyUrls.slice(-2)[0]?.startsWith("https://public-api.luma.com/v1/calendar/list-events")).toBe(true);
+      expect(spyUrls.at(-1)).toBe("https://lu.ma/nyc");
+      await new EventbriteEventsProvider().fetchCandidates(qFriend, { ...extCtx, env: { ...nonDev, EVENTBRITE_PUBLIC_CITY_DISCOVERY: "1" } });
+      expect(spyUrls.slice(-2)[0]?.startsWith("https://www.eventbriteapi.com/v3/organizations/")).toBe(true);
+      expect(spyUrls.at(-1)).toBe("https://www.eventbrite.com/d/ny--new-york/events/");
+      await new PartifulMemberEventsProvider({ submittedUrlsByCity: { nyc: ["https://partiful.com/e/twinBoardGames123"] } }).fetchCandidates(qFriend, extCtx);
+      expect(spyUrls.at(-1)).toBe("https://partiful.com/e/twinBoardGames123");
+      await new PublicAtsJobsProvider([
+        { system: "greenhouse", slug: "stripe" },
+        { system: "lever", slug: "plaid" },
+        { system: "ashby", slug: "ramp" },
+      ]).fetchCandidates(qBiz, extCtx);
+      expect(spyUrls.slice(-3)).toEqual([
+        "https://boards-api.greenhouse.io/v1/boards/stripe/jobs",
+        "https://api.lever.co/v0/postings/plaid?mode=json",
+        "https://api.ashbyhq.com/posting-api/job-board/ramp?includeCompensation=true",
+      ]);
+      await new IndeedMcpJobsProvider().fetchCandidates(qBiz, extCtx);
+      expect(spyUrls.at(-1)?.startsWith("https://api.adzuna.com/v1/api/jobs/us/search/1")).toBe(true);
+      await new HnHiringProvider().fetchCandidates(qBiz, extCtx);
+      expect(spyUrls.at(-1)?.startsWith("https://hn.algolia.com/api/v1/search_by_date")).toBe(true);
+      await new TaskRabbitThumbtackGigProvider().fetchCandidates(qBiz, extCtx);
+      expect(spyUrls.slice(-2)[0]?.startsWith("https://partner-api.taskrabbit.com/v1/taskers")).toBe(true);
+      expect(spyUrls.at(-1)?.startsWith("https://pro-api.thumbtack.com/v2/pros")).toBe(true);
+      await new MunicipalOpenDataProvider().fetchCandidates({ ...qFriend, kind: "ExtPublicMunicipalEvent" }, extCtx);
+      expect(spyUrls.at(-1)?.startsWith("https://data.cityofnewyork.us/resource/fudw-fenu.json")).toBe(true);
 
       await dispatchLumaCreateEvent(SAMPLE_DRAFT, fleet.luma.apiKey, { fetchImpl: spyFetch, env: nonDev });
       expect(spyUrls.at(-1)?.startsWith("https://public-api.luma.com/")).toBe(true);

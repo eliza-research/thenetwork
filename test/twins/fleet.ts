@@ -4,6 +4,7 @@ import { createLoopbackTlsBundle, type LoopbackTlsBundle } from "./tls.ts";
 import { createBlooioTwin, type BlooioTwin, type BlooioTwinOptions } from "./services/blooio.ts";
 import { createCfAccessTwin, type CfAccessTwin, type CfAccessTwinOptions } from "./services/cf-access.ts";
 import { createElizaCloudTwin, type ElizaCloudTwin, type ElizaCloudTwinOptions } from "./services/eliza-cloud.ts";
+import { createExternalRecsTwin, type ExternalRecsTwin, type ExternalRecsTwinOptions } from "./services/external-recs.ts";
 import { createLlmTwin, type LlmTwin, type LlmTwinOptions } from "./services/llm.ts";
 import { createLumaTwin, type LumaTwin, type LumaTwinOptions } from "./services/luma.ts";
 import { createMeetupTwin, type MeetupTwin, type MeetupTwinOptions } from "./services/meetup.ts";
@@ -35,7 +36,8 @@ export type TwinServiceName =
   | "public-events"
   | "cf-access"
   | "webhooks-sink"
-  | "webhooks-sink-https";
+  | "webhooks-sink-https"
+  | "external-recs";
 
 export interface TwinFleetOptions {
   clock?: Clock;
@@ -51,6 +53,7 @@ export interface TwinFleetOptions {
   elizaCloud?: Omit<ElizaCloudTwinOptions, "clock" | "traffic" | "tls">;
   publicEvents?: Omit<PublicEventsTwinOptions, "clock" | "traffic">;
   cfAccess?: Omit<CfAccessTwinOptions, "clock" | "traffic">;
+  externalRecs?: Omit<ExternalRecsTwinOptions, "clock" | "traffic">;
 }
 
 interface StartedTwins {
@@ -68,6 +71,7 @@ interface StartedTwins {
   publicEvents: PublicEventsTwin;
   cfAccess: CfAccessTwin;
   webhooksSink: WebhooksSinkTwin;
+  externalRecs: ExternalRecsTwin;
 }
 
 /**
@@ -115,6 +119,7 @@ export class TwinFleet {
   get publicEvents(): PublicEventsTwin { return this.req().publicEvents; }
   get cfAccess(): CfAccessTwin { return this.req().cfAccess; }
   get webhooksSink(): WebhooksSinkTwin { return this.req().webhooksSink; }
+  get externalRecs(): ExternalRecsTwin { return this.req().externalRecs; }
 
   async start(): Promise<this> {
     if (this.started) return this;
@@ -136,6 +141,7 @@ export class TwinFleet {
         publicEvents,
         cfAccess,
         webhooksSink,
+        externalRecs,
       ] = await Promise.all([
         createBlooioTwin({ ...this.opts.blooio, ...shared, tls }),
         createTwilioVerifyTwin({ ...this.opts.twilioVerify, ...shared }),
@@ -150,6 +156,7 @@ export class TwinFleet {
         createPublicEventsTwin({ ...this.opts.publicEvents, ...shared }),
         createCfAccessTwin({ ...this.opts.cfAccess, ...shared }),
         createWebhooksSinkTwin({ ...shared, tls }),
+        createExternalRecsTwin({ ...this.opts.externalRecs, ...shared }),
       ]);
 
       this.started = {
@@ -167,6 +174,7 @@ export class TwinFleet {
         publicEvents,
         cfAccess,
         webhooksSink,
+        externalRecs,
       };
       return this;
     } catch (err) {
@@ -193,6 +201,7 @@ export class TwinFleet {
       s.publicEvents.stop(),
       s.cfAccess.stop(),
       s.webhooksSink.stop(),
+      s.externalRecs.stop(),
     ]);
     s.tls.cleanup();
   }
@@ -212,6 +221,7 @@ export class TwinFleet {
     s.publicEvents.reset();
     await s.cfAccess.reset();
     s.webhooksSink.reset();
+    s.externalRecs.reset();
     this.recorder.clear();
   }
 
@@ -270,6 +280,7 @@ export class TwinFleet {
       GOOGLE_PLACES_API_KEY: s.venues.googleApiKey,
       YELP_API_BASE_URL: s.venues.yelpBaseUrl,
       YELP_API_KEY: s.venues.yelpApiKey,
+      YELP_MCP_URL: s.venues.yelpMcpUrl,
 
       // 8. Luma API v1
       LUMA_API_BASE_URL: s.luma.baseUrl,
@@ -288,17 +299,36 @@ export class TwinFleet {
 
       // 11. NYC Parks Public Events
       PUBLIC_EVENTS_FEED_URL: s.publicEvents.feedUrl,
+      MUNICIPAL_OPENDATA_BASE_URL: s.publicEvents.municipalBaseUrl,
 
-      // 12. Cloudflare Access JWKS
       OBSERVATORY_CF_ACCESS_TEAM: s.cfAccess.team,
       OBSERVATORY_CF_ACCESS_AUD: s.cfAccess.aud,
       OBSERVATORY_CF_ACCESS_CERTS_URL: s.cfAccess.certsUrl,
 
-      // 13. Ops Alerts, Heartbeats, Backup HTTPS Heartbeat, Attribution Sink
       ALERT_WEBHOOK_URL: s.webhooksSink.alertWebhookUrl,
       OPS_HEARTBEAT_URL: s.webhooksSink.opsHeartbeatUrl,
       BACKUP_HEARTBEAT_URL: s.webhooksSink.backupHeartbeatUrl,
       MARKETING_ATTRIBUTION_URL: s.webhooksSink.marketingAttributionUrl,
+
+      LUMA_WEB_BASE_URL: s.externalRecs.lumaWebBaseUrl,
+      EVENTBRITE_API_BASE_URL: s.externalRecs.eventbriteApiBaseUrl,
+      EVENTBRITE_API_TOKEN: s.externalRecs.eventbriteApiToken,
+      EVENTBRITE_ORG_ID: s.externalRecs.eventbriteOrgId,
+      EVENTBRITE_WEB_BASE_URL: s.externalRecs.eventbriteWebBaseUrl,
+      PARTIFUL_WEB_BASE_URL: s.externalRecs.partifulWebBaseUrl,
+      ATS_GREENHOUSE_BASE_URL: s.externalRecs.greenhouseBaseUrl,
+      ATS_LEVER_BASE_URL: s.externalRecs.leverBaseUrl,
+      ATS_ASHBY_BASE_URL: s.externalRecs.ashbyBaseUrl,
+      INDEED_MCP_URL: s.externalRecs.indeedMcpUrl,
+      INDEED_MCP_TOKEN: s.externalRecs.indeedMcpToken,
+      ADZUNA_API_BASE_URL: s.externalRecs.adzunaBaseUrl,
+      ADZUNA_APP_ID: s.externalRecs.adzunaAppId,
+      ADZUNA_APP_KEY: s.externalRecs.adzunaAppKey,
+      HN_ALGOLIA_BASE_URL: s.externalRecs.hnAlgoliaUrl,
+      TASKRABBIT_API_BASE_URL: s.externalRecs.taskrabbitBaseUrl,
+      TASKRABBIT_API_TOKEN: s.externalRecs.taskrabbitApiToken,
+      THUMBTACK_API_BASE_URL: s.externalRecs.thumbtackBaseUrl,
+      THUMBTACK_API_TOKEN: s.externalRecs.thumbtackApiToken,
     };
   }
 
@@ -366,6 +396,9 @@ export class TwinFleet {
       case "webhooks-sink-https":
         s.webhooksSink.faultHttps(rule);
         break;
+      case "external-recs":
+        s.externalRecs.fault(rule);
+        break;
     }
   }
 
@@ -386,6 +419,7 @@ export class TwinFleet {
       s.publicEvents.clearFaults();
       s.cfAccess.clearFaults();
       s.webhooksSink.clearFaults();
+      s.externalRecs.clearFaults();
       return;
     }
     switch (service) {
@@ -409,6 +443,7 @@ export class TwinFleet {
       case "cf-access": s.cfAccess.clearFaults(); break;
       case "webhooks-sink": s.webhooksSink.server.clearFaults(); break;
       case "webhooks-sink-https": s.webhooksSink.httpsServer.clearFaults(); break;
+      case "external-recs": s.externalRecs.clearFaults(); break;
     }
   }
 

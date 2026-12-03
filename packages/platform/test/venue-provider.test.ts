@@ -268,7 +268,7 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
     const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
     const clock = new SimClock(nowMs);
     const provider = new GooglePlacesNewVenueProvider({
-      env: { MARKETING_MOCK_BASE_URL: twinBaseUrl },
+      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: twinBaseUrl },
       clock,
     });
     expect(provider.isConfigured()).toBe(true);
@@ -303,7 +303,7 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
     const wednesday = fromLocal(2026, 11, 18, 14, "America/New_York");
     const clock = new SimClock(wednesday);
     const provider = new GooglePlacesNewVenueProvider({
-      env: { GOOGLE_PLACES_BASE_URL: `${twinBaseUrl}/google/places` },
+      env: { PLATFORM_ENV: "dev", GOOGLE_PLACES_BASE_URL: `${twinBaseUrl}/google/places` },
       apiKey: "twin-test-key",
       clock,
     });
@@ -391,7 +391,7 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
 
     // Attempt to set 72h TTL -> strictly clamped to 24h
     const on = new YelpMcpVenueProvider({
-      env: { YELP_MCP_URL: `${twinBaseUrl}/mcp/yelp` },
+      env: { PLATFORM_ENV: "dev", YELP_MCP_URL: `${twinBaseUrl}/mcp/yelp` },
       clock,
       cacheTtlMs: 72 * HOUR,
     });

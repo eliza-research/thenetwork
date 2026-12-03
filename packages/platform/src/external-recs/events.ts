@@ -1,9 +1,11 @@
 import {
   dateActivityAllowed,
+  devLoopbackUrl,
   getCity,
   HOUR,
   LUMA_API_BASE,
   MEETUP_GRAPHQL_ENDPOINT,
+  resolveDevLoopbackUrl,
   type City,
   type ExternalRecProviderId,
   type RawExternalCandidate,
@@ -22,18 +24,7 @@ import {
 const PARTIFUL_MEMBER_URL_RE = /^https:\/\/(?:www\.)?partiful\.com\/e\/([A-Za-z0-9_-]{4,64})\/?$/;
 
 function resolveLoopbackMockBase(env: Record<string, string | undefined>): string | null {
-  const raw = (env.MARKETING_MOCK_BASE_URL ?? env.MOCK_SERVICES_URL ?? "").trim().replace(/\/+$/, "");
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw);
-    const host = parsed.hostname.toLowerCase();
-    if (host === "127.0.0.1" || host === "localhost" || host === "::1") {
-      return raw;
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  return devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env) ?? devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
 }
 
 export function normalizeVerifiedPartifulUrl(rawUrl: string): string | null {
@@ -168,9 +159,8 @@ export class MeetupEventsProvider implements ExternalRecProvider {
     ].filter(Boolean).join(" ");
 
     const mockBase = resolveLoopbackMockBase(ctx.env);
-    const endpoint =
-      ctx.env.MEETUP_GRAPHQL_URL?.trim() ||
-      (mockBase ? `${mockBase}/events/meetup/gql-ext` : MEETUP_GRAPHQL_ENDPOINT);
+    const defaultEndpoint = mockBase ? `${mockBase}/events/meetup/gql-ext` : MEETUP_GRAPHQL_ENDPOINT;
+    const endpoint = resolveDevLoopbackUrl(ctx.env.MEETUP_GRAPHQL_URL, defaultEndpoint, ctx.env);
     const fetchFn = ctx.fetchImpl ?? fetch;
     try {
       const res = await fetchFn(endpoint, {
@@ -311,7 +301,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
     return Boolean(
       env.LUMA_API_KEY?.trim() ||
       env.LUMA_PUBLIC_CITY_DISCOVERY === "1" ||
-      env.LUMA_WEB_BASE_URL?.trim() ||
+      devLoopbackUrl(env.LUMA_WEB_BASE_URL, env) ||
       resolveLoopbackMockBase(env),
     );
   }
@@ -323,9 +313,8 @@ export class LumaEventsProvider implements ExternalRecProvider {
   ): Promise<ExternalRecProviderResult> {
     const spec = getCity(query.city);
     const mockBase = resolveLoopbackMockBase(ctx.env);
-    const apiBase =
-      ctx.env.LUMA_API_BASE_URL?.trim().replace(/\/+$/, "") ||
-      (mockBase ? `${mockBase}/events/luma` : LUMA_API_BASE);
+    const defaultApiBase = mockBase ? `${mockBase}/events/luma` : LUMA_API_BASE;
+    const apiBase = resolveDevLoopbackUrl(ctx.env.LUMA_API_BASE_URL, defaultApiBase, ctx.env);
     const calendarIds = (ctx.env.LUMA_CALENDAR_IDS ?? "")
       .split(",")
       .map(s => s.trim())
@@ -413,9 +402,8 @@ export class LumaEventsProvider implements ExternalRecProvider {
     const spec = getCity(query.city);
     const slug = spec?.externalSlugs?.luma ?? query.city;
     const mockBase = resolveLoopbackMockBase(ctx.env);
-    const webBase =
-      ctx.env.LUMA_WEB_BASE_URL?.trim().replace(/\/+$/, "") ||
-      (mockBase ? `${mockBase}/web/luma` : "https://lu.ma");
+    const defaultWebBase = mockBase ? `${mockBase}/web/luma` : "https://lu.ma";
+    const webBase = resolveDevLoopbackUrl(ctx.env.LUMA_WEB_BASE_URL, defaultWebBase, ctx.env);
     const url = `${webBase}/${encodeURIComponent(slug)}`;
     const fetchFn = ctx.fetchImpl ?? fetch;
 
@@ -459,7 +447,7 @@ export class LumaEventsProvider implements ExternalRecProvider {
     const apiKey = ctx.env.LUMA_API_KEY?.trim();
     const publicEnabled =
       ctx.env.LUMA_PUBLIC_CITY_DISCOVERY === "1" ||
-      Boolean(ctx.env.LUMA_WEB_BASE_URL?.trim()) ||
+      Boolean(devLoopbackUrl(ctx.env.LUMA_WEB_BASE_URL, ctx.env)) ||
       !apiKey;
 
     try {
@@ -558,7 +546,7 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
     return Boolean(
       (env.EVENTBRITE_API_TOKEN?.trim() && env.EVENTBRITE_ORG_ID?.trim()) ||
       env.EVENTBRITE_PUBLIC_CITY_DISCOVERY === "1" ||
-      env.EVENTBRITE_WEB_BASE_URL?.trim() ||
+      devLoopbackUrl(env.EVENTBRITE_WEB_BASE_URL, env) ||
       resolveLoopbackMockBase(env),
     );
   }
@@ -571,9 +559,8 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
   ): Promise<ExternalRecProviderResult> {
     const spec = getCity(query.city);
     const mockBase = resolveLoopbackMockBase(ctx.env);
-    const apiBase =
-      ctx.env.EVENTBRITE_API_BASE_URL?.trim().replace(/\/+$/, "") ||
-      (mockBase ? `${mockBase}/events/eventbrite` : "https://www.eventbriteapi.com");
+    const defaultApiBase = mockBase ? `${mockBase}/events/eventbrite` : "https://www.eventbriteapi.com";
+    const apiBase = resolveDevLoopbackUrl(ctx.env.EVENTBRITE_API_BASE_URL, defaultApiBase, ctx.env);
     const url = `${apiBase}/v3/organizations/${encodeURIComponent(orgId)}/events/?status=live&expand=venue`;
     const fetchFn = ctx.fetchImpl ?? fetch;
 
@@ -652,9 +639,8 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
     const spec = getCity(query.city);
     const ebSlug = spec?.externalSlugs?.eventbrite ?? "ny--new-york";
     const mockBase = resolveLoopbackMockBase(ctx.env);
-    const webBase =
-      ctx.env.EVENTBRITE_WEB_BASE_URL?.trim().replace(/\/+$/, "") ||
-      (mockBase ? `${mockBase}/web/eventbrite` : "https://www.eventbrite.com");
+    const defaultWebBase = mockBase ? `${mockBase}/web/eventbrite` : "https://www.eventbrite.com";
+    const webBase = resolveDevLoopbackUrl(ctx.env.EVENTBRITE_WEB_BASE_URL, defaultWebBase, ctx.env);
     const kindPath = query.kind === "ExtDatingSingles" ? "singles" : "events";
     const url = `${webBase}/d/${encodeURIComponent(ebSlug)}/${kindPath}/`;
     const fetchFn = ctx.fetchImpl ?? fetch;
@@ -700,7 +686,7 @@ export class EventbriteEventsProvider implements ExternalRecProvider {
     const orgId = ctx.env.EVENTBRITE_ORG_ID?.trim();
     const publicEnabled =
       ctx.env.EVENTBRITE_PUBLIC_CITY_DISCOVERY === "1" ||
-      Boolean(ctx.env.EVENTBRITE_WEB_BASE_URL?.trim()) ||
+      Boolean(devLoopbackUrl(ctx.env.EVENTBRITE_WEB_BASE_URL, ctx.env)) ||
       !(token && orgId);
 
     try {
@@ -776,11 +762,18 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
 
+    const mockBase = resolveLoopbackMockBase(ctx.env);
+    const defaultPartifulBase = mockBase ? `${mockBase}/web/partiful` : "https://partiful.com";
+    const partifulBase = resolveDevLoopbackUrl(ctx.env.PARTIFUL_WEB_BASE_URL, defaultPartifulBase, ctx.env);
     const fetchFn = ctx.fetchImpl ?? fetch;
     const candidates: RawExternalCandidate[] = [];
     for (const url of verified) {
+      const slugForFetch = url.split("/e/")[1] ?? "";
+      const fetchUrl = partifulBase === "https://partiful.com"
+        ? url
+        : `${partifulBase}/e/${encodeURIComponent(slugForFetch)}`;
       try {
-        const res = await fetchFn(url, {
+        const res = await fetchFn(fetchUrl, {
           method: "GET",
           redirect: "error",
           headers: { accept: "text/html, application/json;q=0.9", "user-agent": ctx.userAgent },
