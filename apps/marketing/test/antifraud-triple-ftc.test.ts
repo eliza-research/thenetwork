@@ -8,8 +8,10 @@ describe("AntiFraudEngine Triple-FTC quarantine", () => {
   test("quarantines claims failing non-spoken Triple-FTC signals", () => {
     const af = new AntiFraudEngine({ clock });
     const decision = af.evaluateClaim({
-      claimId: "claim-ftc-nonspoken",
+      campaignId: "camp-ftc-nonspoken",
       personKey: "person-1",
+      workerId: null,
+      taskId: null,
       vestingTier: 4,
       amountCents: 10_000,
       phoneLineType: "postpaid",
