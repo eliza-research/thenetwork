@@ -5749,6 +5749,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               adapterMode: result.mode,
               objective: body.objective ?? "OUTCOME_TRAFFIC",
               reason: result.reason,
+              // The ad account the launch used: pause/resume must target the
+              // same account, or the platform update lands on act_default.
+              accountId: body.accountId ?? null,
             },
           });
           await opts.store.recordOperatorAudit({
@@ -5769,16 +5772,35 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           if (!existing) throw new HttpValidationError(404, "NOT_FOUND", `Ad campaign not found: ${id}`);
           const adPlatform = normalizeAdPlatform(existing.platform) ?? "meta_ads";
           const externalId = existing.externalRef ?? existing.id;
+          // Pause/resume must reach the account the launch used; without it
+          // the update goes to act_default and the platform (or twin) 404s.
+          const storedAccountId =
+            typeof existing.metadata?.accountId === "string" ? existing.metadata.accountId : undefined;
           const result =
             action === "pause"
               ? await adAdapters.pauseCampaign({
                   platform: adPlatform,
                   externalCampaignId: externalId,
+                  accountId: storedAccountId,
                 })
               : await adAdapters.resumeCampaign({
                   platform: adPlatform,
                   externalCampaignId: externalId,
+                  accountId: storedAccountId,
                 });
+          if (!result.ok) {
+            await opts.store.recordOperatorAudit({
+              actor: "operator",
+              action: action === "pause" ? "ad_campaign_pause_failed" : "ad_campaign_resume_failed",
+              targetType: "ad_campaign",
+              targetId: existing.id,
+              detail: { platform: existing.platform, status: existing.status, ok: false, reason: result.reason },
+            });
+            return jsonResponse(
+              { ok: false, campaign: existing, result, error: result.reason },
+              result.status >= 400 ? result.status : 502,
+            );
+          }
           const nextStatus = action === "pause" ? "paused" : "active";
           const campaign = await opts.store.updateAdCampaignStatus(existing.id, {
             status: nextStatus,

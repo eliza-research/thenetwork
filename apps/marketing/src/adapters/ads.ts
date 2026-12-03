@@ -538,7 +538,71 @@ export class AdAdapterRegistry {
     };
   }
 
-  setCampaignStatus(input: {
+  private buildStatusUpdateRequest(
+    platform: AdPlatform,
+    resolved: { campaignUrl: string },
+    externalCampaignId: string,
+    status: "ACTIVE" | "PAUSED",
+    accountId?: string,
+  ): { url: string; method: string; body: Record<string, unknown> } {
+    const id = encodeURIComponent(externalCampaignId);
+    if (platform === "meta_ads") {
+      // Meta updates a campaign at /v21.0/{campaign-id}; the account segment
+      // of the create URL (…/act_<acct>/campaigns) is not part of it.
+      return {
+        url: `${resolved.campaignUrl.replace(/(\/act_[^/]+)?\/campaigns$/, "")}/${id}`,
+        method: "POST",
+        body: { status },
+      };
+    }
+    if (platform === "google_ads") {
+      const customerMatch = /\/customers\/([^/]+)\/campaigns:mutate$/.exec(resolved.campaignUrl);
+      const customerId = customerMatch?.[1] ?? encodeURIComponent(accountId ?? "act_default");
+      const resourceName = externalCampaignId.startsWith("customers/")
+        ? externalCampaignId
+        : `customers/${decodeURIComponent(customerId)}/campaigns/${externalCampaignId}`;
+      return {
+        url: resolved.campaignUrl,
+        method: "POST",
+        body: {
+          operations: [
+            {
+              update: { resourceName, status: status === "PAUSED" ? "PAUSED" : "ENABLED" },
+              updateMask: "status",
+            },
+          ],
+        },
+      };
+    }
+    if (platform === "tiktok_ads") {
+      // POST /open_api/v1.3/campaign/status/update/ takes `operation_status`
+      // (ENABLE/DISABLE/DELETE) per TikTok's CampaignStatusUpdateBody model —
+      // not `opt_status` / `CAMPAIGN_STATUS_*`.
+      return {
+        url: resolved.campaignUrl.replace(/\/campaign\/create\/?$/, "/campaign/status/update/"),
+        method: "POST",
+        body: {
+          advertiser_id: accountId ?? "act_default",
+          campaign_ids: [externalCampaignId],
+          operation_status: status === "PAUSED" ? "DISABLE" : "ENABLE",
+        },
+      };
+    }
+    if (platform === "reddit_ads") {
+      return {
+        url: `${resolved.campaignUrl}/${id}`,
+        method: "PATCH",
+        body: { data: { configured_status: status } },
+      };
+    }
+    return {
+      url: `${resolved.campaignUrl}/${id}`,
+      method: "PUT",
+      body: { entity_status: status },
+    };
+  }
+
+  async setCampaignStatus(input: {
     platform: AdPlatform;
     externalCampaignId: string;
     status: "ACTIVE" | "PAUSED";
@@ -549,7 +613,7 @@ export class AdAdapterRegistry {
     const liveAllowed =
       resolved.mockMode || (resolved.token !== null && this.env.MARKETING_LIVE_BILLING === "1");
     if (!liveAllowed) {
-      return Promise.resolve({
+      return {
         ok: true,
         platform: input.platform,
         mode: "dry_run",
@@ -558,18 +622,118 @@ export class AdAdapterRegistry {
         reason: `Dry-run ${input.status === "PAUSED" ? "pause" : "resume"} for ${input.platform}.`,
         data: { campaignId: input.externalCampaignId, status: input.status },
         executedAt,
-      });
+      };
     }
-    return Promise.resolve({
-      ok: true,
-      platform: input.platform,
-      mode: resolved.mockMode ? "mock_http" : "live",
-      status: 200,
-      externalRef: input.externalCampaignId,
-      reason: `${input.status === "PAUSED" ? "Paused" : "Resumed"} ${input.platform} campaign ${input.externalCampaignId}.`,
-      data: { campaignId: input.externalCampaignId, status: input.status, endpoint: resolved.campaignUrl },
-      executedAt,
+    const scopeKey = `ads:${input.platform}`;
+    const breakerCheck = this.compliance.getBreaker(scopeKey).canDispatch();
+    if (!breakerCheck.allowed) {
+      return {
+        ok: false,
+        platform: input.platform,
+        mode: "rate_limited",
+        status: 503,
+        externalRef: null,
+        reason: `circuit_open:${breakerCheck.reason ?? "breaker_open"}`,
+        data: null,
+        executedAt,
+      };
+    }
+    const gcra = this.compliance.checkRateBudget({
+      provider: scopeKey,
+      accountId: input.accountId,
     });
+    if (!gcra.allowed) {
+      return {
+        ok: false,
+        platform: input.platform,
+        mode: "rate_limited",
+        status: 429,
+        externalRef: null,
+        reason: "gcra_rate_limited",
+        data: null,
+        executedAt,
+      };
+    }
+    const target = this.buildStatusUpdateRequest(
+      input.platform,
+      resolved,
+      input.externalCampaignId,
+      input.status,
+      input.accountId,
+    );
+    const startMs = this.clock.now();
+    try {
+      const res = await this.fetchFn(target.url, {
+        method: target.method,
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${resolved.token ?? ""}`,
+          ...(input.platform === "tiktok_ads" ? { "Access-Token": resolved.token ?? "" } : {}),
+        },
+        body: JSON.stringify(target.body),
+        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+      });
+      const json = await parseJsonSafe(res);
+      this.compliance.recordHttpOutcome(scopeKey, {
+        ok: res.ok,
+        status: res.status,
+        latencyMs: Math.max(0, this.clock.now() - startMs),
+        retryAfterHeader: res.headers.get("retry-after"),
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: res.status === 429 ? "rate_limited" : resolved.mockMode ? "mock_http" : "live",
+          status: res.status,
+          externalRef: null,
+          reason: `${input.platform} HTTP ${res.status}`,
+          data: json,
+          executedAt,
+        };
+      }
+      // TikTok reports business errors as HTTP 200 with a non-zero `code`
+      // (e.g. 40002 "No permission to operate campaign"); that is not a
+      // successful pause/resume even though res.ok is true.
+      if (input.platform === "tiktok_ads" && typeof json.code === "number" && json.code !== 0) {
+        return {
+          ok: false,
+          platform: input.platform,
+          mode: resolved.mockMode ? "mock_http" : "live",
+          status: res.status,
+          externalRef: null,
+          reason: `tiktok_ads error code ${json.code}${typeof json.message === "string" ? `: ${json.message}` : ""}`,
+          data: json,
+          executedAt,
+        };
+      }
+      return {
+        ok: true,
+        platform: input.platform,
+        mode: resolved.mockMode ? "mock_http" : "live",
+        status: res.status,
+        externalRef: input.externalCampaignId,
+        reason: `${input.status === "PAUSED" ? "Paused" : "Resumed"} ${input.platform} campaign ${input.externalCampaignId}.`,
+        data: json,
+        executedAt,
+      };
+    } catch (err) {
+      this.compliance.recordHttpOutcome(scopeKey, {
+        ok: false,
+        status: 503,
+        latencyMs: Math.max(0, this.clock.now() - startMs),
+      });
+      return {
+        ok: false,
+        platform: input.platform,
+        mode: resolved.mockMode ? "mock_http" : "live",
+        status: 503,
+        externalRef: null,
+        reason: err instanceof Error ? err.message : String(err),
+        data: null,
+        executedAt,
+      };
+    }
   }
 
   pauseCampaign(input: {
