@@ -280,7 +280,7 @@ describe("Pass 4 [DECIDE-3]: Pure ConsentNetwork availability/red-lines & expand
     const oppId = w.propose(["a", "b"], { category: "social", objective: "coffee meetup" });
     await w.answerProbes(["a", "b"]);
     const reveal = w.to("b").find(m => m.meta.proposalId === oppId && m.meta.booked)?.body ?? "";
-    expect(reveal).toContain(" at Devoción (Williamsburg) — Under the living plant wall");
+    expect(reveal).toContain(" at Qahwah House (Williamsburg) — At the Bedford Ave long wooden table");
   });
 
   test("networkTextCanProduceInboxItem projects reveal, pre_brief, venue_pivot, checkin, relay and excludes system: true", () => {

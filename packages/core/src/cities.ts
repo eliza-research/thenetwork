@@ -478,7 +478,7 @@ const NYC_SPEC: CitySpec = {
       wheelchairAccessible: true, separateChecks: true, walkInGroupCapacity: 8, reservationRequired: false,
       noiseLevel: "conversational", liveMusicAtNight: false, indoor: true, outdoor: false, weatherSensitive: false,
       arrivalLandmark: "Under the living plant wall in the sunlit skylight atrium",
-      hours: dailyHours(8 * 60, 19 * 60), yelpRating: 4.6, safetyScore: 9, transitScore: 4,
+      status: "closed_permanent", hours: [], yelpRating: 4.6, safetyScore: 9, transitScore: 4,
       personaPriors: { creative: { alpha: 9, beta: 2 }, romantic: { alpha: 9, beta: 2 } },
     }),
     seedVenue({
