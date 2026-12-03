@@ -34,6 +34,7 @@ describe("people request reading", () => {
       "looking for others' opinions on my resume",
       "looking to meet someone's expectations at work",
       "looking to meet someone to talk about the contract",
+      "looking to meet someone for coffee to talk about the contract",
       "I'm looking to meet someone at the bank tomorrow about my loan",
       "looking to meet someone in person to hand over the keys",
       "looking for some people in my building who took my package",
