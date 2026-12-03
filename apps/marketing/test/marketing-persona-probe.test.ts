@@ -82,7 +82,7 @@ describe("Marketing persona qualification launcher", () => {
   }: { receipt?: unknown; drafts?: boolean; title?: string; testFile?: string; exitCode?: number }) {
     const write = (path: string, value: unknown) => writeFileSync(path, JSON.stringify(value), { mode: 0o600 });
     child.mockImplementation((_command: string, args: string[], options: { cwd: string; env: Record<string, string> }) => {
-      const path = options.env.LT_MKT_02_RECEIPT!;
+      const path = options.env.LT_MKT_02_RECEIPT;
       const directory = dirname(path);
       childDirs.push(directory);
       expect(statSync(directory).mode & 0o777).toBe(0o700);
@@ -93,7 +93,7 @@ describe("Marketing persona qualification launcher", () => {
       expect(options.env.OPENAI_API_KEY).toBeUndefined();
       expect(options.env.NETWORK_DATABASE_URL).toBeUndefined();
       expect(options.env.SURPLUS_API_KEY).toBeUndefined();
-      const reportPath = args[args.indexOf("--outputFile") + 1]!;
+      const reportPath = args[args.indexOf("--outputFile") + 1];
       write(reportPath, { success: true, numPassedTests: 1, testResults: [{ name: resolve(options.cwd, testFile), assertionResults: [{ title, status: "passed" }] }] });
       if (receipt) write(path, receipt);
       if (drafts) write(`${path}.private-drafts.json`, matrix().map((entry, index) => ({ ...entry, text: `draft/${index}` })));

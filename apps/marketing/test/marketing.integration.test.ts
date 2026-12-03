@@ -6601,7 +6601,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const provider = await serveHttp({
       hostname: "127.0.0.1", port: 0,
       fetch: async request => {
-        const payload: (typeof requests)[number]["payload"] = await request.json();
+        const payload = (await request.json()) as (typeof requests)[number]["payload"];
         requests.push({ method: request.method, path: new URL(request.url).pathname, payload });
         const draft = drafts[requests.length - 1];
         if (!draft) return Response.json({ error: { message: "Fixture request count exceeded" } }, { status: 400 });
@@ -6640,9 +6640,19 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ prompt, channel, allowFailover: false }),
       });
-      const countOutreach = async () => (await sql`select count(*)::int as count from marketing.outreach_messages`)[0]?.count;
+      const countOutreach = async () =>
+        (await sql<{ count: number }[]>`select count(*)::int as count from marketing.outreach_messages`)[0]?.count;
       const beforeOutreach = await countOutreach();
-      const ledgerRows = async () => sql`
+      const ledgerRows = async () => sql<{
+        id: string;
+        app_id: string;
+        provider: string;
+        kind: string;
+        quantity: number;
+        estimated: boolean;
+        micros: number;
+        detail: Record<string, unknown>;
+      }[]>`
         select id, app_id, provider, kind, quantity::int as quantity, estimated,
           (cost_usd * 1000000)::int as micros, detail
           from network.cost_ledger
@@ -6656,7 +6666,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         const label = `${draft.id}/${draft.channel}`;
         const costMicros = 19 + index;
         const response = await tick(draft.id, draft.channel);
-        const result: AgentTurnResult = await response.json();
+        const result = (await response.json()) as AgentTurnResult;
         expect(response.status, label).toBe(200);
         expect(requests, label).toHaveLength(index + 1);
         expect(requests[index], label).toMatchObject({

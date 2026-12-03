@@ -162,10 +162,10 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
       if (!active || init?.method !== "POST" || typeof init.body !== "string"
         || Buffer.byteLength(init.body) > maxRequestBytes
         || new Headers(init.headers).get("authorization") !== `Bearer ${key}`) return reject("unexpected_provider_request");
-      const payload: {
+      const payload = JSON.parse(init.body) as {
         model?: unknown; prompt_cache_key?: unknown; max_completion_tokens?: unknown;
         reasoning_effort?: unknown; temperature?: unknown;
-      } = JSON.parse(init.body);
+      };
       const cacheKey = `marketing_${active.persona}_${active.channel}_v1`;
       if (payload.model !== model || payload.prompt_cache_key !== cacheKey
         || payload.max_completion_tokens !== maxCompletionTokens || payload.reasoning_effort !== "low") return reject("unexpected_request_settings");
@@ -186,10 +186,10 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
       provider.latencyMs = Math.round(performance.now() - fetchStarted);
       provider.status = response.status;
       if (response.ok) {
-        const wire: { model?: unknown; usage?: {
+        const wire = (await response.clone().json()) as { model?: unknown; usage?: {
           buyer_cost_micro?: unknown; cost?: unknown; prompt_tokens?: unknown; completion_tokens?: unknown;
           prompt_tokens_details?: { cached_tokens?: unknown }; completion_tokens_details?: { reasoning_tokens?: unknown };
-        } } = await response.clone().json();
+        } };
         if (typeof wire.model === "string" && /^[a-z0-9_.:-]{1,80}$/i.test(wire.model)) provider.model = wire.model;
         const usd = nonnegativeNumber(wire.usage?.cost);
         const micros = nonnegativeNumber(wire.usage?.buyer_cost_micro) ?? (usd === null ? null : usd * 1_000_000);
@@ -218,7 +218,7 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
     const seenLedgerIds = new Set((await ledgerRows()).map(row => row.id));
     const prompt = "Write one initial message in your usual voice to a fictional adult in New York City. Reply with only the draft, no more than 220 characters.";
     for (const [index, { persona, channel }] of expected.entries()) {
-      const row = cases[index]!;
+      const row = cases[index];
       row.failures = [];
       active = row;
       try {
@@ -228,7 +228,7 @@ export async function runLiveMarketingPersonaTicks(store: PgMarketingStore, sql:
           body: JSON.stringify({ channel, prompt, allowFailover: false }),
         });
         row.httpStatus = response.status;
-        const result: AgentTurnResult = await response.json();
+        const result = (await response.json()) as AgentTurnResult;
         row.promptHash = /^[a-f0-9]{64}$/.test(result.promptHash) ? result.promptHash : null;
         if (response.status !== 200 || !result.ok) row.failures.push("tick_failed");
         if (!row.provider || row.provider.status !== 200 || row.provider.model !== model
