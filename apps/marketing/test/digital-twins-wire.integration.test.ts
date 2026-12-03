@@ -1236,7 +1236,7 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
     const wdaBridge = new DeviceBridge({
       clock,
       wdaBaseUrl: `${mockServer.url}/wda`,
-      env: { MARKETING_LIVE_DEVICE: "1" },
+      env: { MARKETING_ENV: "dev", MARKETING_LIVE_DEVICE: "1" },
       exec: () => Promise.resolve({ exitCode: 0, stdout: '{"CurrentCapacity":78,"Temperature":3100}', stderr: "" }),
     });
     const iosDevice = await store.upsertDevice({

@@ -494,7 +494,7 @@ describe("PaidAdapter mock URL routing & Apollo draft validation fixes", () => {
       await symlink(secretFile, escapeSymlink);
 
       const clock = new SimClock(Date.parse("2026-11-30T15:00:00.000Z"));
-      const env = { MARKETING_GMAIL_ACCOUNT: "operator@thenetwork.test" };
+      const env = { NODE_ENV: "test", MARKETING_GMAIL_ACCOUNT: "operator@thenetwork.test" };
       const adapter = new GmailLocalAdapter({ env, clock });
 
       const noRoot = await adapter.dispatch({
@@ -571,7 +571,7 @@ describe("PaidAdapter mock URL routing & Apollo draft validation fixes", () => {
 
   test("ignores self-sent emails, quoted CAN-SPAM footers, and personal newsletters during STOP classification and poll reconciliation", async () => {
     const clock = new SimClock(Date.parse("2026-11-30T15:00:00.000Z"));
-    const comp = new MarketingComplianceRuntime({ env: {}, clock });
+    const comp = new MarketingComplianceRuntime({ env: { NODE_ENV: "test" }, clock });
     const footer = comp.buildGmailLocalCanSpamFooter("shawgotbags@gmail.com");
     const envFooter = comp.buildCanSpamEmailEnvelope("shawgotbags@gmail.com", "email").footerText;
 
@@ -685,6 +685,7 @@ describe("PaidAdapter mock URL routing & Apollo draft validation fixes", () => {
     const store = new MemoryMarketingStore({ clock });
     let driverStatus: "sent" | "needs_takeover" = "sent";
     const env = {
+      NODE_ENV: "test",
       MARKETING_GMAIL_ACCOUNT: "operator@thenetwork.test",
       MARKETING_GMAIL_SEND_ENABLED: "1",
       MARKETING_LIVE_SEND: "1",
@@ -776,6 +777,7 @@ describe("PaidAdapter mock URL routing & Apollo draft validation fixes", () => {
         `${server.port}\n/devtools/browser/chrome-158-uuid\n`,
       );
       const env = {
+        NODE_ENV: "test",
         HOME: home,
         MARKETING_GMAIL_ACCOUNT: "operator@thenetwork.test",
         MARKETING_GMAIL_DRIVER: "playwright_cdp",

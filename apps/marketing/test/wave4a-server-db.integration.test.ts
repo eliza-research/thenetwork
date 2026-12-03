@@ -679,7 +679,7 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
 
   test("6. Crowdsourcing never fakes sent on unwired channels, plus external copy hygiene", async () => {
     const compliance = new MarketingComplianceRuntime({ clock });
-    const env = { MARKETING_MOCK_BASE_URL: mockServer.url, MARKETING_LIVE_SEND: "1" };
+    const env = { MARKETING_ENV: "dev", MARKETING_MOCK_BASE_URL: mockServer.url, MARKETING_LIVE_SEND: "1" };
     const paidAdapters = createPaidAdapterRegistry({ clock, env, store, compliance });
     const socialAdapters = new SocialAdapterRegistry({ env, clock, compliance });
     const engine = new CrowdsourcingEngine({

@@ -302,6 +302,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       deviceBridge,
       cliRunner: model ? undefined : mockCliRunner,
       env: {
+        NODE_ENV: "test",
         PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY,
         MARKETING_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
         MARKETING_SLOP_CASH_ENABLED: "0",
@@ -351,7 +352,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         name === "adb" || name === "xcrun" || name === "scrcpy" ? `/usr/local/bin/${name}` : null,
       wdaBaseUrl: `${mockServices.url}/ops/wda`,
       clock,
-      env: { MARKETING_LIVE_DEVICE: "0" },
+      env: { NODE_ENV: "test", MARKETING_LIVE_DEVICE: "0" },
     });
 
     await startIntegrationServer();
@@ -438,7 +439,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const inboundHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${inboundPhone}`);
     const applicant = await store.upsertHuman({ handleOrEmailHmac: "inbound-stop-fixture", phoneE164: inboundPhone,
       displayLabel: "Inbound STOP fixture", channel: "email", role: "applicant", city: "nyc" });
-    const crowdsourcing = new CrowdsourcingEngine({ store, clock, env: {}, bridge: createNetworkCoreBridge({ sql, clock }) });
+    const crowdsourcing = new CrowdsourcingEngine({ store, clock, env: { NODE_ENV: "test" }, bridge: createNetworkCoreBridge({ sql, clock }) });
     expect(await crowdsourcing.screenApplicantReply({ humanId: applicant.id, replyText: "STOP", statedAge: null,
       city: "nyc", filterToken: "fixture" })).toMatchObject({ optedOut: true });
     expect((await store.isContactSuppressed(applicant.handleOrEmailHmac))?.reason).toMatch(/^applicant_opt_out_/);
@@ -893,7 +894,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         port: 0,
         hostname: "127.0.0.1",
         token: "",
-        env: { MARKETING_TOKEN: "   " },
+        env: { NODE_ENV: "test", MARKETING_TOKEN: "   " },
       });
       try {
         expect(emptyTokenServer.token).toMatch(/^[0-9a-f]{48}$/);
@@ -1266,8 +1267,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       clock,
       port: 0,
       hostname: "127.0.0.1",
-      deviceBridge: new DeviceBridge({ clock, exec, env: { MARKETING_LIVE_DEVICE: "1" } }),
-      env: { MARKETING_LIVE_SEND: "0" },
+      deviceBridge: new DeviceBridge({ clock, exec, env: { NODE_ENV: "test", MARKETING_LIVE_DEVICE: "1" } }),
+      env: { NODE_ENV: "test", MARKETING_LIVE_SEND: "0" },
     });
     const firstServer = await start();
     try {
@@ -1329,8 +1330,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     };
     const start = (deviceStore: PgMarketingStore) => createMarketingServer({
       store: deviceStore, clock: deviceClock, port: 0, hostname: "127.0.0.1",
-      deviceBridge: new DeviceBridge({ clock: deviceClock, exec, env: { MARKETING_LIVE_DEVICE: "1" } }),
-      env: { MARKETING_LIVE_SEND: "0" },
+      deviceBridge: new DeviceBridge({ clock: deviceClock, exec, env: { NODE_ENV: "test", MARKETING_LIVE_DEVICE: "1" } }),
+      env: { NODE_ENV: "test", MARKETING_LIVE_SEND: "0" },
     });
     const device = await firstStore.upsertDevice({
       label: "UTC quota fixture", platform: "android", serialOrUdid: "UTCQUOTAFIXTURE",
@@ -1414,9 +1415,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
             return Promise.resolve({ exitCode: 0, stdout: '{"CurrentCapacity":62,"Temperature":3100}', stderr: "" });
           },
           wdaBaseUrl: `${wdaMock.url}/wda`,
-          env: { MARKETING_LIVE_DEVICE: "1" },
+          env: { NODE_ENV: "test", MARKETING_LIVE_DEVICE: "1" },
         }),
-        env: { MARKETING_LIVE_SEND: "0" },
+        env: { NODE_ENV: "test", MARKETING_LIVE_SEND: "0" },
       });
       try {
         const dispatch = () => fetch(`${server.url}/api/devices/${device.id}/action`, {
@@ -1498,8 +1499,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     try {
       const server = await createMarketingServer({
         store, clock, port: 0, hostname: "127.0.0.1",
-        deviceBridge: new DeviceBridge({ clock, exec, wdaBaseUrl: `${wdaMock.url}/wda`, env: { MARKETING_LIVE_DEVICE: "1" } }),
-        env: { MARKETING_LIVE_SEND: "0" },
+        deviceBridge: new DeviceBridge({ clock, exec, wdaBaseUrl: `${wdaMock.url}/wda`, env: { NODE_ENV: "test", MARKETING_LIVE_DEVICE: "1" } }),
+        env: { NODE_ENV: "test", MARKETING_LIVE_SEND: "0" },
       });
       try {
         const dispatch = (overrides: { challengeDetected?: boolean; warmupDay?: number; dryRun?: boolean } = {}) => fetch(`${server.url}/api/devices/${device.id}/action`, {
@@ -1937,6 +1938,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     });
     const onlyProviderKeys = live && mode === "unconfigured";
     const env = {
+      NODE_ENV: "test",
       MARKETING_LIVE_BILLING: live ? "1" : "0",
       ...(onlyProviderKeys ? {
         STRIPE_SECRET_KEY: "sk_test_fixture_only",
@@ -2065,7 +2067,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const secondDispatch = Promise.withResolvers<void>();
     const releaseReplies = Promise.withResolvers<void>();
     const providerKeys: string[] = [];
-    const env = { MARKETING_LIVE_BILLING: "1" };
+    const env = { NODE_ENV: "test", MARKETING_LIVE_BILLING: "1" };
     const fiatStore = await fixtureFiatStore(worker.id);
     const fiatPayoutTransport: FiatPayoutTransport = {
       dispatch: async (claim) => {
@@ -2769,7 +2771,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const registry = createPaidAdapterRegistry({
         clock,
         store,
-        env: { MARKETING_MOCK_BASE_URL: origin },
+        env: { NODE_ENV: "test", MARKETING_MOCK_BASE_URL: origin },
       });
       const input = {
         qrBatchCode: "BD-NYC-FIXTURE-001", domain: "go.friends.help", slug: "fixture-qr",
@@ -2844,7 +2846,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       };
       const ambiguous = await createDeal("Twó Branch Tea", "East Village fixture");
       const unique = await createDeal("One Branch Tea", "Exact catalog identity");
-      const bridge = createNetworkCoreBridge({ sql: store.getSql(), clock, env: {} });
+      const bridge = createNetworkCoreBridge({ sql: store.getSql(), clock, env: { NODE_ENV: "test" } });
 
       const synced = await syncVenueClosuresFromBridge(store, bridge, { city: "nyc", campaignId: campaign.id });
       expect(synced.flaggedDealIds).toEqual([unique.id]);
@@ -3530,6 +3532,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         store, clock, port: 0, hostname: "127.0.0.1", token, deviceBridge,
         cliRunner: mockCliRunner,
         env: {
+          NODE_ENV: "test",
           MARKETING_MOCK_BASE_URL: meetupMock.url,
           MEETUP_OAUTH_ACCESS_TOKEN: providerToken,
           MARKETING_LIVE_SEND: "0",
@@ -3821,6 +3824,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           clock,
           store,
           env: {
+            NODE_ENV: "test",
             MARKETING_MOCK_BASE_URL: vendorMock.url,
             MARKETING_LIVE_BILLING: "1",
             RESEND_API_KEY: "re_live_key",
@@ -4034,7 +4038,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       Promise.reject(new Error("Unsupported fixture action attempted transport.")),
     );
     const blooioOnly = createPaidAdapterRegistry({
-      env: { BLOOIO_API_KEY: "fixture-only", MARKETING_LIVE_BILLING: "1" },
+      env: { NODE_ENV: "test", BLOOIO_API_KEY: "fixture-only", MARKETING_LIVE_BILLING: "1" },
       fetchFn: unexpectedFetch,
     });
     for (const forceDryRun of [true, false]) {
@@ -4054,7 +4058,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const requests: string[] = [];
     try {
       const reg = createPaidAdapterRegistry({
-        env: { MARKETING_MOCK_BASE_URL: vendor.url },
+        env: { NODE_ENV: "test", MARKETING_MOCK_BASE_URL: vendor.url },
         fetchFn: async (url, init) => {
           const destination = new URL(typeof url === "string" ? url : url instanceof URL ? url.href : url.url);
           if (destination.origin !== vendor.url) throw new Error("Lookup did not use the configured loopback origin.");
@@ -4277,7 +4281,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           store,
           clock,
           paidAdapters,
-          env: { MARKETING_LIVE_SEND: "1" },
+          env: { NODE_ENV: "test", MARKETING_LIVE_SEND: "1" },
         });
 
         const packet = engine.buildHiringPacket("creator_video", "nyc", 25_000, {
@@ -4483,7 +4487,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const manager = new AgentLifecycleManager({
         store,
         clock,
-        env: {},
+        env: { NODE_ENV: "test" },
         dryRun: false,
         llmClient: testLlm,
         dailyTokenCap: baselineUsage.totalTokens + 550,
@@ -4605,6 +4609,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const marketing = await createMarketingServer({
         store, clock, port: 0, hostname: "127.0.0.1", token: "local-context-fixture",
         env: {
+          NODE_ENV: "test",
           MARKETING_LIVE_AGENTS: "1", MARKETING_LIVE_SEND: "0",
           SURPLUS_API_KEY: "local-context-fixture", SURPLUS_BASE_URL: `${mockLlm.url}/llm/surplus/v1`,
         },
@@ -4681,6 +4686,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         const started = await createMarketingServer({
           store, clock, port: 0, hostname: "127.0.0.1", token: "local-marketing-cap-fixture-token",
           env: {
+            NODE_ENV: "test",
             MARKETING_LIVE_AGENTS: "1",
             SURPLUS_BASE_URL: `${mockLlm.url}/llm/surplus/v1`,
             OPENAI_BASE_URL: `${mockLlm.url}/llm/openai/v1`,
@@ -4989,6 +4995,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const listener = await createMarketingServer({
       store, clock, deviceBridge, hostname: "127.0.0.1", port: 0, token: "apollo-cap-fixture",
       env: {
+        NODE_ENV: "test",
         APOLLO_DAILY_CREDIT_CAP: daily,
         APOLLO_MONTHLY_CREDIT_CAP: monthly,
         MARKETING_LIVE_BILLING: "0",
@@ -5033,6 +5040,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         listeners.push(await createMarketingServer({
           store: processStore, clock, deviceBridge, hostname: "127.0.0.1", port: 0, token: "apollo-concurrency-fixture",
           env: {
+            NODE_ENV: "test",
             MARKETING_MOCK_BASE_URL: apolloMock.url,
             PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY, APOLLO_API_KEY: "fixture-only",
             APOLLO_DAILY_CREDIT_CAP: "2", APOLLO_MONTHLY_CREDIT_CAP: "3", MARKETING_LIVE_BILLING: "1",
@@ -5103,6 +5111,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         const server = await createMarketingServer({
           store: processStore, clock: fixtureClock, deviceBridge, hostname: "127.0.0.1", port: 0,
           token: "apollo-receipt-fixture", env: {
+            NODE_ENV: "test",
             MARKETING_MOCK_BASE_URL: apolloMock.url,
             PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY, APOLLO_API_KEY: "fixture-only",
             APOLLO_DAILY_CREDIT_CAP: "2", APOLLO_MONTHLY_CREDIT_CAP: "2", MARKETING_LIVE_BILLING: "1",
@@ -5211,6 +5220,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     });
     const apolloMock = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 51 });
     const env = {
+      NODE_ENV: "test",
       MARKETING_MOCK_BASE_URL: apolloMock.url,
       PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY, APOLLO_API_KEY: "fixture-only",
       APOLLO_DAILY_CREDIT_CAP: String(creditsHeld + 1), MARKETING_LIVE_BILLING: "1",
@@ -5496,6 +5506,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       return body.entries.filter((e) => e.path === "/email/resend/emails").length;
     };
     const env = {
+      NODE_ENV: "test",
       MARKETING_MOCK_BASE_URL: resendMock.url,
       MARKETING_LIVE_BILLING: "1",
       MARKETING_LIVE_SEND: "1",
@@ -5979,7 +5990,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const accounts = new Accounts(people, { hashKey, now: () => clock.now(), apps: id => APPS[id] });
     const started = await createMarketingServer({
       store, clock, port: 0, hostname: "127.0.0.1", token: "local-intake-fence-fixture",
-      env: { PLATFORM_HASH_KEY: hashKey, MARKETING_LIVE_SEND: "0", MARKETING_LIVE_BILLING: "0" },
+      env: { NODE_ENV: "test", PLATFORM_HASH_KEY: hashKey, MARKETING_LIVE_SEND: "0", MARKETING_LIVE_BILLING: "0" },
     });
     const post = (path: string, body: Record<string, unknown>) => fetch(new URL(path, started.url), {
       method: "POST", headers: { authorization: `Bearer ${started.token}`, "content-type": "application/json" },
@@ -6360,6 +6371,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         marketing.push(await createMarketingServer({
           store: fixtureStore, clock: dayClock, port: 0, hostname: "127.0.0.1", token: "local-concurrent-budget-fixture",
           env: {
+            NODE_ENV: "test",
             MARKETING_LIVE_AGENTS: "1",
             SURPLUS_BASE_URL: `${mockProvider.url}/llm/surplus/v1`,
             SURPLUS_API_KEY: "unused-loopback-concurrency-placeholder",
@@ -6717,6 +6729,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const fixture = await createMarketingServer({
         store, clock, hostname: "127.0.0.1", port: 0, token: "local-marketing-objection-fixture",
         env: {
+          NODE_ENV: "test",
           MARKETING_LIVE_AGENTS: "1", MARKETING_LIVE_SEND: "0", MARKETING_LIVE_BILLING: "0",
           MARKETING_LIVE_DEVICE: "0", MARKETING_SLOP_CASH_ENABLED: "0",
           SURPLUS_API_KEY: "objection-loopback-only", SURPLUS_BASE_URL: `${mockLlm.url}/llm/surplus/v1`,
@@ -7119,7 +7132,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const ordinarySpend = { campaignId: campaign.id, adapterId: "fixture", tier: 4 } as const;
     await store.authorizeSpend({ ...ordinarySpend, amountCents: 500, idempotencyKey: "prior-day-reserve", entryType: "reserve" });
     await store.authorizeSpend({ ...ordinarySpend, amountCents: 500, idempotencyKey: "prior-day-commit", entryType: "commit" });
-    const env = { MARKETING_LIVE_BILLING: "1" };
+    const env = { NODE_ENV: "test", MARKETING_LIVE_BILLING: "1" };
     const fiatStore = await fixtureFiatStore(worker.id);
     let posts = 0;
     let lookups = 0;
@@ -7232,7 +7245,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
 
       await store.updateCampaign(campaign.id, { billingArmed: false, riskDial: "lockdown" });
       const reconciliation = new CrowdsourcingEngine({
-        store: restartedStore, clock, env: { MARKETING_LIVE_BILLING: "0" }, fiatPayoutTransport,
+        store: restartedStore, clock, env: { NODE_ENV: "test", MARKETING_LIVE_BILLING: "0" }, fiatPayoutTransport,
       });
       expect(await reconciliation.reconcileFiatPayout(original.id)).toMatchObject({
         kind: "paid", task: { status: "paid" }, entry: { externalRef: "tr_local_recovered", amountCents: 1_000 },
@@ -7296,6 +7309,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       started = await createMarketingServer({
         store, clock, hostname: "127.0.0.1", port: 0, token: "local-marketing-persona-fixture",
         env: {
+          NODE_ENV: "test",
           MARKETING_LIVE_AGENTS: "1",
           MARKETING_LIVE_SEND: "0",
           MARKETING_LIVE_BILLING: "0",

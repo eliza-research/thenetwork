@@ -57,14 +57,34 @@ const DEFAULT_POSTAL_ADDRESS = "The Network Ops, 228 Park Ave S Suite 49120, New
 const DEFAULT_UNSUBSCRIBE_BASE = "https://ops.ntwrk.party";
 const DEFAULT_UNSUBSCRIBE_TTL_MS = 30 * 86_400_000;
 
+const DEV_ENV_VALUES = new Set(["dev", "development", "local"]);
+const TEST_ENV_VALUES = new Set(["test"]);
+const STAGING_ENV_VALUES = new Set(["staging", "stage"]);
+const PROD_ENV_VALUES = new Set(["production", "prod"]);
+
 export function resolveRuntimeEnvironment(
   env: Record<string, string | undefined> = process.env,
 ): RuntimeEnvironment {
-  const raw = (env.MARKETING_ENV ?? env.NODE_ENV ?? "dev").trim().toLowerCase();
-  if (raw === "production" || raw === "prod") return "production";
-  if (raw === "staging" || raw === "stage") return "staging";
-  if (raw === "test") return "test";
-  return "dev";
+  const candidates = [
+    env.MARKETING_ENV,
+    env.PLATFORM_ENV,
+    env.NETWORK_ENV,
+    env.NODE_ENV,
+  ]
+    .map((value) => value?.trim().toLowerCase() ?? "")
+    .filter(Boolean);
+  if (candidates.some((value) => PROD_ENV_VALUES.has(value))) return "production";
+  if (candidates.some((value) => STAGING_ENV_VALUES.has(value))) return "staging";
+  if (candidates.some((value) => TEST_ENV_VALUES.has(value))) return "test";
+  if (candidates.some((value) => DEV_ENV_VALUES.has(value))) return "dev";
+  return "production";
+}
+
+export function isExplicitDevOrTestEnvironment(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const runtime = resolveRuntimeEnvironment(env);
+  return runtime === "dev" || runtime === "test";
 }
 
 export function isLoopbackHttpUrl(rawUrl: string): boolean {
@@ -80,7 +100,7 @@ export function isLoopbackHttpUrl(rawUrl: string): boolean {
 export function resolveMockBaseUrl(
   env: Record<string, string | undefined> = process.env,
 ): string | null {
-  if (isDeployedEnvironment(env)) return null;
+  if (!isExplicitDevOrTestEnvironment(env)) return null;
   const raw = env.MARKETING_MOCK_BASE_URL?.trim();
   if (!raw) return null;
   const normalized = raw.replace(/\/+$/, "");
@@ -90,8 +110,7 @@ export function resolveMockBaseUrl(
 export function isDeployedEnvironment(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  const runtime = resolveRuntimeEnvironment(env);
-  return runtime === "staging" || runtime === "production";
+  return !isExplicitDevOrTestEnvironment(env);
 }
 
 function normalizeAllowlistTarget(kind: "email" | "phone" | "handle", raw: string): string {

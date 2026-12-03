@@ -649,7 +649,7 @@ describe("Marketing Engine Wave 2 Overhaul", () => {
       const mockRegistry = createPaidAdapterRegistry({
         store,
         clock,
-        env: { ...allowEnv, MARKETING_MOCK_BASE_URL: allowMock.url },
+        env: { ...allowEnv, MARKETING_ENV: "test", MARKETING_MOCK_BASE_URL: allowMock.url },
       });
       const allowedEmail = await mockRegistry.execute(
         "email",

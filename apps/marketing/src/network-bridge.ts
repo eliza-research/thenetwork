@@ -3,6 +3,7 @@ import { getCity } from "../../../packages/core/src/cities.ts";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
 import { discardPendingPlatformStop, lockPlatformSuppression } from "../../../packages/core/src/runtime/platform-suppression.ts";
 import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
+import { isDeployedEnvironment } from "./compliance-runtime.ts";
 import { APOLLO_SETTLEMENT_KEY_PREFIX, DEFAULT_OUTBOUND_BACKLOG_LIMIT, DEFAULT_REVIEW_BACKLOG_LIMIT } from "./constants.ts";
 import {
   evaluateQueuePressure,
@@ -476,8 +477,7 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
     const handleHash = input.handleHash?.trim() || null;
     const contactHash = input.contactHash?.trim() || null;
 
-    const rawEnv = (this.env.MARKETING_ENV ?? this.env.NODE_ENV ?? "dev").trim().toLowerCase();
-    const failClosedOnMissingBridge = rawEnv === "production" || rawEnv === "staging";
+    const failClosedOnMissingBridge = isDeployedEnvironment(this.env);
     const lookupHashes = [phoneHash, emailHash, handleHash, contactHash].filter((h): h is string => Boolean(h));
     let checkedMarketingPg = false;
 

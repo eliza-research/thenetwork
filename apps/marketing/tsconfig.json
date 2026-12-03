@@ -6,6 +6,8 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "../../.cache/typecheck/marketing.tsbuildinfo",
     "lib": ["ES2022", "ES2024.Promise", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
     "types": ["node"],

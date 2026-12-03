@@ -594,6 +594,26 @@ function verifyStripeWebhookSignature(
   return false;
 }
 
+function resolveTwilioSignatureUrl(
+  requestUrl: string,
+  url: URL,
+  env: Record<string, string | undefined>,
+): string {
+  const configuredBase =
+    env.MARKETING_PUBLIC_BASE_URL?.trim() ||
+    env.MARKETING_OPS_BASE_URL?.trim() ||
+    "";
+  if (!configuredBase) return requestUrl;
+  const normalizedBase = configuredBase.replace(/\/+$/, "");
+  try {
+    const parsed = new URL(normalizedBase);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return requestUrl;
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}${url.pathname}${url.search}`;
+  } catch {
+    return requestUrl;
+  }
+}
+
 function verifyTwilioWebhookSignature(
   requestUrl: string,
   params: Record<string, string>,
@@ -872,7 +892,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     },
   });
 
-  const webAssets = await buildMarketingAssets(env.NODE_ENV !== "production");
+  const webAssets = await buildMarketingAssets(!isDeployedEnvironment(env));
 
   let serving = true;
 
@@ -1461,9 +1481,10 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
 
           if (path === "/api/webhooks/twilio") {
             const sigHeader = request.headers.get("x-twilio-signature");
+            const twilioSignatureUrl = resolveTwilioSignatureUrl(request.url, url, env);
             if (
               !verifyTwilioWebhookSignature(
-                request.url,
+                twilioSignatureUrl,
                 formParams,
                 sigHeader,
                 env.TWILIO_AUTH_TOKEN ?? env.MARKETING_WEBHOOK_SECRET,
@@ -3813,9 +3834,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const personKey = body.personKey;
           const workerId = body.workerId ?? null;
           const taskId = body.taskId ?? null;
-          let phoneLineType: PhoneLineType = body.phoneLineType ?? "postpaid";
+          let phoneLineType: PhoneLineType = body.phoneLineType ?? "unknown";
           let phoneLookup: Awaited<ReturnType<typeof verifyPhoneLineTypeViaTwilio>> | null = null;
-          if (body.phoneE164 && (!body.phoneLineType || body.phoneLineType === "unknown")) {
+          if (body.phoneE164) {
             const lookupCampaign =
               (await opts.store.getCampaign(campaignId)) ??
               (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0] ??
@@ -3828,9 +3849,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 idempotencyKey: `antifraud-lookup:${campaignId}:${personKey}:${clock.now()}`,
                 env,
               });
-              if (phoneLookup.lookupExecuted && phoneLookup.phoneLineType !== "unknown") {
-                phoneLineType = phoneLookup.phoneLineType;
-              }
+              phoneLineType = phoneLookup.lookupExecuted ? phoneLookup.phoneLineType : "unknown";
+            } else {
+              phoneLineType = "unknown";
             }
           }
           const vestingTier = (body.vestingTier ?? 2) as 0 | 1 | 2 | 3 | 4;
