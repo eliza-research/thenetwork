@@ -254,6 +254,7 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
     ["Milo", "2 years, met him once a year back in 2023, know him well"],
     ["Vera", "2 years, met her once a month earlier, know her well"],
     ["Theo", "6 months, I don't know him well yet"],
+    ["Lina", "2 years, we don't know each other well"],
     ["Nia", "2 years, close friends who met once a week"],
   ]) {
     await w.say("rae", `Invite my friend ${name}`);
@@ -274,8 +275,13 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
     { firstName: "Milo", durationMonths: 24, depth: "met_once", disposition: "review", reviewReasons: ["weak_vouch"] },
     { firstName: "Vera", durationMonths: 24, depth: "met_once", disposition: "review", reviewReasons: ["weak_vouch"] },
     { firstName: "Theo", durationMonths: 6, depth: "somewhat", disposition: "issue", reviewReasons: [] },
+    { firstName: "Lina", durationMonths: 24, depth: "somewhat", disposition: "issue", reviewReasons: [] },
     { firstName: "Nia", durationMonths: 24, depth: "well", disposition: "issue", reviewReasons: [] },
   ]);
+  await w.say("rae", "Invite my friend Omar");
+  await w.say("rae", "Well, I've known him for 6 months");
+  await w.say("rae", "CONFIRM INVITE");
+  expect(attempts.some(a => a.firstName === "Omar")).toBe(false);
   expect(inviteVouchEvidence("8 months, not met once, we work together well")).toEqual({ durationMonths: 8, depth: "well" });
   expect(inviteVouchEvidence("8 months, not just met once, we're close")).toEqual({ durationMonths: 8, depth: "well" });
   expect(inviteVouchEvidence("8 months, not only met once, we're close")).toEqual({ durationMonths: 8, depth: "well" });
@@ -305,4 +311,10 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
   expect(inviteVouchEvidence("5 months, wouldn't say we're that close")).toEqual({ durationMonths: 5, depth: "somewhat" });
   expect(inviteVouchEvidence("6 months, acquaintances from climbing, get along well")).toEqual({ durationMonths: 6, depth: "somewhat" });
   expect(inviteVouchEvidence("6 months, know her casually, get along well")).toEqual({ durationMonths: 6, depth: "somewhat" });
+  expect(inviteVouchEvidence("2 years, we don't know each other well")).toEqual({ durationMonths: 24, depth: "somewhat" });
+  expect(inviteVouchEvidence("2 years, we do not know one another very well")).toEqual({ durationMonths: 24, depth: "somewhat" });
+  expect(inviteVouchEvidence("1 year, wouldn't say I know him well")).toEqual({ durationMonths: 12, depth: "somewhat" });
+  expect(inviteVouchEvidence("Well, I've known him for 6 months")).toBeUndefined();
+  expect(inviteVouchEvidence("1 year, well we just started hanging out")).toBeUndefined();
+  expect(inviteVouchEvidence("Well, we've known each other for 2 years and know him well")).toEqual({ durationMonths: 24, depth: "well" });
 });
