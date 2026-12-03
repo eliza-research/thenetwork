@@ -64,6 +64,14 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
     { title: "Wine Tasting", tags: ["food", "Age 21 to 35"] },
     { title: "Vinyl Listening Room", tags: ["music", "Minimum age: 21"] },
     { title: "Trivia Night", tags: ["games", "Min. age 21"] },
+    { title: "Rooftop Jazz — Over 21s only", tags: ["music"] },
+    { title: "Late Lounge (21s and over)", tags: ["nightlife"] },
+    { title: "Rooftop Jazz — 21-and-over", tags: ["music"] },
+    { title: "Late Lounge (21-and-older)", tags: ["nightlife"] },
+    { title: "Wine Tasting", tags: ["food", "21s-and-over"] },
+    { title: "Supper Club", tags: ["food", "21-years-and-over"] },
+    { title: "Wine Tasting", tags: ["food", "No under-21s"] },
+    { title: "Supper Club", tags: ["food", "Must be 21 to enter"] },
   ]) {
     const minimum = listedEventMinimumAge(event);
     expect(minimum).toBe(21);
@@ -72,9 +80,12 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
     expect(publicEventMemberAllowsMatch(true, 21 >= minimum, true, true)).toBe(true);
   }
   expect(listedEventMinimumAge({ title: "Open Mic (18 & up)", tags: ["comedy"] })).toBe(18);
+  expect(listedEventMinimumAge({ title: "18-and-over show", tags: ["music"] })).toBe(18);
   expect(listedEventMinimumAge({ title: "Salon For Adults", tags: ["books"] })).toBe(18);
   expect(listedEventMinimumAge({ title: "Mixer", tags: ["Ages 35-21"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "Ice Age 2 Outdoor Screening", tags: ["film"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "9-11 Memorial Walk", tags: ["history"] })).toBe(0);
   expect(listedEventMinimumAge({ title: "10 to 12 Mile Trail Run", tags: ["running"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "Over 21 people expected", tags: ["music"] })).toBe(0);
+  expect(listedEventMinimumAge({ title: "21 songs and over an hour of music", tags: ["music"] })).toBe(0);
 });

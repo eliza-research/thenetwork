@@ -1068,18 +1068,21 @@ export async function runFiveCitySuite(
       "miami",
       parsedMention.venue?.mentionedVenue ?? "Panther Coffee",
       "Wynwood",
-      startMs + 3 * HOUR
     );
-    const afterMention = vm.pickForMatch(
-      { city: "miami", memberAreas: ["Wynwood", "Wynwood"], members: [toVenuePrefs(u1), toVenuePrefs(u2)], startMs: startMs + 24 * HOUR, mode: "date" },
-      startMs + 23 * HOUR
-    );
-    const mentionRanked = afterMention.candidates.some(c => c.venue.id === mentioned.id);
+    const mentionRequest = { ...req, memberAreas: ["Wynwood", "Wynwood"], startMs: startMs + 24 * HOUR };
+    const rankAt = startMs + 23 * HOUR;
+    const mentionRanked = vm.pickForMatch(mentionRequest, rankAt).candidates.some(c => c.venue.id === mentioned.id);
+    const independentlyVerified = hydrated.candidates.find(candidate => candidate.venue.neighborhood === "Wynwood")?.venue;
+    const verifiedId = "sim-verified-wynwood-coffee";
+    if (independentlyVerified) {
+      vm.upsertVenue({ ...independentlyVerified, id: verifiedId, name: mentioned.name, lastVerifiedAt: rankAt });
+    }
+    const verifiedRanked = vm.pickForMatch(mentionRequest, rankAt).candidates.some(c => c.venue.id === verifiedId);
 
     const t: ConversationTurn[] = [
       { atMs: startMs - 2 * HOUR, atLabel: formatLocalTime(startMs - 2 * HOUR, "miami"), from: "Eliza", to: "VenueManager", app: "ntwrk", text: `Local qualified=${beforePick.candidates.length} (<10) -> SimulatedVenueProvider search (${callsAfterHydrate} call) -> qualified=${hydrated.candidates.length} (>=10). Next 20 picks made ${extraCalls} API calls.`, tag: "sufficiency_cutoff" },
       { atMs: startMs + 3 * HOUR, atLabel: formatLocalTime(startMs + 3 * HOUR, "miami"), from: u1.firstName, to: "Eliza", app: "slop", text: mentionText },
-      { atMs: startMs + 3 * HOUR + MINUTE, atLabel: formatLocalTime(startMs + 3 * HOUR + MINUTE, "miami"), from: "Eliza", to: "VenueManager", app: "ntwrk", text: `Ingested organic mention "${mentioned.name}" (${mentioned.neighborhood}, id=${mentioned.id}) -> ranked=${mentionRanked}.`, tag: "organic_mention" },
+      { atMs: startMs + 3 * HOUR + MINUTE, atLabel: formatLocalTime(startMs + 3 * HOUR + MINUTE, "miami"), from: "Eliza", to: "VenueManager", app: "ntwrk", text: `Ingested organic mention "${mentioned.name}" (${mentioned.neighborhood}, id=${mentioned.id}) -> ranked without independent evidence=${mentionRanked}, ranked with evidence=${verifiedRanked}.`, tag: "organic_mention" },
     ];
 
     const checks: ScenarioCheck[] = [
@@ -1094,9 +1097,9 @@ export async function runFiveCitySuite(
         detail: `extraCalls=${extraCalls}, totalSearchCalls=${provider.searchCalls}`,
       },
       {
-        name: "organic member mention extracted by feedbackOf, stored in VenueManager, and ranked",
-        pass: !!mentioned.public && mentionRanked,
-        detail: `id=${mentioned.id}, ranked=${mentionRanked}`,
+        name: "member mention stays visible in the catalog and only an independently verified venue ranks",
+        pass: vm.getVenue(mentioned.id)?.name === mentioned.name && !mentionRanked && verifiedRanked,
+        detail: `id=${mentioned.id}, unverifiedRanked=${mentionRanked}, verifiedRanked=${verifiedRanked}`,
       },
     ];
     scenarios.push(

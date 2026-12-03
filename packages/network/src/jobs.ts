@@ -16,10 +16,10 @@
 //                 (must-have checkmarks, never a score, never a name), the intro after both yeses, and
 //                 the check-in. Every text still goes through the Network's leak guard.
 import { CITIES, isCity, parseReply, resolveCity, type Category, type City, type Facet, type Intent, type MemberId, type WorldSnapshot } from "@thenetwork/core";
-import { maxOpenings, missingPostingFields, openingCountNeedsCorrection, openingsInRange, payRangeAllowed, postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
+import { maxOpenings, missingPostingFields, openingCountNeedsCorrection, openingsInRange, payRangeAllowed, postingJobTypeAllowed, postingNeedsArea, postingTimezoneAllowed } from "../../core/src/generated/postingPolicy.ts";
 import { isSeatId, postingIdOf, seatIdOf, seatOwnerOf } from "@thenetwork/engine";
 import type { EngineInput } from "@thenetwork/engine";
-import { JOB_INTENT, T, type PeonMode } from "@thenetwork/engine/src/packs/peon/schema.ts";
+import { JOB_INTENT, JOB_TYPES, T, type BusinessJobType, type PeonMode } from "@thenetwork/engine/src/packs/peon/schema.ts";
 import { NEVER_ASKS, SEAT_RELAY_OPTION } from "@thenetwork/engine/src/packs/peon/copy.ts";
 import { NEIGHBORHOODS } from "./geo.ts";
 
@@ -27,6 +27,8 @@ export interface JobPosting {
   id: string; managerId: MemberId; title: string;
   /** Role family (a lower-case id, e.g. data_analyst); default: the title as an id. */
   family: string; seniority?: number;
+  jobType?: BusinessJobType;
+  timezone?: string;
   openings: number; payMin: number; payMax: number;
   mode: PeonMode; area?: string; city?: City;
   must: { skill: string; level: number }[]; nice: string[];
@@ -45,7 +47,7 @@ export interface PostingDraft {
   chooseUpdate?: boolean;
   /** The exact saved posting shown in an update or close read-back (postingRevision). */
   revision?: string;
-  title?: string; family?: string; seniority?: number; openings?: number; payMin?: number; payMax?: number;
+  title?: string; family?: string; seniority?: number; jobType?: BusinessJobType; timezone?: string; openings?: number; payMin?: number; payMax?: number;
   mode?: PeonMode; area?: string; city?: City; must?: { skill: string; level: number }[]; nice?: string[]; sponsors?: boolean;
   /** Questions asked for this draft (at most 2 before it is dropped). */
   asks?: number;
@@ -65,6 +67,7 @@ const OPENING_NUMBER = "[+-]?\\d+(?:[.,/–—-]\\d+)*(?:e[+-]?\\d+)?";
 const OPENING_COUNT = `(?:${OPENING_NUMBER}|zero|no|one|two|three|four|five|six|seven|eight|nine|ten)`;
 const LABELED_OPENING_COUNT = new RegExp(`(?<![\\w.+/–—-])(${OPENING_COUNT})\\s+(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?)\\b`, "i");
 const MULTIPLIED_OPENING_COUNT = new RegExp(`\\bx\\s*(${OPENING_NUMBER})(?![\\w+/-]|[.,]\\d)`, "i");
+const TITLE_OPENING_COUNT = /\bhiring\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?!(?:open(?:ing)?s?|roles?|seats?|positions?|hires?|people|spots?|to|or)\b)(?=[a-z][a-z /&+.-]*?(?:\s*(?:[,.;(]|$|\$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\b|x\s?\d)))/i;
 const OPENING_COUNT_ANSWER = new RegExp(`^${OPENING_COUNT}$`, "i");
 const SENIORITY: [RegExp, number][] = [[/\b(intern|entry[- ]level|junior|jr)\b/i, 1], [/\b(mid[- ]level|mid)\b/i, 2], [/\b(senior|sr)\b/i, 3], [/\b(staff|lead)\b/i, 4], [/\bprincipal\b/i, 5]];
 const BOROUGHS = ["manhattan", "brooklyn", "queens", "bronx", "staten island"];
@@ -109,7 +112,7 @@ const AREA_IDS = new Set(AREAS.map(slug));
 
 const START_POSTING = /^\s*(?:(?:we(?:'| a)?re|i(?:'| a)?m|we are|i am|now)\s+hiring\b|hiring\s*:|post(?:ing)?\s+(?:a\s+)?(?:new\s+)?job\b|new\s+job\s+post|job\s+post(?:ing)?\s*:)/i;
 const UPDATE_POSTING = /^\s*update\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?]|$|[0-9]|to\b))/i;
-const CLOSE_POSTING = /^\s*(?:close|take\s+down|remove)\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?]|$))/i;
+const CLOSE_POSTING = /^\s*(?:please\s+)?(?:close|take\s+down|remove)\s+(?:my|our|the)\s+(.*?)\b(?:job(?:\s+post(?:ing)?)?|posting|post|role)\b(?=\s*(?:[:;,.!?]|$|\b(?:please|thanks|thank\s+you)\b\s*[.!?]*\s*$))/i;
 const FILLED_POSTING = /^\s*we\s+(?:filled|hired\s+for)\s+(?:(?:the|our|my)\s+([^!?.]+)|it\s*[.!]?\s*$)/i;
 const commandText = (body: string) => body.replace(/[‘’]/g, "'");
 
@@ -133,12 +136,14 @@ function readOpeningCount(text: string): number {
 export function parsePosting(body: string): PostingDraft {
   const t = commandText(body).replace(/\s+/g, " ").trim();
   const d: PostingDraft = {};
-  const title = /(?:hiring|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\s*(?:for|:|is|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\b|x\s?\d|\$|\d))/i.exec(t);
+  const counted = TITLE_OPENING_COUNT.exec(t);
+  const titleText = counted ? `${t.slice(0, counted.index)}hiring ${t.slice(counted.index + counted[0].length)}` : t;
+  const title = /(?:hiring|job(?: post(?:ing)?)?|post(?:ing)?(?: a)?(?: new)? job(?: for)?|role|title)\s*(?:for|:|is|-)?\s*(?:an?\s+|the\s+)?([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:(?:in|at|for|with|paying|pay|remote|hybrid|on-?site|in-office)\b|x\s?\d|\$|\d))/i.exec(titleText);
   if (title) {
     const raw = title[1]!.trim().replace(/\s+(?:role|position|job)$/i, "");
     if (!/^(?:a|an|the|job|post|posting|new|for|my|our)$/i.test(raw) && raw.length >= 2) d.title = raw.toLowerCase();
   }
-  const open = LABELED_OPENING_COUNT.exec(t) ?? MULTIPLIED_OPENING_COUNT.exec(t);
+  const open = LABELED_OPENING_COUNT.exec(t) ?? MULTIPLIED_OPENING_COUNT.exec(t) ?? counted;
   if (open?.[1]) d.openings = readOpeningCount(open[1]);
   const pay = payRange(t);
   if (pay) [d.payMin, d.payMax] = pay;
@@ -190,6 +195,15 @@ export function parsePosting(body: string): PostingDraft {
   // A refusal ("no sponsorship available") is read before an offer ("sponsorship available").
   if (/\bno (?:visa )?sponsorship\b|\b(?:can(?:'|no)?t|cannot|won'?t|don'?t) sponsor\b/i.test(t)) d.sponsors = false;
   else if (/\b(can|will|we)\s+sponsor\b|\bsponsorship (?:available|ok|yes)\b/i.test(t)) d.sponsors = true;
+  if (/\bfull[- ]time\b/i.test(roleText)) d.jobType = "full_time";
+  else if (/\bpart[- ]time\b/i.test(roleText)) d.jobType = "part_time";
+  else if (/\bcontract(?:[- ]to[- ]hire)?\b/i.test(roleText)) d.jobType = "contract";
+  else if (/\binternship\b/i.test(roleText)) d.jobType = "internship";
+  if (/\b(?:america\/new_york|eastern(?:\s+time)?|est|edt|us[- ]?et)\b/i.test(t)) d.timezone = "America/New_York";
+  else if (/\b(?:america\/chicago|central(?:\s+time)?|cst|cdt|us[- ]?ct)\b/i.test(t)) d.timezone = "America/Chicago";
+  else if (/\b(?:america\/denver|mountain(?:\s+time)?|mst|mdt|us[- ]?mt)\b/i.test(t)) d.timezone = "America/Denver";
+  else if (/\b(?:america\/los_angeles|pacific(?:\s+time)?|pst|pdt|us[- ]?pt)\b/i.test(t)) d.timezone = "America/Los_Angeles";
+  else if (/\butc\b/i.test(t)) d.timezone = "UTC";
   return d;
 }
 
@@ -256,7 +270,7 @@ export interface IntakeStep { draft?: PostingDraft; text: string; ready: boolean
  */
 export function postingRevision(p: JobPosting): string {
   return JSON.stringify([
-    p.id, p.title, p.family, p.seniority, p.openings, p.payMin, p.payMax, p.mode, p.area, p.sponsors,
+    p.id, p.title, p.family, p.seniority, p.jobType, p.timezone, p.openings, p.payMin, p.payMax, p.mode, p.area, p.sponsors,
     p.status, p.closedReason, p.createdAt, p.updatedAt,
     p.must.map(m => `${m.skill}:${m.level}`).sort(),
     [...p.nice].sort(),
@@ -392,8 +406,8 @@ export function readPostingText(body: string, ctx: {
       text: POSTING_COPY.whichToClose(open.map(p => p.title)).replace("close", "update"),
       ready: false,
     };
-    const { title, family, seniority, openings, payMin, payMax, mode, area, city, must, nice, sponsors } = stored;
-    base = { id: pick.id, revision: postingRevision(stored), title, family, seniority, openings, payMin, payMax, mode, area, ...(city ? { city } : {}), must, nice, sponsors, ...(asks !== undefined ? { asks } : {}) };
+    const { title, family, seniority, jobType, timezone, openings, payMin, payMax, mode, area, city, must, nice, sponsors } = stored;
+    base = { id: pick.id, revision: postingRevision(stored), title, family, seniority, ...(jobType ? { jobType } : {}), ...(timezone ? { timezone } : {}), openings, payMin, payMax, mode, area, ...(city ? { city } : {}), must, nice, sponsors, ...(asks !== undefined ? { asks } : {}) };
     read = { ...savedEdits, ...read };
   } else if (!newPost && pending && pending.asked === "title" && !pending.title && !read.title
     && Object.keys(read).every(field => field === "seniority") && parseReply(t).reason === "no_signal" && looksLikeTitle(t)) {
@@ -436,8 +450,11 @@ export function postingFromDraft(d: PostingDraft, managerId: MemberId, now: numb
   const mode = d.mode ?? prev?.mode ?? "onsite";
   const area = d.area ?? prev?.area;
   if (postingNeedsArea(false, mode === "remote", AREA_IDS.has(area ?? ""))) return undefined;
+  const jobType = d.jobType ?? prev?.jobType;
+  const timezone = d.timezone ?? prev?.timezone;
   return {
     id: d.id, managerId, title, family: d.family ?? prev?.family ?? slug(title), ...(d.seniority ?? prev?.seniority ? { seniority: d.seniority ?? prev?.seniority } : {}),
+    ...(jobType ? { jobType } : {}), ...(timezone ? { timezone } : {}),
     openings: d.openings ?? prev?.openings ?? 1, payMin, payMax, mode, ...(area ? { area } : {}), ...(d.city ?? prev?.city ? { city: d.city ?? prev?.city } : {}),
     must: d.must ?? prev?.must ?? [], nice: d.nice ?? prev?.nice ?? [], ...((d.sponsors ?? prev?.sponsors) !== undefined ? { sponsors: (d.sponsors ?? prev?.sponsors)! } : {}),
     status: "active", createdAt: prev?.createdAt ?? now, updatedAt: now,
@@ -451,6 +468,8 @@ export function postingProblem(p: JobPosting): string | undefined {
   if (!Number.isInteger(p.openings) || !openingsInRange(p.openings)) return "invalid_openings";
   if (!Number.isFinite(p.payMin) || !Number.isFinite(p.payMax) || !payRangeAllowed(p.payMin, p.payMax)) return "pay_range_required";
   if (!["onsite", "hybrid", "remote"].includes(p.mode)) return "invalid_mode";
+  if (!postingJobTypeAllowed(p.jobType !== undefined, p.jobType ?? "")) return "invalid_job_type";
+  if (!postingTimezoneAllowed(p.timezone !== undefined, p.timezone ?? "")) return "invalid_timezone";
   if (postingNeedsArea(p.status !== "active", p.mode === "remote", AREA_IDS.has(p.area ?? ""))) return "missing_area";
   if (p.must.length > 12 || p.nice.length > 12 || p.must.some(m => !m.skill || !Number.isInteger(m.level) || m.level < 0 || m.level > 5)) return "invalid_skills";
   return undefined;
@@ -476,9 +495,18 @@ export function postingFacts(p: JobPosting): { intent: Intent; facets: Facet[] }
       `${T.postingUpdatedAt}${p.updatedAt}`,
       ...(p.status === "closed" && p.closedReason ? [`${T.postingClosedReason}${p.closedReason}`] : []),
     ], "agent_private"),
-    f("role", "fact", `${p.title} role`, [`${T.family}${p.family}`, ...(p.seniority ? [`${T.seniority}${p.seniority}`] : [])]),
+    f("role", "fact", `${p.title} role`, [
+      `${T.family}${p.family}`,
+      ...(p.seniority ? [`${T.seniority}${p.seniority}`] : []),
+      ...(p.jobType ? [`${T.jobType}${p.jobType}`] : []),
+    ]),
     f("pay", "fact", `Pay $${p.payMin}k-$${p.payMax}k`, [`${T.pay}${p.payMin}-${p.payMax}`]),
-    f("mode", "fact", where(p.mode, p.area), [`${T.mode}${p.mode}`, `${T.market}${market}`, ...(p.area ? [`${T.area}${p.area}`] : [])]),
+    f("mode", "fact", where(p.mode, p.area), [
+      `${T.mode}${p.mode}`,
+      `${T.market}${market}`,
+      ...(p.area ? [`${T.area}${p.area}`] : []),
+      ...(p.timezone ? [`${T.timezone}${p.timezone}`] : []),
+    ]),
     ...[...mustLevels].map(([skill, level]) => f(`must-${skill}`, "skill", `Must have ${human(skill)}`, [`${T.must}${skill}:${level}`])),
     ...[...new Set(p.nice)].map(n => f(`nice-${n}`, "skill", `Nice to have ${human(n)}`, [`${T.nice}${n}`])),
     f("open", "fact", "Openings", [`${T.openings}${p.openings}`, `${T.urgency}2`, `${T.sponsors}${p.sponsors ? "yes" : "no"}`], "matchable"),
@@ -494,6 +522,9 @@ export function postingFromFacts(intent: Intent, facets: readonly Facet[]): JobP
   const [payMin, payMax] = (one(T.pay) ?? "0-0").split("-").map(Number) as [number, number];
   const openings = Number(one(T.openings)?.trim() || "1");
   const seniority = one(T.seniority);
+  const rawJobType = one(T.jobType);
+  const jobType = rawJobType && (JOB_TYPES as readonly string[]).includes(rawJobType) ? rawJobType as BusinessJobType : undefined;
+  const timezone = one(T.timezone);
   const updatedAt = Number(one(T.postingUpdatedAt));
   const closedReason = one(T.postingClosedReason);
   const marketRaw = one(T.market);
@@ -501,6 +532,8 @@ export function postingFromFacts(intent: Intent, facets: readonly Facet[]): JobP
   return {
     id: intent.id, managerId: intent.memberId, title: intent.objective.replace(/^Hire:\s*/i, ""), family: one(T.family) ?? slug(intent.objective),
     ...(seniority ? { seniority: Number(seniority) } : {}),
+    ...(jobType ? { jobType } : {}),
+    ...(timezone ? { timezone } : {}),
     openings: Number.isFinite(openings) ? openings : 1, payMin, payMax, mode: (one(T.mode) ?? "onsite") as PeonMode,
     ...(one(T.area) ? { area: one(T.area)! } : {}),
     ...(city ? { city } : {}),

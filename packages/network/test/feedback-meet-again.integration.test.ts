@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { DAY, HOUR } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
-import { feedbackOf } from "../src/classify.ts";
+import { feedbackOf, planAgainOf } from "../src/classify.ts";
 
 async function feedbackWorld(reply: string) {
   const w = new Mini([
@@ -44,6 +44,27 @@ test("feedback with a contraction about another clause still records would-meet-
   const { feedback, post } = await feedbackWorld("I can't make Saturday but would meet again");
   expect(feedback?.wouldMeetAgain).toBe(true);
   expect(post?.worthwhile).toBe(true);
+});
+
+test("gratitude alone does not record a meet-again yes", () => {
+  for (const reply of [
+    "thanks again",
+    "thank you again",
+    "great time, thanks again",
+    "thanks so much again",
+  ]) {
+    expect(feedbackOf(reply).again, reply).toBe(false);
+    expect(planAgainOf(reply), reply).toBe("unclear");
+  }
+  for (const reply of [
+    "thanks again, count me in",
+    "yes, thanks again",
+    "again",
+    "do it again",
+  ]) {
+    expect(feedbackOf(reply).again, reply).toBe(true);
+    expect(planAgainOf(reply), reply).toBe("yes");
+  }
 });
 
 test("contracted declines of meeting again read as no and contracted yes answers read as yes", () => {
@@ -95,4 +116,28 @@ test("contracted declines of meeting again read as no and contracted yes answers
     "I don't plan on saying no if we meet again",
     "didn't want the night to end we should meet again",
   ]) expect(feedbackOf(reply).again, reply).toBe(true);
+});
+
+test("negated bare negatives do not read as negative feedback", () => {
+  for (const reply of [
+    "It wasn't awkward at all. I would meet again.",
+    "It wasn't awkward at all, would meet again",
+    "It was never awkward. I'd meet again.",
+    "He wasn't rude at all. Would meet again.",
+    "It wasn't terrible. Let's meet again.",
+  ]) {
+    expect(feedbackOf(reply).sentiment, reply).not.toBe("negative");
+    expect(feedbackOf(reply).again, reply).toBe(true);
+  }
+  for (const reply of [
+    "It wasn't great",
+    "It was awkward",
+    "It was super awkward",
+    "No chemistry",
+    "Not much in common",
+    "It wasn't awkward but he was rude. Would meet again.",
+  ]) {
+    expect(feedbackOf(reply).sentiment, reply).toBe("negative");
+    expect(feedbackOf(reply).again, reply).toBe(false);
+  }
 });

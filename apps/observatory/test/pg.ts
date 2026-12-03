@@ -25,7 +25,7 @@ async function admin<T>(fn: (sql: SQL) => Promise<T>): Promise<T> {
 
 /** Create (if needed) and reset this process's test database. Returns its URL. */
 export async function testDb(): Promise<string> {
-  await devPgUp();
+  if (process.env.OBSERVATORY_TEST_REQUIRE_RUNNING_PG !== "1") await devPgUp();
   await admin(async sql => {
     const exists = await sql`select 1 from pg_database where datname = ${DB}`;
     if (!exists.length) await sql.unsafe(`create database ${DB}`);

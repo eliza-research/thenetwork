@@ -3,7 +3,7 @@ import { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { requireCityPack } from "./city-registry.ts";
 import { marketingLeakAllowlist } from "./constants.ts";
 import type { DesireLaneId } from "./desire-lanes.ts";
-import type { NetworkCoreBridge } from "./network-bridge.ts";
+import { checkContactEmailFence, type NetworkCoreBridge } from "./network-bridge.ts";
 import { evaluateReportRisk } from "./platform-playbooks.ts";
 import {
   evaluateContactHygiene,
@@ -687,6 +687,7 @@ export interface VipSendGateInput {
   readonly clock?: Clock;
   readonly env?: Record<string, string | undefined>;
   readonly lockdown?: boolean;
+  readonly isCold?: boolean;
   readonly ignoreQuietHours?: boolean;
 }
 
@@ -714,10 +715,7 @@ export async function gateVipOutreach(input: VipSendGateInput): Promise<VipSendG
   let bridgeBanned = false;
   let bridgeReason: string | undefined;
   if (input.bridge) {
-    const verdict = await input.bridge.checkContactFence({
-      email: email || null,
-      handleHash: contactHash,
-    });
+    const verdict = await checkContactEmailFence(input.bridge, input.store, contactHash, email || null);
     if (!verdict.allowed) {
       bridgeMinor = verdict.knownMinor;
       bridgeStopped = verdict.globallyStopped;
@@ -739,7 +737,7 @@ export async function gateVipOutreach(input: VipSendGateInput): Promise<VipSendG
     isBanned,
     isKnownMinor,
     lockdown: Boolean(input.lockdown),
-    isCold: true,
+    isCold: input.isCold ?? true,
     isQuietHours: quiet,
     daysSinceCold: stats.daysSinceLastCold,
     coldTouches30d: stats.coldTouches30d,
@@ -1005,4 +1003,442 @@ export class VipDiscoveryEngine {
       updatedAt: nowIso,
     };
   }
+}
+
+export function buildCanSpamVipHeaders(opts: {
+  readonly unsubscribeUrl: string;
+  readonly contactEmail?: string;
+}): Record<string, string> {
+  const mailto = opts.contactEmail
+    ? `<mailto:ops@ntwrk.party?subject=unsubscribe-${encodeURIComponent(opts.contactEmail)}>, `
+    : "";
+  return {
+    "List-Unsubscribe": `${mailto}<${opts.unsubscribeUrl}>`,
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+  };
+}
+
+const ALLOWED_VIP_TRANSITIONS: Readonly<Record<VipProspectStatus, readonly VipProspectStatus[]>> = {
+  discovered: ["scored", "drafted", "declined"],
+  scored: ["drafted", "invited", "declined"],
+  drafted: ["invited", "replied", "declined"],
+  invited: ["replied", "onboarded", "declined"],
+  replied: ["onboarded", "declined"],
+  onboarded: [],
+  declined: ["scored"],
+};
+
+export interface VipStatusTransitionResult {
+  readonly allowed: boolean;
+  readonly prospect: VipProspect;
+  readonly reason?: string;
+}
+
+export function transitionVipStatus(
+  prospect: VipProspect,
+  nextStatus: VipProspectStatus | "enriched",
+  opts?: {
+    readonly contactEmail?: string | null;
+    readonly inviteDraft?: string | null;
+    readonly clock?: Clock;
+  },
+): VipStatusTransitionResult {
+  const normalizedNext: VipProspectStatus = nextStatus === "enriched" ? "scored" : nextStatus;
+  if (prospect.status === normalizedNext) {
+    return { allowed: false, prospect, reason: `vip_already_${normalizedNext}` };
+  }
+  const allowedNext = ALLOWED_VIP_TRANSITIONS[prospect.status] ?? [];
+  if (!allowedNext.includes(normalizedNext)) {
+    return {
+      allowed: false,
+      prospect,
+      reason: `illegal_vip_transition_${prospect.status}_to_${normalizedNext}`,
+    };
+  }
+  const nextEmail = opts?.contactEmail !== undefined ? opts.contactEmail : prospect.contactEmail;
+  if (normalizedNext === "invited" && (!nextEmail || !nextEmail.includes("@"))) {
+    return {
+      allowed: false,
+      prospect,
+      reason: "contact_email_required_before_vip_invite",
+    };
+  }
+  const clock = opts?.clock ?? new RealClock();
+  return {
+    allowed: true,
+    prospect: {
+      ...prospect,
+      contactEmail: nextEmail,
+      inviteDraft: opts?.inviteDraft !== undefined ? opts.inviteDraft : prospect.inviteDraft,
+      status: normalizedNext,
+      updatedAt: new Date(clock.now()).toISOString(),
+    },
+  };
+}
+
+export interface PrepareVipFollowUpResult {
+  readonly allowed: boolean;
+  readonly subject: string | null;
+  readonly body: string | null;
+  readonly wordCount: number;
+  readonly daysSinceFirstTouch: number;
+  readonly reportRiskScore: number;
+  readonly leakReasons: readonly string[];
+  readonly errors: readonly string[];
+}
+
+export async function resolveVipLastSentAtIso(
+  store: Pick<MarketingStore, "getHumanByHmac" | "listOutreachMessages">,
+  prospect: Pick<VipProspect, "campaignId" | "city" | "name" | "contactEmail" | "createdAt">,
+  env: Record<string, string | undefined> = process.env,
+): Promise<string | null> {
+  const email = prospect.contactEmail?.trim() ?? "";
+  const contactHash = email
+    ? keyedContactHash("email", email, env)
+    : keyedContactHash("handle", `${prospect.city}:${prospect.name}`, env);
+  if (!contactHash) return null;
+  const human = await store.getHumanByHmac(contactHash);
+  if (!human) return null;
+  const messages = await store.listOutreachMessages({
+    campaignId: prospect.campaignId,
+    humanId: human.id,
+    limit: 50,
+  });
+  let latestMs = -1;
+  let latestIso: string | null = null;
+  for (const m of messages) {
+    if (m.status !== "sent" && m.status !== "delivered" && m.status !== "replied" && m.status !== "bounced") {
+      continue;
+    }
+    const candidateIso = m.sentAt ?? m.createdAt;
+    const ms = Date.parse(candidateIso);
+    if (Number.isFinite(ms) && ms > latestMs) {
+      latestMs = ms;
+      latestIso = candidateIso;
+    }
+  }
+  return latestIso;
+}
+
+export function prepareVipFollowUp(
+  prospect: VipProspect,
+  opts: {
+    readonly senderName: string;
+    readonly topicLabel?: string;
+    readonly lastSentAtIso?: string | null;
+    readonly clock?: Clock;
+    readonly engine?: VipDiscoveryEngine;
+  },
+): PrepareVipFollowUpResult {
+  const clock = opts.clock ?? new RealClock();
+  const engine = opts.engine ?? new VipDiscoveryEngine({ clock });
+  const touchMs = Date.parse(opts.lastSentAtIso || prospect.createdAt);
+  const daysSinceFirstTouch = Number.isFinite(touchMs)
+    ? Math.floor((clock.now() - touchMs) / 86_400_000)
+    : 0;
+  const firstName = prospect.name.trim().split(/\s+/)[0] || "there";
+  const archetype = getVipArchetype(prospect.archetype);
+  const topicLabel = opts.topicLabel?.trim() || archetype.roomFraming;
+  const draft = engine.buildVipFollowUp(
+    firstName,
+    daysSinceFirstTouch,
+    topicLabel,
+    opts.senderName,
+  );
+  if (!draft.allowed || !draft.body) {
+    return {
+      allowed: false,
+      subject: null,
+      body: null,
+      wordCount: 0,
+      daysSinceFirstTouch,
+      reportRiskScore: 0,
+      leakReasons: [],
+      errors: [draft.reason ?? "vip_followup_not_allowed"],
+    };
+  }
+  const subject = `Following up — ${prospect.city.toUpperCase()} intro`;
+  const validated = engine.validateVipInvite(
+    subject,
+    draft.body,
+    archetype,
+    [],
+    prospect.desireLane ?? archetype.desireLane,
+    "bilateral_intro",
+  );
+  return {
+    allowed: validated.valid,
+    subject,
+    body: validated.body,
+    wordCount: validated.wordCount,
+    daysSinceFirstTouch,
+    reportRiskScore: validated.reportRiskScore,
+    leakReasons: validated.leakReasons,
+    errors: validated.errors,
+  };
+}
+
+export interface DispatchVipInviteInput {
+  readonly prospect: VipProspect;
+  readonly store: MarketingStore;
+  readonly agentId: string;
+  readonly subject: string;
+  readonly body: string;
+  readonly bridge?: NetworkCoreBridge;
+  readonly clock?: Clock;
+  readonly env?: Record<string, string | undefined>;
+  readonly lockdown?: boolean;
+  readonly ignoreQuietHours?: boolean;
+  readonly mode?: "draft" | "send";
+  readonly forceDryRun?: boolean;
+  readonly engine?: VipDiscoveryEngine;
+  readonly gmailLocal?: {
+    dispatch(input: {
+      to: string;
+      subject: string;
+      text: string;
+      mode?: "draft" | "send";
+      isCommercial?: boolean;
+      isAiGenerated?: boolean;
+      autoAppendCanSpamFooter?: boolean;
+      campaignId?: string;
+      humanId?: string;
+      city?: string;
+      isCold?: boolean;
+      idempotencyKey?: string;
+      forceDryRun?: boolean;
+    }): Promise<{
+      ok: boolean;
+      mode?: string;
+      externalRef?: string | null;
+      externalId?: string;
+      messageId?: string;
+      draftId?: string;
+      reason?: string;
+      error?: string;
+    }>;
+  };
+  readonly paidAdapters?: {
+    execute(
+      tool: "email",
+      payload: Record<string, unknown>,
+      opts?: { dryRun?: boolean },
+    ): Promise<{ ok: boolean; mode?: string; data?: Record<string, unknown>; reason?: string; error?: string }>;
+  };
+  readonly dryRun?: boolean;
+}
+
+export interface DispatchVipInviteResult {
+  readonly ok: boolean;
+  readonly prospect: VipProspect;
+  readonly mode?: "draft" | "send" | "dry_run";
+  readonly transport?: "gmail_local" | "email" | "dry_run";
+  readonly outreachMessageId?: string;
+  readonly externalRef?: string | null;
+  readonly contactHash?: string;
+  readonly blockedStatus?: "blocked_stop" | "blocked_policy";
+  readonly reason?: string;
+  readonly validationErrors?: readonly string[];
+}
+
+export async function dispatchVipInvite(
+  input: DispatchVipInviteInput,
+): Promise<DispatchVipInviteResult> {
+  const env = input.env ?? process.env;
+  const clock = input.clock ?? input.store.clock ?? new RealClock();
+  const engine = input.engine ?? new VipDiscoveryEngine({ clock });
+  const email = input.prospect.contactEmail?.trim() ?? "";
+  if (!email || !email.includes("@")) {
+    return { ok: false, prospect: input.prospect, reason: "missing_vip_contact_email" };
+  }
+
+  const gate = await gateVipOutreach({
+    prospect: input.prospect,
+    store: input.store,
+    bridge: input.bridge,
+    clock,
+    env,
+    lockdown: input.lockdown,
+    ignoreQuietHours: input.ignoreQuietHours,
+  });
+  if (!gate.allowed) {
+    return {
+      ok: false,
+      prospect: input.prospect,
+      contactHash: gate.contactHash,
+      reason: gate.reason ?? "vip_outreach_blocked",
+    };
+  }
+
+  const archetype = getVipArchetype(input.prospect.archetype);
+  const validation = engine.validateVipInvite(
+    input.subject,
+    input.body,
+    archetype,
+    [],
+    input.prospect.desireLane ?? archetype.desireLane,
+  );
+  if (!validation.valid) {
+    return {
+      ok: false,
+      prospect: input.prospect,
+      contactHash: gate.contactHash,
+      reason: validation.errors[0] ?? "vip_invite_validation_failed",
+      validationErrors: validation.errors,
+    };
+  }
+
+  const contactHash = gate.contactHash ?? keyedContactHash("email", email, env);
+  if (!contactHash) {
+    return {
+      ok: false,
+      prospect: input.prospect,
+      reason: "missing_vip_contact_hash",
+    };
+  }
+  const channel = input.gmailLocal ? "gmail_local" : "email";
+  const human = await input.store.upsertHuman({
+    handleOrEmailHmac: contactHash,
+    displayLabel: input.prospect.name,
+    channel,
+    role: "vip",
+    city: input.prospect.city,
+    contactEmail: email,
+  });
+
+  const mode = input.mode ?? "send";
+  const outreach = await input.store.createOutreachMessage({
+    campaignId: input.prospect.campaignId,
+    agentId: input.agentId,
+    humanId: human.id,
+    channel,
+    tier: 1,
+    subject: input.subject,
+    bodySummary: input.body,
+    leakCheckPass: true,
+    desiredStatus: "queued",
+  });
+
+  let dispatchOk = false;
+  let externalRef: string | null = null;
+  let dispatchError: string | undefined;
+  let dispatchMode: string = mode;
+  const dryRunActive = Boolean(input.dryRun || input.forceDryRun);
+
+  if (dryRunActive) {
+    dispatchOk = true;
+    dispatchMode = "dry_run";
+    externalRef = `dryrun:vip:${outreach.id}`;
+  } else if (input.gmailLocal) {
+    const res = await input.gmailLocal.dispatch({
+      to: email,
+      subject: input.subject,
+      text: input.body,
+      mode,
+      isCommercial: true,
+      isAiGenerated: true,
+      autoAppendCanSpamFooter: true,
+      campaignId: input.prospect.campaignId,
+      humanId: human.id,
+      city: input.prospect.city,
+      isCold: true,
+      idempotencyKey: `vip:${input.prospect.id}:${outreach.id}`,
+      forceDryRun: input.forceDryRun,
+    });
+    dispatchOk = res.ok;
+    dispatchMode = res.mode ?? mode;
+    externalRef = res.externalRef ?? res.messageId ?? res.draftId ?? res.externalId ?? null;
+    dispatchError = res.reason ?? res.error;
+  } else if (input.paidAdapters) {
+    const res = await input.paidAdapters.execute(
+      "email",
+      {
+        to: email,
+        subject: input.subject,
+        body: input.body,
+        text: input.body,
+        mode,
+        isCold: true,
+        city: input.prospect.city,
+        humanId: human.id,
+      },
+      { dryRun: dryRunActive },
+    );
+    dispatchOk = res.ok;
+    dispatchMode = res.mode ?? mode;
+    const maybeRef = res.data?.id ?? res.data?.messageId ?? res.data?.draftId;
+    externalRef = typeof maybeRef === "string" ? maybeRef : null;
+    dispatchError = res.reason ?? res.error;
+  } else {
+    dispatchError = "no_email_transport_configured";
+  }
+
+  if (!dispatchOk) {
+    const failStatus =
+      dispatchMode === "blocked_stop"
+        ? "blocked_stop"
+        : dispatchMode === "blocked_policy"
+          ? "blocked_policy"
+          : "failed";
+    const reasonRef =
+      externalRef ??
+      (dispatchError?.trim() ? `${failStatus}:${dispatchError.trim().slice(0, 180)}` : undefined);
+    await input.store.updateOutreachStatus(outreach.id, failStatus, reasonRef);
+    return {
+      ok: false,
+      prospect: input.prospect,
+      mode: mode === "draft" ? "draft" : "send",
+      transport: channel,
+      outreachMessageId: outreach.id,
+      contactHash,
+      ...(failStatus !== "failed" ? { blockedStatus: failStatus } : {}),
+      reason: dispatchError ?? "vip_invite_dispatch_failed",
+    };
+  }
+
+  if (mode === "draft" || dispatchMode === "draft" || dispatchMode === "dry_run" || dryRunActive) {
+    await input.store.updateOutreachStatus(
+      outreach.id,
+      "drafted",
+      externalRef ?? `vip:draft:${outreach.id}`,
+    );
+    const shouldMarkDrafted =
+      mode === "draft" &&
+      (input.prospect.status === "discovered" || input.prospect.status === "scored");
+    const updatedProspect = await input.store.updateVipProspect(input.prospect.id, {
+      inviteDraft: input.body,
+      ...(shouldMarkDrafted ? { status: "drafted" } : {}),
+    });
+    return {
+      ok: true,
+      prospect: updatedProspect,
+      mode: dispatchMode === "dry_run" || dryRunActive ? "dry_run" : "draft",
+      transport: dryRunActive ? "dry_run" : channel,
+      outreachMessageId: outreach.id,
+      externalRef,
+      contactHash,
+    };
+  }
+
+  await input.store.updateOutreachStatus(outreach.id, "sent", externalRef ?? undefined);
+  await recordVipOutreachTouch(input.store, {
+    contactHash,
+    campaignId: input.prospect.campaignId,
+    isCold: true,
+    answered: false,
+  });
+  const invited = await input.store.updateVipProspect(input.prospect.id, {
+    inviteDraft: input.body,
+    status: "invited",
+  });
+
+  return {
+    ok: true,
+    prospect: invited,
+    mode: "send",
+    transport: channel,
+    outreachMessageId: outreach.id,
+    externalRef,
+    contactHash,
+  };
 }

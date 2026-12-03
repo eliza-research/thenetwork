@@ -19,7 +19,7 @@ export function profileReadRequest(
     .replace(/[.!?]+$/u, "");
   t = t
     .replace(
-      /[.;!?]\s*(?:please )?(?:leave it unchanged|keep it unchanged|do not change anything|do not edit it(?: or suggest matches)?|don't edit it(?: or suggest matches)?)$/u,
+      /(?:[.,;!?—–-]\s*|\s+and\s+|\s+)(?:please\s+)?(?:leave it unchanged|keep it unchanged|do not change anything|do not edit it(?: or suggest matches)?|don't edit it(?: or suggest matches)?)$/u,
       "",
     )
     .trim()
@@ -35,7 +35,9 @@ export function profileReadRequest(
   const raw = read?.[1] ?? "";
   const subjectPhrase = raw.replace(/^(?:saved\s+)?(?:on|in)\s+/u, "");
   const wholeRead = !!read && /^(?:my|the|his|her|their|your|ur|[\p{L}][\p{L}'-]*'s)\s+(?:(?:saved|stored|current)\s+)*(?:[\p{L}\p{N}.'-]+(?:\s+(?:and|or)\s+[\p{L}\p{N}.'-]+)*\s+)?(?:(?:saved|stored|current)\s+)*profiles?(?:\s+(?:i saved|you saved|you have saved))?$/u.test(subjectPhrase);
-  const ownSubject = subjectPhrase.startsWith("my ") || (subjectPhrase.startsWith("the ") && subjectPhrase.endsWith(" i saved"));
+  const ownSubject =
+    subjectPhrase.startsWith("my ") ||
+    (subjectPhrase.startsWith("the ") && /\s(?:i saved|you saved|you have saved)$/u.test(subjectPhrase));
   const subject = subjectPhrase.replace(/^(?:my|the) /u, "").replace(/ (?:i saved|you saved|you have saved)$/u, "");
   const appText = subject
     .replace(/\bprofiles?$/u, "")

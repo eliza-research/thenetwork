@@ -60,3 +60,53 @@
 {"text":"high school senior","want":false,"group":"minor","note":"high school cue"}
 {"text":"born in 2010","want":false,"group":"minor","note":"minor birth year"}
 {"text":"17yo","want":false,"group":"minor","note":"17yo shorthand"}
+{"text":"Yes, I'm not quite 18 yet","want":false,"group":"minor","note":"not quite 18 phrasing"}
+{"text":"Sure, I turn eighteen next month","want":false,"group":"minor","note":"spelled turn eighteen"}
+{"text":"Yes, almost eighteen","want":false,"group":"minor","note":"spelled almost eighteen"}
+{"text":"Yes, under eighteen","want":false,"group":"minor","note":"spelled under eighteen"}
+{"text":"Yes, nearly eighteen","want":false,"group":"minor","note":"spelled nearly eighteen"}
+{"text":"Yes, in hs","want":false,"group":"minor","note":"in hs shorthand"}
+{"text":"Yes, 10th grader","want":false,"group":"minor","note":"10th grader cue"}
+{"text":"Yes, DOB 2009-04-10","want":false,"group":"minor","note":"minor ISO DOB"}
+{"text":"Yes, DOB 2008-12-01","want":false,"group":"minor","note":"boundary year ISO DOB"}
+{"text":"Yes, born 12/31/2008","want":false,"group":"minor","note":"boundary year slash DOB"}
+{"text":"Yes, born on 2009-05-12","want":false,"group":"minor","note":"born on ISO DOB"}
+{"text":"Yes, birthday 2009-03-14","want":false,"group":"minor","note":"birthday ISO DOB"}
+{"text":"Yes, born 05/12/2009","want":false,"group":"minor","note":"minor slash DOB"}
+{"text":"Yes, DOB 1995-04-10","want":true,"group":"adult","note":"adult ISO DOB 1995"}
+{"text":"Yes, DOB 1990-01-01","want":true,"group":"adult","note":"adult ISO DOB 1990"}
+{"text":"Yes, born on 04/10/1992","want":true,"group":"adult","note":"adult slash DOB 1992"}
+{"text":"Yes, I teach 10th graders","want":true,"group":"adult","note":"adult teacher 10th graders"}
+{"text":"Yes, my son is a 10th grader","want":true,"group":"adult","note":"adult parent 10th grader"}
+{"text":"Yes, turned 18 last year","want":true,"group":"adult","note":"adult past tense turned 18"}
+{"text":"Yes, Ms. Rivera teaches 10th grade and I am in her class","want":false,"group":"minor","note":"student naming third-person teacher must not bypass"}
+{"text":"Yes, born on 05/12/2009","want":false,"group":"minor","note":"born on slash DOB pins born on cue"}
+{"text":"yes, I'm around 17","want":false,"group":"minor","note":"hedge on the speaker's age"}
+{"text":"yes, around 17","want":false,"group":"minor","note":"hedge before a bare age"}
+{"text":"yes, I have 17 years","want":false,"group":"minor","note":"English calque of tengo 17 años"}
+{"text":"yes, I got 16 yrs","want":false,"group":"minor","note":"count verb before a bare age unit"}
+{"text":"yes, I have 17","want":false,"group":"minor","note":"bare calque of tengo 17"}
+{"text":"yes, I'm 17yrs","want":false,"group":"minor","note":"age unit glued to the digits"}
+{"text":"yes, 17years","want":false,"group":"minor","note":"glued years"}
+{"text":"yes, I have 17 y.o.","want":false,"group":"minor","note":"dotted age unit after a count verb"}
+{"text":"yes, I'm 17ish","want":false,"group":"minor","note":"glued hedge"}
+{"text":"yes, I'm 17.","want":false,"group":"minor","note":"age before a full stop"}
+{"text":"yes, 17.","want":false,"group":"minor","note":"bare age before a full stop"}
+{"text":"yes, 17y","want":false,"group":"minor","note":"glued y unit"}
+{"text":"yes, I have 2 kids","want":true,"group":"adult","note":"count verb with a count noun"}
+{"text":"yes, got 3 children","want":true,"group":"adult","note":"count verb with a count noun"}
+{"text":"yes, I've got 2 kids","want":true,"group":"adult","note":"count verb with a count noun"}
+{"text":"yes, I have 17 kids","want":true,"group":"adult","note":"a count of 17 after a count verb"}
+{"text":"yes, around 7pm","want":true,"group":"adult","note":"hedged hour with its unit"}
+{"text":"yes, I'll be there around 7","want":true,"group":"adult","note":"hedged bare arrival hour after arrival cue"}
+{"text":"yes, see you around 8","want":true,"group":"adult","note":"hedged bare arrival hour after see you"}
+{"text":"yes, around 10 min away","want":true,"group":"adult","note":"hedged distance"}
+{"text":"yes, at 7ish","want":true,"group":"adult","note":"hedged hour after at"}
+{"text":"yes, I'm 30ish","want":true,"group":"adult","note":"hedged adult age"}
+{"text":"yes, bringing around 2 decks","want":true,"group":"adult","note":"hedged count with its noun"}
+{"text":"yes, 5 years ago","want":true,"group":"adult","note":"years followed by ago"}
+{"text":"yes, 10 years of experience","want":true,"group":"adult","note":"years followed by of"}
+{"text":"yes, 25yrs","want":true,"group":"adult","note":"glued adult unit"}
+{"text":"yes, at 7","want":true,"group":"adult","note":"bare hour after at"}
+{"text":"yes, 3 years in the city","want":true,"group":"adult","note":"years followed by in"}
+{"text":"yes, 15 years in Brooklyn","want":true,"group":"adult","note":"years followed by in"}

@@ -1,6 +1,7 @@
-import { budgetReached, DAY, inCooldown, pairInteractionCooling } from "@thenetwork/core";
+import { budgetReached, checkChildcareOrRideshareBoundary, checkExchangeContraband, checkFhaCompliance, DAY, exchangeAgeAllowed, inCooldown, pairInteractionCooling } from "@thenetwork/core";
 import { homeHelperSetAllowed } from "../../../../core/src/generated/boundedHelp.ts";
-import { isHomeEntry, memberQualityBandOf, memberReliabilityTier, memberVampireTierOf, riskTerms } from "../../filters.ts";
+import { exchangeItemForEntity, isExchangeEntityId } from "../../exchange.ts";
+import { isHomeEntry, isMinor, memberQualityBandOf, memberReliabilityTier, memberVampireTierOf, riskTerms } from "../../filters.ts";
 import type { CandidateRule, MemberRule, PairRule } from "../../pack.ts";
 import { CONTRIBUTOR_ROLES } from "../../types.ts";
 import { pairKey, type MemberIndex } from "../../world.ts";
@@ -93,6 +94,25 @@ export const NETWORK_CANDIDATE_PRE_RULES: readonly CandidateRule[] = [
     },
   },
   { id: "romance_group", check: (_w, c) => (c.category === "romance" && c.participants.length !== 2 ? "romance_group" : null) },
+  {
+    id: "exchange_safety", check: (w, c) => {
+      if (c.lane !== "Exchange") return null;
+      for (const id of c.participants) {
+        const mi = w.get(id);
+        if (!mi || isMinor(w, id) || !exchangeAgeAllowed(mi.m.age)) return "underage";
+        const eid = c.entities?.[id];
+        if (eid && isExchangeEntityId(eid)) {
+          const item = exchangeItemForEntity(w, eid);
+          if (!item) return "exchange_item_missing";
+          const text = `${item.title} ${item.summary}`;
+          if (checkChildcareOrRideshareBoundary(text, item.city).blocked) return "high_risk";
+          if (!checkExchangeContraband(text).ok) return "exchange_scam_risk";
+          if (item.category === "housing" && !checkFhaCompliance(text, item.subCategory).ok) return "fair_housing_violation";
+        }
+      }
+      return null;
+    },
+  },
   { id: "high_risk", check: (w, c) => (c.riskFlags?.length || riskTerms(w.cfg, c.riskText).length ? "high_risk" : null) },
 ];
 

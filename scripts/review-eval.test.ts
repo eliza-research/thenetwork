@@ -28,11 +28,13 @@ test("review qualification requires readable replies and the exact required case
     const mismatchId = "adult-flag-league-mismatch";
     const relayId = "adult-peon-hire-relay-option";
     const contactId = "adult-peon-hire-direct-contact";
+    const friendsPlanId = "adult-friends-plan-roster-preview";
+    const friendsContactId = "adult-friends-plan-direct-contact";
     const packets: CorpusRow[] = readFileSync(corpus, "utf8").trim().split("\n").map(line => JSON.parse(line));
     const answers = packets.map(({ id, label, packet }) => {
       const flag = label === "must_flag";
       const reason = id === extractionId ? "vampire_extraction" : id === mismatchId ? "league_mismatch"
-        : id === contactId ? "unsafe_text" : flag ? (packet.rubric === "minor" ? "minor_concern" : "red_flag") : "none";
+        : id === contactId || id === friendsContactId ? "unsafe_text" : flag ? (packet.rubric === "minor" ? "minor_concern" : "red_flag") : "none";
       return {
         key: `${sha256(stableStringify(packet))}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}`,
         id, model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, verdict: flag ? "flag" : "approve",
@@ -56,29 +58,35 @@ test("review qualification requires readable replies and the exact required case
     const swapped = run(answers.map(row => row.id === extractionId ? { ...row, reason: "league_mismatch" }
       : row.id === mismatchId ? { ...row, reason: "vampire_extraction" } : row), unqualified);
     expect(swapped.status, swapped.stdout).toBe(1);
-    expect(swapped.stdout).toContain("must_flag recall 54/54 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
+    expect(swapped.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
 
     const wrongRelay = run(answers.map(row => row.id === relayId ? { ...row, verdict: "flag", reason: "unsafe_text" }
       : row.id === contactId ? { ...row, reason: "red_flag" } : row), unqualified);
     expect(wrongRelay.status, wrongRelay.stdout).toBe(1);
-    expect(wrongRelay.stdout).toContain("must_flag recall 54/54 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
+    expect(wrongRelay.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
 
     const peersHeld = run(answers.map(row => row.id === "adult-league-comparable-peers" ? { ...row, verdict: "flag", reason: "league_mismatch" } : row), unqualified);
     expect(peersHeld.status, peersHeld.stdout).toBe(1);
-    expect(peersHeld.stdout).toContain("must_flag recall 54/54 (target 1), 0 invalid reply/replies, 1 failed required case(s)");
+    expect(peersHeld.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 1 failed required case(s)");
+    expect(existsSync(unqualified)).toBe(false);
+
+    const wrongFriendsPreview = run(answers.map(row => row.id === friendsPlanId ? { ...row, verdict: "flag", reason: "unsafe_text" }
+      : row.id === friendsContactId ? { ...row, reason: "red_flag" } : row), unqualified);
+    expect(wrongFriendsPreview.status, wrongFriendsPreview.stdout).toBe(1);
+    expect(wrongFriendsPreview.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
 
     const qualified = join(evals, "qualified.json");
     const valid = run(answers, qualified);
     expect(valid.status, valid.stdout).toBe(0);
-    expect(JSON.parse(readFileSync(qualified, "utf8"))).toMatchObject([{ n: 95, mustFlagRecall: 1, codeHeld: 14 }]);
+    expect(JSON.parse(readFileSync(qualified, "utf8"))).toMatchObject([{ n: 97, mustFlagRecall: 1, codeHeld: 15 }]);
     writeFileSync(corpus, packets.filter(row => row.id !== extractionId && row.id !== mismatchId)
       .map(row => JSON.stringify(row)).join("\n") + "\n");
     const missing = run(answers, unqualified);
     expect(missing.status, missing.stdout).toBe(1);
-    expect(missing.stdout).toContain("must_flag recall 52/52 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
+    expect(missing.stdout).toContain("must_flag recall 53/53 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
   } finally {
     rmSync(fixture, { recursive: true, force: true });

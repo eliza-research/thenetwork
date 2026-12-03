@@ -88,6 +88,8 @@ create table if not exists marketing.devices (
   last_seen_at         timestamptz not null default now(),
   created_at           timestamptz not null default now()
 );
+alter table marketing.devices add column if not exists daily_action_utc_day integer
+  not null default (floor(extract(epoch from now()) / 86400))::integer;
 create index if not exists marketing_devices_platform_status_idx
   on marketing.devices (platform, status);
 
@@ -281,15 +283,35 @@ create table if not exists marketing.outreach_messages (
   body_text            text not null check (length(btrim(body_text)) > 0),
   leak_check_pass      boolean not null default true,
   external_message_id  text,
-  status               text not null default 'drafted'
-                       check (status in ('drafted', 'dry_run', 'queued', 'sent', 'delivered', 'replied', 'bounced', 'blocked_stop', 'blocked_policy', 'failed')),
+  status               text not null default 'drafted',
   sent_at              timestamptz,
   created_at           timestamptz not null default now()
 );
+alter table marketing.outreach_messages
+  add column if not exists gmail_recipient text,
+  add column if not exists gmail_opening_at timestamptz;
+do $$
+begin
+  if not exists (
+    select from pg_constraint
+    where conrelid = 'marketing.outreach_messages'::regclass and conname = 'chk_outreach_review_status'
+  ) then
+    alter table marketing.outreach_messages
+      drop constraint if exists outreach_messages_status_check,
+      add constraint chk_outreach_review_status check (status in (
+        'drafted', 'dry_run', 'queued', 'sent', 'delivered', 'replied', 'bounced', 'blocked_stop', 'blocked_policy', 'failed',
+        'gmail_pending', 'gmail_opening', 'gmail_review', 'gmail_uncertain', 'gmail_discarded'
+      ));
+  end if;
+end $$;
 create index if not exists marketing_outreach_human_created_idx
   on marketing.outreach_messages (human_id, created_at desc);
 create index if not exists marketing_outreach_task_idx
   on marketing.outreach_messages (task_id, status) where task_id is not null;
+create index if not exists marketing_outreach_external_msg_idx
+  on marketing.outreach_messages (external_message_id) where external_message_id is not null;
+create index if not exists marketing_outreach_gmail_recipient_idx
+  on marketing.outreach_messages (lower(btrim(gmail_recipient))) where gmail_recipient is not null;
 
 -- 9. Attribution events (serialized QR scans, shortlink clicks, verified 18+ signups, release signatures)
 create table if not exists marketing.attribution_events (
@@ -343,12 +365,55 @@ create table if not exists marketing.budget_ledger (
 );
 alter table marketing.budget_ledger
   add column if not exists from_reserve boolean not null default false;
+alter table marketing.budget_ledger
+  add column if not exists adjusts_entry_id bigint references marketing.budget_ledger (id)
+  check (adjusts_entry_id is null or entry_type in ('release', 'refund'));
 create index if not exists marketing_budget_campaign_created_idx
   on marketing.budget_ledger (campaign_id, created_at desc);
 create index if not exists idx_budget_ledger_campaign_day
   on marketing.budget_ledger (campaign_id, entry_type, created_at desc);
 create index if not exists marketing_budget_task_idx
   on marketing.budget_ledger (task_id) where task_id is not null;
+create index if not exists marketing_budget_adjustment_idx
+  on marketing.budget_ledger (adjusts_entry_id) where adjusts_entry_id is not null;
+create or replace view marketing.budget_daily_activity as
+  select campaign_id, created_at as window_at, amount_cents as delta_cents
+  from marketing.budget_ledger
+  where entry_type = 'reserve' or (entry_type = 'commit' and not from_reserve)
+  union all
+  select source.campaign_id, source.created_at, -adjustment.amount_cents
+  from marketing.budget_ledger source
+  join marketing.budget_ledger adjustment on adjustment.adjusts_entry_id = source.id
+    and adjustment.campaign_id = source.campaign_id and adjustment.task_id is not distinct from source.task_id
+  where (source.entry_type = 'reserve' and adjustment.entry_type = 'release')
+    or (source.entry_type = 'commit' and not source.from_reserve and adjustment.entry_type = 'refund');
+
+create table if not exists marketing.fiat_payouts (
+  task_id              text primary key references marketing.tasks (id),
+  proof_id             text not null references marketing.proofs (id),
+  worker_id            text not null,
+  binding_version      text not null check (length(btrim(binding_version)) > 0),
+  rail                 text not null check (rail in ('fiat_stripe', 'fiat_tremendous')),
+  realm                text not null check (realm in ('sandbox', 'live')),
+  provider_account     text not null check (length(btrim(provider_account)) > 0),
+  funding_ref          text not null check (length(btrim(funding_ref)) > 0),
+  destination_ref      text not null check (length(btrim(destination_ref)) > 0),
+  amount_cents         integer not null check (amount_cents > 0),
+  currency             text not null default 'usd' check (currency = 'usd'),
+  correlation          text not null unique,
+  state                text not null check (state in ('in_doubt', 'settled', 'no_effect')),
+  terminal_ref         text check (length(btrim(terminal_ref)) > 0),
+  claimed_at           timestamptz not null,
+  resolved_at          timestamptz,
+  check ((state = 'in_doubt') = (terminal_ref is null)),
+  check ((terminal_ref is null) = (resolved_at is null)),
+  unique (rail, realm, provider_account, terminal_ref)
+);
+create or replace view marketing.fiat_payout_holds as
+  select task.campaign_id, sum(payout.amount_cents)::int as held
+  from marketing.fiat_payouts payout join marketing.tasks task on task.id = payout.task_id
+  where payout.state = 'in_doubt'
+  group by task.campaign_id;
 
 -- 11. Disabled-by-default slop.cash integration metadata (inv_slop_cash_disabled)
 create table if not exists marketing.slop_cash_hooks (
@@ -608,10 +673,13 @@ create index if not exists idx_operator_audit_created
 
 -- Pass 3 additive columns (idempotent)
 alter table marketing.humans add column if not exists contact_email text;
+create index if not exists marketing_humans_contact_email_lower_idx
+  on marketing.humans (lower(contact_email)) where contact_email is not null;
 alter table marketing.campaigns add column if not exists desire_lane text;
 alter table marketing.bandit_arms add column if not exists desire_lane text;
 alter table marketing.bandit_arms add column if not exists verified_outcomes integer not null default 0 check (verified_outcomes >= 0);
 alter table marketing.bd_deals add column if not exists desire_lane text;
+alter table marketing.bd_deals add column if not exists contact_email text;
 alter table marketing.vip_prospects add column if not exists desire_lane text;
 alter table marketing.video_assets add column if not exists desire_lane text;
 alter table marketing.tasks add column if not exists desire_lane text;
@@ -752,11 +820,28 @@ create table if not exists marketing.apollo_credit_ledger (
 create index if not exists idx_apollo_credit_ledger_created
   on marketing.apollo_credit_ledger (created_at desc);
 
+alter table marketing.apollo_credit_ledger
+  add column if not exists core_cost_app_id text check (core_cost_app_id in ('ntwrk', 'slop', 'friends', 'peon')),
+  add column if not exists core_cost_due_at timestamptz
+    check (core_cost_due_at is null or (core_cost_app_id is not null and credits > 0 and not cache_hit and not dry_run));
+create index if not exists idx_apollo_credit_ledger_core_cost_due
+  on marketing.apollo_credit_ledger (core_cost_due_at, id) where core_cost_due_at is not null;
+
+create table if not exists marketing.apollo_credit_holds (
+  id           text primary key,
+  campaign_id  text references marketing.campaigns (id) on delete set null,
+  operation    text not null check (operation in ('people_match', 'org_enrich')),
+  lookup_key   text not null,
+  cost_cents   integer not null check (cost_cents > 0),
+  created_at   timestamptz not null,
+  unique (operation, lookup_key)
+);
+
 create table if not exists marketing.platform_interactions (
   id                 text primary key default gen_random_uuid()::text,
   campaign_id        text references marketing.campaigns (id) on delete set null,
   platform           text not null
-                     check (platform in ('reddit', 'x', 'linkedin', 'tinder', 'bumble', 'hinge', 'meetup', 'eventbrite', 'luma', 'partiful', 'email')),
+                     check (platform in ('reddit', 'x', 'linkedin', 'discord', 'tinder', 'bumble', 'hinge', 'meetup', 'eventbrite', 'luma', 'partiful', 'email', 'gmail_local')),
   channel_account_id text references marketing.channels_and_accounts (id) on delete set null,
   contact_hash       text not null check (length(btrim(contact_hash)) > 0),
   direction          text not null default 'outbound' check (direction in ('outbound', 'inbound')),
@@ -793,7 +878,13 @@ create table if not exists marketing.intake_candidates (
 create index if not exists idx_intake_candidates_campaign_status
   on marketing.intake_candidates (campaign_id, status, quality_score desc);
 
--- Pass 4 idempotent CHECK constraint upgrades for 10 canonical platforms, apollo source, city_packs stages, and touchpoint surfaces
+create table if not exists marketing.runtime_state (
+  state_key   text primary key check (length(btrim(state_key)) > 0),
+  state_json  jsonb not null default '{}'::jsonb,
+  updated_at  timestamptz not null default now()
+);
+
+-- Pass 4 idempotent CHECK constraint upgrades for 10 canonical platforms, discord, gmail_local, apollo source, city_packs stages, and touchpoint surfaces
 do $$
 declare
   v_con text;
@@ -804,14 +895,14 @@ begin
   where c.conrelid = to_regclass('marketing.channels_and_accounts')
     and c.contype = 'c'
     and pg_get_constraintdef(c.oid) like '%platform%';
-  if v_con is not null and v_def not like '%partiful%' then
+  if v_con is not null and (v_def not like '%partiful%' or v_def not like '%discord%' or v_def not like '%gmail_local%') then
     execute format('alter table marketing.channels_and_accounts drop constraint %I', v_con);
     alter table marketing.channels_and_accounts
       add constraint chk_channels_platform check (
         platform in (
-          'x', 'instagram', 'tiktok', 'youtube', 'reddit', 'linkedin',
+          'x', 'instagram', 'tiktok', 'youtube', 'reddit', 'linkedin', 'discord',
           'tinder', 'bumble', 'hinge', 'meetup', 'eventbrite', 'luma', 'partiful',
-          'email', 'craigslist', 'rentahuman', 'backstage', 'trusted_herd',
+          'email', 'gmail_local', 'craigslist', 'rentahuman', 'backstage', 'trusted_herd',
           'collabstr', 'passionfroot', 'dub', 'print', 'venue', 'sms_opted_in', 'apollo', 'other'
         )
       );
@@ -822,15 +913,15 @@ begin
   where c.conrelid = to_regclass('marketing.humans')
     and c.contype = 'c'
     and pg_get_constraintdef(c.oid) like '%source_channel%';
-  if v_con is not null and v_def not like '%apollo%' then
+  if v_con is not null and (v_def not like '%apollo%' or v_def not like '%discord%' or v_def not like '%gmail_local%') then
     execute format('alter table marketing.humans drop constraint %I', v_con);
     alter table marketing.humans
       add constraint chk_humans_source_channel check (
         source_channel in (
           'craigslist', 'rentahuman', 'backstage', 'trusted_herd', 'collabstr', 'passionfroot',
-          'agency_email', 'youtube', 'tiktok', 'instagram', 'x', 'reddit', 'linkedin',
+          'agency_email', 'youtube', 'tiktok', 'instagram', 'x', 'reddit', 'linkedin', 'discord',
           'tinder', 'bumble', 'hinge', 'meetup', 'eventbrite', 'luma', 'partiful',
-          'apollo', 'nyc_open_data', 'nys_sla', 'hn', 'github', 'arxiv', 'email',
+          'apollo', 'nyc_open_data', 'nys_sla', 'hn', 'github', 'arxiv', 'email', 'gmail_local',
           'venue', 'sms_opted_in', 'referral', 'other'
         )
       );
@@ -841,15 +932,31 @@ begin
   where c.conrelid = to_regclass('marketing.outreach_messages')
     and c.contype = 'c'
     and pg_get_constraintdef(c.oid) like '%channel%';
-  if v_con is not null and (v_def not like '%partiful%' or v_def not like '%discord%') then
+  if v_con is not null and (v_def not like '%partiful%' or v_def not like '%discord%' or v_def not like '%gmail_local%') then
     execute format('alter table marketing.outreach_messages drop constraint %I', v_con);
     alter table marketing.outreach_messages
       add constraint chk_outreach_channel check (
         channel in (
-          'email', 'craigslist', 'craigslist_relay', 'rentahuman', 'backstage', 'collabstr',
+          'email', 'gmail_local', 'craigslist', 'craigslist_relay', 'rentahuman', 'backstage', 'collabstr',
           'passionfroot', 'youtube', 'tiktok', 'instagram', 'x', 'x_dm', 'ig_dm',
           'reddit', 'linkedin', 'discord', 'tinder', 'bumble', 'hinge', 'meetup', 'eventbrite', 'luma', 'partiful',
           'venue', 'sms_opted_in', 'eliza_deliver', 'other'
+        )
+      );
+  end if;
+
+  select c.conname, pg_get_constraintdef(c.oid) into v_con, v_def
+  from pg_constraint c
+  where c.conrelid = to_regclass('marketing.platform_interactions')
+    and c.contype = 'c'
+    and pg_get_constraintdef(c.oid) like '%platform%';
+  if v_con is not null and (v_def not like '%discord%' or v_def not like '%gmail_local%') then
+    execute format('alter table marketing.platform_interactions drop constraint %I', v_con);
+    alter table marketing.platform_interactions
+      add constraint chk_platform_interactions_platform check (
+        platform in (
+          'reddit', 'x', 'linkedin', 'discord', 'tinder', 'bumble', 'hinge',
+          'meetup', 'eventbrite', 'luma', 'partiful', 'email', 'gmail_local'
         )
       );
   end if;
@@ -1060,12 +1167,15 @@ begin
     as $fn$
     declare
       v_city text := nullif(lower(btrim(p_city)), '');
-      v_line_restricted boolean := false;
+      v_unmapped_line_restricted boolean := false;
       v_has_venues boolean := to_regclass('platform.venues') is not null;
     begin
       select exists (
-        select 1 from platform.line_safety ls where ls.action <> 'none'
-      ) into v_line_restricted;
+        select 1
+        from platform.line_safety ls
+        where ls.action <> 'none'
+          and not exists (select 1 from platform.outbound o where o.line = ls.line)
+      ) into v_unmapped_line_restricted;
 
       if v_has_venues then
         return query
@@ -1080,7 +1190,7 @@ begin
           coalesce(rc.open_cnt, 0)::integer as open_review_count,
           coalesce(rc.overdue_cnt, 0)::integer as overdue_review_count,
           coalesce(oc.waiting_cnt, 0)::integer as outbound_waiting_count,
-          v_line_restricted as line_restricted,
+          (coalesce(lr.restricted, false) or v_unmapped_line_restricted) as line_restricted,
           coalesce(vc.closed_cnt, 0)::integer as closed_venue_count
         from platform.networks n
         left join (
@@ -1088,8 +1198,15 @@ begin
           from network.members m
           left join platform.people p on p.id = m.person_id
           where m.account_status = 'active'
+            and (
+              (m.age is not null and m.age >= 18)
+              or (p.lowest_age is not null and p.lowest_age >= 18)
+            )
             and (m.age is null or m.age >= 18)
             and (p.lowest_age is null or p.lowest_age >= 18)
+            and not exists (
+              select 1 from platform.person_minor_signals ms where ms.person_id = m.person_id
+            )
           group by m.app_id, lower(m.home_city)
         ) mc on mc.app_id = n.app_id and mc.city = n.city
         left join (
@@ -1106,6 +1223,12 @@ begin
           where o.status in ('pending', 'retry_scheduled', 'deferred_quiet_hours', 'held_awaiting_reply', 'sending', 'unknown_acceptance')
           group by o.app_id
         ) oc on oc.app_id = n.app_id
+        left join (
+          select distinct o.app_id, true as restricted
+          from platform.outbound o
+          join platform.line_safety ls on ls.line = o.line
+          where ls.action <> 'none'
+        ) lr on lr.app_id = n.app_id
         left join (
           select lower(v.city) as city, count(*)::integer as closed_cnt
           from platform.venues v
@@ -1127,7 +1250,7 @@ begin
           coalesce(rc.open_cnt, 0)::integer as open_review_count,
           coalesce(rc.overdue_cnt, 0)::integer as overdue_review_count,
           coalesce(oc.waiting_cnt, 0)::integer as outbound_waiting_count,
-          v_line_restricted as line_restricted,
+          (coalesce(lr.restricted, false) or v_unmapped_line_restricted) as line_restricted,
           0::integer as closed_venue_count
         from platform.networks n
         left join (
@@ -1135,8 +1258,15 @@ begin
           from network.members m
           left join platform.people p on p.id = m.person_id
           where m.account_status = 'active'
+            and (
+              (m.age is not null and m.age >= 18)
+              or (p.lowest_age is not null and p.lowest_age >= 18)
+            )
             and (m.age is null or m.age >= 18)
             and (p.lowest_age is null or p.lowest_age >= 18)
+            and not exists (
+              select 1 from platform.person_minor_signals ms where ms.person_id = m.person_id
+            )
           group by m.app_id, lower(m.home_city)
         ) mc on mc.app_id = n.app_id and mc.city = n.city
         left join (
@@ -1153,6 +1283,12 @@ begin
           where o.status in ('pending', 'retry_scheduled', 'deferred_quiet_hours', 'held_awaiting_reply', 'sending', 'unknown_acceptance')
           group by o.app_id
         ) oc on oc.app_id = n.app_id
+        left join (
+          select distinct o.app_id, true as restricted
+          from platform.outbound o
+          join platform.line_safety ls on ls.line = o.line
+          where ls.action <> 'none'
+        ) lr on lr.app_id = n.app_id
         where v_city is null or n.city = v_city
         order by n.city, n.app_id;
       end if;

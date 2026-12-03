@@ -33,11 +33,12 @@ export * from "./externalMatchmaker.ts";
 export {
   clampInt, fairMidpointCostScaled, fairMidpointNetCostScaled, groupVenueRubricScore, isValidMidpoint, isWithinTravelLimit,
   needsPreRecommendOpenCheck, nextVenueStatusOnReport, shouldFetchExternalVenues, venueBudgetFitScore, venueHardEligible, venueRedLinesEligible,
+  venueOpenCheckFreshHours, venueShortFreshnessDay,
   type GroupVenueRubricInput, type VenueHardEligibilityInput, type VenueRedLinesInput,
 } from "./generated/venueSelection.ts";
 export { maxRelaxStepMin } from "./generated/cityTravel.ts";
 export { followupIsNextDay, maxFollowupDailyCap, maxFollowupReminders } from "./generated/encounterFollowup.ts";
-export { chooseWorkIntroChannel } from "./generated/workIntroChannel.ts";
+export { chooseGigIntroChannel, chooseWorkIntroChannel } from "./generated/workIntroChannel.ts";
 export {
   canPivotSuggestion, clampSuggestionScore, computeDensityTier, dateActivityAllowed, maxSuggestionPivots, modeVenueScore,
   nextSuggestionAction, slopNicheHobbyBonus,
@@ -72,3 +73,13 @@ export {
 export * from "./trajectory/index.ts";
 export * from "./analytics/index.ts";
 export * from "./pacing/index.ts";
+export * from "./tags/index.ts";
+export * from "./exchange.ts";
+export * from "./externalRecs.ts";
+export {
+  gigDailyMaxCents, gigDailyMinCents, gigDraftTtlMs, gigFixedMaxCents, gigFixedMinCents, gigHourlyMaxCents,
+  gigHourlyMinCents, gigMaxWindowMs, gigMinLeadMs, gigPosterEligible, gigProbeTtlMs, gigRateAllowed,
+  gigShortProbeTtlMs, gigSlotsAllowed, gigSlotsMax, gigSlotsMin, gigStandardProbeTtlMs, gigUrgentLeadMs,
+  gigWindowValid, gigWorkerEligible,
+  type GigRateUnit,
+} from "./generated/peonGig.ts";

@@ -1,4 +1,5 @@
 import { blockKey, compareText, partnerSide, type MatchProfile } from "./profile.ts";
+export { memberStructuredTags, projectCanonicalTags, tagIdfTableFor, tagLaneOf, worldHasEntityTags } from "./profile.ts";
 
 export type Postings = ReadonlyMap<number, readonly number[]>;
 

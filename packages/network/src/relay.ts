@@ -195,8 +195,9 @@ export class RelayDesk {
       .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
   }
 
-  matchFor(from: MemberId, matchId?: string, targetName?: string): RelayTargetResult {
-    const live = this.liveMatches(from);
+  matchFor(from: MemberId, matchId?: string, targetName?: string, eligible?: (match: RelayMatch) => boolean): RelayTargetResult {
+    const matches = this.liveMatches(from);
+    const live = eligible ? matches.filter(eligible) : matches;
     const selected = matchId !== undefined;
     const candidate = selected ? live.find(m => m.id === matchId) : live[0];
     let liveCount = live.length;

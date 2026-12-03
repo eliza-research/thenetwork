@@ -1,19 +1,22 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { km } from "../../core/src/geo.ts";
 import {
-  CITY_TZ,
-  cityTimezone,
   DAY,
   HOUR,
   MINUTE,
   defaultLocalSufficiencyThreshold,
   findNeighborhood,
+  fromLocal,
   getCity,
+  isCity,
   localParts,
   needsPreRecommendOpenCheck,
   rankVenuesForMatch,
   resolveDevLoopbackUrl,
   shouldFetchExternalVenues,
+  timeZoneOf,
+  venueOpenCheckFreshHours,
+  venueShortFreshnessDay,
   type AppId,
   type City,
   type CityId,
@@ -21,10 +24,12 @@ import {
   type VenueCandidateResult,
   type VenueCategory,
   type VenueHoursSlot,
+  type VenueNoiseLevel,
   type VenuePriceTier,
   type VenueRankRequest,
   type VenueRecord,
 } from "../../core/src/index.ts";
+import { readCappedText } from "./body.ts";
 import {
   currentVenueCatalog,
   getCachedSearch,
@@ -55,6 +60,7 @@ export interface VenueOpenStatusResult {
   status: "operational" | "closed_temporary" | "closed_permanent" | "unknown";
   isOpenNow?: boolean;
   hours?: VenueHoursSlot[];
+  hoursValidDuring?: { from: number; to: number };
   rating?: number;
   reviewCount?: number;
   checkedAt: number;
@@ -469,12 +475,18 @@ export class GooglePlacesProvider implements VenueExternalProvider {
     }
     const p = (await res.json()) as any;
     const status = mapGoogleStatus(p.businessStatus);
+    const tz = timeZoneOf(venue.city);
+    const { year, month, day } = localParts(nowMs, tz);
     return {
       venueId: venue.id,
       externalPlaceId: googlePlaceId,
       status,
       isOpenNow: typeof p.currentOpeningHours?.openNow === "boolean" ? p.currentOpeningHours.openNow : status === "operational",
       hours: p.currentOpeningHours ? parseGoogleHours(p.currentOpeningHours) : undefined,
+      hoursValidDuring: p.currentOpeningHours ? {
+        from: fromLocal(year, month, day, 0, tz),
+        to: fromLocal(year, month, day + 7, 0, tz),
+      } : undefined,
       checkedAt: nowMs,
     };
   }
@@ -775,9 +787,10 @@ export class CompositeVenueProvider {
       requireCurrentHours?: boolean; signal?: AbortSignal } = {},
   ): Promise<VerifyOpenResult> {
     const nowMs = this.resolveNow(opts.nowMs);
-    const tz = getCity(venue.city)?.tz ?? cityTimezone(venue.city) ?? "America/New_York";
     const refMs = opts.startMs ?? nowMs;
-    const isWeekendOrHoliday = opts.isWeekendOrHoliday ?? (localParts(refMs, tz).weekday >= 5);
+    const city = venue.city.trim().toLowerCase();
+    const isWeekendOrHoliday = opts.isWeekendOrHoliday
+      ?? venueShortFreshnessDay(localParts(refMs, timeZoneOf(city)), isCity(city));
     const ageHours = Math.floor((nowMs - venue.lastVerifiedAt) / (60 * MINUTE));
 
     if (!opts.requireCurrentHours && !needsPreRecommendOpenCheck(ageHours, isWeekendOrHoliday)) {
@@ -806,6 +819,8 @@ export class CompositeVenueProvider {
       opts.signal?.throwIfAborted();
       providerCallsMade += 1;
       const check = await provider.verifyVenueOpen(venue, nowMs, opts.signal);
+      const hoursWindow = check.hoursValidDuring;
+      if (check.status === "operational" && hoursWindow && (refMs < hoursWindow.from || refMs >= hoursWindow.to)) continue;
       if (check.status === "unknown" || (check.status === "operational" && !check.hours?.length && (opts.requireCurrentHours || venue.hours.length === 0))) {
         this.unknownCooldownUntil.set(cooldownKey, nowMs + this.unknownCooldownMs);
         continue;
@@ -835,8 +850,9 @@ export class CompositeVenueProvider {
     const verifyCap = Math.max(0, opts.maxVerifyCalls ?? this.maxVerifyCalls);
     const discovery = await this.findAndRankVenues(request, nowMs, { ...opts, allowExternalSearch: !opts.requireFresh });
     const candidates = opts.requireFresh ? discovery.candidates.filter(candidate => hasFirstPartyVenueMetadata(candidate.venue)) : discovery.candidates;
-    const tz = getCity(request.city)?.tz ?? cityTimezone(request.city) ?? "America/New_York";
-    const isWeekendOrHoliday = request.isWeekendOrHoliday ?? (localParts(request.startMs, tz).weekday >= 5);
+    const city = request.city.trim().toLowerCase();
+    const isWeekendOrHoliday = request.isWeekendOrHoliday
+      ?? venueShortFreshnessDay(localParts(request.startMs, timeZoneOf(city)), isCity(city));
 
     let externalVerifyCalls = 0;
     const quarantinedIds: string[] = [];
@@ -862,7 +878,7 @@ export class CompositeVenueProvider {
       if (!refreshed) return undefined;
       if (opts.requireFresh && providerLinked) {
         if (!checked.verifiedViaProvider) return undefined;
-        await recordVenueOpenCheck(this.pool, checked.venue, request, nowMs, nowMs + (isWeekendOrHoliday ? 6 : 24) * HOUR);
+        await recordVenueOpenCheck(this.pool, checked.venue, request, nowMs, nowMs + venueOpenCheckFreshHours(isWeekendOrHoliday) * HOUR);
       }
       return refreshed;
     };
@@ -914,4 +930,798 @@ export class CompositeVenueProvider {
       quarantinedIds,
     };
   }
+}
+
+// ============================================================================
+// Pareto Wave 2B: Google Places API (New), Optional Yelp MCP & Reservation Deep-Links
+// ============================================================================
+
+const DEFAULT_MAX_PROVIDER_RESPONSE_BYTES = 256 * 1024;
+const YELP_MCP_MAX_CACHE_TTL_MS = 24 * HOUR;
+
+/** Strict Google Places API (New) Details X-Goog-FieldMask (ephemeral check-on-demand only). */
+export const GOOGLE_PLACES_NEW_FIELD_MASK = [
+  "id",
+  "displayName",
+  "businessStatus",
+  "currentOpeningHours",
+  "accessibilityOptions",
+  "goodForChildren",
+  "goodForGroups",
+  "servesVegetarianFood",
+  "servesBeer",
+  "servesWine",
+  "servesCocktails",
+  "reservable",
+].join(",");
+
+/** Strict Google Places API (New) Search Nearby X-Goog-FieldMask. */
+export const GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK = [
+  "places.id",
+  "places.displayName",
+  "places.formattedAddress",
+  "places.location",
+  "places.priceLevel",
+  "places.businessStatus",
+  "places.currentOpeningHours",
+  "places.types",
+  "places.rating",
+  "places.accessibilityOptions",
+  "places.goodForChildren",
+  "places.goodForGroups",
+  "places.servesVegetarianFood",
+  "places.servesBeer",
+  "places.servesWine",
+  "places.servesCocktails",
+  "places.reservable",
+].join(",");
+
+async function readJsonCapped<T>(res: Response, maxBytes: number): Promise<T | undefined> {
+  const raw = await readCappedText(res, maxBytes);
+  if (raw === "too_large" || !raw.trim()) return undefined;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+function normalizePlacesRootUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  return trimmed.endsWith("/v1") ? trimmed.slice(0, -3) : trimmed;
+}
+
+/** Permanent Google Places ToS reference: stores ONLY place_id, never cached Google copy/attributes. */
+export interface PermanentPlaceIdRef {
+  venueId: string;
+  googlePlaceId: string;
+}
+
+export function toPermanentPlaceIdRef(venue: Pick<VenueRecord, "id" | "googlePlaceId" | "externalPlaceId" | "source">): PermanentPlaceIdRef | undefined {
+  const placeId = venue.googlePlaceId?.trim() || (venue.source === "google_places" ? venue.externalPlaceId?.trim() : undefined);
+  if (!placeId) return undefined;
+  return { venueId: venue.id, googlePlaceId: placeId };
+}
+
+export interface GooglePlacesEphemeralAttributes {
+  displayName?: string;
+  wheelchairAccessible?: boolean;
+  goodForChildren?: boolean;
+  goodForGroups?: boolean;
+  servesVegetarianFood?: boolean;
+  servesBeer?: boolean;
+  servesWine?: boolean;
+  servesCocktails?: boolean;
+  reservable?: boolean;
+  minorSafe: boolean;
+}
+
+export interface GooglePlacesLiveStatusResult extends VenueOpenStatusResult {
+  checked: boolean;
+  skippedFresh: boolean;
+  shouldQuarantine: boolean;
+  shouldPivotBackup: boolean;
+  quarantinedInDb?: boolean;
+  attributes?: GooglePlacesEphemeralAttributes;
+}
+
+export interface GooglePlacesNewVenueProviderOptions {
+  apiKey?: string;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+  baseUrl?: string;
+  clock?: Clock;
+  maxResponseBytes?: number;
+}
+
+export interface CheckVenueLiveOpenStatusOptions {
+  nowMs?: number;
+  startMs?: number;
+  isWeekendOrHoliday?: boolean;
+  forceCheck?: boolean;
+  signal?: AbortSignal;
+  pool?: SQL;
+  appId?: AppId;
+}
+
+interface GooglePlaceNewPayload {
+  id?: string;
+  displayName?: { text?: string };
+  formattedAddress?: string;
+  location?: { latitude?: number; longitude?: number };
+  priceLevel?: string;
+  businessStatus?: string;
+  currentOpeningHours?: {
+    openNow?: boolean;
+    periods?: Array<{ open?: { day: number; hour: number; minute: number }; close?: { day: number; hour: number; minute: number } }>;
+  };
+  types?: string[];
+  rating?: number;
+  accessibilityOptions?: {
+    wheelchairAccessibleEntrance?: boolean;
+    wheelchairAccessibleSeating?: boolean;
+    wheelchairAccessibleRestroom?: boolean;
+  };
+  goodForChildren?: boolean;
+  goodForGroups?: boolean;
+  servesVegetarianFood?: boolean;
+  servesBeer?: boolean;
+  servesWine?: boolean;
+  servesCocktails?: boolean;
+  reservable?: boolean;
+}
+
+function isGooglePlaceMinorSafe(place: GooglePlaceNewPayload, cat?: ReturnType<typeof mapGoogleTypes>): boolean {
+  if (cat && (cat.isBarOnly || cat.isAlcoholCentric || cat.ageMin >= 18)) return false;
+  if (place.goodForChildren === false) return false;
+  if (place.servesCocktails === true) return false;
+  const servesAlcohol = place.servesBeer === true || place.servesWine === true;
+  if (servesAlcohol && place.goodForChildren !== true) return false;
+  const types = new Set((place.types ?? []).map(t => t.toLowerCase()));
+  if (types.has("bar") || types.has("night_club") || types.has("pub") || types.has("wine_bar") || types.has("brewery") || types.has("liquor_store")) {
+    return false;
+  }
+  return true;
+}
+
+function extractGoogleAttributes(place: GooglePlaceNewPayload, cat?: ReturnType<typeof mapGoogleTypes>): GooglePlacesEphemeralAttributes {
+  const access = place.accessibilityOptions;
+  const wheelchairAccessible =
+    access?.wheelchairAccessibleEntrance === true || access?.wheelchairAccessibleSeating === true
+      ? true
+      : access?.wheelchairAccessibleEntrance === false
+        ? false
+        : undefined;
+  return {
+    ...(place.displayName?.text ? { displayName: String(place.displayName.text) } : {}),
+    ...(wheelchairAccessible !== undefined ? { wheelchairAccessible } : {}),
+    ...(typeof place.goodForChildren === "boolean" ? { goodForChildren: place.goodForChildren } : {}),
+    ...(typeof place.goodForGroups === "boolean" ? { goodForGroups: place.goodForGroups } : {}),
+    ...(typeof place.servesVegetarianFood === "boolean" ? { servesVegetarianFood: place.servesVegetarianFood } : {}),
+    ...(typeof place.servesBeer === "boolean" ? { servesBeer: place.servesBeer } : {}),
+    ...(typeof place.servesWine === "boolean" ? { servesWine: place.servesWine } : {}),
+    ...(typeof place.servesCocktails === "boolean" ? { servesCocktails: place.servesCocktails } : {}),
+    ...(typeof place.reservable === "boolean" ? { reservable: place.reservable } : {}),
+    minorSafe: isGooglePlaceMinorSafe(place, cat),
+  };
+}
+
+/**
+ * Google Places API (New) provider with strict X-Goog-FieldMask, configurable mock/twin base URL,
+ * ToS-compliant ephemeral open/closure verification, streaming response caps, and redirect refusal.
+ */
+export class GooglePlacesNewVenueProvider implements VenueExternalProvider {
+  readonly name = "google_places_new";
+  private readonly apiKey: string | undefined;
+  private readonly fetchImpl: typeof fetch;
+  private readonly rootUrl: string;
+  private readonly isMockTarget: boolean;
+  private readonly clock?: Clock;
+  private readonly maxResponseBytes: number;
+
+  constructor(opts: GooglePlacesNewVenueProviderOptions = {}) {
+    const env = opts.env ?? process.env;
+    const explicitKey = opts.apiKey !== undefined ? opts.apiKey.trim() : undefined;
+    const envKey = env.GOOGLE_PLACES_API_KEY?.trim() || undefined;
+    const customBase = opts.baseUrl?.trim() || env.GOOGLE_PLACES_BASE_URL?.trim() || undefined;
+    const mockBase = env.MARKETING_MOCK_BASE_URL?.trim() || undefined;
+    if (customBase) {
+      this.rootUrl = normalizePlacesRootUrl(customBase);
+      this.isMockTarget = !/^https:\/\/places\.googleapis\.com(?:\/|$)/i.test(this.rootUrl);
+    } else if (mockBase) {
+      this.rootUrl = normalizePlacesRootUrl(`${mockBase.replace(/\/+$/, "")}/google/places`);
+      this.isMockTarget = true;
+    } else {
+      this.rootUrl = "https://places.googleapis.com";
+      this.isMockTarget = false;
+    }
+    this.apiKey = explicitKey !== undefined
+      ? (explicitKey || undefined)
+      : (envKey ?? (this.isMockTarget ? "mock-twin-google-places-key" : undefined));
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.clock = opts.clock;
+    this.maxResponseBytes = opts.maxResponseBytes ?? DEFAULT_MAX_PROVIDER_RESPONSE_BYTES;
+  }
+
+  get baseUrl(): string {
+    return `${this.rootUrl}/v1`;
+  }
+
+  isConfigured(): boolean {
+    return Boolean(this.apiKey);
+  }
+
+  canVerifyVenue(venue: VenueRecord): boolean {
+    return !!venueProviderIds(venue).googlePlaceId;
+  }
+
+  private resolveNow(nowMs?: number): number {
+    if (nowMs !== undefined) return nowMs;
+    if (this.clock) return this.clock.now();
+    throw new Error("GooglePlacesNewVenueProvider requires explicit nowMs or a Clock");
+  }
+
+  async searchVenues(query: VenueSearchQuery, nowMs: number, signal?: AbortSignal): Promise<VenueRecord[]> {
+    if (!this.apiKey) return [];
+    const res = await this.fetchImpl(`${this.rootUrl}/v1/places:searchNearby`, {
+      signal,
+      method: "POST",
+      redirect: "error",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": this.apiKey,
+        "x-goog-fieldmask": GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK,
+      },
+      body: JSON.stringify({
+        includedTypes: ["cafe", "coffee_shop", "bakery", "park", "restaurant", "book_store"],
+        maxResultCount: Math.min(20, Math.max(1, query.limit ?? 15)),
+        locationRestriction: {
+          circle: {
+            center: { latitude: query.lat, longitude: query.lng },
+            radius: Math.min(50_000, Math.max(500, query.radiusMeters ?? 4000)),
+          },
+        },
+      }),
+    });
+    if (!res.ok) return [];
+    const data = await readJsonCapped<{ places?: GooglePlaceNewPayload[] }>(res, this.maxResponseBytes);
+    if (!data?.places) return [];
+    const geoExpiresAt = nowMs + 30 * DAY;
+    const out: VenueRecord[] = [];
+    for (const p of data.places) {
+      const placeId = String(p?.id ?? "").trim();
+      const name = String(p?.displayName?.text ?? "").trim();
+      if (!placeId || !name) continue;
+      if (p.businessStatus && p.businessStatus !== "OPERATIONAL") continue;
+      const cat = mapGoogleTypes(p.types);
+      const point = reportedVenueLocation(query.city, p.location?.latitude, p.location?.longitude);
+      if (!point) continue;
+      const hours = parseGoogleHours(p.currentOpeningHours);
+      const rating = typeof p.rating === "number" ? p.rating : 4.3;
+      const alpha = Math.max(2, Math.round(rating * 2));
+      const beta = Math.max(1, Math.round((5 - rating) * 2) + 1);
+      const minorSafe = isGooglePlaceMinorSafe(p, cat);
+      const servesAlcohol = p.servesBeer === true || p.servesWine === true || p.servesCocktails === true;
+      const isAlcoholCentric = cat.isAlcoholCentric || p.servesCocktails === true || (servesAlcohol && p.goodForChildren === false);
+      const ageMin = !minorSafe || cat.isBarOnly || isAlcoholCentric ? Math.max(21, cat.ageMin) : cat.ageMin;
+      const allAges = minorSafe && p.goodForChildren === true && !servesAlcohol && !cat.isBarOnly && !isAlcoholCentric && ageMin === 0;
+      out.push({
+        id: `gplaces-${placeId}`,
+        name,
+        city: query.city,
+        ...point,
+        address: String(p.formattedAddress ?? ""),
+        category: cat.category,
+        public: true,
+        status: "active",
+        priceTier: mapGooglePrice(p.priceLevel),
+        ageMin,
+        allAges,
+        isBarOnly: cat.isBarOnly,
+        isAlcoholCentric,
+        alcoholOptional: cat.alcoholOptional && !cat.isBarOnly,
+        servesVegetarian: p.servesVegetarianFood === true,
+        servesVegan: false,
+        halalFriendly: false,
+        kosherFriendly: false,
+        glutenFreeFriendly: false,
+        severeAllergenSafe: false,
+        wheelchairAccessible: p.accessibilityOptions?.wheelchairAccessibleEntrance === true,
+        isSmokeFree: false,
+        separateChecks: true,
+        walkInGroupCapacity: p.goodForGroups === true ? 10 : cat.category === "park" ? 12 : 6,
+        reservationRequired: p.reservable === true && cat.category === "diner" && mapGooglePrice(p.priceLevel) >= 3,
+        openEventEligible: false,
+        noiseLevel: "conversational",
+        liveMusicAtNight: false,
+        indoor: cat.category !== "park",
+        outdoor: cat.category === "park",
+        weatherSensitive: cat.category === "park",
+        arrivalLandmark: `At the main entrance of ${name}`,
+        hours,
+        hobbies: [],
+        cuisineTags: [],
+        yelpRating: rating,
+        externalPlaceId: placeId,
+        googlePlaceId: placeId,
+        source: "google_places",
+        lastVerifiedAt: p.businessStatus === "OPERATIONAL" && hours.length > 0 ? nowMs : 0,
+        geoExpiresAt,
+        closureReports: 0,
+        safetyScore: 8,
+        transitScore: 4,
+        personaPriors: { default: { alpha, beta } },
+      });
+    }
+    return out;
+  }
+
+  async verifyVenueOpen(venue: VenueRecord, nowMs: number, signal?: AbortSignal): Promise<VenueOpenStatusResult> {
+    const live = await this.checkVenueLiveOpenStatus(venue, { nowMs, forceCheck: true, signal });
+    return {
+      venueId: live.venueId,
+      externalPlaceId: live.externalPlaceId,
+      status: live.status,
+      isOpenNow: live.isOpenNow,
+      hours: live.hours,
+      hoursValidDuring: live.hoursValidDuring,
+      checkedAt: live.checkedAt,
+    };
+  }
+
+  /**
+   * Ephemeral on-demand open/closure check integrated with Vibespec `needsPreRecommendOpenCheck`.
+   * Never caches Google venue text/attributes permanently; optionally quarantines closed venues in Postgres.
+   */
+  async checkVenueLiveOpenStatus(
+    venue: VenueRecord,
+    opts: CheckVenueLiveOpenStatusOptions = {},
+  ): Promise<GooglePlacesLiveStatusResult> {
+    const nowMs = this.resolveNow(opts.nowMs);
+    const { googlePlaceId } = venueProviderIds(venue);
+    const refMs = opts.startMs ?? nowMs;
+    const city = venue.city.trim().toLowerCase();
+    const isWeekendOrHoliday = opts.isWeekendOrHoliday
+      ?? venueShortFreshnessDay(localParts(refMs, timeZoneOf(city)), isCity(city));
+    const ageHours = Math.floor((nowMs - venue.lastVerifiedAt) / HOUR);
+
+    if (!opts.forceCheck && !needsPreRecommendOpenCheck(ageHours, isWeekendOrHoliday)) {
+      return {
+        venueId: venue.id,
+        externalPlaceId: googlePlaceId,
+        status: venue.status === "closed_permanent" ? "closed_permanent" : venue.status === "closed_temporary" ? "closed_temporary" : "operational",
+        checkedAt: nowMs,
+        checked: false,
+        skippedFresh: true,
+        shouldQuarantine: false,
+        shouldPivotBackup: false,
+      };
+    }
+
+    if (!this.apiKey || !googlePlaceId) {
+      return {
+        venueId: venue.id,
+        externalPlaceId: googlePlaceId,
+        status: "unknown",
+        checkedAt: nowMs,
+        checked: false,
+        skippedFresh: false,
+        shouldQuarantine: false,
+        shouldPivotBackup: false,
+      };
+    }
+
+    const res = await this.fetchImpl(`${this.rootUrl}/v1/places/${encodeURIComponent(googlePlaceId)}`, {
+      signal: opts.signal,
+      method: "GET",
+      redirect: "error",
+      headers: {
+        "x-goog-api-key": this.apiKey,
+        "x-goog-fieldmask": GOOGLE_PLACES_NEW_FIELD_MASK,
+      },
+    });
+    if (!res.ok) {
+      return {
+        venueId: venue.id,
+        externalPlaceId: googlePlaceId,
+        status: "unknown",
+        checkedAt: nowMs,
+        checked: true,
+        skippedFresh: false,
+        shouldQuarantine: false,
+        shouldPivotBackup: false,
+      };
+    }
+
+    const payload = await readJsonCapped<GooglePlaceNewPayload>(res, this.maxResponseBytes);
+    if (!payload) {
+      return {
+        venueId: venue.id,
+        externalPlaceId: googlePlaceId,
+        status: "unknown",
+        checkedAt: nowMs,
+        checked: true,
+        skippedFresh: false,
+        shouldQuarantine: false,
+        shouldPivotBackup: false,
+      };
+    }
+
+    const status = mapGoogleStatus(payload.businessStatus);
+    const isOpenNow = typeof payload.currentOpeningHours?.openNow === "boolean"
+      ? payload.currentOpeningHours.openNow
+      : status === "operational";
+    const tz = timeZoneOf(venue.city);
+    const { year, month, day } = localParts(nowMs, tz);
+    const shouldQuarantine = status === "closed_temporary" || status === "closed_permanent";
+    const shouldPivotBackup = shouldQuarantine || isOpenNow === false;
+    const attributes = extractGoogleAttributes(payload);
+
+    let quarantinedInDb: boolean | undefined;
+    if (opts.pool && status !== "unknown") {
+      const recorded = await recordVenueProviderObservation(opts.pool, venue, { status }, opts.appId ?? "ntwrk", nowMs);
+      quarantinedInDb = recorded?.recorded === true && shouldQuarantine;
+    }
+
+    return {
+      venueId: venue.id,
+      externalPlaceId: googlePlaceId,
+      status,
+      isOpenNow,
+      hours: payload.currentOpeningHours ? parseGoogleHours(payload.currentOpeningHours) : undefined,
+      hoursValidDuring: payload.currentOpeningHours
+        ? { from: fromLocal(year, month, day, 0, tz), to: fromLocal(year, month, day + 7, 0, tz) }
+        : undefined,
+      checkedAt: nowMs,
+      checked: true,
+      skippedFresh: false,
+      shouldQuarantine,
+      shouldPivotBackup,
+      ...(quarantinedInDb !== undefined ? { quarantinedInDb } : {}),
+      attributes,
+    };
+  }
+}
+
+/** Convenience entry point for ephemeral Google Places (New) live open/closure checks. */
+export async function checkVenueLiveOpenStatus(
+  provider: GooglePlacesNewVenueProvider,
+  venue: VenueRecord,
+  opts: CheckVenueLiveOpenStatusOptions = {},
+): Promise<GooglePlacesLiveStatusResult> {
+  return provider.checkVenueLiveOpenStatus(venue, opts);
+}
+
+// ---- Optional Env-Gated Yelp MCP Tiebreaker (<= 24h Clock Cache) ----
+
+export interface YelpMcpVenueProviderOptions {
+  url?: string;
+  apiKey?: string;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+  clock?: Clock;
+  /** Strictly clamped to <= 24 hours per Yelp caching terms. */
+  cacheTtlMs?: number;
+  maxResponseBytes?: number;
+}
+
+export interface YelpTiebreakSignals {
+  venueId: string;
+  noiseLevel?: VenueNoiseLevel;
+  servesVegetarian?: boolean;
+  servesVegan?: boolean;
+  halalFriendly?: boolean;
+  glutenFreeFriendly?: boolean;
+  alcoholCentric?: boolean;
+  goodForGroups?: boolean;
+  rating?: number;
+  reviewCount?: number;
+  fetchedAt: number;
+  expiresAt: number;
+  cacheHit: boolean;
+}
+
+interface YelpMcpRawPayload {
+  noiseLevel?: string;
+  noise_level?: string;
+  servesVegetarian?: boolean;
+  servesVegan?: boolean;
+  halalFriendly?: boolean;
+  glutenFreeFriendly?: boolean;
+  alcoholCentric?: boolean;
+  goodForGroups?: boolean;
+  rating?: number;
+  reviewCount?: number;
+  review_count?: number;
+}
+
+function parseNoiseLevel(raw: unknown): VenueNoiseLevel | undefined {
+  if (typeof raw !== "string") return undefined;
+  const v = raw.trim().toLowerCase();
+  if (v === "quiet" || v === "low") return "quiet";
+  if (v === "conversational" || v === "average" || v === "moderate") return "conversational";
+  if (v === "lively") return "lively";
+  if (v === "loud" || v === "very_loud") return "loud";
+  return undefined;
+}
+
+function parseYelpMcpToolPayload(rpc: unknown): YelpMcpRawPayload | undefined {
+  if (!rpc || typeof rpc !== "object") return undefined;
+  const result = (rpc as { result?: unknown }).result;
+  if (!result || typeof result !== "object") return undefined;
+  const structured = (result as { structuredContent?: unknown }).structuredContent;
+  if (structured && typeof structured === "object") return structured as YelpMcpRawPayload;
+  const content = (result as { content?: Array<{ type?: string; text?: string }> }).content;
+  if (Array.isArray(content)) {
+    for (const part of content) {
+      if (part?.type === "text" && typeof part.text === "string") {
+        try {
+          const parsed = JSON.parse(part.text) as unknown;
+          if (parsed && typeof parsed === "object") return parsed as YelpMcpRawPayload;
+        } catch {
+          // ignore non-JSON text part
+        }
+      }
+    }
+  }
+  return result as YelpMcpRawPayload;
+}
+
+/**
+ * Optional env-gated Yelp MCP tiebreaker provider for noise & dietary cues.
+ * Disabled by default when YELP_MCP_URL is unset. Strictly enforces <= 24h Clock-based cache TTL.
+ */
+export class YelpMcpVenueProvider {
+  readonly name = "yelp_mcp";
+  private readonly url: string | undefined;
+  private readonly apiKey: string | undefined;
+  private readonly fetchImpl: typeof fetch;
+  private readonly clock?: Clock;
+  private readonly cacheTtlMs: number;
+  private readonly maxResponseBytes: number;
+  private readonly cache = new Map<string, YelpTiebreakSignals>();
+  private rpcSeq = 0;
+
+  constructor(opts: YelpMcpVenueProviderOptions = {}) {
+    const env = opts.env ?? process.env;
+    const rawUrl = opts.url !== undefined ? opts.url.trim() : env.YELP_MCP_URL?.trim();
+    if (rawUrl) {
+      this.url = rawUrl.replace(/\/+$/, "");
+    } else if (env.YELP_MCP_USE_MOCK === "1" && env.MARKETING_MOCK_BASE_URL?.trim()) {
+      this.url = `${env.MARKETING_MOCK_BASE_URL.trim().replace(/\/+$/, "")}/mcp/yelp`;
+    } else {
+      this.url = undefined;
+    }
+    this.apiKey = (opts.apiKey ?? env.YELP_MCP_API_KEY ?? env.YELP_API_KEY)?.trim() || undefined;
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.clock = opts.clock;
+    const requestedTtl = opts.cacheTtlMs ?? YELP_MCP_MAX_CACHE_TTL_MS;
+    this.cacheTtlMs = Math.max(1, Math.min(requestedTtl, YELP_MCP_MAX_CACHE_TTL_MS));
+    this.maxResponseBytes = opts.maxResponseBytes ?? DEFAULT_MAX_PROVIDER_RESPONSE_BYTES;
+  }
+
+  isConfigured(): boolean {
+    return Boolean(this.url);
+  }
+
+  get effectiveCacheTtlMs(): number {
+    return this.cacheTtlMs;
+  }
+
+  private resolveNow(nowMs?: number): number {
+    if (nowMs !== undefined) return nowMs;
+    if (this.clock) return this.clock.now();
+    throw new Error("YelpMcpVenueProvider requires explicit nowMs or a Clock");
+  }
+
+  pruneExpired(nowMs?: number): number {
+    const now = this.resolveNow(nowMs);
+    let removed = 0;
+    for (const [key, entry] of this.cache.entries()) {
+      if (entry.expiresAt <= now) {
+        this.cache.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  async getVenueTiebreakSignals(
+    venue: Pick<VenueRecord, "id" | "name" | "city" | "neighborhood" | "yelpId">,
+    opts: { nowMs?: number; signal?: AbortSignal } = {},
+  ): Promise<YelpTiebreakSignals | null> {
+    if (!this.url) return null;
+    const nowMs = this.resolveNow(opts.nowMs);
+    const cacheKey = `${venue.city}:${venue.yelpId ?? venue.id}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached) {
+      if (cached.expiresAt > nowMs) {
+        return { ...cached, cacheHit: true };
+      }
+      this.cache.delete(cacheKey);
+    }
+
+    this.rpcSeq += 1;
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      accept: "application/json",
+    };
+    if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
+
+    const res = await this.fetchImpl(this.url, {
+      method: "POST",
+      redirect: "error",
+      signal: opts.signal,
+      headers,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: this.rpcSeq,
+        method: "tools/call",
+        params: {
+          name: "yelp_venue_tiebreak",
+          arguments: {
+            venueId: venue.id,
+            yelpId: venue.yelpId,
+            name: venue.name,
+            city: venue.city,
+            neighborhood: venue.neighborhood,
+          },
+        },
+      }),
+    });
+    if (!res.ok) return null;
+    const rpc = await readJsonCapped<unknown>(res, this.maxResponseBytes);
+    const parsed = parseYelpMcpToolPayload(rpc);
+    if (!parsed) return null;
+
+    const noiseLevel = parseNoiseLevel(parsed.noiseLevel ?? parsed.noise_level);
+    const entry: YelpTiebreakSignals = {
+      venueId: venue.id,
+      ...(noiseLevel ? { noiseLevel } : {}),
+      ...(typeof parsed.servesVegetarian === "boolean" ? { servesVegetarian: parsed.servesVegetarian } : {}),
+      ...(typeof parsed.servesVegan === "boolean" ? { servesVegan: parsed.servesVegan } : {}),
+      ...(typeof parsed.halalFriendly === "boolean" ? { halalFriendly: parsed.halalFriendly } : {}),
+      ...(typeof parsed.glutenFreeFriendly === "boolean" ? { glutenFreeFriendly: parsed.glutenFreeFriendly } : {}),
+      ...(typeof parsed.alcoholCentric === "boolean" ? { alcoholCentric: parsed.alcoholCentric } : {}),
+      ...(typeof parsed.goodForGroups === "boolean" ? { goodForGroups: parsed.goodForGroups } : {}),
+      ...(typeof parsed.rating === "number" && Number.isFinite(parsed.rating) ? { rating: parsed.rating } : {}),
+      ...(typeof (parsed.reviewCount ?? parsed.review_count) === "number"
+        ? { reviewCount: Number(parsed.reviewCount ?? parsed.review_count) }
+        : {}),
+      fetchedAt: nowMs,
+      expiresAt: nowMs + this.cacheTtlMs,
+      cacheHit: false,
+    };
+    this.cache.set(cacheKey, entry);
+    return { ...entry };
+  }
+}
+
+/**
+ * Apply ephemeral Yelp MCP noise/dietary tiebreak cues onto a venue copy.
+ * Strictly monotonic on safety: can tighten alcohol/21+ constraints, never weakens them for minors.
+ */
+export function applyYelpTiebreakSignals(venue: VenueRecord, signals: YelpTiebreakSignals): VenueRecord {
+  const alcoholTightened = signals.alcoholCentric === true;
+  return {
+    ...venue,
+    ...(signals.noiseLevel ? { noiseLevel: signals.noiseLevel } : {}),
+    ...(signals.servesVegetarian !== undefined ? { servesVegetarian: signals.servesVegetarian } : {}),
+    ...(signals.servesVegan !== undefined ? { servesVegan: signals.servesVegan } : {}),
+    ...(signals.halalFriendly !== undefined ? { halalFriendly: signals.halalFriendly } : {}),
+    ...(signals.glutenFreeFriendly !== undefined ? { glutenFreeFriendly: signals.glutenFreeFriendly } : {}),
+    ...(alcoholTightened ? { isAlcoholCentric: true, allAges: false, ageMin: Math.max(venue.ageMin ?? 0, 21) } : {}),
+  };
+}
+
+// ---- Resy / OpenTable Booking Deep-Link Builder ONLY (Zero Scraping) ----
+
+export type ReservationDeepLinkProvider = "resy" | "opentable";
+
+export interface BuildVenueReservationDeepLinkInput {
+  provider?: ReservationDeepLinkProvider;
+  venue?: Pick<VenueRecord, "city" | "resySlug" | "openTableSlug">;
+  city?: CityId;
+  slug?: string;
+  startMs?: number;
+  partySize?: number;
+}
+
+export interface VenueReservationDeepLink {
+  provider: ReservationDeepLinkProvider;
+  url: string;
+}
+
+const RESY_CITY_SLUG_MAP: Readonly<Record<string, string>> = {
+  nyc: "ny",
+  ny: "ny",
+  "new-york": "ny",
+  sf: "sf",
+  "san-francisco": "sf",
+  la: "la",
+  "los-angeles": "la",
+  chicago: "chi",
+  chi: "chi",
+  miami: "mia",
+  mia: "mia",
+};
+
+const VALID_RESERVATION_SLUG_SEGMENT = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function isValidSlugSegment(segment: string): boolean {
+  return segment.length >= 1 && segment.length <= 120 && VALID_RESERVATION_SLUG_SEGMENT.test(segment);
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/**
+ * Pure, validated booking deep-link builder for Resy and OpenTable (zero scraping, zero network calls).
+ * Rejects malformed slugs, path traversal, query injection, and non-allowlisted hosts.
+ */
+export function buildVenueReservationDeepLink(
+  input: BuildVenueReservationDeepLinkInput,
+): VenueReservationDeepLink | undefined {
+  const venue = input.venue;
+  const provider: ReservationDeepLinkProvider | undefined =
+    input.provider ?? (venue?.resySlug ? "resy" : venue?.openTableSlug ? "opentable" : undefined);
+  if (!provider) return undefined;
+
+  const rawSlug = (input.slug ?? (provider === "resy" ? venue?.resySlug : venue?.openTableSlug))?.trim();
+  if (!rawSlug || rawSlug.includes("..") || rawSlug.includes("?") || rawSlug.includes("#") || rawSlug.includes("@") || rawSlug.includes("://") || /\s/.test(rawSlug)) {
+    return undefined;
+  }
+
+  const city = (input.city ?? venue?.city)?.trim().toLowerCase();
+  const seats = input.partySize !== undefined && Number.isFinite(input.partySize)
+    ? Math.max(1, Math.min(12, Math.trunc(input.partySize)))
+    : undefined;
+
+  let builtUrl: URL;
+  if (provider === "resy") {
+    const parts = rawSlug.split("/");
+    let resyCity: string | undefined;
+    let venueSlug: string;
+    if (parts.length === 2) {
+      resyCity = RESY_CITY_SLUG_MAP[parts[0]!.toLowerCase()];
+      venueSlug = parts[1]!.toLowerCase();
+    } else if (parts.length === 1 && city) {
+      resyCity = RESY_CITY_SLUG_MAP[city];
+      venueSlug = parts[0]!.toLowerCase();
+    } else {
+      return undefined;
+    }
+    if (!resyCity || !isValidSlugSegment(venueSlug)) return undefined;
+    builtUrl = new URL(`https://resy.com/cities/${resyCity}/${venueSlug}`);
+    if (input.startMs !== undefined && Number.isFinite(input.startMs)) {
+      const tz = city ? timeZoneOf(city) : "America/New_York";
+      const p = localParts(input.startMs, tz);
+      builtUrl.searchParams.set("date", `${p.year}-${pad2(p.month)}-${pad2(p.day)}`);
+    }
+    if (seats !== undefined) {
+      builtUrl.searchParams.set("seats", String(seats));
+    }
+    if (builtUrl.protocol !== "https:" || builtUrl.hostname !== "resy.com" || !builtUrl.pathname.startsWith("/cities/")) {
+      return undefined;
+    }
+  } else {
+    if (rawSlug.includes("/")) return undefined;
+    const venueSlug = rawSlug.toLowerCase();
+    if (!isValidSlugSegment(venueSlug)) return undefined;
+    builtUrl = new URL(`https://www.opentable.com/r/${venueSlug}`);
+    if (seats !== undefined) {
+      builtUrl.searchParams.set("covers", String(seats));
+    }
+    if (input.startMs !== undefined && Number.isFinite(input.startMs)) {
+      const tz = city ? timeZoneOf(city) : "America/New_York";
+      const p = localParts(input.startMs, tz);
+      builtUrl.searchParams.set("dateTime", `${p.year}-${pad2(p.month)}-${pad2(p.day)}T${pad2(p.hour)}:${pad2(p.minute)}`);
+    }
+    if (builtUrl.protocol !== "https:" || builtUrl.hostname !== "www.opentable.com" || !builtUrl.pathname.startsWith("/r/")) {
+      return undefined;
+    }
+  }
+
+  return { provider, url: builtUrl.toString() };
 }

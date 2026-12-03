@@ -242,6 +242,7 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
       expect(polled.poll.rsvps[1]?.confirmedAdult18Plus).toBe(false);
     }
     expect(pollQueries).toEqual([expect.stringMatching(/\banswer\s*\{\s*text\s*\}/)]);
+    expect(pollQueries[0]).toMatch(/\bmember\s*\{\s*id\s*name\s*\}/);
     expect(calls).toEqual([MEETUP_GRAPHQL_ENDPOINT, MEETUP_GRAPHQL_ENDPOINT]);
 
     const gqlErrorFetch: typeof fetch = async () =>

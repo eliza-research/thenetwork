@@ -59,7 +59,13 @@ export const MEDIA_HOST_ALLOWLIST = ["blooio.com", "backend.blooio.com", "api.bl
 export function isAllowedMediaUrl(value: string, env: DevLoopbackEnv = process.env): boolean {
   try {
     const u = new URL(value);
-    if (u.protocol === "https:" && MEDIA_HOST_ALLOWLIST.some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`))) {
+    if (
+      u.protocol === "https:" &&
+      !u.username &&
+      !u.password &&
+      u.port === "" &&
+      MEDIA_HOST_ALLOWLIST.some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`))
+    ) {
       return true;
     }
     return isDevLoopbackUrl(value, env);

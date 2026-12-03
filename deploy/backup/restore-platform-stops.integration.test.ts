@@ -1,4 +1,6 @@
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -6,11 +8,13 @@ import { createNetworkCoreBridge, recordContactOptOut } from "../../apps/marketi
 import { PgMarketingStore } from "../../apps/marketing/src/store.ts";
 import { installPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
+import { migrate } from "../../packages/db/migrate.ts";
 import { PgPeopleStore } from "../../packages/platform/src/pg-store.ts";
 import { keyedHash } from "../../packages/platform/src/phone.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
 import { backup } from "./backup.ts";
 import { restore } from "./restore.ts";
+import { backupCli } from "./test-fixture.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("Postgres required");
 
@@ -23,6 +27,7 @@ const marketingHashKey = "restore-marketing-stop-fixture-hash-key";
 const reassignedPhone = "+12125550142";
 const reassignedHash = keyedHash(marketingHashKey, `phone:${reassignedPhone}`);
 const formerOwner = "313c4bf7-ddeb-4c37-92a7-952f62775311";
+const settledOutboundId = "restore-stop-settled-text";
 
 function pendingStops(db: SQL) {
   return db<{ phone_hash: string; reason: string; requested_at: Date; retry_at: Date }[]>`
@@ -33,6 +38,7 @@ function pendingStops(db: SQL) {
 describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
   const timeout = 180_000;
   const targets: string[] = [];
+  const replayReader = `restore_stop_reader_${process.pid}`;
   let sourceUrl: string;
   let source: SQL;
   let dir: string;
@@ -41,6 +47,11 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
   let current: Awaited<ReturnType<typeof pendingStops>>;
 
   const targetUrl = (name: string) => new URL(`/restore_stop_${process.pid}_${name}`, sourceUrl).href;
+  const readerUrl = (database = sourceUrl): string => {
+    const url = new URL(database);
+    url.username = replayReader;
+    return url.href;
+  };
   const restoreTo = async (name: string, options: { replayFrom?: string; sourceLost?: boolean; keepPrivileges?: boolean } = {}, fromDir = dir) => {
     const url = targetUrl(name);
     const db = new URL(url).pathname.slice(1);
@@ -66,32 +77,122 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     });
     await source`drop table marketing.pending_platform_stops`;
     const legacy = await backup({ url: sourceUrl, outDir: legacyDir, roles: false });
-    expect(Object.hasOwn(legacy.manifest.rowCounts, "marketing.pending_platform_stops")).toBe(false);
+    expect(legacy.manifest.additionalRowCounts).not.toHaveProperty(["marketing.pending_platform_stops"]);
     await installPendingPlatformStopQueue(source);
 
     await source`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
       values (${oldStop}, 'operator_stop', ${backedUpAt}, ${backedUpAt}), (${keptStop}, 'marketing_stop', ${backedUpAt}, ${backedUpAt})`;
+    await source`insert into platform.outbound (id, app_id, line, kind, fingerprint, time_zone, status,
+      next_attempt_at, created_at, updated_at, sent_at, provider_message_id)
+      values (${settledOutboundId}, 'slop', '+12125550100', 'reply', 'fixture', 'America/New_York', 'sent',
+        ${backedUpAt}, ${backedUpAt}, ${backedUpAt}, ${backedUpAt}, 'fixture-settled-receipt')`;
     snapshot = await pendingStops(source);
-    await backup({ url: sourceUrl, outDir: dir, roles: false });
+    const snapshotBackup = await backup({ url: sourceUrl, outDir: dir, roles: false });
+    expect(snapshotBackup.manifest.additionalRowCounts?.["marketing.pending_platform_stops"]).toBe(2);
+    expect(snapshotBackup.manifest.rowCounts["platform.outbound"]).toBe(1);
 
     await people.unsuppress(oldStop);
     await source`update marketing.pending_platform_stops set retry_at = ${changedAt} where phone_hash = ${keptStop}`;
     await source`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
       values (${newStop}, 'rfc8058_unsubscribe', ${changedAt}, ${changedAt})`;
     current = await pendingStops(source);
+    await source.unsafe(`create role ${replayReader} login`);
+    await source.unsafe(`grant execute on function pg_control_system() to ${replayReader}`);
+    await source.unsafe(`grant usage on schema platform, marketing to ${replayReader}`);
+    await source.unsafe(`grant select on platform.consent_events, platform.bans, platform.suppression,
+      platform.erasure_ledger, platform.memberships, platform.people, platform.phone_identities, marketing.pending_platform_stops to ${replayReader}`);
   }, timeout);
 
   afterAll(async () => {
+    if (source) {
+      await source.unsafe(`drop owned by ${replayReader}`);
+      await source.unsafe(`drop role ${replayReader}`);
+    }
     await source?.close();
     for (const url of targets) await dropDb(url);
     if (sourceUrl) await dropDb(sourceUrl);
     if (dir) await rm(dir, { recursive: true, force: true });
   }, timeout);
 
+  test("restore CLI refuses conflicting live-source and source-lost recovery modes before creating a database", async () => {
+    const url = targetUrl("conflicting_modes");
+    const db = new URL(url).pathname.slice(1);
+    targets.push(url);
+    const result = await backupCli("restore", [
+      "--from", dir, "--db", db, "--keep-privileges", "--replay", "--source-lost",
+    ], {
+      RESTORE_DATABASE_URL: new URL("/postgres", sourceUrl).href,
+      RESTORE_SOURCE_DATABASE_URL: sourceUrl,
+    });
+    expect(result.code, result.logs).toBe(2);
+    expect(result.lines).toEqual([expect.objectContaining({
+      level: "error", msg: expect.stringMatching(/--replay.*--source-lost/),
+    })]);
+    expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
+  }, timeout);
+
+  test("managed replay refuses the recovered reader at its own endpoint and through a second TCP endpoint", async () => {
+    // spec/databaseRestore.md, "A managed point-in-time restore reads privacy changes from the original service"
+    const direct = new URL(readerUrl());
+    const admin = new URL("/postgres", direct).href;
+    await using proxy = createServer(inbound => {
+      const upstream = createConnection({ host: direct.hostname, port: Number(direct.port) });
+      inbound.pipe(upstream).pipe(inbound);
+      inbound.on("close", () => upstream.destroy());
+      inbound.on("error", () => upstream.destroy());
+      upstream.on("close", () => inbound.destroy());
+      upstream.on("error", () => inbound.destroy());
+    });
+    await once(proxy.listen(0, "127.0.0.1"), "listening");
+    const address = proxy.address();
+    if (address === null || typeof address === "string") throw new Error("expected the TCP address of the replay alias");
+    const alias = new URL(direct);
+    alias.hostname = address.address;
+    alias.port = String(address.port);
+
+    const wrongReaderTarget = targetUrl("managed_fork_reader");
+    targets.push(wrongReaderTarget);
+    for (const reader of [direct, alias]) {
+      const db = new URL(wrongReaderTarget).pathname.slice(1);
+      const result = await backupCli("restore", ["--from", dir, "--db", db, "--keep-privileges", "--replay", "--managed-pitr"], {
+        RESTORE_DATABASE_URL: admin,
+        RESTORE_SOURCE_DATABASE_URL: reader.href,
+      });
+      expect(result.code, result.logs).toBe(1);
+      expect(result.lines.at(-1)).toMatchObject({ msg: "restore failed", error: expect.stringMatching(/reader connects to the recovered service/) });
+      expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
+    }
+
+    const url = targetUrl("managed_manifest_mismatch");
+    targets.push(url);
+    const db = new URL(url).pathname.slice(1);
+    const result = await backupCli("restore", ["--from", dir, "--db", db, "--keep-privileges", "--replay", "--managed-pitr"], {
+      RESTORE_DATABASE_URL: new URL("/postgres", alias).href,
+      RESTORE_SOURCE_DATABASE_URL: direct.href,
+    });
+    expect(result.code, result.logs).toBe(1);
+    expect(result.lines.at(-1)).toMatchObject({ msg: "restore failed", error: expect.stringMatching(/backup manifest does not match the recovered service/) });
+    expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
+
+    const alternateAdmin = new URL(admin);
+    alternateAdmin.searchParams.set("port", alias.port);
+    const ambiguous = await backupCli("restore", ["--from", dir, "--db", db, "--keep-privileges", "--replay", "--managed-pitr"], {
+      RESTORE_DATABASE_URL: alternateAdmin.href,
+      RESTORE_SOURCE_DATABASE_URL: direct.href,
+    });
+    expect(ambiguous.code, ambiguous.logs).toBe(1);
+    expect(ambiguous.lines.at(-1)).toMatchObject({ msg: "restore failed", error: expect.stringMatching(/without endpoint overrides/) });
+    expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
+  }, timeout);
+
   test("a real restore runs only source-current Marketing STOPs after checking the dump", async () => {
-    const recovered = await restoreTo("recovered", { replayFrom: sourceUrl, keepPrivileges: true });
+    expect(await source`select has_table_privilege(${replayReader}::name, 'platform.outbound', 'select') as allowed`)
+      .toEqual([{ allowed: false }]);
+    const recovered = await restoreTo("recovered", { replayFrom: readerUrl(), keepPrivileges: true });
     try {
       expect(await pendingStops(recovered)).toEqual(current);
+      expect(await recovered`select status, provider_message_id from platform.outbound where id = ${settledOutboundId}`)
+        .toEqual([{ status: "sent", provider_message_id: "fixture-settled-receipt" }]);
       const bridge = createNetworkCoreBridge({ sql: recovered, clock: { now: () => changedAt.getTime() + 1_000 } });
       await bridge.retryPendingPlatformStops?.();
       expect(await recovered`select phone_hash from platform.suppression order by phone_hash`)
@@ -100,6 +201,19 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     } finally { await recovered.close(); }
     expect(await pendingStops(source)).toEqual(current);
   }, timeout);
+
+  test.each(["platform.erasure_ledger", "marketing.pending_platform_stops"])(
+    "a replay source without read access to %s fails before checking target creation rights", async table => {
+      const db = new URL(targetUrl("missing_replay_grant")).pathname.slice(1);
+      const restricted = readerUrl();
+      await source.unsafe(`revoke select on ${table} from ${replayReader}`);
+      try {
+        await expect(restore({ serverUrl: restricted, db, dir, keepPrivileges: true, replayFrom: restricted }))
+          .rejects.toThrow(/verify the replay login can read its privacy records/);
+        expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
+      } finally { await source.unsafe(`grant select on ${table} to ${replayReader}`); }
+    }, timeout,
+  );
 
   test("a scratch drill keeps the snapshot STOPs after checking their row count", async () => {
     const drill = await restoreTo("drill");
@@ -170,3 +284,66 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     expect(await pendingStops(source)).toEqual(expectedPending);
   }, timeout);
 });
+
+test.skipIf(!pgAvailable)("a source-backed restore preserves outbound quiet holds before backend migration", async () => {
+  const sourceUrl = await migratedDb("restore_outbound_hold");
+  const source = new SQL(sourceUrl);
+  const dir = await mkdtemp(join(tmpdir(), "restore-outbound-hold-"));
+  const dbName = (schema: string) => `restore_outbound_hold_${process.pid}_${schema}`;
+  const targetUrl = (schema: string) => new URL(`/${dbName(schema)}`, sourceUrl).href;
+  const queued = "meetup-no-show:restore-booking:restore-missing:0";
+  const ordinary = "meetup-no-show:ordinary-booking:ordinary-missing:0";
+  const uncertain = "meetup-no-show:uncertain-booking:uncertain-missing:0";
+  const erased = "meetup-no-show:erased-booking:erased-missing:0";
+  const fields = (sql: SQL) => sql`select id, status, attempts, next_attempt_at, in_doubt, provider_message_id,
+    quiet_held, admission_context_hash, body, to_address from platform.outbound order by id`;
+  try {
+    for (const id of [queued, ordinary, uncertain, erased]) {
+      await source`insert into platform.outbound
+        (id, app_id, line, to_address, kind, body, fingerprint, time_zone, status, next_attempt_at, created_at, updated_at)
+        values (${id}, 'friends', '+12125550140', '+12125550143', 'transactional', 'Fixture text', ${id},
+          'America/New_York', 'pending', ${backedUpAt}, ${backedUpAt}, ${backedUpAt})`;
+    }
+    await source`update platform.outbound set quiet_held = true, admission_context_hash = ${"c".repeat(64)}
+      where id = ${erased}`;
+    await backup({ url: sourceUrl, outDir: join(dir, "current"), roles: false });
+    await source`alter table platform.outbound drop column quiet_held, drop column admission_context_hash`;
+    await source`delete from public.__migrations where id = '0114_outbound_quiet_hold'`;
+    await backup({ url: sourceUrl, outDir: join(dir, "legacy"), roles: false });
+    await migrate(sourceUrl);
+
+    await source`update platform.outbound set status = 'retry_scheduled', attempts = 1, next_attempt_at = ${changedAt},
+      quiet_held = id = ${queued}, admission_context_hash = ${"a".repeat(64)} where id in (${queued}, ${ordinary})`;
+    await source`update platform.outbound set status = 'unknown_acceptance', in_doubt = true, provider_message_id = 'fixture-receipt',
+      quiet_held = true, admission_context_hash = ${"b".repeat(64)} where id = ${uncertain}`;
+    await source`update platform.outbound set status = 'dropped_forgotten', body = null, to_address = null
+      where id = ${erased}`;
+    const current = await fields(source);
+
+    for (const schema of ["legacy", "current"]) {
+      const result = await restore({
+        serverUrl: new URL("/postgres", sourceUrl).href, db: dbName(schema), dir: join(dir, schema),
+        replayFrom: sourceUrl, keepPrivileges: true,
+      });
+      expect(result.mismatches).toEqual([]);
+      expect(result.privacy?.textsTaken).toBe(4);
+      const restored = new SQL(result.url);
+      try {
+        const expected = current.map(row => row.id === erased && schema === "current" ? { ...row, quiet_held: true } : row);
+        expect(await fields(restored)).toEqual(expected);
+        const applied = await migrate(result.url);
+        expect(applied.applied.includes("0114_outbound_quiet_hold")).toBe(schema === "legacy");
+        expect(await fields(restored)).toEqual(expected);
+      } finally {
+        await restored.close();
+      }
+    }
+    expect(await fields(source)).toEqual(current);
+  } finally {
+    await source.close();
+    await dropDb(sourceUrl);
+    await dropDb(targetUrl("legacy"));
+    await dropDb(targetUrl("current"));
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 180_000);

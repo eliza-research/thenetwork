@@ -776,4 +776,35 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       }
     }
   }, T);
+
+  test("the Platform prospect purge is void, restricted, and retains the caller's app scope", async () => {
+    const phoneHash = "a".repeat(64);
+    const signature = "platform.purge_bound_external_prospects(text,text,timestamptz)";
+    const [permissions] = await sql`
+      select pg_get_function_result(${signature}::regprocedure) as result,
+        (select prosecdef from pg_proc where oid = ${signature}::regprocedure) as security_definer,
+        has_function_privilege('platform_service', ${signature}, 'execute') as platform,
+        has_function_privilege('network_service', ${signature}, 'execute') as network,
+        has_function_privilege('network_observatory_friends', ${signature}, 'execute') as observatory
+    `;
+    expect(permissions).toEqual({ result: "void", security_definer: false, platform: true, network: true, observatory: false });
+
+    await sql`
+      insert into platform.external_prospects
+        (id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash, first_name, stated_age, expires_at)
+      values ('restricted-prospect-purge', 'sf', 'hinge', 'sf-f', 'restricted-prospect-dedupe', ${phoneHash}, 'Fixture', 29, ${new Date(WED_14_SF + DAY)})
+    `;
+    await sql.begin(async tx => {
+      await tx`set local role platform_service`;
+      await tx`select set_config('app.current_app', 'friends', true), set_config('app.app_id', 'friends', true)`;
+      expect(await tx`select id from platform.external_prospects where phone_hash = ${phoneHash}`).toEqual([]);
+      await tx`select platform.purge_bound_external_prospects(${phoneHash}, 'deletion_requested', null)`;
+      expect(await tx`select current_setting('app.current_app') as current_app, current_setting('app.app_id') as app_id`)
+        .toEqual([{ current_app: "friends", app_id: "friends" }]);
+      expect(await tx`select dedupe_hash from platform.external_prospect_suppressions where phone_hash = ${phoneHash}`).toEqual([]);
+    });
+    expect(await sql`select id from platform.external_prospects where phone_hash = ${phoneHash}`).toEqual([]);
+    expect(await sql`select reason, permanent from platform.external_prospect_suppressions where phone_hash = ${phoneHash}`)
+      .toEqual([{ reason: "deletion_requested", permanent: true }]);
+  }, T);
 });

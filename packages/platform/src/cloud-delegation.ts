@@ -20,7 +20,8 @@ export function productionCloudDelegation(o: { secret: string; now: () => number
   return {
     async exchange(app:NetworkLoginApp,code:string,codeVerifier:string):Promise<(NetworkDelegation&{proof:string})|undefined>{
       const {response,value}=await post(app,"exchange",{code,codeVerifier});
-      if(!response.ok)return;
+      if(response.status===403 && value?.ok===false)return;
+      if(!response.ok)throw new Error("Cloud delegation response unavailable");
       const identity=parseNetworkDelegation(value?.identity,networkTarget(app,o.realm??"canonical"),o.now());
       if(!identity || typeof value.proof!=="string" || !value.proof.startsWith("ensd_") || value.proof.length>12000)return;
       return {...identity,proof:value.proof};

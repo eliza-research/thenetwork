@@ -234,6 +234,7 @@ export const DEFAULT_APOLLO_DAILY_CREDIT_CAP = 50;
 export const DEFAULT_APOLLO_MONTHLY_CREDIT_CAP = 1_000;
 export const DEFAULT_APOLLO_DAILY_SEARCH_CAP = 100;
 export const DEFAULT_APOLLO_CENTS_PER_CREDIT = 10;
+export const APOLLO_SETTLEMENT_KEY_PREFIX = "apollo:settled:";
 
 export const DEFAULT_SLOP_CASH_REPO = "eliza-research/thenetwork";
 export const DEFAULT_SLOP_CASH_CHAIN = "base" as const;
@@ -274,6 +275,19 @@ export const BRAND_DISPLAY_NAMES: Readonly<Record<BrandAppId, string>> = {
   peon: "Peon",
   friends: "Friends",
 };
+
+export function hasLiveLlmApiKey(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return Boolean(env.SURPLUS_API_KEY?.trim() || env.OPENAI_API_KEY?.trim());
+}
+
+export function shouldDefaultToSurplus(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (env.MARKETING_PREFER_CLI === "1") return false;
+  return env.MARKETING_LIVE_AGENTS === "1" || hasLiveLlmApiKey(env);
+}
 
 export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
   {

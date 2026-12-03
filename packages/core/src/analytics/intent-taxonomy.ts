@@ -9,11 +9,17 @@ export const CORE_INTENT_LANES = [
 
 export const EXTENSIBLE_INTENT_LANES = [
   "cofounder_venture",
+  "peon_gigs",
   "investors_patrons",
   "mentorship_mastery",
   "creative_collab",
   "sport_wellness_crew",
   "shared_living_home",
+  "local_items_exchange",
+  "local_services",
+  "local_rentals_share",
+  "community_classes_events",
+  "community_volunteers",
   "travel_expedition",
   "bespoke_irl_experience",
 ] as const;
@@ -167,6 +173,72 @@ export const INTENT_TAXONOMY: readonly IntentTaxonomyEntry[] = [
     subTags: ["private_tasting", "gallery_night", "secret_supper"],
     keywords: ["tasting", "gallery", "concert", "theatre", "museum", "experience", "private event"],
   },
+  {
+    id: "peon_gigs",
+    label: "Peon Short-Term Gigs",
+    defaultAppId: "peon",
+    compatibleApps: ["peon", "ntwrk"],
+    networkCategories: ["professional", "help"],
+    teenEligible: false,
+    minPaidMarketingAge: 18,
+    subTags: ["event_staff", "design_sprint", "dev_contract", "photo_shoot", "local_gig"],
+    keywords: ["gig", "gigs", "short-term", "day rate", "hourly gig", "side hustle", "task", "sprint"],
+  },
+  {
+    id: "local_items_exchange",
+    label: "Local Items Exchange",
+    defaultAppId: "ntwrk",
+    compatibleApps: ["ntwrk"],
+    networkCategories: ["help", "social"],
+    teenEligible: false,
+    minPaidMarketingAge: 18,
+    subTags: ["buy_sell", "free_curb", "swap_barter", "spare_ticket"],
+    keywords: ["buy", "sell", "swap", "barter", "free item", "spare ticket", "spare seat", "furniture", "bike"],
+  },
+  {
+    id: "local_services",
+    label: "Local Adult Services",
+    defaultAppId: "ntwrk",
+    compatibleApps: ["ntwrk", "peon"],
+    networkCategories: ["help", "professional"],
+    teenEligible: false,
+    minPaidMarketingAge: 18,
+    subTags: ["moving_help", "handyman", "tutoring", "skill_swap", "pet_sitting"],
+    keywords: ["handyman", "moving help", "assembly", "tutor", "lessons", "pet sitting", "repair"],
+  },
+  {
+    id: "local_rentals_share",
+    label: "Local Rentals & Gear Share",
+    defaultAppId: "ntwrk",
+    compatibleApps: ["ntwrk"],
+    networkCategories: ["help", "hobby"],
+    teenEligible: false,
+    minPaidMarketingAge: 18,
+    subTags: ["tool_library", "camera_gear", "studio_space", "court_split"],
+    keywords: ["rent", "borrow", "lend", "tool library", "camera lens", "studio space", "rehearsal space", "projector"],
+  },
+  {
+    id: "community_classes_events",
+    label: "Community Classes & Events",
+    defaultAppId: "friends",
+    compatibleApps: ["friends", "ntwrk"],
+    networkCategories: ["events", "hobby", "social"],
+    teenEligible: true,
+    minPaidMarketingAge: 18,
+    subTags: ["parks_workshop", "library_event", "all_ages_class", "public_lecture"],
+    keywords: ["workshop", "class", "parks event", "library", "sketch walk", "public event", "all ages"],
+  },
+  {
+    id: "community_volunteers",
+    label: "Community Volunteering",
+    defaultAppId: "friends",
+    compatibleApps: ["friends", "ntwrk"],
+    networkCategories: ["help", "events", "social"],
+    teenEligible: true,
+    minPaidMarketingAge: 18,
+    subTags: ["park_cleanup", "food_pantry", "civic_volunteer", "youth_service"],
+    keywords: ["volunteer", "volunteering", "cleanup", "food pantry", "civic", "community service"],
+  },
 ] as const;
 
 const TAXONOMY_BY_ID = new Map<string, IntentTaxonomyEntry>(INTENT_TAXONOMY.map(entry => [entry.id, entry]));
@@ -177,6 +249,20 @@ export function getIntentTaxonomy(laneId: string): IntentTaxonomyEntry | undefin
 
 export function isKnownDesireLane(laneId: string): laneId is AnalyticsDesireLaneId {
   return TAXONOMY_BY_ID.has(laneId);
+}
+
+const KEYWORD_PATTERNS = new Map<string, RegExp>();
+function keywordPattern(keyword: string): RegExp {
+  let pattern = KEYWORD_PATTERNS.get(keyword);
+  if (!pattern) {
+    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const plural = keyword.endsWith("y") ? `${escaped.slice(0, -1)}(?:ies|ied)` : `${escaped}(?:s|es)`;
+    const stem = keyword.endsWith("e") ? escaped.slice(0, -1) : escaped;
+    const doubled = /[^aeiou]$/.test(keyword) ? escaped + keyword.slice(-1) : escaped;
+    pattern = new RegExp(`\\b(?:${escaped}(?:ing|ed|d|er|ers|or|ors|ian|ians|ist|ists)?|${stem}(?:ing|er|ers)|${doubled}(?:ing|ed|er|ers)|${plural})\\b`);
+    KEYWORD_PATTERNS.set(keyword, pattern);
+  }
+  return pattern;
 }
 
 export function resolveDesireLane(input: {
@@ -194,7 +280,7 @@ export function resolveDesireLane(input: {
     for (const entry of INTENT_TAXONOMY) {
       let score = 0;
       for (const kw of entry.keywords) {
-        if (text.includes(kw)) score += kw.includes(" ") ? 3 : 2;
+        if (keywordPattern(kw).test(text)) score += kw.includes(" ") ? 3 : 2;
       }
       if (input.appId && entry.compatibleApps.includes(input.appId)) score += 0.5;
       if (score >= 2 && (!best || score > best.score)) {

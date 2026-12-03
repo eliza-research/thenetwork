@@ -12,6 +12,7 @@ import type { LLM } from "./llm.ts";
 import { cleanPhrase, formatTopOneVenueSuggestion, styleViolations } from "./smsCopy.ts";
 import { CITY_TZ, cityTimezone, fromLocal, localParts, type LocalParts } from "./time.ts";
 import { ALCOHOL_CENTRIC_CATEGORIES, chooseFairMidpoint, estimateTravelMinutes, getCity } from "./cities.ts";
+import { allAgesMarkValid } from "./generated/friendIntroAge.ts";
 import {
   fairMidpointCostScaled,
   groupVenueRubricScore,
@@ -22,6 +23,7 @@ import {
   venueBudgetFitScore,
   venueHardEligible,
   venueRedLinesEligible,
+  venueShortFreshnessDay,
   type VenueRedLinesInput,
 } from "./generated/venueSelection.ts";
 import {
@@ -59,6 +61,7 @@ import { chooseWorkIntroChannel } from "./generated/workIntroChannel.ts";
 import {
   DOMAIN_TO_APP,
   isBusinessDomain,
+  isCity,
   isDatingDomain,
   isDomainId,
   isFriendshipDomain,
@@ -81,6 +84,45 @@ import {
 
 export const MAX_SUGGESTION_PIVOTS = maxSuggestionPivots;
 export const defaultLocalSufficiencyThreshold = 10;
+
+declare module "./types.ts" {
+  interface VenueRecord {
+    /** Apache 2.0 Foursquare OS Places ID (permanently cacheable with zero ToS restrictions). */
+    fsqPlaceId?: string;
+    /** Validated Resy booking slug (city/venue or venue slug) for deep-links only (never scraped). */
+    resySlug?: string;
+    /** Validated OpenTable restaurant slug for deep-links only (never scraped). */
+    openTableSlug?: string;
+  }
+}
+
+export interface VenueExternalMetadata {
+  fsqPlaceId?: string;
+  googlePlaceId?: string;
+  resySlug?: string;
+  openTableSlug?: string;
+}
+
+/** Read structured external/open-source venue metadata without mutating the record. */
+export function readVenueExternalMetadata(venue: VenueRecord): VenueExternalMetadata {
+  const meta: VenueExternalMetadata = {};
+  if (venue.fsqPlaceId?.trim()) meta.fsqPlaceId = venue.fsqPlaceId.trim();
+  if (venue.googlePlaceId?.trim()) meta.googlePlaceId = venue.googlePlaceId.trim();
+  if (venue.resySlug?.trim()) meta.resySlug = venue.resySlug.trim();
+  if (venue.openTableSlug?.trim()) meta.openTableSlug = venue.openTableSlug.trim();
+  return meta;
+}
+
+/** Attach validated external venue metadata fields onto a venue record copy. */
+export function attachVenueExternalMetadata(venue: VenueRecord, meta: VenueExternalMetadata): VenueRecord {
+  return {
+    ...venue,
+    ...(meta.fsqPlaceId !== undefined ? { fsqPlaceId: meta.fsqPlaceId.trim() || undefined } : {}),
+    ...(meta.googlePlaceId !== undefined ? { googlePlaceId: meta.googlePlaceId.trim() || undefined } : {}),
+    ...(meta.resySlug !== undefined ? { resySlug: meta.resySlug.trim() || undefined } : {}),
+    ...(meta.openTableSlug !== undefined ? { openTableSlug: meta.openTableSlug.trim() || undefined } : {}),
+  };
+}
 
 export interface WorkIntroChannelInput {
   candAge: number;
@@ -148,6 +190,7 @@ export interface TopOneSuggestionState {
 }
 
 export interface PivotFilterOptions {
+  bookedVenueId?: string;
   excludeCategories?: VenueCategory[];
   maxTravelMinutes?: number;
   maxPriceTier?: number;
@@ -230,9 +273,8 @@ export function isVenueAlcoholCentric(venue: VenueRecord): boolean {
 }
 
 export function isVenueAllAges(venue: VenueRecord): boolean {
-  if (venue.isBarOnly || isVenueAlcoholCentric(venue) || (venue.ageMin ?? 0) > 13) return false;
-  if (typeof venue.allAges === "boolean") return venue.allAges;
-  return true;
+  return venue.allAges === true && venue.public === true && venue.alcoholOptional
+    && allAgesMarkValid(true, venue.ageMin ?? 0, true, venue.isBarOnly || isVenueAlcoholCentric(venue));
 }
 
 function normalizeTag(tag: string): string {
@@ -360,6 +402,10 @@ function computeSafetyAcousticsScore(venue: VenueRecord, isNight: boolean): numb
   return Math.max(0, Math.min(100, safetyPts + acousticPts));
 }
 
+export function isNameOnlyVenueListing(venue: Pick<VenueRecord, "id" | "city" | "source">): boolean {
+  return venue.source === "listing" && venue.id.startsWith(`org-${venue.city}-`);
+}
+
 /**
  * Check whether a venue is open at `startMs` in timezone `tz` with at least `bufferMin` remaining
  * before closing. Handles past-midnight slots (`closeMin > 1440`) cleanly.
@@ -371,6 +417,7 @@ export function isVenueOpenAt(
   bufferMin: number,
   parts?: LocalParts
 ): VenueOpenCheck {
+  if (isNameOnlyVenueListing(venue)) return { open: false, remainingMinutes: 0 };
   const resolvedParts = parts ?? localParts(startMs, tz);
   const minuteOfDay = resolvedParts.hour * 60 + resolvedParts.minute;
   const prevWeekday = (resolvedParts.weekday + 6) % 7;
@@ -431,7 +478,7 @@ export function rankVenuesForMatch(
   const startParts = localParts(request.startMs, tz);
   const isNight = startParts.hour >= 19 || startParts.hour < 5;
   const isAfterDark = startParts.hour >= 19 || startParts.hour < 7;
-  const isWeekend = request.isWeekendOrHoliday ?? (startParts.weekday >= 5);
+  const isWeekendOrHoliday = request.isWeekendOrHoliday ?? venueShortFreshnessDay(startParts, isCity(cityKey));
   const badWeatherOrAfterDark = request.badWeatherOrAfterDark ?? isAfterDark;
   const effectiveScope = request.domain ?? request.app;
   const isProfessional = request.mode === "professional" || (effectiveScope !== undefined && isBusinessDomain(effectiveScope));
@@ -492,7 +539,7 @@ export function rankVenuesForMatch(
 
   const ranked: VenueCandidateResult[] = [];
   for (const venue of venues) {
-    if (venue.city.trim().toLowerCase() !== cityKey) continue;
+    if (venue.city.trim().toLowerCase() !== cityKey || isNameOnlyVenueListing(venue)) continue;
 
     const travelTimes =
       request.memberAreas.length > 0
@@ -592,7 +639,7 @@ export function rankVenuesForMatch(
     const budgetFitScore = venueBudgetFitScore(venue.priceTier, maxBudgetTier);
     const personaScore = computeVenuePersonaScore(venue, archetypes);
     const ageHours = Math.floor((nowMs - venue.lastVerifiedAt) / HOUR);
-    const needsOpenCheck = !hasCurrentOpenCheck && needsPreRecommendOpenCheck(ageHours, isWeekend);
+    const needsOpenCheck = !hasCurrentOpenCheck && needsPreRecommendOpenCheck(ageHours, isWeekendOrHoliday);
     const travelCost = fairMidpointCostScaled(maxTravelMin, meanTravelMin);
     const travelScore = Math.max(0, 100 - Math.round(travelCost / 5));
     const midpointBonus = midpoint && midpoint.neighborhood.name === venue.neighborhood ? 6 : 0;
@@ -693,7 +740,9 @@ export function rejectAndPivot(
   reason: VenueRejectionReason,
   opts: PivotFilterOptions = {}
 ): TopOneSuggestionState {
-  if (!state.current || state.action === "ask_user_spot_or_pause") {
+  const currentVenue = state.current?.venue;
+  const rejectedVenueId = opts.bookedVenueId ?? currentVenue?.id;
+  if (!rejectedVenueId || state.action === "ask_user_spot_or_pause") {
     return {
       ...state,
       current: undefined,
@@ -705,8 +754,7 @@ export function rejectAndPivot(
 
   const rejectedSet = new Set(state.rejectedIds);
   const visitedSet = new Set(state.visitedIds);
-  const rejectedVenue = state.current.venue;
-  rejectedSet.add(rejectedVenue.id);
+  rejectedSet.add(rejectedVenueId);
 
   const nextPivots = state.pivotsUsed + 1;
   const eligiblePool = state.candidates.filter(c => {
@@ -722,9 +770,9 @@ export function rejectAndPivot(
   });
 
   let ordered = [...eligiblePool];
-  if (reason === "wrong_vibe") {
-    const orthogonal = ordered.filter(c => c.venue.category !== rejectedVenue.category);
-    const sameCategory = ordered.filter(c => c.venue.category === rejectedVenue.category);
+  if (reason === "wrong_vibe" && currentVenue?.id === rejectedVenueId) {
+    const orthogonal = ordered.filter(c => c.venue.category !== currentVenue.category);
+    const sameCategory = ordered.filter(c => c.venue.category === currentVenue.category);
     ordered = [...orthogonal, ...sameCategory];
   } else if (reason === "too_far") {
     if (opts.preferNeighborhood) {
@@ -1071,6 +1119,7 @@ export async function rerankTopVenuesWithLLM(opts: VenueLLMRerankOptions): Promi
     },
     {
       attempts: 1,
+      singleRequest: true,
       maxTokens: opts.maxTokens ?? 600,
       deadlineMs: opts.deadlineMs ?? 8_000,
       reasoningEffort: "low",

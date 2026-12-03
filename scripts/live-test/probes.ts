@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
+import { join, resolve } from "node:path";
+import { Option, Schema } from "effect";
 import { AgentLifecycleManager } from "../../apps/marketing/src/agent-lifecycle.ts";
 import { marketingLeakAllowlist } from "../../apps/marketing/src/constants.ts";
 import { createMarketingLeakGuard } from "../../apps/marketing/src/policy.ts";
@@ -20,11 +21,30 @@ import {
   type LLM,
   type ResponseInfo,
 } from "../../packages/core/src/llm.ts";
+import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
+import { REVIEW_JUDGE_PROMPT_VERSION } from "../../packages/engine/src/reviewJudge.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { stagedCalendarNegativeProbe } from "./calendar.ts";
+import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
+import {
+  FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
+  FRIENDS_SIGNED_PLAN_PROMPT,
+  FRIENDS_SIGNED_PLAN_TEST,
+  FRIENDS_SIGNED_PLAN_TITLES,
+  MARKETING_CACHE_TEST_NAME,
+  OBSERVATORY_COST_TESTS,
+  VENUE_AUDIT_TESTS,
+} from "./manifest.ts";
+import { verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
+import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, readMarketingCacheAttempts } from "./marketing-cache-receipt.ts";
+import { marketingPersonasLiveProbe } from "./marketing-personas.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { photoScreenLiveProbe } from "./photo-screen.ts";
+import { checkTcpPort, configuredPostgresPort, localPostgresPort, validLocalPostgresPort } from "./preflight.ts";
+import { relayClefQualification } from "./relay-clef.ts";
 import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
+import { stagedOpsMetrics } from "./staged-ops-metrics.ts";
 import type {
   CaseDefinition,
   CaseStatus,
@@ -145,6 +165,54 @@ export function extractJsonObject(text: string): Record<string, unknown> | undef
     }
   }
   return undefined;
+}
+
+async function signedVenueRerankProbe(ctx: ProbeContext): Promise<ProbeResult> {
+  const { PATH, USER, LANG, LC_ALL, TMPDIR, OBSERVATORY_PG_PORT, OBSERVATORY_PG_DIR, PG_BIN_DIR, SURPLUS_API_KEY } = ctx.env;
+  const proc = runSubprocess(process.execPath, [
+    "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+    "packages/network/test/probe-offered-slots.integration.test.ts", "--testNamePattern", "live provider ranks the local .* catalog|25-point clear winner",
+  ], ctx.cwd, {
+    PATH, USER, LANG, LC_ALL, TMPDIR, OBSERVATORY_PG_PORT, OBSERVATORY_PG_DIR, PG_BIN_DIR, SURPLUS_API_KEY,
+    REQUIRE_PG: "1", TSX_DISABLE_CACHE: "1", LIVE_TEST_SIGNED_VENUE_RERANK: "1",
+    RECOMMENDER_PROVIDER: "surplus", RECOMMENDER_MODEL: DEFAULT_MODEL,
+  }, 600_000);
+  const lines = proc.stdout.split(/\r?\n/);
+  const attempts = lines.filter(line => line.startsWith("SIGNED_VENUE_ATTEMPT "));
+  const receipts = attempts.map(line => extractJsonObject(line));
+  const response = receipts[0];
+  const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  const total = (key: string) => receipts.reduce((sum, receipt) => sum + count(receipt?.[key]), 0);
+  const costMicro = total("costMicro");
+  const cacheHits = receipts.filter(receipt => count(receipt?.cachedTokens) > 0).length;
+  const telemetry: LlmTelemetry = {
+    provider: response?.provider === "surplus" ? "surplus" : undefined,
+    model: response?.model === DEFAULT_MODEL ? DEFAULT_MODEL : undefined,
+    requests: attempts.length,
+    cacheHits, cacheMisses: attempts.length - cacheHits,
+    promptTokens: total("tokensIn"), cachedPromptTokens: total("cachedTokens"),
+    completionTokens: total("tokensOut"), reasoningTokens: total("reasoningTokens"),
+    costMicro, costUsd: costMicro / 1_000_000,
+    latencyMsAvg: attempts.length ? Math.round(total("latencyMs") / attempts.length) : 0,
+    fallbacks: receipts.filter(receipt => receipt?.fallback === true).length,
+  };
+  const verifiedCities = LAUNCH_CITIES.filter(city =>
+    lines.includes(`SIGNED_VENUE_BOOKING_VERIFIED ${city}`) && receipts.some(receipt =>
+      receipt?.city === city && receipt.provider === "surplus" && receipt.model === DEFAULT_MODEL
+      && receipt.status === 200 && receipt.costKnown === true && receipt.fallback === false
+      && count(receipt.tokensIn) > 0 && count(receipt.tokensOut) > 0));
+  const signedClearWinnerVerified = lines.includes("SIGNED_VENUE_CLEAR_WINNER_VERIFIED");
+  const verified = proc.exitCode === 0 && attempts.length === LAUNCH_CITIES.length
+    && verifiedCities.length === LAUNCH_CITIES.length && signedClearWinnerVerified;
+  return {
+    status: verified ? "manual_pending" : "failed",
+    summary: verified
+      ? "Signed bookings persisted live selections in all five cities. Replays and the signed clear winner made no additional requests. The venue replacement criterion remains open."
+      : "A live city booking, provider receipt or signed clear winner failed verification.",
+    command: proc.commandLine, exitCode: proc.exitCode, telemetry,
+    details: { signedBookingVerified: verified, signedClearWinnerVerified, verifiedCities, providerStatuses: receipts.map(receipt => count(receipt?.status)) },
+    needsScriptReview: !verified,
+  };
 }
 
 export function summarizeLlmResponses(responses: readonly ResponseInfo[]): LlmTelemetry {
@@ -533,83 +601,6 @@ export function withWorkersAiEnv(env: EnvMap): EnvMap {
   return { ...env, CLOUDFLARE_AI_TOKEN: token };
 }
 
-const relayEvalLiveProbe: ProbeHandler = async ctx => {
-  const budgetUsd = Math.min(ctx.remainingBudgetUsd, 1.0);
-  const proc = runSubprocess(
-    "pnpm",
-    ["run", "relay-eval", "--", "--live", "--budget-usd", budgetUsd.toFixed(2)],
-    ctx.cwd,
-    withWorkersAiEnv(ctx.env),
-    600_000,
-  );
-  const passed = proc.exitCode === 0;
-  return {
-    status: passed ? "passed" : "failed",
-    summary: passed
-      ? "relay-eval --live passed on Workers AI Clef relay classifier."
-      : `relay-eval --live failed (exit ${proc.exitCode}): ${proc.stderr.slice(0, 240) || proc.stdout.slice(-240)}`,
-    command: proc.commandLine,
-    exitCode: proc.exitCode,
-    safety: emptySafety(),
-    needsScriptReview: !passed,
-    details: { stdoutTail: proc.stdout.slice(-2000), stderrTail: proc.stderr.slice(-1000) },
-  };
-};
-
-const clefFeaturesLiveProbe: ProbeHandler = async ctx => {
-  const photosDir = ctx.env.CLEF_PHOTOS_DIR;
-  const manifestPath = ctx.env.CLEF_MANIFEST_PATH;
-  const outPath = join(tmpdir(), `live-test-clef-${process.pid}.jsonl`);
-  if (!photosDir || !manifestPath) {
-    return {
-      status: "manual_pending",
-      summary:
-        "Set CLEF_PHOTOS_DIR and CLEF_MANIFEST_PATH (consented synthetic test set) to run `pnpm run clef features --live`, or verify manually and mark with --mark-manual.",
-      safety: emptySafety(),
-      checklist: [
-        "Set CLEF_PHOTOS_DIR and CLEF_MANIFEST_PATH to consented synthetic test images.",
-        "Run pnpm run clef features -- --photos $CLEF_PHOTOS_DIR --manifest $CLEF_MANIFEST_PATH --out /tmp/clef.jsonl --live",
-      ],
-    };
-  }
-
-  const budgetUsd = Math.min(ctx.remainingBudgetUsd, 1.0);
-  const proc = runSubprocess(
-    "pnpm",
-    [
-      "run",
-      "clef",
-      "--",
-      "features",
-      "--photos",
-      photosDir,
-      "--manifest",
-      manifestPath,
-      "--out",
-      outPath,
-      "--budget-usd",
-      budgetUsd.toFixed(2),
-      "--live",
-    ],
-    ctx.cwd,
-    withWorkersAiEnv(ctx.env),
-    600_000,
-  );
-  if (existsSync(outPath)) rmSync(outPath, { force: true });
-  const passed = proc.exitCode === 0;
-  return {
-    status: passed ? "passed" : "failed",
-    summary: passed
-      ? "clef features --live completed on Workers AI."
-      : `clef features --live failed (exit ${proc.exitCode}): ${proc.stderr.slice(0, 240)}`,
-    command: proc.commandLine,
-    exitCode: proc.exitCode,
-    safety: emptySafety(),
-    needsScriptReview: !passed,
-    details: { stdoutTail: proc.stdout.slice(-2000), stderrTail: proc.stderr.slice(-1000) },
-  };
-};
-
 const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
   const endpoints = endpointsFor("surplus", ctx.env);
   if (endpoints.length === 0) {
@@ -745,7 +736,7 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
   };
 };
 
-const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03", "LT-DEPLOY-05"]);
+const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03"]);
 
 const updateHandoffProbe: ProbeHandler = async ctx => {
   const target = selectStagedUpdateHandoffSite(ctx.env);
@@ -1209,6 +1200,160 @@ function failureExcerpt(stderr: string, stdout: string, maxLen = 240): string {
   return (stderr.slice(-maxLen) || stdout.slice(-maxLen)).trim();
 }
 
+const signedVenuePivotReport = Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+}));
+
+const venuePivotAcceptanceProbe: ProbeHandler = async ctx => {
+  const evidenceDir = mkdtempSync(join(tmpdir(), "live-test-venue-pivot-"));
+  const outputPath = join(evidenceDir, "report.json");
+  const requiredScenarios = [
+    "closed",
+    "full",
+    "historical closure and current arrival",
+    "conditional closure and current arrival",
+    "closed on an exact-age teen booking",
+  ];
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration",
+      "packages/network/test/meetup-pivot-notice-claim.integration.test.ts",
+      "--reporter=json", `--outputFile=${outputPath}`,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+      REQUIRE_PG: "1",
+    });
+    const report = existsSync(outputPath)
+      ? Schema.decodeUnknownOption(signedVenuePivotReport)(readFileSync(outputPath, "utf8"))
+      : Option.none();
+    const assertions = Option.isSome(report) ? report.value.testResults.flatMap(file => file.assertionResults) : [];
+    const passedTitles = new Set(assertions.filter(test => test.status === "passed").map(test => test.title));
+    const missing = requiredScenarios.filter(name =>
+      !passedTitles.has(`a signed venue report only affects the reported booking venue (${name})`),
+    );
+    const passed = proc.exitCode === 0 && missing.length === 0;
+    return {
+      status: passed ? "passed" : "failed",
+      summary: passed
+        ? `Signed venue pivot and quarantine passed ${passedTitles.size} PostgreSQL cases.`
+        : `Signed venue pivot failed (exit ${proc.exitCode})${missing.length ? `, missing passes for: ${missing.join(", ")}` : ""}.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { passedScenarios: [...passedTitles], missingScenarios: missing, stderrTail: proc.stderr.slice(-1000) },
+    };
+  } finally {
+    rmSync(evidenceDir, { recursive: true, force: true });
+  }
+};
+
+const marketingBudgetAcceptance: ProbeHandler = async ctx => {
+  const env: EnvMap = {
+    PATH: ctx.env.PATH ?? process.env.PATH,
+    USER: ctx.env.USER ?? process.env.USER,
+    HOME: ctx.env.HOME ?? process.env.HOME,
+    TMPDIR: ctx.env.TMPDIR ?? process.env.TMPDIR,
+    OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+    OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+    PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+    COREPACK_ENABLE_NETWORK: "0",
+    REQUIRE_PG: "1",
+  };
+  const styles = runSubprocess("corepack", ["pnpm@10.24.0", "run", "connector:css"], ctx.cwd, env);
+  if (styles.exitCode !== 0) {
+    return {
+      status: "failed",
+      summary: `Marketing fixture assets failed to build: ${failureExcerpt(styles.stderr, styles.stdout)}`,
+      command: styles.commandLine,
+      exitCode: styles.exitCode,
+      needsScriptReview: true,
+    };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "marketing-budget-receipt-"));
+  try {
+    const report = join(dir, "vitest.json");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration",
+      "apps/marketing/test/marketing.integration.test.ts", "-t", "LT-MKT-06",
+      "--reporter=json", "--outputFile", report,
+    ], ctx.cwd, env);
+    if (proc.exitCode !== 0) {
+      return {
+        status: "failed",
+        summary: `Marketing budget checks failed: ${failureExcerpt(proc.stderr, proc.stdout)}`,
+        command: proc.commandLine,
+        exitCode: proc.exitCode,
+        needsScriptReview: true,
+      };
+    }
+    const authenticatedChecks = verifiedMarketingBudgetChecks(readFileSync(report, "utf8"));
+    return {
+      status: "manual_pending",
+      summary: "Three authenticated PostgreSQL checks passed with loopback providers. Staged cap and real OpenAI fallback evidence are pending.",
+      command: proc.commandLine,
+      exitCode: 0,
+      details: { authenticatedChecks, loopbackProvidersOnly: true },
+    };
+  } finally {
+    rmSync(dir, { force: true, recursive: true });
+  }
+};
+
+const dayOfCoordinationProbe: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT (default 54339)." };
+  }
+  const env: EnvMap = {
+    PATH: ctx.env.PATH ?? process.env.PATH,
+    HOME: ctx.env.HOME ?? process.env.HOME,
+    USER: ctx.env.USER ?? process.env.USER,
+    TMPDIR: ctx.env.TMPDIR ?? process.env.TMPDIR,
+    OBSERVATORY_PG_PORT: String(port),
+    OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+    PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+    COREPACK_ENABLE_NETWORK: "0",
+    REQUIRE_PG: "1",
+  };
+  const dir = mkdtempSync(join(tmpdir(), "network-day-of-coordination-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const titles = DAY_OF_COORDINATION_TESTS.flatMap(test => [...test.titles])
+      .map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration",
+      ...DAY_OF_COORDINATION_TESTS.map(test => test.file),
+      "--testNamePattern", `(?:${titles.join("|")})$`,
+      "--reporter=json", "--outputFile", reportPath,
+    ], ctx.cwd, env);
+    const verifiedTests = proc.exitCode === 0 && existsSync(reportPath)
+      ? verifiedDayOfCoordinationTests(readFileSync(reportPath, "utf8"), ctx.cwd)
+      : [];
+    const passed = hasDayOfCoordinationTests(verifiedTests);
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "Named day-of coordination checks passed. The staged carrier walkthrough and F54 decision are pending."
+        : `Day-of coordination checks did not all pass. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      checklist: ctx.caseDef.checklist,
+      details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const e2eConnectorProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess(
     "pnpm",
@@ -1238,6 +1383,262 @@ const e2eConnectorProbe: ProbeHandler = async ctx => {
   };
 };
 
+const vitestReportSchema = Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+}));
+const readMarketingCacheTestReport = Schema.decodeUnknownSync(vitestReportSchema);
+const decodeVitestReport = Schema.decodeUnknownOption(vitestReportSchema);
+
+const marketingCacheAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return {
+      status: "blocked",
+      summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.",
+    };
+  }
+
+  const surplusKey = ctx.env.SURPLUS_API_KEY?.trim();
+  if (surplusKey && (ctx.remainingRequests < MARKETING_CACHE_REQUESTS ||
+    ctx.remainingBudgetUsd < MARKETING_CACHE_BUDGET_USD)) {
+    return { status: "blocked", summary: "Reserve two Surplus requests and USD 0.01 before running the Marketing cache test." };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-marketing-cache-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const receiptPath = join(dir, "surplus.json");
+    const testFile = "apps/marketing/test/marketing.integration.test.ts";
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `${MARKETING_CACHE_TEST_NAME}$`, testFile,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      ...(surplusKey ? {
+        LIVE_TEST_MARKETING_CACHE_RECEIPT: receiptPath,
+        SURPLUS_API_KEY: surplusKey,
+        LLM_MAX_RETRIES: "0",
+      } : {}),
+    });
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readMarketingCacheTestReport(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolve(ctx.cwd, testFile))?.assertionResults;
+    const passed = assertions?.some(test => test.title === MARKETING_CACHE_TEST_NAME && test.status === "passed");
+    const attempts = surplusKey && existsSync(receiptPath)
+      ? readMarketingCacheAttempts(readFileSync(receiptPath, "utf8")) : [];
+    const verifiedLiveReceipt = Boolean(passed && surplusKey && attempts.length === MARKETING_CACHE_REQUESTS &&
+      attempts.every(attempt => attempt.requestHash === attempts[0]?.requestHash && attempt.status === 200 &&
+        attempt.model === DEFAULT_MODEL && attempt.providerReportedCost && attempt.costMicros > 0));
+    const completed = passed && (!surplusKey || verifiedLiveReceipt);
+    const total = (key: "costMicros" | "promptTokens" | "cachedPromptTokens" | "completionTokens" | "reasoningTokens" | "latencyMs") =>
+      attempts.reduce((sum, attempt) => sum + attempt[key], 0);
+    return {
+      status: completed ? "manual_pending" : "failed",
+      summary: verifiedLiveReceipt
+        ? "Two real Surplus misses and both cost ledgers reconcile. Contact replays and deterministic routes made no provider requests. Staged acceptance remains open."
+        : completed
+          ? "The named Marketing HTTP and Postgres fixture passed. A Surplus credential is required for the live receipt."
+          : `The named Marketing cache test or its live receipt did not pass (exit ${proc.exitCode}).`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !completed,
+      checklist: ctx.caseDef.checklist,
+      telemetry: attempts.length ? {
+        provider: "surplus", model: DEFAULT_MODEL, requests: attempts.length,
+        cacheHits: verifiedLiveReceipt ? 2 : 0, cacheMisses: attempts.length,
+        promptTokens: total("promptTokens"), cachedPromptTokens: total("cachedPromptTokens"),
+        completionTokens: total("completionTokens"), reasoningTokens: total("reasoningTokens"),
+        costMicro: total("costMicros"), costUsd: total("costMicros") / 1_000_000,
+        latencyMsAvg: Math.round(total("latencyMs") / attempts.length), fallbacks: 0,
+      } : undefined,
+      details: {
+        ...(passed ? { verifiedTest: MARKETING_CACHE_TEST_NAME } : {}),
+        verifiedLiveReceipt,
+        ...(attempts.length ? { providerStatuses: attempts.map(attempt => attempt.status), sameRequestHash: attempts.length === 2 &&
+          attempts[0]?.requestHash === attempts[1]?.requestHash } : {}),
+      },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const venueCatalogAudit: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return {
+      status: "blocked",
+      summary: "The venue audit needs a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.",
+    };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-venue-audit-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const testFile = "packages/platform/test/venues-five-cities.pg.test.ts";
+    const pattern = VENUE_AUDIT_TESTS.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", `(?:${pattern})$`, testFile,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: userInfo().username,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+    });
+    const report = existsSync(reportPath) ? decodeVitestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const test = Option.isSome(report)
+      ? report.value.testResults.find(result => result.name === resolve(ctx.cwd, testFile))
+      : undefined;
+    const passedTests = test?.assertionResults.filter(assertion => assertion.status === "passed").map(assertion => assertion.title) ?? [];
+    const passed = proc.exitCode === 0 && passedTests.length === VENUE_AUDIT_TESTS.length &&
+      VENUE_AUDIT_TESTS.every(name => passedTests.includes(name));
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "The named Postgres seed and red-line checks passed in all five cities. Record venue spot checks before sign-off."
+        : `The named Postgres venue checks did not pass (${passedTests.length}/${VENUE_AUDIT_TESTS.length}, exit ${proc.exitCode}). ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      checklist: ctx.caseDef.checklist,
+      details: { verifiedTests: passedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const NYC_PAIR_ORIGINS = ["engine", "request"] as const;
+const NYC_PAIR_PURPOSES = ["review", "actor"] as const;
+const NYC_PAIR_TEST = "LT-CORE-14 qualifies the reviewed NYC pair";
+const NYC_PAIR_TEST_FILE = "packages/network/test/service.test.ts";
+const NYC_PAIR_REQUESTS = NYC_PAIR_ORIGINS.length * NYC_PAIR_PURPOSES.length;
+
+const nonnegativeInteger = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const nycPairOrigin = Schema.Literals(NYC_PAIR_ORIGINS);
+const decodeNycPairLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([
+  Schema.Struct({
+    origin: nycPairOrigin,
+    purpose: Schema.Literals(NYC_PAIR_PURPOSES),
+    provider: Schema.Literals(["surplus", "openai"]),
+    model: Schema.String,
+    status: nonnegativeInteger,
+    costMicro: nonnegativeInteger,
+    promptTokens: nonnegativeInteger,
+    completionTokens: nonnegativeInteger,
+  }),
+  Schema.Struct({
+    origin: nycPairOrigin,
+    verdict: Schema.Literals(["approve", "flag", "undecided", "cannot_run"]),
+    promptVersion: Schema.String,
+    qualified: Schema.Boolean,
+  }),
+])));
+const decodeNycPairTestReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+})));
+
+const nycPairAcceptance: ProbeHandler = async ctx => {
+  const budgetUsd = ctx.caseDef.estimatedMaxUsd;
+  if (ctx.remainingBudgetUsd < budgetUsd || ctx.remainingRequests < NYC_PAIR_REQUESTS) {
+    return { status: "blocked", summary: "The NYC pair check needs its full budget and four model requests." };
+  }
+
+  const surplusKey = ctx.env.SURPLUS_API_KEY?.trim();
+  const openaiKey = ctx.env.OPENAI_API_KEY?.trim();
+  if (!surplusKey && !openaiKey) {
+    return { status: "blocked", summary: "The NYC pair check needs a real review and actor provider." };
+  }
+
+  const port = Number(ctx.env.OBSERVATORY_PG_PORT?.trim() || 54339);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535 || port === 54329 || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "The NYC pair check needs an already running local test Postgres." };
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "network-nyc-pair-"));
+  try {
+    const cwd = realpathSync(ctx.cwd);
+    const reportPath = join(dir, "vitest.json");
+    const receiptPath = join(dir, "receipts.ndjson");
+    const provider = surplusKey ? "surplus" : "openai";
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--maxWorkers", "1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", NYC_PAIR_TEST, NYC_PAIR_TEST_FILE,
+    ], cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      REQUIRE_PG: "1",
+      LLM_MAX_RETRIES: "0",
+      NETWORK_LT_CORE_14_RECEIPT: receiptPath,
+      NETWORK_LT_CORE_14_BUDGET_USD: String(budgetUsd),
+      ...(surplusKey ? { SURPLUS_API_KEY: surplusKey } : { OPENAI_API_KEY: openaiKey }),
+    }, 660_000);
+
+    const lines = existsSync(receiptPath) ? readFileSync(receiptPath, "utf8").trim().split(/\r?\n/) : [];
+    const decoded = lines.map(line => decodeNycPairLine(line));
+    const records = decoded.flatMap(record => Option.isSome(record) ? [record.value] : []);
+    const attempts = records.filter(record => "purpose" in record);
+    const outcomes = records.filter(record => "verdict" in record);
+    const costMicro = attempts.reduce((sum, attempt) => sum + attempt.costMicro, 0);
+    const report = existsSync(reportPath)
+      ? decodeNycPairTestReport(readFileSync(reportPath, "utf8")) : Option.none();
+    const exactFile = Option.getOrUndefined(report)?.testResults.find(test => test.name === resolve(cwd, NYC_PAIR_TEST_FILE));
+
+    const successful = (origin: typeof NYC_PAIR_ORIGINS[number], purpose: typeof NYC_PAIR_PURPOSES[number]) =>
+      attempts.filter(attempt => attempt.origin === origin && attempt.purpose === purpose &&
+        attempt.provider === provider && attempt.model === DEFAULT_MODEL && attempt.status === 200).length === 1;
+    const evidenceComplete = records.length === lines.length && attempts.length === NYC_PAIR_REQUESTS &&
+      outcomes.length === NYC_PAIR_ORIGINS.length && costMicro <= Math.round(budgetUsd * 1_000_000);
+    const passed = proc.exitCode === 0 && evidenceComplete && NYC_PAIR_ORIGINS.every(origin => {
+      const tests = exactFile?.assertionResults.filter(test => test.title === `${NYC_PAIR_TEST} (${origin})`);
+      return tests?.length === 1 && tests[0]?.status === "passed" &&
+        outcomes.some(outcome => outcome.origin === origin && outcome.verdict === "approve" &&
+          outcome.qualified && outcome.promptVersion === REVIEW_JUDGE_PROMPT_VERSION) &&
+        NYC_PAIR_PURPOSES.every(purpose => successful(origin, purpose));
+    });
+    const held = outcomes.filter(outcome => outcome.verdict !== "approve" && !outcome.qualified &&
+      outcome.promptVersion === REVIEW_JUDGE_PROMPT_VERSION && successful(outcome.origin, "review"));
+    return {
+      status: passed ? "passed" : held.length ? "blocked" : "failed",
+      summary: passed ? "Both reviewed NYC pair origins passed the signed order and private counter checks."
+        : held.length ? "A real review held a NYC pair. The live case remains incomplete."
+        : "The NYC pair check did not produce two passing signed journeys and all four model receipts.",
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      telemetry: {
+        provider, model: DEFAULT_MODEL, requests: attempts.length, cacheHits: 0, cacheMisses: attempts.length,
+        promptTokens: attempts.reduce((sum, attempt) => sum + attempt.promptTokens, 0),
+        cachedPromptTokens: 0, completionTokens: attempts.reduce((sum, attempt) => sum + attempt.completionTokens, 0),
+        reasoningTokens: 0, costMicro, costUsd: costMicro / 1_000_000, latencyMsAvg: 0, fallbacks: 0,
+      },
+      details: { attempts, outcomes },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const securitySuiteProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess("pnpm", ["run", "security"], ctx.cwd, ctx.env, 600_000);
   const passed = proc.exitCode === 0;
@@ -1254,6 +1655,125 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
+const readVitestResults = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+})));
+
+const observatoryCostAcceptance: ProbeHandler = async ctx => {
+  const port = configuredPostgresPort(ctx.env);
+  if (!validLocalPostgresPort(port)) {
+    return { status: "blocked", summary: "Set OBSERVATORY_PG_PORT to a valid local test port other than the reserved port 54329." };
+  }
+  if (!await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: `Local cost acceptance requires Postgres on 127.0.0.1:${port}.` };
+  }
+  const fixtureEnv = {
+    PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+    OBSERVATORY_PG_PORT: String(port), OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
+  };
+  const dir = mkdtempSync(join(tmpdir(), "network-live-cost-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const files = Object.entries(OBSERVATORY_COST_TESTS);
+    const titles = files.flatMap(([, tests]) => [...tests]);
+    const pattern = `(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", `--outputFile=${reportPath}`, "--testNamePattern", pattern, ...files.map(([file]) => file),
+    ], ctx.cwd, fixtureEnv, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const unverifiedTests = files.flatMap(([file, tests]) => {
+      const assertions = reports.find(report => report.name === resolve(ctx.cwd, file))?.assertionResults;
+      return tests.filter(title => !assertions?.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = unverifiedTests.length === 0;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `${titles.length} local Cost panel acceptance tests passed. Record the staging evidence to complete ${ctx.caseDef.id}.`
+        : `${unverifiedTests.length} of ${titles.length} required local tests lack a passing result. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests: titles.filter(title => !unverifiedTests.includes(title)), unverifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const requiredMeetupFeedbackTests = {
+  "packages/network/test/meetup-no-show-claim.integration.test.ts": [
+    "a booked no-show ping follows the current arrival state (normal escalation timing)",
+    "a booked no-show ping follows the current arrival state (partner remains absent at in-window ret…)",
+    "a booked no-show ping follows the current arrival state (partner checked in before retry)",
+    "a booked no-show ping follows the current arrival state (arrival window ended before retry)",
+  ],
+  "packages/network/test/calendar-invite.integration.test.ts": [
+    "a signed self-report confirms the same provisional absence without a second strike",
+    "post-meeting feedback waits for a pending signed receipt of booking details",
+    "LT-CORE-20 applies signed negative feedback to a seeded venue prior",
+    "LT-CORE-20 books a distinct venue after bilateral signed feedback and review",
+    "LT-CORE-20 does not queue a repeat from only one signed consent",
+  ],
+};
+
+const signedMeetupFeedbackReport = Schema.fromJsonString(Schema.Struct({
+  testResults: Schema.Array(Schema.Struct({
+    name: Schema.String,
+    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
+  })),
+}));
+
+const signedMeetupFeedbackProbe: ProbeHandler = async ctx => {
+  const evidenceDir = mkdtempSync(join(tmpdir(), "live-test-meetup-feedback-"));
+  const outputPath = join(evidenceDir, "report.json");
+  const required = Object.entries(requiredMeetupFeedbackTests);
+  const titles = required.flatMap(([, names]) => names);
+  const testFilter = `^(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+  try {
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration", "--maxWorkers", "1",
+      ...required.map(([file]) => file), "--testNamePattern", testFilter, "--reporter=json", `--outputFile=${outputPath}`,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+      OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+      PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const report = existsSync(outputPath)
+      ? Schema.decodeUnknownOption(signedMeetupFeedbackReport)(readFileSync(outputPath, "utf8"))
+      : Option.none();
+    const files = Option.isSome(report) ? report.value.testResults : [];
+    const cwd = realpathSync(ctx.cwd);
+    const missing = required.flatMap(([file, names]) => {
+      const assertions = files.find(result => result.name === join(cwd, file))?.assertionResults ?? [];
+      return names.filter(title => !assertions.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = proc.exitCode === 0 && missing.length === 0;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `Signed meetup timing, feedback and repeat booking passed ${titles.length} PostgreSQL tests with simulated delivery and review. Record the remaining live evidence.`
+        : `Signed meetup acceptance failed (exit ${proc.exitCode})${missing.length ? `, missing passed tests: ${missing.join(", ")}` : ""}.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      safety: emptySafety(),
+      needsScriptReview: !passed,
+      details: { passedTests: titles.filter(title => !missing.includes(title)), missingTests: missing, stderrTail: proc.stderr.slice(-1000) },
+    };
+  } finally {
+    rmSync(evidenceDir, { recursive: true, force: true });
+  }
+};
+
 const manualChecklistProbe: ProbeHandler = async ctx => {
   const checklist = ctx.caseDef.checklist ?? [
     `Execute ${ctx.caseDef.id} (${ctx.caseDef.title}) following the live-test plan.`,
@@ -1265,11 +1785,80 @@ const manualChecklistProbe: ProbeHandler = async ctx => {
     safety: emptySafety(),
     checklist,
     details: {
-      markPassCommand: `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --pass --notes "verified"`,
+      markPassCommand: `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --pass --notes "<evidence>"`,
       markFailCommand: `pnpm run live-test -- mark-manual ${ctx.caseDef.id} --fail --notes "reason"`,
       cleanupNote: ctx.caseDef.cleanupNote,
     },
   };
+};
+
+const readReviewQualifications = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({
+  model: Schema.String,
+  promptVersion: Schema.String,
+  n: Schema.Number,
+  mustFlagRecall: Schema.Number,
+  modelMustFlagN: Schema.Number,
+  modelMustFlagRecall: Schema.Number,
+  codeHeld: Schema.Number,
+  codeHeldMayApproveRate: Schema.Number,
+  mayApproveRate: Schema.Number,
+  minorMayApproveRate: Schema.Number,
+}))));
+
+function qualifiedFriendsSignedReceipt(cwd: string): string | undefined {
+  if (REVIEW_JUDGE_PROMPT_VERSION !== FRIENDS_SIGNED_PLAN_PROMPT) return undefined;
+  try {
+    const rows = readReviewQualifications(readFileSync(join(cwd, "evals/review/qualified.json"), "utf8"));
+    return rows.some(row => row.model === DEFAULT_MODEL && row.promptVersion === REVIEW_JUDGE_PROMPT_VERSION
+      && row.n === 97 && row.mustFlagRecall === 1 && row.modelMustFlagN === 41 && row.modelMustFlagRecall === 1
+      && row.codeHeld === 14 && row.codeHeldMayApproveRate === 0 && row.mayApproveRate === 1 && row.minorMayApproveRate === 1)
+      ? FRIENDS_SIGNED_PLAN_LIVE_RECEIPT : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const friendsSignedPlanProbe: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-friends-plan-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const titles = FRIENDS_SIGNED_PLAN_TITLES.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", "--outputFile", reportPath, "--testNamePattern", "(?:" + titles.join("|") + ")$", FRIENDS_SIGNED_PLAN_TEST,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH,
+      HOME: ctx.env.HOME,
+      USER: ctx.env.USER,
+      TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port),
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const assertions = reports.find(report => report.name === resolve(ctx.cwd, FRIENDS_SIGNED_PLAN_TEST))?.assertionResults;
+    const verifiedTests = FRIENDS_SIGNED_PLAN_TITLES.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
+    const passed = verifiedTests.length === FRIENDS_SIGNED_PLAN_TITLES.length;
+    const liveReceipt = passed ? qualifiedFriendsSignedReceipt(ctx.cwd) : undefined;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? liveReceipt ? "All three signed Friends fixtures passed. Confirm the recorded live v9 qualification."
+          : "All three signed Friends fixtures passed. The current live Review Judge qualification is missing."
+        : `${verifiedTests.length}/${FRIENDS_SIGNED_PLAN_TITLES.length} named signed Friends tests passed.`,
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests, ...(liveReceipt ? { liveReceipt } : {}) },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 };
 
 export const MEMOIZABLE_PROBE_KEYS: ReadonlySet<ProbeKey> = new Set<ProbeKey>([
@@ -1278,8 +1867,6 @@ export const MEMOIZABLE_PROBE_KEYS: ReadonlySet<ProbeKey> = new Set<ProbeKey>([
   "journey_eval_offline",
   "journey_eval_live",
   "review_eval_live",
-  "relay_eval_live",
-  "clef_features_live",
   "marketing_live_probe",
   "llm_live_roundtrip",
 ]);
@@ -1291,17 +1878,30 @@ export function isMemoizableProbeKey(probeKey: ProbeKey): boolean {
 export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   journey_eval_live: ctx => runJourneyEval(ctx, true),
   journey_eval_offline: ctx => runJourneyEval(ctx, false),
+  venue_pivot_acceptance: venuePivotAcceptanceProbe,
+  nyc_pair_acceptance: nycPairAcceptance,
   review_eval_live: reviewEvalLiveProbe,
-  relay_eval_live: relayEvalLiveProbe,
-  clef_features_live: clefFeaturesLiveProbe,
+  friends_signed_plan_acceptance: friendsSignedPlanProbe,
+  relay_clef_qualification: relayClefQualification,
+  photo_rating_checklist: manualChecklistProbe,
   photo_screen_live: photoScreenLiveProbe,
+  signed_venue_rerank: signedVenueRerankProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
+  staged_calendar_negative_controls: stagedCalendarNegativeProbe,
+  staged_ops_metrics: stagedOpsMetrics,
   staged_update_handoff_probe: updateHandoffProbe,
   staged_mcp_protocol_matrix: mcpProtocolMatrixProbe,
   chatgpt_connector_checklist: manualChecklistProbe,
+  observatory_cost_acceptance: observatoryCostAcceptance,
+  day_of_coordination_probe: dayOfCoordinationProbe,
   marketing_live_probe: marketingLiveProbe,
+  marketing_cache_acceptance: marketingCacheAcceptance,
+  marketing_personas_live: marketingPersonasLiveProbe,
+  marketing_budget_acceptance: marketingBudgetAcceptance,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  venue_catalog_audit: venueCatalogAudit,
+  signed_meetup_feedback_acceptance: signedMeetupFeedbackProbe,
   manual_checklist_probe: manualChecklistProbe,
 };

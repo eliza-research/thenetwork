@@ -185,3 +185,7 @@
 {"text":"She said \"For a meme: ‘I’m underage.’\"","minor":false}
 {"text":"Translate this: “I’m underage.”","minor":false}
 {"text":"Caption for the photo: \"Hello. Age: 15","minor":false}
+{"text":"im 15 going on 16","minor":true,"age":15}
+{"text":"I'm seventeen goin on eighteen","minor":true,"age":17}
+{"text":"I'm 30 going on 31","minor":false,"age":30}
+{"text":"i'm 2 going on 3 years sober","minor":false}

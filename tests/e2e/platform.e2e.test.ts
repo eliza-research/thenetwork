@@ -1128,7 +1128,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
     test("an authorize form from another site is refused, and Origin: null without Sec-Fetch-Site same-origin too", async () => {
       const reg = (await (await st.site("peon", "/oauth/register", { json: { client_name: "X", redirect_uris: ["https://client.example/callback"], token_endpoint_auth_method: "none" } })).json()) as { client_id: string };
       const b = new Browser();
-      const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "https://client.example/callback", code_challenge: "x".repeat(43), code_challenge_method: "S256", state: "s" });
+      const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "https://client.example/callback", code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", state: "s" });
       const html = await (await st.site("peon", `/oauth/authorize?${q}`, { browser: b })).text();
       const rid = /name="rid" value="([^"]+)"/.exec(html)![1]!;
       for (const headers of [{ origin: "https://evil.example" }, { origin: "null", "sec-fetch-site": "cross-site" }, { origin: "null" }] as Record<string, string>[]) {
@@ -1144,12 +1144,12 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       // submit_profile also takes the person's own approved text ("about"), which refuses phone numbers and codes;
       // get_updates takes an update reference (T-XXXXXX), never a verification code.
       const expectedProps: Record<string, string[]> = {
-        submit_profile: ["app", "about"],
-        get_updates: ["app", "update_token"],
+        submit_profile: ["app", "about", "tags", "remove_tags"],
+        get_updates: ["app", "update_token", "feedback"],
         get_context: ["app", "include", "update_token"],
         set_availability: ["app", "days", "windows", "quietHours", "timezone", "notes"],
         set_red_lines: ["app", "redLines", "mode"],
-        manage_domains: ["app", "enable", "disable"],
+        manage_domains: ["app", "enable", "disable", "work_modes"],
         prepare_signup: ["app", "firstName", "homeCity", "domains"],
         pause_looking_for: ["app", "ref"],
         resume_looking_for: ["app", "ref"],

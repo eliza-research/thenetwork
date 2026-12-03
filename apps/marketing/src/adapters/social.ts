@@ -47,7 +47,7 @@ const DEFAULT_HTTP_TIMEOUT_MS = 12_000;
 
 const OFFICIAL_ENDPOINTS: Record<SocialPlatform, { envKey: string; url: string }> = {
   x: { envKey: "X_API_BEARER_TOKEN", url: "https://api.x.com/2/tweets" },
-  instagram: { envKey: "INSTAGRAM_ACCESS_TOKEN", url: "https://graph.instagram.com/v20.0/me/media" },
+  instagram: { envKey: "INSTAGRAM_ACCESS_TOKEN", url: "https://graph.instagram.com/v21.0/me/media" },
   tiktok: { envKey: "TIKTOK_ACCESS_TOKEN", url: "https://open.tiktokapis.com/v2/post/publish/video/init/" },
   reddit: { envKey: "REDDIT_ACCESS_TOKEN", url: "https://oauth.reddit.com/api/submit" },
   linkedin: { envKey: "LINKEDIN_ACCESS_TOKEN", url: "https://api.linkedin.com/rest/posts" },
@@ -91,22 +91,35 @@ export class SocialAdapterRegistry {
     this.endpointOverrides = opts.endpointOverrides ?? {};
   }
 
-  private resolveUrl(input: SocialPostInput): { url: string; mockMode: boolean; configured: boolean } {
+  private resolveUrl(input: SocialPostInput): {
+    url: string;
+    mockMode: boolean;
+    configured: boolean;
+    discordApiBase?: string;
+    hasOverride?: boolean;
+  } {
     const override = this.endpointOverrides[input.platform];
     if (override) {
-      return { url: override, mockMode: true, configured: true };
+      return { url: override, mockMode: true, configured: true, hasOverride: true };
     }
     const mockBase = resolveMockBaseUrl(this.env);
+    const account = encodeURIComponent(input.accountId ?? "acct-default");
+    const recipient = encodeURIComponent(input.recipientId ?? input.recipientHandle ?? "member");
     if (mockBase) {
-      const account = encodeURIComponent(input.accountId ?? "acct-default");
       switch (input.platform) {
         case "x":
-          return { url: `${mockBase}/social/x/2/tweets`, mockMode: true, configured: true };
+          return {
+            url: input.isDm
+              ? `${mockBase}/social/x/2/dm_conversations/with/${recipient}/messages`
+              : `${mockBase}/social/x/2/tweets`,
+            mockMode: true,
+            configured: true,
+          };
         case "instagram":
           return {
             url: input.isDm
-              ? `${mockBase}/social/instagram/${account}/messages`
-              : `${mockBase}/social/instagram/${account}/media`,
+              ? `${mockBase}/social/instagram/v21.0/${account}/messages`
+              : `${mockBase}/social/instagram/v21.0/${account}/media`,
             mockMode: true,
             configured: true,
           };
@@ -132,20 +145,56 @@ export class SocialAdapterRegistry {
             mockMode: true,
             configured: true,
           };
-        case "discord":
+        case "discord": {
+          const discordApiBase = `${mockBase}/social/discord/api/v10`;
           return {
-            url: `${mockBase}/social/discord/api/v10/users/@me/channels`,
+            url:
+              input.isDm === false && input.accountId && !input.recipientId && !input.recipientHandle
+                ? `${discordApiBase}/channels/${encodeURIComponent(input.accountId)}/messages`
+                : `${discordApiBase}/users/@me/channels`,
             mockMode: true,
             configured: true,
+            discordApiBase,
           };
+        }
       }
     }
     const official = OFFICIAL_ENDPOINTS[input.platform];
     const token = this.env[official.envKey]?.trim();
+    const configured = Boolean(token && this.env.MARKETING_LIVE_SEND === "1");
+    if (input.platform === "x" && input.isDm) {
+      return {
+        url: `https://api.x.com/2/dm_conversations/with/${recipient}/messages`,
+        mockMode: false,
+        configured,
+      };
+    }
+    if (input.platform === "instagram") {
+      const liveAcct = input.accountId ? encodeURIComponent(input.accountId) : "me";
+      return {
+        url: input.isDm
+          ? `https://graph.instagram.com/v21.0/${liveAcct}/messages`
+          : `https://graph.instagram.com/v21.0/${liveAcct}/media`,
+        mockMode: false,
+        configured,
+      };
+    }
+    if (input.platform === "discord") {
+      const discordApiBase = "https://discord.com/api/v10";
+      return {
+        url:
+          input.isDm === false && input.accountId && !input.recipientId && !input.recipientHandle
+            ? `${discordApiBase}/channels/${encodeURIComponent(input.accountId)}/messages`
+            : `${discordApiBase}/users/@me/channels`,
+        mockMode: false,
+        configured,
+        discordApiBase,
+      };
+    }
     return {
       url: official.url,
       mockMode: false,
-      configured: Boolean(token && this.env.MARKETING_LIVE_SEND === "1"),
+      configured,
     };
   }
 
@@ -291,19 +340,87 @@ export class SocialAdapterRegistry {
     }
 
     const token = this.env[OFFICIAL_ENDPOINTS[input.platform].envKey]?.trim() || "mock-token";
+    const authHeader = input.platform === "discord" ? `Bot ${token}` : `Bearer ${token}`;
     const startMs = this.clock.now();
     try {
-      const res = await this.fetchFn(resolved.url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${token}`,
-          "idempotency-key": input.idempotencyKey,
-        },
-        body: JSON.stringify(this.buildRequestBody(input)),
-        signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
-      });
-      const json = await parseJsonBody(res);
+      const isDiscordTwoStepDm =
+        input.platform === "discord" &&
+        !resolved.hasOverride &&
+        resolved.discordApiBase !== undefined &&
+        resolved.url.endsWith("/users/@me/channels");
+
+      let res: Response;
+      let json: Record<string, unknown>;
+      if (isDiscordTwoStepDm) {
+        const openRes = await this.fetchFn(resolved.url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: authHeader,
+            "idempotency-key": `${input.idempotencyKey}:open`,
+          },
+          body: JSON.stringify({
+            recipient_id: input.recipientId ?? input.recipientHandle ?? "1001",
+          }),
+          signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+        });
+        const openJson = await parseJsonBody(openRes);
+        if (!openRes.ok) {
+          res = openRes;
+          json = openJson;
+        } else {
+          const channelId = typeof openJson.id === "string" ? openJson.id.trim() : "";
+          if (!channelId) {
+            this.compliance.recordHttpOutcome(scopeKey, {
+              ok: false,
+              status: 502,
+              latencyMs: Math.max(0, this.clock.now() - startMs),
+            });
+            return {
+              ok: false,
+              platform: input.platform,
+              mode: resolved.mockMode ? "mock_http" : "live",
+              status: 502,
+              externalRef: null,
+              reason: "discord DM channel open missing channel id",
+              data: openJson,
+              executedAt,
+            };
+          }
+          res = await this.fetchFn(
+            `${resolved.discordApiBase}/channels/${encodeURIComponent(channelId)}/messages`,
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                authorization: authHeader,
+                "idempotency-key": input.idempotencyKey,
+              },
+              body: JSON.stringify({ content: input.text }),
+              signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+            },
+          );
+          const msgJson = await parseJsonBody(res);
+          json = { channel_id: channelId, ...msgJson };
+        }
+      } else {
+        const reqBody =
+          input.platform === "discord" && resolved.url.includes("/channels/")
+            ? { content: input.text }
+            : this.buildRequestBody(input);
+        res = await this.fetchFn(resolved.url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: authHeader,
+            "idempotency-key": input.idempotencyKey,
+          },
+          body: JSON.stringify(reqBody),
+          signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
+        });
+        json = await parseJsonBody(res);
+      }
+
       const latencyMs = Math.max(0, this.clock.now() - startMs);
       const retryAfterHeader = res.headers.get("retry-after");
       const rateLimitRemaining = parseIntHeader(res, "x-rate-limit-remaining");
@@ -340,11 +457,17 @@ export class SocialAdapterRegistry {
       const ref =
         typeof dataObj.id === "string"
           ? dataObj.id
-          : typeof json.id === "string"
-            ? json.id
-            : typeof json.publish_id === "string"
-              ? json.publish_id
-              : `${input.platform}:${input.idempotencyKey}`;
+          : typeof dataObj.dm_event_id === "string"
+            ? dataObj.dm_event_id
+            : typeof json.message_id === "string"
+              ? json.message_id
+              : typeof json.id === "string"
+                ? json.id
+                : typeof dataObj.publish_id === "string"
+                  ? dataObj.publish_id
+                  : typeof json.publish_id === "string"
+                    ? json.publish_id
+                    : `${input.platform}:${input.idempotencyKey}`;
 
       return {
         ok: true,

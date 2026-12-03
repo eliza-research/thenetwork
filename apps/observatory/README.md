@@ -69,7 +69,7 @@ The runner gives only a warning for a migration whose text changed after it ran.
 
 ## Simulation lab and report
 
-- A lab run (`src/lab.ts`) is a local simulation of The Network's NYC world, where every app may match ([spec/runtimeUnit.md](../../spec/runtimeUnit.md)). The world has no per-app join age.
+- A lab run (`src/lab.ts`) uses the selected app's matching pack and copy on the shared NYC synthetic world. Each new result records the app and pack that the child ran. These runs check safety. Use the app's own simulation for matching quality and app-specific fixtures.
 - `src/report.ts` takes `--network consent|stub` and `--judge stand-in|hold-every-item`. The review judge is the simulated stand-in (no model call). With `--judge hold-every-item` the judge holds every item and nobody decides the held items, so every queued opportunity expires unsent (a check of the gate).
 
 ## Game mode projection

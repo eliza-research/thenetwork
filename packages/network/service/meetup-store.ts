@@ -809,17 +809,17 @@ export async function upsertMeetupArrival(
 
 export async function listExternalEvents(
   sql: SQL,
+  appId: AppId,
   city?: string,
-  status?: ExternalEventStatus,
-  appId?: AppId
+  status?: ExternalEventStatus
 ): Promise<StoredExternalEvent[]> {
   const normalizedCity = city?.trim().toLowerCase();
   const rows = await sql`
     select *
     from platform.external_events
-    where (${normalizedCity ?? null}::text is null or city = ${normalizedCity ?? null})
+    where app_id = ${appId}
+      and (${normalizedCity ?? null}::text is null or city = ${normalizedCity ?? null})
       and (${status ?? null}::text is null or status = ${status ?? null})
-      and (${appId ?? null}::text is null or app_id = ${appId ?? null})
     order by start_at asc, id asc
   `;
   return rows.map(mapExternalEventRow);
@@ -907,17 +907,14 @@ function externalEventOpenForReview(status: ExternalEventStatus): boolean {
 
 export async function reviewExternalEvent(
   sql: SQL,
+  appId: AppId,
   eventId: string,
   approved: boolean,
   reviewer: string,
-  appId?: AppId,
 ): Promise<{ ok: true; event: StoredExternalEvent; reviewer: string } | { ok: false; reason: "not_found" | "event_not_open" }> {
   return inTx(sql, async tx => {
     const [current] = await tx`
-      select * from platform.external_events
-      where id = ${eventId}
-        and (${appId ?? null}::text is null or app_id = ${appId ?? null})
-      for update
+      select * from platform.external_events where app_id = ${appId} and id = ${eventId} for update
     `;
     if (!current) return { ok: false, reason: "not_found" };
     if (!externalEventOpenForReview(current.status)) return { ok: false, reason: "event_not_open" };
@@ -932,8 +929,7 @@ export async function reviewExternalEvent(
             else status
           end,
           updated_at = now()
-      where id = ${eventId}
-        and (${appId ?? null}::text is null or app_id = ${appId ?? null})
+      where app_id = ${appId} and id = ${eventId}
       returning *
     `;
     return { ok: true, event: mapExternalEventRow(row!), reviewer };
@@ -942,17 +938,16 @@ export async function reviewExternalEvent(
 
 export async function publishExternalEvent(
   sql: SQL,
+  appId: AppId,
   eventId: string,
   clockMs: number,
-  appId?: AppId,
 ): Promise<{ ok: true; event: StoredExternalEvent } | { ok: false; reason: string }> {
   return inTx(sql, async tx => {
     const [row] = await tx`
       select e.*, v.is_public as venue_is_public, v.walk_in_group_capacity as venue_cap, v.status as venue_status
       from platform.external_events e
       join platform.venues v on v.id = e.venue_id
-      where e.id = ${eventId}
-        and (${appId ?? null}::text is null or e.app_id = ${appId ?? null})
+      where e.app_id = ${appId} and e.id = ${eventId}
       for update of e
     `;
     if (!row) return { ok: false, reason: "not_found" };
@@ -1046,7 +1041,7 @@ export async function publishExternalEvent(
           confirmed_network_total = ${confirmedNetworkTotal},
           approved_external_cap = ${approvedExternalCap},
           updated_at = ${new Date(clockMs)}
-      where id = ${eventId}
+      where app_id = ${appId} and id = ${eventId}
       returning *
     `;
     return { ok: true, event: mapExternalEventRow(updated!) };
@@ -1503,13 +1498,10 @@ export async function purgeExpiredProspects(
     }[]>`
       select id, city, dedupe_hash, phone_hash, consent_state, red_flagged
       from platform.external_prospects
-      where converted_member_id is null
-        and (
-          expires_at <= ${nowDate}
-          or created_at <= ${prospectConsentCutoff(tx, nowMs)}
-          or red_flagged = true
-          or consent_state in ('declined', 'stopped', 'banned')
-        )
+      where expires_at <= ${nowDate}
+        or created_at <= ${prospectConsentCutoff(tx, nowMs)}
+        or red_flagged = true
+        or consent_state in ('declined', 'stopped', 'banned')
     `;
     for (const row of expired) {
       const permanent = row.red_flagged || row.consent_state === "declined" || row.consent_state === "stopped" || row.consent_state === "banned";
@@ -1735,8 +1727,8 @@ export class PgMeetupStore {
   upsertMeetupArrival(appId: AppId, arrival: MeetupArrivalInput) {
     return upsertMeetupArrival(this.sql, appId, arrival);
   }
-  listExternalEvents(city?: string, status?: ExternalEventStatus, appId?: AppId) {
-    return listExternalEvents(this.sql, city, status, appId);
+  listExternalEvents(appId: AppId, city?: string, status?: ExternalEventStatus) {
+    return listExternalEvents(this.sql, appId, city, status);
   }
   findExternalEventByExternalId(platform: ExternalEventDbPlatform, externalEventId: string) {
     return findExternalEventByExternalId(this.sql, platform, externalEventId);
@@ -1744,11 +1736,11 @@ export class PgMeetupStore {
   upsertExternalEvent(event: UpsertExternalEventInput) {
     return upsertExternalEvent(this.sql, event);
   }
-  reviewExternalEvent(eventId: string, approved: boolean, reviewer: string, appId?: AppId) {
-    return reviewExternalEvent(this.sql, eventId, approved, reviewer, appId);
+  reviewExternalEvent(appId: AppId, eventId: string, approved: boolean, reviewer: string) {
+    return reviewExternalEvent(this.sql, appId, eventId, approved, reviewer);
   }
-  publishExternalEvent(eventId: string, clockMs: number, appId?: AppId) {
-    return publishExternalEvent(this.sql, eventId, clockMs, appId);
+  publishExternalEvent(appId: AppId, eventId: string, clockMs: number) {
+    return publishExternalEvent(this.sql, appId, eventId, clockMs);
   }
   recordExternalEventRsvp(rsvp: RecordExternalEventRsvpInput) {
     return recordExternalEventRsvp(this.sql, rsvp);

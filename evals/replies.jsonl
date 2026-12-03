@@ -234,3 +234,18 @@
 {"text":"I wouldn't say no","label":"unsure"}
 {"text":"no yeah","label":"yes"}
 {"text":"all good, thanks","label":"no"}
+{"text":"No way I'd miss it","label":"yes"}
+{"text":"no way i would miss this","label":"yes"}
+{"text":"No way I'm missing it!","label":"yes"}
+{"text":"there's no way we'd miss it","label":"yes"}
+{"text":"no way i'll miss that","label":"yes"}
+{"text":"No way I'd skip it","label":"yes"}
+{"text":"no way i'd miss it, see you there","label":"yes"}
+{"text":"No way I'd miss it but I might be late","label":"unsure"}
+{"text":"No way I'm coming","label":"no"}
+{"text":"no way i'd come","label":"no"}
+{"text":"No way I can miss work","label":"no"}
+{"text":"No way. I'd miss it.","label":"no"}
+{"text":"no way i'd skip class for that","label":"no"}
+{"text":"No way I'm doing that","label":"no"}
+{"text":"no way i'd go to that","label":"no"}

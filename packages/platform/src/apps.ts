@@ -84,7 +84,7 @@ const DOMAIN_ENABLE_CUE = /\b(?:enable|turn\s+on|switch\s+on|add|join|opt\s+in(?
 const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp }> = [
   { domain: "dating", re: /\b(?:dating|dates?|romance|romantic|slop(?:\.date|\s+date)?)\b/ },
   { domain: "friendship", re: /\b(?:friendships?|friends?(?:\.help|\s+help)?|social|hang\s*out)\b/ },
-  { domain: "business", re: /\b(?:business|work|jobs?|hiring|hire|co[-\s]?founders?|career|recruiting|peon(?:\.biz|\s+biz)?)\b/ },
+  { domain: "business", re: /\b(?:business|work|jobs?|gigs?|freelance|side[\s-]?hustle|hiring|hire|co[-\s]?founders?|career|recruiting|peon(?:\.biz|\s+biz)?)\b/ },
 ];
 
 const PERSONAL_PAUSE_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:pause|stop|resume)\s+me\b/;
@@ -224,13 +224,13 @@ export function lookingForReading(text: string): LookingForReading {
   const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
   const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except)";
   const namesAll = new RegExp(` (?:${all}) `).test(t);
-  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|minus|don't want|dont want|do not want|don't need|dont need";
+  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|minus|don'?t(?=(?: really)? (?:want|need|do|like|love|enjoy|care (?:for|about)|date|work|hire|recruit|hang out)\\b)";
   const negBut = `anything but|everything but|all but${namesAll ? "|but" : ""}`;
   const stops = "but|just|only|though|however|instead|rather|yes|yeah|yep|maybe|so|also";
   const clause = `(?: (?!(?:,|${stops}) )\\S+)*`;
   const butClause = `(?: (?!(?:,|${stops}|mostly|mainly|especially|particularly|primarily|ideally|preferably) )\\S+)*`;
   const list = `(?: , (?:or|nor)${clause})*`;
-  const after = "no|nope|nah|never|not really|no thanks|not for me";
+  const after = "(?:is|are) (?:a )?(?:hard )?no(?: for me)?|(?:is|are) not for me|isn't for me|aren't for me|no|nope|nah|never|not really|no thanks|not for me";
   const refused = (words: string) => new RegExp(` (?:(?:${neg})${clause}|(?:${negBut})${butClause})${list} (?:${words}) `).test(t);
   const mention = (words: string): LookingForMention =>
     refused(words) || new RegExp(` (?:${words}) (?:, )?(?:${after}) (?:,|$)`).test(t)

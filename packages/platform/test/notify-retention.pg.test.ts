@@ -1,12 +1,15 @@
 // Canonical account erasure and Notify retention on real PostgreSQL; synthetic records only.
+import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {afterAll, beforeAll, describe, expect, test} from "vitest";
-import {DAY} from "../../core/src/clock.ts";
+import {DAY, SimClock} from "../../core/src/clock.ts";
 import {Accounts} from "../src/accounts.ts";
 import {APPS} from "../src/apps.ts";
 import {PgPeopleStore} from "../src/pg-store.ts";
 import {MemoryPeopleStore} from "../src/store.ts";
 import {PgNotifyStore} from "../../notify/src/pg-store.ts";
+import {NetworkService} from "../../network/service/service.ts";
+import {purgeExpiredExternalRecCache} from "../../network/service/fallback.ts";
 import {dropDb, migratedDb, pgAvailable} from "./pg.ts";
 
 describe.skipIf(!pgAvailable)("canonical Notify erasure (PostgreSQL)", () => {
@@ -202,5 +205,170 @@ describe.skipIf(!pgAvailable)("canonical Notify erasure (PostgreSQL)", () => {
       await pending;
     }
   });
+
+  test("complete erasure and ageLowered wipe work modes, entity tags, gig drafts/outcomes, exchange items, and external rec feedback", async () => {
+    const clock = new SimClock(now);
+    const service = new NetworkService({
+      url,
+      clock,
+      env: { PLATFORM_ENV: "dev", PLATFORM_HASH_KEY: "synthetic-retention-fixture" },
+      networks: [{ id: "ntwrk:nyc" }, { id: "peon:nyc" }, { id: "friends:nyc" }],
+      log: () => {},
+    });
+    await service.start();
+    try {
+      const targetPhone = "+12125550191";
+      const bystanderPhone = "+12125550192";
+      const loweredPhone = "+12125550193";
+
+      const joinOn = async (phoneNum: string, appId: "ntwrk" | "peon" | "friends", name: string, age: number) => {
+        const app = APPS[appId];
+        if (app.joinMode === "invite") await service.accounts.invite(app, phoneNum);
+        const existing = await service.accounts.personFor(phoneNum);
+        const res = await service.accounts.join(app, { e164: phoneNum, personId: existing?.id ?? null }, {
+          firstName: name,
+          age,
+          consent: { sms: true, wording: app.consent.text },
+        });
+        if (!res.ok) throw new Error(`Join failed (${appId}, ${phoneNum}): ${res.error}`);
+        return res.membership;
+      };
+
+      const targetNtwrk = await joinOn(targetPhone, "ntwrk", "Target", 29);
+      const targetPeon = await joinOn(targetPhone, "peon", "Target", 29);
+      const bystanderNtwrk = await joinOn(bystanderPhone, "ntwrk", "Bystander", 30);
+      const bystanderPeon = await joinOn(bystanderPhone, "peon", "Bystander", 30);
+      const loweredNtwrk = await joinOn(loweredPhone, "ntwrk", "Lowered", 25);
+      const loweredPeon = await joinOn(loweredPhone, "peon", "Lowered", 25);
+
+      // Seed platform.member_work_modes for all three people
+      for (const pid of [targetNtwrk.personId, bystanderNtwrk.personId, loweredNtwrk.personId]) {
+        await service.people.setWorkModes({
+          personId: pid,
+          modes: { jobsSeeking: true, gigsOffering: true, cofounderOpen: true },
+          at: now,
+        });
+      }
+
+      const nowDate = new Date(now);
+      const expDate = new Date(now + 14 * DAY);
+
+      // Seed network.entity_tags, exchange_items, external_rec_feedback on ntwrk
+      await service.runtimeFor("ntwrk")!.scoped(async tx => {
+        for (const [mId, ref, title] of [
+          [targetNtwrk.memberId, "EX-AAAAAAAAAAAA", "Target camera lens"],
+          [bystanderNtwrk.memberId, "EX-BBBBBBBBBBBB", "Bystander bike"],
+          [loweredNtwrk.memberId, "EX-CCCCCCCCCCCC", "Lowered desk"],
+        ] as const) {
+          await tx`insert into network.entity_tags
+              (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
+            values
+              ('ntwrk', ${mId}, 'member', ${mId}, 'interest:climbing', 'interest', 'has', 'soft', 'matchable', 'explicit_user', 1000, true, ${nowDate}, ${nowDate}),
+              ('ntwrk', ${mId}, 'member', ${mId}, 'substance:craft_cocktails', 'substance', 'has', 'soft', 'matchable', 'explicit_user', 1000, true, ${nowDate}, ${nowDate})`;
+          await tx`insert into network.exchange_items
+              (id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, price_cents, tags, status, renewal_count, expires_at, created_at, updated_at)
+            values (${randomUUID()}::uuid, ${ref}, 'ntwrk', ${mId}, 'offering', 'items', 'items_general', 'paid_in_person', ${title}, ${title}, 'nyc', 5000, ${tx.array(["exchange:items"], "TEXT")}, 'active', 0, ${expDate}, ${nowDate}, ${nowDate})`;
+          await tx`insert into network.external_rec_feedback
+              (app_id, member_id, rec_id, provider, domain, city, tags, action, created_at)
+            values
+              ('ntwrk', ${mId}, ${`rec-ex-${mId}`}, 'simulated', 'exchange', 'nyc', ${tx.array(["exchange:items"], "TEXT")}, 'shown', ${nowDate}),
+              ('ntwrk', ${mId}, ${`rec-fr-sim-${mId}`}, 'meetup', 'friendship', 'nyc', ${tx.array(["activity:climbing"], "TEXT")}, 'shown', ${nowDate}),
+              ('ntwrk', ${mId}, ${`rec-fr-muni-${mId}`}, 'municipal_opendata', 'friendship', 'nyc', ${tx.array(["activity:climbing"], "TEXT")}, 'shown', ${nowDate})`;
+        }
+      });
+      await service.people.putMembership({
+        ...loweredNtwrk,
+        profile: {
+          ...loweredNtwrk.profile,
+          lanesPreferences: { exchangeEnabled: true, publicTags: ["interest:climbing", "substance:craft_cocktails"] },
+        },
+      });
+
+      // Seed network.peon_gig_drafts and peon_gig_outcomes (both scam_flagged=false and scam_flagged=true)
+      await service.runtimeFor("peon")!.scoped(async tx => {
+        for (const [mId, ref] of [
+          [targetPeon.memberId, "gig_aaaaaaaaaaaaaaaa"],
+          [bystanderPeon.memberId, "gig_bbbbbbbbbbbbbbbb"],
+          [loweredPeon.memberId, "gig_cccccccccccccccc"],
+        ] as const) {
+          await tx`insert into network.peon_gig_drafts (app_id, member_id, reference, terms, staged_at)
+            values ('peon', ${mId}, ${ref}, ${{ categories: ["moving_help"], modes: ["onsite"], areas: ["brooklyn"], skills: [] }}::jsonb, ${nowDate})`;
+          await tx`insert into network.entity_tags
+              (app_id, member_id, entity_type, entity_id, tag_id, facet, polarity, filter_mode, privacy_scope, provenance, confidence_pm, confirmed_by_member, created_at, updated_at)
+            values ('peon', ${mId}, 'member', ${mId}, 'skill:typescript', 'skill', 'has', 'soft', 'matchable', 'explicit_user', 1000, true, ${nowDate}, ${nowDate})`;
+        }
+        await tx`insert into network.opportunities (id, app_id, kind, state, city, objective)
+          values
+            ('opp-clean-target', 'peon', 'intro', 'completed', 'nyc', 'Gig clean target'),
+            ('opp-scam-target', 'peon', 'intro', 'completed', 'nyc', 'Gig scam target'),
+            ('opp-clean-bystander', 'peon', 'intro', 'completed', 'nyc', 'Gig clean bystander')`;
+        await tx`insert into network.peon_gig_outcomes (id, app_id, opportunity_id, poster_id, worker_id, completed, on_time, scam_flagged, recorded_at)
+          values
+            (${randomUUID()}::uuid, 'peon', 'opp-clean-target', ${targetPeon.memberId}, ${bystanderPeon.memberId}, true, true, false, ${nowDate}),
+            (${randomUUID()}::uuid, 'peon', 'opp-scam-target', ${targetPeon.memberId}, ${bystanderPeon.memberId}, false, false, true, ${nowDate}),
+            (${randomUUID()}::uuid, 'peon', 'opp-clean-bystander', ${bystanderPeon.memberId}, ${loweredPeon.memberId}, true, true, false, ${nowDate})`;
+      });
+
+      // 1. Full account deletion (deleteAll -> u.forget + platform deleteAll) erases all eligible rows for target
+      expect(await service.accounts.deleteAll({ e164: targetPhone, personId: targetNtwrk.personId })).toBe(true);
+
+      expect(await service.people.getWorkModes(targetNtwrk.personId)).toBeUndefined();
+      expect(await service.people.getWorkModes(bystanderNtwrk.personId)).toMatchObject({ jobsSeeking: true, gigsOffering: true });
+
+      await service.runtimeFor("ntwrk")!.scoped(async tx => {
+        expect(await tx`select 1 from network.entity_tags where app_id='ntwrk' and member_id=${targetNtwrk.memberId}`).toHaveLength(0);
+        expect(await tx`select 1 from network.exchange_items where app_id='ntwrk' and member_id=${targetNtwrk.memberId}`).toHaveLength(0);
+        expect(await tx`select 1 from network.external_rec_feedback where app_id='ntwrk' and member_id=${targetNtwrk.memberId}`).toHaveLength(0);
+        // Bystander rows intact
+        expect(await tx`select 1 from network.entity_tags where app_id='ntwrk' and member_id=${bystanderNtwrk.memberId}`).toHaveLength(2);
+        expect(await tx`select 1 from network.exchange_items where app_id='ntwrk' and member_id=${bystanderNtwrk.memberId}`).toHaveLength(1);
+        expect(await tx`select 1 from network.external_rec_feedback where app_id='ntwrk' and member_id=${bystanderNtwrk.memberId}`).toHaveLength(3);
+      });
+
+      await service.runtimeFor("peon")!.scoped(async tx => {
+        expect(await tx`select 1 from network.entity_tags where app_id='peon' and member_id=${targetPeon.memberId}`).toHaveLength(0);
+        expect(await tx`select 1 from network.peon_gig_drafts where app_id='peon' and member_id=${targetPeon.memberId}`).toHaveLength(0);
+        const remainingOutcomes = await tx<{ opportunity_id: string; scam_flagged: boolean }[]>`
+          select opportunity_id, scam_flagged from network.peon_gig_outcomes where app_id='peon' order by opportunity_id`;
+        // Clean target outcome deleted; scam_flagged=true target outcome and bystander outcome preserved
+        expect(remainingOutcomes).toEqual([
+          { opportunity_id: "opp-clean-bystander", scam_flagged: false },
+          { opportunity_id: "opp-scam-target", scam_flagged: true },
+        ]);
+        expect(await tx`select 1 from network.peon_gig_drafts where app_id='peon' and member_id=${bystanderPeon.memberId}`).toHaveLength(1);
+      });
+
+      // 2. Age lowered to minor (16) strips work modes, adult tags, lanesPreferences, gig drafts/outcomes, exchange items, and non-municipal feedback
+      const loweredPerson = await service.accounts.personFor(loweredPhone);
+      await service.accounts.recordAge(loweredPhone, loweredPerson, 16);
+
+      expect(await service.people.getWorkModes(loweredNtwrk.personId)).toBeUndefined();
+      const scrubbedMembership = await service.people.getMembership(loweredNtwrk.personId, "ntwrk");
+      expect((scrubbedMembership?.profile as Record<string, unknown>)?.lanesPreferences).toEqual({ publicTags: ["interest:climbing"] });
+      await service.runtimeFor("ntwrk")!.scoped(async tx => {
+        const remainingTags = await tx<{ tag_id: string }[]>`select tag_id from network.entity_tags where app_id='ntwrk' and member_id=${loweredNtwrk.memberId}`;
+        expect(remainingTags.map(r => r.tag_id)).not.toContain("substance:craft_cocktails");
+        expect(await tx`select 1 from network.exchange_items where app_id='ntwrk' and member_id=${loweredNtwrk.memberId}`).toHaveLength(0);
+        const remainingFb = await tx<{ domain: string; provider: string }[]>`select domain, provider from network.external_rec_feedback where app_id='ntwrk' and member_id=${loweredNtwrk.memberId}`;
+        expect(remainingFb).toEqual([{ domain: "friendship", provider: "municipal_opendata" }]);
+      });
+      await service.runtimeFor("peon")!.scoped(async tx => {
+        expect(await tx`select 1 from network.entity_tags where app_id='peon' and member_id=${loweredPeon.memberId}`).toHaveLength(0);
+        expect(await tx`select 1 from network.peon_gig_drafts where app_id='peon' and member_id=${loweredPeon.memberId}`).toHaveLength(0);
+        expect(await tx`select 1 from network.peon_gig_outcomes where app_id='peon' and (poster_id=${loweredPeon.memberId} or worker_id=${loweredPeon.memberId})`).toHaveLength(0);
+      });
+
+      // 3. purgeExpiredExternalRecCache deletes expired rows using expires_at (Finding #4)
+      await service.sql`insert into platform.external_rec_cache
+          (cache_key, provider, city, domain, audience_ceiling, items, fetched_at, expires_at)
+        values
+          ('expired-key', 'simulated', 'nyc', 'friendship', 'all_ages', '[]'::jsonb, ${new Date(now - 2 * DAY)}, ${new Date(now - 1000)}),
+          ('live-key', 'simulated', 'nyc', 'friendship', 'all_ages', '[]'::jsonb, ${nowDate}, ${new Date(now + DAY)})`;
+      expect(await purgeExpiredExternalRecCache(service.sql, now)).toBe(1);
+      expect(await service.sql`select cache_key from platform.external_rec_cache`).toEqual([{ cache_key: "live-key" }]);
+    } finally {
+      await service.close();
+    }
+  }, 60_000);
 
 });

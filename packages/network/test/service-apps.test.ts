@@ -1773,7 +1773,21 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((await sql`select phase from network.bounded_home_help`)[0]!.phase).toBe("Closed");
   }, T);
 
-  test("slop onboarding is the engine's loop: one question at a time, bi asked again in other words, the read-back, tags and state without the member's words", async () => {
+  test.each([
+    { variant: "a radius and ZIP in one reply", ageReply: "28-38", distanceReply: "within 5 miles of 11211", zipReply: undefined },
+    { variant: "short replies with a typo and casual filler", ageReply: "btween 28 and 38", distanceReply: "5 max ig", zipReply: "11211" },
+    { variant: "a short radius reply followed by laughter", ageReply: "28-38", distanceReply: "5 haha", zipReply: "11211" },
+    { variant: "a current neighborhood after a work ZIP", ageReply: "28-38", distanceReply: "5mi",
+      zipReply: "I work in 10025 but live in Astoria", expectedLocation: "Astoria", expectedZip: "11102" },
+    { variant: "a current neighborhood after a former ZIP", ageReply: "28-38", distanceReply: "5mi",
+      zipReply: "I used to live in 10025, now I live in Astoria", expectedLocation: "Astoria", expectedZip: "11102" },
+    { variant: "a missing letter in a direct home neighborhood answer", ageReply: "28-38", distanceReply: "5mi",
+      zipReply: "I live in Astora", expectedLocation: "Astoria", expectedZip: "11102" },
+    { variant: "a complete ZIP after a short ZIP reply", ageReply: "28-38", distanceReply: "5mi",
+      shortZipReply: "1211 lol", zipReply: "11211" },
+  ])("slop onboarding is the engine's loop with $variant", async ({
+    ageReply, distanceReply, zipReply, shortZipReply, expectedLocation = "11211", expectedZip = "11211",
+  }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
@@ -1790,11 +1804,20 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_gender!.text);
     await text(s, clock, p, "a woman", { app: "slop" });
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_age_range!.text);
-    await text(s, clock, p, "28-38", { app: "slop" });
+    await text(s, clock, p, ageReply, { app: "slop" });
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_distance!.text);
     // Every hard field is set: the read-back repeats only what they said, then "yep" confirms and the soft questions start.
-    await text(s, clock, p, "within 5 miles of 11211", { app: "slop" });
-    expect((await last()).body).toBe("so: you're a woman looking for men and women 28-38 within 5 mi of 11211. right?");
+    await text(s, clock, p, distanceReply, { app: "slop" });
+    if (zipReply) {
+      expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_location!.text);
+      if (shortZipReply) {
+        await text(s, clock, p, shortZipReply, { app: "slop" });
+        expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_zip!.text);
+        expect((await last()).body).not.toContain(shortZipReply);
+      }
+      await text(s, clock, p, zipReply, { app: "slop" });
+    }
+    expect((await last()).body).toBe(`so: you're a woman looking for men and women 28-38 within 5 mi of ${expectedLocation}. right?`);
     await text(s, clock, p, "yep", { app: "slop" });
     expect((await last()).body).toBe(SLOP_ONBOARD_QUESTIONS.slop_trans_openness!.text);
     await text(s, clock, p, "rather not say", { app: "slop" });
@@ -1805,9 +1828,34 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     const state = (await sql`select state from network.network_state where id = 'slop:nyc'`)[0].state;
     const st = (typeof state === "string" ? JSON.parse(state) : state) as NetworkState;
     const me = st.members.find(x => x.id === m.id)!;
-    expect((me.appTags ?? []).map(t => t.tag).sort()).toEqual(["romance:age:28-38", "romance:is:woman", "romance:open_trans:declined", "romance:seeks:man", "romance:seeks:woman", "slop:max_miles:5", "slop:orientation:bisexual", "slop:scope:radius:5", "slop:zip:11211"]);
+    const locationTags = expectedLocation === expectedZip ? [`slop:zip:${expectedZip}`] : ["slop:area:astoria", `slop:zip:${expectedZip}`];
+    expect((me.appTags ?? []).map(t => t.tag).sort()).toEqual(["romance:age:28-38", "romance:is:woman", "romance:open_trans:declined", "romance:seeks:man", "romance:seeks:woman", "slop:max_miles:5", "slop:orientation:bisexual", "slop:scope:radius:5", ...locationTags].sort());
     expect(me.onboarding).toMatchObject({ confirmed: true });
-    for (const words of ["I'm bi", "women and men", "within 5 miles", "more fun", "rather not say"]) expect(JSON.stringify(me.onboarding)).not.toContain(words);
+    for (const words of ["I'm bi", "women and men", "within 5 miles", distanceReply, "more fun", "rather not say"]) expect(JSON.stringify(me.onboarding)).not.toContain(words);
+  }, T);
+
+  test("slop onboarding keeps a confirmed ZIP when an answer mentions work", async () => {
+    const clock = new SimClock(START);
+    const { s } = service(clock);
+    const phone = newPhone();
+    expect(await text(s, clock, phone, "Sam 29", { app: "slop" })).toBe("joined");
+    const member = (await memberOf("slop", phone))!;
+    const profile = async () => {
+      const row = (await sql`select state from network.network_state where id = 'slop:nyc'`)[0]!;
+      const state = (typeof row.state === "string" ? JSON.parse(row.state) : row.state) as NetworkState;
+      return state.members.find(m => m.id === member.id)!.onboarding;
+    };
+    for (const body of ["Honestly just more fun in my week.", "woman looking for men 28-38 within 5 mi of 11211", "yep"]) {
+      await text(s, clock, phone, body, { app: "slop" });
+    }
+    expect(await profile()).toMatchObject({ confirmed: true, location: { value: { zip: "11211" } } });
+    await text(s, clock, phone, "I work in 10025", { app: "slop" });
+    expect(await profile()).toMatchObject({ confirmed: true, location: { value: { zip: "11211" } } });
+    await text(s, clock, phone, "Actually, my home ZIP is 11375", { app: "slop" });
+    expect(await profile()).toMatchObject({ confirmed: false, location: { value: { zip: "11375" } } });
+    expect((await outbound(member.id)).at(-1)?.body).toContain("of 11375");
+    await text(s, clock, phone, "yes", { app: "slop" });
+    expect(await profile()).toMatchObject({ confirmed: true, location: { value: { zip: "11375" } } });
   }, T);
 
   // spec/slopOnboarding.md, "Only a plain yes confirms the read-back"; spec/slopOnboarding.md, "A correction needs another confirmation"

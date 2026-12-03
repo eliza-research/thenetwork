@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { fenceUntrusted, UNTRUSTED_NOTE } from "../../../packages/core/src/fence.ts";
-import type { LeakGuard } from "../../../packages/core/src/guard.ts";
+import { findContactKinds, type LeakGuard } from "../../../packages/core/src/guard.ts";
 import { maskPii } from "../../../packages/core/src/pii.ts";
 import {
   DEFAULT_MODEL,
@@ -21,16 +21,21 @@ import { evaluateComplianceGate } from "../../../packages/core/src/pacing/compli
 import type { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
 import {
   isDeployedEnvironment,
+  resolveMockBaseUrl,
   resolveRuntimeEnvironment,
 } from "./compliance-runtime.ts";
 import {
+  BRAND_SHORT_DOMAINS,
   buildSocialPlaybookBrief,
   CANONICAL_MARKETING_AGENTS,
   FALLBACK_PROVIDER_ORDER,
   isSocialPlaybookChannel,
+  marketingAdultAge,
   marketingLeakAllowlist,
+  matchSocialObjection,
   type CanonicalAgentSpec,
 } from "./constants.ts";
+import { getDesireLane } from "./desire-lanes.ts";
 import {
   buildPromptCacheKey,
   estimateLlmCostMicros,
@@ -40,21 +45,26 @@ import {
   tryDeterministicRoute,
   type DeterministicTaskHint,
 } from "./llm-cache.ts";
-import { recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
+import { checkLinkedHumanContactFence, recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import {
   createMarketingLeakGuard,
   evaluateAgentTurnPolicy,
   isGlobalOptOutText,
+  keyedContactHash,
 } from "./policy.ts";
 import type { LlmBudgetReservation, MarketingStore, UpsertAgentInput } from "./store.ts";
+import { canTransitionVideoStage } from "./video-factory.ts";
 import type {
   AgentAuthMode,
+  AppId,
+  BrandAppId,
   Campaign,
   Clock,
   HumanPartner,
   HumanRole,
   LlmTrajectoryStatus,
   MarketingAgent,
+  MarketingTask,
   OutreachChannel,
   SubscriptionProvider,
 } from "./types.ts";
@@ -174,6 +184,7 @@ export interface AgentLifecycleOptions {
   cliTimeoutMs?: number;
   llmDeadlineMs?: number;
   autopilotConcurrency?: number;
+  onSafetyEvent?: (kind: "canary_leak" | "teen_violation" | "cross_app_leak") => void;
 }
 
 export interface AgentHeartbeatResult {
@@ -213,6 +224,16 @@ export interface DispatchTurnOptions {
   estimatedOutputTokens?: number;
 }
 
+export type AgentStructuredActionKind = "draft_outreach" | "lint_video" | "triage_vip";
+
+export interface AgentExecutedAction {
+  readonly kind: AgentStructuredActionKind;
+  readonly executed: boolean;
+  readonly reason?: string;
+  readonly entityId?: string;
+  readonly details?: Record<string, unknown>;
+}
+
 export interface AgentTurnResult {
   ok: boolean;
   agent: MarketingAgent;
@@ -235,6 +256,7 @@ export interface AgentTurnResult {
   attempts?: number;
   leakReasons: string[];
   blockedReason?: string;
+  executedActions?: AgentExecutedAction[];
   dryRun: boolean;
   dispatchedAt: string;
 }
@@ -251,6 +273,7 @@ export interface AutopilotTickResult {
   checkedAt: string;
   heartbeats: AgentHeartbeatResult[];
   dispatched: AgentTurnResult[];
+  executedActions?: AgentExecutedAction[];
 }
 
 interface RecordLlmTrajectoryInput {
@@ -275,6 +298,7 @@ const CLI_KILL_GRACE_MS = 1_500;
 const MAX_CLI_OUTPUT_BYTES = 1024 * 1024;
 const DEFAULT_ESTIMATED_OUTPUT_TOKENS = 250;
 const MAX_IDLE_FINGERPRINTS = 256;
+const MAX_PROCESSED_TASK_FINGERPRINTS = 512;
 const MAX_SURPLUS_CLIENTS = 16;
 
 interface SurplusCallAccumulator {
@@ -373,6 +397,34 @@ export function resolveSystemPrompt(
     return `${base}\n\n${buildSocialPlaybookBrief(agent.personaId, opts.channel)}`;
   }
   return base;
+}
+
+const URL_CONTACT_KIND = new Set(["url"]);
+
+function checkModelDraft(
+  guard: LeakGuard,
+  text: string,
+  appId: MarketingAgent["appId"],
+  contact: HumanPartner | TargetContactRef | null,
+): string[] {
+  const sharedReasons = guard.check(text);
+  if (sharedReasons.includes("too_long") || !contact || !("lastMessageText" in contact)) return sharedReasons;
+
+  const objection = matchSocialObjection(contact.lastMessageText ?? "");
+  if (objection !== "are_you_ai" && objection !== "is_this_spam_or_scam" &&
+    objection !== "is_it_free" && objection !== "how_does_it_work" && objection !== "ready_to_join") return sharedReasons;
+
+  const contactAllow: string[] = [];
+  const host = BRAND_SHORT_DOMAINS[appId];
+  const content = objection === "ready_to_join" ? text.replace(/\S+/gu, token => {
+    const link = token.replace(/^[<([]+|[>.,!?;:)\]}]+$/gu, "").toLowerCase();
+    if (link !== host && link !== `https://${host}` && link !== `https://${host}/`) return token;
+    contactAllow.push(token);
+    return " ";
+  }) : text;
+  const reasons = contactAllow.length > 0 ? guard.check(text, { contactAllow }) : sharedReasons;
+  const unapprovedUrl = findContactKinds(content, { kinds: URL_CONTACT_KIND }).length > 0;
+  return unapprovedUrl && !reasons.includes("contact:url") ? [...reasons, "contact:url"] : reasons;
 }
 
 export function buildCliStdinPayload(systemPrompt: string, prompt: string): string {
@@ -597,8 +649,10 @@ export class AgentLifecycleManager {
   private readonly cliTimeoutMs: number;
   private readonly llmDeadlineMs: number;
   private readonly autopilotConcurrency: number;
+  private readonly onSafetyEvent?: (kind: "canary_leak" | "teen_violation" | "cross_app_leak") => void;
 
   private readonly lastIdleFingerprint = new Map<string, string>();
+  private readonly processedTaskFingerprints = new Map<string, string>();
   private readonly surplusClients = new Map<string, LLM>();
   private readonly surplusCallStore = new AsyncLocalStorage<SurplusCallAccumulator>();
   private deterministicSkips = 0;
@@ -635,6 +689,7 @@ export class AgentLifecycleManager {
       Math.floor(opts.dailyCostCapMicros ?? DEFAULT_DAILY_COST_CAP_MICROS),
     );
     this.bridge = opts.bridge;
+    this.onSafetyEvent = opts.onSafetyEvent;
     this.defaultCooldownMs = opts.defaultCooldownMs ?? DEFAULT_COOLDOWN_MS;
     this.cliTimeoutMs = opts.cliTimeoutMs ?? DEFAULT_CLI_TIMEOUT_MS;
     const rawDeadline = opts.llmDeadlineMs ?? DEFAULT_LLM_DEADLINE_MS;
@@ -784,20 +839,25 @@ export class AgentLifecycleManager {
     let targetPhoneHash: string | null = null;
     let targetStopped = false;
     let resolvedTargetContact: HumanPartner | TargetContactRef | null = opts.targetContact ?? null;
+    let persistedHuman: HumanPartner | null = null;
+    let persistedContactHash: string | null = null;
+    let persistedContactEmail: string | null = null;
 
     if (opts.targetContact) {
       if ("handleOrEmailHmac" in opts.targetContact) {
-        targetHumanId = opts.targetContact.id;
-        targetStopped = opts.targetContact.stopped || opts.targetContact.banned;
+        persistedHuman = opts.targetContact;
+        targetHumanId = persistedHuman.id;
+        targetStopped = persistedHuman.stopped || persistedHuman.banned;
       } else {
         targetHumanId = opts.targetContact.id ?? null;
         if (typeof opts.targetContact.phoneHash === "string" && opts.targetContact.phoneHash.trim()) {
           targetPhoneHash = opts.targetContact.phoneHash.trim();
         }
-        let persistedHuman: HumanPartner | null = null;
         if (targetHumanId) {
           persistedHuman = await this.store.getHuman(targetHumanId);
           if (persistedHuman) {
+            persistedContactHash = persistedHuman.handleOrEmailHmac || null;
+            persistedContactEmail = persistedHuman.contactEmail ?? null;
             if (persistedHuman.stopped || persistedHuman.banned) {
               targetStopped = true;
             }
@@ -836,8 +896,40 @@ export class AgentLifecycleManager {
                 });
               }
             }
+            const hashesToSuppress = Array.from(
+              new Set(
+                [targetPhoneHash, persistedContactHash].filter(
+                  (h): h is string => typeof h === "string" && h.trim().length > 0,
+                ),
+              ),
+            );
+            if (typeof this.store.recordContactSuppression === "function") {
+              for (const hash of hashesToSuppress) {
+                await this.store.recordContactSuppression({
+                  contactHash: hash,
+                  reason: stopReason,
+                  sourceChannel: opts.channel ?? "agent_turn",
+                });
+              }
+            }
+            if (typeof this.store.cancelPendingOutreachForContact === "function") {
+              await this.store.cancelPendingOutreachForContact({
+                humanIds: targetHumanId ? [targetHumanId] : undefined,
+                contactHashes: hashesToSuppress.length > 0 ? hashesToSuppress : undefined,
+                contactEmail: persistedContactEmail,
+                reason: stopReason,
+              });
+            }
           }
         }
+      }
+      const lowestAge = persistedHuman?.lowestAge ?? null;
+      if (lowestAge !== null && lowestAge < marketingAdultAge) {
+        targetStopped = true;
+      }
+      if (!targetStopped && persistedHuman && this.bridge) {
+        const verdict = await checkLinkedHumanContactFence(this.bridge, this.store, persistedHuman);
+        targetStopped = !verdict.allowed;
       }
       if (!targetPhoneHash && targetHumanId && this.store.getHumanPhoneHash) {
         targetPhoneHash = await this.store.getHumanPhoneHash(targetHumanId);
@@ -875,7 +967,7 @@ export class AgentLifecycleManager {
         policyDecision.reason === "rate_limited" &&
         agent.sessionHealthy &&
         agent.turnsUsedToday < agent.dailyTurnCap;
-      const backup = this.pickBackupProvider(agent, triedProviders);
+      const backup = this.pickBackupProvider(agent, triedProviders, dryRun);
 
       if (onlyRateLimited && allowFailover && backup) {
         failedOverFrom = activeProvider;
@@ -1036,7 +1128,7 @@ export class AgentLifecycleManager {
     if (this.enablePromptCache && !opts.skipCache) {
       const cached = this.promptCache.get(cacheKey);
       if (cached) {
-        const leakReasons = this.leakGuard.check(cached.text);
+        const leakReasons = checkModelDraft(this.leakGuard, cached.text, agent.appId, resolvedTargetContact);
         if (leakReasons.length === 0) {
           await this.recordTrajectory({
             agentId: agent.id,
@@ -1170,6 +1262,7 @@ export class AgentLifecycleManager {
       const backup = this.pickBackupProvider(
         { ...agent, provider: activeProvider },
         triedProviders,
+        dryRun,
       );
       if (!backup) break;
       if (failedOverFrom === null) failedOverFrom = activeProvider;
@@ -1270,8 +1363,9 @@ export class AgentLifecycleManager {
       };
     }
 
-    const leakReasons = this.leakGuard.check(exec.text);
+    const leakReasons = checkModelDraft(this.leakGuard, exec.text, agent.appId, resolvedTargetContact);
     if (leakReasons.length > 0) {
+      this.onSafetyEvent?.("canary_leak");
       await this.recordTrajectory({
         agentId: agent.id,
         campaignId: opts.campaignId ?? null,
@@ -1296,9 +1390,9 @@ export class AgentLifecycleManager {
         exec.usageKnown === true,
         dryRun,
         {
-          inputTokens: actualInputTokens,
+          promptTokens: actualInputTokens,
           cachedPromptTokens: actualCachedPromptTokens,
-          outputTokens: actualOutputTokens,
+          completionTokens: actualOutputTokens,
           reasoningTokens: actualReasoningTokens,
           latencyMs,
           attempts: actualAttempts,
@@ -1378,9 +1472,9 @@ export class AgentLifecycleManager {
       exec.usageKnown === true,
       dryRun,
       {
-        inputTokens: actualInputTokens,
+        promptTokens: actualInputTokens,
         cachedPromptTokens: actualCachedPromptTokens,
-        outputTokens: actualOutputTokens,
+        completionTokens: actualOutputTokens,
         reasoningTokens: actualReasoningTokens,
         latencyMs,
         attempts: actualAttempts,
@@ -1453,9 +1547,27 @@ export class AgentLifecycleManager {
         t.status === "posted_or_emailed" ||
         t.status === "applicant_screened",
     );
+    const utcDay = checkedAt.slice(0, 10);
+    const taskFingerprint = (task: MarketingTask): string =>
+      `${task.status}:${task.assigneeHumanId ?? ""}:${task.proofVerified ? "1" : "0"}:${utcDay}`;
+    const pendingTasks = openTasks.filter(
+      (task) => this.processedTaskFingerprints.get(task.id) !== taskFingerprint(task),
+    );
+
+    if (openTasks.length > 0 && pendingTasks.length === 0 && !opts.forceIdle) {
+      return {
+        campaignId,
+        skipped: true,
+        skipReason: "tasks_already_processed",
+        checkedAt,
+        heartbeats,
+        dispatched: [],
+        executedActions: [],
+      };
+    }
 
     if (openTasks.length === 0 && !opts.forceIdle) {
-      const idleFingerprint = `${campaign.id}:${campaign.updatedAt}:${campaign.riskDial}:${checkedAt.slice(0, 10)}`;
+      const idleFingerprint = `${campaign.id}:${campaign.updatedAt}:${campaign.riskDial}:${utcDay}`;
       if (this.lastIdleFingerprint.get(campaignId) === idleFingerprint) {
         return {
           campaignId,
@@ -1464,6 +1576,7 @@ export class AgentLifecycleManager {
           checkedAt,
           heartbeats,
           dispatched: [],
+          executedActions: [],
         };
       }
       setBoundedMapEntry(
@@ -1472,7 +1585,7 @@ export class AgentLifecycleManager {
         idleFingerprint,
         MAX_IDLE_FINGERPRINTS,
       );
-    } else if (openTasks.length > 0) {
+    } else if (pendingTasks.length > 0) {
       this.lastIdleFingerprint.delete(campaignId);
     }
 
@@ -1480,9 +1593,21 @@ export class AgentLifecycleManager {
       campaign.riskDial === "conservative" ? 2 : campaign.riskDial === "balanced" ? 4 : 6;
 
     const healthyHeartbeats = heartbeats.filter((hb) => hb.healthy).slice(0, maxPerTick);
+    const claimedTaskIds = new Set<string>();
+    const pickTaskForAgent = (agent: MarketingAgent): MarketingTask | undefined => {
+      for (const candidate of pendingTasks) {
+        if (claimedTaskIds.has(candidate.id)) continue;
+        if (doesAgentMatchTask(agent, candidate, campaign.appId)) {
+          claimedTaskIds.add(candidate.id);
+          return candidate;
+        }
+      }
+      return undefined;
+    };
+
     const workItems = await Promise.all(
-      healthyHeartbeats.map(async (hb, idx) => {
-        const task = openTasks[idx];
+      healthyHeartbeats.map(async (hb) => {
+        const task = pickTaskForAgent(hb.agent);
         const prompt = task
           ? `${UNTRUSTED_NOTE}\n\n[Campaign ${campaign.slug} | ${campaign.city}] Advance task (${task.taskKind}, status=${task.status}) while obeying 18+, FTC #Ad, and STOP rules.\n\n${fenceUntrusted(maskPii(task.title), "task_title")}`
           : `[Campaign ${campaign.slug} | ${campaign.city}] Prepare next ${hb.agent.displayName} (${hb.agent.appId}) zero-cost ${campaign.city.toUpperCase()} discovery and outreach draft.`;
@@ -1490,8 +1615,10 @@ export class AgentLifecycleManager {
           ? await this.store.getHuman(task.assigneeHumanId)
           : null;
         return {
+          agent: hb.agent,
           agentId: hb.agent.id,
           prompt,
+          task,
           targetHuman,
           hasTask: Boolean(task),
         };
@@ -1499,27 +1626,50 @@ export class AgentLifecycleManager {
     );
 
     const taskItems = workItems.filter((item) => item.hasTask);
-    const idleItems = workItems.filter((item) => !item.hasTask);
+    const idleItems =
+      pendingTasks.length > 0 && !opts.forceIdle
+        ? []
+        : workItems.filter((item) => !item.hasTask);
+
+    const executedActions: AgentExecutedAction[] = [];
+    const runItem = async (item: (typeof workItems)[number]): Promise<AgentTurnResult> => {
+      const turn = await this.dispatchTurn(item.agentId, item.prompt, {
+        campaignId: campaign.id,
+        targetContact: item.targetHuman,
+        lockdown: false,
+      });
+      if (item.task && turn.ok) {
+        setBoundedMapEntry(
+          this.processedTaskFingerprints,
+          item.task.id,
+          taskFingerprint(item.task),
+          MAX_PROCESSED_TASK_FINGERPRINTS,
+        );
+      }
+      if (turn.ok && turn.outputText) {
+        const actions = await this.parseAndExecuteSafeAgentActions(
+          item.agent,
+          campaign,
+          item.task ?? null,
+          turn.outputText,
+        );
+        if (actions.length > 0) {
+          turn.executedActions = actions;
+          executedActions.push(...actions);
+        }
+      }
+      return turn;
+    };
 
     const dispatchedTasks = await runWithConcurrency(
       taskItems,
       this.autopilotConcurrency,
-      (item) =>
-        this.dispatchTurn(item.agentId, item.prompt, {
-          campaignId: campaign.id,
-          targetContact: item.targetHuman,
-          lockdown: false,
-        }),
+      runItem,
     );
     const dispatchedIdle = await runWithConcurrency(
       idleItems,
       this.autopilotConcurrency,
-      (item) =>
-        this.dispatchTurn(item.agentId, item.prompt, {
-          campaignId: campaign.id,
-          targetContact: item.targetHuman,
-          lockdown: false,
-        }),
+      runItem,
     );
     const dispatched: AgentTurnResult[] = [...dispatchedTasks, ...dispatchedIdle];
 
@@ -1529,7 +1679,253 @@ export class AgentLifecycleManager {
       checkedAt,
       heartbeats,
       dispatched,
+      executedActions,
     };
+  }
+
+  private async parseAndExecuteSafeAgentActions(
+    agent: MarketingAgent,
+    campaign: Campaign,
+    task: MarketingTask | null,
+    outputText: string,
+  ): Promise<AgentExecutedAction[]> {
+    const rawActions = extractStructuredAgentActions(outputText);
+    if (rawActions.length === 0) return [];
+    const results: AgentExecutedAction[] = [];
+    for (const raw of rawActions.slice(0, 5)) {
+      const action = typeof raw.action === "string" ? raw.action.trim().toLowerCase() : "";
+      if (action === "draft_outreach") {
+        const body = typeof raw.body === "string" ? raw.body.trim() : "";
+        const subject = typeof raw.subject === "string" ? raw.subject.trim() : null;
+        if (!body) {
+          results.push({ kind: "draft_outreach", executed: false, reason: "empty_body" });
+          continue;
+        }
+        const leakReasons = this.leakGuard.check(`${subject ?? ""}\n${body}`);
+        if (leakReasons.length > 0) {
+          results.push({
+            kind: "draft_outreach",
+            executed: false,
+            reason: `leak_guard_blocked:${leakReasons.join(",")}`,
+          });
+          continue;
+        }
+        const crossAppConflict = checkAgentCrossBrandBleed(agent, `${subject ?? ""}\n${body}`);
+        if (crossAppConflict) {
+          this.onSafetyEvent?.("cross_app_leak");
+          results.push({
+            kind: "draft_outreach",
+            executed: false,
+            reason: crossAppConflict,
+          });
+          continue;
+        }
+        const humanId =
+          typeof raw.targetHumanId === "string" && raw.targetHumanId.trim()
+            ? raw.targetHumanId.trim()
+            : task?.assigneeHumanId ?? null;
+        if (!humanId) {
+          results.push({
+            kind: "draft_outreach",
+            executed: false,
+            reason: "missing_target_human_id",
+          });
+          continue;
+        }
+        const human = await this.store.getHuman(humanId);
+        if (!human) {
+          results.push({
+            kind: "draft_outreach",
+            executed: false,
+            reason: "target_human_not_found",
+            entityId: humanId,
+          });
+          continue;
+        }
+        if (human.lowestAge !== null && human.lowestAge < marketingAdultAge) {
+          this.onSafetyEvent?.("teen_violation");
+          results.push({
+            kind: "draft_outreach",
+            executed: false,
+            reason: "recipient_underage",
+            entityId: humanId,
+          });
+          continue;
+        }
+        if (human.stopped || human.banned) {
+          results.push({
+            kind: "draft_outreach",
+            executed: false,
+            reason: "recipient_stopped_or_banned",
+            entityId: humanId,
+          });
+          continue;
+        }
+        if (typeof this.store.isContactSuppressed === "function") {
+          const emailHash = human.contactEmail
+            ? keyedContactHash("email", human.contactEmail, this.env)
+            : null;
+          const suppression =
+            (await this.store.isContactSuppressed(human.handleOrEmailHmac)) ??
+            (emailHash ? await this.store.isContactSuppressed(emailHash) : null);
+          if (suppression) {
+            if (suppression.isMinor) this.onSafetyEvent?.("teen_violation");
+            results.push({
+              kind: "draft_outreach",
+              executed: false,
+              reason: `recipient_suppressed:${suppression.reason}`,
+              entityId: humanId,
+            });
+            continue;
+          }
+        }
+        if (this.bridge) {
+          const verdict = await this.bridge.checkContactFence({
+            email: human.contactEmail ?? null,
+            phoneHash: human.handleOrEmailHmac,
+          });
+          if (!verdict.allowed) {
+            if (verdict.knownMinor) this.onSafetyEvent?.("teen_violation");
+            results.push({
+              kind: "draft_outreach",
+              executed: false,
+              reason: `contact_fence_blocked:${verdict.reason ?? "blocked"}`,
+              entityId: humanId,
+            });
+            continue;
+          }
+        }
+        if (typeof this.store.createOutreachMessage !== "function") {
+          results.push({ kind: "draft_outreach", executed: false, reason: "store_unsupported" });
+          continue;
+        }
+        const channelRaw = typeof raw.channel === "string" ? raw.channel.trim() : "gmail_local";
+        const allowedChannels = new Set<OutreachChannel>([
+          "email",
+          "gmail_local",
+          "craigslist",
+          "rentahuman",
+          "youtube",
+          "tiktok",
+          "instagram",
+          "x",
+          "reddit",
+          "linkedin",
+          "discord",
+          "tinder",
+          "bumble",
+          "hinge",
+          "meetup",
+        ]);
+        const channel: OutreachChannel = allowedChannels.has(channelRaw as OutreachChannel)
+          ? (channelRaw as OutreachChannel)
+          : "gmail_local";
+        const msg = await this.store.createOutreachMessage({
+          campaignId: campaign.id,
+          humanId,
+          agentId: agent.id,
+          channel,
+          tier: task?.tier ?? 1,
+          subject,
+          bodySummary: body,
+          leakCheckPass: true,
+          desiredStatus: "queued",
+        });
+        results.push({
+          kind: "draft_outreach",
+          executed: true,
+          entityId: msg.id,
+          details: { channel, status: msg.status },
+        });
+      } else if (action === "lint_video") {
+        const script = typeof raw.script === "string" ? raw.script.trim() : "";
+        if (!script) {
+          results.push({ kind: "lint_video", executed: false, reason: "empty_script" });
+          continue;
+        }
+        const routed = tryDeterministicRoute({
+          prompt: `LINT_SCRIPT: ${script}`,
+          personaId: agent.personaId,
+          taskHint: "script_lint",
+        });
+        const parsed = routed?.outputText
+          ? (JSON.parse(routed.outputText) as { ok?: boolean; issues?: string[] })
+          : { ok: false, issues: ["lint_unavailable"] };
+        const videoId =
+          typeof raw.videoId === "string" && raw.videoId.trim() ? raw.videoId.trim() : undefined;
+        if (videoId && typeof this.store.updateVideoAsset === "function") {
+          const nextStage = parsed.ok ? "qa" : "killed";
+          if (typeof this.store.getVideoAsset === "function") {
+            const existingAsset = await this.store.getVideoAsset(videoId);
+            if (!existingAsset) {
+              results.push({
+                kind: "lint_video",
+                executed: false,
+                reason: "video_not_found",
+                entityId: videoId,
+                details: { ok: Boolean(parsed.ok), issues: parsed.issues ?? [] },
+              });
+              continue;
+            }
+            const stageCheck = canTransitionVideoStage(existingAsset.stage, nextStage, {
+              safetyLintPass: Boolean(parsed.ok),
+              qaApproved: false,
+            });
+            if (!stageCheck.allowed) {
+              results.push({
+                kind: "lint_video",
+                executed: false,
+                reason: stageCheck.reason ?? "illegal_video_stage_transition",
+                entityId: videoId,
+                details: {
+                  ok: Boolean(parsed.ok),
+                  issues: parsed.issues ?? [],
+                  currentStage: existingAsset.stage,
+                  attemptedStage: nextStage,
+                },
+              });
+              continue;
+            }
+          }
+          await this.store.updateVideoAsset(videoId, {
+            stage: nextStage,
+          });
+        }
+        results.push({
+          kind: "lint_video",
+          executed: true,
+          entityId: videoId,
+          details: { ok: Boolean(parsed.ok), issues: parsed.issues ?? [] },
+        });
+      } else if (action === "triage_vip") {
+        const vipId = typeof raw.vipId === "string" ? raw.vipId.trim() : "";
+        const nextStatus = typeof raw.status === "string" ? raw.status.trim() : "";
+        const safeStatuses = new Set(["scored", "drafted", "declined"]);
+        if (!vipId || !safeStatuses.has(nextStatus)) {
+          results.push({
+            kind: "triage_vip",
+            executed: false,
+            reason: "invalid_vip_triage_status",
+            entityId: vipId || undefined,
+          });
+          continue;
+        }
+        if (typeof this.store.updateVipProspect !== "function") {
+          results.push({ kind: "triage_vip", executed: false, reason: "store_unsupported" });
+          continue;
+        }
+        const updated = await this.store.updateVipProspect(vipId, {
+          status: nextStatus as "scored" | "drafted" | "declined",
+        });
+        results.push({
+          kind: "triage_vip",
+          executed: true,
+          entityId: updated.id,
+          details: { status: updated.status },
+        });
+      }
+    }
+    return results;
   }
 
   getCacheStats(): {
@@ -1601,9 +1997,9 @@ export class AgentLifecycleManager {
     usageKnown: boolean,
     dryRun: boolean,
     breakdown?: {
-      inputTokens: number;
+      promptTokens: number;
       cachedPromptTokens: number;
-      outputTokens: number;
+      completionTokens: number;
       reasoningTokens: number;
       latencyMs: number;
       attempts: number;
@@ -1621,7 +2017,7 @@ export class AgentLifecycleManager {
         detail: {
           personaId: agent.personaId,
           model,
-          ...(breakdown ?? {}),
+          ...breakdown,
         },
       })
       .catch(() => false);
@@ -1630,20 +2026,15 @@ export class AgentLifecycleManager {
   private pickBackupProvider(
     agent: MarketingAgent,
     tried: ReadonlySet<SubscriptionProvider>,
+    dryRun: boolean,
   ): SubscriptionProvider | null {
-    if (
-      agent.failoverProvider &&
-      agent.failoverProvider !== agent.provider &&
-      !tried.has(agent.failoverProvider)
-    ) {
+    const canChooseSubscription = dryRun || agent.authMode === "cli" || agent.authMode === "browser" || this.oauthOrApiRunner !== undefined;
+    const eligible = (provider: SubscriptionProvider) =>
+      provider !== agent.provider && !tried.has(provider) && (provider === "surplus" || canChooseSubscription);
+    if (agent.failoverProvider && eligible(agent.failoverProvider)) {
       return agent.failoverProvider;
     }
-    for (const candidate of FALLBACK_PROVIDER_ORDER) {
-      if (candidate !== agent.provider && !tried.has(candidate)) {
-        return candidate;
-      }
-    }
-    return null;
+    return FALLBACK_PROVIDER_ORDER.find(eligible) ?? null;
   }
 
   private getOrCreateSurplusClient(model: string): LLM {
@@ -1702,14 +2093,7 @@ export class AgentLifecycleManager {
 
     let client: LLM;
     if (this.surplusClientFactory === llmFor) {
-      const resolvedEndpoints = endpointsFor("surplus", this.env).map((ep, idx) => ({
-        ...ep,
-        baseUrl:
-          ep.baseUrl.trim() ||
-          (idx === 0 && this.env.SURPLUS_API_KEY
-            ? "https://api.surplusintelligence.ai/v1"
-            : "https://api.openai.com/v1"),
-      }));
+      const resolvedEndpoints = this.resolveSurplusEndpoints();
       const [first, ...fallbacks] = resolvedEndpoints;
       if (!first) {
         throw new Error("SURPLUS_API_KEY or OPENAI_API_KEY missing (see .env.example)");
@@ -1721,6 +2105,35 @@ export class AgentLifecycleManager {
 
     setBoundedMapEntry(this.surplusClients, model, client, MAX_SURPLUS_CLIENTS);
     return client;
+  }
+
+  private resolveSurplusEndpoints(): Array<{ apiKey: string; baseUrl: string }> {
+    const mockBase = resolveMockBaseUrl(this.env);
+    const liveEndpoints = endpointsFor("surplus", this.env);
+    const useMockLlm =
+      mockBase !== null &&
+      (this.env.MARKETING_MOCK_LLM === "1" ||
+        (liveEndpoints.length === 0 && !this.env.SURPLUS_BASE_URL?.trim() && !this.env.OPENAI_BASE_URL?.trim()));
+    if (useMockLlm) {
+      return [
+        {
+          apiKey: this.env.SURPLUS_API_KEY?.trim() || "mock-surplus-key",
+          baseUrl: `${mockBase}/llm/surplus/v1`,
+        },
+        {
+          apiKey: this.env.OPENAI_API_KEY?.trim() || "mock-openai-key",
+          baseUrl: `${mockBase}/llm/openai/v1`,
+        },
+      ];
+    }
+    return liveEndpoints.map((ep, idx) => ({
+      ...ep,
+      baseUrl:
+        ep.baseUrl.trim() ||
+        (idx === 0 && this.env.SURPLUS_API_KEY
+          ? "https://api.surplusintelligence.ai/v1"
+          : "https://api.openai.com/v1"),
+    }));
   }
 
   private async executeSurplusProvider(
@@ -1790,7 +2203,7 @@ export class AgentLifecycleManager {
       });
     }
 
-    if (this.surplusClientFactory === llmFor && endpointsFor("surplus", this.env).length === 0) {
+    if (this.surplusClientFactory === llmFor && this.resolveSurplusEndpoints().length === 0) {
       return {
         ok: false,
         text: "",
@@ -1987,4 +2400,100 @@ export class AgentLifecycleManager {
       prompt,
     });
   }
+}
+
+export function resolveTaskAppId(task: MarketingTask, campaignAppId: AppId): AppId {
+  if (task.desireLane) {
+    const lane = getDesireLane(task.desireLane);
+    if (lane) return lane.defaultAppId;
+  }
+  const combined = `${task.title} ${task.briefText ?? ""}`.toLowerCase();
+  if (/\bslop\.date\b/.test(combined)) return "slop";
+  if (/\bpeon\.biz\b/.test(combined)) return "peon";
+  if (/\bfriends\.help\b/.test(combined)) return "friends";
+  if (/\bntwrk\.party\b/.test(combined)) return "ntwrk";
+  if (task.taskKind === "print_order" || task.taskKind === "agency_booking") {
+    return campaignAppId === "all" ? "ntwrk" : campaignAppId;
+  }
+  return campaignAppId;
+}
+
+export function doesAgentMatchTask(
+  agent: MarketingAgent,
+  task: MarketingTask,
+  campaignAppId: AppId,
+): boolean {
+  const taskApp = resolveTaskAppId(task, campaignAppId);
+  if (taskApp === "all") {
+    return true;
+  }
+  if (agent.appId === taskApp) {
+    return true;
+  }
+  if (
+    agent.personaId === "operator" &&
+    (taskApp === "ntwrk" || task.taskKind === "print_order" || task.taskKind === "agency_booking")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function checkAgentCrossBrandBleed(agent: MarketingAgent, text: string): string | null {
+  const lower = text.toLowerCase();
+  const forbiddenByApp: Record<BrandAppId, readonly string[]> = {
+    slop: ["peon.biz", "friends.help", "ntwrk.party"],
+    peon: ["slop.date", "friends.help", "ntwrk.party"],
+    friends: ["slop.date", "peon.biz", "ntwrk.party"],
+    ntwrk: [],
+  };
+  const forbidden = forbiddenByApp[agent.appId] ?? [];
+  for (const domain of forbidden) {
+    if (lower.includes(domain)) {
+      return `cross_brand_bleed:${agent.appId}_mentioned_${domain}`;
+    }
+  }
+  return null;
+}
+
+function extractStructuredAgentActions(outputText: string): Record<string, unknown>[] {
+  const trimmed = outputText.trim();
+  if (!trimmed) return [];
+  const candidates: string[] = [];
+  const fenceRe = /```(?:json)?\s*([\s\S]*?)```/gi;
+  let match = fenceRe.exec(trimmed);
+  while (match) {
+    if (match[1]?.trim()) candidates.push(match[1].trim());
+    match = fenceRe.exec(trimmed);
+  }
+  if (candidates.length === 0 && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
+    candidates.push(trimmed);
+  }
+  const actions: Record<string, unknown>[] = [];
+  for (const raw of candidates) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item === "object" && !Array.isArray(item)) {
+            actions.push(item as Record<string, unknown>);
+          }
+        }
+      } else if (parsed && typeof parsed === "object") {
+        const rec = parsed as Record<string, unknown>;
+        if (Array.isArray(rec.actions)) {
+          for (const item of rec.actions) {
+            if (item && typeof item === "object" && !Array.isArray(item)) {
+              actions.push(item as Record<string, unknown>);
+            }
+          }
+        } else if (typeof rec.action === "string") {
+          actions.push(rec);
+        }
+      }
+    } catch {
+      continue;
+    }
+  }
+  return actions;
 }

@@ -299,7 +299,7 @@ describe("VenueManager intelligence", () => {
     expect(afterQuarantine.primary?.venue.id).not.toBe(targetId);
 
     // Organic mention grows the catalog
-    const added = vm.recordOrganicMention("sf", "Tartine Manufactory", "Mission", START);
+    const added = vm.recordOrganicMention("sf", "Tartine Manufactory", "Mission");
     expect(added.source).toBe("listing");
     expect(vm.getVenue(added.id)?.name).toBe("Tartine Manufactory");
 
@@ -309,6 +309,64 @@ describe("VenueManager intelligence", () => {
     expect(restored.getVenue(added.id)?.name).toBe("Tartine Manufactory");
     expect(restored.excludedIdsFor(["m1", "m2"]).has(firstId)).toBe(true);
     expect(restored.excludedIdsFor(["m1", "m2"]).has(secondId)).toBe(true);
+  });
+
+  test.each(["new", "restored"] as const)(
+    "a %s venue mention stays out of recommendations until independently verified",
+    origin => {
+      const at = Date.UTC(2026, 9, 8, 19);
+      const namedVenue = feedbackOf("We showed up and the place was closed, so we went to Community Coffee instead.")
+        .venue?.mentionedVenue;
+      if (!namedVenue) throw new Error("The feedback did not name an alternate venue");
+      const vm = new VenueManager({ seedVenues: [] });
+      const mentioned = vm.recordOrganicMention("sf", namedVenue, "Mission");
+      const hours = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 8 * 60, closeMin: 22 * 60 }));
+      const verified: VenueRecord = {
+        ...mentioned, id: "fixture-verified-cafe", source: "curated", hours, lastVerifiedAt: at,
+        wheelchairAccessible: true, alcoholOptional: true, servesVegetarian: true, servesVegan: true,
+        walkInGroupCapacity: 6, separateChecks: true,
+      };
+      if (origin === "restored") {
+        vm.importState({
+          ...vm.exportState(),
+          venues: [{ ...verified, id: mentioned.id, source: "listing" }],
+        });
+      }
+      const picks = (strictPreferences: boolean) => vm.pickForMatch({
+        city: "sf", mode: "solo", app: "friends", startMs: at, memberAreas: ["Mission"],
+        members: [{
+          ...mPrefs("m1"), drinksAlcohol: !strictPreferences, vegetarian: strictPreferences,
+          vegan: strictPreferences, wheelchairNeeded: strictPreferences,
+        }],
+      }, at).candidates.map(candidate => candidate.venue.id);
+      expect(vm.getVenue(mentioned.id)?.name).toBe(namedVenue);
+      expect(picks(false)).toEqual([]);
+      expect(picks(true)).toEqual([]);
+      vm.upsertVenue(verified);
+      expect(picks(false)).toEqual([verified.id]);
+      expect(picks(true)).toEqual([verified.id]);
+    },
+  );
+
+  test("teen venue ranking requires the all-ages mark from spec/friendIntroAge.md", () => {
+    const at = Date.UTC(2026, 9, 8, 19);
+    const vm = new VenueManager({ seedVenues: [] });
+    const hours = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 8 * 60, closeMin: 22 * 60 }));
+    const mentioned = vm.recordOrganicMention("sf", "Fixture Coffee", "Mission");
+    const unmarked: VenueRecord = {
+      ...mentioned, id: "unmarked-fixture-coffee", source: "curated", hours, lastVerifiedAt: at,
+      alcoholOptional: true, walkInGroupCapacity: 6, separateChecks: true, allAges: false,
+    };
+    const verified: VenueRecord = { ...unmarked, id: "verified-fixture-coffee", allAges: true };
+    vm.upsertVenue(unmarked);
+    vm.upsertVenue(verified);
+    const rank = (age: number, teenFriendAllowed: boolean) => vm.pickForMatch({
+      city: "sf", mode: "date", app: "friends", startMs: at, memberAreas: ["Mission"],
+      members: [mPrefs("a", { age, drinksAlcohol: false }), mPrefs("b", { age, drinksAlcohol: false })],
+      teenFriendAllowed,
+    }, at).candidates.map(candidate => candidate.venue.id);
+    expect(rank(29, false)).toEqual(expect.arrayContaining([unmarked.id, verified.id]));
+    expect(rank(16, true)).toEqual([verified.id]);
   });
 
   test("obeys shouldFetchExternalVenues cutoff and pre-recommendation open check", async () => {
@@ -398,11 +456,15 @@ describe("feedback extraction and follow-up scheduling", () => {
 });
 
 describe("MeetupCoordinator on-site arrival and safety", () => {
-  function makeHost(parties: Record<string, { firstName: string; lastName?: string; age?: number; optedOut?: boolean }>) {
+  function makeHost(
+    parties: Record<string, { firstName: string; lastName?: string; age?: number; optedOut?: boolean }>,
+    backupVenueForPivot?: MeetupCoordHost["backupVenueForPivot"],
+  ) {
     const vm = new VenueManager();
     const sent: { to: string; body: string; kind: string }[] = [];
     const host: MeetupCoordHost = {
       venues: vm,
+      backupVenueForPivot,
       ratesPhotos: false,
       party: (_meetupId, id) => {
         const p = parties[id];
@@ -416,6 +478,32 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     };
     return { vm, sent, coord: new MeetupCoordinator(host) };
   }
+
+  test.each([
+    { name: "unmarked venue", allAges: undefined, ageMin: 0, isAlcoholCentric: false, catalog: "local", allowed: false },
+    { name: "audited venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "local", allowed: true },
+    { name: "audited venue at the teen threshold", allAges: true, ageMin: 13, isAlcoholCentric: false, catalog: "local", allowed: true },
+    { name: "adult venue with a conflicting mark", allAges: true, ageMin: 0, isAlcoholCentric: true, catalog: "local", allowed: false },
+    { name: "withdrawn catalog venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "withdrawn", allowed: false },
+    { name: "current catalog venue", allAges: true, ageMin: 0, isAlcoholCentric: false, catalog: "present", allowed: true },
+  ])("teen meetup closure checks backup eligibility ($name)", ({ allowed, catalog, allAges, ageMin, isAlcoholCentric }) => {
+    const at = Date.UTC(2026, 9, 8, 19);
+    const primary = ALL_SEED_VENUES.find(venue => venue.city === "nyc" && venue.allAges === true)!;
+    const backup = { ...primary, id: "fixture-teen-backup", allAges, ageMin, isAlcoholCentric };
+    const { vm, sent, coord } = makeHost({
+      a: { firstName: "Ari", age: 16 }, b: { firstName: "Bren", age: 17 },
+    }, catalog === "local" ? undefined : () => catalog === "present" ? backup : undefined);
+    if (catalog !== "present") vm.upsertVenue(backup);
+    coord.registerMeetup({
+      meetupId: "fixture-teen-closure", app: "friends", city: "nyc", startMs: at,
+      participants: ["a", "b"], primaryVenueId: primary.id, backupVenueId: backup.id,
+    });
+    const reply = coord.handleInbound("a", "The cafe is closed today.", at);
+    expect(reply.handled).toBe(true);
+    expect(coord.getMeetup("fixture-teen-closure")?.activeVenueId).toBe(allowed ? backup.id : primary.id);
+    if (allowed) expect(vm.getVenue(backup.id)).toEqual(backup);
+    expect(sent.filter(send => send.kind === "backup_pivot").map(send => send.to)).toEqual(allowed ? ["a", "b"] : []);
+  });
 
   test("strips PII and last names while keeping safe outfit and landmark cues", () => {
     const cleaned = sanitizeArrivalCue(
@@ -555,7 +643,9 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     expect(relays.find(s => s.to === "c")?.body).toContain("Ben");
   });
 
-  test("ConsentNetwork delivers pre_brief and backup_pivot containing curated public venue street addresses without guard_blocked", async () => {
+  test.each([
+    { name: "curated venue", verified: true }, { name: "unverified venue mention", verified: false },
+  ])("ConsentNetwork only briefs and pivots to verified backups ($name)", async ({ verified }) => {
     const w = new Mini([], { city: "sf", engine: { cities: ["sf"] }, arrivalBriefs: true });
     for (const [id, name, area] of [["s1", "Ana Diaz", "Mission"], ["s2", "Ben Ito", "Hayes Valley"]] as const) {
       w.members.push({
@@ -586,6 +676,19 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     expect(opp.stage).toBe("scheduled");
     expect(opp.meetingAt).toBeDefined();
     expect(opp.backupVenueId).toBeDefined();
+    const backup = ALL_SEED_VENUES.find(v => v.id === opp.backupVenueId);
+    if (!backup) throw new Error("The booking did not choose a curated backup");
+    const unverified = { ...backup, name: "Community Coffee", id: "org-sf-community-coffee", source: "listing" } satisfies VenueRecord;
+    if (!verified) {
+      const saved = structuredClone(w.net.exportState());
+      const booking = saved.opps.find(item => item.id === oppId);
+      const meetup = saved.meetups?.meetups.find(item => item.meetupId === oppId);
+      if (!booking || !meetup || !saved.venues) throw new Error("The booking was not persisted");
+      booking.backupVenueId = unverified.id;
+      meetup.backupVenueId = unverified.id;
+      saved.venues.venues.push(unverified);
+      w.net.importState(saved);
+    }
 
     // Advance into T-75m PreBrief window -> pre_brief delivered with venue street address and 0 guard_blocked
     const preBriefAt = opp.meetingAt! - 70 * MINUTE;
@@ -593,15 +696,18 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     await w.net.tick(w.clock.now());
     const briefs = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "reminder" && /Heads up for/i.test(s.body));
     expect(briefs).toHaveLength(2);
+    expect.soft(briefs.every(brief => brief.body.includes((verified ? backup : unverified).name))).toBe(verified);
     expect(w.log("guard_blocked")).toHaveLength(0);
 
     // Surprise closure in ActiveArrival -> backup_pivot delivered to both with backup venue street address and 0 guard_blocked
     w.clock.set(opp.meetingAt! - 15 * MINUTE);
     await w.say("s2", "On my way!");
     w.clock.set(opp.meetingAt! - 10 * MINUTE);
+    expect.soft(w.net.checkBackupPivot(oppId, { closed: true }, { apply: false }).shouldPivot).toBe(verified);
     await w.say("s1", "The cafe is closed today!");
     const pivots = w.sent.filter(s => s.meta.proposalId === oppId && s.meta.type === "venue_pivot" && /Quick pivot:/i.test(s.body));
-    expect(pivots).toHaveLength(2);
+    expect.soft(pivots).toHaveLength(verified ? 2 : 0);
+    expect.soft(w.net.opps.get(oppId)?.venueId).toBe(verified ? backup.id : opp.venueId);
     expect(pivots.every(s => networkTextCanProduceInboxItem(false, s.meta.type ?? ""))).toBe(true);
     expect(w.log("guard_blocked")).toHaveLength(0);
   });

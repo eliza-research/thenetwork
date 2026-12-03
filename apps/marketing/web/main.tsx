@@ -8,6 +8,7 @@ import {
   Select,
   SelectItem,
   SimControlBar,
+  Spinner,
   StatusMark,
   Toast,
   Toaster,
@@ -19,6 +20,7 @@ import {
   type SimStepSize,
 } from "@thenetwork/ui";
 import { ntwrkBrand } from "../../../packages/core/src/generated/brandIdentity.ts";
+import { gmailBrowserReady } from "./GmailConnectionPanel.tsx";
 import { humanize } from "./format.ts";
 import { marketingStore, useMarketingStore } from "./store.ts";
 import type { BrandTheme, WorkspaceId } from "./types.ts";
@@ -44,14 +46,22 @@ const DEFAULT_SCENARIOS = [
   { id: "high_volume_stress", label: "High Volume Stress" },
 ];
 
-const CHAOS_FAULTS: Array<{ id: string; label: string; rule: Record<string, unknown> }> = [
-  { id: "rate_limit_spike", label: "429 Spike", rule: { id: "rate_limit_spike", service: "social", probability: 0.7, fault: { kind: "rate_limit_spike", multiplier: 4, retryAfterSec: 30 }, enabled: true } },
-  { id: "shadowban_wave", label: "Shadowban Wave", rule: { id: "shadowban_wave", service: "social", probability: 1, fault: { kind: "shadowban_wave", reachMultiplier: 0.05 }, enabled: true } },
-  { id: "email_bounce_storm", label: "Email Bounce Storm", rule: { id: "email_bounce_storm", service: "email", probability: 1, fault: { kind: "email_bounce_storm", hardBounceRate: 0.12, spamComplaintRate: 0.005 }, enabled: true } },
-  { id: "stop_storm", label: "STOP Storm", rule: { id: "stop_storm", service: "blooio", probability: 0.5, fault: { kind: "http_error", status: 429, retryAfterSec: 60 }, enabled: true } },
-  { id: "blooio_safety", label: "Blooio Safety", rule: { id: "blooio_safety", service: "blooio", probability: 1, fault: { kind: "blooio_safety", action: "reply_only" }, enabled: true } },
-  { id: "core_backlog", label: "Core Backlog", rule: { id: "core_backlog", service: "all", probability: 0.8, fault: { kind: "latency", medianMs: 1200 }, enabled: true } },
+const CHAOS_FAULTS: Array<{ id: string; label: string; payload: Record<string, unknown> }> = [
+  { id: "rate_limit_spike", label: "429 Spike", payload: { id: "rate_limit_spike", services: ["x", "instagram", "tiktok"], probability: 0.7, faultKind: "rate_limit_spike" } },
+  { id: "shadowban_wave", label: "Shadowban Wave", payload: { id: "shadowban_wave", services: ["x", "instagram", "tiktok"], probability: 1, faultKind: "shadowban_wave" } },
+  { id: "gmail_bounce_storm", label: "Gmail Bounce Storm", payload: { id: "gmail_bounce_storm", service: "gmail_local", probability: 1, faultKind: "email_bounce_storm" } },
+  { id: "stop_storm", label: "STOP Storm", payload: { id: "stop_storm", service: "blooio", probability: 0.8, faultKind: "blooio_safety" } },
+  { id: "blooio_safety", label: "Blooio Safety", payload: { id: "blooio_safety", service: "blooio", probability: 1, faultKind: "blooio_safety" } },
+  { id: "meta_ads_latency", label: "Meta Ads Latency", payload: { id: "meta_ads_latency", service: "meta_ads", probability: 0.8, faultKind: "latency" } },
+  { id: "core_backlog", label: "Core Backlog", payload: { id: "core_backlog", service: "all", probability: 0.8, faultKind: "latency" } },
 ];
+
+const VALID_SIM_SPEEDS = new Set<SimSpeed>(["1x", "10x", "60x", "360x", "1000x", "turbo"]);
+
+function resolveSimSpeed(raw: string | undefined): SimSpeed {
+  if (raw && VALID_SIM_SPEEDS.has(raw as SimSpeed)) return raw as SimSpeed;
+  return "60x";
+}
 
 export function App() {
   const s = useMarketingStore();
@@ -67,14 +77,28 @@ export function App() {
     };
   }, [s.token]);
 
+  useEffect(() => {
+    if (s.authStatus !== "authed") return;
+    const detectChrome = () => {
+      if (document.visibilityState === "visible") void marketingStore.refreshGmailConnection();
+    };
+    detectChrome();
+    document.addEventListener("visibilitychange", detectChrome);
+    window.addEventListener("focus", detectChrome);
+    return () => {
+      document.removeEventListener("visibilitychange", detectChrome);
+      window.removeEventListener("focus", detectChrome);
+    };
+  }, [s.authStatus, s.token]);
+
   if (s.authStatus === "unauthorized" || (!s.token && s.authStatus !== "authed")) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
         <div className="flex w-full max-w-md flex-col gap-4 rounded-lg border border-border bg-card p-6 shadow-md">
-          <div className="flex items-center gap-2 text-base font-semibold">
+          <h1 className="flex items-center gap-2 text-base font-semibold">
             <BrandMark logo={ntwrkBrand.logo} className="size-6" />
             <span>Global Growth Command Center</span>
-          </div>
+          </h1>
           {s.authMessage ? <Alert variant="destructive">{s.authMessage}</Alert> : null}
           <TokenPrompt
             title="Bearer token required"
@@ -94,10 +118,47 @@ export function App() {
     );
   }
 
+  if (s.authStatus === "checking" && !s.summary) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+        <div className="flex flex-col items-center gap-3 rounded-lg border border-border bg-card px-8 py-6 shadow-sm">
+          <Spinner />
+          <h1 className="text-sm font-semibold text-foreground">Connecting to Growth Command Center</h1>
+          <p className="text-xs text-muted-foreground">Loading campaigns, telemetry, and compliance gates…</p>
+        </div>
+      </main>
+    );
+  }
+
+  if (s.authStatus === "error" && !s.summary) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+        <div className="flex w-full max-w-md flex-col gap-4 rounded-lg border border-border bg-card p-6 shadow-md">
+          <h1 className="flex items-center gap-2 text-base font-semibold">
+            <BrandMark logo={ntwrkBrand.logo} className="size-6" />
+            <span>Global Growth Command Center</span>
+          </h1>
+          <Alert variant="destructive" title="Unable to reach Marketing API">
+            {s.authMessage ?? "Check that the marketing server is running and retry."}
+          </Alert>
+          <div className="flex items-center gap-2">
+            <Button variant="primary" size="sm" loading={s.loading} onClick={() => void marketingStore.loadAll()}>
+              Retry Connection
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => marketingStore.setToken("")}>
+              Change Token
+            </Button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   const snap = s.simState?.snapshot;
   const simRunning = snap?.paused !== undefined ? !snap.paused : Boolean(snap?.playing ?? snap?.running);
-  const simSpeed: SimSpeed = snap?.speedPreset ?? snap?.speed ?? "60x";
-  const simMode: SimResponseMode = snap?.responseMode ?? snap?.responseStats?.mode ?? s.simState?.responseMode ?? "canned";
+  const simSpeed: SimSpeed = resolveSimSpeed(snap?.speedPreset ?? snap?.speed);
+  const simMode: SimResponseMode =
+    snap?.effectiveResponseMode ?? snap?.responseStats?.effectiveMode ?? snap?.responseMode ?? snap?.responseStats?.mode ?? s.simState?.responseMode ?? "canned";
   const simScenarioId = s.simState?.scenarioId ?? "city_launch";
   const simScenarios =
     s.simState?.scenarios && s.simState.scenarios.length > 0
@@ -107,6 +168,7 @@ export function App() {
   const budgetSpentUsd =
     snap?.llmBudget?.spentUsd ??
     (snap?.llmBudget?.spentMicros !== undefined ? snap.llmBudget.spentMicros / 1_000_000 : undefined) ??
+    snap?.responseStats?.spentUsd ??
     snap?.responseStats?.costUsd ??
     (s.summary?.llmUsage.usage.costMicros ?? 0) / 1_000_000;
   const budgetLimitUsd =
@@ -121,15 +183,18 @@ export function App() {
     snap?.safetyViolations ??
     (s.anomalies?.safety.canaryLeaks ?? 0) +
       (s.anomalies?.safety.teenViolationContacts ?? 0) +
-      (s.anomalies?.safety.crossAppLeaks ?? 0);
+      (s.anomalies?.safety.crossAppLeaks ?? 0) +
+      (s.anomalies?.safety.unverifiedAdultPayouts ?? 0);
 
   const activeChaosIds = new Set(
     (snap?.activeChaos ?? []).map((item) => (typeof item === "string" ? item : item.id)),
   );
+  const isChaosActive = (id: string) =>
+    activeChaosIds.has(id) || [...activeChaosIds].some((activeId) => activeId.startsWith(`${id}-`));
   const chaosOptions: SimChaosOption[] = CHAOS_FAULTS.map((fault) => ({
     id: fault.id,
     label: fault.label,
-    active: activeChaosIds.has(fault.id),
+    active: isChaosActive(fault.id),
   }));
 
   const simDay = snap?.simDay ?? snap?.scorecard?.simDay;
@@ -151,14 +216,23 @@ export function App() {
   };
 
   const handleToggleChaos = (chaosId: string) => {
-    const active = activeChaosIds.has(chaosId);
+    const active = isChaosActive(chaosId);
     const fault = CHAOS_FAULTS.find((f) => f.id === chaosId);
     if (active) {
-      void marketingStore.sendSimCommand({ type: "clear_chaos", id: chaosId }, `Cleared ${fault?.label ?? chaosId}`);
+      const matching = [...activeChaosIds].filter((id) => id === chaosId || id.startsWith(`${chaosId}-`));
+      void (async () => {
+        for (const id of matching) {
+          await marketingStore.sendSimCommand({ type: "clear_chaos", id });
+        }
+        marketingStore.pushToast("ok", `Cleared ${fault?.label ?? chaosId}`);
+      })();
     } else if (fault) {
-      void marketingStore.sendSimCommand({ type: "trigger_chaos", rule: fault.rule }, `Injected ${fault.label}`);
+      void marketingStore.sendSimCommand({ type: "trigger_chaos", ...fault.payload }, `Injected ${fault.label}`);
     }
   };
+
+  const activeWorkspaceLabel = WORKSPACES.find((w) => w.value === s.workspace)?.label ?? "Command";
+  const campaigns = s.datasets.campaigns;
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
@@ -170,7 +244,26 @@ export function App() {
           </span>
         }
         end={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {campaigns.length > 0 ? (
+              <div className="w-52">
+                <Select
+                  aria-label="Active campaign"
+                  value={s.selectedCampaignId || campaigns[0]?.id || ""}
+                  onValueChange={(id) => marketingStore.setSelectedCampaign(id)}
+                  className="h-8 truncate whitespace-nowrap text-xs"
+                >
+                  {campaigns.map((camp) => {
+                    const shortName = camp.name.length > 24 ? `${camp.name.slice(0, 23)}…` : camp.name;
+                    return (
+                      <SelectItem key={camp.id} value={camp.id}>
+                        {`${shortName} (${camp.city.toUpperCase()})`}
+                      </SelectItem>
+                    );
+                  })}
+                </Select>
+              </div>
+            ) : null}
             <div className="w-28">
               <Select aria-label="Brand theme" value={s.brand} onValueChange={(b) => marketingStore.setBrand(b as BrandTheme)} className="h-8 text-xs">
                 <SelectItem value="network">ntwrk.party</SelectItem>
@@ -179,8 +272,19 @@ export function App() {
                 <SelectItem value="friends">friends.help</SelectItem>
               </Select>
             </div>
-            <StatusMark tone={s.sseConnected ? "ok" : "warn"} label={s.sseConnected ? "Live SSE" : "Polling"} showLabel />
-            <Button variant="outline" size="sm" loading={s.loading} onClick={() => void marketingStore.loadAll()}>
+            <StatusMark tone={s.sseConnected ? "ok" : "warn"} label={s.sseConnected ? "Live SSE" : "Polling (15s)"} showLabel />
+            {s.gmailCheck === "idle" && (s.gmailCheckError || s.gmailStatus) ? (
+              <Button variant="outline" size="sm" onClick={() => marketingStore.openLocalGmailWorkspace()}>
+                {s.gmailStatus?.needsTakeover
+                  ? "Gmail: Action needed"
+                  : gmailBrowserReady(s)
+                    ? s.gmailStatus?.sendEnabled
+                      ? "Gmail: Direct send"
+                      : "Gmail: Drafts only"
+                    : "Set up local Gmail"}
+              </Button>
+            ) : null}
+            <Button variant="outline" size="sm" loading={s.loading || s.workspaceLoading} onClick={() => void marketingStore.loadAll()}>
               Refresh
             </Button>
           </div>
@@ -194,33 +298,44 @@ export function App() {
         />
       </TopBar>
 
-      <div className="border-b border-border bg-background/95 px-4 py-2">
-        <SimControlBar
-          running={simRunning}
-          onToggleRun={() => void marketingStore.sendSimCommand({ type: simRunning ? "pause" : "play" })}
-          onStep={handleStep}
-          speed={simSpeed}
-          onSpeedChange={(speed) => void marketingStore.sendSimCommand({ type: "set_speed", speed })}
-          scenarios={simScenarios}
-          scenarioId={simScenarioId}
-          onScenarioChange={(scenarioId) =>
-            void marketingStore.sendSimCommand({ type: "reset_scenario", scenarioId }, `Loaded ${scenarioId}`)
-          }
-          responseMode={simMode}
-          onResponseModeChange={(mode) =>
-            void marketingStore.sendSimCommand({ type: "set_response_mode", mode }, `Response mode: ${mode}`)
-          }
-          budgetSpentUsd={budgetSpentUsd}
-          budgetLimitUsd={budgetLimitUsd}
-          chaosOptions={chaosOptions}
-          onTriggerChaos={handleToggleChaos}
-          score={score}
-          safetyViolations={safetyViolations}
-          simTimeLabel={simTimeLabel}
-        />
-      </div>
+      {s.simEnabled ? (
+        <div className="border-b border-border bg-background/95 px-4 py-2">
+          <SimControlBar
+            running={simRunning}
+            onToggleRun={() => void marketingStore.sendSimCommand({ type: simRunning ? "pause" : "play" })}
+            onStep={handleStep}
+            speed={simSpeed}
+            onSpeedChange={(speed) => void marketingStore.sendSimCommand({ type: "set_speed", speed })}
+            scenarios={simScenarios}
+            scenarioId={simScenarioId}
+            onScenarioChange={(scenarioId) =>
+              void marketingStore.sendSimCommand({ type: "reset_scenario", scenarioId }, `Loaded ${scenarioId}`)
+            }
+            responseMode={simMode}
+            onResponseModeChange={(mode) =>
+              void marketingStore.sendSimCommand({ type: "set_response_mode", mode }, `Response mode: ${mode}`)
+            }
+            budgetSpentUsd={budgetSpentUsd}
+            budgetLimitUsd={budgetLimitUsd}
+            chaosOptions={chaosOptions}
+            onTriggerChaos={handleToggleChaos}
+            score={score}
+            safetyViolations={safetyViolations}
+            simTimeLabel={simTimeLabel}
+          />
+          {snap?.llmUnavailableReason ? (
+            <div className="mt-1.5 text-xs text-warn">
+              {`LLM fallback active: ${snap.llmUnavailableReason}`}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-4">
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-4 pb-12">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-lg font-semibold text-foreground">{activeWorkspaceLabel}</h1>
+          {s.workspaceLoading ? <Spinner /> : null}
+        </div>
         {s.workspace === "command" ? <CommandWorkspace /> : null}
         {s.workspace === "analytics" ? <GrowthAnalyticsWorkspace /> : null}
         {s.workspace === "outreach" ? <OutreachPipelinesWorkspace /> : null}
@@ -228,7 +343,7 @@ export function App() {
         {s.workspace === "fleet" ? <FleetOpsWorkspace /> : null}
       </main>
 
-      <Toaster>
+      <Toaster className="top-14 bottom-auto">
         {s.toasts.map((toast) => (
           <Toast key={toast.id} variant={toast.tone} onDismiss={() => marketingStore.dismissToast(toast.id)}>
             {toast.message}

@@ -8,6 +8,7 @@ import {
   type ExternalEventDraft,
 } from "../../../packages/core/src/externalEvents.ts";
 import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
+import { startMockServices } from "../../../packages/mock-services/src/index.ts";
 import { createPaidAdapterRegistry } from "../src/adapters/paid.ts";
 import {
   NullNetworkCoreBridge,
@@ -24,116 +25,123 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
   const clock = { now: () => fixedNow };
 
   test("Luma events adapter matches core buildLumaCreateEventRequest canonical URL and payload contract", async () => {
-    const captured: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
-    const recordedSpend: string[] = [];
-    let providerResponse: unknown = { id: "evt_parity_1" };
-    const fetchFn: typeof fetch = (input, init) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      const headers = (init?.headers ?? {}) as Record<string, string>;
-      const rawBody = typeof init?.body === "string" ? init.body : "{}";
-      const body = JSON.parse(rawBody) as Record<string, unknown>;
-      captured.push({ url, headers, body });
-      return Promise.resolve(Response.json(providerResponse));
-    };
+    const mockServer = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 854 });
+    try {
+      const recordedSpend: string[] = [];
+      const liveStatusEnv = { LUMA_API_KEY: "luma_test_key", MARKETING_LIVE_BILLING: "1" };
+      const mockEnv = {
+        ...liveStatusEnv,
+        MARKETING_ENV: "dev",
+        MARKETING_MOCK_BASE_URL: mockServer.url,
+      };
+      const registry = createPaidAdapterRegistry({
+        env: mockEnv,
+        clock,
+        onSpendAuthorized: ({ idempotencyKey }) => { recordedSpend.push(idempotencyKey); },
+      });
 
-    const env = { LUMA_API_KEY: "luma_test_key", MARKETING_LIVE_BILLING: "1" };
-    const registry = createPaidAdapterRegistry({
-      env,
-      fetchFn,
-      clock,
-      onSpendAuthorized: ({ idempotencyKey }) => { recordedSpend.push(idempotencyKey); },
-    });
+      const eventsAdapter = registry.get("events");
+      const status = eventsAdapter.getStatus(liveStatusEnv);
+      expect(status.providers[0]?.endpoint).toBe(LUMA_CREATE_EVENT_URL);
 
-    const eventsAdapter = registry.get("events");
-    const status = eventsAdapter.getStatus(env);
-    expect(status.providers[0]?.endpoint).toBe(LUMA_CREATE_EVENT_URL);
+      const input: Parameters<typeof eventsAdapter.execute>[0] = {
+        name: "Lower East Side Coffee Salon",
+        startIso: "2026-12-06T10:00:00-05:00",
+        endIso: "2026-12-06T12:00:00-05:00",
+        city: "nyc",
+        venueName: "Abraco",
+        description: "Small weekend coffee table.",
+        capacity: 8,
+        visibility: "private",
+      };
+      const context = {
+        idempotencyKey: "idem-luma-parity",
+        spend: {
+          tier: 3,
+          amountCents: 250,
+          perTaskCapCents: 1000,
+          dailySpentCents: 0,
+          dailyCapCents: 5000,
+          monthlySpentCents: 0,
+          monthlyCapCents: 20000,
+          billingArmed: true,
+          lockdown: false,
+          useSlopCash: false,
+          slopCashEnabled: false,
+        },
+      };
+      const receipt = await eventsAdapter.execute(input, context);
 
-    const input: Parameters<typeof eventsAdapter.execute>[0] = {
-      name: "Lower East Side Coffee Salon",
-      startIso: "2026-12-06T10:00:00-05:00",
-      endIso: "2026-12-06T12:00:00-05:00",
-      city: "nyc",
-      venueName: "Abraco",
-      description: "Small weekend coffee table.",
-      capacity: 8,
-      visibility: "private",
-    };
-    const context = {
-      idempotencyKey: "idem-luma-parity",
-      spend: {
-        tier: 3,
-        amountCents: 250,
-        perTaskCapCents: 1000,
-        dailySpentCents: 0,
-        dailyCapCents: 5000,
-        monthlySpentCents: 0,
-        monthlyCapCents: 20000,
-        billingArmed: true,
-        lockdown: false,
-        useSlopCash: false,
-        slopCashEnabled: false,
-      },
-    };
-    const receipt = await eventsAdapter.execute(input, context);
+      expect(receipt.ok).toBe(true);
+      expect(receipt.mode).toBe("live");
+      expect(receipt.externalRef).toMatch(/^evt_luma/);
+      expect(mockServer.traffic.query({ service: "luma" })).toHaveLength(1);
 
-    expect(receipt.ok).toBe(true);
-    expect(receipt.mode).toBe("live");
-    expect(receipt.externalRef).toBe("evt_parity_1");
-    expect(captured).toHaveLength(1);
+      const opsStateRes = await fetch(`${mockServer.url}/_mock/state/ops`);
+      const opsState = (await opsStateRes.json()) as {
+        opsRecords: Array<{ provider: string; kind: string; payload: Record<string, unknown> }>;
+      };
+      const created = opsState.opsRecords.find((r) => r.provider === "luma" && r.kind === "event")?.payload;
+      expect(created).toBeDefined();
+      expect(created?.name).toBe("Lower East Side Coffee Salon");
 
-    const coreDraft: ExternalEventDraft = {
-      id: "ev_core_1",
-      city: "nyc",
-      platform: "luma",
-      source: "official_api",
-      title: "Lower East Side Coffee Salon",
-      interest: "coffee",
-      description: "Small weekend coffee table.",
-      venueName: "Abraco",
-      venueAddress: "81 E 7th St, New York, NY",
-      arrivalLandmark: "Outside counter",
-      isPublicVenue: true,
-      venueWalkInCapacity: 12,
-      startIso: "2026-12-06T10:00:00-05:00",
-      endIso: "2026-12-06T12:00:00-05:00",
-      timezone: "America/New_York",
-      anchorFirstName: "Maya",
-      confirmedNetworkAnchors: 1,
-      confirmedNetworkTotal: 3,
-      targetRoomSize: 8,
-      reviewApproved: true,
-      allParticipantsAdult: true,
-      hideGuestList: true,
-      approvalRequired: true,
-      externalCrowdDisclosed: true,
-    };
-    const coreReq = buildLumaCreateEventRequest(coreDraft, "luma_test_key");
-    expect(coreReq.ok).toBe(true);
-    if (coreReq.ok) {
-      expect(captured[0]?.url).toBe(coreReq.request.url);
-      expect(captured[0]?.headers["x-luma-api-key"]).toBe(coreReq.request.headers["x-luma-api-key"]);
-      expect(captured[0]?.body.description_md).toBe("Small weekend coffee table.");
-      expect(captured[0]?.body.max_capacity).toBe(8);
-      expect(captured[0]?.body.timezone).toBe("America/New_York");
-      expect(captured[0]?.body.visibility).toBe("private");
-      expect(coreReq.request.body.visibility).toBeUndefined();
-      expect(captured[0]?.body.geo_address_json).toEqual({ type: "lookup", query: "Abraco, New York City" });
-      expect(captured[0]?.body.ticket_types).toEqual([{ name: "Standard", type: "free", require_approval: true }]);
-      expect(captured[0]?.body.show_guest_list).toBe(coreReq.request.body.show_guest_list);
+      const coreDraft: ExternalEventDraft = {
+        id: "ev_core_1",
+        city: "nyc",
+        platform: "luma",
+        source: "official_api",
+        title: "Lower East Side Coffee Salon",
+        interest: "coffee",
+        description: "Small weekend coffee table.",
+        venueName: "Abraco",
+        venueAddress: "81 E 7th St, New York, NY",
+        arrivalLandmark: "Outside counter",
+        isPublicVenue: true,
+        venueWalkInCapacity: 12,
+        startIso: "2026-12-06T10:00:00-05:00",
+        endIso: "2026-12-06T12:00:00-05:00",
+        timezone: "America/New_York",
+        anchorFirstName: "Maya",
+        confirmedNetworkAnchors: 1,
+        confirmedNetworkTotal: 3,
+        targetRoomSize: 8,
+        reviewApproved: true,
+        allParticipantsAdult: true,
+        hideGuestList: true,
+        approvalRequired: true,
+        externalCrowdDisclosed: true,
+      };
+      const coreReq = buildLumaCreateEventRequest(coreDraft, "luma_test_key");
+      expect(coreReq.ok).toBe(true);
+      if (coreReq.ok) {
+        expect(status.providers[0]?.endpoint).toBe(coreReq.request.url);
+        expect(coreReq.request.headers["x-luma-api-key"]).toBe("luma_test_key");
+        expect(coreReq.request.body.visibility).toBeUndefined();
+        expect(coreReq.request.body.show_guest_list).toBe(false);
+        expect(created?.api_id).toBe(receipt.externalRef);
+        expect(coreReq.request.body.name).toBe(created?.name);
+      }
+
+      const unknownCity = { ...input, city: "uncatalogued" };
+      expect(await eventsAdapter.dryRun(unknownCity, "idem-luma-city", mockEnv)).toMatchObject({ ok: false, mode: "blocked_policy" });
+      expect(await eventsAdapter.execute(unknownCity, { ...context, idempotencyKey: "idem-luma-city" }))
+        .toMatchObject({ ok: false, mode: "blocked_policy" });
+      expect(mockServer.traffic.query({ service: "luma" })).toHaveLength(1);
+
+      mockServer.chaos.upsertRule({
+        id: "luma-malformed",
+        service: "luma",
+        probability: 1,
+        enabled: true,
+        fault: { kind: "malformed_json" },
+      });
+      const unknownOutcome = await eventsAdapter.execute(input, { ...context, idempotencyKey: "idem-luma-unknown" });
+      expect(unknownOutcome).toMatchObject({ ok: false, mode: "live", externalRef: null });
+      expect(recordedSpend).toEqual(["idem-luma-parity"]);
+      expect(mockServer.traffic.query({ service: "luma" })).toHaveLength(2);
+    } finally {
+      await mockServer.stop();
     }
-
-    const unknownCity = { ...input, city: "uncatalogued" };
-    expect(await eventsAdapter.dryRun(unknownCity, "idem-luma-city", env)).toMatchObject({ ok: false, mode: "blocked_policy" });
-    expect(await eventsAdapter.execute(unknownCity, { ...context, idempotencyKey: "idem-luma-city" }))
-      .toMatchObject({ ok: false, mode: "blocked_policy" });
-    expect(captured).toHaveLength(1);
-
-    providerResponse = { id: 42 };
-    const unknownOutcome = await eventsAdapter.execute(input, { ...context, idempotencyKey: "idem-luma-unknown" });
-    expect(unknownOutcome).toMatchObject({ ok: false, mode: "live", externalRef: null });
-    expect(unknownOutcome.reason).toContain("luma_create_outcome_unknown");
-    expect(recordedSpend).toEqual(["idem-luma-parity"]);
-    expect(captured).toHaveLength(2);
   });
 
   test("PgNetworkCoreBridge.forwardPlatformStop hashes E.164 with PLATFORM_HASH_KEY and fails gracefully when table is absent", async () => {

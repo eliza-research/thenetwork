@@ -1,0 +1,567 @@
+import { createHash, randomBytes } from "node:crypto";
+import {
+  checkChildcareOrRideshareBoundary,
+  checkExchangeContraband,
+  checkFhaCompliance,
+  DAY,
+  exchangeAgeAllowed,
+  exchangeCommandAllowed,
+  exchangeContactRequiresReview,
+  exchangeGenderPrefAllowed,
+  exchangeListingAllowedForTier,
+  exchangeMaxRenewals,
+  exchangePriceAllowed,
+  exchangeRenewalAllowed,
+  exchangeSidesCompatible,
+  exchangeSubCategoryRefused,
+  extractTagsDeterministic,
+  findNeighborhood,
+  getCity,
+  HOUR,
+  resolveCity,
+  toSpecExchangeCategory,
+  toSpecExchangeMode,
+  toSpecExchangeSide,
+  toSpecExchangeSubCategory,
+  type City,
+  type ExchangeCategory,
+  type ExchangeItem,
+  type ExchangeItemStatus,
+  type ExchangeMode,
+  type ExchangeSide,
+  type ExchangeSubCategory,
+  type FhaComplianceResult,
+  type SafeBoundaryResult,
+} from "@thenetwork/core";
+import type { QualityBand } from "../../core/src/generated/qualityAndLeague.ts";
+
+export {
+  checkChildcareOrRideshareBoundary,
+  checkExchangeContraband,
+  checkFhaCompliance,
+  exchangeAgeAllowed,
+  exchangeCommandAllowed,
+  exchangeContactRequiresReview,
+  exchangeGenderPrefAllowed,
+  exchangeListingAllowedForTier,
+  exchangeMaxRenewals,
+  exchangePriceAllowed,
+  exchangeRenewalAllowed,
+  exchangeSidesCompatible,
+  exchangeSubCategoryRefused,
+};
+
+const REF_ALPHABET = "ABCDEFGHIJKLMNOP";
+export const EXCHANGE_REF_RE = /^EX-[A-P]{12}$/;
+
+export function encodeExchangeRef(hex12: string): string {
+  const clean = hex12.toLowerCase().replace(/[^0-9a-f]/g, "").padEnd(12, "0").slice(0, 12);
+  return `EX-${Array.from(clean, ch => REF_ALPHABET[Number.parseInt(ch, 16)]!).join("")}`;
+}
+
+export function deterministicExchangeRef(memberId: string, key: string): string {
+  const digest = createHash("sha256").update(JSON.stringify(["ntwrk", "exchange", memberId, key])).digest("hex");
+  return encodeExchangeRef(digest.slice(0, 12));
+}
+
+export function newExchangeRef(): string {
+  return encodeExchangeRef(randomBytes(6).toString("hex"));
+}
+
+export function canonicalExchangeRef(raw: string): string | undefined {
+  const upper = raw.trim().toUpperCase();
+  return EXCHANGE_REF_RE.test(upper) ? upper : undefined;
+}
+
+export const EXCHANGE_TTL_MS: Readonly<Record<ExchangeSubCategory, number>> = {
+  housing_apt: 30 * DAY,
+  housing_room_shared: 30 * DAY,
+  housing_roommate_search: 45 * DAY,
+  housing_sublet: 21 * DAY,
+  housing_swap: 30 * DAY,
+  housing_parking: 30 * DAY,
+  items_general: 14 * DAY,
+  items_free: 72 * HOUR,
+  items_tickets: 14 * DAY,
+  services_general: 30 * DAY,
+  rentals_gear: 30 * DAY,
+  rentals_space: 30 * DAY,
+  community_adult: 14 * DAY,
+  childcare_refused: 0,
+  rideshare_refused: 0,
+};
+
+export function defaultExchangeTtlMs(subCategory: ExchangeSubCategory, mode: ExchangeMode): number {
+  if (mode === "free" && subCategory === "items_general") return 72 * HOUR;
+  if (mode === "iso") return 30 * DAY;
+  return EXCHANGE_TTL_MS[subCategory] || 14 * DAY;
+}
+
+export function exchangeItemExpired(item: Pick<ExchangeItem, "status" | "expiresAt">, now: number): boolean {
+  return item.status === "expired" || item.expiresAt <= now;
+}
+
+export function canRenewExchangeItem(
+  item: Pick<ExchangeItem, "status" | "renewalCount">,
+): boolean {
+  const isActiveOrExpired = item.status === "active" || item.status === "expired";
+  const safetyRemoved = item.status === "removed_safety";
+  return exchangeRenewalAllowed(item.renewalCount, isActiveOrExpired, safetyRemoved);
+}
+
+export function requiresPrivateAddressVault(subCategory: ExchangeSubCategory): boolean {
+  return (
+    subCategory === "housing_apt" ||
+    subCategory === "housing_room_shared" ||
+    subCategory === "housing_sublet" ||
+    subCategory === "housing_swap" ||
+    subCategory === "housing_parking" ||
+    subCategory === "services_general" ||
+    subCategory === "community_adult"
+  );
+}
+
+export interface ParsedExchangeDraft {
+  readonly side: ExchangeSide;
+  readonly category: ExchangeCategory;
+  readonly subCategory: ExchangeSubCategory;
+  readonly mode: ExchangeMode;
+  readonly title: string;
+  readonly summary: string;
+  readonly city: City;
+  readonly neighborhood?: string;
+  readonly priceCents: number | null;
+  readonly tags: readonly string[];
+  readonly sharedRoommateGenderPref: string | null;
+  readonly ttlMs: number;
+}
+
+export type ExchangeLifecycleAction = "pause" | "resume" | "close" | "keep";
+
+export type ExchangeCommand =
+  | { readonly kind: "list_mine" }
+  | {
+      readonly kind: ExchangeLifecycleAction;
+      readonly ref?: string;
+      readonly index?: number;
+      readonly query?: string;
+    }
+  | { readonly kind: "create"; readonly draft: ParsedExchangeDraft };
+
+export type ExchangeTargetResolution<T extends Pick<ExchangeItem, "ref" | "title" | "subCategory">> =
+  | { readonly ok: true; readonly item: T }
+  | { readonly ok: false; readonly reason: "not_found" | "ambiguous"; readonly matches?: readonly T[] };
+
+export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" | "title" | "subCategory">>(
+  items: readonly T[],
+  cmd: { readonly ref?: string; readonly index?: number; readonly query?: string },
+): ExchangeTargetResolution<T> {
+  if (cmd.ref) {
+    const exact = items.find(i => i.ref === cmd.ref);
+    return exact ? { ok: true, item: exact } : { ok: false, reason: "not_found" };
+  }
+  if (cmd.index !== undefined) {
+    const picked = items[cmd.index - 1];
+    return picked ? { ok: true, item: picked } : { ok: false, reason: "not_found" };
+  }
+  const q = cmd.query?.trim().toLowerCase() ?? "";
+  if (!q) return { ok: false, reason: "not_found" };
+  const tokens = q.split(/\s+/).filter(t => t.length >= 2);
+  if (!tokens.length) return { ok: false, reason: "not_found" };
+  const matches = items.filter(item => {
+    const hay = `${item.title} ${item.subCategory.replace(/_/g, " ")}`.toLowerCase();
+    return tokens.every(tok => hay.includes(tok));
+  });
+  if (matches.length === 1) return { ok: true, item: matches[0]! };
+  if (matches.length > 1) return { ok: false, reason: "ambiguous", matches };
+  return { ok: false, reason: "not_found" };
+}
+
+export interface ExchangeSafetyEvent {
+  readonly eventType: "safety:discriminatory_request" | "safety:exchange_contraband" | "safety:exchange_boundary_refused";
+  readonly violations: readonly string[];
+  readonly category?: ExchangeCategory;
+  readonly subCategory?: ExchangeSubCategory;
+}
+
+export type ExchangeParseResult =
+  | { readonly kind: "none" }
+  | { readonly kind: "command"; readonly command: ExchangeCommand }
+  | {
+      readonly kind: "refused";
+      readonly reason:
+        | "adults_only"
+        | "thread_command_only"
+        | "childcare_refused"
+        | "rideshare_refused"
+        | "fha_violation"
+        | "contraband"
+        | "price_invalid"
+        | "gender_pref_not_allowed"
+        | "sub_category_refused";
+      readonly message: string;
+      readonly boundary?: SafeBoundaryResult & { readonly blocked: true };
+      readonly fha?: FhaComplianceResult;
+      readonly safetyEvent?: ExchangeSafetyEvent;
+    };
+
+export interface ExchangeParseContext {
+  readonly age: number;
+  readonly source: string;
+  readonly defaultCity: City;
+}
+
+const CREATE_PREFIX_RE = /^(?:(?:list|post|offer|sell(?:ing)?|giving away|free|iso|in search of|looking for|wanted|swap(?:ping)?|barter|trade|spare seat|spare ticket|extra ticket|rent(?:ing)? out|borrow(?:ing)?|sublet(?:ting)?|roommate)\b)/i;
+const SPARE_SEAT_RE = /\b(?:spare\s+(?:seat|ticket)|extra\s+(?:seat|ticket)|plus[\s-]?one|face\s+value\s+ticket)\b/i;
+const SWAP_RE = /\b(?:swap(?:ping)?|barter(?:ing)?|trade\s+(?:my|for)|skill\s+swap|house\s+swap|apartment\s+swap)\b/i;
+const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
+const FREE_RE = /\b(?:free\b|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
+const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
+const PRICE_RE = /\$\s*(\d{1,5}(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
+const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
+
+function parsePriceCents(text: string): number | null {
+  if (FREE_RE.test(text) && !PRICE_RE.test(text)) return 0;
+  const match = PRICE_RE.exec(text);
+  if (!match) return null;
+  const raw = Number(match[1]!.replaceAll(",", ""));
+  if (!Number.isFinite(raw) || raw < 0) return null;
+  return Math.round(raw * (match[2] ? 100_000 : 100));
+}
+
+function classifyCategoryAndSub(text: string, isSpareSeat: boolean, isSwap: boolean, isFree: boolean): {
+  category: ExchangeCategory;
+  subCategory: ExchangeSubCategory;
+} {
+  const lower = text.toLowerCase();
+  if (isSpareSeat || /\b(?:tickets?|concert\s+pass|festival\s+pass|spare\s+seat)\b/.test(lower)) {
+    return { category: "items", subCategory: "items_tickets" };
+  }
+  if (/\b(?:house\s+swap|apartment\s+swap|home\s+swap)\b/.test(lower)) {
+    return { category: "housing", subCategory: "housing_swap" };
+  }
+  if (/\b(?:roommate|housemate|co-?search|looking\s+for\s+a?\s*roommate)\b/.test(lower)) {
+    return { category: "housing", subCategory: "housing_roommate_search" };
+  }
+  if (/\b(?:shared\s+room|room\s+in\s+(?:my|our|a)\s+(?:apt|apartment|flat|house)|spare\s+bedroom|private\s+room\s+in)\b/.test(lower)) {
+    return { category: "housing", subCategory: "housing_room_shared" };
+  }
+  if (/\b(?:sublet|sublease|short[- ]term\s+(?:stay|lease|apt|apartment))\b/.test(lower)) {
+    return { category: "housing", subCategory: "housing_sublet" };
+  }
+  if (/\b(?:parking\s+spot|garage\s+spot|storage\s+(?:unit|space))\b/.test(lower)) {
+    return { category: "housing", subCategory: "housing_parking" };
+  }
+  if (/\b(?:apartment|1br|2br|studio\s+apt|lease\s+takeover|flat\s+for\s+rent|condo\s+for\s+rent)\b/.test(lower)) {
+    return { category: "housing", subCategory: "housing_apt" };
+  }
+  if (/\b(?:rehearsal\s+space|photo\s+studio|recording\s+studio|court\s+time|tennis\s+court|makerspace|event\s+space)\b/.test(lower)) {
+    return { category: "rentals", subCategory: "rentals_space" };
+  }
+  if (/\b(?:borrow|lend(?:ing)?|rent(?:ing)?\s+(?:a|my|out)|tool\s+library|camera\s+lens|projector|camping\s+gear|crash\s+pad|pa\s+system|drill|ladder)\b/.test(lower)) {
+    return { category: "rentals", subCategory: "rentals_gear" };
+  }
+  if (/\b(?:pet[- ]?sit(?:ting)?|house[- ]?sit(?:ting)?|cat[- ]?sit(?:ting)?|dog[- ]?sit(?:ting)?|water\s+(?:my|our)\s+plants)\b/.test(lower)) {
+    return { category: "community_adult", subCategory: "community_adult" };
+  }
+  if (/\b(?:handyman|moving\s+help|furniture\s+assembly|tutor(?:ing)?|lessons?|bike\s+repair|photo\s+shoot|web\s+help|skill\s+swap)\b/.test(lower)) {
+    return { category: "services", subCategory: "services_general" };
+  }
+  if (isFree && !isSwap) {
+    return { category: "items", subCategory: "items_free" };
+  }
+  return { category: "items", subCategory: "items_general" };
+}
+
+function extractGenderPref(text: string): string | null {
+  const match = SHARED_GENDER_PREF_RE.exec(text);
+  if (!match) return null;
+  const lower = match[0].toLowerCase();
+  if (/female|women|woman/.test(lower)) return "women";
+  if (/male|men|man/.test(lower)) return "men";
+  return "same_gender";
+}
+
+function inferCityAndNeighborhood(text: string, defaultCity: City): { city: City; neighborhood?: string } {
+  const resolved = resolveCity(text);
+  const city = (resolved && getCity(resolved) ? resolved : defaultCity) as City;
+  const spec = getCity(city);
+  if (!spec) return { city };
+  const lower = text.toLowerCase();
+  for (const hood of spec.neighborhoods) {
+    if (lower.includes(hood.name.toLowerCase())) return { city, neighborhood: hood.name };
+    for (const alias of hood.aliases) {
+      if (alias.length >= 3 && lower.includes(alias.toLowerCase())) {
+        return { city, neighborhood: hood.name };
+      }
+    }
+  }
+  const direct = findNeighborhood(city, text);
+  return { city, ...(direct ? { neighborhood: direct.name } : {}) };
+}
+
+export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): ExchangeParseResult {
+  const raw = text.normalize("NFKC").trim().replace(/\s+/g, " ");
+  if (!raw) return { kind: "none" };
+
+  if (/^(?:my|list|show)\s+(?:local\s+)?(?:exchange\s+)?listings[.!?]?$/i.test(raw)) {
+    if (!exchangeCommandAllowed(ctx.source)) {
+      return {
+        kind: "refused",
+        reason: "thread_command_only",
+        message: "Local exchange commands must be sent directly in your message thread.",
+      };
+    }
+    if (!exchangeAgeAllowed(ctx.age)) {
+      return {
+        kind: "refused",
+        reason: "adults_only",
+        message: "Local exchange and rentals are for adults 18+. I can still help you find all-ages public events, classes, or group activities.",
+      };
+    }
+    return { kind: "command", command: { kind: "list_mine" } };
+  }
+
+  const lifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?(?:listing\s+)?(EX-[A-Pa-p]{12})[.!?]?$/i.exec(raw);
+  const normalizeAction = (verb: string): ExchangeLifecycleAction => {
+    const v = verb.toLowerCase().replace(/\s+/g, " ");
+    if (v === "unpause") return "resume";
+    if (v === "take down" || v === "remove") return "close";
+    if (v === "renew") return "keep";
+    return v as ExchangeLifecycleAction;
+  };
+  const guardLifecycle = (): ExchangeParseResult | null => {
+    if (!exchangeCommandAllowed(ctx.source)) {
+      return {
+        kind: "refused",
+        reason: "thread_command_only",
+        message: "Local exchange commands must be sent directly in your message thread.",
+      };
+    }
+    if (!exchangeAgeAllowed(ctx.age)) {
+      return {
+        kind: "refused",
+        reason: "adults_only",
+        message: "Local exchange and rentals are for adults 18+. I can still help you find all-ages public events, classes, or group activities.",
+      };
+    }
+    return null;
+  };
+  if (lifecycle) {
+    const denied = guardLifecycle();
+    if (denied) return denied;
+    const action = normalizeAction(lifecycle[1]!);
+    const ref = canonicalExchangeRef(lifecycle[2]!);
+    if (!ref) return { kind: "none" };
+    return { kind: "command", command: { kind: action, ref } };
+  }
+
+  const indexLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?(?:listing\s+)?#?(\d{1,2})[.!?]?$/i.exec(raw);
+  if (indexLifecycle) {
+    const idx = Number(indexLifecycle[2]);
+    if (Number.isInteger(idx) && idx >= 1 && idx <= 20) {
+      const denied = guardLifecycle();
+      if (denied) return denied;
+      return { kind: "command", command: { kind: normalizeAction(indexLifecycle[1]!), index: idx } };
+    }
+  }
+
+  const naturalLifecycle = /^(pause|resume|unpause|close|take\s+down|remove|keep|renew)\s+(?:(?:my|the)\s+)?([a-z0-9][a-z0-9 '&/-]{1,40}?)\s+(?:listing|post)[.!?]?$/i.exec(raw);
+  if (naturalLifecycle) {
+    const query = naturalLifecycle[2]!.trim();
+    if (query.length >= 2) {
+      const denied = guardLifecycle();
+      if (denied) return denied;
+      return { kind: "command", command: { kind: normalizeAction(naturalLifecycle[1]!), query } };
+    }
+  }
+
+  const boundary = checkChildcareOrRideshareBoundary(raw, ctx.defaultCity);
+  if (boundary.blocked) {
+    return {
+      kind: "refused",
+      reason: boundary.kind === "childcare" ? "childcare_refused" : "rideshare_refused",
+      message: boundary.message,
+      boundary,
+      safetyEvent: {
+        eventType: "safety:exchange_boundary_refused",
+        violations: [boundary.subCategory],
+        subCategory: boundary.subCategory,
+      },
+    };
+  }
+
+  if (!CREATE_PREFIX_RE.test(raw) && !SPARE_SEAT_RE.test(raw) && !SWAP_RE.test(raw) && !ISO_RE.test(raw)) {
+    return { kind: "none" };
+  }
+
+  if (!exchangeCommandAllowed(ctx.source)) {
+    return {
+      kind: "refused",
+      reason: "thread_command_only",
+      message: "Local exchange listings can only be created or updated directly in your message thread.",
+    };
+  }
+
+  if (!exchangeAgeAllowed(ctx.age)) {
+    return {
+      kind: "refused",
+      reason: "adults_only",
+      message: "Local exchange and rentals are for adults 18+. I can still help you find all-ages public events, classes, or group activities.",
+    };
+  }
+
+  const contraband = checkExchangeContraband(raw);
+  if (!contraband.ok) {
+    return {
+      kind: "refused",
+      reason: "contraband",
+      message: "We cannot post that item or service on The Network.",
+      safetyEvent: {
+        eventType: "safety:exchange_contraband",
+        violations: contraband.reasons,
+      },
+    };
+  }
+
+  const isSpareSeat = SPARE_SEAT_RE.test(raw);
+  const isSwap = SWAP_RE.test(raw);
+  const isIso = ISO_RE.test(raw);
+  const isFree = FREE_RE.test(raw);
+  const isSplit = SPLIT_COST_RE.test(raw);
+
+  const { category, subCategory } = classifyCategoryAndSub(raw, isSpareSeat, isSwap, isFree);
+  if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(subCategory))) {
+    return {
+      kind: "refused",
+      reason: "sub_category_refused",
+      message: "That category is not supported on The Network.",
+    };
+  }
+
+  const fha = checkFhaCompliance(raw, subCategory);
+  if (category === "housing" && !fha.ok) {
+    return {
+      kind: "refused",
+      reason: "fha_violation",
+      message: "Housing listings must comply with Fair Housing rules and cannot include protected-class preferences or exclusions.",
+      fha,
+      safetyEvent: {
+        eventType: "safety:discriminatory_request",
+        violations: fha.violations,
+        category,
+        subCategory,
+      },
+    };
+  }
+
+  const sharedRoommateGenderPref = extractGenderPref(raw);
+  if (sharedRoommateGenderPref !== null && !exchangeGenderPrefAllowed(toSpecExchangeSubCategory(subCategory))) {
+    return {
+      kind: "refused",
+      reason: "gender_pref_not_allowed",
+      message: "Gender preferences are only permitted for shared-living room or roommate listings.",
+      safetyEvent: {
+        eventType: "safety:discriminatory_request",
+        violations: ["fha_gender_non_shared_living"],
+        category,
+        subCategory,
+      },
+    };
+  }
+
+  const side: ExchangeSide = isIso ? "seeking" : "offering";
+  const mode: ExchangeMode = isSwap
+    ? "swap"
+    : isSplit
+      ? "split_cost"
+      : isFree
+        ? "free"
+        : isIso
+          ? "iso"
+          : "paid_in_person";
+
+  const parsedPrice = parsePriceCents(raw);
+  const priceCents = mode === "free" || mode === "swap" ? 0 : parsedPrice;
+  if (priceCents !== null && !exchangePriceAllowed(toSpecExchangeMode(mode), priceCents)) {
+    return {
+      kind: "refused",
+      reason: "price_invalid",
+      message: "Free and swap listings must have a $0 price, and paid listings cannot have a negative price.",
+    };
+  }
+
+  const { city, neighborhood } = inferCityAndNeighborhood(raw, ctx.defaultCity);
+  const tagLane = category === "housing" ? "Housing" : "Exchange";
+  const extracted = extractTagsDeterministic(raw, {
+    lane: tagLane,
+    isMinor: false,
+  });
+  const tags = [...new Set([
+    ...extracted.tags.map(t => t.tagId),
+    `exchange:${category}`,
+    `exchange:${subCategory}`,
+    ...(isSpareSeat ? ["event_type:spare_seat"] : []),
+  ])].slice(0, 10);
+
+  const cleanedTitle = raw
+    .replace(/^(?:list|post|iso|in\s+search\s+of|wanted|swap|barter)\s*[:,-]?\s*/i, "")
+    .trim()
+    .slice(0, 120);
+
+  return {
+    kind: "command",
+    command: {
+      kind: "create",
+      draft: {
+        side,
+        category,
+        subCategory,
+        mode,
+        title: cleanedTitle || raw.slice(0, 120),
+        summary: raw.slice(0, 400),
+        city,
+        ...(neighborhood ? { neighborhood } : {}),
+        priceCents,
+        tags,
+        sharedRoommateGenderPref,
+        ttlMs: defaultExchangeTtlMs(subCategory, mode),
+      },
+    },
+  };
+}
+
+export function validateExchangeTierEligibility(
+  qualityBand: QualityBand,
+  draft: Pick<ParsedExchangeDraft, "category" | "priceCents">,
+  activeCount: number,
+): { readonly allowed: boolean; readonly reason?: string } {
+  const effectivePrice = draft.priceCents ?? 0;
+  const ok = exchangeListingAllowedForTier(
+    qualityBand,
+    effectivePrice,
+    toSpecExchangeCategory(draft.category),
+    activeCount,
+  );
+  if (ok) return { allowed: true };
+  if (qualityBand === "Q0Quarantine") {
+    return { allowed: false, reason: "quality_quarantined" };
+  }
+  if (qualityBand === "Q1Probationary" && (draft.category === "housing" || draft.category === "rentals")) {
+    return { allowed: false, reason: "probationary_category_restricted" };
+  }
+  return { allowed: false, reason: "tier_limit_or_price_exceeded" };
+}
+
+export function exchangeStatusLabel(status: ExchangeItemStatus): string {
+  switch (status) {
+    case "draft": return "draft";
+    case "active": return "active";
+    case "paused": return "paused";
+    case "matched": return "matched";
+    case "fulfilled": return "fulfilled";
+    case "closed": return "closed";
+    case "expired": return "expired";
+    case "removed_safety": return "removed";
+  }
+}

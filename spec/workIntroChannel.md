@@ -66,3 +66,54 @@ pure def lawWarmEmailRequiresBothEmails(
 pure val candAgeValues = Set(12, 13, 17, 18, 30, 121)
 pure val mgrAgeValues = Set(12, 13, 17, 18, 35, 121)
 ```
+
+### Short-term gig introductions default to RelayShare for consenting adults
+
+Both gig worker and gig poster must have usable adult ages (18 to 120) and both must opt in; otherwise the decision is `NoChannel`. When they want video and confirm a mutual slot, the channel is `ScheduledVideo`. When they ask for email and both have email addresses, the channel is `WarmEmail`. Otherwise, a gig introduction defaults to `RelayShare` for rapid text coordination.
+
+```quint
+pure def chooseGigIntroChannel(
+  workerAge: int,
+  posterAge: int,
+  workerOptedIn: bool,
+  posterOptedIn: bool,
+  workerHasEmail: bool,
+  posterHasEmail: bool,
+  wantsEmail: bool,
+  mutualSlotConfirmed: bool,
+  wantsVideo: bool
+): WorkIntroChannel =
+  if (not(Age::matchableAge(workerAge)) or not(Age::matchableAge(posterAge)) or not(workerOptedIn) or not(posterOptedIn)) NoChannel
+  else if (wantsVideo and mutualSlotConfirmed) ScheduledVideo
+  else if (wantsEmail and workerHasEmail and posterHasEmail) WarmEmail
+  else RelayShare
+
+pure val workerAgeValues = Set(12, 13, 17, 18, 28, 121)
+pure val posterAgeValues = Set(12, 13, 17, 18, 34, 121)
+
+pure def lawGigIntroRequiresDoubleOptIn(
+  workerAge: int, posterAge: int, workerOptedIn: bool, posterOptedIn: bool,
+  workerHasEmail: bool, posterHasEmail: bool, wantsEmail: bool, mutualSlotConfirmed: bool, wantsVideo: bool
+): bool =
+  (not(workerOptedIn) or not(posterOptedIn))
+    implies chooseGigIntroChannel(workerAge, posterAge, workerOptedIn, posterOptedIn, workerHasEmail, posterHasEmail, wantsEmail, mutualSlotConfirmed, wantsVideo) == NoChannel
+
+pure def lawGigIntroAdultsOnly(
+  workerAge: int, posterAge: int, workerOptedIn: bool, posterOptedIn: bool,
+  workerHasEmail: bool, posterHasEmail: bool, wantsEmail: bool, mutualSlotConfirmed: bool, wantsVideo: bool
+): bool =
+  (workerAge < Age::adultAge or posterAge < Age::adultAge)
+    implies chooseGigIntroChannel(workerAge, posterAge, workerOptedIn, posterOptedIn, workerHasEmail, posterHasEmail, wantsEmail, mutualSlotConfirmed, wantsVideo) == NoChannel
+
+pure def lawGigIntroDefaultsToRelayShare(
+  workerAge: int, posterAge: int, workerHasEmail: bool, posterHasEmail: bool, mutualSlotConfirmed: bool
+): bool =
+  (Age::matchableAge(workerAge) and Age::matchableAge(posterAge))
+    implies chooseGigIntroChannel(workerAge, posterAge, true, true, workerHasEmail, posterHasEmail, false, mutualSlotConfirmed, false) == RelayShare
+
+pure def lawGigNoScheduledVideoWithoutConfirmedSlot(
+  workerAge: int, posterAge: int, workerOptedIn: bool, posterOptedIn: bool,
+  workerHasEmail: bool, posterHasEmail: bool, wantsEmail: bool, wantsVideo: bool
+): bool =
+  chooseGigIntroChannel(workerAge, posterAge, workerOptedIn, posterOptedIn, workerHasEmail, posterHasEmail, wantsEmail, false, wantsVideo) != ScheduledVideo
+```

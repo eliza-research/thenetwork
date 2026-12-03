@@ -43,6 +43,10 @@ async function sh(cmd: string[], quiet = false) {
 export async function devPgUp(): Promise<string> {
   // A prestarted server, such as the CI service container, has no local data directory.
   const ready = await sh([pgBin("pg_isready"), "-h", "localhost", "-p", String(DEV_PG_PORT), "-U", DEV_PG_USER], true);
+  if (process.env.LIVE_TEST_EXISTING_POSTGRES_ONLY === "1") {
+    if (ready !== 0) throw new Error("Start the local test Postgres before running this acceptance case.");
+    return DEV_PG_URL;
+  }
   if (ready !== 0) {
     if (!existsSync(join(DEV_PG_DIR, "PG_VERSION"))) {
       mkdirSync(DEV_PG_DIR, { recursive: true });

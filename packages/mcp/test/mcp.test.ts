@@ -287,15 +287,23 @@ describe("no tool accepts a phone number or a code", () => {
   test("only the authenticated draft accepts a first name/home city; all unlisted fields are refused", async () => {
     const env = setup();
     await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    for (const url of [NTWRK, OPENAI, `${origin("slop.date")}/mcp`]) {
+    for (const [url, hostId] of [
+      [NTWRK, "ntwrk"],
+      [OPENAI, "ntwrk"],
+      [`${origin("slop.date")}/mcp`, "slop"],
+      [`${origin("peon.biz")}/mcp`, "peon"],
+      [`${origin("friends.help")}/mcp`, "friends"],
+    ] as const) {
+      const supportsListing = hostId === "ntwrk";
+      const supportsWorkModes = hostId === "peon" || hostId === "ntwrk";
       for (const t of (await rpc(env, url, "tools/list")).body!.result.tools) {
         expect(Object.keys(t.inputSchema.properties)).toEqual(
-          t.name === "submit_profile" ? ["app", "about"]
-            : t.name === "get_updates" ? ["app", "update_token"]
+          t.name === "submit_profile" ? ["app", "about", "tags", "remove_tags", ...(supportsListing ? ["listing"] : [])]
+            : t.name === "get_updates" ? ["app", "update_token", "feedback"]
             : t.name === "get_context" ? ["app", "include", "update_token"]
             : t.name === "set_availability" ? ["app", "days", "windows", "quietHours", "timezone", "notes"]
             : t.name === "set_red_lines" ? ["app", "redLines", "mode"]
-            : t.name === "manage_domains" ? ["app", "enable", "disable"]
+            : t.name === "manage_domains" ? ["app", "enable", "disable", ...(supportsWorkModes ? ["work_modes"] : [])]
             : t.name === "prepare_signup" ? ["app", "firstName", "homeCity", "domains"]
             : t.name === "pause_looking_for" || t.name === "resume_looking_for" ? ["app", "ref"]
             : t.name === "photo_request" ? ["app", "words"]

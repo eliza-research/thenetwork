@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { serveHttp } from "../src/runtime/http.ts";
 import {
   DAY,
   DEFAULT_OPENAI_BASE_URL,
@@ -46,6 +47,23 @@ import { clefRelayClassifierFromEnv, estimateRelayClefTokens } from "../../engin
 import type { Candidate, EngineInput } from "../../engine/src/types.ts";
 
 describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
+  test("a single-request model call rejects an HTTP redirect without reposting", async () => {
+    const calls: string[] = [];
+    const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => {
+      const url = new URL(request.url);
+      calls.push(url.pathname);
+      if (url.pathname === "/v1/chat/completions") return Response.redirect(new URL("/redirected", url), 307);
+      return Response.json({ choices: [{ message: { content: "followed redirect" } }] });
+    } });
+    try {
+      const llm = new OpenAILLM("synthetic-redirect-token", "gpt-6-luna", new URL("/v1", server.url).href);
+      await expect(llm.chat([{ role: "user", content: "Fixture" }], { singleRequest: true })).rejects.toMatchObject({ code: "network" });
+      expect(calls).toEqual(["/v1/chat/completions"]);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   test("OpenAILLM serializes reasoning_effort and prompt_cache_key and reports cached token and fallback telemetry", async () => {
     const sentBodies: Array<{ url: string; body: Record<string, unknown> }> = [];
     const responses: ResponseInfo[] = [];
@@ -242,6 +260,33 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
       },
     });
     expect(expiredRes).toMatchObject({ ok: false, stopped: true, attempts: 0 });
+  });
+
+  test("rerankTopVenuesWithLLM calls the model at 24 points and preserves the clear winner at 25", async () => {
+    const now = Date.UTC(2026, 9, 8, 19, 0);
+    const { candidates } = proposeTopOne(seedVenuesForCity("sf"), {
+      city: "sf", memberAreas: ["Mission", "Hayes Valley"], startMs: now, mode: "date",
+      members: [{
+        memberId: "m1", age: 30, drinksAlcohol: false, vegetarian: false, vegan: false,
+        wheelchairNeeded: false, maxBudgetTier: 3, visitedVenueIds: [], rejectedVenueIds: [],
+      }],
+    }, now);
+    const [first, second] = candidates;
+    if (!first || !second) throw new Error("The fixture needs two eligible venues");
+    let calls = 0;
+    const llm: LLM = {
+      async chat() {
+        calls++;
+        return JSON.stringify({ reasoning: "The quieter option fits.", picked_id: second.venue.id, why: "A quiet table." });
+      },
+    };
+    const rerank = (gap: number) => rerankTopVenuesWithLLM({
+      llm, mode: "date", candidates: [{ ...first, score: 80 }, { ...second, score: 80 - gap }],
+    });
+    expect(await rerank(24)).toMatchObject({ usedLLM: true, picked: { venue: { id: second.venue.id } } });
+    expect(calls).toBe(1);
+    expect(await rerank(25)).toMatchObject({ usedLLM: false, fallbackReason: "clear_winner", picked: { venue: { id: first.venue.id } } });
+    expect(calls).toBe(1);
   });
 
   test("rerankTopVenuesWithLLM caches canonicalized inputs per LLM and re-validates leak guards on hit", async () => {

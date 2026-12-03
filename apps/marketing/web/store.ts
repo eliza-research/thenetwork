@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
-import { ApiError, createApiClient, type MarketingApi } from "./api.ts";
+import { ApiError, createApiClient, type AnalyticsQueryParams, type MarketingApi } from "./api.ts";
 import type {
   AgentTickResult,
+  AnalyticsFilterState,
   AnomaliesApiPayload,
   AttributionApiPayload,
   AttributionModel,
@@ -10,7 +11,11 @@ import type {
   CoreCohortMatrix,
   DirectoryPayload,
   FunnelResult,
+  GmailActionReceipt,
+  GmailPollResult,
+  GmailStatusPayload,
   OpsSummaryPayload,
+  OutreachComposePrefill,
   OutreachHeatmap,
   SimStateApiPayload,
   SliceResult,
@@ -21,6 +26,8 @@ import type {
 } from "./types.ts";
 
 const TOKEN_KEY = "thenetwork.marketing.token";
+const FALLBACK_POLL_MS = 15_000;
+const MAX_SSE_BACKOFF_MS = 30_000;
 
 function readInitialToken(): string {
   if (typeof window === "undefined") return "";
@@ -43,6 +50,21 @@ function readInitialToken(): string {
   }
 }
 
+export function buildAnalyticsParams(
+  campaignId: string,
+  filters: AnalyticsFilterState,
+): AnalyticsQueryParams {
+  const fromMs = filters.fromDate ? Date.parse(`${filters.fromDate}T00:00:00.000Z`) : undefined;
+  const toMs = filters.toDate ? Date.parse(`${filters.toDate}T23:59:59.999Z`) : undefined;
+  return {
+    campaignId: campaignId || undefined,
+    city: filters.city && filters.city !== "all" ? filters.city : undefined,
+    appId: filters.appId && filters.appId !== "all" ? filters.appId : undefined,
+    fromMs: fromMs !== undefined && Number.isFinite(fromMs) ? fromMs : undefined,
+    toMs: toMs !== undefined && Number.isFinite(toMs) ? toMs : undefined,
+  };
+}
+
 export interface MarketingStoreState {
   token: string;
   authStatus: "checking" | "authed" | "unauthorized" | "error";
@@ -52,8 +74,20 @@ export interface MarketingStoreState {
   selectedCity: string;
   selectedCampaignId: string;
   attributionModel: AttributionModel;
+  analyticsFilters: AnalyticsFilterState;
   sseConnected: boolean;
+  simEnabled: boolean;
   loading: boolean;
+  workspaceLoading: boolean;
+  gmailDraftsEnabled: boolean;
+  gmailStatus: GmailStatusPayload | null;
+  gmailCheck: "idle" | "detecting" | "verifying";
+  gmailCheckError: string | null;
+  lastGmailPoll: GmailPollResult | null;
+  lastGmailReceipt: GmailActionReceipt | null;
+  outreachPrefill: OutreachComposePrefill | null;
+  outreachView: "bd" | "vip" | "video" | "inbox";
+  lastDeviceDiagnostics: Record<string, unknown> | null;
   summary: OpsSummaryPayload | null;
   compliance: CompliancePayload | null;
   directory: DirectoryPayload | null;
@@ -65,7 +99,14 @@ export interface MarketingStoreState {
   anomalies: AnomaliesApiPayload | null;
   sliceResult: SliceResult | null;
   simState: SimStateApiPayload | null;
-  lastLaunchSim: { digest?: string; seeds?: number[]; pass?: boolean; summary?: Record<string, unknown> } | null;
+  lastLaunchSim: {
+    digest?: string;
+    seeds?: number[];
+    pass?: boolean;
+    blockingPassed?: number;
+    blockingTotal?: number;
+    summary?: Record<string, unknown>;
+  } | null;
   lastAgentTick: Record<string, AgentTickResult>;
   datasets: WorkspaceDatasets;
   toasts: ToastItem[];
@@ -75,6 +116,7 @@ const emptyDatasets = (): WorkspaceDatasets => ({
   campaigns: [],
   agents: [],
   devices: [],
+  banditArms: [],
   deals: [],
   qrBatches: [],
   vips: [],
@@ -85,6 +127,8 @@ const emptyDatasets = (): WorkspaceDatasets => ({
   claims: [],
   humans: [],
   suppressions: [],
+  intakeCandidates: [],
+  playbookHealth: [],
   llmTrajectories: [],
   trajectories: [],
   hotTail: [],
@@ -99,7 +143,11 @@ class MarketingStore {
   private listeners = new Set<() => void>();
   private toastSeq = 0;
   private sseAbort: AbortController | null = null;
+  private sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private sseReconnectAttempt = 0;
+  private pollInterval: ReturnType<typeof setInterval> | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private gmailRequest = 0;
   readonly api: MarketingApi;
 
   constructor() {
@@ -113,8 +161,26 @@ class MarketingStore {
       selectedCity: "nyc",
       selectedCampaignId: "",
       attributionModel: "last_touch",
+      analyticsFilters: {
+        city: "all",
+        appId: "all",
+        fromDate: "",
+        toDate: "",
+        granularity: "day",
+      },
       sseConnected: false,
+      simEnabled: true,
       loading: false,
+      workspaceLoading: false,
+      gmailDraftsEnabled: false,
+      gmailStatus: null,
+      gmailCheck: "idle",
+      gmailCheckError: null,
+      lastGmailPoll: null,
+      lastGmailReceipt: null,
+      outreachPrefill: null,
+      outreachView: "bd",
+      lastDeviceDiagnostics: null,
       summary: null,
       compliance: null,
       directory: null,
@@ -163,18 +229,29 @@ class MarketingStore {
 
   setToken(token: string) {
     const trimmed = token.trim();
+    const prevToken = this.state.token;
+    ++this.gmailRequest;
     try {
       if (trimmed) window.sessionStorage.setItem(TOKEN_KEY, trimmed);
       else window.sessionStorage.removeItem(TOKEN_KEY);
     } catch {
       this.state.token = trimmed;
     }
-    this.update({ token: trimmed, authStatus: trimmed ? "checking" : "unauthorized", authMessage: null });
-    if (trimmed) {
+    this.update({
+      token: trimmed,
+      gmailStatus: null,
+      gmailCheck: "idle",
+      gmailCheckError: null,
+      gmailDraftsEnabled: false,
+      authStatus: trimmed ? "checking" : "unauthorized",
+      authMessage: null,
+      summary: trimmed ? this.state.summary : null,
+    });
+    if (!trimmed) {
+      this.disconnectSse();
+    } else if (trimmed === prevToken) {
       void this.loadAll();
       this.connectSse();
-    } else {
-      this.disconnectSse();
     }
   }
 
@@ -196,18 +273,49 @@ class MarketingStore {
   }
 
   setSelectedCampaign(campaignId: string) {
-    this.update({ selectedCampaignId: campaignId });
-    void this.loadCore();
+    const matched = this.state.datasets.campaigns.find((c) => c.id === campaignId);
+    const nextCity = matched?.city ?? this.state.selectedCity;
+    this.update({ selectedCampaignId: campaignId, selectedCity: nextCity });
+    if (matched?.city && matched.city !== this.state.selectedCity) {
+      void this.api.getDirectory(matched.city).then((directory) => this.update({ directory })).catch(() => undefined);
+    }
+    void Promise.all([this.loadCore(), this.loadWorkspaceData(this.state.workspace)]);
+  }
+
+  setOutreachView(outreachView: "bd" | "vip" | "video" | "inbox") {
+    this.update({ outreachView });
+  }
+
+  openLocalGmailWorkspace(prefill?: OutreachComposePrefill) {
+    this.update({
+      workspace: "outreach",
+      outreachView: "inbox",
+      ...(prefill ? { outreachPrefill: prefill } : {}),
+    });
+    void this.loadWorkspaceData("outreach");
+  }
+
+  clearOutreachPrefill() {
+    this.update({ outreachPrefill: null });
+  }
+
+  setAnalyticsFilters(patch: Partial<AnalyticsFilterState>) {
+    const next = { ...this.state.analyticsFilters, ...patch };
+    this.update({ analyticsFilters: next });
+    void this.loadWorkspaceData("analytics");
   }
 
   setAttributionModel(model: AttributionModel) {
     this.update({ attributionModel: model });
+    const params = buildAnalyticsParams(this.state.selectedCampaignId, this.state.analyticsFilters);
     void this.api
-      .getAnalyticsAttribution(model, this.state.selectedCampaignId || undefined)
+      .getAnalyticsAttribution(model, params)
       .then((attribution) => {
         if (attribution) this.update({ attribution });
       })
-      .catch(() => undefined);
+      .catch((err: unknown) => {
+        this.pushToast("destructive", err instanceof Error ? err.message : "Failed to load attribution");
+      });
   }
 
   async loadAll() {
@@ -218,7 +326,9 @@ class MarketingStore {
     this.update({ loading: true });
     try {
       await this.loadCore();
-      await this.loadWorkspaceData(this.state.workspace);
+      if (this.state.authStatus === "authed") {
+        await this.loadWorkspaceData(this.state.workspace);
+      }
     } finally {
       this.update({ loading: false });
     }
@@ -227,17 +337,18 @@ class MarketingStore {
   async loadCore() {
     const cid = this.state.selectedCampaignId || undefined;
     try {
-      const [summary, campaignsRes, agentsRes, devicesRes, directory, funnel, anomalies, simState, compliance] = await Promise.all([
-        this.api.getOpsSummary(cid),
-        this.api.getCampaigns().catch(() => ({ campaigns: [] })),
-        this.api.getAgents().catch(() => ({ agents: [] })),
-        this.api.getDevices().catch(() => ({ devices: [] })),
-        this.api.getDirectory(this.state.selectedCity).catch(() => null),
-        this.api.getAnalyticsFunnel(cid).catch(() => null),
-        this.api.getAnalyticsAnomalies().catch(() => null),
-        this.api.getSimState().catch(() => null),
-        this.api.getCompliance().catch(() => null),
-      ]);
+      const [summary, campaignsRes, agentsRes, devicesRes, directory, funnel, anomalies, simRes, compliance] =
+        await Promise.all([
+          this.api.getOpsSummary(cid),
+          this.api.getCampaigns().catch(() => ({ campaigns: [] })),
+          this.api.getAgents().catch(() => ({ agents: [] })),
+          this.api.getDevices().catch(() => ({ devices: [] })),
+          this.api.getDirectory(this.state.selectedCity).catch(() => null),
+          this.api.getAnalyticsFunnel({ campaignId: cid }).catch(() => null),
+          this.api.getAnalyticsAnomalies({ campaignId: cid }).catch(() => null),
+          this.api.getSimState().catch(() => ({ state: null, forbidden: false })),
+          this.api.getCompliance().catch(() => null),
+        ]);
       const campaigns = Array.isArray(campaignsRes.campaigns)
         ? (campaignsRes.campaigns as WorkspaceDatasets["campaigns"])
         : [];
@@ -247,22 +358,32 @@ class MarketingStore {
       const devices = Array.isArray(devicesRes.devices)
         ? (devicesRes.devices as WorkspaceDatasets["devices"])
         : [];
-      const nextCampaign = this.state.selectedCampaignId || campaigns[0]?.id || "";
+      const nextCampaign =
+        this.state.selectedCampaignId && campaigns.some((c) => c.id === this.state.selectedCampaignId)
+          ? this.state.selectedCampaignId
+          : campaigns[0]?.id || "";
+      const simEnabled = summary.simEnabled !== undefined ? summary.simEnabled : !simRes.forbidden;
+      const banditArms = Array.isArray(summary.overview.banditArms)
+        ? summary.overview.banditArms
+        : this.state.datasets.banditArms;
       this.update({
         authStatus: "authed",
         authMessage: null,
         summary,
+        simEnabled,
+        gmailDraftsEnabled: summary.gmailDraftsEnabled ?? this.state.gmailDraftsEnabled,
         directory: directory ?? this.state.directory,
         funnel: funnel ?? this.state.funnel,
         anomalies: anomalies ?? this.state.anomalies,
-        simState: simState ?? this.state.simState,
-        compliance: compliance ?? summary.overview.compliance ?? this.state.compliance,
+        simState: simRes.state ?? (simEnabled ? this.state.simState : null),
+        compliance: compliance ?? summary.overview.compliance ?? summary.compliance ?? this.state.compliance,
         selectedCampaignId: nextCampaign,
         datasets: {
           ...this.state.datasets,
           campaigns,
           agents,
           devices,
+          banditArms,
         },
       });
     } catch (err) {
@@ -280,21 +401,31 @@ class MarketingStore {
   async loadWorkspaceData(workspace: WorkspaceId) {
     if (this.state.authStatus !== "authed" && !this.state.token) return;
     const cid = this.state.selectedCampaignId || undefined;
+    this.update({ workspaceLoading: true });
     try {
       if (workspace === "analytics") {
-        const [timeseries, cohorts, heatmap, attribution, funnel] = await Promise.all([
-          this.api.getAnalyticsTimeSeries("day", cid).catch(() => null),
-          this.api.getAnalyticsCohorts(cid).catch(() => null),
-          this.api.getAnalyticsHeatmap(cid).catch(() => null),
-          this.api.getAnalyticsAttribution(this.state.attributionModel, cid).catch(() => null),
-          this.api.getAnalyticsFunnel(cid).catch(() => null),
+        const params = buildAnalyticsParams(this.state.selectedCampaignId, this.state.analyticsFilters);
+        const [timeseries, cohorts, heatmap, attribution, funnel, banditRes] = await Promise.all([
+          this.api.getAnalyticsTimeSeries(this.state.analyticsFilters.granularity, params).catch(() => null),
+          this.api.getAnalyticsCohorts(params).catch(() => null),
+          this.api.getAnalyticsHeatmap(params).catch(() => null),
+          this.api.getAnalyticsAttribution(this.state.attributionModel, params).catch(() => null),
+          this.api.getAnalyticsFunnel(params).catch(() => null),
+          this.api.getBanditArms(cid).catch(() => ({ arms: [] })),
         ]);
+        const banditArms = Array.isArray(banditRes.arms) && banditRes.arms.length > 0
+          ? (banditRes.arms as WorkspaceDatasets["banditArms"])
+          : (this.state.summary?.overview.banditArms ?? this.state.datasets.banditArms);
         this.update({
           timeseries: timeseries ?? this.state.timeseries,
           cohorts: cohorts ?? this.state.cohorts,
           heatmap: heatmap ?? this.state.heatmap,
           attribution: attribution ?? this.state.attribution,
           funnel: funnel ?? this.state.funnel,
+          datasets: {
+            ...this.state.datasets,
+            banditArms,
+          },
         });
       } else if (workspace === "outreach") {
         const [dealsRes, qrRes, vipsRes, videosRes, outreachRes, humansRes] = await Promise.all([
@@ -302,10 +433,11 @@ class MarketingStore {
           this.api.getQrBatches().catch(() => ({ batches: [] })),
           this.api.getVips().catch(() => ({ prospects: [] })),
           this.api.getVideos().catch(() => ({ assets: [] })),
-          this.api.getOutreach().catch(() => ({ messages: [] })),
+          this.api.getOutreach().catch(() => ({ messages: [], gmailDraftsEnabled: false })),
           this.api.getHumans().catch(() => ({ humans: [] })),
         ]);
         this.update({
+          gmailDraftsEnabled: outreachRes.gmailDraftsEnabled === true,
           datasets: {
             ...this.state.datasets,
             deals: dealsRes.deals as WorkspaceDatasets["deals"],
@@ -317,13 +449,15 @@ class MarketingStore {
           },
         });
       } else if (workspace === "trust") {
-        const [tasksRes, proofsRes, afRes, humansRes, supRes, compliance] = await Promise.all([
+        const [tasksRes, proofsRes, afRes, humansRes, supRes, compliance, intakeRes, playbookRes] = await Promise.all([
           this.api.getTasks().catch(() => ({ tasks: [] })),
           this.api.getProofs().catch(() => ({ proofs: [] })),
           this.api.getAntiFraud().catch(() => ({ claims: [] })),
           this.api.getHumans().catch(() => ({ humans: [] })),
           this.api.getSuppressions().catch(() => ({ suppressions: [] })),
           this.api.getCompliance().catch(() => null),
+          this.api.getIntakeCandidates().catch(() => null),
+          this.api.getPlaybookHealth().catch(() => null),
         ]);
         this.update({
           compliance: compliance ?? this.state.compliance,
@@ -334,6 +468,8 @@ class MarketingStore {
             claims: afRes.claims as WorkspaceDatasets["claims"],
             humans: humansRes.humans as WorkspaceDatasets["humans"],
             suppressions: supRes.suppressions as WorkspaceDatasets["suppressions"],
+            intakeCandidates: intakeRes?.candidates ?? this.state.datasets.intakeCandidates,
+            playbookHealth: playbookRes?.platforms ?? this.state.datasets.playbookHealth,
           },
         });
       } else if (workspace === "fleet") {
@@ -343,8 +479,9 @@ class MarketingStore {
           this.api.getMockTraffic().catch(() => null),
         ]);
         const traces = trajRes?.traces ?? [];
-        const selectedTraceId = this.state.datasets.selectedTraceId ?? traces[0]?.traceId ?? null;
-        let selectedTraceSpans = this.state.datasets.selectedTraceSpans;
+        const hasCurrent = traces.some((t) => t.traceId === this.state.datasets.selectedTraceId);
+        const selectedTraceId = hasCurrent ? this.state.datasets.selectedTraceId : (traces[0]?.traceId ?? null);
+        let selectedTraceSpans = hasCurrent ? this.state.datasets.selectedTraceSpans : [];
         if (selectedTraceId) {
           const detail = await this.api.getTrajectoryDetail(selectedTraceId).catch(() => null);
           if (detail) selectedTraceSpans = detail.spans;
@@ -363,6 +500,8 @@ class MarketingStore {
       }
     } catch (err) {
       if (err instanceof Error) this.pushToast("destructive", err.message);
+    } finally {
+      this.update({ workspaceLoading: false });
     }
   }
 
@@ -375,7 +514,8 @@ class MarketingStore {
   }
 
   async runSlice(params: { metric: string; groupBy: string[]; granularity: string }) {
-    const result = await this.api.querySlice(params).catch((err: unknown) => {
+    const filter = buildAnalyticsParams(this.state.selectedCampaignId, this.state.analyticsFilters);
+    const result = await this.api.querySlice({ ...params, filter }).catch((err: unknown) => {
       this.pushToast("destructive", err instanceof Error ? err.message : "Slice query failed");
       return null;
     });
@@ -387,14 +527,19 @@ class MarketingStore {
   async sendSimCommand(command: Record<string, unknown>, toastLabel?: string) {
     try {
       const res = await this.api.sendSimCommand(command);
-      if (res?.state) {
+      if (res === null) {
+        this.update({ simEnabled: false });
+        this.pushToast("destructive", "Simulation routes are disabled in this environment.");
+        return;
+      }
+      if (res.state) {
         this.update({ simState: res.state });
       } else {
-        const fresh = await this.api.getSimState().catch(() => null);
-        if (fresh) this.update({ simState: fresh });
+        const fresh = await this.api.getSimState().catch(() => ({ state: null, forbidden: false }));
+        if (fresh.state) this.update({ simState: fresh.state });
       }
-      if (res && res.ok === false && res.reason) {
-        this.pushToast("destructive", res.reason);
+      if (res.ok === false) {
+        this.pushToast("destructive", res.reason ?? "Simulation command rejected");
       } else if (toastLabel) {
         this.pushToast("ok", toastLabel);
       }
@@ -408,15 +553,36 @@ class MarketingStore {
     try {
       const res = await this.api.runLaunchSim({ days: 14, seeds: [11], quick: true, cities: [city] });
       const summary = res.summary ?? {};
+      const seedVal = typeof summary.seed === "number" ? summary.seed : undefined;
+      const seeds = Array.isArray(summary.seeds)
+        ? (summary.seeds as number[])
+        : seedVal !== undefined
+          ? [seedVal]
+          : [11];
+      const pass =
+        typeof summary.allBlockingPass === "boolean"
+          ? summary.allBlockingPass
+          : typeof summary.passed === "boolean"
+            ? summary.passed
+            : false;
+      const blockingPassed = typeof summary.blockingPassed === "number" ? summary.blockingPassed : undefined;
+      const blockingTotal = typeof summary.blockingTotal === "number" ? summary.blockingTotal : undefined;
       this.update({
         lastLaunchSim: {
           digest: typeof summary.digest === "string" ? summary.digest : undefined,
-          seeds: Array.isArray(summary.seeds) ? (summary.seeds as number[]) : [11],
-          pass: typeof summary.passed === "boolean" ? summary.passed : true,
+          seeds,
+          pass,
+          blockingPassed,
+          blockingTotal,
           summary,
         },
       });
-      this.pushToast("ok", `Simulated ${city.toUpperCase()} launch`);
+      this.pushToast(
+        pass ? "ok" : "destructive",
+        pass
+          ? `Simulated ${city.toUpperCase()} launch (${blockingPassed ?? "all"}/${blockingTotal ?? "all"} gates passed)`
+          : `Sim ${city.toUpperCase()} failed (${blockingPassed ?? 0}/${blockingTotal ?? 0} blocking gates)`,
+      );
     } catch (err) {
       this.pushToast("destructive", err instanceof Error ? err.message : "Simulation run failed");
     }
@@ -434,6 +600,36 @@ class MarketingStore {
     });
   }
 
+  recordDeviceDiagnostics(diagnostics: Record<string, unknown> | null) {
+    this.update({ lastDeviceDiagnostics: diagnostics });
+  }
+
+  recordGmailPoll(result: GmailPollResult) {
+    this.update({ lastGmailPoll: result });
+  }
+
+  recordGmailReceipt(receipt: GmailActionReceipt) {
+    this.update({ lastGmailReceipt: receipt });
+  }
+
+  async refreshGmailConnection(verify = false) {
+    if (this.state.authStatus !== "authed" || this.state.gmailCheck === "verifying") return;
+    if (!verify && this.state.gmailCheck === "detecting") return;
+    const request = ++this.gmailRequest;
+    const nextCheck = verify ? "verifying" : this.state.gmailStatus ? "idle" : "detecting";
+    this.update({ gmailCheck: nextCheck, gmailCheckError: null });
+    try {
+      const gmailStatus = verify ? await this.api.checkGmailConnection() : await this.api.getGmailStatus();
+      if (request === this.gmailRequest) this.update({ gmailStatus, gmailCheck: "idle" });
+    } catch (err) {
+      if (request === this.gmailRequest) this.update({
+        gmailStatus: null,
+        gmailCheck: "idle",
+        gmailCheckError: err instanceof Error ? err.message : "Could not check the local Chrome connection.",
+      });
+    }
+  }
+
   private scheduleRefresh() {
     if (this.refreshTimer) return;
     this.refreshTimer = setTimeout(() => {
@@ -443,8 +639,43 @@ class MarketingStore {
     }, 350);
   }
 
+  private startFallbackPolling() {
+    if (this.pollInterval || !this.state.token) return;
+    this.pollInterval = setInterval(() => {
+      if (!this.state.token || this.state.sseConnected) return;
+      void this.loadCore();
+      void this.loadWorkspaceData(this.state.workspace);
+    }, FALLBACK_POLL_MS);
+  }
+
+  private stopFallbackPolling() {
+    if (this.pollInterval) {
+      clearInterval(this.pollInterval);
+      this.pollInterval = null;
+    }
+  }
+
+  private scheduleSseReconnect() {
+    if (this.sseReconnectTimer || !this.state.token) return;
+    const delay = Math.min(MAX_SSE_BACKOFF_MS, 2_000 * 2 ** Math.min(4, this.sseReconnectAttempt));
+    this.sseReconnectAttempt += 1;
+    this.sseReconnectTimer = setTimeout(() => {
+      this.sseReconnectTimer = null;
+      if (this.state.token) {
+        this.connectSse();
+      }
+    }, delay);
+  }
+
   connectSse() {
-    this.disconnectSse();
+    if (this.sseAbort) {
+      this.sseAbort.abort();
+      this.sseAbort = null;
+    }
+    if (this.sseReconnectTimer) {
+      clearTimeout(this.sseReconnectTimer);
+      this.sseReconnectTimer = null;
+    }
     if (!this.state.token) return;
     const controller = new AbortController();
     this.sseAbort = controller;
@@ -458,8 +689,12 @@ class MarketingStore {
         });
         if (!res.ok || !res.body) {
           this.update({ sseConnected: false });
+          this.startFallbackPolling();
+          if (res.status !== 401) this.scheduleSseReconnect();
           return;
         }
+        this.sseReconnectAttempt = 0;
+        this.stopFallbackPolling();
         this.update({ sseConnected: true });
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -472,13 +707,25 @@ class MarketingStore {
           buffer = frames.pop() ?? "";
           if (frames.some((frame) => frame.includes("data:"))) {
             this.scheduleRefresh();
+            if (
+              this.state.gmailStatus !== null &&
+              frames.some((frame) => frame.includes("outreach") || frame.includes("compliance"))
+            ) {
+              void this.refreshGmailConnection(false);
+            }
           }
         }
       } catch {
-        this.update({ sseConnected: false });
+        if (!controller.signal.aborted) {
+          this.update({ sseConnected: false });
+        }
       } finally {
         if (this.sseAbort === controller) {
           this.update({ sseConnected: false });
+          if (!controller.signal.aborted && this.state.token) {
+            this.startFallbackPolling();
+            this.scheduleSseReconnect();
+          }
         }
       }
     };
@@ -491,10 +738,16 @@ class MarketingStore {
       this.sseAbort.abort();
       this.sseAbort = null;
     }
+    if (this.sseReconnectTimer) {
+      clearTimeout(this.sseReconnectTimer);
+      this.sseReconnectTimer = null;
+    }
+    this.stopFallbackPolling();
     if (this.refreshTimer) {
       clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
     }
+    this.sseReconnectAttempt = 0;
     this.update({ sseConnected: false });
   }
 }

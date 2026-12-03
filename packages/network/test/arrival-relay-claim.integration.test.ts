@@ -1,7 +1,11 @@
 import { expect, test } from "vitest";
-import { MINUTE, SimClock } from "@thenetwork/core";
+import { DAY, MINUTE, SimClock } from "@thenetwork/core";
+import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
+import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import type { QueueRow } from "../../blooio/src/outbound-queue.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
+import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
+import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
@@ -18,12 +22,18 @@ test.skipIf(!pgAvailable).each([
   { name: "phase closed", kind: "transactional" as QueueRow["kind"], claimAt: START_MS + 70 * MINUTE, mutate: "none" as const, sent: false },
   { name: "meetup met", kind: "transactional" as QueueRow["kind"], claimAt: START_MS + 15 * MINUTE, mutate: "met" as const, sent: false },
   { name: "venue pivoted", kind: "transactional" as QueueRow["kind"], claimAt: START_MS + 15 * MINUTE, mutate: "pivot" as const, sent: false },
+  { name: "same-venue reschedule with an older queued row", kind: "transactional" as QueueRow["kind"], claimAt: START_MS + DAY + 15 * MINUTE, mutate: "reschedule" as const, sent: false },
+  { name: "legacy queued cue with overlapping booking windows", kind: "transactional" as QueueRow["kind"], claimAt: START_MS - 15 * MINUTE, mutate: "reschedule" as const, rescheduledStart: START_MS - 30 * MINUTE, sent: false },
+  { name: "same-venue reschedule after a signed cue", claimAt: START_MS + DAY + 15 * MINUTE, mutate: "reschedule" as const, signedRevision: 0, sent: false },
+  { name: "new signed cue after reschedule", claimAt: START_MS + 45 * MINUTE, mutate: "none" as const, signedRevision: 1, sent: true },
   { name: "member dropped", kind: "transactional" as QueueRow["kind"], claimAt: START_MS + 15 * MINUTE, mutate: "drop" as const, sent: false },
   { name: "panic halted", kind: "transactional" as QueueRow["kind"], claimAt: START_MS + 15 * MINUTE, mutate: "panic" as const, sent: false },
 ])(
-  "a queued arrival relay rechecks phase, met status, venue, confirmation, and panic on real Postgres ($name)", async scenario => {
+  "a queued arrival relay rechecks schedule, phase, met status, venue, confirmation, and panic on real Postgres ($name)", async scenario => {
     const url = await migratedDb("arrival_relay_claim");
+    const sql = new SQL(url);
     const clock = new SimClock(START_MS - 80 * MINUTE);
+    const turnSecret = "synthetic-arrival-relay-revision-signing-key";
     const app = APPS.friends;
     const appRuntime = "friends:nyc";
     const people = [
@@ -38,7 +48,8 @@ test.skipIf(!pgAvailable).each([
       },
     } });
     const service = new NetworkService({ url, clock, log: () => {}, photoStorage: null, adapter, networks: [{ id: appRuntime }],
-      env: { PLATFORM_ENV: "dev" }, network: { plans: false, growth: false } });
+      env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: turnSecret }, network: { plans: false, growth: false } });
+    let signedServer: HttpServer | undefined;
     try {
       await service.start();
       const rt = service.runtimes.get(appRuntime)!;
@@ -65,6 +76,7 @@ test.skipIf(!pgAvailable).each([
       const opp = saved.opps.find(o => o.id === oppId)!;
       expect(opp.stage).toBe("scheduled");
       opp.meetingAt = START_MS;
+      if (scenario.signedRevision !== undefined) opp.scheduleRevision = scenario.signedRevision;
       const meetup = saved.meetups!.meetups.find(m => m.meetupId === oppId)!;
       meetup.startMs = START_MS;
       meetup.primaryVenueId = "venue-a";
@@ -74,17 +86,36 @@ test.skipIf(!pgAvailable).each([
       meetup.closed = false;
       meetup.met = false;
 
-      const noticeId = `${arrivalRelayDeliveryPrefix}${encodeURIComponent(oppId)}:${encodeURIComponent("venue-a")}:${ids[1]}:1`;
-      const body = "Ari is here near the front entrance.";
-
+      const fixtureNoticeId = `${arrivalRelayDeliveryPrefix}${encodeURIComponent(oppId)}:${encodeURIComponent("venue-a")}:${ids[1]}:1`;
       await adapter.queue.setLineSafety("review");
       await rt.unitOfWork(net => {
         net.importState({ ...net.exportState(), members: saved.members, opps: saved.opps, meetups: saved.meetups });
-        rt.unit.sends.push({
-          id: noticeId, memberId: ids[1], to: people[1]!.e164, body, kind: scenario.kind,
+        if (scenario.kind !== undefined) rt.unit.sends.push({
+          id: fixtureNoticeId, memberId: ids[1], to: people[1]!.e164, body: "Ari is here near the front entrance.", kind: scenario.kind,
           type: "relay", oppId, proactive: scenario.kind === "proactive", system: false, ts: now,
         });
       });
+      let noticeId = fixtureNoticeId;
+      if (scenario.signedRevision !== undefined) {
+        clock.set(START_MS - 15 * MINUTE);
+        const input: TurnRequest = {
+          messageId: "fixture-arrival-blue-jacket", channel: "blooio", transport: "imessage",
+          app: app.id, receivedAt: clock.now(), from: people[0]!.e164, to: null, text: "I'm here wearing a blue jacket.",
+        };
+        const body = JSON.stringify(input);
+        const headers = await svcSign(turnSecret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) });
+        signedServer = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
+        const response = await fetch(`http://127.0.0.1:${signedServer.port}${TURN_PATH}`, {
+          method: "POST", headers: { "content-type": "application/json", ...headers }, body,
+        });
+        expect(response.status).toBe(200);
+        await response.json();
+        const queueRows = await sql<{ id: string; body: string }[]>`select id, body from network.messages
+          where app_id=${app.id} and opportunity_id=${oppId} and member_id=${ids[1]} and type='relay'`;
+        expect(queueRows).toHaveLength(1);
+        expect(queueRows[0]?.body).toContain("blue jacket");
+        noticeId = queueRows[0]!.id;
+      }
       expect(await adapter.queue.statusOf(noticeId)).toBe("retry_scheduled");
 
       if (scenario.mutate !== "none") {
@@ -97,6 +128,11 @@ test.skipIf(!pgAvailable).each([
             currentMeetup.pivoted = true;
             currentMeetup.activeVenueId = "venue-b";
             currentMeetup.venueName = "Venue B";
+          } else if (scenario.mutate === "reschedule") {
+            const currentBooking = current.opps.find(item => item.id === oppId)!;
+            currentBooking.scheduleRevision = (currentBooking.scheduleRevision ?? 0) + 1;
+            currentBooking.meetingAt = scenario.rescheduledStart ?? START_MS + DAY;
+            currentMeetup.startMs = currentBooking.meetingAt;
           } else if (scenario.mutate === "drop") {
             currentMeetup.confirmed = [ids[0]];
           } else if (scenario.mutate === "panic") {
@@ -120,7 +156,9 @@ test.skipIf(!pgAvailable).each([
       expect(await adapter.queue.statusOf(noticeId)).toBe(scenario.sent ? "sent" : "suppressed_ineligible");
       expect(calls.filter(call => call.idempotencyKey === `tn:${noticeId}`)).toHaveLength(scenario.sent ? 1 : 0);
     } finally {
+      await signedServer?.stop(true);
       await service.close();
+      await sql.close();
       await dropDb(url);
     }
   },

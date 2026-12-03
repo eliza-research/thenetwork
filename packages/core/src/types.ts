@@ -1,6 +1,24 @@
 import type { WorkIntroChannel } from "./generated/workIntroChannel.ts";
+import type { ExchangeItem } from "./exchange.ts";
+import type { StructuredTagRecord } from "./tags/ontology.ts";
 
 export type { WorkIntroChannel };
+
+export interface MemberWorkModes {
+  readonly jobsSeeking: boolean;
+  readonly jobsOffering: boolean;
+  readonly gigsSeeking: boolean;
+  readonly gigsOffering: boolean;
+  readonly cofounderOpen: boolean;
+}
+
+export const DEFAULT_MEMBER_WORK_MODES: MemberWorkModes = {
+  jobsSeeking: true,
+  jobsOffering: false,
+  gigsSeeking: false,
+  gigsOffering: false,
+  cofounderOpen: false,
+};
 
 export type MemberId = string;
 export const LAUNCH_CITIES = ["sf", "nyc", "la", "chicago", "miami"] as const;
@@ -160,6 +178,7 @@ export type EdgeType =
 export interface Edge {
   from: MemberId; to: MemberId; type: EdgeType; strength: number;
   explicit: boolean; createdAt: number;
+  teenPairClaim?: { readonly opportunityId: string | null };
 }
 export type OpportunityKind =
   | "intro" | "group" | "event_coattend" | "help" | "member_intro"
@@ -240,6 +259,10 @@ export interface WorldSnapshot {
   teenIntros?: boolean;
   qualityByMember?: Record<MemberId, QualitySignals>;
   vampireByMember?: Record<MemberId, VampireTelemetry>;
+  reliability?: Record<MemberId, ReliabilityEvidence>;
+  entityTags?: Record<MemberId, readonly StructuredTagRecord[]>;
+  workModesByMember?: Record<MemberId, MemberWorkModes>;
+  exchangeItems?: readonly ExchangeItem[];
 }
 
 // ---- Five-city registry, curated venues, arrival coordination, follow-ups and work intros ----
@@ -466,6 +489,14 @@ export interface CityBarrier {
   reason: string;
 }
 
+export interface CityExternalSlugs {
+  readonly craigslist: string;
+  readonly luma: string;
+  readonly meetupLocation: string;
+  readonly eventbrite: string;
+  readonly openDataSocrata?: string;
+}
+
 export interface CitySpec {
   id: CityId;
   name: string;
@@ -482,6 +513,7 @@ export interface CitySpec {
   groupMaxMinutes: number;
   kmPerMinute: number;
   baseMinutes: number;
+  externalSlugs?: CityExternalSlugs;
   zones: CityZone[];
   neighborhoods: NeighborhoodSpec[];
   barriers: CityBarrier[];

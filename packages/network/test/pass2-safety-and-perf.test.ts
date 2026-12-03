@@ -196,6 +196,25 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
 
     expect(parseArrivalText("This place is completely packed, no tables left")?.state).toBe("venue_full");
 
+    // spec/meetupArrival.md: an arrival update reports what the member said; a negated cue is not an arrival, a meeting, or a closure.
+    expect(parseArrivalText("haven't found them yet")?.state).toBe("cannot_find");
+    expect(parseArrivalText("we haven't met up yet")?.state).toBe("cannot_find");
+    expect(parseArrivalText("still haven't found them")?.state).toBe("cannot_find");
+    expect(parseArrivalText("haven't yet found them")?.state).toBe("cannot_find");
+    expect(parseArrivalText("haven't actually found them")?.state).toBe("cannot_find");
+    expect(parseArrivalText("we haven't met before but I'm here")?.state).toBe("arrived");
+    expect(parseArrivalText("haven't seen this place before, I'm outside")?.state).toBe("arrived");
+    expect(parseArrivalText("I'm not late, I'm here")?.state).toBe("arrived");
+    expect(parseArrivalText("can't wait, found them!")?.state).toBe("met");
+    expect(parseArrivalText("haven't made it yet")).toBeUndefined();
+    expect(parseArrivalText("it's not closed today")).toBeUndefined();
+    expect(parseArrivalText("not at capacity")).toBeUndefined();
+    expect(parseArrivalText("nope, not seated yet")).toBeUndefined();
+    expect(parseArrivalText("I won't be late")).toBeUndefined();
+    expect(parseArrivalText("not on my way yet")).toBeUndefined();
+    expect(parseArrivalText("found them")?.state).toBe("met");
+    expect(parseArrivalText("it's not open")?.state).toBe("venue_closed");
+
     // venue_full pivots to backup WITHOUT quarantining the primary venue
     const fullRes = coord.handleInbound("a", "The cafe is completely full, no tables left!", startMs - 10 * MINUTE);
     expect(fullRes.handled).toBe(true);
@@ -237,6 +256,39 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(minorRes.blockedReason).toBe("minor_policy");
   });
 
+  test("parseArrivalText reads first-person arrivals without 'just' or a singular subject", () => {
+    expect(parseArrivalText("I got here")?.state).toBe("arrived");
+    expect(parseArrivalText("we’re here")?.state).toBe("arrived");
+    expect(parseArrivalText("I walked in")?.state).toBe("arrived");
+    expect(parseArrivalText("we arrived")?.state).toBe("arrived");
+    expect(parseArrivalText("we got here")?.state).toBe("arrived");
+    expect(parseArrivalText("we’re outside")?.state).toBe("arrived");
+    expect(parseArrivalText("we are here")?.state).toBe("arrived");
+    expect(parseArrivalText("just got here")?.state).toBe("arrived");
+    expect(parseArrivalText("I’m here")?.state).toBe("arrived");
+    expect(parseArrivalText("has anyone arrived yet?")).toBeUndefined();
+    expect(parseArrivalText("he arrived")).toBeUndefined();
+    expect(parseArrivalText("they got here")).toBeUndefined();
+    expect(parseArrivalText("got here")).toBeUndefined();
+    expect(parseArrivalText("arrived")).toBeUndefined();
+  });
+  test("parseArrivalText keeps ETAs of 100+ minutes, clamped to 90", () => {
+    expect(parseArrivalText("I’ll be 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("I’m running 120 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("on my way, 120 min out")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("be there in 100 minutes")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("I’ll be 99 minutes late")).toEqual({ state: "late", etaMinutes: 90 });
+    expect(parseArrivalText("I’ll be 10 minutes late")).toEqual({ state: "late", etaMinutes: 10 });
+  });
+
+  test("parseArrivalText binds the duration to the recognized arrival cue", () => {
+    expect(parseArrivalText("I worked for 120 minutes. On my way, 10 minutes away.")).toEqual({ state: "en_route", etaMinutes: 10 });
+    expect(parseArrivalText("On my way, I worked for 120 minutes.")).toEqual({ state: "en_route" });
+    expect(parseArrivalText("I worked for 25 minutes. On my way, 10 minutes away.")).toEqual({ state: "en_route", etaMinutes: 10 });
+    expect(parseArrivalText("On my way. About 999 minutes.")).toEqual({ state: "en_route", etaMinutes: 90 });
+    expect(parseArrivalText("I'm running 10-120 minutes late.")).toEqual({ state: "late", etaMinutes: 10 });
+  });
+
   test("VenueManager.exportState is delta-only (< 1 KB fresh) and preserves round-trip parity for delta and legacy full snapshots", () => {
     const fresh = new VenueManager();
     const freshJson = JSON.stringify(fresh.exportState());
@@ -246,7 +298,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     // Mutate one venue, add one organic venue, record visit & rejection
     const target = ALL_SEED_VENUES.find(v => v.city === "sf")!;
     fresh.quarantineVenue(target.id, "m1", START);
-    const organic = fresh.recordOrganicMention("sf", "Sightglass Roasters", "SoMa / Yerba Buena", START);
+    const organic = fresh.recordOrganicMention("sf", "Sightglass Roasters", "SoMa / Yerba Buena");
     fresh.recordVisit("m1", ALL_SEED_VENUES[0]!.id);
     fresh.recordRejection("m2", ALL_SEED_VENUES[1]!.id);
 

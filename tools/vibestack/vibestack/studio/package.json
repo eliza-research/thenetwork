@@ -35,6 +35,13 @@
     "tailwindcss": "catalog:",
     "uqr": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "@effect/platform-node": "4.1.1",
+    "effect": "4.1.1",
+    "esbuild": "catalog:",
+    "uqr": "catalog:",
+    "vibelang": "0.0.13",
+    "vibelang-runtime": "0.0.13",
+    "vibelang-vite": "0.0.13"
   }
 }

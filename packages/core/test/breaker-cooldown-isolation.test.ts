@@ -80,6 +80,97 @@ describe("MultiSignalCircuitBreaker cooldown preservation", () => {
     expect(breaker.recordDelivery({ ok: true, status: 200 }).state).toBe("closed");
   });
 
+  test.each(["open", "half_open"])("late hard bounces in %s require manual reset without re-tripping the outage", phase => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "resend:late-bounce-isolation",
+      thresholds: { consecutiveServerErrors: 2, baseCooldownMs: 60_000 },
+    });
+
+    for (let i = 0; i < 48; i++) breaker.recordDelivery({ ok: true, status: 200 });
+    breaker.recordDelivery({ ok: true, status: 200, hardBounce: true });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    const firstOpen = breaker.snapshot();
+    expect(firstOpen.state).toBe("open");
+    expect(firstOpen.tripSignal).toBe("http_error");
+    expect(firstOpen.tripCount).toBe(1);
+    expect(firstOpen.requiresManualReset).toBe(false);
+
+    clock.advance(phase === "half_open" ? 60_000 : 10_000);
+    if (phase === "half_open") expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+    for (let i = 0; i < 3; i++) breaker.recordDelivery({ ok: true, status: 200, hardBounce: true });
+    const afterLateBounces = breaker.snapshot();
+
+    expect(afterLateBounces).toMatchObject({
+      state: "open", openedAtMs: firstOpen.openedAtMs, tripCount: firstOpen.tripCount,
+      cooldownUntilMs: firstOpen.cooldownUntilMs, tripSignal: "hard_bounce", tripReason: "hard_bounce_rate_exceeded",
+      requiresManualReset: true, window: { hardBounces: 4 },
+    });
+    clock.advance(900_000);
+    expect(breaker.canDispatch()).toMatchObject({ allowed: false, state: "open", reason: "hard_bounce_rate_exceeded" });
+  });
+
+  test.each(["open", "half_open"])("late spam complaints in %s require manual reset without re-tripping the outage", phase => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "resend:late-complaint-isolation",
+      thresholds: { consecutiveServerErrors: 2, baseCooldownMs: 60_000 },
+    });
+
+    for (let i = 0; i < 97; i++) breaker.recordDelivery({ ok: true, status: 200 });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    const firstOpen = breaker.snapshot();
+    expect(firstOpen.tripCount).toBe(1);
+
+    clock.advance(phase === "half_open" ? 60_000 : 10_000);
+    if (phase === "half_open") expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+    breaker.recordDelivery({ ok: true, status: 200, spamComplaint: true });
+    breaker.recordDelivery({ ok: true, status: 200, spamComplaint: true });
+    const afterLateComplaints = breaker.snapshot();
+
+    expect(afterLateComplaints).toMatchObject({
+      state: "open", openedAtMs: firstOpen.openedAtMs, tripCount: firstOpen.tripCount,
+      cooldownUntilMs: firstOpen.cooldownUntilMs, tripSignal: "spam_complaint", tripReason: "spam_complaint_hard_ceiling",
+      requiresManualReset: true, window: { spamComplaints: 2 },
+    });
+    clock.advance(900_000);
+    expect(breaker.canDispatch()).toMatchObject({ allowed: false, state: "open", reason: "spam_complaint_hard_ceiling" });
+  });
+
+  test.each(["open", "half_open"])("late stops in %s retain the first manual reason and the original outage cooldown", phase => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = new MultiSignalCircuitBreaker({
+      clock,
+      scopeKey: "resend:late-stop-isolation",
+      thresholds: { consecutiveServerErrors: 2, baseCooldownMs: 60_000 },
+    });
+
+    for (let i = 0; i < 17; i++) breaker.recordDelivery({ ok: true, status: 200 });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    breaker.recordDelivery({ ok: false, status: 503 });
+    const firstOpen = breaker.snapshot();
+    expect(firstOpen.tripCount).toBe(1);
+
+    clock.advance(phase === "half_open" ? 60_000 : 10_000);
+    if (phase === "half_open") expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+    breaker.recordDelivery({ ok: true, status: 200, stopped: true });
+    clock.advance(10_000);
+    breaker.recordDelivery({ ok: true, status: 200, stopped: true });
+    const afterLateStop = breaker.snapshot();
+
+    expect(afterLateStop).toMatchObject({
+      state: "open", openedAtMs: firstOpen.openedAtMs, tripCount: firstOpen.tripCount,
+      cooldownUntilMs: firstOpen.cooldownUntilMs, tripSignal: "stop_rate", tripReason: "stop_rate_500_bps",
+      requiresManualReset: true, window: { stops: 2 },
+    });
+    clock.advance(900_000);
+    expect(breaker.canDispatch()).toMatchObject({ allowed: false, state: "open", reason: "stop_rate_500_bps" });
+  });
+
   test("queue_pressure toggling true then false after cooldown elapsed before canDispatch does not bypass half_open", () => {
     const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
     const breaker = new MultiSignalCircuitBreaker({

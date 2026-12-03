@@ -1,8 +1,23 @@
 // Quiet hours in the recipient's local time zone (PRD 32.2, 32.9, 36.1).
 // Default window 21:00-09:00 local: the PRD's "not after 9pm" example, inside Blooio's suggested 8am-8pm-ish
 // sending window for new conversations. Replies to a member's own message and compliance replies are exempt.
-import { CITY_TZ as CORE_CITY_TZ, cityTimezone, getCity, withinQuietHours } from "@thenetwork/core";
+import { CITY_TZ as CORE_CITY_TZ, MINUTE, cityTimezone, getCity, withinQuietHours } from "@thenetwork/core";
 import { applyQuietHoursSpread } from "../../core/src/pacing/jitter.ts";
+
+interface ZonedDateTime {
+  readonly epochMilliseconds: number;
+  readonly hour: number;
+  readonly minute: number;
+  readonly second: number;
+  readonly millisecond: number;
+  getTimeZoneTransition(direction: "next"): ZonedDateTime | null;
+}
+
+declare const Temporal: {
+  Instant: {
+    fromEpochMilliseconds(ms: number): { toZonedDateTimeISO(timeZone: string): ZonedDateTime };
+  };
+};
 
 export interface QuietSpreadOptions {
   key: string;
@@ -41,19 +56,29 @@ export function isQuietAt(ms: number, tz: string, w: QuietWindow = DEFAULT_QUIET
   return withinQuietHours(localMinutes(ms, tz), w.startHour * 60, w.endHour * 60);
 }
 
-/** The first instant at or after `ms` that is outside quiet hours (minute precision, DST-safe by re-checking). */
+/** The first instant at or after `ms` that is outside quiet hours. */
 export function nextAllowedAt(ms: number, tz: string, w: QuietWindow = DEFAULT_QUIET, spread?: QuietSpreadOptions): number {
   if (!isQuietAt(ms, tz, w)) return ms;
-  const mins = localMinutes(ms, tz);
   const end = w.endHour * 60;
-  const until = mins < end ? end - mins : 24 * 60 - mins + end;
-  let t = ms - (ms % 60_000) + until * 60_000;
-  for (let i = 0; i < 8 && isQuietAt(t, tz, w); i++) t += 15 * 60_000;
-  while (t - 60_000 > ms && !isQuietAt(t - 60_000, tz, w)) t -= 60_000;
-  if (spread && spread.windowMs && spread.windowMs > 0) {
-    return applyQuietHoursSpread(t, spread.key, spread.windowMs);
+  let cursor = Temporal.Instant.fromEpochMilliseconds(Math.floor(ms)).toZonedDateTimeISO(tz);
+  let openAt: number;
+  for (;;) {
+    const minutes = cursor.hour * 60 + cursor.minute;
+    const untilEnd = minutes < end ? end - minutes : 24 * 60 - minutes + end;
+    const minuteStart = cursor.epochMilliseconds - cursor.second * 1000 - cursor.millisecond;
+    openAt = minuteStart + untilEnd * MINUTE;
+    const transition = cursor.getTimeZoneTransition("next");
+    if (!transition || openAt < transition.epochMilliseconds) break;
+    if (!isQuietAt(transition.epochMilliseconds, tz, w)) {
+      openAt = transition.epochMilliseconds;
+      break;
+    }
+    cursor = transition;
   }
-  return t;
+  if (spread && spread.windowMs && spread.windowMs > 0) {
+    return applyQuietHoursSpread(openAt, spread.key, spread.windowMs);
+  }
+  return openAt;
 }
 
 export const CITY_TZ: Record<string, string> = {

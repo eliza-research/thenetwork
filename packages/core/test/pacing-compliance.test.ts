@@ -88,6 +88,17 @@ describe("HierarchicalGcraLimiter", () => {
     expect(restored.prune(DAY)).toBe(1);
     expect(restored.snapshot()).toEqual({});
   });
+
+  test("preserves remaining pacing window across backward clock steps without spurious lockout", () => {
+    let now = Date.UTC(2026, 10, 27, 18, 5, 0);
+    const limiter = new HierarchicalGcraLimiter({ clock: { now: () => now } });
+    const specs = buildHierarchySpecs({
+      platform: { key: "route:api_global", limit: 600, windowMs: MINUTE, burst: 10 },
+    });
+    expect(limiter.tryReserve(specs).allowed).toBe(true);
+    now = Date.UTC(2026, 10, 27, 18, 0, 0);
+    expect(limiter.tryReserve(specs).allowed).toBe(true);
+  });
 });
 
 describe("AimdController", () => {
@@ -326,6 +337,37 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     });
     expect(goodEmail.ok).toBe(true);
     expect(goodEmail.violations).toEqual([]);
+
+    const goodGmailLocal = lintComplianceCopy({
+      channel: "email",
+      transport: "gmail_local",
+      subject: "Quick intro in SoHo",
+      text: [
+        "Hi Elena, read your distributed systems paper and wanted to connect.",
+        "---",
+        "Sent by The Network's AI assistant on behalf of The Network.",
+        "The Network Ops, 228 Park Ave S Suite 49120, New York, NY 10003",
+        "Unsubscribe instantly: https://ops.ntwrk.party/api/unsubscribe?token=abc or reply STOP.",
+      ].join("\n"),
+      isCommercial: true,
+      isAiGenerated: true,
+    });
+    expect(goodGmailLocal.ok).toBe(true);
+    expect(goodGmailLocal.violations).toEqual([]);
+
+    const badGmailLocal = lintComplianceCopy({
+      channel: "email",
+      transport: "gmail_local",
+      subject: "Quick intro",
+      text: "Hello from SoHo without a footer or sender note.",
+      isCommercial: true,
+      isAiGenerated: true,
+    });
+    expect(badGmailLocal.ok).toBe(false);
+    expect(badGmailLocal.violations).toContain("missing_postal_address");
+    expect(badGmailLocal.violations).toContain("missing_unsubscribe_copy");
+    expect(badGmailLocal.violations).toContain("missing_ai_disclosure");
+    expect(badGmailLocal.violations).not.toContain("missing_rfc8058_headers");
 
     const badCreator = lintComplianceCopy({
       channel: "creator",

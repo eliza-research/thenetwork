@@ -5,9 +5,9 @@
 // network.channel_identities (phones and emails).
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import {
-  ADULT_AGE, DAY, isAppId, isBusinessDomain, temporaryPresenceWindow,
-  type Edge, type EdgeType, type Facet, type Intent, type Member, type MemberId, type ParticipationState,
-  type Presence, type Proposal, type QualitySignals, type ReliabilityEvidence, type VampireTelemetry, type WorldSnapshot,
+  ADULT_AGE, DAY, isAppId, isBusinessDomain, isCity, temporaryPresenceWindow,
+  type City, type Edge, type EdgeType, type ExchangeCategory, type ExchangeItem, type ExchangeItemStatus, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory, type Facet, type Intent, type Member, type MemberId, type MemberWorkModes, type ParticipationState,
+  type Presence, type Proposal, type QualitySignals, type ReliabilityEvidence, type StructuredTagRecord, type TagFacetSlug, type TagFilterMode, type TagPolarity, type TagPrivacyScope, type TagProvenance, type VampireTelemetry, type WorldSnapshot,
 } from "@thenetwork/core";
 import { isVoipLineType } from "../../platform/src/accounts.ts";
 
@@ -165,6 +165,7 @@ async function optionalQuery<T>(run: () => Promise<T[]>): Promise<T[]> {
 }
 
 interface PairRow { from_id: string; to_id: string; created_at: Date }
+interface TeenPairRow extends PairRow { origin_opportunity_id: string | null }
 
 /** App isolation always applies. Runtime conversation ownership names homeCities; other readers may use physical city/presence scope. */
 export interface SnapshotScope { app: string; city?: string; homeCities?: readonly string[];
@@ -172,6 +173,7 @@ export interface SnapshotScope { app: string; city?: string; homeCities?: readon
   purpose?: "profile_review";
   /** Network runtime only. Adds a boolean for a cleared signup restriction. */
   includeMaturedSignup?: boolean;
+  includeTeenPairClaims?: boolean;
   /** Console roles read app-scoped views that omit raw birth_date and birth-range columns. */
   console?: boolean;
 }
@@ -197,6 +199,8 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
   const nowDate = new Date(now);
   const recentSince = new Date(now - 30 * DAY);
   const scoped = scope.homeCities !== undefined || scope.city !== undefined;
+  const includeTeenPairClaims = scope.includeTeenPairClaims === true && !scope.console;
+  const teenPairOrigin = includeTeenPairClaims ? sql`a.origin_opportunity_id` : sql`null::text`;
   const scopedCte = () => scope.homeCities !== undefined
     ? sql`with scoped_members as (
         select id from network.members
@@ -220,7 +224,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
       )`;
   const [
     members, facets, intents, presence, edges, recent, parts, personBlocks, events, accepted, teenAvoid,
-    quarantinedRows, boundaryRows, reliabilityRows, lineTypeRows,
+    quarantinedRows, boundaryRows, reliabilityRows, lineTypeRows, entityTagRows, workModeRows, exchangeRows,
   ] = await Promise.all([
     scoped
       ? sql<SnapshotMemberRow[]>`${scopedCte()}
@@ -301,12 +305,12 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           order by o.created_at, o.id, p.member_id`,
     teenFriendApp(app)
       ? (scoped
-        ? sql<PairRow[]>`${scopedCte()}
-            select a.from_id, a.to_id, a.at as created_at from platform.teen_pair_avoid_members a
+        ? sql<TeenPairRow[]>`${scopedCte()}
+            select a.from_id, a.to_id, a.at as created_at, ${teenPairOrigin} as origin_opportunity_id from platform.teen_pair_avoid_members a
             join scoped_members sf on sf.id = a.from_id
             join scoped_members st on st.id = a.to_id
             where a.app_id = ${app} order by a.from_id, a.to_id`
-        : sql<PairRow[]>`select a.from_id, a.to_id, a.at as created_at from platform.teen_pair_avoid_members a
+        : sql<TeenPairRow[]>`select a.from_id, a.to_id, a.at as created_at, ${teenPairOrigin} as origin_opportunity_id from platform.teen_pair_avoid_members a
             where a.app_id = ${app} order by a.from_id, a.to_id`)
       : [],
     scope.console ? [] : optionalQuery(() => scoped
@@ -342,25 +346,21 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           order by m.id, s.kind, s.reporter_hash`),
     scope.console ? [] : optionalQuery(() => scoped
       ? sql<Record<string, any>[]>`${scopedCte()}
-          select distinct on (m.id) m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
+          select m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
             r.reschedule_churn, r.clean_streak, r.resolved_90d, r.completed_90d, r.provisional_no_show
           from network.members m
           join scoped_members sm on sm.id = m.id
-          left join platform.people p on p.id = m.person_id
-          join platform.member_reliability r
-            on (r.person_id = m.person_id::text or (p.phone_hash is not null and r.phone_hash = p.phone_hash))
+          join platform.member_reliability r on r.person_id = m.person_id::text
           where m.app_id = ${app} and (r.strikes > 0 or r.provisional_no_show = true)
-          order by m.id, r.strikes desc, r.updated_at desc`
+          order by m.id`
       : sql<Record<string, any>[]>`
-          select distinct on (m.id) m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
+          select m.id as member_id, r.strikes, r.late_cancels_4h, r.late_cancels_24h,
             r.reschedule_churn, r.clean_streak, r.resolved_90d, r.completed_90d, r.provisional_no_show
           from network.members m
-          left join platform.people p on p.id = m.person_id
-          join platform.member_reliability r
-            on (r.person_id = m.person_id::text or (p.phone_hash is not null and r.phone_hash = p.phone_hash))
+          join platform.member_reliability r on r.person_id = m.person_id::text
           where m.app_id = ${app} and m.account_status not in ('invited', 'removed')
             and (r.strikes > 0 or r.provisional_no_show = true)
-          order by m.id, r.strikes desc, r.updated_at desc`),
+          order by m.id`),
     scope.console ? [] : optionalQuery(() => scoped
       ? sql<{ member_id: string; line_type: string | null }[]>`${scopedCte()}
           select m.id as member_id, ms.profile->>'phoneLineType' as line_type
@@ -376,6 +376,59 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           where m.app_id = ${app} and m.account_status not in ('invited', 'removed')
             and ms.profile ? 'phoneLineType'
           order by m.id`),
+    scope.console ? [] : optionalQuery(() => scoped
+      ? sql<{
+          member_id: string; tag_id: string; facet: string; polarity: string; filter_mode: string;
+          privacy_scope: string; provenance: string; confidence_pm: number; confirmed_by_member: boolean;
+        }[]>`${scopedCte()}
+          select t.member_id, t.tag_id, t.facet, t.polarity, t.filter_mode, t.privacy_scope,
+            t.provenance, t.confidence_pm, t.confirmed_by_member
+          from network.entity_tags t
+          join scoped_members sm on sm.id = t.member_id
+          where t.app_id = ${app} and t.entity_type = 'member'
+          order by t.member_id, t.tag_id, t.polarity`
+      : sql<{
+          member_id: string; tag_id: string; facet: string; polarity: string; filter_mode: string;
+          privacy_scope: string; provenance: string; confidence_pm: number; confirmed_by_member: boolean;
+        }[]>`
+          select t.member_id, t.tag_id, t.facet, t.polarity, t.filter_mode, t.privacy_scope,
+            t.provenance, t.confidence_pm, t.confirmed_by_member
+          from network.entity_tags t
+          where t.app_id = ${app} and t.entity_type = 'member'
+          order by t.member_id, t.tag_id, t.polarity`),
+    scope.console || (!isBusinessDomain(app) && app !== "ntwrk") ? [] : optionalQuery(() => scoped
+      ? sql<{
+          member_id: string; jobs_seeking: boolean; jobs_offering: boolean;
+          gigs_seeking: boolean; gigs_offering: boolean; cofounder_open: boolean;
+        }[]>`${scopedCte()}
+          select m.id as member_id, w.jobs_seeking, w.jobs_offering, w.gigs_seeking, w.gigs_offering, w.cofounder_open
+          from network.members m
+          join scoped_members sm on sm.id = m.id
+          join platform.member_work_modes w on w.person_id = m.person_id
+          where m.app_id = ${app} order by m.id`
+      : sql<{
+          member_id: string; jobs_seeking: boolean; jobs_offering: boolean;
+          gigs_seeking: boolean; gigs_offering: boolean; cofounder_open: boolean;
+        }[]>`
+          select m.id as member_id, w.jobs_seeking, w.jobs_offering, w.gigs_seeking, w.gigs_offering, w.cofounder_open
+          from network.members m
+          join platform.member_work_modes w on w.person_id = m.person_id
+          where m.app_id = ${app} and m.account_status not in ('invited', 'removed') order by m.id`),
+    scope.console || app !== "ntwrk" ? [] : optionalQuery(() => scope.city
+      ? sql<Record<string, any>[]>`
+          select id::text as id, ref, app_id, member_id, side, category, sub_category, mode, title, summary,
+            city, neighborhood, price_cents, tags, shared_roommate_gender_pref, status, renewal_count,
+            expires_at, created_at, updated_at
+          from network.exchange_items
+          where app_id = 'ntwrk' and status = 'active' and expires_at > ${nowDate} and city = ${scope.city}
+          order by created_at desc, id`
+      : sql<Record<string, any>[]>`
+          select id::text as id, ref, app_id, member_id, side, category, sub_category, mode, title, summary,
+            city, neighborhood, price_cents, tags, shared_roommate_gender_pref, status, renewal_count,
+            expires_at, created_at, updated_at
+          from network.exchange_items
+          where app_id = 'ntwrk' and status = 'active' and expires_at > ${nowDate}
+          order by created_at desc, id`),
   ]);
   // Runtime conversation ownership takes precedence; it never creates or changes physical presence.
   const joined = new Set(members.map(r => r.id as string));
@@ -471,12 +524,66 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
       provisionalNoShow: Boolean(rr.provisional_no_show),
     };
   }
+  const entityTags: Record<MemberId, StructuredTagRecord[]> = {};
+  for (const row of entityTagRows) {
+    if (!keep(row.member_id)) continue;
+    (entityTags[row.member_id] ??= []).push({
+      tagId: row.tag_id,
+      facet: row.facet as TagFacetSlug,
+      polarity: row.polarity as TagPolarity,
+      filterMode: row.filter_mode as TagFilterMode,
+      privacyScope: row.privacy_scope as TagPrivacyScope,
+      provenance: row.provenance as TagProvenance,
+      confidencePm: Number(row.confidence_pm),
+      confirmedByMember: Boolean(row.confirmed_by_member),
+    });
+  }
+  const workModesByMember: Record<MemberId, MemberWorkModes> = {};
+  for (const row of workModeRows) {
+    if (!keep(row.member_id)) continue;
+    workModesByMember[row.member_id] = {
+      jobsSeeking: Boolean(row.jobs_seeking),
+      jobsOffering: Boolean(row.jobs_offering),
+      gigsSeeking: Boolean(row.gigs_seeking),
+      gigsOffering: Boolean(row.gigs_offering),
+      cofounderOpen: Boolean(row.cofounder_open),
+    };
+  }
+  const exchangeItems: ExchangeItem[] = [];
+  for (const row of exchangeRows) {
+    if (!keep(row.member_id) || !isCity(row.city)) continue;
+    exchangeItems.push({
+      id: String(row.id),
+      ref: String(row.ref),
+      appId: "ntwrk",
+      memberId: String(row.member_id),
+      side: row.side as ExchangeSide,
+      category: row.category as ExchangeCategory,
+      subCategory: row.sub_category as ExchangeSubCategory,
+      mode: row.mode as ExchangeMode,
+      title: String(row.title),
+      summary: String(row.summary),
+      city: row.city as City,
+      ...(row.neighborhood ? { neighborhood: String(row.neighborhood) } : {}),
+      priceCents: row.price_cents === null || row.price_cents === undefined ? null : Number(row.price_cents),
+      tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
+      sharedRoommateGenderPref: row.shared_roommate_gender_pref ?? null,
+      status: row.status as ExchangeItemStatus,
+      renewalCount: Number(row.renewal_count ?? 0),
+      expiresAt: ms(row.expires_at) ?? now,
+      createdAt: ms(row.created_at) ?? now,
+      updatedAt: ms(row.updated_at) ?? now,
+    });
+  }
   const snap: WorldSnapshot & { reliability?: Record<MemberId, ReliabilityEvidence> } = {
     now,
     ...(events.length ? { events } : {}),
     ...(Object.keys(qualityByMember).length ? { qualityByMember } : {}),
     ...(Object.keys(vampireByMember).length ? { vampireByMember } : {}),
     ...(Object.keys(reliabilityByMember).length ? { reliability: reliabilityByMember } : {}),
+    ...(Object.keys(entityTags).length ? { entityTags } : {}),
+    ...(Object.keys(workModesByMember).length ? { workModesByMember } : {}),
+    ...(exchangeItems.length ? { exchangeItems } : {}),
     // The account status rides along (the Network reads it): a paused or restricted account is never matched and gets no
     // proactive message; replies to its own messages, compliance texts and safety notices still go (founder, 2026-10-11).
     members: members.filter(r => keep(r.id)).map((r): Member & { accountStatus: string; minorSignalAt?: number } => ({
@@ -501,7 +608,8 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
         .map((r): Edge => ({ from: r.invited_by!, to: r.id, type: "invited_by", strength: 0.7, explicit: true, createdAt: ms(r.joined_at) ?? 0 }))),
       ...introducedEdges,
       ...teenAvoid.filter(e => keep(e.from_id) && keep(e.to_id))
-        .map((e): Edge => ({ from: e.from_id, to: e.to_id, type: "avoid", strength: 1, explicit: true, createdAt: ms(e.created_at) ?? 0 })),
+        .map((e): Edge => ({ from: e.from_id, to: e.to_id, type: "avoid", strength: 1, explicit: true, createdAt: ms(e.created_at) ?? 0,
+          ...(includeTeenPairClaims ? { teenPairClaim: { opportunityId: e.origin_opportunity_id } } : {}) })),
     ],
     recentProposals: (recent as any[]).map((o): Proposal => ({
       id: o.id, kind: o.kind, participants: (partsBy.get(o.id) ?? []).filter(p => p.role === "participant").map(p => p.member_id),

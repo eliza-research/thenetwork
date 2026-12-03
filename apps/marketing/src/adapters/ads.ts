@@ -130,7 +130,7 @@ export class AdAdapterRegistry {
     if (platform === "google_ads") {
       return {
         campaignUrl: `https://googleads.googleapis.com/v18/customers/${acct}/campaigns:mutate`,
-        eventUrl: `https://googleads.googleapis.com/v18/customers/${acct}/googleAds:search`,
+        eventUrl: `https://googleads.googleapis.com/v18/customers/${acct}:uploadClickConversions`,
         token: this.env.GOOGLE_ADS_ACCESS_TOKEN?.trim() || null,
         mockMode: false,
       };
@@ -278,13 +278,15 @@ export class AdAdapterRegistry {
 
     const startMs = this.clock.now();
     try {
+      const launchHeaders: Record<string, string> = {
+        "content-type": "application/json",
+        authorization: `Bearer ${resolved.token ?? ""}`,
+        "idempotency-key": input.idempotencyKey,
+        ...(input.platform === "tiktok_ads" ? { "Access-Token": resolved.token ?? "" } : {}),
+      };
       const res = await this.fetchFn(resolved.campaignUrl, {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${resolved.token ?? ""}`,
-          "idempotency-key": input.idempotencyKey,
-        },
+        headers: launchHeaders,
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
       });
@@ -311,12 +313,18 @@ export class AdAdapterRegistry {
         json.data && typeof json.data === "object"
           ? (json.data as Record<string, unknown>)
           : json;
+      const firstResult =
+        Array.isArray(json.results) && json.results[0] && typeof json.results[0] === "object"
+          ? (json.results[0] as Record<string, unknown>)
+          : null;
       const ref =
         typeof dataObj.campaign_id === "string"
           ? dataObj.campaign_id
-          : typeof json.id === "string"
-            ? json.id
-            : `${input.platform}:${input.idempotencyKey}`;
+          : typeof firstResult?.resourceName === "string"
+            ? firstResult.resourceName
+            : typeof json.id === "string"
+              ? json.id
+              : `${input.platform}:${input.idempotencyKey}`;
       return {
         ok: true,
         platform: input.platform,
@@ -363,6 +371,7 @@ export class AdAdapterRegistry {
         executedAt,
       };
     }
+    const acct = encodeURIComponent(input.accountId ?? "act_default");
     const payload =
       input.platform === "meta_ads"
         ? {
@@ -376,18 +385,34 @@ export class AdAdapterRegistry {
               },
             ],
           }
-        : {
-            event: input.eventName,
-            event_id: input.eventId,
-            value: Number((input.valueCents / 100).toFixed(2)),
-            currency: "USD",
-          };
+        : input.platform === "google_ads"
+          ? {
+              conversions: [
+                {
+                  conversionAction: `customers/${acct}/conversionActions/${encodeURIComponent(input.eventName)}`,
+                  conversionDateTime: new Date(this.clock.now()).toISOString(),
+                  conversionValue: Number((input.valueCents / 100).toFixed(2)),
+                  currencyCode: "USD",
+                  orderId: input.eventId,
+                  ...(input.contactHash ? { userIdentifiers: [{ hashedEmail: input.contactHash }] } : {}),
+                },
+              ],
+              partialFailure: true,
+            }
+          : {
+              event: input.eventName,
+              event_id: input.eventId,
+              value: Number((input.valueCents / 100).toFixed(2)),
+              currency: "USD",
+            };
+    const eventHeaders: Record<string, string> = {
+      "content-type": "application/json",
+      authorization: `Bearer ${resolved.token ?? ""}`,
+      ...(input.platform === "tiktok_ads" ? { "Access-Token": resolved.token ?? "" } : {}),
+    };
     const res = await this.fetchFn(resolved.eventUrl, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${resolved.token ?? ""}`,
-      },
+      headers: eventHeaders,
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
     });

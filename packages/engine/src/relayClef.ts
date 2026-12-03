@@ -111,6 +111,7 @@ export interface RelayClefWeights {
   version: string;
   bank: string;
   mode: RelayClefMode;
+  contactOffplatformHold?: number;
   heads: Record<RelayClefCategory, RelayClefHead>;
   uncertain: { minConfidence: number; floor: number };
   provenance?: { fitter: string; fittedAt: string; rows: number; files: string[]; model: string; notes?: string; report?: unknown };
@@ -164,7 +165,10 @@ export function relayClefDecide(w: RelayClefWeights, x: Record<string, number>, 
     const h = w.heads[c];
     const p = relayClefProb(h, x);
     scores[c] = p;
-    if (p < h.hold) continue;
+    if (p < h.hold) {
+      if (c === "contact_fishing" && w.contactOffplatformHold !== undefined && (x.offplatform ?? 0) >= w.contactOffplatformHold) hold.push(c);
+      continue;
+    }
     if (h.severe && h.severe.features.some(f => (x[f] ?? 0) >= h.severe!.min)) block.push(c);
     else hold.push(c);
   }
@@ -176,6 +180,10 @@ export function validateRelayClefWeights(w: RelayClefWeights): RelayClefWeights 
   if (!w || typeof w.version !== "string" || !w.heads || !w.uncertain) throw new ClefError("relay Clef weights: missing version, heads or uncertain");
   if (!RELAY_CLEF_MODES.includes(w.mode)) throw new ClefError("relay Clef weights: mode must be direct, bank or both");
   if (w.bank !== RELAY_CLEF_BANK_VERSION) throw new ClefError(`relay Clef weights were fitted on ${w.bank}, the bank is ${RELAY_CLEF_BANK_VERSION}: refit`);
+  const contactOffplatformHold = w.contactOffplatformHold;
+  if (contactOffplatformHold !== undefined && (w.mode === "direct" || !Number.isFinite(contactOffplatformHold) || contactOffplatformHold <= 0 || contactOffplatformHold > 1)) {
+    throw new ClefError("relay Clef weights: contact off-platform hold needs a bank feature and a threshold in (0, 1]");
+  }
   for (const c of RELAY_CLEF_CATEGORIES) {
     const h = w.heads[c];
     if (!h || !Number.isFinite(h.b) || !(h.hold > 0 && h.hold < 1)) throw new ClefError(`relay Clef weights: bad head ${c}`);

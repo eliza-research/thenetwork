@@ -20,7 +20,7 @@ pure def lawDirectRequestPassesInterview(interviewPending: bool, initialOnboardi
 
 ### A repeat ask keeps the newest matching request
 
-Use the newest unwithdrawn people request for the same person and desire, or the same category when there is no desire ID. A booked or fulfilled request is outside this lookup. Reuse a request while it is probing or while it is inside the member's configured re-search interval. A quiet repeat ends with no other step. A repeat of a probing request tells the member that the search continues. When matching is paused, a repeat keeps its request waiting. Otherwise a repeat goes to the immediate retry check. A new request requires a category that the app supports. When matching is paused, a new request waits. A member who is not eligible for a search, because of a hold or a report, has the new request put on hold. A member who already has an open opportunity is busy, and the new request waits. Otherwise the new request starts a search.
+Use the newest unwithdrawn people request for the same person and desire, or the same category when there is no desire ID. A booked, fulfilled, or closed request is outside this lookup. Reuse a request while it is probing or while it is inside the member's configured re-search interval. A quiet repeat ends with no other step. A repeat of a probing request tells the member that the search continues. When matching is paused, a repeat keeps its request waiting. Otherwise a repeat goes to the immediate retry check. A new request requires a category that the app supports. When matching is paused, a new request waits. A member who is not eligible for a search, because of a hold or a report, has the new request put on hold. A member who already has an open opportunity is busy, and the new request waits. Otherwise the new request starts a search.
 
 ```quint
 type MemberRequestPhase =
@@ -31,8 +31,8 @@ type MemberRequestPhase =
 type MemberRequestFlow = { phase: MemberRequestPhase }
 pure val initial: MemberRequestFlow = { phase: RequestStarting }
 
-pure def sameStandingRequest(sameMember: bool, people: bool, sameWant: bool, withdrawn: bool, status: str): bool =
-  sameMember and people and sameWant and not(withdrawn) and status != "booked" and status != "fulfilled"
+pure def sameStandingRequest(sameMember: bool, people: bool, sameWant: bool, withdrawn: bool, closed: bool, status: str): bool =
+  sameMember and people and sameWant and not(withdrawn) and not(closed) and status != "booked" and status != "fulfilled"
 
 pure def requestInReuseWindow(probing: bool, age: int, interval: int): bool =
   probing or age < interval

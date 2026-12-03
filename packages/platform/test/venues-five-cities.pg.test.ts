@@ -10,6 +10,7 @@ import {
   MINUTE,
   fromLocal,
   rankVenuesForMatch,
+  seedVenuesForCity,
   timeZoneOf,
   type City,
   type MemberVenuePrefs,
@@ -28,6 +29,7 @@ import {
   listVenues,
   listVisitedVenueIds,
   purgeExpiredVenueCache,
+  putCachedSearch,
   readVenueOpenChecks,
   recordVenueOpenCheck,
   recordVenueRejection,
@@ -47,7 +49,7 @@ import {
 } from "../src/venue-provider.ts";
 import { checkArgs, toolDefs } from "../../mcp/src/tools.ts";
 import { defaultApps } from "../../mcp/src/apps.ts";
-import { listActiveVenues } from "../../network/service/meetup-store.ts";
+import { listActiveVenues, venueCatalogSnapshot } from "../../network/service/meetup-store.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 
 const T = 120_000;
@@ -199,6 +201,40 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     await sql?.close();
   });
 
+  test("the former Williamsburg café is unavailable after seeding and migration", async () => {
+    const venueId = "nyc-devocion-williamsburg";
+    const visitAt = fromLocal(2026, 12, 1, 13, "America/New_York");
+    await seedCuratedVenues(sql);
+    const former = await getVenue(sql, venueId);
+    expect({
+      status: former?.status,
+      staticCandidate: seedVenuesForCity("nyc").some(venue => venue.id === venueId),
+      storedCandidate: (await listActiveVenues(sql, "nyc")).some(venue => venue.id === venueId),
+    }).toEqual({ status: "closed_permanent", staticCandidate: false, storedCandidate: false });
+    expect(former).toMatchObject({ address: "69 Grand St, Brooklyn, NY 11249", hours: [], openEventEligible: false });
+
+    await recordVenueVisit(sql, "friends", {
+      id: "former-williamsburg-cafe-visit", memberId: "williamsburg-cafe-member", venueId, visitedAt: visitAt,
+    });
+    await sql`
+      update platform.venues set status = 'active', open_event_eligible = true,
+        hours = '[{"weekday":1,"openMin":480,"closeMin":1140}]'::jsonb
+      where id = ${venueId}
+    `;
+    const before = await venueCatalogSnapshot(sql, "nyc", [venueId]);
+    expect(before.get(venueId)?.status).toBe("active");
+    const migration = await readFile(new URL("../../db/migrations/0113_retire_former_williamsburg_cafe.sql", import.meta.url), "utf8");
+    await sql.begin(tx => tx.unsafe(migration));
+    const after = await venueCatalogSnapshot(sql, "nyc", [venueId]);
+    expect(after.get(venueId)).toBeNull();
+    expect(after.get("nyc-threes-brewing")).toEqual(before.get("nyc-threes-brewing"));
+    expect(await listVisitedVenueIds(sql, "friends", ["williamsburg-cafe-member"])).toEqual([venueId]);
+    const retired = await sql`select status, address, hours, open_event_eligible, updated_at from platform.venues where id = ${venueId}`;
+    expect(retired).toMatchObject([{ status: "closed_permanent", address: former?.address, hours: [], open_event_eligible: false }]);
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await sql`select status, address, hours, open_event_eligible, updated_at from platform.venues where id = ${venueId}`).toEqual(retired);
+  });
+
   test("5 cities & 20 networks seeded; all curated venues seed cleanly and idempotently", async () => {
     const cities = (await sql`select id from platform.cities order by id`).map((r: any) => r.id);
     expect(cities).toEqual(["chicago", "la", "miami", "nyc", "sf"]);
@@ -253,9 +289,9 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect(ferry?.allAges).toBe(true);
     expect(ferry?.isAlcoholCentric).toBe(false);
     expect(ferry?.ageMin).toBe(0);
-    expect(ferry?.halalFriendly).toBe(true);
+    expect(ferry?.halalFriendly).toBe(false);
     expect(ferry?.glutenFreeFriendly).toBe(true);
-    expect(ferry?.severeAllergenSafe).toBe(true);
+    expect(ferry?.severeAllergenSafe).toBe(false);
     expect(ferry?.isSmokeFree).toBe(true);
     expect(ferry?.openEventEligible).toBe(true);
     expect(ferry?.safetyScore).toBe(10);
@@ -316,6 +352,105 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       cuisineTags: ["deli", "bakery"],
     });
     await sql`delete from platform.venues where id = 'sf-roundtrip-12col'`;
+  }, T);
+
+  test("curated multi-vendor markets do not qualify for a severe-allergy request", async () => {
+    const markets = [
+      ["sf", "sf-ferry-building"],
+      ["nyc", "nyc-moynihan-food-hall"],
+      ["la", "la-grand-central-market"],
+      ["la", "la-original-farmers-market"],
+      ["miami", "mia-1800-lucky"],
+    ] as const;
+    await seedCuratedVenues(sql);
+    const marketsWithAllergy = async () => {
+      const eligibleMarketIds: string[] = [];
+      for (const [city, id] of markets) {
+        const at = fromLocal(2026, 11, 18, 13, timeZoneOf(city));
+        const catalog = await listActiveVenues(sql, city);
+        const request: VenueRankRequest = {
+          city, memberAreas: [], members: [adultPrefs({ maxBudgetTier: 4 })],
+          startMs: at, mode: "solo", app: "friends",
+        };
+        expect(rankVenuesForMatch(catalog, request, at).some(pick => pick.venue.id === id), id).toBe(true);
+        const restricted = { ...request, members: [adultPrefs({ maxBudgetTier: 4, severeAllergen: true })] };
+        if (rankVenuesForMatch(catalog, restricted, at).some(pick => pick.venue.id === id)) {
+          eligibleMarketIds.push(id);
+        }
+      }
+      return eligibleMarketIds;
+    };
+    expect(await marketsWithAllergy()).toEqual([]);
+
+    const ids = sql.array(markets.map(([, id]) => id), "TEXT");
+    await sql`update platform.venues set severe_allergen_safe = true where id = any(${ids})`;
+    const migration = await readFile(new URL("../../db/migrations/0111_curated_food_hall_attributes.sql", import.meta.url), "utf8");
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await marketsWithAllergy()).toEqual([]);
+    const readState = () => sql`select id, severe_allergen_safe, updated_at from platform.venues where id = any(${ids}) order by id`;
+    const migrated = await readState();
+    expect(migrated).toHaveLength(markets.length);
+    expect(migrated.every(row => row.severe_allergen_safe === false)).toBe(true);
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await readState()).toEqual(migrated);
+  }, T);
+
+  test("generic food hall listings without a verified kitchen refuse a halal request", async () => {
+    const markets = [["sf", "sf-ferry-building"], ["la", "la-grand-central-market"], ["miami", "mia-1800-lucky"]] as const;
+    await seedCuratedVenues(sql);
+    const qualifyingMarkets = async () => {
+      const eligible: string[] = [];
+      for (const [city, id] of markets) {
+        const at = fromLocal(2026, 11, 19, 13, timeZoneOf(city));
+        const catalog = await listActiveVenues(sql, city);
+        const request: VenueRankRequest = {
+          city, memberAreas: [], members: [adultPrefs()], startMs: at, mode: "solo", app: "friends",
+        };
+        expect(rankVenuesForMatch(catalog, request, at).some(result => result.venue.id === id), id).toBe(true);
+        const filtered = { ...request, members: [adultPrefs({ halal: true })] };
+        if (rankVenuesForMatch(catalog, filtered, at).some(result => result.venue.id === id)) eligible.push(id);
+      }
+      return eligible;
+    };
+    expect(await qualifyingMarkets()).toEqual([]);
+    const ids = sql.array(markets.map(([, id]) => id), "TEXT");
+    await sql`update platform.venues set halal_friendly = true where id = any(${ids})`;
+    expect(await qualifyingMarkets()).toEqual(markets.map(([, id]) => id));
+    const migration = await readFile(new URL("../../db/migrations/0111_curated_food_hall_attributes.sql", import.meta.url), "utf8");
+    const readState = () => sql`select id, halal_friendly, updated_at from platform.venues where id = any(${ids}) order by id`;
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await qualifyingMarkets()).toEqual([]);
+    const migrated = await readState();
+    expect(migrated).toHaveLength(markets.length);
+    expect(migrated.every(row => row.halal_friendly === false)).toBe(true);
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await readState()).toEqual(migrated);
+  }, T);
+
+  test("the curated Wynwood food hall ranks for daytime groups and refuses night music", async () => {
+    const venueId = "mia-1800-lucky";
+    const members = ["a", "b", "c"].map(memberId => adultPrefs({ memberId }));
+    await seedCuratedVenues(sql);
+    const qualifies = async (hour: number) => {
+      const at = fromLocal(2026, 11, 19, hour, timeZoneOf("miami"));
+      const catalog = await listActiveVenues(sql, "miami");
+      return rankVenuesForMatch(catalog, { city: "miami", memberAreas: [], members, startMs: at, mode: "group", app: "friends" }, at)
+        .some(result => result.venue.id === venueId);
+    };
+    expect(await qualifies(13)).toBe(true);
+    expect(await qualifies(21)).toBe(false);
+
+    await sql`update platform.venues set live_music_at_night = false where id = ${venueId}`;
+    expect(await qualifies(21)).toBe(true);
+    const migration = await readFile(new URL("../../db/migrations/0111_curated_food_hall_attributes.sql", import.meta.url), "utf8");
+    const readState = () => sql`select live_music_at_night, updated_at from platform.venues where id = ${venueId}`;
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await qualifies(13)).toBe(true);
+    expect(await qualifies(21)).toBe(false);
+    const migrated = await readState();
+    expect(migrated).toMatchObject([{ live_music_at_night: true }]);
+    await sql.begin(tx => tx.unsafe(migration));
+    expect(await readState()).toEqual(migrated);
   }, T);
 
   test("serving catalog honors red lines in each launch city", async () => {
@@ -393,6 +528,26 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
       } finally {
         await sql`delete from platform.venues where id = ${controlId}`;
       }
+    }
+  }, T);
+
+  test("ranked NYC tearooms use the operators' opening hours (spec/venueSelection.md)", async () => {
+    await seedCuratedVenues(sql);
+    const venues = await listActiveVenues(sql, "nyc");
+    const members = [adultPrefs({ memberId: "tea-a" }), adultPrefs({ memberId: "tea-b" })];
+    const times = [
+      { id: "nyc-te-company-wv", at: "2026-12-07T14:00:00-05:00", ranked: false },
+      { id: "nyc-te-company-wv", at: "2026-12-10T18:15:00-05:00", ranked: false },
+      { id: "nyc-te-company-wv", at: "2026-12-10T15:00:00-05:00", ranked: true },
+      { id: "nyc-te-company-wv", at: "2026-12-12T11:15:00-05:00", ranked: true },
+      { id: "nyc-cha-an-ev", at: "2026-12-08T14:00:00-05:00", ranked: false },
+      { id: "nyc-cha-an-ev", at: "2026-12-10T15:00:00-05:00", ranked: true },
+    ];
+    for (const { id, at, ranked } of times) {
+      const startMs = Date.parse(at);
+      const request = { city: "nyc", members, memberAreas: [], startMs, mode: "date", app: "slop" } satisfies VenueRankRequest;
+      const candidates = rankVenuesForMatch(venues, request, startMs - HOUR);
+      expect.soft(candidates.some(candidate => candidate.venue.id === id), `${id} at ${at}`).toBe(ranked);
     }
   }, T);
 
@@ -535,6 +690,78 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     expect(simProvider.verifyCalls).toBe(0);
   }, T);
 
+  test("venue open checks expire after six hours on local weekends and observed holidays", async () => {
+    const anchor = ALL_SEED_VENUES.find(venue => venue.id === "sf-sightglass-soma");
+    if (!anchor) throw new Error("Missing San Francisco venue fixture");
+    const nowCases: readonly {
+      date: readonly [number, number, number];
+      shortWindow: boolean;
+      hour?: number;
+      override?: boolean;
+    }[] = [
+      { date: [2026, 11, 19], shortWindow: false },
+      { date: [2026, 11, 26], shortWindow: true },
+      { date: [2026, 11, 28], shortWindow: true },
+      { date: [2026, 11, 27], hour: 18, shortWindow: false },
+      { date: [2026, 11, 19], override: true, shortWindow: true },
+      { date: [2026, 11, 26], override: false, shortWindow: false },
+      { date: [2026, 7, 3], shortWindow: true },
+      { date: [2027, 7, 5], shortWindow: true },
+      { date: [2027, 12, 31], shortWindow: true },
+    ];
+    const hours = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 7 * 60, closeMin: 22 * 60 }));
+    for (const { date, shortWindow, hour = 14, override } of nowCases) {
+      const nowMs = fromLocal(...date, hour, "America/Los_Angeles");
+      const lastVerifiedAt = nowMs - 8 * HOUR;
+      const id = `fixture-venue-window-${date.join("-")}`;
+      const request: VenueRankRequest = {
+        city: "sf", members: [adultPrefs()], memberAreas: [], startMs: nowMs, mode: "solo", isWeekendOrHoliday: override,
+      };
+      const provider = new SimulatedVenueProvider({});
+      const composite = new CompositeVenueProvider({ pool: sql, providers: [provider] });
+
+      try {
+        const venue = await upsertVenue(sql, { ...anchor, id, googlePlaceId: id, hours, lastVerifiedAt });
+        await recordVenueOpenCheck(sql, venue, request, lastVerifiedAt, lastVerifiedAt + 24 * HOUR);
+        const fromFuture = await readVenueOpenChecks(sql, [venue], request, lastVerifiedAt - 1);
+        const atSixHours = await readVenueOpenChecks(sql, [venue], request, lastVerifiedAt + 6 * HOUR);
+        const earlier = await readVenueOpenChecks(sql, [venue], request, lastVerifiedAt + 6 * HOUR - 1);
+        const recommendation = rankVenuesForMatch([venue], request, nowMs)[0];
+        const check = await composite.verifyVenueOpenBeforeRecommend(venue, { startMs: request.startMs, nowMs, isWeekendOrHoliday: override });
+        expect.soft({
+          fromFuture: fromFuture.has(id),
+          earlier: earlier.has(id),
+          atSixHours: atSixHours.has(id),
+          needsLiveCheck: recommendation?.needsOpenCheck,
+          providerCalls: check.providerCallsMade,
+        }, `${date.join("-")} at ${hour}, override ${override}`).toEqual({
+          fromFuture: false,
+          earlier: true,
+          atSixHours: !shortWindow,
+          needsLiveCheck: shortWindow,
+          providerCalls: shortWindow ? 1 : 0,
+        });
+      } finally {
+        await sql`delete from platform.venue_api_cache where cache_key like ${`venue-open:%${id}%`}`;
+        await sql`delete from platform.venues where id = ${id}`;
+      }
+    }
+  }, T);
+
+  test("provider freshness uses the venue city at the same instant and preserves weekdays outside the launch calendar", async () => {
+    const anchor = ALL_SEED_VENUES.find(venue => venue.id === "sf-sightglass-soma");
+    if (!anchor) throw new Error("Missing San Francisco venue fixture");
+    const startMs = Date.UTC(2026, 10, 26, 6);
+    const nowMs = startMs - MINUTE;
+    for (const [city, expectedCalls] of [["sf", 0], ["nyc", 1], ["london", 0]] as const) {
+      const venue = { ...anchor, city, lastVerifiedAt: nowMs - 8 * HOUR };
+      const provider = new SimulatedVenueProvider({ closedStatuses: { [venue.id]: "unknown" } });
+      const composite = new CompositeVenueProvider({ pool: sql, providers: [provider] });
+      const checked = await composite.verifyVenueOpenBeforeRecommend(venue, { startMs, nowMs });
+      expect(checked.providerCallsMade, city).toBe(expectedCalls);
+    }
+  }, T);
+
   test("maxVerifyCalls cap (default 5) and unknown-status cooldown bound external verification calls", async () => {
     await seedCuratedVenues(sql);
     const nowMs = SAT_15_SF;
@@ -629,6 +856,62 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
     } finally {
       await sql`delete from platform.venue_api_cache where cache_key like 'venue-open:%provider-check-retention%'`;
       await sql`delete from platform.venues where id=${venue.id}`;
+    }
+  }, T);
+
+  test("Google current hours qualify a matching weekday only within the returned local week", async () => {
+    const seed = ALL_SEED_VENUES.find(venue => venue.id === "sf-sightglass-soma");
+    if (!seed) throw new Error("Missing San Francisco venue fixture");
+    const nowMs = fromLocal(2026, 11, 26, 10, "America/Los_Angeles");
+    const venue = { ...seed, id: "provider-dated-hours", googlePlaceId: "fixture-dated-place", lastVerifiedAt: nowMs - DAY };
+    const request: VenueRankRequest = {
+      city: "sf", members: [adultPrefs()], memberAreas: [], startMs: nowMs + 2 * HOUR, mode: "solo",
+    };
+    const outside = { ...request, startMs: nowMs + 7 * DAY + 2 * HOUR };
+    const calls: string[] = [];
+    const provider = new GooglePlacesProvider({
+      env: {}, apiKey: "fixture-places-key",
+      fetchImpl: async requestUrl => {
+        calls.push(String(requestUrl));
+        return Response.json({
+          businessStatus: "OPERATIONAL",
+          currentOpeningHours: {
+            periods: [{
+              open: { date: { year: 2026, month: 11, day: 26 }, day: 4, hour: 8, minute: 0 },
+              close: { date: { year: 2026, month: 11, day: 26 }, day: 4, hour: 18, minute: 0 },
+            }],
+          },
+        });
+      },
+    });
+    const composite = new CompositeVenueProvider({ pool: sql, providers: [provider], now: () => nowMs });
+    try {
+      await upsertVenue(sql, venue);
+      const otherVenueIds = (await listVenues(sql, { city: "sf" })).filter(row => row.id !== venue.id).map(row => row.id);
+      const run = (input: VenueRankRequest) => composite.pickVerifiedPrimaryAndBackup({
+        ...input, members: [adultPrefs({ visitedVenueIds: otherVenueIds })],
+      }, { requireFresh: true, maxVerifyCalls: 1 });
+
+      const covered = await run(request);
+      expect(covered.primary?.venue.id).toBe(venue.id);
+      const checkedVenue = covered.primary?.venue;
+      if (!checkedVenue) throw new Error("Expected the current local week to be verified");
+      expect(await readVenueOpenChecks(sql, [checkedVenue], request, nowMs)).toEqual(new Set([venue.id]));
+      await putCachedSearch(sql, {
+        cacheKey: `venue-open:${JSON.stringify([venue.id, venue.googlePlaceId, null, checkedVenue.lastVerifiedAt, Math.floor(outside.startMs / MINUTE), outside.mode, false])}`,
+        provider: "venue_open_check", city: "sf", payload: [], resultCount: 1, fetchedAt: nowMs, expiresAt: nowMs + DAY,
+      });
+      expect.soft(await readVenueOpenChecks(sql, [checkedVenue], outside, nowMs)).toEqual(new Set());
+
+      const uncovered = await run(outside);
+      expect.soft(uncovered.primary).toBeUndefined();
+      const stored = await getVenue(sql, venue.id);
+      expect(stored).toBeDefined();
+      expect.soft(await readVenueOpenChecks(sql, [stored!], outside, nowMs)).toEqual(new Set());
+      expect(calls).toHaveLength(2);
+    } finally {
+      await sql`delete from platform.venue_api_cache where cache_key like 'venue-open:%provider-dated-hours%'`;
+      await sql`delete from platform.venues where id = ${venue.id}`;
     }
   }, T);
 

@@ -35,6 +35,8 @@ import { isNonDrinkerProfile } from "@thenetwork/engine/src/packs/dating/score.t
 import { ZIPS } from "@thenetwork/engine/src/packs/dating/zips.ts";
 import type { AppHooks, AppOnboarding, HookOpp, HookVenue } from "../src/apphooks.ts";
 import { mustMarks, seatJob, SEAT_COPY } from "../src/jobs.ts";
+import { GIG_COPY } from "../src/gigs.ts";
+import { isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
 import { findCityNeighborhood, km, NEIGHBORHOOD, VENUES } from "../src/geo.ts";
 import { nextAt, tzForCity } from "../src/outreach.ts";
 import type { AppId } from "../../platform/src/apps.ts";
@@ -435,6 +437,19 @@ export function businessHooks(): AppHooks {
       if (!seat) return undefined;
       const input = ctx.input();
       const job = seatJob(input, seat.id);
+      if (isGigSeatId(seat.id)) {
+        const seatTags = input.facets.filter(f => f.memberId === seat.id).flatMap(f => f.tags);
+        const rateRaw = seatTags.find(t => t.startsWith("peon:gig_rate:"))?.slice("peon:gig_rate:".length);
+        const rateLabel = rateRaw ? rateRaw.replace(":", " ") : "paid gig";
+        const areaRaw = seatTags.find(t => t.startsWith("peon:area:"))?.slice("peon:area:".length);
+        const modeRaw = seatTags.find(t => t.startsWith("peon:mode:"))?.slice("peon:mode:".length);
+        const where = areaRaw?.replace(/_/g, " ") ?? modeRaw ?? "local";
+        if (id !== seat.manager) return GIG_COPY.workerProbe(job.title, rateLabel, where);
+        const cand = o.participants.find(p => p !== seat.manager)!;
+        const marks = mustMarks(input, cand, job);
+        const skillsSummary = marks.length ? `Matching skills: ${marks.join(", ")}.` : "Matches your gig requirements.";
+        return GIG_COPY.posterProbe(job.title, skillsSummary);
+      }
       if (id !== seat.manager) return SEAT_COPY.candidateProbe(job);
       const cand = o.participants.find(p => p !== seat.manager)!;
       const start = input.facets.filter(f => f.memberId === cand).flatMap(f => f.tags).find(t => t.startsWith("peon:start_weeks:"));

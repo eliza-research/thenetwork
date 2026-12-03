@@ -1,8 +1,8 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock, seedVenuesForCity } from "@thenetwork/core";
 import { createBackend, loadConfig } from "../../../deploy/backend/backend.ts";
 import { serveSite } from "../../../scripts/sites-dev.ts";
 import { site } from "../../../sites/sites.ts";
@@ -12,6 +12,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
+import { simulatedServiceJudge, SIM_REVIEW_JUDGE } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
@@ -23,6 +24,7 @@ import { Mini } from "./mini.ts";
 
 const provisionalAbsenceCountsOnce = "a signed self-report confirms the same provisional absence without a second strike";
 const reportedAbsenceCountsOnce = "a signed self-report records a first absence with no arrival report";
+const catalogVenueFeedback = "a signed feedback reply updates the prior for an existing catalog venue outside the seed set";
 const calendarJourney = "a signed calendar request downloads the current booking with no participant details";
 const calendarRevealExpiry = "a signed booking link expires four hours after the meeting at the public edge";
 const expiredBookingNotice = "an original booking notice cannot send or replay once the meeting starts";
@@ -38,6 +40,10 @@ const feedbackWaitingForNotice = "post-meeting feedback waits for a pending sign
 const attendanceRequiresBooking = "attendance records require receipt of the participant's booking";
 const independentMeetingValue = "verified meeting value requires a distinct attendee's factual reply";
 const sentimentIsNotMeetingProof = "two positive ratings without attendance confirmation do not establish verified value";
+const heldBeforeAbsenceSave = "a phone hold during an absence save preserves unprojected local reliability";
+const negativeSeedVenue = "LT-CORE-20 applies signed negative feedback to a seeded venue prior";
+const bilateralRepeat = "LT-CORE-20 books a distinct venue after bilateral signed feedback and review";
+const unilateralRepeat = "LT-CORE-20 does not queue a repeat from only one signed consent";
 
 test.skipIf(!pgAvailable).each([
   calendarJourney, calendarRevealExpiry, expiredBookingNotice, curatedVenueBooking, staleCuratedVenueBooking, cancelAfterNotice, cancelBeforeNotice, cancelWaitingForNotice, cancelAfterExpiredProviderNotice, feedbackReception, feedbackWaitingForNotice,
@@ -46,11 +52,53 @@ test.skipIf(!pgAvailable).each([
   await runCalendarScenario(scenario);
 }, 120_000);
 
-for (const scenario of [provisionalAbsenceCountsOnce, reportedAbsenceCountsOnce]) {
+for (const scenario of [provisionalAbsenceCountsOnce, reportedAbsenceCountsOnce, catalogVenueFeedback, negativeSeedVenue, bilateralRepeat, unilateralRepeat]) {
   test.skipIf(!pgAvailable)(scenario, ({ onTestFinished }) => runCalendarScenario(scenario, onTestFinished), 120_000);
 }
 
-async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: () => Promise<void>) => void) {
+for (const wording of [
+  { name: "records an explicit request", text: "It was great. I would love to meet them again.", consent: true },
+  { name: "uses the delivered prompt after an independent positive description", text: "I had a good time. I would love to meet them again.", consent: true, sentiment: "neutral" as const },
+  { name: "uses the delivered prompt after comma-joined feedback", text: "I had a good time, I would love to meet them again.", consent: true, sentiment: "neutral" as const },
+  { name: "leaves a question on its earlier route", text: "I had a good time. I would love to meet again?", consent: false, sentiment: null },
+  { name: "leaves an unbound other person on the earlier route", text: "I had a good time. I would love to meet again. I mean my cousin.", consent: false, sentiment: null },
+  { name: "leaves a new people search on its earlier route", text: "I had a good time. Can you find me a new climbing partner?", consent: false, sentiment: null },
+  { name: "keeps an explicit refusal", text: "It was great. I would not want to meet them again.", consent: false },
+  { name: "keeps an uncertain reply", text: "It was great. I might want to meet them again.", consent: false },
+  { name: "keeps unrelated use of again", text: "It was great. Thanks once again.", consent: false },
+  { name: "leaves another person's quotation out", text: 'It was great. Blair told me: "I had a good time. I would love to meet them again."', consent: false },
+  { name: "leaves a corrected request out", text: "It was great. I would love to meet them again. Actually, I'm not sure yet.", consent: false },
+  { name: "leaves a question out", text: "It was great. I would love to meet them again?", consent: false },
+  { name: "leaves an unrelated coworker out", text: "It was great. I talked with my coworker after. I would love to meet her again.", consent: false },
+  { name: "leaves an explicit other referent out", text: "It was great. I would love to meet them again. I mean my cousin.", consent: false },
+]) {
+  test.skipIf(!pgAvailable)(`signed repeat feedback ${wording.name} (spec/repeatEncounter.md)`,
+    ({ onTestFinished }) => runCalendarScenario(feedbackWaitingForNotice, onTestFinished, wording), 120_000);
+}
+
+const feedbackNegationCases = [
+  { title: "direct negation preserves repeat consent", text: "It wasn't awkward at all. I would meet again.", sentiment: "neutral", repeatConsent: true },
+  { title: "just before direct negation preserves repeat consent", text: "It just wasn't awkward. I would meet again.", sentiment: "neutral", repeatConsent: true },
+  { title: "contrasting criticism prevents repeat consent", text: "It wasn't awkward but rude. I would meet again.", sentiment: "negative", repeatConsent: false },
+  { title: "unpunctuated correction prevents repeat consent", text: "It wasn't awkward just rude. I would meet again.", sentiment: "negative", repeatConsent: false },
+  { title: "additive criticism prevents repeat consent", text: "He wasn't just rude. I would meet again.", sentiment: "negative", repeatConsent: false },
+] as const;
+
+type FeedbackNegationCase = typeof feedbackNegationCases[number];
+
+for (const feedbackCase of feedbackNegationCases) {
+  test.skipIf(!pgAvailable)("signed feedback: " + feedbackCase.title, ({ onTestFinished }) =>
+    runCalendarScenario(feedbackWaitingForNotice, onTestFinished, undefined, feedbackCase), 120_000);
+}
+
+test.skipIf(!pgAvailable)(heldBeforeAbsenceSave, ({ onTestFinished }) => runCalendarScenario(heldBeforeAbsenceSave, onTestFinished), 120_000);
+
+async function runCalendarScenario(
+  scenario: string,
+  onTestFinished?: (cleanup: () => Promise<void>) => void,
+  feedbackWording?: { text: string; consent: boolean; sentiment?: "neutral" | null },
+  feedbackCase?: FeedbackNegationCase,
+) {
   // spec/calendarInvite.md, "The member asks for one current booking"
   // spec/calendarInvite.md, "A calendar link follows the booked revision and the current owner"
   const url = await migratedDb("calendar_invite");
@@ -58,9 +106,12 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
   const clock = new SimClock(Date.UTC(2026, 10, scenario === expiredBookingNotice ? 19 : 16, 16));
   const secret = "a-synthetic-calendar-invite-fixture-secret";
   const safetyToken = "calendar-invite-friends-safety-fixture";
-  const testsAbsence = scenario === provisionalAbsenceCountsOnce || scenario === reportedAbsenceCountsOnce;
+  const testsAbsence = scenario === provisionalAbsenceCountsOnce || scenario === reportedAbsenceCountsOnce || scenario === heldBeforeAbsenceSave;
   const phones = ["+12125550288", "+12125550289"];
   const app = APPS.friends;
+  const city = scenario === negativeSeedVenue ? "sf" : "nyc";
+  const runtimeId = `friends:${city}`;
+  const testsRepeat = scenario === bilateralRepeat || scenario === unilateralRepeat;
   const delivered: SendRequest[] = [];
   const listeners: HttpServer[] = [];
   let siteFiles: string | undefined;
@@ -75,7 +126,9 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
     }),
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
     calendarLinks: scenario === calendarJourney || scenario === calendarRevealExpiry,
-    networks: [{ id: "friends:nyc", matchingEnabled: false }, { id: "peon:nyc", matchingEnabled: false }],
+    networks: [{ id: runtimeId, matchingEnabled: testsRepeat }, { id: "peon:nyc", matchingEnabled: false }],
+    ...(testsRepeat ? { devMatching: [runtimeId], reviewJudge: simulatedServiceJudge({ exceptions: false }),
+      network: { maxNewPerDay: 0, plans: false, growth: false } } : {}),
   });
   let http: HttpServer | undefined;
   const turn = (id: string, text = "calendar invite", from = phones[0]!): TurnRequest => ({ app: "friends", from, messageId: id,
@@ -108,7 +161,8 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
     const members = [];
     for (const [i, e164] of phones.entries()) {
       const name = i ? "Blair" : "Ari";
-      const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, consent: { sms: true, wording: app.consent.text } });
+      const joined = await service.accounts.join(app, { e164, personId: null }, { firstName: name, age: 30, homeCity: city,
+        consent: { sms: true, wording: app.consent.text } });
       if (!joined.ok) throw new Error(`Fixture join refused for ${name}`);
       const id = joined.membership.memberId;
       for (const check of ["age", "liveness"]) {
@@ -119,14 +173,26 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
         }));
         expect(await verified.json()).toEqual({ ok: true });
       }
-      members.push({ id, name, age: 30, area: "Greenpoint", interests: ["hiking", "climbing"], skills: ["belaying"] });
+      members.push({ id, name, age: 30, area: city === "sf" ? "Mission District" : "Greenpoint", interests: ["hiking", "climbing"], skills: ["belaying"] });
     }
-    const rt = service.runtimes.get("friends:nyc")!;
-    const world = new Mini(members, { app: "friends", plans: false, growth: false });
+    const rt = service.runtimes.get(runtimeId)!;
+    const world = new Mini(members, { app: "friends", city, plans: false, growth: false });
     world.clock.set(clock.now());
     const ids = members.map(member => member.id);
     world.verify(...ids);
     await world.onboard(...ids);
+    const feedbackVenue = scenario === catalogVenueFeedback ? await rt.meetup.upsertVenue({
+      ...seedVenuesForCity("nyc")[0]!, id: "fixture-venue-feedback-cafe", name: "Fixture Feedback Cafe", neighborhood: "Greenpoint",
+      lat: 40.7304, lng: -73.9549, category: "coffee_shop", address: "100 Fixture Avenue", priceTier: 1,
+      isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, halalFriendly: true, ageMin: 0, allAges: true,
+      personaPriors: { default: { alpha: 4, beta: 3 } }, lastVerifiedAt: clock.now(),
+      hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMin: 0, closeMin: 1440 })),
+    }) : undefined;
+    if (feedbackVenue) {
+      expect(ALL_SEED_VENUES.some(venue => venue.id === feedbackVenue.id)).toBe(false);
+      expect(world.net.setMemberRedLines(ids[0]!, ["strict_sober", "halal"])).toEqual({ ok: true, redLines: ["halal", "strict_sober"] });
+      await sql`update platform.venues set status='closed_temporary' where city='nyc' and id<>${feedbackVenue.id}`;
+    }
     const id = world.propose(ids);
     expect(await world.runUntil(() => world.probed(ids[0]!), 2 * DAY)).toBe(true);
     await world.say(ids[0]!, "yes");
@@ -135,6 +201,7 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
     const awaiting = world.net.exportState();
     const usesCuratedVenue = scenario === curatedVenueBooking || scenario === staleCuratedVenueBooking;
     if (usesCuratedVenue) awaiting.opps.find(opp => opp.id === id)!.fixedVenue = "brooklyn-museum";
+    if (scenario === negativeSeedVenue) awaiting.opps.find(opp => opp.id === id)!.fixedVenue = "sf-dogpatch-boulders";
     await rt.unitOfWork(n => n.importState({ ...n.exportState(), members: awaiting.members, opps: awaiting.opps }));
     const adapter = rt.adapter as BlooioAdapter;
     if (scenario === expiredBookingNotice || scenario === staleCuratedVenueBooking || scenario === cancelBeforeNotice || scenario === feedbackReception || scenario === attendanceRequiresBooking) {
@@ -147,25 +214,141 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
     const bookedState = (await rt.pg.load())!;
     const booked = bookedState.opps.find(opp => opp.id === id && opp.stage === "scheduled")!;
     expect(booked.bookedTold).toEqual(expect.arrayContaining(ids));
+    if (feedbackVenue) {
+      expect(booked.venueId).toBe(feedbackVenue.id);
+      const futurePick = () => rt.readState(n => n.proposeTopOneVenueFor(ids, booked.meetingAt! + 7 * DAY, { venues: [feedbackVenue] }).current?.venue.id);
+      expect(await futurePick()).toBe(feedbackVenue.id);
+      expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
+      clock.set(booked.meetingAt! + 3 * HOUR);
+      await rt.tick();
+      await rt.deliver();
+      expect(await sql`select receipt.status from platform.outbound receipt
+        join network.messages message on message.app_id=receipt.app_id and message.id=receipt.id
+        where message.opportunity_id=${id} and message.type='feedback_request' and message.member_id=${ids[0]!}`)
+        .toEqual([{ status: "accepted" }]);
+      const reply = turn("catalog-venue-negative-feedback", "We both came, but the venue was too loud.");
+      expect((await send(reply)).status).toBe(200);
+      expect((await send(reply)).status).toBe(200);
+      const after = await rt.pg.load();
+      expect(after?.opps.find(item => item.id === id)?.feedbackFrom).toEqual([ids[0]!]);
+      expect(after?.venues?.venues.find(venue => venue.id === feedbackVenue.id)?.personaPriors.default).toEqual({ alpha: 4, beta: 5 });
+      expect(after?.venues?.rejected.find(([memberId]) => memberId === ids[0])?.[1]).toContain(feedbackVenue.id);
+      expect(await futurePick()).toBeUndefined();
+      return;
+    }
+    if (testsRepeat || scenario === negativeSeedVenue) {
+      expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
+      const at = booked.meetingAt!;
+      clock.set(at + 3 * HOUR);
+      await rt.tick();
+      await rt.deliver();
+      expect(await sql`select message.member_id from network.messages message
+        join platform.outbound notice on notice.id=message.id and notice.app_id=message.app_id
+        where message.app_id='friends' and message.opportunity_id=${id} and message.type='feedback_request' and notice.status='accepted'
+        order by message.member_id`).toEqual([...ids].sort().map(member_id => ({ member_id })));
+      if (scenario === negativeSeedVenue) {
+        expect(booked.venueId).toBe("sf-dogpatch-boulders");
+        const reply = turn("scope-negative-venue", "We both came, but the venue was too loud.");
+        expect((await send(reply)).status).toBe(200);
+        expect((await send(reply)).status).toBe(200);
+        const saved = (await rt.pg.load())!;
+        const seeded = ALL_SEED_VENUES.find(venue => venue.id === booked.venueId)!;
+        const before = seeded.personaPriors.default;
+        const updated = saved.venues?.venues.find(venue => venue.id === booked.venueId);
+        expect(updated?.personaPriors.default).toEqual({ alpha: before.alpha, beta: before.beta + 2 });
+        expect(saved.venues?.rejected.find(([memberId]) => memberId === ids[0])?.[1]).toContain(booked.venueId);
+        return;
+      }
+      const repeats = async () => (await rt.pg.load())!.opps.filter(item => item.origin === "second_encounter" && item.repeatFrom === id);
+      for (const [index, phone] of phones.entries()) {
+        const reply = index === 0 || scenario === bilateralRepeat
+          ? "We both came. It was great. I would definitely meet again."
+          : "We both came. It was great.";
+        const response = await send(turn(`scope-repeat-feedback-${index}`, reply, phone));
+        expect(response.status).toBe(200);
+      }
+      const settled = (await rt.pg.load())!;
+      expect(settled.feedback.filter(record => record.opportunityId === id).map(({ from, repeatConsent }) => ({ from, repeatConsent })))
+        .toEqual([{ from: ids[0], repeatConsent: true }, { from: ids[1], repeatConsent: scenario === bilateralRepeat ? true : undefined }]);
+      clock.set(at + 4 * DAY + MINUTE);
+      for (let i = 0; i < 26 && !(await repeats()).length; i++) {
+        await rt.tick();
+        clock.advance(HOUR);
+      }
+      const queued = await repeats();
+      if (scenario === unilateralRepeat) {
+        expect(queued).toEqual([]);
+        return;
+      }
+      expect(queued).toMatchObject([{ stage: "review" }]);
+      const repeatId = queued[0]!.id;
+      expect(await sql`select member_id from network.messages where app_id='friends' and opportunity_id=${repeatId} and direction='outbound'`).toEqual([]);
+      await service.reviewJudgeTick();
+      expect(await sql`select verdict, reviewer, rubric from network.review_judgments where app_id='friends' and opportunity_id=${repeatId}`)
+        .toEqual([{ verdict: "approve", reviewer: SIM_REVIEW_JUDGE, rubric: "adult" }]);
+      const accepted = new Set<string>();
+      for (let i = 0; i < 132 && (await repeats())[0]?.stage !== "scheduled"; i++) {
+        await rt.tick();
+        const current = (await rt.pg.load())!;
+        for (const [index, memberId] of ids.entries()) {
+          const awaiting = current.members.find(member => member.id === memberId)?.awaiting;
+          if (awaiting?.kind === "probe" && awaiting.oppId === repeatId) {
+            const reply = await send(turn(`scope-repeat-accept-${index}-${i}`, "yes", phones[index]));
+            expect(reply.status).toBe(200);
+            accepted.add(memberId);
+          }
+        }
+        clock.advance(HOUR);
+      }
+      expect(accepted).toEqual(new Set(ids));
+      const final = await repeats();
+      expect(final).toMatchObject([{ id: repeatId, stage: "scheduled", venueId: expect.any(String) }]);
+      expect(final[0]?.venueId).not.toBe(booked.venueId);
+      return;
+    }
     if (testsAbsence) {
       // spec/qualityAndLeague.md, "Weighted strikes preserve first-no-show grace and decay after two clean attendances"
       // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
+      const person = await service.accounts.personFor(phones[1]!);
+      if (!person) throw new Error("Fixture has no verified person");
+      const savedReliability = () => service.accounts.getMemberReliability(person.id);
+      expect(await savedReliability()).toBeUndefined();
       expect((await acceptCollected(confirm, bookingReply.replyIds)).status).toBe(200);
       const member = async () => (await rt.pg.load())?.members.find(saved => saved.id === ids[1]);
       const tick = async (elapsed: number) => {
         clock.set(booked.meetingAt! + elapsed);
         await rt.tick();
       };
-      if (scenario === provisionalAbsenceCountsOnce) {
+      if (scenario === provisionalAbsenceCountsOnce || scenario === heldBeforeAbsenceSave) {
         clock.set(booked.meetingAt!);
         expect((await send(turn("no-show-arrival", "I just arrived."))).status).toBe(200);
         expect((await rt.pg.load())?.meetups?.meetups.find(meetup => meetup.meetupId === id)?.arrivedIds).toEqual([ids[0]]);
         await tick(45 * MINUTE);
         expect((await member())?.provisionalNoShow).toBeFalsy();
+        if (scenario === heldBeforeAbsenceSave) {
+          await service.accounts.upsertMemberReliability({ personId: person.id,
+            phoneHash: service.accounts.phoneHash(phones[1]!), strikes: 1 });
+          const save = rt.pg.save.bind(rt.pg);
+          const hold = vi.spyOn(rt.pg, "save").mockImplementationOnce(async (...args) => {
+            await service.people.setPhoneHold(phones[1]!, "recycled_number", clock.now());
+            await save(...args);
+          });
+          try {
+            await tick(46 * MINUTE);
+            expect(hold).toHaveBeenCalledOnce();
+          } finally {
+            hold.mockRestore();
+          }
+          expect(await member()).toMatchObject({ strikes: 2, provisionalNoShow: true });
+          expect(await savedReliability()).toMatchObject({ strikes: 1, provisionalNoShow: false });
+          expect(await service.accounts.clearHold(phones[1]!, "same_owner")).toBe(true);
+          expect(await rt.unitOfWork(n => n.engineInput(clock.now()).reliability?.[ids[1]!]))
+            .toMatchObject({ strikes: 2, provisionalNoShow: true });
+          return;
+        }
         await tick(46 * MINUTE);
         expect(await member()).toMatchObject({ noShows: 0, strikes: 2, provisionalNoShow: true });
-        // Booking confirm + arrival relay + late no-show ping reaches Blooio's 3-outbound streak cap;
-        // a neutral inbound message after the arrival window reopens the streak before T+3h feedback.
+        expect(await savedReliability()).toMatchObject({ personId: person.id, strikes: 2, provisionalNoShow: true });
         clock.set(booked.meetingAt! + 50 * MINUTE);
         expect((await send(turn("no-show-streak-reopen", "Hey, just saw this", phones[1]))).status).toBe(200);
         expect(await member()).toMatchObject({ noShows: 0, strikes: 2, provisionalNoShow: true });
@@ -179,11 +362,33 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
       expect((await rt.pg.load())?.opps.find(opportunity => opportunity.id === id)?.post?.[ids[1]!]).toMatchObject({ came: false });
       expect(await member()).toMatchObject({ noShows: 1, strikes: 2 });
       expect(await rt.unitOfWork(n => n.engineInput(clock.now()).reliability?.[ids[1]!])).toMatchObject({ noShows: 1, strikes: 2 });
+      expect(await savedReliability()).toMatchObject({ personId: person.id, strikes: 2 });
       await tick(4 * DAY + MINUTE);
       expect(await member()).toMatchObject({ noShows: 1, strikes: 2 });
+      expect(await savedReliability()).toMatchObject({ personId: person.id, strikes: 2 });
       expect(await sql`select status from network.participations
         where app_id='friends' and opportunity_id=${id} and member_id=${ids[1]!} and role='participant'`)
         .toEqual([{ status: "no_show" }]);
+      const peon = await service.accounts.join(APPS.peon, { e164: phones[1]!, personId: person.id }, {
+        firstName: "Blair", age: 30, consent: { sms: true, wording: APPS.peon.consent.text },
+      });
+      if (!peon.ok) throw new Error(`Fixture Peon join refused: ${peon.error}`);
+      expect(peon.membership.memberId).not.toBe(ids[1]);
+      const peonRuntime = service.runtimes.get("peon:nyc")!;
+      expect(await peonRuntime.unitOfWork(n => n.engineInput(clock.now()).reliability?.[peon.membership.memberId]))
+        .toMatchObject({ strikes: 2 });
+      if (scenario === reportedAbsenceCountsOnce) {
+        await peonRuntime.unitOfWork(n => {
+          const saved = n.exportState();
+          const legacy = saved.members.find(member => member.id === peon.membership.memberId);
+          if (!legacy) throw new Error("Fixture has no saved Peon member");
+          legacy.noShows = 2;
+          legacy.strikes = 5;
+          n.importState(saved);
+        });
+        expect(await peonRuntime.unitOfWork(n => n.engineInput(clock.now()).reliability?.[peon.membership.memberId]))
+          .toMatchObject({ strikes: 5 });
+      }
       return;
     }
     if (usesCuratedVenue) {
@@ -257,7 +462,7 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
         expect(await attendance()).toEqual([{ member_id: ids[1], counterparts: [] }]);
         return;
       }
-      const feedbackText = "It was great. I would definitely meet again.";
+      const feedbackText = feedbackCase?.text ?? feedbackWording?.text ?? "It was great. I would definitely meet again.";
       const feedbackData = async () => (await rt.pg.load())!.feedback.filter(record => record.opportunityId === id);
       if (waiting) {
         const beforePrompt = turn("feedback-before-prompt", feedbackText, phones[1]);
@@ -275,7 +480,22 @@ async function runCalendarScenario(scenario: string, onTestFinished?: (cleanup: 
         const answer = turn("feedback-on-time", feedbackText, phones[1]);
         expect((await send(answer)).status).toBe(200);
         expect((await send(answer)).status).toBe(200);
-        expect(await feedbackData()).toMatchObject([{ from: ids[1], about: ids[0], sentiment: "positive", repeatConsent: true }]);
+        const recorded = await feedbackData();
+        if (feedbackCase) {
+          expect(recorded).toMatchObject([{
+            from: ids[1], about: ids[0], sentiment: feedbackCase.sentiment, wouldMeetAgain: feedbackCase.repeatConsent,
+          }]);
+          expect(recorded[0]?.repeatConsent ?? false).toBe(feedbackCase.repeatConsent);
+          expect((await rt.pg.load())!.avoid.includes([...ids].sort().join("|"))).toBe(feedbackCase.sentiment === "negative");
+          return;
+        }
+        if (feedbackWording?.sentiment === null) {
+          expect(recorded).toEqual([]);
+          return;
+        }
+        expect(recorded).toMatchObject([{ from: ids[1], about: ids[0], sentiment: feedbackWording?.sentiment ?? "positive" }]);
+        expect(recorded[0]?.repeatConsent).toBe((feedbackWording?.consent ?? true) ? true : undefined);
+        if (feedbackWording) return;
 
         const verifiedValue = () => sql`select member_id,event->'with' as providers,event->'confirmedBy' as confirmation
           from network.capital_events where app_id='friends' and type='value_received'`;

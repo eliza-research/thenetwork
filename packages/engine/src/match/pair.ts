@@ -65,7 +65,8 @@ export const segmentReaches = (a: MatchProfile, b: MatchProfile): boolean =>
 
 function masksAccept(a: MatchProfile, b: MatchProfile): boolean {
   const theirs = b.masks;
-  return a.masks === undefined || theirs === undefined || a.masks.every((mask, d) => (mask.accepts & theirs[d].own) !== 0);
+  return a.masks === undefined || theirs === undefined
+    || (a.masks.length === theirs.length && a.masks.every((mask, d) => (mask.accepts & theirs[d]!.own) !== 0));
 }
 
 export const masksAdmit = (a: MatchProfile, b: MatchProfile): boolean => maskPairAllowed(masksAccept(a, b), masksAccept(b, a));

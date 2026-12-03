@@ -25,7 +25,7 @@ const ID_TO_MEMBER_DOMAIN: Record<DomainId, MemberDomain> = {
 };
 
 const LANE_COPY: Readonly<Record<DomainId, { label: string; description: string }>> = {
-  business: { label: "Work", description: "Hiring, roles, and cofounders" },
+  business: { label: "Work", description: "Jobs, gigs, and cofounders" },
   friendship: { label: "Friends", description: "Small groups and 1-on-1 friends" },
   dating: { label: "Dating", description: "1-on-1 dates" },
 };

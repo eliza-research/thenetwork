@@ -4,6 +4,13 @@
 // delegate to canonical ./policy.ts, ./constants.ts, and ./cities.ts.
 
 import { RealClock } from "../../../packages/core/src/clock.ts";
+import { gmailDraftEligible, gmailOpeningRecoveryMinutes } from "../../../packages/core/src/generated/marketingPolicy.ts";
+import {
+  GmailComposeNotStarted,
+  type GmailLocalAdapter,
+  parseGmailDraft,
+  type GmailDraft,
+} from "./adapters/gmail-draft.ts";
 import { type LeakGuard } from "../../../packages/core/src/guard.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
 import type { BufferedTrajectoryWriter } from "../../../packages/core/src/trajectory/writer.ts";
@@ -16,6 +23,10 @@ import {
   type SocialPlatform,
 } from "./adapters/social.ts";
 import {
+  AntiFraudEngine,
+  type TripleFtcCheckInput,
+} from "./antifraud.ts";
+import {
   resolveMockBaseUrl,
   type MarketingComplianceRuntime,
 } from "./compliance-runtime.ts";
@@ -23,11 +34,11 @@ import {
   checkCityHiringCompliance,
   getCityConfig,
   matchesCityTransitOrLocality,
+  type CityLaunchConfig,
 } from "./cities.ts";
 import {
   ANTI_POSTING_NOTICE,
   buildOpsContractUrl,
-  buildOpsProofUploadUrl,
   buildOpsReleaseUrl,
   DEFAULT_DAILY_OUTREACH_CAP,
   FTC_DISCLOSURE_CLAUSE,
@@ -39,11 +50,13 @@ import {
   RENTAHUMAN_MCP_ENDPOINT,
   renderMarketingEmailTemplate,
 } from "./constants.ts";
+import type { FiatPayoutState, FiatPayoutTransport } from "./fiat-payout.ts";
 import { detectUnderageText } from "./llm-cache.ts";
-import { recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
+import { checkLinkedHumanContactFence, recordHumanOptOut, type NetworkCoreBridge } from "./network-bridge.ts";
 import { VETTED_NYC_AGENCIES } from "./nyc-seed.ts";
 import {
   createMarketingLeakGuard,
+  evaluateAntiFraudPayout,
   evaluateContactHygiene,
   evaluateOutreachPolicy,
   evaluateProofPolicy,
@@ -56,6 +69,7 @@ import {
   PolicyViolationError,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
+import { HttpValidationError } from "./validation.ts";
 import type {
   BudgetEntry,
   Campaign,
@@ -65,6 +79,7 @@ import type {
   MarketingTask,
   OutreachChannel,
   OutreachMessage,
+  PhoneLineType,
   ProofKind,
   ProofSubmission,
   TaskKind,
@@ -106,14 +121,19 @@ export interface HiringPacket {
     tool: "create_bounty";
     params: {
       title: string;
-      city: string;
-      payoutUsd: number;
-      buyerFeeUsd: number;
-      totalEscrowUsd: number;
       description: string;
-      requiredProofs: string[];
+      category: "labor-gigs" | "event-gigs" | "creative-gigs";
+      location: {
+        city: string;
+        state?: string;
+        country: string;
+        isRemoteAllowed: false;
+      };
+      pay: { type: "fixed"; amount: number; estimatedHours: number };
+      proof: { criteria: string; types: readonly ("photo" | "video" | "link")[] };
+      dryRun: true;
     };
-  };
+  } | null;
   agencyRfpEmail: {
     subject: string;
     body: string;
@@ -166,6 +186,10 @@ export interface QueueOutreachInput {
   subject?: string | null;
   bodyText: string;
   dailyOutreachCap?: number;
+  delivery?: "standard" | "gmail_review" | "gmail_local";
+  direction?: "inbound" | "outbound";
+  expectedEmail?: boolean;
+  expectedRecipient?: string;
 }
 
 export interface OutreachTransport {
@@ -204,6 +228,10 @@ export interface SubmitProofInput {
   payoutAdapterId?: string;
   payoutIdempotencyKey?: string;
   slopCashEnvEnabled?: boolean;
+  phoneLineType?: PhoneLineType;
+  tripleFtc?: TripleFtcCheckInput;
+  hasW9?: boolean;
+  priorLifetimeCents?: number;
 }
 
 export interface SubmitProofResult {
@@ -212,6 +240,7 @@ export interface SubmitProofResult {
   approved: boolean;
   rejectionReason?: string;
   payoutAuthorized: boolean;
+  payoutPending?: true;
   payoutError?: string;
   budgetEntry?: BudgetEntry;
   campaign?: Campaign;
@@ -223,11 +252,15 @@ export interface CrowdsourcingEngineOptions {
   env?: Record<string, string | undefined>;
   transport?: OutreachTransport;
   paidAdapters?: PaidAdapterRegistry;
+  fiatPayoutTransport?: FiatPayoutTransport;
   socialAdapters?: SocialAdapterRegistry;
   compliance?: MarketingComplianceRuntime;
   trajectoryWriter?: BufferedTrajectoryWriter;
   leakGuard?: LeakGuard;
   bridge?: NetworkCoreBridge;
+  gmailReview?: { account: string; open: (draft: GmailDraft) => Promise<void> };
+  gmailLocal?: GmailLocalAdapter;
+  antiFraud?: AntiFraudEngine;
 }
 
 const VALID_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -264,6 +297,87 @@ function defaultContractorMode(role: HiringRole): "1099_direct" | "w2_agency" | 
   return "1099_direct";
 }
 
+const RENTAHUMAN_PREVIEW_ROLES = {
+  street_fliering: {
+    category: "labor-gigs",
+    work: "Hand out the assigned QR fliers by hand in the approved public area.",
+    criteria: "Submit timestamped GPS check-in photos at the start, midpoint, and end, the remaining flier count, and a QR batch scan.",
+    types: ["photo"],
+  },
+  event_activation: {
+    category: "event-gigs",
+    work: "Help the event team welcome adult attendees and distribute the assigned QR cards.",
+    criteria: "Submit timestamped GPS check-in photos at the start, midpoint, and end, plus a QR batch scan.",
+    types: ["photo"],
+  },
+  creator_video: {
+    category: "creative-gigs",
+    work: "Create a short street-interview video with consenting adults and show the assigned QR batch.",
+    criteria: `Submit the public video link and show the assigned QR batch on screen and pinned in the post. ${FTC_DISCLOSURE_CLAUSE} ${NY_RELEASE_CLAUSE}`,
+    types: ["link", "video"],
+  },
+  rentahuman_courier: {
+    category: "labor-gigs",
+    work: "Collect the assigned boxed flier batch and hand it to the event lead in the stated neighborhood.",
+    criteria: "Submit timestamped photos confirming both pickup and handoff of the assigned flier batch.",
+    types: ["photo"],
+  },
+} as const;
+
+function buildRentAHumanPreview(input: {
+  role: HiringRole;
+  city: CityLaunchConfig;
+  contractorMode: NonNullable<HiringPacketOptions["contractorMode"]>;
+  budgetCents: number;
+  neighborhood: string;
+  qrBatchCode: string;
+  shiftDate: string;
+  shiftHours: string;
+  antiPostingNotice: string;
+  transitNotice: string;
+}): HiringPacket["rentAHumanPayload"] {
+  const { role, city, contractorMode, budgetCents, neighborhood, qrBatchCode } = input;
+  if (role === "agency_booking" || contractorMode === "w2_agency" || city.currency !== "USD") return null;
+  if (role === "rentahuman_courier" && city.legal.w2RequiredForStreetTeams) return null;
+
+  const estimatedHours = Number(/\((\d+(?:\.\d+)?) hours?\)\s*$/i.exec(input.shiftHours)?.[1]);
+  const amount = Math.floor(budgetCents / (1 + RENTAHUMAN_BUYER_FEE_RATE));
+  if (!Number.isFinite(estimatedHours) || estimatedHours < 5 / 60 || amount < 100 || amount > 100_000_000) {
+    return null;
+  }
+
+  const spec = RENTAHUMAN_PREVIEW_ROLES[role];
+  const title = `${city.label} ${role.replaceAll("_", " ")} (${neighborhood})`;
+  const description = [
+    spec.work,
+    `Neighborhood: ${neighborhood}. QR batch: ${qrBatchCode}.`,
+    `Shift: ${input.shiftDate}, ${input.shiftHours} local time.`,
+    `Applicants must be ${marketingAdultAge} or older.`,
+    input.antiPostingNotice,
+    input.transitNotice,
+  ].join(" ");
+  if (title.length > 200 || description.length > 5_000) return null;
+
+  return {
+    endpoint: RENTAHUMAN_MCP_ENDPOINT,
+    tool: "create_bounty",
+    params: {
+      title,
+      description,
+      category: spec.category,
+      location: {
+        city: city.label,
+        ...(city.stateCode ? { state: city.stateCode } : {}),
+        country: city.country,
+        isRemoteAllowed: false,
+      },
+      pay: { type: "fixed", amount, estimatedHours },
+      proof: { criteria: spec.criteria, types: spec.types },
+      dryRun: true,
+    },
+  };
+}
+
 function isPolicyViolationLike(err: unknown): err is PolicyViolationError {
   return (
     err instanceof PolicyViolationError ||
@@ -272,11 +386,16 @@ function isPolicyViolationLike(err: unknown): err is PolicyViolationError {
 }
 
 export class CrowdsourcingEngine {
+  private activeGmailId: string | null = null;
+  private readonly gmailReview: CrowdsourcingEngineOptions["gmailReview"];
+  private readonly gmailLocal?: GmailLocalAdapter;
+  private readonly antiFraud: AntiFraudEngine;
   private readonly store: MarketingStore;
   private readonly clock: Clock;
   private readonly env: Record<string, string | undefined>;
   private readonly transport?: OutreachTransport;
   private readonly paidAdapters?: PaidAdapterRegistry;
+  private readonly fiatPayoutTransport?: FiatPayoutTransport;
   private readonly socialAdapters?: SocialAdapterRegistry;
   private readonly compliance?: MarketingComplianceRuntime;
   private readonly trajectoryWriter?: BufferedTrajectoryWriter;
@@ -285,10 +404,14 @@ export class CrowdsourcingEngine {
 
   constructor(opts: CrowdsourcingEngineOptions) {
     this.store = opts.store;
+    this.gmailReview = opts.gmailReview;
+    this.gmailLocal = opts.gmailLocal;
     this.clock = opts.clock ?? opts.store.clock ?? new RealClock();
+    this.antiFraud = opts.antiFraud ?? new AntiFraudEngine({ clock: this.clock });
     this.env = opts.env ?? process.env;
     this.transport = opts.transport;
     this.paidAdapters = opts.paidAdapters;
+    this.fiatPayoutTransport = opts.fiatPayoutTransport;
     this.socialAdapters = opts.socialAdapters;
     this.compliance = opts.compliance;
     this.trajectoryWriter = opts.trajectoryWriter;
@@ -351,7 +474,6 @@ export class CrowdsourcingEngine {
     const shortLink = opts.shortLink ?? `https://go.ntwrk.party/j/${encodeURIComponent(qrBatchCode)}`;
     const releaseFormUrl = opts.releaseFormUrl ?? buildOpsReleaseUrl(qrBatchCode, this.env);
     const contractUrl = opts.contractUrl ?? buildOpsContractUrl(qrBatchCode, this.env);
-    const proofUploadUrl = buildOpsProofUploadUrl(qrBatchCode, this.env);
     const targetBrand =
       opts.targetBrand ?? "The Network (ntwrk.party / slop.date / peon.biz / friends.help)";
     const budgetUsd = formatUsd(budgetCents);
@@ -415,36 +537,18 @@ export class CrowdsourcingEngine {
       `- Required First-Line Filter Token: "${filterToken}"`,
     ].join("\n");
 
-    const rahPayoutCents = Math.max(
-      100,
-      Math.floor(budgetCents / (1 + RENTAHUMAN_BUYER_FEE_RATE)),
-    );
-    const rahFeeCents = Math.max(0, budgetCents - rahPayoutCents);
-    const rentAHumanPayload: HiringPacket["rentAHumanPayload"] = {
-      endpoint: RENTAHUMAN_MCP_ENDPOINT,
-      tool: "create_bounty",
-      params: {
-        title: `${cityLabel} ${normalizedRole.replaceAll("_", " ")} (${neighborhood} — ${qrBatchCode})`,
-        city: cityLabel,
-        payoutUsd: Number(formatUsd(rahPayoutCents)),
-        buyerFeeUsd: Number(formatUsd(rahFeeCents)),
-        totalEscrowUsd: Number(formatUsd(rahPayoutCents + rahFeeCents)),
-        description: `${craigslistBody}\n\n${nyll191dTerms}`,
-        requiredProofs:
-          normalizedRole === "creator_video"
-            ? [
-                "Live public video URL (YouTube/TikTok/IG)",
-                "FTC #Ad spoken + on-screen disclosure in first 3 seconds",
-                `Signed ${marketingAdultAge}+ commercial likeness releases (${releaseFormUrl})`,
-                `Unique batch QR ${qrBatchCode} shown on screen and pinned`,
-              ]
-            : [
-                `3 timestamped GPS check-in photos (Start, Midpoint, End) uploaded via ${proofUploadUrl}`,
-                "Remaining flier stack count photo",
-                `Active QR Batch ${qrBatchCode} scan verification`,
-              ],
-      },
-    };
+    const rentAHumanPayload = buildRentAHumanPreview({
+      role: normalizedRole,
+      city: cityConfig,
+      contractorMode,
+      budgetCents,
+      neighborhood,
+      qrBatchCode,
+      shiftDate,
+      shiftHours,
+      antiPostingNotice,
+      transitNotice: mtaExclusionNotice,
+    });
 
     const renderedAgency = renderMarketingEmailTemplate("agency_rfp", {
       CITY_LABEL: cityLabel,
@@ -669,6 +773,49 @@ export class CrowdsourcingEngine {
     return { passed: false, optedOut: false, score, decision: "rejected_low_score", reasons };
   }
 
+  async screenAndAssignApplicant(
+    input: ApplicantScreenInput & { readonly taskId?: string },
+  ): Promise<{ readonly screen: ApplicantScreenResult; readonly task: MarketingTask | null }> {
+    const screen = await this.screenApplicantReply(input);
+    if (input.humanId) {
+      const human = await this.store.getHuman(input.humanId);
+      if (human) {
+        if (screen.optedOut) {
+          await this.store.markHumanStopped(human.id, "applicant_opt_out");
+        } else if (input.statedAge !== null && Number.isFinite(input.statedAge)) {
+          const nextAge = minAgeReading(human.lowestAge, input.statedAge);
+          if (nextAge !== null && nextAge !== human.lowestAge) {
+            await this.store.upsertHuman({
+              handleOrEmailHmac: human.handleOrEmailHmac,
+              displayLabel: human.displayLabel,
+              channel: human.channel,
+              role: human.role,
+              city: human.city,
+              contactEmail: human.contactEmail,
+              lowestAge: nextAge,
+              stopped: human.stopped,
+              banned: human.banned,
+            });
+          }
+        }
+      }
+    }
+    let updatedTask: MarketingTask | null = null;
+    if (input.taskId && input.humanId && (screen.decision === "auto_hire" || screen.decision === "standby_bench")) {
+      const task = await this.store.getTask(input.taskId);
+      if (task) {
+        updatedTask = await this.store.updateTask(task.id, {
+          assigneeHumanId: input.humanId,
+          ...(input.statedAge !== null && Number.isFinite(input.statedAge)
+            ? { assigneeAgeYears: input.statedAge }
+            : {}),
+          status: screen.decision === "auto_hire" ? "hired" : "applicant_screened",
+        });
+      }
+    }
+    return { screen, task: updatedTask };
+  }
+
   private async checkContactGate(
     human: HumanPartner,
     campaign: Campaign,
@@ -702,10 +849,7 @@ export class CrowdsourcingEngine {
     let bridgeMinor = false;
     let bridgeReason: string | undefined;
     if (this.bridge) {
-      const verdict = await this.bridge.checkContactFence({
-        email: human.contactEmail ?? null,
-        phoneHash: contactHash,
-      });
+      const verdict = await checkLinkedHumanContactFence(this.bridge, this.store, human);
       if (!verdict.allowed) {
         bridgeBanned = verdict.banned || verdict.recycledHold || (!verdict.globallyStopped && !verdict.knownMinor);
         bridgeStopped = verdict.globallyStopped;
@@ -756,46 +900,115 @@ export class CrowdsourcingEngine {
   }
 
   async queueOutreach(input: QueueOutreachInput): Promise<OutreachMessage> {
-    const leaks = this.leakGuard.check(input.bodyText);
+    const review = input.delivery === "gmail_review";
+    const localGmail = input.delivery === "gmail_local" || input.channel === "gmail_local";
+    if (!review && (input.expectedEmail || input.expectedRecipient)) {
+      throw new HttpValidationError(400, "INVALID_DELIVERY", "Choose Gmail review for an expected email draft.");
+    }
+    const leaks = this.leakGuard.check(
+      review || localGmail ? `${input.subject ?? ""}\n${input.bodyText}` : input.bodyText,
+    );
     const [campaign, human] = await Promise.all([
       this.store.getCampaign(input.campaignId),
       this.store.getHuman(input.humanId),
     ]);
+    let gmailRecipient: string | undefined;
+    if (review) {
+      if (!gmailDraftEligible(input.channel === "email", input.direction !== "inbound", input.expectedEmail === true)) {
+        throw new HttpValidationError(400, "INVALID_GMAIL_REVIEW", "Confirm that the recipient expects this operational email.");
+      }
+      const draft = parseGmailDraft({ account: this.gmailReview?.account, to: human?.contactEmail?.trim(), subject: input.subject, text: input.bodyText });
+      if ((input.expectedRecipient?.trim().toLowerCase() ?? "") !== draft.to.trim().toLowerCase()) {
+        throw new HttpValidationError(409, "RECIPIENT_CHANGED", "Check the contact's current address and confirm the recipient again.");
+      }
+      gmailRecipient = draft.to;
+    }
+    let blocked: "blocked_stop" | "blocked_policy" | undefined;
     if (campaign && human) {
-      const isCold =
-        ((input.tier ?? 1) === 1 || input.channel === "email") &&
+      const isCold = !review &&
+        ((input.tier ?? 1) === 1 || input.channel === "email" || localGmail) &&
         human.role !== "street_worker" &&
         human.role !== "creator";
       const gate = await this.checkContactGate(human, campaign, isCold);
-      if (!gate.allowed) {
-        return this.store.createOutreachMessage({
-          campaignId: input.campaignId,
-          agentId: input.agentId,
-          humanId: input.humanId,
-          channelAccountId: input.channelAccountId ?? null,
-          channel: input.channel,
-          tier: input.tier ?? 1,
-          subject: input.subject ?? null,
-          bodySummary: input.bodyText,
-          leakCheckPass: leaks.length === 0,
-          desiredStatus: gate.blockedStatus ?? "blocked_policy",
-          dailyOutreachCap: input.dailyOutreachCap,
-        });
-      }
+      if (!gate.allowed) blocked = gate.blockedStatus ?? "blocked_policy";
     }
     return this.store.createOutreachMessage({
       campaignId: input.campaignId,
       agentId: input.agentId,
       humanId: input.humanId,
       channelAccountId: input.channelAccountId ?? null,
-      channel: input.channel,
+      channel: input.delivery === "gmail_local" ? "gmail_local" : input.channel,
       tier: input.tier ?? 1,
       subject: input.subject ?? null,
       bodySummary: input.bodyText,
       leakCheckPass: leaks.length === 0,
-      desiredStatus: "queued",
+      desiredStatus: blocked ?? (review ? "gmail_pending" : "queued"),
+      gmailRecipient,
       dailyOutreachCap: input.dailyOutreachCap,
     });
+  }
+
+  private async checkGmailDraft(message: OutreachMessage, state: "gmail_pending" | "gmail_opening", claimedAt?: Date): Promise<void> {
+    const [campaign, human, phoneHash] = await Promise.all([
+      this.store.getCampaign(message.campaignId),
+      this.store.getHuman(message.humanId),
+      this.store.getHumanPhoneHash?.(message.humanId),
+    ]);
+    if (!campaign || !human) throw new HttpValidationError(404, "NOT_FOUND", "The contact or campaign no longer exists.");
+    const [gate, phoneStopped] = await Promise.all([
+      this.checkContactGate(human, campaign, false),
+      phoneHash ? this.store.isPhoneHashSuppressed?.(phoneHash) : false,
+    ]);
+    const policy = evaluateOutreachPolicy({
+      human,
+      lockdown: campaign.riskDial === "lockdown",
+      leakCheckPass: message.leakCheckPass && this.leakGuard.check(`${message.subject ?? ""}\n${message.bodySummary}`).length === 0,
+    });
+    const currentAddress = human.contactEmail?.trim().toLowerCase();
+    const addressChanged = !message.gmailRecipient || currentAddress !== message.gmailRecipient.toLowerCase();
+    if (gate.allowed && policy.allowed && !phoneStopped && !addressChanged) return;
+    const blocked = phoneStopped ? "blocked_stop" : gate.blockedStatus ?? policy.blockedStatus ?? "blocked_policy";
+    await this.store.transitionGmailDraft(message.id, state, blocked, claimedAt);
+    const reason = addressChanged ? "The contact's email changed." : "The contact or campaign is blocked for this email.";
+    throw new HttpValidationError(403, "GMAIL_BLOCKED", state === "gmail_opening" ? `${reason} Discard the open draft in Gmail.` : reason);
+  }
+
+  async openReviewedEmail(id: string): Promise<OutreachMessage> {
+    if (!this.gmailReview) throw new HttpValidationError(403, "GMAIL_DISABLED", "Gmail review is disabled.");
+    if (this.activeGmailId) throw new HttpValidationError(409, "GMAIL_IN_USE", "A Gmail draft is opening. Wait for it to finish.");
+    this.activeGmailId = id;
+    try {
+      const message = await this.store.getOutreachMessage(id);
+      if (!message) throw new HttpValidationError(404, "NOT_FOUND", "Outreach message not found.");
+      if (message.status !== "gmail_pending") throw new HttpValidationError(409, "GMAIL_STATE", "Refresh the inbox to see the current draft status.");
+      await this.checkGmailDraft(message, "gmail_pending");
+      const draft = parseGmailDraft({ account: this.gmailReview.account, to: message.gmailRecipient, subject: message.subject, text: message.bodySummary });
+      const claim = await this.store.transitionGmailDraft(id, "gmail_pending", "gmail_opening");
+      if (!claim?.gmailOpeningAt) throw new HttpValidationError(409, "GMAIL_STATE", "This draft is no longer pending.");
+      const claimedAt = new Date(claim.gmailOpeningAt);
+      try {
+        await this.gmailReview.open(draft);
+      } catch (err) {
+        const unopened = err instanceof GmailComposeNotStarted;
+        const updated = await this.store.transitionGmailDraft(id, "gmail_opening", unopened ? "gmail_pending" : "gmail_uncertain", claimedAt);
+        if (!updated) throw new HttpValidationError(409, "GMAIL_STATE", "The draft changed during opening. Discard any partial copy in Gmail.");
+        throw new HttpValidationError(503, "GMAIL_UNAVAILABLE", unopened ? err.message : "Check Gmail for a partial draft before retrying.");
+      }
+      await this.checkGmailDraft(message, "gmail_opening", claimedAt);
+      const reviewed = await this.store.transitionGmailDraft(id, "gmail_opening", "gmail_review", claimedAt);
+      if (!reviewed) throw new HttpValidationError(409, "GMAIL_STATE", "The draft changed during opening. Discard it in Gmail.");
+      return reviewed;
+    } finally {
+      this.activeGmailId = null;
+    }
+  }
+
+  async resetReviewedEmail(id: string): Promise<OutreachMessage | null> {
+    if (this.activeGmailId === id) return null;
+    const uncertain = await this.store.transitionGmailDraft(id, "gmail_uncertain", "gmail_pending");
+    if (uncertain) return uncertain;
+    const cutoff = new Date(this.clock.now() - gmailOpeningRecoveryMinutes * 60_000);
+    return this.store.transitionGmailDraft(id, "gmail_opening", "gmail_pending", cutoff);
   }
 
   async dispatchPendingOutreach(
@@ -807,12 +1020,17 @@ export class CrowdsourcingEngine {
 
     const queued = await this.store.listOutreachMessages({ campaignId, status: "queued" });
     const mockHttpActive = resolveMockBaseUrl(this.env) !== null;
+    const localGmailConfigured = Boolean(this.gmailLocal?.isConfigured());
     const hasLiveChannel =
       Boolean(this.transport) ||
+      localGmailConfigured ||
       Boolean(this.paidAdapters?.isLiveBillingEnabled()) ||
       Boolean(this.socialAdapters && mockHttpActive);
     const liveMode =
-      !opts.dryRun && (mockHttpActive || (hasLiveChannel && this.env.MARKETING_LIVE_SEND === "1"));
+      !opts.dryRun &&
+      (mockHttpActive ||
+        localGmailConfigured ||
+        (hasLiveChannel && this.env.MARKETING_LIVE_SEND === "1"));
     const dailyCap = opts.dailyOutreachCap ?? DEFAULT_DAILY_OUTREACH_CAP;
 
     let sent = 0;
@@ -832,7 +1050,7 @@ export class CrowdsourcingEngine {
       }
 
       const isCold =
-        (msg.tier === 1 || msg.channel === "email") &&
+        (msg.tier === 1 || msg.channel === "email" || msg.channel === "gmail_local") &&
         human.role !== "street_worker" &&
         human.role !== "creator";
       const contactGate = await this.checkContactGate(human, campaign, isCold);
@@ -898,15 +1116,23 @@ export class CrowdsourcingEngine {
             sent += 1;
             processed.push(updated);
           } else {
-            const updated = await this.store.updateOutreachStatus(msg.id, "failed");
+            const failRef = res.error?.trim()
+              ? `failed:${res.error.trim().slice(0, 180)}`
+              : undefined;
+            const updated = await this.store.updateOutreachStatus(msg.id, "failed", failRef);
             failed += 1;
             processed.push(updated);
           }
           continue;
         }
 
-        if (this.paidAdapters && msg.channel === "email") {
-          const recipientEmail = human.contactEmail?.trim() ?? "";
+        if (
+          this.gmailLocal &&
+          this.gmailLocal.isConfigured() &&
+          (msg.channel === "gmail_local" ||
+            (msg.channel === "email" && !this.paidAdapters?.isLiveBillingEnabled()))
+        ) {
+          const recipientEmail = (msg.gmailRecipient ?? human.contactEmail ?? "").trim();
           if (!VALID_EMAIL_RE.test(recipientEmail)) {
             const updated = await this.store.updateOutreachStatus(
               msg.id,
@@ -917,16 +1143,96 @@ export class CrowdsourcingEngine {
             processed.push(updated);
             continue;
           }
-          const envelope = this.compliance?.buildCanSpamEmailEnvelope(
-            human.contactEmail ?? human.handleOrEmailHmac,
-            "email",
-          );
+          const subject = msg.subject ?? `Quick note for ${campaign.city.toUpperCase()}`;
+          const gmailRes = await this.gmailLocal.dispatch({
+            to: recipientEmail,
+            subject,
+            text: msg.bodySummary,
+            mode: this.gmailLocal.isSendEnabled() ? "send" : "draft",
+            isCommercial: true,
+            isCold,
+            isAiGenerated: true,
+            autoAppendCanSpamFooter: true,
+            campaignId: campaign.id,
+            humanId: human.id,
+            city: campaign.city,
+            idempotencyKey: `outreach:${msg.id}`,
+            targetStopped: human.stopped,
+          });
+          if (gmailRes.ok) {
+            const nextStatus = gmailRes.mode === "draft" ? "drafted" : "sent";
+            const updated = await this.store.updateOutreachStatus(
+              msg.id,
+              nextStatus,
+              gmailRes.externalRef ??
+                (nextStatus === "drafted" ? `gmail_local:draft:${msg.id}` : `gmail_local:${msg.id}`),
+            );
+            if (nextStatus === "sent") {
+              await this.store.recordContactTouchpoint({
+                contactHash: contactGate.contactHash,
+                campaignId: campaign.id,
+                surface: "outreach",
+                isCold,
+                answered: false,
+              });
+              if (gmailRes.mode === "dry_run") dryRun += 1;
+              else sent += 1;
+            } else {
+              dryRun += 1;
+            }
+            processed.push(updated);
+          } else {
+            const nextStatus =
+              gmailRes.mode === "blocked_stop"
+                ? "blocked_stop"
+                : gmailRes.mode === "blocked_policy"
+                  ? "blocked_policy"
+                  : "failed";
+            const reasonDetail = gmailRes.reason?.trim()
+              ? `${nextStatus}:${gmailRes.reason.trim().slice(0, 180)}`
+              : undefined;
+            const updated = await this.store.updateOutreachStatus(
+              msg.id,
+              nextStatus,
+              reasonDetail,
+            );
+            if (nextStatus === "blocked_stop") blockedStop += 1;
+            else if (nextStatus === "blocked_policy") blockedPolicy += 1;
+            else failed += 1;
+            processed.push(updated);
+          }
+          continue;
+        }
+
+        if (this.paidAdapters && (msg.channel === "email" || msg.channel === "gmail_local")) {
+          const recipientEmail = (msg.gmailRecipient ?? human.contactEmail ?? "").trim();
+          if (!VALID_EMAIL_RE.test(recipientEmail)) {
+            const updated = await this.store.updateOutreachStatus(
+              msg.id,
+              "failed",
+              "error:missing_or_invalid_contact_email",
+            );
+            failed += 1;
+            processed.push(updated);
+            continue;
+          }
+          const useLocalTransport = msg.channel === "gmail_local";
+          const contactKey = human.contactEmail ?? human.handleOrEmailHmac;
+          const envelope = useLocalTransport
+            ? undefined
+            : this.compliance?.buildCanSpamEmailEnvelope(contactKey, "email");
+          const localFooter = useLocalTransport
+            ? this.compliance?.buildGmailLocalCanSpamFooter(contactKey)
+            : undefined;
           const finalText = envelope
             ? `${msg.bodySummary}\n\n${envelope.footerText}`
-            : msg.bodySummary;
+            : localFooter && !msg.bodySummary.includes("/api/unsubscribe")
+              ? `${msg.bodySummary}\n\n${localFooter}`
+              : msg.bodySummary;
           if (this.compliance) {
             const lint = this.compliance.lintCopy({
               channel: "email",
+              ...(useLocalTransport ? { transport: "gmail_local" as const } : {}),
               text: finalText,
               subject: msg.subject ?? `The Network ${campaign.city.toUpperCase()} Opportunity`,
               isCommercial: true,
@@ -954,6 +1260,9 @@ export class CrowdsourcingEngine {
               to: recipientEmail,
               subject: msg.subject ?? `Quick note for ${campaign.city.toUpperCase()}`,
               text: finalText,
+              city: campaign.city,
+              humanId: human.id,
+              isCold,
               ...(envelope ? { headers: envelope.headers } : {}),
             },
             {
@@ -984,7 +1293,10 @@ export class CrowdsourcingEngine {
             else dryRun += 1;
             processed.push(updated);
           } else {
-            const updated = await this.store.updateOutreachStatus(msg.id, "failed");
+            const failRef = receipt.reason?.trim()
+              ? `failed:${receipt.reason.trim().slice(0, 180)}`
+              : undefined;
+            const updated = await this.store.updateOutreachStatus(msg.id, "failed", failRef);
             failed += 1;
             processed.push(updated);
           }
@@ -1075,6 +1387,22 @@ export class CrowdsourcingEngine {
       failed,
       messages: processed,
     };
+  }
+
+  private async advanceFiatPayout(taskId: string, proofId: string): Promise<FiatPayoutState> {
+    if (!this.fiatPayoutTransport) return { kind: "blocked", reason: "FIAT_PAYOUT_TRANSPORT_UNVERIFIED" };
+    const admission = await this.store.claimFiatPayout({ taskId, proofId });
+    if (admission.kind !== "dispatch") return admission;
+    const outcome = await this.fiatPayoutTransport.dispatch(admission.claim).catch(() => ({ kind: "unknown" } as const));
+    return this.store.finishFiatPayout(admission.claim, outcome);
+  }
+
+  async reconcileFiatPayout(taskId: string): Promise<FiatPayoutState | null> {
+    if (!this.fiatPayoutTransport) return null;
+    const claim = await this.store.readPendingFiatPayout(taskId);
+    if (!claim) return null;
+    const outcome = await this.fiatPayoutTransport.lookup(claim).catch(() => ({ kind: "unknown" } as const));
+    return this.store.finishFiatPayout(claim, outcome);
   }
 
   async submitAndEvaluateProof(input: SubmitProofInput): Promise<SubmitProofResult> {
@@ -1174,9 +1502,125 @@ export class CrowdsourcingEngine {
       };
     }
 
+    // Anti-fraud gate: proof approval rests on caller-supplied facts
+    // (counts, media hashes, flags), so money must also clear the
+    // anti-fraud policy evaluated from store-side worker history
+    // (phone line type, lifetime/annual caps, sybil quarantine).
+    // A task payout is a contractor payout, so it carries anti-fraud
+    // vesting tier 4: the task tier is the spend-authorization tier,
+    // and the lifetime cap in the policy is scoped to consumer
+    // referral bonuses below tier 4. W-9 attestation is not stored
+    // anywhere the gate can read, so a payout blocked only for W-9
+    // would have no recorded way to clear it; until that storage
+    // exists, the W-9 reason alone does not block here.
+    const workerClaims = human
+      ? await this.store.listAntiFraudClaims({ workerId: human.id, limit: 500 })
+      : [];
+    const latestClaim = [...workerClaims].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    )[0];
+    const antiFraudDecision = evaluateAntiFraudPayout({
+      tier: 4,
+      amountCents: evaluation.task.amountCents,
+      phoneLineType: latestClaim?.phoneLineType ?? "unknown",
+      priorLifetimeCents: human
+        ? await this.store.getLifetimePersonBonusCents(human.id)
+        : 0,
+      annualWorkerCents: human
+        ? await this.store.getAnnualWorkerPaidCents(
+            human.id,
+            new Date(this.clock.now()).getUTCFullYear(),
+          )
+        : 0,
+      hasW9: true,
+      mediaDuplicate: duplicateMediaHash !== null,
+      clusterQuarantined: workerClaims.some((c) => c.status === "quarantined"),
+    });
+    if (!antiFraudDecision.allowed) {
+      return {
+        proof: evaluation.proof,
+        task: evaluation.task,
+        approved: true,
+        payoutAuthorized: false,
+        payoutError: `ANTIFRAUD_BLOCKED (${antiFraudDecision.reason ?? "antifraud_policy_blocked"}): payout rejected by anti-fraud policy.`,
+      };
+    }
+
     const slopCashEnvEnabled =
       input.slopCashEnvEnabled ?? this.env.MARKETING_SLOP_CASH_ENABLED === "1";
     const useSlopCash = evaluation.task.payoutRail === "slop_cash";
+    if (!useSlopCash && this.env.MARKETING_LIVE_BILLING === "1") {
+      try {
+        const payout = await this.advanceFiatPayout(evaluation.task.id, evaluation.proof.id);
+        if (payout.kind === "blocked") {
+          return {
+            proof: evaluation.proof, task: evaluation.task, approved: true,
+            payoutAuthorized: false, payoutError: payout.reason,
+          };
+        }
+        if (payout.kind === "pending") {
+          return { proof: evaluation.proof, task: payout.task, approved: true, payoutAuthorized: false, payoutPending: true };
+        }
+        return {
+          proof: evaluation.proof, task: payout.task, approved: true, payoutAuthorized: true,
+          budgetEntry: payout.entry, campaign: payout.campaign,
+        };
+      } catch (err) {
+        const currentTask = await this.store.getTask(evaluation.task.id) ?? evaluation.task;
+        if (currentTask.status === "payout_queued") {
+          return { proof: evaluation.proof, task: currentTask, approved: true, payoutAuthorized: false, payoutPending: true };
+        }
+        return {
+          proof: evaluation.proof, task: currentTask, approved: true, payoutAuthorized: false,
+          payoutError: isPolicyViolationLike(err) ? err.code : "FIAT_PAYOUT_UNAVAILABLE",
+        };
+      }
+    }
+
+    let clusterQuarantined = false;
+    let annualWorkerCents = 0;
+    if (evaluation.task.assigneeHumanId && typeof this.store.listAntiFraudClaims === "function") {
+      const existingClaims = await this.store.listAntiFraudClaims({
+        campaignId: campaign.id,
+        workerId: evaluation.task.assigneeHumanId,
+        limit: 200,
+      });
+      clusterQuarantined = existingClaims.some((c) => c.status === "quarantined");
+      const currentYear = new Date(this.clock.now()).toISOString().slice(0, 4);
+      for (const c of existingClaims) {
+        if (c.status === "approved" && c.createdAt.startsWith(currentYear)) {
+          annualWorkerCents += Math.max(0, c.amountCents);
+        }
+      }
+    }
+    const antiFraudEval = this.antiFraud.evaluateClaim({
+      campaignId: campaign.id,
+      personKey: evaluation.task.assigneeHumanId ?? evaluation.task.id,
+      workerId: evaluation.task.assigneeHumanId ?? evaluation.task.id,
+      taskId: evaluation.task.id,
+      vestingTier: 4,
+      amountCents: evaluation.task.amountCents,
+      phoneLineType: input.phoneLineType ?? "postpaid",
+      priorLifetimeCents: input.priorLifetimeCents ?? 0,
+      annualWorkerCents,
+      hasW9: input.hasW9 ?? true,
+      mediaHash: mediaHashes[0] ?? null,
+      clusterQuarantined,
+      videoUrl: input.proofKind === "creator_video" ? evidenceUrl : undefined,
+      requireVideoUrl: input.proofKind === "creator_video" && Boolean(evidenceUrl),
+      tripleFtc: input.tripleFtc,
+      requireTripleFtc: Boolean(input.tripleFtc),
+      createdAtIso: new Date(this.clock.now()).toISOString(),
+    });
+    if (!antiFraudEval.allowed) {
+      return {
+        proof: evaluation.proof,
+        task: evaluation.task,
+        approved: true,
+        payoutAuthorized: false,
+        payoutError: `ANTIFRAUD_BLOCKED (${antiFraudEval.status}): ${antiFraudEval.reasons.join(", ")}`,
+      };
+    }
 
     const spendDecision = evaluateSpendAuth({
       campaign,
@@ -1210,50 +1654,10 @@ export class CrowdsourcingEngine {
           ? "payout_tremendous"
           : "payout_stripe");
 
-    let externalRef: string | null = null;
-    if (
-      this.paidAdapters &&
-      !useSlopCash &&
-      this.paidAdapters.isLiveBillingEnabled() &&
-      this.env.MARKETING_LIVE_BILLING === "1"
-    ) {
-      const payoutRail =
-        evaluation.task.payoutRail === "fiat_tremendous" ? "tremendous" : "stripe_connect";
-      const receipt = await this.paidAdapters.execute(
-        "payouts",
-        {
-          recipientId: evaluation.task.assigneeHumanId ?? evaluation.task.id,
-          recipientName: human?.displayLabel ?? "Verified Contractor",
-          amountCents: evaluation.task.amountCents,
-          memo: `Verified proof payout for ${evaluation.task.title}`,
-          rail: payoutRail,
-        },
-        {
-          spend: spendAuthFromCampaign(campaign, evaluation.task.amountCents, {
-            tier: evaluation.task.tier === 4 ? 4 : 3,
-            useSlopCash: false,
-            env: this.env,
-          }),
-          idempotencyKey,
-        },
-      );
-      if (!receipt.ok) {
-        return {
-          proof: evaluation.proof,
-          task: evaluation.task,
-          approved: true,
-          payoutAuthorized: false,
-          payoutError: `PAYOUT_ADAPTER_FAILED: ${receipt.reason}`,
-        };
-      }
-      externalRef = receipt.externalRef;
-    }
-
     try {
       const paid = await this.store.markTaskPaid(evaluation.task.id, {
         adapterId,
         idempotencyKey,
-        externalRef,
         slopCashEnvEnabled,
       });
       return {

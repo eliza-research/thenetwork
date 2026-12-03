@@ -33,21 +33,21 @@ export function friendsPlanTimeOptions(reviewed: readonly FriendsPlanWindow[], o
     ? [{ ...window, key: KEYS[index]!, label: attention.timeOptionsPhrase([window], tz) }] : []);
 }
 
-export function parseFriendsPlanTimeReply(body: string, offered: readonly TimeOption[]): {
+export function parseFriendsPlanTimeReply(body: string, offered: readonly TimeOption[], ctx?: { now: number; tz: string }): {
   answer: "yes" | "no" | "unclear"; picks: FriendsPlanWindow[];
 } {
   const validOffer = offered.length > 0 && offered.length <= KEYS.length
     && new Set(offered.map(option => option.key)).size === offered.length
     && offered.every(option => KEYS.some(key => key === option.key) && exactTimes(option) && option.start >= 0 && option.start < option.end);
   if (!validOffer) return { answer: "unclear", picks: [] };
-  const parsed = parseProbeReply(body, offered, true);
+  const parsed = parseProbeReply(body, offered, true, ctx);
   const singleOfferedSlot = offered.length === 1;
   let picks = offered.filter(option => parsed.keys.includes(option.key)).map(({ start, end }) => ({ start, end }));
   let affirmative = parsed.answer === "yes";
   const blockedBareSingleWhy = parsed.why === "slot" || parsed.why === "counter" || parsed.why === "mixed"
     || parsed.why === "conditional" || parsed.why === "hedged" || parsed.why === "refusal";
   if (singleOfferedSlot && !affirmative && parsed.answer === "unclear" && !blockedBareSingleWhy) {
-    const loose = parseProbeReply(body, offered, false);
+    const loose = parseProbeReply(body, offered, false, ctx);
     if (loose.answer === "yes" && loose.why !== "counter" && loose.keys.length === 1 && loose.keys[0] === offered[0]!.key) {
       affirmative = true;
       picks = [{ start: offered[0]!.start, end: offered[0]!.end }];

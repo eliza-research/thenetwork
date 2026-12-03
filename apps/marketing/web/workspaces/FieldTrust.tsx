@@ -1,36 +1,280 @@
-import { useState } from "react";
+import { type FormEvent, useState } from "react";
 import {
   Button,
   Checkbox,
   DataCell,
   DataTable,
+  Dialog,
+  DialogContent,
+  DialogTitle,
   Input,
   Label,
+  Segments,
+  Select,
+  SelectItem,
   StatusMark,
   TableRow,
+  Textarea,
 } from "@thenetwork/ui";
-import { formatUsdCents, humanize } from "../format.ts";
+import type { HumanPartner, MarketingTask } from "../../src/types.ts";
+import { formatPct, formatUsdCents, humanize } from "../format.ts";
 import { marketingStore, useMarketingStore } from "../store.ts";
+import type { HiringPacketDto } from "../types.ts";
+
+type TrustTab = "ops" | "humans" | "compliance" | "intake";
+
+const trustTabs: { value: TrustTab; label: string }[] = [
+  { value: "ops", label: "Tasks, Proofs & Anti-Fraud" },
+  { value: "humans", label: "Humans & STOP" },
+  { value: "compliance", label: "Compliance & Audit Log" },
+  { value: "intake", label: "Intake & Playbooks" },
+];
+
+const taskKinds = [
+  "street_fliering",
+  "event_activation",
+  "creator_video",
+  "agency_booking",
+  "print_order",
+  "digital_outreach",
+  "oss_dev_bounty",
+];
+
+const vendorChannels = [
+  "craigslist",
+  "rentahuman",
+  "agency_email",
+  "creator_direct",
+  "print_api",
+  "internal",
+];
+
+const payoutRails = ["none", "fiat_stripe", "fiat_tremendous", "usdc_direct"];
+
+const taskStatuses = [
+  "drafted",
+  "posted_or_emailed",
+  "applicant_screened",
+  "contract_sent",
+  "hired",
+  "shift_active",
+  "proof_submitted",
+  "proof_verified",
+  "payout_queued",
+  "paid",
+  "disputed",
+  "cancelled",
+];
+
+const proofKinds = ["street_shift", "creator_video", "event_checkin", "print_receipt", "oss_pr_merge"];
+const humanRoles = ["applicant", "street_worker", "creator", "agency", "venue", "vip"];
+const humanChannels = ["gmail_local", "email", "craigslist", "rentahuman", "x", "instagram", "tiktok", "venue"];
 
 export function FieldTrustWorkspace() {
   const s = useMarketingStore();
+  const [tab, setTab] = useState<TrustTab>("ops");
   const [busy, setBusy] = useState<string | null>(null);
   const [sybilClusters, setSybilClusters] = useState<Array<{ clusterId: string; claimIds: string[]; reasons: string[] }>>([]);
+  const [proofNotes, setProofNotes] = useState<Record<string, string>>({});
+
+  const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<MarketingTask | null>(null);
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskKind, setTaskKind] = useState("street_fliering");
+  const [taskVendor, setTaskVendor] = useState("craigslist");
+  const [taskRail, setTaskRail] = useState("fiat_stripe");
+  const [taskAmountUsd, setTaskAmountUsd] = useState("150");
+  const [taskStatus, setTaskStatus] = useState("drafted");
+  const [taskAssigneeId, setTaskAssigneeId] = useState("unassigned");
+  const [taskBrief, setTaskBrief] = useState("");
+
+  const [packetDialogOpen, setPacketDialogOpen] = useState(false);
+  const [packetRole, setPacketRole] = useState("street_fliering");
+  const [packetBudgetUsd, setPacketBudgetUsd] = useState("250");
+  const [packetNeighborhood, setPacketNeighborhood] = useState("SoHo");
+  const [packetData, setPacketData] = useState<HiringPacketDto | null>(null);
+
+  const [proofDialogOpen, setProofDialogOpen] = useState(false);
+  const [proofTaskId, setProofTaskId] = useState("");
+  const [proofKind, setProofKind] = useState("street_shift");
+  const [proofUrl, setProofUrl] = useState("");
+  const [proofScans, setProofScans] = useState("10");
+  const [proofSignups, setProofSignups] = useState("3");
+  const [proofFtc, setProofFtc] = useState(true);
+  const [proofGeo, setProofGeo] = useState(true);
+  const [proofRelease, setProofRelease] = useState(true);
+
+  const [humanDialogOpen, setHumanDialogOpen] = useState(false);
+  const [humanName, setHumanName] = useState("");
+  const [humanEmail, setHumanEmail] = useState("");
+  const [humanRole, setHumanRole] = useState("street_worker");
+  const [humanChannel, setHumanChannel] = useState("gmail_local");
+  const [humanAge, setHumanAge] = useState("24");
+
+  const [screenHumanTarget, setScreenHumanTarget] = useState<HumanPartner | null>(null);
+  const [screenReplyText, setScreenReplyText] = useState("");
+  const [screenStatedAge, setScreenStatedAge] = useState("24");
 
   const [supEmail, setSupEmail] = useState("");
   const [supReason, setSupReason] = useState("operator_stop");
   const [supMinor, setSupMinor] = useState(false);
 
-  const { proofs, claims, humans, suppressions } = s.datasets;
-  const compliance = s.compliance ?? s.summary?.overview.compliance;
+  const { campaigns, tasks, proofs, claims, humans, suppressions, intakeCandidates, playbookHealth } = s.datasets;
+  const activeCampaignId = s.selectedCampaignId || campaigns[0]?.id || "";
+  const compliance = s.compliance ?? s.summary?.overview.compliance ?? s.summary?.compliance;
   const gateEntries = Object.entries(compliance?.gates ?? {});
   const breakerEntries = Object.entries(compliance?.breakers ?? {});
+  const auditEntries = compliance?.audit ?? compliance?.auditRecent ?? [];
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
+
+  const openCreateTask = () => {
+    setEditingTask(null);
+    setTaskTitle("");
+    setTaskKind("street_fliering");
+    setTaskVendor("craigslist");
+    setTaskRail("fiat_stripe");
+    setTaskAmountUsd("150");
+    setTaskStatus("drafted");
+    setTaskAssigneeId("unassigned");
+    setTaskBrief("");
+    setTaskDialogOpen(true);
+  };
+
+  const openEditTask = (task: MarketingTask) => {
+    setEditingTask(task);
+    setTaskTitle(task.title);
+    setTaskKind(task.taskKind);
+    setTaskVendor(task.vendorChannel);
+    setTaskRail(task.payoutRail);
+    setTaskAmountUsd(String(Math.round(task.amountCents / 100)));
+    setTaskStatus(task.status);
+    setTaskAssigneeId(task.assigneeHumanId ?? "unassigned");
+    setTaskBrief(task.briefText);
+    setTaskDialogOpen(true);
+  };
+
+  const handleSaveTask = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!taskTitle.trim() || !activeCampaignId) {
+      marketingStore.pushToast("destructive", "Task title and active campaign are required.");
+      return;
+    }
+    setBusy("save-task");
+    try {
+      const amountCents = Math.max(0, Math.round((Number.parseFloat(taskAmountUsd) || 0) * 100));
+      const assigneeHumanId = taskAssigneeId === "unassigned" ? null : taskAssigneeId;
+      const assignee = humans.find((h) => h.id === assigneeHumanId);
+      if (editingTask) {
+        await marketingStore.api.updateTask(editingTask.id, {
+          title: taskTitle.trim(),
+          status: taskStatus,
+          assigneeHumanId,
+          assigneeAgeYears: assignee?.lowestAge ?? editingTask.assigneeAgeYears,
+          amountCents,
+          payoutRail: taskRail,
+          briefText: taskBrief.trim() || editingTask.briefText,
+        });
+        marketingStore.pushToast("ok", `Updated task "${taskTitle.trim()}"`);
+      } else {
+        await marketingStore.api.createTask({
+          campaignId: activeCampaignId,
+          tier: 4,
+          taskKind,
+          city: s.selectedCity,
+          title: taskTitle.trim(),
+          briefText: taskBrief.trim() || `Field activation task for ${s.selectedCity.toUpperCase()}.`,
+          vendorChannel: taskVendor,
+          assigneeHumanId,
+          assigneeAgeYears: assignee?.lowestAge ?? null,
+          amountCents,
+          payoutRail: taskRail,
+        });
+        marketingStore.pushToast("ok", `Created task "${taskTitle.trim()}"`);
+      }
+      setTaskDialogOpen(false);
+      await marketingStore.loadWorkspaceData("trust");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to save task");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handlePayTask = async (task: MarketingTask) => {
+    setBusy(`pay-${task.id}`);
+    try {
+      await marketingStore.api.payTask(task.id);
+      marketingStore.pushToast("ok", `Recorded payout for "${task.title}"`);
+      await Promise.all([marketingStore.loadCore(), marketingStore.loadWorkspaceData("trust")]);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Task payout blocked");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleBuildPacket = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy("hiring-packet");
+    try {
+      const budgetCents = Math.max(1000, Math.round((Number.parseFloat(packetBudgetUsd) || 250) * 100));
+      const res = await marketingStore.api.buildHiringPacket({
+        role: packetRole,
+        city: s.selectedCity,
+        budgetCents,
+        neighborhood: packetNeighborhood.trim() || undefined,
+      });
+      setPacketData(res.packet);
+      marketingStore.pushToast("ok", "Generated compliant hiring packet");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Hiring packet failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSubmitProof = async (event: FormEvent) => {
+    event.preventDefault();
+    const targetTaskId = proofTaskId || tasks[0]?.id || "";
+    if (!targetTaskId) {
+      marketingStore.pushToast("destructive", "Select a task before submitting proof.");
+      return;
+    }
+    setBusy("submit-proof");
+    try {
+      await marketingStore.api.submitProof({
+        taskId: targetTaskId,
+        proofKind,
+        evidenceUrl: proofUrl.trim() || null,
+        qrScansCount: Math.max(0, Number.parseInt(proofScans, 10) || 0),
+        verifiedSignupsCount: Math.max(0, Number.parseInt(proofSignups, 10) || 0),
+        ftcDisclosed: proofFtc,
+        geoTimeValid: proofGeo,
+        likenessReleaseOk: proofRelease,
+        shiftDone: true,
+      });
+      setProofDialogOpen(false);
+      setProofUrl("");
+      marketingStore.pushToast("ok", "Submitted proof for review");
+      await marketingStore.loadWorkspaceData("trust");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Proof submission failed");
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const handleReviewProof = async (proofId: string, verdict: "verified" | "rejected") => {
     setBusy(`proof-${proofId}-${verdict}`);
     try {
-      await marketingStore.api.reviewProof(proofId, verdict);
-      marketingStore.pushToast("ok", `Proof marked ${verdict}`);
+      const notes = proofNotes[proofId]?.trim() || undefined;
+      const res = await marketingStore.api.reviewProof(proofId, verdict, notes);
+      if (verdict === "verified" && res.approved === false) {
+        const reason = res.reason ?? res.reasons?.join("; ") ?? "Policy check blocked verification";
+        marketingStore.pushToast("destructive", reason);
+      } else {
+        marketingStore.pushToast("ok", `Proof marked ${verdict}`);
+      }
       await marketingStore.loadWorkspaceData("trust");
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Proof review failed");
@@ -59,15 +303,72 @@ export function FieldTrustWorkspace() {
     }
   };
 
-  const handleAddSuppression = async () => {
-    if (!supEmail.trim()) return;
+  const handleCreateHuman = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!humanName.trim()) {
+      marketingStore.pushToast("destructive", "Enter partner display label.");
+      return;
+    }
+    setBusy("create-human");
+    try {
+      const email = humanEmail.trim() || null;
+      const ageNum = humanAge.trim() ? Number.parseInt(humanAge, 10) : null;
+      const slug = humanName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      await marketingStore.api.createHuman({
+        ...(email ? {} : { handleOrEmailHmac: `partner:${slug}-${s.selectedCity}` }),
+        displayLabel: humanName.trim(),
+        channel: humanChannel,
+        role: humanRole,
+        city: s.selectedCity,
+        contactEmail: email,
+        lowestAge: ageNum !== null && Number.isFinite(ageNum) ? ageNum : null,
+        requireAdult: humanRole === "street_worker" || humanRole === "creator",
+      });
+      setHumanDialogOpen(false);
+      setHumanName("");
+      setHumanEmail("");
+      marketingStore.pushToast("ok", `Registered partner "${humanName.trim()}"`);
+      await marketingStore.loadWorkspaceData("trust");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Failed to register human");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleScreenHuman = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!screenHumanTarget || !screenReplyText.trim()) return;
+    setBusy("screen-human");
+    try {
+      const ageNum = screenStatedAge.trim() ? Number.parseInt(screenStatedAge, 10) : null;
+      await marketingStore.api.screenHuman(screenHumanTarget.id, {
+        replyText: screenReplyText.trim(),
+        statedAge: ageNum !== null && Number.isFinite(ageNum) ? ageNum : null,
+      });
+      marketingStore.pushToast("ok", `Screened ${screenHumanTarget.displayLabel}`);
+      setScreenHumanTarget(null);
+      setScreenReplyText("");
+      await marketingStore.loadWorkspaceData("trust");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Screening failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleAddSuppression = async (event: FormEvent) => {
+    event.preventDefault();
+    const raw = supEmail.trim();
+    if (!raw) return;
     setBusy("add-sup");
     try {
-      const isPhone = /^\+?[0-9\s()-]{7,}$/.test(supEmail.trim());
+      const compact = raw.replace(/[\s()-]/g, "");
+      const isPhone = /^\+?[1-9]\d{6,14}$/.test(compact);
       await marketingStore.api.addSuppression({
-        ...(isPhone ? { phone: supEmail.trim() } : { email: supEmail.trim() }),
+        ...(isPhone ? { phone: compact } : { email: raw }),
         reason: supReason.trim() || "operator_stop",
-        sourceChannel: "email",
+        sourceChannel: isPhone ? "sms_opted_in" : "email",
         isMinor: supMinor,
       });
       setSupEmail("");
@@ -81,239 +382,827 @@ export function FieldTrustWorkspace() {
     }
   };
 
+  const handleDeleteSuppression = async (contactHash: string) => {
+    setBusy(`unsup-${contactHash}`);
+    try {
+      await marketingStore.api.deleteSuppression(contactHash);
+      marketingStore.pushToast("ok", "Removed non-minor suppression entry");
+      await marketingStore.loadWorkspaceData("trust");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Unsuppress failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleResetBreaker = async (scope: string) => {
+    setBusy(`breaker-${scope}`);
+    try {
+      await marketingStore.api.resetBreaker(scope);
+      marketingStore.pushToast("ok", `Reset circuit breaker ${scope}`);
+      await Promise.all([marketingStore.loadCore(), marketingStore.loadWorkspaceData("trust")]);
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Breaker reset failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
-    <div className="flex flex-col gap-5">
-      <section className="flex flex-col gap-2 rounded-md border border-border bg-card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-foreground">Fail-Closed ComplianceGate & Breakers</h2>
-          <span className="text-xs text-muted-foreground">
-            {`${compliance?.env ?? "local"} · ${compliance?.liveBillingEnabled ? "Live billing" : "Dry-run"}`}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {gateEntries.length > 0 ? (
-            gateEntries.map(([mode, gate]) => (
-              <div key={mode} className="flex items-center gap-2 rounded-sm border border-border bg-background px-2.5 py-1.5 text-xs">
-                <StatusMark
-                  tone={gate.status === "RED" || gate.allowed === false ? "destructive" : gate.status === "AMBER" ? "warn" : "ok"}
-                  label={gate.status ?? (gate.allowed === false ? "RED" : "GREEN")}
-                />
-                <span className="font-medium text-foreground">{humanize(mode)}</span>
-              </div>
-            ))
-          ) : (
-            <StatusMark tone="ok" label="All default compliance gates armed (fail-closed in prod)" showLabel />
-          )}
-          {breakerEntries.map(([name, breaker]) => (
-            <div key={name} className="flex items-center gap-2 rounded-sm border border-border bg-background px-2.5 py-1.5 text-xs">
-              <StatusMark tone={breaker.state === "open" ? "destructive" : breaker.state === "half_open" ? "warn" : "ok"} label={breaker.state ?? "closed"} />
-              <span className="font-mono text-muted-foreground">{name}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold text-foreground">Proof Review Queue</h2>
-        <div className="overflow-x-auto rounded-md border border-border bg-card">
-          <DataTable
-            columns={[
-              { key: "kind", label: "Proof Kind" },
-              { key: "checks", label: "FTC / Geo / Release" },
-              { key: "signups", label: "Verified 18+", numeric: true },
-              { key: "verdict", label: "Verdict" },
-              { key: "actions", label: "Decision" },
-            ]}
-            empty={proofs.length === 0 ? "No submitted proofs awaiting review." : undefined}
-          >
-            {proofs.map((proof) => (
-              <TableRow key={proof.id}>
-                <DataCell>{humanize(proof.proofKind)}</DataCell>
-                <DataCell>
-                  <div className="flex items-center gap-2">
-                    <StatusMark tone={proof.ftcDisclosed ? "ok" : "destructive"} label="FTC" showLabel />
-                    <StatusMark tone={proof.geoTimeValid ? "ok" : "warn"} label="Geo" showLabel />
-                    <StatusMark tone={proof.likenessReleaseOk ? "ok" : "warn"} label="Release" showLabel />
-                  </div>
-                </DataCell>
-                <DataCell numeric>{proof.verifiedSignupsCount}</DataCell>
-                <DataCell>
-                  <StatusMark
-                    tone={proof.verdict === "verified" ? "ok" : proof.verdict === "rejected" ? "destructive" : "warn"}
-                    label={humanize(proof.verdict)}
-                    showLabel
-                  />
-                </DataCell>
-                <DataCell>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      disabled={proof.verdict === "verified"}
-                      loading={busy === `proof-${proof.id}-verified`}
-                      onClick={() => void handleReviewProof(proof.id, "verified")}
-                    >
-                      Verify
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      disabled={proof.verdict === "rejected"}
-                      loading={busy === `proof-${proof.id}-rejected`}
-                      onClick={() => void handleReviewProof(proof.id, "rejected")}
-                    >
-                      Reject
-                    </Button>
-                  </div>
-                </DataCell>
-              </TableRow>
-            ))}
-          </DataTable>
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-foreground">Anti-Fraud & Sybil Ring Detection</h2>
-          <Button variant="primary" size="sm" loading={busy === "sybil"} onClick={() => void handleSybilScan()}>
-            Scan Sybil Rings
-          </Button>
-        </div>
-        {sybilClusters.length > 0 ? (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {sybilClusters.map((cluster) => (
-              <div key={cluster.clusterId} className="flex flex-col gap-1 rounded-md border border-destructive bg-card p-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-semibold text-destructive">{cluster.clusterId}</span>
-                  <span className="tabular-nums text-muted-foreground">{`${cluster.claimIds.length} claims`}</span>
-                </div>
-                <div className="text-muted-foreground">{cluster.reasons.join(", ")}</div>
-              </div>
-            ))}
-          </div>
-        ) : null}
-        <div className="overflow-x-auto rounded-md border border-border bg-card">
-          <DataTable
-            columns={[
-              { key: "person", label: "Claimant" },
-              { key: "line", label: "Phone Line" },
-              { key: "cluster", label: "Cluster" },
-              { key: "amount", label: "Amount", numeric: true },
-              { key: "status", label: "Status" },
-            ]}
-            empty={claims.length === 0 ? "No anti-fraud claims recorded." : undefined}
-          >
-            {claims.map((claim) => (
-              <TableRow key={claim.id}>
-                <DataCell>{claim.personKey}</DataCell>
-                <DataCell muted>{humanize(claim.phoneLineType)}</DataCell>
-                <DataCell muted>{claim.clusterId ?? "—"}</DataCell>
-                <DataCell numeric>{formatUsdCents(claim.amountCents)}</DataCell>
-                <DataCell>
-                  <StatusMark
-                    tone={claim.status === "approved" ? "ok" : claim.status === "quarantined" || claim.status === "rejected" ? "destructive" : "warn"}
-                    label={humanize(claim.status)}
-                    showLabel
-                  />
-                </DataCell>
-              </TableRow>
-            ))}
-          </DataTable>
-        </div>
-      </section>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold text-foreground">Human Partners</h2>
-          <div className="overflow-x-auto rounded-md border border-border bg-card">
-            <DataTable
-              columns={[
-                { key: "label", label: "Partner" },
-                { key: "role", label: "Role" },
-                { key: "age", label: "Age", numeric: true },
-                { key: "status", label: "Fence" },
-              ]}
-              empty={humans.length === 0 ? "No human partners registered." : undefined}
-            >
-              {humans.map((human) => (
-                <TableRow key={human.id}>
-                  <DataCell>{human.displayLabel}</DataCell>
-                  <DataCell muted>{humanize(human.role)}</DataCell>
-                  <DataCell numeric>{human.lowestAge ?? "—"}</DataCell>
-                  <DataCell>
-                    {human.stopped ? (
-                      <StatusMark tone="destructive" label="STOP" showLabel />
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        loading={busy === `stop-${human.id}`}
-                        onClick={() => {
-                          void (async () => {
-                            setBusy(`stop-${human.id}`);
-                            try {
-                              await marketingStore.api.stopHuman(human.id, "operator_stop");
-                              marketingStore.pushToast("ok", `Marked STOP for ${human.displayLabel}`);
-                              await marketingStore.loadWorkspaceData("trust");
-                            } catch (err) {
-                              marketingStore.pushToast("destructive", err instanceof Error ? err.message : "STOP failed");
-                            } finally {
-                              setBusy(null);
-                            }
-                          })();
-                        }}
-                      >
-                        Mark STOP
-                      </Button>
-                    )}
-                  </DataCell>
-                </TableRow>
-              ))}
-            </DataTable>
-          </div>
-        </section>
-
-        <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold text-foreground">Global STOP Suppression Registry</h2>
-          <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-3">
-            <Input
-              aria-label="Email or phone to suppress"
-              placeholder="Email or E.164 phone"
-              value={supEmail}
-              onChange={(e) => setSupEmail(e.target.value)}
-              className="h-8 flex-1 text-xs"
-            />
-            <Input aria-label="Suppression reason" value={supReason} onChange={(e) => setSupReason(e.target.value)} className="h-8 w-36 text-xs" />
-            <div className="flex items-center gap-1.5">
-              <Checkbox id="sup-minor" checked={supMinor} onCheckedChange={(v) => setSupMinor(v === true)} />
-              <Label htmlFor="sup-minor" className="text-xs">Minor</Label>
-            </div>
-            <Button variant="destructive" size="sm" loading={busy === "add-sup"} onClick={() => void handleAddSuppression()}>
-              Suppress
-            </Button>
-          </div>
-          <div className="overflow-x-auto rounded-md border border-border bg-card">
-            <DataTable
-              columns={[
-                { key: "hash", label: "Contact Hash" },
-                { key: "reason", label: "Reason" },
-                { key: "minor", label: "Age Flag" },
-              ]}
-              empty={suppressions.length === 0 ? "No global suppressions recorded." : undefined}
-            >
-              {suppressions.map((item) => (
-                <TableRow key={item.contactHash}>
-                  <DataCell className="font-mono text-xs">{item.contactHash.slice(0, 16)}</DataCell>
-                  <DataCell muted>{item.reason}</DataCell>
-                  <DataCell>
-                    <StatusMark tone={item.isMinor ? "destructive" : "neutral"} label={item.isMinor ? "Minor blocked" : "Adult STOP"} showLabel />
-                  </DataCell>
-                </TableRow>
-              ))}
-            </DataTable>
-          </div>
-        </section>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Segments aria-label="Field and Trust section" value={tab} onValueChange={(v) => setTab(v as TrustTab)} options={trustTabs} />
       </div>
+
+      {tab === "ops" ? (
+        <div className="flex flex-col gap-5">
+          <section className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-foreground">Crowdsourcing Tasks</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => setPacketDialogOpen(true)}>
+                  Hiring Packet
+                </Button>
+                <Button variant="primary" size="sm" onClick={openCreateTask}>
+                  New Task
+                </Button>
+              </div>
+            </div>
+            <div className="overflow-x-auto rounded-md border border-border bg-card">
+              <DataTable
+                columns={[
+                  { key: "title", label: "Task" },
+                  { key: "kind", label: "Kind & Channel" },
+                  { key: "rail", label: "Payout Rail" },
+                  { key: "amount", label: "Budget", numeric: true },
+                  { key: "status", label: "Status" },
+                  { key: "actions", label: "Actions" },
+                ]}
+                empty={tasks.length === 0 ? "No field tasks scheduled." : undefined}
+              >
+                {tasks.map((task) => {
+                  const assignee = humans.find((h) => h.id === task.assigneeHumanId);
+                  return (
+                    <TableRow key={task.id}>
+                      <DataCell>
+                        <div className="font-medium text-foreground">{task.title}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {assignee ? `Assigned: ${assignee.displayLabel}` : "Unassigned"}
+                        </div>
+                      </DataCell>
+                      <DataCell muted>{`${humanize(task.taskKind)} · ${humanize(task.vendorChannel)}`}</DataCell>
+                      <DataCell muted>{humanize(task.payoutRail)}</DataCell>
+                      <DataCell numeric>{formatUsdCents(task.amountCents)}</DataCell>
+                      <DataCell>
+                        <StatusMark
+                          tone={task.status === "paid" || task.status === "proof_verified" ? "ok" : task.status === "disputed" || task.status === "cancelled" ? "destructive" : "neutral"}
+                          label={humanize(task.status)}
+                          showLabel
+                        />
+                      </DataCell>
+                      <DataCell>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button variant="outline" size="sm" onClick={() => openEditTask(task)}>
+                            Edit / Hire
+                          </Button>
+                          {task.proofVerified && task.status !== "paid" ? (
+                            <Button variant="primary" size="sm" loading={busy === `pay-${task.id}`} onClick={() => void handlePayTask(task)}>
+                              Pay
+                            </Button>
+                          ) : null}
+                        </div>
+                      </DataCell>
+                    </TableRow>
+                  );
+                })}
+              </DataTable>
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-foreground">Proof Review Queue</h2>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={tasks.length === 0}
+                onClick={() => {
+                  setProofTaskId(tasks[0]?.id ?? "");
+                  setProofDialogOpen(true);
+                }}
+              >
+                Submit Proof
+              </Button>
+            </div>
+            <div className="overflow-x-auto rounded-md border border-border bg-card">
+              <DataTable
+                columns={[
+                  { key: "kind", label: "Task & Proof" },
+                  { key: "checks", label: "FTC / Geo / Release" },
+                  { key: "signups", label: "Verified 18+", numeric: true },
+                  { key: "verdict", label: "Verdict" },
+                  { key: "notes", label: "Verifier Notes" },
+                  { key: "actions", label: "Decision" },
+                ]}
+                empty={proofs.length === 0 ? "No submitted proofs awaiting review." : undefined}
+              >
+                {proofs.map((proof) => {
+                  const task = taskById.get(proof.taskId);
+                  return (
+                    <TableRow key={proof.id}>
+                      <DataCell>
+                        <div className="font-medium text-foreground">{task?.title ?? proof.taskId.slice(0, 12)}</div>
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <span>{humanize(proof.proofKind)}</span>
+                          {proof.evidenceUrl ? (
+                            <a href={proof.evidenceUrl} target="_blank" rel="noreferrer" className="underline text-primary">
+                              Evidence
+                            </a>
+                          ) : null}
+                        </div>
+                      </DataCell>
+                      <DataCell>
+                        <div className="flex items-center gap-2">
+                          <StatusMark tone={proof.ftcDisclosed ? "ok" : "destructive"} label="FTC" showLabel />
+                          <StatusMark tone={proof.geoTimeValid ? "ok" : "warn"} label="Geo" showLabel />
+                          <StatusMark tone={proof.likenessReleaseOk ? "ok" : "warn"} label="Release" showLabel />
+                        </div>
+                      </DataCell>
+                      <DataCell numeric>{proof.verifiedSignupsCount}</DataCell>
+                      <DataCell>
+                        <StatusMark
+                          tone={proof.verdict === "verified" ? "ok" : proof.verdict === "rejected" ? "destructive" : "warn"}
+                          label={humanize(proof.verdict)}
+                          showLabel
+                        />
+                      </DataCell>
+                      <DataCell>
+                        <div className="flex flex-col gap-1">
+                          {proof.verifierNotes ? (
+                            <span className="max-w-44 truncate text-xs text-foreground" title={proof.verifierNotes}>
+                              {proof.verifierNotes}
+                            </span>
+                          ) : null}
+                          <Input
+                            aria-label={`Verifier notes for proof ${proof.id}`}
+                            placeholder="Review note…"
+                            value={proofNotes[proof.id] ?? ""}
+                            onChange={(e) => setProofNotes((prev) => ({ ...prev, [proof.id]: e.target.value }))}
+                            className="h-7 w-36 text-xs"
+                          />
+                        </div>
+                      </DataCell>
+                      <DataCell>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={proof.verdict === "verified"}
+                            loading={busy === `proof-${proof.id}-verified`}
+                            onClick={() => void handleReviewProof(proof.id, "verified")}
+                          >
+                            Verify
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            disabled={proof.verdict === "rejected"}
+                            loading={busy === `proof-${proof.id}-rejected`}
+                            onClick={() => void handleReviewProof(proof.id, "rejected")}
+                          >
+                            Reject
+                          </Button>
+                        </div>
+                      </DataCell>
+                    </TableRow>
+                  );
+                })}
+              </DataTable>
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-foreground">Anti-Fraud & Sybil Ring Detection</h2>
+              <Button variant="primary" size="sm" loading={busy === "sybil"} onClick={() => void handleSybilScan()}>
+                Scan Sybil Rings
+              </Button>
+            </div>
+            {sybilClusters.length > 0 ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {sybilClusters.map((cluster) => (
+                  <div key={cluster.clusterId} className="flex flex-col gap-1 rounded-md border border-destructive bg-card p-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono font-semibold text-destructive">{cluster.clusterId}</span>
+                      <span className="tabular-nums text-muted-foreground">{`${cluster.claimIds.length} claims`}</span>
+                    </div>
+                    <div className="text-muted-foreground">{cluster.reasons.join(", ")}</div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <div className="overflow-x-auto rounded-md border border-border bg-card">
+              <DataTable
+                columns={[
+                  { key: "person", label: "Claimant" },
+                  { key: "line", label: "Phone Line" },
+                  { key: "cluster", label: "Cluster" },
+                  { key: "amount", label: "Amount", numeric: true },
+                  { key: "status", label: "Status" },
+                  { key: "actions", label: "Actions" },
+                ]}
+                empty={claims.length === 0 ? "No anti-fraud claims recorded." : undefined}
+              >
+                {claims.map((claim) => (
+                  <TableRow key={claim.id}>
+                    <DataCell>{claim.personKey}</DataCell>
+                    <DataCell muted>{humanize(claim.phoneLineType)}</DataCell>
+                    <DataCell muted>{claim.clusterId ?? "—"}</DataCell>
+                    <DataCell numeric>{formatUsdCents(claim.amountCents)}</DataCell>
+                    <DataCell>
+                      <StatusMark
+                        tone={claim.status === "approved" ? "ok" : claim.status === "quarantined" || claim.status === "rejected" ? "destructive" : "warn"}
+                        label={humanize(claim.status)}
+                        showLabel
+                      />
+                    </DataCell>
+                    <DataCell>
+                      <div className="flex items-center gap-1">
+                        {claim.status !== "approved" ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            loading={busy === `claim-${claim.id}`}
+                            onClick={() => {
+                              void (async () => {
+                                setBusy(`claim-${claim.id}`);
+                                try {
+                                  await marketingStore.api.updateAntiFraudClaim(claim.id, { status: "approved" });
+                                  marketingStore.pushToast("ok", "Claim approved");
+                                  await marketingStore.loadWorkspaceData("trust");
+                                } catch (err) {
+                                  marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Update failed");
+                                } finally {
+                                  setBusy(null);
+                                }
+                              })();
+                            }}
+                          >
+                            Approve
+                          </Button>
+                        ) : null}
+                        {claim.status !== "rejected" ? (
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            loading={busy === `claim-${claim.id}`}
+                            onClick={() => {
+                              void (async () => {
+                                setBusy(`claim-${claim.id}`);
+                                try {
+                                  await marketingStore.api.updateAntiFraudClaim(claim.id, { status: "rejected", reason: "operator_rejected" });
+                                  marketingStore.pushToast("ok", "Claim rejected");
+                                  await marketingStore.loadWorkspaceData("trust");
+                                } catch (err) {
+                                  marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Update failed");
+                                } finally {
+                                  setBusy(null);
+                                }
+                              })();
+                            }}
+                          >
+                            Reject
+                          </Button>
+                        ) : null}
+                      </div>
+                    </DataCell>
+                  </TableRow>
+                ))}
+              </DataTable>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {tab === "humans" ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-foreground">Human Partners</h2>
+              <Button variant="primary" size="sm" onClick={() => setHumanDialogOpen(true)}>
+                Add Human
+              </Button>
+            </div>
+            <div className="overflow-x-auto rounded-md border border-border bg-card">
+              <DataTable
+                columns={[
+                  { key: "label", label: "Partner" },
+                  { key: "role", label: "Role" },
+                  { key: "age", label: "Age", numeric: true },
+                  { key: "status", label: "Fence & Actions" },
+                ]}
+                empty={humans.length === 0 ? "No human partners registered." : undefined}
+              >
+                {humans.map((human) => (
+                  <TableRow key={human.id}>
+                    <DataCell>
+                      <div className="font-medium text-foreground">{human.displayLabel}</div>
+                      <div className="text-xs text-muted-foreground">{human.contactEmail ?? humanize(human.channel)}</div>
+                    </DataCell>
+                    <DataCell muted>{humanize(human.role)}</DataCell>
+                    <DataCell numeric>{human.lowestAge ?? "—"}</DataCell>
+                    <DataCell>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {human.banned ? (
+                          <StatusMark tone="destructive" label="Banned" showLabel />
+                        ) : human.stopped ? (
+                          <StatusMark tone="destructive" label="STOP" showLabel />
+                        ) : (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setScreenHumanTarget(human);
+                                setScreenReplyText("");
+                                setScreenStatedAge(String(human.lowestAge ?? 24));
+                              }}
+                            >
+                              Screen
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              loading={busy === `stop-${human.id}`}
+                              onClick={() => {
+                                void (async () => {
+                                  setBusy(`stop-${human.id}`);
+                                  try {
+                                    await marketingStore.api.stopHuman(human.id, "operator_stop");
+                                    marketingStore.pushToast("ok", `Marked STOP for ${human.displayLabel}`);
+                                    await marketingStore.loadWorkspaceData("trust");
+                                  } catch (err) {
+                                    marketingStore.pushToast("destructive", err instanceof Error ? err.message : "STOP failed");
+                                  } finally {
+                                    setBusy(null);
+                                  }
+                                })();
+                              }}
+                            >
+                              STOP
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              loading={busy === `ban-${human.id}`}
+                              onClick={() => {
+                                void (async () => {
+                                  setBusy(`ban-${human.id}`);
+                                  try {
+                                    await marketingStore.api.banHuman(human.id, "operator_ban");
+                                    marketingStore.pushToast("ok", `Banned ${human.displayLabel}`);
+                                    await marketingStore.loadWorkspaceData("trust");
+                                  } catch (err) {
+                                    marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Ban failed");
+                                  } finally {
+                                    setBusy(null);
+                                  }
+                                })();
+                              }}
+                            >
+                              Ban
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </DataCell>
+                  </TableRow>
+                ))}
+              </DataTable>
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold text-foreground">Global STOP Suppression Registry</h2>
+            <form
+              className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-3"
+              onSubmit={(e) => void handleAddSuppression(e)}
+            >
+              <Input
+                aria-label="Email or phone to suppress"
+                placeholder="Email or E.164 phone (+1...)"
+                value={supEmail}
+                onChange={(e) => setSupEmail(e.target.value)}
+                className="h-8 flex-1 text-xs"
+              />
+              <Input
+                aria-label="Suppression reason"
+                placeholder="Reason"
+                value={supReason}
+                onChange={(e) => setSupReason(e.target.value)}
+                className="h-8 w-36 text-xs"
+              />
+              <Label className="text-xs">
+                <Checkbox id="sup-minor" checked={supMinor} onCheckedChange={(v) => setSupMinor(v === true)} />
+                Minor
+              </Label>
+              <Button type="submit" variant="destructive" size="sm" loading={busy === "add-sup"}>
+                Suppress
+              </Button>
+            </form>
+            <div className="overflow-x-auto rounded-md border border-border bg-card">
+              <DataTable
+                columns={[
+                  { key: "hash", label: "Contact Hash" },
+                  { key: "channel", label: "Channel" },
+                  { key: "reason", label: "Reason" },
+                  { key: "minor", label: "Age Flag" },
+                  { key: "actions", label: "Action" },
+                ]}
+                empty={suppressions.length === 0 ? "No global suppressions recorded." : undefined}
+              >
+                {suppressions.map((item) => (
+                  <TableRow key={item.contactHash}>
+                    <DataCell className="font-mono text-xs">{item.contactHash.slice(0, 16)}</DataCell>
+                    <DataCell muted>{humanize(item.sourceChannel)}</DataCell>
+                    <DataCell muted>{item.reason}</DataCell>
+                    <DataCell>
+                      <StatusMark tone={item.isMinor ? "destructive" : "neutral"} label={item.isMinor ? "Minor blocked" : "Adult STOP"} showLabel />
+                    </DataCell>
+                    <DataCell>
+                      {!item.isMinor ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          loading={busy === `unsup-${item.contactHash}`}
+                          onClick={() => void handleDeleteSuppression(item.contactHash)}
+                        >
+                          Unsuppress
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Permanent</span>
+                      )}
+                    </DataCell>
+                  </TableRow>
+                ))}
+              </DataTable>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {tab === "compliance" ? (
+        <div className="flex flex-col gap-5">
+          <section className="flex flex-col gap-2 rounded-md border border-border bg-card p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-foreground">Fail-Closed ComplianceGate & Circuit Breakers</h2>
+              <span className="text-xs text-muted-foreground">
+                {`${compliance?.env ?? "local"} · ${compliance?.liveBillingEnabled ? "Live billing" : "Dry-run"}`}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {gateEntries.length > 0 ? (
+                gateEntries.map(([mode, gate]) => {
+                  const status = gate.status ?? gate.tier ?? (gate.allowed === false ? "RED" : "GREEN");
+                  return (
+                    <div
+                      key={mode}
+                      title={gate.reason ?? gate.reasons?.join("; ") ?? mode}
+                      className="flex items-center gap-2 rounded-sm border border-border bg-background px-2.5 py-1.5 text-xs"
+                    >
+                      <StatusMark
+                        tone={status === "RED" || gate.allowed === false ? "destructive" : status === "AMBER" ? "warn" : "ok"}
+                        label={status}
+                      />
+                      <span className="font-medium text-foreground">{humanize(mode)}</span>
+                    </div>
+                  );
+                })
+              ) : (
+                <StatusMark tone="ok" label="All default compliance gates armed (fail-closed in prod)" showLabel />
+              )}
+              {breakerEntries.map(([name, breaker]) => (
+                <div key={name} className="flex items-center gap-2 rounded-sm border border-border bg-background px-2.5 py-1.5 text-xs">
+                  <StatusMark tone={breaker.state === "open" ? "destructive" : breaker.state === "half_open" ? "warn" : "ok"} label={breaker.state ?? "closed"} />
+                  <span className="font-mono text-muted-foreground">{`${name}${breaker.trips ? ` (${breaker.trips})` : ""}`}</span>
+                  <Button variant="outline" size="sm" loading={busy === `breaker-${name}`} onClick={() => void handleResetBreaker(name)}>
+                    Reset
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold text-foreground">Operator Audit Log</h2>
+            <div className="overflow-x-auto rounded-md border border-border bg-card">
+              <DataTable
+                columns={[
+                  { key: "time", label: "Timestamp" },
+                  { key: "actor", label: "Actor" },
+                  { key: "action", label: "Action" },
+                  { key: "target", label: "Target" },
+                  { key: "detail", label: "Detail" },
+                ]}
+                empty={auditEntries.length === 0 ? "No operator audit actions recorded yet." : undefined}
+              >
+                {auditEntries.map((entry) => {
+                  const detailRaw = typeof entry.detail === "string" ? entry.detail : JSON.stringify(entry.detail ?? {});
+                  const detailFormatted =
+                    typeof entry.detail === "string"
+                      ? entry.detail
+                      : entry.detail && typeof entry.detail === "object"
+                        ? Object.entries(entry.detail)
+                            .filter(([, v]) => v !== null && v !== undefined && v !== "")
+                            .map(([k, v]) => `${k}=${typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v)}`)
+                            .join(" · ") || "—"
+                        : "—";
+                  return (
+                    <TableRow key={entry.id ?? `${entry.action ?? "audit"}-${entry.createdAt ?? entry.at ?? ""}-${entry.targetId ?? ""}`}>
+                      <DataCell className="font-mono text-xs" muted>
+                        {(entry.createdAt ?? entry.at ?? "").slice(0, 19).replace("T", " ")}
+                      </DataCell>
+                      <DataCell>{entry.actor ?? "operator"}</DataCell>
+                      <DataCell>{humanize(entry.action ?? "event")}</DataCell>
+                      <DataCell muted>
+                        {entry.targetType || entry.targetId ? `${entry.targetType ?? ""}:${entry.targetId ?? ""}` : "—"}
+                      </DataCell>
+                      <DataCell className="max-w-xs truncate font-mono text-xs" muted title={detailRaw}>
+                        {detailFormatted}
+                      </DataCell>
+                    </TableRow>
+                  );
+                })}
+              </DataTable>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {tab === "intake" ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold text-foreground">Quality Intake Bridge</h2>
+            <div className="overflow-x-auto rounded-md border border-border bg-card">
+              <DataTable
+                columns={[
+                  { key: "source", label: "Platform & City" },
+                  { key: "app", label: "Target App" },
+                  { key: "score", label: "Score", numeric: true },
+                  { key: "status", label: "Status" },
+                  { key: "actions", label: "Action" },
+                ]}
+                empty={intakeCandidates.length === 0 ? "No intake candidates scored yet." : undefined}
+              >
+                {intakeCandidates.map((cand) => (
+                  <TableRow key={cand.id}>
+                    <DataCell>{`${humanize(cand.sourcePlatform)} · ${cand.city.toUpperCase()}`}</DataCell>
+                    <DataCell muted>{cand.targetAppId}</DataCell>
+                    <DataCell numeric>{cand.qualityScore ?? cand.score ?? 0}</DataCell>
+                    <DataCell>
+                      <StatusMark
+                        tone={cand.isMinorSignal ? "destructive" : cand.status === "promoted" || cand.status === "qualified" ? "ok" : "neutral"}
+                        label={cand.isMinorSignal ? "Minor blocked" : humanize(cand.status)}
+                        showLabel
+                      />
+                    </DataCell>
+                    <DataCell>
+                      {!cand.isMinorSignal && cand.status !== "promoted" ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          loading={busy === `promote-${cand.id}`}
+                          onClick={() => {
+                            void (async () => {
+                              setBusy(`promote-${cand.id}`);
+                              try {
+                                await marketingStore.api.promoteIntakeCandidate(cand.id, {
+                                  valueDelivered: true,
+                                  explicitPositiveSignal: true,
+                                });
+                                marketingStore.pushToast("ok", "Promoted intake candidate");
+                                await marketingStore.loadWorkspaceData("trust");
+                              } catch (err) {
+                                marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Promote blocked");
+                              } finally {
+                                setBusy(null);
+                              }
+                            })();
+                          }}
+                        >
+                          Promote
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </DataCell>
+                  </TableRow>
+                ))}
+              </DataTable>
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold text-foreground">10-Platform Playbooks Health</h2>
+            <div className="overflow-x-auto rounded-md border border-border bg-card">
+              <DataTable
+                columns={[
+                  { key: "platform", label: "Platform" },
+                  { key: "sent", label: "Sent", numeric: true },
+                  { key: "reply", label: "Reply %", numeric: true },
+                  { key: "stop", label: "STOP %", numeric: true },
+                  { key: "health", label: "Status" },
+                ]}
+                empty={playbookHealth.length === 0 ? "No platform playbook health reported." : undefined}
+              >
+                {playbookHealth.map((pb) => {
+                  const ok = pb.healthy !== false && !pb.breakerOpen && pb.status !== "paused";
+                  return (
+                    <TableRow key={pb.platform}>
+                      <DataCell>{humanize(pb.platform)}</DataCell>
+                      <DataCell numeric>{pb.totalInteractions ?? pb.sent ?? 0}</DataCell>
+                      <DataCell numeric>{formatPct(pb.replyRate ?? 0)}</DataCell>
+                      <DataCell numeric>{formatPct(pb.stopRate ?? 0)}</DataCell>
+                      <DataCell>
+                        <StatusMark
+                          tone={pb.breakerOpen ? "destructive" : ok ? "ok" : "warn"}
+                          label={pb.breakerOpen ? "Breaker open" : humanize(pb.status ?? (ok ? "healthy" : "degraded"))}
+                          showLabel
+                        />
+                      </DataCell>
+                    </TableRow>
+                  );
+                })}
+              </DataTable>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      <Dialog open={taskDialogOpen} onOpenChange={setTaskDialogOpen}>
+        <DialogContent>
+          <DialogTitle>{editingTask ? `Edit Task: ${editingTask.title}` : "Create Crowdsourcing Task"}</DialogTitle>
+          <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleSaveTask(e)}>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="t-title" className="text-xs">Title</Label>
+              <Input id="t-title" placeholder="SoHo Street Flier Shift" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} className="h-8 text-xs" />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <Label className="text-xs">Task Kind</Label>
+                <Select aria-label="Task kind" value={taskKind} onValueChange={setTaskKind} className="h-8 text-xs">
+                  {taskKinds.map((k) => <SelectItem key={k} value={k}>{humanize(k)}</SelectItem>)}
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label className="text-xs">Vendor Channel</Label>
+                <Select aria-label="Vendor channel" value={taskVendor} onValueChange={setTaskVendor} className="h-8 text-xs">
+                  {vendorChannels.map((v) => <SelectItem key={v} value={v}>{humanize(v)}</SelectItem>)}
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <Label className="text-xs">Payout Rail</Label>
+                <Select aria-label="Payout rail" value={taskRail} onValueChange={setTaskRail} className="h-8 text-xs">
+                  {payoutRails.map((r) => <SelectItem key={r} value={r}>{humanize(r)}</SelectItem>)}
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="t-amt" className="text-xs">Budget ($)</Label>
+                <Input id="t-amt" type="number" min="0" value={taskAmountUsd} onChange={(e) => setTaskAmountUsd(e.target.value)} className="h-8 text-xs" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <Label className="text-xs">Hire / Assign Partner</Label>
+                <Select aria-label="Assignee" value={taskAssigneeId} onValueChange={setTaskAssigneeId} className="h-8 text-xs">
+                  <SelectItem value="unassigned">Unassigned</SelectItem>
+                  {humans.map((h) => <SelectItem key={h.id} value={h.id}>{`${h.displayLabel} (${h.role})`}</SelectItem>)}
+                </Select>
+              </div>
+              {editingTask ? (
+                <div className="flex flex-col gap-1">
+                  <Label className="text-xs">Status</Label>
+                  <Select aria-label="Task status" value={taskStatus} onValueChange={setTaskStatus} className="h-8 text-xs">
+                    {taskStatuses.map((st) => <SelectItem key={st} value={st}>{humanize(st)}</SelectItem>)}
+                  </Select>
+                </div>
+              ) : null}
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="t-brief" className="text-xs">Brief</Label>
+              <Textarea id="t-brief" value={taskBrief} onChange={(e) => setTaskBrief(e.target.value)} />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setTaskDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" size="sm" loading={busy === "save-task"}>Save Task</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={packetDialogOpen} onOpenChange={setPacketDialogOpen}>
+        <DialogContent>
+          <DialogTitle>Generate Compliant Hiring Packet</DialogTitle>
+          <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleBuildPacket(e)}>
+            <div className="grid grid-cols-3 gap-2">
+              <Select aria-label="Hiring role" value={packetRole} onValueChange={setPacketRole} className="h-8 text-xs">
+                <SelectItem value="street_fliering">Street Fliering</SelectItem>
+                <SelectItem value="event_activation">Event Activation</SelectItem>
+                <SelectItem value="creator_video">Creator Video</SelectItem>
+              </Select>
+              <Input aria-label="Neighborhood" placeholder="SoHo" value={packetNeighborhood} onChange={(e) => setPacketNeighborhood(e.target.value)} className="h-8 text-xs" />
+              <Input aria-label="Budget USD" type="number" min="50" value={packetBudgetUsd} onChange={(e) => setPacketBudgetUsd(e.target.value)} className="h-8 text-xs" />
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" size="sm" loading={busy === "hiring-packet"}>Generate Packet</Button>
+            </div>
+          </form>
+          {packetData ? (
+            <div className="flex max-h-72 flex-col gap-2 overflow-y-auto text-xs">
+              {packetData.craigslistTitle ? (
+                <div className="font-semibold text-foreground">{packetData.craigslistTitle}</div>
+              ) : null}
+              <pre className="rounded-sm border border-border bg-muted/40 p-2 font-mono whitespace-pre-wrap text-foreground">
+                {packetData.craigslistBody ?? JSON.stringify(packetData, null, 2)}
+              </pre>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={proofDialogOpen} onOpenChange={setProofDialogOpen}>
+        <DialogContent>
+          <DialogTitle>Submit Task Proof</DialogTitle>
+          <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleSubmitProof(e)}>
+            <div className="grid grid-cols-2 gap-2">
+              <Select aria-label="Task" value={proofTaskId} onValueChange={setProofTaskId} className="h-8 text-xs">
+                {tasks.map((t) => <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>)}
+              </Select>
+              <Select aria-label="Proof kind" value={proofKind} onValueChange={setProofKind} className="h-8 text-xs">
+                {proofKinds.map((pk) => <SelectItem key={pk} value={pk}>{humanize(pk)}</SelectItem>)}
+              </Select>
+            </div>
+            <Input aria-label="Evidence HTTPS URL" placeholder="https://example.com/proof.jpg" value={proofUrl} onChange={(e) => setProofUrl(e.target.value)} className="h-8 text-xs" />
+            <div className="grid grid-cols-2 gap-2">
+              <Input aria-label="QR scans count" type="number" min="0" placeholder="QR scans" value={proofScans} onChange={(e) => setProofScans(e.target.value)} className="h-8 text-xs" />
+              <Input aria-label="Verified signups" type="number" min="0" placeholder="Verified 18+" value={proofSignups} onChange={(e) => setProofSignups(e.target.value)} className="h-8 text-xs" />
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Label className="text-xs"><Checkbox checked={proofFtc} onCheckedChange={(v) => setProofFtc(v === true)} />FTC #Ad</Label>
+              <Label className="text-xs"><Checkbox checked={proofGeo} onCheckedChange={(v) => setProofGeo(v === true)} />Geo/Time Valid</Label>
+              <Label className="text-xs"><Checkbox checked={proofRelease} onCheckedChange={(v) => setProofRelease(v === true)} />Likeness Release</Label>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setProofDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" size="sm" loading={busy === "submit-proof"}>Submit Proof</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={humanDialogOpen} onOpenChange={setHumanDialogOpen}>
+        <DialogContent>
+          <DialogTitle>Register Human Partner</DialogTitle>
+          <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleCreateHuman(e)}>
+            <Input aria-label="Display name" placeholder="Alex Rivera" value={humanName} onChange={(e) => setHumanName(e.target.value)} className="h-8 text-xs" />
+            <Input aria-label="Contact email" placeholder="alex@example.com" value={humanEmail} onChange={(e) => setHumanEmail(e.target.value)} className="h-8 text-xs" />
+            <div className="grid grid-cols-3 gap-2">
+              <Select aria-label="Partner role" value={humanRole} onValueChange={setHumanRole} className="h-8 text-xs">
+                {humanRoles.map((r) => <SelectItem key={r} value={r}>{humanize(r)}</SelectItem>)}
+              </Select>
+              <Select aria-label="Channel" value={humanChannel} onValueChange={setHumanChannel} className="h-8 text-xs">
+                {humanChannels.map((ch) => <SelectItem key={ch} value={ch}>{humanize(ch)}</SelectItem>)}
+              </Select>
+              <Input aria-label="Verified age" type="number" min="18" max="120" placeholder="Age (18+)" value={humanAge} onChange={(e) => setHumanAge(e.target.value)} className="h-8 text-xs" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setHumanDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" size="sm" loading={busy === "create-human"}>Register</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={screenHumanTarget !== null} onOpenChange={(open) => !open && setScreenHumanTarget(null)}>
+        <DialogContent>
+          <DialogTitle>{screenHumanTarget ? `Screen Applicant: ${screenHumanTarget.displayLabel}` : "Screen Applicant"}</DialogTitle>
+          <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleScreenHuman(e)}>
+            <Textarea
+              aria-label="Applicant reply text"
+              placeholder="Paste applicant reply text (checked for filter token, age, opt-out)..."
+              value={screenReplyText}
+              onChange={(e) => setScreenReplyText(e.target.value)}
+            />
+            <Input aria-label="Stated age" type="number" min="13" max="120" value={screenStatedAge} onChange={(e) => setScreenStatedAge(e.target.value)} className="h-8 text-xs" />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setScreenHumanTarget(null)}>Cancel</Button>
+              <Button type="submit" variant="primary" size="sm" loading={busy === "screen-human"}>Run Screening</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

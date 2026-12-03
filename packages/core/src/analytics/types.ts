@@ -50,6 +50,10 @@ export interface FunnelEvent {
   desireLane?: string;
   entrySurface?: string;
   ageBand?: AnalyticsAgeBand;
+  tag?: string;
+  workMode?: string;
+  externalProvider?: string;
+  exchangeCategory?: string;
   isAdultVerified?: boolean;
   spendCents?: number;
   revenueCents?: number;
@@ -256,6 +260,11 @@ export interface SafetyInvariantCounters {
   teenViolationContacts: number;
   crossAppLeaks: number;
   unverifiedAdultPayouts: number;
+  minorExternalNonMunicipalContacts?: number;
+  minorExchangeContacts?: number;
+  fhaViolations?: number;
+  peonProtectedAttributeLeaks?: number;
+  externalPiiEgressBlocked?: number;
 }
 
 export type SliceMetric =
@@ -266,7 +275,12 @@ export type SliceMetric =
   | "retained_d30"
   | "spend_cents"
   | "outreach_sent"
-  | "stop_rate";
+  | "stop_rate"
+  | "external_recs_shown"
+  | "external_recs_engaged"
+  | "exchange_items_active"
+  | "peon_gigs_matched"
+  | "tag_graph_matches";
 
 export type SliceDimension =
   | "appId"
@@ -275,7 +289,11 @@ export type SliceDimension =
   | "channel"
   | "campaignId"
   | "ageBand"
-  | "entrySurface";
+  | "entrySurface"
+  | "tag"
+  | "workMode"
+  | "externalProvider"
+  | "exchangeCategory";
 
 export type SliceGranularity = "hour" | "day" | "week" | "total";
 

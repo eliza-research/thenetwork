@@ -78,6 +78,8 @@ test("natural reschedule rejects nonexistent spring-forward times without stagin
 
   await sim.say("a", "move it to tomorrow at 2:30am");
   expect(booking().reschedule).toBeUndefined();
+  await sim.say("a", "move Sunday to Sunday at 2:30am");
+  expect(booking().reschedule).toBeUndefined();
 
   await sim.say("a", "move it to tomorrow at 3:30am");
   expect(booking().reschedule?.proposedAt).toBeDefined();
@@ -93,6 +95,8 @@ test("natural reschedule rejects ambiguous fall-back times without staging an of
   expect(booking().reschedule).toBeUndefined();
 
   await sim.say("a", "move it to tomorrow at 1:30am");
+  expect(booking().reschedule).toBeUndefined();
+  await sim.say("a", "move Sunday to Sunday at 1:30am");
   expect(booking().reschedule).toBeUndefined();
 
   await sim.say("a", "move it to tomorrow at 2:30am");

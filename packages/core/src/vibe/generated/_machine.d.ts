@@ -1,4 +1,4 @@
-// Generated from tools/vibestack/vibestack/machine.ts via VibeLang. Run pnpm run spec:sync.
+// Generated from tools/vibestack/vibestack/machine.ts via Vibestack and VibeLang. Run pnpm run spec:sync.
 declare class Filed {
     private readonly filed;
 }

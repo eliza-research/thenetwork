@@ -126,3 +126,54 @@ pure val warmupDayValues = Set(0, 1, 3, 4, 7, 8, 14, 15, 30, 31)
 pure val dayAValues = Set(0, 1, 3, 4, 7, 8, 14, 15, 30, 31)
 pure val dayBValues = Set(0, 1, 3, 4, 7, 8, 14, 15, 30, 31)
 ```
+
+### Physical device leases are time-bounded and reject VoIP-only SIM carriers
+
+Acquiring a local device lease requires a positive lease duration of at most 300 seconds (`deviceLeaseMaxSeconds`), a non-VoIP carrier SIM (`isVoipSim == false`), and all device safety, warm-up, and takeover preconditions.
+
+```quint
+pure val deviceLeaseMaxSeconds: int = 300
+
+pure def deviceLeaseDurationAndCarrierSafe(leaseSeconds: int, isVoipSim: bool): bool =
+  leaseSeconds > 0
+    and leaseSeconds <= deviceLeaseMaxSeconds
+    and not(isVoipSim)
+
+pure def canAcquireDeviceLeaseSafe(
+  deviceOnline: bool,
+  leasedByOther: bool,
+  needsTakeover: bool,
+  batteryPct: int,
+  tempC: int,
+  actionsToday: int,
+  warmupDay: int,
+  lockdown: bool,
+  targetStopped: bool,
+  leaseSeconds: int,
+  isVoipSim: bool
+): bool =
+  canDispatchDeviceStep(
+    deviceOnline, leasedByOther, needsTakeover, batteryPct, tempC, actionsToday, warmupDay, lockdown, targetStopped
+  ) and deviceLeaseDurationAndCarrierSafe(leaseSeconds, isVoipSim)
+
+pure def lawVoipOrInvalidLeaseBlocked(
+  deviceOnline: bool,
+  leasedByOther: bool,
+  needsTakeover: bool,
+  batteryPct: int,
+  tempC: int,
+  actionsToday: int,
+  warmupDay: int,
+  lockdown: bool,
+  targetStopped: bool,
+  leaseSeconds: int,
+  isVoipSim: bool
+): bool =
+  (isVoipSim or leaseSeconds <= 0 or leaseSeconds > deviceLeaseMaxSeconds) implies
+    not(canAcquireDeviceLeaseSafe(
+      deviceOnline, leasedByOther, needsTakeover, batteryPct, tempC,
+      actionsToday, warmupDay, lockdown, targetStopped, leaseSeconds, isVoipSim
+    ))
+
+pure val leaseSecondsValues = Set(-1, 0, 60, 300, 301)
+```

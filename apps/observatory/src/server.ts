@@ -9,7 +9,7 @@ import {
 import { serveHttp, type HttpServer as Server, type ServerWebSocket } from "../../../packages/core/src/runtime/http.ts";
 import { buildWebRoutes } from "./web-assets.ts";
 import { initial as initialRoute, staffMemberAccess, staffRevealMinutesAccepted, staffStepAdmitted, staffStepRoles, step as stepStaffRoute, type StaffStep } from "../../../packages/core/src/generated/staffPermissions.ts";
-import { staffRevealMayDisclose } from "../../../packages/core/src/generated/consoleMemberView.ts";
+import { staffReadMayDedupe, staffRevealMayDisclose } from "../../../packages/core/src/generated/consoleMemberView.ts";
 import { monthlyGatheringConsoleAllowed } from "../../../packages/core/src/generated/monthlyGathering.ts";
 import { identityServed, startNeedsDurableAudit, startRefused, tokensAccepted, type PlatformEnv } from "../../../packages/core/src/generated/staffSignIn.ts";
 import { readCappedText } from "../../../packages/platform/src/body.ts";
@@ -460,7 +460,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   const lastRead = new Map<string, number>();
   async function record(u: StaffUser, app: AppId | undefined, e: Omit<AuditEntry, "at" | "actor" | "roles" | "mode" | "app">, m: Mode = mode): Promise<Response | undefined> {
     const at = Date.now();
-    const k = DEDUPED_READS.has(e.action) && e.ok ? `${u.id}|${e.action}|${app}|${e.targetId}|${e.detail?.revealed ? 1 : 0}|${m}` : undefined;
+    const k = staffReadMayDedupe(DEDUPED_READS.has(e.action) && e.ok, e.detail?.revealed === true)
+      ? `${u.id}|${e.action}|${app}|${e.targetId}|${m}` : undefined;
     if (k && at - (lastRead.get(k) ?? -Infinity) < READ_AUDIT_DEDUPE_MS) return undefined;
     try {
       await audit.write({ at, actor: u.id, roles: u.roles, mode: m, ...(app ? { app } : {}), ...e });

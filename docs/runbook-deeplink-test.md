@@ -7,6 +7,7 @@ Purpose: confirm every link we plan to text before notifications or the paste-pr
 1. Generate the test page: `node --import tsx --env-file-if-exists=.env packages/notify/scripts/link-test-page.ts deeplink-test.html +1<network line>`.
 2. Put the page on a phone. Text it to yourself from the Network line or AirDrop it. Opening it from Messages is the realistic case.
 3. Each phone needs the ChatGPT, Claude and Grok apps, signed in. Repeat once with an app uninstalled to see the web fallback.
+4. Tap the enabled cases. A2 is a historical result and has no link.
 
 ## What to record per link
 
@@ -20,7 +21,7 @@ Purpose: confirm every link we plan to text before notifications or the paste-pr
 | ID | Link | Desktop web, logged out (2026-10-08) | Desktop, signed in | iPhone (iMessage) | Android (SMS) |
 |---|---|---|---|---|---|
 | A1 | ChatGPT `?prompt=` update | Fills the box, does not send | | | |
-| A2 | ChatGPT `?q=` update | Auto-sends (agent test 2026-10-08). **Do not use** | | | |
+| A2 | ChatGPT `?q=` update (disabled) | Auto-sends (agent test 2026-10-08) | | | |
 | A3 | ChatGPT `?prompt=` import prompt | | | | |
 | B1 | Claude `/new?q=` update | Redirects to login and keeps `q` in the return URL; prefill after sign-in not yet checked | | | |
 | B2 | Claude import prompt | | | | |

@@ -1,6 +1,6 @@
 import type { City, Facet, LLM, ChatMessage } from "@thenetwork/core";
 import { precedingBirthdayAge } from "../../../../core/src/generated/memberAge.ts";
-import { slopRadiusContextAllowed, slopRadiusMilesInBounds, slopSelfShorthandAllowed } from "../../../../core/src/generated/slopOnboarding.ts";
+import { slopHomeSpellingAllowed, slopRadiusContextAllowed, slopRadiusMilesInBounds, slopSelfShorthandAllowed } from "../../../../core/src/generated/slopOnboarding.ts";
 import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_NUMBER_END, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITY_IDS, NOT_DISTANT_BIRTHDAY, UNTRUSTED_NOTE, ageBeforeConjunction, agePartEvidenceOf, canBeMatched, canJoin, fenceUntrusted, maskPii, MIN_MEMBER_AGE, normalizeAgeInitialism, ownYouthCue, tryChatJson, unquotedOwnAgeEvidence } from "@thenetwork/core";
 import { INTERESTS } from "../network/vocabulary.ts";
 import type { Gender, Goal, Slot } from "./profile.ts";
@@ -127,7 +127,7 @@ const ADJ_LITE = "straight|gay|bi|queer|trans|cis|single|lesbian|pan";
 const NOT_NOW = /(?:\blike|\bas if|\bas though|\bpretend(?:ing)?|\bwhen|\bif|\bimagine|\bsays?|\bsaid|\bfeel(?:s|ing)? like|\bacts?|\bacting|\bthink|\bthought|\bsince|\bwas|\bback then)\s*$/;
 /** What may follow a number for it to be the sender's age ("I'm 15", "I'm 27, woman"); never "15 minutes", "5'4". */
 const BARE_YEARS = "y(?:ears?|rs?)\\b(?!\\s+(?:and|in|into|sober|clean|ago|of)\\b)";
-const AGE_END = "(?=\\s*(?:$|[,!?:)\\/&]|but\\b|so\\b|lol\\b|lmao\\b|haha\\b|btw\\b|tho\\b|here\\b|turning\\b|actually\\b|tbh\\b|f\\b|m\\b|nb\\b|female\\b|male\\b|woman\\b|man\\b|guy\\b|girl\\b|gal\\b|dude\\b|looking\\b|lookin\\b|lf\\b|from\\b|in\\b(?!\\s+(?:the\\s+)?(?:queue|line)\\b)|living\\b|w\\/|with\\b|straight\\b|gay\\b|bi\\b|queer\\b|single\\b|trans\\b|nonbinary\\b|\\(|-(?!\\s*\\d)))";
+const AGE_END = `(?=\\s*(?:$|[,!?:)\\/&]|but\\b|so\\b|lol\\b|lmao\\b|haha\\b|btw\\b|tho\\b|here\\b|turning\\b|go(?:ing|in'?)\\s+on\\s+(?:\\d{1,2}|${NUM_WORD_RX})\\b(?!\\s*(?:y(?:ears?|rs?)|months?|weeks?|days?)\\b(?![\\s-]+old))|actually\\b|tbh\\b|f\\b|m\\b|nb\\b|female\\b|male\\b|woman\\b|man\\b|guy\\b|girl\\b|gal\\b|dude\\b|looking\\b|lookin\\b|lf\\b|from\\b|in\\b(?!\\s+(?:the\\s+)?(?:queue|line)\\b)|living\\b|w\\/|with\\b|straight\\b|gay\\b|bi\\b|queer\\b|single\\b|trans\\b|nonbinary\\b|\\(|-(?!\\s*\\d)))`;
 const YEARS_OLD = "(?:y(?:ears?|rs?)[\\s-]+old|y\\/?o|years of age)(?![a-z])";
 const PART_CLAUSE_END = new RegExp(`^(?:(?=\\s*(?:$|[,!?:)]))|${AGE_AND_CLAUSE})`);
 const NO_AGE_PART = `(?!${AGE_PART})`;
@@ -472,12 +472,13 @@ function decadeBounds(part: string | undefined, d: number): [number, number] {
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
+  const directTypoRange = asked === "ageRange" && /^btween\s+\d{2}\s+and\s+\d{2}\s*[?!.]*$/.test(whole);
   const affirmedDecade = (text: string, start: number, end: number): boolean =>
     asked === undefined && AFFIRMED_DECADE_PREFIX.test(text.slice(0, start)) && AFFIRMED_DECADE_TAIL.test(text.slice(end));
   for (const s of sentences(t)) {
     const isBare = asked === "ageRange" || /^\s*(?:like\s+|maybe\s+|prob(?:ably)?\s+|around\s+|between\s+|ideally\s+|anyone\s+|anybody\s+)?\d{2}\s*(?:-|to|–)\s*\d{2}\s*(?:ish)?\s*[?!.]*\s*$/.test(whole);
     for (const m of all(/(?<![\d.$:\/])(\d{2})\s*(?:-|to|thru|through|til|till|~|–|and)\s*(\d{2})(?![\d:\/])/, s.text)) {
-      if (/\band\b/.test(m[0]) && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
+      if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
       if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
       let lo = Number(m[1]), hi = Number(m[2]);
@@ -614,10 +615,11 @@ function readDistance(t: string, asked: OnboardField | undefined): Cand<Distance
       if (ms.length >= 2) best = cand<Distance>(mergeDistance(best?.value, { mode: "multi", markets: ms }), s, m, 0.9);
     }
     if (asked === "distance" && !best) {
-      const m = /^\s*(?:within\s+|about\s+|around\s+|up to\s+|like\s+|maybe\s+|prob(?:ably)?\s+|max\s+)?(\d{1,3})\s*(?:ish|max|tops|or so)?\s*[?!.]*\s*$/.exec(s.text);
-      if (m && slopRadiusMilesInBounds(Number(m[1]))) best = cand<Distance>({ mode: "radius", miles: Number(m[1]) }, s, m, 0.9);
-      const c = /^\s*(?:the\s+|my\s+|your\s+|just\s+(?:the\s+|my\s+|your\s+)?|only\s+(?:the\s+|my\s+|your\s+)?)?(?:city|nyc|anywhere|the whole city|new york|sf|la|chicago|chi|miami|mia)\s*(?:is fine|works|lol|tbh)?\s*[?!.]*\s*$/.exec(s.text);
-      if (c) best = cand<Distance>({ mode: "city" }, s, c, 0.9);
+      const directAnswer = s.text.trim() === t.trim().replace(/[.!?]+$/, "").trimEnd();
+      const m = /^\s*(?:within\s+|about\s+|around\s+|up to\s+|like\s+|maybe\s+|prob(?:ably)?\s+|max\s+)?(\d{1,3})\s*(?:ish|max|tops|or so)?(?:\s+(lol|haha|tbh|ig|i guess))?\s*[?!.]*\s*$/.exec(s.text);
+      if (m && (!m[2] || directAnswer) && slopRadiusMilesInBounds(Number(m[1]))) best = cand<Distance>({ mode: "radius", miles: Number(m[1]) }, s, m, 0.9);
+      const c = /^\s*(?:the\s+|my\s+|your\s+|just\s+(?:the\s+|my\s+|your\s+)?|only\s+(?:the\s+|my\s+|your\s+)?)?(?:city|nyc|anywhere|(anwhere in (?:the )?city)|the whole city|new york|sf|la|chicago|chi|miami|mia)\s*(?:is fine|works|lol|tbh)?\s*[?!.]*\s*$/.exec(s.text);
+      if (c && (!c[1] || directAnswer)) best = cand<Distance>({ mode: "city" }, s, c, 0.9);
     }
   }
   return best;
@@ -650,13 +652,39 @@ const HOME_CTX = /\b(?:i live|i'?m living|im living|living in|live in|based in|b
 const NOT_HOME_CLAUSE = /\b(?:went|was|were|visited|used to|grew up|work|works|working|office|commute|trip|vacation|dinner|drinks|brunch|date|party|show|concert)\b/;
 const NOT_HOME = /\b(?:(?:minutes|mins|min|hours?|hrs?|blocks|stops)\s+(?:away\s+)?(?:from|of|to)|used to live(?: in)?|grew up in|work(?:ing)? in|office (?:is )?in|commute to|visiting|moving from|moved from|went to|going to|date in|dinner in|drinks in|not in|far from|never been to|trip to|vacation in|family in|parents in)(?:\s+the)?\s*$/;
 
+function nonHomeLocationContext(before: string): boolean {
+  if (NOT_HOME.test(before)) return true;
+  const clause = before.split(/,|\bbut\b|\band\b/).pop() ?? "";
+  return NOT_HOME_CLAUSE.test(clause) && !/\b(?:i live|live in|living in|based in|i'?m in|im in|my place|zip)\b/.test(clause);
+}
+
+function readHomeAreaWithOmission(t: string, market: City): Cand<Location> | undefined {
+  const m = /^\s*(?:(i'?m in|i am in|i live in|live in|i'?m based in|based in)\s+)?([a-z]+(?:\s+[a-z]+)*?)\s*[.!]*\s*$/.exec(t);
+  if (!m) return;
+  const spelled = areaNorm(m[2]!);
+  const letters = spelled.replaceAll(" ", "").length;
+  if (AREA_INDEX.has(spelled) || ALIAS.has(spelled)) return;
+  const matches: AreaEntry[] = [];
+  for (const [name, entries] of AREA_INDEX) {
+    if (name.length !== spelled.length + 1) continue;
+    const entry = entries.find(area => area.market === market);
+    if (!entry) continue;
+    const omitted = [...name].findIndex((letter, index) => letter !== spelled[index]);
+    if (omitted < 0 || !/[a-z]/.test(name[omitted]!) || name.slice(omitted + 1) !== spelled.slice(omitted)) continue;
+    matches.push(entry);
+  }
+  if (!slopHomeSpellingAllowed(!!m[1], letters, matches.length)) return;
+  const match = matches[0]!;
+  return cand({ area: match.label, zip: match.zip, known: true }, { start: 0, text: t }, m, 0.8);
+}
+
 function readLocation(t: string, asked: OnboardField | undefined, market?: City): Cand<Location> | undefined {
   let best: Cand<Location> | undefined;
   for (const s of sentences(t)) {
     for (const m of all(/(?<![\d$#.\-\/])(?<!\d,)(\d{5})(?:-\d{4})?(?![\d\/])/, s.text)) {
       if (/^\s*(?:mi\b|miles|dollars|bucks|steps|people|followers)/.test(s.text.slice(m.index + m[0].length))) continue;
-      if (/\$\s*$/.test(s.text.slice(0, m.index))) continue;
-      if (/\bnot\s*$/.test(s.text.slice(0, m.index))) continue;
+      const before = s.text.slice(0, m.index);
+      if (/\$\s*$/.test(before) || /\bnot\s*$/.test(before) || nonHomeLocationContext(before)) continue;
       const zip = m[1]!;
       best = cand<Location>({ zip, known: isKnownZip(zip) }, s, m, 0.95);
     }
@@ -668,9 +696,7 @@ function readLocation(t: string, asked: OnboardField | undefined, market?: City)
       const entries = AREA_INDEX.get(canon);
       if (!entries?.length) continue;
       const before = s.text.slice(0, m.index);
-      if (NOT_HOME.test(before.trimEnd() + " ") || NOT_HOME.test(before)) continue;
-      const clause = before.split(/,|\bbut\b|\band\b/).pop() ?? "";
-      if (NOT_HOME_CLAUSE.test(clause) && !/\b(?:i live|live in|living in|based in|i'?m in|im in|my place|zip)\b/.test(clause)) continue;
+      if (nonHomeLocationContext(before)) continue;
       const ok = asked === "location" || asked === "distance" || HOME_CTX.test(before.split(/\bbut\b/).pop() ?? "") || short || /\b\d{2}\s*\/?\s*(?:f|m|nb)\b|\b[mwf]4[mwfa]\b|\b(?:i'?m|im|i am)\b/.test(before) || /^\s*(?:based|girl|guy|resident|native|here|area)\b/.test(s.text.slice(m.index + m[0].length));
       if (!ok) continue;
       const pick = market ? entries.find(e => e.market === market) : entries.length === 1 ? entries[0] : undefined;
@@ -679,7 +705,10 @@ function readLocation(t: string, asked: OnboardField | undefined, market?: City)
       best = cand<Location>({ area: pick.label, zip: pick.zip, known: true }, s, m, ALIAS.has(key) ? 0.85 : 0.9);
     }
   }
-  return best;
+  if (best || asked !== "location") return best;
+  const shortZip = /^\s*(?:(?:my\s+)?(?:home\s+)?zip(?:\s+code)?(?:\s+is)?[:\s]+)?\d{4}(?:\s+(?:lol|tbh|haha|ig))?\s*[.!]*\s*$/.exec(t);
+  if (shortZip) return cand({ known: false }, { start: 0, text: t }, shortZip, 0.9);
+  return market ? readHomeAreaWithOmission(t, market) : undefined;
 }
 
 export const coarsePlace = (text: string): boolean => BOROUGH.test(normText(text));
@@ -1385,6 +1414,35 @@ const MEASURE_IMMEDIATELY_AFTER = /^\s*(?:and\s+a\s+(?:half|quarter)\s+)?(?:mile
 const FUTURE_IN_QUOTE = /\bin\s+(?:[2-9]|\d{2,}|two|three|four|five|six|seven|eight|nine|ten)\s+years?\b|\bquarter\s+years?\s+old\s+(?:tomorrow|next|in\s+)/i;
 const FUTURE_IMMEDIATELY_AFTER = /^\s*,?\s*(?:y\.?o\.?\s*,?\s*)?(?:in\s+(?:[2-9]|\d{2,}|two|three|four|five|six|seven|eight|nine|ten)\s+years?\b|(?:and\s+a\s+)?quarter\s+years?\s+old\s+(?:tomorrow|next|in\s+))/i;
 
+const CHILD_DEALBREAKERS = new Set<Dealbreaker>(["has_kids", "wants_kids", "no_kids_ever"]);
+const CHILD_REFERENCE = /\b(?:kids?|child(?:ren|[- ]?free)?|parents?)\b/;
+const BARE_CHILD_TOPIC = /^(?:deal ?breakers?\s*:\s*)?(?:no\s+)?(?:kids|children)(?:\s+(?:yet|please))?$/;
+const OWN_CHILD_STATEMENT = /^i\s+(?:(have|want)\s+(?:(?:no|some)\s+)?|(?:don't|do not)\s+(have|want)\s+(?:any\s+)?)(?:kids|children)(?:\s+yet)?$/;
+const CHILD_OBJECT_NEGATION = /^i\s+(?:have|want)\s+no\b/;
+const EXCLUDES_PARTNER_WHO_HAS_THEM = /^(?:and\s+)?i\s+(?:won't|will not|wouldn't|would not|don't|do not)\s+date\s+(?:anyone|someone|anybody|somebody)\s+who\s+(?:already\s+)?has\s+them$/;
+const EXCLUDES_PARTNER_WHO_DOES = /^(?:and\s+)?dating\s+(?:anyone|someone|anybody|somebody)\s+who\s+does\s+is\s+a\s+deal ?breaker$/;
+
+function dealbreakerClauses(text: string): string[] {
+  return text.split(/[,.!?;\n—–]|\s+-\s+/).map(clause => normText(clause).trim()).filter(Boolean);
+}
+
+function onlyAmbiguousChildClauses(clauses: readonly string[]): boolean {
+  const childClauses = clauses.filter(clause => CHILD_REFERENCE.test(clause));
+  return childClauses.length > 0 && childClauses.every(
+    clause => BARE_CHILD_TOPIC.test(clause) || OWN_CHILD_STATEMENT.test(clause),
+  );
+}
+
+function linkedChildDealbreaker(childClause: string, exclusionClause: string): Dealbreaker | undefined {
+  const own = OWN_CHILD_STATEMENT.exec(childClause);
+  if (!own && !BARE_CHILD_TOPIC.test(childClause)) return undefined;
+  if (EXCLUDES_PARTNER_WHO_HAS_THEM.test(exclusionClause)) return "has_kids";
+  if (own && !CHILD_OBJECT_NEGATION.test(childClause) && EXCLUDES_PARTNER_WHO_DOES.test(exclusionClause)) {
+    return (own[1] ?? own[2]) === "want" ? "wants_kids" : "has_kids";
+  }
+  return undefined;
+}
+
 function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: LlmField[], asked: OnboardField | undefined, market?: City): SlopOnboarding {
   const before = JSON.stringify(stripMeta(p0));
   const p = structuredClone(p0);
@@ -1454,7 +1512,22 @@ function mergeLlm(p0: SlopOnboarding, r: SlopLlmReading, text: string, missing: 
       }
     }
     if (k === "goal") p.goal = mk(x.value as Goal, x.quote);
-    if (k === "dealbreakers") for (const d of x.value as Dealbreaker[]) if (!p.dealbreakers.some(y => y.value === d)) p.dealbreakers.push(mk(d, x.quote));
+    if (k === "dealbreakers") {
+      const turnClauses = dealbreakerClauses(text);
+      const quoteText = normText(x.quote).trim().replace(/[.!]+$/, "");
+      const requiresChildLink = onlyAmbiguousChildClauses(dealbreakerClauses(x.quote))
+        || EXCLUDES_PARTNER_WHO_HAS_THEM.test(quoteText) || EXCLUDES_PARTNER_WHO_DOES.test(quoteText);
+      const [childClause, exclusionClause] = turnClauses;
+      const turnText = t.trim();
+      const linkedExclusion = requiresChildLink && !/\?[.!?]*$/.test(turnText)
+        && turnClauses.length === 2 && childClause && exclusionClause
+        && (quoteText === turnText.replace(/[.!]+$/, "") || quoteText === exclusionClause.replace(/^and\s+/, "") || quoteText === exclusionClause)
+        ? linkedChildDealbreaker(childClause, exclusionClause) : undefined;
+      for (const d of x.value as Dealbreaker[]) {
+        if (requiresChildLink && CHILD_DEALBREAKERS.has(d) && d !== linkedExclusion) continue;
+        if (!p.dealbreakers.some(y => y.value === d)) p.dealbreakers.push(mk(d, x.quote));
+      }
+    }
     if (k === "interests") for (const i of x.value as string[]) if (!p.interests.some(y => y.value === i)) p.interests.push(mk(i, x.quote));
     if (k === "activities") for (const a of x.value as DateActivity[]) if (!p.activities.some(y => y.value === a)) p.activities.push(mk(a, x.quote));
   }

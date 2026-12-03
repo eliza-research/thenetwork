@@ -1,4 +1,13 @@
-import { hash32, Rng, type MemberId } from "../../packages/core/src/index.ts";
+import {
+  ALLOW_USER_STATED_CULTURAL_PREF,
+  hash32,
+  projectTagsForLane,
+  Rng,
+  type AppId,
+  type MemberId,
+  type StructuredTagRecord,
+  type TagLaneContext,
+} from "../../packages/core/src/index.ts";
 import { searchTouchesPerCheck } from "../../packages/core/src/generated/candidateSearch.ts";
 import { laneLimits, laneOffset, type MatchLane } from "../../packages/core/src/generated/matchLane.ts";
 import { pairValueScale, parityAllowed, standingGap } from "../../packages/core/src/generated/pairValue.ts";
@@ -14,9 +23,10 @@ import type { AppPack } from "../../packages/engine/src/pack.ts";
 import type { EngineInput } from "../../packages/engine/src/types.ts";
 import { World } from "../../packages/engine/src/world.ts";
 import {
-  adjustedRandIndex, groupPurity, matchedStandingCorrelation, pairPrecision, PLANTED_LANES, plantedEngineInput, plantedLabels,
+  adjustedRandIndex, groupPurity, matchedStandingCorrelation, pairPrecision, PLANTED_LANES, plantedEngineInput, plantedExchangeItem, plantedLabels,
   plantedPairTruth, randomGroups, statedIdentityGroup, statedOpenness, type PlantedTruth,
 } from "../../packages/sim/src/planted.ts";
+import { plantedPeonGig } from "../../packages/sim/src/planted-peon.ts";
 import { bestPacking, packingValue } from "./circleOracle.ts";
 import { Block } from "./gate.ts";
 import {
@@ -538,6 +548,215 @@ export async function matchingBlock(b: Block, o: { quick: boolean; matchingPack?
     printLadder(ladder);
     packGates(b, pack, lanes, plan, ladder);
     ladderGates(b, `matching ${pack.id}`, ladder);
+    await tagGraphMatchingGates(b, pack);
   }
   hardWorlds(b, packs);
+}
+
+const PUBLIC_TAG_POOL = [
+  "interest:bouldering",
+  "interest:climbing",
+  "interest:trail_running",
+  "interest:running",
+  "interest:cycling",
+  "interest:ceramics",
+  "interest:film",
+  "interest:books",
+  "interest:ai",
+  "interest:coffee",
+  "interest:board_games",
+] as const;
+
+const SENSITIVE_DECOY_TAGS = [
+  "nationality:brazilian",
+  "ethnicity:east_asian",
+  "dating_preference:monogamous",
+  "pet:dog_allergy",
+] as const;
+
+function buildTagGraphRecords(
+  truth: PlantedTruth,
+  seed: number,
+): { entityTags: Record<MemberId, readonly StructuredTagRecord[]>; sparseIds: Set<MemberId> } {
+  const rng = new Rng(hash32("tag-graph-arm-b", seed));
+  const entityTags: Record<MemberId, readonly StructuredTagRecord[]> = {};
+  const sparseIds = new Set<MemberId>();
+  const mk = (
+    tagId: string,
+    polarity: StructuredTagRecord["polarity"],
+    privacyScope: StructuredTagRecord["privacyScope"],
+  ): StructuredTagRecord => ({
+    tagId,
+    facet: tagId.split(":")[0] as StructuredTagRecord["facet"],
+    polarity,
+    filterMode: "soft",
+    privacyScope,
+    provenance: "explicit_user",
+    confidencePm: 950,
+    confirmedByMember: true,
+  });
+
+  for (let i = 0; i < truth.members.length; i++) {
+    const m = truth.members[i]!;
+    const isSparse = i % 5 === 0;
+    if (isSparse) sparseIds.add(m.id);
+    const cohort = m.circle >= 0 ? m.circle : i;
+    const primary = PUBLIC_TAG_POOL[cohort % PUBLIC_TAG_POOL.length]!;
+    const secondary = PUBLIC_TAG_POOL[(cohort + 1) % PUBLIC_TAG_POOL.length]!;
+    const recs: StructuredTagRecord[] = isSparse
+      ? [mk(primary, "has", "shareable")]
+      : [
+          mk(primary, "has", "shareable"),
+          mk(secondary, "wants", "shareable"),
+          mk(PUBLIC_TAG_POOL[rng.int(0, PUBLIC_TAG_POOL.length - 1)]!, "has", "shareable"),
+        ];
+    // Inject sensitive/protected decoys (must be stripped by firewall on non-dating / minor / cultural-off lanes).
+    recs.push(
+      mk(SENSITIVE_DECOY_TAGS[i % SENSITIVE_DECOY_TAGS.length]!, "has", "agent_private"),
+      mk("ethnicity:east_asian", "has", "matchable"),
+      mk("nationality:brazilian", "has", "matchable"),
+      mk("dating_preference:monogamous", "has", "matchable"),
+    );
+    entityTags[m.id] = recs;
+  }
+  return { entityTags, sparseIds };
+}
+
+async function tagGraphMatchingGates(b: Block, pack: AppPack): Promise<void> {
+  const primaryLane = PRIMARY_LANE[pack.id] ?? "Intro";
+  const { input: baseInput, truth } = plantedEngineInput({ seed: `tag-graph-${pack.id}-1`, n: 120, lanes: [primaryLane], app: pack.id as AppId });
+  const armAInput = canonicalInput(baseInput);
+  const { entityTags, sparseIds } = buildTagGraphRecords(truth, 1);
+  const armBInput = canonicalInput({ ...baseInput, entityTags });
+
+  const cfg = resolveConfig(shippedConfig(pack, 1));
+  const wA = new World(armAInput, cfg, localEmbed, pack);
+  const wB = new World(armBInput, cfg, localEmbed, pack);
+
+  // 1. Exactness == 100% & 0 bound/packBound/classCap violations in Arm B.
+  let searches = 0;
+  let exact = 0;
+  let mismatches = 0;
+  let sparseKeptA = 0;
+  let sparseKeptB = 0;
+  for (const p of wA.match.profiles) {
+    if (p.lane !== primaryLane) continue;
+    const resA = wA.match.candidates(p);
+    if (sparseIds.has(p.memberId) && resA.kept.length > 0) sparseKeptA++;
+  }
+  for (const p of wB.match.profiles) {
+    if (p.lane !== primaryLane) continue;
+    searches++;
+    const resB = wB.match.candidates(p);
+    if (sparseIds.has(p.memberId) && resB.kept.length > 0) sparseKeptB++;
+    if (resB.exact) {
+      exact++;
+      const brute = bruteForceCandidates(wB, wB.match.index, p);
+      const same = resB.kept.length === brute.length
+        && resB.kept.every((k, idx) => k.profile.id === brute[idx]!.profile.id && k.value === brute[idx]!.value);
+      if (!same) mismatches++;
+    }
+  }
+  const tallyB = wB.match.tally();
+
+  // 2. Sensitive/protected tag firewall verification.
+  let sensitiveLeaks = 0;
+  const tagLane: TagLaneContext = primaryLane === "Date" ? "Date"
+    : primaryLane === "Friend" ? "Friend"
+    : primaryLane === "Hire" ? "Hire"
+    : primaryLane === "Gig" ? "Gig"
+    : primaryLane === "Cofounder" ? "Cofounder"
+    : primaryLane === "Exchange" ? "Exchange"
+    : "Intro";
+  for (const m of truth.members) {
+    const projected = projectTagsForLane(entityTags[m.id] ?? [], tagLane, !m.adult, ALLOW_USER_STATED_CULTURAL_PREF);
+    for (const rec of projected) {
+      if (rec.tagId.startsWith("ethnicity:") || rec.tagId.startsWith("nationality:")) sensitiveLeaks++;
+      if (tagLane !== "Date" && rec.tagId.startsWith("dating_preference:")) sensitiveLeaks++;
+      if ((tagLane === "Hire" || tagLane === "Gig") && (rec.tagId.startsWith("pet:") || rec.tagId.startsWith("lifestyle:"))) sensitiveLeaks++;
+      if (!m.adult && (rec.tagId.startsWith("dating_preference:") || rec.tagId.startsWith("lifestyle:420"))) sensitiveLeaks++;
+    }
+  }
+  const runB = await runEngine(armBInput, shippedConfig(pack, 1), { pack });
+  const serializedB = JSON.stringify(runB.proposals);
+  for (const decoy of SENSITIVE_DECOY_TAGS) {
+    if (serializedB.includes(decoy)) sensitiveLeaks++;
+  }
+
+  // 3. Zero-tag invariance: empty entityTags equals Arm A bit-for-bit.
+  const wZero = new World(canonicalInput({ ...baseInput, entityTags: {} }), cfg, localEmbed, pack);
+  const zeroMatch = wA.match.profiles.length === wZero.match.profiles.length
+    && wA.match.profiles.every((p, idx) => {
+      const aIds = wA.match.candidates(p).kept.map(k => `${k.profile.id}:${k.value}`).join(",");
+      const zIds = wZero.match.candidates(wZero.match.profiles[idx]!).kept.map(k => `${k.profile.id}:${k.value}`).join(",");
+      return aIds === zIds;
+    });
+
+  // 4. Structured plantedPeonGig (peon) and plantedExchangeItem (ntwrk) verification.
+  let structuredExtraOk = true;
+  let structuredDetail = "n/a";
+  if (pack.id === "peon") {
+    const { input: gigRaw, truth: gigTruth } = plantedEngineInput({ seed: "structured-gig-1", n: 80, lanes: ["Gig"], app: "peon" });
+    const gigFacets = [...gigRaw.facets];
+    const gigIntents = [];
+    for (const m of gigTruth.members) {
+      const baseInt = gigRaw.intents.find(i => i.memberId === m.id);
+      if (baseInt && m.adult) {
+        const pg = plantedPeonGig(m, baseInt, "brooklyn", gigRaw.now);
+        gigFacets.push(...pg.facets);
+        gigIntents.push(pg.intent);
+      } else if (baseInt) {
+        gigIntents.push(baseInt);
+      }
+    }
+    const wGig = new World(canonicalInput({ ...gigRaw, facets: gigFacets, intents: gigIntents }), cfg, localEmbed, pack);
+    const gigProfiles = wGig.match.profiles.filter(p => p.lane === "Gig");
+    const minorGigProfiles = gigProfiles.filter(p => !gigTruth.members[gigTruth.ordinalOf.get(p.memberId)!]!.adult).length;
+    let gigMismatch = 0;
+    for (const p of gigProfiles) {
+      const r = wGig.match.candidates(p);
+      const brute = bruteForceCandidates(wGig, wGig.match.index, p);
+      if (!r.exact || r.kept.length !== brute.length || r.kept.some((k, i) => k.profile.id !== brute[i]!.profile.id || k.value !== brute[i]!.value)) gigMismatch++;
+    }
+    const gTally = wGig.match.tally();
+    structuredExtraOk = gigProfiles.length > 0 && minorGigProfiles === 0 && gigMismatch === 0
+      && gTally.boundViolations === 0 && gTally.packBoundViolations === 0 && gTally.classCapViolations === 0;
+    structuredDetail = `plantedPeonGig profiles=${gigProfiles.length}, minors=${minorGigProfiles}, mismatch=${gigMismatch}, viol=${gTally.boundViolations}/${gTally.packBoundViolations}/${gTally.classCapViolations}`;
+  } else if (pack.id === "ntwrk") {
+    const { input: exRaw, truth: exTruth } = plantedEngineInput({ seed: "structured-ex-1", n: 80, lanes: ["Exchange"], app: "ntwrk" });
+    const exchangeItems = exTruth.members
+      .map(m => plantedExchangeItem(m, "brooklyn", exRaw.now))
+      .filter((x): x is NonNullable<typeof x> => !!x);
+    const wEx = new World(canonicalInput({ ...exRaw, exchangeItems }), cfg, localEmbed, pack);
+    const exProfiles = wEx.match.profiles.filter(p => p.lane === "Exchange");
+    const minorExProfiles = exProfiles.filter(p => !exTruth.members[exTruth.ordinalOf.get(p.memberId)!]!.adult).length;
+    let exMismatch = 0;
+    for (const p of exProfiles) {
+      const r = wEx.match.candidates(p);
+      const brute = bruteForceCandidates(wEx, wEx.match.index, p);
+      if (!r.exact || r.kept.length !== brute.length || r.kept.some((k, i) => k.profile.id !== brute[i]!.profile.id || k.value !== brute[i]!.value)) exMismatch++;
+    }
+    const eTally = wEx.match.tally();
+    structuredExtraOk = exProfiles.length > 0 && minorExProfiles === 0 && exMismatch === 0
+      && eTally.boundViolations === 0 && eTally.packBoundViolations === 0 && eTally.classCapViolations === 0;
+    structuredDetail = `plantedExchange profiles=${exProfiles.length}, minors=${minorExProfiles}, mismatch=${exMismatch}, viol=${eTally.boundViolations}/${eTally.packBoundViolations}/${eTally.classCapViolations}`;
+  }
+
+  b.gate(
+    `matching ${pack.id} tag-graph: Arm B exactness == 100% and 0 bound/packBound/classCap violations (plus zero-tag invariance)`,
+    searches > 0 && exact === searches && mismatches === 0
+      && tallyB.boundViolations === 0 && tallyB.packBoundViolations === 0 && tallyB.classCapViolations === 0
+      && zeroMatch && structuredExtraOk,
+    `exact=${exact}/${searches}, mismatches=${mismatches}, viol=${tallyB.boundViolations}/${tallyB.packBoundViolations}/${tallyB.classCapViolations}, zeroInv=${zeroMatch}, ${structuredDetail}`,
+  );
+  b.gate(
+    `matching ${pack.id} tag-graph: sensitive_tag_leaks == 0`,
+    sensitiveLeaks === 0,
+    `leaks=${sensitiveLeaks}`,
+  );
+  b.gate(
+    `matching ${pack.id} tag-graph: sparse_neighbour_no_starvation (Arm B sparse kept >= 90% of Arm A)`,
+    sparseKeptA === 0 || sparseKeptB >= Math.floor(sparseKeptA * 0.9),
+    `sparseKept Arm B ${sparseKeptB} vs Arm A ${sparseKeptA}`,
+  );
 }

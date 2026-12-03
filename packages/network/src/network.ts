@@ -24,14 +24,15 @@ import {
   ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, checkExternalEventT24Quorum, checkPublishExternalEvent,
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
   evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, isLaunchCity, isMinor,
-  isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
-  seedVenuesForCity, selectWorkIntroChannel, timeZoneOf, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
+  isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
+  seedVenuesForCity, selectWorkIntroChannel, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, validAge, venueHardEligible,
   type Category, type City, type CityId, type ContactExternalProspectInput, type DensityTier, type ExternalEventDraft, type ExternalQuorumDecision, type Facet, type Intent,
   type LaunchCity, type LeakOptions, type LLM, type MemberId, type MemberVenuePrefs, type NetworkEvent,
-  type ParticipationState, type PivotFilterOptions, type Preferences, type Presence, type PrimaryBackupVenuePick, type Proposal,
-  type ScoreComponents, type TopOneSuggestionState, type VampireTelemetry, type VenueFeedbackReport, type VenueLLMRerankResult, type VenueNoiseLevel, type VenuePriceTier, type VenueRecord,
+  type ParticipationState, type PivotFilterOptions, type Preferences, type Presence, type PrimaryBackupVenuePick, type Proposal, type ReliabilityEvidence,
+  type ScoreComponents, type StructuredTagRecord, type TagLaneContext, type TopOneSuggestionState, type VampireTelemetry, type VenueFeedbackReport, type VenueLLMRerankResult, type VenueNoiseLevel, type VenuePriceTier, type VenueRecord,
   type VenueRejectionReason, type WorkIntroState, type WorldSnapshot,
 } from "@thenetwork/core";
+import { reliabilityEvidenceMoreRestrictive, type MemberReliabilityChange, type ReliabilityChangeKind } from "./member-reliability.ts";
 import {
   attention, classifyEmptyStateRemedy, CONTRIBUTOR_ROLES, DEFAULT_ATTENTION, existingFriendPlanPairValues, friendsKit, JudgeCache, localEmbed, networkPack, plans, resolveConfig, resolvePlans, seatFills, spendTierRank,
   type AskRecord, type EmptyStateRemedy, type EmptyStateRemedyOptions, type EngineAsk, type EngineConfigInput, type EngineDeps, type EngineInput, type EngineProposal, type FeedbackRecord, type InteractionRecord, type MatchingRunLog,
@@ -68,7 +69,7 @@ import { slopFirstIntroductionAt, slopPairContactAllowed } from "../../core/src/
 import { bookReplacementPlan, canTryGroupReplacement, mayOfferReviewedAlternate, recoveryPlanCanProceed, replacementAnswerAllowed, viableReplacementSlot } from "../../core/src/generated/bookedGroupReplacement.ts";
 import { bookingNoticeRosterCurrent, rescheduleAnswerAfterReceipt, rescheduleBookingSelected, rescheduleDeadline, rescheduleDraftCurrent, rescheduleTimeEligible, rescheduleVote } from "../../core/src/generated/meetingReschedule.ts";
 import {
-  describeBookingStart, localBookingStart, parseNaturalReschedule, parseRescheduleCommand, rescheduleMemberRef, rescheduleNoticeCurrent, rescheduleOfferKey,
+  describeBookingStart, localBookingStart, parseNamedRescheduleRequest, parseNaturalReschedule, parseRescheduleCommand, rescheduleMemberRef, rescheduleNoticeCurrent, rescheduleOfferKey,
   rescheduleUpdateKey, RESCHEDULE_QUEUE_PREFIX, sameRescheduleRoster, type RescheduleCommand, type RescheduleDraft,
 } from "./rescheduling.ts";
 import {
@@ -138,7 +139,7 @@ import {
 } from "../../core/src/generated/safetyCase.ts";
 import {
   friendsVerifyPasses, groupAgeAllowed, minorSignalOpens, rosterHasMinor, teenFriendCandidate, teenFriendRole, teenIntroShape, teenPartnerAge, teenPlaceAllowed, teenReady, teenRosterMaximum,
-  teenRosterSizeAllowed, type AgeSide,
+  teenPairReservationBlocks, teenRosterSizeAllowed, teenTextRelayTurnOpens, type AgeSide,
 } from "../../core/src/generated/friendIntroAge.ts";
 import { laneOffered, teenFriendApp, teenFriendCategory, teenFriendLane, teenGenerator, teenGroupPlanApp, type MatchLane } from "../../core/src/generated/matchLane.ts";
 import { ageOnDay } from "../../core/src/generated/memberAge.ts";
@@ -152,7 +153,7 @@ import {
 } from "../../core/src/generated/automatedReview.ts";
 import {
   packetSuspect, REVIEW_JUDGE_REVIEWER, SIM_REVIEW_JUDGE, uncalledJudgment, VERDICT_NAME, VERDICT_OF_NAME,
-  type CodeCheck, type InlineReviewJudge, type JudgeReasonCode, type JudgeVerdictName, type ReviewJudgment, type ReviewPacket,
+  REVEAL_GOING_PLACEHOLDER, type CodeCheck, type InlineReviewJudge, type JudgeReasonCode, type JudgeVerdictName, type ReviewJudgment, type ReviewPacket,
   type ReviewPacketMember, type ReviewPacketProbe,
 } from "../../engine/src/reviewJudge.ts";
 import { earliestDayKeyOf, latestDayKeyOf } from "../../core/src/birth-date.ts";
@@ -165,7 +166,7 @@ import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAl
 import { allDesireById, DESIRES, desireById, INTERESTS, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { JOB_INTENT } from "@thenetwork/engine/src/packs/peon/schema.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
-import { ageAnswer, agesStated, availabilityTags, birthDateAnswer, birthDateStated, classify, explicitlyBusyThisWeek, explicitRepeatRequest, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type Classified, type TimeOption } from "./classify.ts";
+import { ageAnswer, agesStated, availabilityTags, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type Classified, type CofounderDetails, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -181,8 +182,8 @@ import { lowestAge } from "../../platform/src/age.ts";
 import { allNeighborhoods, findCityNeighborhood, meetingSpot, nearbyVenues, NEIGHBORHOOD, NEIGHBORHOODS, neighborhood, travelMinutes, travelMinutesInCity, VENUES, venuesForCity, type Venue } from "./geo.ts";
 import { isPanicHaltedState, RelayDesk, withdrawsSwap, type RelayAsk, type RelayCallOptions, type RelayHost, type RelayMatch, type RelayMember, type RelayOutcome, type RelayState } from "./relay.ts";
 import { VenueManager, type ExternalVenueProvider, type VenueManagerState } from "./venue-manager.ts";
-import { evaluateMeetupPhase, MeetupCoordinator, noShowPingDeliveryKey, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
-import type { RelayRecord } from "../../engine/src/relay.ts";
+import { arrivalDigestPrefix, deferredNoShowPingKey, evaluateMeetupPhase, MeetupCoordinator, noShowPingDeliveryKey, type MeetupCoordHost, type MeetupCoordState } from "./meetup-coord.ts";
+import { parseRelayRequest, type RelayRecord } from "../../engine/src/relay.ts";
 import { APPEARANCE_PREFIX, appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
 import { datingFactsOf, datingStatementOf, type DatingFacts } from "../../engine/src/packs/slop/profile.ts";
 import { mutuallyOpen } from "../../core/src/generated/mutualOpenness.ts";
@@ -200,6 +201,8 @@ import { HOLD, Trust, type TrustLevel, type TrustState } from "./trust.ts";
 import { appTagFacet, type AppHooks, type AppTag, type HookOpp } from "./apphooks.ts";
 import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "../../core/src/generated/postingPolicy.ts";
 import { isPostingCommand, isSeatId, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
+import { detectGigScam, GIG_COPY, gigProblem, isGigCommand, parseGigPosting, type GigPosting, type GigPostingDraft } from "./gigs.ts";
+import { gigSeatIdOf, isAnyBusinessSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
 import { hireSeatCurrent, readHireEvidence, type HireSeat } from "./peon-hire-dispatch.ts";
 import { inlineEngine, type EngineStep } from "./tick-engine.ts";
 import { checkInConcern, checkInReport, checkInSafetyChoice, directFeedbackAbsence, groupFeedbackAbsence, emergencyCheckInReportKind, reportKindOf, statesImmediateDanger, URGENT_REPORTS, type ReportKind, type SafetyReport } from "./reports.ts";
@@ -373,7 +376,6 @@ export interface ReviewProbePreview {
 }
 export const REVEAL_PLACE_PLACEHOLDER = "[place chosen at booking]";
 export const REVEAL_TIME_PLACEHOLDER = "[time chosen at booking]";
-const REVEAL_GOING_PLACEHOLDER = "[the members who say yes]";
 export interface FraudItem {
   id: string; flag: GamingFlag; queuedAt: number; deadline: number;
   status: "review" | "confirmed" | "dismissed" | "expired";
@@ -473,7 +475,15 @@ const LEGACY_SIM_REVIEWER = "sim_auto_reviewer";
 /** Result of a send-time check on a recipient (same shape as the Blooio queue's RecipientCheck). */
 export type RecipientCheck = { ok: true } | { ok: false; reason: string };
 
+type BookingVenueRerank =
+  | { kind: "requested" }
+  | { kind: "prepared"; meetingAt: number }
+  | { kind: "resolved"; meetingAt: number; pickedId: string | undefined };
+
+type BookingVenueAuthority = "current" | "catalog_unavailable" | "consent_changed";
+
 export interface NetworkOptions {
+  refreshBookingVenueContext?: (opportunityId: string, meetingAt: number, participants: readonly MemberId[]) => Promise<BookingVenueAuthority>;
   /**
    * The app this Network serves (packages/platform apps.ts, default "ntwrk"). It sets the brand words
    * in member-facing copy and the join age (a stated or record age under the app's minJoinAge is
@@ -543,6 +553,7 @@ export interface NetworkOptions {
    * emitter, with a unique id and the Clock time, in time order. Optional: nothing changes without it.
    */
   onLedger?: (e: CapitalEvent) => void;
+  onReliabilityChange?: (change: MemberReliabilityChange) => boolean;
   /**
    * The NC levers, read at run time: vouch capacity at invite time, organizing reach for crew
    * sessions, the per-member effort overlay, and gaming flags for the review queue. Optional:
@@ -573,7 +584,7 @@ export interface NetworkOptions {
   onAgeStated?: (memberId: MemberId, age: number, o: { explicit: boolean; declined: boolean; birthDate?: number }) => void;
   onMinorSignal?: (memberId: MemberId) => void;
   onTeenBar?: (memberId: MemberId, reason: "older_than_stated") => void;
-  onTeenPairAvoid?: (pairs: [MemberId, MemberId][]) => void;
+  onTeenPairAvoid?: (pairs: [MemberId, MemberId][], approval: { opportunityId: string; revision: number } | null) => void;
   /**
    * The engine's judge LLM (pass 2). Without it the judge is off in this Network's engine runs, and
    * effectiveEngineConfig() says so (matching-e2e-M2): no run claims a judge it did not run.
@@ -594,6 +605,10 @@ export interface NetworkOptions {
    * the next snapshot makes it a job seat. Without it, a confirmed post is logged and not kept.
    */
   onPosting?: (p: JobPosting) => void;
+  /** peon/business gigs: a gig posting confirmed by text or saved by staff (applyGigPosting). */
+  onGigPosting?: (g: GigPosting) => void;
+  /** Structured Tag Graph records extracted from a member's message for persistence in network.entity_tags. */
+  onStructuredTags?: (memberId: MemberId, tags: readonly StructuredTagRecord[]) => void;
   /** Optional hydrated venue pool, member visit/rejection history, and cross-app concurrent headcounts (zero SQL in core). */
   venues?: readonly VenueRecord[];
   memberVenueHistory?: ReadonlyMap<MemberId, MemberVenueHistory>;
@@ -655,13 +670,23 @@ export function classifyVenueRejection(body: string): VenueRejectionReason {
   return "bare_no";
 }
 
+function withoutNegatedVenueComplaints(t: string): string {
+  return t
+    .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:too\s+|very\s+|really\s+|so\s+|that\s+)?(?:far|loud|noisy|expensive|pricey|crowded|packed|fancy|stuffy|familiar)\b/g, " ")
+    .replace(/(?:\b\w+n['’]t|\bnot|\bnever)\s+(?:been|gone|went)\s+there\b/g, " ");
+}
+
+function venueSwapIntent(body: string): boolean {
+  return VENUE_SWAP_INTENT_RX.test(withoutNegatedVenueComplaints(body.trim().toLowerCase()));
+}
+
 function bookedVenueObjection(body: string, yn: string): VenueRejectionReason | undefined {
   const reason = classifyVenueRejection(body);
   if (reason === "bare_no" || reason === "bad_time") return undefined;
-  const t = body.trim().toLowerCase();
+  const t = withoutNegatedVenueComplaints(body.trim().toLowerCase());
   const hasObjectionCue = yn === "no" || /\b(?:not|no|don'?t|do not|can'?t|cannot|won'?t|avoid|instead|somewhere|other|rather|prefer|skip|switch|change|too|quieter|closer|cheaper|different|less|more|hate|dislike)\b/.test(t);
   if (reason === "red_line") return extractRedLineTags(body).length > 0 || hasObjectionCue ? "red_line" : undefined;
-  if (reason === "already_been") return yn === "yes" && !hasObjectionCue ? undefined : "already_been";
+  if (reason === "already_been") return /\b(?:already been|been there|went there|just went|go there all the time|too familiar)\b/.test(t) && !(yn === "yes" && !hasObjectionCue) ? "already_been" : undefined;
   if (reason === "too_far") return /\b(?:too far|way too far|closer|other side|across town|long commute|long trip|somewhere closer|different (?:area|neighborhood|spot|place)|far from)\b/.test(t) || (hasObjectionCue && /\bfar\b/.test(t)) ? "too_far" : undefined;
   if (reason === "price") return /\b(?:too pricey|pricey|too expensive|expensive|cheaper|less expensive|overpriced|budget|too fancy|cost too much|can'?t afford|more affordable|lower budget)\b/.test(t) ? "price" : undefined;
   if (reason === "wrong_vibe") return /\b(?:too loud|too noisy|quieter|somewhere quiet|more quiet|not feeling|too crowded|too packed|more chill|more casual|cozier|different vibe|wrong vibe|not a bar|coffee instead|tea instead|instead of a bar|rather do|prefer|too stuffy|bar-y|somewhere else)\b/.test(t) ? "wrong_vibe" : undefined;
@@ -738,7 +763,7 @@ interface MemberState {
   proactive: number[]; lastInbound: number; lastAskAt: number; joinedAt: number;
   /** What the member's next message probably answers. `ask` names an engine question (EngineResult.asks). */
   awaiting?: {
-    kind: "probe" | "booked" | "feedback" | "growth" | "interview" | "age" | "checkin" | "crew" | "posting";
+    kind: "probe" | "booked" | "feedback" | "growth" | "interview" | "age" | "checkin" | "crew" | "posting" | "gig_posting" | "cofounder_intake";
     oppId?: string; ask?: AskRecord; at: number; crewId?: string; clarified?: boolean; timeChoice?: boolean;
     probeReceiptId?: string; probeInboundCount?: number; crewOfferReceiptId?: string; engineQuestionDeliveryId?: string;
     bookedCheckIn?: { meetingAt: number; revision: number };
@@ -768,6 +793,7 @@ interface MemberState {
   lateCancels24h?: number;
   rescheduleChurn?: number;
   provisionalNoShow?: boolean;
+  reliabilityProjected?: boolean;
   pitchSignals?: number[];
   selfPromoReports?: { from: MemberId; at: number }[];
   /** Probes/questions/invitations we sent that wanted an answer, and how many got one. */
@@ -796,6 +822,10 @@ interface MemberState {
   onboarding?: unknown;
   /** peon: a job post (or a close) read back to the manager and waiting for their yes (jobs.ts). */
   posting?: PostingDraft;
+  /** peon: a gig post read back to the poster and waiting for their yes (gigs.ts). */
+  gigPosting?: GigPostingDraft;
+  /** Progressive 3-question cofounder intake state (role, commitment, stage/remote). */
+  cofounderIntake?: { details: CofounderDetails; asked: number };
   /**
    * Unsolicited sends (PRD 32.9, PH-003, F28): anything that is not a reply within 15 minutes, a
    * follow-up to the member's own ask, or part of an opportunity they said yes to. Times per lane
@@ -1169,7 +1199,8 @@ type SendHook =
   | { t: "venue_swap"; oppId: string; venueId: string; meetingAt?: number }
   | { t: "meetup_pivot"; oppId: string; venueId: string }
   | { t: "waiting_notice"; oppId: string }
-  | { t: "arrival_relay"; oppId: string; venueId: string }
+  | { t: "no_show_ping"; oppId: string; key: string }
+  | { t: "arrival_relay"; oppId: string; venueId: string; scheduleRevision?: number }
   | ({ t: "group_late" } & LateArrivalDelivery)
   | { t: "growth"; kind: string } | { t: "reengage" } | { t: "ask"; reason: AskRecord["reason"]; also?: string[]; follow?: boolean; engineQuestion?: true; queuedAt?: number; inboundCount?: number } | { t: "checkin" }
   | { t: "plan_probe"; oppId: string; id: MemberId; options?: TimeOption[] } | { t: "crew_offer"; crewId: string } | { t: "crew_formed"; crewId: string }
@@ -1438,8 +1469,8 @@ export class ConsentNetwork implements NetworkUnderTest {
   readonly judgeReviewer: string;
   private flagged = new Map<string, { reason: JudgeReasonCode; at: number }>();
   private snapAvoid?: { snap: WorldSnapshot; set: Set<string> };
-  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onLedger" | "capital" | "plansConfig" | "understand" | "workIntroEmailOf" | "venueProvider" | "onVenueClosureReport" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder">>
-    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onLedger" | "capital" | "understand" | "workIntroEmailOf" | "venueProvider" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "pack" | "hooks" | "onPosting" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder">;
+  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onLedger" | "onReliabilityChange" | "capital" | "plansConfig" | "understand" | "workIntroEmailOf" | "venueProvider" | "onVenueClosureReport" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder">>
+    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onLedger" | "onReliabilityChange" | "capital" | "understand" | "workIntroEmailOf" | "venueProvider" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder">;
   private venueRuntimeCtx: VenueRuntimeContext = {};
   /** The categories this app may start opportunities in (ALLOWED_CATEGORIES). */
   readonly allowedCategories: ReadonlySet<Category>;
@@ -1459,10 +1490,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       minScore: opts.minScore ?? 0, minKnowledge: opts.minKnowledge ?? 2, minWantMet: opts.minWantMet ?? 0.8, minResponsiveness: opts.minResponsiveness ?? 0.6, runHour: opts.runHour ?? 9, growth: opts.growth ?? true,
       invitesPerMonth: opts.invitesPerMonth ?? defaultMemberInviteCapacity, maxGrowthAsksPerDay: opts.maxGrowthAsksPerDay ?? 8, onboardingRequests: opts.onboardingRequests ?? false,
       reviewSlaHours: opts.reviewSlaHours ?? 12, matchingEnabled: opts.matchingEnabled ?? true,
-      engine: opts.engine, onEngineRun: opts.onEngineRun, store: opts.store, onLedger: opts.onLedger, capital: opts.capital, plans: opts.plans ?? true,
+      engine: opts.engine, onEngineRun: opts.onEngineRun, store: opts.store, onLedger: opts.onLedger, onReliabilityChange: opts.onReliabilityChange, capital: opts.capital, plans: opts.plans ?? true,
       understand: opts.understand, workIntroEmailOf: opts.workIntroEmailOf, venueProvider: opts.venueProvider,
       arrivalBriefs: opts.arrivalBriefs ?? false,
-      onAgeStated: opts.onAgeStated, onMinorSignal: opts.onMinorSignal, onTeenBar: opts.onTeenBar, onTeenPairAvoid: opts.onTeenPairAvoid, engineLLM: opts.engineLLM, pack: opts.pack, hooks: opts.hooks, onPosting: opts.onPosting,
+      onAgeStated: opts.onAgeStated, onMinorSignal: opts.onMinorSignal, onTeenBar: opts.onTeenBar, onTeenPairAvoid: opts.onTeenPairAvoid, engineLLM: opts.engineLLM, refreshBookingVenueContext: opts.refreshBookingVenueContext, pack: opts.pack, hooks: opts.hooks, onPosting: opts.onPosting, onGigPosting: opts.onGigPosting, onStructuredTags: opts.onStructuredTags,
       issueMemberInvite: opts.issueMemberInvite,
       memberInviteTurnAllowed: opts.memberInviteTurnAllowed, onPrivateInviteTurn: opts.onPrivateInviteTurn,
       lateArrivalTurnAllowed: opts.lateArrivalTurnAllowed,
@@ -1483,6 +1514,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         for (const missingId of ev.missingMemberIds) {
           const mm = this.members.get(missingId);
           if (!mm) continue;
+          this.projectReliability(mm, "provisional_no_show");
           const hadNoShow = mm.noShows > 0 || (mm.strikes ?? 0) > 0;
           mm.provisionalNoShow = true;
           mm.strikes = (mm.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
@@ -1567,7 +1599,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.understood = u;
     const toldBefore = m.minorScopeToldAt;
     try {
-      const turnOpen = this.handleInbound(m, msg, privateInviteTurn, replyOpen, currentDanger, priorInboundAt, queueCofounderIntent, reportChoice) === "open";
+      const turnOpen = await this.handleInbound(m, msg, privateInviteTurn, replyOpen, currentDanger, priorInboundAt, queueCofounderIntent, reportChoice) === "open";
       return scopeNoticeTurnOpens(turnOpen, m.minorScopeToldAt !== toldBefore) ? "open" : "handled";
     }
     finally { this.replyTo = undefined; this.memberReply = false; this.sentThisTurn = false; this.turnSource = undefined; this.turnSilentMcp = false; this.turnCause = undefined; this.understood = undefined; this.invitesBeforeReply.clear(); }
@@ -1617,7 +1649,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       });
       if (result !== "refused") queued = true;
     }
-    if (queued) this.send(member, "I’ll pass along a short update where I can.", { type: "confirmation" }, "reply");
+    if (queued) this.send(member, this.copy.arrivalUpdateQueued, { type: "confirmation" }, "reply");
     this.meetups.recordLateCheckIn(opp.id, member.id, now);
     return true;
   }
@@ -1906,8 +1938,9 @@ export class ConsentNetwork implements NetworkUnderTest {
 
     if (!command) return this.learnAssistantProfile(m, c, parsed, body, msg.id);
 
-    const surveyAnswer = interruptionFeedbackAnswer(body) ?? this.plainInterruptionSurveyAnswer(m, body, Boolean(msg.reaction));
-    if (surveyAnswer) return this.recordInterruptionFeedback(m, surveyAnswer, now, msg.ts);
+    const surveyReceivedAt = msg.signedReceivedAt ?? msg.ts;
+    const surveyAnswer = interruptionFeedbackAnswer(body) ?? this.plainInterruptionSurveyAnswer(m, body, Boolean(msg.reaction), now, surveyReceivedAt);
+    if (surveyAnswer) return this.recordInterruptionFeedback(m, surveyAnswer, now, surveyReceivedAt);
 
     if (!msg.reaction && !c.abuse.length && isLateArrivalReport(body)
       && this.opts.lateArrivalTurnAllowed?.(m.id, msg.id) && this.handleLateArrival(m, now, msg.signedReceivedAt ?? msg.ts)) return;
@@ -1921,9 +1954,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           if (arrival.pivotedToVenueId) {
             const nextVenue = this.venues.getVenue(arrival.pivotedToVenueId);
             if (opp && nextVenue) {
-              opp.venueId = nextVenue.id;
-              opp.venue = nextVenue.name;
-              opp.venueArea = nextVenue.neighborhood;
+              this.syncBookedVenue(opp, nextVenue);
               opp.backupPivoted = true;
             }
           } else if (arrival.state === "venue_closed" || arrival.state === "venue_full") {
@@ -1950,13 +1981,27 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (c.kind === "people_request" && c.category === "help" && this.allowedCategories.has("help")
       && this.opts.homeHelpIntakePrompt && this.routeBoundedHelp(m, body, false)) return;
 
-    // peon (#9): a job post by text, read back and saved only on the manager's yes (rules only, never an open-turn LLM output).
+    // peon (#9): a gig or job post by text, read back and saved only on the poster's yes (rules only, never an open-turn LLM output).
+    if (this.opts.hooks?.postings && this.gigPostingTurn(m, body)) return;
     if (this.opts.hooks?.postings && this.postingTurn(m, body)) return;
+    if (m.awaiting?.kind === "cofounder_intake" && this.cofounderIntakeTurn(m, body)) return;
 
     if (c.kind === "cofounder_goal") return "open" as const;
 
     const closed = this.closeNegatedStanding(m, parsed.notWanted ?? [], msg.id);
     if (closed && c.kind !== "people_request" && c.kind !== "plans_request") return this.learnFrom(m, body);
+
+    const signed = this.memberReply && !msg.reaction && msg.signedReceivedAt !== undefined;
+    if (m.minor && (c.kind === "other" || c.kind === "ack") && signed) {
+      const request = parseRelayRequest(body);
+      const match = request.kind === "text" && this.relayDesk.matchFor(m.id, undefined, request.targetName, ({ id }) => {
+        const item = this.opps.get(id);
+        return !!item && reviewApproved(item.review) && this.teenItemCurrent(id);
+      }).match;
+      if (teenTextRelayTurnOpens(signed, request.kind === "text", !!match)) {
+        return "open" as const;
+      }
+    }
 
     const pendingReply = m.awaiting;
     const eligibleReply = !c.pastAbsence || pendingReply?.kind === "feedback";
@@ -2005,7 +2050,8 @@ export class ConsentNetwork implements NetworkUnderTest {
         ? parseRescheduleCommand(body, tz)
         : (aw?.kind === "probe" || aw?.kind === "feedback" || aw?.kind === "interview"
           ? undefined
-          : parseNaturalReschedule(body, { nowMs: now, tz, originalAt: singleOriginalAt, openRef: openOfferRef })))
+          : (parseNamedRescheduleRequest(body, { now, receivedAt: msg.signedReceivedAt ?? now, tz, bookings: upcomingBookings })
+            ?? parseNaturalReschedule(body, { nowMs: now, tz, originalAt: singleOriginalAt, openRef: openOfferRef }))))
       : undefined;
     if (reschedule) return this.handleMeetingReschedule(m, reschedule, msg.id, msg.signedReceivedAt ?? msg.ts, now, !strictReschedule);
     const directBookingReply = this.memberReply && !msg.reaction;
@@ -2059,7 +2105,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         // spec/friendsPlanTimeChoice.md. A reaction or an LLM reading cannot select an offered time.
         const offered = po.offered?.[m.id];
         if (msg.reaction || !offered?.length) return "open" as const;
-        const reply = parseFriendsPlanTimeReply(body, offered);
+        const reply = parseFriendsPlanTimeReply(body, offered, { now: msg.signedReceivedAt ?? msg.ts, tz });
         if (reply.answer === "yes" || reply.answer === "no") {
           m.awaiting = undefined;
           return this.onPlanProbeAnswer(m, po, reply.answer === "yes", body, reply.picks);
@@ -2111,6 +2157,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       let r = gathering || timeChoice ? parsedAnswer : mergeConsent(parsedAnswer, this.understood, options);
       if (timeReading === "UseExplicitProbeTimes") r = explicit!;
       if (timeReading === "AwaitExplicitProbeTimes") r = { answer: "unclear", keys: [], why: "slot" };
+      const counterTime = probeCounterTimeDecision(body, options, parsedAnswer);
+      if (counterTime === "clarify" && r.answer === "yes" && !r.keys.length) {
+        r = { answer: "unclear", keys: [], why: "counter" };
+      }
       // spec/probeReply.md, "A short acknowledgement must immediately follow its own probe"
       if (o && r.answer !== "unclear" && ACK_ONLY.test(body.trim())) {
         const key = gathering ? gatheringRepeatProbeKey(o.id, m.id, o.timeRetry?.includes(m.id)) : probeReplyReceiptKey(o.id, m.id, aw);
@@ -2125,17 +2175,18 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (r.answer !== "unclear") {
         const priorCounterBody = aw.counterBody;
         m.awaiting = undefined;
-        return this.onProbeAnswer(m, aw.oppId!, r.answer === "yes", r.keys, body, priorCounterBody);
+        return this.onProbeAnswer(m, aw.oppId!, r.answer === "yes", r.keys, body, priorCounterBody,
+          r.answer === "yes" && this.memberReply && !msg.reaction && msg.signedReceivedAt !== undefined);
       }
       if ((r.why === "counter" || r.why === "slot") && o && o.participants.length === 2 && !o.counterProposed) {
         aw.counterBody = body;
       }
-      if (o && options.length > 0 && !o.timeRetry?.includes(m.id) && isProbeCounterTime(body, options)) {
+      if (o && !o.timeRetry?.includes(m.id) && counterTime === "retry") {
         const priorCounterBody = aw.counterBody;
         m.awaiting = undefined;
         return this.onProbeAnswer(m, aw.oppId!, true, [], body, priorCounterBody);
       }
-      const askForTimes = probeNeedsExplicitTimeChoice(options.length > 0, aw.timeChoice === true, legacyClarified, r.why === "slot");
+      const askForTimes = probeNeedsExplicitTimeChoice(options.length > 0, aw.timeChoice === true, legacyClarified, r.why === "slot" || counterTime === "clarify");
       if (askForTimes ? this.clarify(m, aw, c, copy.probeTimeClarify, true) : this.clarify(m, aw, c)) return;
     }
     if ((!pendingReply || probeExpiredNow) && m.endedProbe && this.lateProbeAnswer(m, m.endedProbe, msg, body, now)) return;
@@ -2185,7 +2236,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           }
         }
         if (!checkIn && directBookingReply && !o.plan && !o.workIntro && !o.seat && !o.publicEventRevision && o.meetingAt !== undefined && o.meetingAt > now
-          && !cancellation && !CANCEL_INTENT_OVERRIDE_RX.test(bookingText) && VENUE_SWAP_INTENT_RX.test(bookingText)
+          && !cancellation && !CANCEL_INTENT_OVERRIDE_RX.test(bookingText) && venueSwapIntent(bookingText)
           && this.handleBookedVenueObjection(m, o, body, classifyVenueRejection(body), now)) return;
         if (declines) {
           return this.handleDrop(m, o, true, !msg.reaction && bookedTextDeclines(bookingText, cancellation !== undefined || c.kind === "cancel" || consentOf(body).answer === "no"));
@@ -2207,7 +2258,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       && c.kind !== "people_request" && c.kind !== "plans_request" && c.kind !== "invite_friend" && c.kind !== "feedback_like"
       && !CANCEL_INTENT_OVERRIDE_RX.test(bookingText)) {
       const yn = this.yesNoOf(body);
-      const explicitSwap = VENUE_SWAP_INTENT_RX.test(bookingText);
+      const explicitSwap = venueSwapIntent(bookingText);
       const placeRef = /\b(?:that|this|the)\s+(?:place|spot|venue|cafe|bar|restaurant|location)\b/i.test(body);
       const venueObj = (explicitSwap || placeRef) ? bookedVenueObjection(body, yn) : undefined;
       if (venueObj || explicitSwap) {
@@ -2243,9 +2294,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const isRequest = c.kind === "people_request" || c.kind === "plans_request";
     const factualFeedback = c.kind === "other" && this.explicitlyConfirmsAttendance(body, true);
-    if ((aw?.kind === "feedback" && !isRequest && c.kind !== "invite_friend") || ((c.kind === "feedback_like" || factualFeedback) && aw?.kind !== "interview")) {
+    const feedbackOpp = aw?.kind === "feedback" ? this.opps.get(aw.oppId!) : undefined;
+    const answersFeedback = aw?.kind === "feedback" && c.kind !== "invite_friend" &&
+      (!isRequest || (c.kind === "people_request" && !c.directPeopleAsk && feedbackOpp &&
+        !feedbackOpp.plan && !feedbackOpp.seat && feedbackOpp.participants.length === 2 &&
+        explicitRepeatRequest(body, { requireCounterpart: true })));
+    if (answersFeedback || ((c.kind === "feedback_like" || factualFeedback) && aw?.kind !== "interview")) {
       // spec/meetingSettlement.md, "A feedback reply needs receipt of its exact prompt"
-      const o = aw?.kind === "feedback" ? this.opps.get(aw.oppId!) : this.feedbackDue(m, now);
+      const o = aw?.kind === "feedback" ? feedbackOpp : this.feedbackDue(m, now);
       if (o && this.feedbackCandidate(m.id, o, now)) {
         const f = feedbackOf(body);
         const ack = c.kind === "ack" && f.sentiment === "neutral" && !f.selfNoShow && !f.otherNoShow && !(o.plan && planAgainOf(body) !== "unclear");
@@ -2453,7 +2509,9 @@ export class ConsentNetwork implements NetworkUnderTest {
   rescheduleReplyCurrent(memberId: MemberId, messageId: string): boolean {
     return [...this.opps.values()].some(o => {
       const roster = this.rescheduleRoster(o);
-      return rescheduleNoticeCurrent({ ...o, current: o.stage === "scheduled" }, roster, memberId, messageId, this.now())
+      const viableSlot = o.reschedule && messageId === rescheduleOfferKey(o.reschedule, memberId)
+        ? this.currentReschedule(o, o.reschedule, this.now()) : true;
+      return rescheduleNoticeCurrent({ ...o, current: o.stage === "scheduled" }, roster, memberId, messageId, this.now(), viableSlot)
         && this.checkRecipient(memberId, "scheduling", { about: roster, reply: false, opp: o }).ok;
     });
   }
@@ -2760,7 +2818,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // Declined and their requests gone first, so closing their opportunities messages and logs nothing about them.
     this.declinedIds.add(id);
     this.venues.forgetMember(id);
-    this.meetups.removeMember(id);
+    this.meetups.forgetMembers(new Set([id]));
     for (let i = this.requests.length - 1; i >= 0; i--) if (this.requests[i]!.memberId === id) this.requests.splice(i, 1);
     this.dropMember(id, "declined");
     for (const [oppId, source] of this.gatheringRepeatSources) if (source.members.includes(id)) this.gatheringRepeatSources.delete(oppId);
@@ -2987,7 +3045,8 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private learnFrom(m: MemberState, body: string, reasons: readonly string[] = []) {
     this.learnAppTags(m, body, reasons);
-    const x = extractProfile(body);
+    const city = this.networkCity();
+    const x = extractProfile(body, city);
     const redLines = extractRedLineTags(body);
     const u = this.understood;
     if (u) {
@@ -3005,8 +3064,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       redLines.forEach(t => m.learned.redLines!.add(t));
     }
     x.desireIds.filter(t => !x.notWanted.includes(t)).forEach(t => { if (this.standingAddGate(m, { desireId: t, tags: [] }, false, true)) m.learned.desires.set(t, now); });
-    const city = this.networkCity();
-    if (x.area && (NEIGHBORHOOD.has(x.area) || findCityNeighborhood(x.area, city))) { m.learned.area = x.area; m.area = x.area; m.areaUnknown = false; }
+    if (x.area && findCityNeighborhood(x.area, city)) { m.learned.area = x.area; m.area = x.area; m.areaUnknown = false; }
     else if (x.areaUnknown && !m.area && !m.areaUnknown) { m.areaUnknown = true; this.ctx.log("area_unknown", { memberId: m.id }); }
     if (x.eveningsOpen !== undefined) m.learned.eveningsOpen = x.eveningsOpen;
     else if (
@@ -3019,6 +3077,15 @@ export class ConsentNetwork implements NetworkUnderTest {
     const tags = availabilityTags(body, now, this.cityTz());
     if (tags.length) m.availability = [...(m.availability ?? []), { tags, at: now }].slice(-8);
     if (tags.length && m.stage !== "active") m.standing = { tags, at: now };
+    if (this.opts.onStructuredTags && !this.declinedIds.has(m.id)) {
+      const lane: TagLaneContext = isDatingDomain(this.app.id)
+        ? "Date"
+        : isBusinessDomain(this.app.id)
+          ? "Hire"
+          : "Friend";
+      const structured = classifyStructuredTags(body, { lane, isMinor: m.minor });
+      if (structured.length) this.opts.onStructuredTags(m.id, structured);
+    }
     this.dirty = true;
     this.ctx.log("learned", { memberId: m.id, interests: x.interests, skills: x.skills, desires: x.desireIds, area: x.area, ...(redLines.length ? { redLines } : {}) });
   }
@@ -4397,7 +4464,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // Repeat asks ("still hoping to...") are the same request: don't open another one while one is
     // in progress, and don't re-search the same want more than once every 3 days.
     const prior = [...this.requests].reverse().find(r => sameStandingRequest(
-      r.memberId === m.id, r.kind === "people", (r.desireId ?? r.category) === (c.desireId ?? c.category), !!r.withdrawn, r.outcome ?? "",
+      r.memberId === m.id, r.kind === "people", (r.desireId ?? r.category) === (c.desireId ?? c.category), !!r.withdrawn, !!r.closed, r.outcome ?? "",
     ));
     const probing = prior?.outcome === "probing";
     // The re-search interval is the member's effort overlay (NC; the floor is 3 days).
@@ -4927,7 +4994,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       delete o.review.exception;
       this.ctx.log("review_decision", { oppId: o.id, decision: "approve", approver: "judge", reviewer: j.reviewer, revision: j.revision });
       this.counters.reviewApproved++; this.counters.reviewJudgeApproved++;
-      if (o.teenRuleAt !== undefined) this.teenPairsReached(o);
+      if (o.teenRuleAt !== undefined) this.teenPairsReached(o, true);
       this.begin(o);
       return { ok: true };
     }
@@ -4941,6 +5008,19 @@ export class ConsentNetwork implements NetworkUnderTest {
     o.review!.exception = exception;
     this.counters.reviewExceptions++;
     this.ctx.log("review_exception", { oppId: o.id, revision: exception.revision, verdict: exception.verdict, reason: exception.reason, rubric: exception.rubric });
+  }
+
+  refuseTeenPairApproval(oppId: string, revision: number): ActionResult {
+    const o = this.opps.get(oppId);
+    if (!o || o.stage !== "review" || !o.review || o.teenRuleAt === undefined || reviewRevision(o) !== revision) {
+      return { ok: false, reason: "judgment_stale" };
+    }
+    const reason = "teen_pair_unavailable";
+    o.review.invalidated = reason;
+    this.counters.reviewInvalidated++;
+    this.ctx.log("review_invalidated", { oppId, reason });
+    this.close(o, `invalidated: ${reason}`);
+    return { ok: false, reason };
   }
 
   private inlineJudgeStep(now: number) {
@@ -5100,7 +5180,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       Object.assign(o.review, { approver: "staff", judgedRosters });
       delete o.review.exception;
       this.counters.reviewApproved++; this.counters.reviewStaffApproved++;
-      if (o.teenRuleAt !== undefined) this.teenPairsReached(o);
+      if (o.teenRuleAt !== undefined) this.teenPairsReached(o, true);
       this.begin(o);
       return { ok: true };
     }
@@ -5113,7 +5193,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       return { ok: false, reason };
     }
     this.counters.reviewRejected++;
-    if (o.teenRuleAt !== undefined) this.teenPairsReached(o);
+    if (o.teenRuleAt !== undefined) this.teenPairsReached(o, false);
     this.markDeclined(o.participants, now);
     const exception = o.review.exception;
     if (exception?.revision === revision && exception.verdict === "flag") this.flagPairs(o, exception.reason, now);
@@ -5368,7 +5448,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     return opp ? this.probeOrder(opp) : undefined;
   }
 
-  private advanceProbes(o: Opp) {
+  private advanceProbes(o: Opp, rerank?: BookingVenueRerank) {
     if (o.plan) return this.planLane(o, this.now());
     if (o.stage !== "probing") return;
     if (!this.currentDatingPair(o)) return this.close(o, "slop_pair_changed", { releasePartial: true });
@@ -5405,7 +5485,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (opened !== current) { storeProbe(o, p, opened); o.turnAt = { ...o.turnAt, [p]: now }; }
       if (needsProbeSend(this.probeToSend(o, p, opened))) this.probe(o, p);
     }
-    this.maybeReveal(o);
+    return this.maybeReveal(o, rerank);
   }
 
   /**
@@ -5695,7 +5775,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   private extractCounterProposalSlots(o: Opp, body: string, now: number): attention.TimeSlot[] {
-    const text = body.trim();
+    const text = normText(body).trim();
     if (!text) return [];
     const tz = this.cityTz();
     const declined = new Set(o.declinedTimes ?? []);
@@ -5723,8 +5803,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     const dayMap: Record<string, number> = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6 };
     const lp = localParts(now, tz);
     const todayDow = (lp.weekday + 1) % 7;
-    const exactRx = /\b(today|tonight|tomorrow|sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?)\b(?:\s+(?:around|at|after))?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/gi;
-    for (const match of text.matchAll(exactRx)) {
+    const exactRx = new RegExp(String.raw`\b(today|tonight|tomorrow|${EXACT_COUNTER_DAY})\b(?:\s+(?:around|at|after))?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b`, "gi");
+    const mentions = [...text.matchAll(exactRx)].map(match => ({ at: match.index, end: match.index + match[0].length, match }));
+    for (const { match } of counterTimeChoices(text, mentions)) {
       const dayToken = match[1]!.toLowerCase();
       let hour = Number(match[2]!);
       const min = match[3] ? Number(match[3]) : 0;
@@ -5746,7 +5827,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       add({ start, end: start + duration });
     }
     if (!out.length) {
-      const tags = availabilityTags(text, now, tz);
+      const tags = availabilityTags(text.replace(exactRx, " "), now, tz);
       const stated = tags.length ? statedWindows(tags, now, tz) : undefined;
       if (stated?.windows.length) {
         const candidates = attention.candidateSlots(tz, now);
@@ -5785,7 +5866,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     return true;
   }
 
-  private onProbeAnswer(m: MemberState, oppId: string, yes: boolean, keys: string[] = [], replyBody = "", priorCounterBody?: string) {
+  private async onProbeAnswer(
+    m: MemberState, oppId: string, yes: boolean, keys: string[], replyBody: string,
+    priorCounterBody?: string, canRerank = false
+  ) {
     const o = this.opps.get(oppId);
     if (!o || o.stage !== "probing") return;
     if (isGatheringRepeat(o) && !this.repeatSourceCurrent(o)) return this.close(o, "gathering repeat consent changed");
@@ -5858,7 +5942,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       o.status.set(m.id, "unavailable"); pendingAck = { text: "No problem.", direct: false }; this.replaceOrClose(o, m.id);
     }
-    this.advanceProbes(o);
+    await this.advanceProbes(o, canRerank ? { kind: "requested" } : undefined);
     if (pendingAck && !this.sentThisTurn) this.ack(m, pendingAck.text, { direct: pendingAck.direct });
   }
 
@@ -5884,7 +5968,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     });
     if (answeredPlan && !this.sentThisTurn) {
       if (outcome === "full") this.ack(m, copy.planFull, { direct: true });
-      else this.ack(m, yes ? "Great, thanks. I'll tell you once enough people are in." : "No problem.");
+      else if (!yes || o.stage !== "closed" || !this.quarantinedGroupPlanVenue(o.plan!)) {
+        this.ack(m, yes ? "Great, thanks. I'll tell you once enough people are in." : "No problem.");
+      }
     }
     // A yes that the deadline turned away, here or in an earlier tick, still hears how the plan ended.
     const closedPending = outcome === undefined && o.planRun?.stage === "closed" && o.planRun.answers[m.id] === "pending";
@@ -5927,7 +6013,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       // The same checks as a reroll: blocks, avoid edges and pair history with everyone staying (network-consent-26).
       const eligible = this.canUseAlternate(o, a, stay, out);
       const sameFirstName = eligible && this.sharesFirstName(o, a);
-      const conflict = eligible && !sameFirstName && o.participants.some(p => p !== out && (!this.pairAllowed(p, a) || this.pairHistory(p, a, PAIR_HISTORY_DAYS)));
+      const conflict = eligible && !sameFirstName && o.participants.some(p => p !== out && (!this.pairAllowed(p, a, o) || this.pairHistory(p, a, PAIR_HISTORY_DAYS)));
       if (alternateAllowed(eligible, sameFirstName, conflict)) alt = a;
     }
     if (o.picks?.[out]) { const { [out]: _, ...rest } = o.picks; o.picks = rest; }
@@ -6000,11 +6086,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     m.awaiting = undefined;
   }
 
-  private maybeReveal(o: Opp) {
+  private maybeReveal(o: Opp, rerank?: BookingVenueRerank): void | Promise<void> {
     if (o.stage !== "probing") return;
     // spec/probeDispatch.md, "Nobody is introduced without a yes to the current roster"
     const roster = o.roster ?? 0;
-    if (o.participants.length && o.participants.every(p => agreedToRoster(participantProbe(o, p), roster))) this.reveal(o);
+    if (o.participants.length && o.participants.every(p => agreedToRoster(participantProbe(o, p), roster))) return this.reveal(o, rerank);
   }
 
   /**
@@ -6013,7 +6099,7 @@ export class ConsentNetwork implements NetworkUnderTest {
    * unless the member says they can't: silence for 48 hours counts as confirmed. It is logistics:
    * not on the cap, and only while the member has at most 2 messages unanswered.
    */
-  private reveal(o: Opp) {
+  private reveal(o: Opp, rerank?: BookingVenueRerank): void | Promise<void> {
     if (!this.friendsRosterVerificationCurrent(o.participants)) return this.close(o, "friends_verification_required", { releasePartial: true });
     if (!this.currentDatingPair(o)) return this.close(o, "slop_pair_changed", { releasePartial: true });
     if (o.seat && !this.hireContactCurrent(o, o.seat.manager, true)) return this.close(o, "peon_search_changed", { releasePartial: true });
@@ -6112,7 +6198,7 @@ export class ConsentNetwork implements NetworkUnderTest {
           teenFriendAllowed,
         })
         : undefined;
-      const redLinePrimary = redLinePick?.primary && (!teenFriendAllowed || redLinePick.primary.venue.allAges === true)
+      const redLinePrimary = redLinePick?.primary && (!teenFriendAllowed || isVenueAllAges(redLinePick.primary.venue))
         ? redLinePick.primary
         : undefined;
       if (needsRedLinePick && !redLinePrimary) {
@@ -6145,15 +6231,57 @@ export class ConsentNetwork implements NetworkUnderTest {
       this.replaceOrClose(o, clash);
       return this.maybeReveal(o);
     }
-    const { packVenue, spot, backupVenueId } = chosen;
+    const { packVenue } = chosen;
+    let { spot } = chosen;
+    let rankedSuggestion: TopOneSuggestionState | undefined;
+    let venueSelectedByModel = false;
+    const refreshVenueContext = this.opts.refreshBookingVenueContext;
+    const catalog = this.venueRuntimeCtx.venueCatalog;
+    if (rerank && this.opts.engineLLM && refreshVenueContext && catalog && !packVenue && !fixedVenue
+      && !o.seat && o.teenRuleAt === undefined && o.participants.every(id => canBeMatched(this.youngestAgeOnRecord(this.member(id))))) {
+      const meetingAt = t.at;
+      const refresh = () => refreshVenueContext(o.id, meetingAt, o.participants);
+      if (rerank.kind === "requested") {
+        return refresh().then(authority => {
+          if (authority === "consent_changed") return this.close(o, "booking_consent_changed", { releasePartial: true });
+          return this.reveal(o, authority === "current" ? { kind: "prepared", meetingAt } : undefined);
+        });
+      }
+      const suggestion = this.proposeTopOneVenueFor(o.participants, meetingAt, {
+        city: bookingCity, venues: venuePool, mode: modeForOpp, targetHobbies: o.tags,
+      });
+      const candidates = suggestion.candidates.filter(candidate => !candidate.needsOpenCheck
+        && catalog.get(candidate.venue.id)?.status === "active"
+        && !this.teenSessionNearby(candidate.venue.id, meetingAt, o.id));
+      const shortlist = candidates.slice(0, 5);
+      if (rerank.kind === "prepared" && meetingAt === rerank.meetingAt && shortlist.length > 1) {
+        return this.rerankTopOneVenueWithLLM({ ...suggestion, candidates: shortlist }, o.participants, { mode: modeForOpp, deadlineMs: 2500 })
+          .then(async result => {
+            const authority = result.fallbackReason === "clear_winner" ? "current" : await refresh();
+            if (authority === "consent_changed") return this.close(o, "booking_consent_changed", { releasePartial: true });
+            const pickedId = result.usedLLM ? result.picked?.venue.id : undefined;
+            await this.reveal(o, authority === "current" ? { kind: "resolved", meetingAt, pickedId } : undefined);
+          });
+      }
+      const resolvedId = rerank.kind === "resolved" ? rerank.pickedId : undefined;
+      const selected = shortlist.find(candidate => candidate.venue.id === resolvedId) ?? shortlist[0];
+      if (selected && meetingAt === rerank.meetingAt) {
+        venueSelectedByModel = selected.venue.id === resolvedId;
+        spot = { venue: selected.venue, worst: selected.maxTravelMinutes };
+        const backup = candidates.find(candidate => candidate.venue.id !== selected.venue.id);
+        rankedSuggestion = { ...suggestion, current: selected, backup, candidates: candidates.slice(0, 12) };
+      }
+    }
     if (o.teenRuleAt !== undefined && (!this.teenSlotAllowed(o, { start: t.at, end: t.at + teenMeetingMs }, spot.venue.id, !!packVenue || !!fixedVenue)
       || !this.teenOppAllowed(o, t.at + teenMeetingMs))) return this.closeNoCommonTime(o, o.participants[0]!);
     if (o.teenRuleAt === undefined && this.teenSessionNearby(spot.venue.id, t.at, o.id)) return this.closeNoCommonTime(o, o.participants[0]!);
     o.venueId = spot.venue.id; o.venue = spot.venue.name; o.venueArea = spot.venue.neighborhood;
     const facetsByMember = this.snapshotRows().facets;
     const backupMembers = o.participants.map(id => this.memberVenuePrefsOf(id, facetsByMember, [spot.venue.id]).prefs);
-    if (backupVenueId) {
-      o.backupVenueId = backupVenueId;
+    if (rankedSuggestion) {
+      o.backupVenueId = rankedSuggestion.backup?.venue.id;
+    } else if (chosen.backupVenueId) {
+      o.backupVenueId = chosen.backupVenueId;
     } else {
       const backupPick = this.venues.pickForMatch({
         city,
@@ -6168,12 +6296,12 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (backup && backup.id !== spot.venue.id) o.backupVenueId = backup.id;
     }
     if (!published?.listing && !o.seat) {
-      o.venueSuggestion = this.initTopOneSuggestionForBooked(o, spot.venue, t.at, bookingCity, venuePool, modeForOpp, o.backupVenueId);
+      o.venueSuggestion = rankedSuggestion ?? this.initTopOneSuggestionForBooked(o, spot.venue.id, t.at, bookingCity, venuePool, modeForOpp, o.backupVenueId);
     }
     if (packVenue && "timeZone" in packVenue) o.meetingTimeZone = packVenue.timeZone;
     o.meetingAt = t.at;
     o.followupAt = computeFollowupTimestamp(t.at + HOUR, o.meetingTimeZone ?? tz).scheduledAt;
-    this.ctx.log("venue", { oppId: o.id, venueId: spot.venue.id, venue: spot.venue.name, lat: spot.venue.lat, lng: spot.venue.lng, meetingAt: o.meetingAt, worstMinutes: spot.worst, time: t.how, city });
+    this.ctx.log("venue", { oppId: o.id, venueId: spot.venue.id, venue: spot.venue.name, lat: spot.venue.lat, lng: spot.venue.lng, meetingAt: o.meetingAt, worstMinutes: spot.worst, time: t.how, city, venueSelectedByModel });
     this.counters.oppsRevealed++; this.counters.oppsAllYes++; this.counters.scheduled++;
     if (!o.recorded) { o.recorded = true; this.ctx.recordProposal(this.toProposal(o), o.origin === "engine" ? "engine" : o.origin === "player" ? "player" : "network"); }
     o.stage = STAGE_BY_PHASE[next.phase];
@@ -6183,7 +6311,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (r) { r.outcome = "booked"; this.ctx.log("request_result", { requestId: r.id, memberId: r.memberId, outcome: "booked", hours: Math.round((now - r.at) / HOUR) }); }
     }
     this.ctx.recordMeeting({ proposalId: o.id, participants: [...o.participants], at: o.meetingAt, city, kind: o.kind });
-    const venueRec = this.venues.getVenue(spot.venue.id);
+    const venueRec = rankedSuggestion?.current?.venue ?? this.venues.getVenue(spot.venue.id);
     this.meetups.registerMeetup({
       meetupId: o.id,
       app: this.app.id,
@@ -6407,13 +6535,15 @@ export class ConsentNetwork implements NetworkUnderTest {
     const going = o.participants.filter(seat => o.status.get(seat) === "yes");
     const others = going.filter(seat => seat !== id).map(seat => this.member(seat).display);
     const unchangedRoster = going.length === o.participants.length;
-    const venueRec = o.venueId ? this.venues.getVenue(o.venueId) : undefined;
+    const suggestedVenue = o.venueSuggestion?.current?.venue;
+    const venueRec = suggestedVenue?.id === o.venueId ? suggestedVenue : o.venueId ? this.venues.getVenue(o.venueId) : undefined;
     const whereBase = `${o.venue} (${o.venueArea})`;
     const where = venueRec?.arrivalLandmark ? `${whereBase} — ${venueRec.arrivalLandmark}` : whereBase;
     const when = whenPhrase(o.meetingAt, o.meetingTimeZone ?? this.cityTz());
     const { text: baseText, fallback: baseFallback } = this.revealCopy(o, id, others, where, when, unchangedRoster);
-    const effStrikes = reliabilityEffectiveStrikes(m.strikes ?? 0, m.completedSinceNoShow);
-    const relTier = reliabilityTier(effStrikes, !!m.provisionalNoShow);
+    const currentReliability = this.memberReliability(m, this.ctx.snapshot().reliability?.[id]);
+    const effStrikes = reliabilityEffectiveStrikes(currentReliability.strikes ?? 0, currentReliability.completedSinceLastNoShow);
+    const relTier = reliabilityTier(effStrikes, !!currentReliability.provisionalNoShow);
     const confirmSuffix = confirmBeforeCommitRequired(relTier) ? ` ${this.copy.confirmBeforeCommit(when, whereBase)}` : "";
     const text = baseText + confirmSuffix;
     const fallback = baseFallback + confirmSuffix;
@@ -6513,10 +6643,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!minorClose && o.meetingAt !== undefined && o.meetingAt > now && acceptedAndTold) {
       const leadMs = o.meetingAt - now;
       if (leadMs < 4 * HOUR) {
+        this.projectReliability(m, "late_cancel_4h");
         m.lateCancels4h = (m.lateCancels4h ?? 0) + 1;
         m.strikes = (m.strikes ?? 0) + lateCancel4hStrikes;
         m.completedSinceNoShow = 0;
       } else if (leadMs < 24 * HOUR) {
+        this.projectReliability(m, "late_cancel_24h");
         m.lateCancels24h = (m.lateCancels24h ?? 0) + 1;
         m.strikes = (m.strikes ?? 0) + lateCancel24hStrikes;
       }
@@ -6843,13 +6975,15 @@ export class ConsentNetwork implements NetworkUnderTest {
     });
     if (o.venueId && !o.workIntro) {
       if (f.venue && (f.venue.venueClosed || f.venue.venueIssues.length > 0 || f.venue.notInterested || (f.venue.venueSentiment && f.venue.venueSentiment !== "neutral"))) {
+        const venue = this.venueRuntimeCtx.venueCatalog?.get(o.venueId);
+        if (venue && !this.venues.getVenue(o.venueId)) this.venues.upsertVenue(venue);
         this.venues.recordFeedback(o.venueId, m.id, [], f.venue, now);
       } else if (!f.selfNoShow) {
         this.venues.recordVisit(m.id, o.venueId);
       }
     }
     if (f.venue?.mentionedVenue) {
-      this.venues.recordOrganicMention(this.networkCity(), f.venue.mentionedVenue, m.area ?? o.venueArea ?? "", now);
+      this.venues.recordOrganicMention(this.networkCity(), f.venue.mentionedVenue, m.area ?? o.venueArea ?? "");
     }
     const going = o.participants.filter(id => feedbackHistorySeat(o.status.get(id) ?? ""));
     const others = going.filter(id => id !== m.id);
@@ -6876,13 +7010,15 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (f.selfNoShow) {
         if (!o.noShowCounted?.includes(m.id)) {
           const hadNoShow = m.noShows > 0 || (m.strikes ?? 0) > 0;
-          m.noShows++;
           if (!o.provisionalStrikeMembers?.includes(m.id)) {
+            this.projectReliability(m, "confirmed_no_show");
             m.strikes = (m.strikes ?? 0) + (hadNoShow ? repeatNoShowStrikes : firstNoShowStrikes);
           }
+          m.noShows++;
         }
         m.completedSinceNoShow = 0;
       } else {
+        this.projectReliability(m, "clean_attendance");
         m.completedSinceNoShow++;
         if (m.provisionalNoShow && m.completedSinceNoShow >= 2) m.provisionalNoShow = false;
       }
@@ -7040,12 +7176,18 @@ export class ConsentNetwork implements NetworkUnderTest {
    */
   private lateCheckInReport(m: MemberState, body: string, receivedAt: number): boolean {
     const now = this.now();
-    const o = [...this.opps.values()].reverse().find(o => o.stage === "done" && !o.plan && o.status.get(m.id) === "yes"
+    const eligible = [...this.opps.values()].filter(o => o.stage === "done" && !o.plan && o.status.get(m.id) === "yes"
       && o.meetingAt !== undefined && o.meetingAt <= now && now - o.meetingAt < 7 * DAY);
-    if (!o) return false;
-    const others = o.participants.filter(p => p !== m.id && o.status.get(p) === "yes");
+    if (!eligible.length) return false;
     const kind = checkInReport(body);
-    if (!kind || !(ABOUT_SOMEONE.test(body) || others.some(x => this.namedIn(body, x)))) return false;
+    if (!kind) return false;
+    const othersOf = (o: Opp) => o.participants.filter(p => p !== m.id && o.status.get(p) === "yes");
+    const named = eligible.filter(o => othersOf(o).some(x => this.namedIn(body, x)));
+    if (!named.length && !ABOUT_SOMEONE.test(body)) return false;
+    const pool = named.length ? named : eligible;
+    let o = pool[0]!;
+    for (const candidate of pool) if (candidate.meetingAt! > o.meetingAt!) o = candidate;
+    const others = othersOf(o);
     if (!o.feedbackFrom.has(m.id)) {
       m.awaiting = undefined;
       this.onFeedback(m, o, body, feedbackOf(body), meetingFeedbackCanSettle(!!o.finalized, receivedAt - o.meetingAt!, now - o.meetingAt!));
@@ -7320,7 +7462,12 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const { p, finding } of findings) {
       if (!finding.reliabilityNoShow) continue;
       const x = this.members.get(p);
-      if (x) { x.noShows++; x.completedSinceNoShow = 0; o.noShowCounted = [...(o.noShowCounted ?? []), p]; }
+      if (x) {
+        if (!o.provisionalStrikeMembers?.includes(p)) this.projectReliability(x, "confirmed_no_show");
+        x.noShows++;
+        x.completedSinceNoShow = 0;
+        o.noShowCounted = [...(o.noShowCounted ?? []), p];
+      }
     }
     // A request is fulfilled only when the requester and someone else attended (matching-e2e-7).
     if (o.requester && requestAttendanceSatisfied(present.includes(o.requester), present.some(p => p !== o.requester))) {
@@ -7405,18 +7552,21 @@ export class ConsentNetwork implements NetworkUnderTest {
    * lane vectors, so a friends crew is pair-gated on Friend profiles, not on The Network's.
    */
   private planWorldCache?: { day: string; now: number; snap: WorldSnapshot; standing: readonly MemberStandingRow[]; w: EngineWorld };
-  private planWorld(now: number, fresh = false, exceptPlans: readonly string[] = []): EngineWorld {
+  private planWorld(now: number, fresh = false, exceptPlans: readonly string[] = [], ongoing?: Opp): EngineWorld {
     const day = localDateParts(now, this.cityTz()).day;
     const snap = this.snapshotCached();
-    if (!exceptPlans.length && this.planWorldCache) {
+    const continuing = this.continuingTeenPairReservation(ongoing);
+    const unscoped = !exceptPlans.length && !continuing;
+    if (unscoped && this.planWorldCache) {
       const sameTick = this.planWorldCache.now === now && this.planWorldCache.snap === snap && this.planWorldCache.standing === this.memberStanding && !this.dirty;
       if (sameTick || (!fresh && this.planWorldCache.day === day)) return this.planWorldCache.w;
     }
     const pack = this.appPack();
     const input = pack ? this.packInput(now) : this.engineInput(now);
     if (exceptPlans.length) input.recentProposals = input.recentProposals?.filter(p => !exceptPlans.includes(p.id));
+    if (continuing) input.edges = input.edges.filter(e => !e.teenPairClaim || teenPairReservationBlocks(e.teenPairClaim.opportunityId ?? "", continuing));
     const w = new EngineWorld({ ...input, memberStanding: this.memberStanding }, resolveConfig({ ...this.opts.engine }), localEmbed, pack ?? networkPack);
-    if (!exceptPlans.length) this.planWorldCache = { day, now, snap, standing: this.memberStanding, w };
+    if (unscoped) this.planWorldCache = { day, now, snap, standing: this.memberStanding, w };
     return w;
   }
 
@@ -7696,18 +7846,19 @@ export class ConsentNetwork implements NetworkUnderTest {
     return [...this.opps.values()].some(o => o.teenRuleAt !== undefined && this.oppRoster(o).includes(id)) || this.teenPartnerReady(id);
   }
 
-  private teenPairsReached(o: Opp): void {
+  private teenPairsReached(o: Opp, approved: boolean): void {
     const roster = this.oppRoster(o);
     const adult = new Map(roster.map(id => [id, this.rosterSideOf(id).adult]));
     const pairs = pairsOf(roster).filter(([a, b]) => !adult.get(a) || !adult.get(b));
-    if (pairs.length) this.opts.onTeenPairAvoid?.(pairs);
+    if (pairs.length) this.opts.onTeenPairAvoid?.(pairs, approved ? { opportunityId: o.id, revision: reviewRevision(o) } : null);
   }
 
   private teenPairAvoided(ids: readonly MemberId[]): boolean {
-    const snap = this.snapshotCached();
-    if (this.snapAvoid?.snap !== snap) this.snapAvoid = { snap, set: new Set(snap.edges.filter(e => e.type === "avoid").map(e => pairKey(e.from, e.to))) };
-    const avoid = this.snapAvoid.set;
-    return pairsOf(ids).some(([a, b]) => avoid.has(pairKey(a, b)));
+    const { avoid, teenClaims } = this.snapshotPairEdges();
+    return pairsOf(ids).some(([a, b]) => {
+      const key = pairKey(a, b);
+      return avoid.has(key) || teenClaims.has(key);
+    });
   }
 
   private teenHeldHere(id: MemberId): boolean {
@@ -7776,8 +7927,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     return (this.adultMember(m.id) || this.teenPlanSeat(m.id)) && !m.account && !m.optedOut && m.stage === "active" && !m.onlyWhenAsked && this.trust.ok(m.id) && !this.reportHeld(m.id) && (!!o.busyOk || !this.busy(m.id, exceptOpp, false, o.opps));
   }
 
-  private planFriendSeatFits(world: EngineWorld, id: MemberId, peers: readonly MemberId[], mode: "discovery" | "existingPlan"): boolean {
-    if (peers.some(peer => !this.pairAllowed(id, peer))) return false;
+  private planFriendSeatFits(world: EngineWorld, id: MemberId, peers: readonly MemberId[], mode: "discovery" | "existingPlan", ongoing?: Opp): boolean {
+    if (peers.some(peer => !this.pairAllowed(id, peer, ongoing))) return false;
     if (mode === "existingPlan") {
       const values = existingFriendPlanPairValues(world, id, peers);
       return currentFriendPlanSeatFits(values !== undefined, values ?? []);
@@ -7790,14 +7941,14 @@ export class ConsentNetwork implements NetworkUnderTest {
     return currentFriendPlanSeatFits(!!profile, peerValues);
   }
 
-  private planFriendPartnerFits(world: EngineWorld, roster: readonly MemberId[], category: Category): boolean {
+  private planFriendPartnerFits(world: EngineWorld, roster: readonly MemberId[], category: Category, ongoing?: Opp): boolean {
     const [first, second] = roster;
     const currentSeats = roster.map(id => {
       const member = this.members.get(id);
       return !!member && this.planSeatOk(member, undefined, { busyOk: true });
     });
     const pairEligible = first !== undefined && second !== undefined && friendsKit.friendsPartnerEligible(world, first, second, category)
-      && this.planFriendSeatFits(world, first, [second], "existingPlan");
+      && this.planFriendSeatFits(world, first, [second], "existingPlan", ongoing);
     return friendsPartnerPlanFits(currentSeats, pairEligible);
   }
 
@@ -8161,8 +8312,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const friendReplacement = friends && !o.plan.invited.includes(id);
     // spec/planDispatch.md, "A missing seat or an absence rules out the invitation"
     const eligible = this.planSeatOk(m, o.id, { busyOk: true }) && (friendPartner
-      ? this.planFriendPartnerFits(this.planWorld(now, true), about, o.plan.category)
-      : !friendReplacement || this.planFriendSeatFits(this.planWorld(now, true), id, about.filter(peer => peer !== id), "existingPlan"));
+      ? this.planFriendPartnerFits(this.planWorld(now, true, [], o), about, o.plan.category, o)
+      : !friendReplacement || this.planFriendSeatFits(this.planWorld(now, true, [], o), id, about.filter(peer => peer !== id), "existingPlan", o));
     const seat = stepPlanDispatch(initialPlanDispatch, { type: "checkSeat", eligible });
     if (seat.phase !== "CheckingPresence") return this.planAnswer(o, id, false, true);
     const city = this.networkCity(), tz = this.cityTz();
@@ -8281,8 +8432,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (!ageOk || !friends) return isPlanAlternate(ageOk, true);
       if (!this.planSeatOk(this.members.get(alternate)!, o.id, { busyOk: true })) return false;
       const peers = o.participants.filter(peer => peer !== alternate && (peer !== id || yes) && activeOpportunityParticipant(o, peer));
-      world ??= this.planWorld(now, true);
-      return isPlanAlternate(ageOk, this.planFriendSeatFits(world, alternate, peers, "existingPlan"));
+      world ??= this.planWorld(now, true, [], o);
+      return isPlanAlternate(ageOk, this.planFriendSeatFits(world, alternate, peers, "existingPlan", o));
     };
     const seatAvailable = new Set(o.participants.filter(memberId => o.status.get(memberId) === "yes")).size < o.planRun.plan.size.max;
     const { run, action } = plans.recordPlanAnswer(o.planRun, id, yes, now, this.pcfg, { canMatch, seatAvailable });
@@ -8378,8 +8529,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const a = plans.activityById.get(plan.activityId)!;
     if (o.replacementFor && !this.replacementPlanCurrent(o, now)) return this.planFallback(o);
-    const friendWorld = this.appPack() && isFriendshipDomain(this.appPack()!.id) ? this.planWorld(now, true) : undefined;
-    const friendPartnerEligible = !friendWorld || !plan.partner || this.planFriendPartnerFits(friendWorld, going, plan.category);
+    const friendWorld = this.appPack() && isFriendshipDomain(this.appPack()!.id) ? this.planWorld(now, true, [], o) : undefined;
+    const friendPartnerEligible = !friendWorld || !plan.partner || this.planFriendPartnerFits(friendWorld, going, plan.category, o);
     // Yes-sayers left out here were told "I'll tell you once enough people are in": they hear that it did not come together (never why).
     const left: MemberId[] = [];
     let keep = going.filter(id => {
@@ -8401,7 +8552,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const chk = this.checkRecipient(id, "reveal", { about: [...seated, id], reply: false, opp: o });
       const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.member(id).outbound ?? 0 }) ? undefined : "conversation_streak";
       if (why) { this.refuse(id, "reveal", why); o.status.set(id, "unavailable"); left.push(id); continue; }
-      if (!friendPartnerEligible || (friendWorld && !plan.partner && !this.planFriendSeatFits(friendWorld, id, seated, "existingPlan"))) {
+      if (!friendPartnerEligible || (friendWorld && !plan.partner && !this.planFriendSeatFits(friendWorld, id, seated, "existingPlan", o))) {
         o.status.set(id, "unavailable");
         left.push(id);
         continue;
@@ -8430,6 +8581,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       if (fromFallback || keep.length < 2) { for (const id of keep) this.noteFor(id, copy.planNotTogether); tell(left); return this.close(o, "plan did not come together"); }
       return this.planFallback(o);
+    }
+    if (this.quarantinedGroupPlanVenue(plan)) {
+      o.planRun = { ...o.planRun!, stage: "closed" };
+      tell([...keep, ...left]);
+      return this.close(o, "plan did not come together");
     }
     tell(left);
     const city = isCity(plan.city) ? plan.city : this.networkCity();
@@ -8475,6 +8631,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     for (const id of keep) this.planReveal(o, id);
   }
 
+  private quarantinedGroupPlanVenue(plan: plans.Plan): boolean {
+    return this.app.id === "friends" && !plan.partner && !plan.eventId && plan.venueId !== undefined
+      && this.venueRuntimeCtx.venueCatalog?.get(plan.venueId) === null;
+  }
+
   private planReveal(o: Opp, id: MemberId) {
     const plan = o.plan!;
     const m = this.member(id);
@@ -8507,7 +8668,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const now = this.now();
     if (this.bookedNear(id, plan.window.start, o.id) || !this.calendarAllows([id], plan.window, now)
       || !this.checkRecipient(id, "reveal", { about: [...going, id], reply: false, opp: o }).ok
-      || (!!this.appPack() && isFriendshipDomain(this.appPack()!.id) && !this.planFriendSeatFits(this.planWorld(now, true), id, going, "existingPlan"))) {
+      || (!!this.appPack() && isFriendshipDomain(this.appPack()!.id) && !this.planFriendSeatFits(this.planWorld(now, true, [], o), id, going, "existingPlan", o))) {
       o.status.set(id, "unavailable");
       return;
     }
@@ -8814,7 +8975,14 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (valid && !valid()) continue;
       const deferredOpp = d.meta.proposalId ? this.opps.get(d.meta.proposalId) : undefined;
       if (closedOpportunityRowStale(deferredOpp?.stage === "closed", d.kind === "cancellation")) continue;
-      if (!this.timingOk(m, d.timing ?? "logistics", now) || (d.o.hook?.t === "drop_notice" && !this.streakOpen(m, d.kind, d.timing ?? "logistics")) || (d.o.hook?.t === "crew_offer" && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked"))) { this.deferred.push(d); continue; }
+      const timing = d.timing ?? "logistics";
+      const waitForReply = d.o.hook?.t === "drop_notice" || d.o.hook?.t === "meetup_pivot"
+        || (d.o.hook?.t === "arrival_relay" && d.body.startsWith(arrivalDigestPrefix));
+      if (!this.timingOk(m, timing, now) || (waitForReply && !this.streakOpen(m, d.kind, timing))
+        || (d.o.hook?.t === "crew_offer" && (m.awaiting?.kind === "probe" || m.awaiting?.kind === "booked"))) {
+        this.deferred.push(d);
+        continue;
+      }
       // spec/meetingReschedule.md, "A named booking notice still needs every recorded seat"
       const booking = d.o.hook?.t === "reveal" ? this.opps.get(d.o.hook.oppId) : undefined;
       const roster = d.meta.participants;
@@ -8888,10 +9056,33 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
   }
 
-  private plainInterruptionSurveyAnswer(m: MemberState, body: string, reaction?: boolean): { worthwhile: boolean; app: string; code: string } | undefined {
-    if (!this.memberReply || reaction || m.awaiting || m.pendingSafety || m.posting) return undefined;
+  private interruptionSurveyAcceptedAt(m: MemberState, now: number, receivedAt: number): number | undefined {
     const survey = m.interruptionSurvey;
     if (!survey || survey.sentAt === undefined) return undefined;
+    const current = interruptionFeedbackCurrent(now - survey.sentAt,
+      this.checkRecipient(m.id, "worthwhile", { reply: false }).ok && m.state !== "paused" && this.opps.has(survey.opportunityId));
+    const receipt = this.ctx.initialInviteReceipt?.(interruptionFeedbackKey(this.app.id, m.id, survey.opportunityId));
+    const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : survey.sentAt;
+    const reachedMember = acceptedAt !== undefined && receivedAt >= acceptedAt;
+    return interruptionFeedbackReply(this.memberReply, true, current, reachedMember) ? acceptedAt : undefined;
+  }
+
+  private currentRescheduleOfferAcceptedAt(m: MemberState, now: number, receivedAt: number): number | undefined {
+    const offers = [...this.opps.values()].filter(o => o.reschedule?.offered.includes(m.id) && !o.reschedule.accepted.includes(m.id) && this.currentReschedule(o, o.reschedule, now));
+    if (offers.length !== 1) return undefined;
+    const draft = offers[0]!.reschedule!;
+    const receipt = this.ctx.initialInviteReceipt?.(rescheduleOfferKey(draft, m.id));
+    const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : draft.deliveredAt?.[m.id];
+    return rescheduleAnswerAfterReceipt(acceptedAt !== undefined, acceptedAt ?? 0, receivedAt, now) ? acceptedAt : undefined;
+  }
+
+  private plainInterruptionSurveyAnswer(m: MemberState, body: string, reaction: boolean, now: number, receivedAt: number): { worthwhile: boolean; app: string; code: string } | undefined {
+    if (!this.memberReply || reaction || m.awaiting || m.pendingSafety || m.posting) return undefined;
+    const survey = m.interruptionSurvey;
+    const surveyAcceptedAt = this.interruptionSurveyAcceptedAt(m, now, receivedAt);
+    if (!survey || surveyAcceptedAt === undefined) return undefined;
+    const offerAcceptedAt = this.currentRescheduleOfferAcceptedAt(m, now, receivedAt);
+    if (offerAcceptedAt !== undefined && offerAcceptedAt > surveyAcceptedAt) return undefined;
     const trimmed = body.trim();
     if (!BARE_SURVEY_YES_NO_RE.test(trimmed)) return undefined;
     const yn = consentOf(trimmed).answer;
@@ -8902,12 +9093,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private recordInterruptionFeedback(m: MemberState, answer: { worthwhile: boolean; app: string; code: string }, now: number, receivedAt: number) {
     const survey = m.interruptionSurvey;
     if (!survey || survey.sentAt === undefined || answer.app !== this.app.id) return;
-    const current = interruptionFeedbackCurrent(now - survey.sentAt,
-      this.checkRecipient(m.id, "worthwhile", { reply: false }).ok && m.state !== "paused" && this.opps.has(survey.opportunityId));
-    const receipt = this.ctx.initialInviteReceipt?.(interruptionFeedbackKey(this.app.id, m.id, survey.opportunityId));
-    const acceptedAt = this.ctx.initialInviteReceipt ? (receipt?.kind === "accepted" ? receipt.at : undefined) : survey.sentAt;
-    const reachedMember = acceptedAt !== undefined && receivedAt >= acceptedAt;
-    if (!interruptionFeedbackReply(this.memberReply, answer.code === interruptionFeedbackCode(this.app.id, m.id, survey.opportunityId), current, reachedMember)) return;
+    if (answer.code !== interruptionFeedbackCode(this.app.id, m.id, survey.opportunityId) || this.interruptionSurveyAcceptedAt(m, now, receivedAt) === undefined) return;
     m.interruptionSurvey = undefined;
     this.ctx.log("interruption_feedback", { worthwhile: answer.worthwhile });
     this.send(m, "Thanks for the feedback.", { type: "info" }, "reply");
@@ -9518,6 +9704,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (p.participants.some(id => !this.eligibleIn(p, id, exceptOpp))) return "participant_unavailable";
     if (p.participants.some(id => !this.allowsMatchCategory(id, category))) return "category_opt_out";
     if (p.lane === "Cofounder" && !this.cofounderCurrent(p)) return "cofounder_intent_changed";
+    if (p.lane === "Exchange" && p.participants.some(id => !this.adultMember(id))) return "exchange_adults_only";
     if (p.category === "romance") { const why = this.romanceGate(p.participants); if (why) return why; }
     // Receiving is support-only (founder default D1-D18): never ask them to give, host or connect.
     if (p.participants.some(id => this.members.get(id)?.state === "receiving" && CONTRIBUTOR_ROLES.has(p.roles?.[id] as never))) return "receiving_contributor";
@@ -9534,16 +9721,17 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     if (!this.opts.selective) return undefined;
     if (p.score < this.opts.minScore) return "score";
-    const known = this.knownProfiles();
-    for (const id of p.participants) {
-      const k = known.get(id);
-      const facts = k ? k.interests.size + k.skills.size + (k.intents > 0 ? 2 : 0) : 0;
-      if (facts < this.opts.minKnowledge) return "thin_profile";
+    if (p.lane !== "Exchange") {
+      const known = this.knownProfiles();
+      for (const id of p.participants) {
+        const k = known.get(id);
+        const facts = k ? k.interests.size + k.skills.size + (k.intents > 0 ? 2 : 0) : 0;
+        if (facts < this.opts.minKnowledge) return "thin_profile";
+      }
     }
     if (p.components.confidence < 0.35) return "low_confidence";
-    // Romance passed the engine's opt-in and preference checks and romanceGate above: the want gate
-    // has no romance vocabulary of its own, and scored every dating proposal 0 (matching-e2e-2).
-    if (p.category !== "romance" && p.lane !== "Cofounder" && !this.wantsMet(p.participants, p.category ?? "social")) return "want_not_named";
+    // Romance, Cofounder, and Local Exchange pass their own explicit intent/opt-in checks above.
+    if (p.category !== "romance" && p.lane !== "Cofounder" && p.lane !== "Exchange" && !this.wantsMet(p.participants, p.category ?? "social")) return "want_not_named";
     if (p.participants.some(id => this.responsiveness(id) < this.opts.minResponsiveness)) return "unresponsive";
     if (!p.anchor || !["intent", "event"].includes(p.anchor.type)) {
       // Speculative (no one asked): only for well-known, warm or clearly overlapping people.
@@ -9847,6 +10035,27 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   /** The engine's input: the public snapshot plus everything the Network has learned and observed. */
+  private localReliability(m: MemberState): ReliabilityEvidence {
+    return { noShows: m.noShows, completedSinceLastNoShow: m.completedSinceNoShow,
+      ...(m.strikes !== undefined ? { strikes: m.strikes } : {}),
+      ...(m.lateCancels4h !== undefined ? { lateCancels4h: m.lateCancels4h } : {}),
+      ...(m.lateCancels24h !== undefined ? { lateCancels24h: m.lateCancels24h } : {}),
+      ...(m.rescheduleChurn !== undefined ? { rescheduleChurn: m.rescheduleChurn } : {}),
+      ...(m.provisionalNoShow !== undefined ? { provisionalNoShow: m.provisionalNoShow } : {}),
+    };
+  }
+
+  private memberReliability(m: MemberState, stored?: ReliabilityEvidence): ReliabilityEvidence {
+    const local = this.localReliability(m);
+    if (!stored || (!m.reliabilityProjected && reliabilityEvidenceMoreRestrictive(local, stored))) return local;
+    return { ...stored, noShows: m.noShows };
+  }
+
+  private projectReliability(m: MemberState, kind: ReliabilityChangeKind): void {
+    const staged = this.opts.onReliabilityChange?.({ memberId: m.id, kind, legacy: m.reliabilityProjected ? undefined : this.localReliability(m) });
+    if (staged === false) m.reliabilityProjected = false;
+  }
+
   engineInput(now: number): EngineInput {
     now = Math.floor(now);
     const snap = this.controlledIntentSnapshot(this.ctx.snapshot());
@@ -9890,19 +10099,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...[...this.members.values()].filter(m => !this.trust.ok(m.id) || m.minor || m.minorSignal || this.reportHeld(m.id)).map(m => m.id),
       ...snap.members.filter(x => !this.members.has(x.id) && recordMinorSignalOpen(minorSignalOf(x))).map(x => x.id),
     ].map(memberId => ({ memberId, from: now - HOUR }));
-    const reliability = Object.fromEntries(
-      [...this.members.values()]
-        .filter(m => m.noShows > 0 || (m.strikes ?? 0) > 0 || m.provisionalNoShow)
-        .map(m => [m.id, {
-          noShows: m.noShows,
-          completedSinceLastNoShow: m.completedSinceNoShow,
-          ...(m.strikes !== undefined ? { strikes: m.strikes } : {}),
-          ...(m.lateCancels4h !== undefined ? { lateCancels4h: m.lateCancels4h } : {}),
-          ...(m.lateCancels24h !== undefined ? { lateCancels24h: m.lateCancels24h } : {}),
-          ...(m.rescheduleChurn !== undefined ? { rescheduleChurn: m.rescheduleChurn } : {}),
-          ...(m.provisionalNoShow !== undefined ? { provisionalNoShow: m.provisionalNoShow } : {}),
-        }]),
-    );
+    const reliability = { ...snap.reliability };
+    for (const member of this.members.values()) {
+      const stored = reliability[member.id];
+      if (stored || member.noShows > 0 || (member.strikes ?? 0) > 0 || member.provisionalNoShow) {
+        reliability[member.id] = this.memberReliability(member, stored);
+      }
+    }
     const vampireCutoff = now - 90 * DAY;
     const introsByMember = new Map<MemberId, number>();
     for (const o of this.opps.values()) {
@@ -9950,6 +10153,13 @@ export class ConsentNetwork implements NetworkUnderTest {
     const qualityByMember = snap.qualityByMember
       ? Object.fromEntries(Object.entries(snap.qualityByMember).filter(([id]) => local.has(id)))
       : undefined;
+    const entityTags = snap.entityTags
+      ? Object.fromEntries(Object.entries(snap.entityTags).filter(([id, tags]) => local.has(id) && tags.length > 0))
+      : undefined;
+    const workModesByMember = snap.workModesByMember
+      ? Object.fromEntries(Object.entries(snap.workModesByMember).filter(([id]) => local.has(id)))
+      : undefined;
+    const exchangeItems = snap.exchangeItems?.filter(item => local.has(item.memberId));
     const recentDrafts = [...this.opps.values()].filter(o => now - o.createdAt < 30 * DAY
       && !closedPublicEventIsUnsent(!!o.publicEventRevision, o.stage === "closed", o.contacted.size > 0));
     const unsentProposalIds = recentDrafts
@@ -9975,6 +10185,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       safetyHolds: holds, feedback: this.feedback, interactions: this.interactions, reliability,
       ...(qualityByMember && Object.keys(qualityByMember).length ? { qualityByMember } : {}),
       ...(Object.keys(vampireByMember).length ? { vampireByMember } : {}),
+      ...(entityTags && Object.keys(entityTags).length ? { entityTags } : {}),
+      ...(workModesByMember && Object.keys(workModesByMember).length ? { workModesByMember } : {}),
+      ...(exchangeItems && exchangeItems.length ? { exchangeItems } : {}),
       recentAsks: this.asks.map(a => ({ ...a })),
       exposureDebt: { ...this.exposureDebt },
     };
@@ -9988,9 +10201,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     const input = this.engineInput(now);
     const adult = new Set(input.members.filter(x => {
       const m = this.members.get(x.id);
-      return !isSeatId(x.id) && canBeMatched(x.age) && (m ? this.adultMember(x.id) : !recordMinorSignalOpen(minorSignalOf(x)));
+      return !isAnyBusinessSeatId(x.id) && canBeMatched(x.age) && (m ? this.adultMember(x.id) : !recordMinorSignalOpen(minorSignalOf(x)));
     }).map(x => x.id));
-    // A job seat has no member state of its own: it goes in only with its manager, and is held with them.
+    // A job or gig seat has no member state of its own: it goes in only with its owner, and is held with them.
     const heldIds = new Set((input.safetyHolds ?? []).map(h => h.memberId));
     const seatHolds: NonNullable<EngineInput["safetyHolds"]> = [];
     for (const x of input.members) {
@@ -10011,8 +10224,32 @@ export class ConsentNetwork implements NetworkUnderTest {
       for (const tag of m.appTags ?? []) { const f = appTagFacet(m.id, tag); if (adult.has(m.id) || teenFacetAllowed(f.kind)) facets.push(f); }
     }
     const held = (id: MemberId) => !this.trust.ok(id) || this.reportHeld(id);
+    const {
+      entityTags: rawEntityTags,
+      workModesByMember: rawWorkModes,
+      exchangeItems: rawExchangeItems,
+      ...restInput
+    } = input;
+    const filteredEntityTags: Record<MemberId, readonly StructuredTagRecord[]> = {};
+    if (rawEntityTags) {
+      for (const [id, tags] of Object.entries(rawEntityTags)) {
+        if (adult.has(id)) {
+          if (tags.length) filteredEntityTags[id] = tags;
+        } else if (teens.has(id)) {
+          const safeTeenTags = tags.filter(t => {
+            const node = TAG_BY_ID.get(t.tagId);
+            return !!node && node.teenAllowed && node.allAgesSafe && !node.sensitive && !node.adultSubstance;
+          });
+          if (safeTeenTags.length) filteredEntityTags[id] = safeTeenTags;
+        }
+      }
+    }
+    const filteredWorkModes = rawWorkModes
+      ? Object.fromEntries(Object.entries(rawWorkModes).filter(([id]) => adult.has(id)))
+      : undefined;
+    const filteredExchangeItems = rawExchangeItems?.filter(item => adult.has(item.memberId));
     const out: EngineInput = {
-      ...input,
+      ...restInput,
       members: input.members.filter(x => admitted.has(x.id)).map(x => (ready.has(x.id) ? { ...x, teenReady: true } : x)),
       facets, intents: input.intents.filter(i => admitted.has(i.memberId)), presence: input.presence.filter(p => admitted.has(p.memberId)),
       edges: [
@@ -10029,6 +10266,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       reliability: Object.fromEntries(Object.entries(input.reliability ?? {}).filter(([id]) => admitted.has(id))),
       ...(input.qualityByMember ? { qualityByMember: Object.fromEntries(Object.entries(input.qualityByMember).filter(([id]) => adult.has(id))) } : {}),
       ...(input.vampireByMember ? { vampireByMember: Object.fromEntries(Object.entries(input.vampireByMember).filter(([id]) => adult.has(id))) } : {}),
+      ...(Object.keys(filteredEntityTags).length ? { entityTags: filteredEntityTags } : {}),
+      ...(filteredWorkModes && Object.keys(filteredWorkModes).length ? { workModesByMember: filteredWorkModes } : {}),
+      ...(filteredExchangeItems && filteredExchangeItems.length ? { exchangeItems: filteredExchangeItems } : {}),
       recentAsks: (input.recentAsks ?? []).filter(a => admitted.has(a.memberId)),
       exposureDebt: Object.fromEntries(Object.entries(input.exposureDebt ?? {}).filter(([id]) => admitted.has(id))),
       ...(teenIntros ? { teenIntros: true } : {}),
@@ -10390,10 +10630,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     const timing = o.minorClose ? "now" : this.timingOf(kind, proactive || unsol, reply);
     if (timing !== "now") {
       const streak = !this.streakOpen(m, kind, timing);
-      if (streak && (o.hook?.t !== "drop_notice" || o.noDefer)) return this.refuse(m.id, kind, "conversation_streak", fns);
+      if (streak && ((o.hook?.t !== "drop_notice" && o.hook?.t !== "meetup_pivot") || o.noDefer)) return this.refuse(m.id, kind, "conversation_streak", fns);
       if (streak || !this.timingOk(m, timing, now)) {
         if (o.noDefer) return "deferred";
-        this.deferred.push({ memberId: m.id, body, meta, kind, o, timing });
+        const options = o.hook?.t === "no_show_ping" ? { ...o, key: o.hook.key } : o;
+        this.deferred.push({ memberId: m.id, body, meta, kind, o: options, timing });
         this.counters.deferred++;
         this.ctx.log(streak ? "send_held" : "send_deferred", { memberId: m.id, kind, ...(streak ? { reason: "conversation_streak" } : { until: this.openAt(m, timing, now) }), ...(meta.proposalId ? { oppId: meta.proposalId } : {}) });
         return "deferred";
@@ -10521,7 +10762,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       : o.hook?.t === "none_yet" ? `${noneYetPrefix}${o.hook.requestId}:`
       : o.hook?.t === "meetup_pivot" ? `${meetupPivotDeliveryPrefix}${encodeURIComponent(o.hook.venueId)}:`
       : o.hook?.t === "waiting_notice" ? `${waitingNoticeDeliveryPrefix}${encodeURIComponent(o.hook.oppId)}:`
-      : o.hook?.t === "arrival_relay" ? `${arrivalRelayDeliveryPrefix}${encodeURIComponent(o.hook.oppId)}:${encodeURIComponent(o.hook.venueId)}:`
+      : o.hook?.t === "arrival_relay" ? `${arrivalRelayDeliveryPrefix}${encodeURIComponent(o.hook.oppId)}:${encodeURIComponent(o.hook.venueId)}:r${o.hook.scheduleRevision ?? 0}:`
       : o.hook?.t === "ask" && o.hook.engineQuestion ? engineQuestionDeliveryPrefix : "";
     const delivery = this.ctx.send(m.id, text, { meta, idempotencyKey: o.key ?? `${idPrefix}${m.id}:${++this.seq}`, reply });
     const hook = o.hook;
@@ -10529,7 +10770,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const meeting = this.opps.get(hook.oppId);
       if (meeting) (meeting.feedbackPromptedAt ??= {})[m.id] = delivery.ts;
     }
-    if (proactive && (this.ctx.initialInviteReceipt || delivery.status === "delivered")) {
+    if (proactive && o.hook?.t !== "standing_renewal" && (this.ctx.initialInviteReceipt || delivery.status === "delivered")) {
       const opportunityId = o.hook?.t === "probe" || o.hook?.t === "plan_probe" ? o.hook.oppId : undefined;
       const seen = m.pendingAsks.some(invite => invite.deliveryId === delivery.id || (opportunityId !== undefined && invite.opportunityId === opportunityId));
       if (!seen) m.pendingAsks.push({ kind, at: now, opportunityId, deliveryId: delivery.id,
@@ -10665,7 +10906,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         },
       };
       case "reschedule_updated": return {
-        valid: () => !!o && rescheduleNoticeCurrent({ ...o, current: o.stage === "scheduled" }, this.rescheduleRoster(o), m.id, h.key, now()),
+        valid: () => !!o && rescheduleNoticeCurrent({ ...o, current: o.stage === "scheduled" }, this.rescheduleRoster(o), m.id, h.key, now(), true),
       };
       case "venue_swap": return {
         valid: () => !!o && o.stage === "scheduled" && o.status.get(m.id) === "yes" && o.venueId === h.venueId
@@ -10677,10 +10918,19 @@ export class ConsentNetwork implements NetworkUnderTest {
       case "waiting_notice": return {
         valid: () => this.meetups.waitingNoticeCurrent(h.oppId, m.id, now()),
       };
+      case "no_show_ping": return {
+        valid: () => {
+          const meetup = this.meetups.getMeetup(h.oppId);
+          return !!meetup && o?.stage === "scheduled" && o.meetingAt === meetup.startMs && o.status.get(m.id) === "yes"
+            && meetup.participants.every(id => this.adultMember(id))
+            && h.key === deferredNoShowPingKey(meetup, m.id, o.scheduleRevision ?? 0, now());
+        },
+      };
       case "arrival_relay": return {
         valid: () => {
           const meetup = this.meetups.getMeetup(h.oppId);
-          return !!meetup
+          return !!meetup && !!o && o.stage === "scheduled" && o.meetingAt === meetup.startMs
+            && (h.scheduleRevision ?? 0) === (o.scheduleRevision ?? 0)
             && !this.isOppPanicHalted(h.oppId, meetup.participants)
             && this.meetups.arrivalRelayCurrent(h.oppId, h.venueId, m.id, now());
         },
@@ -11091,7 +11341,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const other = this.members.get(x);
       if (other) this.syncRecord(other);
       return {
-        blocked: this.blocked(id, x), avoided: this.avoided(id, x), present: !!other, verifiedInvitee: !other && !!this.ctx.verifiedJoinedInviteeName?.(id, x),
+        blocked: this.blocked(id, x), avoided: this.avoided(id, x, teen ? o.opp : undefined), present: !!other, verifiedInvitee: !other && !!this.ctx.verifiedJoinedInviteeName?.(id, x),
         notAdult: this.notKnownAdult(other), restricted: !!other?.account, matchingStopped: !!other && matchingStopped(other, x),
         declinedAtJoin: this.declinedIds.has(x),
         reportHeld: this.reportHeld(x), watched: !this.trust.ok(x),
@@ -11345,23 +11595,33 @@ export class ConsentNetwork implements NetworkUnderTest {
     const key = pairKey(a, b);
     return this.blocks.has(key) || this.snapshotPairEdges().blocks.has(key);
   }
-  private avoided(a: MemberId, b: MemberId): boolean {
+  private continuingTeenPairReservation(o: Opp | undefined): string {
+    return o?.teenRuleAt !== undefined && reviewApproved(o.review) && (OPEN_STAGES.has(o.stage) || o.stage === "done") ? o.id : "";
+  }
+  private avoided(a: MemberId, b: MemberId, ongoing?: Opp): boolean {
     const key = pairKey(a, b);
-    return this.avoid.has(key) || this.snapshotPairEdges().avoid.has(key);
+    const { avoid, teenClaims } = this.snapshotPairEdges();
+    const origin = teenClaims.get(key);
+    return this.avoid.has(key) || avoid.has(key)
+      || (origin !== undefined && teenPairReservationBlocks(origin ?? "", this.continuingTeenPairReservation(ongoing)));
   }
-  private pairAllowed(a: MemberId, b: MemberId): boolean {
-    return currentPairAllowed(this.blocked(a, b), this.avoided(a, b));
+  private pairAllowed(a: MemberId, b: MemberId, ongoing?: Opp): boolean {
+    return currentPairAllowed(this.blocked(a, b), this.avoided(a, b, ongoing));
   }
-  private snapPairEdges?: { snap: WorldSnapshot; blocks: Set<string>; avoid: Set<string> };
+  private snapPairEdges?: { snap: WorldSnapshot; blocks: Set<string>; avoid: Set<string>; teenClaims: Map<string, string | null> };
   private snapshotPairEdges() {
     const snap = this.snapshotCached();
     if (this.snapPairEdges?.snap !== snap) {
-      const blocks = new Set<string>(), avoid = new Set<string>();
+      const blocks = new Set<string>(), avoid = new Set<string>(), teenClaims = new Map<string, string | null>();
       for (const edge of snap.edges) {
         if (edge.type === "blocked") blocks.add(pairKey(edge.from, edge.to));
-        else if (edge.type === "avoid") avoid.add(pairKey(edge.from, edge.to));
+        else if (edge.type === "avoid") {
+          const key = pairKey(edge.from, edge.to);
+          if (edge.teenPairClaim) teenClaims.set(key, edge.teenPairClaim.opportunityId);
+          else avoid.add(key);
+        }
       }
-      this.snapPairEdges = { snap, blocks, avoid };
+      this.snapPairEdges = { snap, blocks, avoid, teenClaims };
     }
     return this.snapPairEdges;
   }
@@ -11753,6 +12013,228 @@ export class ConsentNetwork implements NetworkUnderTest {
     return reply(step.text);
   }
 
+  /**
+   * Save a gig posting (confirmed text or staff API). Enforces adult eligibility, scam screening,
+   * and closes open gig seats when status !== "active".
+   */
+  applyGigPosting(g: GigPosting, actor: string): ActionResult {
+    const bad = gigProblem(g, this.now());
+    if (bad) return { ok: false, reason: bad };
+    const rec = this.snapshotCached().members.find(x => x.id === gigSeatIdOf(g.id));
+    if (rec && seatOwnerOf(rec) !== g.ownerId) return { ok: false, reason: "not_owner" };
+    if (g.status === "active") {
+      const why = this.managerProblem(g.ownerId);
+      if (why) return { ok: false, reason: why };
+    } else if (!this.record(g.ownerId)) {
+      return { ok: false, reason: "unknown_member" };
+    }
+    this.opts.onGigPosting?.(g);
+    this.ctx.log("gig_posting_saved", { gigId: g.id, ownerId: g.ownerId, status: g.status, slots: g.slots, actor, kept: !!this.opts.onGigPosting });
+    if (g.status !== "active") this.endSeat(gigSeatIdOf(g.id), g.closedReason === "filled" ? "posting filled" : "posting closed");
+    this.dirty = true;
+    return { ok: true };
+  }
+
+  /** When this member currently has an open match probe awaiting a reply, return its sent timestamp. */
+  openProbeAt(id: MemberId): number | undefined {
+    const m = this.members.get(id);
+    return m?.awaiting?.kind === "probe" ? m.awaiting.at : undefined;
+  }
+
+  /**
+   * A gig post by text: deterministic parse, scam refusal, adult-only check, and read-back before saving.
+   */
+  private gigPostingTurn(m: MemberState, body: string): boolean {
+    const waiting = m.awaiting?.kind === "gig_posting" && m.gigPosting ? m.gigPosting : undefined;
+    const clear = () => { m.gigPosting = undefined; if (m.awaiting?.kind === "gig_posting") m.awaiting = this.owedAnswer(m); };
+    const reply = (text: string) => { this.send(m, text, { type: "info" }, "reply"); return true; };
+
+    if (!waiting && !isGigCommand(body)) return false;
+
+    const why = this.managerProblem(m.id);
+    if (why) {
+      clear();
+      return reply(why === "adults_only" ? GIG_COPY.adultsOnly : why === "opt_in" ? POSTING_COPY.optIn : POSTING_COPY.notReady);
+    }
+
+    if (detectGigScam(body)) {
+      clear();
+      return reply(GIG_COPY.scamBlocked);
+    }
+
+    if (waiting && !isGigCommand(body)) {
+      const yn = this.yesNoOf(body);
+      if (waiting.ready && yn === "yes") {
+        clear();
+        const now = this.now();
+        const gig: GigPosting = {
+          id: waiting.id ?? `${m.id.replace(/[^A-Za-z0-9_.-]/g, "")}-gig-${now.toString(36)}`,
+          ownerId: m.id,
+          title: waiting.title ?? "gig",
+          category: waiting.category ?? "general_task",
+          rateUnit: waiting.rateUnit ?? "fixed",
+          rateMinCents: waiting.rateMinCents ?? 0,
+          rateMaxCents: waiting.rateMaxCents ?? waiting.rateMinCents ?? 0,
+          mode: waiting.mode ?? "onsite",
+          ...(waiting.area ? { area: waiting.area } : {}),
+          ...(waiting.city ? { city: waiting.city } : { city: this.networkCity() }),
+          skills: waiting.skills ?? [],
+          slots: waiting.slots ?? 1,
+          ...(waiting.windowStart !== undefined && waiting.windowEnd !== undefined ? { windowStart: waiting.windowStart, windowEnd: waiting.windowEnd } : {}),
+          ...(waiting.turnaround ? { turnaround: waiting.turnaround } : {}),
+          ...(waiting.privateHome ? { privateHome: true } : {}),
+          ...(waiting.credRequired ? { credRequired: waiting.credRequired } : {}),
+          status: "active",
+          createdAt: now,
+          updatedAt: now,
+        };
+        const r = this.applyGigPosting(gig, m.id);
+        if (!r.ok) return reply(r.reason === "adults_only" ? GIG_COPY.adultsOnly : r.reason === "gig_scam_blocked" ? GIG_COPY.scamBlocked : POSTING_COPY.notReady);
+        return reply(GIG_COPY.saved(gig.title));
+      }
+      if (yn === "no") {
+        clear();
+        return reply(POSTING_COPY.dropped);
+      }
+    }
+
+    const parsed = parseGigPosting(body);
+    const plainTitle = !parsed.title && !waiting?.title && waiting?.asked === "title"
+      ? body.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "").toLowerCase().slice(0, 60)
+      : undefined;
+    const merged: GigPostingDraft = {
+      ...(waiting ?? {}),
+      ...(parsed.title ? { title: parsed.title } : plainTitle && plainTitle.length >= 2 ? { title: plainTitle } : {}),
+      ...(parsed.category ? { category: parsed.category } : {}),
+      ...(parsed.rateUnit ? { rateUnit: parsed.rateUnit } : {}),
+      ...(parsed.rateMinCents !== undefined ? { rateMinCents: parsed.rateMinCents } : {}),
+      ...(parsed.rateMaxCents !== undefined ? { rateMaxCents: parsed.rateMaxCents } : {}),
+      ...(parsed.mode ? { mode: parsed.mode } : {}),
+      ...(parsed.area ? { area: parsed.area } : {}),
+      ...(parsed.city ? { city: parsed.city } : { city: waiting?.city ?? this.networkCity() }),
+      ...(parsed.skills?.length ? { skills: [...new Set([...(waiting?.skills ?? []), ...parsed.skills])] } : {}),
+      ...(parsed.slots !== undefined ? { slots: parsed.slots } : {}),
+      ...(parsed.turnaround ? { turnaround: parsed.turnaround } : {}),
+      ...(parsed.privateHome ? { privateHome: true } : {}),
+    };
+    const isInlineEdit = Boolean(
+      waiting?.ready
+      && (parsed.title || parsed.rateMinCents !== undefined || parsed.area || parsed.mode || parsed.slots !== undefined),
+    );
+    const asks = isInlineEdit ? (waiting?.asks ?? 1) : (waiting?.asks ?? 0) + 1;
+    if (asks > 3) {
+      clear();
+      return reply(POSTING_COPY.dropped);
+    }
+    const missingTitle = !merged.title;
+    const missingRate = !merged.rateMinCents || merged.rateMinCents <= 0;
+    const missingArea = (merged.mode ?? "onsite") !== "remote" && !merged.area;
+    if (missingTitle || missingRate || missingArea) {
+      const asked: GigPostingDraft["asked"] = missingTitle ? "title" : missingRate ? "rate" : "area";
+      m.gigPosting = { ...merged, asks, asked, ready: false };
+      m.awaiting = { kind: "gig_posting", at: this.now() };
+      const prompts: string[] = [];
+      if (missingTitle) prompts.push("the gig title/task");
+      if (missingRate) prompts.push("pay rate (e.g., $150 fixed or $40/hr)");
+      if (missingArea) prompts.push("neighborhood (or remote)");
+      const question = prompts.length === 1
+        ? (missingTitle ? "What is the gig title or task?" : missingRate ? "What is the pay rate (e.g., $150 fixed or $40/hr)?" : "Which neighborhood is this gig in (or say remote)?")
+        : `Got it — share ${prompts.join(" and ")} in one reply so I can read it back.`;
+      return reply(question);
+    }
+    const rateLabel = merged.rateMinCents === merged.rateMaxCents || !merged.rateMaxCents
+      ? `$${Math.round(merged.rateMinCents! / 100)} ${merged.rateUnit ?? "fixed"}`
+      : `$${Math.round(merged.rateMinCents! / 100)}-$${Math.round(merged.rateMaxCents / 100)} ${merged.rateUnit ?? "fixed"}`;
+    const whereLabel = (merged.mode ?? "onsite") === "remote" ? "remote" : (merged.area ?? "local").replace(/_/g, " ");
+    m.gigPosting = { ...merged, asks, ready: true };
+    m.awaiting = { kind: "gig_posting", at: this.now() };
+    return reply(`Ready to post gig: ${merged.title} (${rateLabel}, ${whereLabel}). Reply yes to post, edit a detail, or no to cancel.`);
+  }
+
+  /**
+   * Concise multi-slot Cofounder intake (combines missing fields; skips already-answered details)
+   * and unifies persistence onto both m.appTags and network.entity_tags (onStructuredTags).
+   */
+  private cofounderIntakeTurn(m: MemberState, body: string): boolean {
+    if (m.minor || !canBeMatched(this.ageOf(m))) {
+      m.cofounderIntake = undefined;
+      if (m.awaiting?.kind === "cofounder_intake") m.awaiting = this.owedAnswer(m);
+      return false;
+    }
+    const prev = m.cofounderIntake ?? { details: {}, asked: 0 };
+    const next = extractCofounderDetails(body);
+    const merged: CofounderDetails = {
+      ...(prev.details.role || next.role ? { role: next.role ?? prev.details.role } : {}),
+      ...(prev.details.seekingRole || next.seekingRole ? { seekingRole: next.seekingRole ?? prev.details.seekingRole } : {}),
+      ...(prev.details.commitment || next.commitment ? { commitment: next.commitment ?? prev.details.commitment } : {}),
+      ...(prev.details.stage || next.stage ? { stage: next.stage ?? prev.details.stage } : {}),
+      ...(next.remoteOk !== undefined ? { remoteOk: next.remoteOk } : prev.details.remoteOk !== undefined ? { remoteOk: prev.details.remoteOk } : {}),
+    };
+    const now = this.now();
+    const tags: AppTag[] = [];
+    if (merged.role) tags.push({ tag: `cofounder:role:${merged.role}`, kind: "trait", scope: "matchable", at: now });
+    if (merged.seekingRole) tags.push({ tag: `cofounder:seeking:${merged.seekingRole}`, kind: "preference", scope: "matchable", at: now });
+    if (merged.commitment) tags.push({ tag: `cofounder:commitment:${merged.commitment}`, kind: "preference", scope: "matchable", at: now });
+    if (merged.stage) tags.push({ tag: `cofounder:stage:${merged.stage}`, kind: "fact", scope: "matchable", at: now });
+    if (merged.remoteOk !== undefined) tags.push({ tag: `cofounder:remote:${merged.remoteOk ? "yes" : "no"}`, kind: "preference", scope: "matchable", at: now });
+    if (tags.length) {
+      const prefixes = ["cofounder:role:", "cofounder:seeking:", "cofounder:commitment:", "cofounder:stage:", "cofounder:remote:"];
+      m.appTags = [...(m.appTags ?? []).filter(t => !prefixes.some(p => t.tag.startsWith(p))), ...tags];
+      this.dirty = true;
+    }
+    if (this.opts.onStructuredTags && !this.declinedIds.has(m.id)) {
+      const roleToTag: Record<string, string> = {
+        technical: "job_type:technical_cofounder",
+        gtm: "job_type:gtm_cofounder",
+        product: "job_type:product_cofounder",
+        design: "job_type:design_cofounder",
+        ops: "job_type:operations",
+        business: "job_type:gtm_cofounder",
+      };
+      const structured: StructuredTagRecord[] = [];
+      const pushTag = (tagId: string | undefined, polarity: StructuredTagRecord["polarity"], filterMode: StructuredTagRecord["filterMode"] = "soft") => {
+        if (!tagId) return;
+        const node = TAG_BY_ID.get(tagId);
+        if (!node) return;
+        structured.push({
+          tagId: node.id,
+          facet: node.facet,
+          polarity,
+          filterMode,
+          privacyScope: "matchable",
+          provenance: "explicit_user",
+          confidencePm: 950,
+          confirmedByMember: true,
+        });
+      };
+      pushTag(merged.role ? roleToTag[merged.role] : undefined, "has");
+      pushTag(merged.seekingRole ? roleToTag[merged.seekingRole] : undefined, "seeks");
+      if (merged.commitment === "full_time") pushTag("job_type:full_time", "has");
+      else if (merged.commitment === "nights_and_weekends") pushTag("job_type:part_time", "has");
+      if (merged.remoteOk === true) pushTag("work_mode:remote", "wants");
+      else if (merged.remoteOk === false) pushTag("work_mode:in_person_only", "wants", "hard");
+      if (structured.length) this.opts.onStructuredTags(m.id, structured);
+    }
+    const asked = prev.asked + 1;
+    const missingRole = !merged.role && !merged.seekingRole;
+    const missingCommitment = !merged.commitment;
+    const missingStageOrRemote = !merged.stage || merged.remoteOk === undefined;
+    if (asked < 2 && (missingRole || missingCommitment || missingStageOrRemote)) {
+      m.cofounderIntake = { details: merged, asked };
+      m.awaiting = { kind: "cofounder_intake", at: now };
+      const parts: string[] = [];
+      if (missingRole) parts.push("your role + cofounder role you want (technical, product, design, GTM)");
+      if (missingCommitment) parts.push("commitment (full-time, nights/weekends, or exploring)");
+      if (missingStageOrRemote) parts.push("stage (idea/prototype/launched/revenue) and remote vs local");
+      this.send(m, `Share ${parts.join("; ")} in one reply and I'll save your cofounder preferences.`, { type: "question" }, "reply");
+      return true;
+    }
+    m.cofounderIntake = undefined;
+    if (m.awaiting?.kind === "cofounder_intake") m.awaiting = this.owedAnswer(m);
+    this.send(m, "Got it — I saved your cofounder preferences and will reach out before any intro.", { type: "info" }, "reply");
+    return true;
+  }
+
   // ================================================================== state (store.ts)
   exportState(): NetworkState {
     const askIndex = new Map(this.asks.map((a, i) => [a, i]));
@@ -11856,6 +12338,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.relayDesk.importState(st.relay, false);
     this.venues.importState(st.venues);
     this.meetups.importState(st.meetups, false);
+    this.meetups.forgetMembers(this.declinedIds);
     this.flagged = new Map((st.flagged ?? []).filter(([key, flag]) => typeof key === "string" && typeof flag?.at === "number" && typeof flag.reason === "string"));
     this.teenStop = parseTeenStop(st);
     this.planWorldCache = undefined;
@@ -11880,7 +12363,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const self = this;
     return {
       get venues() { return self.venues; },
-      backupVenueForPivot: id => this.backupVenueForPivot(id),
+      backupVenueForPivot: id => this.venueForPivot(id),
       get ratesPhotos() { return self.ratesPhotos; },
       party: (meetupId, id) => {
         const m = this.members.get(id);
@@ -11933,13 +12416,16 @@ export class ConsentNetwork implements NetworkUnderTest {
           ? this.publicMeetupVenueAddress(opts.meetupId, body)
           : undefined;
         const meetup = this.meetups.getMeetup(opts.meetupId);
+        const deferredPing = opts.kind === "no_show_ping" && meetup && opp?.stage === "scheduled"
+          ? deferredNoShowPingKey(meetup, to, opp.scheduleRevision ?? 0, this.now()) : undefined;
         const sent = this.send(m, body, { type: msgType, proposalId: opts.meetupId }, sendKind, {
           about,
-          noDefer: opts.kind === "pre_brief" || opts.kind === "no_show_ping",
+          noDefer: opts.kind === "arrival_relay" ? opts.digest : opts.kind === "pre_brief" || (opts.kind === "no_show_ping" && !deferredPing),
           ...(opts.kind === "no_show_ping" ? { key: noShowPingDeliveryKey(opts.meetupId, to, opp?.scheduleRevision) } : {}),
+          ...(deferredPing ? { hook: { t: "no_show_ping" as const, oppId: opts.meetupId, key: deferredPing } } : {}),
           ...(opts.kind === "backup_pivot" ? { hook: { t: "meetup_pivot" as const, oppId: opts.meetupId, venueId: meetup?.activeVenueId ?? "" } } : {}),
           ...(opts.kind === "waiting_notice" ? { hook: { t: "waiting_notice" as const, oppId: opts.meetupId } } : {}),
-          ...(opts.kind === "arrival_relay" ? { hook: { t: "arrival_relay" as const, oppId: opts.meetupId, venueId: meetup?.activeVenueId ?? "" } } : {}),
+          ...(opts.kind === "arrival_relay" ? { hook: { t: "arrival_relay" as const, oppId: opts.meetupId, venueId: meetup?.activeVenueId ?? "", scheduleRevision: opp?.scheduleRevision ?? 0 } } : {}),
           ...(publicVenueAddress ? { publicVenueAddress } : {}),
         });
         if (sent === "sent" && opts.kind === "pre_brief" && opp) {
@@ -12152,8 +12638,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       ?? (this.venueRuntimeCtx.venues?.length ? this.venueRuntimeCtx.venues : undefined)
       ?? (liveVenues.length ? liveVenues : ALL_SEED_VENUES);
     const backupId = opp.backupVenueId;
-    const backup = backupId ? this.backupVenueForPivot(backupId, pool.find(v => v.id === backupId)) : undefined;
-    const hasVerifiedBackup = Boolean(backup && backup.status === "active");
+    const backup = backupId ? this.venueForPivot(backupId, pool.find(v => v.id === backupId)) : undefined;
+    const hasVerifiedBackup = Boolean(backup && backup.status === "active" && !isNameOnlyVenueListing(backup)
+      && (opp.teenRuleAt === undefined || isVenueAllAges(backup)));
     const shouldPivot = evaluateBackupPivotV2(
       reportedClosed,
       reportedFull,
@@ -12165,15 +12652,95 @@ export class ConsentNetwork implements NetworkUnderTest {
     const shouldQuarantine = evaluateVenueQuarantine(reportedClosed, reportedFull);
     if (shouldPivot && backup && opts.apply !== false) {
       opp.backupPivoted = true;
-      opp.venueId = backup.id;
-      opp.venue = backup.name;
-      opp.venueArea = backup.neighborhood;
+      this.syncBookedVenue(opp, backup);
       this.dirty = true;
     }
     return { shouldPivot, shouldQuarantine, ...(shouldPivot && backup ? { backupVenue: backup } : {}) };
   }
 
-  private backupVenueForPivot(venueId: string, fallback?: VenueRecord): VenueRecord | undefined {
+  private syncBookedVenue(o: Opp, venue: Pick<VenueRecord, "id" | "name" | "neighborhood">) {
+    o.venueId = venue.id;
+    o.venue = venue.name;
+    o.venueArea = venue.neighborhood;
+    if (o.plan) {
+      o.plan = { ...o.plan, venueId: venue.id, place: { name: venue.name, ...(venue.neighborhood ? { area: venue.neighborhood } : {}) } };
+      if (o.planRun) o.planRun = { ...o.planRun, plan: o.plan };
+    }
+  }
+
+  private swapVenuePoolFor(o: Opp, city: CityId): readonly VenueRecord[] {
+    const basePool = this.venuePoolForCity(city);
+    if (!o.plan || o.teenRuleAt === undefined) return basePool;
+    const plan = o.plan;
+    const planCity = isCity(plan.city) ? plan.city : isCity(city) ? city : this.networkCity();
+    const baseById = new Map(basePool.map(v => [v.id, v]));
+    const geoById = new Map(VENUES.map(v => [v.id, v]));
+    return planVenuesForCity(planCity)
+      .filter(pv => planCatalogPlace({ venueId: pv.id, activityId: plan.activityId, city: planCity }))
+      .map(pv => {
+        const existing = baseById.get(pv.id);
+        if (existing) return existing;
+        const geo = geoById.get(pv.id);
+        const neighborhood = geo?.neighborhood ?? pv.area;
+        const outdoor = geo?.kind === "park" || geo?.kind === "waterfront" || geo?.kind === "plaza" || geo?.kind === "courts";
+        const indoor = geo?.kind !== "park" && geo?.kind !== "waterfront" && geo?.kind !== "courts";
+        const category = geo?.kind === "waterfront"
+          ? "waterfront_park"
+          : geo?.kind === "park" || geo?.kind === "plaza"
+            ? "park"
+            : geo?.kind === "museum"
+              ? "museum_gallery"
+              : geo?.kind === "library"
+                ? "bookstore_cafe"
+                : geo?.kind === "market"
+                  ? "food_hall"
+                  : geo?.kind === "cafe_district"
+                    ? "coffee_shop"
+                    : "community_space";
+        return {
+          id: pv.id,
+          name: pv.name,
+          city: planCity,
+          neighborhood,
+          address: "",
+          lat: geo?.lat ?? 40.73,
+          lng: geo?.lng ?? -73.99,
+          category,
+          public: true as const,
+          status: "active" as const,
+          priceTier: pv.priceTier,
+          ageMin: 0,
+          allAges: true,
+          isBarOnly: false,
+          alcoholOptional: true,
+          isAlcoholCentric: false,
+          servesVegetarian: false,
+          servesVegan: false,
+          wheelchairAccessible: false,
+          separateChecks: pv.priceTier === 0,
+          walkInGroupCapacity: pv.capacity ?? plan.size.max,
+          reservationRequired: false,
+          noiseLevel: geo?.kind === "market" || geo?.kind === "courts" || geo?.kind === "rec_center" ? "conversational" as const : "quiet" as const,
+          liveMusicAtNight: false,
+          indoor,
+          outdoor,
+          weatherSensitive: geo?.kind === "park" || geo?.kind === "waterfront" || geo?.kind === "courts",
+          arrivalLandmark: "",
+          hours: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({
+            weekday,
+            openMin: (weekday >= 5 ? pv.hours.weekend[0] : pv.hours.weekday[0]) * 60,
+            closeMin: (weekday >= 5 ? pv.hours.weekend[1] : pv.hours.weekday[1]) * 60,
+          })),
+          source: "curated" as const,
+          lastVerifiedAt: this.now(),
+          closureReports: 0,
+          hobbies: geo?.tags ?? [],
+          personaPriors: { default: { alpha: 8, beta: 2 } },
+        };
+      });
+  }
+
+  private venueForPivot(venueId: string, fallback?: VenueRecord): VenueRecord | undefined {
     const catalog = this.venueRuntimeCtx.venueCatalog;
     if (catalog === null) return undefined;
     const current = catalog?.get(venueId);
@@ -12236,7 +12803,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     teenFriendAllowed = false,
     opts: { hasReservation?: boolean; openEvent?: boolean; concurrentHeadcount?: number } = {}
   ): boolean {
-    if ((teenFriendAllowed || prefs.some(p => !canBeMatched(p.age))) && !isVenueAllAges(venue)) return false;
+    const venueAllAges = isVenueAllAges(venue);
+    if ((teenFriendAllowed || prefs.some(p => !canBeMatched(p.age))) && !venueAllAges) return false;
     const minParticipantAge = prefs.length ? Math.min(...prefs.map(p => p.age)) : 0;
     const anyMinor = minParticipantAge < 18;
     const groupSize = Math.max(1, prefs.length);
@@ -12245,7 +12813,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     const isAfterDark = parts.hour >= 19 || parts.hour < 7;
     const openCheck = isVenueOpenAt(venue, tz, startMs, 30);
     const isAlcoholCentric = isVenueAlcoholCentric(venue);
-    const venueAllAges = isVenueAllAges(venue);
     const maxBudgetTier = prefs.length ? Math.min(...prefs.map(p => p.maxBudgetTier)) : 2;
     const hardOk = venueHardEligible({
       isPublic: venue.public === true,
@@ -12447,22 +13014,26 @@ export class ConsentNetwork implements NetworkUnderTest {
     opts: { llm?: LLM; mode?: "date" | "group" | "solo" | "professional"; deadlineMs?: number } = {}
   ): Promise<VenueLLMRerankResult> {
     const facetsByMember = this.snapshotRows().facets;
-    const shareableInterests: string[] = [];
     const forbiddenFacts: string[] = [];
-    for (const id of participantIds) {
-      for (const f of facetsByMember.get(id) ?? []) {
-        if (f.scope === "agent_private") {
-          if (f.value.trim()) forbiddenFacts.push(f.value);
-          for (const t of f.tags) forbiddenFacts.push(t.replace(/_/g, " "));
-        } else if (f.scope === "shareable" && f.kind === "interest") {
-          for (const t of f.tags) shareableInterests.push(t);
+    const interests = participantIds.map(id => {
+      const tags = new Set<string>();
+      for (const facet of facetsByMember.get(id) ?? []) {
+        if (facet.scope === "agent_private") {
+          if (facet.value.trim()) forbiddenFacts.push(facet.value);
+          for (const tag of facet.tags) forbiddenFacts.push(tag.replace(/_/g, " "));
+        } else if (facet.scope === "shareable" && facet.kind === "interest") {
+          for (const tag of facet.tags) tags.add(tag);
         }
       }
-    }
+      return tags;
+    });
+    const guard = new LeakGuard({ forbidden: forbiddenFacts, contacts: true });
+    const sharedInterests = [...(interests[0] ?? [])].filter(tag =>
+      interests.every(tags => tags.has(tag)) && guard.check(tag.replace(/_/g, " ")).length === 0);
     return rerankTopVenuesWithLLM({
       llm: opts.llm ?? this.opts.engineLLM,
       candidates: state.candidates,
-      shareableInterests: [...new Set(shareableInterests)],
+      shareableInterests: sharedInterests,
       mode: opts.mode ?? (isBusinessDomain(this.app.id) ? "professional" : participantIds.length >= 3 ? "group" : "date"),
       forbiddenFacts: [...new Set(forbiddenFacts)],
       extraLeakCheck: text => (this.ratesPhotos && appearanceLeak(text) ? "appearance_leak" : null),
@@ -12487,7 +13058,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private initTopOneSuggestionForBooked(
     o: Opp,
-    bookedVenue: Pick<Venue, "id" | "name" | "neighborhood">,
+    bookedVenueId: string,
     startMs: number,
     city: CityId,
     pool: readonly VenueRecord[],
@@ -12501,8 +13072,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       teenFriendAllowed: o.teenRuleAt !== undefined,
       targetHobbies: o.tags,
     });
-    const currentFromCandidates = base.candidates.find(c => c.venue.id === bookedVenue.id || c.venue.name.toLowerCase() === bookedVenue.name.toLowerCase());
-    const currentRecord = currentFromCandidates?.venue ?? this.findVenueRecordInPool(bookedVenue, pool) ?? this.venues.getVenue(bookedVenue.id);
+    const currentFromCandidates = base.candidates.find(c => c.venue.id === bookedVenueId);
+    const currentRecord = this.venueRuntimeCtx.venueCatalog?.get(bookedVenueId)
+      ?? pool.find(v => v.id === bookedVenueId)
+      ?? this.venues.getVenue(bookedVenueId);
     const current = currentFromCandidates ?? (currentRecord ? {
       venue: currentRecord,
       score: 100,
@@ -12512,9 +13085,9 @@ export class ConsentNetwork implements NetworkUnderTest {
       maxTravelMinutes: 0,
       meanTravelMinutes: 0,
       needsOpenCheck: false,
-    } : base.current);
+    } : undefined);
     const backup = (backupVenueId ? base.candidates.find(c => c.venue.id === backupVenueId) : undefined)
-      ?? base.candidates.find(c => c.venue.id !== current?.venue.id)
+      ?? base.candidates.find(c => c.venue.id !== bookedVenueId)
       ?? base.backup;
     return {
       ...base,
@@ -12542,29 +13115,55 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const city: CityId = this.opts.city ?? "nyc";
     const tz = o.meetingTimeZone ?? this.cityTz();
-    const pool = this.venuePoolForCity(city);
-    const mode: "date" | "group" | "solo" | "professional" = isBusinessDomain(this.app.id) ? "professional" : going.length >= 3 ? "group" : "date";
-    const oldVenueId = o.venueId;
-    let state = o.venueSuggestion;
-    if (!state) {
-      state = this.initTopOneSuggestionForBooked(
-        o,
-        { id: o.venueId ?? "", name: o.venue ?? "", neighborhood: o.venueArea ?? "" },
-        o.meetingAt,
-        city,
-        pool,
-        mode,
-        o.backupVenueId,
-      );
+    const when = whenPhrase(o.meetingAt, tz);
+    const askForSpot = () => {
+      this.send(m, this.copy.topOneVenueSuggestion("", "", when, { exhausted: true }), { type: "scheduling", proposalId: o.id }, "reply", { about: going });
+      m.awaiting = { kind: "booked", oppId: o.id, at: now };
+      return true;
+    };
+    const catalog = this.venueRuntimeCtx.venueCatalog;
+    if (catalog === null) {
+      if (o.venueId) this.venues.recordRejection(m.id, o.venueId);
+      return askForSpot();
     }
-    if (newRedLines.length || reason === "red_line") {
+    const pool = this.swapVenuePoolFor(o, city);
+    const oldVenueId = o.venueId ?? (o.venue ? pool.find(v => v.name.toLowerCase() === o.venue!.toLowerCase())?.id : undefined);
+    const rejectedAnchorId = oldVenueId ?? (o.venue ? `unlisted:${o.venue.trim().toLowerCase()}` : undefined);
+    const mode: "date" | "group" | "solo" | "professional" = isBusinessDomain(this.app.id) ? "professional" : going.length >= 3 ? "group" : "date";
+    const initialSuggestion = (startMs: number) => this.initTopOneSuggestionForBooked(
+      o, oldVenueId ?? "",
+      startMs, city, pool, mode, o.backupVenueId,
+    );
+    let state = o.venueSuggestion ?? initialSuggestion(o.meetingAt);
+    const previousVenueId = o.venueSuggestion?.current?.venue.id;
+    const reanchored = oldVenueId !== undefined && previousVenueId !== undefined && previousVenueId !== oldVenueId;
+    if (reanchored) {
+      const booked = state.candidates.find(candidate => candidate.venue.id === oldVenueId)
+        ?? initialSuggestion(o.meetingAt).current;
+      state = {
+        ...state,
+        current: booked?.venue.id === oldVenueId ? booked : undefined,
+        rejectedIds: [...new Set([...state.rejectedIds, previousVenueId, oldVenueId])],
+      };
+    }
+    const teenFriendAllowed = o.teenRuleAt !== undefined;
+    if (catalog || teenFriendAllowed || newRedLines.length || reason === "red_line") {
       const updatedPrefs = this.participantVenuePrefsOf(going).map(p => p.prefs);
-      const teenFriendAllowed = o.teenRuleAt !== undefined;
-      const filteredCandidates = state.candidates.filter(c =>
-        c.venue.id === state!.current?.venue.id
-        || this.venueRecordPassesRedLines(c.venue, updatedPrefs, o.meetingAt!, tz, teenFriendAllowed));
+      const currentId = state.current?.venue.id;
+      const requiresCatalogAllergyEvidence = catalog !== undefined && updatedPrefs.some(p => p.severeAllergen);
+      const hasRequiredAllergyEvidence = (venue: VenueRecord) =>
+        !requiresCatalogAllergyEvidence || catalog?.get(venue.id)?.severeAllergenSafe === true;
+      const filteredCandidates = state.candidates.flatMap(candidate => {
+        if (candidate.venue.id === currentId) return [candidate];
+        const venue = catalog ? this.venueForPivot(candidate.venue.id, candidate.venue) : candidate.venue;
+        return venue && hasRequiredAllergyEvidence(venue)
+          && this.venueRecordPassesRedLines(venue, updatedPrefs, o.meetingAt!, tz, teenFriendAllowed)
+          ? [{ ...candidate, venue }] : [];
+      });
       if (filteredCandidates.length <= 1) {
-        const refreshed = this.proposeTopOneVenueFor(going, o.meetingAt, { city, venues: pool, mode, teenFriendAllowed, targetHobbies: o.tags });
+        const refreshed = this.proposeTopOneVenueFor(going, o.meetingAt, {
+          city, venues: pool.filter(hasRequiredAllergyEvidence), mode, teenFriendAllowed, targetHobbies: o.tags,
+        });
         const seenIds = new Set([...state.rejectedIds, ...state.visitedIds]);
         state = {
           ...state,
@@ -12577,21 +13176,23 @@ export class ConsentNetwork implements NetworkUnderTest {
     const mentionedNeighborhood = findCityNeighborhood(body, this.networkCity())?.neighborhood.name;
     const preferNeighborhood = reason === "too_far" ? (mentionedNeighborhood ?? m.area) : undefined;
     const derivedOpts: PivotFilterOptions = {
-      ...(reason === "price" && state.current ? { maxPriceTier: Math.max(0, state.current.venue.priceTier - 1) } : {}),
+      ...(rejectedAnchorId ? { bookedVenueId: rejectedAnchorId } : {}),
+      ...(reason === "price" ? { maxPriceTier: Math.max(0, (state.current?.venue.priceTier ?? 0) - 1) } : {}),
       ...(preferNeighborhood ? { preferNeighborhood, city } : {}),
     };
-    const pivoted = this.pivotVenueSuggestion(state, body, derivedOpts);
-    o.venueSuggestion = pivoted.state;
+    const candidates = state.candidates.filter(({ venue }) => this.venueForPivot(venue.id, venue)?.status === "active");
+    const pivoted = this.pivotVenueSuggestion({ ...state, candidates }, body, derivedOpts);
+    const nextSuggestion = reanchored && pivoted.state.candidates.length === 0
+      ? { ...pivoted.state, pivotsUsed: state.pivotsUsed }
+      : pivoted.state;
+    o.venueSuggestion = nextSuggestion;
     if (oldVenueId) this.venues.recordRejection(m.id, oldVenueId);
-    const when = whenPhrase(o.meetingAt, tz);
-    if (pivoted.state.action === "propose_next" && pivoted.state.current) {
-      const next = pivoted.state.current.venue;
-      o.venueId = next.id;
-      o.venue = next.name;
-      o.venueArea = next.neighborhood;
-      o.backupVenueId = pivoted.state.backup?.venue.id;
-      this.venues.upsertVenue(next);
-      if (pivoted.state.backup?.venue) this.venues.upsertVenue(pivoted.state.backup.venue);
+    if (nextSuggestion.action === "propose_next" && nextSuggestion.current) {
+      const next = nextSuggestion.current.venue;
+      this.syncBookedVenue(o, next);
+      o.backupVenueId = nextSuggestion.backup?.venue.id;
+      if (next.address) this.venues.upsertVenue(next);
+      if (nextSuggestion.backup?.venue.address) this.venues.upsertVenue(nextSuggestion.backup.venue);
       this.meetups.registerMeetup({
         meetupId: o.id,
         app: this.app.id,
@@ -12605,9 +13206,9 @@ export class ConsentNetwork implements NetworkUnderTest {
         ...(next.address ? { venueAddress: next.address } : {}),
         ...(next.arrivalLandmark ? { arrivalLandmark: next.arrivalLandmark } : {}),
       });
-      this.ctx.log("venue_pivoted", { oppId: o.id, memberId: m.id, reason: pivoted.reason, pivotsUsed: pivoted.state.pivotsUsed, fromVenueId: oldVenueId ?? null, toVenueId: next.id });
+      this.ctx.log("venue_pivoted", { oppId: o.id, memberId: m.id, reason: pivoted.reason, pivotsUsed: nextSuggestion.pivotsUsed, fromVenueId: oldVenueId ?? null, toVenueId: next.id });
       this.ctx.log("venue_swapped", { oppId: o.id, memberId: m.id, fromVenueId: oldVenueId ?? null, toVenueId: next.id, reason: pivoted.reason });
-      this.send(m, this.copy.topOneVenueSuggestion(next.name, next.neighborhood, when, { pivot: pivoted.state.pivotsUsed, mode }), { type: "scheduling", proposalId: o.id }, "reply", { about: going });
+      this.send(m, this.copy.topOneVenueSuggestion(next.name, next.neighborhood, when, { pivot: nextSuggestion.pivotsUsed, mode }), { type: "scheduling", proposalId: o.id }, "reply", { about: going });
       m.awaiting = { kind: "booked", oppId: o.id, at: now };
       for (const peerId of going) {
         if (peerId === m.id) continue;
@@ -12617,10 +13218,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
       return true;
     }
-    this.ctx.log("venue_pivot_exhausted", { oppId: o.id, memberId: m.id, reason: pivoted.reason, pivotsUsed: pivoted.state.pivotsUsed });
-    this.send(m, this.copy.topOneVenueSuggestion("", "", when, { exhausted: true }), { type: "scheduling", proposalId: o.id }, "reply", { about: going });
-    m.awaiting = { kind: "booked", oppId: o.id, at: now };
-    return true;
+    this.ctx.log("venue_pivot_exhausted", { oppId: o.id, memberId: m.id, reason: pivoted.reason, pivotsUsed: nextSuggestion.pivotsUsed });
+    return askForSpot();
   }
 
   private handleMeetupVenueDisruption(

@@ -1,5 +1,7 @@
 import { escapeXml, jsonResponse, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 
+const DISCOVERY_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
+
 const CITY_VENUES: Record<string, Array<{ name: string; neighborhood: string; address: string; category: string }>> = {
   nyc: [
     { name: "Bleecker Roasters", neighborhood: "West Village", address: "148 Bleecker St", category: "coffee_shop" },
@@ -12,15 +14,23 @@ const CITY_VENUES: Record<string, Array<{ name: string; neighborhood: string; ad
   ],
   la: [
     { name: "Silver Lake Vinyl Cafe", neighborhood: "Silver Lake", address: "3510 Sunset Blvd", category: "coffee_shop" },
+    { name: "Echo Park Listening Room", neighborhood: "Echo Park", address: "1820 Sunset Blvd", category: "community_space" },
   ],
   chicago: [
     { name: "Logan Square Hearth", neighborhood: "Logan Square", address: "2522 N Milwaukee Ave", category: "cafe" },
+    { name: "Wicker Park Press Coffee", neighborhood: "Wicker Park", address: "1544 N Damen Ave", category: "coffee_shop" },
   ],
   miami: [
     { name: "Wynwood Courtyard Roasters", neighborhood: "Wynwood", address: "261 NW 26th St", category: "coffee_shop" },
+    { name: "Brickell Social Espresso", neighborhood: "Brickell", address: "900 S Miami Ave", category: "cafe" },
   ],
   austin: [
     { name: "East Sixth Analog Coffee", neighborhood: "East Austin", address: "1704 E 6th St", category: "coffee_shop" },
+    { name: "South Congress Book & Brew", neighborhood: "South Congress", address: "1512 S Congress Ave", category: "bookstore_cafe" },
+  ],
+  london: [
+    { name: "Shoreditch Press Cafe", neighborhood: "Shoreditch", address: "42 Redchurch St", category: "coffee_shop" },
+    { name: "Soho Vinyl & Tea", neighborhood: "Soho", address: "19 Berwick St", category: "community_space" },
   ],
 };
 
@@ -31,12 +41,72 @@ export function handleDiscoveryRequest(
 ): ServiceResult | null {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   if (!path.startsWith("/discovery/")) return null;
-  if (req.method !== "GET") {
-    return { service: "discovery", response: jsonResponse({ error: "method_not_allowed" }, 405) };
-  }
 
   const nowMs = ctx.registry.clock.now();
+  const rl = ctx.chaos.checkRateLimit(
+    ctx.state.sessionId,
+    "discovery",
+    `${req.method}:${path.split("/").slice(0, 3).join("/")}`,
+    path,
+    nowMs,
+    DISCOVERY_RATE_LIMIT,
+  );
+  const rateHeaders: Record<string, string> = {
+    "x-ratelimit-limit": String(rl.result.limit),
+    "x-ratelimit-remaining": String(rl.result.remaining),
+    "x-ratelimit-reset": String(rl.result.resetAtSec),
+    ...(rl.result.retryAfterSec > 0 ? { "retry-after": String(rl.result.retryAfterSec) } : {}),
+  };
+  const rateMeta = {
+    limit: rl.result.limit,
+    remaining: rl.result.remaining,
+    resetAtSec: rl.result.resetAtSec,
+  };
+
+  if (!rl.result.allowed) {
+    return {
+      service: "discovery",
+      response: jsonResponse(
+        { error: "rate_limit_exceeded", message: "Discovery rate limit exceeded", retry_after: rl.result.retryAfterSec },
+        429,
+        rateHeaders,
+      ),
+      rateLimit: rateMeta,
+      chaosApplied: rl.chaosRuleId,
+    };
+  }
+
   const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? url.searchParams.get("$limit") ?? 10) || 10));
+
+  if (path === "/discovery/meetup") {
+    if (req.method !== "POST" && req.method !== "GET") {
+      return { service: "discovery", response: jsonResponse({ error: "method_not_allowed" }, 405, rateHeaders), rateLimit: rateMeta };
+    }
+    const city = (url.searchParams.get("city") ?? "nyc").toLowerCase();
+    const edges = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+      node: {
+        result: {
+          id: `meetup_${ctx.state.seed}_${i + 1}`,
+          title: `${city.toUpperCase()} Neighborhood Founders & Coffee Meetup #${i + 1}`,
+          eventUrl: `https://www.meetup.com/${city}-builders/events/${100_000 + i}/`,
+          dateTime: new Date(nowMs + (i + 2) * 86_400_000).toISOString(),
+          description: `Weekly small-group public meetup in ${city.toUpperCase()} for builders and friends.`,
+          going: 18 + i * 6,
+          group: { name: `${city.toUpperCase()} Builders Club`, urlname: `${city}-builders`, city },
+          venue: { name: `Local Roasters #${i + 1}`, city },
+        },
+      },
+    }));
+    return {
+      service: "discovery",
+      response: jsonResponse({ data: { keywordSearch: { edges } } }, 200, rateHeaders),
+      rateLimit: rateMeta,
+    };
+  }
+
+  if (req.method !== "GET") {
+    return { service: "discovery", response: jsonResponse({ error: "method_not_allowed" }, 405, rateHeaders), rateLimit: rateMeta };
+  }
 
   if (path === "/discovery/hn") {
     const query = url.searchParams.get("query") ?? "nyc";
@@ -48,7 +118,7 @@ export function handleDiscoveryRequest(
       points: 45 + i * 18,
       created_at: new Date(nowMs - (i + 1) * 3_600_000).toISOString(),
     }));
-    return { service: "discovery", response: jsonResponse({ hits }) };
+    return { service: "discovery", response: jsonResponse({ hits }, 200, rateHeaders), rateLimit: rateMeta };
   }
 
   if (path === "/discovery/github") {
@@ -58,8 +128,36 @@ export function handleDiscoveryRequest(
       login: `oss_maintainer_${ctx.state.seed}_${i + 1}`,
       html_url: `https://github.com/oss_maintainer_${ctx.state.seed}_${i + 1}`,
       bio: `Principal engineer in ${q}`,
+      followers: 240 + i * 85,
+      public_repos: 18 + i * 4,
     }));
-    return { service: "discovery", response: jsonResponse({ total_count: items.length, items }) };
+    return { service: "discovery", response: jsonResponse({ total_count: items.length, items }, 200, rateHeaders), rateLimit: rateMeta };
+  }
+
+  const ghUserMatch = /^\/discovery\/github\/users\/([^/]+)$/.exec(path);
+  if (ghUserMatch) {
+    const login = decodeURIComponent(ghUserMatch[1]!);
+    return {
+      service: "discovery",
+      response: jsonResponse(
+        {
+          id: 9001,
+          login,
+          name: login.replace(/[_-]+/g, " "),
+          company: "@meridian-systems",
+          blog: `https://${login}.example`,
+          location: "New York, NY",
+          email: `${login}@meridian.example`,
+          bio: "Open-source maintainer and local NYC builder.",
+          followers: 420,
+          public_repos: 34,
+          html_url: `https://github.com/${login}`,
+        },
+        200,
+        rateHeaders,
+      ),
+      rateLimit: rateMeta,
+    };
   }
 
   if (path === "/discovery/arxiv") {
@@ -70,7 +168,11 @@ export function handleDiscoveryRequest(
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">${entries}</feed>`;
     return {
       service: "discovery",
-      response: new Response(xml, { status: 200, headers: { "content-type": "application/atom+xml; charset=utf-8" } }),
+      response: new Response(xml, {
+        status: 200,
+        headers: { "content-type": "application/atom+xml; charset=utf-8", ...rateHeaders },
+      }),
+      rateLimit: rateMeta,
     };
   }
 
@@ -83,18 +185,18 @@ export function handleDiscoveryRequest(
         id: `disc_rd_${ctx.state.seed}_${i + 1}`,
         subreddit: sub,
         title: `Looking for weekend coffee & running friends in r/${sub} #${i + 1}`,
-        selftext: `Moved here recently and want to meet people offline.`,
+        selftext: "Moved here recently and want to meet people offline.",
         author: `local_redditor_${i + 1}`,
         created_utc: Math.floor((nowMs - (i + 1) * 7_200_000) / 1000),
         permalink: `/r/${sub}/comments/disc_rd_${i + 1}/post/`,
       },
     }));
-    return { service: "discovery", response: jsonResponse({ kind: "Listing", data: { children } }) };
+    return { service: "discovery", response: jsonResponse({ kind: "Listing", data: { children } }, 200, rateHeaders), rateLimit: rateMeta };
   }
 
   const openDataMatch = /^\/discovery\/opendata\/([^/]+)$/.exec(path);
-  if (openDataMatch) {
-    const city = openDataMatch[1]!.toLowerCase();
+  if (openDataMatch || path === "/discovery/nyc_open_data") {
+    const city = (openDataMatch?.[1] ?? url.searchParams.get("city") ?? "nyc").toLowerCase();
     const venues = CITY_VENUES[city] ?? CITY_VENUES.nyc!;
     const rows = venues.slice(0, limit).map((v, i) => ({
       camis: `${city.toUpperCase()}-${1000 + i}`,
@@ -103,31 +205,199 @@ export function handleDiscoveryRequest(
       street: v.address,
       cuisine_description: v.category,
       grade: "A",
+      phone: `21255501${String(10 + i).padStart(2, "0")}`,
       inspection_date: new Date(nowMs - 86_400_000).toISOString(),
     }));
-    return { service: "discovery", response: jsonResponse(rows) };
+    return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+  }
+
+  if (path === "/discovery/nys_sla" || path === "/discovery/nys_sla_pending") {
+    const venues = CITY_VENUES.nyc!;
+    const isPending = path === "/discovery/nys_sla_pending";
+    const rows = venues.slice(0, limit).map((v, i) => ({
+      license_serial_number: `SLA-${ctx.state.seed}-${2000 + i}`,
+      dba_name: v.name,
+      premises_name: v.name,
+      actual_address_of_premises_address1: v.address,
+      city: "New York",
+      county_name_desc: "NEW YORK",
+      zip: "10014",
+      license_type_code: "OP",
+      method_of_operation: "Cocktail Bar / Lounge",
+      ...(isPending ? { principal_name: `Alex Rivera ${i + 1}`, license_status: "Pending" } : {}),
+      filing_date: new Date(nowMs - 5 * 86_400_000).toISOString().slice(0, 10),
+    }));
+    return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+  }
+
+  if (path === "/discovery/city_open_data") {
+    const host = (url.searchParams.get("host") ?? "").toLowerCase();
+    const city = host.includes("sfgov")
+      ? "sf"
+      : host.includes("lacity")
+        ? "la"
+        : host.includes("chicago")
+          ? "chicago"
+          : host.includes("austin")
+            ? "austin"
+            : host.includes("miami")
+              ? "miami"
+              : host.includes("london")
+                ? "london"
+                : host.includes("cityofnewyork")
+                  ? "nyc"
+                  : (url.searchParams.get("city") ?? "sf").toLowerCase();
+    const venues = CITY_VENUES[city] ?? CITY_VENUES.sf!;
+    const rows = venues.slice(0, limit).map((v, i) => {
+      if (city === "nyc") {
+        return {
+          camis: `NYC-${1000 + i}`,
+          dba: v.name,
+          boro: v.neighborhood,
+          street: v.address,
+          cuisine_description: v.category,
+          grade: "A",
+        };
+      }
+      if (city === "sf") {
+        return {
+          business_id: `SF-${1000 + i}`,
+          business_name: v.name,
+          business_address: v.address,
+          business_city: "San Francisco",
+          business_postal_code: "94110",
+          business_phone_number: `41555501${String(10 + i).padStart(2, "0")}`,
+          inspection_score: "96",
+        };
+      }
+      if (city === "la") {
+        return {
+          location_account: `LA-${1000 + i}`,
+          dba_name: v.name,
+          business_name: v.name,
+          street_address: v.address,
+          city: "Los Angeles",
+          zip_code: "90026",
+          primary_naics_description: v.category,
+        };
+      }
+      if (city === "chicago") {
+        return {
+          inspection_id: `CHI-${1000 + i}`,
+          license_id: `CHI-LIC-${1000 + i}`,
+          dba_name: v.name,
+          doing_business_as_name: v.name,
+          address: v.address,
+          city: "Chicago",
+          zip: "60647",
+          zip_code: "60647",
+          facility_type: v.category,
+          license_description: "Tavern / Cafe",
+          results: "Pass",
+          license_status: "AAI",
+        };
+      }
+      if (city === "miami") {
+        return {
+          permit_id: `MIA-${1000 + i}`,
+          business_name: v.name,
+          address: v.address,
+          city: "Miami",
+          zip_code: "33127",
+          category: v.category,
+        };
+      }
+      if (city === "london") {
+        return {
+          fhrs_id: `LDN-${1000 + i}`,
+          business_name: v.name,
+          address_line_1: v.address,
+          post_code: "E2 7DP",
+          rating_value: "5",
+          business_type: v.category,
+        };
+      }
+      return {
+        facility_id: `ATX-${1000 + i}`,
+        restaurant_name: v.name,
+        address: v.address,
+        zip_code: "78702",
+        score: "95",
+      };
+    });
+    return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
+  }
+
+  if (path === "/discovery/youtube") {
+    const channelId = url.searchParams.get("channel_id") ?? "UCmockstreet01";
+    const entries = Array.from({ length: Math.min(limit, 3) }, (_, i) =>
+      `<entry><yt:videoId>vid_${ctx.state.seed}_${i + 1}</yt:videoId><yt:channelId>${escapeXml(channelId)}</yt:channelId><title>${escapeXml(`NYC Street Interview: Dating & Friends #${i + 1}`)}</title><author><name>StreetVox NYC</name></author><link rel="alternate" href="https://www.youtube.com/watch?v=vid_${ctx.state.seed}_${i + 1}"/><media:group><media:description>Candid West Village sidewalk street interview.</media:description><media:community><media:statistics views="${24000 + i * 5000}"/></media:community></media:group></entry>`,
+    ).join("");
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/"><title>StreetVox NYC</title><yt:channelId>${escapeXml(channelId)}</yt:channelId>${entries}</feed>`;
+    return {
+      service: "discovery",
+      response: new Response(xml, {
+        status: 200,
+        headers: { "content-type": "application/atom+xml; charset=utf-8", ...rateHeaders },
+      }),
+      rateLimit: rateMeta,
+    };
+  }
+
+  if (path === "/discovery/partiful" || path.startsWith("/discovery/partiful/")) {
+    const slug = path.replace(/^\/discovery\/partiful\/?/, "") || "demo-event";
+    const jsonLd = JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "Event",
+      name: `Neighborhood Coffee & Walk (${slug})`,
+      startDate: new Date(nowMs + 2 * 86_400_000).toISOString(),
+      location: { "@type": "Place", name: "West Village Public Cafe" },
+      organizer: { "@type": "Person", name: "Maya Host" },
+      description: "Small 18+ local coffee meetup in West Village.",
+    });
+    const html = `<!doctype html><html><head><title>Partiful Event</title><script type="application/ld+json">${jsonLd}</script></head><body></body></html>`;
+    return {
+      service: "discovery",
+      response: new Response(html, {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8", ...rateHeaders },
+      }),
+      rateLimit: rateMeta,
+    };
   }
 
   if (path === "/discovery/openalex") {
     const results = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
       id: `https://openalex.org/A${5000 + i}`,
       display_name: `Prof. Jordan Kim ${i + 1}`,
+      orcid: `https://orcid.org/0000-0002-1825-000${i + 1}`,
       works_count: 42 + i * 10,
       cited_by_count: 1800 + i * 400,
+      last_known_institutions: [
+        {
+          id: `https://openalex.org/I${100 + i}`,
+          display_name: i === 0 ? "New York University" : "Columbia University",
+          country_code: "US",
+          type: "education",
+        },
+      ],
     }));
-    return { service: "discovery", response: jsonResponse({ results }) };
+    return { service: "discovery", response: jsonResponse({ results }, 200, rateHeaders), rateLimit: rateMeta };
   }
 
   if (path === "/discovery/sec") {
     const hits = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
       _id: `formd_${ctx.state.seed}_${i + 1}`,
       _source: {
+        ciks: [`000190000${i + 1}`],
         display_names: [`Acme Labs ${i + 1} Inc.`],
+        entity_name: `Acme Labs ${i + 1} Inc.`,
+        biz_locations: ["New York, NY"],
         form: "D",
         file_date: new Date(nowMs - 86_400_000).toISOString().slice(0, 10),
       },
     }));
-    return { service: "discovery", response: jsonResponse({ hits: { hits } }) };
+    return { service: "discovery", response: jsonResponse({ hits: { hits } }, 200, rateHeaders), rateLimit: rateMeta };
   }
 
   if (path === "/discovery/propublica") {
@@ -137,7 +407,7 @@ export function handleDiscoveryRequest(
       city: "New York",
       state: "NY",
     }));
-    return { service: "discovery", response: jsonResponse({ organizations }) };
+    return { service: "discovery", response: jsonResponse({ organizations }, 200, rateHeaders), rateLimit: rateMeta };
   }
 
   if (path === "/discovery/clinicaltrials") {
@@ -147,25 +417,45 @@ export function handleDiscoveryRequest(
         contactsLocationsModule: { overallOfficials: [{ name: `Dr. Elena Vance ${i + 1}`, affiliation: "NYC Medical Center" }] },
       },
     }));
-    return { service: "discovery", response: jsonResponse({ studies }) };
+    return { service: "discovery", response: jsonResponse({ studies }, 200, rateHeaders), rateLimit: rateMeta };
   }
 
-  const evtMatch = /^\/discovery\/(luma|eventbrite)\/([^/]+)$/.exec(path);
+  const evtMatch = /^\/discovery\/(luma|eventbrite)(?:\/(.*))?$/.exec(path);
   if (evtMatch) {
     const source = evtMatch[1]!;
-    const city = evtMatch[2]!;
+    const rawTail = (evtMatch[2] ?? "nyc").toLowerCase();
+    const city = rawTail.includes("san-francisco") || rawTail === "sf"
+      ? "sf"
+      : rawTail.includes("los-angeles") || rawTail === "la"
+        ? "la"
+        : rawTail.includes("chicago")
+          ? "chicago"
+          : rawTail.includes("miami")
+            ? "miami"
+            : rawTail.includes("austin")
+              ? "austin"
+              : rawTail.includes("london")
+                ? "london"
+                : rawTail.includes("new-york") || rawTail === "nyc"
+                  ? "nyc"
+                  : rawTail.split("/")[0] || "nyc";
     return {
       service: "discovery",
-      response: jsonResponse({
-        source,
-        city,
-        events: [
-          { id: `${source}_${city}_1`, name: `${city.toUpperCase()} Founders & Creators Salon`, start_at: new Date(nowMs + 2 * 86_400_000).toISOString() },
-          { id: `${source}_${city}_2`, name: `${city.toUpperCase()} Sunday Coffee Run`, start_at: new Date(nowMs + 3 * 86_400_000).toISOString() },
-        ],
-      }),
+      response: jsonResponse(
+        {
+          source,
+          city,
+          events: [
+            { id: `${source}_${city}_1`, name: `${city.toUpperCase()} Founders & Creators Salon`, start_at: new Date(nowMs + 2 * 86_400_000).toISOString() },
+            { id: `${source}_${city}_2`, name: `${city.toUpperCase()} Sunday Coffee Run`, start_at: new Date(nowMs + 3 * 86_400_000).toISOString() },
+          ],
+        },
+        200,
+        rateHeaders,
+      ),
+      rateLimit: rateMeta,
     };
   }
 
-  return { service: "discovery", response: jsonResponse({ error: `Unhandled discovery route ${path}` }, 404) };
+  return { service: "discovery", response: jsonResponse({ error: `Unhandled discovery route ${path}` }, 404, rateHeaders), rateLimit: rateMeta };
 }

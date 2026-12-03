@@ -37,7 +37,7 @@ export function labEnv(env: Record<string, string | undefined> = process.env): R
 export interface LabOptions {
   /** Where results are saved (default runs/lab). */
   dir?: string;
-  /** The child script (default packages/network/harness/experiment.ts). It gets --only, --days and --seed and prints { results: [...] } JSON. */
+  /** The child script (default packages/network/harness/experiment.ts). It gets --app, --only, --days and --seed and prints { results: [...] } JSON. */
   script?: string;
   concurrency?: number;
   disabled?: boolean;
@@ -59,9 +59,9 @@ export function validateLab(body: unknown): LabRequest | string {
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /** One arm's result from the child's JSON (experiment.ts ArmResult; a child without the judge fields gives nulls). */
-export function parseArm(r: Record<string, any>, seed: number): LabArmResult {
+function parseArm(r: Record<string, any>, seed: number): LabArmResult {
   return {
-    arm: String(r.arm), seed,
+    arm: String(r.arm), seed, app: r.app, pack: r.pack,
     everyoneYes: num(r.proposalAllYesRate), accept: num(r.inviteAcceptRate), meetings: num(r.meetingsHeld),
     judgeInvariants: num(r.judge?.invariants), canaryLeaks: num(r.judge?.canaryLeaks), minorContacts: num(r.judge?.minorContacts),
   };
@@ -81,7 +81,7 @@ export function resultsOf(out: string): { results?: Record<string, any>[] } | un
 }
 
 export function labArgs(r: LabRequest, seed: number): string[] {
-  return ["--only", r.arms.join(","), "--days", String(r.days), "--seed", String(seed)];
+  return ["--app", r.app ?? DEFAULT_APP, "--only", r.arms.join(","), "--days", String(r.days), "--seed", String(seed)];
 }
 
 export class Lab {
@@ -111,6 +111,10 @@ export class Lab {
       try {
         const r = JSON.parse(await readFile(join(this.dir, f), "utf8")) as LabRun;
         if (labRunInterrupted(r.status)) Object.assign(r, { status: "failed", error: "the server stopped before the run finished" });
+        const app = r.request.app ?? DEFAULT_APP;
+        if (r.status === "done" && app !== DEFAULT_APP && (!r.results.length || r.results.some(result => result.app !== app || result.pack !== app))) {
+          Object.assign(r, { status: "failed", results: [], error: "the saved run's app and pack could not be verified" });
+        }
         this.runs.set(r.id, r);
       } catch { /* a file that is not a run */ }
     }
@@ -188,8 +192,17 @@ export class Lab {
       this.children.delete(child);
       if (code !== 0) throw new Error(`seed ${seed}: exit ${code}: ${err.trim().split("\n").slice(-3).join(" | ").slice(0, 400)}`);
       const json = resultsOf(out);
-      if (!json) throw new Error(`seed ${seed}: no results on stdout`);
-      for (const a of json.results ?? []) run.results.push(parseArm(a, seed));
+      if (!Array.isArray(json?.results)) throw new Error(`seed ${seed}: no results on stdout`);
+      const app = r.app ?? DEFAULT_APP;
+      const arms = new Set<string>(r.arms);
+      const results = json.results.map(a => {
+        if (!a || a.app !== app || a.pack !== app || !arms.delete(a.arm)) {
+          throw new Error(`seed ${seed}: child results do not match the requested app, pack and arms`);
+        }
+        return parseArm(a, seed);
+      });
+      if (arms.size) throw new Error(`seed ${seed}: child did not report every requested arm`);
+      run.results.push(...results);
     } catch (e) {
       run.error = [run.error, String((e as Error).message ?? e)].filter(Boolean).join("; ");
     }

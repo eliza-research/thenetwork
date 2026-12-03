@@ -22,6 +22,7 @@ COPY tsconfig.json ./
 COPY packages ./packages
 COPY apps/observatory ./apps/observatory
 COPY apps/marketing/db/schema.sql ./apps/marketing/db/schema.sql
+COPY apps/site/public/fonts/host-grotesk.woff2 ./apps/site/public/fonts/host-grotesk.woff2
 COPY deploy ./deploy
 COPY tools/vibestack/vibestack/design ./tools/vibestack/vibestack/design
 COPY tools/vibestack/vibestack/run.ts ./tools/vibestack/vibestack/run.ts

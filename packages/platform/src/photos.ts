@@ -294,7 +294,9 @@ export function photoStorageFromEnv(env: Record<string, string | undefined> = pr
 }
 
 type PhotoAdmission = (tx?: SQL) => Promise<PhotoRefusal | undefined>;
-interface UnfinishedPhoto { row: PhotoRow; reserved: boolean; hidden: boolean; changedAt: number }
+interface PhotoChangeCursor { changedAt: string; id: PhotoRow["id"] }
+interface UnfinishedPhoto { row: PhotoRow; reserved: boolean; hidden: boolean; changedAt: number; cursor: PhotoChangeCursor }
+interface UnfinishedPhotoPage { limit: number; cutoff: number; after?: PhotoChangeCursor }
 export interface PhotoHolder { personId: string; app: AppId }
 export function photoSha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -311,7 +313,7 @@ export interface PhotoStore {
   list(personId: string, app?: AppId): Promise<PhotoRow[]>;
   hide(personId: string, at: number, scope: { app?: AppId; id?: string; ownerLocked?: boolean }): Promise<PhotoRow[]>;
   delete(id: string): Promise<void>;
-  unfinished(limit: number): Promise<UnfinishedPhoto[]>;
+  unfinished(page: UnfinishedPhotoPage): Promise<UnfinishedPhoto[]>;
   holders(limit: number, at: number): Promise<PhotoHolder[]>;
   setLabel(personId: string, app: AppId, id: string, label: string | null): Promise<PhotoLabelResult>;
   isBannedMediaHash?(sha256Hex: string, tx?: SQL): Promise<boolean>;
@@ -366,9 +368,18 @@ export class MemoryPhotoStore implements PhotoStore {
     });
   }
   async delete(id: string) { this.rows.delete(id); }
-  async unfinished(limit: number) {
-    return [...this.rows.values()].filter(r => r.storedAt === null || r.hiddenAt !== null).slice(0, limit)
-      .map(r => ({ row: this.copy(r), reserved: r.storedAt === null, hidden: r.hiddenAt !== null, changedAt: r.hiddenAt ?? r.createdAt }));
+  async unfinished({ limit, cutoff, after }: UnfinishedPhotoPage): Promise<UnfinishedPhoto[]> {
+    const afterAt = after ? Date.parse(after.changedAt) : -Infinity;
+    return [...this.rows.values()]
+      .filter(r => r.storedAt === null || r.hiddenAt !== null)
+      .map(r => {
+        const changedAt = r.hiddenAt ?? r.createdAt;
+        return { row: this.copy(r), reserved: r.storedAt === null, hidden: r.hiddenAt !== null, changedAt,
+          cursor: { id: r.id, changedAt: new Date(changedAt).toISOString() } };
+      })
+      .filter(r => r.changedAt <= cutoff && (r.changedAt > afterAt || (r.changedAt === afterAt && r.row.id > (after?.id ?? ""))))
+      .sort((a, b) => a.changedAt - b.changedAt || (a.row.id < b.row.id ? -1 : a.row.id === b.row.id ? 0 : 1))
+      .slice(0, limit);
   }
   async holders(limit: number) {
     const seen = new Map<string, PhotoHolder>();
@@ -465,12 +476,15 @@ export class PgPhotoStore implements PhotoStore {
       throw e;
     }
   }
-  async unfinished(limit: number) {
-    const rows = await this.sql`select * from platform.photos where stored_at is null or deleted_at is not null
+  async unfinished({ limit, cutoff, after }: UnfinishedPhotoPage): Promise<UnfinishedPhoto[]> {
+    const rows = await this.sql`select *, coalesce(deleted_at, created_at)::text as exact_changed_at from platform.photos
+      where (stored_at is null or deleted_at is not null) and coalesce(deleted_at, created_at) <= ${new Date(cutoff)}
+      ${after ? this.sql`and (coalesce(deleted_at, created_at), id) > (${after.changedAt}::timestamptz, ${after.id})` : this.sql``}
       order by coalesce(deleted_at, created_at), id limit ${limit}`;
     return (rows as Record<string, any>[]).map(r => ({
       row: photoRow(r), reserved: r.stored_at === null, hidden: r.deleted_at !== null,
       changedAt: new Date(r.deleted_at ?? r.created_at).getTime(),
+      cursor: { changedAt: r.exact_changed_at, id: r.id },
     }));
   }
   async holders(limit: number, at: number) {
@@ -784,15 +798,22 @@ export class PhotoService {
     const attempt = async (what: string, step: () => Promise<void>) => {
       try { await step(); } catch (e) { failed++; this.o.log?.(`[photos] sweep: ${what} failed and waits for the next tick: ${(e as Error).message}`); }
     };
-    for (const u of await this.o.meta.unfinished(SWEEP_BATCH)) {
-      if (!unfinishedPhotoDue(u.reserved, u.hidden, u.changedAt, at)) continue;
-      await attempt(`photo ${u.row.id}`, async () => {
-        if (!u.reserved) await this.o.onRemoved?.(u.row.personId, u.row.app, u.row.id);
-        await this.o.storage?.delete(u.row.storageKey);
-        await this.o.meta.delete(u.row.id);
-        if (!u.reserved) rerate.set(`${u.row.personId}:${u.row.app}`, { personId: u.row.personId, app: u.row.app });
-        finished++;
-      });
+    const cutoff = at - photoChangeStaleMs;
+    let after: PhotoChangeCursor | undefined;
+    for (;;) {
+      const batch = await this.o.meta.unfinished({ limit: SWEEP_BATCH, cutoff, after });
+      for (const u of batch) {
+        if (!unfinishedPhotoDue(u.reserved, u.hidden, u.changedAt, at)) continue;
+        await attempt(`photo ${u.row.id}`, async () => {
+          if (!u.reserved) await this.o.onRemoved?.(u.row.personId, u.row.app, u.row.id);
+          await this.o.storage?.delete(u.row.storageKey);
+          await this.o.meta.delete(u.row.id);
+          if (!u.reserved) rerate.set(`${u.row.personId}:${u.row.app}`, { personId: u.row.personId, app: u.row.app });
+          finished++;
+        });
+      }
+      if (batch.length < SWEEP_BATCH) break;
+      after = batch[batch.length - 1]!.cursor;
     }
     for (const h of rerate.values()) await this.rate(h.personId, h.app).catch(e => this.o.log?.(`[photos] rating failed: ${(e as Error).message}`));
     const holders = new Map<string, PhotoHolder>();

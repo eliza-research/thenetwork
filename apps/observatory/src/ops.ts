@@ -61,7 +61,7 @@ export class CostView {
     const days = Math.min(90, Math.max(1, o.days ?? 14));
     const from = dayOf(now - (days - 1) * 86_400_000), today = dayOf(now);
     const rows = await sql`select day::text as day, app_id, kind, sum(cost_usd)::float8 as usd, sum(quantity)::float8 as qty, sum(case when estimated then cost_usd else 0 end)::float8 as est
-      from network.cost_ledger where day >= ${from}::date and app_id in (${app}, 'shared') group by 1, 2, 3 order by 1 desc, 2, 3` as { day: string; app_id: string; kind: string; usd: number; qty: number; est: number }[];
+      from network.cost_ledger where day between ${from}::date and ${today}::date and app_id in (${app}, 'shared') group by 1, 2, 3 order by 1 desc, 2, 3` as { day: string; app_id: string; kind: string; usd: number; qty: number; est: number }[];
     const byDay = new Map<string, CostDay>();
     const quantities: Record<string, number> = {};
     let total = 0, est = 0;
@@ -99,7 +99,7 @@ export class CostView {
       percentile_cont(0.95) within group (order by (detail->>'latencyMs')::double precision)
         filter (where (detail->>'latencyMs') ~ '^[0-9]+(\.[0-9]+)?$')::float8 as p95_latency_ms,
       max(case when (detail->>'latencyMs') ~ '^[0-9]+(\.[0-9]+)?$' then (detail->>'latencyMs')::double precision end)::float8 as max_latency_ms
-      from network.cost_ledger where day >= ${from}::date and app_id in (${app}, 'shared') and kind = 'llm'` as {
+      from network.cost_ledger where day between ${from}::date and ${today}::date and app_id in (${app}, 'shared') and kind = 'llm'` as {
         calls: number; prompt_tokens: number; cached_prompt_tokens: number; cache_write_tokens: number;
         completion_tokens: number; reasoning_tokens: number; fallbacks: number; regrows: number;
         avg_latency_ms: number | null; p50_latency_ms: number | null; p95_latency_ms: number | null; max_latency_ms: number | null;
