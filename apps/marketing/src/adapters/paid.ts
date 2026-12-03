@@ -504,6 +504,12 @@ async function requestJson(
   return { status: res.status, ok: res.ok, json };
 }
 
+class UnsettledPaidDispatchError extends Error {
+  constructor(message: string, readonly externalRef: string) {
+    super(message);
+  }
+}
+
 interface LiveDispatchFn<TInput> {
   (
     provider: ProviderStatus,
@@ -899,6 +905,7 @@ function buildAdapter<TInput>(
     }
 
     const startMs = opts.clock.now();
+    let externalRef: string | null = null;
     try {
       const wrappedFetch: FetchFn = opts.compliance
         ? async (url, init) => {
@@ -925,6 +932,7 @@ function buildAdapter<TInput>(
         opts.env,
         wrappedFetch,
       );
+      externalRef = liveRes.externalRef;
       const receipt: AdapterReceipt<Record<string, unknown>> = {
         ok: true,
         adapterId: def.id,
@@ -950,7 +958,7 @@ function buildAdapter<TInput>(
         authorized: true,
         amountCents,
         idempotencyKey: context.idempotencyKey,
-        externalRef: null,
+        externalRef: err instanceof UnsettledPaidDispatchError ? err.externalRef : externalRef,
         reason: `Live provider '${active.id}' error: ${message}`,
         data: null,
         executedAt,
@@ -1248,6 +1256,78 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
   },
 };
 
+function rentAHumanObject(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+function rentAHumanToolPayload(result: Record<string, unknown>): Record<string, unknown> | undefined {
+  if ("structuredContent" in result) return rentAHumanObject(result.structuredContent);
+  const content: unknown = result.content;
+  if (!Array.isArray(content) || content.length !== 1) return undefined;
+  const block = rentAHumanObject(content[0]);
+  if (block?.type !== "text" || typeof block.text !== "string") return undefined;
+  try {
+    return rentAHumanObject(JSON.parse(block.text));
+  } catch {
+    return undefined;
+  }
+}
+
+function readRentAHumanReceipt(
+  rpc: Record<string, unknown>,
+  requestId: string,
+  authorizedAmountCents: number,
+): { externalRef: string; data: Record<string, unknown> } {
+  if (rpc.jsonrpc !== "2.0" || rpc.id !== requestId) {
+    throw new Error("RentAHuman MCP did not return a matching JSON-RPC reply.");
+  }
+  if (rpc.error != null) throw new Error("RentAHuman MCP JSON-RPC refusal.");
+  const result = rentAHumanObject(rpc.result);
+  if (!result) throw new Error("RentAHuman MCP reply has no tool result.");
+  if (result.isError === true) throw new Error("RentAHuman MCP tool refused the bounty.");
+  if (result.isError !== undefined && result.isError !== false) {
+    throw new Error("RentAHuman MCP returned an invalid tool result.");
+  }
+
+  const body = rentAHumanToolPayload(result);
+  if (!body || body.error != null || body.dryRun != null) {
+    throw new Error("RentAHuman MCP reply does not confirm a bounty.");
+  }
+  const externalRef = body.bountyId;
+  if (typeof externalRef !== "string" || !externalRef || externalRef.trim() !== externalRef) {
+    throw new Error("RentAHuman MCP reply has no valid bounty ID.");
+  }
+
+  const status = body.status;
+  if (status === "draft" && body.charge == null && body.isChargeUnread !== true) {
+    throw new UnsettledPaidDispatchError("RentAHuman returned an unfunded draft.", externalRef);
+  }
+  const charge = rentAHumanObject(body.charge);
+  if (
+    (status !== "open" &&
+      status !== "under_review" &&
+      status !== "paused" &&
+      status !== "completed" &&
+      status !== "closed") ||
+    (body.isChargeUnread !== undefined && body.isChargeUnread !== false) ||
+    charge?.currency !== "usd" ||
+    charge.amount !== authorizedAmountCents
+  ) {
+    throw new UnsettledPaidDispatchError(
+      "RentAHuman did not confirm the authorized wallet charge. Reconcile the bounty before retrying.",
+      externalRef,
+    );
+  }
+
+  return {
+    externalRef,
+    data: { bountyId: externalRef, status, charge: { amount: charge.amount, currency: charge.currency } },
+  };
+}
+
 const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
   id: "rentahuman",
   label: "RentAHuman MCP Street-Team & Activator Hiring",
@@ -1316,27 +1396,7 @@ const RENTAHUMAN_DEF: AdapterDefinition<RentAHumanInput> = {
       },
     );
     if (!res.ok) throw new Error(`RentAHuman MCP HTTP ${res.status}`);
-    if (res.json["error"] !== undefined && res.json["error"] !== null) {
-      const rpcErr = res.json["error"];
-      const detail =
-        typeof rpcErr === "object" && rpcErr !== null && "message" in rpcErr
-          ? String((rpcErr as Record<string, unknown>)["message"])
-          : JSON.stringify(rpcErr);
-      throw new Error(`RentAHuman MCP JSON-RPC error: ${detail}`);
-    }
-    const resultObj =
-      res.json["result"] && typeof res.json["result"] === "object"
-        ? (res.json["result"] as Record<string, unknown>)
-        : res.json;
-    const ref =
-      typeof resultObj["bounty_id"] === "string"
-        ? resultObj["bounty_id"]
-        : typeof resultObj["task_id"] === "string"
-          ? resultObj["task_id"]
-          : typeof resultObj["id"] === "string"
-            ? resultObj["id"]
-            : `rah:${idempotencyKey}`;
-    return { externalRef: ref, data: res.json };
+    return readRentAHumanReceipt(res.json, idempotencyKey, authorizedAmountCents);
   },
 };
 

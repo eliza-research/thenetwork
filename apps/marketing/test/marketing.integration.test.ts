@@ -3059,6 +3059,74 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     "15. Live-Mode Paid Adapters against Real Ephemeral Local HTTP Server (Resend, RentAHuman, Dub PATCH, Twilio Voice, Tremendous, C-03)",
     async () => {
       const captured: Array<{ method: string; path: string; body: string }> = [];
+      const fundedBounty = { bountyId: "rah_funded_structured", status: "open", charge: { amount: 6_000, currency: "usd" } };
+      const textReply = (data: unknown) => ({ content: [{ type: "text", text: JSON.stringify(data) }] });
+      const rentAHumanCases = [
+        {
+          key: "funded-structured",
+          response: { result: { structuredContent: fundedBounty, ...textReply(fundedBounty) } },
+          expected: { ok: true, externalRef: fundedBounty.bountyId },
+        },
+        {
+          key: "funded-text",
+          response: { result: textReply({ ...fundedBounty, bountyId: "rah_funded_text" }) },
+          expected: { ok: true, externalRef: "rah_funded_text" },
+        },
+        {
+          key: "http-refused",
+          status: 503,
+          response: {},
+          expected: { ok: false, externalRef: null },
+        },
+        {
+          key: "rpc-refused",
+          response: { error: { code: -32001, message: "insufficient_balance" } },
+          expected: { ok: false, externalRef: null },
+        },
+        {
+          key: "tool-refused",
+          response: { result: { isError: true, ...textReply({ error: { code: "wallet_short" } }) } },
+          expected: { ok: false, externalRef: null },
+        },
+        {
+          key: "no-result",
+          response: {},
+          expected: { ok: false, externalRef: null },
+        },
+        {
+          key: "unrelated-receipt",
+          response: { id: "unrelated-request", result: { structuredContent: fundedBounty } },
+          expected: { ok: false, externalRef: null },
+        },
+        {
+          key: "draft",
+          response: { result: { structuredContent: { bountyId: "rah_unfunded", status: "draft", payUrl: "https://checkout.example/bounty" } } },
+          expected: { ok: false, externalRef: "rah_unfunded", data: null },
+        },
+        {
+          key: "charge-unread",
+          response: { result: { structuredContent: { bountyId: "rah_charge_unread", status: "open", isChargeUnread: true } } },
+          expected: { ok: false, externalRef: "rah_charge_unread" },
+        },
+        {
+          key: "charge-mismatch",
+          response: {
+            result: {
+              structuredContent: {
+                ...fundedBounty,
+                bountyId: "rah_charge_mismatch",
+                charge: { amount: 6_100, currency: "usd" },
+              },
+            },
+          },
+          expected: { ok: false, externalRef: "rah_charge_mismatch" },
+        },
+        {
+          key: "ledger-refused",
+          response: { result: { structuredContent: { ...fundedBounty, bountyId: "rah_reconcile" } } },
+          expected: { ok: false, externalRef: "rah_reconcile" },
+        },
+      ];
       const mockVendorServer = await serveHttp({
         hostname: "127.0.0.1",
         port: 0,
@@ -3071,16 +3139,12 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
             return new Response(JSON.stringify({ id: "re_live_101" }), { status: 200 });
           }
           if (u.pathname.startsWith("/rentahuman/")) {
-            if (body.includes("TRIGGER_RPC_ERR")) {
-              return new Response(
-                JSON.stringify({ jsonrpc: "2.0", id: "1", error: { code: -32001, message: "insufficient_balance" } }),
-                { status: 200 },
-              );
+            const { id, method, params } = JSON.parse(body) as { id?: string; method?: string; params?: { name?: string } };
+            const fixture = rentAHumanCases.find(({ key }) => id === `live-rah-${key}`);
+            if (!fixture || method !== "tools/call" || params?.name !== "create_bounty") {
+              return Response.json({ error: "unexpected fixture request" }, { status: 400 });
             }
-            return new Response(
-              JSON.stringify({ jsonrpc: "2.0", id: "1", result: { bountyId: "rah_bounty_99" } }),
-              { status: 200 },
-            );
+            return Response.json({ jsonrpc: "2.0", id, ...fixture.response }, { status: fixture.status ?? 200 });
           }
           if (u.pathname.startsWith("/dub/")) {
             return new Response(
@@ -3212,7 +3276,6 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         expect(em.ok).toBe(true);
         expect(em.externalRef).toBe("re_live_101");
 
-        // 3. RentAHuman create_bounty + JSON-RPC HTTP 200 error detection
         const rahInput = {
           city: "nyc",
           title: "SoHo Shift",
@@ -3221,28 +3284,32 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           shiftHours: 2,
           budgetCents: 6_000,
         };
-        const rahOk = await reg.execute("rentahuman", rahInput, {
-          campaignId: liveCamp.id,
-          idempotencyKey: "live-rah-ok",
-          spend: spendAuthFromCampaign(liveCamp, reg.estimateCostCents("rentahuman", rahInput), {
-            tier: 4,
-          }),
-        });
-        expect(rahOk.ok).toBe(true);
-        expect(captured.some((c) => c.path.startsWith("/rentahuman/") && c.body.includes("create_bounty"))).toBe(
-          true,
-        );
-
-        const rahErrInput = { ...rahInput, title: "TRIGGER_RPC_ERR" };
-        const rahErr = await reg.execute("rentahuman", rahErrInput, {
-          campaignId: liveCamp.id,
-          idempotencyKey: "live-rah-err",
-          spend: spendAuthFromCampaign(liveCamp, reg.estimateCostCents("rentahuman", rahErrInput), {
-            tier: 4,
-          }),
-        });
-        expect(rahErr.ok).toBe(false);
-        expect(rahErr.reason).toContain("insufficient_balance");
+        const spend = spendAuthFromCampaign(liveCamp, 6_000, { tier: 4 });
+        for (const fixture of rentAHumanCases) {
+          const ledgerRefused = fixture.key === "ledger-refused";
+          if (ledgerRefused) await store.setRiskDial(liveCamp.id, "balanced", false);
+          try {
+            const receipt = await reg.execute("rentahuman", rahInput, {
+              campaignId: liveCamp.id,
+              idempotencyKey: `live-rah-${fixture.key}`,
+              spend,
+            });
+            expect.soft(receipt, fixture.key).toMatchObject({ ...fixture.expected, amountCents: 6_000 });
+          } finally {
+            if (ledgerRefused) await store.setRiskDial(liveCamp.id, "balanced", true);
+          }
+        }
+        const rentAHumanRequests = captured.filter(({ path }) => path.startsWith("/rentahuman/"));
+        expect(rentAHumanRequests).toHaveLength(rentAHumanCases.length);
+        const rahLedger = await sql`
+          select idempotency_key, amount_cents, external_ref, entry_type from marketing.budget_ledger
+          where campaign_id = ${liveCamp.id} and adapter_id = 'rentahuman:rentahuman_mcp'
+          order by idempotency_key
+        `;
+        expect([...rahLedger]).toEqual([
+          { idempotency_key: "live-rah-funded-structured", amount_cents: 6_000, external_ref: fundedBounty.bountyId, entry_type: "commit" },
+          { idempotency_key: "live-rah-funded-text", amount_cents: 6_000, external_ref: "rah_funded_text", entry_type: "commit" },
+        ]);
 
         // 4. Dub.co PATCH link update
         const dubInput = {
