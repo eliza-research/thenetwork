@@ -885,7 +885,7 @@ export class AgentLifecycleManager {
         policyDecision.reason === "rate_limited" &&
         agent.sessionHealthy &&
         agent.turnsUsedToday < agent.dailyTurnCap;
-      const backup = this.pickBackupProvider(agent, triedProviders);
+      const backup = this.pickBackupProvider(agent, triedProviders, dryRun);
 
       if (onlyRateLimited && allowFailover && backup) {
         failedOverFrom = activeProvider;
@@ -1180,6 +1180,7 @@ export class AgentLifecycleManager {
       const backup = this.pickBackupProvider(
         { ...agent, provider: activeProvider },
         triedProviders,
+        dryRun,
       );
       if (!backup) break;
       if (failedOverFrom === null) failedOverFrom = activeProvider;
@@ -1640,20 +1641,15 @@ export class AgentLifecycleManager {
   private pickBackupProvider(
     agent: MarketingAgent,
     tried: ReadonlySet<SubscriptionProvider>,
+    dryRun: boolean,
   ): SubscriptionProvider | null {
-    if (
-      agent.failoverProvider &&
-      agent.failoverProvider !== agent.provider &&
-      !tried.has(agent.failoverProvider)
-    ) {
+    const canChooseSubscription = dryRun || agent.authMode === "cli" || agent.authMode === "browser" || this.oauthOrApiRunner !== undefined;
+    const eligible = (provider: SubscriptionProvider) =>
+      provider !== agent.provider && !tried.has(provider) && (provider === "surplus" || canChooseSubscription);
+    if (agent.failoverProvider && eligible(agent.failoverProvider)) {
       return agent.failoverProvider;
     }
-    for (const candidate of FALLBACK_PROVIDER_ORDER) {
-      if (candidate !== agent.provider && !tried.has(candidate)) {
-        return candidate;
-      }
-    }
-    return null;
+    return FALLBACK_PROVIDER_ORDER.find(eligible) ?? null;
   }
 
   private getOrCreateSurplusClient(model: string): LLM {
