@@ -419,7 +419,7 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     expect(emailHit.suppressed).toBe(true);
     expect(emailHit.record?.scope).toBe("email");
 
-    expect(syncA.check({ kind: "phone", value: "+12125550199", scope: "dm" }).suppressed).toBe(false);
+    expect(syncA.check({ kind: "phone", value: "+12125550199", scope: "social" }).suppressed).toBe(false);
 
     const syncB = new SuppressionSync({ clock, keys: [keyV1] });
     expect(syncB.mergeDelta(syncA.exportDelta(0))).toBe(2);
