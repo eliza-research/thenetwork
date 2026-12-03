@@ -47,6 +47,7 @@ import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { DAY, HOUR, MINUTE } from "../../core/src/clock.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { fullJitterDelayMs } from "../../core/src/pacing/jitter.ts";
+import { NUMBER_BLOCK_CODES } from "./blooio/client.ts";
 import { normalizeAddress } from "./phone.ts";
 import { DEFAULT_QUIET, isQuietAt, isValidTimeZone, nextAllowedAt, resolveTimeZone, type QuietWindow } from "./quiet-hours.ts";
 import { ChannelSendError, type ChannelAdapter, type Clock, type FailureClass, type StatusUpdate, type SendRequest, type SendReceipt } from "./types.ts";
@@ -785,7 +786,7 @@ export class OutboundQueue {
       case "ProviderBlocked":
         status = "blocked";
         note = e.code;
-        alert = e.code ?? "blocked";
+        alert = e.code && (NUMBER_BLOCK_CODES.has(e.code) || e.code === "opted_out") ? e.code : "blocked";
         terminal = true;
         break;
       case "ProviderFailed":
