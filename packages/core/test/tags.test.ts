@@ -160,6 +160,26 @@ describe("Canonicalization & 2-tier tag extraction", () => {
     expect(minor.tags.some(t => t.tagId === "lifestyle:420_friendly")).toBe(false);
     expect(minor.rejectedMinor).toContain("lifestyle:420_friendly");
   });
+
+  test("extractTagsDeterministic reads bare tags after a contrastive conjunction as exclusions", () => {
+    const byId = (text: string) => {
+      const res = extractTagsDeterministic(text, { lane: "Friend", isMinor: false });
+      return new Map(res.tags.map(t => [t.tagId, t]));
+    };
+    // The clause split discards the conjunction, so without the exclusion a
+    // bare tag after "except"/"but"/"however" fell through to "has" — the
+    // opposite of what the user said.
+    expect(byId("I like everything except dogs").get("interest:dogs")?.polarity).toBe("avoids");
+    expect(byId("I like everything except dogs").get("interest:dogs")?.filterMode).toBe("hard");
+    expect(byId("I love bouldering except rock climbing").get("interest:climbing")?.polarity).toBe("avoids");
+    expect(byId("I love bouldering except rock climbing").get("interest:bouldering")?.polarity).toBe("has");
+    expect(byId("I enjoy all sports except basketball").get("interest:basketball")?.polarity).toBe("avoids");
+    expect(byId("Anything but dogs").get("interest:dogs")?.polarity).toBe("avoids");
+    expect(byId("I like everything, however dogs are a no").get("interest:dogs")?.polarity).toBe("avoids");
+    // Explicit seek/offer markers and alias defaults still win over the exclusion.
+    expect(byId("I don't like dogs but I love cats").get("pet:likes_cats")?.polarity).toBe("wants");
+    expect(byId("I like everything except looking for a tennis partner").get("interest:tennis")?.polarity).toBe("wants");
+  });
 });
 
 describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", () => {
