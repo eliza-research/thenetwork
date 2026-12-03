@@ -652,13 +652,19 @@ const HOME_CTX = /\b(?:i live|i'?m living|im living|living in|live in|based in|b
 const NOT_HOME_CLAUSE = /\b(?:went|was|were|visited|used to|grew up|work|works|working|office|commute|trip|vacation|dinner|drinks|brunch|date|party|show|concert)\b/;
 const NOT_HOME = /\b(?:(?:minutes|mins|min|hours?|hrs?|blocks|stops)\s+(?:away\s+)?(?:from|of|to)|used to live(?: in)?|grew up in|work(?:ing)? in|office (?:is )?in|commute to|visiting|moving from|moved from|went to|going to|date in|dinner in|drinks in|not in|far from|never been to|trip to|vacation in|family in|parents in)(?:\s+the)?\s*$/;
 
+function nonHomeLocationContext(before: string): boolean {
+  if (NOT_HOME.test(before)) return true;
+  const clause = before.split(/,|\bbut\b|\band\b/).pop() ?? "";
+  return NOT_HOME_CLAUSE.test(clause) && !/\b(?:i live|live in|living in|based in|i'?m in|im in|my place|zip)\b/.test(clause);
+}
+
 function readLocation(t: string, asked: OnboardField | undefined, market?: City): Cand<Location> | undefined {
   let best: Cand<Location> | undefined;
   for (const s of sentences(t)) {
     for (const m of all(/(?<![\d$#.\-\/])(?<!\d,)(\d{5})(?:-\d{4})?(?![\d\/])/, s.text)) {
       if (/^\s*(?:mi\b|miles|dollars|bucks|steps|people|followers)/.test(s.text.slice(m.index + m[0].length))) continue;
-      if (/\$\s*$/.test(s.text.slice(0, m.index))) continue;
-      if (/\bnot\s*$/.test(s.text.slice(0, m.index))) continue;
+      const before = s.text.slice(0, m.index);
+      if (/\$\s*$/.test(before) || /\bnot\s*$/.test(before) || nonHomeLocationContext(before)) continue;
       const zip = m[1]!;
       best = cand<Location>({ zip, known: isKnownZip(zip) }, s, m, 0.95);
     }
@@ -670,9 +676,7 @@ function readLocation(t: string, asked: OnboardField | undefined, market?: City)
       const entries = AREA_INDEX.get(canon);
       if (!entries?.length) continue;
       const before = s.text.slice(0, m.index);
-      if (NOT_HOME.test(before.trimEnd() + " ") || NOT_HOME.test(before)) continue;
-      const clause = before.split(/,|\bbut\b|\band\b/).pop() ?? "";
-      if (NOT_HOME_CLAUSE.test(clause) && !/\b(?:i live|live in|living in|based in|i'?m in|im in|my place|zip)\b/.test(clause)) continue;
+      if (nonHomeLocationContext(before)) continue;
       const ok = asked === "location" || asked === "distance" || HOME_CTX.test(before.split(/\bbut\b/).pop() ?? "") || short || /\b\d{2}\s*\/?\s*(?:f|m|nb)\b|\b[mwf]4[mwfa]\b|\b(?:i'?m|im|i am)\b/.test(before) || /^\s*(?:based|girl|guy|resident|native|here|area)\b/.test(s.text.slice(m.index + m[0].length));
       if (!ok) continue;
       const pick = market ? entries.find(e => e.market === market) : entries.length === 1 ? entries[0] : undefined;

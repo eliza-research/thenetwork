@@ -83,6 +83,8 @@
 {"text":"city wide","asked":"distance","expect":{"distance":{"mode":"city"}}}
 {"text":"11211","asked":"location","expect":{"location":"11211"}}
 {"text":"zip is 10025","expect":{"location":"10025"}}
+{"text":"I work in 10025 but live in Astoria","asked":"location","expect":{"location":"Astoria"}}
+{"text":"I used to live in 10025 but my ZIP is 11375","asked":"location","expect":{"location":"11375"}}
 {"text":"i live in astoria","expect":{"location":"Astoria"}}
 {"text":"bushwick","asked":"location","expect":{"location":"Bushwick"}}
 {"text":"im in wburg","expect":{"location":"Williamsburg"}}

@@ -57,6 +57,8 @@
 {"text":"bk","asked":"location","unset":["location"]}
 {"text":"i used to live in astoria","unset":["location"]}
 {"text":"i work in midtown","unset":["location"]}
+{"text":"I work in 10025","asked":"location","unset":["location"]}
+{"text":"I used to live in 10025","asked":"location","unset":["location"]}
 {"text":"grew up in park slope","unset":["location"]}
 {"text":"i'm 20 minutes from williamsburg","unset":["location"]}
 {"text":"went to a great dinner in the east village last week","unset":["location"]}

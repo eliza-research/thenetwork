@@ -45,3 +45,9 @@ Ten signed HTTP and PostgreSQL controls compared actual replies with both prompt
 The simulator now uses the serving prompt selector and records read-backs in the same per-reason ask counts. On the same seeds, 447/564 true adults (79.26%) completed all hard fields within 24 hours, down from 451/564 (79.96%). All 23 blocking gates passed, with zero incorrect gender or seeking values after confirmation. The declared-adult confirmation rate was 64.6%, up from 64.2%. With the same serving prompt order and the original develop parser and corpus, 446/564 (79.08%) completed. Under the corrected measurement, the parser change improves completion by one profile.
 
 Opening texts, reply probabilities, latency, and the six-hour synthetic reminder still come from the simulator. Changed question order can draw different later replies for the same persona. The 24-hour outcome still counts true adults with all hard fields, including profiles awaiting confirmation. The real phone cohort and live-reader comparison remain pending.
+
+## Home ZIP context
+
+On `e6fad3d8c`, signed replies that gave a work or former ZIP before a current home neighborhood read back the wrong ZIP. A work ZIP also replaced a confirmed home ZIP and cleared confirmation. Numeric ZIPs now use the same non-home exclusions as named places. The same signed replies read back Astoria. Mentioning work keeps the confirmed home ZIP. A later explicit home ZIP correction still appears in a new read-back and needs a separate yes.
+
+On seeds 13 and 14, all 23 blocking rules-only gates passed. The same 447/564 true adults (79.26%) completed their hard fields within 24 hours. The synthetic conversations contain no work or former-home ZIP replies. The signed cases establish the correction on that input. The real phone cohort and live-reader comparison remain pending.
