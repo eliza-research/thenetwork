@@ -26,6 +26,7 @@ import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { friendsPlanReviewPromptSha256, REVIEW_JUDGE_PROMPT_VERSION, reviewJudgePromptSetSha256 } from "../../packages/engine/src/reviewJudge.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
+import { BACKEND_HEALTH_TESTS } from "./backend-health-receipt.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
 import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
 import { hasRecordedFriendsPlanQualification } from "./friends-plan-receipt.ts";
@@ -800,8 +801,6 @@ const llmLiveRoundtripProbe: ProbeHandler = async ctx => {
   };
 };
 
-const BACKEND_HTTP_CASE_IDS = new Set(["LT-DEPLOY-03"]);
-
 const updateHandoffProbe: ProbeHandler = async ctx => {
   const target = selectStagedUpdateHandoffSite(ctx.env);
   if (target.kind === "blocked") {
@@ -852,7 +851,6 @@ const httpStagingProbe: ProbeHandler = async ctx => {
   const baseUrl = ctx.env.LIVE_TEST_BASE_URL?.trim();
   const explicitSiteUrl = ctx.env.LIVE_TEST_SITE_URL?.trim();
   const explicitBackendUrl = ctx.env.LIVE_TEST_BACKEND_URL?.trim();
-  const isBackendCase = BACKEND_HTTP_CASE_IDS.has(ctx.caseDef.id);
 
   const siteOrigin = (explicitSiteUrl || baseUrl || "").replace(/\/+$/, "");
   const backendOrigin = (explicitBackendUrl || baseUrl || "").replace(/\/+$/, "");
@@ -883,9 +881,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
     return { name, status: res.status, text };
   };
 
-  const runBackendChecks = isBackendCase || Boolean(explicitBackendUrl);
-  const runSiteChecks = !isBackendCase || Boolean(explicitSiteUrl);
-
+  const runBackendChecks = Boolean(explicitBackendUrl);
   if (runBackendChecks && backendOrigin) {
     const health = await getCheck(backendOrigin, "healthz", "/healthz");
     checks.push({
@@ -909,7 +905,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
     }
   }
 
-  if (runSiteChecks && siteOrigin) {
+  if (siteOrigin) {
     const wellKnown = await getCheck(
       siteOrigin,
       "oauth_protected_resource",
@@ -968,7 +964,7 @@ const httpStagingProbe: ProbeHandler = async ctx => {
   }
 
   const targetDesc =
-    runBackendChecks && runSiteChecks && backendOrigin !== siteOrigin
+    runBackendChecks && siteOrigin && backendOrigin !== siteOrigin
       ? `backend=${backendOrigin}, site=${siteOrigin}`
       : runBackendChecks
         ? backendOrigin
@@ -1849,6 +1845,46 @@ const externalEventReviewAcceptance: ProbeHandler = async ctx => {
   }
 };
 
+const backendHealthAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-live-backend-health-"));
+  try {
+    const reportPath = join(dir, "results.json");
+    const files = Object.entries(BACKEND_HEALTH_TESTS);
+    const titles = files.flatMap(([, tests]) => [...tests]);
+    const pattern = `(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+      "--reporter=json", `--outputFile=${reportPath}`, "--testNamePattern", pattern, ...files.map(([file]) => file),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1",
+      LIVE_TEST_EXISTING_POSTGRES_ONLY: "1", REQUIRE_PG: "1",
+    }, 600_000);
+    const reports = existsSync(reportPath) ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const verifiedTests = files.flatMap(([file, tests]) => {
+      const assertions = reports.find(report => report.name === resolve(ctx.cwd, file))?.assertionResults;
+      return tests.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = proc.exitCode === 0 && verifiedTests.length === titles.length;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? "Both local backend health fault and recovery checks passed. The authorized staging rehearsal remains pending."
+        : `${verifiedTests.length}/${titles.length} named local backend health checks passed (exit ${proc.exitCode}). ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 async function observatoryAcceptance(
   ctx: ProbeContext,
   testsByFile: Readonly<Record<string, readonly string[]>>,
@@ -2134,6 +2170,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   signed_venue_rerank: signedVenueRerankProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
+  backend_health_acceptance: backendHealthAcceptance,
   staged_calendar_negative_controls: stagedCalendarNegativeProbe,
   staged_ops_metrics: stagedOpsMetrics,
   staged_update_handoff_probe: updateHandoffProbe,

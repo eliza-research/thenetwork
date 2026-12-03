@@ -18,6 +18,7 @@ import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
 import { qualifiedJudge, readJudgeQualifications } from "../../packages/network/service/review-qualified.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
 import { turnWatchMetrics } from "../../packages/network/service/turn-watch.ts";
+import { BACKEND_HEALTH_CASE_ID, BACKEND_HEALTH_TESTS } from "./backend-health-receipt.ts";
 import { runCli } from "./cli.ts";
 import { DEFAULT_MODEL, DEFAULT_SURPLUS_BASE_URL } from "../../packages/core/src/llm.ts";
 import { teenPolicyPromptSha256 } from "./teen-policy-receipt.ts";
@@ -69,6 +70,7 @@ import {
   redactText,
 } from "./safety.ts";
 import {
+  caseLogRunId,
   createEmptyState,
   effectiveCheckpointStatus,
   loadState,
@@ -929,6 +931,75 @@ describe("LT-EXT-03 external event acceptance", () => {
     const env = { NETWORK_DATABASE_URL: "postgres://db.example.invalid/example", OBSERVATORY_PG_PORT: "54329" };
     const result = await runPreflight([def], { env, skipNetworkChecks: true });
     expect(result.cases[0]?.classification).toBe("blocked");
+  });
+});
+
+describe("LT-DEPLOY-03 backend health qualification", () => {
+  it("reopens generic passes and requires both local faults before accepting a redacted staged receipt", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const state = createEmptyState();
+    const def = getCaseById(BACKEND_HEALTH_CASE_ID)!;
+    expect(def).toMatchObject({ phase: 5, mode: "SEMI-AUTO", probeKey: "backend_health_acceptance", requiresEnv: [], requiresPostgres: true });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    const review = {
+      backendRevision: "cebba".repeat(8), privateReceiptSha256: "abdf".repeat(16), environment: "staging",
+      sameBuildHeader: true, healthyStatus: 200,
+      databaseFault: { status: 503, reason: "database", recovery: 200 },
+      lateTickFault: { status: 503, reason: "tick_late", recovery: 200 },
+    };
+    const notes = JSON.stringify(review);
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(state, { ...def, phase: 2, probeKey: "http_staging_probe" }, { status, manualNotes: "Only 200" });
+      expect(selectRunnableCases([def], state, { phase: 5 }).run).toEqual([def]);
+      expect(buildReportSummary([def], state, statePath).totals).toMatchObject({ pending: 1, passed: 0, manual_passed: 0 });
+      expect(() => markManualCase(state, def, "pass", notes)).toThrow("both named local backend health checks");
+    }
+
+    const titles = Object.values(BACKEND_HEALTH_TESTS).flat();
+    const log = (verifiedTests: string[], exitCode = 0) => writeCaseLog(dir, {
+      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-01T00:00:00Z", finishedAt: "2026-12-01T00:00:01Z", durationMs: 1000,
+      status: "manual_pending", summary: "Synthetic backend health receipt", exitCode,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: { verifiedTests },
+    }, caseLogRunId(def.id, state.runId));
+    for (const badLog of [{ tests: titles.slice(0, 1), exit: 0 }, { tests: titles, exit: 1 }]) {
+      recordCaseResult(state, def, { status: "manual_pending", logFile: log(badLog.tests, badLog.exit) });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(() => markManualCase(state, def, "pass", notes)).toThrow("both named local backend health checks");
+    }
+    const logFile = log(titles);
+    recordCaseResult(state, def, { status: "manual_pending", logFile });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    expect(buildReportSummary([def], state, statePath).totals).toMatchObject({ manual_pending: 1, manual_passed: 0 });
+    for (const invalid of [
+      "200 confirmed", JSON.stringify({ ...review, lateTickFault: undefined }),
+      JSON.stringify({ ...review, lateTickFault: review.databaseFault }), JSON.stringify({ ...review, sameBuildHeader: false }),
+      JSON.stringify({ ...review, databaseFault: { ...review.databaseFault, recovery: 503 } }),
+      JSON.stringify({ ...review, rawResponse: "must not be stored" }),
+    ]) {
+      expect(() => markManualCase(state, def, "pass", invalid)).toThrow("redacted staging fault and recovery receipt");
+    }
+    saveState(statePath, state);
+    expect(await runCli({ argv: ["mark-manual", def.id, "--pass", "--notes", notes, "--state", statePath], env: {}, stdout: () => {} })).toBe(0);
+    const completed = loadState(statePath);
+    expect(completed.cases[def.id]).toMatchObject({ status: "manual_passed", manualNotes: notes });
+    expect(buildReportSummary([def], completed, statePath).totals.manual_passed).toBe(1);
+    expect(resetStateCases(state, def.id, dir)).toEqual([def.id]);
+    expect(existsSync(logFile)).toBe(false);
+    expect(buildReportSummary([def], completed, statePath).totals).toMatchObject({ pending: 1, manual_passed: 0 });
+  });
+
+  it("requires reachable loopback Postgres without staging credentials", async () => {
+    const def = getCaseById(BACKEND_HEALTH_CASE_ID)!;
+    const env = { NETWORK_DATABASE_URL: "postgres://db.example.invalid/example" };
+    const invalid = await runPreflight([def], { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
+    expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("54329")] });
+    const absent = await runPreflight([def], { env, postgresReachableOverride: false });
+    expect(absent.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("Postgres not reachable on 127.0.0.1")] });
+    const available = await runPreflight([def], { env: {}, postgresReachableOverride: true });
+    expect(available.cases[0]).toMatchObject({ classification: "ready", missingEnv: [] });
   });
 });
 
@@ -2092,14 +2163,14 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
         }),
       ).rejects.toThrow(LiveTestSafetyError);
 
-      const backendOnly = await PROBE_REGISTRY.http_staging_probe({
-        caseDef: getCaseById("LT-DEPLOY-03")!,
-        env: { LIVE_TEST_BASE_URL: origin },
+      const siteAndBackend = await PROBE_REGISTRY.http_staging_probe({
+        caseDef: getCaseById("LT-SITE-01")!,
+        env: { LIVE_TEST_BASE_URL: origin, LIVE_TEST_BACKEND_URL: origin },
         cwd: process.cwd(),
         remainingBudgetUsd: 1,
         remainingRequests: 10,
       });
-      expect(backendOnly.status).toBe("passed");
+      expect(siteAndBackend.status).toBe("passed");
 
       const handoff = getCaseById("LT-SITE-13")!;
       const missingHandoff = await PROBE_REGISTRY[handoff.probeKey]({

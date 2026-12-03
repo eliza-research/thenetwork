@@ -1,4 +1,5 @@
 import { createConnection } from "node:net";
+import { BACKEND_HEALTH_CASE_ID } from "./backend-health-receipt.ts";
 import { isAbsolute } from "node:path";
 import { stagedCalendarTarget } from "./calendar.ts";
 import { ACCOUNT_ERASURE_CASE_ID, CORE_SHARED_LINE_CASE_ID, FRIENDS_SIGNED_PLAN_CASE, TEEN_POLICY_CASE_ID } from "./manifest.ts";
@@ -115,7 +116,8 @@ export async function runPreflight(
       || c.id === TEEN_POLICY_CASE_ID
       || c.id === CORE_SHARED_LINE_CASE_ID
       || c.id === ACCOUNT_ERASURE_CASE_ID
-      || c.id === SIGNED_VENUE_CASE_ID);
+      || c.id === SIGNED_VENUE_CASE_ID
+      || c.id === BACKEND_HEALTH_CASE_ID);
   const localPostgresReachable = options.postgresReachableOverride ??
     (options.skipNetworkChecks || !needsLocalPostgres ? "skipped" :
       postgresPort !== undefined && await checkTcpPort("127.0.0.1", postgresPort));
@@ -228,6 +230,7 @@ export async function runPreflight(
         || def.id === CORE_SHARED_LINE_CASE_ID
         || def.id === ACCOUNT_ERASURE_CASE_ID
         || def.id === SIGNED_VENUE_CASE_ID
+        || def.id === BACKEND_HEALTH_CASE_ID
         || def.probeKey === "external_event_review_acceptance";
       let casePostgresReachable = requiresLocalPostgres ? localPostgresReachable : postgresReachable;
       if (requiresLocalPostgres && options.postgresReachableOverride === undefined && postgresPort === undefined) {

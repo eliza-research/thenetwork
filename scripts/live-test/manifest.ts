@@ -1,4 +1,5 @@
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
+import { BACKEND_HEALTH_CASE_ID } from "./backend-health-receipt.ts";
 import { MARKETING_PERSONA_BUDGET_USD, MARKETING_PERSONA_MAX_REQUESTS } from "./marketing-personas-contract.ts";
 import {
   PHASE_NUMBERS,
@@ -1294,16 +1295,20 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
   def({
-    id: "LT-DEPLOY-03",
+    id: BACKEND_HEALTH_CASE_ID,
     suite: "deploy",
     title: "VibeLang Health Shell (GET /healthz)",
-    mode: "AUTO-LIVE",
-    phase: 2,
-    requiresEnv: ["LIVE_TEST_BASE_URL"],
-    requiresBaseUrl: true,
-    estimatedMaxUsd: 0,
-    cleanupNote: "Read-only GET /healthz check.",
-    probeKey: "http_staging_probe",
+    mode: "SEMI-AUTO",
+    phase: 5,
+    requiresEnv: [],
+    requiresPostgres: true,
+    cleanupNote: "Local tests drop their fixture databases. Restore the authorized staged database login and tick settings after the drill.",
+    probeKey: "backend_health_acceptance",
+    checklist: [
+      "Run both named local backend tests on disposable PostgreSQL.",
+      "In an authorized staging rehearsal, verify the 200 readiness envelope and both 503 reasons, with 200 recovery after each fault. Check the same x-network-build header against the body of each response.",
+      "Supply only backendRevision, privateReceiptSha256, environment, sameBuildHeader, healthyStatus, databaseFault and lateTickFault as JSON notes. Each fault records status, reason and recovery.",
+    ],
   }),
   def({
     id: BACKEND_SHUTDOWN_CASE_ID,
