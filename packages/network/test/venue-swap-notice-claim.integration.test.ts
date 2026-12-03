@@ -17,6 +17,7 @@ test.skipIf(!pgAvailable).each([
   { outcome: "remembers the rejected venue after asking for a place or pause", replace: false, text: "Can we go somewhere else? This place is too expensive." },
   { outcome: "swaps an unlisted booking only to a free venue and does not repeat either place", replace: true, recheck: "unlisted", text: "Can we go somewhere else? This place is too expensive." },
   { outcome: "skips a quarantined candidate on a second signed objection", replace: true, recheck: "quarantine", text: "Could we meet somewhere else? I am strictly sober and only eat halal food." },
+  { outcome: "pauses on the third signed objection", replace: true, recheck: "limit", text: "Can we go somewhere else? I am strictly sober and only eat halal food." },
   { outcome: "can retry the second signed objection after a failed catalog read", replace: true, recheck: "outage", text: "Could we meet somewhere else? I am strictly sober and only eat halal food." },
   { outcome: "uses the current food hall allergy flag for a newly disclosed allergy", replace: true, recheck: "new_allergy", text: "Could we meet somewhere else? I am strictly sober and only eat halal food." },
   { outcome: "uses the current food hall allergy flag for an already recorded allergy", replace: true, recheck: "existing_allergy", text: "Could we meet somewhere else? I am strictly sober and only eat halal food. I have a severe peanut allergy." },
@@ -67,10 +68,11 @@ test.skipIf(!pgAvailable).each([
     clock.set(meetingAt - 30 * MINUTE);
     const allergyRecheck = recheck === "new_allergy" || recheck === "existing_allergy";
     const unlisted = recheck === "unlisted";
+    const atLimit = recheck === "limit";
     const template: VenueRecord = {
       ...seedVenuesForCity("nyc")[0]!, id: "fixture-garden-cafe", name: "Garden Cafe", neighborhood: "Williamsburg",
       address: "100 Test Avenue", lat: 40.7143, lng: -73.9573, category: allergyRecheck ? "food_hall" : "coffee_shop", priceTier: 1, ageMin: 0,
-      allAges: true, isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, halalFriendly: true,
+      allAges: true, ...(atLimit ? { noiseLevel: "quiet" as const } : {}), isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, halalFriendly: true,
       severeAllergenSafe: allergyRecheck,
       lastVerifiedAt: clock.now(), hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMin: 0, closeMin: 1440 })),
     };
@@ -81,10 +83,10 @@ test.skipIf(!pgAvailable).each([
         allAges: false, ageMin: 21, isBarOnly: true, isAlcoholCentric: true, alcoholOptional: false, halalFriendly: false }
       : { ...template, id: "fixture-original-cafe", name: "Original Cafe", priceTier: 0 });
     await rt.meetup.upsertVenue({ ...template, id: "fixture-corner-cafe", name: "Corner Cafe", halalFriendly: false });
-    const replacement = await rt.meetup.upsertVenue(unlisted ? { ...template, priceTier: 0 } : template);
+    const replacement = await rt.meetup.upsertVenue(unlisted ? { ...template, priceTier: 0 } : atLimit ? { ...template, wheelchairAccessible: false } : template);
     const checkLater = recheck && !unlisted;
-    const second = checkLater ? await rt.meetup.upsertVenue({ ...template, id: "fixture-next-cafe", name: "Next Cafe" }) : undefined;
-    const third = checkLater ? await rt.meetup.upsertVenue({ ...template, id: "fixture-spare-cafe", name: "Spare Cafe" }) : undefined;
+    const second = checkLater ? await rt.meetup.upsertVenue({ ...template, id: "fixture-next-cafe", name: "Next Cafe", ...(atLimit ? { wheelchairAccessible: true } : {}) }) : undefined;
+    const third = checkLater ? await rt.meetup.upsertVenue({ ...template, id: "fixture-spare-cafe", name: "Spare Cafe", ...(atLimit ? { wheelchairAccessible: true } : {}) }) : undefined;
     booking.venueId = original.id;
     booking.venue = original.name;
     booking.venueArea = original.neighborhood;
@@ -152,7 +154,8 @@ test.skipIf(!pgAvailable).each([
       expect(suggestion?.backup?.venue.id).toBe(second.id);
       const followup = recheck === "new_allergy"
         ? "Can we go somewhere else? I have a severe peanut allergy."
-        : "Can we go somewhere else? It is too crowded there.";
+        : atLimit ? "Can we go somewhere else? I need wheelchair access."
+          : "Can we go somewhere else? It is too crowded there.";
       if (recheck === "quarantine") {
         expect((await rt.meetup.updateVenueStatus(second.id, "suspect_closed"))?.venue.status).toBe("suspect_closed");
       } else if (allergyRecheck) {
@@ -161,7 +164,7 @@ test.skipIf(!pgAvailable).each([
           .toBe(recheck === "existing_allergy");
         expect(await rt.meetup.upsertVenue({ ...second, severeAllergenSafe: false }))
           .toMatchObject({ status: "active", severeAllergenSafe: false });
-      } else {
+      } else if (recheck === "outage") {
         const unavailable = vi.spyOn(rt.meetup, "venueCatalogSnapshot").mockRejectedValue(new Error("Synthetic catalog read failure"));
         clock.advance(MINUTE);
         const beforeOutage = sends.length;
@@ -189,6 +192,41 @@ test.skipIf(!pgAvailable).each([
       expect(sends.slice(beforeSecond).filter(send => send.to === peer).map(send => send.text)).toEqual([
         "Quick tweak for Saturday 10 AM: let's do " + expected.name + " (Williamsburg) instead. Still works for you?",
       ]);
+      if (!atLimit) return;
+
+      expect(rebooked?.opps.find(opp => opp.id === oppId)?.venueSuggestion?.pivotsUsed).toBe(2);
+      expect(rebooked?.members.find(member => member.id === ids[0])?.learned.redLines)
+        .toEqual(expect.arrayContaining(["strict_sober", "halal", "wheelchair"]));
+      expect(rebooked?.opps.find(opp => opp.id === oppId)?.venueSuggestion?.candidates
+        .some(candidate => candidate.venue.id === third.id)).toBe(true);
+
+      clock.advance(MINUTE);
+      const beforeThird = sends.length;
+      const thirdId = "synthetic-private-venue-objection-at-limit";
+      const thirdText = "This place is too loud. Can we go somewhere quiet instead?";
+      const paused = await signedObjection(thirdId, thirdText);
+      expect(paused).toMatchObject({ outcome: "handled", replies: [
+        expect.stringContaining("name a public spot you like nearby, or try again next week"),
+      ] });
+      await rt.deliver();
+      const afterThird = await rt.pg.load();
+      expect(afterThird?.opps.find(opp => opp.id === oppId)).toMatchObject({
+        stage: "scheduled", meetingAt, venueId: expected.id,
+        venueSuggestion: {
+          pivotsUsed: 3, action: "ask_user_spot_or_pause",
+          rejectedIds: expect.arrayContaining([original.id, replacement.id, expected.id]),
+        },
+      });
+      expect(afterThird?.opps.find(opp => opp.id === oppId)?.venueSuggestion?.candidates
+        .some(candidate => candidate.venue.id === third.id)).toBe(true);
+      expect(afterThird?.meetups?.meetups.find(meetup => meetup.meetupId === oppId)?.activeVenueId).toBe(expected.id);
+      expect(afterThird?.members.find(member => member.id === ids[0])?.learned.redLines)
+        .toEqual(expect.arrayContaining(["strict_sober", "halal", "wheelchair", "low_noise"]));
+      expect(afterThird?.members.find(member => member.id === ids[1])?.learned.redLines).toBeUndefined();
+      expect(sends.slice(beforeThird).filter(send => send.to === peer)).toEqual([]);
+      expect(await signedObjection(thirdId, thirdText)).toEqual(paused);
+      await rt.deliver();
+      expect(sends.slice(sentBefore).filter(send => send.to === peer)).toHaveLength(2);
     }
   } finally {
     await http?.stop(true);

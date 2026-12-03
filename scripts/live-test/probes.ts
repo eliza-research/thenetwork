@@ -52,6 +52,9 @@ import { checkTcpPort, configuredPostgresPort, localPostgresPort, validLocalPost
 import { relayClefQualification } from "./relay-clef.ts";
 import { assertNotProductionMutation, redactText, selectStagedUpdateHandoffSite } from "./safety.ts";
 import { stagedSiteSmoke } from "./site-smoke.ts";
+import {
+  readSignedVenueLiveReceipt, SIGNED_VENUE_LIMIT_FILE, SIGNED_VENUE_LIMIT_TEST, type SignedVenueLiveReceipt,
+} from "./signed-venue-receipt.ts";
 import { stagedOpsMetrics } from "./staged-ops-metrics.ts";
 import { teenPolicyPromptSha256 } from "./teen-policy-receipt.ts";
 import type {
@@ -70,6 +73,7 @@ export interface ProbeContext {
   cwd: string;
   remainingBudgetUsd: number;
   remainingRequests: number;
+  signedVenueLiveReceipt?: SignedVenueLiveReceipt;
 }
 
 export interface ProbeResult {
@@ -177,6 +181,48 @@ export function extractJsonObject(text: string): Record<string, unknown> | undef
 }
 
 async function signedVenueRerankProbe(ctx: ProbeContext): Promise<ProbeResult> {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.",
+      details: { signedVenueLiveReceipt: ctx.signedVenueLiveReceipt } };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-signed-venue-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const local = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration",
+      "--maxWorkers=1", "--reporter=json", "--outputFile", reportPath,
+      "--testNamePattern", SIGNED_VENUE_LIMIT_TEST + "$", SIGNED_VENUE_LIMIT_FILE,
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), REQUIRE_PG: "1", LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+    }, 600_000);
+    const report = local.exitCode === 0 && existsSync(reportPath)
+      ? tryReadVitestResults(readFileSync(reportPath, "utf8")) : Option.none();
+    const assertions = Option.getOrUndefined(report)?.testResults
+      .find(result => result.name === resolve(ctx.cwd, SIGNED_VENUE_LIMIT_FILE))?.assertionResults;
+    if (!assertions?.some(test => test.title === SIGNED_VENUE_LIMIT_TEST && test.status === "passed")) {
+      return {
+        status: "failed",
+        summary: `The signed third-rejection pause test did not pass. ${failureExcerpt(local.stderr, local.stdout)}`.trim(),
+        command: local.commandLine, exitCode: local.exitCode || 1, needsScriptReview: true,
+        details: { signedVenueLiveReceipt: ctx.signedVenueLiveReceipt },
+      };
+    }
+    if (ctx.signedVenueLiveReceipt) {
+      return {
+        status: "passed", summary: "The five-city live booking receipt and signed third-rejection pause are verified.",
+        command: local.commandLine, exitCode: 0,
+        details: { signedVenueLiveReceipt: ctx.signedVenueLiveReceipt, signedVenueLimitTest: SIGNED_VENUE_LIMIT_TEST },
+      };
+    }
+    return liveSignedVenueBooking(ctx);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function liveSignedVenueBooking(ctx: ProbeContext): ProbeResult {
   const { PATH, USER, LANG, LC_ALL, TMPDIR, OBSERVATORY_PG_PORT, OBSERVATORY_PG_DIR, PG_BIN_DIR, SURPLUS_API_KEY } = ctx.env;
   const proc = runSubprocess(process.execPath, [
     "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
@@ -211,16 +257,20 @@ async function signedVenueRerankProbe(ctx: ProbeContext): Promise<ProbeResult> {
       && receipt.status === 200 && receipt.costKnown === true && receipt.fallback === false
       && count(receipt.tokensIn) > 0 && count(receipt.tokensOut) > 0));
   const signedClearWinnerVerified = lines.includes("SIGNED_VENUE_CLEAR_WINNER_VERIFIED");
-  const verified = proc.exitCode === 0 && attempts.length === LAUNCH_CITIES.length
-    && verifiedCities.length === LAUNCH_CITIES.length && signedClearWinnerVerified;
+  const bookingDetails = {
+    signedBookingVerified: proc.exitCode === 0 && attempts.length === LAUNCH_CITIES.length
+      && verifiedCities.length === LAUNCH_CITIES.length && signedClearWinnerVerified,
+    signedClearWinnerVerified, verifiedCities, providerStatuses: receipts.map(receipt => count(receipt?.status)),
+  };
+  const liveReceipt = readSignedVenueLiveReceipt({ ...bookingDetails, ...telemetry, liveRunFinishedAt: new Date().toISOString() });
   return {
-    status: verified ? "manual_pending" : "failed",
-    summary: verified
-      ? "Signed bookings persisted live selections in all five cities. Replays and the signed clear winner made no additional requests. The venue replacement criterion remains open."
+    status: liveReceipt ? "passed" : "failed",
+    summary: liveReceipt
+      ? "Five live city bookings, the signed clear winner and the signed third-rejection pause are verified."
       : "A live city booking, provider receipt or signed clear winner failed verification.",
     command: proc.commandLine, exitCode: proc.exitCode, telemetry,
-    details: { signedBookingVerified: verified, signedClearWinnerVerified, verifiedCities, providerStatuses: receipts.map(receipt => count(receipt?.status)) },
-    needsScriptReview: !verified,
+    details: { ...bookingDetails, signedVenueLiveReceipt: liveReceipt, signedVenueLimitTest: SIGNED_VENUE_LIMIT_TEST },
+    needsScriptReview: !liveReceipt,
   };
 }
 
@@ -1668,12 +1718,14 @@ const securitySuiteProbe: ProbeHandler = async ctx => {
   };
 };
 
-const readVitestResults = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+const vitestResultsSchema = Schema.fromJsonString(Schema.Struct({
   testResults: Schema.Array(Schema.Struct({
     name: Schema.String,
     assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
   })),
-})));
+}));
+const readVitestResults = Schema.decodeUnknownSync(vitestResultsSchema);
+const tryReadVitestResults = Schema.decodeUnknownOption(vitestResultsSchema);
 
 const accountErasureAcceptance: ProbeHandler = async ctx => {
   const port = localPostgresPort(ctx.env);

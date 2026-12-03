@@ -43,6 +43,7 @@ import {
 } from "./manifest.ts";
 import { MARKETING_BUDGET_CHECKS, verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
+import { SIGNED_VENUE_LIMIT_TEST } from "./signed-venue-receipt.ts";
 import {
   MEMOIZABLE_PROBE_KEYS,
   PROBE_REGISTRY,
@@ -72,6 +73,7 @@ import {
   resetStateCases,
   saveState,
   selectRunnableCases,
+  signedVenueBookingReceipt,
   writeCaseLog,
 } from "./state.ts";
 import { PHASE_NUMBERS, PROBE_KEYS, SUITE_NAMES, type CaseLog } from "./types.ts";
@@ -1184,7 +1186,7 @@ describe("LT-CORE-09 relay Clef qualification", () => {
 });
 
 describe("LT-CORE-06 signed venue qualification", () => {
-  it("reopens generic live results and keeps a verified booking checkpoint open without spending again", () => {
+  it("requires exact live and signed local receipts before reporting a pass", async () => {
     const dir = makeTempDir();
     const def = getCaseById("LT-CORE-06")!;
     expect(def).toMatchObject({ phase: 0, mode: "AUTO-LIVE", probeKey: "signed_venue_rerank", requiresPostgres: true, estimatedMaxRequests: 5 });
@@ -1197,20 +1199,77 @@ describe("LT-CORE-06 signed venue qualification", () => {
     }
     const logFile = join(dir, "LT-CORE-06.json");
     const checkpoint = recordCaseResult(state, def, { status: "manual_pending", logFile, requestsDelta: 5, costUsdDelta: 0.00012 });
-    const receipt = { id: def.id, probeKey: def.probeKey, status: checkpoint.status, finishedAt: checkpoint.lastRunAt, telemetry: { requests: 5 } };
-    const details = { signedBookingVerified: true, signedClearWinnerVerified: true, verifiedCities: LAUNCH_CITIES };
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    const telemetry = { provider: "surplus", model: "gpt-6-luna", requests: 5, fallbacks: 0, promptTokens: 2_300, completionTokens: 487, costMicro: 120 };
+    const receipt = { id: def.id, phase: 0, probeKey: def.probeKey, status: checkpoint.status, finishedAt: checkpoint.lastRunAt, exitCode: 0, telemetry };
+    const details = {
+      signedBookingVerified: true, signedClearWinnerVerified: true, verifiedCities: LAUNCH_CITIES, providerStatuses: [200, 200, 200, 200, 200],
+    };
+    expect(signedVenueBookingReceipt(checkpoint)).toBeUndefined();
     writeFileSync(logFile, "{");
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(signedVenueBookingReceipt(checkpoint)).toBeUndefined();
     writeFileSync(logFile, JSON.stringify({ ...receipt, finishedAt: "old", details }));
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
-    writeFileSync(logFile, JSON.stringify({ ...receipt, telemetry: { requests: 1 }, details: { signedBookingVerified: true } }));
-    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(signedVenueBookingReceipt(checkpoint)).toBeUndefined();
+    writeFileSync(logFile, JSON.stringify({ ...receipt, telemetry: { ...telemetry, requests: 1 }, details }));
+    expect(signedVenueBookingReceipt(checkpoint)).toBeUndefined();
+    writeFileSync(logFile, JSON.stringify({ ...receipt, details: { ...details, providerStatuses: [200, 200, 200, 200, 429] } }));
+    expect(signedVenueBookingReceipt(checkpoint)).toBeUndefined();
     writeFileSync(logFile, JSON.stringify({ ...receipt, details }));
-    expect(selectRunnableCases([def], state)).toEqual({ run: [], skipped: [def] });
-    expect(state.cases[def.id]?.status).toBe("manual_pending");
+    const liveReceipt = signedVenueBookingReceipt(checkpoint);
+    expect(liveReceipt).toMatchObject({
+      provider: "surplus", requests: 5, sourceReceiptSha256: createHash("sha256").update(readFileSync(logFile)).digest("hex"),
+    });
+    const statePath = join(dir, "state.json");
+    const outPath = join(dir, "report.md");
+    saveState(statePath, state);
+    for (const command of ["preflight", "report"]) {
+      const lines: string[] = [];
+      expect(await runCli({
+        argv: [command, "--phase", "0", "--state", statePath, "--out", outPath, "--skip-network", "--json"],
+        env: {}, stdout: line => lines.push(line),
+      })).toBe(0);
+      const output = JSON.parse(lines.join("\n"));
+      if (command === "preflight") {
+        const caseInfo = output.cases.find(({ id }: { id: string }) => id === def.id);
+        expect(caseInfo).toMatchObject({ estimatedMaxUsd: 0, missingEnv: [] });
+      } else {
+        expect(output.summary.missingEnvFromUser).not.toContainEqual(expect.objectContaining({ key: "SURPLUS_API_KEY" }));
+      }
+    }
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(() => markManualCase(state, def, "pass", "Only the booking receipt passed.")).toThrow(/signed third-rejection pause/);
+
+    const after = recordCaseResult(state, def, { status: "passed", logFile });
+    const combined = { ...receipt, status: after.status, finishedAt: after.lastRunAt, telemetry: undefined };
+    writeFileSync(logFile, JSON.stringify({ ...combined, details: { signedVenueLiveReceipt: liveReceipt } }));
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    writeFileSync(logFile, JSON.stringify({ ...combined, exitCode: 1, details: {
+      signedVenueLiveReceipt: liveReceipt, signedVenueLimitTest: SIGNED_VENUE_LIMIT_TEST,
+    } }));
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    writeFileSync(logFile, JSON.stringify({ ...combined, details: {
+      signedVenueLiveReceipt: liveReceipt, signedVenueLimitTest: SIGNED_VENUE_LIMIT_TEST,
+    } }));
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
     expect(state.budget).toMatchObject({ spentUsd: 0.00012, requests: 5 });
-    expect(() => markManualCase(state, def, "pass", "The booking receipt passed.")).toThrow(/venue replacement/);
+    expect(markManualCase(state, def, "pass", "")).toEqual(after);
+    rmSync(logFile);
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+  });
+
+  it("resets the current run log without removing a historical venue receipt", () => {
+    const dir = makeTempDir();
+    const def = getCaseById("LT-CORE-06")!;
+    for (const target of [def.id, "all"]) {
+      const state = createEmptyState();
+      const oldPath = join(dir, `${def.id}.json`);
+      const currentPath = join(dir, `${def.id}.${state.runId}.json`);
+      writeFileSync(oldPath, "historical venue receipt");
+      writeFileSync(currentPath, "current run receipt");
+      recordCaseResult(state, def, { status: "passed", logFile: currentPath });
+      expect(resetStateCases(state, target, dir)).toEqual([def.id]);
+      expect(existsSync(currentPath)).toBe(false);
+      expect(readFileSync(oldPath, "utf8")).toBe("historical venue receipt");
+    }
   });
 
   it("requires capacity for all five requests before running the signed probe", async () => {
