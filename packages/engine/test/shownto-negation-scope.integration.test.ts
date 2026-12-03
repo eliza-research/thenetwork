@@ -30,4 +30,12 @@ describe("dating shownTo answer reading", () => {
     expect(shownTo("both")).toEqual(["man", "woman"]);
     expect(shownTo("women only")).toEqual(["woman"]);
   });
+
+  it("does not let a leading negation leak across 'and' to the affirmed side", () => {
+    expect(shownTo("not women and men")).toEqual(["man"]);
+    expect(shownTo("no men and women")).toEqual(["woman"]);
+    expect(shownTo("not men and women")).toEqual(["woman"]);
+    expect(shownTo("not women and not men")).toEqual([]);
+    expect(shownTo("not women and men and not nonbinary")).toEqual(["man"]);
+  });
 });

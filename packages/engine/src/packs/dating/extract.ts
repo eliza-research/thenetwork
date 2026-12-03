@@ -972,7 +972,7 @@ function readShownTo(t: string): Cand<Gender[]> | undefined {
       const w = words[i]!;
       if (w === "no" && last && words.slice(lastAt + 1, i).every(x => /^(?:are|is|a|hard)$/.test(x))) { add.delete(last); drop.add(last); neg = true; continue; }
       if (/^(?:not|no|never|don't|dont|nor|neither)$/.test(w)) { if (words[i + 1] !== "only") neg = true; continue; }
-      if (w === "just") { neg = false; continue; }
+      if (w === "just" || w === "and") { neg = false; continue; }
       if (/^(?:women|woman|girls|ladies)$/.test(w)) { (neg ? drop : add).add("woman"); last = "woman"; lastAt = i; }
       else if (/^(?:men|man|guys|dudes)$/.test(w)) { (neg ? drop : add).add("man"); last = "man"; lastAt = i; }
     }
