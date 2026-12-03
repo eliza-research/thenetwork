@@ -808,6 +808,13 @@ function isThirdPersonStopRequest(clause: string): boolean {
     (!words.some(word => SPEAKER_OR_ADDRESSEE.has(word)) && !addressedService);
 }
 const REPORTED_BOUNDED_REFUSAL = new RegExp(`\\b(?:said|says|told|asked)\\b[^.!?]*\\b${BOUNDED_HEAD}\\s+(?:after|before)\\s+${BOUNDED_TIME}\\b`);
+// A question about the words "unsubscribe" and "opt out" (what they mean, how or where they work, whether
+// to use them, what happens after) names the words. That clause loses the words before the rows read it,
+// so a request in the clause stands. A question that puts "you" before the word or the person after it
+// is a request and keeps its words.
+const OPT_OUT_WORD = "(?:unsubscribe|opt (?:me )?out)";
+const OPT_OUT_WORD_GLOBAL = new RegExp(`\\b${OPT_OUT_WORD}\\b`, "g");
+const QUESTION_ABOUT_OPT_OUT_WORD = new RegExp(`\\b(?:(?:how|what|where|when|why|which)(?:'s| is| are| was| were)? (?:(?!you\\b)\\w+ ){0,3}?|(?:is|are|was|were) (?:\\w+ ){0,2}?|(?:should|shall|must|might) i (?:(?!you\\b)\\w+ ){0,5}?|if i (?:(?!you\\b)\\w+ ){0,5}?|do i (?:have|need) to (?:(?!you\\b)\\w+ ){0,5}?)${OPT_OUT_WORD}\\b(?! (?:me|us|my number|this number)\\b)`);
 const OPT_OUT_SENTENCE = /[.!?\n]+/y;
 const OPT_OUT_CLAUSE = /[,;.!?\n]+|\b(?:but|however|though|so)\b/iy;
 const OPT_OUT_COORDINATION = /\band\b/i;
@@ -913,6 +920,7 @@ function optOutClauses(
   const t = norm(text);
   const hasNegated = NEGATED_OPT_OUT.test(t) || ES_NEGATION_BEFORE_UNSUBSCRIBE.test(t);
   const hasReported = (REPORTED_OR_INSTRUCTIONAL_STOP.test(t) && !isDirectReportedStop(t))
+    || QUESTION_ABOUT_OPT_OUT_WORD.test(t)
     || (REPORTED_BOUNDED_REFUSAL.test(t) && !isDirectReporter(t)) || isThirdPersonStopRequest(t);
   const receiving = RECEIVING_MENTION.test(t);
   const mayHaveSpanishScope = SPANISH_SCOPE_MARKER.test(t);
@@ -941,6 +949,7 @@ function optOutClauses(
     if (!clause) return [];
     if ((REPORTED_OR_INSTRUCTIONAL_STOP.test(clause) && !isDirectReportedStop(clause))
       || (REPORTED_BOUNDED_REFUSAL.test(clause) && !isDirectReporter(clause)) || isThirdPersonStopRequest(clause)) return [];
+    if (QUESTION_ABOUT_OPT_OUT_WORD.test(clause)) return [{ text: clause.replace(OPT_OUT_WORD_GLOBAL, " "), exactStop: false }];
     if (!NEGATED_OPT_OUT.test(clause)) return [{text: clause, exactStop: false}];
     const [first, last, ...rest] = part.split(OPT_OUT_COORDINATION).map(norm);
     if (!first || !last || rest.length) return [];
