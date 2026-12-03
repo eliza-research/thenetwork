@@ -64,7 +64,7 @@ export type PaidAdapterId =
   | "payouts"
   | "enrichment";
 
-export type AdapterReadiness = "ready" | "dry_run" | "missing_credentials";
+export type AdapterReadiness = "ready" | "dry_run" | "missing_credentials" | "blocked";
 
 export type AdapterExecutionMode = "live" | "dry_run" | "blocked_policy";
 
@@ -549,12 +549,14 @@ function buildAdapter<TInput>(
   ): AdapterStatus => {
     const providerStatuses = evaluateProviders(def.providers, env, opts.endpointOverrides);
     const active = selectActiveProvider(providerStatuses);
+    const readiness = computeReadiness(providerStatuses, env);
+    const needsPayoutBinding = def.id === "payouts";
     return {
       id: def.id,
       label: def.label,
       tier: def.tier,
-      readiness: computeReadiness(providerStatuses, env),
-      activeProvider: active?.id ?? null,
+      readiness: needsPayoutBinding && readiness === "ready" ? "blocked" : readiness,
+      activeProvider: needsPayoutBinding ? null : active?.id ?? null,
       liveBillingEnabled: env["MARKETING_LIVE_BILLING"] === "1",
       providers: providerStatuses,
     };
@@ -1846,7 +1848,8 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
       });
       const json = await parseJsonSafe(res);
       if (!res.ok) throw new Error(`Stripe Connect HTTP ${res.status}`);
-      const ref = typeof json["id"] === "string" ? json["id"] : null;
+      const ref = typeof json["id"] === "string" ? json["id"].trim() : "";
+      if (!ref) throw new Error("Stripe Connect payout receipt is missing a transfer ID.");
       return { externalRef: ref, data: json };
     }
 
@@ -1890,10 +1893,8 @@ const PAYOUTS_DEF: AdapterDefinition<PayoutInput> = {
       res.json["order"] && typeof res.json["order"] === "object"
         ? (res.json["order"] as Record<string, unknown>)
         : res.json;
-    const ref =
-      typeof orderObj["id"] === "string"
-        ? orderObj["id"]
-        : `tremendous:${idempotencyKey}`;
+    const ref = typeof orderObj["id"] === "string" ? orderObj["id"].trim() : "";
+    if (!ref) throw new Error("Tremendous payout receipt is missing an order ID.");
     return { externalRef: ref, data: res.json };
   },
 };

@@ -343,12 +343,55 @@ create table if not exists marketing.budget_ledger (
 );
 alter table marketing.budget_ledger
   add column if not exists from_reserve boolean not null default false;
+alter table marketing.budget_ledger
+  add column if not exists adjusts_entry_id bigint references marketing.budget_ledger (id)
+  check (adjusts_entry_id is null or entry_type in ('release', 'refund'));
 create index if not exists marketing_budget_campaign_created_idx
   on marketing.budget_ledger (campaign_id, created_at desc);
 create index if not exists idx_budget_ledger_campaign_day
   on marketing.budget_ledger (campaign_id, entry_type, created_at desc);
 create index if not exists marketing_budget_task_idx
   on marketing.budget_ledger (task_id) where task_id is not null;
+create index if not exists marketing_budget_adjustment_idx
+  on marketing.budget_ledger (adjusts_entry_id) where adjusts_entry_id is not null;
+create or replace view marketing.budget_daily_activity as
+  select campaign_id, created_at as window_at, amount_cents as delta_cents
+  from marketing.budget_ledger
+  where entry_type = 'reserve' or (entry_type = 'commit' and not from_reserve)
+  union all
+  select source.campaign_id, source.created_at, -adjustment.amount_cents
+  from marketing.budget_ledger source
+  join marketing.budget_ledger adjustment on adjustment.adjusts_entry_id = source.id
+    and adjustment.campaign_id = source.campaign_id and adjustment.task_id is not distinct from source.task_id
+  where (source.entry_type = 'reserve' and adjustment.entry_type = 'release')
+    or (source.entry_type = 'commit' and not source.from_reserve and adjustment.entry_type = 'refund');
+
+create table if not exists marketing.fiat_payouts (
+  task_id              text primary key references marketing.tasks (id),
+  proof_id             text not null references marketing.proofs (id),
+  worker_id            text not null,
+  binding_version      text not null check (length(btrim(binding_version)) > 0),
+  rail                 text not null check (rail in ('fiat_stripe', 'fiat_tremendous')),
+  realm                text not null check (realm in ('sandbox', 'live')),
+  provider_account     text not null check (length(btrim(provider_account)) > 0),
+  funding_ref          text not null check (length(btrim(funding_ref)) > 0),
+  destination_ref      text not null check (length(btrim(destination_ref)) > 0),
+  amount_cents         integer not null check (amount_cents > 0),
+  currency             text not null default 'usd' check (currency = 'usd'),
+  correlation          text not null unique,
+  state                text not null check (state in ('in_doubt', 'settled', 'no_effect')),
+  terminal_ref         text check (length(btrim(terminal_ref)) > 0),
+  claimed_at           timestamptz not null,
+  resolved_at          timestamptz,
+  check ((state = 'in_doubt') = (terminal_ref is null)),
+  check ((terminal_ref is null) = (resolved_at is null)),
+  unique (rail, realm, provider_account, terminal_ref)
+);
+create or replace view marketing.fiat_payout_holds as
+  select task.campaign_id, sum(payout.amount_cents)::int as held
+  from marketing.fiat_payouts payout join marketing.tasks task on task.id = payout.task_id
+  where payout.state = 'in_doubt'
+  group by task.campaign_id;
 
 -- 11. Disabled-by-default slop.cash integration metadata (inv_slop_cash_disabled)
 create table if not exists marketing.slop_cash_hooks (

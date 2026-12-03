@@ -11,6 +11,15 @@ import { fileAt } from "../../../packages/core/src/runtime/files.ts";
 import { installPendingPlatformStopQueue } from "../../../packages/core/src/runtime/platform-suppression.ts";
 import { SQL, lockDatabaseMigrations } from "../../../packages/core/src/runtime/postgres.ts";
 import {
+  FIAT_CORRELATION_PREFIX,
+  sameFiatPayoutClaim,
+  type FiatPayoutAdmission,
+  type FiatPayoutClaim,
+  type FiatPayoutOutcome,
+  type FiatPayoutState,
+  type VerifiedFiatDestinations,
+} from "./fiat-payout.ts";
+import {
   DEFAULT_DAILY_CAP_CENTS,
   DEFAULT_DAILY_OUTREACH_CAP,
   DEFAULT_DAILY_TURN_CAP,
@@ -18,6 +27,7 @@ import {
   DEFAULT_MONTHLY_BUDGET_CENTS,
   DEFAULT_SLOP_CASH_CHAIN,
   DEFAULT_SLOP_CASH_REPO,
+  w9AnnualThresholdCents,
 } from "./constants.ts";
 import {
   PolicyViolationError,
@@ -381,6 +391,7 @@ export interface AuthorizeSpendInput {
   tier: ImplementationTier;
   amountCents: number;
   entryType: BudgetEntryType;
+  adjustsEntryId?: string;
   idempotencyKey: string;
   externalRef?: string | null;
   useSlopCash?: boolean;
@@ -829,6 +840,9 @@ export interface MarketingStore {
     taskId: string,
     opts: MarkTaskPaidOptions,
   ): Promise<{ task: MarketingTask; entry: BudgetEntry; campaign: Campaign }>;
+  claimFiatPayout(input: { taskId: string; proofId: string }): Promise<FiatPayoutAdmission>;
+  readPendingFiatPayout(taskId: string): Promise<FiatPayoutClaim | null>;
+  finishFiatPayout(claim: FiatPayoutClaim, outcome: FiatPayoutOutcome): Promise<FiatPayoutState>;
 
   createProof(input: CreateProofInput): Promise<ProofSubmission>;
   getProof(id: string): Promise<ProofSubmission | null>;
@@ -1378,6 +1392,17 @@ export async function isGloballySuppressedPhoneHash(
 // ============================================================================
 
 export class MemoryMarketingStore implements MarketingStore {
+  claimFiatPayout(): Promise<FiatPayoutState> {
+    return Promise.resolve({ kind: "blocked", reason: "DURABLE_PAYOUT_STORE_REQUIRED" });
+  }
+
+  readPendingFiatPayout(): Promise<null> {
+    return Promise.resolve(null);
+  }
+
+  finishFiatPayout(): Promise<FiatPayoutState> {
+    return Promise.resolve({ kind: "blocked", reason: "DURABLE_PAYOUT_STORE_REQUIRED" });
+  }
   readonly clock: Clock;
   private readonly idGen: () => string;
   private readonly hashKey?: string;
@@ -2614,6 +2639,11 @@ export class MemoryMarketingStore implements MarketingStore {
   }
 
   authorizeSpend(input: AuthorizeSpendInput): Promise<AuthorizeSpendResult> {
+    if (input.adjustsEntryId !== undefined) {
+      return Promise.reject(new PolicyViolationError(
+        "DURABLE_BUDGET_STORE_REQUIRED", "inv_budget_never_exceeded", "Budget attribution requires the durable store.",
+      ));
+    }
     const existingId = this.budgetByKey.get(input.idempotencyKey);
     if (existingId) {
       const entry = this.budgetEntries.get(existingId)!;
@@ -4191,16 +4221,18 @@ export class PgMarketingStore implements MarketingStore {
   private readonly owned: boolean;
   private readonly idGen: () => string;
   private readonly hashKey?: string;
+  private readonly verifiedFiatDestinations?: VerifiedFiatDestinations;
 
   constructor(
     db: string | SQL,
-    opts: { clock?: Clock; idGen?: () => string; hashKey?: string } = {},
+    opts: { clock?: Clock; idGen?: () => string; hashKey?: string; verifiedFiatDestinations?: VerifiedFiatDestinations } = {},
   ) {
     this.owned = typeof db === "string";
     this.sql = typeof db === "string" ? new SQL({ url: db, max: 12 }) : db;
     this.clock = opts.clock ?? new RealClock();
     this.idGen = opts.idGen ?? defaultId;
     this.hashKey = opts.hashKey;
+    this.verifiedFiatDestinations = opts.verifiedFiatDestinations;
   }
 
   async close(): Promise<void> {
@@ -4243,19 +4275,23 @@ export class PgMarketingStore implements MarketingStore {
     const dayStart = utcDayStartIso(this.clock);
     const resetAt = typeof meta["dailyResetAt"] === "string" ? meta["dailyResetAt"] : null;
     const since = resetAt && resetAt > dayStart ? resetAt : dayStart;
-    // C-02: exclude `from_reserve = true` commits so reserve -> commit is never double-counted.
     const rows = await q`
       select
-        coalesce(sum(case
-          when entry_type = 'reserve' or (entry_type = 'commit' and from_reserve = false)
-          then amount_cents else 0 end), 0)::int as added,
-        coalesce(sum(case when entry_type in ('release', 'refund') then amount_cents else 0 end), 0)::int as reduced
-      from marketing.budget_ledger
+        coalesce(sum(delta_cents), 0)::int as activity,
+        (select held from marketing.fiat_payout_holds where campaign_id = ${campaignId}) as held
+      from marketing.budget_daily_activity
       where campaign_id = ${campaignId}
-        and created_at >= ${new Date(since)}
+        and window_at >= ${new Date(since)}
     `;
     const r = firstRow(rows);
-    return Math.max(0, asNum(r?.added) - asNum(r?.reduced));
+    return Math.max(0, asNum(r?.activity)) + asNum(r?.held);
+  }
+
+  private async fiatHeldForCampaign(q: SQL, campaignId: string): Promise<number> {
+    const row = firstRow(await q`
+      select held from marketing.fiat_payout_holds where campaign_id = ${campaignId}
+    `);
+    return asNum(row?.held);
   }
 
   private mapCampaign(r: Row, dailySpentCents?: number): Campaign {
@@ -4732,21 +4768,18 @@ export class PgMarketingStore implements MarketingStore {
     // C-08: Eliminate N+1 dailySpentForCampaign via single LEFT JOIN LATERAL + SQL WHERE + pagination.
     const rows = await this.sql`
       select c.*,
-        greatest(0, coalesce(d.added, 0) - coalesce(d.reduced, 0))::int as computed_daily_spent_cents
+        (greatest(0, coalesce(d.activity, 0)) + coalesce(fiat.held, 0))::int as computed_daily_spent_cents
       from marketing.campaigns c
       left join lateral (
-        select
-          sum(case
-            when bl.entry_type = 'reserve' or (bl.entry_type = 'commit' and bl.from_reserve = false)
-            then bl.amount_cents else 0 end) as added,
-          sum(case when bl.entry_type in ('release', 'refund') then bl.amount_cents else 0 end) as reduced
-        from marketing.budget_ledger bl
+        select sum(bl.delta_cents) as activity
+        from marketing.budget_daily_activity bl
         where bl.campaign_id = c.id
-          and bl.created_at >= greatest(
+          and bl.window_at >= greatest(
             ${dayStart},
             coalesce((c.metadata->>'dailyResetAt')::timestamptz, ${dayStart})
           )
       ) d on true
+      left join marketing.fiat_payout_holds fiat on fiat.campaign_id = c.id
       where (${filter?.city ?? null}::text is null or c.city = ${filter?.city ?? null})
         and (${filter?.appId ?? null}::text is null or c.app_id = ${filter?.appId ?? null})
         and (${filter?.status ?? null}::text is null or c.status = ${filter?.status ?? null})
@@ -5556,6 +5589,11 @@ export class PgMarketingStore implements MarketingStore {
       const tr = firstRow(await tx`select * from marketing.tasks where id = ${id} for update`);
       if (!tr) throw new Error(`Task not found: ${id}`);
       const existing = this.mapTask(tr);
+      if ((patch.status !== undefined || patch.assigneeHumanId !== undefined || patch.assigneeAgeYears !== undefined ||
+          patch.amountCents !== undefined || patch.payoutRail !== undefined || patch.proofVerified !== undefined ||
+          patch.paidAt !== undefined) && await this.findFiatPayout(tx, id)) {
+        throw new PolicyViolationError("FIAT_PAYOUT_EXISTS", "inv_proof_required_before_payout", "Payout terms are fixed.");
+      }
       if (patch.status === "paid") {
         throw new PolicyViolationError(
           "DIRECT_PAID_FORBIDDEN",
@@ -5635,6 +5673,16 @@ export class PgMarketingStore implements MarketingStore {
       await tx`select * from marketing.campaigns where id = ${input.campaignId} for update`,
     );
     if (!cr) throw new Error(`Campaign not found: ${input.campaignId}`);
+    if (input.idempotencyKey.startsWith(FIAT_CORRELATION_PREFIX) ||
+        (input.taskId && await this.findFiatPayout(tx, input.taskId))) {
+      throw new PolicyViolationError("FIAT_PAYOUT_EXISTS", "inv_budget_never_exceeded", "Use the fiat payout settlement path.");
+    }
+    if (input.taskId) {
+      const task = firstRow(await tx`select campaign_id from marketing.tasks where id = ${input.taskId}`);
+      if (task && task.campaign_id !== input.campaignId) {
+        throw new PolicyViolationError("TASK_CAMPAIGN_MISMATCH", "inv_budget_never_exceeded", "Task belongs to another campaign.");
+      }
+    }
 
     const existingEntry = firstRow(
       await tx`select * from marketing.budget_ledger where idempotency_key = ${input.idempotencyKey}`,
@@ -5658,10 +5706,18 @@ export class PgMarketingStore implements MarketingStore {
       if (tr) taskKind = asStr(tr.task_kind) as TaskKind;
     }
     const fromReserve = Boolean(input.fromReserve);
+    const changesExistingSpend = input.entryType === "release" || input.entryType === "refund";
+    const held = fromReserve || changesExistingSpend ? await this.fiatHeldForCampaign(tx, input.campaignId) : 0;
+    if ((fromReserve || (input.entryType === "release" && held > 0)) && campaign.reservedCents - held < input.amountCents) {
+      throw new PolicyViolationError("INSUFFICIENT_RESERVE", "inv_budget_never_exceeded", "Insufficient unallocated reserve.");
+    }
+    if (input.entryType === "refund" && held > 0 && campaign.spentCents < input.amountCents) {
+      throw new PolicyViolationError("INSUFFICIENT_SETTLED_SPEND", "inv_budget_never_exceeded", "Refund requires settled spend.");
+    }
 
     if (input.entryType === "reserve" || input.entryType === "commit") {
       assertSpendAuth({
-        campaign,
+        campaign: { ...campaign, dailySpentCents: fromReserve ? Math.max(daily, held + input.amountCents) : daily },
         tier: input.tier,
         amountCents: input.amountCents,
         useSlopCash,
@@ -5676,6 +5732,32 @@ export class PgMarketingStore implements MarketingStore {
         "Budget ledger entries require a positive integer amountCents.",
       );
     }
+    if (input.adjustsEntryId !== undefined) {
+      const sourceType = input.entryType === "release" ? "reserve" : "commit";
+      const source = changesExistingSpend && /^[1-9]\d{0,17}$/.test(input.adjustsEntryId) && firstRow(await tx`
+        select source.amount_cents, coalesce((
+          select sum(amount_cents) from marketing.budget_ledger where adjusts_entry_id = source.id
+        ), 0)::int as adjusted_cents
+        from marketing.budget_ledger source
+        where source.id = ${input.adjustsEntryId}::bigint and source.campaign_id = ${input.campaignId}
+          and source.task_id is not distinct from ${input.taskId ?? null}::text
+          and source.entry_type = ${sourceType} and not source.from_reserve
+          and not exists (
+            select 1 from marketing.budget_ledger prior
+            where prior.campaign_id = source.campaign_id and prior.id > source.id
+              and prior.adjusts_entry_id is null
+              and (
+                (source.entry_type = 'reserve' and (prior.entry_type = 'release'
+                  or (prior.entry_type = 'commit' and prior.from_reserve)))
+                or (source.entry_type = 'commit' and prior.entry_type = 'refund')
+              )
+          )
+      `);
+      const available = input.entryType === "release" ? campaign.reservedCents - held : campaign.spentCents;
+      if (!source || available < input.amountCents || asNum(source.amount_cents) - asNum(source.adjusted_cents) < input.amountCents) {
+        throw new PolicyViolationError("INVALID_BUDGET_ADJUSTMENT", "inv_budget_never_exceeded", "Adjustment needs a matching funded ledger entry.");
+      }
+    }
 
     let nextReserved = campaign.reservedCents;
     let nextSpent = campaign.spentCents;
@@ -5685,7 +5767,7 @@ export class PgMarketingStore implements MarketingStore {
       if (fromReserve) nextReserved -= input.amountCents;
       nextSpent += input.amountCents;
     } else if (input.entryType === "release") {
-      nextReserved = Math.max(0, nextReserved - input.amountCents);
+      nextReserved = Math.max(held, nextReserved - input.amountCents);
     } else if (input.entryType === "refund") {
       nextSpent = Math.max(0, nextSpent - input.amountCents);
     }
@@ -5694,12 +5776,12 @@ export class PgMarketingStore implements MarketingStore {
     const insertedRows = await tx`
       insert into marketing.budget_ledger (
         campaign_id, task_id, adapter_id, tier, amount_cents, entry_type,
-        from_reserve, payout_rail, idempotency_key, external_ref, created_at
+        from_reserve, payout_rail, idempotency_key, external_ref, adjusts_entry_id, created_at
       ) values (
         ${input.campaignId}, ${input.taskId ?? null}, ${input.adapterId}, ${input.tier},
         ${input.amountCents}, ${input.entryType}, ${fromReserve},
         ${useSlopCash ? "slop_cash" : input.tier >= 3 ? "fiat_stripe" : "none"},
-        ${input.idempotencyKey}, ${input.externalRef ?? null}, ${now}
+        ${input.idempotencyKey}, ${input.externalRef ?? null}, ${input.adjustsEntryId ?? null}::bigint, ${now}
       )
       on conflict (idempotency_key) do nothing
       returning *
@@ -5749,6 +5831,9 @@ export class PgMarketingStore implements MarketingStore {
       const tr = firstRow(await tx`select * from marketing.tasks where id = ${taskId} for update`);
       if (!tr) throw new Error(`Task not found: ${taskId}`);
       const task = this.mapTask(tr);
+      if (await this.findFiatPayout(tx, taskId)) {
+        throw new PolicyViolationError("FIAT_PAYOUT_EXISTS", "inv_proof_required_before_payout", "Use the fiat payout settlement path.");
+      }
 
       if (task.status === "paid") {
         throw new PolicyViolationError(
@@ -5803,6 +5888,174 @@ export class PgMarketingStore implements MarketingStore {
         returning *
       `;
       return { task: this.mapTask(firstRow(paidTaskRows)!), entry, campaign };
+    });
+  }
+
+  private async findFiatPayout(tx: SQL, taskId: string): Promise<Row | undefined> {
+    return firstRow(await tx`select * from marketing.fiat_payouts where task_id = ${taskId}`);
+  }
+
+  private decodeFiatPayout(row: Row): FiatPayoutClaim {
+    const { rail, realm, currency } = row;
+    if ((rail !== "fiat_stripe" && rail !== "fiat_tremendous") || (realm !== "sandbox" && realm !== "live") || currency !== "usd") {
+      throw new Error("Invalid stored fiat payout terms.");
+    }
+    return {
+      taskId: asStr(row.task_id), proofId: asStr(row.proof_id), workerId: asStr(row.worker_id),
+      version: asStr(row.binding_version), rail, realm, providerAccount: asStr(row.provider_account),
+      fundingRef: asStr(row.funding_ref), destinationRef: asStr(row.destination_ref),
+      amountCents: asNum(row.amount_cents), correlation: asStr(row.correlation), currency,
+    };
+  }
+
+  private async fiatPayoutState(tx: SQL, task: MarketingTask, campaign: Row, payout: Row): Promise<FiatPayoutState> {
+    if (payout.state === "in_doubt") return { kind: "pending", task };
+    if (payout.state !== "settled") return { kind: "blocked", reason: "FIAT_PAYOUT_NO_EFFECT" };
+    const entry = firstRow(await tx`
+      select * from marketing.budget_ledger
+      where idempotency_key = ${asStr(payout.correlation)} and task_id = ${task.id} and entry_type = 'commit'
+    `);
+    if (!entry) throw new Error("Settled fiat payout is missing its ledger entry.");
+    const daily = await this.dailySpentForCampaign(tx, task.campaignId, toJsonObj(campaign.metadata));
+    return { kind: "paid", task, entry: this.mapBudgetEntry(entry), campaign: this.mapCampaign(campaign, daily) };
+  }
+
+  private async lockFiatTask(tx: SQL, taskId: string): Promise<{ task: MarketingTask; campaign: Row }> {
+    const lookup = firstRow(await tx`select campaign_id from marketing.tasks where id = ${taskId}`);
+    if (!lookup) throw new Error("Fiat payout task not found.");
+    const campaign = firstRow(await tx`
+      select * from marketing.campaigns where id = ${asStr(lookup.campaign_id)} for update
+    `);
+    const row = firstRow(await tx`select * from marketing.tasks where id = ${taskId} for update`);
+    if (!campaign || !row) throw new Error("Fiat payout task or campaign not found.");
+    return { task: this.mapTask(row), campaign };
+  }
+
+  async claimFiatPayout({ taskId, proofId }: { taskId: string; proofId: string }): Promise<FiatPayoutAdmission> {
+    return this.sql.begin(async (tx) => {
+      const { task, campaign: campaignRow } = await this.lockFiatTask(tx, taskId);
+      const previous = await this.findFiatPayout(tx, task.id);
+      if (previous) return this.fiatPayoutState(tx, task, campaignRow, previous);
+      if (task.status !== "proof_verified") return { kind: "blocked", reason: "FIAT_PAYOUT_TASK_NOT_READY" };
+      if (task.tier < 3) return { kind: "blocked", reason: "FIAT_PAYOUT_TIER_UNSUPPORTED" };
+      const rail = task.payoutRail;
+      if (rail !== "fiat_stripe" && rail !== "fiat_tremendous") {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_RAIL_UNSUPPORTED" };
+      }
+      const workerId = task.assigneeHumanId;
+      const workerRow = workerId && firstRow(await tx`select * from marketing.humans where id = ${workerId} for update`);
+      if (!workerRow || !workerId || !asBool(workerRow.contract_signed) || !workerRow.contract_signed_at) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_WORKER_UNVERIFIED" };
+      }
+      const human = this.mapHuman(workerRow);
+      if (!asBool(workerRow.age_verified) || !isAdultReading(human.lowestAge) || human.banned ||
+          await this.hasMinorWorkerDecision(tx, human)) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_WORKER_UNVERIFIED" };
+      }
+      const proofRow = firstRow(await tx`
+        select * from marketing.proofs where id = ${proofId} and task_id = ${taskId} and human_id = ${workerId} for update
+      `);
+      const proof = proofRow ? this.mapProof(proofRow) : null;
+      if (!proof?.evidenceUrl || proof.verdict !== "verified" ||
+          (task.taskKind === "creator_video" && (proof.proofKind !== "creator_video" || !proof.likenessReleaseOk))) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_PROOF_UNVERIFIED" };
+      }
+      assertProofAndAdultForPayoutPolicy(task, proof, human);
+      const destination = this.verifiedFiatDestinations?.({ workerId, rail });
+      if (!destination || destination.workerId !== workerId || destination.rail !== rail ||
+          !destination.version.trim() || !destination.providerAccount.trim() ||
+          !destination.fundingRef.trim() || !destination.destinationRef.trim()) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_DESTINATION_UNVERIFIED" };
+      }
+      const historical = firstRow(await tx`
+        select 1 as found from marketing.budget_ledger where task_id = ${task.id} and entry_type = 'commit' limit 1
+      `);
+      if (historical) return { kind: "blocked", reason: "FIAT_PAYOUT_LEGACY_RECONCILIATION_REQUIRED" };
+      const daily = await this.dailySpentForCampaign(tx, task.campaignId, toJsonObj(campaignRow.metadata));
+      const campaign = this.mapCampaign(campaignRow, daily);
+      if (campaign.status !== "active") return { kind: "blocked", reason: "FIAT_PAYOUT_CAMPAIGN_INACTIVE" };
+      assertSpendAuth({
+        campaign, tier: task.tier, amountCents: task.amountCents, taskKind: task.taskKind,
+        useSlopCash: false, slopCashEnvEnabled: false,
+      });
+      if (task.amountCents > w9AnnualThresholdCents) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_W9_REQUIRED" };
+      }
+      const claim: FiatPayoutClaim = {
+        ...destination, taskId, proofId, amountCents: task.amountCents, currency: "usd",
+        correlation: `${FIAT_CORRELATION_PREFIX}${this.idGen()}`,
+      };
+      const now = new Date(this.clock.now());
+      await tx`
+        insert into marketing.fiat_payouts (
+          task_id, proof_id, worker_id, binding_version, rail, realm, provider_account,
+          funding_ref, destination_ref, amount_cents, currency, correlation, state, claimed_at
+        ) values (
+          ${taskId}, ${proofId}, ${workerId}, ${claim.version}, ${rail}, ${claim.realm}, ${claim.providerAccount},
+          ${claim.fundingRef}, ${claim.destinationRef}, ${claim.amountCents}, ${claim.currency}, ${claim.correlation}, 'in_doubt', ${now}
+        )
+      `;
+      await tx`update marketing.tasks set status = 'payout_queued', updated_at = ${now} where id = ${taskId}`;
+      await tx`
+        update marketing.campaigns set reserved_cents = reserved_cents + ${claim.amountCents},
+          daily_spent_cents = ${daily + claim.amountCents}, updated_at = ${now} where id = ${campaign.id}
+      `;
+      return { kind: "dispatch", claim };
+    });
+  }
+
+  async readPendingFiatPayout(taskId: string): Promise<FiatPayoutClaim | null> {
+    const row = await this.findFiatPayout(this.sql, taskId);
+    return row?.state === "in_doubt" ? this.decodeFiatPayout(row) : null;
+  }
+
+  async finishFiatPayout(claim: FiatPayoutClaim, outcome: FiatPayoutOutcome): Promise<FiatPayoutState> {
+    return this.sql.begin(async (tx) => {
+      const { task, campaign: campaignRow } = await this.lockFiatTask(tx, claim.taskId);
+      const stored = await this.findFiatPayout(tx, task.id);
+      if (!stored || !sameFiatPayoutClaim(claim, this.decodeFiatPayout(stored))) {
+        return { kind: "blocked", reason: "FIAT_PAYOUT_CLAIM_MISMATCH" };
+      }
+      if (stored.state !== "in_doubt") return this.fiatPayoutState(tx, task, campaignRow, stored);
+      if (outcome.kind === "unknown" || !sameFiatPayoutClaim(claim, outcome.claim)) {
+        return { kind: "pending", task };
+      }
+      const externalRef = outcome.externalRef.trim();
+      if (!externalRef) return { kind: "pending", task };
+      const paid = outcome.kind === "settled";
+      const now = new Date(this.clock.now());
+      const updatedPayout = firstRow(await tx`
+        update marketing.fiat_payouts set state = ${outcome.kind}, terminal_ref = ${externalRef}, resolved_at = ${now}
+        where task_id = ${task.id} returning *
+      `)!;
+      if (paid) {
+        await tx`
+          insert into marketing.budget_ledger (
+            campaign_id, task_id, human_id, adapter_id, tier, amount_cents, entry_type,
+            payout_rail, idempotency_key, external_ref, created_at
+          ) values (
+            ${task.campaignId}, ${task.id}, ${claim.workerId}, 'payouts', ${task.tier}, ${claim.amountCents}, 'commit',
+            ${claim.rail}, ${claim.correlation}, ${externalRef}, ${now}
+          )
+        `;
+      }
+      const currentProof = paid ? undefined : firstRow(await tx`
+        select 1 as verified from marketing.proofs
+        where task_id = ${task.id} and human_id = ${claim.workerId} and verifier_verdict = 'verified' limit 1
+      `);
+      const updatedTask = firstRow(await tx`
+        update marketing.tasks set status = ${paid ? "paid" : currentProof ? "proof_verified" : "disputed"},
+          proof_verified = ${paid || Boolean(currentProof)},
+          paid_at = ${paid ? now : null}, updated_at = ${now} where id = ${task.id} returning *
+      `)!;
+      const daily = await this.dailySpentForCampaign(tx, task.campaignId, toJsonObj(campaignRow.metadata));
+      const updatedCampaign = firstRow(await tx`
+        update marketing.campaigns set reserved_cents = reserved_cents - ${claim.amountCents},
+          spent_cents = spent_cents + ${paid ? claim.amountCents : 0},
+          daily_spent_cents = ${daily}, updated_at = ${now}
+        where id = ${task.campaignId} returning *
+      `)!;
+      return this.fiatPayoutState(tx, this.mapTask(updatedTask), updatedCampaign, updatedPayout);
     });
   }
 
@@ -5869,17 +6122,21 @@ export class PgMarketingStore implements MarketingStore {
 
   async evaluateProof(proofId: string, opts: EvaluateProofOptions): Promise<EvaluateProofResult> {
     return this.sql.begin(async (tx) => {
-      const prLookup = firstRow(
-        await tx`select * from marketing.proofs where id = ${proofId} for update`,
-      );
-      if (!prLookup) throw new Error(`Proof not found: ${proofId}`);
-      const proof = this.mapProof(prLookup);
-
+      const lookup = firstRow(await tx`select task_id from marketing.proofs where id = ${proofId}`);
+      if (!lookup) throw new Error(`Proof not found: ${proofId}`);
+      const taskId = asStr(lookup.task_id);
       const tr = firstRow(
-        await tx`select * from marketing.tasks where id = ${proof.taskId} for update`,
+        await tx`select * from marketing.tasks where id = ${taskId} for update`,
       );
-      if (!tr) throw new Error(`Task not found: ${proof.taskId}`);
+      if (!tr) throw new Error(`Task not found: ${taskId}`);
       const task = this.mapTask(tr);
+      const lockedProof = firstRow(await tx`select * from marketing.proofs where id = ${proofId} for update`);
+      if (!lockedProof) throw new Error(`Proof not found: ${proofId}`);
+      const proof = this.mapProof(lockedProof);
+      const payout = await this.findFiatPayout(tx, task.id);
+      if (payout?.proof_id === proofId) {
+        throw new PolicyViolationError("FIAT_PAYOUT_PROOF_FIXED", "inv_proof_required_before_payout", "The payout uses this verified proof.");
+      }
 
       const human = task.assigneeHumanId ? await this.getHuman(task.assigneeHumanId, tx) : null;
 
@@ -5911,7 +6168,7 @@ export class PgMarketingStore implements MarketingStore {
         returning *
       `)!;
 
-      const immutableTerminal = task.status === "paid" || task.status === "cancelled";
+      const immutableTerminal = task.status === "paid" || task.status === "cancelled" || payout !== undefined;
       if (immutableTerminal) {
         return {
           proof: this.mapProof(updatedPr),
@@ -6762,7 +7019,9 @@ export class PgMarketingStore implements MarketingStore {
     await this.sql.begin(async (tx) => {
       await tx`
         update marketing.campaigns
-        set daily_spent_cents = 0,
+        set daily_spent_cents = coalesce((
+              select held from marketing.fiat_payout_holds where campaign_id = marketing.campaigns.id
+            ), 0),
             metadata = metadata || ${resetMeta}::text::jsonb,
             updated_at = ${now}
       `;
@@ -6796,21 +7055,18 @@ export class PgMarketingStore implements MarketingStore {
           c.daily_cap_cents,
           c.reserved_cents,
           c.spent_cents,
-          greatest(0, coalesce(d.added, 0) - coalesce(d.reduced, 0))::int as daily_spent_cents
+          (greatest(0, coalesce(d.activity, 0)) + coalesce(fiat.held, 0))::int as daily_spent_cents
         from marketing.campaigns c
         left join lateral (
-          select
-            sum(case
-              when bl.entry_type = 'reserve' or (bl.entry_type = 'commit' and bl.from_reserve = false)
-              then bl.amount_cents else 0 end) as added,
-            sum(case when bl.entry_type in ('release', 'refund') then bl.amount_cents else 0 end) as reduced
-          from marketing.budget_ledger bl
+          select sum(bl.delta_cents) as activity
+          from marketing.budget_daily_activity bl
           where bl.campaign_id = c.id
-            and bl.created_at >= greatest(
+            and bl.window_at >= greatest(
               ${dayStart},
               coalesce((c.metadata->>'dailyResetAt')::timestamptz, ${dayStart})
             )
         ) d on true
+        left join marketing.fiat_payout_holds fiat on fiat.campaign_id = c.id
         where (${cid}::text is null or c.id = ${cid})
       ),
       camp_agg as (
