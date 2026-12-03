@@ -171,12 +171,15 @@ const RX = {
   cancel: /\b(can'?t make it|have to bail|need to bail|can'?t come|(?:need|have|gotta) to cancel|gotta bail)\b/i,
   block: /^\s*(?:please\s+)?block\s+(?!(?:back|on|out|off|of|time|my|the|this|that|it|in|for|a)\b)(.+)$/i,
   report: /^\s*(?:please\s+|i (?:want|need|'d like) to\s+)?report\s+(?!(?:back|on|to|that|this|it|in|for|my|the|when)\b)(.+)$/i,
-  plans: /\b(anything fun|what'?s (on|happening|good)|something to do|plans? (this|for the) (weekend|week|tonight)|fun (going on|this weekend)|any (events|plans)|(?:what'?s|anything) going on (?:tonight|today|tomorrow|this (?:weekend|week))(?!\s+with\b)|any (ideas|suggestions|recommendations) for (?:(?:this|the) (?:weekend|week)|tonight)(?!\s*'s\b)(?=\s*(?:[?.!,;:]|$|\s+(?:in|around|near|at|with|please)\b)))\b/i,
+  plans: /\b(anything fun|what'?s (on|happening|good)|something to do|plans? (this|for the) (weekend|week|tonight)|fun (going on|this weekend)|any (events|plans)|(?:what'?s|anything) going on (?:tonight|today|tomorrow|this (?:weekend|week))(?!\s+with\b)|any (ideas|suggestions|recommendations) for (?:(?:this|the) (?:weekend|week)|tonight)(?!\s*'s\b)(?=\s*(?:[?.!,;:]*$|,\s*please[?.!]*$|\s+please[?.!]*$|\s+(?:in|around|near|at)\s+(?!(?:the|a|an|my|our|your|his|her|their)\b)(?![a-z' -]*\b(?:with|on|for|about|to)\b)[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*){0,2}[?.!]*$)))\b/i,
   peopleAsk: /\b(anyone (around|who|want|up for)|looking for (a |an |someone|people|other|more)|hoping to|find (me )?(a|an|someone|people)|want to meet|wanna meet|know anyone|still hoping|would love to (meet|find)|i'?d (love|like) to (meet|find)|searching for|in search of)\b/i,
   directPeopleAsk: /^\s*(?:please\s+)?(?:(?:is there |do you know )?anyone (?:around|who|want|up for)|find me|(?:can|could|would) you (?:please )?(?:find me|help me find|connect me (?:with|to)|introduce me to))\b/i,
   feedback: /\b(it was (great|nice|fine|fun|good|ok|okay)|we (really )?clicked|(not|wasn'?t) great|didn'?t (really )?click|never showed|would (definitely )?(do it|meet|hang out) again|not much in common)\b/i,
   ack: /^(thanks|thank you|got it|ok|okay|👍|see you|sounds good|perfect|works for me|great|cool|nice)\b/i,
 };
+
+/** A negated possession of ideas for a time ("don't have any ideas for tonight") is not a plans ask. */
+const NEGATED_IDEAS_ASK = /\b(?:(?:don't|do not|doesn't|does not|didn't|did not|haven't|hasn't)\s+(?:have|want|need)|have no|has no|not looking for|no longer looking for)\b[^.!?,;]{0,30}\bany (?:ideas|suggestions|recommendations) for (?:(?:this|the) (?:weekend|week)|tonight)\b/i;
 
 /**
  * Third-party narrative: the sender tells us what someone else did or said. Abuse words inside such
@@ -385,7 +388,7 @@ export function classify(body: string): Classified {
   else if (!x.negatedAsk) out.category = CATEGORY_WORDS.find(([rx]) => rx.test(t))?.[1];
 
   if (abuse.length && !desire) return out;
-  if (RX.plans.test(t) && !x.negatedAsk) return { ...out, kind: "plans_request", category: out.category ?? "events" };
+  if (RX.plans.test(t) && !x.negatedAsk && !NEGATED_IDEAS_ASK.test(low)) return { ...out, kind: "plans_request", category: out.category ?? "events" };
   if (COFOUNDER_WORD.test(low)) {
     // A whole-message grammar excludes quoted, negated, hypothetical and third-person claims.
     // Unclear mentions stay out of the generic people-request path.
@@ -1092,7 +1095,7 @@ export function extractProfile(body: string, city?: CityId): Profile {
         && !/^\s*(?:(?:[a-z]+ly\s+)?(?:i|i'm|im|i'd|i'll|i've|we|you|he|she|they|my|it|that|this)\b|(?:[a-z]+ly\s+)?(?:would\s+(?:love|like|prefer)|want(?:ing)?|looking\s+for|hoping\s+to|trying\s+to|love\s+to|like\s+to|down\s+(?:for|to)|open\s+to|interested\s+in)\b)/i.test(part);
       const effNegAt = excluded ? 0 : negAt;
       const wantCtx = WANT_CTX.test(part);
-      if (neg && /\b(looking for|find|meet|anyone|anybody|someone|somebody|want|need|set me up|introduce|match|suggest|ideas|recommendations)\w*\b/.test(part.slice(negAt))) negatedAsk = true;
+      if (neg && /\b(looking for|find|meet|anyone|anybody|someone|somebody|want|need|set me up|introduce|match|suggest)\w*\b/.test(part.slice(negAt))) negatedAsk = true;
       // What is not under a negation: the taxonomy-label pass below reads only this.
       kept.push(part.slice(0, Number.isFinite(effNegAt) ? effNegAt : undefined));
       for (const [id, rxs] of Object.entries(WANT_LEX)) for (const rx of rxs) {

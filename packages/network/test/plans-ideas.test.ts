@@ -9,6 +9,7 @@ describe("plans request reading", () => {
       "got any ideas for this weekend?",
       "any suggestions for this weekend?",
       "any recommendations for the week?",
+      "any recommendations for this weekend in Greenpoint?",
     ]) {
       const r = classify(sample);
       expect(r.kind, sample).toBe("plans_request");
@@ -24,6 +25,10 @@ describe("plans request reading", () => {
       "any recommendations for tonight's dinner recipe?",
       "any ideas for the weekend sale at my shop?",
       "any suggestions for the week ahead on my project plan?",
+      "any ideas for this weekend with my kids' homework?",
+      "any ideas for the week in the office?",
+      "any ideas for tonight? I need to write a toast",
+      "any suggestions for the week, please, on my resume?",
     ]) {
       expect(classify(sample).kind, sample).not.toBe("plans_request");
     }
@@ -37,6 +42,11 @@ describe("plans request reading", () => {
     ]) {
       expect(classify(sample).kind, sample).not.toBe("plans_request");
     }
+  });
+
+  test("keeps a real ask next to a negated ideas clause", () => {
+    expect(classify("no ideas lol, any plans this weekend?").kind).toBe("plans_request");
+    expect(classify("I don't have ideas for dinner but I want to meet new people").kind).toBe("people_request");
   });
 
   test("keeps the plans asks it already reads", () => {
