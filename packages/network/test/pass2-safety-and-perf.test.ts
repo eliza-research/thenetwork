@@ -26,6 +26,7 @@ import {
 } from "../src/index.ts";
 import { understandPrompt } from "../src/extract.ts";
 import { createRelayClefCache, relayClassifierFromEnv } from "../service/relay-endpoint.ts";
+import { resolveMarketingAttributionUrl } from "../service/service.ts";
 import { llmUsageForDay } from "../service/review-judge.ts";
 import { dayOf } from "../service/cost.ts";
 import { Mini, START } from "./mini.ts";
@@ -752,5 +753,79 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(secondTick.noShowPings).toEqual([]);
     expect(secondTick.waitingNotices).toEqual(["m-order"]);
     expect(orderSent.map(s => s.kind)).toEqual(["no_show_ping", "waiting_notice"]);
+  });
+
+  test("resolveMarketingAttributionUrl enforces HTTPS without userinfo and restricts loopback to dev", () => {
+    expect(resolveMarketingAttributionUrl("https://hooks.example.com/attribution", { PLATFORM_ENV: "production", NODE_ENV: "production" }))
+      .toBe("https://hooks.example.com/attribution");
+    expect(resolveMarketingAttributionUrl("http://hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
+      .toBeUndefined();
+    expect(resolveMarketingAttributionUrl("https://user:pass@hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
+      .toBeUndefined();
+    expect(resolveMarketingAttributionUrl("http://127.0.0.1:4100/attribution", { PLATFORM_ENV: "production", NODE_ENV: "production" }))
+      .toBeUndefined();
+    expect(resolveMarketingAttributionUrl("http://localhost:4100/attribution", {}))
+      .toBeUndefined();
+    expect(resolveMarketingAttributionUrl("http://127.0.0.1:4100/attribution", { PLATFORM_ENV: "dev", NODE_ENV: "development" }))
+      .toBe("http://127.0.0.1:4100/attribution");
+    expect(resolveMarketingAttributionUrl("http://user@127.0.0.1:4100/attribution", { PLATFORM_ENV: "dev", NODE_ENV: "development" }))
+      .toBeUndefined();
+  });
+
+  test("MeetupCoordinator.removeMember scrubs checkedInIds, pendingDigest, heldDigest and clears digests on close", () => {
+    const vm = new VenueManager({ seedVenues: seedVenuesForCity("nyc") });
+    const venue = vm.listVenues("nyc").find(v => v.status === "active")!;
+    const startMs = START + 2 * HOUR;
+    const coord = new MeetupCoordinator({
+      venues: vm,
+      ratesPhotos: false,
+      party: (_m, id) => ({ id, firstName: id.toUpperCase(), age: 29, optedOut: false, confirmed: true }),
+      blocked: () => false,
+      privateFacts: () => ({ forbidden: [], canaries: [] }),
+      send: () => "deferred",
+    });
+    coord.registerMeetup({
+      meetupId: "m-group-remove",
+      app: "friends",
+      city: "nyc",
+      startMs,
+      participants: ["a1", "b1", "c1"],
+      primaryVenueId: venue.id,
+    });
+    const state = coord.exportState(false);
+    const rec = state.meetups[0]!;
+    rec.arrivedIds = ["a1", "b1"];
+    rec.checkedInIds = ["a1", "b1", "c1"];
+    rec.pendingDigest = [
+      { meetupId: "m-group-remove", memberId: "a1", state: "arrived", at: startMs },
+      { meetupId: "m-group-remove", memberId: "b1", state: "en_route", at: startMs + MINUTE },
+    ];
+    rec.heldDigest = [
+      { memberId: "a1", updates: [{ meetupId: "m-group-remove", memberId: "b1", state: "en_route", at: startMs + MINUTE }] },
+      {
+        memberId: "c1",
+        updates: [
+          { meetupId: "m-group-remove", memberId: "a1", state: "arrived", at: startMs },
+          { meetupId: "m-group-remove", memberId: "b1", state: "en_route", at: startMs + MINUTE },
+        ],
+      },
+    ];
+
+    coord.removeMember("a1", "m-group-remove");
+    expect(rec.closed).toBe(false);
+    expect(rec.confirmed).toEqual(["b1", "c1"]);
+    expect(rec.arrivedIds).toEqual(["b1"]);
+    expect(rec.checkedInIds).toEqual(["b1", "c1"]);
+    expect(rec.pendingDigest.map(u => u.memberId)).toEqual(["b1"]);
+    expect(rec.heldDigest).toEqual([
+      { memberId: "c1", updates: [{ meetupId: "m-group-remove", memberId: "b1", state: "en_route", at: startMs + MINUTE }] },
+    ]);
+
+    coord.removeMember("b1", "m-group-remove");
+    expect(rec.closed).toBe(true);
+    expect(rec.confirmed).toEqual(["c1"]);
+    expect(rec.checkedInIds).toEqual(["c1"]);
+    expect(rec.pendingDigest).toEqual([]);
+    expect(rec.heldDigest).toEqual([]);
   });
 });

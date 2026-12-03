@@ -978,4 +978,63 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     expect(allowed).toEqual(new Uint8Array([1, 2, 3]));
     expect(called).toBe(1);
   });
+
+  test("Gig lane work intros route through chooseGigIntroChannel defaulting to RelayShare and honoring warm_email", async () => {
+    const emails: Record<string, string> = { a: "worker@example.com", b: "poster@example.com" };
+    const sentEmails: string[] = [];
+    const wGig = new Mini(
+      [
+        { id: "a", name: "Ana Diaz", age: 29, area: "Williamsburg", interests: ["design"], quietHours: [23, 7] },
+        { id: "b", name: "Ben Ito", age: 34, area: "SoHo", interests: ["design"], quietHours: [23, 7] },
+      ],
+      { app: "peon", workIntroEmailOf: id => emails[id] },
+      {
+        sendWorkEmail: req => {
+          sentEmails.push(req.oppId);
+          return { delivered: true, sentAt: req.at };
+        },
+      },
+    );
+    await wGig.onboard("a", "b");
+
+    const defaultGigOppId = wGig.propose(["a", "b"], {
+      category: "professional",
+      objective: "Short-term design sprint",
+    });
+    await wGig.runUntil(() => wGig.net.opps.has(defaultGigOppId), 2 * DAY);
+    const defaultGigOpp = wGig.net.opps.get(defaultGigOppId)!;
+    defaultGigOpp.lane = "Gig";
+    await wGig.answerProbes(["a", "b"]);
+    expect(defaultGigOpp.stage).toBe("scheduled");
+    expect(defaultGigOpp.venue).toBeUndefined();
+    expect(defaultGigOpp.workIntro?.channel).toBe("RelayShare");
+    expect(sentEmails).toEqual([]);
+
+    const wGigEmail = new Mini(
+      [
+        { id: "a", name: "Ana Diaz", age: 29, area: "Williamsburg", interests: ["design"], quietHours: [23, 7] },
+        { id: "b", name: "Ben Ito", age: 34, area: "SoHo", interests: ["design"], quietHours: [23, 7] },
+      ],
+      { app: "peon", workIntroEmailOf: id => emails[id] },
+      {
+        sendWorkEmail: req => {
+          sentEmails.push(req.oppId);
+          return { delivered: true, sentAt: req.at };
+        },
+      },
+    );
+    await wGigEmail.onboard("a", "b");
+    const emailGigOppId = wGigEmail.propose(["a", "b"], {
+      category: "professional",
+      objective: "Short-term design sprint over email",
+    });
+    await wGigEmail.runUntil(() => wGigEmail.net.opps.has(emailGigOppId), 2 * DAY);
+    const emailGigOpp = wGigEmail.net.opps.get(emailGigOppId)!;
+    emailGigOpp.lane = "Gig";
+    emailGigOpp.tags.push("warm_email");
+    await wGigEmail.answerProbes(["a", "b"]);
+    expect(emailGigOpp.stage).toBe("scheduled");
+    expect(emailGigOpp.workIntro?.channel).toBe("WarmEmail");
+    expect(sentEmails).toEqual([emailGigOppId]);
+  });
 });

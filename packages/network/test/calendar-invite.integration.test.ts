@@ -58,8 +58,8 @@ for (const scenario of [provisionalAbsenceCountsOnce, reportedAbsenceCountsOnce,
 
 for (const wording of [
   { name: "records an explicit request", text: "It was great. I would love to meet them again.", consent: true },
-  { name: "uses the delivered prompt after an independent positive description", text: "I had a good time. I would love to meet them again.", consent: true, sentiment: "neutral" as const },
-  { name: "uses the delivered prompt after comma-joined feedback", text: "I had a good time, I would love to meet them again.", consent: true, sentiment: "neutral" as const },
+  { name: "uses the delivered prompt after an independent positive description", text: "I had a good time. I would love to meet them again.", consent: true },
+  { name: "uses the delivered prompt after comma-joined feedback", text: "I had a good time, I would love to meet them again.", consent: true },
   { name: "leaves a question on its earlier route", text: "I had a good time. I would love to meet again?", consent: false, sentiment: null },
   { name: "leaves an unbound other person on the earlier route", text: "I had a good time. I would love to meet again. I mean my cousin.", consent: false, sentiment: null },
   { name: "leaves a new people search on its earlier route", text: "I had a good time. Can you find me a new climbing partner?", consent: false, sentiment: null },

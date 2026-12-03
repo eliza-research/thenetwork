@@ -90,7 +90,7 @@ export function applyHead(w: ClefWeights, x: Record<string, number>): { face: nu
   return { face: dim("face"), body: dim("body"), overall: dim("overall") };
 }
 
-export type ClefFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+export type ClefFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; redirect?: RequestRedirect; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 export interface ClefCallOptions {
   token: string;
@@ -108,7 +108,7 @@ export async function clefRun(o: ClefCallOptions, req: ClefRequest, signal?: Abo
   const url = `${o.baseUrl ?? WORKERS_AI_BASE}/accounts/${encodeURIComponent(o.accountId)}/ai/run/${CLEF_MODEL_IDS[model]}`;
   const body = { model, state: req.state, questions: req.questions, ...(req.images?.length ? { images: req.images } : {}) };
   const f = o.fetch ?? (globalThis.fetch as unknown as ClefFetch);
-  const res = await f(url, { method: "POST", headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
+  const res = await f(url, { method: "POST", headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), redirect: "error", ...(signal ? { signal } : {}) });
   const j = (await res.json().catch(() => ({}))) as { success?: boolean; result?: ClefResult; errors?: { message?: string }[] };
   if (!res.ok || j.success === false || !j.result?.answers) throw new ClefError(`Workers AI ${res.status}: ${j.errors?.map(e => e.message).join("; ") || "no answers"}`, res.status);
   return j.result;

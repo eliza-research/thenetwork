@@ -64,6 +64,39 @@ describe("Pass 3 Wave 1: LLM telemetry, repair, and bounded caching", () => {
     }
   });
 
+  test("standard OpenAILLM chat calls set redirect error and never follow HTTP redirects", async () => {
+    let observedRedirect: RequestRedirect | undefined;
+    const mockClient = new OpenAILLM("synthetic-token", "gpt-6-luna", "https://llm.example/v1", {
+      fetch: async (_url, init) => {
+        observedRedirect = init.redirect;
+        return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "ok" } }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    expect(await mockClient.chat([{ role: "user", content: "Hi" }])).toBe("ok");
+    expect(observedRedirect).toBe("error");
+
+    const calls: string[] = [];
+    const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => {
+      const url = new URL(request.url);
+      calls.push(url.pathname);
+      if (url.pathname === "/v1/chat/completions") return Response.redirect(new URL("/redirected", url), 307);
+      return Response.json({ choices: [{ message: { content: "followed redirect" } }] });
+    } });
+    try {
+      const llm = new OpenAILLM("synthetic-redirect-token", "gpt-6-luna", new URL("/v1", server.url).href, {
+        maxRetries: 0,
+        retryBaseMs: 1,
+      });
+      await expect(llm.chat([{ role: "user", content: "Fixture" }])).rejects.toMatchObject({ code: "network" });
+      expect(calls).toEqual(["/v1/chat/completions"]);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   test("OpenAILLM serializes reasoning_effort and prompt_cache_key and reports cached token and fallback telemetry", async () => {
     const sentBodies: Array<{ url: string; body: Record<string, unknown> }> = [];
     const responses: ResponseInfo[] = [];

@@ -334,4 +334,91 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       await targetSql.close();
     }
   }, 120_000);
+
+  test("deleteAll with releaseHeldPhone scrubs person_boundary_signals and member_reliability, scopes work_intros under RLS, and 0123 enforces RLS on trajectory_deks and signup_attribution", async () => {
+    const url = await migratedDb("cutover_recycled_and_rls");
+    pgUrls.push(url);
+    const store = new PgPeopleStore(url);
+    const sql = new SQL({ url, max: 2 });
+    try {
+      const at = Date.UTC(2026, 10, 29, 12, 0, 0);
+      const personId = randomUUID();
+      const e164 = "+12125550188";
+      const hash = "d".repeat(64);
+      const memberId = "m_recycled_wi";
+      await store.createPerson({ id: personId, e164, method: "otp_sms", at, lowestAge: 28, phoneHash: hash });
+      await store.setPhoneHold(e164, "recycled_number", at);
+      await store.putMembership({
+        app: "peon",
+        personId,
+        memberId,
+        state: "active",
+        review: null,
+        firstName: "Recycled",
+        profile: {},
+        joinedAt: at,
+        leftAt: null,
+      });
+      await sql`insert into platform.person_boundary_signals (subject_person_id, subject_phone_hash, reporter_hash, app_id, kind, created_at)
+        values (${personId}, ${hash}, ${"e".repeat(64)}, 'ntwrk', 'post_meet_block', ${at})`;
+      await sql`insert into platform.member_reliability (person_id, phone_hash, strikes, updated_at)
+        values (${personId}, ${hash}, 3, ${at})`;
+
+      await sql`insert into network.members (app_id, id, name, home_city, age, person_id)
+        values ('peon', ${memberId}, 'Recycled', 'nyc', 28, ${personId}::uuid), ('peon', 'm_peer_wi', 'Peer', 'nyc', 30, null)`;
+      await sql`insert into network.opportunities (app_id, id, kind, category, city, objective, state, meeting_at)
+        values ('peon', 'opp_wi_rls_1', 'intro', 'professional', 'nyc', 'Hire intro', 'SCHEDULED', ${new Date(at)})`;
+      await sql`insert into network.participations (app_id, opportunity_id, member_id, role, status)
+        values ('peon', 'opp_wi_rls_1', ${memberId}, 'participant', 'confirmed'), ('peon', 'opp_wi_rls_1', 'm_peer_wi', 'participant', 'confirmed')`;
+      await sql`insert into network.work_intros (app_id, opportunity_id, channel, stage, updated_at)
+        values ('peon', 'opp_wi_rls_1', 'warm_email', 'introduced', ${new Date(at)})`;
+
+      const deletedAsService = await sql.begin(async tx => {
+        await tx`set local role network_service`;
+        await tx`select set_config('app.app_id', 'friends', true)`;
+        const svcStore = new PgPeopleStore(tx as unknown as SQL);
+        const ok = await svcStore.deleteAll(personId, e164, hash, at + 1000, true);
+        const [restored] = await tx<{ app_id: string | null }[]>`select current_setting('app.app_id', true) as app_id`;
+        return { ok, restored: restored?.app_id };
+      });
+      expect(deletedAsService).toEqual({ ok: true, restored: "friends" });
+
+      expect(await sql`select id from platform.person_boundary_signals where subject_phone_hash = ${hash} or subject_person_id = ${personId}`).toEqual([]);
+      expect(await sql`select person_id from platform.member_reliability where phone_hash = ${hash} or person_id = ${personId}`).toEqual([]);
+      expect(await sql`select opportunity_id from network.work_intros where app_id = 'peon' and opportunity_id = 'opp_wi_rls_1'`).toEqual([]);
+
+      const rlsFlags = await sql<{ fqname: string; enabled: boolean; forced: boolean }[]>`
+        select n.nspname || '.' || c.relname as fqname,
+               c.relrowsecurity as enabled,
+               c.relforcerowsecurity as forced
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where (n.nspname = 'analytics' and c.relname = 'trajectory_deks')
+           or (n.nspname = 'platform' and c.relname = 'signup_attribution')
+        order by fqname
+      `;
+      expect(rlsFlags).toEqual([
+        { fqname: "analytics.trajectory_deks", enabled: true, forced: true },
+        { fqname: "platform.signup_attribution", enabled: true, forced: true },
+      ]);
+
+      const policies = await sql<{ schemaname: string; tablename: string; policyname: string; roles: string[] }[]>`
+        select schemaname, tablename, policyname, roles
+        from pg_policies
+        where (schemaname = 'analytics' and tablename = 'trajectory_deks')
+           or (schemaname = 'platform' and tablename = 'signup_attribution')
+        order by schemaname, tablename, policyname
+      `;
+      for (const p of policies) {
+        expect(p.roles.some(r => r.startsWith("network_observatory"))).toBe(false);
+      }
+      expect(policies.filter(p => p.tablename === "trajectory_deks").map(p => p.policyname).sort())
+        .toEqual(["platform_all", "service_all"]);
+      expect(policies.filter(p => p.tablename === "signup_attribution").map(p => p.policyname).sort())
+        .toEqual(["platform_all", "service_all"]);
+    } finally {
+      await sql.close();
+      await store.close();
+    }
+  }, 120_000);
 });

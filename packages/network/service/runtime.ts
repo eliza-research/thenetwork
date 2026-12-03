@@ -1963,10 +1963,8 @@ export class NetworkRuntime {
         await tx`select set_config('app.app_id', 'slop', true), set_config('app.current_app', 'slop', true)`;
         try {
           await tx`delete from platform.external_sourcing_tickets where app_id = ${app} and member_id = ${id}`;
-          if (app === "slop") {
-            await tx`update platform.external_prospects set converted_member_id = null, updated_at = ${new Date(this.clock.now())}
-              where converted_member_id = ${id}`;
-          }
+          await tx`update platform.external_prospects set converted_member_id = null, updated_at = ${new Date(this.clock.now())}
+            where converted_member_id = ${id}`;
         } finally {
           await tx`select set_config('app.app_id', ${app}, true), set_config('app.current_app', ${app}, true)`;
         }

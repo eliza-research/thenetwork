@@ -8,10 +8,11 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, TAG_BY_ID, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DOMAIN_LABELS, DOMAIN_TO_APP, formatAnchorOrQuorumCancel, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, TAG_BY_ID, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type Intent, type LLM, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
+import { isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { modelReviewJudge, REVIEW_JUDGE_REVIEWER, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { engineJudgeLimitsFromEnv, llmUsageForDay, ReviewJudgeWorker, reviewJudgeLimitsFromEnv } from "./review-judge.ts";
 import { pendingReportReplyNames, storedInviterCurrent, type ActionResult, type AgentStandingResult, type NetworkOptions, type NetworkState, type PendingReportChoice, type ReviewDecision, type ReviewOptions, type StandingView } from "../src/network.ts";
@@ -257,6 +258,25 @@ export const CONTEXT_UNAVAILABLE_REPLY = "Sorry, I can't help with that right no
 const contextUnavailableReply = (id: string): CollectedReply => ({id: `sys:${id}:context`, body: CONTEXT_UNAVAILABLE_REPLY, kind: "reply"});
 export const WEBHOOK_PATH = "/webhooks/blooio";
 export const LUMA_WEBHOOK_PATH = "/webhooks/luma";
+
+export function resolveMarketingAttributionUrl(
+  raw: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (parsed.username || parsed.password) return undefined;
+  if (isLoopbackHostname(parsed.hostname)) {
+    return isDevLoopbackUrl(trimmed, env) ? parsed.href : undefined;
+  }
+  return parsed.protocol === "https:" ? parsed.href : undefined;
+}
 /**
  * STOP, START, HELP and "leave <app>" have one owner: this service, inside the signed turn
  * (POST /internal/turn) or the legacy webhook. The handled turn reports the change as `consent`, and the
@@ -1884,7 +1904,8 @@ export class NetworkService implements RuntimeHost {
       await this.photoRelay.endFor(personId);
       await this.photos.deleteFor(personId);
       await this.dropRatings(personId);
-      await this.sql`delete from platform.member_work_modes where person_id = ${personId}::uuid`.catch(() => {});
+      await this.sql`delete from platform.member_work_modes where person_id = ${personId}::uuid`
+        .catch(e => this.log(`[age-lowered] member_work_modes cleanup failed: ${(e as Error).message}`));
       for (const m of await this.people.memberships(personId)) {
         const lanesPrefs = m.profile?.lanesPreferences;
         if (lanesPrefs && typeof lanesPrefs === "object" && !Array.isArray(lanesPrefs)) {
@@ -1893,7 +1914,7 @@ export class NetworkService implements RuntimeHost {
             ? lp.publicTags.filter((tagId): tagId is string => {
                 if (typeof tagId !== "string") return false;
                 const node = TAG_BY_ID.get(tagId);
-                return !!node && node.teenAllowed && node.allAgesSafe && !node.adultSubstance && !node.sensitive;
+                return !!node && node.teenAllowed && node.allAgesSafe && !node.adultSubstance && !node.sensitive && !isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet]);
               })
             : undefined;
           const nextProfile = { ...m.profile };
@@ -1902,7 +1923,8 @@ export class NetworkService implements RuntimeHost {
           } else {
             delete nextProfile.lanesPreferences;
           }
-          await this.people.putMembership({ ...m, profile: nextProfile }).catch(() => {});
+          await this.people.putMembership({ ...m, profile: nextProfile })
+            .catch(e => this.log(`[age-lowered] membership profile cleanup failed (${m.app}): ${(e as Error).message}`));
         }
         const rt = this.runtimeFor(m.app);
         if (!rt) continue;
@@ -1914,7 +1936,7 @@ export class NetworkService implements RuntimeHost {
             const rows = await tx<{ tag_id: string; polarity: string }[]>`select tag_id, polarity from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId}`;
             for (const row of rows) {
               const node = TAG_BY_ID.get(row.tag_id);
-              if (!node || !node.teenAllowed || !node.allAgesSafe || node.adultSubstance || node.sensitive) {
+              if (!node || !node.teenAllowed || !node.allAgesSafe || node.adultSubstance || node.sensitive || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
                 await tx`delete from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId} and tag_id = ${row.tag_id} and polarity = ${row.polarity}`;
               }
             }
@@ -1923,7 +1945,7 @@ export class NetworkService implements RuntimeHost {
           await tx`delete from network.peon_gig_outcomes where app_id = ${m.app} and (poster_id = ${m.memberId} or worker_id = ${m.memberId}) and scam_flagged = false`;
           await tx`delete from network.exchange_items where app_id = ${m.app} and member_id = ${m.memberId}`;
           await tx`delete from network.external_rec_feedback where app_id = ${m.app} and member_id = ${m.memberId} and (domain <> 'friendship' or provider <> 'municipal_opendata')`;
-        }).catch(() => {});
+        }).catch(e => this.log(`[age-lowered] member data cleanup failed (${m.app}): ${(e as Error).message}`));
       }
     }
     if (confirmedUnderage(age)) return this.finishUnderageCleanup(personId);
@@ -2000,30 +2022,36 @@ export class NetworkService implements RuntimeHost {
         landing_path = coalesce(excluded.landing_path, platform.signup_attribution.landing_path)`
       .catch(e => this.log(`[attribution] failed to record signup attribution (${appId}): ${(e as Error).message}`));
 
-    const webhookUrl = this.env.MARKETING_ATTRIBUTION_URL?.trim();
-    if (ctx.isAdultVerified && webhookUrl) {
-      void fetch(webhookUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          app: appId,
-          memberId: ctx.memberId,
-          isAdultVerified: true,
-          attribution: {
-            utmSource: clip(ctx.attribution.utmSource),
-            utmMedium: clip(ctx.attribution.utmMedium),
-            utmCampaign: clip(ctx.attribution.utmCampaign),
-            utmContent: clip(ctx.attribution.utmContent),
-            qrCode,
-            mcCode: clip(ctx.attribution.mcCode),
-            desireLane: clip(ctx.attribution.desireLane),
-            entrySurface,
-            landingPath: clip(ctx.attribution.landingPath, 256),
-          },
-          at: at.toISOString(),
-        }),
-        signal: AbortSignal.timeout(3_000),
-      }).catch(e => this.log(`[attribution] marketing webhook skipped: ${(e as Error).message}`));
+    const rawWebhookUrl = this.env.MARKETING_ATTRIBUTION_URL?.trim();
+    if (ctx.isAdultVerified && rawWebhookUrl) {
+      const webhookUrl = resolveMarketingAttributionUrl(rawWebhookUrl, this.env);
+      if (!webhookUrl) {
+        this.log(`[attribution] marketing webhook skipped: invalid url`);
+      } else {
+        void fetch(webhookUrl, {
+          method: "POST",
+          redirect: "error",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            app: appId,
+            memberId: ctx.memberId,
+            isAdultVerified: true,
+            attribution: {
+              utmSource: clip(ctx.attribution.utmSource),
+              utmMedium: clip(ctx.attribution.utmMedium),
+              utmCampaign: clip(ctx.attribution.utmCampaign),
+              utmContent: clip(ctx.attribution.utmContent),
+              qrCode,
+              mcCode: clip(ctx.attribution.mcCode),
+              desireLane: clip(ctx.attribution.desireLane),
+              entrySurface,
+              landingPath: clip(ctx.attribution.landingPath, 256),
+            },
+            at: at.toISOString(),
+          }),
+          signal: AbortSignal.timeout(3_000),
+        }).catch(e => this.log(`[attribution] marketing webhook skipped: ${(e as Error).message}`));
+      }
     }
   }
 

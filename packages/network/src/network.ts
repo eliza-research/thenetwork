@@ -21,7 +21,7 @@
 //  - Network capital. Every NC ledger event goes to one typed emitter (onLedger); the levers are read
 //    through an optional reader (capital.ts); gaming flags wait in the review queue as "fraud" items.
 import {
-  ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, checkExternalEventT24Quorum, checkPublishExternalEvent,
+  ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, checkExternalEventT24Quorum, checkPublishExternalEvent, chooseGigIntroChannel,
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
   evaluateExternalSourcingTrigger, evaluateFollowupSend, evaluateVenueQuarantine, evaluateVenueRedLines, extractMemberRedLines, fromLocal, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isLaunchCity, isLoopbackHostname, isMinor,
   isNameOnlyVenueListing, isOwnCalendarIcsUrl, isVenueAlcoholCentric, isVenueAllAges, isVenueOpenAt, localParts, LeakGuard, MINUTE, pickPrimaryAndBackupVenue, proposeTopOne, quoteStillOpen, rejectAndPivot, rerankTopVenuesWithLLM,
@@ -5571,6 +5571,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     return (
       !!o.seat ||
       o.lane === "Cofounder" ||
+      o.lane === "Gig" ||
       (isBusinessDomain(this.app.id) && o.category === "professional") ||
       o.tags.some(t => ConsentNetwork.WORK_ONTOLOGY_TAGS.has(t))
     );
@@ -6364,21 +6365,34 @@ export class ConsentNetwork implements NetworkUnderTest {
       ? candPicks.filter(t => mgrPicks.includes(t) && t >= now + MIN_NOTICE).sort((a, b) => a - b)[0]
       : undefined;
     const wantsVideo = o.tags.includes("video") || o.tags.includes("video_call") || commonVideoSlot !== undefined;
-    const selectedChannel = selectWorkIntroChannel({
-      candAge,
-      mgrAge,
-      candOptedIn,
-      mgrOptedIn,
-      candHasEmail: !!candEmail,
-      mgrHasEmail: !!mgrEmail,
-      mutualSlotConfirmed: commonVideoSlot !== undefined,
-      wantsVideo,
-    });
+    const wantsEmail = o.tags.includes("email") || o.tags.includes("warm_email");
+    const selectedChannel = o.lane === "Gig"
+      ? chooseGigIntroChannel(
+          candAge,
+          mgrAge,
+          candOptedIn,
+          mgrOptedIn,
+          !!candEmail,
+          !!mgrEmail,
+          wantsEmail,
+          commonVideoSlot !== undefined,
+          wantsVideo,
+        )
+      : selectWorkIntroChannel({
+          candAge,
+          mgrAge,
+          candOptedIn,
+          mgrOptedIn,
+          candHasEmail: !!candEmail,
+          mgrHasEmail: !!mgrEmail,
+          mutualSlotConfirmed: commonVideoSlot !== undefined,
+          wantsVideo,
+        });
     if (selectedChannel === "NoChannel") {
       this.close(o, "work_intro_no_channel", { releasePartial: true });
       return;
     }
-    const introSubject = o.seat ? this.seatTitle(o.seat.id) : o.lane === "Cofounder" ? "Cofounder intro" : "Work intro";
+    const introSubject = o.seat ? this.seatTitle(o.seat.id) : o.lane === "Cofounder" ? "Cofounder intro" : o.lane === "Gig" ? "Gig intro" : "Work intro";
     let channel = selectedChannel;
     let emailSentAt: number | undefined;
     let videoUrl: string | undefined;

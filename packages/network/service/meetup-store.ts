@@ -40,6 +40,7 @@ import {
   computeApprovedExternalCap,
   evaluateExternalEventT24Quorum,
   externalEventMaxHeadcount,
+  externalEventT24Hours,
   isSanctionedExternalEventSource,
 } from "../../core/src/generated/externalEventBridge.ts";
 import {
@@ -1177,10 +1178,8 @@ export async function sweepExternalEventT24Quorum(
       `;
       if (!event) return undefined;
       const hoursToStart = Math.ceil((event.start_at.getTime() - clockMs) / 3_600_000);
-      let outcome = evaluateExternalEventT24Quorum(
-        event.confirmed_network_anchors, event.confirmed_network_total, 0, hoursToStart,
-      );
-      if (outcome === "cancel_low_quorum") {
+      let currentApproved = 0;
+      if (hoursToStart <= externalEventT24Hours) {
         const approved = await tx<{
           id: string;
           platform: string;
@@ -1194,7 +1193,6 @@ export async function sweepExternalEventT24Quorum(
           where event_id = ${id} and status = 'approved' and (platform <> 'luma' or luma_confirmed_at is not null)
         `;
         const accounts = accountsFor(tx);
-        let currentApproved = 0;
         for (const guest of approved) {
           const phoneHash = guest.luma_review_phone_hash;
           const basicGuestOk = !guest.safety_flag
@@ -1225,10 +1223,10 @@ export async function sweepExternalEventT24Quorum(
             }
           }
         }
-        outcome = evaluateExternalEventT24Quorum(
-          event.confirmed_network_anchors, event.confirmed_network_total, currentApproved, hoursToStart,
-        );
       }
+      const outcome = evaluateExternalEventT24Quorum(
+        event.confirmed_network_anchors, event.confirmed_network_total, currentApproved, hoursToStart,
+      );
       if (outcome === "cancel_no_anchor" || outcome === "cancel_low_quorum") {
         const status = outcome === "cancel_no_anchor" ? "cancelled_no_anchor" : "cancelled_low_quorum";
         await tx`update platform.external_events set status = ${status}, updated_at = ${new Date(clockMs)} where id = ${id}`;
@@ -1552,7 +1550,12 @@ export async function upsertSourcingTicket(
   appId: AppId,
   ticket: UpsertSourcingTicketInput
 ): Promise<{ ok: true; id: string } | { ok: false; reason: "forbidden_app" | "quality_gate_failed" | "invalid_transition" }> {
-  if (!canReadExternalProspectInApp(appCodeOf(appId))) {
+  const targetApp = ticket.appId ?? appId;
+  if (
+    (ticket.appId && ticket.appId !== appId) ||
+    isBusinessDomain(targetApp) ||
+    (ticket.state === "warm_invite" && !canReadExternalProspectInApp(appCodeOf(targetApp)))
+  ) {
     return { ok: false, reason: "forbidden_app" };
   }
   const normalizedCity = ticket.city.trim().toLowerCase();
@@ -1569,7 +1572,7 @@ export async function upsertSourcingTicket(
           select id, prospect_id, prospect_dedupe_hash
           from platform.external_sourcing_tickets
           where id = ${ticket.id} and state = 'quality_gate' and prospect_id is not null
-            and city = ${normalizedCity} and app_id = ${ticket.appId ?? "slop"} and member_id = ${ticket.memberId}
+            and city = ${normalizedCity} and app_id = ${targetApp} and member_id = ${ticket.memberId}
             and assigned_persona_id = ${ticket.assignedPersonaId}
             and (${ticket.prospectId ?? null}::text is null or prospect_id = ${ticket.prospectId ?? null})
             and (${ticket.prospectDedupeHash ?? null}::text is null or prospect_dedupe_hash = ${ticket.prospectDedupeHash ?? null})
@@ -1614,7 +1617,7 @@ export async function upsertSourcingTicket(
         assigned_persona_id, review_item_id, booked_opportunity_id,
         state, off_app_sms_opted_in, venue_id, closed_reason, updated_at
       ) values (
-        ${ticket.id}, ${normalizedCity}, ${ticket.appId ?? "slop"}, ${ticket.memberId},
+        ${ticket.id}, ${normalizedCity}, ${targetApp}, ${ticket.memberId},
         ${ticket.prospectId ?? null}, ${ticket.prospectDedupeHash ?? null},
         ${ticket.assignedPersonaId}, ${ticket.reviewItemId ?? null}, ${ticket.bookedOpportunityId ?? null},
         ${ticket.state}, ${ticket.offAppSmsOptedIn === true}, ${ticket.venueId ?? null},
@@ -1642,7 +1645,7 @@ export async function upsertSourcingTicket(
       set state = 'closed',
         closed_reason = case when state = 'warm_invite' then ${ticket.closedReason ?? null} else closed_reason end,
         updated_at = case when state = 'warm_invite' then coalesce(${nowRef}::timestamptz, now()) else updated_at end
-      where id = ${ticket.id} and state in ('warm_invite', 'closed')
+      where id = ${ticket.id} and app_id = ${targetApp} and state in ('warm_invite', 'closed')
       returning id
     `;
     return closed?.id;
@@ -1818,7 +1821,7 @@ export class PgMeetupStore {
     return purgeExpiredProspects(this.sql, nowMs);
   }
   upsertSourcingTicket(appId: AppId, ticket: UpsertSourcingTicketInput) {
-    return upsertSourcingTicket(this.sql, appId, ticket);
+    return upsertSourcingTicket(this.sql, appId, { ...ticket, nowMs: ticket.nowMs ?? this.clock.now() });
   }
   cityReadinessSnapshot(city?: string) {
     return cityReadinessSnapshot(this.sql, city);

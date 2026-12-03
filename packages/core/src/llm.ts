@@ -465,7 +465,7 @@ async function chatCompletions(
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),
-        ...(opts.singleRequest ? { redirect: "error" } : {}),
+        redirect: "error",
         ...(signals.length ? { signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0] } : {}),
       });
       text = await res.text();

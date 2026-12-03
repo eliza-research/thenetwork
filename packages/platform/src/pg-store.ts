@@ -16,7 +16,7 @@ import { resolveConsent, type ConsentEvent, type ConsentLast } from "./consent.t
 import { DEFAULT_MEMBER_WORK_MODES } from "../../core/src/types.ts";
 import { LONG_RATE_WINDOWS } from "./store.ts";
 import type { AgeFloorRecord, AppLeaveAdmission, AppLeaveInput, Ban, BirthRecord, CarrierStopEvidence, HitResult, HitRule, MemberDomainRecord, MemberWorkModesRecord, Membership, OtpChallenge, PendingKind, PendingText, PeopleStore, Person, PhoneChange, PhoneHold, PhoneIdentity, PhoneMethod, PhoneMove, PhoneMoveResult, RateBucket, RateBucketRead, RecordedMemberAge, Session, SetMemberDomainInput, SetWorkModesInput, ShareGrant, SignupAge, SignupBirth, StaffBanProjection, TeenAgeFactsRow } from "./store.ts";
-import { type AgeReading, type AgeStanding, ageWrite, createdFirstExact, createdReadings, effectiveAgeAt, floorAfterErasure, mergedFloors, movedPersonAge, verifiedBrowserBirthWrite, type TeenBarReason } from "./age.ts";
+import { type AgeReading, type AgeStanding, ageWrite, createdFirstExact, createdReadings, effectiveAgeAt, floorAfterErasure, mergedFloors, movedPersonAge, readingAge, verifiedBrowserBirthWrite, type TeenBarReason } from "./age.ts";
 
 type Row = Record<string, any>;
 const ms = (v: unknown): number | null => (v === null || v === undefined ? null : new Date(v as string | Date).getTime());
@@ -123,7 +123,13 @@ async function writeAgeReading(tx: SQL, personId: string | null, phoneHash: stri
   if (personId && w.person) await putPersonAge(tx, personId, w.person);
   await putAgeFloor(tx, phoneHash, w.floor);
   if (w.bar) await barTeenPoolIn(tx, phoneHash, "conflict", at);
-  return readAgeStanding(tx, personId, phoneHash, false);
+  const after = await readAgeStanding(tx, personId, phoneHash, false);
+  const statedAge = readingAge(stated, at);
+  const effective = effectiveAgeAt(after, at);
+  if ((validAge(statedAge) && statedAge < ADULT_AGE) || (validAge(effective) && effective < ADULT_AGE)) {
+    await tx`select platform.purge_bound_external_prospects(${phoneHash}, 'underage', null)`;
+  }
+  return after;
 }
 const phone = (r: Row): PhoneIdentity => ({ e164: r.e164, personId: r.person_id, verifiedAt: ms(r.verified_at)!, method: r.method, lastSeenAt: ms(r.last_seen_at), hold: r.hold ?? null });
 const membership = (r: Row): Membership => ({
@@ -236,6 +242,11 @@ export class PgPeopleStore implements PeopleStore {
       await putPersonAge(tx, member.personId, change);
       if (birth.eligibility) await this.writeSignupAge(tx, member.personId, birth.eligibility);
       if (change.bar) await barTeenPoolIn(tx, phoneHash, "conflict", at);
+      const birthAge = readingAge({ kind: "birthDate", birthDate: birth.birthKey }, at);
+      const effective = effectiveAgeAt(await readAgeStanding(tx, member.personId, phoneHash, false), at);
+      if ((validAge(birthAge) && birthAge < ADULT_AGE) || (validAge(effective) && effective < ADULT_AGE)) {
+        await tx`select platform.purge_bound_external_prospects(${phoneHash}, 'underage', null)`;
+      }
       return true;
     };
     return transaction ? save(transaction) : this.sql.begin(save);
@@ -296,10 +307,6 @@ export class PgPeopleStore implements PeopleStore {
       if (!legacy) return;
     }
     await writeAgeReading(tx, member.person_id, phoneHash, { kind: "age", age }, at);
-    // spec/externalMatchmaker.md, "Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry".
-    if (validAge(age) && age < ADULT_AGE) {
-      await tx`select platform.purge_bound_external_prospects(${phoneHash}, 'underage', null)`;
-    }
     return { personId: member.person_id, phoneHash };
   }
 
@@ -994,6 +1001,18 @@ export class PgPeopleStore implements PeopleStore {
               luma_review_phone_hash = null, luma_confirmed_at = null, updated_at = ${ts(at)}
           where luma_review_phone_hash = ${hash}`;
       }
+      if (releaseHeldPhone && (hash || personId)) {
+        await tx`
+          delete from platform.person_boundary_signals
+          where (${hash}::text is not null and subject_phone_hash = ${hash})
+             or (${personId}::text is not null and subject_person_id = ${personId})
+        `;
+        await tx`
+          delete from platform.member_reliability
+          where (${hash}::text is not null and phone_hash = ${hash})
+             or (${personId}::text is not null and person_id = ${personId})
+        `;
+      }
       // Scrub external prospects & sourcing tickets under slop RLS scope (restoring previous session config).
       if (hash || memberIds.length) {
         const [prevScope] = await tx<{ cur_app: string | null; app_id: string | null }[]>`
@@ -1069,14 +1088,32 @@ export class PgPeopleStore implements PeopleStore {
                or (${memberIds.length > 0} and member_id = any(${tx.array(memberIds, "TEXT")}))
           `;
         }
-        if (privs?.can_del_wi && memberIds.length) {
-          await tx`
-            delete from network.work_intros
-            where opportunity_id in (
-              select opportunity_id from network.participations
-              where member_id = any(${tx.array(memberIds, "TEXT")})
-            )
+        if (privs?.can_del_wi && memberRows.length) {
+          const [prevAppScope] = await tx<{ app_id: string | null }[]>`
+            select current_setting('app.app_id', true) as app_id
           `;
+          const membersByApp = new Map<string, string[]>();
+          for (const r of memberRows) {
+            const list = membersByApp.get(r.app_id);
+            if (list) list.push(r.member_id);
+            else membersByApp.set(r.app_id, [r.member_id]);
+          }
+          try {
+            for (const [appId, appMemberIds] of membersByApp) {
+              await tx`select set_config('app.app_id', ${appId}, true)`;
+              await tx`
+                delete from network.work_intros
+                where app_id = ${appId}
+                  and opportunity_id in (
+                    select opportunity_id from network.participations
+                    where app_id = ${appId}
+                      and member_id = any(${tx.array(appMemberIds, "TEXT")})
+                  )
+              `;
+            }
+          } finally {
+            await tx`select set_config('app.app_id', ${prevAppScope?.app_id ?? ""}, true)`;
+          }
         }
       }
       const [seen] = releaseHeldPhone && target ? await tx`select last_seen_at from platform.phone_identities where e164 = ${target}` : [];

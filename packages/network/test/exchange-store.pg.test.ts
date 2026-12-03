@@ -167,4 +167,111 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       await dropDb(url);
     }
   });
+
+  test("handleExchangeStaff restore rechecks owner adult/standing/ban status and tier active-item cap", async () => {
+    const url = await migratedDb("exchange_store_restore_recheck");
+    const sql = new SQL({ url, max: 4 });
+    const staffUser = {
+      id: "staff-safety-recheck",
+      roles: ["safety" as const],
+      grants: [{ role: "safety" as const, app: "ntwrk" }],
+      via: "token" as const,
+    };
+    const deps: ExchangeStaffDeps = {
+      transaction: (_app, run) => sql.begin(tx => run(tx as unknown as SQL)),
+      writeAudit: writeExchangeStaffAudit,
+      now: () => NOW,
+      qualityBandForMember: async (_tx, memberId) => memberId === "mem_ex_cap" ? "Q1Probationary" : "Q2Standard",
+    };
+    const postMod = (id: string, action: "remove" | "restore", reason: string) =>
+      handleExchangeStaff(
+        deps,
+        new Request(`https://ops.ntwrk.party/exchange/${id}/${action}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ reason }),
+        }),
+        {
+          app: "ntwrk",
+          path: `/exchange/${id}/${action}`,
+          url: new URL(`https://ops.ntwrk.party/exchange/${id}/${action}`),
+          user: staffUser,
+        },
+      );
+
+    try {
+      const bannedPersonId = "11111111-1111-4111-8111-111111111111";
+      await sql`insert into platform.people (id, lowest_age, phone_hash) values (${bannedPersonId}::uuid, 29, ${"b".repeat(64)})`;
+      await sql`
+        insert into network.members (app_id, id, name, home_city, age, person_id)
+        values
+          ('ntwrk', 'mem_ex_minor', 'MinorNow', 'nyc', 28, null),
+          ('ntwrk', 'mem_ex_banned', 'BannedNow', 'nyc', 29, ${bannedPersonId}::uuid),
+          ('ntwrk', 'mem_ex_cap', 'CappedNow', 'nyc', 28, null)
+      `;
+
+      const minorItem = await sql.begin(tx =>
+        createExchangeItem(tx as unknown as SQL, {
+          memberId: "mem_ex_minor",
+          memberAge: 28,
+          qualityBand: "Q2Standard",
+          draft: BASE_DRAFT,
+          now: NOW,
+        }),
+      );
+      const bannedItem = await sql.begin(tx =>
+        createExchangeItem(tx as unknown as SQL, {
+          memberId: "mem_ex_banned",
+          memberAge: 29,
+          qualityBand: "Q2Standard",
+          draft: BASE_DRAFT,
+          now: NOW,
+        }),
+      );
+      const cappedItem = await sql.begin(tx =>
+        createExchangeItem(tx as unknown as SQL, {
+          memberId: "mem_ex_cap",
+          memberAge: 28,
+          qualityBand: "Q1Probationary",
+          draft: BASE_DRAFT,
+          now: NOW,
+        }),
+      );
+      if (!minorItem.ok || !bannedItem.ok || !cappedItem.ok) throw new Error("expected seed items");
+
+      expect((await postMod(minorItem.item.id, "remove", "Hold pending age review"))?.status).toBe(200);
+      expect((await postMod(bannedItem.item.id, "remove", "Hold pending safety review"))?.status).toBe(200);
+      expect((await postMod(cappedItem.item.id, "remove", "Hold pending review"))?.status).toBe(200);
+
+      await sql`update network.members set age = 16 where app_id = 'ntwrk' and id = 'mem_ex_minor'`;
+      const restoreMinor = await postMod(minorItem.item.id, "restore", "Attempt restore after age lowered");
+      expect(restoreMinor?.status).toBe(409);
+      expect(await restoreMinor?.json()).toEqual({ ok: false, error: "owner_not_adult" });
+
+      await sql`insert into platform.bans (id, scope, person_id, phone_hash, reason, banned_by)
+        values ('ban-ex-1', 'person', ${bannedPersonId}::uuid, ${"b".repeat(64)}, 'safety', 'staff')`;
+      const restoreBanned = await postMod(bannedItem.item.id, "restore", "Attempt restore for banned owner");
+      expect(restoreBanned?.status).toBe(409);
+      expect(await restoreBanned?.json()).toEqual({ ok: false, error: "owner_ineligible" });
+
+      for (let i = 0; i < 2; i++) {
+        const fill = await sql.begin(tx =>
+          createExchangeItem(tx as unknown as SQL, {
+            memberId: "mem_ex_cap",
+            memberAge: 28,
+            qualityBand: "Q1Probationary",
+            draft: { ...BASE_DRAFT, title: `Active fill #${i + 1}` },
+            now: NOW + i + 1,
+          }),
+        );
+        expect(fill.ok).toBe(true);
+      }
+      const restoreCapped = await postMod(cappedItem.item.id, "restore", "Attempt restore above tier cap");
+      expect(restoreCapped?.status).toBe(409);
+      expect(await restoreCapped?.json()).toEqual({ ok: false, error: "tier_limit_or_category_blocked" });
+    } finally {
+      await sql.close();
+      await dropDb(url);
+    }
+  });
 });

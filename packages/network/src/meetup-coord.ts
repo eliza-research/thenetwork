@@ -1112,7 +1112,19 @@ export class MeetupCoordinator {
       if (meetupId !== undefined && m.meetupId !== meetupId && m.oppId !== meetupId) continue;
       m.confirmed = m.confirmed.filter(id => id !== memberId);
       m.arrivedIds = m.arrivedIds.filter(id => id !== memberId);
-      if (m.confirmed.length < 2) m.closed = true;
+      m.checkedInIds = m.checkedInIds.filter(id => id !== memberId);
+      m.pendingDigest = m.pendingDigest.filter(u => u.memberId !== memberId);
+      if (m.heldDigest) {
+        m.heldDigest = m.heldDigest
+          .filter(entry => entry.memberId !== memberId)
+          .map(entry => ({ ...entry, updates: entry.updates.filter(u => u.memberId !== memberId) }))
+          .filter(entry => entry.updates.length > 0);
+      }
+      if (m.confirmed.length < 2) {
+        m.closed = true;
+        m.pendingDigest = [];
+        m.heldDigest = [];
+      }
     }
   }
 

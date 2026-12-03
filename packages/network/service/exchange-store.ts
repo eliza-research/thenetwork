@@ -3,6 +3,7 @@ import {
   checkChildcareOrRideshareBoundary,
   checkExchangeContraband,
   checkFhaCompliance,
+  earliestDayKeyOf,
   exchangeAgeAllowed,
   exchangeGenderPrefAllowed,
   exchangeListingAllowedForTier,
@@ -14,6 +15,7 @@ import {
   toSpecExchangeMode,
   toSpecExchangeSide,
   toSpecExchangeSubCategory,
+  validAge,
   type City,
   type ExchangeCategory,
   type ExchangeItem,
@@ -24,6 +26,7 @@ import {
   type MemberId,
 } from "@thenetwork/core";
 import type { QualityBand } from "../../core/src/generated/qualityAndLeague.ts";
+import { ageOnDay, signupAgeAt } from "../../core/src/generated/memberAge.ts";
 import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
 import type { StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
 import { standingIntentRecheckDue } from "../../core/src/generated/standingIntent.ts";
@@ -498,6 +501,7 @@ export interface ExchangeStaffDeps {
   transaction<T>(app: AppId, run: (tx: SQL) => Promise<T>): Promise<T>;
   writeAudit(tx: SQL, entry: ExchangeStaffAudit): Promise<void>;
   now(): number;
+  qualityBandForMember?(tx: SQL, memberId: MemberId): Promise<QualityBand>;
 }
 
 export interface ExchangeStaffRoute {
@@ -636,6 +640,150 @@ export async function handleExchangeStaff(
           detail: { decision },
         });
         return { kind: "conflict" as const, error };
+      }
+      await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${existing.member_id}`}))`;
+      const [owner] = await tx<{
+        account_status: string;
+        opted_out: boolean;
+        member_age: number | null;
+        person_id: string | null;
+        person_deleted_at: Date | null;
+        person_lowest_age: number | null;
+        person_birth_date: number | null;
+        person_birth_youngest: number | null;
+        floor_lowest_age: number | null;
+        floor_birth_youngest: number | null;
+        signup_initial_minor_age: number | null;
+        signup_eligible_at: Date | null;
+        membership_state: string | null;
+        banned: boolean;
+        safety_held: boolean;
+        quarantined: boolean;
+        minor_signal: boolean;
+      }[]>`
+        select
+          m.account_status,
+          m.opted_out,
+          m.age as member_age,
+          m.person_id::text as person_id,
+          p.deleted_at as person_deleted_at,
+          p.lowest_age as person_lowest_age,
+          p.birth_date as person_birth_date,
+          p.birth_youngest as person_birth_youngest,
+          f.lowest_age as floor_lowest_age,
+          f.birth_youngest as floor_birth_youngest,
+          se.initial_minor_age as signup_initial_minor_age,
+          se.eligible_at as signup_eligible_at,
+          ms.state as membership_state,
+          (
+            m.person_id is not null and exists(
+              select 1 from platform.bans b
+              where b.person_id = m.person_id
+                 or (p.phone_hash is not null and b.phone_hash = p.phone_hash)
+            )
+          ) as banned,
+          (
+            m.person_id is not null and exists(
+              select 1 from platform.staff_safety_holds h
+              where h.person_id = m.person_id
+                and (h.app_id is null or h.app_id = 'ntwrk')
+                and not ('ntwrk' = any(h.released_apps))
+            )
+          ) as safety_held,
+          (
+            m.person_id is not null and exists(
+              select 1 from platform.person_safety_quarantine q
+              where q.person_id = m.person_id::text
+                and q.active = true
+                and q.cleared_at is null
+            )
+          ) as quarantined,
+          (
+            m.person_id is not null and exists(
+              select 1 from platform.person_minor_signals s
+              where s.person_id = m.person_id
+            )
+          ) as minor_signal
+        from network.members m
+        left join platform.people p on p.id = m.person_id
+        left join platform.age_floor f on f.phone_hash = p.phone_hash
+        left join platform.signup_eligibility se on se.person_id = m.person_id
+        left join platform.memberships ms on ms.app_id = m.app_id and ms.member_id = m.id
+        where m.app_id = 'ntwrk' and m.id = ${existing.member_id}
+      `;
+      const standingBlocked = !owner
+        || owner.account_status === "removed"
+        || owner.account_status === "restricted"
+        || owner.opted_out
+        || (owner.person_id !== null && owner.person_deleted_at !== null)
+        || owner.membership_state === "removed"
+        || owner.membership_state === "restricted"
+        || owner.banned
+        || owner.safety_held
+        || owner.quarantined;
+      if (standingBlocked) {
+        await deps.writeAudit(tx, {
+          ...baseAudit,
+          at: now,
+          action: "moderate_exchange_item",
+          targetType: "case",
+          targetId: id,
+          reason,
+          ok: false,
+          detail: { decision },
+        });
+        return { kind: "conflict" as const, error: "owner_ineligible" };
+      }
+      const todayKey = earliestDayKeyOf(now);
+      const ageReadings: number[] = [];
+      for (const a of [owner.member_age, owner.person_lowest_age, owner.floor_lowest_age]) {
+        if (validAge(a)) ageReadings.push(a);
+      }
+      for (const bk of [owner.person_birth_date, owner.person_birth_youngest, owner.floor_birth_youngest]) {
+        if (bk !== null) {
+          const computed = ageOnDay(Number(bk), todayKey);
+          if (validAge(computed)) ageReadings.push(computed);
+        }
+      }
+      if (owner.signup_initial_minor_age !== null && owner.signup_eligible_at !== null && now < owner.signup_eligible_at.getTime()) {
+        const sa = signupAgeAt(owner.signup_initial_minor_age, owner.signup_eligible_at.getTime(), now);
+        if (validAge(sa)) ageReadings.push(sa);
+      }
+      const effectiveAge = ageReadings.length > 0 ? Math.min(...ageReadings) : undefined;
+      if (owner.minor_signal || effectiveAge === undefined || !exchangeAgeAllowed(effectiveAge)) {
+        await deps.writeAudit(tx, {
+          ...baseAudit,
+          at: now,
+          action: "moderate_exchange_item",
+          targetType: "case",
+          targetId: id,
+          reason,
+          ok: false,
+          detail: { decision },
+        });
+        return { kind: "conflict" as const, error: "owner_not_adult" };
+      }
+      const qualityBand = (await deps.qualityBandForMember?.(tx, existing.member_id)) ?? "Q2Standard";
+      const activeCount = await countActiveExchangeItems(tx, existing.member_id);
+      if (
+        !exchangeListingAllowedForTier(
+          qualityBand,
+          existing.price_cents ?? 0,
+          toSpecExchangeCategory(existing.category),
+          activeCount,
+        )
+      ) {
+        await deps.writeAudit(tx, {
+          ...baseAudit,
+          at: now,
+          action: "moderate_exchange_item",
+          targetType: "case",
+          targetId: id,
+          reason,
+          ok: false,
+          detail: { decision },
+        });
+        return { kind: "conflict" as const, error: "tier_limit_or_category_blocked" };
       }
     }
     const [row] = action === "restore"
