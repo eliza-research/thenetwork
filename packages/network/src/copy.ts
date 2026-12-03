@@ -100,10 +100,10 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   growthGap: (area: string | undefined, what: string) => `A few people ${area ? `near ${area}` : "nearby"} are looking for ${what}. Know anyone who'd be into it? Reply with their first name and I'll send you an invite to pass on.`,
   growthPlain: `Who else should be here? If a friend would enjoy ${b.name}, reply with their first name and I'll send you an invite to pass on.`,
   /**
-   * The requester asked for this and the fit is strong, so there is no yes or no to ask: only when.
+   * The requester asked for this and the fit is strong, so ask for a time and allow a decline.
    * Their picks are the times the other person is offered (founder decision 4a).
    */
-  requestTimes: (why: string, times: string) => `Found someone nearby for what you asked: ${why}. Which works for you: ${times}? Then I'll check with them.`,
+  requestTimes: (why: string, times: string) => `Found someone nearby for what you asked: ${why}. Which works for you: ${times}? Then I'll check with them. No is completely fine.`,
   /** "Yes, but none of those times": one more try with other times (a direct reply, never on the cap). */
   timesRetry: (times: string, count?: number) =>
     count === 1 ? `No problem. Would ${times} work instead?` : `No problem. Would one of these work instead: ${times}?`,
