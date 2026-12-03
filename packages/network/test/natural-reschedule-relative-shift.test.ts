@@ -115,6 +115,38 @@ describe("parseNaturalReschedule relative duration shifts", () => {
     });
   });
 
+  it("reads word-form hours and quarter-hours instead of dropping or misreading them", () => {
+    const shift = (text: string) =>
+      parseNaturalReschedule(text, { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT });
+    expect(shift("reschedule two hours later")).toEqual({
+      kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 2 * HOUR,
+    });
+    expect(shift("reschedule two and a half hours later")).toEqual({
+      kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 150 * MINUTE,
+    });
+    expect(shift("reschedule one and a half hours later")).toEqual({
+      kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 90 * MINUTE,
+    });
+    expect(shift("reschedule a quarter of an hour later")).toEqual({
+      kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 15 * MINUTE,
+    });
+    expect(shift("reschedule an hour and a quarter later")).toEqual({
+      kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 75 * MINUTE,
+    });
+    expect(shift("reschedule two hours and a quarter later")).toEqual({
+      kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 135 * MINUTE,
+    });
+    expect(shift("reschedule an hour and fifteen minutes later")).toEqual({
+      kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 75 * MINUTE,
+    });
+    expect(shift("can we push it back two hours")).toEqual({
+      kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 2 * HOUR,
+    });
+    expect(shift("move it up two hours")).toEqual({
+      kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT - 2 * HOUR,
+    });
+  });
+
   it("parses 'move it up <duration>' as an earlier shift", () => {
     expect(
       parseNaturalReschedule("move it up an hour", {
