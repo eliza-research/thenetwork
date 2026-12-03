@@ -38,7 +38,7 @@ import type { PlatformChannelHealth, PlatformDraftResult, ReportRiskEvaluationRe
 import { keyedContactHash } from "../src/policy.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { runLiveMarketingPersonaTicks } from "./marketing-persona-live.ts";
-import { PgMarketingStore, PolicyViolationError } from "../src/store.ts";
+import { computeMarketingPhoneHash, PgMarketingStore, PolicyViolationError } from "../src/store.ts";
 import type { BdDeal } from "../src/types.ts";
 import type { ParsedPlaybookLint } from "../src/validation.ts";
 import { VipDiscoveryEngine } from "../src/vip-engine.ts";
@@ -2099,7 +2099,11 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     { source: "email", phone: null },
     { source: "intake-phone", phone: "+12125550161" },
     { source: "operator-phone", phone: "+12125550162" },
+    { source: "operator-legacy-digest", phone: "+12125550164" },
+    { source: "operator-canonical-digest", phone: "+12125550165" },
   ])("LT-MKT-09 a recorded $source minor decision prevents hiring, proof approval and payout", async ({ source, phone }) => {
+    const legacyDigestOnly = source === "operator-legacy-digest";
+    const hashOnly = legacyDigestOnly || source === "operator-canonical-digest";
     const campaign = await store.createCampaign({
       slug: `worker-minor-decision-${source}`, name: "Worker minor decision fixture", appId: "ntwrk",
       city: "nyc", status: "active", billingArmed: true,
@@ -2111,7 +2115,10 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         channel: "email" as const, role: "street_worker" as const, city: "nyc", lowestAge: 27,
       };
       if (linkedPhone) {
-        const linked = await store.upsertHuman({ ...human, phoneE164: linkedPhone });
+        const phoneFields = legacyDigestOnly && kind === "later-minor"
+          ? { phoneHash: computeMarketingPhoneHash(linkedPhone, TEST_PLATFORM_HASH_KEY) }
+          : { phoneE164: linkedPhone };
+        const linked = await store.upsertHuman({ ...human, ...phoneFields });
         return { id: linked.id, contactEmail };
       }
       const result = await api<{ human: { id: string; lowestAge: number } }>("POST", "/api/humans", human);
@@ -2144,15 +2151,22 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     expect(earlierProof.status).toBe(201);
     expect(earlierProof.data).toMatchObject({ approved: true, payoutAuthorized: false, proof: { verdict: "verified" } });
 
-    const contactHash = keyedContactHash(
+    const storedPhoneHash = await store.getHumanPhoneHash(worker.id);
+    const contactHash = legacyDigestOnly ? storedPhoneHash : keyedContactHash(
       phone ? "phone" : "email",
       phone ?? worker.contactEmail,
       { PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY },
     );
     if (!contactHash) throw new Error("Expected a fixture contact digest");
-    const storedPhoneHash = await store.getHumanPhoneHash(worker.id);
     if (phone) expect(storedPhoneHash).toMatch(/^[0-9a-f]{64}$/);
-    if (source === "operator-phone") {
+    if (hashOnly) {
+      expect(await store.getHumanPlatformPhoneHash(worker.id)).toBe(legacyDigestOnly ? null : contactHash);
+      const recorded = await api("POST", "/api/suppressions", {
+        contactHash, isMinor: true, reason: "confirmed_minor", sourceChannel: "operator_api",
+      });
+      expect(recorded.status).toBe(201);
+      expect(recorded.data).toMatchObject({ suppression: { contactHash, isMinor: true }, platformSuppression: "phone_unavailable" });
+    } else if (source === "operator-phone") {
       const recorded = await api<{ suppression: { contactHash: string } }>("POST", "/api/suppressions", {
         phone, isMinor: true, reason: "confirmed_minor", sourceChannel: "operator_api",
       });
@@ -2175,7 +2189,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     }
     expect(await sql`
       select is_minor, worker_phone_hash from marketing.contact_suppression where contact_hash = ${contactHash}
-    `).toEqual([{ is_minor: true, worker_phone_hash: storedPhoneHash }]);
+    `).toEqual([{ is_minor: true, worker_phone_hash: hashOnly ? null : storedPhoneHash }]);
     expect(await store.getHuman(worker.id)).toMatchObject({ lowestAge: 27 });
 
     const newTaskId = `fixture-${source}-refused-minor-hire`;

@@ -2392,8 +2392,9 @@ export class MemoryMarketingStore implements MarketingStore {
   private hasMinorWorkerDecision(human: HumanPartner | null): boolean {
     if (!human) return false;
     const phoneHash = this.humanPhoneHashes.get(human.id);
-    return workerContactHashes(human, this.hashKey)
-      .some(hash => this.contactSuppressions.get(hash)?.isMinor === true)
+    const platformPhoneHash = this.humanPlatformPhoneHashes.get(human.id);
+    const hashes = [...workerContactHashes(human, this.hashKey), phoneHash, platformPhoneHash];
+    return hashes.some(hash => hash !== undefined && this.contactSuppressions.get(hash)?.isMinor === true)
       || (phoneHash !== undefined && Array.from(this.minorWorkerPhonesByContact.values()).includes(phoneHash));
   }
 
@@ -5011,11 +5012,14 @@ export class PgMarketingStore implements MarketingStore {
     const hashes = workerContactHashes(human, this.hashKey);
     const row = firstRow(await tx`
       select exists (
-        select 1 from marketing.contact_suppression
-        where is_minor and (
-          contact_hash = any(${hashes}::text[])
-          or worker_phone_hash = (select phone_hash from marketing.humans where id = ${human.id})
+        select 1
+        from marketing.humans worker
+        join marketing.contact_suppression suppression on (
+          suppression.contact_hash = any(${hashes}::text[])
+          or suppression.contact_hash in (worker.phone_hash, worker.platform_phone_hash)
+          or suppression.worker_phone_hash = worker.phone_hash
         )
+        where worker.id = ${human.id} and suppression.is_minor
       ) as minor
     `);
     return asBool(row?.minor);
