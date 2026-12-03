@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { fenceUntrusted, UNTRUSTED_NOTE } from "../../../packages/core/src/fence.ts";
-import type { LeakGuard } from "../../../packages/core/src/guard.ts";
+import { findContactKinds, type LeakGuard } from "../../../packages/core/src/guard.ts";
 import { maskPii } from "../../../packages/core/src/pii.ts";
 import {
   DEFAULT_MODEL,
@@ -24,12 +24,14 @@ import {
   resolveRuntimeEnvironment,
 } from "./compliance-runtime.ts";
 import {
+  BRAND_SHORT_DOMAINS,
   buildSocialPlaybookBrief,
   CANONICAL_MARKETING_AGENTS,
   FALLBACK_PROVIDER_ORDER,
   isSocialPlaybookChannel,
   marketingAdultAge,
   marketingLeakAllowlist,
+  matchSocialObjection,
   type CanonicalAgentSpec,
 } from "./constants.ts";
 import {
@@ -374,6 +376,34 @@ export function resolveSystemPrompt(
     return `${base}\n\n${buildSocialPlaybookBrief(agent.personaId, opts.channel)}`;
   }
   return base;
+}
+
+const URL_CONTACT_KIND = new Set(["url"]);
+
+function checkModelDraft(
+  guard: LeakGuard,
+  text: string,
+  appId: MarketingAgent["appId"],
+  contact: HumanPartner | TargetContactRef | null,
+): string[] {
+  const sharedReasons = guard.check(text);
+  if (sharedReasons.includes("too_long") || !contact || !("lastMessageText" in contact)) return sharedReasons;
+
+  const objection = matchSocialObjection(contact.lastMessageText ?? "");
+  if (objection !== "are_you_ai" && objection !== "is_this_spam_or_scam" &&
+    objection !== "is_it_free" && objection !== "how_does_it_work" && objection !== "ready_to_join") return sharedReasons;
+
+  const contactAllow: string[] = [];
+  const host = BRAND_SHORT_DOMAINS[appId];
+  const content = objection === "ready_to_join" ? text.replace(/\S+/gu, token => {
+    const link = token.replace(/^[<([]+|[>.,!?;:)\]}]+$/gu, "").toLowerCase();
+    if (link !== host && link !== `https://${host}` && link !== `https://${host}/`) return token;
+    contactAllow.push(token);
+    return " ";
+  }) : text;
+  const reasons = contactAllow.length > 0 ? guard.check(text, { contactAllow }) : sharedReasons;
+  const unapprovedUrl = findContactKinds(content, { kinds: URL_CONTACT_KIND }).length > 0;
+  return unapprovedUrl && !reasons.includes("contact:url") ? [...reasons, "contact:url"] : reasons;
 }
 
 export function buildCliStdinPayload(systemPrompt: string, prompt: string): string {
@@ -1046,7 +1076,7 @@ export class AgentLifecycleManager {
     if (this.enablePromptCache && !opts.skipCache) {
       const cached = this.promptCache.get(cacheKey);
       if (cached) {
-        const leakReasons = this.leakGuard.check(cached.text);
+        const leakReasons = checkModelDraft(this.leakGuard, cached.text, agent.appId, resolvedTargetContact);
         if (leakReasons.length === 0) {
           await this.recordTrajectory({
             agentId: agent.id,
@@ -1281,7 +1311,7 @@ export class AgentLifecycleManager {
       };
     }
 
-    const leakReasons = this.leakGuard.check(exec.text);
+    const leakReasons = checkModelDraft(this.leakGuard, exec.text, agent.appId, resolvedTargetContact);
     if (leakReasons.length > 0) {
       await this.recordTrajectory({
         agentId: agent.id,
