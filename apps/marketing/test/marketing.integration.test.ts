@@ -454,6 +454,54 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
   }, TEST_TIMEOUT);
 
+  test("operator STOP removes cached data for each supplied alias and survives restart", async () => {
+    const phone = "+12125550160";
+    const email = "multi-identity-stop@example.test";
+    const contactHash = keyedHash(TEST_PLATFORM_HASH_KEY, "explicit-stop-fixture");
+    const phoneHash = keyedHash(TEST_PLATFORM_HASH_KEY, `phone:${phone}`);
+    const legacyHash = keyedHash(TEST_PLATFORM_HASH_KEY, phone);
+    const emailHash = keyedHash(TEST_PLATFORM_HASH_KEY, `email:${email}`);
+    const unrelatedHash = keyedHash(TEST_PLATFORM_HASH_KEY, "email:unrelated-stop-control@example.test");
+    const hashes = [contactHash, phoneHash, legacyHash, emailHash, unrelatedHash];
+    const now = clock.now();
+    for (const hash of hashes) {
+      await store.upsertEnrichmentCache({
+        cacheKey: `multi-identity-stop:${hash}`, provider: "apollo", operation: "people_match",
+        contactHash: hash, payload: {}, verifiedEmail: false, creditsSpent: 0,
+        fetchedAt: new Date(now).toISOString(), expiresAt: new Date(now + 60_000).toISOString(),
+      });
+      expect(await store.getEnrichmentCache(`multi-identity-stop:${hash}`, now)).toBeTruthy();
+    }
+
+    const stop = await api("POST", "/api/suppressions", { contactHash, phone, email, reason: "operator_stop" });
+    expect(stop.status).toBe(201);
+    expect(stop.data).toMatchObject({ suppression: { contactHash }, platformSuppression: "recorded" });
+
+    const retained = [];
+    for (const hash of hashes) {
+      retained.push({
+        suppressed: Boolean(await store.isContactSuppressed(hash)),
+        cached: Boolean(await store.getEnrichmentCache(`multi-identity-stop:${hash}`, now)),
+      });
+    }
+    expect.soft(retained).toEqual([
+      { suppressed: true, cached: false },
+      { suppressed: true, cached: false },
+      { suppressed: true, cached: false },
+      { suppressed: true, cached: false },
+      { suppressed: false, cached: true },
+    ]);
+
+    await stopServer?.();
+    const restarted = await startIntegrationServer();
+    expect(restarted.compliance.suppression.check({ kind: "email", value: email, scope: "email" })).toMatchObject({
+      suppressed: true, failClosed: false, record: { scope: "global" },
+    });
+    expect(await restarted.bridge.checkContactFence({ email })).toMatchObject({
+      allowed: false, globallyStopped: true,
+    });
+  }, TEST_TIMEOUT);
+
   test("a signed social STOP blocks queued outreach for an unlinked handle", async () => {
     const handle = "@marketing-stop-fixture";
     const contactHash = keyedContactHash("handle", `x:${handle}`, { PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY });

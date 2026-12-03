@@ -1389,7 +1389,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             suppression: { contactHash, reason, sourceChannel: channel },
             cancellation: { contactHashes: [contactHash, contactKey], contactEmail: isEmail ? contactKey : null, reason },
             platform: normalizedPhone ? { phone: normalizedPhone, reason } : null,
-            legacyPhoneHash,
+            aliases: [{ contactHash: legacyPhoneHash }],
             platformHashKey: env.PLATFORM_HASH_KEY,
           });
           await opts.store.recordOperatorAudit({
@@ -1530,7 +1530,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                 suppression: { contactHash: phoneHash, reason: "twilio_sms_stop_webhook", sourceChannel: "twilio" },
                 cancellation: { contactHashes: [phoneHash, normalizedPhone], reason: "twilio_sms_stop_webhook" },
                 platform: { phone: normalizedPhone, reason: "twilio_sms_stop_webhook" },
-                legacyPhoneHash,
+                aliases: [{ contactHash: legacyPhoneHash }],
                 platformHashKey: env.PLATFORM_HASH_KEY,
               });
               compliance.recordHttpOutcome("paid:sms:twilio", { ok: true, stopped: true });
@@ -2949,10 +2949,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const body = parseContactSuppression(await readJsonBody(request));
           const phone = normalizeE164Phone(body.phone ?? "");
           const phoneContactHash = phone ? keyedContactHash("phone", phone, env) : null;
-          const resolvedHash =
-            body.contactHash ??
-            phoneContactHash ??
-            (body.email ? keyedContactHash("email", body.email, env) : null);
+          const emailContactHash = body.email ? keyedContactHash("email", body.email, env) : null;
+          const resolvedHash = body.contactHash ?? phoneContactHash ?? emailContactHash;
           if (!resolvedHash) {
             throw new HttpValidationError(
               400,
@@ -2999,7 +2997,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             },
             cancellation: { contactHash: resolvedHash, contactEmail: body.email, reason: body.reason },
             platform: body.phone ? { phone: body.phone, reason: body.isMinor ? "marketing_minor_stop" : body.reason } : null,
-            legacyPhoneHash,
+            aliases: [
+              { contactHash: phoneContactHash, minorPhoneE164: phone },
+              { contactHash: legacyPhoneHash, minorPhoneE164: phone },
+              { contactHash: emailContactHash },
+            ],
             platformHashKey: env.PLATFORM_HASH_KEY,
           });
           await opts.store.recordOperatorAudit({
