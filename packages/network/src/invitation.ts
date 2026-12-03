@@ -51,7 +51,7 @@ export function directInviteVouch(body: string): Pick<MemberInviteRequest, "firs
   return undefined;
 }
 
-const inviteDuration = /(?<![\d.])\b(\d{1,4}(?:\.\d{1,2})?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(day|week|month|year)s?\b/i;
+const inviteDuration = /(?<![\d.])\b(half\s+an?|(?:\d{1,4}(?:\.\d{1,2})?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+and\s+a\s+half)?)\s*(day|week|month|year)s?(\s+and\s+a\s+half)?\b/i;
 const durationWords = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const durationPerMonth: Record<string, number> = { day: 1 / 30, week: 7 / 30, month: 1, year: 12 };
 const recurringAfterOnce = String.raw`\s+(?:(?:per|every)\s+(?:(?:\d+|two|three|four|few|couple(?:\s+of)?|other)\s+)?(?:day|week|weekend|fortnight|month|quarter|semester|year)s?\b|a\s+(?:day|week|weekend|fortnight|month|quarter|semester|year)\b(?![^.!?;,\n]{0,30}\b(?:ago|back|earlier|before|prior|previously)\b)|or\s+twice\b)`;
@@ -76,7 +76,10 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
   const depth = individualDepths.find(([pattern]) => pattern.test(depthText))?.[1];
   if (!duration || !depth) return;
   const stated = duration[1]!.toLowerCase();
-  const amount = /^\d/.test(stated) ? Number(stated) : stated === "a" || stated === "an" ? 1 : durationWords.indexOf(stated);
+  const head = stated.split(/\s+/)[0]!;
+  const base = head === "half" ? 0.5 : /^\d/.test(head) ? Number(head) : head === "a" || head === "an" ? 1 : durationWords.indexOf(head);
+  const addHalf = head !== "half" && !head.includes(".") && (/\band\s+a\s+half\b/.test(stated) || Boolean(duration[3]));
+  const amount = base + (addHalf ? 0.5 : 0);
   return { durationMonths: Math.floor(amount * durationPerMonth[duration[2]!.toLowerCase()]!), depth };
 }
 

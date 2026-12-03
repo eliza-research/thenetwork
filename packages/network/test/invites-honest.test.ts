@@ -304,6 +304,10 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
   await w.say("rae", "Well, I've known him for 6 months");
   await w.say("rae", "CONFIRM INVITE");
   expect(attempts.some(a => a.firstName === "Omar")).toBe(false);
+  expect(inviteVouchEvidence("half a year, know her well")).toEqual({ durationMonths: 6, depth: "well" });
+  expect(inviteVouchEvidence("a year and a half, know her well")).toEqual({ durationMonths: 18, depth: "well" });
+  expect(inviteVouchEvidence("one and a half years, know her well")).toEqual({ durationMonths: 18, depth: "well" });
+  expect(inviteVouchEvidence("two and a half years, close friends")).toEqual({ durationMonths: 30, depth: "well" });
   expect(inviteVouchEvidence("8 months, not met once, we work together well")).toEqual({ durationMonths: 8, depth: "well" });
   expect(inviteVouchEvidence("8 months, not just met once, we're close")).toEqual({ durationMonths: 8, depth: "well" });
   expect(inviteVouchEvidence("8 months, not only met once, we're close")).toEqual({ durationMonths: 8, depth: "well" });
