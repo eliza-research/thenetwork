@@ -26,6 +26,7 @@ import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
 import { MARKETING_CACHE_TEST_NAME } from "./manifest.ts";
+import { verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, readMarketingCacheAttempts } from "./marketing-cache-receipt.ts";
 import { marketingPersonasLiveProbe } from "./marketing-personas.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
@@ -1243,6 +1244,58 @@ const venuePivotAcceptanceProbe: ProbeHandler = async ctx => {
   }
 };
 
+const marketingBudgetAcceptance: ProbeHandler = async ctx => {
+  const env: EnvMap = {
+    PATH: ctx.env.PATH ?? process.env.PATH,
+    USER: ctx.env.USER ?? process.env.USER,
+    HOME: ctx.env.HOME ?? process.env.HOME,
+    TMPDIR: ctx.env.TMPDIR ?? process.env.TMPDIR,
+    OBSERVATORY_PG_PORT: ctx.env.OBSERVATORY_PG_PORT,
+    OBSERVATORY_PG_DIR: ctx.env.OBSERVATORY_PG_DIR,
+    PG_BIN_DIR: ctx.env.PG_BIN_DIR,
+    COREPACK_ENABLE_NETWORK: "0",
+    REQUIRE_PG: "1",
+  };
+  const styles = runSubprocess("corepack", ["pnpm@10.24.0", "run", "connector:css"], ctx.cwd, env);
+  if (styles.exitCode !== 0) {
+    return {
+      status: "failed",
+      summary: `Marketing fixture assets failed to build: ${failureExcerpt(styles.stderr, styles.stdout)}`,
+      command: styles.commandLine,
+      exitCode: styles.exitCode,
+      needsScriptReview: true,
+    };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "marketing-budget-receipt-"));
+  try {
+    const report = join(dir, "vitest.json");
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--project", "integration",
+      "apps/marketing/test/marketing.integration.test.ts", "-t", "LT-MKT-06",
+      "--reporter=json", "--outputFile", report,
+    ], ctx.cwd, env);
+    if (proc.exitCode !== 0) {
+      return {
+        status: "failed",
+        summary: `Marketing budget checks failed: ${failureExcerpt(proc.stderr, proc.stdout)}`,
+        command: proc.commandLine,
+        exitCode: proc.exitCode,
+        needsScriptReview: true,
+      };
+    }
+    const authenticatedChecks = verifiedMarketingBudgetChecks(readFileSync(report, "utf8"));
+    return {
+      status: "manual_pending",
+      summary: "Three authenticated PostgreSQL checks passed with loopback providers. Staged cap and real OpenAI fallback evidence are pending.",
+      command: proc.commandLine,
+      exitCode: 0,
+      details: { authenticatedChecks, loopbackProvidersOnly: true },
+    };
+  } finally {
+    rmSync(dir, { force: true, recursive: true });
+  }
+};
+
 const e2eConnectorProbe: ProbeHandler = async ctx => {
   const proc = runSubprocess(
     "pnpm",
@@ -1425,6 +1478,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_live_probe: marketingLiveProbe,
   marketing_cache_acceptance: marketingCacheAcceptance,
   marketing_personas_live: marketingPersonasLiveProbe,
+  marketing_budget_acceptance: marketingBudgetAcceptance,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
   manual_checklist_probe: manualChecklistProbe,
