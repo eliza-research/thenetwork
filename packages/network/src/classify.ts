@@ -188,9 +188,9 @@ function firstPersonTarget(raw: string): string | undefined {
   return name.join(" ");
 }
 const COUNTERPART_SAFETY_REQUEST = /^(?:please\s+)?(block|report)\s+(my\s+(?:date|match))\b(?:\s+please)?\s*(?:[.!?]*$|[,;:])/i;
-// A block can name the counterpart by reference ("block that guy"): resolveTarget already reads
-// these determiner forms as a counterpart reference, but the block reader's head guard kept them out.
-const DETERMINER_BLOCK_REQUEST = /^(?:please\s+)?block\s+((?:the|this|that)\s+(?:guy|girl|person|dude|man|woman))\b(?:\s+please)?\s*(?:[.!?]*$|[,;:])/i;
+// A block or report can name the counterpart by reference ("block that guy", "report that guy"):
+// resolveTarget already reads these determiner forms as a counterpart reference, but the head guard kept them out.
+const DETERMINER_SAFETY_REQUEST = /^(?:please\s+)?(block|report)\s+((?:the|this|that)\s+(?:guy|girl|person|dude|man|woman))\b(?:\s+please)?\s*(?:[.!?]*$|[,;:])/i;
 const SAFETY_REQUEST_CONDITION = /\b(?:if|unless|whenever|suppose|assuming|hypothetically|in case|in the event)\b/i;
 const SAFETY_REQUEST_DELAY = /(?:^[^,;:]*|[,;:]\s*)\b(?:when|after|later|tomorrow|maybe|possibly|perhaps)\b/i;
 
@@ -270,15 +270,15 @@ export function classify(body: string): Classified {
   const polite = politeRequest ?? firstPersonRequest;
   const command = polite ? t.slice(polite[0].length) : t;
   const counterpart = COUNTERPART_SAFETY_REQUEST.exec(command);
-  const determinerBlock = DETERMINER_BLOCK_REQUEST.exec(command);
-  const directCommand = !!polite || !!counterpart || !!determinerBlock;
+  const determinerSafety = DETERMINER_SAFETY_REQUEST.exec(command);
+  const directCommand = !!polite || !!counterpart || !!determinerSafety;
   const qualified = directCommand && (SAFETY_REQUEST_CONDITION.test(t) || SAFETY_REQUEST_DELAY.test(t));
   const useNewForm = safetyRequestMayResolveTarget(directCommand, qualified);
   if (useNewForm && counterpart) {
     return { ...out, kind: /^block$/i.test(counterpart[1]!) ? "block" : "report", target: counterpart[2]!.replace(/\s+/g, " ") };
   }
-  if (useNewForm && determinerBlock) {
-    return { ...out, kind: "block", target: determinerBlock[1]!.replace(/\s+/g, " ") };
+  if (useNewForm && determinerSafety) {
+    return { ...out, kind: /^block$/i.test(determinerSafety[1]!) ? "block" : "report", target: determinerSafety[2]!.replace(/\s+/g, " ") };
   }
   const safetyText = useNewForm && polite ? command.replace(/\s+please[.!?]*$/i, "") : t;
   const blk = RX.block.exec(safetyText), rep = RX.report.exec(safetyText);
