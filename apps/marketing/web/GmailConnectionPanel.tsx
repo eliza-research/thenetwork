@@ -28,6 +28,7 @@ export function GmailConnectionPanel({ children }: { children?: ReactNode }) {
   const state = useMarketingStore();
   const { gmailStatus: gmail, gmailCheck, gmailCheckError } = state;
   const [opening, setOpening] = useState(false);
+  const [resolving, setResolving] = useState(false);
   const [feedback, setFeedback] = useState<{ page: ChromePage; message: string } | null>(null);
   useEffect(() => { void marketingStore.refreshGmailConnection(); }, []);
   const status = gmail?.status;
@@ -99,7 +100,7 @@ export function GmailConnectionPanel({ children }: { children?: ReactNode }) {
       ) : null}
       {needsTakeover ? (
         <Alert variant="destructive" title="Chrome verification required">
-          {`${gmail?.takeoverReason ? `${gmail.takeoverReason}. ` : ""}Complete the sign-in or challenge prompt directly in Chrome, then click Check connection.`}
+          {`${gmail?.takeoverReason ? `${gmail.takeoverReason}. ` : ""}Complete the sign-in or challenge prompt directly in Chrome, then resolve takeover or check connection.`}
         </Alert>
       ) : null}
       {instructions && !ready && !needsTakeover && gmailCheck !== "verifying" ? <p className="text-sm text-foreground">{instructions}</p> : null}
@@ -123,6 +124,30 @@ export function GmailConnectionPanel({ children }: { children?: ReactNode }) {
       <div className="flex flex-wrap items-center gap-2">
         {status === "uvx_missing" ? <Button asChild size="sm" variant="outline"><a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noopener noreferrer">Install uv</a></Button> : null}
         {chromePage ? <Button size="sm" loading={opening} onClick={() => void openInChrome(chromePage)}>{showSettings ? "Open Chrome settings" : "Open Gmail"}</Button> : null}
+        {needsTakeover ? (
+          <Button
+            size="sm"
+            variant="destructive"
+            loading={resolving}
+            onClick={() => {
+              void (async () => {
+                setResolving(true);
+                setFeedback(null);
+                try {
+                  await marketingStore.api.resolveGmailTakeover();
+                  marketingStore.pushToast("ok", "Cleared Gmail takeover flag — verifying session");
+                  await marketingStore.refreshGmailConnection(true);
+                } catch (err) {
+                  marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Could not resolve Gmail takeover");
+                } finally {
+                  setResolving(false);
+                }
+              })();
+            }}
+          >
+            Resolve takeover
+          </Button>
+        ) : null}
         <Button variant={chromePage || ready ? "outline" : "primary"} size="sm" loading={gmailCheck === "verifying"} onClick={() => {
           setFeedback(null);
           void marketingStore.refreshGmailConnection(true);

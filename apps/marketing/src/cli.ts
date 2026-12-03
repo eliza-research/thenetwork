@@ -467,15 +467,21 @@ async function main(): Promise<void> {
   };
 
   if (cli.command === "gmail-status") {
-    const { GmailLocalAdapter } = await import("./adapters/gmail-draft.ts");
+    const [{ GmailLocalAdapter }, { createNetworkCoreBridge }] = await Promise.all([
+      import("./adapters/gmail-draft.ts"),
+      import("./network-bridge.ts"),
+    ]);
     const env = gmailEnvForCli();
     const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
     const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
     try {
+      const bridge = opened ? createNetworkCoreBridge({ sql: opened.store.getSql(), clock, env }) : undefined;
       const adapter = new GmailLocalAdapter({
         env,
         clock,
         store: opened?.store,
+        runtimeState: opened?.store,
+        bridge,
         account: cli.account,
         cdpUrl: cli.cdpUrl,
       });
@@ -504,10 +510,12 @@ async function main(): Promise<void> {
       { GmailLocalAdapter, openGmailDraft, readGmailDraft },
       { createMarketingLeakGuard },
       { marketingLeakAllowlist },
+      { createNetworkCoreBridge },
     ] = await Promise.all([
       import("./adapters/gmail-draft.ts"),
       import("./policy.ts"),
       import("./constants.ts"),
+      import("./network-bridge.ts"),
     ]);
     const env = gmailEnvForCli();
     const draft = await readGmailDraft(process.stdin);
@@ -517,10 +525,13 @@ async function main(): Promise<void> {
     const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
     const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
     try {
+      const bridge = opened ? createNetworkCoreBridge({ sql: opened.store.getSql(), clock, env }) : undefined;
       const adapter = new GmailLocalAdapter({
         env,
         clock,
         store: opened?.store,
+        runtimeState: opened?.store,
+        bridge,
         account: draft.account,
         cdpUrl: cli.cdpUrl,
         leakGuard,
@@ -571,7 +582,10 @@ async function main(): Promise<void> {
   }
 
   if (cli.command === "gmail-send") {
-    const { GmailLocalAdapter } = await import("./adapters/gmail-draft.ts");
+    const [{ GmailLocalAdapter }, { createNetworkCoreBridge }] = await Promise.all([
+      import("./adapters/gmail-draft.ts"),
+      import("./network-bridge.ts"),
+    ]);
     const env = gmailEnvForCli();
     let payload: Record<string, unknown>;
     if (!process.stdin.isTTY) {
@@ -603,10 +617,13 @@ async function main(): Promise<void> {
       const strField = (key: string, fallback?: string): string =>
         typeof payload[key] === "string" ? payload[key] : (fallback ?? "");
       const accountVal = typeof payload["account"] === "string" ? payload["account"] : cli.account;
+      const bridge = opened ? createNetworkCoreBridge({ sql: opened.store.getSql(), clock, env }) : undefined;
       const adapter = new GmailLocalAdapter({
         env,
         clock,
         store: opened?.store,
+        runtimeState: opened?.store,
+        bridge,
         account: accountVal,
         cdpUrl: cli.cdpUrl,
       });
@@ -640,15 +657,21 @@ async function main(): Promise<void> {
   }
 
   if (cli.command === "gmail-poll") {
-    const { GmailLocalAdapter } = await import("./adapters/gmail-draft.ts");
+    const [{ GmailLocalAdapter }, { createNetworkCoreBridge }] = await Promise.all([
+      import("./adapters/gmail-draft.ts"),
+      import("./network-bridge.ts"),
+    ]);
     const env = gmailEnvForCli();
     const dbFlag = cli.db ?? process.env.NETWORK_DATABASE_URL;
     const opened = dbFlag?.trim() ? await openStore(dbFlag, clock) : null;
     try {
+      const bridge = opened ? createNetworkCoreBridge({ sql: opened.store.getSql(), clock, env }) : undefined;
       const adapter = new GmailLocalAdapter({
         env,
         clock,
         store: opened?.store,
+        runtimeState: opened?.store,
+        bridge,
         account: cli.account,
         cdpUrl: cli.cdpUrl,
       });

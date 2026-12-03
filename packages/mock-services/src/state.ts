@@ -245,7 +245,8 @@ export interface WebhookSubscription {
     | "reddit"
     | "linkedin"
     | "discord"
-    | "rentahuman";
+    | "rentahuman"
+    | "tremendous";
   url: string;
   secret: string;
   events: string[];

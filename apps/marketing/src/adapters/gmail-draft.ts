@@ -2059,14 +2059,14 @@ export class GmailLocalAdapter {
           `Recipient suppressed in store (${storedSup.reason}).`,
         );
       }
-      if (input.humanId) {
-        const human = await this.store.getHuman(input.humanId);
-        if (human?.stopped) {
-          return fail("blocked_stop", "blocked", "Human contact is marked STOP.");
-        }
-        if (human?.banned || (human?.lowestAge !== null && human !== null && human.lowestAge < 18)) {
-          return fail("blocked_policy", "blocked", "Human contact is banned or underage.");
-        }
+      const human = input.humanId
+        ? await this.store.getHuman(input.humanId)
+        : await this.store.getHumanByHmac(emailHash);
+      if (human?.stopped) {
+        return fail("blocked_stop", "blocked", "Human contact is marked STOP.");
+      }
+      if (human?.banned || (human !== null && human.lowestAge !== null && human.lowestAge < 18)) {
+        return fail("blocked_policy", "blocked", "Human contact is banned or underage.");
       }
     }
     if (this.bridge) {
@@ -2172,7 +2172,7 @@ export class GmailLocalAdapter {
     const warmupDay = this.effectiveWarmupDay();
     const dailyCap = gmailWarmupDailyCap(warmupDay, this.dailyCapOverride);
     const sendEnabled = this.isSendEnabled();
-    const allowlistOnly = Boolean(this.env["MARKETING_LIVE_SEND_ALLOWLIST"]?.trim());
+    const allowlistOnly = this.env["LIVE_TEST_CONFIRM_LIVE_SEND"] === "ALLOWLIST_ONLY";
     const policyGateOk = canDispatchLocalGmail(
       mode === "send" && !input.forceDryRun,
       sendEnabled,
@@ -2522,7 +2522,9 @@ export class GmailLocalAdapter {
             reason: "gmail_hard_bounce",
             source: "gmail_local",
           });
-          this.compliance.recordHttpOutcome(scopeKey, { ok: false, status: 550, hardBounce: true });
+          if (isTracked) {
+            this.compliance.recordHttpOutcome(scopeKey, { ok: false, status: 550, hardBounce: true });
+          }
           if (this.store) {
             const hash = keyedContactHash("email", msg.bouncedRecipient, this.env);
             if (hash) {

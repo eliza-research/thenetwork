@@ -24,6 +24,7 @@ import {
 } from "../src/adapters/gmail-draft.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
+import { keyedContactHash } from "../src/policy.ts";
 import { MemoryMarketingStore } from "../src/store.ts";
 
 const draft = {
@@ -791,5 +792,147 @@ describe("PaidAdapter mock URL routing & Apollo draft validation fixes", () => {
       await server.stop(true);
       await rm(home, { recursive: true, force: true });
     }
+  });
+
+  test("enforces email-only HumanPartner safety, ALLOWLIST_ONLY mode, and isolates untracked bounces from Gmail circuit breaker", async () => {
+    const clock = new SimClock(Date.parse("2026-12-03T15:00:00Z"));
+    const env: Record<string, string | undefined> = {
+      MARKETING_ENV: "dev",
+      MARKETING_GMAIL_ACCOUNT: "operator@thenetwork.test",
+      MARKETING_GMAIL_SEND_ENABLED: "1",
+      MARKETING_LIVE_SEND: "1",
+      LIVE_TEST_CONFIRM_LIVE_SEND: "ALLOWLIST_ONLY",
+      LIVE_TEST_ALLOWLIST_EMAILS: "allowed@example.test,stopped@example.test,minor@example.test",
+    };
+    const store = new MemoryMarketingStore({ clock });
+    const compliance = new MarketingComplianceRuntime({ clock, env });
+
+    const stoppedHash = keyedContactHash("email", "stopped@example.test", env)!;
+    const minorHash = keyedContactHash("email", "minor@example.test", env)!;
+    const trackedBounceHash = keyedContactHash("email", "tracked-bounce@example.test", env)!;
+    await store.upsertHuman({
+      id: "h-stopped",
+      handleOrEmailHmac: stoppedHash,
+      displayLabel: "Stopped Person",
+      channel: "email",
+      role: "creator",
+      contactEmail: "stopped@example.test",
+      lowestAge: 28,
+      stopped: true,
+    });
+    await store.upsertHuman({
+      id: "h-minor",
+      handleOrEmailHmac: minorHash,
+      displayLabel: "Minor Person",
+      channel: "email",
+      role: "creator",
+      contactEmail: "minor@example.test",
+      lowestAge: 16,
+    });
+    await store.upsertHuman({
+      id: "h-tracked-bounce",
+      handleOrEmailHmac: trackedBounceHash,
+      displayLabel: "Tracked Bounce",
+      channel: "email",
+      role: "creator",
+      contactEmail: "tracked-bounce@example.test",
+      lowestAge: 25,
+    });
+
+    let pollBatch: Array<{ threadId: string; fromEmail: string; bouncedRecipient?: string; subject: string; snippet: string; receivedLabel: string }> = [];
+    const adapter = new GmailLocalAdapter({
+      env,
+      clock,
+      store,
+      runtimeState: store,
+      compliance,
+      driver: {
+        kind: "playwright_cdp",
+        run(req) {
+          if (req.action === "poll") {
+            return Promise.resolve({
+              status: "polled" as const,
+              cdpConnected: true,
+              activeAccount: "operator@thenetwork.test",
+              messages: pollBatch,
+            });
+          }
+          return Promise.resolve({
+            status: "sent" as const,
+            cdpConnected: true,
+            activeAccount: "operator@thenetwork.test",
+            threadId: "thread-live-ok",
+            toastConfirmed: true,
+          });
+        },
+      },
+    });
+
+    const blockedStopped = await adapter.dispatch({
+      to: "stopped@example.test",
+      subject: "Operational update",
+      text: "Hello without humanId.",
+      mode: "send",
+      isCommercial: false,
+    });
+    expect(blockedStopped.ok).toBe(false);
+    expect(blockedStopped.mode).toBe("blocked_stop");
+
+    const blockedMinor = await adapter.dispatch({
+      to: "minor@example.test",
+      subject: "Operational update",
+      text: "Hello without humanId.",
+      mode: "send",
+      isCommercial: false,
+    });
+    expect(blockedMinor.ok).toBe(false);
+    expect(blockedMinor.mode).toBe("blocked_policy");
+
+    const blockedUnlisted = await adapter.dispatch({
+      to: "unlisted@example.test",
+      subject: "Operational update",
+      text: "Hello unlisted recipient.",
+      mode: "send",
+      isCommercial: false,
+    });
+    expect(blockedUnlisted.ok).toBe(false);
+    expect(blockedUnlisted.mode).toBe("blocked_policy");
+
+    const allowedSend = await adapter.dispatch({
+      to: "allowed@example.test",
+      subject: "Operational update",
+      text: "Hello allowlisted recipient.",
+      mode: "send",
+      isCommercial: false,
+    });
+    expect(allowedSend.ok).toBe(true);
+    expect(allowedSend.mode).toBe("send");
+
+    const beforeUntrackedBounces = compliance.getBreaker("paid:email:gmail_local").snapshot().window.hardBounces;
+    pollBatch = [
+      {
+        threadId: "t-personal-bounce",
+        fromEmail: "mailer-daemon@googlemail.com",
+        bouncedRecipient: "personal-friend@outside.test",
+        subject: "Delivery Status Notification (Failure)",
+        snippet: "Address not found for personal-friend@outside.test",
+        receivedLabel: "10:00 AM",
+      },
+    ];
+    await adapter.pollInbox({ reconcile: true });
+    expect(compliance.getBreaker("paid:email:gmail_local").snapshot().window.hardBounces).toBe(beforeUntrackedBounces);
+
+    pollBatch = [
+      {
+        threadId: "t-tracked-bounce",
+        fromEmail: "mailer-daemon@googlemail.com",
+        bouncedRecipient: "tracked-bounce@example.test",
+        subject: "Delivery Status Notification (Failure)",
+        snippet: "Address not found for tracked-bounce@example.test",
+        receivedLabel: "10:05 AM",
+      },
+    ];
+    await adapter.pollInbox({ reconcile: true });
+    expect(compliance.getBreaker("paid:email:gmail_local").snapshot().window.hardBounces).toBe(beforeUntrackedBounces + 1);
   });
 });

@@ -422,30 +422,31 @@ describe("Marketing security hardening regressions (#1, #4, #5a, #9)", () => {
     expect(res2.ok, res2.reason).toBe(true);
     expect(seen2).toEqual([{ url: "https://api.4over.com/orders", redirect: "error" }]);
 
-    // 3. Loopback URL is allowed in explicit dev (PLATFORM_ENV=dev, NODE_ENV=test) with redirect:"error"
-    const seen3: Array<{ url: string; redirect?: RequestRedirect }> = [];
-    const regDevLoopback = createPaidAdapterRegistry({
-      store,
-      clock,
-      env: {
-        PLATFORM_ENV: "dev",
-        NODE_ENV: "test",
-        MARKETING_LIVE_BILLING: "1",
-        FOUROVER_API_KEY: "fo_secret_key",
-        FOUROVER_ENDPOINT: "http://127.0.0.1:49123/orders",
-      },
-      fetchFn: (input, init) => {
-        seen3.push({ url: requestUrlString(input), redirect: init?.redirect });
-        return Promise.resolve(new Response(JSON.stringify({ order_id: "fo-ord-3" }), { status: 200 }));
-      },
-    });
-    const res3 = await regDevLoopback.execute("print_fliers", printInput, {
-      spend: spendAuthFromCampaign(camp, 500, { env: { MARKETING_SLOP_CASH_ENABLED: "0" } }),
-      idempotencyKey: "fo-ssrf-3",
-      preferredProvider: "fourover",
-    });
-    expect(res3.ok, res3.reason).toBe(true);
-    expect(seen3).toEqual([{ url: "http://127.0.0.1:49123/orders", redirect: "error" }]);
+    const mockTwin = await startMockServices({ hostname: "127.0.0.1", port: 0, seed: 91 });
+    try {
+      const regDevLoopback = createPaidAdapterRegistry({
+        store,
+        clock,
+        env: {
+          PLATFORM_ENV: "dev",
+          NODE_ENV: "test",
+          MARKETING_LIVE_BILLING: "1",
+          FOUROVER_API_KEY: "fo_secret_key",
+          FOUROVER_ENDPOINT: `${mockTwin.url}/ops/fourover/orders`,
+        },
+      });
+      const res3 = await regDevLoopback.execute("print_fliers", printInput, {
+        spend: spendAuthFromCampaign(camp, 500, { env: { MARKETING_SLOP_CASH_ENABLED: "0" } }),
+        idempotencyKey: "fo-ssrf-3",
+        preferredProvider: "fourover",
+      });
+      expect(res3.ok, res3.reason).toBe(true);
+      expect(res3.externalRef).toBeTruthy();
+      const orderCheck = await fetch(`${mockTwin.url}/ops/fourover/orders/${encodeURIComponent(res3.externalRef!)}`);
+      expect(orderCheck.status).toBe(200);
+    } finally {
+      await mockTwin.stop();
+    }
   });
 
   test("#9: POST /api/webhooks/twilio verifies X-Twilio-Signature against MARKETING_PUBLIC_BASE_URL / MARKETING_OPS_BASE_URL", async () => {

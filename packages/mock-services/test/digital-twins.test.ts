@@ -6,7 +6,9 @@ import {
   createMockGmailClient,
   signDubPayload,
   signGenericHmacPayload,
+  signRentAHumanPayload,
   signStripePayload,
+  signTremendousPayload,
   signTwilioSignature,
   startMockServices,
   type MockServicesServer,
@@ -564,6 +566,24 @@ describe("Digital Twin wire contracts", () => {
     };
     assert.equal(balJson.available[0]!.amount, 2_500_000 - 4500 + 1500);
 
+    const stripeState = (await (await fetch(`${mock.url}/_mock/state/stripe`)).json()) as {
+      balanceCents: number;
+      transfers: Array<{ id: string }>;
+      financialAccounts: Array<{ id: string }>;
+      accounts: Array<{ id: string }>;
+    };
+    assert.equal(stripeState.balanceCents, 2_500_000 - 4500 + 1500);
+    assert.equal(stripeState.transfers.length, 1);
+    assert.ok(stripeState.financialAccounts.length >= 1);
+    assert.ok(stripeState.accounts.length >= 1);
+
+    const rahReg = await fetch(`${mock.url}/ops/rentahuman/webhooks/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: `${receiver.url}/hooks/rah`, secret: "rah_sec_1" }),
+    });
+    assert.equal(rahReg.status, 201);
+
     const rahCreate = await (await fetch(`${mock.url}/ops/rentahuman/api/mcp`, {
       method: "POST",
       headers: { "content-type": "application/json", "idempotency-key": "rah-1" },
@@ -590,6 +610,41 @@ describe("Digital Twin wire contracts", () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "approve_proof", arguments: { bounty_id: rahCreate.result.bounty_id } } }),
     })).json() as { result: { status: string } };
     assert.equal(rahApprove.result.status, "approved");
+
+    const rahHooks = receiver.received.filter((r) => r.path === "/hooks/rah");
+    assert.equal(rahHooks.length, 2);
+    for (const h of rahHooks) {
+      assert.equal(h.headers["x-rentahuman-signature"], signRentAHumanPayload("rah_sec_1", h.rawBody));
+    }
+    const rahState = (await (await fetch(`${mock.url}/_mock/state/rentahuman`)).json()) as {
+      bounties: Array<{ bountyId: string; status: string }>;
+      mcp: { bounties: Array<{ bountyId: string; status: string }>; dispatchedWebhooks: unknown[] };
+    };
+    assert.equal(rahState.bounties.length, 1);
+    assert.equal(rahState.mcp.bounties.length, 1);
+    assert.equal(rahState.mcp.bounties[0]!.status, "approved");
+    assert.equal(rahState.mcp.dispatchedWebhooks.length, 2);
+
+    await fetch(`${mock.url}/_mock/webhooks/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ service: "tremendous", url: `${receiver.url}/hooks/tremendous`, secret: "trm_sec_1" }),
+    });
+    const trmOrder = await fetch(`${mock.url}/ops/tremendous/api/v2/orders`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ external_id: "payout-ext-1" }),
+    });
+    assert.equal(trmOrder.status, 200);
+    const trmHook = receiver.received.find((r) => r.path === "/hooks/tremendous");
+    assert.ok(trmHook);
+    assert.equal(
+      trmHook.headers["tremendous-webhook-signature"],
+      signTremendousPayload("trm_sec_1", trmHook.rawBody),
+    );
+    const trmPayload = JSON.parse(trmHook.rawBody) as { event: string; payload: { resource: { id: string } } };
+    assert.equal(trmPayload.event, "REWARDS.DELIVERED");
+    assert.ok(trmPayload.payload.resource.id.startsWith("trm_"));
 
     const rahFault = await (await fetch(`${mock.url}/ops/rentahuman/api/mcp`, {
       method: "POST",
@@ -656,10 +711,24 @@ describe("Digital Twin wire contracts", () => {
     const statusActive = await (await fetch(`${mock.url}/wda/status`)).json() as { sessionId: string | null };
     assert.equal(statusActive.sessionId, created.sessionId);
 
+    const telRes = await fetch(`${mock.url}/_mock/devices/telemetry`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ serial: "IOS-TWIN-0001", batteryPct: 64, tempC: 33.5 }),
+    });
+    assert.equal(telRes.status, 200);
+
     const battery = await (await fetch(`${mock.url}/wda/session/${created.sessionId}/wda/batteryInfo`)).json() as {
       value: { level: number; state: number };
     };
-    assert.ok(battery.value.level > 0 && battery.value.level <= 1);
+    assert.equal(battery.value.level, 0.64);
+
+    const devicesState = await (await fetch(`${mock.url}/_mock/state/devices`)).json() as {
+      activeWdaSessions: number;
+      wdaBatteryLevel: number;
+    };
+    assert.equal(devicesState.activeWdaSessions, 1);
+    assert.equal(devicesState.wdaBatteryLevel, 0.64);
 
     const tapRes = await fetch(`${mock.url}/wda/session/${created.sessionId}/wda/tap/0`, {
       method: "POST",

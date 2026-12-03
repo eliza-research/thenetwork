@@ -69,6 +69,15 @@ const taskStatuses = [
 const proofKinds = ["street_shift", "creator_video", "event_checkin", "print_receipt", "oss_pr_merge"];
 const humanRoles = ["applicant", "street_worker", "creator", "agency", "venue", "vip"];
 const humanChannels = ["gmail_local", "email", "craigslist", "rentahuman", "x", "instagram", "tiktok", "venue"];
+const datingIntakeSources = new Set(["tinder", "bumble", "hinge"]);
+const intakePlatforms = ["reddit", "x", "instagram", "tiktok", "discord", "linkedin", "luma", "meetup", "tinder", "bumble", "hinge"];
+const intakeApps = ["ntwrk", "slop", "peon", "friends"];
+
+function extractOpsClickwrapUrls(text: string | undefined): string[] {
+  if (!text) return [];
+  const matches = text.match(/https:\/\/[^\s)"']+/g) ?? [];
+  return [...new Set(matches.filter((u) => u.includes("/release") || u.includes("/contractor-terms") || u.includes("/proofs/upload")))];
+}
 
 export function FieldTrustWorkspace() {
   const s = useMarketingStore();
@@ -103,10 +112,15 @@ export function FieldTrustWorkspace() {
   const [proofFtc, setProofFtc] = useState(true);
   const [proofGeo, setProofGeo] = useState(true);
   const [proofRelease, setProofRelease] = useState(true);
+  const [proofNativeCommercial, setProofNativeCommercial] = useState(true);
+  const [proofVisualAdTag, setProofVisualAdTag] = useState(true);
+  const [proofSpokenDisclosure, setProofSpokenDisclosure] = useState(true);
+  const [proofCaptionText, setProofCaptionText] = useState("#Ad Paid partnership with The Network");
 
   const [humanDialogOpen, setHumanDialogOpen] = useState(false);
   const [humanName, setHumanName] = useState("");
   const [humanEmail, setHumanEmail] = useState("");
+  const [humanPhone, setHumanPhone] = useState("");
   const [humanRole, setHumanRole] = useState("street_worker");
   const [humanChannel, setHumanChannel] = useState("gmail_local");
   const [humanAge, setHumanAge] = useState("24");
@@ -116,8 +130,16 @@ export function FieldTrustWorkspace() {
   const [screenStatedAge, setScreenStatedAge] = useState("24");
 
   const [supEmail, setSupEmail] = useState("");
+  const [supPhone, setSupPhone] = useState("");
   const [supReason, setSupReason] = useState("operator_stop");
   const [supMinor, setSupMinor] = useState(false);
+
+  const [scoreDialogOpen, setScoreDialogOpen] = useState(false);
+  const [scorePlatform, setScorePlatform] = useState("reddit");
+  const [scoreAppId, setScoreAppId] = useState("ntwrk");
+  const [scoreContact, setScoreContact] = useState("");
+  const [scoreAge, setScoreAge] = useState("26");
+  const [scoreBio, setScoreBio] = useState("");
 
   const { campaigns, tasks, proofs, claims, humans, suppressions, intakeCandidates, playbookHealth } = s.datasets;
   const activeCampaignId = s.selectedCampaignId || campaigns[0]?.id || "";
@@ -252,6 +274,16 @@ export function FieldTrustWorkspace() {
         geoTimeValid: proofGeo,
         likenessReleaseOk: proofRelease,
         shiftDone: true,
+        ...(proofKind === "creator_video"
+          ? {
+              tripleFtc: {
+                nativeCommercialToggle: proofNativeCommercial,
+                visualOverlayAdTag: proofVisualAdTag,
+                spokenDisclosure: proofSpokenDisclosure,
+                captionOrTranscript: proofCaptionText.trim() || null,
+              },
+            }
+          : {}),
       });
       setProofDialogOpen(false);
       setProofUrl("");
@@ -312,6 +344,7 @@ export function FieldTrustWorkspace() {
     setBusy("create-human");
     try {
       const email = humanEmail.trim() || null;
+      const phone = humanPhone.trim() || undefined;
       const ageNum = humanAge.trim() ? Number.parseInt(humanAge, 10) : null;
       const slug = humanName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-");
       await marketingStore.api.createHuman({
@@ -321,12 +354,14 @@ export function FieldTrustWorkspace() {
         role: humanRole,
         city: s.selectedCity,
         contactEmail: email,
+        ...(phone ? { phoneE164: phone } : {}),
         lowestAge: ageNum !== null && Number.isFinite(ageNum) ? ageNum : null,
         requireAdult: humanRole === "street_worker" || humanRole === "creator",
       });
       setHumanDialogOpen(false);
       setHumanName("");
       setHumanEmail("");
+      setHumanPhone("");
       marketingStore.pushToast("ok", `Registered partner "${humanName.trim()}"`);
       await marketingStore.loadWorkspaceData("trust");
     } catch (err) {
@@ -359,24 +394,78 @@ export function FieldTrustWorkspace() {
 
   const handleAddSuppression = async (event: FormEvent) => {
     event.preventDefault();
-    const raw = supEmail.trim();
-    if (!raw) return;
+    const primary = supEmail.trim();
+    const secondary = supPhone.trim();
+    if (!primary && !secondary) return;
     setBusy("add-sup");
     try {
-      const compact = raw.replace(/[\s()-]/g, "");
-      const isPhone = /^\+?[1-9]\d{6,14}$/.test(compact);
-      await marketingStore.api.addSuppression({
-        ...(isPhone ? { phone: compact } : { email: raw }),
+      let email: string | undefined;
+      let phone: string | undefined;
+      let contactHash: string | undefined;
+      const parseToken = (val: string) => {
+        if (!val) return;
+        const compact = val.replace(/[\s()-]/g, "");
+        if (/^[a-f0-9]{16,128}$/i.test(val)) {
+          contactHash = val;
+        } else if (/^\+?[1-9]\d{6,14}$/.test(compact)) {
+          phone = compact;
+        } else {
+          email = val;
+        }
+      };
+      parseToken(primary);
+      parseToken(secondary);
+      const res = await marketingStore.api.addSuppression({
+        ...(email ? { email } : {}),
+        ...(phone ? { phone } : {}),
+        ...(contactHash ? { contactHash } : {}),
         reason: supReason.trim() || "operator_stop",
-        sourceChannel: isPhone ? "sms_opted_in" : "email",
+        sourceChannel: phone && !email ? "sms_opted_in" : "email",
         isMinor: supMinor,
       });
       setSupEmail("");
+      setSupPhone("");
       setSupMinor(false);
-      marketingStore.pushToast("ok", "Added to global STOP suppression registry");
+      if (res.platformSuppression === "unavailable") {
+        marketingStore.pushToast("destructive", "Recorded local STOP, but Platform suppression forwarding is unavailable.");
+      } else {
+        marketingStore.pushToast("ok", "Added to global STOP suppression registry");
+      }
       await marketingStore.loadWorkspaceData("trust");
     } catch (err) {
       marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Suppression failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleScoreIntake = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!scoreContact.trim() || !scoreBio.trim()) {
+      marketingStore.pushToast("destructive", "Contact identifier and bio/reply text are required.");
+      return;
+    }
+    setBusy("score-intake");
+    try {
+      const parsedAge = scoreAge.trim() ? Number.parseInt(scoreAge, 10) : null;
+      await marketingStore.api.scoreIntakeCandidate({
+        ...(activeCampaignId ? { campaignId: activeCampaignId } : {}),
+        city: s.selectedCity,
+        targetAppId: scoreAppId,
+        sourcePlatform: scorePlatform,
+        contactIdentifier: scoreContact.trim(),
+        statedAge: parsedAge !== null && Number.isFinite(parsedAge) ? parsedAge : null,
+        replyOrBioText: scoreBio.trim(),
+        persist: true,
+      });
+      setScoreDialogOpen(false);
+      setScoreContact("");
+      setScoreBio("");
+      marketingStore.pushToast("ok", "Scored and recorded intake candidate");
+      await marketingStore.loadWorkspaceData("trust");
+    } catch (err) {
+      marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Intake scoring blocked");
+      await marketingStore.loadWorkspaceData("trust");
     } finally {
       setBusy(null);
     }
@@ -768,8 +857,12 @@ export function FieldTrustWorkspace() {
                                 void (async () => {
                                   setBusy(`stop-${human.id}`);
                                   try {
-                                    await marketingStore.api.stopHuman(human.id, "operator_stop");
-                                    marketingStore.pushToast("ok", `Marked STOP for ${human.displayLabel}`);
+                                    const res = await marketingStore.api.stopHuman(human.id, "operator_stop");
+                                    if (res.platformSuppression === "unavailable") {
+                                      marketingStore.pushToast("destructive", `Marked STOP for ${human.displayLabel}, but Platform suppression is unavailable.`);
+                                    } else {
+                                      marketingStore.pushToast("ok", `Marked STOP for ${human.displayLabel}`);
+                                    }
                                     await marketingStore.loadWorkspaceData("trust");
                                   } catch (err) {
                                     marketingStore.pushToast("destructive", err instanceof Error ? err.message : "STOP failed");
@@ -819,11 +912,18 @@ export function FieldTrustWorkspace() {
               onSubmit={(e) => void handleAddSuppression(e)}
             >
               <Input
-                aria-label="Email or phone to suppress"
-                placeholder="Email or E.164 phone (+1...)"
+                aria-label="Email or contact hash to suppress"
+                placeholder="Email, E.164 phone, or hex hash"
                 value={supEmail}
                 onChange={(e) => setSupEmail(e.target.value)}
                 className="h-8 flex-1 text-xs"
+              />
+              <Input
+                aria-label="Additional phone or alias to suppress"
+                placeholder="Phone (+1..., optional alias)"
+                value={supPhone}
+                onChange={(e) => setSupPhone(e.target.value)}
+                className="h-8 w-40 text-xs"
               />
               <Input
                 aria-label="Suppression reason"
@@ -972,62 +1072,80 @@ export function FieldTrustWorkspace() {
       {tab === "intake" ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-semibold text-foreground">Quality Intake Bridge</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-foreground">Quality Intake Bridge</h2>
+              <Button variant="primary" size="sm" onClick={() => setScoreDialogOpen(true)}>
+                Score Candidate
+              </Button>
+            </div>
             <div className="overflow-x-auto rounded-md border border-border bg-card">
               <DataTable
                 columns={[
                   { key: "source", label: "Platform & City" },
-                  { key: "app", label: "Target App" },
+                  { key: "app", label: "Target App & Lane" },
+                  { key: "age", label: "Age", numeric: true },
                   { key: "score", label: "Score", numeric: true },
                   { key: "status", label: "Status" },
                   { key: "actions", label: "Action" },
                 ]}
                 empty={intakeCandidates.length === 0 ? "No intake candidates scored yet." : undefined}
               >
-                {intakeCandidates.map((cand) => (
-                  <TableRow key={cand.id}>
-                    <DataCell>{`${humanize(cand.sourcePlatform)} · ${cand.city.toUpperCase()}`}</DataCell>
-                    <DataCell muted>{cand.targetAppId}</DataCell>
-                    <DataCell numeric>{cand.qualityScore ?? cand.score ?? 0}</DataCell>
-                    <DataCell>
-                      <StatusMark
-                        tone={cand.isMinorSignal ? "destructive" : cand.status === "promoted" || cand.status === "qualified" ? "ok" : "neutral"}
-                        label={cand.isMinorSignal ? "Minor blocked" : humanize(cand.status)}
-                        showLabel
-                      />
-                    </DataCell>
-                    <DataCell>
-                      {!cand.isMinorSignal && cand.status !== "promoted" ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          loading={busy === `promote-${cand.id}`}
-                          onClick={() => {
-                            void (async () => {
-                              setBusy(`promote-${cand.id}`);
-                              try {
-                                await marketingStore.api.promoteIntakeCandidate(cand.id, {
-                                  valueDelivered: true,
-                                  explicitPositiveSignal: true,
-                                });
-                                marketingStore.pushToast("ok", "Promoted intake candidate");
-                                await marketingStore.loadWorkspaceData("trust");
-                              } catch (err) {
-                                marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Promote blocked");
-                              } finally {
-                                setBusy(null);
-                              }
-                            })();
-                          }}
-                        >
-                          Promote
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
-                    </DataCell>
-                  </TableRow>
-                ))}
+                {intakeCandidates.map((cand) => {
+                  const isDatingSource = datingIntakeSources.has(cand.sourcePlatform.toLowerCase());
+                  return (
+                    <TableRow key={cand.id}>
+                      <DataCell>
+                        <div className="font-medium text-foreground">{`${humanize(cand.sourcePlatform)} · ${cand.city.toUpperCase()}`}</div>
+                        {isDatingSource ? (
+                          <StatusMark tone="primary" label="Dating provenance" showLabel />
+                        ) : null}
+                      </DataCell>
+                      <DataCell muted>
+                        <div>{cand.targetAppId}</div>
+                        {cand.desireLane ? <div className="text-xs">{humanize(cand.desireLane)}</div> : null}
+                      </DataCell>
+                      <DataCell numeric>{cand.statedAge ?? "—"}</DataCell>
+                      <DataCell numeric>{cand.qualityScore ?? cand.score ?? 0}</DataCell>
+                      <DataCell>
+                        <StatusMark
+                          tone={cand.isMinorSignal ? "destructive" : cand.status === "promoted" || cand.status === "qualified" ? "ok" : "neutral"}
+                          label={cand.isMinorSignal ? "Minor blocked" : humanize(cand.status)}
+                          showLabel
+                        />
+                      </DataCell>
+                      <DataCell>
+                        {!cand.isMinorSignal && cand.status !== "promoted" ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            loading={busy === `promote-${cand.id}`}
+                            onClick={() => {
+                              void (async () => {
+                                setBusy(`promote-${cand.id}`);
+                                try {
+                                  await marketingStore.api.promoteIntakeCandidate(cand.id, {
+                                    valueDelivered: true,
+                                    explicitPositiveSignal: true,
+                                  });
+                                  marketingStore.pushToast("ok", "Promoted intake candidate");
+                                  await marketingStore.loadWorkspaceData("trust");
+                                } catch (err) {
+                                  marketingStore.pushToast("destructive", err instanceof Error ? err.message : "Promote blocked");
+                                } finally {
+                                  setBusy(null);
+                                }
+                              })();
+                            }}
+                          >
+                            Promote
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </DataCell>
+                    </TableRow>
+                  );
+                })}
               </DataTable>
             </div>
           </section>
@@ -1141,6 +1259,8 @@ export function FieldTrustWorkspace() {
                 <SelectItem value="street_fliering">Street Fliering</SelectItem>
                 <SelectItem value="event_activation">Event Activation</SelectItem>
                 <SelectItem value="creator_video">Creator Video</SelectItem>
+                <SelectItem value="agency_booking">Agency Booking</SelectItem>
+                <SelectItem value="rentahuman_courier">RentAHuman Courier</SelectItem>
               </Select>
               <Input aria-label="Neighborhood" placeholder="SoHo" value={packetNeighborhood} onChange={(e) => setPacketNeighborhood(e.target.value)} className="h-8 text-xs" />
               <Input aria-label="Budget USD" type="number" min="50" value={packetBudgetUsd} onChange={(e) => setPacketBudgetUsd(e.target.value)} className="h-8 text-xs" />
@@ -1149,16 +1269,67 @@ export function FieldTrustWorkspace() {
               <Button type="submit" variant="primary" size="sm" loading={busy === "hiring-packet"}>Generate Packet</Button>
             </div>
           </form>
-          {packetData ? (
-            <div className="flex max-h-72 flex-col gap-2 overflow-y-auto text-xs">
-              {packetData.craigslistTitle ? (
-                <div className="font-semibold text-foreground">{packetData.craigslistTitle}</div>
-              ) : null}
-              <pre className="rounded-sm border border-border bg-muted/40 p-2 font-mono whitespace-pre-wrap text-foreground">
-                {packetData.craigslistBody ?? JSON.stringify(packetData, null, 2)}
-              </pre>
-            </div>
-          ) : null}
+          {packetData ? (() => {
+            const clTitle = packetData.craigslistPost?.title ?? packetData.craigslistTitle;
+            const clBody = packetData.craigslistPost?.body ?? packetData.craigslistBody;
+            const clickwrapLinks = extractOpsClickwrapUrls(
+              [clBody, packetData.creatorBrief?.body, packetData.agencyRfpEmail?.body].filter(Boolean).join("\n"),
+            );
+            return (
+              <div className="flex max-h-80 flex-col gap-2.5 overflow-y-auto text-xs">
+                {clickwrapLinks.length > 0 ? (
+                  <div className="flex flex-col gap-1 rounded-sm border border-border bg-muted/40 p-2">
+                    <div className="font-semibold text-foreground">Ops Clickwrap & Proof URLs</div>
+                    {clickwrapLinks.map((url) => (
+                      <a key={url} href={url} target="_blank" rel="noreferrer" className="break-all font-mono text-primary underline">
+                        {url}
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
+                {clTitle || clBody ? (
+                  <div className="flex flex-col gap-1">
+                    {clTitle ? <div className="font-semibold text-foreground">{clTitle}</div> : null}
+                    {packetData.craigslistPost?.filterToken ? (
+                      <div className="font-mono text-muted-foreground">{`Filter token: ${packetData.craigslistPost.filterToken}`}</div>
+                    ) : null}
+                    {clBody ? (
+                      <pre className="rounded-sm border border-border bg-muted/40 p-2 font-mono whitespace-pre-wrap text-foreground">
+                        {clBody}
+                      </pre>
+                    ) : null}
+                  </div>
+                ) : null}
+                {packetData.creatorBrief?.body ? (
+                  <div className="flex flex-col gap-1">
+                    <div className="font-semibold text-foreground">
+                      {`Creator Brief${packetData.creatorBrief.subject ? `: ${packetData.creatorBrief.subject}` : ""}`}
+                    </div>
+                    <pre className="rounded-sm border border-border bg-muted/40 p-2 font-mono whitespace-pre-wrap text-foreground">
+                      {packetData.creatorBrief.body}
+                    </pre>
+                  </div>
+                ) : null}
+                {packetData.agencyRfpEmail?.body ? (
+                  <div className="flex flex-col gap-1">
+                    <div className="font-semibold text-foreground">
+                      {`Agency RFP${packetData.agencyRfpEmail.subject ? `: ${packetData.agencyRfpEmail.subject}` : ""}`}
+                    </div>
+                    <pre className="rounded-sm border border-border bg-muted/40 p-2 font-mono whitespace-pre-wrap text-foreground">
+                      {packetData.agencyRfpEmail.body}
+                    </pre>
+                  </div>
+                ) : null}
+                {packetData.compliance ? (
+                  <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                    <StatusMark tone="ok" label={`${packetData.compliance.adultAgeFloor ?? 18}+ only`} showLabel />
+                    {packetData.compliance.ftcDisclosureRequired ? <StatusMark tone="ok" label="FTC #Ad" showLabel /> : null}
+                    {packetData.compliance.nyll191dClickwrapIncluded ? <StatusMark tone="ok" label="NYLL 191-d clickwrap" showLabel /> : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })() : null}
         </DialogContent>
       </Dialog>
 
@@ -1184,6 +1355,32 @@ export function FieldTrustWorkspace() {
               <Label className="text-xs"><Checkbox checked={proofGeo} onCheckedChange={(v) => setProofGeo(v === true)} />Geo/Time Valid</Label>
               <Label className="text-xs"><Checkbox checked={proofRelease} onCheckedChange={(v) => setProofRelease(v === true)} />Likeness Release</Label>
             </div>
+            {proofKind === "creator_video" ? (
+              <div className="flex flex-col gap-2 rounded-sm border border-border bg-muted/30 p-2.5">
+                <div className="text-xs font-semibold text-foreground">Structured Creator Disclosure (Triple-FTC)</div>
+                <div className="flex flex-wrap gap-3">
+                  <Label className="text-xs">
+                    <Checkbox checked={proofNativeCommercial} onCheckedChange={(v) => setProofNativeCommercial(v === true)} />
+                    Native Commercial Toggle
+                  </Label>
+                  <Label className="text-xs">
+                    <Checkbox checked={proofVisualAdTag} onCheckedChange={(v) => setProofVisualAdTag(v === true)} />
+                    Visual #Ad Overlay
+                  </Label>
+                  <Label className="text-xs">
+                    <Checkbox checked={proofSpokenDisclosure} onCheckedChange={(v) => setProofSpokenDisclosure(v === true)} />
+                    Spoken Disclosure
+                  </Label>
+                </div>
+                <Input
+                  aria-label="Creator caption or transcript"
+                  placeholder="#Ad Paid partnership with The Network"
+                  value={proofCaptionText}
+                  onChange={(e) => setProofCaptionText(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+            ) : null}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => setProofDialogOpen(false)}>Cancel</Button>
               <Button type="submit" variant="primary" size="sm" loading={busy === "submit-proof"}>Submit Proof</Button>
@@ -1197,7 +1394,10 @@ export function FieldTrustWorkspace() {
           <DialogTitle>Register Human Partner</DialogTitle>
           <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleCreateHuman(e)}>
             <Input aria-label="Display name" placeholder="Alex Rivera" value={humanName} onChange={(e) => setHumanName(e.target.value)} className="h-8 text-xs" />
-            <Input aria-label="Contact email" placeholder="alex@example.com" value={humanEmail} onChange={(e) => setHumanEmail(e.target.value)} className="h-8 text-xs" />
+            <div className="grid grid-cols-2 gap-2">
+              <Input aria-label="Contact email" placeholder="alex@example.com" value={humanEmail} onChange={(e) => setHumanEmail(e.target.value)} className="h-8 text-xs" />
+              <Input aria-label="Phone E.164 (optional)" placeholder="+12125550199" value={humanPhone} onChange={(e) => setHumanPhone(e.target.value)} className="h-8 text-xs" />
+            </div>
             <div className="grid grid-cols-3 gap-2">
               <Select aria-label="Partner role" value={humanRole} onValueChange={setHumanRole} className="h-8 text-xs">
                 {humanRoles.map((r) => <SelectItem key={r} value={r}>{humanize(r)}</SelectItem>)}
@@ -1210,6 +1410,40 @@ export function FieldTrustWorkspace() {
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => setHumanDialogOpen(false)}>Cancel</Button>
               <Button type="submit" variant="primary" size="sm" loading={busy === "create-human"}>Register</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={scoreDialogOpen} onOpenChange={setScoreDialogOpen}>
+        <DialogContent>
+          <DialogTitle>Score Quality Intake Candidate</DialogTitle>
+          <form className="flex flex-col gap-2.5" onSubmit={(e) => void handleScoreIntake(e)}>
+            <div className="grid grid-cols-3 gap-2">
+              <Select aria-label="Source platform" value={scorePlatform} onValueChange={setScorePlatform} className="h-8 text-xs">
+                {intakePlatforms.map((pl) => <SelectItem key={pl} value={pl}>{humanize(pl)}</SelectItem>)}
+              </Select>
+              <Select aria-label="Target app" value={scoreAppId} onValueChange={setScoreAppId} className="h-8 text-xs">
+                {intakeApps.map((app) => <SelectItem key={app} value={app}>{app}</SelectItem>)}
+              </Select>
+              <Input aria-label="Stated age" type="number" min="13" max="120" placeholder="Age" value={scoreAge} onChange={(e) => setScoreAge(e.target.value)} className="h-8 text-xs" />
+            </div>
+            <Input
+              aria-label="Contact identifier"
+              placeholder="Email, phone, or handle"
+              value={scoreContact}
+              onChange={(e) => setScoreContact(e.target.value)}
+              className="h-8 text-xs"
+            />
+            <Textarea
+              aria-label="Candidate bio or reply text"
+              placeholder="Paste public bio or reply text (checked for 18+ age, dating provenance, and intake quality)..."
+              value={scoreBio}
+              onChange={(e) => setScoreBio(e.target.value)}
+            />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setScoreDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" size="sm" loading={busy === "score-intake"}>Score Candidate</Button>
             </div>
           </form>
         </DialogContent>

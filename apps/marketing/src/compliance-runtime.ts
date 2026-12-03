@@ -665,9 +665,20 @@ export class MarketingComplianceRuntime {
     }
     const rawHash = keyedContactHash(input.kind, input.value, this.env);
     if (rawHash) {
+      const bareRaw = rawHash.replace(/^v\d+s?:/, "");
+      const candidateHashes = new Set<string>([
+        rawHash,
+        bareRaw,
+        ...this.hashKeys.map((k) => `${k.version}:${bareRaw}`),
+      ]);
       const records = this._suppression.exportDelta(0);
       const matched = records.find(
-        (r) => r.hash === rawHash || r.hash === `v1:${rawHash}` || r.hash.endsWith(`:${rawHash}`),
+        (r) =>
+          (candidateHashes.has(r.hash) || r.hash.endsWith(`:${bareRaw}`)) &&
+          (r.isMinor ||
+            r.scope === "global" ||
+            input.scope === undefined ||
+            r.scope === input.scope),
       );
       if (matched) {
         return {
@@ -684,19 +695,20 @@ export class MarketingComplianceRuntime {
     const normalized = contactHash.trim();
     if (!normalized) return { removed: false, refusedMinor: false };
     const bare = normalized.replace(/^v\d+s?:/, "");
+    const candidateHashes = new Set<string>([
+      normalized,
+      bare,
+      ...this.hashKeys.map((k) => `${k.version}:${bare}`),
+    ]);
     const existing = this._suppression.exportDelta(0);
-    const matching = existing.filter(
-      (r) => r.hash === normalized || r.hash === bare || r.hash === `v1:${bare}` || r.hash === `v1s:${bare}`,
-    );
+    const matching = existing.filter((r) => candidateHashes.has(r.hash));
     if (matching.length === 0) {
       return { removed: false, refusedMinor: false };
     }
     if (matching.some((r) => r.isMinor)) {
       return { removed: false, refusedMinor: true };
     }
-    const remaining = existing.filter(
-      (r) => r.hash !== normalized && r.hash !== bare && r.hash !== `v1:${bare}` && r.hash !== `v1s:${bare}`,
-    );
+    const remaining = existing.filter((r) => !candidateHashes.has(r.hash));
     this._suppression = new SuppressionSync({
       clock: this.clock,
       keys: this.hashKeys,

@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { normalizePhone } from "../../../packages/platform/src/phone.ts";
 import type { AdPlatform } from "./adapters/ads.ts";
+import type { TripleFtcCheckInput } from "./antifraud.ts";
 import type { BdContractKind } from "./bd-engine.ts";
 import type { HiringRole } from "./crowdsourcing.ts";
 import type { VipOfferMode } from "./vip-engine.ts";
@@ -1002,6 +1003,17 @@ export function parseCreateTask(raw: unknown): ParsedCreateTask {
   };
 }
 
+function optTripleFtc(value: unknown, field: string): TripleFtcCheckInput | undefined {
+  if (value === undefined || value === null) return undefined;
+  const obj = asRecord(value, field);
+  return {
+    nativeCommercialToggle: reqBool(obj.nativeCommercialToggle, `${field}.nativeCommercialToggle`),
+    visualOverlayAdTag: reqBool(obj.visualOverlayAdTag, `${field}.visualOverlayAdTag`),
+    spokenDisclosure: reqBool(obj.spokenDisclosure, `${field}.spokenDisclosure`),
+    captionOrTranscript: optNullableString(obj.captionOrTranscript, `${field}.captionOrTranscript`, 8000),
+  };
+}
+
 export interface ParsedSubmitProof {
   taskId: string;
   proofKind: ProofKind;
@@ -1010,6 +1022,7 @@ export interface ParsedSubmitProof {
   qrScansCount?: number;
   verifiedSignupsCount?: number;
   ftcDisclosed: boolean;
+  tripleFtc?: TripleFtcCheckInput;
   geoTimeValid: boolean;
   likenessReleaseOk?: boolean;
   shiftDone?: boolean;
@@ -1034,6 +1047,7 @@ export function parseSubmitProof(raw: unknown): ParsedSubmitProof {
     qrScansCount: optInt(b.qrScansCount, "qrScansCount", 0, 1_000_000),
     verifiedSignupsCount: optInt(b.verifiedSignupsCount, "verifiedSignupsCount", 0, 1_000_000),
     ftcDisclosed: b.ftcDisclosed === undefined ? false : reqBool(b.ftcDisclosed, "ftcDisclosed"),
+    tripleFtc: optTripleFtc(b.tripleFtc, "tripleFtc"),
     geoTimeValid: b.geoTimeValid === undefined ? false : reqBool(b.geoTimeValid, "geoTimeValid"),
     likenessReleaseOk: optBool(b.likenessReleaseOk, "likenessReleaseOk"),
     shiftDone: optBool(b.shiftDone, "shiftDone"),
@@ -2939,11 +2953,14 @@ export interface ParsedAntiFraudEvaluate {
   trustedOperator: boolean;
   videoUrl?: string;
   requireVideoUrl: boolean;
+  tripleFtc?: TripleFtcCheckInput;
+  requireTripleFtc: boolean;
   raw: Record<string, unknown>;
 }
 
 export function parseAntiFraudEvaluate(raw: unknown): ParsedAntiFraudEvaluate {
   const b = asRecord(raw);
+  const tripleFtc = optTripleFtc(b.tripleFtc, "tripleFtc");
   return {
     campaignId: optString(b.campaignId, "campaignId", 128),
     hasW9: optBool(b.hasW9, "hasW9") ?? false,
@@ -2955,6 +2972,8 @@ export function parseAntiFraudEvaluate(raw: unknown): ParsedAntiFraudEvaluate {
     trustedOperator: optBool(b.trustedOperator, "trustedOperator") ?? false,
     videoUrl: optString(b.videoUrl, "videoUrl", 2048),
     requireVideoUrl: optBool(b.requireVideoUrl, "requireVideoUrl") ?? false,
+    tripleFtc,
+    requireTripleFtc: optBool(b.requireTripleFtc, "requireTripleFtc") ?? Boolean(tripleFtc),
     raw: b,
   };
 }

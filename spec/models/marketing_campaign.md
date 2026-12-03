@@ -268,6 +268,12 @@ module marketing_campaign {
     triggered: bool,
   }
 
+  type CraigslistActionEvent = {
+    seq: int,
+    isCraigslist: bool,
+    isAutomatedOutbound: bool,
+  }
+
   type State = {
     billingArmed: bool,
     riskDial: str,
@@ -297,6 +303,7 @@ module marketing_campaign {
     videoPublishes: Set[VideoPublishEvent],
     bdLiveEvents: Set[BdLiveEvent],
     stopRateChecks: Set[StopRateCheckEvent],
+    craigslistActions: Set[CraigslistActionEvent],
     blockedUnderage: int,
     blockedBudget: int,
     blockedSlopCash: int,
@@ -311,6 +318,7 @@ module marketing_campaign {
     blockedLocalGmail: int,
     blockedVideoQa: int,
     blockedBdDtmf: int,
+    blockedCraigslistOutbound: int,
   }
 
   var s: State
@@ -469,6 +477,12 @@ module marketing_campaign {
   ): bool =
     contactedCount > 0 and stoppedCount * 10000 > contactedCount * maxStopRateBps
 
+  pure def craigslistOutboundAllowed(
+    isCraigslist: bool,
+    isAutomatedOutbound: bool
+  ): bool =
+    not(isCraigslist and isAutomatedOutbound)
+
   pure def canSendLocalGmail(
     ct: ContactState,
     sentToday: int,
@@ -550,6 +564,7 @@ module marketing_campaign {
       videoPublishes: Set(),
       bdLiveEvents: Set(),
       stopRateChecks: Set(),
+      craigslistActions: Set(),
       blockedUnderage: 0,
       blockedBudget: 0,
       blockedSlopCash: 0,
@@ -564,6 +579,7 @@ module marketing_campaign {
       blockedLocalGmail: 0,
       blockedVideoQa: 0,
       blockedBdDtmf: 0,
+      blockedCraigslistOutbound: 0,
     },
   }
 
@@ -1090,6 +1106,20 @@ module marketing_campaign {
     }
   }
 
+  action attemptCraigslistChannel(isCraigslist: bool, isAutomatedOutbound: bool): bool =
+    if (not(craigslistOutboundAllowed(isCraigslist, isAutomatedOutbound)))
+      s' = { ...s, blockedCraigslistOutbound: s.blockedCraigslistOutbound + 1 }
+    else
+      s' = {
+        ...s,
+        nextSeq: s.nextSeq + 1,
+        craigslistActions: s.craigslistActions.union(Set({
+          seq: s.nextSeq,
+          isCraigslist: isCraigslist,
+          isAutomatedOutbound: isAutomatedOutbound,
+        })),
+      }
+
   action dailyReset: bool = all {
     s' = {
       ...s,
@@ -1263,6 +1293,11 @@ module marketing_campaign {
       nondet stopped = STOPPED_SAMPLES.oneOf()
       evaluateStopRateCeiling(contacted, stopped)
     },
+    {
+      nondet isCl = Set(true, false).oneOf()
+      nondet isAuto = Set(true, false).oneOf()
+      attemptCraigslistChannel(isCl, isAuto)
+    },
     dailyReset,
   }
 
@@ -1408,6 +1443,9 @@ module marketing_campaign {
     s.stopRateChecks.forall(e => (e.stoppedCount * 10000 == e.contactedCount * e.maxStopRateBps) implies not(e.triggered)),
   }
 
+  val inv_craigslist_read_only =
+    s.craigslistActions.forall(e => not(e.isCraigslist and e.isAutomatedOutbound))
+
   val safety = and {
     inv_adult_only_paid,
     inv_budget_never_exceeded,
@@ -1424,6 +1462,7 @@ module marketing_campaign {
     inv_video_qa_required_before_publish,
     inv_bd_dtmf_required_before_live,
     inv_stop_rate_ceiling_exact,
+    inv_craigslist_read_only,
   }
 
   // ---------------------------------------------------------------- reachability witnesses
@@ -1486,6 +1525,9 @@ module marketing_campaign {
 
   val witness_stop_rate_spike_triggered =
     not(s.stopRateChecks.exists(e => e.triggered))
+
+  val witness_craigslist_outbound_blocked =
+    s.blockedCraigslistOutbound == 0
 
   // ---------------------------------------------------------------- deterministic traces
   run humanPaidWithProofHappyPathTest =
@@ -1811,6 +1853,19 @@ module marketing_campaign {
         assert(s.stopRateChecks.size() == 4),
         assert(s.stopRateChecks.filter(e => e.triggered).size() == 2),
         assert(s.stopRateChecks.filter(e => not(e.triggered)).size() == 2),
+        assert(safety),
+        s' = s,
+      })
+
+  run craigslistReadOnlyFenceTest =
+    init
+      .then(attemptCraigslistChannel(true, true))
+      .then(attemptCraigslistChannel(true, false))
+      .then(attemptCraigslistChannel(false, true))
+      .then(all {
+        assert(s.blockedCraigslistOutbound == 1),
+        assert(s.craigslistActions.size() == 2),
+        assert(s.craigslistActions.forall(e => not(e.isCraigslist and e.isAutomatedOutbound))),
         assert(safety),
         s' = s,
       })
