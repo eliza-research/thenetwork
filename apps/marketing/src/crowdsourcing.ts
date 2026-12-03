@@ -24,6 +24,7 @@ import {
 } from "./adapters/social.ts";
 import {
   AntiFraudEngine,
+  evaluateTripleFtc,
   type TripleFtcCheckInput,
 } from "./antifraud.ts";
 import {
@@ -1498,7 +1499,7 @@ export class CrowdsourcingEngine {
       checkinMediaHashes: mediaHashes,
       qrScansCount: input.qrScansCount ?? 0,
       verifiedSignupsCount: input.verifiedSignupsCount ?? 0,
-      ftcDisclosed: input.ftcDisclosed,
+      ftcDisclosed: input.ftcDisclosed && (!input.tripleFtc || evaluateTripleFtc(input.tripleFtc).passed),
       geoTimeValid: input.geoTimeValid,
       likenessReleaseOk:
         input.proofKind === "creator_video" ? Boolean(input.likenessReleaseOk) : true,
@@ -1667,8 +1668,6 @@ export class CrowdsourcingEngine {
       clusterQuarantined,
       videoUrl: input.proofKind === "creator_video" ? evidenceUrl : undefined,
       requireVideoUrl: input.proofKind === "creator_video" && Boolean(evidenceUrl),
-      tripleFtc: input.tripleFtc,
-      requireTripleFtc: Boolean(input.tripleFtc),
       createdAtIso: new Date(this.clock.now()).toISOString(),
     });
     if (!antiFraudEval.allowed) {
