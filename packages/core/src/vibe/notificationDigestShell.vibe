@@ -33,8 +33,7 @@ interface DispatchEffects<P extends DigestPlan, I extends DigestItem, R extends 
   readRecipient(personId: string): Promise<R | undefined>
   linkCurrent(plan: P, items: I[]): Promise<boolean>
   rebuild(recipient: R, items: I[]): Promise<P>
-  record(plan: P): Promise<boolean>
-  enqueue(plan: P): Promise<unknown>
+  commit(plan: P): Promise<boolean>
 }
 
 interface RevalidationEffects<R extends DigestRecord, I extends DigestItem> {
@@ -74,10 +73,9 @@ export function dispatchInboxDigest<P extends DigestPlan, I extends DigestItem, 
 
     const final = refreshed.phase === "ReusingDigest" ? planned
       : try io("Could not rebuild the inbox digest", () => effects.rebuild(recipient, fresh))
-    const recorded = try io("Could not record the inbox digest", () => effects.record(final))
+    const recorded = try io("Could not commit the inbox digest", () => effects.commit(final))
     const ready = try apply(refreshed, { type: "recordDigest", recorded })
     if (ready.phase !== "EnqueueingDigest") return { kind: "cancelled", deliveryId: final.deliveryId }
-    try io("Could not enqueue the inbox digest", () => effects.enqueue(final))
     try apply(ready, { type: "enqueueDigest" })
     return { kind: "queued", plan: final }
   })
