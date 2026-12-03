@@ -2,7 +2,7 @@ import type { NetworkEvent } from "./types.ts";
 
 const EXPLICIT_EVENT_MIN_AGES = [
   /\b(\d{1,3})[\s-]*(?:(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]*)?(?:\+|(?:and|or|&)[\s-]*(?:older|up|over))/gi,
-  /(?<!\$)\b(18|21)(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?!\s+(?:tax|fees?|tip|drinks?|vendors?|people|guests?|artists?|booths?|minutes?|hours?|miles?|songs?|books?|food|tickets?|items?|activities|games?|prizes?|cocktails?|beers?|wines?|dishes?|stalls?|trucks?|acts?|shows?|seats?|tables?|courses?|entries|movies|films))/gi,
+  /(?<!\$)\b(\d{1,3})(?:[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?)?[\s-]+plus\b(?!\s+(?:tax|fees?|tip|drinks?|vendors?|people|guests?|artists?|booths?|minutes?|hours?|miles?|songs?|books?|food|tickets?|items?|activities|games?|prizes?|cocktails?|beers?|wines?|dishes?|stalls?|trucks?|acts?|shows?|seats?|tables?|courses?|entries|movies|films|attendees?|members?))/gi,
   /\b(\d{1,3})[\s-]+(?:years?|yrs?)(?:[\s-]+(?:old|of[\s-]+age))?[\s-]+plus\b/gi,
   /\b(?:minimum|min\.?)\s+age\s*:?\s*(\d{1,3})\b/gi,
   /\bover[ -](\d{1,3})s\b/gi,

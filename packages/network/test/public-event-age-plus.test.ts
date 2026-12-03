@@ -17,3 +17,24 @@ test("listedEventMinimumAge does not read an 18/21-plus count as a minimum age",
   }
   expect(listedEventMinimumAge({ title: "Rooftop Night — 21 plus entry, ID required", tags: [] })).toBe(21);
 });
+
+test("listedEventMinimumAge reads a stated plus age other than 18/21 as the minimum", () => {
+  for (const [title, min] of [
+    ["Singles Mixer — 25 plus", 25],
+    ["Teen Night — 16 plus", 16],
+    ["Rooftop Jazz — 30 plus", 30],
+    ["Gallery Night — 21 plus", 21],
+    ["Open Mic (18 plus)", 18],
+  ] as const) {
+    expect(listedEventMinimumAge({ title, tags: [] }), title).toBe(min);
+  }
+  for (const title of [
+    "Night Market — 25 plus food trucks",
+    "Summer Fest — 30 plus cocktails",
+    "Street Fair with 50 plus vendors",
+    "Rooftop Night — 25 plus attendees",
+    "Gala — 30 plus members",
+  ]) {
+    expect(listedEventMinimumAge({ title, tags: [] }), title).toBe(0);
+  }
+});
