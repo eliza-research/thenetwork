@@ -3,6 +3,8 @@ import { Option, Schema } from "effect";
 import {
   ACCOUNT_ERASURE_CASE_ID,
   ACCOUNT_ERASURE_TESTS,
+  EXTERNAL_EVENT_REVIEW_CASE_ID,
+  EXTERNAL_EVENT_REVIEW_TEST_TITLES,
   FRIENDS_SIGNED_PLAN_CASE,
   FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
   FRIENDS_SIGNED_PLAN_TITLES,
@@ -384,6 +386,21 @@ function hasAccountErasureReceipt(checkpoint: CaseCheckpoint | undefined): boole
   }
 }
 
+function hasExternalEventReviewReceipt(checkpoint: CaseCheckpoint): boolean {
+  if (checkpoint.probeKey !== "external_event_review_acceptance" || !checkpoint.logFile || checkpoint.memoizedFromCaseId) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const verifiedTests = log?.details?.verifiedTests;
+    return log?.id === EXTERNAL_EVENT_REVIEW_CASE_ID && log.probeKey === checkpoint.probeKey &&
+      log.phase === 2 && log.status === "manual_pending" && log.exitCode === 0 &&
+      !log.memoizedFromCaseId && !log.telemetry && Array.isArray(verifiedTests) &&
+      verifiedTests.length === EXTERNAL_EVENT_REVIEW_TEST_TITLES.length &&
+      EXTERNAL_EVENT_REVIEW_TEST_TITLES.every((title, index) => title === verifiedTests[index]);
+  } catch {
+    return false;
+  }
+}
+
 export function markManualCase(
   state: StateFile,
   def: CaseDefinition,
@@ -477,6 +494,13 @@ export function markManualCase(
       throw new Error("Run the named LT-EXT-17 Postgres checks before recording a manual pass.");
     }
     if (!notes.trim()) throw new Error("LT-EXT-17 requires venue spot-check evidence notes.");
+  }
+  if (def.id === EXTERNAL_EVENT_REVIEW_CASE_ID && outcome === "pass") {
+    const checkpoint = state.cases[def.id];
+    if (!checkpoint || (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed") ||
+        !hasExternalEventReviewReceipt(checkpoint) || !notes.trim()) {
+      throw new Error("LT-EXT-03 requires the named local tests and evidence notes for staged external event acceptance.");
+    }
   }
   if (def.probeKey === "day_of_coordination_probe" && outcome === "pass") {
     const checkpoint = state.cases[def.id];
@@ -668,6 +692,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
       (!checkpoint.manualNotes?.trim() || !hasVenueAuditReceipt(checkpoint))))) {
     return "pending";
   }
+  if (checkpoint?.id === EXTERNAL_EVENT_REVIEW_CASE_ID && (
+    checkpoint.status === "passed" ||
+    ((checkpoint.status === "manual_pending" || checkpoint.status === "manual_passed") &&
+      (!hasExternalEventReviewReceipt(checkpoint) || (checkpoint.status === "manual_passed" && !checkpoint.manualNotes?.trim())))
+  )) return "pending";
   if (checkpoint?.id === "LT-MCP-06" &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
       (checkpoint.probeKey !== "chatgpt_connector_checklist" || !checkpoint.manualNotes?.trim())))) {
@@ -850,6 +879,7 @@ export function selectRunnableCases(
       (def.id === ACCOUNT_ERASURE_CASE_ID && effective === "manual_pending") ||
       (def.id === OBSERVATORY_READ_LOGIN_CASE_ID && effective === "manual_pending") ||
       (def.id === MARKETING_LOCKDOWN_CASE_ID && effective === "manual_pending") ||
+      (def.id === EXTERNAL_EVENT_REVIEW_CASE_ID && effective === "manual_pending") ||
       (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
       (existing?.status === "manual_pending" && hasVerifiedMarketingBudgetReceipt(existing)) ||
       (def.probeKey === "marketing_personas_live" && effective === "manual_pending")) {
