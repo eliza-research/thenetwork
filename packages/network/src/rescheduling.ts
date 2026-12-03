@@ -251,7 +251,7 @@ const RELATIVE_SHIFT_RX = /\b(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?
 const RELATIVE_SHIFT_PREFIX_RX = /\b(?:push|move|shift|bump)\s+(?:(?:it|our|the|this)(?:\s+(?:meeting|meetup|date|plan))?\s+)?(back|earlier|later)\s+(?:by\s+)?(?:(half)\s+(?:an?\s+)?(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(\d{1,2})\s*(?:minutes?|mins?|min|m)\b)?|(an?|one|\d{1,2})\s*(?:hours?|hrs?|hr)\b(?:\s*(?:and\s*)?(\d{1,2})\s*(?:minutes?|mins?|min|m)\b)?|(?:(\d{1,2})\s*(?:minutes?|mins?|min|m)\b))/i;
 const NEGATED_SHIFT_RX = /\b(?:don['’]?t|do\s+not|can['’]?t|cannot|won['’]?t|shouldn['’]?t|never|no\s+need\s+to|(?<!why\s+)not)\s+(?:want\s+to\s+|need\s+to\s+)?(?:push|move|shift|bump)\b[^.!?,]*$/i;
 const HALF_TAIL_RX = /\band\s+a\s*$/i;
-const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
+const CLOCK_TIME_RX = /\b(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(?:(?:to|-|–)\s*(\d{1,2})(?::[0-5]\d)?\s*)?(am|pm|a\.m\.|p\.m\.)\b|\b(?:(?:at|to)\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
 const DAYPART_HOUR: [RegExp, number][] = [
   [/\b(?:morning|breakfast)\b/i, 10],
   [/\b(?:noon|lunch|midday)\b/i, 12],
@@ -262,22 +262,29 @@ const DAY_REF_RX = /\b(today|tonight|tomorrow|tmrw|tmr|(?:next\s+)?(?:sunday|sun
 const ISO_PROPOSED_RX = /\b(\d{4}-\d{2}-\d{2})(?:\s+(?:at\s+)?|\s+)([01]?\d|2[0-3]):([0-5]\d)\b/i;
 const TARGET_AFTER_TO_RX = /\bto\s+(?:at\s+)?(?:\d{4}-\d{2}-\d{2}|(?:next\s+)?(?:today|tonight|tomorrow|tmrw|tmr|sunday|sun|monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat)|\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d|morning|breakfast|noon|lunch|midday|afternoon|evening|dinner|night)\b[\s\S]*$/i;
 
-function parseClockHourMinute(text: string): { hour: number; minute: number } | undefined {
+function parseClockTime(text: string): { hour: number; minute: number } | undefined {
   const m = CLOCK_TIME_RX.exec(text);
   if (m) {
-    if (m[1] !== undefined && m[3] !== undefined) {
+    if (m[1] !== undefined && m[4] !== undefined) {
       let hour = Number(m[1]);
       const minute = m[2] ? Number(m[2]) : 0;
-      const mer = m[3].toLowerCase().startsWith("p") ? "pm" : "am";
+      const mer = m[4].toLowerCase().startsWith("p") ? "pm" : "am";
       if (hour < 1 || hour > 12) return undefined;
       if (mer === "pm" && hour < 12) hour += 12;
       if (mer === "am" && hour === 12) hour = 0;
+      if (m[3] !== undefined && mer === "pm" && hour > Number(m[3]) % 12 + 12) hour -= 12;
       return { hour, minute };
     }
-    if (m[4] !== undefined && m[5] !== undefined) {
-      return { hour: Number(m[4]), minute: Number(m[5]) };
+    if (m[5] !== undefined && m[6] !== undefined) {
+      return { hour: Number(m[5]), minute: Number(m[6]) };
     }
   }
+  return undefined;
+}
+
+function parseClockHourMinute(text: string): { hour: number; minute: number } | undefined {
+  const clock = parseClockTime(text);
+  if (clock) return clock;
   for (const [rx, hour] of DAYPART_HOUR) {
     if (rx.test(text)) return { hour, minute: 0 };
   }
@@ -290,6 +297,20 @@ function addLocalDays(anchorMs: number, deltaDays: number, hour: number, minute:
   const two = (n: number) => String(n).padStart(2, "0");
   const stamp = `${day.getUTCFullYear()}-${two(day.getUTCMonth() + 1)}-${two(day.getUTCDate())} ${two(hour)}:${two(minute)}`;
   return exactLocalStart(stamp, tz);
+}
+
+function targetFollowsTo(before: string, originalAt: number, nowMs: number, tz: string): boolean {
+  const from = /\bfrom\s+([^,.;!?]*)$/i.exec(before)?.[1];
+  if (from !== undefined && (DAY_REF_RX.test(from) || parseClockTime(from) !== undefined)) return true;
+  const orig = localParts(originalAt, tz);
+  const day = DAY_REF_RX.exec(before)?.[1]!.toLowerCase().replace(/^next\s+/, "");
+  if (day !== undefined) {
+    const offset = day === "today" || day === "tonight" ? 0 : day === "tomorrow" || day === "tmrw" || day === "tmr" ? 1 : undefined;
+    const weekday = offset === undefined ? DAY_TO_LOCAL_WEEKDAY[day] : localParts(addLocalDays(nowMs, offset, 12, 0, tz) ?? nowMs, tz).weekday;
+    if (weekday !== orig.weekday) return false;
+  }
+  const clock = parseClockTime(before);
+  return clock === undefined || (clock.hour === orig.hour && clock.minute === orig.minute);
 }
 
 export interface NaturalRescheduleOptions {
@@ -320,7 +341,8 @@ export function parseNaturalReschedule(raw: string, opts: NaturalRescheduleOptio
   if (!hasCue) return undefined;
   if (opts.originalAt === undefined) return strict ? { kind: "format" } : undefined;
 
-  const targetText = TARGET_AFTER_TO_RX.exec(text)?.[0] ?? text;
+  const toTarget = TARGET_AFTER_TO_RX.exec(text);
+  const targetText = toTarget && targetFollowsTo(text.slice(0, toTarget.index), opts.originalAt, opts.nowMs, tz) ? toTarget[0] : text;
 
   const iso = ISO_PROPOSED_RX.exec(targetText);
   if (iso) {
