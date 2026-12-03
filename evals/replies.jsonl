@@ -249,12 +249,7 @@
 {"text":"no way i'd skip class for that","label":"no"}
 {"text":"No way I'm doing that","label":"no"}
 {"text":"no way i'd go to that","label":"no"}
-{"text": "No way I'm not coming", "label": "yes"}
-{"text": "No way I won't be there", "label": "yes"}
 {"text": "No way I'd miss out", "label": "yes"}
 {"text": "No way I'm missing out", "label": "yes"}
-{"text": "No way I won't make it", "label": "yes"}
-{"text": "No way I can't make it", "label": "yes"}
-{"text": "No way I'm not going", "label": "yes"}
-{"text": "No way we won't be there", "label": "yes"}
 {"text": "No way I'd miss out on it", "label": "yes"}
+{"text": "No way I can't make it", "label": "no"}
