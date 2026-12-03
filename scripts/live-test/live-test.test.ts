@@ -12,6 +12,7 @@ import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } fr
 import { SimClock } from "../../packages/core/src/clock.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
+import { REVIEW_JUDGE_PROMPT_VERSION } from "../../packages/engine/src/reviewJudge.ts";
 import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
 import { turnWatchMetrics } from "../../packages/network/service/turn-watch.ts";
@@ -239,7 +240,7 @@ describe("LT-CORE-14 dedicated acceptance", () => {
       const attempts = origins.flatMap(origin => ["review", "actor"].map(purpose => ({
         origin, purpose, provider: "surplus", model: "gpt-6-luna", status: 200, costMicro: 12, promptTokens: 100, completionTokens: 10,
       })));
-      const outcomes = origins.map(origin => ({ origin, verdict: "approve", promptVersion: "review-judge-v8", qualified: true }));
+      const outcomes = origins.map(origin => ({ origin, verdict: "approve", promptVersion: REVIEW_JUDGE_PROMPT_VERSION, qualified: true }));
       const passing = origins.map(origin => ({ title: `LT-CORE-14 qualifies the reviewed NYC pair (${origin})`, status: "passed" }));
       const run = async (records: unknown[], assertions = passing, exitCode = 0) => {
         const receipt = records.map(record => JSON.stringify(record)).join("\n");

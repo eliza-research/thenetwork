@@ -1792,13 +1792,6 @@ const manualChecklistProbe: ProbeHandler = async ctx => {
   };
 };
 
-const readVitestResults = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
-  testResults: Schema.Array(Schema.Struct({
-    name: Schema.String,
-    assertionResults: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String })),
-  })),
-})));
-
 const readReviewQualifications = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({
   model: Schema.String,
   promptVersion: Schema.String,
