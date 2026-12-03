@@ -78,6 +78,32 @@ export function lawSlopRadiusIncludesBoundaries(upper: boolean): boolean {
   return slopRadiusMilesInBounds(upper ? 200 : 1);
 }
 
+/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) */
+//@ pure
+export function slopHomeSpellingAllowed(explicitHome: boolean, letters: number, matches: number): boolean {
+  return matches === 1 && letters >= (explicitHome ? 4 : 5);
+}
+
+/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) */
+//@ pure
+export function slopHomeZipNeedsClarification(locationRead: boolean, recognized: boolean): boolean {
+  return locationRead && !recognized;
+}
+
+/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) */
+//@ pure
+export function lawAmbiguousHomeSpellingIsRefused(explicitHome: boolean, letters: number, matches: number): boolean {
+  //@ ensures \result === true
+  return !(matches !== 1) || !slopHomeSpellingAllowed(explicitHome, letters, matches);
+}
+
+/** Story: Review the information used for dating / Use a clear home area and ask again for an incomplete ZIP (spec/slopOnboarding.md) */
+//@ pure
+export function lawKnownHomeNeedsNoZipClarification(locationRead: boolean): boolean {
+  //@ ensures \result === true
+  return !slopHomeZipNeedsClarification(locationRead, true);
+}
+
 /** Story: Review the information used for dating / Age restrictions stop dating onboarding before a prompt (spec/slopOnboarding.md) */
 //@ pure
 export function canRouteProfile(p: PromptRun): boolean {

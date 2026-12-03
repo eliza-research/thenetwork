@@ -1,6 +1,6 @@
 import { clampSms, parseReply } from "@thenetwork/core";
 import {
-  confirmationAfterAnswer, countAfterPrompt, initial, nextQuestionReason, readbackAffirmed, readbackReason, step,
+  confirmationAfterAnswer, countAfterPrompt, initial, nextQuestionReason, readbackAffirmed, readbackReason, slopHomeZipNeedsClarification, step,
 } from "../../../../core/src/generated/slopOnboarding.ts";
 import type { Gender } from "./profile.ts";
 import { SLOP_ASK_QUESTIONS } from "./copy.ts";
@@ -127,7 +127,7 @@ function questionFacts(p: SlopOnboarding) {
   return {
     ageMissing: !hasField(p, "age"), genderMissing: !hasField(p, "gender"), seeksMissing: !hasField(p, "seeks"), orientationStated: !!p.orientation,
     ageRangeMissing: !hasField(p, "ageRange"), distanceMissing: !hasField(p, "distance"),
-    locationMissing: !hasField(p, "location"), unknownZip: !!p.location?.value.zip && !p.location.value.known,
+    locationMissing: !hasField(p, "location"), unknownZip: slopHomeZipNeedsClarification(!!p.location, p.location?.value.known ?? false),
     transOpennessMissing: !hasField(p, "transOpenness"), shownToMissing: p.gender?.value === "nonbinary" && !hasField(p, "shownTo"),
     dealbreakersMissing: !hasField(p, "dealbreakers"), goalMissing: !hasField(p, "goal"),
     interestsMissing: !hasField(p, "interests"), activitiesMissing: !hasField(p, "activities"), freeMissing: !hasField(p, "free"),
