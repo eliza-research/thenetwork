@@ -2113,34 +2113,53 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const [demoted] = await sql<{ status: string }[]>`select status from platform.external_event_rsvps where id = 'rsvp-m-flag'`;
     expect(demoted?.status).toBe("pending_approval");
 
-    // 3. upsertSourcingTicket allows warm_invite ONLY when warmInviteGate passes canInviteExternalProspectToNetwork
+    const warmProspectId = "ep-warm-invite-valid";
+    const warmDedupe = await computeProspectHmacHash(HMAC_SECRET, warmProspectId);
+    expect(await svc.meetup.upsertExternalProspect("slop", {
+      id: warmProspectId, city: "nyc", sourcePlatform: "hinge", assignedPersonaId: "nyc-f",
+      dedupeHash: warmDedupe, statedAge: 28, consentState: "intro_future_optin",
+      expiresAt: clock.now() + 7 * DAY,
+    })).toEqual({ ok: true, id: warmProspectId });
     const warmTicket = {
       id: "tkt-warm-invite-valid",
       city: "nyc",
       memberId: "m-warm-1",
+      prospectId: warmProspectId,
+      prospectDedupeHash: warmDedupe,
       assignedPersonaId: "nyc-f",
       state: "quality_gate" as const,
       nowMs: clock.now(),
     };
+    const otherTicket = { ...warmTicket, id: "tkt-warm-invite-second", memberId: "m-warm-2" };
+    const warmInviteGate = {
+      meetupCompleted: true, memberAttended: true, prospectAttended: true,
+      safetyOrRedFlag: false, catfishOrAgeMismatch: false,
+      memberQualityPositive: true, memberVouchedForOthers: false,
+      statedAge: 28, optedOut: false, banned: false, alreadyMember: false,
+      inviteAttempts: 0, safeFollowupWindow: true,
+    };
+    expect.soft(await svc.meetup.upsertSourcingTicket("slop", {
+      ...warmTicket, id: "tkt-warm-invite-direct", state: "warm_invite", warmInviteGate,
+    })).toEqual({ ok: false, reason: "invalid_transition" });
     expect(await svc.meetup.upsertSourcingTicket("slop", warmTicket)).toEqual({ ok: true, id: warmTicket.id });
+    expect(await svc.meetup.upsertSourcingTicket("slop", otherTicket)).toEqual({ ok: true, id: otherTicket.id });
     expect(await svc.meetup.upsertSourcingTicket("slop", { ...warmTicket, state: "warm_invite" }))
       .toEqual({ ok: false, reason: "quality_gate_failed" });
-    expect(await svc.meetup.upsertSourcingTicket("slop", {
-      ...warmTicket,
-      state: "warm_invite",
-      warmInviteGate: {
-        meetupCompleted: true, memberAttended: true, prospectAttended: true,
-        safetyOrRedFlag: false, catfishOrAgeMismatch: false,
-        memberQualityPositive: true, memberVouchedForOthers: false,
-        statedAge: 28, optedOut: false, banned: false, alreadyMember: false,
-        inviteAttempts: 0, safeFollowupWindow: true,
-      },
-    })).toEqual({ ok: true, id: warmTicket.id });
-    const [warmRow] = await sql.begin(async tx => {
+    const claims = await Promise.all([warmTicket, otherTicket].map(ticket =>
+      svc.meetup.upsertSourcingTicket("slop", { ...ticket, state: "warm_invite", warmInviteGate }),
+    ));
+    expect.soft(claims.filter(claim => claim.ok)).toHaveLength(1);
+    expect.soft(claims.filter(claim => !claim.ok)).toEqual([{ ok: false, reason: "quality_gate_failed" }]);
+    const warmRows = await sql.begin(async tx => {
       await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
-      return tx<{ state: string }[]>`select state from platform.external_sourcing_tickets where id = ${warmTicket.id}`;
+      return tx<{ id: string; invite_attempts: number }[]>`
+        select tickets.id, prospects.invite_attempts
+        from platform.external_sourcing_tickets tickets
+        join platform.external_prospects prospects on prospects.id = tickets.prospect_id
+        where tickets.prospect_id = ${warmProspectId} and tickets.state = 'warm_invite'
+      `;
     });
-    expect(warmRow?.state).toBe("warm_invite");
+    expect.soft(warmRows).toEqual([{ id: expect.stringMatching(/^tkt-warm-invite-(valid|second)$/), invite_attempts: 1 }]);
 
     // 4. Venue concurrent hold reserved on booking and released via releaseVenueConcurrentHold on cancel/reschedule
     const friendsRt = svc.runtimes.get("friends:nyc")!;
