@@ -259,6 +259,15 @@ Supports `--db <postgres-url>` and `--city <nyc|sf|la|chicago|miami|austin|londo
 - `slop-cash-preview` — previews the disabled `slop.cash` manifest schema without settling.
 - `serve` — starts the local HTTP Command Center, REST API, and SSE hub (`--port 4949`).
 
+`hire-batch` and `POST /api/hiring-packet` return the same RentAHuman preview data.
+Use `rentAHumanPayload.params` as the `create_bounty` tool arguments. It includes
+`dryRun: true` and uses `pay.amount` for worker pay in whole US cents. This replaces
+the old flat dollar and proof fields. Read the provider's quoted total from the
+dry-run response. `rentAHumanPayload` is null when the role, city currency,
+budget, shift duration, or text cannot produce a valid preview. Generating
+the packet makes no provider request and reserves no funds.
+[RentAHuman create_bounty contract](https://rentahuman.ai/docs/mcp/bounties/create_bounty.md).
+
 ---
 
 ## 5. Formal Verification Specification (27 Dafny Obligations + Quint Invariants + Offline Sim)

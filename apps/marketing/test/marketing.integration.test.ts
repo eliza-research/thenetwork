@@ -3055,6 +3055,124 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     }
   }, TEST_TIMEOUT);
 
+  test("LT-MKT-24 authenticated hiring packet builds a RentAHuman quote without spending", async () => {
+    const budgetState = () => sql<{ entries: number; reserved_cents: number; spent_cents: number }[]>`
+      select (select count(*)::int from marketing.budget_ledger) as entries,
+             coalesce(sum(reserved_cents), 0)::int as reserved_cents,
+             coalesce(sum(spent_cents), 0)::int as spent_cents
+      from marketing.campaigns
+    `;
+    const before = await budgetState();
+    type PreviewPacket = { packet: { rentAHumanPayload: {
+      endpoint: string;
+      tool: string;
+      params: Record<string, unknown>;
+    } | null } };
+    const packet = await api<PreviewPacket>("POST", "/api/hiring-packet", {
+      role: "rentahuman_courier", city: "nyc", budgetCents: 5_900,
+      neighborhood: "Union Square", qrBatchCode: "NYC-FIXTURE-01",
+    });
+    expect(packet.status).toBe(200);
+    const payload = packet.data.packet.rentAHumanPayload;
+    expect(payload).toMatchObject({ endpoint: "https://rentahuman.ai/api/mcp", tool: "create_bounty" });
+    if (!payload) throw new Error("Expected a provider preview for this courier packet.");
+
+    const requests: unknown[] = [];
+    const rentAHuman = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const wire = (await request.json()) as {
+          id?: unknown;
+          method?: unknown;
+          params?: {
+            name?: unknown;
+            arguments?: {
+              dryRun?: unknown;
+              category?: unknown;
+              pay?: { amount?: number; type?: unknown; estimatedHours?: unknown };
+              location?: { city?: unknown; country?: unknown; isRemoteAllowed?: unknown };
+              proof?: { criteria?: unknown; types?: unknown[] };
+            };
+          };
+        };
+        requests.push(wire);
+        const args = wire.params?.arguments;
+        if (
+          wire.method !== "tools/call" || wire.params?.name !== "create_bounty" ||
+          !args || args.dryRun !== true || "confirm" in args || args.category !== "labor-gigs" ||
+          typeof args.pay?.amount !== "number" || !Number.isInteger(args.pay.amount) ||
+          args.pay.type !== "fixed" || args.pay.estimatedHours !== 4 ||
+          args.location?.city !== "New York City" || args.location?.country !== "US" ||
+          args.location?.isRemoteAllowed !== false || !args.proof?.criteria || !args.proof?.types?.includes("photo")
+        ) {
+          return Response.json({ error: "invalid preview arguments" }, { status: 400 });
+        }
+        const amount = args.pay.amount + Math.round(args.pay.amount * 0.18);
+        return Response.json({
+          jsonrpc: "2.0",
+          id: wire.id,
+          result: { structuredContent: { dryRun: {
+            preview: { status: "draft", funding: { status: "unfunded" } },
+            cost: { total: { amount, currency: "usd" } },
+          } } },
+        });
+      },
+    });
+    try {
+      const quote = await fetch(rentAHuman.url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0", id: "courier-preview", method: "tools/call",
+          params: { name: payload.tool, arguments: payload.params },
+        }),
+      });
+      expect(quote.status).toBe(200);
+      expect(await quote.json()).toMatchObject({
+        result: { structuredContent: { dryRun: {
+          preview: { status: "draft", funding: { status: "unfunded" } },
+          cost: { total: { amount: 5_900, currency: "usd" } },
+        } } },
+      });
+      expect(requests).toHaveLength(1);
+      const shiftDate = new Date(clock.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+      expect(payload.params).toMatchObject({
+        pay: { amount: 5_000 },
+        proof: { types: ["photo"] },
+      });
+      expect(payload.params.description).toContain(`Shift: ${shiftDate}, 1:00 PM – 5:00 PM (4 hours) local time.`);
+      expect(JSON.stringify(payload.params)).not.toMatch(/Stripe|Tremendous|ops\.ntwrk\.party/i);
+    } finally {
+      await rentAHuman.stop();
+    }
+
+    for (const input of [
+      { role: "rentahuman_courier", city: "nyc", budgetCents: 117 },
+      { role: "rentahuman_courier", city: "sf", budgetCents: 5_900 },
+      { role: "agency_booking", city: "sf", budgetCents: 5_900 },
+      { role: "creator_video", city: "london", budgetCents: 5_900 },
+    ]) {
+      const other = await api<PreviewPacket>("POST", "/api/hiring-packet", input);
+      expect(other.status).toBe(200);
+      expect(other.data.packet.rentAHumanPayload).toBeNull();
+    }
+    for (const [role, category, criteria] of [
+      ["street_fliering", "labor-gigs", "start, midpoint, and end"],
+      ["event_activation", "event-gigs", "start, midpoint, and end"],
+      ["creator_video", "creative-gigs", "in the first 3 seconds"],
+    ]) {
+      const other = await api<PreviewPacket>("POST", "/api/hiring-packet", { role, city: "nyc", budgetCents: 5_900 });
+      expect(other.status).toBe(200);
+      const otherParams = other.data.packet.rentAHumanPayload?.params as
+        | { category?: string; dryRun?: boolean; proof?: { criteria?: string } }
+        | undefined;
+      expect(otherParams).toMatchObject({ category, dryRun: true });
+      expect(otherParams?.proof?.criteria).toContain(criteria);
+    }
+    expect(await budgetState()).toEqual(before);
+  }, TEST_TIMEOUT);
+
   test(
     "15. Live-Mode Paid Adapters against Real Ephemeral Local HTTP Server (Resend, RentAHuman, Dub PATCH, Twilio Voice, Tremendous, C-03)",
     async () => {
