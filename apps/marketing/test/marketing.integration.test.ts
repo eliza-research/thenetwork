@@ -3084,7 +3084,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       hostname: "127.0.0.1",
       port: 0,
       fetch: async request => {
-        const body: { messages?: { role: string; content: string }[] } = await request.json();
+        const body = (await request.json()) as { messages?: { role: string; content: string }[] };
         const userContent = body.messages?.find(message => message.role === "user")?.content ?? "";
         receivedPrompts.push(userContent);
         const draft = userContent.includes("Fixture output-control note")
