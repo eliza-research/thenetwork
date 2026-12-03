@@ -7011,12 +7011,18 @@ export class ConsentNetwork implements NetworkUnderTest {
    */
   private lateCheckInReport(m: MemberState, body: string, receivedAt: number): boolean {
     const now = this.now();
-    const o = [...this.opps.values()].reverse().find(o => o.stage === "done" && !o.plan && o.status.get(m.id) === "yes"
+    const eligible = [...this.opps.values()].filter(o => o.stage === "done" && !o.plan && o.status.get(m.id) === "yes"
       && o.meetingAt !== undefined && o.meetingAt <= now && now - o.meetingAt < 7 * DAY);
-    if (!o) return false;
-    const others = o.participants.filter(p => p !== m.id && o.status.get(p) === "yes");
+    if (!eligible.length) return false;
     const kind = checkInReport(body);
-    if (!kind || !(ABOUT_SOMEONE.test(body) || others.some(x => this.namedIn(body, x)))) return false;
+    if (!kind) return false;
+    const othersOf = (o: Opp) => o.participants.filter(p => p !== m.id && o.status.get(p) === "yes");
+    const named = eligible.filter(o => othersOf(o).some(x => this.namedIn(body, x)));
+    if (!named.length && !ABOUT_SOMEONE.test(body)) return false;
+    const pool = named.length ? named : eligible;
+    let o = pool[0]!;
+    for (const candidate of pool) if (candidate.meetingAt! > o.meetingAt!) o = candidate;
+    const others = othersOf(o);
     if (!o.feedbackFrom.has(m.id)) {
       m.awaiting = undefined;
       this.onFeedback(m, o, body, feedbackOf(body), meetingFeedbackCanSettle(!!o.finalized, receivedAt - o.meetingAt!, now - o.meetingAt!));
