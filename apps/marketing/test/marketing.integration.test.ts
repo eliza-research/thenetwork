@@ -2486,7 +2486,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
             return new Response(JSON.stringify({ id: "re_live_101" }), { status: 200 });
           }
           if (u.pathname.startsWith("/rentahuman/")) {
-            const { id, method, params } = JSON.parse(body);
+            const { id, method, params } = JSON.parse(body) as { id?: string; method?: string; params?: { name?: string } };
             const fixture = rentAHumanCases.find(({ key }) => id === `live-rah-${key}`);
             if (!fixture || method !== "tools/call" || params?.name !== "create_bounty") {
               return Response.json({ error: "unexpected fixture request" }, { status: 400 });
