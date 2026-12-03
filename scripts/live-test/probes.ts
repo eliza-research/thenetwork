@@ -21,6 +21,7 @@ import {
   type LLM,
   type ResponseInfo,
 } from "../../packages/core/src/llm.ts";
+import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
@@ -148,6 +149,54 @@ export function extractJsonObject(text: string): Record<string, unknown> | undef
     }
   }
   return undefined;
+}
+
+async function signedVenueRerankProbe(ctx: ProbeContext): Promise<ProbeResult> {
+  const { PATH, USER, LANG, LC_ALL, TMPDIR, OBSERVATORY_PG_PORT, OBSERVATORY_PG_DIR, PG_BIN_DIR, SURPLUS_API_KEY } = ctx.env;
+  const proc = runSubprocess(process.execPath, [
+    "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
+    "packages/network/test/probe-offered-slots.integration.test.ts", "--testNamePattern", "live provider ranks the local .* catalog|25-point clear winner",
+  ], ctx.cwd, {
+    PATH, USER, LANG, LC_ALL, TMPDIR, OBSERVATORY_PG_PORT, OBSERVATORY_PG_DIR, PG_BIN_DIR, SURPLUS_API_KEY,
+    REQUIRE_PG: "1", TSX_DISABLE_CACHE: "1", LIVE_TEST_SIGNED_VENUE_RERANK: "1",
+    RECOMMENDER_PROVIDER: "surplus", RECOMMENDER_MODEL: DEFAULT_MODEL,
+  }, 600_000);
+  const lines = proc.stdout.split(/\r?\n/);
+  const attempts = lines.filter(line => line.startsWith("SIGNED_VENUE_ATTEMPT "));
+  const receipts = attempts.map(line => extractJsonObject(line));
+  const response = receipts[0];
+  const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  const total = (key: string) => receipts.reduce((sum, receipt) => sum + count(receipt?.[key]), 0);
+  const costMicro = total("costMicro");
+  const cacheHits = receipts.filter(receipt => count(receipt?.cachedTokens) > 0).length;
+  const telemetry: LlmTelemetry = {
+    provider: response?.provider === "surplus" ? "surplus" : undefined,
+    model: response?.model === DEFAULT_MODEL ? DEFAULT_MODEL : undefined,
+    requests: attempts.length,
+    cacheHits, cacheMisses: attempts.length - cacheHits,
+    promptTokens: total("tokensIn"), cachedPromptTokens: total("cachedTokens"),
+    completionTokens: total("tokensOut"), reasoningTokens: total("reasoningTokens"),
+    costMicro, costUsd: costMicro / 1_000_000,
+    latencyMsAvg: attempts.length ? Math.round(total("latencyMs") / attempts.length) : 0,
+    fallbacks: receipts.filter(receipt => receipt?.fallback === true).length,
+  };
+  const verifiedCities = LAUNCH_CITIES.filter(city =>
+    lines.includes(`SIGNED_VENUE_BOOKING_VERIFIED ${city}`) && receipts.some(receipt =>
+      receipt?.city === city && receipt.provider === "surplus" && receipt.model === DEFAULT_MODEL
+      && receipt.status === 200 && receipt.costKnown === true && receipt.fallback === false
+      && count(receipt.tokensIn) > 0 && count(receipt.tokensOut) > 0));
+  const signedClearWinnerVerified = lines.includes("SIGNED_VENUE_CLEAR_WINNER_VERIFIED");
+  const verified = proc.exitCode === 0 && attempts.length === LAUNCH_CITIES.length
+    && verifiedCities.length === LAUNCH_CITIES.length && signedClearWinnerVerified;
+  return {
+    status: verified ? "manual_pending" : "failed",
+    summary: verified
+      ? "Signed bookings persisted live selections in all five cities. Replays and the signed clear winner made no additional requests. The venue replacement criterion remains open."
+      : "A live city booking, provider receipt or signed clear winner failed verification.",
+    command: proc.commandLine, exitCode: proc.exitCode, telemetry,
+    details: { signedBookingVerified: verified, signedClearWinnerVerified, verifiedCities, providerStatuses: receipts.map(receipt => count(receipt?.status)) },
+    needsScriptReview: !verified,
+  };
 }
 
 export function summarizeLlmResponses(responses: readonly ResponseInfo[]): LlmTelemetry {
@@ -1330,6 +1379,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   relay_clef_qualification: relayClefQualification,
   clef_features_live: clefFeaturesLiveProbe,
   photo_screen_live: photoScreenLiveProbe,
+  signed_venue_rerank: signedVenueRerankProbe,
   llm_live_roundtrip: llmLiveRoundtripProbe,
   http_staging_probe: httpStagingProbe,
   staged_calendar_negative_controls: stagedCalendarNegativeProbe,

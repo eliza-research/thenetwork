@@ -1073,6 +1073,7 @@ export async function rerankTopVenuesWithLLM(opts: VenueLLMRerankOptions): Promi
     },
     {
       attempts: 1,
+      singleRequest: true,
       maxTokens: opts.maxTokens ?? 600,
       deadlineMs: opts.deadlineMs ?? 8_000,
       reasoningEffort: "low",

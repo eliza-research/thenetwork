@@ -1,6 +1,8 @@
+import { Schema } from "effect";
 import { expect, test } from "vitest";
-import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { CITY_TZ, DAY, fromLocal, HOUR, LAUNCH_CITIES, LLMBudget, MINUTE, OpenAILLM, recommenderLLM, seedVenuesForCity, SimClock, type City } from "@thenetwork/core";
 import { serveHttp } from "../../core/src/runtime/http.ts";
+import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
@@ -20,6 +22,38 @@ const three = [thursday, saturday, sunday];
 const weekend = [saturday.start, sunday.start];
 const clarifyTime = "Which of the offered times work for you? Reply with the letters or the times.";
 
+const cityCatalogs = {
+  nyc: { neighborhood: "Flatiron / Union Square", top: [
+    "nyc-eataly-flatiron", "nyc-hex-and-co-union", "nyc-moynihan-food-hall", "nyc-le-district", "nyc-paquita-union",
+  ] },
+  sf: { neighborhood: "SoMa / Yerba Buena", top: [
+    "sf-sightglass-soma", "sf-ferry-building", "sf-ritual-octavia", "sf-reveille-steiner", "sf-reveille-north-beach",
+  ] },
+  la: { neighborhood: "Silver Lake", top: [
+    "la-silver-lake-meadow", "la-grand-central-market", "la-verve-arts-district", "la-original-farmers-market", "la-stories-echo-park",
+  ] },
+  chicago: { neighborhood: "River North", top: [
+    "chi-starbucks-reserve", "chi-french-market", "chi-qahwah-house-loop", "chi-first-ascent-loop", "chi-millennium-park",
+  ] },
+  miami: { neighborhood: "Downtown / Arts & Entertainment", top: [
+    "mia-all-day", "mia-pamm-gallery", "mia-ferre-park", "mia-1800-lucky", "mia-veza-sur",
+  ] },
+} satisfies Record<City, { neighborhood: string; top: [string, string, string, string, string] }>;
+
+const decodeVenueRankRequest = Schema.decodeUnknownSync(Schema.Struct({
+  messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.String })),
+}));
+const decodeVenueRankPrompt = Schema.decodeUnknownSync(Schema.Struct({
+  candidates: Schema.Array(Schema.Struct({ id: Schema.String })),
+}));
+
+function venueRankIds(body: string) {
+  const request = decodeVenueRankRequest(JSON.parse(body));
+  const data = request.messages.find(message => message.role === "user")?.content.split("\n")[1];
+  const prompt = decodeVenueRankPrompt(JSON.parse(data ?? "{}"));
+  return prompt.candidates.map(candidate => candidate.id);
+}
+
 type Scenario = {
   scene: string;
   slots: typeof three;
@@ -28,9 +62,35 @@ type Scenario = {
   legacyClarification?: true;
   generalPrelude?: true;
   followUp?: { text: string; picked: number[]; closeReason?: string; restart?: true; general?: true; unqualified?: string[] };
-};
+} & (
+  | { catalogCity: City; venueRerank: "accepted" | "live" }
+  | {
+    catalogCity?: never;
+    venueRerank?: "accepted" | "closed" | "unlisted" | "single" | "clear-winner" | "primary-only" | "stopped" | "late-stop" | "unavailable" | "truncated";
+  }
+);
 
 const scenarios: Scenario[] = [
+  { scene: "the fresh eligible venue shortlist has a model-selected place",
+    slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "accepted" },
+  { scene: "a selected cafe closes during model ranking",
+    slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "closed" },
+  { scene: "the model returns an unlisted venue",
+    slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "unlisted" },
+  { scene: "only one verified venue remains and ranking bypasses the model",
+    slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "single" },
+  { scene: "a 25-point clear winner bypasses the model",
+    slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "clear-winner" },
+  { scene: "the selected venue is the only survivor and retains no backup",
+    slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "primary-only" },
+  { scene: "the peer opts out during model ranking",
+    slots: three, text: "Saturday works.", picked: [], venueRerank: "stopped" },
+  { scene: "late signed STOP wins before booking save",
+    slots: three, text: "Saturday works.", picked: [], venueRerank: "late-stop" },
+  { scene: "a retryable model transport failure keeps the first eligible venue",
+    slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "unavailable" },
+  { scene: "a truncated model response keeps the first eligible venue",
+    slots: three, text: "Saturday works.", picked: [saturday.start], venueRerank: "truncated" },
   { scene: "both names and a separate refusal leave another time unmentioned",
     slots: [thursday, friday, saturday, sunday], text: "Both Saturday and Sunday, not Thursday.", picked: weekend },
   { scene: "a later exclusion withdraws an earlier name",
@@ -429,20 +489,74 @@ const scenarios: Scenario[] = [
     followUp: { text: "Sunday works.", picked: [sunday.start] } },
 ];
 
-// spec/probeReply.md, "A model reading cannot replace a definite or qualified answer"
-test.skipIf(!pgAvailable).each(scenarios)("a signed probe books only accepted offered times when $scene", async ({ slots, text, picked, followUp, legacyClarification, generalPrelude }) => {
-  const url = await migratedDb("probe_offered_slots");
+async function verifySignedProbe({ slots, text, picked, followUp, legacyClarification, generalPrelude, venueRerank, catalogCity }: Scenario) {
   const clock = new SimClock(Date.UTC(2026, 9, 12, 16));
   const app = APPS.friends;
-  const networkId = "friends:nyc";
+  const city = catalogCity ?? "nyc";
+  const networkId = `friends:${city}`;
+  const catalog = catalogCity ? cityCatalogs[catalogCity] : undefined;
+  const area = catalog?.neighborhood ?? (venueRerank ? "Williamsburg" : "Greenpoint");
   const secret = "synthetic-probe-offered-slots-test-secret";
+  let chosenId = catalog?.top[1] ?? "fixture-venue-4";
+  const modelRequests: string[] = [];
   let service: NetworkService | undefined;
+  let stopDuringRerank: (() => Promise<void>) | undefined;
+  const liveRanker = venueRerank === "live" ? recommenderLLM({
+    budget: new LLMBudget({ maxRequests: 1, maxCostMicro: 40_000 }),
+    fetch: async (url, request) => {
+      const body = String(request.body);
+      expect(new URL(url).origin).toBe("https://api.surplusintelligence.ai");
+      expect(body).not.toContain("+12125550431");
+      expect(body).not.toContain("+12125550432");
+      expect(venueRankIds(body)).toEqual(cityCatalogs[catalogCity].top);
+      modelRequests.push(body);
+      return fetch(url, request);
+    },
+    onResponse: event => {
+      chosenId = "";
+      try {
+        const parsed: unknown = JSON.parse(event.data?.choices?.[0]?.message?.content ?? "");
+        if (parsed && typeof parsed === "object" && "picked_id" in parsed
+          && typeof parsed.picked_id === "string" && cityCatalogs[catalogCity].top.includes(parsed.picked_id)) chosenId = parsed.picked_id;
+      } catch {
+        chosenId = "";
+      }
+      process.stdout.write("SIGNED_VENUE_ATTEMPT " + JSON.stringify({
+        city: catalogCity, provider: "surplus", model: event.model, status: event.status, latencyMs: Math.round(event.latencyMs),
+        tokensIn: event.usage.promptTokens, tokensOut: event.usage.completionTokens,
+        cachedTokens: event.usage.cachedPromptTokens ?? 0, reasoningTokens: event.usage.reasoningTokens,
+        costMicro: event.costMicro, costKnown: event.costKnown, fallback: Boolean(event.fallback),
+      }) + "\n");
+    },
+  }) : undefined;
+  const engineJudge = liveRanker ?? (venueRerank ? new OpenAILLM("synthetic-venue-model", "gpt-6-luna", "http://127.0.0.1:1/v1", {
+    retryBaseMs: 0,
+    fetch: async (_url, request) => {
+      modelRequests.push(String(request.body));
+      if (venueRerank === "stopped") await stopDuringRerank!();
+      if (venueRerank === "unavailable") return new Response(null, { status: 503 });
+      if (venueRerank === "truncated") return Response.json({ choices: [{ finish_reason: "length", message: { content: "" } }] });
+      if (venueRerank === "primary-only") {
+        for (let index = 0; index < 4; index++) {
+          await service!.meetup.updateVenueStatus("fixture-venue-" + index, "closed_permanent");
+        }
+      }
+      if (venueRerank === "closed") {
+        expect((await service!.meetup.updateVenueStatus(chosenId, "closed_permanent"))?.venue.status).toBe("closed_permanent");
+      }
+      return Response.json({ choices: [{ message: { content: JSON.stringify({
+        reasoning: "The list has similar venues.", picked_id: venueRerank === "unlisted" ? "invented-id" : chosenId,
+        why: "There is room to play chess.",
+      }) } }] });
+    },
+  }, [{ baseUrl: "http://127.0.0.1:2/v1", apiKey: "synthetic-fallback-model" }]) : undefined);
+  const url = await migratedDb("probe_offered_slots");
   let server: Awaited<ReturnType<typeof serveHttp>> | undefined;
   const start = async () => {
     const current = new NetworkService({
       url, clock, photoStorage: null, networks: [{ id: networkId, matchingEnabled: false }],
       env: { PLATFORM_ENV: "dev", CLEF_RATINGS: "off", SERVICE_TURN_SECRET: secret },
-      network: { seed: 1, plans: false, growth: false }, notify: false,
+      network: { seed: 1, plans: false, growth: false }, notify: false, engineJudge,
       log: () => {}, adapter: () => new DryRunAdapter(() => {}),
     });
     service = current;
@@ -462,19 +576,39 @@ test.skipIf(!pgAvailable).each(scenarios)("a signed probe books only accepted of
     const people = [];
     for (const { name, e164 } of recipients) {
       const joined = await initial.accounts.join(app, { e164, personId: null }, {
-        firstName: name, age: 30, consent: { sms: true, wording: app.consent.text },
+        firstName: name, age: 30, ...(catalog ? { homeCity: city, neighborhood: area } : {}),
+        consent: { sms: true, wording: app.consent.text },
       });
       if (!joined.ok) throw new Error(`Fixture join refused for ${name}`);
       for (const check of ["age", "liveness"] as const) {
         expect(await initial.verify(staff, runtime(), joined.membership.memberId, check, "pass", "fixture verification")).toEqual({ ok: true });
       }
-      people.push({ id: joined.membership.memberId, name, age: 30, area: "Greenpoint" });
+      people.push({ id: joined.membership.memberId, name, age: 30, area });
     }
     const [first, second] = people.map(person => person.id) as [string, string];
-    const fixture = new Mini(people, { app: app.id, plans: false, growth: false });
+    const fixture = new Mini(people, { app: app.id, city, plans: false, growth: false });
     fixture.clock.set(clock.now());
     await fixture.onboard(first, second);
     const now = clock.now();
+    if (catalog) {
+      expect(runtime().matchingAllowed).toBe(false);
+      for (const venue of seedVenuesForCity(city)) {
+        await runtime().meetup.upsertVenue({ ...venue, lastVerifiedAt: now });
+      }
+    } else if (venueRerank) {
+      const template = seedVenuesForCity("nyc").find(venue => venue.id === "nyc-conwell-coffee");
+      if (!template) throw new Error("Missing fixture cafe");
+      const venueCount = venueRerank === "single" ? 1 : venueRerank === "clear-winner" ? 2 : 5;
+      for (let index = 0; index < venueCount; index++) {
+        const lessSuitable = venueRerank === "clear-winner" && index === 1 ? {
+          separateChecks: false, walkInGroupCapacity: 2, noiseLevel: "loud" as const, servesVegan: false,
+          safetyScore: 7, transitScore: 3, personaPriors: { default: { alpha: 1, beta: 4 } },
+        } : {};
+        await runtime().meetup.upsertVenue({ ...template, ...lessSuitable, id: "fixture-venue-" + index, name: "Fixture Cafe " + index,
+          neighborhood: "Williamsburg", halalFriendly: true, lastVerifiedAt: now, arrivalLandmark: "At the courtyard gate",
+          hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, openMin: 0, closeMin: 1440 })) });
+      }
+    }
     // Start from a delivered probe. The service currently emits up to three options, and the
     // four-option case restores an explicit offer to exercise the extra unmentioned time.
     const offered = slots.map((slot, i) => ({ ...slot, key: "abcd"[i]!, end: slot.start + 2 * HOUR }));
@@ -497,16 +631,19 @@ test.skipIf(!pgAvailable).each(scenarios)("a signed probe books only accepted of
           ...member, awaiting: { kind: "probe", oppId: id, at: now, ...(legacyClarification ? { clarified: true } : {}) },
         } : member),
     }));
-    const signed = async (messageId: string, text: string) => {
-      clock.advance(MINUTE);
-      const input: TurnRequest = { app: app.id, channel: "blooio", from: recipients[1]!.e164, to: null, text,
+    const postSigned = async (messageId: string, text: string, replay = false, from = recipients[1]!.e164) => {
+      if (!replay) clock.advance(MINUTE);
+      const input: TurnRequest = { app: app.id, channel: "blooio", from, to: null, text,
         messageId, transport: "imessage", receivedAt: clock.now() };
       const body = JSON.stringify(input);
       const signature = await svcSign(secret, { method: "POST", path: TURN_PATH, id: input.messageId, body,
         nowS: Math.floor(clock.now() / 1000) });
-      const response = await fetch(new URL(TURN_PATH, server!.url), {
+      return fetch(new URL(TURN_PATH, server!.url), {
         method: "POST", headers: { "content-type": "application/json", ...signature }, body,
       });
+    };
+    const signed = async (messageId: string, text: string, replay = false, from?: string) => {
+      const response = await postSigned(messageId, text, replay, from);
       expect(response.status).toBe(200);
       return response.json();
     };
@@ -522,10 +659,133 @@ test.skipIf(!pgAvailable).each(scenarios)("a signed probe books only accepted of
       expect(general).toMatchObject({ outcome: "handled", replies: [clarifyGeneral] });
       expect(await awaiting()).toMatchObject({ kind: "probe", oppId: id, timeChoice: false });
     }
+    if (venueRerank === "late-stop") {
+      const sql = new SQL({ url, max: 2 });
+      const locker = await sql.reserve();
+      const finalAssent = "probe-offered-slots-late-stop-assent";
+      const stopId = "probe-offered-slots-late-stop-peer";
+      const stopRef = `in:blooio:${stopId}`;
+      let bookingReply: Promise<Response> | undefined;
+      let peerStop: Promise<unknown> | undefined;
+      try {
+        try {
+          await locker.unsafe("begin");
+          const [lock] = await locker<{ pid: number }[]>`select pg_backend_pid() as pid from network.network_state
+            where id = ${networkId} for update`;
+          if (!lock) throw new Error("The booking runtime has no saved row");
+          bookingReply = postSigned(finalAssent, text);
+          await expect.poll(async () => {
+            const [row] = await sql<{ waiting: boolean }[]>`select exists (select 1 from pg_stat_activity
+              where datname = current_database() and ${lock.pid} = any(pg_blocking_pids(pid))
+                and lower(query) like '%network.network_state%') as waiting`;
+            return row?.waiting;
+          }, { timeout: 5_000 }).toBe(true);
+          expect(modelRequests).toHaveLength(1);
+          peerStop = signed(stopId, "STOP", true, recipients[0]!.e164);
+          await expect.poll(async () => {
+            const [row] = await sql<{ stopped: boolean }[]>`select exists (select 1 from platform.consent_events
+              where e164 = ${recipients[0]!.e164} and ref = ${stopRef} and state = 'opted_out' and app_id is null) as stopped`;
+            return row?.stopped;
+          }, { timeout: 5_000 }).toBe(true);
+        } finally {
+          await locker.unsafe("rollback");
+          locker.release();
+        }
+        const [response, stop] = await Promise.all([bookingReply, peerStop]);
+        if (!response) throw new Error("The final signed assent was not posted");
+        expect(stop).toMatchObject({ outcome: "handled", replyKind: "compliance" });
+        for (const reply of [response, await postSigned(finalAssent, text, true)]) {
+          const body: unknown = await reply.json();
+          expect.soft([200, 409, 503]).toContain(reply.status);
+          if (reply.status === 409) expect.soft(body).toMatchObject({
+            error: expect.stringMatching(/^turn_(?:unresolved|booking_changed)$/), retryable: false,
+          });
+          expect.soft(JSON.stringify(body)).not.toMatch(/\b(?:Jo|Rae)\b|Fixture Cafe/);
+        }
+        expect.soft(await sql`select id from network.messages where opportunity_id = ${id} and type = 'proposal'`).toHaveLength(0);
+        expect.soft(await sql`select id from platform.outbound where opportunity_id = ${id} and body like '%Fixture Cafe%'`).toHaveLength(0);
+        const stored = await runtime().pg.load();
+        expect.soft(stored?.opps.find(opp => opp.id === id)?.meetingAt).toBeUndefined();
+        expect.soft(stored?.meetups?.meetups.some(meetup => meetup.meetupId === id) ?? false).toBe(false);
+        expect(modelRequests).toHaveLength(1);
+        return;
+      } finally {
+        await Promise.allSettled([bookingReply, peerStop]);
+        await sql.close();
+      }
+    }
+    let stopReply: Promise<unknown> | undefined;
+    if (venueRerank === "stopped") {
+      stopDuringRerank = async () => {
+        const peerAddress = recipients[0]!.e164;
+        stopReply = signed("probe-offered-slots-peer-stop", "STOP", true, peerAddress);
+        for (let attempt = 0; attempt < 40; attempt++) {
+          if (!await initial.accounts.optedIn(app.id, peerAddress)) return;
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        throw new Error("Peer STOP did not reach the carrier consent ledger");
+      };
+    }
     const reply = await signed("probe-offered-slots-answer", text);
+    if (venueRerank === "stopped") {
+      expect(await stopReply).toMatchObject({ outcome: "handled", replyKind: "compliance" });
+      expect(modelRequests).toHaveLength(1);
+      expect((await savedOpportunity())?.stage).toBe("closed");
+      expect(JSON.stringify(reply)).not.toMatch(/\bJo\b|Fixture Cafe/);
+      return;
+    }
     expect(await booking()).toEqual({
       stage: picked.length ? "scheduled" : "probing", picked, meetingAt: picked[0],
     });
+    if (venueRerank) {
+      const saved = await savedOpportunity();
+      const requestCount = venueRerank === "single" || venueRerank === "clear-winner" ? 0 : 1;
+      expect.soft(modelRequests).toHaveLength(requestCount);
+      const selectedByModel = venueRerank === "accepted" || venueRerank === "primary-only" || venueRerank === "live";
+      const expectedId = selectedByModel ? chosenId : "fixture-venue-0";
+      const catalogPick = catalog && seedVenuesForCity(city).find(venue => venue.id === expectedId);
+      const expectedName = catalogPick?.name ?? ("Fixture Cafe " + expectedId.at(-1));
+      expect.soft(saved?.venueId).toBe(expectedId);
+      expect.soft(saved?.venueSuggestion?.current?.venue.id).toBe(expectedId);
+      const meetup = (await runtime().pg.load())?.meetups?.meetups.find(meeting => meeting.meetupId === id);
+      expect.soft(meetup?.activeVenueId).toBe(expectedId);
+      expect.soft(reply).toMatchObject({ outcome: "handled", replies: expect.arrayContaining([expect.stringContaining(expectedName)]) });
+      expect.soft(reply).toMatchObject({ replies: expect.arrayContaining([expect.stringContaining(catalogPick?.arrivalLandmark ?? "At the courtyard gate")]) });
+      if (catalog) {
+        expect(meetup?.city).toBe(city);
+        const shortlist = saved?.venueSuggestion?.candidates.slice(0, 5) ?? [];
+        expect(shortlist.map(candidate => candidate.venue.id)).toEqual(catalog.top);
+        expect((shortlist[0]?.score ?? 0) - (shortlist[1]?.score ?? 0)).toBeLessThan(25);
+        expect(venueRankIds(modelRequests[0] ?? "{}")).toEqual(catalog.top);
+        for (const recipient of recipients) expect(modelRequests[0]).not.toContain(recipient.e164);
+      }
+      if (venueRerank === "primary-only" || venueRerank === "single") {
+        expect.soft(saved?.backupVenueId).toBeUndefined();
+        expect.soft(saved?.venueSuggestion?.backup).toBeUndefined();
+        expect.soft(meetup?.backupVenueId).toBeUndefined();
+      }
+      if (venueRerank === "clear-winner") {
+        const candidates = saved?.venueSuggestion?.candidates ?? [];
+        expect(candidates.map(candidate => candidate.venue.id)).toEqual(["fixture-venue-0", "fixture-venue-1"]);
+        expect(candidates[0]!.score - candidates[1]!.score).toBe(25);
+        expect(meetup?.backupVenueId).toBe("fixture-venue-1");
+      }
+      expect(await signed("probe-offered-slots-answer", text, true)).toEqual(reply);
+      expect(modelRequests).toHaveLength(requestCount);
+      const sql = new SQL({ url, max: 1 });
+      try {
+        expect(await sql`select payload->>'venueId' as venue_id,
+          (payload->>'venueSelectedByModel')::boolean as venue_selected_by_model
+          from network.events where type = 'venue' and app_id = ${app.id} and object_id = ${id}`)
+          .toEqual([{ venue_id: expectedId, venue_selected_by_model: selectedByModel }]);
+      } finally {
+        await sql.close();
+      }
+      if (venueRerank === "live") process.stdout.write(`SIGNED_VENUE_BOOKING_VERIFIED ${catalogCity}\n`);
+      if (venueRerank === "clear-winner" && process.env.LIVE_TEST_SIGNED_VENUE_RERANK === "1") {
+        process.stdout.write("SIGNED_VENUE_CLEAR_WINNER_VERIFIED\n");
+      }
+    }
     if (followUp) {
       const pendingChoice = { kind: "probe", oppId: id, timeChoice: !followUp.general };
       const waiting = { stage: "probing", picked: [], meetingAt: undefined };
@@ -558,4 +818,23 @@ test.skipIf(!pgAvailable).each(scenarios)("a signed probe books only accepted of
     await stop();
     await dropDb(url);
   }
-}, 60_000);
+}
+
+// spec/probeReply.md, "A model reading cannot replace a definite or qualified answer"
+test.skipIf(!pgAvailable).each(scenarios)("a signed probe books only accepted offered times when $scene", verifySignedProbe, 60_000);
+
+function verifyCityCatalog(city: City, venueRerank: "accepted" | "live") {
+  const start = fromLocal(2026, 10, 17, 12, CITY_TZ[city]);
+  return verifySignedProbe({
+    scene: "the ranker selects a venue in the local catalog",
+    catalogCity: city, venueRerank, slots: [{ label: "Saturday at noon", start }], text: "Saturday works.", picked: [start],
+  });
+}
+
+test.skipIf(!pgAvailable).each(LAUNCH_CITIES)("signed Friends venue ranks the local %s catalog", city => verifyCityCatalog(city, "accepted"), 60_000);
+
+if (process.env.LIVE_TEST_SIGNED_VENUE_RERANK === "1") {
+  for (const city of LAUNCH_CITIES) {
+    test.skipIf(!pgAvailable)(`live provider ranks the local ${city} catalog`, () => verifyCityCatalog(city, "live"), 60_000);
+  }
+}

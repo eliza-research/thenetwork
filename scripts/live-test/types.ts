@@ -24,6 +24,7 @@ export type ProbeKey =
   | "relay_clef_qualification"
   | "clef_features_live"
   | "photo_screen_live"
+  | "signed_venue_rerank"
   | "llm_live_roundtrip"
   | "http_staging_probe"
   | "staged_calendar_negative_controls"
@@ -43,6 +44,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "relay_clef_qualification",
   "clef_features_live",
   "photo_screen_live",
+  "signed_venue_rerank",
   "llm_live_roundtrip",
   "http_staging_probe",
   "staged_calendar_negative_controls",
@@ -83,6 +85,7 @@ export interface CaseDefinition {
   readonly requiresMarketingUrl?: boolean;
   readonly requiresLiveSendLock?: boolean;
   readonly estimatedMaxUsd: number;
+  readonly estimatedMaxRequests?: number;
   readonly mutating: boolean;
   readonly cleanupNote: string;
   readonly probeKey: ProbeKey;

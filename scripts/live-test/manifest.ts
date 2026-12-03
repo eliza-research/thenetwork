@@ -1,3 +1,4 @@
+import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import {
   PHASE_NUMBERS,
   PROBE_KEYS,
@@ -102,11 +103,16 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     suite: "core",
     title: "Venue Top-1 Suggestion, rerankTopVenuesWithLLM & 3 Red-Line Pivots",
     mode: "AUTO-LIVE",
-    phase: 1,
-    requiresEnv: [LLM_KEY],
-    estimatedMaxUsd: 0.04,
-    cleanupNote: "Stateless venue rerank probe against seed catalog.",
-    probeKey: "llm_live_roundtrip",
+    phase: 0,
+    requiresEnv: ["SURPLUS_API_KEY"],
+    requiresPostgres: true,
+    estimatedMaxUsd: 0.04 * LAUNCH_CITIES.length,
+    estimatedMaxRequests: LAUNCH_CITIES.length,
+    cleanupNote: "Drop each disposable local PostgreSQL fixture after its signed booking replay.",
+    probeKey: "signed_venue_rerank",
+    checklist: [
+      "Resolve the venue replacement criterion against the approved suggestion flow and verify the resulting serving path.",
+    ],
   }),
   def({
     id: "LT-CORE-07",

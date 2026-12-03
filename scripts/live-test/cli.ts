@@ -486,11 +486,8 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
 
         if (!cached) {
           try {
-            if (def.estimatedMaxUsd > 0) {
-              assertWithinBudget(state.budget, def.estimatedMaxUsd, 1);
-            } else {
-              assertWithinBudget(state.budget, 0, 0);
-            }
+            const estimatedRequests = def.estimatedMaxRequests ?? (def.estimatedMaxUsd > 0 ? 1 : 0);
+            assertWithinBudget(state.budget, def.estimatedMaxUsd, estimatedRequests);
           } catch (e) {
             if (e instanceof LiveTestSafetyError && e.code === "budget_exceeded") {
               haltedByBudget = true;
@@ -598,7 +595,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           needsScriptReview: log.needsScriptReview,
           memoizedFromCaseId,
           incrementAttempt: log.status !== "manual_pending",
-        });
+        }, new Date(finishedAt));
         saveState(statePath, state);
 
         if (log.status === "failed") failedCount += 1;

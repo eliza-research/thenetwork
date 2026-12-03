@@ -80,7 +80,7 @@ import { teenFriendApp, teenFriendCategory } from "../../core/src/generated/matc
 import { personMinorSignalOpen } from "../../core/src/generated/safetyCase.ts";
 import { recordedChatAge } from "../../core/src/generated/memberAge.ts";
 import { profileAgeCounts } from "../../core/src/generated/siteEnrollment.ts";
-import { lockPersonPhone, PgPeopleStore } from "../../platform/src/pg-store.ts";
+import { lockPersonPhone, lockPersonPhones, PgPeopleStore } from "../../platform/src/pg-store.ts";
 import { atomicMemberReplyMatches, collectedReplyMayLeave } from "../../core/src/generated/signedInbox.ts";
 import type { RecordedMemberAge } from "../../platform/src/store.ts";
 import type { Accounts } from "../../platform/src/accounts.ts";
@@ -135,12 +135,25 @@ const privateAtomicRequests: Partial<Record<AtomicReplyReason, string>> = {
   gathering_followup: `${gatheringPrivateBody.gathering_followup}.`,
 };
 
+interface BookingMember {
+  memberId: MemberId;
+  personId: string;
+  e164: string;
+}
+
+interface BookingConsent {
+  opportunityId: string;
+  members: readonly BookingMember[];
+  confirmed?: readonly MemberId[];
+}
+
 /** What one unit of work produced. Written in the save transaction, then delivered. */
 export interface Unit {
   inbound?: Row;
   privateInviteTurn?: true;
   privateHomeHelpTurn?: true;
   atomicReply?: AtomicReplyReason;
+  bookingConsent?: BookingConsent;
   memberInvitation?: StagedMemberInvitation;
   standingIntents: StoredStandingIntentChange[];
   legacyIntentState?: NetworkState;
@@ -329,6 +342,27 @@ export class NetworkRuntime {
       onTeenBar: (memberId, reason) => { this.unit.teenBars.push({ memberId, reason, at: this.clock.now() }); },
       onTeenPairAvoid: (pairs, approval) => { this.unit.teenPairs.push([pairs, approval]); },
       onVenueClosureReport: report => { this.unit.venueClosureReport = report; },
+      refreshBookingVenueContext: async (opportunityId, meetingAt, participants) => {
+        await this.refresh();
+        let catalogCurrent = true;
+        try {
+          await this.hydrateVenueContext(meetingAt, meetingAt + 2 * HOUR);
+        } catch (error) {
+          catalogCurrent = false;
+          this.net.setVenueRuntimeContext({ venueCatalog: null });
+          this.host.log(`[meetup] venue context refresh unavailable (${this.id}): ${error instanceof Error ? error.message : "unknown error"}`);
+        }
+        const accounts = this.host.accounts;
+        const members = accounts && await Promise.all(participants.map(async memberId => {
+          const e164 = this.addressOf(memberId);
+          if (!e164) return;
+          const own = await accounts.activeMembership(this.app, { e164, personId: null });
+          if (own?.membership.memberId === memberId) return { e164, memberId, personId: own.person.id };
+        }));
+        if (!members?.every(member => member !== undefined)) return "consent_changed";
+        this.unit.bookingConsent = { opportunityId, members };
+        return catalogCurrent ? "current" : "catalog_unavailable";
+      },
       // peon (#9): a posting the manager confirmed (or staff saved) is written with the unit (writeUnit).
       onPosting: p => { this.unit.postings.push(p); },
       memberInviteTurnAllowed: (memberId, messageId) => this.signedMemberTurn(memberId, messageId),
@@ -949,6 +983,7 @@ export class NetworkRuntime {
         const u = this.unit;
         await this.pg.save({ ...state, legacyIntentRowsReconciled: true }, async tx => {
           await this.checkGroupPlanVenueBookings(tx, state, u.events);
+          if (u.bookingConsent?.confirmed) await this.checkBookingConsent(tx, u.bookingConsent);
           await this.writeUnit(tx, u);
           await this.view.saved(tx);
         });
@@ -1368,7 +1403,13 @@ export class NetworkRuntime {
       verifiedJoinedInviteeName: (inviter, invitee) => this.joinedInviteeNames.get(`${inviter}\0${invitee}`),
       // A proposal record has no oracle in production; eventOf reads only the proposal and the source.
       recordProposal: (proposal, source = "network") => ev({ t: this.clock.now(), type: "proposal", source, proposal }),
-      recordMeeting: m => { ev({ t: this.clock.now(), type: "meeting_scheduled", meetingId: m.proposalId, proposalId: m.proposalId, participants: m.participants, at: m.at, city: m.city, ...(m.previousAt === undefined ? {} : { previousAt: m.previousAt }) }); return m.proposalId; },
+      recordMeeting: m => {
+        const consent = this.unit.bookingConsent;
+        if (consent?.opportunityId === m.proposalId) consent.confirmed = [...m.participants];
+        ev({ t: this.clock.now(), type: "meeting_scheduled", meetingId: m.proposalId, proposalId: m.proposalId,
+          participants: m.participants, at: m.at, city: m.city, ...(m.previousAt === undefined ? {} : { previousAt: m.previousAt }) });
+        return m.proposalId;
+      },
       recordBlock: (from, to) => { this.unit.blocks.push([from, to]); ev({ t: this.clock.now(), type: "block", from, to }); },
       log: (kind, detail) => ev({ t: this.clock.now(), type: "network_log", kind, detail }),
       queueStandingIntentChange: change => { this.unit.standingIntents.push(change); },
@@ -1517,6 +1558,29 @@ export class NetworkRuntime {
       const [claim] = await tx<{ origin_opportunity_id: string | null }[]>`select origin_opportunity_id from platform.teen_pair_avoid
         where phone_hash_a=${low} and phone_hash_b=${high}`;
       if (claim?.origin_opportunity_id !== approval.opportunityId) throw new TeenPairApprovalConflict(approval);
+    }
+  }
+
+  private async checkBookingConsent(tx: SQL, consent: BookingConsent): Promise<void> {
+    const accounts = this.host.accountsFor?.(tx);
+    const turn = this.host.inboundTurn?.();
+    if (!accounts || !turn || consent.confirmed?.length !== consent.members.length
+      || !consent.members.every(member => consent.confirmed?.includes(member.memberId))
+      || !consent.members.some(member => member.memberId === turn.memberId && normalizeAddress(member.e164) === normalizeAddress(turn.from))) {
+      throw new Error("Booking consent changed before commit");
+    }
+    await lockPersonPhones(tx, consent.members.map(member => member.personId));
+    for (const { memberId, personId, e164 } of consent.members) {
+      const [current] = await tx`select m.id from network.members m
+        join platform.people p on p.id=m.person_id
+        where m.app_id=${this.app.id} and m.id=${memberId} and m.person_id=${personId}::uuid
+          and m.account_status='active' and not m.opted_out
+          and (p.phone_hash=${accounts.phoneHash(e164)} or (p.phone_hash is null and not exists (
+            select 1 from platform.phone_identities ph where ph.person_id=p.id and ph.e164<>${e164})))`;
+      const binding = current && await accounts.activeMembership(this.app, { e164, personId });
+      if (!binding || binding.membership.memberId !== memberId || !canBeMatched(await accounts.lowestAge(e164, binding.person))) {
+        throw new Error("Booking consent changed before commit");
+      }
     }
   }
 
