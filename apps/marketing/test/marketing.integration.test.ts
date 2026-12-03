@@ -1143,7 +1143,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           first.then((response) => { throw new Error(`First action did not dispatch: ${response.status}`); }),
         ]);
         const second = await dispatch(secondServer);
-        const denied = await second.json();
+        const denied = (await second.json()) as { executed?: boolean; reason?: string };
         finishFirst.resolve();
         const accepted = await first;
         expect({
@@ -1176,13 +1176,13 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     const firstStore = new PgMarketingStore(dbUrl, { clock: deviceClock });
     const secondStore = new PgMarketingStore(dbUrl, { clock: deviceClock });
     let dispatched = 0;
-    const exec: ExecFn = async (cmd) => {
+    const exec: ExecFn = (cmd) => {
       if (cmd.join(" ") === "adb -s UTCQUOTAFIXTURE shell dumpsys battery") {
-        return { exitCode: 0, stdout: "level: 62\ntemperature: 310", stderr: "" };
+        return Promise.resolve({ exitCode: 0, stdout: "level: 62\ntemperature: 310", stderr: "" });
       }
       expect(cmd).toEqual(["adb", "-s", "UTCQUOTAFIXTURE", "shell", "input", "tap", "1", "1"]);
       dispatched += 1;
-      return { exitCode: 0, stdout: "synthetic action", stderr: "" };
+      return Promise.resolve({ exitCode: 0, stdout: "synthetic action", stderr: "" });
     };
     const start = (deviceStore: PgMarketingStore) => createMarketingServer({
       store: deviceStore, clock: deviceClock, port: 0, hostname: "127.0.0.1",
@@ -1217,7 +1217,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           dispatched,
           used: (await secondStore.getDevice(device.id))?.dailyActionsUsed,
         }).toEqual({ status: 403, dispatched: 5, used: 5 });
-        expect(await refused.json()).toMatchObject({ reason: expect.stringMatching(/^warmup_cap_reached\b/) });
+        const refusedBody = (await refused.json()) as { reason?: string };
+        expect(refusedBody.reason).toMatch(/^warmup_cap_reached\b/);
 
         now += 86_400_000;
         expect((await secondStore.getDevice(device.id))?.dailyActionsUsed).toBe(0);
@@ -1275,9 +1276,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         hostname: "127.0.0.1",
         deviceBridge: new DeviceBridge({
           clock,
-          exec: async (cmd) => {
+          exec: (cmd) => {
             expect(cmd).toEqual(["pymobiledevice3", "diagnostics", "battery", "single", "--udid", "WDAQUOTAFIXTURE01"]);
-            return { exitCode: 0, stdout: '{"CurrentCapacity":62,"Temperature":3100}', stderr: "" };
+            return Promise.resolve({ exitCode: 0, stdout: '{"CurrentCapacity":62,"Temperature":3100}', stderr: "" });
           },
           wdaBaseUrl: wda.url.origin,
           env: { MARKETING_LIVE_DEVICE: "1" },
@@ -1292,7 +1293,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
           signal: AbortSignal.timeout(15_000),
         });
         const failed = await dispatch();
-        const failedBody = await failed.json();
+        const failedBody = (await failed.json()) as { executed?: boolean; reason?: string };
         expect({
           status: failed.status,
           executed: failedBody.executed,
@@ -1334,16 +1335,18 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     let reading: string | undefined;
     let measurements = 0;
     let dispatches = 0;
-    const exec: ExecFn = async (cmd) => {
+    const exec: ExecFn = (cmd) => {
       if (cmd.join(" ") === probe.join(" ")) {
         measurements += 1;
-        return reading === undefined
-          ? { exitCode: 1, stdout: "", stderr: "fixture telemetry unavailable" }
-          : { exitCode: 0, stdout: reading, stderr: "" };
+        return Promise.resolve(
+          reading === undefined
+            ? { exitCode: 1, stdout: "", stderr: "fixture telemetry unavailable" }
+            : { exitCode: 0, stdout: reading, stderr: "" },
+        );
       }
       expect(cmd).toEqual(["adb", "-s", serial, "shell", "input", "tap", "1", "1"]);
       dispatches += 1;
-      return { exitCode: 0, stdout: "fixture action completed", stderr: "" };
+      return Promise.resolve({ exitCode: 0, stdout: "fixture action completed", stderr: "" });
     };
     const wda = await serveHttp({
       hostname: "127.0.0.1",
@@ -1386,7 +1389,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         ] as const) {
           reading = candidate;
           const response = await dispatch();
-          const result = await response.json();
+          const result = (await response.json()) as { executed?: boolean; reason?: string };
           expect({ status: response.status, executed: result.executed, dispatches, slots: (await store.getDevice(device.id))?.dailyActionsUsed }).toEqual({
             status: 403, executed: false, dispatches: 0, slots: 4,
           });
@@ -1403,7 +1406,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         for (const dryRun of [true, false]) {
           const exceeded = await dispatch({ warmupDay: 20, dryRun });
           expect(exceeded.status).toBe(403);
-          expect(await exceeded.json()).toMatchObject({ executed: false, reason: expect.stringMatching(/warmup_cap_reached/) });
+          const exceededBody = (await exceeded.json()) as { executed?: boolean; reason?: string };
+          expect(exceededBody.executed).toBe(false);
+          expect(exceededBody.reason).toMatch(/warmup_cap_reached/);
           expect(await store.getDevice(device.id)).toMatchObject({ warmupDay: 1, dailyActionsUsed: 5 });
         }
 
