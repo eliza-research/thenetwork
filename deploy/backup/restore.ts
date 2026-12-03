@@ -41,6 +41,8 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
   const target = pgEnv(withDatabase(serverUrl, o.db));
   const targetEndpoint = { host: target.PGHOST!, port: target.PGPORT! };
   const managedFork = o.managedPitr ? targetEndpoint : undefined;
+  const expectsProspectStorage = ["platform.external_prospects", "platform.external_prospect_suppressions"]
+    .some(table => Object.hasOwn(manifest.rowCounts, table));
   const admin = new SQL({ url: serverUrl, max: 1 });
   try {
     const [{ id }] = await admin`select system_identifier::text as id from pg_control_system()` as { id: string }[];
@@ -67,7 +69,7 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
     if (state.phase !== "CreatingTarget") throw new Error(`database ${o.db} already exists: a restore only creates a new one`);
     if (replayFrom) {
       const fork = managedFork ? { endpoint: managedFork, admin } : undefined;
-      await checkReplaySource(replayFrom, fork);
+      await checkReplaySource(replayFrom, fork, expectsProspectStorage);
     }
     await admin.unsafe(`create database "${o.db}"`);
     state = step(state, { type: "recordCreation" });
@@ -93,7 +95,7 @@ export async function restore(o: { serverUrl: string; db: string; dir: string; k
     state = step(state, { type: "recordCounts", countsAgree: mismatches.length === 0 });
     let privacy: PrivacyReplayResult | undefined;
     if (state.phase === "ReplayingPrivacy") {
-      privacy = await replayPrivacy({ sourceUrl: replayFrom!, targetUrl: url, queuedAt: new Date(), managedFork });
+      privacy = await replayPrivacy({ sourceUrl: replayFrom!, targetUrl: url, queuedAt: new Date(), managedFork, expectsProspectStorage });
       state = step(state, { type: "recordPrivacyReplay" });
     }
     if (state.phase !== "Finished") throw new Error("restore did not complete the row-count check and the privacy replay");

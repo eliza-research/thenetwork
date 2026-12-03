@@ -9,10 +9,13 @@ import { PgMarketingStore } from "../../apps/marketing/src/store.ts";
 import { installPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { migrate } from "../../packages/db/migrate.ts";
+import { suppressExternalProspect, upsertExternalProspect } from "../../packages/network/service/meetup-store.ts";
 import { PgPeopleStore } from "../../packages/platform/src/pg-store.ts";
+import { seedCity } from "../../scripts/city-seed.ts";
 import { keyedHash } from "../../packages/platform/src/phone.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
 import { backup } from "./backup.ts";
+import { replayPrivacy } from "./privacy-replay.ts";
 import { restore } from "./restore.ts";
 import { backupCli } from "./test-fixture.ts";
 
@@ -101,15 +104,16 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     await source.unsafe(`grant usage on schema platform, marketing to ${replayReader}`);
     await source.unsafe(`grant select on platform.consent_events, platform.bans, platform.suppression,
       platform.erasure_ledger, platform.memberships, platform.people, platform.phone_identities, marketing.pending_platform_stops to ${replayReader}`);
+    await source.unsafe(`grant network_prospect_replay_reader to ${replayReader}`);
   }, timeout);
 
   afterAll(async () => {
+    for (const url of targets) await dropDb(url);
     if (source) {
       await source.unsafe(`drop owned by ${replayReader}`);
       await source.unsafe(`drop role ${replayReader}`);
     }
     await source?.close();
-    for (const url of targets) await dropDb(url);
     if (sourceUrl) await dropDb(sourceUrl);
     if (dir) await rm(dir, { recursive: true, force: true });
   }, timeout);
@@ -200,6 +204,71 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
       expect(await pendingStops(recovered)).toEqual([]);
     } finally { await recovered.close(); }
     expect(await pendingStops(source)).toEqual(current);
+  }, timeout);
+
+  test("source-backed recovery preserves permanent external prospect suppression", async () => {
+    await seedCity(source, "nyc");
+    const city = "nyc";
+    const suppressed = "restore-prospect-suppressed";
+    const samePhone = "restore-prospect-same-phone";
+    const control = "restore-prospect-control";
+    const upgraded = "restore-prospect-upgrade";
+    const phoneHash = "d".repeat(64);
+    for (const [id, hash] of [[suppressed, phoneHash], [samePhone, phoneHash], [control, "e".repeat(64)]] as const) {
+      await expect(upsertExternalProspect(source, "slop", {
+        id, city, sourcePlatform: "hinge", assignedPersonaId: "nyc-f", dedupeHash: id, phoneHash: hash,
+        firstName: "Synthetic", statedAge: 30, expiresAt: backedUpAt.getTime() + 86_400_000,
+      }, backedUpAt.getTime())).resolves.toEqual({ ok: true, id });
+    }
+    await suppressExternalProspect(source, upgraded, null, city, "expired", backedUpAt.getTime());
+    const prospectDir = join(dir, "prospects");
+    await backup({ url: sourceUrl, outDir: prospectDir, roles: false });
+    await suppressExternalProspect(source, suppressed, phoneHash, city, "underage");
+    await suppressExternalProspect(source, upgraded, null, city, "declined");
+    await suppressExternalProspect(source, "restore-prospect-temporary", null, city, "expired", changedAt.getTime());
+    expect(await source`select id from platform.external_prospects order by id`).toEqual([{ id: control }]);
+
+    const reader = new SQL(readerUrl());
+    try {
+      expect(await reader`select dedupe_hash from platform.external_prospect_suppressions order by dedupe_hash`)
+        .toEqual([{ dedupe_hash: suppressed }, { dedupe_hash: upgraded }]);
+      await expect(reader`select id from platform.external_prospects`).rejects.toThrow(/permission denied/);
+      await expect(reader`update platform.external_prospect_suppressions set permanent = false`).rejects.toThrow(/permission denied/);
+    } finally { await reader.close(); }
+    const recovered = await restoreTo("prospects", { replayFrom: readerUrl(), keepPrivileges: true }, prospectDir);
+    try {
+      expect({
+        contacts: await recovered`select id from platform.external_prospects order by id`,
+        suppressions: await recovered`select dedupe_hash, permanent, reason, suppress_until
+          from platform.external_prospect_suppressions order by dedupe_hash`,
+        marketingSuppressed: await new PgMarketingStore(recovered).isPhoneHashSuppressed(phoneHash),
+      }).toEqual({
+        contacts: [{ id: control }],
+        suppressions: [
+          { dedupe_hash: suppressed, permanent: true, reason: "underage", suppress_until: null },
+          { dedupe_hash: upgraded, permanent: true, reason: "declined", suppress_until: null },
+        ],
+        marketingSuppressed: true,
+      });
+      const replayed = await replayPrivacy({ sourceUrl: readerUrl(), targetUrl: targetUrl("prospects"), queuedAt: changedAt });
+      expect(replayed).toMatchObject({ prospectSuppressions: 0, prospectsPurged: 0 });
+    } finally { await recovered.close(); }
+  }, timeout);
+
+  test("source replay refuses a prospect grant that still filters permanent rows", async () => {
+    const db = new URL(targetUrl("unscoped_prospect_reader")).pathname.slice(1);
+    await source.unsafe(`grant select on platform.external_prospect_suppressions to ${replayReader}`);
+    await source.unsafe(`revoke network_prospect_replay_reader from ${replayReader}`);
+    try {
+      await expect(restore({
+        serverUrl: new URL("/postgres", sourceUrl).href,
+        db, dir, keepPrivileges: true, replayFrom: readerUrl(),
+      })).rejects.toThrow(/verify the replay login can read its privacy records/);
+      expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
+    } finally {
+      await source.unsafe(`revoke select on platform.external_prospect_suppressions from ${replayReader}`);
+      await source.unsafe(`grant network_prospect_replay_reader to ${replayReader}`);
+    }
   }, timeout);
 
   test.each(["platform.erasure_ledger", "marketing.pending_platform_stops"])(
