@@ -544,9 +544,7 @@ export function createBackend(d: BackendDeps) {
           }
         },
       });
-      const clean = drained && !cleanupFailed;
-      log.info("shutdown complete", { clean });
-      return { clean };
+      return { clean: drained && !cleanupFailed };
     });
     return stopping;
   };

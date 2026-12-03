@@ -76,7 +76,7 @@ export class PgOAuthStore implements OAuthStore {
     this.sql = typeof db === "string" ? new SQL({ url: db, max: 4 }) : db;
   }
   async migrate() { await this.sql.unsafe(await fileAt(OAUTH_SQL).text()); }
-  async close() { if (this.owned) await this.sql.close(); }
+  async close(force = false) { if (this.owned) await this.sql.end(force ? { timeout: 0 } : undefined); }
 
   async claimProfileSubmission(g: ProfileSubmissionGrant, fingerprint: string, at: number): Promise<ProfileClaim> {
     const started = performance.now();

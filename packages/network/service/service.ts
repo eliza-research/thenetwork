@@ -6323,11 +6323,13 @@ export class NetworkService implements RuntimeHost {
 
   async close(force = false) {
     this.judgeAbort.abort();
-    await Promise.all([
-      this.trajectoryWriter?.flush().catch(() => {}),
-      this.audit.close(force).catch(() => {}),
+    const closed = await Promise.allSettled([
+      this.trajectoryWriter?.flush(),
+      this.audit.close(force),
       this.sql.end(force ? { timeout: 0 } : undefined),
     ]);
+    const failed = closed.find(result => result.status === "rejected");
+    if (failed) throw failed.reason;
   }
 }
 
