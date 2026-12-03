@@ -88,8 +88,10 @@ function parseNaturalDates(tail: string, city: City, now?: number): TravelComman
     return { from: fromIso, to: toIso, window: { from: start, to: end } };
   };
   let resolved = resolveForYear(explicitStartYear ?? baseYear);
-  if (resolved && explicitStartYear === undefined && explicitEndYear === undefined && now !== undefined && resolved.window.to <= now) {
-    resolved = resolveForYear(baseYear + 1);
+  if (explicitStartYear === undefined && explicitEndYear === undefined && now !== undefined) {
+    const current = endMonth < startMonth && endMonth + 12 - startMonth <= 6 ? resolveForYear(baseYear - 1) : undefined;
+    if (current && current.window.to > now) resolved = current;
+    else if (resolved && resolved.window.to <= now) resolved = resolveForYear(baseYear + 1);
   }
   return resolved;
 }
