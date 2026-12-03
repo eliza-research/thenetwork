@@ -59,6 +59,15 @@ describe("parseNaturalReschedule relative duration shifts", () => {
     });
   });
 
+  it("reads an hour and a half as ninety minutes, not one hour or nothing", () => {
+    expect(parseNaturalReschedule("move it an hour and a half later", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 90 * MINUTE });
+    expect(parseNaturalReschedule("push it back an hour and a half", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT + 90 * MINUTE });
+    expect(parseNaturalReschedule("move it up an hour and a half", { nowMs: NOW_MS, tz: TZ, originalAt: ORIGINAL_AT }))
+      .toEqual({ kind: "request", originalAt: ORIGINAL_AT, proposedAt: ORIGINAL_AT - 90 * MINUTE });
+  });
+
   it("reads half an hour as thirty minutes instead of a full hour", () => {
     expect(
       parseNaturalReschedule("move it half an hour later", {
