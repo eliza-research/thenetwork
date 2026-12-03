@@ -586,13 +586,13 @@ describe("Pass 2 Core Meetup Hardening", () => {
       activity: "coffee",
     });
 
-    // Non-permanent expired tombstone expires after cooldown
-    const up = await cache.upsertProspect({
+    const uncontacted = {
       id: "p-ttl-1",
       city: "sf",
       sourcePlatform: "hinge",
       assignedPersona: sfF,
       platformHandleKey: "ttl-user",
+      phoneE164: "+14155550126",
       firstName: "Jordan",
       statedAge: 30,
       gender: "man",
@@ -601,13 +601,50 @@ describe("Pass 2 Core Meetup Hardening", () => {
       rawFacets: {},
       consentState: "none",
       nowMs: t0,
-    });
+    } satisfies Parameters<ExternalProspectCache["upsertProspect"]>[0];
+    const up = await cache.upsertProspect(uncontacted);
     expect(up.ok).toBe(true);
     if (up.ok) {
-      const purged = cache.sweepExpired(t0 + 20 * DAY);
+      const expiresAtMs = t0 + 14 * DAY;
+      const retry = await cache.upsertProspect({ ...uncontacted, firstName: "Jules", nowMs: t0 + 7 * DAY });
+      expect(retry).toMatchObject({ ok: true, record: { firstName: "Jules", expiresAtMs } });
+      const snapshot = cache.exportSnapshot();
+      const lateSnapshot = {
+        ...snapshot,
+        prospects: snapshot.prospects.map(prospect => ({ ...prospect, expiresAtMs: t0 + 28 * DAY })),
+      };
+      expect(ExternalProspectCache.fromSnapshot(lateSnapshot, HMAC_SECRET).getForApp("slop", up.record.dedupeHash))
+        .toMatchObject({ expiresAtMs });
+      const restored = ExternalProspectCache.fromSnapshot(lateSnapshot, HMAC_SECRET, { nowMs: expiresAtMs });
+      expect(restored.getForApp("slop", up.record.dedupeHash)).toBeUndefined();
+      expect(await restored.upsertProspect({ ...uncontacted, nowMs: expiresAtMs }))
+        .toEqual({ ok: false, reason: "suppressed", dedupeHash: up.record.dedupeHash });
+      expect(restored.exportSnapshot().tombstones).toContainEqual(expect.objectContaining({
+        dedupeHash: up.record.dedupeHash, reason: "expired", permanent: false, suppressUntilMs: expiresAtMs + 30 * DAY,
+      }));
+      for (const consentState of ["none", "intro_future_optin"] as const) {
+        const retryCache = ExternalProspectCache.fromSnapshot(snapshot, HMAC_SECRET);
+        expect(await retryCache.upsertProspect({ ...uncontacted, consentState, nowMs: expiresAtMs }))
+          .toEqual({ ok: false, reason: "expired", dedupeHash: up.record.dedupeHash });
+        expect(retryCache.getForApp("slop", up.record.dedupeHash)).toBeUndefined();
+        expect(retryCache.exportSnapshot().tombstones).toContainEqual(expect.objectContaining({
+          dedupeHash: up.record.dedupeHash, reason: "expired", permanent: false, suppressUntilMs: expiresAtMs + 30 * DAY,
+        }));
+      }
+      const declinedCache = ExternalProspectCache.fromSnapshot(snapshot, HMAC_SECRET);
+      expect(declinedCache.sweepExpired(expiresAtMs)).toContain(up.record.dedupeHash);
+      expect((await declinedCache.upsertProspect({
+        ...uncontacted, phoneE164: undefined, consentState: "declined", nowMs: expiresAtMs + 1,
+      })).ok).toBe(false);
+      expect(declinedCache.exportSnapshot().tombstones).toContainEqual(expect.objectContaining({
+        dedupeHash: up.record.dedupeHash, phoneHash: up.record.phoneHash, reason: "declined", permanent: true,
+      }));
+      expect(declinedCache.isSuppressed(up.record.dedupeHash, undefined, expiresAtMs + 31 * DAY)).toBe(true);
+      const purged = cache.sweepExpired(expiresAtMs);
       expect(purged).toContain(up.record.dedupeHash);
-      expect(cache.isSuppressed(up.record.dedupeHash, undefined, t0 + 25 * DAY)).toBe(true);
-      expect(cache.isSuppressed(up.record.dedupeHash, undefined, t0 + 60 * DAY)).toBe(false);
+      expect(cache.getForApp("slop", up.record.dedupeHash)).toBeUndefined();
+      expect(cache.isSuppressed(up.record.dedupeHash, undefined, expiresAtMs + 30 * DAY - 1)).toBe(true);
+      expect(cache.isSuppressed(up.record.dedupeHash, undefined, expiresAtMs + 30 * DAY)).toBe(false);
     }
 
     // triggerPersonaKillSwitch does NOT mutate caller's tickets array
