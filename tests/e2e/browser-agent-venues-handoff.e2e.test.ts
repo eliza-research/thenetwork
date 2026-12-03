@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { SimClock } from "../../packages/core/src/index.ts";
+import { LeakGuard, SimClock } from "../../packages/core/src/index.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import {
   buildVenueReservationDeepLink,
   GooglePlacesNewVenueProvider,
 } from "../../packages/platform/src/venue-provider.ts";
 import { startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";
+import { createTwinFetch } from "../../packages/mock-services/src/twin-fetch.ts";
 import {
   BrowserAgentRunner,
   loadPlaywrightModule,
@@ -218,6 +219,117 @@ describeBrowser("Browser Agent E2E — Google Places Closure Quarantine, Reserva
         identity: { userId: exchanged.userId, e164: "+12125550170" },
       });
 
+      expect(agent.getStats().externalRequestsBlocked).toBe(0);
+      expect(agent.getStats().clicksOnCaptcha).toBe(0);
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it("executes full Luma /web/events/luma RSVP -> Twilio Verify v2 OTP -> ReviewJudge LLM twin -> Blooio v4 send handoff", async () => {
+    const memberPhone = "+12125550166";
+    const serviceSid = "VA_HANDOFF_E2E";
+    const twinFetch = createTwinFetch({ mockBaseUrl: mock.url, strict: true, env: { NODE_ENV: "test" } });
+
+    const agent = await BrowserAgentRunner.launch({ browser, clock });
+    try {
+      // 1. Real Chromium Luma RSVP submission
+      const navLuma = await agent.browser_navigate(`${mock.url}/web/events/luma/e/evt_nyc_luma_01`);
+      expect(navLuma.ok).toBe(true);
+      await agent.browser_type({ name: "name" }, "Maya Lin");
+      await agent.browser_type({ name: "email" }, "maya.lin@ntwrk.local");
+      await agent.browser_type({ name: "phone" }, memberPhone);
+      await agent.browser_click('input[name="adult_18_plus"]');
+      await agent.browser_type({ name: "interest_detail" }, "Joining the NYC distributed systems salon.");
+      await agent.browser_click({ role: "button", name: "Request to Join" });
+
+      const rsvpSnap = await agent.browser_snapshot();
+      expect(rsvpSnap.ariaTree).toContain("RSVP submitted");
+
+      // 2. Twilio Verify v2 phone OTP challenge & verification through verify.twilio.com
+      const verifyStartRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ To: memberPhone, Channel: "sms" }).toString(),
+      });
+      expect(verifyStartRes.status).toBe(201);
+      const started = (await verifyStartRes.json()) as { sid: string; status: string };
+      expect(started.status).toBe("pending");
+
+      const twilioStateRes = await fetch(`${mock.url}/_mock/state/twilio`);
+      expect(twilioStateRes.ok).toBe(true);
+      const twilioState = (await twilioStateRes.json()) as {
+        messages: Array<{ sid: string; otp_code?: string; to?: string }>;
+      };
+      const otpEntry = twilioState.messages.find((m) => m.sid === started.sid);
+      expect(otpEntry?.otp_code).toMatch(/^\d{6}$/);
+
+      const verifyCheckRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ To: memberPhone, Code: otpEntry!.otp_code! }).toString(),
+      });
+      expect(verifyCheckRes.status).toBe(200);
+      expect(await verifyCheckRes.json()).toMatchObject({ status: "approved", valid: true });
+
+      // 3. ReviewJudge LLM twin approval (explanation written before verdict)
+      const scriptRes = await fetch(`${mock.url}/_mock/llm/script`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          matchSubstring: "ReviewJudge",
+          content: JSON.stringify({
+            explanation: "Both members are verified adults in NYC with aligned interest in systems engineering at an operational public cafe.",
+            verdict: "approve",
+          }),
+        }),
+      });
+      expect(scriptRes.status).toBe(201);
+
+      const judgeRes = await twinFetch("https://api.surplusintelligence.ai/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer twin-surplus" },
+        body: JSON.stringify({
+          model: "gpt-6-luna",
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: "ReviewJudge: write explanation before verdict JSON." },
+            { role: "user", content: "Evaluate adult NYC event introduction for Maya Lin after Luma RSVP and verified phone." },
+          ],
+        }),
+      });
+      expect(judgeRes.status).toBe(200);
+      const judgeBody = (await judgeRes.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const parsedVerdict = JSON.parse(judgeBody.choices?.[0]?.message?.content ?? "{}") as {
+        explanation?: string;
+        verdict?: string;
+      };
+      expect(parsedVerdict.explanation).toBeTruthy();
+      expect(parsedVerdict.verdict).toBe("approve");
+
+      // 4. LeakGuard check + Blooio v4 outbound intro send through api.blooio.com
+      const outboundText = "Hi Maya! Your spot for the NYC systems salon is confirmed — let me know if you want a quick intro beforehand.";
+      const guard = new LeakGuard({ canaries: ["CANARY-SECRET-505"], contacts: true });
+      expect(guard.check(outboundText)).toEqual([]);
+
+      const blooioRes = await twinFetch("https://api.blooio.com/v4/messages", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer blooio-twin",
+          "idempotency-key": "handoff-e2e-maya-01",
+        },
+        body: JSON.stringify({ to: memberPhone, text: outboundText }),
+      });
+      expect(blooioRes.status).toBeGreaterThanOrEqual(200);
+      expect(blooioRes.status).toBeLessThan(300);
+
+      const blooioState = (await (await fetch(`${mock.url}/_mock/state/blooio`)).json()) as {
+        messages: Array<{ to?: string; text?: string }>;
+      };
+      expect(blooioState.messages.some((m) => m.text === outboundText)).toBe(true);
       expect(agent.getStats().externalRequestsBlocked).toBe(0);
       expect(agent.getStats().clicksOnCaptcha).toBe(0);
     } finally {

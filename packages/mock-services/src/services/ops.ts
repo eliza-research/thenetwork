@@ -1,5 +1,6 @@
 import { jsonResponse, numField, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { RentAHumanBountyRecord, StripeTransferRecord, StripeTransferReversalRecord } from "../state.ts";
+import { handleEventsRequest } from "./events.ts";
 
 function parseBodyText(rawText: string, contentType: string): Record<string, unknown> {
   if (!rawText.trim()) return {};
@@ -51,6 +52,14 @@ export async function handleOpsRequest(
   }
 
   if (!path.startsWith("/ops/")) return null;
+
+  // Delegate Luma v1 calendar/events endpoints to handleEventsRequest while preserving /ops/luma/public/v1/event/*
+  if (path.startsWith("/ops/luma/v1/")) {
+    const delegatedUrl = new URL(url.toString());
+    delegatedUrl.pathname = `/events/luma${path.slice("/ops/luma".length)}`;
+    const delegated = await handleEventsRequest(ctx, req, delegatedUrl);
+    if (delegated) return delegated;
+  }
 
   const isStripe = path.startsWith("/ops/stripe/");
   const isLuma = path.startsWith("/ops/luma/");

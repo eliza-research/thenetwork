@@ -38,6 +38,7 @@ import {
 import type { FiatPayoutTransport } from "./fiat-payout.ts";
 import {
   SocialAdapterRegistry,
+  type SocialPlatform,
 } from "./adapters/social.ts";
 import {
   AgentLifecycleManager,
@@ -132,8 +133,10 @@ import {
   VETTED_NYC_AGENCIES,
 } from "./nyc-seed.ts";
 import {
+  assertNotCraigslistOutbound,
   buildPlatformDraft,
   CANONICAL_OUTREACH_PLATFORMS,
+  dispatchPlatformTouch,
   evaluatePlatformHealth,
   evaluateReportRisk,
   getPlatformPlaybook,
@@ -4827,10 +4830,146 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         // Pass 4: 10-Platform Helpful Agent Playbooks
         const playbookDraftMatch = /^\/api\/playbooks\/([^/]+)\/draft$/.exec(path);
         if (method === "POST" && playbookDraftMatch?.[1]) {
-          const platform = parseCanonicalPlatform(decodeURIComponent(playbookDraftMatch[1]), "platform");
+          const rawPlatform = decodeURIComponent(playbookDraftMatch[1]);
+          assertNotCraigslistOutbound(rawPlatform, true);
+          const platform = parseCanonicalPlatform(rawPlatform, "platform");
           const body = parsePlaybookDraft(await readJsonBody(request));
           const draft = buildPlatformDraft({ platform, ...body });
           return jsonResponse({ ok: draft.risk.pass, playbook: getPlatformPlaybook(platform), draft });
+        }
+        if (method === "POST" && path === "/api/playbooks/dispatch") {
+          const raw = await readJsonBody(request);
+          const rawPlatform = typeof raw.platform === "string" ? raw.platform.trim() : "";
+          if (!rawPlatform) {
+            throw new HttpValidationError(400, "REQUIRED_FIELD", "platform is required.");
+          }
+          assertNotCraigslistOutbound(rawPlatform, true);
+          const platform = parseCanonicalPlatform(rawPlatform, "platform");
+          const city =
+            raw.city !== undefined && raw.city !== null
+              ? parseCityParam(raw.city, "city")
+              : "nyc";
+          const contactIdentifier =
+            typeof raw.contactIdentifier === "string" ? raw.contactIdentifier.trim() : "";
+          if (!contactIdentifier) {
+            throw new HttpValidationError(400, "REQUIRED_FIELD", "contactIdentifier is required.");
+          }
+          const rawKind = typeof raw.identifierKind === "string" ? raw.identifierKind.trim() : "handle";
+          const identifierKind: "handle" | "email" | "phone" =
+            rawKind === "email" || rawKind === "phone" ? rawKind : "handle";
+          const interactionKind =
+            typeof raw.interactionKind === "string" && raw.interactionKind.trim()
+              ? raw.interactionKind.trim()
+              : "outreach_dm";
+          const campaignId =
+            typeof raw.campaignId === "string" && raw.campaignId.trim()
+              ? raw.campaignId.trim()
+              : (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id ?? null;
+          const campaign = campaignId ? await opts.store.getCampaign(campaignId) : null;
+          const lockdown = Boolean(raw.lockdown) || campaign?.riskDial === "lockdown";
+
+          const isBff = typeof raw.isBff === "boolean" ? raw.isBff : undefined;
+          const isReplyFollowup =
+            typeof raw.isReplyFollowup === "boolean" ? raw.isReplyFollowup : undefined;
+          const isCold = typeof raw.isCold === "boolean" ? raw.isCold : true;
+          const explicitUrlRequested =
+            typeof raw.explicitUrlRequested === "boolean" ? raw.explicitUrlRequested : undefined;
+          const dryRun = typeof raw.dryRun === "boolean" ? raw.dryRun : true;
+
+          let subject = typeof raw.subject === "string" && raw.subject.trim() ? raw.subject.trim() : undefined;
+          let bodyText = typeof raw.bodyText === "string" ? raw.bodyText.trim() : "";
+          if (!bodyText) {
+            const draftInput = parsePlaybookDraft({
+              city,
+              recipientName: typeof raw.recipientName === "string" ? raw.recipientName : contactIdentifier,
+              specificContext: typeof raw.specificContext === "string" ? raw.specificContext : "",
+              senderName: typeof raw.senderName === "string" ? raw.senderName : undefined,
+              peerSummary: typeof raw.peerSummary === "string" ? raw.peerSummary : undefined,
+              neighborhood: typeof raw.neighborhood === "string" ? raw.neighborhood : undefined,
+              dayLabel: typeof raw.dayLabel === "string" ? raw.dayLabel : undefined,
+              timeLabel: typeof raw.timeLabel === "string" ? raw.timeLabel : undefined,
+              activity: typeof raw.activity === "string" ? raw.activity : undefined,
+              mode: typeof raw.mode === "string" ? raw.mode : undefined,
+              isBff,
+              isReplyFollowup,
+            });
+            const built = buildPlatformDraft({ platform, ...draftInput });
+            bodyText = built.body;
+            subject = subject ?? built.subject;
+          }
+
+          const supportedSocial = new Set<SocialPlatform>([
+            "x",
+            "instagram",
+            "tiktok",
+            "reddit",
+            "linkedin",
+            "discord",
+          ]);
+          const result = await dispatchPlatformTouch({
+            store: opts.store,
+            bridge,
+            clock,
+            env,
+            campaignId,
+            platform,
+            channelAccountId:
+              typeof raw.channelAccountId === "string" && raw.channelAccountId.trim()
+                ? raw.channelAccountId.trim()
+                : null,
+            city,
+            contactIdentifier,
+            identifierKind,
+            interactionKind,
+            subject,
+            bodyText,
+            isCold,
+            isBff,
+            explicitUrlRequested,
+            lockdown,
+            dryRun,
+            gmailLocal: gmailAdapter.isConfigured() ? gmailAdapter : undefined,
+            socialDispatch: supportedSocial.has(platform as SocialPlatform)
+              ? async (dispatchInput) => {
+                  const res = await socialAdapters.dispatch({
+                    platform: dispatchInput.platform as SocialPlatform,
+                    text: dispatchInput.text,
+                    title: dispatchInput.title,
+                    recipientHandle: dispatchInput.recipientHandle,
+                    isDm: dispatchInput.isDm,
+                    hasRecordedConsent: dispatchInput.hasRecordedConsent,
+                    campaignId: dispatchInput.campaignId ?? undefined,
+                    idempotencyKey: `playbook-dispatch:${platform}:${contactIdentifier}:${clock.now()}`,
+                  });
+                  return {
+                    ok: res.ok,
+                    externalRef: res.externalRef,
+                    error: res.ok ? undefined : res.reason,
+                  };
+                }
+              : undefined,
+          });
+          await opts.store.recordOperatorAudit({
+            actor: "operator",
+            action: "playbook_dispatched",
+            targetType: "playbook",
+            targetId: result.interaction?.id ?? `${platform}:${contactIdentifier}`,
+            detail: {
+              platform,
+              allowed: result.allowed,
+              reason: result.reason ?? null,
+              dryRun,
+            },
+          });
+          eventHub.publish("outreach", {
+            action: "playbook_dispatched",
+            platform,
+            allowed: result.allowed,
+          });
+          return jsonResponse(
+            { ok: result.allowed, ...result },
+            result.allowed ? 200 : 403,
+          );
         }
         if (method === "POST" && path === "/api/playbooks/lint") {
           const body = parsePlaybookLint(await readJsonBody(request));
@@ -5424,6 +5563,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             includeLead: categories ? (lead) => categories.has(lead.category) : undefined,
           });
           let persistedCount = 0;
+          let deduplicatedCount = 0;
           const persistedIds: string[] = [];
           if (parsed.autoPersist && result.leads.length > 0) {
             const targetCampaignId =
@@ -5431,6 +5571,37 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id ??
               (await opts.store.listCampaigns({ limit: 1 }))[0]?.id;
             if (targetCampaignId) {
+              const [existingDeals, existingVips, existingHumans] = await Promise.all([
+                opts.store.listBdDeals({ city: targetCity, limit: 1000 }),
+                opts.store.listVipProspects({ city: targetCity, limit: 1000 }),
+                opts.store.listHumans({ city: targetCity, limit: 1000 }),
+              ]);
+              const seenBdKeys = new Set<string>();
+              for (const deal of existingDeals) {
+                seenBdKeys.add(`name:${deal.city.trim().toLowerCase()}::${deal.venueName.trim().toLowerCase()}`);
+                const urlMatch = deal.notes?.match(/https?:\/\/\S+/i);
+                if (urlMatch?.[0]) {
+                  seenBdKeys.add(`url:${urlMatch[0].trim().toLowerCase()}`);
+                }
+              }
+              const seenVipKeys = new Set<string>();
+              for (const vip of existingVips) {
+                seenVipKeys.add(`name:${vip.city.trim().toLowerCase()}::${vip.name.trim().toLowerCase()}`);
+                if (vip.contactEmail?.trim()) {
+                  seenVipKeys.add(`email:${vip.contactEmail.trim().toLowerCase()}`);
+                }
+                if (vip.sourceUrl?.trim()) {
+                  seenVipKeys.add(`url:${vip.sourceUrl.trim().toLowerCase()}`);
+                }
+              }
+              const seenHumanKeys = new Set<string>();
+              for (const human of existingHumans) {
+                seenHumanKeys.add(`hmac:${human.handleOrEmailHmac}`);
+                if (human.contactEmail?.trim()) {
+                  seenHumanKeys.add(`email:${human.contactEmail.trim().toLowerCase()}`);
+                }
+              }
+
               for (const lead of result.leads) {
                 const target: "bd" | "vip" | "human" =
                   lead.category === "venue" ? "bd" : lead.category === "vip" ? "vip" : "human";
@@ -5440,15 +5611,53 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                   env,
                 });
                 if (converted.target === "bd") {
+                  const dealCity = (converted.input.city ?? targetCity).trim().toLowerCase();
+                  const nameKey = `name:${dealCity}::${converted.input.venueName.trim().toLowerCase()}`;
+                  const urlKey = lead.sourceUrl.trim() ? `url:${lead.sourceUrl.trim().toLowerCase()}` : null;
+                  if (seenBdKeys.has(nameKey) || (urlKey && seenBdKeys.has(urlKey))) {
+                    deduplicatedCount += 1;
+                    continue;
+                  }
                   const deal = await opts.store.createBdDeal(converted.input);
+                  seenBdKeys.add(nameKey);
+                  if (urlKey) seenBdKeys.add(urlKey);
                   persistedIds.push(deal.id);
                   persistedCount += 1;
                 } else if (converted.target === "vip") {
+                  const vipCity = (converted.input.city ?? targetCity).trim().toLowerCase();
+                  const nameKey = `name:${vipCity}::${converted.input.name.trim().toLowerCase()}`;
+                  const emailKey = converted.input.contactEmail?.trim()
+                    ? `email:${converted.input.contactEmail.trim().toLowerCase()}`
+                    : null;
+                  const urlKey = (converted.input.sourceUrl ?? lead.sourceUrl).trim()
+                    ? `url:${(converted.input.sourceUrl ?? lead.sourceUrl).trim().toLowerCase()}`
+                    : null;
+                  if (
+                    seenVipKeys.has(nameKey) ||
+                    (emailKey && seenVipKeys.has(emailKey)) ||
+                    (urlKey && seenVipKeys.has(urlKey))
+                  ) {
+                    deduplicatedCount += 1;
+                    continue;
+                  }
                   const prospect = await opts.store.createVipProspect(converted.input);
+                  seenVipKeys.add(nameKey);
+                  if (emailKey) seenVipKeys.add(emailKey);
+                  if (urlKey) seenVipKeys.add(urlKey);
                   persistedIds.push(prospect.id);
                   persistedCount += 1;
                 } else {
+                  const hmacKey = `hmac:${converted.input.handleOrEmailHmac}`;
+                  const emailKey = converted.input.contactEmail?.trim()
+                    ? `email:${converted.input.contactEmail.trim().toLowerCase()}`
+                    : null;
+                  if (seenHumanKeys.has(hmacKey) || (emailKey && seenHumanKeys.has(emailKey))) {
+                    deduplicatedCount += 1;
+                    continue;
+                  }
                   const human = await opts.store.upsertHuman(converted.input);
+                  seenHumanKeys.add(hmacKey);
+                  if (emailKey) seenHumanKeys.add(emailKey);
                   persistedIds.push(human.id);
                   persistedCount += 1;
                 }
@@ -5459,7 +5668,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             ok: true,
             ...result,
             persistedCount,
-            ...(parsed.autoPersist ? { persistedIds } : {}),
+            ...(parsed.autoPersist ? { deduplicatedCount, persistedIds } : {}),
             summary: {
               totalLeads: result.leads.length,
               errors: result.errors.length,

@@ -13,7 +13,12 @@ import { createMarketingServer } from "../src/server.ts";
 import { createPaidAdapterRegistry } from "../src/adapters/paid.ts";
 import { SocialAdapterRegistry } from "../src/adapters/social.ts";
 import { MarketingComplianceRuntime } from "../src/compliance-runtime.ts";
-import { buildPlatformDraft, CANONICAL_OUTREACH_PLATFORMS } from "../src/platform-playbooks.ts";
+import {
+  assertNotCraigslistOutbound,
+  buildPlatformDraft,
+  CANONICAL_OUTREACH_PLATFORMS,
+  dispatchPlatformTouch,
+} from "../src/platform-playbooks.ts";
 import { MemoryMarketingStore, PgMarketingStore } from "../src/store.ts";
 
 function signHmacHex(secret: string, rawBody: string): string {
@@ -771,11 +776,187 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
         city: "nyc",
         recipientName: "Taylor",
         specificContext: "Brooklyn coffee roasters",
+        peerSummary: "a Brooklyn ceramicist hosting Thursday morning espresso flights",
       });
       expect(draft.body).not.toContain("The Operator");
       expect(draft.body.toLowerCase()).not.toContain("zero strings");
       expect(draft.body).not.toContain("18+");
     }
+  });
+
+  test("8. Iter 6 Remediation B: fail-closed peerSummary, Craigslist zero-outbound guard, discovery autoPersist dedup & POST /api/playbooks/dispatch", async () => {
+    // 1. Missing/blank/generic peerSummary fails closed on x, linkedin, luma
+    for (const platform of ["x", "linkedin", "luma"] as const) {
+      expect(() =>
+        buildPlatformDraft({
+          platform,
+          city: "nyc",
+          recipientName: "Jordan",
+          specificContext: "distributed consensus engineering",
+        }),
+      ).toThrow(/peerSummary/i);
+      expect(() =>
+        buildPlatformDraft({
+          platform,
+          city: "nyc",
+          recipientName: "Jordan",
+          specificContext: "distributed consensus engineering",
+          peerSummary: "a vetted local peer in SoHo",
+        }),
+      ).toThrow(/peerSummary/i);
+
+      const draftHttp = await fetch(`${server.url}/api/playbooks/${platform}/draft`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          city: "nyc",
+          recipientName: "Jordan",
+          specificContext: "distributed consensus engineering",
+        }),
+      });
+      expect(draftHttp.status).toBe(403);
+      expect(await draftHttp.json()).toMatchObject({ code: "MISSING_PEER_SUMMARY" });
+    }
+
+    // 2. Craigslist zero-outbound guard codified directly in platform-playbooks & HTTP routes
+    expect(() => assertNotCraigslistOutbound("craigslist", true)).toThrow(/Craigslist/i);
+    expect(() =>
+      buildPlatformDraft({
+        platform: "craigslist" as unknown as "reddit",
+        city: "nyc",
+        recipientName: "Jordan",
+        specificContext: "event staffing gig",
+      }),
+    ).toThrow(/Craigslist/i);
+    await expect(
+      dispatchPlatformTouch({
+        store,
+        clock,
+        platform: "craigslist" as unknown as "reddit",
+        city: "nyc",
+        contactIdentifier: "reply-123@craigslist.org",
+        interactionKind: "outreach_dm",
+        bodyText: "Quick note about the gig.",
+      }),
+    ).rejects.toThrow(/Craigslist/i);
+
+    const clDraftRes = await fetch(`${server.url}/api/playbooks/craigslist/draft`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        city: "nyc",
+        recipientName: "Jordan",
+        specificContext: "event staffing gig",
+      }),
+    });
+    expect(clDraftRes.status).toBe(403);
+    expect(await clDraftRes.json()).toMatchObject({ code: "CRAIGSLIST_OUTBOUND_FORBIDDEN" });
+
+    const clDispatchRes = await fetch(`${server.url}/api/playbooks/dispatch`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        platform: "craigslist",
+        city: "nyc",
+        contactIdentifier: "reply-123@craigslist.org",
+        bodyText: "Quick note about the gig.",
+      }),
+    });
+    expect(clDispatchRes.status).toBe(403);
+    expect(await clDispatchRes.json()).toMatchObject({ code: "CRAIGSLIST_OUTBOUND_FORBIDDEN" });
+
+    // 3. Repeat POST /api/discovery autoPersist: true deduplicates existing BD deals, VIPs, and humans
+    const dealsBefore = (await store.listBdDeals({ city: "nyc", limit: 1000 })).length;
+    const vipsBefore = (await store.listVipProspects({ city: "nyc", limit: 1000 })).length;
+    const humansBefore = (await store.listHumans({ city: "nyc", limit: 1000 })).length;
+
+    const firstRun = await fetch(`${server.url}/api/discovery`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        city: "nyc",
+        campaignId,
+        includeSources: ["nyc_open_data"],
+        limitPerSource: 3,
+        autoPersist: true,
+      }),
+    });
+    expect(firstRun.status).toBe(200);
+    const firstBody = (await firstRun.json()) as {
+      leads: unknown[];
+      persistedCount: number;
+      deduplicatedCount: number;
+    };
+    const dealsAfter1 = (await store.listBdDeals({ city: "nyc", limit: 1000 })).length;
+    const vipsAfter1 = (await store.listVipProspects({ city: "nyc", limit: 1000 })).length;
+    const humansAfter1 = (await store.listHumans({ city: "nyc", limit: 1000 })).length;
+    expect(firstBody.leads.length).toBeGreaterThan(0);
+    expect(firstBody.persistedCount + firstBody.deduplicatedCount).toBe(firstBody.leads.length);
+    expect(dealsAfter1 - dealsBefore + (vipsAfter1 - vipsBefore) + (humansAfter1 - humansBefore)).toBe(
+      firstBody.persistedCount,
+    );
+
+    const secondRun = await fetch(`${server.url}/api/discovery`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        city: "nyc",
+        campaignId,
+        includeSources: ["nyc_open_data"],
+        limitPerSource: 3,
+        autoPersist: true,
+      }),
+    });
+    expect(secondRun.status).toBe(200);
+    const secondBody = (await secondRun.json()) as {
+      leads: unknown[];
+      persistedCount: number;
+      deduplicatedCount: number;
+    };
+    expect(secondBody.persistedCount).toBe(0);
+    expect(secondBody.deduplicatedCount).toBe(secondBody.leads.length);
+    expect((await store.listBdDeals({ city: "nyc", limit: 1000 })).length).toBe(dealsAfter1);
+    expect((await store.listVipProspects({ city: "nyc", limit: 1000 })).length).toBe(vipsAfter1);
+    expect((await store.listHumans({ city: "nyc", limit: 1000 })).length).toBe(humansAfter1);
+
+    // 4. POST /api/playbooks/dispatch enforces fail-closed peerSummary and dispatches valid drafts
+    const missingPeerDispatch = await fetch(`${server.url}/api/playbooks/dispatch`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        platform: "x",
+        city: "nyc",
+        campaignId,
+        contactIdentifier: "@builder_missing_peer",
+        recipientName: "Casey",
+        specificContext: "your thread on Postgres MVCC tuning",
+        interactionKind: "public_reply",
+      }),
+    });
+    expect(missingPeerDispatch.status).toBe(403);
+    expect(await missingPeerDispatch.json()).toMatchObject({ code: "MISSING_PEER_SUMMARY" });
+
+    const validDispatch = await fetch(`${server.url}/api/playbooks/dispatch`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        platform: "x",
+        city: "nyc",
+        campaignId,
+        contactIdentifier: "@builder_valid_peer",
+        recipientName: "Casey",
+        specificContext: "your thread on Postgres MVCC tuning",
+        peerSummary: "a storage kernel engineer in Brooklyn building Raft-backed ledgers",
+        interactionKind: "public_reply",
+        dryRun: false,
+      }),
+    });
+    expect(validDispatch.status).toBe(200);
+    expect(await validDispatch.json()).toMatchObject({
+      ok: true,
+      allowed: true,
+      interaction: { platform: "x", outcome: "sent" },
+    });
   });
 
   test("7. PgMarketingStore persists analytics_rollups, trajectory_manifests, ad_campaigns & device takeover resolution across restarts", async () => {

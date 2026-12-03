@@ -1,0 +1,508 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { SimClock } from "@thenetwork/core";
+import { startMockServices, type MockServicesServer } from "../src/index.ts";
+import {
+  BUILTIN_TWIN_REWRITE_RULES,
+  createTwinFetch,
+  rewriteUrlToTwin,
+  TwinExternalLeakError,
+} from "../src/twin-fetch.ts";
+import { getLastTwilioOtp } from "../src/services/twilio.ts";
+
+interface RuleProbe {
+  readonly url: string;
+  readonly method?: "GET" | "POST";
+  readonly headers?: Record<string, string>;
+  readonly body?: string;
+}
+
+const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
+  llm_surplus: {
+    url: "https://api.surplusintelligence.ai/v1/chat/completions",
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer twin-key" },
+    body: JSON.stringify({ model: "gpt-6-luna", messages: [{ role: "user", content: "Ping" }] }),
+  },
+  llm_openai: {
+    url: "https://api.openai.com/v1/chat/completions",
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer twin-key" },
+    body: JSON.stringify({ model: "gpt-6-luna", messages: [{ role: "user", content: "Ping" }] }),
+  },
+  cloudflare_workers_ai: {
+    url: "https://api.cloudflare.com/client/v4/accounts/acct_twin/ai/run/@cf/cloudflare/clef-flash",
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer twin-cf" },
+    body: JSON.stringify({ image: "https://127.0.0.1/photo.jpg" }),
+  },
+  cloudflare_turnstile: {
+    url: "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ response: "valid_turnstile_token", hostname: "ntwrk.party" }),
+  },
+  google_places: {
+    url: "https://places.googleapis.com/v1/places:searchNearby",
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-goog-api-key": "twin-key",
+      "x-goog-fieldmask": "places.id,places.displayName,places.businessStatus",
+    },
+    body: JSON.stringify({
+      includedTypes: ["cafe", "coffee_shop"],
+      maxResultCount: 5,
+      locationRestriction: { circle: { center: { latitude: 40.7284, longitude: -74.0001 }, radius: 5000 } },
+    }),
+  },
+  yelp_fusion: {
+    url: "https://api.yelp.com/v3/businesses/search?latitude=40.7284&longitude=-74.0001&limit=5",
+    method: "GET",
+  },
+  twilio_verify: {
+    url: "https://verify.twilio.com/v2/Services/VA_PARITY_01/Verifications",
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ To: "+12125550177", Channel: "sms" }).toString(),
+  },
+  twilio_lookup: {
+    url: "https://lookups.twilio.com/v2/PhoneNumbers/%2B12125550177",
+    method: "GET",
+  },
+  twilio_rest: {
+    url: "https://api.twilio.com/2010-04-01/Accounts/ACmock/Messages.json",
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ To: "+12125550177", From: "+14155550100", Body: "Twin parity SMS" }).toString(),
+  },
+  blooio_v4: {
+    url: "https://api.blooio.com/v4/me",
+    method: "GET",
+    headers: { authorization: "Bearer blooio-twin" },
+  },
+  blooio_v1: {
+    url: "https://backend.blooio.com/v1/api/send-message",
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer blooio-twin" },
+    body: JSON.stringify({ to: "+12125550177", text: "Twin parity Blooio v1" }),
+  },
+  resend: {
+    url: "https://api.resend.com/emails",
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer re_twin" },
+    body: JSON.stringify({ from: "hi@ntwrk.local", to: ["member@ntwrk.local"], subject: "Parity", text: "Hello" }),
+  },
+  sendgrid: {
+    url: "https://api.sendgrid.com/v3/mail/send",
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer sg_twin" },
+    body: JSON.stringify({
+      from: { email: "hi@ntwrk.local" },
+      personalizations: [{ to: [{ email: "member@ntwrk.local" }] }],
+      subject: "Parity",
+      content: [{ type: "text/plain", value: "Hello" }],
+    }),
+  },
+  postmark: {
+    url: "https://api.postmarkapp.com/email",
+    method: "POST",
+    headers: { "content-type": "application/json", "x-postmark-server-token": "pm_twin" },
+    body: JSON.stringify({ From: "hi@ntwrk.local", To: "member@ntwrk.local", Subject: "Parity", TextBody: "Hello" }),
+  },
+  agentmail: {
+    url: "https://api.agentmail.to/v0/inboxes/ops/messages",
+    method: "GET",
+  },
+  stripe: {
+    url: "https://api.stripe.com/v1/balance",
+    method: "GET",
+  },
+  tremendous: {
+    url: "https://api.tremendous.com/api/v2/orders",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ reward: { value: { denomination: 25, currency_code: "USD" } } }),
+  },
+  apollo: {
+    url: "https://api.apollo.io/v1/mixed_people/search",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ person_locations: ["New York, NY"], per_page: 2 }),
+  },
+  dub: {
+    url: "https://api.dub.co/links",
+    method: "GET",
+  },
+  rentahuman: {
+    url: "https://rentahuman.ai/api/mcp",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+  },
+  printful: {
+    url: "https://api.printful.com/orders",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ recipient: { name: "Ops NYC" }, items: [{ quantity: 100 }] }),
+  },
+  fourover: {
+    url: "https://api.4over.com/orders",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ quantity: 500, product: "postcards" }),
+  },
+  lob: {
+    url: "https://api.lob.com/v1/postcards",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ description: "NYC parity mailer" }),
+  },
+  elevenlabs: {
+    url: "https://api.elevenlabs.io/v1/voices",
+    method: "GET",
+  },
+  hedra: {
+    url: "https://api.hedra.com/web-app/public/generations",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ prompt: "NYC street clip" }),
+  },
+  kling: {
+    url: "https://api.klingai.com/v1/videos/text2video",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ prompt: "West Village coffee salon" }),
+  },
+  eliza_cloud: {
+    url: "https://cloud-staging.eliza.app/authorize?challenge=abc&state=st1&networkSite=http://127.0.0.1:5103",
+    method: "GET",
+  },
+  social_x: {
+    url: "https://api.x.com/2/tweets/search/recent?query=nyc",
+    method: "GET",
+  },
+  social_instagram: {
+    url: "https://graph.instagram.com/v21.0/ig_acct_1/media",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ caption: "NYC local salon" }),
+  },
+  social_tiktok: {
+    url: "https://open.tiktokapis.com/v2/post/publish/video/init",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ post_info: { title: "NYC street clip" } }),
+  },
+  social_reddit_oauth: {
+    url: "https://oauth.reddit.com/api/submit",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sr: "nycmeetups", title: "Sunday coffee walk", text: "Meet at Bryant Park" }),
+  },
+  social_linkedin: {
+    url: "https://api.linkedin.com/v2/me",
+    method: "GET",
+  },
+  social_discord: {
+    url: "https://discord.com/api/v10/users/@me/channels",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ recipient_id: "user_123" }),
+  },
+  ads_meta: {
+    url: "https://graph.facebook.com/v21.0/act_123/insights",
+    method: "GET",
+  },
+  ads_google: {
+    url: "https://googleads.googleapis.com/v18/customers/123/googleAds:search",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query: "SELECT campaign.id FROM campaign" }),
+  },
+  ads_tiktok: {
+    url: "https://business-api.tiktok.com/open_api/v1.3/report/integrated/get/",
+    method: "GET",
+  },
+  ats_greenhouse: {
+    url: "https://boards-api.greenhouse.io/v1/boards/helios/jobs",
+    method: "GET",
+  },
+  ats_lever: {
+    url: "https://api.lever.co/v0/postings/foundry",
+    method: "GET",
+  },
+  ats_ashby: {
+    url: "https://api.ashbyhq.com/posting-api/job-board/ramp",
+    method: "GET",
+  },
+  jobs_adzuna: {
+    url: "https://api.adzuna.com/v1/api/jobs/us/search/1?what=engineer&where=new+york",
+    method: "GET",
+  },
+  exchange_taskrabbit: {
+    url: "https://partner-api.taskrabbit.com/v1/taskers?city=nyc",
+    method: "GET",
+  },
+  exchange_thumbtack: {
+    url: "https://pro-api.thumbtack.com/v1/pros?city=nyc",
+    method: "GET",
+  },
+  meetup_graphql: {
+    url: "https://api.meetup.com/gql",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query: "query { keywordSearch { edges { node { result { id } } } } }", variables: { filter: { city: "nyc" } } }),
+  },
+  luma_api: {
+    url: "https://public-api.luma.com/v1/calendar/list-events?city=nyc",
+    method: "GET",
+  },
+  luma_web: {
+    url: "https://lu.ma/nyc",
+    method: "GET",
+  },
+  eventbrite_api: {
+    url: "https://www.eventbriteapi.com/v3/organizations/org_nyc/events/",
+    method: "GET",
+  },
+  eventbrite_web: {
+    url: "https://www.eventbrite.com/d/ny--new-york/events/",
+    method: "GET",
+  },
+  partiful_web: {
+    url: "https://partiful.com/e/demo-salon",
+    method: "GET",
+  },
+  nyc_parks_feed: {
+    url: "https://data.cityofnewyork.us/resource/w3wp-dpdi.json?$limit=5",
+    method: "GET",
+  },
+  nyc_opendata: {
+    url: "https://data.cityofnewyork.us/resource/43nn-pn8j.json?$limit=5",
+    method: "GET",
+  },
+  nys_sla: {
+    url: "https://data.ny.gov/resource/hrvs-fxs2.json?$limit=5",
+    method: "GET",
+  },
+  sf_opendata: {
+    url: "https://data.sfgov.org/resource/g8m3-pdis.json?$limit=5",
+    method: "GET",
+  },
+  la_opendata: {
+    url: "https://data.lacity.org/resource/6rrh-rzua.json?$limit=5",
+    method: "GET",
+  },
+  chicago_opendata: {
+    url: "https://data.cityofchicago.org/resource/r5kz-chrr.json?$limit=5",
+    method: "GET",
+  },
+  discovery_hn: {
+    url: "https://hn.algolia.com/api/v1/search?query=nyc",
+    method: "GET",
+  },
+  discovery_github: {
+    url: "https://api.github.com/search/users?q=location:NYC",
+    method: "GET",
+  },
+  discovery_arxiv: {
+    url: "https://export.arxiv.org/api/query?search_query=cs.AI",
+    method: "GET",
+  },
+  discovery_reddit: {
+    url: "https://www.reddit.com/r/nycmeetups/new.json?limit=3",
+    method: "GET",
+  },
+  discovery_youtube_rss: {
+    url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCmockstreet01",
+    method: "GET",
+  },
+  discovery_openalex: {
+    url: "https://api.openalex.org/authors?search=distributed",
+    method: "GET",
+  },
+  discovery_sec: {
+    url: "https://efts.sec.gov/LATEST/search-index?q=nyc",
+    method: "GET",
+  },
+  discovery_propublica: {
+    url: "https://projects.propublica.org/nonprofits/api/v2/search.json?q=arts",
+    method: "GET",
+  },
+  discovery_clinicaltrials: {
+    url: "https://clinicaltrials.gov/api/v2/studies?query.term=longevity",
+    method: "GET",
+  },
+};
+
+describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
+  let mock: MockServicesServer;
+  let clock: SimClock;
+  let twinFetch: typeof fetch;
+
+  beforeAll(async () => {
+    clock = new SimClock(Date.UTC(2026, 10, 15, 14, 0, 0));
+    mock = await startMockServices({ port: 0, clock, seed: 707 });
+    twinFetch = createTwinFetch({ mockBaseUrl: mock.url, strict: true, env: { NODE_ENV: "test" } });
+  });
+
+  afterAll(async () => {
+    await mock?.stop(true);
+  });
+
+  beforeEach(async () => {
+    const res = await fetch(`${mock.url}/_mock/seed`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reset: true, profile: "default", cities: ["nyc", "sf", "la"] }),
+    });
+    expect(res.ok).toBe(true);
+  });
+
+  it("covers 100% of BUILTIN_TWIN_REWRITE_RULES with zero HTTP 404 and zero HTTP 405 responses", async () => {
+    const ruleIds = BUILTIN_TWIN_REWRITE_RULES.map((r) => r.id);
+    const probeIds = Object.keys(RULE_PROBES);
+
+    // Ensure every single rule in BUILTIN_TWIN_REWRITE_RULES has an explicit live probe
+    expect(new Set(probeIds)).toEqual(new Set(ruleIds));
+
+    const failures: string[] = [];
+    for (const rule of BUILTIN_TWIN_REWRITE_RULES) {
+      const probe = RULE_PROBES[rule.id]!;
+      const hit = rewriteUrlToTwin(probe.url, mock.url);
+      if (!hit || hit.ruleId !== rule.id) {
+        failures.push(`${rule.id}: rewrite mismatch (got ${hit?.ruleId ?? "null"}) for ${probe.url}`);
+        continue;
+      }
+
+      const res = await twinFetch(probe.url, {
+        method: probe.method ?? "GET",
+        headers: probe.headers,
+        body: probe.body,
+      });
+
+      if (res.status === 404 || res.status === 405 || res.status >= 500) {
+        const errBody = (await res.text()).slice(0, 200);
+        failures.push(`${rule.id}: HTTP ${res.status} on ${probe.method ?? "GET"} ${probe.url} -> ${hit.rewrittenUrl} (${errBody})`);
+      }
+    }
+
+    expect(failures).toEqual([]);
+  });
+
+  it("supports both Luma v1 calendar list-events and Luma public/v1/event/create through twinFetch", async () => {
+    const listRes = await twinFetch("https://public-api.luma.com/v1/calendar/list-events?city=nyc");
+    expect(listRes.status).toBe(200);
+    const listJson = (await listRes.json()) as { entries: unknown[] };
+    expect(listJson.entries.length).toBeGreaterThan(0);
+
+    const createRes = await twinFetch("https://public-api.luma.com/public/v1/event/create", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Parity Luma Salon" }),
+    });
+    expect(createRes.status).toBe(200);
+    const created = (await createRes.json()) as { api_id: string; name: string };
+    expect(created.api_id).toBeTruthy();
+    expect(created.name).toBe("Parity Luma Salon");
+
+    // Also verify direct /ops/luma/v1/calendar/list-events delegates cleanly
+    const directOpsRes = await fetch(`${mock.url}/ops/luma/v1/calendar/list-events?city=nyc`);
+    expect(directOpsRes.status).toBe(200);
+    const directOpsJson = (await directOpsRes.json()) as { entries: unknown[] };
+    expect(directOpsJson.entries.length).toBeGreaterThan(0);
+  });
+
+  it("implements Twilio Verify v2 OTP lifecycle (201 create, /_mock/state/twilio OTP read, 5-attempt cap, 10m SimClock TTL)", async () => {
+    const serviceSid = "VA_VERIFY_TEST_01";
+    const phone = "+12125550188";
+
+    // 1. Create verification via verify.twilio.com
+    const startRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ To: phone, Channel: "sms" }).toString(),
+    });
+    expect(startRes.status).toBe(201);
+    const started = (await startRes.json()) as { sid: string; status: string; valid: boolean };
+    expect(started.sid).toMatch(/^VE\d+$/);
+    expect(started.status).toBe("pending");
+    expect(started.valid).toBe(false);
+
+    // OTP readable via getLastTwilioOtp() AND GET /_mock/state/twilio
+    const otpRec = getLastTwilioOtp(mock.registry.session("default"), phone);
+    expect(otpRec).toBeDefined();
+    expect(otpRec!.code).toMatch(/^\d{6}$/);
+
+    const stateRes = await fetch(`${mock.url}/_mock/state/twilio`);
+    expect(stateRes.status).toBe(200);
+    const stateJson = (await stateRes.json()) as { messages: Array<{ sid: string; otp_code?: string; kind?: string }> };
+    const mirrored = stateJson.messages.find((m) => m.sid === started.sid);
+    expect(mirrored?.kind).toBe("verify_otp");
+    expect(mirrored?.otp_code).toBe(otpRec!.code);
+
+    // 2. Wrong code check increments attempts and stays pending
+    const badRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ To: phone, Code: "000000" }).toString(),
+    });
+    expect(badRes.status).toBe(200);
+    expect(await badRes.json()).toMatchObject({ status: "pending", valid: false });
+
+    // 3. Valid code approves verification
+    const goodRes = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ To: phone, Code: otpRec!.code }).toString(),
+    });
+    expect(goodRes.status).toBe(200);
+    expect(await goodRes.json()).toMatchObject({ status: "approved", valid: true });
+
+    // 4. 5-attempt cap returns HTTP 429 (Twilio error 60202)
+    const phoneCap = "+12125550189";
+    const capStart = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ To: phoneCap, Channel: "sms" }).toString(),
+    });
+    expect(capStart.status).toBe(201);
+    for (let i = 0; i < 5; i++) {
+      const attempt = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ To: phoneCap, Code: "999999" }).toString(),
+      });
+      expect(attempt.status).toBe(200);
+    }
+    const sixth = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ To: phoneCap, Code: "999999" }).toString(),
+    });
+    expect(sixth.status).toBe(429);
+    expect(await sixth.json()).toMatchObject({ code: 60202 });
+
+    // 5. 10-minute SimClock TTL expiry returns HTTP 404 (Twilio error 20404)
+    const phoneTtl = "+12125550190";
+    const ttlStart = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ To: phoneTtl, Channel: "sms" }).toString(),
+    });
+    expect(ttlStart.status).toBe(201);
+    const ttlOtp = getLastTwilioOtp(mock.registry.session("default"), phoneTtl)!;
+    clock.advance(11 * 60_000);
+    const expiredCheck = await twinFetch(`https://verify.twilio.com/v2/Services/${serviceSid}/VerificationCheck`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ To: phoneTtl, Code: ttlOtp.code }).toString(),
+    });
+    expect(expiredCheck.status).toBe(404);
+    expect(await expiredCheck.json()).toMatchObject({ code: 20404 });
+  });
+
+  it("blocks unmapped external hosts in strict mode with TwinExternalLeakError", async () => {
+    await expect(twinFetch("https://unmapped.example.invalid/ping")).rejects.toBeInstanceOf(TwinExternalLeakError);
+  });
+});

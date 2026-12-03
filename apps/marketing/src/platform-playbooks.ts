@@ -9,6 +9,7 @@ import {
   scrubPartifulTelecomCopy,
 } from "../../../packages/core/src/externalEvents.ts";
 import { RealClock } from "../../../packages/core/src/clock.ts";
+import { craigslistOutboundAllowed } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import type { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { requireCityPack } from "./city-registry.ts";
 import { marketingLeakAllowlist } from "./constants.ts";
@@ -20,6 +21,7 @@ import {
   isLocalQuietHours,
   keyedContactHash,
   MAX_PLATFORM_REPORT_RISK,
+  PolicyViolationError,
 } from "./policy.ts";
 import type { MarketingStore } from "./store.ts";
 import {
@@ -427,7 +429,38 @@ export interface PlatformDraftResult {
   readonly risk: ReportRiskEvaluationResult;
 }
 
+const PEER_REQUIRED_PLATFORMS: ReadonlySet<CanonicalOutreachPlatform> = new Set([
+  "x",
+  "linkedin",
+  "luma",
+]);
+
+const GENERIC_PEER_SUMMARY_RE =
+  /^(?:a\s+)?(?:vetted\s+)?(?:local\s+)?(?:peer|person|friend|someone|contact|member|regular)(?:\s+in\s+.+)?$/i;
+
+export function isValidPeerSummary(peerSummary: string | null | undefined): boolean {
+  const trimmed = peerSummary?.trim() ?? "";
+  if (trimmed.length < 8) return false;
+  if (GENERIC_PEER_SUMMARY_RE.test(trimmed)) return false;
+  return true;
+}
+
+export function assertNotCraigslistOutbound(
+  platform: string,
+  isAutomatedOutbound = true,
+): void {
+  const isCraigslist = platform.trim().toLowerCase() === "craigslist";
+  if (!craigslistOutboundAllowed(isCraigslist, isAutomatedOutbound)) {
+    throw new PolicyViolationError(
+      "CRAIGSLIST_OUTBOUND_FORBIDDEN",
+      "inv_craigslist_zero_outbound",
+      "Automated outbound outreach on Craigslist is strictly forbidden; Craigslist is read-only / inbound applicant screening only.",
+    );
+  }
+}
+
 export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResult {
+  assertNotCraigslistOutbound(input.platform, true);
   const pack = requireCityPack(input.city);
   const spec = getPlatformPlaybook(input.platform);
   const firstName = input.recipientName.trim().split(/\s+/)[0] || "there";
@@ -435,7 +468,14 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
   const hood = input.neighborhood?.trim() || pack.corridors[0]?.neighborhood || pack.label;
   const sender = input.senderName?.trim() || "";
   const signOff = sender ? `\n\n— ${sender}` : "";
-  const peer = input.peerSummary?.trim() || `a vetted local peer in ${hood}`;
+  const peer = input.peerSummary?.trim() ?? "";
+  if (PEER_REQUIRED_PLATFORMS.has(input.platform) && !isValidPeerSummary(peer)) {
+    throw new PolicyViolationError(
+      "MISSING_PEER_SUMMARY",
+      "inv_real_peer_required",
+      `Platform '${input.platform}' draft requires a concrete, non-generic peerSummary (refusing to fabricate a placeholder peer).`,
+    );
+  }
   const day = input.dayLabel?.trim() || "Thursday";
   const time = input.timeLabel?.trim() || "7pm";
   const activity = input.activity?.trim() || "coffee";
@@ -691,6 +731,7 @@ export interface DispatchPlatformTouchResult {
 export async function dispatchPlatformTouch(
   input: DispatchPlatformTouchInput,
 ): Promise<DispatchPlatformTouchResult> {
+  assertNotCraigslistOutbound(input.platform, true);
   const clock = input.clock ?? input.store.clock ?? new RealClock();
   const env = input.env ?? process.env;
   const nowMs = clock.now();

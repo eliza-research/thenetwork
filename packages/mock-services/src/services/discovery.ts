@@ -1,4 +1,5 @@
 import { escapeXml, jsonResponse, parseJsonBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { getLayer2State } from "../seeds/index.ts";
 
 const DISCOVERY_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 
@@ -78,7 +79,7 @@ export async function handleDiscoveryRequest(
 
   const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") ?? url.searchParams.get("$limit") ?? 10) || 10));
 
-  if (path === "/discovery/meetup") {
+  if (path === "/discovery/meetup" || path.startsWith("/discovery/meetup/")) {
     if (req.method !== "POST" && req.method !== "GET") {
       return { service: "discovery", response: jsonResponse({ error: "method_not_allowed" }, 405, rateHeaders), rateLimit: rateMeta };
     }
@@ -242,9 +243,41 @@ export async function handleDiscoveryRequest(
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 
-  if (path === "/discovery/nys_sla" || path === "/discovery/nys_sla_pending") {
+  if (path === "/discovery/nyc-parks" || path === "/discovery/nyc_parks") {
+    const l2 = getLayer2State(ctx.state);
+    const parks = [...l2.events.values()]
+      .filter((e) => e.site === "parks" && e.city === "nyc")
+      .slice(0, limit)
+      .map((e) => {
+        const startIso = new Date(e.startsAtMs).toISOString();
+        const endIso = new Date(e.endsAtMs).toISOString();
+        return {
+          event_id: e.id,
+          title: e.title,
+          description: e.description,
+          location: e.venueName,
+          location_description: `${e.venueAddress} (${e.neighborhood})`,
+          date: startIso.slice(0, 10),
+          start_time: startIso.slice(11, 16),
+          end_time: endIso.slice(11, 16),
+          cost_free: e.priceCents === 0 ? "1" : "0",
+          categories: e.tags.join(", "),
+          all_ages: e.vettedAllAges,
+          city: e.city,
+          url: e.url,
+        };
+      });
+    return { service: "discovery", response: jsonResponse(parks, 200, rateHeaders), rateLimit: rateMeta };
+  }
+
+  if (
+    path === "/discovery/nys_sla" ||
+    path === "/discovery/nys-sla" ||
+    path === "/discovery/nys_sla_pending" ||
+    path === "/discovery/nys-sla-pending"
+  ) {
     const venues = CITY_VENUES.nyc!;
-    const isPending = path === "/discovery/nys_sla_pending";
+    const isPending = path === "/discovery/nys_sla_pending" || path === "/discovery/nys-sla-pending";
     const rows = venues.slice(0, limit).map((v, i) => ({
       license_serial_number: `SLA-${ctx.state.seed}-${2000 + i}`,
       dba_name: v.name,
@@ -359,7 +392,7 @@ export async function handleDiscoveryRequest(
     return { service: "discovery", response: jsonResponse(rows, 200, rateHeaders), rateLimit: rateMeta };
   }
 
-  if (path === "/discovery/youtube") {
+  if (path === "/discovery/youtube" || path === "/discovery/youtube-rss") {
     const channelId = url.searchParams.get("channel_id") ?? "UCmockstreet01";
     const entries = Array.from({ length: Math.min(limit, 3) }, (_, i) =>
       `<entry><yt:videoId>vid_${ctx.state.seed}_${i + 1}</yt:videoId><yt:channelId>${escapeXml(channelId)}</yt:channelId><title>${escapeXml(`NYC Street Interview: Dating & Friends #${i + 1}`)}</title><author><name>StreetVox NYC</name></author><link rel="alternate" href="https://www.youtube.com/watch?v=vid_${ctx.state.seed}_${i + 1}"/><media:group><media:description>Candid West Village sidewalk street interview.</media:description><media:community><media:statistics views="${24000 + i * 5000}"/></media:community></media:group></entry>`,

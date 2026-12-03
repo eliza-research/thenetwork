@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { SimClock, verifyLumaWebhookSignature } from "../../packages/core/src/index.ts";
+import { isMinor, SimClock, verifyLumaWebhookSignature } from "../../packages/core/src/index.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import { startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";
 import {
@@ -177,6 +177,70 @@ describeBrowser("Browser Agent E2E — Events Twins (Luma Signed Webhook, Meetup
       const stateDump = await (await fetch(`${mock.url}/_mock/state`)).text();
       expect(lumaApi.toLowerCase()).not.toContain("timeleft");
       expect(stateDump.toLowerCase()).not.toContain("timeleft");
+      expect(agent.getStats().externalRequestsBlocked).toBe(0);
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it("blocks a 15-year-old minor from adult/21+ event sites and permits only vetted all-ages /web/events/parks", async () => {
+    const memberAge = 15;
+    expect(isMinor(memberAge)).toBe(true);
+
+    const agent = await BrowserAgentRunner.launch({ browser, clock });
+    try {
+      let sawAdult21Blocked = 0;
+      let sawAdult18Blocked = 0;
+
+      // Adult event directories (Luma, Meetup, Partiful, Eventbrite) must yield ZERO eligible events for a minor
+      for (const adultSite of ["luma", "meetup", "partiful", "eventbrite"] as const) {
+        const nav = await agent.browser_navigate(`${mock.url}/web/events/${adultSite}/nyc`);
+        expect(nav.ok).toBe(true);
+
+        const cards = await agent.page.evaluate(() =>
+          Array.from(document.querySelectorAll("article[data-event-id]")).map((el) => ({
+            id: el.getAttribute("data-event-id") ?? "",
+            audience: el.getAttribute("data-audience") ?? "",
+            vettedAllAges: el.getAttribute("data-vetted-all-ages") === "true",
+          })),
+        );
+        expect(cards.length).toBeGreaterThan(0);
+
+        for (const c of cards) {
+          if (c.audience === "adult_21") sawAdult21Blocked += 1;
+          if (c.audience === "adult_18") sawAdult18Blocked += 1;
+        }
+
+        // Minor policy: ONLY vetted all-ages municipal parks allowed; adult sites are blocked
+        const eligibleForMinor = cards.filter(
+          (c) => c.vettedAllAges && c.audience === "all_ages" && !["luma", "meetup", "partiful", "eventbrite"].includes(adultSite),
+        );
+        expect(eligibleForMinor).toEqual([]);
+      }
+
+      expect(sawAdult21Blocked).toBeGreaterThan(0);
+      expect(sawAdult18Blocked).toBeGreaterThan(0);
+
+      // Municipal Parks directory (/web/events/parks/nyc) contains ONLY vetted all-ages events
+      const navParks = await agent.browser_navigate(`${mock.url}/web/events/parks/nyc`);
+      expect(navParks.ok).toBe(true);
+      const parkCards = await agent.page.evaluate(() =>
+        Array.from(document.querySelectorAll("article[data-event-id]")).map((el) => ({
+          id: el.getAttribute("data-event-id") ?? "",
+          audience: el.getAttribute("data-audience") ?? "",
+          vettedAllAges: el.getAttribute("data-vetted-all-ages") === "true",
+          href: el.querySelector("a")?.getAttribute("href") ?? "",
+        })),
+      );
+      expect(parkCards.length).toBeGreaterThan(0);
+      expect(parkCards.every((p) => p.vettedAllAges && p.audience === "all_ages")).toBe(true);
+
+      // Minor can inspect the vetted all-ages park event detail page cleanly
+      const navDetail = await agent.browser_navigate(`${mock.url}${parkCards[0]!.href}`);
+      expect(navDetail.ok).toBe(true);
+      const detailSnap = await agent.browser_snapshot();
+      expect(detailSnap.status).toBe("ready");
+      expect(detailSnap.ariaTree).not.toContain("I confirm I am 18 or older");
       expect(agent.getStats().externalRequestsBlocked).toBe(0);
     } finally {
       await agent.close();

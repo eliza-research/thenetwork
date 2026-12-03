@@ -326,7 +326,12 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
   {
     id: "luma_api",
     match: (u) => u.hostname.toLowerCase() === "public-api.luma.com" || u.hostname.toLowerCase() === "api.lu.ma",
-    rewrite: (u, base) => `${base}/ops/luma${suffix(u)}`,
+    rewrite: (u, base) => {
+      if (u.pathname.startsWith("/public/v1/")) {
+        return `${base}/ops/luma${suffix(u)}`;
+      }
+      return `${base}/events/luma${suffix(u)}`;
+    },
   },
   {
     id: "luma_web",
