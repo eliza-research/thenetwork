@@ -34,6 +34,10 @@ async function lockTeenPairIdentityChanges(tx: SQL): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtextextended('teen-pair-identity-changes', 0))`;
 }
 
+export async function lockPersonPhones(tx: SQL, personIds: readonly string[]): Promise<void> {
+  for (const id of [...new Set(personIds)].sort()) await lockPersonPhone(tx, id);
+}
+
 async function lockAgeFloor(tx: SQL, phoneHash: string): Promise<void> {
   await tx`select pg_advisory_xact_lock(hashtextextended(${`age-floor:${phoneHash}`}, 0))`;
 }
@@ -510,21 +514,40 @@ export class PgPeopleStore implements PeopleStore {
     return r.length > 0;
   }
 
+  private async insertConsentForPerson(tx: SQL, e: ConsentEvent, currentOwner: string | undefined, personId?: string) {
+    const inserted = await this.insertConsent(e, tx);
+    if (personId && personId !== currentOwner) {
+      await tx`insert into platform.consent_events (e164, app_id, line, state, source, wording, wording_version, ref, named_app, at)
+        select ph.e164, ${e.app}, ${e.line ?? null}, ${e.state}, ${e.source}, ${e.wording ?? null}, ${e.wordingVersion ?? null}, ${e.ref ?? null}, ${e.namedApp ?? null}, ${ts(e.at)}
+        from platform.phone_identities ph where ph.person_id = ${personId}::uuid and ph.e164 <> ${e.e164}
+        on conflict (e164, ref) where ref is not null do nothing`;
+    }
+    return inserted;
+  }
+
+  private async addGlobalStop(e: ConsentEvent, personId?: string): Promise<boolean> {
+    for (;;) {
+      const written = await this.sql.begin(async tx => {
+        const [before] = await tx<{ person_id: string }[]>`select person_id from platform.phone_identities where e164=${e.e164}`;
+        if (!before) await lockPhoneBinding(tx, e.e164);
+        const owners = [personId, before?.person_id].filter(id => id !== undefined);
+        await lockPersonPhones(tx, owners);
+        const [current] = await tx<{ person_id: string }[]>`select person_id from platform.phone_identities where e164=${e.e164}`;
+        if (current?.person_id !== before?.person_id) return;
+        return this.insertConsentForPerson(tx, e, current?.person_id, personId);
+      });
+      if (written !== undefined) return written;
+    }
+  }
+
   async addConsent(e: ConsentEvent, personId?: string) {
+    if (e.app === null && e.state === "opted_out") return this.addGlobalStop(e, personId);
     if (!personId) return this.insertConsent(e, this.sql);
     return this.sql.begin(async tx => {
       // A number change of this number that runs now finishes first (movePhone locks the phone row). One that
       // starts later waits for this lock, then copies this event to the new number.
-      const [ph] = await tx`select person_id from platform.phone_identities where e164 = ${e.e164} for share`;
-      const inserted = await this.insertConsent(e, tx);
-      // The number moved before this write: the event follows the person to the number they have now.
-      if (ph?.person_id !== personId) {
-        await tx`insert into platform.consent_events (e164, app_id, line, state, source, wording, wording_version, ref, named_app, at)
-          select ph.e164, ${e.app}, ${e.line ?? null}, ${e.state}, ${e.source}, ${e.wording ?? null}, ${e.wordingVersion ?? null}, ${e.ref ?? null}, ${e.namedApp ?? null}, ${ts(e.at)}
-          from platform.phone_identities ph where ph.person_id = ${personId}::uuid and ph.e164 <> ${e.e164}
-          on conflict (e164, ref) where ref is not null do nothing`;
-      }
-      return inserted;
+      const [ph] = await tx<{ person_id: string }[]>`select person_id from platform.phone_identities where e164 = ${e.e164} for share`;
+      return this.insertConsentForPerson(tx, e, ph?.person_id, personId);
     });
   }
 

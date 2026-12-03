@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isStagedCalendarCase, stagedCalendarReceipt } from "./calendar.ts";
+import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import type {
   CaseCheckpoint,
@@ -226,6 +227,9 @@ export function markManualCase(
       throw new Error("Record a failed calendar check without notes. Keep all private evidence outside the checkpoint.");
     }
   }
+  if (def.probeKey === "signed_venue_rerank" && outcome === "pass") {
+    throw new Error("LT-CORE-06 requires reconciliation and verification of the venue replacement criterion.");
+  }
   if (def.probeKey === "chatgpt_connector_checklist" && outcome === "pass" && !notes.trim()) {
     throw new Error("LT-MCP-06 requires evidence notes for the revised ChatGPT connector checklist.");
   }
@@ -263,6 +267,10 @@ function verifiedStagedCalendarReceipt(checkpoint: CaseCheckpoint | undefined, n
 export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined): CaseStatus | undefined {
   if (checkpoint && isStagedCalendarCase(checkpoint.id) && (checkpoint.status === "passed" ||
     (checkpoint.status === "manual_passed" && !verifiedStagedCalendarReceipt(checkpoint, checkpoint.manualNotes ?? "")))) return "pending";
+  if (checkpoint?.id === "LT-CORE-06" && checkpoint.probeKey !== "signed_venue_rerank" &&
+    (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
+    return "pending";
+  }
   if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";
@@ -286,6 +294,22 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
 export function isCaseCompleted(checkpoint: CaseCheckpoint | undefined): boolean {
   const status = effectiveCheckpointStatus(checkpoint);
   return status === "passed" || status === "manual_passed";
+}
+
+function hasSignedVenueBookingReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (checkpoint?.probeKey !== "signed_venue_rerank" || checkpoint.status !== "manual_pending" || !checkpoint.logFile) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const verifiedCities = log?.details?.verifiedCities;
+    return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey && log.status === checkpoint.status
+      && log.finishedAt === checkpoint.lastRunAt
+      && log.telemetry?.requests === LAUNCH_CITIES.length && log.details?.signedBookingVerified === true
+      && log.details.signedClearWinnerVerified === true
+      && Array.isArray(verifiedCities) && verifiedCities.length === LAUNCH_CITIES.length
+      && LAUNCH_CITIES.every(city => verifiedCities.includes(city));
+  } catch {
+    return false;
+  }
 }
 
 export function selectRunnableCases(
@@ -319,7 +343,7 @@ export function selectRunnableCases(
       }
       continue;
     }
-    if (isCaseCompleted(existing)) {
+    if (isCaseCompleted(existing) || hasSignedVenueBookingReceipt(existing)) {
       skipped.push(def);
       continue;
     }
