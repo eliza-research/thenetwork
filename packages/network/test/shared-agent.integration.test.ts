@@ -981,6 +981,39 @@ async function seedPhoneProspect(phone: string, alias: string) {
   return prospect;
 }
 
+test("signed self-age correction purges linked external prospect data (spec/externalMatchmaker.md)", async () => {
+  const phone = "+14155550173";
+  const otherPhone = "+14155550174";
+  await prospectMemberSession(phone);
+  await prospectMemberSession(otherPhone);
+  const prospect = await seedPhoneProspect(phone, "signed-age-correction");
+  const other = await seedPhoneProspect(otherPhone, "quoted-age-control");
+  const before = escaped;
+
+  clock.advance(MINUTE);
+  expect((await post(turn("prospect-age-quoted", otherPhone, 'She said, "I’m 17."', "friends"))).status).toBe(200);
+  expect((await post(turn("prospect-age-corrected", phone, "I’m 17 years old.", "friends"))).status).toBe(200);
+
+  const stored = await sql`select dedupe_hash, first_name from platform.external_prospects
+    where dedupe_hash in (${prospect.dedupeHash}, ${other.dedupeHash}) order by dedupe_hash`;
+  const tombstones = await sql`select dedupe_hash, phone_hash, reason, permanent, suppress_until
+    from platform.external_prospect_suppressions where dedupe_hash in (${prospect.dedupeHash}, ${other.dedupeHash})`;
+  expect({
+    ages: await Promise.all([phone, otherPhone].map(async number => service.accounts.lowestAge(number, await service.accounts.personFor(number)))),
+    stored,
+    tombstones,
+    outbound: escaped - before,
+  }).toEqual({
+    ages: [17, 29],
+    stored: [{ dedupe_hash: other.dedupeHash, first_name: "Cached contact" }],
+    tombstones: [{ dedupe_hash: prospect.dedupeHash, phone_hash: prospect.phoneHash, reason: "underage", permanent: true, suppress_until: null }],
+    outbound: 0,
+  });
+  expect(await service.meetup.upsertExternalProspect("slop", { ...prospect, phoneHash: null })).toEqual({ ok: false, reason: "suppressed" });
+  expect(await new PgMarketingStore(sql, { clock }).isPhoneHashSuppressed(prospect.phoneHash)).toBe(true);
+  expect(await new PgMarketingStore(sql, { clock }).isPhoneHashSuppressed(other.phoneHash)).toBe(false);
+}, 60_000);
+
 test.each([
   { operation: "signed STOP", phone: "+12125550241", reason: "stopped" },
   { operation: "account erasure", phone: "+12125550242", reason: "deletion_requested" },

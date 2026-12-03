@@ -1,7 +1,7 @@
 // PeopleStore on Postgres (the platform schema, migration 0003). The login needs the
 // platform_service role (or the owner). Run the migrations first (pnpm run db:migrate).
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { ADULT_AGE } from "../../core/src/policy.ts";
+import { ADULT_AGE, validAge } from "../../core/src/policy.ts";
 import { discardPendingPlatformStop, lockPlatformSuppression } from "../../core/src/runtime/platform-suppression.ts";
 import { type BirthReadings, confirmedUnderage, minMemberAge, textUseAllowedAtAge, underageCleanupRequired } from "../../core/src/generated/memberAge.ts";
 import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
@@ -287,7 +287,6 @@ export class PgPeopleStore implements PeopleStore {
         where p.id=${member.person_id}::uuid and p.deleted_at is null and ph.person_id=p.id and ph.e164=${e164} and ph.hold is null
           and m.app_id=${app} and m.id=${memberId} and m.person_id=p.id and m.account_status<>'removed'`;
       if (!bound) return;
-      await writeAgeReading(tx, member.person_id, phoneHash, { kind: "age", age }, at);
     } else {
       await lockPhoneBinding(tx, e164);
       const [legacy] = await tx`select 1 from network.members m join network.channel_identities c on c.app_id=m.app_id and c.member_id=m.id
@@ -295,7 +294,11 @@ export class PgPeopleStore implements PeopleStore {
           and c.address=${e164} and c.channel in ('imessage','sms')
           and not exists (select 1 from platform.phone_identities where e164=${e164})`;
       if (!legacy) return;
-      await writeAgeReading(tx, null, phoneHash, { kind: "age", age }, at);
+    }
+    await writeAgeReading(tx, member.person_id, phoneHash, { kind: "age", age }, at);
+    // spec/externalMatchmaker.md, "Purge prospect data immediately on opt-out, decline, underage, red flag, or TTL expiry".
+    if (validAge(age) && age < ADULT_AGE) {
+      await tx`select platform.purge_bound_external_prospects(${phoneHash}, 'underage', null)`;
     }
     return { personId: member.person_id, phoneHash };
   }
