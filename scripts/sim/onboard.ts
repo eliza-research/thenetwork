@@ -22,9 +22,10 @@ import { canBeMatched } from "../../packages/core/src/policy.ts";
 import { fileAt } from "../../packages/core/src/runtime/files.ts";
 import { defaultLLM, endpointsFor, HOUR, LLMBudget, Rng } from "../../packages/core/src/index.ts";
 import {
-  applyCorrection, emptyOnboarding, extractSlopProfile, extractSlopProfileLLM, hardComplete, hasField, HARD_FIELDS, llmSlopReader, markAsked, nextQuestion, readBack, readBackFacts, seeksAnswerOf, transAnswerOf, transStatusOf,
+  applyCorrection, emptyOnboarding, extractSlopProfile, extractSlopProfileLLM, hasField, HARD_FIELDS, llmSlopReader, markAsked, nextQuestion, readBack, readBackFacts, seeksAnswerOf, transAnswerOf, transStatusOf,
   type OnboardField, type SlopOnboarding, type SlopReader,
 } from "../../packages/engine/src/packs/slop/index.ts";
+import { nextOnboardingPrompt, SLOP_ONBOARD_QUESTIONS } from "../../packages/engine/src/packs/dating/onboard.ts";
 import { SLOP_READBACK, slopOnboarding } from "../../packages/network/service/packs.ts";
 import { agesStated } from "../../packages/network/src/classify.ts";
 import { Mini } from "../../packages/network/test/mini.ts";
@@ -419,10 +420,11 @@ async function converse(per: SlopPersona, seed: number, read: (text: string, ask
   const sp = new Speaker(per, r.fork("speech"));
   const market = per.hidden.homeCity;
   let p: SlopOnboarding | undefined;
-  let t = 0, member = 0, readbacks = 0, wrongBefore: string[] = [];
+  let t = 0, member = 0, wrongBefore: string[] = [];
   const filledAfter: Record<number, number> = {};
   const msgs: string[] = [];
-  let awaiting: { field?: OnboardField; readBack?: boolean; at: number; reasked: boolean; reason?: string } | undefined;
+  let awaiting: { reason: string; at: number; reasked: boolean } | undefined;
+  let answeredReason: string | undefined;
   let leaks: string[] = [];
   const say = async (text: string, asked: OnboardField | undefined, isReadBack: boolean) => {
     msgs.push(text);
@@ -435,32 +437,31 @@ async function converse(per: SlopPersona, seed: number, read: (text: string, ask
   // The agent replies at once to a member message; a question left unanswered is re-asked once after 6 hours.
   for (let guard = 0; guard < 40 && t < 24 * HOUR; guard++) {
     if (!awaiting) {
-      if (p!.declined || p!.minor) break;
-      if (hardComplete(p!) && !p!.confirmed && readbacks < 3) {
-        const rb = readBack(p!);
-        if (!rb) break;
+      const prompt = nextOnboardingPrompt(p!, answeredReason ? [answeredReason] : []);
+      if (!prompt) break;
+      const isReadBack = prompt.reason === SLOP_READBACK;
+      if (isReadBack) {
         leaks.push(...readBackProblems(p!, msgs));
-        if (!readbacks) wrongBefore = wrongHard(per, p!);
-        readbacks++;
-        awaiting = { readBack: true, at: t, reasked: true };
-      } else {
-        const q = nextQuestion(p!);
-        if (!q) break;
-        p = markAsked(p!, q.reason);
-        awaiting = { field: q.field, at: t, reasked: false, reason: q.reason };
+        if (!p!.askCounts[SLOP_READBACK]) wrongBefore = wrongHard(per, p!);
       }
+      p = markAsked(p!, prompt.reason);
+      awaiting = { reason: prompt.reason, at: t, reasked: isReadBack };
     }
     // Does the member answer, and when?
     const replies = r.bool(per.hidden.replyProb);
     const latency = Math.min(30 * HOUR, r.logNormal(per.hidden.latencyMedianMin, 1) * 60_000);
     if (replies && awaiting.at + latency < 24 * HOUR) {
       t = Math.max(t, awaiting.at + latency);
-      const isRb = !!awaiting.readBack;
-      await say(isRb ? sp.confirm(p!) : sp.answer(awaiting.field!), awaiting.field, isRb);
+      answeredReason = awaiting.reason;
+      if (answeredReason === SLOP_READBACK) await say(sp.confirm(p!), undefined, true);
+      else {
+        const { field } = SLOP_ONBOARD_QUESTIONS[answeredReason]!;
+        await say(sp.answer(field), field, false);
+      }
       awaiting = undefined;
     } else if (!awaiting.reasked && awaiting.at + 6 * HOUR < 24 * HOUR) {
       awaiting = { ...awaiting, at: awaiting.at + 6 * HOUR, reasked: true };
-      if (awaiting.reason) p = markAsked(p!, awaiting.reason);
+      p = markAsked(p!, awaiting.reason);
     } else break;
   }
   const fin = p!;
