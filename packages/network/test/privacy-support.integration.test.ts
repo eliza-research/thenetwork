@@ -329,6 +329,137 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     }
   }, T);
 
+  test("restore replay leaves a partial erasure and its related stop open while applying an unrelated stop", async () => {
+    // spec/databaseRestore.md, "The backend runs the queued replay at start, and each item by one runner until it holds"
+    await fresh();
+    const clock = new SimClock(START);
+    const { s: source } = service(clock);
+    const erasing = newPhone();
+    const stopping = newPhone();
+    await joinByText(source, clock, erasing, "slop", "Rey");
+    await joinByText(source, clock, erasing, "friends", "Rey");
+    await joinByText(source, clock, stopping, "slop", "Ren");
+    const erased = (await source.accounts.personFor(erasing))!;
+    const stopped = (await source.accounts.personFor(stopping))!;
+    const related = (await source.people.getMembership(erased.id, "friends"))!;
+    const unrelated = (await source.people.getMembership(stopped.id, "slop"))!;
+    expect(await liveMembers(sql, erased.id)).toHaveLength(2);
+
+    const at = new Date(clock.now());
+    await sql`insert into oauth.clients (id, redirect_uris, auth_method, app_id, surface, kind, created_at)
+      values ('client_failed_replay', '{https://client.example/callback}', 'none', 'peon', 'full', 'dcr', ${at})`;
+    await sql`insert into oauth.grants (id, client_id, app_id, phone_key, person_id, scopes, resource, created_at, expires_at)
+      values ('grant_failed_replay', 'client_failed_replay', 'peon', ${source.accounts.phoneHash(erasing)},
+        ${erased.id}::uuid, '{membership:read}', 'https://peon.biz/mcp', ${at}, ${new Date(clock.now() + 60 * MINUTE)})`;
+    await source.people.suppress(source.accounts.phoneHash(erasing), "deleted", at.getTime());
+    await source.accounts.recordConsent({ e164: erasing, app: "friends", state: "opted_out", source: "restore", at: at.getTime() }, erased.id);
+    await source.accounts.recordConsent({ e164: stopping, app: "slop", state: "opted_out", source: "restore", at: at.getTime() }, stopped.id);
+    await sql`insert into platform.privacy_replay (kind, person_id, app_id, member_id, queued_at) values
+      ('erase', ${erased.id}::uuid, null, null, ${at}),
+      ('stop', ${erased.id}::uuid, 'friends', ${related.memberId}, ${at}),
+      ('stop', ${stopped.id}::uuid, 'slop', ${unrelated.memberId}, ${at})`;
+    await source.close();
+
+    const { s: restored } = service(clock);
+    let cleanupUnavailable = true;
+    let pauseCleanup: (() => Promise<void>) | undefined;
+    restored.onEraseAccount(async personId => {
+      if (personId !== erased.id) return;
+      const pause = pauseCleanup;
+      pauseCleanup = undefined;
+      await pause?.();
+      if (cleanupUnavailable) throw new Error("Synthetic connector cleanup unavailable");
+    });
+    const mcp = await createServiceMcp(restored, {
+      env: { PLATFORM_ENV: "dev" }, databaseUrl: TEST_PG_URL, migrate: false, log: () => {},
+    });
+    const replayRows = () => sql`select kind, app_id, outcome, claimed_until is not null as claimed, replayed_at is not null as done
+      from platform.privacy_replay order by id`;
+    const remainingGrants = () => sql`select app_id from oauth.grants where person_id = ${erased.id}`;
+    try {
+      const startup = await restored.start().then(
+        () => "started",
+        error => error instanceof Error ? error.message : String(error),
+      );
+      expect(await liveMembers(sql, erased.id)).toEqual([]);
+      expect(await restored.accounts.personFor(erasing)).toMatchObject({ id: erased.id });
+      expect(await remainingGrants()).toEqual([{ app_id: "peon" }]);
+      expect(await restored.people.isSuppressed(restored.accounts.phoneHash(erasing))).toBe(true);
+      expect(await restored.accounts.optedIn("slop", stopping)).toBe(false);
+      expect({
+        startup,
+        rows: await replayRows(),
+        related: (await restored.people.getMembership(erased.id, "friends"))?.state,
+        unrelated: (await restored.people.getMembership(stopped.id, "slop"))?.state,
+      }).toEqual({
+        startup: "refusing to start: privacy replay has unresolved operation failures or active claims",
+        rows: [
+          { kind: "erase", app_id: null, outcome: "refused:operation_failed", claimed: false, done: false },
+          { kind: "stop", app_id: "friends", outcome: null, claimed: false, done: false },
+          { kind: "stop", app_id: "slop", outcome: "applied", claimed: false, done: true },
+        ],
+        related: "active",
+        unrelated: "paused",
+      });
+      const audit = await restored.audit.list({ actions: ["privacy_replay"], limit: 10 });
+      expect(audit).toContainEqual(expect.objectContaining({
+        actor: "system:restore-replay", ok: false, detail: expect.objectContaining({ phase: "result", open: 2, blocking: 1 }),
+      }));
+
+      await sql`update platform.phone_identities set hold = 'recycled_number' where e164 = ${erasing}`;
+      await expect(restored.start()).rejects.toThrow("privacy replay has unresolved operation failures or active claims");
+      expect(await remainingGrants()).toEqual([{ app_id: "peon" }]);
+      expect((await replayRows())[0]).toMatchObject({ outcome: "refused:operation_failed", claimed: false, done: false });
+      await sql`update platform.phone_identities set hold = null where e164 = ${erasing}`;
+
+      cleanupUnavailable = false;
+      const replay = () => staff(restored, "adm-tok", "/privacy/replay", { reason: REASON });
+      let enteredCleanup = () => {};
+      let finishCleanup = () => {};
+      const entered = new Promise<void>(resolve => { enteredCleanup = resolve; });
+      const release = new Promise<void>(resolve => { finishCleanup = resolve; });
+      pauseCleanup = () => {
+        enteredCleanup();
+        return release;
+      };
+      const inFlight = replay();
+      let expiredRun: Awaited<typeof inFlight>;
+      try {
+        await Promise.race([entered, inFlight.then(() => { throw new Error("Replay finished without claiming the erasure"); })]);
+        await expect(restored.start()).rejects.toThrow("privacy replay has unresolved operation failures or active claims");
+        expect(await remainingGrants()).toEqual([{ app_id: "peon" }]);
+        expect((await replay()).body).toEqual({ ok: true, items: [] });
+        expect((await restored.people.getMembership(erased.id, "friends"))?.state).toBe("active");
+        clock.advance(10 * MINUTE);
+        expect((await replay()).body).toEqual({
+          ok: true, items: [{ kind: "erase", outcome: "applied", done: true }, { kind: "stop", outcome: "already", done: true }],
+        });
+      } finally {
+        finishCleanup();
+        expiredRun = await inFlight;
+      }
+      expect(expiredRun.body).toEqual({ ok: true, items: [] });
+      expect(await restored.accounts.personFor(erasing)).toBeUndefined();
+      expect(await remainingGrants()).toEqual([]);
+      expect(await restored.people.isSuppressed(restored.accounts.phoneHash(erasing))).toBe(true);
+      expect(await sql`select person_id::text from platform.erasure_ledger where person_id = ${erased.id}::uuid`).toEqual([{ person_id: erased.id }]);
+      expect(await replayRows()).toEqual([
+        { kind: "erase", app_id: null, outcome: "applied", claimed: false, done: true },
+        { kind: "stop", app_id: "friends", outcome: "already", claimed: false, done: true },
+        { kind: "stop", app_id: "slop", outcome: "applied", claimed: false, done: true },
+      ]);
+      expect((await replay()).body).toEqual({ ok: true, items: [] });
+
+      await sql`update platform.phone_identities set hold = 'recycled_number' where e164 = ${stopping}`;
+      await sql`insert into platform.privacy_replay (kind, person_id, queued_at)
+        values ('erase', ${stopped.id}::uuid, ${new Date(clock.now())})`;
+      await expect(restored.start()).resolves.toBeUndefined();
+      expect(await replayRows()).toContainEqual({ kind: "erase", app_id: null, outcome: "held", claimed: false, done: false });
+    } finally {
+      if (mcp?.store instanceof PgOAuthStore) await mcp.store.close();
+    }
+  }, T);
+
   test("the deployed backend entry registers the connector hooks before the start-up replay removes a restored grant", async () => {
     await fresh();
     const clock = new SimClock(START);

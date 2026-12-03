@@ -13,13 +13,14 @@ import type { NetworkService } from "./service.ts";
 const REQUESTS = "/privacy/requests";
 const REPLAY = "/privacy/replay";
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+const REPLAY_ORDER = ["erase", "leave", "stop", "ban"] as const;
 
 type Body = Record<string, unknown>;
 interface SupportRequestRow {
   id: string; operation: "export" | "erase"; app_id: AppId; scope: "app" | "all"; phone_hash: string;
   person_id: string | null; created_at: Date; completed_at: Date | null; outcome: "exported" | "erased" | null;
 }
-interface ReplayRow { id: string; kind: "erase" | "leave" | "stop" | "ban"; person_id: string; app_id: AppId | null; member_id: string | null }
+interface ReplayRow { id: string; kind: (typeof REPLAY_ORDER)[number]; person_id: string; app_id: AppId | null; member_id: string | null }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
@@ -131,8 +132,8 @@ async function confirmRequest(svc: NetworkService, user: StaffUser, reason: stri
 
 async function replay(svc: NetworkService, user: StaffUser, reason: string): Promise<Response> {
   return audited(svc, user, { action: "privacy_replay", targetId: "restore", reason, detail: {} }, async () => {
-    const items = await runPrivacyReplay(svc, user);
-    return { ok: true, detail: { replayed: items.length, open: items.filter(i => !i.done).length }, response: json({ ok: true, items }) };
+    const { items, open } = await runPrivacyReplay(svc, user);
+    return { ok: true, detail: { replayed: items.length, open }, response: json({ ok: true, items }) };
   });
 }
 
@@ -147,37 +148,56 @@ export async function replayPrivacyAtStart(svc: NetworkService): Promise<void> {
   if (!replayStartAllowed(open.forget, open.connector, svc.eraseHooksRegistered())) {
     throw new Error("refusing to start: the privacy replay has open erasures or leaves and the connector forget hooks are not registered; create the MCP server (createServiceMcp) before start");
   }
-  await audited(svc, RESTORE_REPLAY_ACTOR, { action: "privacy_replay", targetId: "restore", reason: "start after a restore", detail: {} }, async () => {
-    const items = await runPrivacyReplay(svc, RESTORE_REPLAY_ACTOR);
+  const readiness = await audited(svc, RESTORE_REPLAY_ACTOR, { action: "privacy_replay", targetId: "restore", reason: "start after a restore", detail: {} }, async () => {
+    const { items, open, blocking } = await runPrivacyReplay(svc, RESTORE_REPLAY_ACTOR);
     const left = items.filter(i => !i.done);
-    if (left.length) svc.log(`[alert] privacy replay: ${left.length} item(s) stay open (${left.map(i => `${i.kind}:${i.outcome}`).join(", ")}); see docs/runbook-privacy.md section 3`);
-    return { ok: left.length === 0, detail: { replayed: items.length, open: left.length }, response: json({ ok: true }) };
+    if (open) {
+      const outcomes = left.length ? ` (${left.map(i => `${i.kind}:${i.outcome}`).join(", ")})` : "";
+      svc.log(`[alert] privacy replay: ${open} item(s) stay open${outcomes}; see docs/runbook-privacy.md section 3`);
+    }
+    return { ok: open === 0, detail: { replayed: items.length, open, blocking }, response: new Response(null, { status: blocking ? 503 : 204 }) };
   });
+  if (!readiness.ok) throw new Error("refusing to start: privacy replay has unresolved operation failures or active claims");
 }
 
 const CLAIM_MS = 10 * 60_000;
+const OPERATION_FAILED = "operation_failed";
 const OUTCOMES: Record<ReplayOutcome, string> = {
   ReplayApplied: "applied", ReplayAlreadyApplied: "already", ReplayTargetHeld: "held", ReplayTargetWithoutPhone: "no_phone", ReplayRefused: "refused",
 };
+const OPERATION_FAILURE_OUTCOME = `${OUTCOMES.ReplayRefused}:${OPERATION_FAILED}`;
 
-async function runPrivacyReplay(svc: NetworkService, user: StaffUser): Promise<{ kind: ReplayRow["kind"]; outcome: string; done: boolean }[]> {
+async function runPrivacyReplay(svc: NetworkService, user: StaffUser) {
+  const kindOrder = svc.sql.array(REPLAY_ORDER, "text");
   const ids = await svc.sql<{ id: string }[]>`select id::text from platform.privacy_replay where replayed_at is null
-    order by case kind when 'erase' then 0 when 'leave' then 1 when 'stop' then 2 else 3 end, id`;
+    order by array_position(${kindOrder}, kind), id`;
   const items: { kind: ReplayRow["kind"]; outcome: string; done: boolean }[] = [];
   for (const { id } of ids) {
     const now = svc.clock.now();
-    const [row] = await svc.sql<ReplayRow[]>`update platform.privacy_replay set claimed_until = ${new Date(now + CLAIM_MS)}
-      where id = ${id}::bigint and replayed_at is null and (claimed_until is null or claimed_until <= ${new Date(now)})
-      returning id::text, kind, person_id::text, app_id, member_id`;
+    const lease = new Date(now + CLAIM_MS);
+    const [row] = await svc.sql<ReplayRow[]>`update platform.privacy_replay as item set claimed_until = ${lease}
+      where item.id = ${id}::bigint and item.replayed_at is null
+        and (item.claimed_until is null or item.claimed_until <= ${new Date(now)})
+        and item.id = (select p.id from platform.privacy_replay p where p.person_id = item.person_id and p.replayed_at is null
+          order by array_position(${kindOrder}, p.kind), p.id limit 1)
+      returning item.id::text, item.kind, item.person_id::text, item.app_id, item.member_id`;
     if (!row) continue;
-    const [result, note] = await replayOne(svc, user, row);
+    const [result, note] = await replayOne(svc, user, row)
+      .catch((): [ReplayOutcome, string] => ["ReplayRefused", OPERATION_FAILED]);
     const done = replayItemDone(result);
     const outcome = note ? `${OUTCOMES[result]}:${note}` : OUTCOMES[result];
-    await svc.sql`update platform.privacy_replay set outcome = ${outcome}, claimed_until = null,
-      replayed_at = ${done ? new Date(svc.clock.now()) : null} where id = ${row.id}::bigint`;
-    items.push({ kind: row.kind, outcome, done });
+    const [recorded] = await svc.sql`update platform.privacy_replay
+      set outcome = case when ${done} or outcome is distinct from ${OPERATION_FAILURE_OUTCOME} then ${outcome} else outcome end,
+      claimed_until = null,
+      replayed_at = ${done ? new Date(svc.clock.now()) : null}
+      where id = ${row.id}::bigint and replayed_at is null and claimed_until = ${lease} returning id`;
+    if (recorded) items.push({ kind: row.kind, outcome, done });
   }
-  return items;
+  const [{ open, blocking }] = await svc.sql<{ open: number; blocking: number }[]>`
+    select count(*)::int as open,
+      count(*) filter (where outcome = ${OPERATION_FAILURE_OUTCOME} or claimed_until > ${new Date(svc.clock.now())})::int as blocking
+    from platform.privacy_replay where replayed_at is null`;
+  return { items, open, blocking };
 }
 
 async function replayOne(svc: NetworkService, user: StaffUser, row: ReplayRow): Promise<[ReplayOutcome, string?]> {
