@@ -3897,9 +3897,9 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
     });
     const spend = spendAuthFromCampaign(campaign, 2, { tier: 3 });
     const lookupInput = { toE164: "+14155550000", action: "lookup", optedIn: false } as const;
-    const unexpectedFetch = vi.fn(async () => {
-      throw new Error("Unsupported fixture action attempted transport.");
-    });
+    const unexpectedFetch = vi.fn(() =>
+      Promise.reject(new Error("Unsupported fixture action attempted transport.")),
+    );
     const blooioOnly = createPaidAdapterRegistry({
       env: { BLOOIO_API_KEY: "fixture-only", MARKETING_LIVE_BILLING: "1" },
       fetchFn: unexpectedFetch,
@@ -3908,9 +3908,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const unavailable = await blooioOnly.execute("sms_voice", lookupInput, {
         spend, idempotencyKey: `fixture-missing-twilio-lookup-${forceDryRun}`, forceDryRun,
       });
-      expect.soft(unavailable).toMatchObject({
-        provider: "twilio", mode: "dry_run", reason: expect.stringContaining("'twilio'"),
-      });
+      expect.soft(unavailable).toMatchObject({ provider: "twilio", mode: "dry_run" });
+      expect.soft(unavailable.reason).toContain("'twilio'");
     }
     const invalid = await blooioOnly.execute("sms_voice", { ...lookupInput, toE164: "invalid" }, {
       spend, idempotencyKey: "fixture-invalid-lookup",
@@ -3924,7 +3923,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const reg = createPaidAdapterRegistry({
         env: { MARKETING_MOCK_BASE_URL: vendor.url },
         fetchFn: async (url, init) => {
-          const destination = new URL(String(url));
+          const destination = new URL(typeof url === "string" ? url : url instanceof URL ? url.href : url.url);
           if (destination.origin !== vendor.url) throw new Error("Lookup did not use the configured loopback origin.");
           expect(init?.method).toBe("GET");
           expect(init?.body).toBeUndefined();
