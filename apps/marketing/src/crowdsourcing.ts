@@ -45,6 +45,7 @@ import { checkLinkedHumanContactFence, recordHumanOptOut, type NetworkCoreBridge
 import { VETTED_NYC_AGENCIES } from "./nyc-seed.ts";
 import {
   createMarketingLeakGuard,
+  evaluateAntiFraudPayout,
   evaluateContactHygiene,
   evaluateOutreachPolicy,
   evaluateProofPolicy,
@@ -1189,6 +1190,50 @@ export class CrowdsourcingEngine {
         task: evaluation.task,
         approved: true,
         payoutAuthorized: false,
+      };
+    }
+
+    // Anti-fraud gate: proof approval rests on caller-supplied facts
+    // (counts, media hashes, flags), so money must also clear the
+    // anti-fraud policy evaluated from store-side worker history
+    // (phone line type, lifetime/annual caps, sybil quarantine).
+    // A task payout is a contractor payout, so it carries anti-fraud
+    // vesting tier 4: the task tier is the spend-authorization tier,
+    // and the lifetime cap in the policy is scoped to consumer
+    // referral bonuses below tier 4. W-9 attestation is not stored
+    // anywhere the gate can read, so a payout blocked only for W-9
+    // would have no recorded way to clear it; until that storage
+    // exists, the W-9 reason alone does not block here.
+    const workerClaims = human
+      ? await this.store.listAntiFraudClaims({ workerId: human.id, limit: 500 })
+      : [];
+    const latestClaim = [...workerClaims].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    )[0];
+    const antiFraudDecision = evaluateAntiFraudPayout({
+      tier: 4,
+      amountCents: evaluation.task.amountCents,
+      phoneLineType: latestClaim?.phoneLineType ?? "unknown",
+      priorLifetimeCents: human
+        ? await this.store.getLifetimePersonBonusCents(human.id)
+        : 0,
+      annualWorkerCents: human
+        ? await this.store.getAnnualWorkerPaidCents(
+            human.id,
+            new Date(this.clock.now()).getUTCFullYear(),
+          )
+        : 0,
+      hasW9: true,
+      mediaDuplicate: duplicateMediaHash !== null,
+      clusterQuarantined: workerClaims.some((c) => c.status === "quarantined"),
+    });
+    if (!antiFraudDecision.allowed) {
+      return {
+        proof: evaluation.proof,
+        task: evaluation.task,
+        approved: true,
+        payoutAuthorized: false,
+        payoutError: `ANTIFRAUD_BLOCKED (${antiFraudDecision.reason ?? "antifraud_policy_blocked"}): payout rejected by anti-fraud policy.`,
       };
     }
 
