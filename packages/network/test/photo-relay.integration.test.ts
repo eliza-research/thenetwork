@@ -20,12 +20,15 @@ const staffToken="synthetic-photo-relay-safety-token-20261122",reviewerToken="sy
 const observatoryToken = "synthetic-held-photo-console-safety-token";
 const phones={ari:"+12125550301",maya:"+12125550302",jordan:"+12125550303",teo:"+12125550304",nia:"+12125550305",omar:"+12125550306",
   lee:"+12125550307",kim:"+12125550308",rosa:"+12125550309",tao:"+12125550310",sam:"+12125550311",una:"+12125550312",
-  vic:"+12125550313",wes:"+12125550314",patA:"+12125550315",patB:"+12125550316",caleb:"+12125550317",dara:"+12125550318",tess:"+12125550319"} as const;
+  vic:"+12125550313",wes:"+12125550314",patA:"+12125550315",patB:"+12125550316",caleb:"+12125550317",dara:"+12125550318",tess:"+12125550319",
+  retentionSender:"+12125550320",retentionReceiver:"+12125550321"} as const;
 type Who=keyof typeof phones;
 let url:string,sql:SQL,service:NetworkService,server:HttpServer,cloud:HttpServer,seq=0,storageReads=0,failPreviewAudit=false,screenMode:"clean"|"flagged"|"down"="clean",screenCalls=0;
 const people:Record<Who,{personId:string;memberId:string}>={} as never;
 const photoBytes=new Map<string,Uint8Array>();
-const photoStorage:PhotoStorage={kind:"local",put:async(k,bytes)=>{photoBytes.set(k,bytes.slice());},get:async k=>{storageReads++;return photoBytes.get(k);},delete:async k=>{photoBytes.delete(k);}};
+const deletePhotoBytes = async (key: string) => { photoBytes.delete(key); };
+let deleteFromStorage = deletePhotoBytes;
+const photoStorage:PhotoStorage={kind:"local",put:async(k,bytes)=>{photoBytes.set(k,bytes.slice());},get:async k=>{storageReads++;return photoBytes.get(k);},delete:key=>deleteFromStorage(key)};
 const midday=()=>clock.advance((DAY-(clock.now()-start)%DAY)%DAY);
 
 const post=async(path:string,body:object,id:string)=>{
@@ -652,3 +655,92 @@ test.skipIf(!pgAvailable)("a YES SEND IT to a pending photo proposal is the yes 
   expect(st.relay!.swaps.filter(x=>x.from===people.ari.memberId)).toEqual([]);
   expect(st.relay!.log.filter(x=>x.kind==="contact_share"&&x.from===people.ari.memberId)).toEqual([]);
 },120_000);
+
+test.skipIf(!pgAvailable)("photo retention finishes a signed deletion behind a full page of storage failures", async () => {
+  // spec/photoRetention.md, "The retention tick finishes unfinished photo changes"
+  midday();
+  await join("retentionSender", "Rey", 31);
+  await join("retentionReceiver", "Ren", 30);
+  await pair("photo-retention-recovery", "retentionSender", "retentionReceiver");
+  const photoId = await upload("retentionSender", 27);
+  expect((await say("retentionSender", "send Ren photo 1")).reply).toContain("Send Ren photo 1");
+  expect((await say("retentionSender", "yes")).reply).toContain("I'll ask Ren if they want it.");
+  const [offer] = await offers("retentionSender", "retentionReceiver");
+  expect((await say("retentionReceiver", "yes")).reply).toBe("Okay. I'll text you a private link after the check.");
+  const [ready] = await messages("retentionReceiver", `photo-ready:${offer!.id}`);
+  const token = /\/photos\/view#([A-Za-z0-9_-]{43})/.exec(ready!.body)?.[1];
+  expect(token).toBeDefined();
+  const pages = new PhotoPages({ relay: service.photoRelay, photos: service.photos, sql, actions: {
+    consent: async () => ({ state: "refused" }), takeBack: async () => ({ state: "nothing_open" }), report: async () => undefined,
+  } });
+  const open = (cookie?: string) => pages.route(new Request("https://slop.date/api/photos/page/open", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-photo-page-purpose": "view", ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify({ token }),
+  }), "/api/photos/page/open", "slop");
+  const opened = await open();
+  expect(opened?.status).toBe(200);
+  const browser = opened?.headers.get("set-cookie")?.split(";")[0];
+  expect(browser).toMatch(new RegExp(`^${PHOTO_PAGE_COOKIE}=`));
+
+  const [photo] = await sql<{ storage_key: string }[]>`select storage_key from platform.photos where id = ${photoId}`;
+  const key = photo!.storage_key;
+  const bytes = photoBytes.get(key)!;
+  const earlier = new Date(clock.now() - DAY);
+  const oldRows = await sql<{ storage_key: string }[]>`with owners as (
+    insert into platform.people (id, lowest_age, created_at)
+    select gen_random_uuid(), 30, ${earlier} from generate_series(1, 64) returning id
+  )
+  insert into platform.photos (id, person_id, app_id, storage_key, content_type, bytes, sha256, consent_version, created_at, stored_at, deleted_at)
+  select 'retention-test-' || id::text, id, 'slop', 'retention-test-' || id::text, 'image/jpeg',
+    ${bytes.length}, repeat('0', 64), ${PHOTO_CONSENT.version}, ${earlier}, null, ${earlier}::timestamptz + interval '1 microsecond'
+    from owners returning storage_key`;
+  expect(oldRows).toHaveLength(64);
+  const failures = new Set(oldRows.map(row => row.storage_key));
+  for (const row of oldRows) photoBytes.set(row.storage_key, bytes);
+  failures.add(key);
+  const deletes = new Map<string, number>();
+  deleteFromStorage = async requested => {
+    deletes.set(requested, (deletes.get(requested) ?? 0) + 1);
+    if (failures.has(requested)) throw new Error("Synthetic object-store deletion failure");
+    await deletePhotoBytes(requested);
+  };
+
+  try {
+    const id = "signed-photo-retention-deletion";
+    const request = turn("retentionSender", id, "DELETE PHOTOS");
+    const failed = await post(TURN_PATH, request, id);
+    expect(failed.status).toBe(409);
+    expect(await failed.json()).toEqual({ error: "turn_unresolved", retryable: false });
+    expect(await sql`select deleted_at is not null as hidden from platform.photos where id = ${photoId}`).toEqual([{ hidden: true }]);
+    expect(photoBytes.has(key)).toBe(true);
+    expect((await open(browser))?.status).toBe(410);
+
+    failures.delete(key);
+    clock.advance(15 * MINUTE - 1);
+    await service.purge();
+    expect(photoBytes.has(key)).toBe(true);
+    expect(deletes.get(key)).toBe(1);
+
+    clock.advance(1);
+    deletes.clear();
+    await service.purge();
+    expect(await sql`select id from platform.photos where id = ${photoId}`).toEqual([]);
+    expect(photoBytes.has(key)).toBe(false);
+    expect((await open(browser))?.status).toBe(410);
+    expect([...deletes.values()]).toHaveLength(65);
+    expect([...deletes.values()].every(attempts => attempts === 1)).toBe(true);
+
+    const recovered = oldRows[0]!.storage_key;
+    failures.delete(recovered);
+    deletes.clear();
+    await service.purge();
+    expect(await sql`select id from platform.photos where storage_key = ${recovered}`).toEqual([]);
+    expect(photoBytes.has(recovered)).toBe(false);
+    expect(deletes.has(key)).toBe(false);
+    expect([...deletes.values()]).toHaveLength(64);
+    expect([...deletes.values()].every(attempts => attempts === 1)).toBe(true);
+  } finally {
+    deleteFromStorage = deletePhotoBytes;
+  }
+}, 120_000);
