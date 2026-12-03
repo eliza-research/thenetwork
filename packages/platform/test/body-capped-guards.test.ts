@@ -15,7 +15,7 @@ describe("readCapped guards", () => {
 
   test("fast-rejects duplicate comma-separated Content-Length headers exceeding max without reading body", async () => {
     let readCalls = 0;
-    const body = new ReadableStream<Uint8Array>(
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>(
       {
         pull(controller) {
           readCalls++;
