@@ -78,6 +78,45 @@ test("one exact signed report reaches only booked group recipients and survives 
   expect(storedLateArrivalCurrent(changed, binding, world.clock.now(), deliveredBooking)).toBe(false);
 });
 
+test("future-tense late warnings, 'late by N min', and 3-digit ETAs reach the booked group and obey signed/window gates", async () => {
+  for (const body of [
+    "I’ll be 10 minutes late",
+    "I will be 10 minutes late",
+    "I’m going to be 20 minutes late",
+    "I’ll be late",
+    "sorry, running late by 20 min",
+    "I’m running 120 minutes late",
+  ]) {
+    const { world, oppId, meetingAt } = await booked();
+    const mark = world.mark();
+    world.clock.set(meetingAt - HOUR);
+    await report(world, "unsigned:a:future", body);
+    expect(lateNotices(world, mark)).toHaveLength(0);
+    await expect(report(world, "signed:a:future", body)).resolves.toBe("handled");
+    const notices = lateNotices(world, mark);
+    expect(notices.map(notice => notice.to).sort(), body).toEqual(["b", "c"]);
+    expect(notices.every(notice => !notice.reply && notice.meta.proposalId === oppId), body).toBe(true);
+  }
+
+  const { world, meetingAt } = await booked();
+  const mark = world.mark();
+  world.clock.set(meetingAt - HOUR);
+  for (const ignored of [
+    "tell them I’m running late",
+    "I’ll be there in 10 minutes",
+    "I won't be late",
+  ]) {
+    await report(world, `signed:a:ignored:${ignored.length}`, ignored);
+  }
+  expect(lateNotices(world, mark)).toHaveLength(0);
+
+  world.clock.set(meetingAt + 35 * MINUTE);
+  const afterWindow = world.mark();
+  await report(world, "signed:a:late-window-closed", "I’ll be 10 minutes late");
+  expect(lateNotices(world, afterWindow)).toHaveLength(0);
+  expect(world.sent.slice(afterWindow).filter(m => m.to === "b" || m.to === "c")).toHaveLength(0);
+});
+
 test("a direct report with overlapping bookings leaves both groups untouched", async () => {
   const { world, oppId, meetingAt } = await booked();
   world.clock.set(meetingAt);
