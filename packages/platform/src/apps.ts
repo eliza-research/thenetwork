@@ -224,7 +224,7 @@ export function lookingForReading(text: string): LookingForReading {
   const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
   const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except)";
   const namesAll = new RegExp(` (?:${all}) `).test(t);
-  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|minus|don't want|dont want|do not want|don't need|dont need";
+  const neg = "not|no|never|nothing|none|neither|nor|without|except|excluding|other than|minus|don'?t(?=(?: really)? (?:want|need|do|like|love|enjoy|care (?:for|about)|date|work|hire|recruit|hang out)\\b)";
   const negBut = `anything but|everything but|all but${namesAll ? "|but" : ""}`;
   const stops = "but|just|only|though|however|instead|rather|yes|yeah|yep|maybe|so|also";
   const clause = `(?: (?!(?:,|${stops}) )\\S+)*`;
