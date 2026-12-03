@@ -117,6 +117,61 @@
 {"text": "I don't want these texts", "label": "stop", "lang": "en"}
 {"text": "i dont want any more messages", "label": "stop", "lang": "en"}
 {"text": "I do not want your messages", "label": "stop", "lang": "en"}
+{"text": "Don't send me any more texts", "label": "stop", "lang": "en"}
+{"text": "don't send me any more messages", "label": "stop", "lang": "en"}
+{"text": "Please do not send me any more messages", "label": "stop", "lang": "en"}
+{"text": "Please do not send me any further messages", "label": "stop", "lang": "en"}
+{"text": "dont send me anymore texts", "label": "stop", "lang": "en"}
+{"text": "don't send me texts anymore", "label": "stop", "lang": "en"}
+{"text": "don't send me texts", "label": "stop", "lang": "en"}
+{"text": "don't send me another text", "label": "stop", "lang": "en"}
+{"text": "don't send me any more of these texts", "label": "stop", "lang": "en"}
+{"text": "don't send me any more of this", "label": "stop", "lang": "en"}
+{"text": "don't send me spam", "label": "stop", "lang": "en"}
+{"text": "don't send us any more messages", "label": "stop", "lang": "en"}
+{"text": "don't send me anything else", "label": "stop", "lang": "en"}
+{"text": "don't send me anything further", "label": "stop", "lang": "en"}
+{"text": "don't send me anything", "label": "stop", "lang": "en"}
+{"text": "I'm done. Don't send me any more texts.", "label": "stop", "lang": "en"}
+{"text": "I said don't send me any more texts", "label": "stop", "lang": "en"}
+{"text": "I told you don't send me any more texts", "label": "stop", "lang": "en"}
+{"text": "I asked you don't send me anything else", "label": "stop", "lang": "en"}
+{"text": "don't send me anything ever again", "label": "stop", "lang": "en"}
+{"text": "don't send me anything ever", "label": "stop", "lang": "en"}
+{"text": "thank you don't send me any more texts", "label": "stop", "lang": "en"}
+{"text": "don't send me any more texts, just call", "label": "stop", "lang": "en"}
+{"text": "don't send me the address", "label": "not_stop", "lang": "en"}
+{"text": "don't send me that photo", "label": "not_stop", "lang": "en"}
+{"text": "don't send me another invite", "label": "not_stop", "lang": "en"}
+{"text": "don't send me that message", "label": "not_stop", "lang": "en"}
+{"text": "don't send me anything yet", "label": "not_stop", "lang": "en"}
+{"text": "she said don't send me any more texts", "label": "not_stop", "lang": "en"}
+{"text": "she told me don't send me texts", "label": "not_stop", "lang": "en"}
+{"text": "she said do not send me any more texts", "label": "not_stop", "lang": "en"}
+{"text": "she said dont send me any more texts", "label": "not_stop", "lang": "en"}
+{"text": "she told me please don't send me any more texts", "label": "not_stop", "lang": "en"}
+{"text": "my friend said pls don't send me any more texts", "label": "not_stop", "lang": "en"}
+{"text": "you don't send me texts anymore", "label": "not_stop", "lang": "en"}
+{"text": "you don't send me anything anymore", "label": "not_stop", "lang": "en"}
+{"text": "u don't send me texts anymore", "label": "not_stop", "lang": "en"}
+{"text": "they don't send me any more texts", "label": "not_stop", "lang": "en"}
+{"text": "why don't you send me texts anymore", "label": "not_stop", "lang": "en"}
+{"text": "don't send me any more texts after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't send me another text before 9am", "label": "not_stop", "lang": "en"}
+{"text": "don't send me texts after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't send me anything after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't send me any more notifications after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't send me any more of these texts after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't send me anymore texts after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't send me any texts after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't send me any more of these after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't send me any more of this after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't send me any further messages after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't send me any of these after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't text me any more after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't email me anything after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "stop sending me any more texts after 10pm", "label": "not_stop", "lang": "en"}
+{"text": "don't text me any more texts after 10pm", "label": "not_stop", "lang": "en"}
 {"text": "leave me alone", "label": "stop", "lang": "en"}
 {"text": "wrong number", "label": "stop", "lang": "en"}
 {"text": "Wrong number, stop", "label": "stop", "lang": "en"}

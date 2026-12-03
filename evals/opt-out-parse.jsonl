@@ -20,6 +20,17 @@
 {"text":"no more texts please","match":"likely"}
 {"text":"leave me alone","match":"likely"}
 {"text":"wrong number","match":"likely"}
+{"text":"don't send me any more texts","match":"likely"}
+{"text":"don't send us any more messages","match":"likely"}
+{"text":"she said don't send me any more texts","match":"none"}
+{"text":"she said do not send me any more texts","match":"none"}
+{"text":"she told me dont send me any more texts","match":"none"}
+{"text":"you don't send me texts anymore","match":"none"}
+{"text":"they don't send me any more texts","match":"none"}
+{"text":"I told you don't send me any more texts","match":"likely"}
+{"text":"don't send me anything ever again","match":"likely"}
+{"text":"don't send me any more texts after 10pm","match":"none"}
+{"text":"stop sending me any more texts after 10pm","match":"none"}
 {"text":"pls stop","match":"likely"}
 {"text":"STOP!!!","match":"exact"}
 {"text":"stop it","match":"likely"}
