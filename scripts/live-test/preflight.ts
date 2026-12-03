@@ -93,7 +93,8 @@ export async function runPreflight(
     (!options.suite || c.suite === options.suite) && (options.phase === undefined || c.phase === options.phase));
   const hasDatabaseUrl = Boolean(env.NETWORK_DATABASE_URL?.trim());
 
-  const needsLocalPostgres = !hasDatabaseUrl || selected.some(c => c.probeKey === "marketing_cache_acceptance");
+  const needsLocalPostgres = !hasDatabaseUrl ||
+    selected.some(c => c.probeKey === "marketing_cache_acceptance" || c.probeKey === "marketing_budget_acceptance");
   const localPostgresReachable = options.postgresReachableOverride ??
     (options.skipNetworkChecks || !needsLocalPostgres ? "skipped" :
       postgresPort !== undefined && await checkTcpPort("127.0.0.1", postgresPort));
@@ -179,6 +180,10 @@ export async function runPreflight(
     }
     if (def.probeKey === "marketing_cache_acceptance" && (postgresPort === undefined || localPostgresReachable === false)) {
       reasons.push("Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329.");
+    } else if (def.probeKey === "marketing_budget_acceptance" && (postgresPort === undefined || localPostgresReachable === false)) {
+      reasons.push(postgresPort === undefined
+        ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
+        : `The Marketing fixture needs loopback PostgreSQL on 127.0.0.1:${postgresPort}.`);
     } else if (def.requiresPostgres && postgresReachable === false) {
       reasons.push(postgresPort === undefined
         ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."

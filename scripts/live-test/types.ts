@@ -34,6 +34,7 @@ export type ProbeKey =
   | "marketing_live_probe"
   | "marketing_cache_acceptance"
   | "marketing_personas_live"
+  | "marketing_budget_acceptance"
   | "e2e_connector_probe"
   | "security_suite_probe"
   | "manual_checklist_probe";
@@ -56,6 +57,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "marketing_live_probe",
   "marketing_cache_acceptance",
   "marketing_personas_live",
+  "marketing_budget_acceptance",
   "e2e_connector_probe",
   "security_suite_probe",
   "manual_checklist_probe",

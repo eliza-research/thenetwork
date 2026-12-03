@@ -10,6 +10,7 @@ import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { setup as setupMcp } from "../../packages/mcp/test/harness.ts";
 import { runCli } from "./cli.ts";
 import { LIVE_TEST_MANIFEST, USER_CREDENTIAL_MANIFEST, getCaseById, manifestSummary } from "./manifest.ts";
+import { MARKETING_BUDGET_CHECKS, verifiedMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { isEnvRequirementSatisfied, runPreflight } from "./preflight.ts";
 import {
   MEMOIZABLE_PROBE_KEYS,
@@ -183,6 +184,63 @@ describe("LT-EXT-05 Meetup operator readback", () => {
       capture.mockRestore();
       await receiver.stop(true);
     }
+  });
+});
+
+describe("LT-MKT-06 Marketing budget qualification", () => {
+  it("requires each named authenticated check to pass", () => {
+    const results = MARKETING_BUDGET_CHECKS.map(title => ({ title, status: "passed" }));
+    const report = (assertionResults: typeof results, success = true) =>
+      JSON.stringify({ success, testResults: [{ assertionResults }] });
+    expect(verifiedMarketingBudgetChecks(report(results))).toEqual(MARKETING_BUDGET_CHECKS);
+    expect(() => verifiedMarketingBudgetChecks(report(results.slice(1)))).toThrow(/three named/);
+    expect(() => verifiedMarketingBudgetChecks(report(results, false))).toThrow(/three named/);
+    expect(() => verifiedMarketingBudgetChecks(report([
+      { ...results[0]!, status: "pending" }, ...results.slice(1),
+    ]))).toThrow(/three named/);
+  });
+
+  it("replaces a generic pass with a local receipt and requires staged notes to complete", async () => {
+    const dir = makeTempDir();
+    const statePath = join(dir, "state.json");
+    const def = getCaseById("LT-MKT-06")!;
+    const previous = createEmptyState();
+    recordCaseResult(previous, { ...def, probeKey: "marketing_live_probe" }, { status: "passed" });
+    saveState(statePath, previous);
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+    expect(selectRunnableCases([def], previous).run).toEqual([def]);
+    expect(() => markManualCase(previous, def, "pass", "Staged evidence")).toThrow(/local receipt/);
+
+    const preflight = await runPreflight([def], {
+      env: { NETWORK_DATABASE_URL: "postgres://unused@database.example/staging" },
+      postgresReachableOverride: false,
+    });
+    expect(preflight.cases[0]).toMatchObject({
+      classification: "blocked",
+      missingEnv: [],
+      reasons: [expect.stringContaining("loopback PostgreSQL")],
+    });
+
+    const probe = vi.fn(async () => ({
+      status: "manual_pending" as const,
+      summary: "Synthetic fixture receipt",
+      exitCode: 0,
+      details: { authenticatedChecks: MARKETING_BUDGET_CHECKS, loopbackProvidersOnly: true },
+    }));
+    const run = () => runCli({
+      argv: ["run", "--only", def.id, "--state", statePath, "--log-dir", join(dir, "logs"), "--skip-network"],
+      cwd: dir, env: {}, probeRegistry: { marketing_budget_acceptance: probe }, stdout: () => {},
+    });
+    expect(await run()).toBe(0);
+    expect(await run()).toBe(0);
+    expect(probe).toHaveBeenCalledTimes(1);
+    const state = loadState(statePath);
+    const checkpoint = state.cases[def.id]!;
+    expect(checkpoint).toMatchObject({ status: "manual_pending", costUsd: 0, requests: 0 });
+    expect(() => markManualCase(state, def, "pass", "")).toThrow(/staged cap/);
+    expect(markManualCase(state, def, "pass", "Staged cap and fallback evidence").status).toBe("manual_passed");
+    rmSync(checkpoint.logFile!);
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
   });
 });
 

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { isStagedCalendarCase, stagedCalendarReceipt } from "./calendar.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { MARKETING_CACHE_CASE_ID, MARKETING_CACHE_TEST_NAME } from "./manifest.ts";
+import { hasMarketingBudgetChecks } from "./marketing-budget-receipt.ts";
 import { MARKETING_CACHE_REQUESTS } from "./marketing-cache-receipt.ts";
 import { DEFAULT_BUDGET_USD, DEFAULT_MAX_REQUESTS, redactSensitive } from "./safety.ts";
 import type {
@@ -267,6 +268,10 @@ export function markManualCase(
       throw new Error(`${def.id} requires staging evidence notes before sign-off.`);
     }
   }
+  if (def.probeKey === "marketing_budget_acceptance" && outcome === "pass" &&
+    (!notes.trim() || !hasVerifiedMarketingBudgetReceipt(state.cases[def.id]))) {
+    throw new Error("LT-MKT-06 requires the authenticated local receipt and notes for the staged cap and real OpenAI fallback.");
+  }
   const status: CaseStatus = outcome === "pass" ? "manual_passed" : "failed";
   if (def.probeKey === "marketing_personas_live" && outcome === "pass") {
     const previous = state.cases[def.id];
@@ -323,6 +328,11 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
       (checkpoint.probeKey !== "photo_rating_checklist" || !checkpoint.manualNotes?.trim())))) {
     return "manual_pending";
   }
+  if (checkpoint?.id === "LT-MKT-06" &&
+    (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
+      (!checkpoint.manualNotes?.trim() || !hasVerifiedMarketingBudgetReceipt(checkpoint))))) {
+    return "pending";
+  }
   if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";
@@ -366,6 +376,18 @@ function hasMarketingCacheReceipt(checkpoint: CaseCheckpoint | undefined): boole
       log.details?.verifiedTest === MARKETING_CACHE_TEST_NAME && log.details.verifiedLiveReceipt === true &&
       log.telemetry?.provider === "surplus" && log.telemetry.requests === MARKETING_CACHE_REQUESTS &&
       log.telemetry.costMicro > 0 && log.telemetry.fallbacks === 0;
+  } catch {
+    return false;
+  }
+}
+
+function hasVerifiedMarketingBudgetReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (checkpoint?.probeKey !== "marketing_budget_acceptance" || !checkpoint.logFile || checkpoint.memoizedFromCaseId) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    return log?.id === "LT-MKT-06" && log.probeKey === "marketing_budget_acceptance" &&
+      log.status === "manual_pending" && log.exitCode === 0 && log.details?.loopbackProvidersOnly === true &&
+      !log.memoizedFromCaseId && !log.telemetry && hasMarketingBudgetChecks(log.details.authenticatedChecks);
   } catch {
     return false;
   }
@@ -425,6 +447,7 @@ export function selectRunnableCases(
     const effective = effectiveCheckpointStatus(existing);
     if (effective === "passed" || effective === "manual_passed" || hasSignedVenueBookingReceipt(existing) ||
       (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
+      (existing?.status === "manual_pending" && hasVerifiedMarketingBudgetReceipt(existing)) ||
       (def.probeKey === "marketing_personas_live" && effective === "manual_pending")) {
       skipped.push(def);
       continue;
