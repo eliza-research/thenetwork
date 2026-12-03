@@ -8,7 +8,7 @@ import { canBeMatched } from "../../core/src/policy.ts";
 import type { CloudGrantAuthority } from "../../core/src/svc/network-delegation.ts";
 import type { ExchangeCategory, ExchangeMode, ExchangeSide } from "../../core/src/exchange.ts";
 import type { ExternalRecFeedbackAction } from "../../core/src/externalRecs.ts";
-import { getTagNode, type StructuredTagRecord } from "../../core/src/tags/ontology.ts";
+import { getTagNode, isProtectedCulturalFacet, TAG_FACET_TO_SPEC, type StructuredTagRecord } from "../../core/src/tags/ontology.ts";
 import type { MemberWorkModes } from "../../core/src/types.ts";
 import type { Grant } from "./store.ts";
 
@@ -438,9 +438,11 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
         ...(Array.isArray(lanesPrefs?.publicTags) ? lanesPrefs.publicTags : []),
       ];
       const tagVisibleForAge = (tagId: string): boolean => {
-        if (isAdult) return true;
         const node = getTagNode(tagId);
-        return Boolean(node && node.teenAllowed && node.allAgesSafe && !node.sensitive && !node.adultSubstance);
+        if (!node || node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) {
+          return false;
+        }
+        return isAdult || (node.teenAllowed && node.allAgesSafe);
       };
       const filteredTags: unknown[] = [];
       const seenTagIds = new Set<string>();

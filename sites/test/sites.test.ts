@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { verifyProxyHeaders } from "../../packages/platform/src/proxy.ts";
 import { APPS, keywordApp } from "../../packages/platform/src/apps.ts";
 import { TEXT_LINE } from "../skills.config.ts";
-import { SITES, SKILLS_DIR, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescription, skillVersion, type Site } from "../sites.ts";
+import { SITES, SKILLS_DIR, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescription, skillVersion, securityHeaders, turnstileScriptUrl, type Site } from "../sites.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { fileAt } from "../../packages/core/src/runtime/files.ts";
 import { serveSite } from "../../scripts/sites-dev.ts";
@@ -907,4 +907,14 @@ test("landing pages stay minimal (< 45 words) and lanes page hides adult control
   expect(lanesViewSrc).toContain("data-exchange-toggle");
   expect(lanesViewSrc).toContain("isTagVisibleForAge");
   expect(lanesViewSrc).toContain("node.teenAllowed && node.allAgesSafe && node.adultSubstance !== true");
+});
+
+test("turnstileScriptUrl enforces isDevLoopbackAllowed and refuses loopback when NODE_ENV=production", () => {
+  const localUrl = "http://127.0.0.1:4900/turnstile/v0/api.js";
+  expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", NODE_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl })).toBe("");
+  expect(turnstileScriptUrl({ PLATFORM_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl })).toBe("");
+  expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", TURNSTILE_SCRIPT_URL: localUrl })).toBe(localUrl);
+  const prodHeaders = securityHeaders("Ntwrk", { PLATFORM_ENV: "dev", NODE_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl });
+  expect(prodHeaders["Content-Security-Policy"]).toContain(`script-src 'self' ${TURNSTILE_ORIGIN}`);
+  expect(prodHeaders["Content-Security-Policy"]).not.toContain("127.0.0.1");
 });

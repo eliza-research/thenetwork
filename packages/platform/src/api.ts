@@ -160,6 +160,21 @@ export const REVIEW_MESSAGE = "We need to check this number before it can be use
 export const REAUTH_MESSAGE = "For your safety, log in again with a new code, then delete everything.";
 const REAUTH_CHANGE_MESSAGE = "For your safety, sign in again with your current number, then change your number.";
 
+function filterVisiblePublicTags(raw: unknown, isAdult: boolean): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const t of raw) {
+    if (typeof t !== "string" || !isKnownTagId(t) || seen.has(t)) continue;
+    const node = getTagNode(t);
+    if (!node || node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) continue;
+    if (!isAdult && (!node.teenAllowed || !node.allAgesSafe)) continue;
+    seen.add(t);
+    out.push(t);
+  }
+  return out;
+}
+
 /** Cookie header -> map. A malformed value (bad %-escape) is skipped, never thrown. */
 export function parseCookies(header: string | null): Map<string, string> {
   const out = new Map<string, string>();
@@ -701,12 +716,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           const savedWorkModes = isAdult ? await o.store.getWorkModes(person.id) : undefined;
           const prefsHost = memberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
           const savedPrefs = prefsHost?.profile?.lanesPreferences as { exchangeEnabled?: unknown; publicTags?: unknown } | undefined;
-          const rawTags = Array.isArray(savedPrefs?.publicTags) ? savedPrefs.publicTags.filter((t): t is string => typeof t === "string" && isKnownTagId(t)) : [];
-          const filteredTags = rawTags.filter(tagId => {
-            const node = getTagNode(tagId);
-            if (!node || node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) return false;
-            return isAdult || (node.teenAllowed && node.allAgesSafe);
-          });
+          const filteredTags = filterVisiblePublicTags(savedPrefs?.publicTags, isAdult);
           const hasSavedExtended = Boolean(savedWorkModes || savedPrefs);
           if (!includeDetails && !hasSavedExtended) {
             return json(200, { ok: true, hasAccount: true, held: false, enabledDomains, availableDomains });
@@ -865,49 +875,84 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
               blocked: result.blocked,
             });
           }
-          let nextWorkModes: MemberWorkModes | undefined;
-          if (isAdult) {
-            const saved = parsedWorkModes
-              ? await o.store.setWorkModes({ personId: person.id, modes: parsedWorkModes, at: now() })
-              : await o.store.getWorkModes(person.id);
-            nextWorkModes = {
-              jobsSeeking: saved?.jobsSeeking ?? DEFAULT_MEMBER_WORK_MODES.jobsSeeking,
-              jobsOffering: saved?.jobsOffering ?? DEFAULT_MEMBER_WORK_MODES.jobsOffering,
-              gigsSeeking: saved?.gigsSeeking ?? DEFAULT_MEMBER_WORK_MODES.gigsSeeking,
-              gigsOffering: saved?.gigsOffering ?? DEFAULT_MEMBER_WORK_MODES.gigsOffering,
-              cofounderOpen: saved?.cofounderOpen ?? DEFAULT_MEMBER_WORK_MODES.cofounderOpen,
-            };
-          }
-          const latestMemberships = await o.store.memberships(person.id);
-          const hostMembership =
-            latestMemberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null)
-            ?? latestMemberships.find(m => m.app === "ntwrk" && m.state !== "removed" && m.state !== "invited")
-            ?? latestMemberships.find(m => m.app === "friends" && m.state !== "removed" && m.state !== "invited")
-            ?? latestMemberships.find(m => m.state !== "removed" && m.state !== "invited");
-          const prevPrefs = (hostMembership?.profile?.lanesPreferences ?? {}) as { exchangeEnabled?: boolean; publicTags?: string[] };
-          const nextExchangeEnabled = isAdult
-            ? (rawExchangeEnabled !== undefined ? rawExchangeEnabled : prevPrefs.exchangeEnabled === true)
-            : false;
-          const nextTags = parsedTags !== undefined ? parsedTags : (Array.isArray(prevPrefs.publicTags) ? prevPrefs.publicTags : []);
-          if (hostMembership && (rawExchangeEnabled !== undefined || parsedTags !== undefined)) {
-            await o.store.putMembership({
-              ...hostMembership,
-              profile: {
-                ...hostMembership.profile,
-                lanesPreferences: {
-                  ...(isAdult ? { exchangeEnabled: nextExchangeEnabled } : {}),
-                  publicTags: nextTags,
+          const extendedResult = await o.store.withLock(`join:${who.e164}`, async () => {
+            const lockedDomains = await accounts.memberDomains(person.id, who.e164);
+            const lockedIsAdult = lockedDomains.availableDomains.includes("business") && lockedDomains.availableDomains.includes("dating");
+            if (!lockedIsAdult && (parsedWorkModes !== undefined || rawExchangeEnabled === true)) {
+              return {
+                blockedResponse: json(403, {
+                  ok: false,
+                  error: "domain_not_allowed",
+                  blocked: [{ domain: "business", reason: "minor_restricted" }],
+                  enabledDomains: lockedDomains.enabledDomains,
+                  availableDomains: lockedDomains.availableDomains,
+                }),
+              };
+            }
+            if (!lockedIsAdult && parsedTags !== undefined) {
+              for (const tagId of parsedTags) {
+                const node = getTagNode(tagId);
+                if (!node || !node.teenAllowed || !node.allAgesSafe) {
+                  return {
+                    blockedResponse: json(403, {
+                      ok: false,
+                      error: "domain_not_allowed",
+                      blocked: [{ domain: "friendship", reason: "minor_restricted" }],
+                      enabledDomains: lockedDomains.enabledDomains,
+                      availableDomains: lockedDomains.availableDomains,
+                    }),
+                  };
+                }
+              }
+            }
+            let nextWorkModes: MemberWorkModes | undefined;
+            if (lockedIsAdult) {
+              const saved = parsedWorkModes
+                ? await o.store.setWorkModes({ personId: person.id, modes: parsedWorkModes, at: now() })
+                : await o.store.getWorkModes(person.id);
+              nextWorkModes = {
+                jobsSeeking: saved?.jobsSeeking ?? DEFAULT_MEMBER_WORK_MODES.jobsSeeking,
+                jobsOffering: saved?.jobsOffering ?? DEFAULT_MEMBER_WORK_MODES.jobsOffering,
+                gigsSeeking: saved?.gigsSeeking ?? DEFAULT_MEMBER_WORK_MODES.gigsSeeking,
+                gigsOffering: saved?.gigsOffering ?? DEFAULT_MEMBER_WORK_MODES.gigsOffering,
+                cofounderOpen: saved?.cofounderOpen ?? DEFAULT_MEMBER_WORK_MODES.cofounderOpen,
+              };
+            }
+            const latestMemberships = await o.store.memberships(person.id);
+            const hostMembership =
+              latestMemberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null)
+              ?? latestMemberships.find(m => m.app === "ntwrk" && m.state !== "removed" && m.state !== "invited")
+              ?? latestMemberships.find(m => m.app === "friends" && m.state !== "removed" && m.state !== "invited")
+              ?? latestMemberships.find(m => m.state !== "removed" && m.state !== "invited");
+            const prevPrefs = (hostMembership?.profile?.lanesPreferences ?? {}) as { exchangeEnabled?: unknown; publicTags?: unknown };
+            const nextExchangeEnabled = lockedIsAdult
+              ? (rawExchangeEnabled !== undefined ? rawExchangeEnabled : prevPrefs.exchangeEnabled === true)
+              : false;
+            const nextTags = parsedTags !== undefined
+              ? parsedTags
+              : filterVisiblePublicTags(prevPrefs.publicTags, lockedIsAdult);
+            if (hostMembership && (rawExchangeEnabled !== undefined || parsedTags !== undefined)) {
+              await o.store.putMembership({
+                ...hostMembership,
+                profile: {
+                  ...hostMembership.profile,
+                  lanesPreferences: {
+                    ...(lockedIsAdult ? { exchangeEnabled: nextExchangeEnabled } : {}),
+                    publicTags: nextTags,
+                  },
                 },
-              },
-            });
-          }
+              });
+            }
+            return { lockedIsAdult, nextWorkModes, nextExchangeEnabled, nextTags };
+          });
+          if (extendedResult.blockedResponse) return extendedResult.blockedResponse;
           return json(200, {
             ok: true,
             enabledDomains: result.enabledDomains,
             availableDomains: result.availableDomains,
             blocked: result.blocked,
-            ...(isAdult ? { workModes: nextWorkModes, exchangeEnabled: nextExchangeEnabled } : {}),
-            tags: nextTags,
+            ...(extendedResult.lockedIsAdult ? { workModes: extendedResult.nextWorkModes, exchangeEnabled: extendedResult.nextExchangeEnabled } : {}),
+            tags: extendedResult.nextTags,
           });
         });
 

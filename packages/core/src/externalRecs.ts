@@ -24,7 +24,7 @@ import {
 import { LeakGuard } from "./guard.ts";
 import { hammingDistance64, simHash64 } from "./pacing/compliance.ts";
 import { listedEventMinimumAge } from "./public-event-age.ts";
-import { getTagNode, isKnownTagId } from "./tags/ontology.ts";
+import { getTagNode, isKnownTagId, isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "./tags/ontology.ts";
 import type { AppId, City, MemberId } from "./types.ts";
 
 export {
@@ -116,7 +116,7 @@ export function buildSanitizedExternalQuery(input: ExternalQueryBuildInput): San
   for (const raw of input.candidateTags) {
     if (!isKnownTagId(raw)) continue;
     const node = getTagNode(raw)!;
-    if (node.sensitive || node.adultSubstance) continue;
+    if (node.sensitive || node.adultSubstance || isProtectedCulturalFacet(TAG_FACET_TO_SPEC[node.facet])) continue;
     if (input.isMinor && (!node.teenAllowed || !node.allAgesSafe)) continue;
     if (!publicTags.includes(node.id)) publicTags.push(node.id);
     if (publicTags.length >= 6) break;

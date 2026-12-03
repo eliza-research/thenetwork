@@ -380,12 +380,52 @@ describe("Pass 3 P0: MCP schema compaction, OpenAI 512-char cutoff, and enriched
       review: null,
       firstName: "Skye",
       profile: {
-        tags: ["art_type:photography", "gig_type:consulting_sprint", "dating_preference:long_term"],
-        lanesPreferences: { exchangeEnabled: true, publicTags: ["gig_type:consulting_sprint"] },
+        tags: [
+          "art_type:photography",
+          "gig_type:consulting_sprint",
+          "dating_preference:long_term",
+          "lifestyle:drinks",
+          "nationality:mexican",
+          "ethnicity:east_asian",
+        ],
+        lanesPreferences: { exchangeEnabled: true, publicTags: ["gig_type:consulting_sprint", "lifestyle:kosher"] },
       },
       joinedAt: env.clock.t,
       leftAt: null,
     });
+    // Adult member on ntwrk.party must ALSO have sensitive, adultSubstance, and protected-cultural tags stripped by platformHooks.readProfile
+    await env.people.putMembership({
+      app: "ntwrk",
+      personId: adultId,
+      memberId: `ntwrk_${adultId}`,
+      state: "active",
+      review: null,
+      firstName: "Alex",
+      profile: {
+        tags: [
+          "interest:climbing",
+          "lifestyle:drinks",
+          "dating_preference:monogamous",
+          "nationality:mexican",
+          "ethnicity:east_asian",
+          { tagId: "lifestyle:kosher", source: "self_declared", weight: 1, privacyScope: "public_match", updatedAt: env.clock.t },
+          { tagId: "interest:chess", source: "self_declared", weight: 1, privacyScope: "public_match", updatedAt: env.clock.t },
+        ],
+        lanesPreferences: {
+          exchangeEnabled: true,
+          publicTags: ["interest:running", "interest:wine", "ethnicity:south_asian"],
+        },
+      },
+      joinedAt: env.clock.t,
+      leftAt: null,
+    });
+    const adultPhoneKey = env.accounts.phoneHash(PHONE_A);
+    const rawAdultRead = await baseHooks.readProfile(adultId, "ntwrk", adultPhoneKey);
+    expect(rawAdultRead?.tags).toEqual([
+      "interest:climbing",
+      { tagId: "interest:chess", source: "self_declared", weight: 1, privacyScope: "public_match", updatedAt: env.clock.t },
+      "interest:running",
+    ]);
     await env.accounts.recordConsent({ e164: PHONE_B, app: "ntwrk", state: "opted_in", source: "keyword:start", at: env.clock.t });
     await env.accounts.recordConsent({ e164: PHONE_B, app: "friends", state: "opted_in", source: "keyword:start", at: env.clock.t });
     const teenConn = await connect(env, "ntwrk.party", PHONE_B, { scope: "membership:read profile:write profile:read" });

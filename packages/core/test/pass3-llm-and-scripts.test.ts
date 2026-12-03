@@ -774,6 +774,66 @@ describe("Pass 3 Wave 1: External matchmaker, external events, senior/Spanish sl
     expect(urls).toEqual([`${DEFAULT_OPENAI_BASE_URL}/chat/completions`]);
   });
 
+  test("SURPLUS_BASE_URL and OPENAI_BASE_URL reject arbitrary hosts, HTTP downgrades, and production/staging loopback", () => {
+    for (const prodEnv of [
+      { PLATFORM_ENV: "production" },
+      { NODE_ENV: "production" },
+      { PLATFORM_ENV: "staging" },
+      { PLATFORM_ENV: "dev", NODE_ENV: "production" },
+    ]) {
+      const eps = endpointsFor("surplus", {
+        ...prodEnv,
+        SURPLUS_API_KEY: "s-key",
+        SURPLUS_BASE_URL: "http://127.0.0.1:4900/llm/surplus/v1",
+        OPENAI_API_KEY: "o-key",
+        OPENAI_BASE_URL: "http://localhost:4900/llm/openai/v1",
+      });
+      expect(eps).toEqual([
+        { baseUrl: DEFAULT_SURPLUS_BASE_URL, apiKey: "s-key" },
+        { baseUrl: DEFAULT_OPENAI_BASE_URL, apiKey: "o-key" },
+      ]);
+    }
+
+    // Arbitrary external host, HTTP downgrade, credentials, and cross-provider host are rejected even in dev
+    for (const badUrl of [
+      "https://evil.example.com/v1",
+      "http://169.254.169.254/latest/meta-data",
+      "http://api.surplusintelligence.ai/v1",
+      "https://user:pass@api.surplusintelligence.ai/v1",
+      "https://api.surplusintelligence.ai:8443/v1",
+      "https://api.openai.com/v1",
+    ]) {
+      const eps = endpointsFor("surplus", {
+        PLATFORM_ENV: "dev",
+        SURPLUS_API_KEY: "s-key",
+        SURPLUS_BASE_URL: badUrl,
+      });
+      expect(eps[0]?.baseUrl, badUrl).toBe(DEFAULT_SURPLUS_BASE_URL);
+    }
+
+    // Valid allowlisted HTTPS host and dev loopback are preserved
+    expect(
+      endpointsFor("surplus", {
+        PLATFORM_ENV: "production",
+        SURPLUS_API_KEY: "s-key",
+        SURPLUS_BASE_URL: "https://api.surplusintelligence.ai/v2/",
+        OPENAI_API_KEY: "o-key",
+        OPENAI_BASE_URL: "https://api.openai.com/v1/",
+      }),
+    ).toEqual([
+      { baseUrl: "https://api.surplusintelligence.ai/v2", apiKey: "s-key" },
+      { baseUrl: "https://api.openai.com/v1", apiKey: "o-key" },
+    ]);
+    expect(
+      endpointsFor("surplus", {
+        PLATFORM_ENV: "dev",
+        NODE_ENV: "development",
+        SURPLUS_API_KEY: "s-key",
+        SURPLUS_BASE_URL: "http://127.0.0.1:4900/llm/surplus/v1/",
+      }),
+    ).toEqual([{ baseUrl: "http://127.0.0.1:4900/llm/surplus/v1", apiKey: "s-key" }]);
+  });
+
   test("HTTP 429 insufficient_quota and credit_balance_exhausted fail fast in 1 attempt instead of 5", async () => {
     for (const bodyText of [
       JSON.stringify({ error: { code: "insufficient_quota", message: "You exceeded your current quota." } }),

@@ -167,6 +167,7 @@ export async function createExchangeItem(
     return { ok: false, reason: "price_invalid" };
   }
 
+  await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${input.memberId}`}))`;
   const activeCount = await countActiveExchangeItems(tx, input.memberId);
   if (
     !exchangeListingAllowedForTier(
@@ -286,6 +287,7 @@ export async function updateExchangeItemStatus(
     if (existing.status === "draft") return { ok: false, reason: "draft_requires_thread_publish" };
     if (existing.status !== "paused") return { ok: false, reason: "invalid_transition" };
     if (existing.expiresAt <= now) return { ok: false, reason: "expired" };
+    await tx`select pg_advisory_xact_lock(hashtext(${`exchange:${memberId}`}))`;
     const activeCount = await countActiveExchangeItems(tx, memberId);
     if (
       !exchangeListingAllowedForTier(
@@ -575,7 +577,12 @@ export async function handleExchangeStaff(
   if (!modMatch) return jsonResponse(404, { ok: false, error: "not_found" });
   if (request.method !== "POST") return jsonResponse(405, { ok: false, error: "method_not_allowed" }, "POST");
 
-  const id = decodeURIComponent(modMatch[1]!);
+  let id: string;
+  try {
+    id = decodeURIComponent(modMatch[1]!);
+  } catch {
+    return jsonResponse(400, { ok: false, error: "invalid_id" });
+  }
   const action = modMatch[2] as "remove" | "restore";
   if (!UUID_RE.test(id)) return jsonResponse(400, { ok: false, error: "invalid_id" });
 
@@ -596,13 +603,56 @@ export async function handleExchangeStaff(
   const decision = action === "remove" ? "remove_safety" : "restore";
   const now = deps.now();
 
-  const updated = await deps.transaction(app, async tx => {
-    const [row] = await tx<ExchangeItemRow[]>`
-      update network.exchange_items
-      set status = ${nextStatus}, updated_at = ${new Date(now)}
+  const outcome = await deps.transaction(app, async tx => {
+    const [existing] = await tx<ExchangeItemRow[]>`
+      select * from network.exchange_items
       where app_id = 'ntwrk' and id = ${id}::uuid
-      returning *
+      for update
     `;
+    if (!existing) {
+      await deps.writeAudit(tx, {
+        ...baseAudit,
+        at: now,
+        action: "moderate_exchange_item",
+        targetType: "case",
+        targetId: id,
+        reason,
+        ok: false,
+        detail: { decision },
+      });
+      return { kind: "not_found" as const };
+    }
+    if (action === "restore") {
+      if (existing.status !== "removed_safety" || existing.expires_at.getTime() <= now) {
+        const error = existing.status !== "removed_safety" ? "not_removed_safety" : "expired";
+        await deps.writeAudit(tx, {
+          ...baseAudit,
+          at: now,
+          action: "moderate_exchange_item",
+          targetType: "case",
+          targetId: id,
+          reason,
+          ok: false,
+          detail: { decision },
+        });
+        return { kind: "conflict" as const, error };
+      }
+    }
+    const [row] = action === "restore"
+      ? await tx<ExchangeItemRow[]>`
+          update network.exchange_items
+          set status = ${nextStatus}, updated_at = ${new Date(now)}
+          where app_id = 'ntwrk' and id = ${id}::uuid
+            and status = 'removed_safety'
+            and expires_at > ${new Date(now)}
+          returning *
+        `
+      : await tx<ExchangeItemRow[]>`
+          update network.exchange_items
+          set status = ${nextStatus}, updated_at = ${new Date(now)}
+          where app_id = 'ntwrk' and id = ${id}::uuid
+          returning *
+        `;
     await deps.writeAudit(tx, {
       ...baseAudit,
       at: now,
@@ -613,9 +663,10 @@ export async function handleExchangeStaff(
       ok: Boolean(row),
       detail: { decision },
     });
-    return row ? rowToExchangeItem(row) : undefined;
+    return row ? { kind: "ok" as const, item: rowToExchangeItem(row) } : { kind: "conflict" as const, error: "conflict" };
   });
 
-  if (!updated) return jsonResponse(404, { ok: false, error: "not_found" });
-  return jsonResponse(200, { ok: true, item: updated });
+  if (outcome.kind === "not_found") return jsonResponse(404, { ok: false, error: "not_found" });
+  if (outcome.kind === "conflict") return jsonResponse(409, { ok: false, error: outcome.error });
+  return jsonResponse(200, { ok: true, item: outcome.item });
 }

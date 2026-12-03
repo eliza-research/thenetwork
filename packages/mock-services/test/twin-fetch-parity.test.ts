@@ -223,6 +223,18 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://business-api.tiktok.com/open_api/v1.3/report/integrated/get/",
     method: "GET",
   },
+  ads_reddit: {
+    url: "https://ads-api.reddit.com/api/v3/ad_accounts/act_parity/campaigns",
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer reddit-ads-twin" },
+    body: JSON.stringify({ data: { name: "Parity Reddit Ad", daily_budget_cents: 2500 } }),
+  },
+  ads_x: {
+    url: "https://ads-api.x.com/12/accounts/act_parity/campaigns",
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer x-ads-twin" },
+    body: JSON.stringify({ name: "Parity X Ad", daily_budget_cents: 2500 }),
+  },
   ats_greenhouse: {
     url: "https://boards-api.greenhouse.io/v1/boards/helios/jobs",
     method: "GET",
