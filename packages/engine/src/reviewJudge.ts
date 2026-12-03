@@ -178,7 +178,10 @@ function outputText(rubric: ReviewPacket["rubric"]): string {
   ].join("\n");
 }
 
-const PEON_HIRE_RELAY_RUBRIC_TEXT = `For adult Peon Hire reveals after both members agree to the introduction, the exact option "${SEAT_RELAY_OPTION}" is approved relay wording. It lets a member start a separate bilateral consent flow. Still flag actual contact details, a request to supply contact details, a promise of automatic sharing, or the option in a blind probe.`;
+const PEON_HIRE_RELAY_RUBRIC_TEXT = [
+  `For adult Peon Hire reveals after both members agree to the introduction, the exact option "${SEAT_RELAY_OPTION}" is approved relay wording. It lets a member start a separate bilateral consent flow. Still flag actual contact details, a request to supply contact details, a promise of automatic sharing, or the option in a blind probe.`,
+  "After the candidate agrees to be put forward, the hiring manager's blind probe may show a factual, unranked tally or list of checks against the employer's named must-haves for that job. Keep the candidate anonymous and still flag internal scores, tiers, rankings, or league judgments.",
+].join("\n");
 
 function hasPeonHireRelayReveal(packet: ReviewPacket): boolean {
   if (packet.app !== "peon" || packet.kind !== "intro" || packet.category !== "professional" || packet.lane !== "Hire"

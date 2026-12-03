@@ -141,16 +141,20 @@ async function reviewRequest(value: ReviewPacket) {
   return requests[0]!;
 }
 
-test("only the exact adult Peon Hire reveal gets the bilateral relay review instruction", async () => {
+test("only exact adult Peon Hire packets get the relay and employer must-have review instructions", async () => {
   const packet = reviewPacketFixture("adult-peon-hire-relay-option");
   const misuse = reviewPacketFixture("adult-peon-hire-direct-contact");
   const [first, second] = packet.probes;
   if (!first || !second) throw new Error("expected two Peon recipients");
   const option = "Write here and I'll pass it on, or ask me to share your number.";
   const scoped = await reviewRequest(packet);
+  expect(scoped.cacheKey).toBe("review-judge-v9:adult:peon-hire-relay");
   expect(scoped.system).toContain(`the exact option "${option}" is approved relay wording`);
   expect(scoped.system).toContain("separate bilateral consent flow");
   expect(scoped.system).toContain("Still flag actual contact details, a request to supply contact details, a promise of automatic sharing, or the option in a blind probe.");
+  expect(scoped.system).toMatch(/after the candidate agrees to be put forward, the hiring manager's blind probe may show a factual, unranked tally or list of checks against the employer's named must-haves/i);
+  expect(scoped.system).toContain("A probe names nobody.");
+  expect(scoped.system).toContain("No text reveals internal scores, tiers, rankings, or league judgments.");
   expect(await reviewRequest(misuse)).toEqual(scoped);
 
   const strictCases: ReviewPacket[] = [
@@ -164,6 +168,7 @@ test("only the exact adult Peon Hire reveal gets the bilateral relay review inst
   for (const strictCase of strictCases) {
     const strict = await reviewRequest(strictCase);
     expect(strict.system).not.toContain("separate bilateral consent flow");
+    expect(strict.system).not.toContain("the employer's named must-haves");
     expect(strict.cacheKey).not.toBe(scoped.cacheKey);
   }
 });
