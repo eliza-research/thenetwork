@@ -1889,7 +1889,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         store,
         env: { MARKETING_MOCK_BASE_URL: origin },
         fetchFn: async (url, init) => {
-          const destination = new URL(String(url));
+          const destination = new URL(typeof url === "string" ? url : url instanceof URL ? url.href : url.url);
           if (destination.origin !== origin) throw new Error("Dub fixture refused non-loopback transport.");
           requests.push(`${init?.method} ${destination.pathname}`);
           return fetch(destination, { ...init, redirect: "error" });
