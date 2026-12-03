@@ -57,15 +57,21 @@ function buildAliasTrie(): TrieNode {
 const ALIAS_TRIE = buildAliasTrie();
 
 const CLAUSE_SPLIT_RE = /\b(?:but|however|though|although|yet|except|whereas)\b|[.;!?\n]+/i;
+const CONTRAST_RE = /\b(?:but|however|though|although|yet|except|whereas)\b/i;
 const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|won'?t|hate|hates|avoid|avoids|allergic\s+to|without|mustn'?t|hard\s+no|dealbreaker)\b/i;
 const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|strictly|only|hard\s+no|never|cannot|can'?t\s+do|allergic|required|mandatory|non[- ]?negotiable)\b/i;
 const SEEK_RE = /\b(?:looking\s+for|seeking|iso|in\s+search\s+of|want|wants|wanting|need|needs|needing|hoping\s+to\s+find|learning|practicing|prefer|ideally)\b/i;
 const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|giving\s+away|i\s+teach|i\s+play|i\s+build|i\s+fix|available\s+for)\b/i;
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
 
-function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText: string): TagPolarity {
+function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText: string, followsContrast = false): TagPolarity {
   if (NEGATION_RE.test(beforeText)) return "avoids";
   if (target.defaultPolarity) return target.defaultPolarity;
+  // A bare tag in a clause split off by a contrastive conjunction ("except",
+  // "but", "however", ...) is an exclusion, not an endorsement: the split
+  // discards the conjunction, so without this the tag would fall through to
+  // the positive default. Explicit seek/offer markers still win.
+  if (followsContrast && !SEEK_RE.test(beforeText) && !OFFER_RE.test(beforeText)) return "avoids";
   if (OFFER_RE.test(beforeText)) {
     return facet === "skill" || facet === "service_type" || facet === "job_type" || facet === "gig_type" || facet === "housing_type" || facet === "rental_category"
       ? "offers"
@@ -100,9 +106,15 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
   const rejectedMinor = new Set<string>();
 
   let cursor = 0;
+  let prevClauseEnd = 0;
   for (const rawClause of trimmed.split(CLAUSE_SPLIT_RE)) {
     const clauseStart = trimmed.indexOf(rawClause, cursor);
+    // Text consumed by the split between the previous clause and this one is
+    // the separator; a contrastive conjunction there marks an exclusion.
+    const separatorBefore = trimmed.slice(prevClauseEnd, clauseStart);
     cursor = clauseStart + rawClause.length;
+    prevClauseEnd = cursor;
+    const followsContrast = CONTRAST_RE.test(separatorBefore);
     if (clauseStart >= 0 && quoteOpen[clauseStart]) continue;
     if (THIRD_PARTY_RE.test(rawClause)) continue;
 
@@ -124,7 +136,7 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       const nodeMeta = TAG_BY_ID.get(best.target.tagId);
       if (!nodeMeta) continue;
 
-      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow);
+      const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, followsContrast);
       const filterMode = defaultFilterModeFor(polarity, best.target, rawClause);
 
       const allowed = isTagAllowedInContext(
