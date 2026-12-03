@@ -54,7 +54,7 @@ describe("travelPresenceCommand cross-year natural dates with explicit end year"
     expect(december?.dates?.to).toBe("2027-01-04");
 
     const reversedSameMonth = travelPresenceCommand("I'll be in SF Jun 28-3", Date.UTC(2027, 4, 20, 17, 0, 0));
-    expect(reversedSameMonth?.dates?.from).toBe("2027-06-28");
+    expect(reversedSameMonth?.dates).toBeUndefined();
 
     const reversedMonths = travelPresenceCommand("I'm in NYC Aug 28 to Jul 3", Date.UTC(2027, 6, 1, 17, 0, 0));
     expect(reversedMonths?.dates?.from).toBe("2027-08-28");
