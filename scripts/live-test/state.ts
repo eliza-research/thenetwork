@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { Option, Schema } from "effect";
 import {
+  ACCOUNT_ERASURE_CASE_ID,
+  ACCOUNT_ERASURE_TESTS,
   FRIENDS_SIGNED_PLAN_CASE,
   FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
   FRIENDS_SIGNED_PLAN_TITLES,
@@ -324,6 +327,29 @@ function hasSignedMeetupFeedbackRun(checkpoint: CaseCheckpoint | undefined): boo
   return log?.id === checkpoint.id && log.probeKey === checkpoint.probeKey && log.status === "manual_pending" && log.exitCode === 0;
 }
 
+const accountErasureTitles = Object.values(ACCOUNT_ERASURE_TESTS).flat();
+const readStagedAccountErasureNotes = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
+  backendRevision: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
+  privateReceiptSha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  uploadedObjects: Schema.Int.check(Schema.isGreaterThan(0)),
+  orphanedObjects: Schema.Literal(0),
+})), { onExcessProperty: "error" });
+
+function hasAccountErasureReceipt(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (checkpoint?.probeKey !== "account_erasure_acceptance" || !checkpoint.logFile || checkpoint.memoizedFromCaseId ||
+      (checkpoint.status !== "manual_pending" && checkpoint.status !== "manual_passed")) return false;
+  try {
+    const log = readCaseLog(checkpoint.logFile);
+    const verified = log?.details?.verifiedTests;
+    return log?.id === ACCOUNT_ERASURE_CASE_ID && log.phase === 0 && log.probeKey === checkpoint.probeKey &&
+      log.status === "manual_pending" && log.exitCode === 0 && !log.memoizedFromCaseId && !log.telemetry &&
+      Array.isArray(verified) && verified.length === accountErasureTitles.length &&
+      accountErasureTitles.every((title, index) => verified[index] === title);
+  } catch {
+    return false;
+  }
+}
+
 export function markManualCase(
   state: StateFile,
   def: CaseDefinition,
@@ -428,6 +454,13 @@ export function markManualCase(
       throw new Error("LT-CORE-29 requires its two named local tests and evidence notes for the staged shared-line and admin walkthrough.");
     }
   }
+  if (def.id === ACCOUNT_ERASURE_CASE_ID && outcome === "pass") {
+    const stagedReceipt = readStagedAccountErasureNotes(manualNotes);
+    if (!hasAccountErasureReceipt(state.cases[def.id]) || Option.isNone(stagedReceipt)) {
+      throw new Error("LT-CORE-33 requires all named local erasure tests and a redacted staged private R2 receipt.");
+    }
+    manualNotes = JSON.stringify(stagedReceipt.value);
+  }
   if (def.probeKey === "signed_meetup_feedback_acceptance" && outcome === "pass") {
     const checkpoint = state.cases[def.id];
     if (!(checkpoint?.status === "manual_pending" || checkpoint?.status === "manual_passed") ||
@@ -526,6 +559,13 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
       if (!hasSharedLineReceipt(checkpoint)) return "pending";
       if (checkpoint.status === "manual_passed" && !checkpoint.manualNotes?.trim()) return "manual_pending";
     }
+  }
+  if (checkpoint?.id === ACCOUNT_ERASURE_CASE_ID &&
+    (checkpoint.status === "passed" ||
+      (checkpoint.status === "manual_pending" && !hasAccountErasureReceipt(checkpoint)) ||
+      (checkpoint.status === "manual_passed" && (!hasAccountErasureReceipt(checkpoint) ||
+        Option.isNone(readStagedAccountErasureNotes(checkpoint.manualNotes ?? "")))))) {
+    return "pending";
   }
   if (checkpoint?.id === "LT-CORE-20" &&
     (checkpoint.status === "passed" || (checkpoint.status === "manual_passed" &&
@@ -711,6 +751,7 @@ export function selectRunnableCases(
       awaitingLiveMeetupEvidence ||
       (def.id === TEEN_POLICY_CASE_ID && effective === "manual_pending") ||
       (def.id === CORE_SHARED_LINE_CASE_ID && effective === "manual_pending") ||
+      (def.id === ACCOUNT_ERASURE_CASE_ID && effective === "manual_pending") ||
       (def.id === MARKETING_CACHE_CASE_ID && existing?.status === "manual_pending" && hasMarketingCacheReceipt(existing)) ||
       (existing?.status === "manual_pending" && hasVerifiedMarketingBudgetReceipt(existing)) ||
       (def.probeKey === "marketing_personas_live" && effective === "manual_pending")) {

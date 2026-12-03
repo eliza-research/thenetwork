@@ -30,6 +30,7 @@ import { stagedCalendarNegativeProbe } from "./calendar.ts";
 import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
 import { hasRecordedFriendsPlanQualification } from "./friends-plan-receipt.ts";
 import {
+  ACCOUNT_ERASURE_TESTS,
   FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
   FRIENDS_SIGNED_PLAN_TEST,
   FRIENDS_SIGNED_PLAN_TITLES,
@@ -1672,6 +1673,48 @@ const readVitestResults = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.
   })),
 })));
 
+const accountErasureAcceptance: ProbeHandler = async ctx => {
+  const port = localPostgresPort(ctx.env);
+  if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
+    return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "network-account-erasure-"));
+  try {
+    const reportPath = join(dir, "vitest.json");
+    const files = Object.entries(ACCOUNT_ERASURE_TESTS);
+    const titles = files.flatMap(([, tests]) => [...tests]);
+    const pattern = `(?:${titles.map(title => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`;
+    const proc = runSubprocess(process.execPath, [
+      "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
+      "--project", "integration", "--project", "e2e", "--maxWorkers=1",
+      "--reporter=json", "--outputFile", reportPath, "--testNamePattern", pattern, ...files.map(([file]) => file),
+    ], ctx.cwd, {
+      PATH: ctx.env.PATH, HOME: ctx.env.HOME, USER: ctx.env.USER, TMPDIR: ctx.env.TMPDIR,
+      OBSERVATORY_PG_PORT: String(port), REQUIRE_PG: "1",
+      OBSERVATORY_TEST_REQUIRE_RUNNING_PG: "1", LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+    }, 600_000);
+    const reports = proc.exitCode === 0 && existsSync(reportPath)
+      ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
+    const verifiedTests = files.flatMap(([file, tests]) => {
+      const assertions = reports.find(report => report.name === resolve(ctx.cwd, file))?.assertionResults;
+      return tests.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
+    });
+    const passed = verifiedTests.length === titles.length;
+    return {
+      status: passed ? "manual_pending" : "failed",
+      summary: passed
+        ? `${titles.length} named local erasure and retention tests passed. Record the staged private R2 evidence to complete ${ctx.caseDef.id}.`
+        : `${verifiedTests.length} of ${titles.length} required local tests passed. ${failureExcerpt(proc.stderr, proc.stdout)}`.trim(),
+      command: proc.commandLine,
+      exitCode: proc.exitCode,
+      needsScriptReview: !passed,
+      details: { verifiedTests },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const observatoryCostAcceptance: ProbeHandler = async ctx => {
   const port = configuredPostgresPort(ctx.env);
   if (!validLocalPostgresPort(port)) {
@@ -1982,6 +2025,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   marketing_budget_acceptance: marketingBudgetAcceptance,
   e2e_connector_probe: e2eConnectorProbe,
   security_suite_probe: securitySuiteProbe,
+  account_erasure_acceptance: accountErasureAcceptance,
   venue_catalog_audit: venueCatalogAudit,
   signed_meetup_feedback_acceptance: signedMeetupFeedbackProbe,
   signed_teen_policy_acceptance: signedTeenPolicyProbe,

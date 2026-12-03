@@ -54,6 +54,15 @@ export const CORE_SHARED_LINE_TESTS = {
 } as const;
 export const CORE_SHARED_LINE_TEST_TITLES = Object.values(CORE_SHARED_LINE_TESTS).flat();
 
+export const ACCOUNT_ERASURE_CASE_ID = "LT-CORE-33";
+export const ACCOUNT_ERASURE_TESTS = {
+  "tests/e2e/connector-signup.e2e.test.ts": ["LT-MCP-14 app leave keeps other grants and a draft until the verified owner erases the account"],
+  "packages/platform/test/notify-retention.pg.test.ts": ["app leave and whole-account erasure remove scoped receipts and incoming photo relay records"],
+  "packages/platform/test/photos.test.ts": ["R2PhotoStorage on an S3-compatible bucket: signed put, get and delete under photos/<key>; a missing key reads as none, another error is raised; leaving the app deletes the object"],
+  "packages/network/test/photo-relay.integration.test.ts": ["photo retention finishes a signed deletion behind a full page of storage failures"],
+  "packages/network/test/review-judge.integration.test.ts": ["erasure deletes the member's judgments, the purge keeps an old judgment of a member with an open safety case, and the request counter stays"],
+} as const;
+
 export const OBSERVATORY_COST_CASE_ID = "LT-OBS-06";
 export const OBSERVATORY_COST_TESTS = {
   "apps/observatory/test/cost-total.test.ts": [
@@ -569,7 +578,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "security_suite_probe",
   }),
   def({
-    id: "LT-CORE-33",
+    id: ACCOUNT_ERASURE_CASE_ID,
     suite: "core",
     title: "Retention Purge & Full Account Erasure Cascade",
     mode: "AUTO-LIVE",
@@ -577,8 +586,13 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     requiresEnv: [],
     requiresPostgres: true,
     estimatedMaxUsd: 0,
-    cleanupNote: "Verified in notify-retention.pg.test.ts and security suite.",
-    probeKey: "security_suite_probe",
+    cleanupNote: "Remove the staged fixture through whole-account erasure and verify that its private objects are gone.",
+    probeKey: "account_erasure_acceptance",
+    checklist: [
+      "Run the named local account erasure, grant, Notify, photo and safety retention tests with disposable PostgreSQL.",
+      "In an authorized staging private R2 bucket, record the synthetic fixture photo objects before whole-account erasure and verify zero objects for that fixture after the retention sweep.",
+      "Use JSON --notes with backendRevision, privateReceiptSha256, uploadedObjects and orphanedObjects. Keep tokens, object keys and photos in the private receipt.",
+    ],
   }),
   def({
     id: "LT-CORE-34",

@@ -28,6 +28,8 @@ import {
   hasRecordedFriendsPlanQualification,
 } from "./friends-plan-receipt.ts";
 import {
+  ACCOUNT_ERASURE_CASE_ID,
+  ACCOUNT_ERASURE_TESTS,
   FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
   CORE_SHARED_LINE_TEST_TITLES,
   TEEN_POLICY_TEST_TITLES,
@@ -751,6 +753,73 @@ describe("LT-CORE-08 photo-rating evidence", () => {
     const recorded = loadState(state);
     expect(recorded.cases["LT-CORE-08"]).toMatchObject({ status: "manual_passed", probeKey: "photo_rating_checklist", manualNotes: notes });
     expect(selectRunnableCases(LIVE_TEST_MANIFEST, recorded, { only: ["LT-CORE-08"], phase: 0 }).run).toEqual([]);
+  });
+});
+
+describe("LT-CORE-33 account erasure qualification", () => {
+  it("requires the named local receipt and a bounded staged R2 record before sign-off", () => {
+    const def = getCaseById(ACCOUNT_ERASURE_CASE_ID);
+    if (!def) throw new Error("Missing account erasure case");
+    expect(def).toMatchObject({
+      phase: 0, requiresEnv: [], requiresPostgres: true, estimatedMaxUsd: 0, probeKey: "account_erasure_acceptance",
+    });
+    expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
+
+    const state = createEmptyState();
+    const stage = {
+      backendRevision: "a".repeat(40), privateReceiptSha256: "b".repeat(64), uploadedObjects: 2, orphanedObjects: 0,
+    };
+    const notes = JSON.stringify(stage);
+    const signOff = (value = notes) => markManualCase(state, def, "pass", value);
+    const report = () => buildReportSummary([def], state, "state.json").totals;
+    for (const status of ["passed", "manual_passed"] as const) {
+      recordCaseResult(state, { ...def, probeKey: "security_suite_probe" }, { status, memoizedFromCaseId: "LT-CORE-32" });
+      expect(report()).toMatchObject({ pending: 1, passed: 0, manual_passed: 0 });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+      expect(() => signOff()).toThrow("named local erasure tests");
+    }
+
+    const dir = makeTempDir();
+    const expected = Object.values(ACCOUNT_ERASURE_TESTS).flat();
+    const writeReceipt = (verifiedTests: readonly string[], exitCode = 0) => writeCaseLog(dir, {
+      id: def.id, suite: def.suite, phase: def.phase, mode: def.mode, probeKey: def.probeKey,
+      startedAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:00:01Z", durationMs: 1000,
+      status: "manual_pending", summary: "Synthetic account erasure probe receipt", exitCode,
+      safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
+      details: { verifiedTests },
+    });
+    const logFile = writeReceipt(expected.slice(1));
+    recordCaseResult(state, def, { status: "manual_pending", logFile });
+    expect(() => signOff()).toThrow("named local erasure tests");
+    writeReceipt(expected, 1);
+    expect(() => signOff()).toThrow("named local erasure tests");
+    writeReceipt(expected);
+    expect(report()).toMatchObject({ manual_pending: 1, manual_passed: 0 });
+    expect(selectRunnableCases([def], state).skipped).toEqual([def]);
+    for (const invalid of [
+      "staging confirmed",
+      JSON.stringify({ ...stage, uploadedObjects: 0 }),
+      JSON.stringify({ ...stage, orphanedObjects: 1 }),
+      JSON.stringify({ ...stage, objectKeys: ["synthetic-key"] }),
+    ]) expect(() => signOff(invalid)).toThrow("redacted staged private R2 receipt");
+    expect(signOff()).toMatchObject({ status: "manual_passed", manualNotes: notes });
+    expect(report()).toMatchObject({ manual_pending: 0, manual_passed: 1 });
+    for (const content of ["", "malformed"]) {
+      if (content) writeFileSync(logFile, content);
+      else rmSync(logFile);
+      expect(report()).toMatchObject({ pending: 1, manual_passed: 0 });
+      expect(selectRunnableCases([def], state).run).toEqual([def]);
+    }
+  });
+
+  it("requires loopback PostgreSQL when an unrelated database URL is configured", async () => {
+    const def = getCaseById(ACCOUNT_ERASURE_CASE_ID);
+    if (!def) throw new Error("Missing account erasure case");
+    const env = { NETWORK_DATABASE_URL: "postgres://db.example.invalid/example" };
+    const blocked = await runPreflight([def], { env, postgresReachableOverride: false });
+    expect(blocked.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("127.0.0.1")] });
+    const invalid = await runPreflight([def], { env: { ...env, OBSERVATORY_PG_PORT: "54329" }, skipNetworkChecks: true });
+    expect(invalid.cases[0]).toMatchObject({ classification: "blocked", reasons: [expect.stringContaining("other than 54329")] });
   });
 });
 
