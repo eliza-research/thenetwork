@@ -1588,13 +1588,17 @@ const QR_LINKS_DEF: AdapterDefinition<QrLinksInput> = {
       },
     );
     if (!res.ok) throw new Error(`Dub.co HTTP ${res.status}`);
-    const ref =
-      typeof res.json["shortLink"] === "string"
-        ? res.json["shortLink"]
-        : typeof res.json["id"] === "string"
-          ? res.json["id"]
-          : null;
-    return { externalRef: ref, data: res.json };
+    const id = res.json["id"];
+    const shortLink = typeof res.json["shortLink"] === "string" ? res.json["shortLink"] : "";
+    const shortUrl = URL.parse(shortLink);
+    if (
+      typeof id !== "string" || !id.trim() || !shortUrl || shortUrl.username || shortUrl.password ||
+      (shortUrl.protocol !== "https:" &&
+       !(isLoopbackHttpUrl(provider.endpoint) && isLoopbackHttpUrl(shortLink)))
+    ) {
+      throw new Error("Dub.co link outcome is unknown. Check the link in Dub before retrying.");
+    }
+    return { externalRef: shortLink, data: res.json };
   },
 };
 
