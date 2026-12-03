@@ -343,7 +343,7 @@ export function App() {
         {s.workspace === "fleet" ? <FleetOpsWorkspace /> : null}
       </main>
 
-      <Toaster className="top-14 bottom-auto">
+      <Toaster className="bottom-4 left-4 right-auto">
         {s.toasts.map((toast) => (
           <Toast key={toast.id} variant={toast.tone} onDismiss={() => marketingStore.dismissToast(toast.id)}>
             {toast.message}

@@ -27,6 +27,7 @@ export type MockServiceName =
   | "apollo"
   | "gmail_web"
   | "llm"
+  | "wda"
   | "ops"
   | "discovery"
   | "turnstile";
@@ -324,9 +325,33 @@ export interface GmailWebState {
   accountsBySlot: Record<string, string>;
   googleOneSlots: string[];
   collapseRecipients: boolean;
+  showPreexistingDraft: boolean;
   fault: GmailWebFaultKind;
   sent: GmailWebSentRecord[];
   rows: GmailWebRowRecord[];
+}
+
+export interface WdaSessionRecord {
+  sessionId: string;
+  capabilities: Record<string, unknown>;
+  activeBundleId?: string;
+  createdAtMs: number;
+}
+
+export interface WdaActionRecord {
+  id: string;
+  sessionId: string;
+  kind: "create_session" | "delete_session" | "tap" | "keys" | "apps_launch" | "screenshot" | "battery_info";
+  payload?: Record<string, unknown>;
+  atMs: number;
+}
+
+export interface WdaState {
+  osVersion: string;
+  batteryLevel: number;
+  sessions: Map<string, WdaSessionRecord>;
+  actions: WdaActionRecord[];
+  closedSessions: number;
 }
 
 export interface ApolloOrganizationRecord {
@@ -358,11 +383,21 @@ export interface ApolloPersonRecord {
   organization: ApolloOrganizationRecord;
 }
 
+export interface ApolloMatchRequestRecord {
+  id: string;
+  reveal_personal_emails?: boolean;
+  reveal_phone_number?: boolean;
+  run_waterfall_email?: string | null;
+  run_waterfall_phone?: string | null;
+}
+
 export interface ApolloState {
   creditsUsed: number;
   creditLimit: number;
   searchCalls: number;
   matchCalls: number;
+  orgEnrichCalls: number;
+  matchRequests: ApolloMatchRequestRecord[];
   people: Map<string, ApolloPersonRecord>;
   organizations: Map<string, ApolloOrganizationRecord>;
 }
@@ -379,6 +414,7 @@ export interface LlmScriptedReply {
   reasoningTokens?: number;
   cachedTokens?: number;
   cacheWriteTokens?: number;
+  buyerCostMicro?: number;
   status?: number;
   errorBody?: Record<string, unknown>;
   retryAfterSec?: number;
@@ -397,11 +433,37 @@ export interface LlmCallRecord {
   finishReason: string;
   status: number;
   createdAtMs: number;
+  path?: string;
+  promptCacheKey?: string;
+  systemPrompt?: string;
+  userPrompt?: string;
+  requestHash?: string;
 }
 
 export interface LlmState {
   scripted: LlmScriptedReply[];
   calls: LlmCallRecord[];
+}
+
+export interface MockScriptedResponse {
+  id: string;
+  service: string;
+  pathPrefix?: string;
+  match?: string;
+  status?: number;
+  body?: unknown;
+  rawBody?: string;
+  contentType?: string;
+  once?: boolean;
+}
+
+export interface CapturedMockRequest {
+  service: string;
+  method: string;
+  path: string;
+  authorization: string | null;
+  bodyText: string;
+  bodyJson: unknown;
 }
 
 export interface MockSessionState {
@@ -439,7 +501,10 @@ export interface MockSessionState {
   gmailWeb: GmailWebState;
   apollo: ApolloState;
   llm: LlmState;
+  wda: WdaState;
   webhooks: Map<string, WebhookSubscription>;
+  scripts: MockScriptedResponse[];
+  capturedRequests: CapturedMockRequest[];
 }
 
 export const DEFAULT_MOCK_EPOCH_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
@@ -454,9 +519,20 @@ function createDefaultGmailWebState(): GmailWebState {
     },
     googleOneSlots: ["1"],
     collapseRecipients: false,
+    showPreexistingDraft: true,
     fault: "none",
     sent: [],
     rows: [],
+  };
+}
+
+function createDefaultWdaState(): WdaState {
+  return {
+    osVersion: "18.4",
+    batteryLevel: 0.78,
+    sessions: new Map(),
+    actions: [],
+    closedSessions: 0,
   };
 }
 
@@ -466,6 +542,8 @@ function createDefaultApolloState(): ApolloState {
     creditLimit: 5000,
     searchCalls: 0,
     matchCalls: 0,
+    orgEnrichCalls: 0,
+    matchRequests: [],
     people: new Map(),
     organizations: new Map(),
   };
@@ -525,7 +603,10 @@ export function createSessionState(sessionId: string, seed: number, startMs: num
     gmailWeb: createDefaultGmailWebState(),
     apollo: createDefaultApolloState(),
     llm: createDefaultLlmState(),
+    wda: createDefaultWdaState(),
     webhooks: new Map(),
+    scripts: [],
+    capturedRequests: [],
   };
 }
 

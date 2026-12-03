@@ -1354,7 +1354,7 @@ const SMS_VOICE_DEF: AdapterDefinition<SmsVoiceInput> = {
       "POST",
       provider.endpoint,
       {
-        authorization: `Bearer ${env["BLOOIO_API_KEY"] ?? ""}`,
+        authorization: `Bearer ${env["BLOOIO_API_KEY"]?.trim() || (resolveMockBaseUrl(env) ? "mock-blooio-key" : "")}`,
         "idempotency-key": idempotencyKey,
       },
       {

@@ -216,11 +216,11 @@ class MarketingStore {
 
   pushToast(tone: ToastItem["tone"], message: string) {
     const id = ++this.toastSeq;
-    const next = [...this.state.toasts.slice(-3), { id, tone, message }];
+    const next = [...this.state.toasts.slice(-1), { id, tone, message }];
     this.update({ toasts: next });
     setTimeout(() => {
       this.update({ toasts: this.state.toasts.filter((item) => item.id !== id) });
-    }, 4500);
+    }, tone === "destructive" ? 4500 : 3000);
   }
 
   dismissToast(id: number) {

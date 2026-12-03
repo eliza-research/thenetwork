@@ -442,6 +442,12 @@ export function FieldTrustWorkspace() {
               >
                 {tasks.map((task) => {
                   const assignee = humans.find((h) => h.id === task.assigneeHumanId);
+                  const workerAnnualCents = task.assigneeHumanId
+                    ? tasks
+                        .filter((t) => t.assigneeHumanId === task.assigneeHumanId && t.status !== "cancelled")
+                        .reduce((sum, t) => sum + t.amountCents, 0)
+                    : task.amountCents;
+                  const needsW9 = task.payoutRail !== "none" && workerAnnualCents > 50_000;
                   return (
                     <TableRow key={task.id}>
                       <DataCell>
@@ -451,7 +457,18 @@ export function FieldTrustWorkspace() {
                         </div>
                       </DataCell>
                       <DataCell muted>{`${humanize(task.taskKind)} · ${humanize(task.vendorChannel)}`}</DataCell>
-                      <DataCell muted>{humanize(task.payoutRail)}</DataCell>
+                      <DataCell muted>
+                        <div className="flex flex-col gap-1">
+                          <span>{humanize(task.payoutRail)}</span>
+                          {task.payoutRail !== "none" ? (
+                            <StatusMark
+                              tone={needsW9 && task.status !== "paid" ? "warn" : "ok"}
+                              label={needsW9 && task.status !== "paid" ? "W-9 required" : "W-9 on file"}
+                              showLabel
+                            />
+                          ) : null}
+                        </div>
+                      </DataCell>
                       <DataCell numeric>{formatUsdCents(task.amountCents)}</DataCell>
                       <DataCell>
                         <StatusMark
@@ -620,11 +637,18 @@ export function FieldTrustWorkspace() {
                     <DataCell muted>{claim.clusterId ?? "—"}</DataCell>
                     <DataCell numeric>{formatUsdCents(claim.amountCents)}</DataCell>
                     <DataCell>
-                      <StatusMark
-                        tone={claim.status === "approved" ? "ok" : claim.status === "quarantined" || claim.status === "rejected" ? "destructive" : "warn"}
-                        label={humanize(claim.status)}
-                        showLabel
-                      />
+                      <div className="flex flex-col gap-1">
+                        <StatusMark
+                          tone={claim.status === "approved" ? "ok" : claim.status === "quarantined" || claim.status === "rejected" ? "destructive" : "warn"}
+                          label={humanize(claim.status)}
+                          showLabel
+                        />
+                        {claim.reason && /w-?9/i.test(claim.reason) ? (
+                          <StatusMark tone="warn" label="W-9 required" showLabel />
+                        ) : claim.status === "approved" && claim.amountCents > 50_000 ? (
+                          <StatusMark tone="ok" label="W-9 on file" showLabel />
+                        ) : null}
+                      </div>
                     </DataCell>
                     <DataCell>
                       <div className="flex items-center gap-1">

@@ -22,6 +22,7 @@ import { handleOpsRequest } from "./services/ops.ts";
 import { handleS3Request } from "./services/s3.ts";
 import { advanceSocialEngagement, handleSocialRequest, triggerSocialInbound } from "./services/social.ts";
 import { handleTwilioRequest, triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
+import { handleWdaRequest } from "./services/wda.ts";
 import {
   DEFAULT_MOCK_EPOCH_MS,
   MockStateRegistry,
@@ -49,6 +50,7 @@ export { triggerBlooioInbound } from "./services/blooio.ts";
 export { createMockGmailClient, type MockGmailClient } from "./services/gmail-web.ts";
 export { triggerSocialInbound } from "./services/social.ts";
 export { triggerTwilioDtmf, triggerTwilioInboundSms } from "./services/twilio.ts";
+export { handleWdaRequest } from "./services/wda.ts";
 
 export interface MockServicesOptions {
   port?: number;
@@ -114,6 +116,7 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   if (pathname.startsWith("/ops/")) return "ops";
   if (pathname.startsWith("/gmail")) return "gmail_web";
   if (pathname.startsWith("/llm/")) return "llm";
+  if (pathname.startsWith("/wda")) return "wda";
   if (pathname.startsWith("/turnstile/")) return "turnstile";
   if (pathname.startsWith("/discovery/")) return "discovery";
   return null;
@@ -140,6 +143,8 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       gmailWebRows: state.gmailWeb.rows.length,
       apolloCreditsUsed: state.apollo.creditsUsed,
       llmCalls: state.llm.calls.length,
+      wdaSessions: state.wda.sessions.size,
+      wdaActions: state.wda.actions.length,
       webhooks: state.webhooks.size,
     };
   }
@@ -193,9 +198,19 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       accountsBySlot: state.gmailWeb.accountsBySlot,
       googleOneSlots: state.gmailWeb.googleOneSlots,
       collapseRecipients: state.gmailWeb.collapseRecipients,
+      showPreexistingDraft: state.gmailWeb.showPreexistingDraft,
       fault: state.gmailWeb.fault,
       sent: state.gmailWeb.sent,
       rows: state.gmailWeb.rows,
+    };
+  }
+  if (service === "wda") {
+    return {
+      osVersion: state.wda.osVersion,
+      batteryLevel: state.wda.batteryLevel,
+      sessions: [...state.wda.sessions.values()],
+      actions: state.wda.actions,
+      closedSessions: state.wda.closedSessions,
     };
   }
   if (service === "apollo") {
@@ -204,8 +219,20 @@ function summarizeServiceState(state: MockSessionState, service: string): Record
       creditLimit: state.apollo.creditLimit,
       searchCalls: state.apollo.searchCalls,
       matchCalls: state.apollo.matchCalls,
+      orgEnrichCalls: state.apollo.orgEnrichCalls,
+      matchRequests: state.apollo.matchRequests,
       peopleCount: state.apollo.people.size,
       organizationCount: state.apollo.organizations.size,
+    };
+  }
+  if (service === "requests") {
+    return {
+      requests: state.capturedRequests,
+    };
+  }
+  if (service === "scripts") {
+    return {
+      scripts: state.scripts,
     };
   }
   if (service === "llm") {
@@ -509,6 +536,30 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       });
     }
 
+    if (path === "/_mock/script") {
+      if (req.method === "POST") {
+        const body = await parseJsonBody(req);
+        const script = {
+          id: strField(body, "id") || registry.nextId(ctx.state, "mscr"),
+          service: strField(body, "service", "*"),
+          pathPrefix: strField(body, "pathPrefix") || undefined,
+          match: strField(body, "match") || undefined,
+          status: typeof body.status === "number" ? body.status : 200,
+          ...(body.body !== undefined ? { body: body.body } : {}),
+          ...(typeof body.rawBody === "string" ? { rawBody: body.rawBody } : {}),
+          contentType: strField(body, "contentType") || undefined,
+          once: body.once === true,
+        };
+        ctx.state.scripts.push(script);
+        return jsonResponse({ ok: true, script, total: ctx.state.scripts.length }, 201);
+      }
+      if (req.method === "DELETE") {
+        const removed = ctx.state.scripts.length;
+        ctx.state.scripts.length = 0;
+        return jsonResponse({ ok: true, removed });
+      }
+    }
+
     const stateMatch = /^\/_mock\/state\/([^/]+)$/.exec(path);
     if (stateMatch && req.method === "GET") {
       const svc = decodeURIComponent(stateMatch[1]!);
@@ -590,6 +641,66 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       }
     }
 
+    let capturedBodyText = "";
+    let capturedBodyJson: unknown = null;
+    if (detected && !url.pathname.startsWith("/s3/") && req.method !== "GET" && req.method !== "HEAD") {
+      capturedBodyText = await req.clone().text().catch(() => "");
+      if (capturedBodyText.trim().startsWith("{") || capturedBodyText.trim().startsWith("[")) {
+        try {
+          capturedBodyJson = JSON.parse(capturedBodyText);
+        } catch {
+          capturedBodyJson = null;
+        }
+      }
+    }
+    if (detected) {
+      ctx.state.capturedRequests.push({
+        service: detected,
+        method: req.method,
+        path: url.pathname,
+        authorization: req.headers.get("authorization"),
+        bodyText: capturedBodyText.slice(0, 8192),
+        bodyJson: capturedBodyJson,
+      });
+      if (ctx.state.capturedRequests.length > 500) {
+        ctx.state.capturedRequests.splice(0, ctx.state.capturedRequests.length - 500);
+      }
+    }
+
+    if (detected && ctx.state.scripts.length > 0) {
+      const idemHeader = req.headers.get("idempotency-key") ?? "";
+      const idx = ctx.state.scripts.findIndex((s) => {
+        if (s.service !== "*" && s.service !== detected) return false;
+        if (s.pathPrefix && !url.pathname.startsWith(s.pathPrefix)) return false;
+        if (s.match && !capturedBodyText.includes(s.match) && !idemHeader.includes(s.match)) return false;
+        return true;
+      });
+      if (idx >= 0) {
+        const hit = ctx.state.scripts[idx]!;
+        if (hit.once) ctx.state.scripts.splice(idx, 1);
+        const status = hit.status ?? 200;
+        const response =
+          hit.rawBody !== undefined
+            ? new Response(hit.rawBody, {
+                status,
+                headers: { "content-type": hit.contentType ?? "application/json; charset=utf-8" },
+              })
+            : jsonResponse(hit.body ?? {}, status);
+        traffic.record({
+          simTimeMs: registry.clock.now(),
+          sessionId,
+          service: detected,
+          method: req.method,
+          path: url.pathname,
+          status,
+          latencyMs: Math.round(performance.now() - t0),
+          requestSummary: { scripted: hit.id },
+          responseSummary: { status, scripted: hit.id },
+        });
+        return response;
+      }
+    }
+
     let result: ServiceResult | null = null;
     if (url.pathname.startsWith("/s3/")) {
       result = await handleS3Request(ctx, req, url);
@@ -597,6 +708,8 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       result = await handleGmailWebRequest(ctx, req, url);
     } else if (url.pathname.startsWith("/llm/")) {
       result = await handleLlmRequest(ctx, req, url);
+    } else if (url.pathname.startsWith("/wda")) {
+      result = await handleWdaRequest(ctx, req, url);
     } else if (url.pathname.startsWith("/social/")) {
       result = await handleSocialRequest(ctx, req, url);
     } else if (url.pathname.startsWith("/blooio/")) {
@@ -618,7 +731,7 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
     } else if (url.pathname.startsWith("/ops/") || url.pathname.startsWith("/turnstile/")) {
       result = await handleOpsRequest(ctx, req, url);
     } else if (url.pathname.startsWith("/discovery/")) {
-      result = handleDiscoveryRequest(ctx, req, url);
+      result = await handleDiscoveryRequest(ctx, req, url);
     }
 
     if (!result) {

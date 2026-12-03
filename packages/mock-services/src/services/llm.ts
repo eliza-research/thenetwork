@@ -1,4 +1,5 @@
-import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
+import { createHash } from "node:crypto";
+import { jsonResponse, numField, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { LlmScriptedReply } from "../state.ts";
 
 const LLM_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
@@ -44,6 +45,7 @@ export function addLlmScript(
     ...(typeof body.reasoningTokens === "number" ? { reasoningTokens: body.reasoningTokens } : {}),
     ...(typeof body.cachedTokens === "number" ? { cachedTokens: body.cachedTokens } : {}),
     ...(typeof body.cacheWriteTokens === "number" ? { cacheWriteTokens: body.cacheWriteTokens } : {}),
+    ...(typeof body.buyerCostMicro === "number" ? { buyerCostMicro: body.buyerCostMicro } : {}),
     ...(typeof body.status === "number" ? { status: body.status } : {}),
     ...(body.errorBody && typeof body.errorBody === "object"
       ? { errorBody: body.errorBody as Record<string, unknown> }
@@ -191,11 +193,26 @@ export async function handleLlmRequest(
     req.method === "POST" &&
     (subPath === "/v1/chat/completions" || subPath === "/chat/completions")
   ) {
-    const body = await parseJsonBody(req);
+    const rawBody = await req.text();
+    const requestHash = createHash("sha256").update(rawBody).digest("hex");
+    let body: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = rawBody ? JSON.parse(rawBody) : {};
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        body = parsed as Record<string, unknown>;
+      }
+    } catch {
+      body = {};
+    }
     const model = strField(body, "model", "gpt-6-luna");
+    const promptCacheKey = strField(body, "prompt_cache_key") || undefined;
     const messages = Array.isArray(body.messages)
       ? (body.messages as Array<Record<string, unknown>>)
       : [];
+    const systemMsg = messages.find((m) => m.role === "system");
+    const userMsg = messages.find((m) => m.role === "user");
+    const systemPrompt = typeof systemMsg?.content === "string" ? systemMsg.content : undefined;
+    const userPrompt = typeof userMsg?.content === "string" ? userMsg.content : undefined;
     if (messages.length === 0) {
       return {
         service: "llm",
@@ -270,7 +287,13 @@ export async function handleLlmRequest(
     const cacheWriteTokens = scripted?.cacheWriteTokens ?? 0;
     const reasoningEffort = strField(body, "reasoning_effort");
     const reasoningTokens =
-      scripted?.reasoningTokens ?? (reasoningEffort && reasoningEffort !== "minimal" ? 24 : 0);
+      scripted?.reasoningTokens !== undefined
+        ? scripted.reasoningTokens
+        : scripted?.completionTokens !== undefined
+          ? 0
+          : reasoningEffort && reasoningEffort !== "minimal"
+            ? 24
+            : 0;
     const completionTokens =
       scripted?.completionTokens !== undefined
         ? Math.max(scripted.completionTokens, reasoningTokens)
@@ -279,12 +302,15 @@ export async function handleLlmRequest(
             Math.min(numField(body, "max_completion_tokens", estimateTokens(content) + reasoningTokens), estimateTokens(content) + reasoningTokens),
           );
     const prices = MODEL_PRICES_MICRO[normalizeModel(model)] ?? MODEL_PRICES_MICRO["gpt-6-luna"]!;
-    const buyerCostMicro = Math.round(
-      Math.max(0, promptTokens - cachedTokens - cacheWriteTokens) * prices.input +
-        cachedTokens * prices.cachedInput +
-        cacheWriteTokens * prices.cacheWrite +
-        completionTokens * prices.output,
-    );
+    const buyerCostMicro =
+      scripted?.buyerCostMicro !== undefined
+        ? Math.round(scripted.buyerCostMicro)
+        : Math.round(
+            Math.max(0, promptTokens - cachedTokens - cacheWriteTokens) * prices.input +
+              cachedTokens * prices.cachedInput +
+              cacheWriteTokens * prices.cacheWrite +
+              completionTokens * prices.output,
+          );
 
     ctx.state.llm.calls.push({
       id,
@@ -298,6 +324,11 @@ export async function handleLlmRequest(
       finishReason,
       status: 200,
       createdAtMs: nowMs,
+      path: subPath,
+      promptCacheKey,
+      systemPrompt,
+      userPrompt,
+      requestHash,
     });
 
     const usage: Record<string, unknown> = {

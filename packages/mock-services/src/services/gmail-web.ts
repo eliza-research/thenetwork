@@ -140,6 +140,9 @@ export function configureGmailWeb(
   if (typeof body.collapseRecipients === "boolean") {
     gm.collapseRecipients = body.collapseRecipients;
   }
+  if (typeof body.showPreexistingDraft === "boolean") {
+    gm.showPreexistingDraft = body.showPreexistingDraft;
+  }
   if (typeof body.fault === "string") {
     setGmailWebFault(ctx, body.fault);
   }
@@ -153,6 +156,7 @@ export function configureGmailWeb(
     accountsBySlot: gm.accountsBySlot,
     googleOneSlots: gm.googleOneSlots,
     collapseRecipients: gm.collapseRecipients,
+    showPreexistingDraft: gm.showPreexistingDraft,
     fault: gm.fault,
     sentCount: gm.sent.length,
     rowCount: gm.rows.length,
@@ -197,6 +201,14 @@ function renderGmailSlotHtml(ctx: ServiceContext, slot: string, activeFault: Gma
   const rowsJson = JSON.stringify(gm.rows).replace(/</g, "\\u003c");
   const initialSeq = ctx.state.seq + 1;
   const sessionIdJson = JSON.stringify(ctx.state.sessionId);
+  const preexistingOpenHtml = gm.showPreexistingDraft
+    ? `      <div id="preexisting-open" role="dialog" aria-label="Preexisting Draft">
+        <div class="dlg-head">Preexisting Draft</div>
+        <input aria-label="To recipients" value="stale@example.test" />
+        <input name="subjectbox" value="Stale open draft" />
+        <div aria-label="Message Body" role="textbox" contenteditable="true">Old body</div>
+      </div>`
+    : "";
 
   return `<!doctype html>
 <html>
@@ -204,35 +216,238 @@ function renderGmailSlotHtml(ctx: ServiceContext, slot: string, activeFault: Gma
     <meta charset="utf-8" />
     <title>Mock Gmail (${escapeHtml(displayedAccount)})</title>
     <style>
-      body { font-family: sans-serif; padding: 16px; }
-      #compose-btn { display: inline-block; padding: 8px 14px; background: #1a73e8; color: #fff; border-radius: 6px; cursor: pointer; }
-      [role="dialog"] { margin-top: 12px; border: 1px solid #ccc; padding: 12px; border-radius: 8px; max-width: 560px; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #f6f8fc;
+        color: #1f1f1f;
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 24px;
+        background: #ffffff;
+        border-bottom: 1px solid #e1e5ee;
+      }
+      .brand-mark {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+        font-size: 16px;
+        color: #202124;
+      }
+      .brand-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: #ea4335;
+        color: #ffffff;
+        font-weight: 700;
+        font-size: 14px;
+      }
+      header a {
+        color: #1f1f1f;
+        text-decoration: none;
+        background: #edf2fc;
+        border: 1px solid #d3e3fd;
+        padding: 6px 12px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      main {
+        max-width: 1120px;
+        margin: 20px auto;
+        padding: 0 20px 48px;
+      }
+      .toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 16px;
+        gap: 12px;
+      }
+      #compose-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 20px;
+        background: #c2e7ff;
+        color: #001d35;
+        font-weight: 600;
+        border-radius: 16px;
+        cursor: pointer;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+      }
+      #compose-btn:hover { background: #b3dffc; }
+      .nav-pills { display: flex; gap: 8px; }
+      .nav-pills a {
+        color: #444746;
+        text-decoration: none;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: #ffffff;
+        border: 1px solid #e1e5ee;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .nav-pills a:hover { background: #eaf1fb; }
+      .mail-card {
+        background: #ffffff;
+        border: 1px solid #e1e5ee;
+        border-radius: 14px;
+        overflow: hidden;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      }
+      table#mail-rows {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      table#mail-rows tr.zA {
+        background: #ffffff;
+        transition: background 120ms ease;
+      }
+      table#mail-rows tr.zA:hover {
+        background: #f2f6fc;
+      }
+      table#mail-rows td {
+        border-bottom: 1px solid #eceff4;
+        padding: 12px 16px;
+        vertical-align: middle;
+      }
+      table#mail-rows tr:last-child td { border-bottom: none; }
+      table#mail-rows td.yW {
+        width: 240px;
+        font-weight: 600;
+        color: #1f1f1f;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      table#mail-rows span.bog {
+        font-weight: 600;
+        color: #1f1f1f;
+      }
+      table#mail-rows span.y2 {
+        color: #5f6368;
+      }
+      table#mail-rows td.xW {
+        width: 190px;
+        text-align: right;
+        color: #5f6368;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      [role="dialog"] {
+        margin: 16px 0;
+        background: #ffffff;
+        border: 1px solid #d5dbe7;
+        border-radius: 12px;
+        padding: 16px;
+        max-width: 560px;
+        box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+      }
+      .dlg-head {
+        font-weight: 600;
+        font-size: 13px;
+        color: #444746;
+        margin-bottom: 10px;
+      }
+      [role="dialog"] input[type="text"],
+      [role="dialog"] input[name="subjectbox"],
+      [role="dialog"] input[aria-label="To recipients"] {
+        width: 100%;
+        padding: 8px 10px;
+        margin: 4px 0 8px;
+        border: 1px solid #dadce0;
+        border-radius: 8px;
+        font-size: 13px;
+      }
       .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-      .chip { background: #e8f0fe; padding: 2px 8px; border-radius: 12px; font-size: 13px; }
-      [role="textbox"] { min-height: 90px; border: 1px solid #ddd; padding: 8px; margin: 8px 0; }
-      .toast { position: fixed; bottom: 16px; left: 16px; background: #202124; color: #fff; padding: 10px 14px; border-radius: 6px; }
-      table { width: 100%; border-collapse: collapse; margin-top: 16px; }
-      td { border-bottom: 1px solid #eee; padding: 6px; }
+      .chip {
+        background: #e8f0fe;
+        color: #1967d2;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .attachments { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+      .attachment-chip {
+        background: #f1f3f4;
+        color: #3c4043;
+        padding: 3px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+      }
+      [role="textbox"] {
+        min-height: 100px;
+        border: 1px solid #dadce0;
+        border-radius: 8px;
+        padding: 10px;
+        margin: 8px 0;
+        background: #ffffff;
+      }
+      .gmail_signature {
+        margin-top: 12px;
+        color: #5f6368;
+        font-size: 12px;
+      }
+      [role="button"][aria-label^="Send"] {
+        display: inline-block;
+        margin-top: 10px;
+        padding: 8px 18px;
+        background: #0b57d0;
+        color: #ffffff;
+        border-radius: 999px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .toast {
+        position: fixed;
+        bottom: 20px;
+        left: 20px;
+        background: #202124;
+        color: #ffffff;
+        padding: 12px 16px;
+        border-radius: 8px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+        font-size: 13px;
+      }
+      .toast a { color: #8ab4f8; margin-left: 8px; }
     </style>
   </head>
   <body>
     <header>
+      <div class="brand-mark"><span class="brand-badge">M</span><span>Local Mail</span></div>
       <a aria-label="${escapeHtml(ariaLabel)}" href="https://accounts.google.com/SignOutOptions">${escapeHtml(displayedAccount)}</a>
     </header>
     <main>
-      <div gh="cm" role="button" id="compose-btn">Compose</div>
+      <div class="toolbar">
+        <div gh="cm" role="button" id="compose-btn">Compose</div>
+        <nav class="nav-pills">
+          <a href="#inbox">Inbox</a>
+          <a href="#sent">Sent</a>
+        </nav>
+      </div>
       <div id="stale-minimized" role="dialog" style="display:none" aria-label="Minimized Draft">
         <input name="subjectbox" value="Old minimized draft" />
         <input type="file" name="Filedata" />
       </div>
-      <div id="preexisting-open" role="dialog" aria-label="Preexisting Draft">
-        <input aria-label="To recipients" value="stale@example.test" />
-        <input name="subjectbox" value="Stale open draft" />
-        <div aria-label="Message Body" role="textbox" contenteditable="true">Old body</div>
-      </div>
+${preexistingOpenHtml}
       <div id="compose-host"></div>
       <div id="toast-host"></div>
-      <table id="mail-rows"><tbody></tbody></table>
+      <div class="mail-card">
+        <table id="mail-rows"><tbody></tbody></table>
+      </div>
     </main>
     <script>
       const SLOT = ${JSON.stringify(slot)};
@@ -563,6 +778,7 @@ export interface MockGmailClient {
     accountsBySlot?: Record<string, string>;
     googleOneSlots?: string[];
     collapseRecipients?: boolean;
+    showPreexistingDraft?: boolean;
     fault?: GmailWebFaultKind;
     clearSent?: boolean;
     clearRows?: boolean;

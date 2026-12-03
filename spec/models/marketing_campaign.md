@@ -65,6 +65,7 @@ module marketing_campaign {
   pure val COLD_COOLDOWN_DAYS = 14
   pure val MAX_COLD_TOUCHES_30D = 2
   pure val MAX_UNANSWERED_COLD = 2
+  pure val MAX_STOP_RATE_BPS = 500
 
   pure val TASKS = Set("t1", "t2", "t3", "t4")
   pure val WORKERS = Set("adult_a", "adult_b", "minor_16", "unknown_age")
@@ -74,6 +75,8 @@ module marketing_campaign {
   pure val VIDEOS = Set("v1", "v2")
   pure val BD_DEALS = Set("bd1", "bd2")
   pure val LINE_TYPES = Set("postpaid", "mvno", "voip")
+  pure val CONTACTED_SAMPLES = Set(20, 100)
+  pure val STOPPED_SAMPLES = Set(0, 1, 2, 5, 6)
 
   pure val RAILS = Set("fiat_stripe", "fiat_tremendous", "slop_cash")
   pure val RISK_DIALS = Set("conservative", "balanced", "blitz", "lockdown")
@@ -257,6 +260,14 @@ module marketing_campaign {
     contractSigned: bool,
   }
 
+  type StopRateCheckEvent = {
+    seq: int,
+    contactedCount: int,
+    stoppedCount: int,
+    maxStopRateBps: int,
+    triggered: bool,
+  }
+
   type State = {
     billingArmed: bool,
     riskDial: str,
@@ -285,6 +296,7 @@ module marketing_campaign {
     localGmailSends: Set[LocalGmailSendEvent],
     videoPublishes: Set[VideoPublishEvent],
     bdLiveEvents: Set[BdLiveEvent],
+    stopRateChecks: Set[StopRateCheckEvent],
     blockedUnderage: int,
     blockedBudget: int,
     blockedSlopCash: int,
@@ -450,6 +462,13 @@ module marketing_campaign {
     deviceEnvelopeOk(dev.batteryPct, dev.tempC, dev.actionsToday, dev.warmupCap, dev.needsTakeover, riskDial),
   }
 
+  pure def stopRateExceedsCeiling(
+    contactedCount: int,
+    stoppedCount: int,
+    maxStopRateBps: int
+  ): bool =
+    contactedCount > 0 and stoppedCount * 10000 > contactedCount * maxStopRateBps
+
   pure def canSendLocalGmail(
     ct: ContactState,
     sentToday: int,
@@ -530,6 +549,7 @@ module marketing_campaign {
       localGmailSends: Set(),
       videoPublishes: Set(),
       bdLiveEvents: Set(),
+      stopRateChecks: Set(),
       blockedUnderage: 0,
       blockedBudget: 0,
       blockedSlopCash: 0,
@@ -1051,6 +1071,25 @@ module marketing_campaign {
     }
   }
 
+  action evaluateStopRateCeiling(contactedCount: int, stoppedCount: int): bool = {
+    val triggered = stopRateExceedsCeiling(contactedCount, stoppedCount, MAX_STOP_RATE_BPS)
+    all {
+      CONTACTED_SAMPLES.contains(contactedCount),
+      STOPPED_SAMPLES.contains(stoppedCount),
+      s' = {
+        ...s,
+        nextSeq: s.nextSeq + 1,
+        stopRateChecks: s.stopRateChecks.union(Set({
+          seq: s.nextSeq,
+          contactedCount: contactedCount,
+          stoppedCount: stoppedCount,
+          maxStopRateBps: MAX_STOP_RATE_BPS,
+          triggered: triggered,
+        })),
+      },
+    }
+  }
+
   action dailyReset: bool = all {
     s' = {
       ...s,
@@ -1219,6 +1258,11 @@ module marketing_campaign {
       nondet deal = BD_DEALS.filter(id => s.bdDeals.get(id).stage == "negotiating").oneOf()
       activateBdDeal(deal)
     },
+    {
+      nondet contacted = CONTACTED_SAMPLES.oneOf()
+      nondet stopped = STOPPED_SAMPLES.oneOf()
+      evaluateStopRateCeiling(contacted, stopped)
+    },
     dailyReset,
   }
 
@@ -1359,6 +1403,11 @@ module marketing_campaign {
     s.bdLiveEvents.forall(e => e.dtmfVerified and e.contractSigned),
   }
 
+  val inv_stop_rate_ceiling_exact = and {
+    s.stopRateChecks.forall(e => e.triggered iff stopRateExceedsCeiling(e.contactedCount, e.stoppedCount, e.maxStopRateBps)),
+    s.stopRateChecks.forall(e => (e.stoppedCount * 10000 == e.contactedCount * e.maxStopRateBps) implies not(e.triggered)),
+  }
+
   val safety = and {
     inv_adult_only_paid,
     inv_budget_never_exceeded,
@@ -1374,6 +1423,7 @@ module marketing_campaign {
     inv_local_gmail_safety,
     inv_video_qa_required_before_publish,
     inv_bd_dtmf_required_before_live,
+    inv_stop_rate_ceiling_exact,
   }
 
   // ---------------------------------------------------------------- reachability witnesses
@@ -1433,6 +1483,9 @@ module marketing_campaign {
 
   val witness_bd_dtmf_blocked =
     s.blockedBdDtmf == 0
+
+  val witness_stop_rate_spike_triggered =
+    not(s.stopRateChecks.exists(e => e.triggered))
 
   // ---------------------------------------------------------------- deterministic traces
   run humanPaidWithProofHappyPathTest =
@@ -1744,6 +1797,20 @@ module marketing_campaign {
         assert(s.videoPublishes.size() == 1),
         assert(s.blockedBdDtmf == 2),
         assert(s.bdLiveEvents.size() == 1),
+        assert(safety),
+        s' = s,
+      })
+
+  run stopRateCeilingEqualityTest =
+    init
+      .then(evaluateStopRateCeiling(20, 1))
+      .then(evaluateStopRateCeiling(100, 5))
+      .then(evaluateStopRateCeiling(20, 2))
+      .then(evaluateStopRateCeiling(100, 6))
+      .then(all {
+        assert(s.stopRateChecks.size() == 4),
+        assert(s.stopRateChecks.filter(e => e.triggered).size() == 2),
+        assert(s.stopRateChecks.filter(e => not(e.triggered)).size() == 2),
         assert(safety),
         s' = s,
       })

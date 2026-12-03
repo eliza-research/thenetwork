@@ -2699,13 +2699,24 @@ export class MemoryMarketingStore implements MarketingStore {
     to: GmailDraftStatus | "blocked_stop" | "blocked_policy",
     openingBefore?: Date,
   ): Promise<OutreachMessage | null> {
-    if (to !== "blocked_stop" && to !== "blocked_policy") {
-      if (!canTransitionGmailDraftStatus(from, to)) return Promise.resolve(null);
-    }
     const rec = this.outreach.get(id);
     const msg = rec?.message;
     if (!rec || !msg || msg.status !== from) return Promise.resolve(null);
-    if (openingBefore && (!msg.gmailOpeningAt || Date.parse(msg.gmailOpeningAt) > openingBefore.getTime())) {
+    const recoveryElapsed = openingBefore
+      ? Boolean(msg.gmailOpeningAt && Date.parse(msg.gmailOpeningAt) <= openingBefore.getTime())
+      : true;
+    if (to !== "blocked_stop" && to !== "blocked_policy") {
+      if (
+        !canTransitionGmailDraftStatus(from, to, {
+          draftVerified: from === "gmail_opening" && to === "gmail_review",
+          recoveryElapsed: from === "gmail_opening" && to === "gmail_pending" ? recoveryElapsed : false,
+          partialDiscarded: from === "gmail_uncertain" && to === "gmail_pending",
+        })
+      ) {
+        return Promise.resolve(null);
+      }
+    }
+    if (openingBefore && !recoveryElapsed) {
       return Promise.resolve(null);
     }
     const updated: OutreachMessage = {
@@ -2724,7 +2735,14 @@ export class MemoryMarketingStore implements MarketingStore {
     externalRef?: string | null,
   ): Promise<OutreachMessage | null> {
     const targetState = outcome === "discarded" ? "gmail_discarded" : "sent";
-    if (!canTransitionGmailDraftStatus(expectedStatus, targetState)) return null;
+    if (
+      !canTransitionGmailDraftStatus(expectedStatus, targetState, {
+        partialDiscarded: outcome === "discarded" && expectedStatus === "gmail_uncertain",
+        operatorConfirmedSend: outcome === "sent",
+      })
+    ) {
+      return null;
+    }
     const rec = this.outreach.get(id);
     const msg = rec?.message;
     if (!rec || !msg || msg.status !== expectedStatus) return null;
@@ -6811,7 +6829,15 @@ export class PgMarketingStore implements MarketingStore {
     openingBefore?: Date,
   ): Promise<OutreachMessage | null> {
     if (to !== "blocked_stop" && to !== "blocked_policy") {
-      if (!canTransitionGmailDraftStatus(from, to)) return null;
+      if (
+        !canTransitionGmailDraftStatus(from, to, {
+          draftVerified: from === "gmail_opening" && to === "gmail_review",
+          recoveryElapsed: from === "gmail_opening" && to === "gmail_pending",
+          partialDiscarded: from === "gmail_uncertain" && to === "gmail_pending",
+        })
+      ) {
+        return null;
+      }
     }
     const claimedAt = to === "gmail_opening" ? new Date(this.clock.now()) : null;
     const row = firstRow(await this.sql`
@@ -6831,7 +6857,14 @@ export class PgMarketingStore implements MarketingStore {
     externalRef?: string | null,
   ): Promise<OutreachMessage | null> {
     const targetState = outcome === "discarded" ? "gmail_discarded" : "sent";
-    if (!canTransitionGmailDraftStatus(expectedStatus, targetState)) return null;
+    if (
+      !canTransitionGmailDraftStatus(expectedStatus, targetState, {
+        partialDiscarded: outcome === "discarded" && expectedStatus === "gmail_uncertain",
+        operatorConfirmedSend: outcome === "sent",
+      })
+    ) {
+      return null;
+    }
     return this.sql.begin(async (tx) => {
       if (outcome === "discarded") {
         const row = firstRow(await tx`

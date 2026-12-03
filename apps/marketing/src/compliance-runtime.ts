@@ -195,6 +195,16 @@ const ENTROPY_MAX_HAMMING = 3;
 const ENTROPY_MAX_NEAR_DUPLICATES = 25;
 const ENTROPY_MAX_ENTRIES_PER_SCOPE = 256;
 
+const DEFAULT_AIMD_CONFIG = {
+  minConcurrency: 1,
+  maxConcurrency: 12,
+  initialConcurrency: 4,
+  additiveStep: 1,
+  decreaseFactor: 0.5,
+  healthyWindow: 8,
+  baselineLatencyMs: 1200,
+} as const;
+
 export class MarketingComplianceRuntime {
   readonly env: Record<string, string | undefined>;
   readonly clock: Clock;
@@ -343,15 +353,7 @@ export class MarketingComplianceRuntime {
     if (!controller) {
       controller = new AimdController({
         clock: this.clock,
-        config: {
-          minConcurrency: 1,
-          maxConcurrency: 12,
-          initialConcurrency: 4,
-          additiveStep: 1,
-          decreaseFactor: 0.5,
-          healthyWindow: 8,
-          baselineLatencyMs: 1200,
-        },
+        config: DEFAULT_AIMD_CONFIG,
       });
       this.aimdByProvider.set(key, controller);
     }
@@ -686,7 +688,13 @@ export class MarketingComplianceRuntime {
 
   async hydrateFromStore(
     store: Pick<MarketingStore, "getRuntimeState" | "listContactSuppressions">,
-  ): Promise<{ breakersRestored: number; suppressionsRestored: number; gcraRestored: number; entropyRestored: number }> {
+  ): Promise<{
+    breakersRestored: number;
+    aimdRestored: number;
+    suppressionsRestored: number;
+    gcraRestored: number;
+    entropyRestored: number;
+  }> {
     let breakersRestored = 0;
     const savedBreakers = await store
       .getRuntimeState<Record<string, BreakerSnapshot>>("compliance:breakers")
@@ -705,6 +713,27 @@ export class MarketingComplianceRuntime {
           }),
         );
         breakersRestored += 1;
+      }
+    }
+
+    let aimdRestored = 0;
+    const savedAimd = await store
+      .getRuntimeState<Record<string, Partial<AimdSnapshot>>>("compliance:aimd")
+      .catch(() => null);
+    if (savedAimd && typeof savedAimd === "object") {
+      for (const [scope, snap] of Object.entries(savedAimd)) {
+        if (!snap || typeof snap !== "object") continue;
+        const key = scope.trim().toLowerCase();
+        if (!key) continue;
+        this.aimdByProvider.set(
+          key,
+          new AimdController({
+            clock: this.clock,
+            config: DEFAULT_AIMD_CONFIG,
+            initial: snap,
+          }),
+        );
+        aimdRestored += 1;
       }
     }
 
@@ -786,7 +815,7 @@ export class MarketingComplianceRuntime {
       offset += page.length;
     }
     const suppressionsRestored = this._suppression.mergeDelta(allRecords);
-    return { breakersRestored, suppressionsRestored, gcraRestored, entropyRestored };
+    return { breakersRestored, aimdRestored, suppressionsRestored, gcraRestored, entropyRestored };
   }
 
   getEntropySnapshot(): Record<string, PersistedEntropyEntry[]> {
@@ -814,6 +843,7 @@ export class MarketingComplianceRuntime {
     }
     await Promise.all([
       store.setRuntimeState("compliance:breakers", this.getBreakerSnapshots()),
+      store.setRuntimeState("compliance:aimd", this.getAimdSnapshots()),
       store.setRuntimeState("compliance:gcra", gcraSnap),
       store.setRuntimeState("compliance:entropy", this.getEntropySnapshot()),
     ]);
