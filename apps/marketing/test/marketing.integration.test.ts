@@ -6,14 +6,17 @@ import { createHash, createHmac } from "node:crypto";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import * as Schema from "effect/Schema";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import type { LLM } from "../../../packages/core/src/llm.ts";
+import { DEFAULT_MODEL, usageOf, type LLM } from "../../../packages/core/src/llm.ts";
 import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../../packages/db/dev-pg.ts";
 import { PgPeopleStore } from "../../../packages/platform/src/pg-store.ts";
 import { keyedHash } from "../../../packages/platform/src/phone.ts";
+import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, type MarketingCacheAttempt } from "../../../scripts/live-test/marketing-cache-receipt.ts";
+import { atomicWriteFileSync } from "../../../scripts/live-test/state.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import {
   AgentLifecycleManager,
@@ -88,6 +91,79 @@ function firstRow<T>(rows: unknown): T {
   return item;
 }
 
+const parseCacheProbeRequest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+  model: Schema.Literal(DEFAULT_MODEL),
+  max_completion_tokens: Schema.Int,
+})));
+const parseCacheProbeResponse = Schema.decodeUnknownSync(Schema.Struct({
+  model: Schema.String,
+  usage: Schema.Struct({
+    buyer_cost_micro: Schema.optional(Schema.Number),
+    cost: Schema.optional(Schema.Number),
+  }),
+}));
+
+const surplusCacheEndpoint = "https://api.surplusintelligence.ai/v1/chat/completions";
+
+function watchCacheProvider(origin: string, providerEndpoint: string, receiptPath?: string) {
+  const attempts: MarketingCacheAttempt[] = [];
+  const writeReceipt = () => {
+    if (receiptPath !== undefined) atomicWriteFileSync(receiptPath, JSON.stringify(attempts));
+  };
+  const fetchOriginal = globalThis.fetch;
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const target = new URL(input instanceof Request ? input.url : input);
+    if (target.origin === origin) return fetchOriginal(input, { ...init, redirect: "error" });
+    if (target.href !== providerEndpoint ||
+      init?.method !== "POST" || typeof init.body !== "string" || attempts.length >= MARKETING_CACHE_REQUESTS ||
+      attempts.reduce((sum, attempt) => sum + attempt.costMicros, 0) >= MARKETING_CACHE_BUDGET_USD * 1_000_000 / 2) {
+      throw new Error("Marketing cache test refused an outbound request");
+    }
+    const request = parseCacheProbeRequest(init.body);
+    if (request.max_completion_tokens < 1 || request.max_completion_tokens > 700) {
+      throw new Error("Marketing cache test refused a model request above its completion limit");
+    }
+    const attempt: MarketingCacheAttempt = {
+      requestHash: createHash("sha256").update(init.body).digest("hex"),
+      status: 0,
+      model: request.model,
+      promptTokens: 0,
+      cachedPromptTokens: 0,
+      completionTokens: 0,
+      reasoningTokens: 0,
+      costMicros: 0,
+      providerReportedCost: false,
+      latencyMs: 0,
+    };
+    const attemptIndex = attempts.length;
+    attempts.push(attempt);
+    writeReceipt();
+    const sentAt = performance.now();
+    const response = await fetchOriginal(input, { ...init, redirect: "error" });
+    const responded = { ...attempt, status: response.status, latencyMs: Math.round(performance.now() - sentAt) };
+    attempts[attemptIndex] = responded;
+    writeReceipt();
+    const raw: unknown = await response.clone().json().catch(() => undefined);
+    if (response.ok) {
+      const parsed = parseCacheProbeResponse(raw);
+      const { usage, costMicro } = usageOf(raw, DEFAULT_MODEL);
+      attempts[attemptIndex] = {
+        ...responded,
+        model: parsed.model,
+        promptTokens: usage.promptTokens,
+        cachedPromptTokens: usage.cachedPromptTokens ?? 0,
+        completionTokens: usage.completionTokens,
+        reasoningTokens: usage.reasoningTokens,
+        costMicros: Math.round(costMicro),
+        providerReportedCost: parsed.usage.buyer_cost_micro !== undefined || parsed.usage.cost !== undefined,
+      };
+      writeReceipt();
+    }
+    return response;
+  });
+  return { attempts, restore: () => fetchSpy.mockRestore() };
+}
+
 describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 integration", () => {
   const fixedNow = Date.parse("2026-11-26T15:00:00.000Z");
   let currentNow = fixedNow;
@@ -101,6 +177,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   let daemon!: MarketingAutopilotDaemon;
   let deviceBridge!: DeviceBridge;
   let stopServer: (() => Promise<void>) | undefined;
+  let restoreCacheFetch: (() => void) | undefined;
+  let stopCacheProvider: (() => Promise<void>) | undefined;
 
   let cliCalls: Array<{ cmd: readonly string[]; env: Record<string, string | undefined> }> = [];
   let failPrimaryCodex = false;
@@ -329,7 +407,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   let creatorTaskId = "";
   let creatorQrBatch = "";
 
-  async function startIntegrationServer() {
+  async function startIntegrationServer(model?: { key: string; baseUrl?: string }) {
     const started = await createMarketingServer({
       store,
       clock,
@@ -338,17 +416,25 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       token: "test-marketing-bearer-token-2026",
       deviceBridge,
       discoveryFetch: mockDiscoveryFetch,
-      cliRunner: mockCliRunner,
+      cliRunner: model ? undefined : mockCliRunner,
       env: {
         PLATFORM_HASH_KEY: TEST_PLATFORM_HASH_KEY,
         MARKETING_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
         MARKETING_SLOP_CASH_ENABLED: "0",
         MARKETING_LIVE_SEND: "0",
         MARKETING_LIVE_DEVICE: "0",
-        DATABASE_URL: "postgres://secret:should-not-leak@localhost/db",
-        STRIPE_SECRET_KEY: "sk_live_secret_must_never_leak",
-        RESEND_API_KEY: "re_secret_must_never_leak",
-        MARKETING_TOKEN: "tok_secret_must_never_leak",
+        ...(model ? {
+          SURPLUS_API_KEY: model.key,
+          SURPLUS_BASE_URL: model.baseUrl,
+          MARKETING_LIVE_AGENTS: "1",
+          MARKETING_LIVE_BILLING: "0",
+          MARKETING_DAILY_COST_CAP_MICROS: String(MARKETING_CACHE_BUDGET_USD * 1_000_000),
+        } : {
+          DATABASE_URL: "postgres://secret:should-not-leak@localhost/db",
+          STRIPE_SECRET_KEY: "sk_live_secret_must_never_leak",
+          RESEND_API_KEY: "re_secret_must_never_leak",
+          MARKETING_TOKEN: "tok_secret_must_never_leak",
+        }),
       },
     });
     baseUrl = started.url;
@@ -377,6 +463,8 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
 
   afterAll(async () => {
     await stopServer?.();
+    await stopCacheProvider?.();
+    restoreCacheFetch?.();
     await store?.close();
     await sql?.close();
     await dropIsolatedMarketingDb();
@@ -5538,13 +5626,42 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
   test(
     "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks",
     async () => {
+      const receiptPath = process.env.LIVE_TEST_MARKETING_CACHE_RECEIPT;
+      const live = receiptPath !== undefined;
+      const surplusKey = live ? process.env.SURPLUS_API_KEY?.trim() : "synthetic-loopback-provider-key";
+      if (!surplusKey) throw new Error("Marketing cache live receipt requires a Surplus credential");
+      const drafts = [
+        "Orientation starts at the community center. Please join us for a short welcome.",
+        "Please join the volunteer orientation at the community center.",
+      ];
+      const fixture = live ? undefined : await serveHttp({
+        hostname: "127.0.0.1", port: 0, fetch: request => {
+          const draft = drafts.shift();
+          if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/chat/completions" || draft === undefined) {
+            return new Response(null, { status: 400 });
+          }
+          return Response.json({
+            model: DEFAULT_MODEL,
+            choices: [{ message: { content: draft }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 327, completion_tokens: 90 + drafts.length, buyer_cost_micro: 17 + drafts.length },
+          });
+        },
+      });
+      if (fixture) stopCacheProvider = () => fixture.stop(true);
+      await stopServer?.();
+      const baseUrl = fixture ? new URL("/v1", fixture.url).href : undefined;
+      const providerEndpoint = fixture ? new URL("/v1/chat/completions", fixture.url).href : surplusCacheEndpoint;
+      const started = await startIntegrationServer({ key: surplusKey, baseUrl });
+      const { attempts, restore } = watchCacheProvider(new URL(started.url).origin, providerEndpoint, receiptPath);
+      restoreCacheFetch = restore;
+      const initialOutreach = await sql`select count(*)::int as count from marketing.outreach_messages`;
       const agent = await store.upsertAgent({
         personaId: "operator",
         displayName: "The Operator",
         appId: "ntwrk",
-        provider: "chatgpt",
-        authMode: "cli",
-        sessionRef: "sub:chatgpt:operator",
+        provider: "surplus",
+        authMode: "api",
+        sessionRef: "api:surplus:operator",
         sessionHealthy: true,
         failoverProvider: null,
         dailyTurnCap: 80,
@@ -5569,16 +5686,21 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       });
       expect(first.id).not.toBe(second.id);
 
+      const previousTrajectoryIds = new Set((await store.listLlmTrajectories({ agentId: agent.id })).map(row => row.id));
+      const previousCostIds = new Set((await sql<{ id: string }[]>`
+        select id from network.cost_ledger where kind = 'llm' and provider = 'surplus' and app_id = 'ntwrk'
+      `).map(row => row.id));
+
       const prompt = "Draft a short note about the neighborhood volunteer orientation.";
       const lastMessageText = "What time is orientation?";
       const path = `/api/agents/${agent.id}/tick`;
-      const baselineCalls = cliCalls.length;
       const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
       const tick = async (targetHumanId: string, dryRun: boolean) => {
         const result = await api<AgentTurnResult>("POST", path, {
           prompt,
           lastMessageText,
           targetHumanId,
+          allowFailover: false,
           dryRun,
         });
         expect(result.status).toBe(200);
@@ -5589,28 +5711,24 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
       const firstPreview = await tick(first.id, true);
       expect(firstPreview).toMatchObject({ cached: false });
       expect(firstPreview.outputText).toMatch(/^\[dry-run:/);
-      expect(cliCalls.length - baselineCalls).toBe(0);
+      expect(attempts).toHaveLength(0);
       const firstProvider = await tick(first.id, false);
-      expect(firstProvider).toMatchObject({
-        cached: false,
-        outputText: "Executed safe NYC growth turn via codex",
-      });
-      expect(cliCalls.length - baselineCalls).toBe(1);
+      expect(firstProvider).toMatchObject({ cached: false });
+      expect(attempts).toHaveLength(1);
       expect(await tick(first.id, false)).toMatchObject({
         cached: true,
         outputText: firstProvider.outputText,
         ...usage,
       });
-      expect(cliCalls.length - baselineCalls).toBe(1);
+      expect(attempts).toHaveLength(1);
 
       const secondProvider = await tick(second.id, false);
       expect(secondProvider).toMatchObject({
         cached: false,
-        outputText: firstProvider.outputText,
         promptHash: firstProvider.promptHash,
       });
-      expect(cliCalls.length - baselineCalls).toBe(2);
-      expect(await tick(second.id, false)).toMatchObject({ cached: true, ...usage });
+      expect(attempts).toHaveLength(MARKETING_CACHE_REQUESTS);
+      expect(await tick(second.id, false)).toMatchObject({ cached: true, outputText: secondProvider.outputText, ...usage });
       const secondPreview = await tick(second.id, true);
       expect(secondPreview).toMatchObject({ cached: false });
       expect(secondPreview.outputText).toMatch(/^\[dry-run:/);
@@ -5619,7 +5737,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         outputText: secondPreview.outputText,
         ...usage,
       });
-      expect(cliCalls.length - baselineCalls).toBe(2);
+      expect(attempts).toHaveLength(MARKETING_CACHE_REQUESTS);
 
       const tasks = [
         ["CHECK_STOP: STOP", "opt_out_check", { optedOut: true, match: "exact" }],
@@ -5637,7 +5755,7 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         }],
       ] as const;
       for (const [taskPrompt, rule, expectedOutput] of tasks) {
-        const result = await api<AgentTurnResult>("POST", path, { prompt: taskPrompt, dryRun: false });
+        const result = await api<AgentTurnResult>("POST", path, { prompt: taskPrompt, dryRun: false, allowFailover: false });
         expect(result.status, rule).toBe(200);
         expect(result.data, rule).toMatchObject({
           ok: true,
@@ -5647,7 +5765,41 @@ describe.skipIf(!pgAvailable)("@thenetwork/marketing Postgres + HTTP Pass-2 inte
         });
         expect(JSON.parse(result.data.outputText ?? "null"), rule).toMatchObject(expectedOutput);
       }
-      expect(cliCalls.length - baselineCalls).toBe(2);
+      expect(attempts).toHaveLength(MARKETING_CACHE_REQUESTS);
+      expect(await sql`select count(*)::int as count from marketing.outreach_messages`).toEqual(initialOutreach);
+      expect(attempts[0]?.requestHash).toEqual(attempts[1]?.requestHash);
+      for (const [i, result] of [firstProvider, secondProvider].entries()) {
+        const attempt = attempts[i]!;
+        expect(attempt).toMatchObject({ status: 200, model: DEFAULT_MODEL, providerReportedCost: true });
+        expect(attempt.costMicros).toBeGreaterThan(0);
+        expect(attempt.promptTokens).toBeGreaterThan(0);
+        expect(attempt.completionTokens).toBeGreaterThan(0);
+        expect(result).toMatchObject({
+          providerUsed: "surplus", model: DEFAULT_MODEL, attempts: 1,
+          inputTokens: attempt.promptTokens, outputTokens: attempt.completionTokens, costMicros: attempt.costMicros,
+        });
+        expect(result.outputText?.trim()).toBeTruthy();
+      }
+      const trajectories = (await store.listLlmTrajectories({ agentId: agent.id }))
+        .filter(row => row.costMicros > 0 && !previousTrajectoryIds.has(row.id)).reverse();
+      expect(trajectories.map(row => ({
+        model: row.model, provider: row.provider, inputTokens: row.inputTokens, outputTokens: row.outputTokens,
+        costMicros: row.costMicros, cached: row.cached,
+      }))).toEqual(attempts.map(attempt => ({
+        model: DEFAULT_MODEL, provider: "surplus", inputTokens: attempt.promptTokens, outputTokens: attempt.completionTokens,
+        costMicros: attempt.costMicros, cached: false,
+      })));
+      const costs = await sql`
+        select id, round(cost_usd * 1000000)::int as cost_micros, quantity::int, estimated,
+          detail ->> 'model' as model, detail ->> 'source' as source,
+          jsonb_typeof(detail) as detail_type
+        from network.cost_ledger where kind = 'llm' and provider = 'surplus' and app_id = 'ntwrk'
+        order by at
+      `;
+      expect(costs.filter(row => !previousCostIds.has(row.id)).map(({ id: _id, ...cost }) => cost)).toEqual(attempts.map(attempt => ({
+        cost_micros: attempt.costMicros, quantity: attempt.promptTokens + attempt.completionTokens,
+        estimated: false, model: DEFAULT_MODEL, source: "apps/marketing", detail_type: "object",
+      })));
     },
     TEST_TIMEOUT,
   );

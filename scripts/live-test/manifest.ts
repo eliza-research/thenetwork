@@ -10,6 +10,7 @@ import {
   type SuiteName,
   type UserCredentialEntry,
 } from "./types.ts";
+import { MARKETING_CACHE_BUDGET_USD } from "./marketing-cache-receipt.ts";
 
 type CaseInput = Omit<CaseDefinition, "optionalEnv" | "estimatedMaxUsd" | "mutating"> & {
   optionalEnv?: readonly string[];
@@ -1616,7 +1617,9 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     mode: "AUTO-LIVE",
     phase: 3,
     requiresEnv: [],
+    optionalEnv: ["SURPLUS_API_KEY"],
     requiresPostgres: true,
+    estimatedMaxUsd: MARKETING_CACHE_BUDGET_USD,
     cleanupNote: "The local test drops its isolated database. Remove the staged synthetic contacts and their test records after verification.",
     probeKey: "marketing_cache_acceptance",
     checklist: [

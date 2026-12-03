@@ -26,6 +26,7 @@ import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/
 import { llmUnderstand } from "../../packages/network/src/extract.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
 import { MARKETING_CACHE_TEST_NAME } from "./manifest.ts";
+import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, readMarketingCacheAttempts } from "./marketing-cache-receipt.ts";
 import { mcpProtocolMatrixProbe } from "./mcp-protocol.ts";
 import { photoScreenLiveProbe } from "./photo-screen.ts";
 import { checkTcpPort, localPostgresPort } from "./preflight.ts";
@@ -1340,9 +1341,16 @@ const marketingCacheAcceptance: ProbeHandler = async ctx => {
     };
   }
 
+  const surplusKey = ctx.env.SURPLUS_API_KEY?.trim();
+  if (surplusKey && (ctx.remainingRequests < MARKETING_CACHE_REQUESTS ||
+    ctx.remainingBudgetUsd < MARKETING_CACHE_BUDGET_USD)) {
+    return { status: "blocked", summary: "Reserve two Surplus requests and USD 0.01 before running the Marketing cache test." };
+  }
+
   const dir = mkdtempSync(join(tmpdir(), "network-marketing-cache-"));
   try {
     const reportPath = join(dir, "vitest.json");
+    const receiptPath = join(dir, "surplus.json");
     const testFile = "apps/marketing/test/marketing.integration.test.ts";
     const proc = runSubprocess(process.execPath, [
       "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache",
@@ -1355,21 +1363,49 @@ const marketingCacheAcceptance: ProbeHandler = async ctx => {
       TMPDIR: ctx.env.TMPDIR,
       OBSERVATORY_PG_PORT: String(port),
       LIVE_TEST_EXISTING_POSTGRES_ONLY: "1",
+      ...(surplusKey ? {
+        LIVE_TEST_MARKETING_CACHE_RECEIPT: receiptPath,
+        SURPLUS_API_KEY: surplusKey,
+        LLM_MAX_RETRIES: "0",
+      } : {}),
     });
     const reports = proc.exitCode === 0 && existsSync(reportPath)
       ? readMarketingCacheTestReport(readFileSync(reportPath, "utf8")).testResults : [];
     const assertions = reports.find(report => report.name === resolve(ctx.cwd, testFile))?.assertionResults;
     const passed = assertions?.some(test => test.title === MARKETING_CACHE_TEST_NAME && test.status === "passed");
+    const attempts = surplusKey && existsSync(receiptPath)
+      ? readMarketingCacheAttempts(readFileSync(receiptPath, "utf8")) : [];
+    const verifiedLiveReceipt = Boolean(passed && surplusKey && attempts.length === MARKETING_CACHE_REQUESTS &&
+      attempts.every(attempt => attempt.requestHash === attempts[0]?.requestHash && attempt.status === 200 &&
+        attempt.model === DEFAULT_MODEL && attempt.providerReportedCost && attempt.costMicros > 0));
+    const completed = passed && (!surplusKey || verifiedLiveReceipt);
+    const total = (key: "costMicros" | "promptTokens" | "cachedPromptTokens" | "completionTokens" | "reasoningTokens" | "latencyMs") =>
+      attempts.reduce((sum, attempt) => sum + attempt[key], 0);
     return {
-      status: passed ? "manual_pending" : "failed",
-      summary: passed
-        ? "The named Marketing HTTP and Postgres cache test passed. Record the staged live evidence before sign-off."
-        : `The named Marketing cache test did not pass (exit ${proc.exitCode}).`,
+      status: completed ? "manual_pending" : "failed",
+      summary: verifiedLiveReceipt
+        ? "Two real Surplus misses and both cost ledgers reconcile. Contact replays and deterministic routes made no provider requests. Staged acceptance remains open."
+        : completed
+          ? "The named Marketing HTTP and Postgres fixture passed. A Surplus credential is required for the live receipt."
+          : `The named Marketing cache test or its live receipt did not pass (exit ${proc.exitCode}).`,
       command: proc.commandLine,
       exitCode: proc.exitCode,
-      needsScriptReview: !passed,
+      needsScriptReview: !completed,
       checklist: ctx.caseDef.checklist,
-      details: passed ? { verifiedTest: MARKETING_CACHE_TEST_NAME } : undefined,
+      telemetry: attempts.length ? {
+        provider: "surplus", model: DEFAULT_MODEL, requests: attempts.length,
+        cacheHits: verifiedLiveReceipt ? 2 : 0, cacheMisses: attempts.length,
+        promptTokens: total("promptTokens"), cachedPromptTokens: total("cachedPromptTokens"),
+        completionTokens: total("completionTokens"), reasoningTokens: total("reasoningTokens"),
+        costMicro: total("costMicros"), costUsd: total("costMicros") / 1_000_000,
+        latencyMsAvg: Math.round(total("latencyMs") / attempts.length), fallbacks: 0,
+      } : undefined,
+      details: {
+        ...(passed ? { verifiedTest: MARKETING_CACHE_TEST_NAME } : {}),
+        verifiedLiveReceipt,
+        ...(attempts.length ? { providerStatuses: attempts.map(attempt => attempt.status), sameRequestHash: attempts.length === 2 &&
+          attempts[0]?.requestHash === attempts[1]?.requestHash } : {}),
+      },
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });

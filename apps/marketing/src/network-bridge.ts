@@ -715,7 +715,7 @@ export class PgNetworkCoreBridge implements NetworkCoreBridge {
     const id = entry.id ?? `mkt-cost-${randomUUID()}`;
     const quantity = entry.quantity ?? 1;
     const unitCostUsd = entry.unitCostUsd ?? entry.costUsd;
-    const detail = JSON.stringify({ source: "apps/marketing", ...(entry.detail ?? {}) });
+    const detail = { source: "apps/marketing", ...(entry.detail ?? {}) };
     try {
       await this.sql`
         insert into network.cost_ledger (

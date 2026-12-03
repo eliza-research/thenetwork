@@ -493,7 +493,7 @@ describe("live-test manifest integrity", () => {
 });
 
 describe("LT-MKT-05 dedicated cache isolation", () => {
-  it("reopens generic health results and requires its named local receipt before staging sign-off", () => {
+  it("reopens generic and fixture-only results and preserves a live receipt until staging sign-off", () => {
     const def = getCaseById("LT-MKT-05")!;
     const state = createEmptyState();
     recordCaseResult(state, { ...def, phase: 1, probeKey: "marketing_live_probe" }, {
@@ -504,7 +504,8 @@ describe("LT-MKT-05 dedicated cache isolation", () => {
     expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
     expect(() => markManualCase(state, def, "pass", "Legacy health response")).toThrow("local cache test");
 
-    const logFile = writeCaseLog(makeTempDir(), {
+    const dir = makeTempDir();
+    const log = {
       id: def.id,
       suite: def.suite,
       phase: def.phase,
@@ -520,8 +521,22 @@ describe("LT-MKT-05 dedicated cache isolation", () => {
       details: {
         verifiedTest: "LT-MKT-05 isolates preview, provider, and contact cache entries and routes four zero-token tasks",
       },
-    });
+    } satisfies Parameters<typeof writeCaseLog>[1];
+    const logFile = writeCaseLog(dir, log);
     recordCaseResult(state, def, { status: "manual_pending", logFile });
+    expect(selectRunnableCases([def], state).run).toEqual([def]);
+    expect(() => markManualCase(state, def, "pass", "Fixture only")).toThrow("live local cache test");
+    writeCaseLog(dir, {
+      ...log,
+      details: { ...log.details, verifiedLiveReceipt: true },
+      telemetry: {
+        provider: "surplus", model: "gpt-6-luna", requests: 2, cacheHits: 2, cacheMisses: 2,
+        promptTokens: 656, cachedPromptTokens: 0, completionTokens: 46, reasoningTokens: 0,
+        costMicro: 22, costUsd: 0.000022, latencyMsAvg: 500, fallbacks: 0,
+      },
+    });
+    expect(selectRunnableCases([def], state).run).toEqual([]);
+    expect(state.cases[def.id]?.status).toBe("manual_pending");
     expect(() => markManualCase(state, def, "pass", " ")).toThrow("staging evidence");
     expect(markManualCase(state, def, "pass", "Staged build and redacted live receipt verified").status).toBe("manual_passed");
     expect(selectRunnableCases([def], state).run).toEqual([]);
