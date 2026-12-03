@@ -64,6 +64,9 @@ describe("plans request reading", () => {
       "plans for tomorrow?",
       "plans tomorrow?",
       "plans for next week?",
+      "Plans tomorrow?",
+      "hey, plans tomorrow?",
+      "so, plans for next weekend?",
     ]) {
       const r = classify(sample);
       expect(r.kind, sample).toBe("plans_request");
@@ -89,6 +92,12 @@ describe("plans request reading", () => {
       "my plans for next weekend fell through",
       "my plans for tomorrow got cancelled",
       "can't meet, I have plans tomorrow",
+      "Sorry, plans tomorrow",
+      "can't, plans tomorrow",
+      "Nope. Plans next weekend.",
+      "busy, plans this coming weekend",
+      "No thanks, plans for tomorrow.",
+      "plans for tomorrow, anyone free?",
     ]) {
       expect(classify(sample).kind, sample).not.toBe("plans_request");
     }
