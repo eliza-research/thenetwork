@@ -279,6 +279,9 @@ describe("live-test manifest integrity", () => {
     expect(summary.bySuite.ext).toBe(24);
     expect(summary.bySuite.mkt).toBe(26);
     expect(USER_CREDENTIAL_MANIFEST.length).toBeGreaterThanOrEqual(30);
+    for (const id of ["LT-CORE-21", "LT-SITE-11"]) {
+      expect(getCaseById(id)).toMatchObject({ phase: 1, probeKey: "manual_checklist_probe", mutating: true });
+    }
   });
 });
 
