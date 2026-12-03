@@ -11,6 +11,7 @@ import { keyedHash } from "../../packages/platform/src/phone.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
 import { backup } from "./backup.ts";
 import { restore } from "./restore.ts";
+import { backupCli } from "./test-fixture.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("Postgres required");
 
@@ -86,6 +87,23 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     for (const url of targets) await dropDb(url);
     if (sourceUrl) await dropDb(sourceUrl);
     if (dir) await rm(dir, { recursive: true, force: true });
+  }, timeout);
+
+  test("restore CLI refuses conflicting live-source and source-lost recovery modes before creating a database", async () => {
+    const url = targetUrl("conflicting_modes");
+    const db = new URL(url).pathname.slice(1);
+    targets.push(url);
+    const result = await backupCli("restore", [
+      "--from", dir, "--db", db, "--keep-privileges", "--replay", "--source-lost",
+    ], {
+      RESTORE_DATABASE_URL: new URL("/postgres", sourceUrl).href,
+      RESTORE_SOURCE_DATABASE_URL: sourceUrl,
+    });
+    expect(result.code, result.logs).toBe(2);
+    expect(result.lines).toEqual([expect.objectContaining({
+      level: "error", msg: expect.stringMatching(/--replay.*--source-lost/),
+    })]);
+    expect(await source`select datname from pg_database where datname = ${db}`).toEqual([]);
   }, timeout);
 
   test("a real restore runs only source-current Marketing STOPs after checking the dump", async () => {
