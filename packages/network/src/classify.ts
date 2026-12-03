@@ -96,7 +96,8 @@ export function extractCofounderDetails(body: string): CofounderDetails {
     }
   }
   const bringClause = /\b(?:i(?:'m|\s+am)|i\s+bring|my\s+background\s+is|as\s+(?:a|an))\s+([^.!?,;]{1,80})/i.exec(low)?.[1];
-  const roleSource = bringClause ?? (!seekingClause ? low : undefined);
+const roleSource = bringClause?.split(/\b(?:looking\s+for|seeking|want|need|find(?:\s+me)?)\b/i)[0]?.trim()
+      || (!seekingClause ? low : undefined);
   if (roleSource) {
     for (const [slug, re] of ROLE_PATTERNS) {
       if (re.test(roleSource)) { role = slug; break; }
