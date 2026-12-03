@@ -1128,7 +1128,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
     test("an authorize form from another site is refused, and Origin: null without Sec-Fetch-Site same-origin too", async () => {
       const reg = (await (await st.site("peon", "/oauth/register", { json: { client_name: "X", redirect_uris: ["https://client.example/callback"], token_endpoint_auth_method: "none" } })).json()) as { client_id: string };
       const b = new Browser();
-      const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "https://client.example/callback", code_challenge: "x".repeat(43), code_challenge_method: "S256", state: "s" });
+      const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "https://client.example/callback", code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", state: "s" });
       const html = await (await st.site("peon", `/oauth/authorize?${q}`, { browser: b })).text();
       const rid = /name="rid" value="([^"]+)"/.exec(html)![1]!;
       for (const headers of [{ origin: "https://evil.example" }, { origin: "null", "sec-fetch-site": "cross-site" }, { origin: "null" }] as Record<string, string>[]) {
